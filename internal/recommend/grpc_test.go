@@ -142,7 +142,9 @@ type replicated struct {
 	failing atomic.Bool
 }
 
-func replicate(t *testing.T, m vec.Matrix) *replicated {
+// replicate puts the catalog m on the replicas; second holds server options
+// of each shard's second replica, the one that is not behind a proxy.
+func replicate(t *testing.T, m vec.Matrix, second ...grpc.ServerOption) *replicated {
 	t.Helper()
 	root := t.TempDir()
 	c := &replicated{version: annshardtest.WriteVectors(t, root, m)}
@@ -155,7 +157,7 @@ func replicate(t *testing.T, m vec.Matrix) *replicated {
 	for range 2 {
 		px := infratest.NewProxy(t, annshardtest.Start(t, root, fail))
 		c.proxies = append(c.proxies, px)
-		c.addrs = append(c.addrs, []string{px.Addr(), annshardtest.Start(t, root)})
+		c.addrs = append(c.addrs, []string{px.Addr(), annshardtest.Start(t, root, second...)})
 	}
 	return c
 }
@@ -180,16 +182,18 @@ var replicaFaults = map[string]func(*replicated){
 // answered, nothing degraded. dial returns the client of the replicas at
 // addrs[shard][replica], with the shards configured as cfg. Ten searches of
 // a shard stay within its hedge budget also if every one of them needs a
-// hedge.
-func checkProperty12(t *testing.T, lose func(*replicated), dial func(addrs [][]string, cfg shard.Config) *annshard.Client) error {
+// hedge. second holds server options of each shard's second replica.
+func checkProperty12(t *testing.T, lose func(*replicated), dial func(addrs [][]string, cfg shard.Config) *annshard.Client, second ...grpc.ServerOption) error {
 	r := rand.New(rand.NewPCG(12, 12))
 	local, err := randomPipeline(r, 300, 3)
 	if err != nil {
 		return err
 	}
 	local.rankWith = linearRanker
-	c := replicate(t, local.Bundle.Vectors)
-	remote, err := dial(c.addrs, local.Shards.Config()).Prepare(context.Background(), c.version, local.Bundle.ItemCount)
+	c := replicate(t, local.Bundle.Vectors, second...)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	remote, err := dial(c.addrs, local.Shards.Config()).Prepare(ctx, c.version, local.Bundle.ItemCount)
 	if err != nil {
 		return err
 	}
@@ -223,6 +227,53 @@ func TestProperty12OneReplicaLostPerShard(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// slowPrepare is a server option under which every Prepare first runs hold.
+func slowPrepare(hold func(ctx context.Context)) grpc.ServerOption {
+	return grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		if _, ok := req.(*annshardpb.PrepareRequest); ok {
+			hold(ctx)
+		}
+		return handler(ctx, req)
+	})
+}
+
+// A swap waits for the replicas of a shard that need a second more than the
+// first, so that losing the first once it returned leaves the shard served:
+// a swap that went on as soon as each shard had a replica that held the
+// version failed this on every run (D057, D063).
+func TestProperty12TheOtherReplicaPreparesLate(t *testing.T) {
+	late := slowPrepare(func(context.Context) { time.Sleep(time.Second) }) // a replica that needs a second to build
+	for name, lose := range replicaFaults {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			err := checkProperty12(t, lose, func(addrs [][]string, cfg shard.Config) *annshard.Client {
+				return annshardtest.Dial(t, addrs, annshard.Options{Config: cfg, HedgeDelay: 20 * time.Millisecond})
+			}, late)
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// A replica whose Prepare does not return, with its connection up, holds
+// the swap for the grace and no longer; it is the shard's lost replica, and
+// every response is the healthy one (D063).
+func TestProperty12ReplicaStalledInPrepare(t *testing.T) {
+	t.Parallel()
+	stuck := slowPrepare(func(ctx context.Context) { <-ctx.Done() })
+	start := time.Now()
+	err := checkProperty12(t, func(*replicated) {}, func(addrs [][]string, cfg shard.Config) *annshard.Client {
+		return annshardtest.Dial(t, addrs, annshard.Options{Config: cfg, HedgeDelay: 20 * time.Millisecond, PrepareTimeout: 2 * time.Minute})
+	}, stuck)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 15*time.Second { // the grace is 5 s
+		t.Fatalf("the swap with a replica stuck per shard took %v", took)
 	}
 }
 

@@ -59,26 +59,36 @@ func parseIndex(x *annshardpb.Index) (index, error) {
 	return ix, nil
 }
 
-// KeepVersions is the number of bundle versions a replica holds indexes of:
-// the active one and, during a swap, the one before or after it.
-const KeepVersions = 2
+// ClaimLapse is how long a gateway's claim, the version it says it serves,
+// holds without a refresh. The client sends one every claimEvery, and the
+// lapse outlasts a connection lost to the keepalive and found again.
+const ClaimLapse = 30 * time.Second
 
 // Server is one annshard replica. It holds the indexes it was asked to
-// prepare, of KeepVersions bundle versions: the serving version, the one
-// the last Prepare to name one said its caller serves, and otherwise those
-// that requests named last. It answers a search only from the index the
-// request names, and is ready while it holds the serving version (D044).
+// prepare, of the versions that gateways claim to serve and of one other,
+// the one a request or a Prepare named last. It answers a search only from
+// the index the request names, and is ready while it holds every version
+// claimed (D063).
 type Server struct {
 	annshardpb.UnimplementedAnnShardServer
 	root   string // holds one bundle directory per version
 	log    *slog.Logger
 	health *health.Server
+	lapse  time.Duration // how long a claim holds without a refresh
 
 	loading  singleflight.Group // one build per index at a time
 	mu       sync.RWMutex
 	versions map[string]*version
-	serving  string
-	clock    atomic.Int64 // counts the requests that named a held version
+	claims   map[string]claim // by gateway; guarded by mu
+	clock    atomic.Int64     // counts the requests that named a held version
+}
+
+// claim is the version a gateway said it serves, by the Prepare with the
+// highest sequence the replica took from it, and when that Prepare came.
+type claim struct {
+	sequence uint64
+	version  string
+	seen     time.Time
 }
 
 // version is the indexes held of one bundle version.
@@ -100,7 +110,7 @@ func ServerOptions() []grpc.ServerOption {
 func NewServer(root string, log *slog.Logger) *Server {
 	h := health.NewServer()
 	h.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
-	return &Server{root: root, log: log, health: h, versions: map[string]*version{}}
+	return &Server{root: root, log: log, health: h, lapse: ClaimLapse, versions: map[string]*version{}, claims: map[string]claim{}}
 }
 
 // Register serves the replica on gs, with the standard health service,
@@ -113,14 +123,49 @@ func (s *Server) Register(gs *grpc.Server) {
 // Shutdown reports the replica not ready from then on, as it stops.
 func (s *Server) Shutdown() { s.health.Shutdown() }
 
-// setHealth reports whether the replica holds the serving version; the
-// caller holds s.mu, so that the reports keep the order of the changes.
-func (s *Server) setHealth() {
-	st := healthpb.HealthCheckResponse_NOT_SERVING
-	if s.versions[s.serving] != nil {
-		st = healthpb.HealthCheckResponse_SERVING
+// claimed drops the claims that have lapsed and returns the versions the
+// others name; the caller holds s.mu.
+func (s *Server) claimed() map[string]bool {
+	now := time.Now()
+	named := map[string]bool{}
+	for g, c := range s.claims {
+		if now.Sub(c.seen) > s.lapse {
+			delete(s.claims, g)
+			continue
+		}
+		named[c.version] = true
+	}
+	return named
+}
+
+// setHealth reports whether the replica holds every version claimed, and
+// some is; the caller holds s.mu, so that the reports keep the order of the
+// changes.
+func (s *Server) setHealth(claimed map[string]bool) {
+	st := healthpb.HealthCheckResponse_SERVING
+	if len(claimed) == 0 {
+		st = healthpb.HealthCheckResponse_NOT_SERVING
+	}
+	for v := range claimed {
+		if s.versions[v] == nil {
+			st = healthpb.HealthCheckResponse_NOT_SERVING
+		}
 	}
 	s.health.SetServingStatus("", st)
+}
+
+// claim takes the version a gateway says it serves, unless the Prepare that
+// names it is older than one already taken from that gateway, as one the
+// gateway gave up on and a replica ran late is (D063). Sequence 0 is taken
+// whenever it arrives, as a gateway that sends none is.
+func (s *Server) claim(gateway string, sequence uint64, version string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.claimed() // drops the lapsed, so a gateway that went silent starts again
+	if c, ok := s.claims[gateway]; !ok || sequence == 0 || sequence > c.sequence {
+		s.claims[gateway] = claim{sequence, version, time.Now()}
+	}
+	s.setHealth(s.claimed())
 }
 
 // part returns the index ix, nil if the replica does not hold it, and
@@ -136,10 +181,10 @@ func (s *Server) part(ix index) *shard.Part {
 	return v.parts[ix]
 }
 
-// hold adds the index p under ix. If the replica then holds more than
-// KeepVersions versions, it drops every index of the version named longest
-// ago, but never of the serving version (D043); a search already running on
-// a dropped index finishes on it.
+// hold adds the index p under ix. If the replica then holds more than one
+// version that no claim names, it drops every index of the one named longest
+// ago, until one is left; a search already running on a dropped index
+// finishes on it.
 func (s *Server) hold(ix index, p *shard.Part) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -150,36 +195,38 @@ func (s *Server) hold(ix index, p *shard.Part) {
 	}
 	v.parts[ix] = p
 	v.named.Store(s.clock.Add(1))
-	for len(s.versions) > KeepVersions {
-		oldest := ""
+	claimed := s.claimed()
+	for {
+		n, oldest := 0, ""
 		for name, o := range s.versions {
-			if name == s.serving {
+			if claimed[name] {
 				continue
 			}
+			n++
 			if oldest == "" || o.named.Load() < s.versions[oldest].named.Load() {
 				oldest = name
 			}
 		}
+		if n <= 1 {
+			break
+		}
 		delete(s.versions, oldest)
 		s.log.Info("version dropped", "version", oldest)
 	}
-	s.setHealth()
+	s.setHealth(claimed)
 }
 
 // Prepare loads the vectors of the index's bundle version, verifies them
-// against the bundle's manifest and builds the index. The serving version
-// it names, if any, becomes the replica's at once. Requests for one index
-// share one build, which goes on if they give up.
+// against the bundle's manifest and builds the index. The version it names
+// as served, if any, is the caller's claim from the moment it arrives.
+// Requests for one index share one build, which goes on if they give up.
 func (s *Server) Prepare(ctx context.Context, req *annshardpb.PrepareRequest) (*annshardpb.PrepareResponse, error) {
 	ix, err := parseIndex(req.GetIndex())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	if v := req.GetServingVersion(); v != "" {
-		s.mu.Lock()
-		s.serving = v
-		s.setHealth()
-		s.mu.Unlock()
+		s.claim(req.GetGateway(), req.GetSequence(), v)
 	}
 	done := s.loading.DoChan(fmt.Sprintf("%+v", ix), func() (any, error) { return nil, s.prepare(ix) })
 	select {

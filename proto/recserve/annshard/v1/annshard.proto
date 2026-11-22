@@ -64,9 +64,18 @@ message SearchResponse {
 message PrepareRequest {
   Index index = 1;
   // The bundle version the caller serves at the moment or, while it serves
-  // none, the version it prepares. The replica keeps that version, and is
-  // ready while it holds it; empty leaves the replica's as it was.
+  // none, the version it prepares: its claim. The replica keeps every
+  // version a live claim names, and is ready while it holds them all; empty
+  // leaves the caller's claim as it was.
   string serving_version = 2;
+  // Names the caller, one value for the life of its process. A replica keeps
+  // one claim per gateway; callers that send none share one.
+  string gateway = 3;
+  // Counts the caller's Prepares, from 1, in the order they were sent. The
+  // replica takes a claim only if it is later than the last it took from the
+  // gateway; 0 takes it in the order it arrives. A claim lapses once the
+  // gateway has sent none for the replica's lapse time.
+  uint64 sequence = 4;
 }
 
 message PrepareResponse {}

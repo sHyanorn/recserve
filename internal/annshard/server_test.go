@@ -250,18 +250,19 @@ func TestInvalidRequests(t *testing.T) {
 	}
 }
 
-// A replica holds the indexes of the two versions named last: preparing a
-// third drops the one that neither a search nor a Prepare named since.
-func TestKeepsTwoVersions(t *testing.T) {
+// A replica holds the indexes of the version its gateway claims to serve
+// and of one more: preparing another drops the one that neither a search
+// nor a Prepare named last, never the claimed one (D042, D063).
+func TestKeepsTheVersionClaimedAndOneMore(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 5))
 	root := t.TempDir()
 	write := func() string { return annshardtest.WriteVectors(t, root, shardtest.RandomMatrix(r, 50, 2)) }
 	v1, v2, v3, v4 := write(), write(), write(), write()
 	c := replica(t, root)
 	ctx := context.Background()
-	prepare := func(v string, shard int) {
+	prepare := func(v string, shard int, serving string) {
 		t.Helper()
-		if _, err := c.Prepare(ctx, &annshardpb.PrepareRequest{Index: exactIndex(v, shard, 2)}); err != nil {
+		if _, err := c.Prepare(ctx, &annshardpb.PrepareRequest{Index: exactIndex(v, shard, 2), ServingVersion: serving}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -270,10 +271,10 @@ func TestKeepsTwoVersions(t *testing.T) {
 		return err
 	}
 	// Two shards of a version are one version.
-	prepare(v1, 0)
-	prepare(v1, 1)
-	prepare(v2, 0)
-	prepare(v2, 1)
+	prepare(v1, 0, v1)
+	prepare(v1, 1, v1)
+	prepare(v2, 0, v1)
+	prepare(v2, 1, v1)
 	for _, v := range []string{v1, v2} {
 		for shard := range 2 {
 			if err := search(v, shard); err != nil {
@@ -281,11 +282,8 @@ func TestKeepsTwoVersions(t *testing.T) {
 			}
 		}
 	}
-	// v2 was named last, then v1 again: v3 replaces v2.
-	if err := search(v1, 0); err != nil {
-		t.Fatal(err)
-	}
-	prepare(v3, 0)
+	// v1 is claimed: v3 replaces v2, whichever was named last.
+	prepare(v3, 0, v1)
 	wantCode(t, search(v2, 0), codes.FailedPrecondition)
 	wantCode(t, search(v2, 1), codes.FailedPrecondition)
 	for _, held := range []struct {
@@ -296,15 +294,26 @@ func TestKeepsTwoVersions(t *testing.T) {
 			t.Fatalf("%s shard %d: %v", held.v, held.shard, err)
 		}
 	}
-	// A Prepare names a version as a search does: v1, named again, outlives v3.
-	prepare(v1, 0)
-	prepare(v4, 0)
-	wantCode(t, search(v3, 0), codes.FailedPrecondition)
-	if err := search(v1, 1); err != nil {
+	// The claim moves to v4, which is being prepared: of v1 and v3, which
+	// no claim names, v3 was named longest ago, by this search of v1.
+	if err := search(v1, 0); err != nil {
 		t.Fatal(err)
 	}
+	prepare(v4, 0, v4)
+	wantCode(t, search(v3, 0), codes.FailedPrecondition)
+	// A Prepare names a version as a search does: of v4 and v2, which no
+	// claim names once it moves to v3, v4 was named again by a Prepare.
+	prepare(v2, 0, v4)
+	prepare(v4, 0, "")
+	prepare(v3, 0, v3)
+	wantCode(t, search(v2, 0), codes.FailedPrecondition)
+	for _, v := range []string{v3, v4} {
+		if err := search(v, 0); err != nil {
+			t.Fatalf("%s: %v", v, err)
+		}
+	}
 	// A dropped version is prepared again on request.
-	prepare(v2, 0)
+	prepare(v2, 0, v3)
 	if err := search(v2, 0); err != nil {
 		t.Fatal(err)
 	}

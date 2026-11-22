@@ -309,11 +309,20 @@ type PrepareRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Index *Index                 `protobuf:"bytes,1,opt,name=index,proto3" json:"index,omitempty"`
 	// The bundle version the caller serves at the moment or, while it serves
-	// none, the version it prepares. The replica keeps that version, and is
-	// ready while it holds it; empty leaves the replica's as it was.
+	// none, the version it prepares: its claim. The replica keeps every
+	// version a live claim names, and is ready while it holds them all; empty
+	// leaves the caller's claim as it was.
 	ServingVersion string `protobuf:"bytes,2,opt,name=serving_version,json=servingVersion,proto3" json:"serving_version,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Names the caller, one value for the life of its process. A replica keeps
+	// one claim per gateway; callers that send none share one.
+	Gateway string `protobuf:"bytes,3,opt,name=gateway,proto3" json:"gateway,omitempty"`
+	// Counts the caller's Prepares, from 1, in the order they were sent. The
+	// replica takes a claim only if it is later than the last it took from the
+	// gateway; 0 takes it in the order it arrives. A claim lapses once the
+	// gateway has sent none for the replica's lapse time.
+	Sequence      uint64 `protobuf:"varint,4,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PrepareRequest) Reset() {
@@ -358,6 +367,20 @@ func (x *PrepareRequest) GetServingVersion() string {
 		return x.ServingVersion
 	}
 	return ""
+}
+
+func (x *PrepareRequest) GetGateway() string {
+	if x != nil {
+		return x.Gateway
+	}
+	return ""
+}
+
+func (x *PrepareRequest) GetSequence() uint64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
 }
 
 type PrepareResponse struct {
@@ -417,10 +440,12 @@ const file_recserve_annshard_v1_annshard_proto_rawDesc = "" +
 	"\x02ef\x18\x05 \x01(\x05R\x02ef\":\n" +
 	"\x0eSearchResponse\x12\x10\n" +
 	"\x03ids\x18\x01 \x03(\x05R\x03ids\x12\x16\n" +
-	"\x06scores\x18\x02 \x03(\x01R\x06scores\"l\n" +
+	"\x06scores\x18\x02 \x03(\x01R\x06scores\"\xa2\x01\n" +
 	"\x0ePrepareRequest\x121\n" +
 	"\x05index\x18\x01 \x01(\v2\x1b.recserve.annshard.v1.IndexR\x05index\x12'\n" +
-	"\x0fserving_version\x18\x02 \x01(\tR\x0eservingVersion\"\x11\n" +
+	"\x0fserving_version\x18\x02 \x01(\tR\x0eservingVersion\x12\x18\n" +
+	"\agateway\x18\x03 \x01(\tR\agateway\x12\x1a\n" +
+	"\bsequence\x18\x04 \x01(\x04R\bsequence\"\x11\n" +
 	"\x0fPrepareResponse*;\n" +
 	"\x04Mode\x12\x14\n" +
 	"\x10MODE_UNSPECIFIED\x10\x00\x12\x0e\n" +

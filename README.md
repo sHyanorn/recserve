@@ -26,7 +26,7 @@ The catalog served has 25.6k items (Amazon Reviews 2023 Video_Games, 5-core). Ex
 
 The gateway runs each request through retrieval, features, ranking and rerank, each stage with its own deadline. Retrieval draws on co-occurrence, popularity and item vectors. The vectors are split into shards and searched exactly or with a hand-written HNSW, in the gateway or on `annshard` replicas over gRPC. A search goes to a shard's next replica when one fails, and to a second one when the first is slow.
 
-User histories reach Valkey from Kafka through an ingest consumer. The result cache is in Valkey too, shared by every gateway, behind a circuit breaker. A model bundle's version is the digest of its files. A swap is two-phase: the new version is prepared and verified in the background, then activated atomically; across replicas, one per shard is enough to go on. Every response reports its degradation reasons and shard coverage.
+User histories reach Valkey from Kafka through an ingest consumer. The result cache is in Valkey too, shared by every gateway, behind a circuit breaker. A model bundle's version is the digest of its files. A swap is two-phase: the new version is prepared and verified in the background, then activated atomically; across replicas, one per shard is enough to go on, and the shard's other replicas get 5 s to follow. Every response reports its degradation reasons and shard coverage.
 
 It runs as processes, in compose with Prometheus, Grafana and Jaeger, and in kind with only the gateways and the replicas. [docs/FEATURES.md](docs/FEATURES.md) lists every component with its decision; the design is in [docs/SPEC.md](docs/SPEC.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
 

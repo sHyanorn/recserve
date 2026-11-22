@@ -2,6 +2,7 @@ package annshard
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -53,9 +54,9 @@ type Options struct {
 	// finds that it lacks the index; 0 for no bound.
 	PrepareTimeout time.Duration
 	// Serving returns the bundle version the gateway serves at the moment,
-	// "" if none yet. Every Prepare tells the replica, which then does not
-	// drop that version to make room (D043) and is ready while it holds it
-	// (D044). nil is none.
+	// "" if none yet. Every Prepare names it as the gateway's claim, which
+	// the replica keeps that version for, and is ready while it holds it
+	// (D063). nil is none.
 	Serving func() string
 	Log     *slog.Logger // nil logs nothing
 	// Dial holds options added to DialOptions, such as tracing's.
@@ -65,6 +66,16 @@ type Options struct {
 // catchUpWait is how long a replica that failed to prepare an index it
 // lacks is left alone before it is asked again.
 const catchUpWait = 5 * time.Second
+
+// prepareGrace is how long Prepare waits for a shard's other replicas once
+// one holds the version: replicas build it from the same files, side by
+// side. One still preparing then is counted lost, and prepares it in the
+// background (D063).
+const prepareGrace = 5 * time.Second
+
+// claimEvery is how often a replica with a connection up is sent the version
+// served again, so that its claim does not lapse (ClaimLapse).
+const claimEvery = 10 * time.Second
 
 // callBuckets bound recserve_shard_search_seconds: every 0.25 ms up to
 // 5 ms, where a hedge delay is chosen (D041), then coarser up to the
@@ -127,6 +138,7 @@ func DialOptions() []grpc.DialOption {
 // replica whose calls keep ending at the deadline is left out (D041).
 type Client struct {
 	opt       Options
+	gateway   string // names this client in every Prepare, until it is closed
 	shards    []*group
 	hedges    *prometheus.CounterVec
 	failovers *prometheus.CounterVec
@@ -141,6 +153,9 @@ type Client struct {
 	closed   bool
 	catching map[lacking]bool
 	wg       sync.WaitGroup
+
+	claimMu  sync.Mutex
+	sequence uint64 // of the last Prepare sent, guarded by claimMu
 }
 
 // lacking is an index that a replica was found not to hold.
@@ -216,7 +231,7 @@ func Dial(addrs [][]string, opt Options) (*Client, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Client{
-		opt: opt, ctx: ctx, cancel: cancel, catching: map[lacking]bool{},
+		opt: opt, gateway: rand.Text(), ctx: ctx, cancel: cancel, catching: map[lacking]bool{},
 		hedges: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "recserve_shard_hedges_total",
 			Help: "Shard searches that were slow enough for a second replica to be asked, by shard and result: won (the second replica answered first), lost, or denied (not asked: the shard's hedge budget was spent).",
@@ -268,6 +283,7 @@ func Dial(addrs [][]string, opt Options) (*Client, error) {
 			c.wg.Go(func() { c.watch(r, i) })
 		}
 	}
+	opt.Log.Info("replicas dialed", "gateway", c.gateway)
 	return c, nil
 }
 
@@ -281,9 +297,12 @@ const followEvery = time.Second
 // asks again for that version catchUpWait later: a replica that restarted,
 // was down during a prepare or could not prepare becomes ready without a
 // search finding it lacking, and every replica learns of a swap once it is
-// active, also one that has just failed to prepare the version before (D044).
+// active, also one that has just failed to prepare the version before
+// (D044). Every claimEvery it asks again also for a version r holds, which
+// keeps the gateway's claim alive (D063).
 func (c *Client) watch(r *replica, i int) {
 	var held string     // the version served that r was prepared with on this connection
+	var asked time.Time // when r was last prepared with it
 	var failed string   // the version served whose Prepare failed last
 	var retry time.Time // the time to ask again for failed
 	for {
@@ -295,9 +314,9 @@ func (c *Client) watch(r *replica, i int) {
 		case connectivity.Idle:
 			r.conn.Connect()
 		case connectivity.Ready:
-			if v := c.opt.Serving(); v != "" && v != held && (v != failed || !time.Now().Before(retry)) {
-				if err := c.prepareOn(r, c.index(v, i), v); err == nil {
-					held = v
+			if v := c.opt.Serving(); v != "" && (v != held || time.Since(asked) >= claimEvery) && (v != failed || !time.Now().Before(retry)) {
+				if err := c.prepareOn(r, c.index(v, i)); err == nil {
+					held, asked = v, time.Now()
 				} else if c.ctx.Err() == nil {
 					c.opt.Log.Warn("a replica could not prepare the version served", "replica", r.addr, "version", v, "shard", i, "err", err)
 					failed, retry = v, time.Now().Add(catchUpWait)
@@ -355,27 +374,21 @@ type Shards struct {
 
 // Prepare has every replica load version, a bundle of items items, and
 // build its shard, and returns the version's shards once every replica's
-// call has returned, if every shard has a replica that holds it. A replica
-// that failed is logged; it is sent the request again when a search finds
-// that it lacks the index (catchUp). If a shard has no replica that holds
-// the version, Prepare fails.
+// call has returned, or prepareGrace after the first replica of each shard
+// that holds it, if every shard has a replica that holds it. A replica that
+// failed or ran past the wait is logged; it is sent the request again when
+// a search finds that it lacks the index (catchUp) and when the gateway
+// serves the version (watch). If a shard has no replica that holds the
+// version, Prepare fails.
 func (c *Client) Prepare(ctx context.Context, version string, items int) (*Shards, error) {
 	s := &Shards{c: c, items: items, indexes: make([]*annshardpb.Index, len(c.shards))}
-	serving := c.opt.Serving()
-	if serving == "" { // the first version, which the gateway serves next
-		serving = version
-	}
+	serving, sequence := c.claim(version)  // the first version, which the gateway serves next
 	errs := make([][]error, len(c.shards)) // by shard, then replica
 	var wg sync.WaitGroup
 	for i, g := range c.shards {
-		ix := c.index(version, i)
-		s.indexes[i] = ix
-		errs[i] = make([]error, len(g.replicas))
-		for j, r := range g.replicas {
-			wg.Go(func() {
-				_, errs[i][j] = r.rpc.Prepare(ctx, &annshardpb.PrepareRequest{Index: ix, ServingVersion: serving})
-			})
-		}
+		s.indexes[i] = c.index(version, i)
+		req := &annshardpb.PrepareRequest{Index: s.indexes[i], ServingVersion: serving, Gateway: c.gateway, Sequence: sequence}
+		wg.Go(func() { errs[i] = prepareShard(ctx, g, req) })
 	}
 	wg.Wait()
 	var failed []error
@@ -400,6 +413,67 @@ func (c *Client) Prepare(ctx context.Context, version string, items int) (*Shard
 	return s, nil
 }
 
+// errLate is what Prepare reports of a replica whose call had not returned
+// prepareGrace after the first of its shard's replicas held the version.
+var errLate = fmt.Errorf("still preparing %v after the shard's first replica held the version", prepareGrace)
+
+// prepareShard sends req to every replica of g and returns what each call
+// returned, nil for a replica that holds the index. Once one does, the
+// others get prepareGrace; a call still running then is cancelled, ended
+// before prepareShard returns, and reported as errLate. The replica goes on
+// building: a cancelled Prepare does not stop its build (D042).
+func prepareShard(ctx context.Context, g *group, req *annshardpb.PrepareRequest) []error {
+	ctx, cancel := context.WithCancel(ctx)
+	type result struct {
+		replica int
+		err     error
+	}
+	done := make(chan result, len(g.replicas))
+	var wg sync.WaitGroup
+	for j, r := range g.replicas {
+		wg.Go(func() {
+			_, err := r.rpc.Prepare(ctx, req)
+			done <- result{j, err}
+		})
+	}
+	errs := make([]error, len(g.replicas))
+	for j := range errs {
+		errs[j] = errLate
+	}
+	var late <-chan time.Time
+wait:
+	for range g.replicas {
+		select {
+		case r := <-done:
+			errs[r.replica] = r.err
+			if r.err == nil && late == nil {
+				t := time.NewTimer(prepareGrace)
+				defer t.Stop()
+				late = t.C
+			}
+		case <-late:
+			break wait
+		}
+	}
+	cancel()
+	wg.Wait()
+	return errs
+}
+
+// claim returns the version the gateway serves, first while it serves none,
+// and the sequence number of the Prepare that names it. The two are read
+// together, so that a Prepare with a higher number never names an older
+// version than one with a lower, whichever sends them (D063).
+func (c *Client) claim(first string) (string, uint64) {
+	c.claimMu.Lock()
+	defer c.claimMu.Unlock()
+	c.sequence++
+	if v := c.opt.Serving(); v != "" {
+		return v, c.sequence
+	}
+	return first, c.sequence
+}
+
 // catchUp has replica r prepare the index x, which a search found it to
 // lack, as a replica that was down during a swap or has restarted does. It
 // runs in the background, for no request in particular, once at a time per
@@ -413,7 +487,7 @@ func (c *Client) catchUp(r *replica, x *annshardpb.Index) {
 	}
 	c.catching[key] = true
 	c.wg.Go(func() {
-		if err := c.prepareOn(r, x, c.opt.Serving()); err == nil {
+		if err := c.prepareOn(r, x); err == nil {
 			c.opt.Log.Info("a replica prepared an index it lacked", "replica", r.addr, "version", key.version, "shard", key.shard)
 		} else if c.ctx.Err() == nil {
 			c.opt.Log.Warn("a replica could not prepare an index it lacks", "replica", r.addr, "version", key.version, "shard", key.shard, "err", err)
@@ -430,13 +504,14 @@ func (c *Client) catchUp(r *replica, x *annshardpb.Index) {
 
 // prepareOn has replica r prepare the index x, telling it the version
 // served, within PrepareTimeout.
-func (c *Client) prepareOn(r *replica, x *annshardpb.Index, serving string) error {
+func (c *Client) prepareOn(r *replica, x *annshardpb.Index) error {
 	ctx, cancel := c.ctx, context.CancelFunc(func() {})
 	if c.opt.PrepareTimeout > 0 {
 		ctx, cancel = context.WithTimeout(ctx, c.opt.PrepareTimeout)
 	}
 	defer cancel()
-	_, err := r.rpc.Prepare(ctx, &annshardpb.PrepareRequest{Index: x, ServingVersion: serving})
+	serving, sequence := c.claim("")
+	_, err := r.rpc.Prepare(ctx, &annshardpb.PrepareRequest{Index: x, ServingVersion: serving, Gateway: c.gateway, Sequence: sequence})
 	return err
 }
 
