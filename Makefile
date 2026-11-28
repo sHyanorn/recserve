@@ -10,7 +10,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 
 .DEFAULT_GOAL := help
 BENCH   := DATA=$(abspath $(DATA)) VERSION=$(VERSION) REF_FILE=$(REF_FILE)
-.PHONY: bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream report
+.PHONY: bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream report seqrec-bundle
 .PHONY: help build test test-real e2e lint fmt proto data bundle images infra-up infra-down up down test-alerts kind-up kind-swap kind-check kind-netpol kind-down
 
 help: ## Show available targets
@@ -44,6 +44,10 @@ data: ## Download an Amazon 2023 category's split into DATA: CATEGORY, Video_Gam
 
 bundle: ## Build CATEGORY's bundle into DATA/bundle (needs uv); ENCODER=onnx adds user_encoder.onnx, RANKER=1 a trained ranker.onnx, STREAM=DAYS with RANKER=1 a stream window and a ranker trained on the stream state (RECENCY=1: with the recency features), BASELINE=1 b7ff0634dd7b's ALS settings
 	cd tools/bundle && uv run --locked python build.py $(abspath $(DATA)) $(abspath $(DATA))/bundle --category $(CATEGORY) --encoder $(ENCODER) $(if $(RANKER),--ranker) $(if $(STREAM),--stream $(STREAM)) $(if $(RECENCY),--recency) $(if $(BASELINE),--baseline)
+
+seqrec-bundle: ## Export seqrec-lab's run RUN, a directory with its best.pt, config.json, manifest.json and summary.json, as a bundle into DATA/bundle and verify it (D064): tools/bundle/export_seqrec.py in SEQREC, a copy of seqrec-lab at the run's commit, on ZERO_CORE, the 0-core Video_Games.csv.gz
+	@test -n "$(RUN)" -a -n "$(SEQREC)" -a -n "$(ZERO_CORE)" || { echo "set RUN, SEQREC and ZERO_CORE"; exit 1; }
+	v=$$(cd $(SEQREC) && uv run --frozen --extra cpu --with onnx==1.23.2 --with onnxruntime==1.31.1 python $(abspath tools/bundle/export_seqrec.py) $(abspath $(RUN)) $(abspath $(ZERO_CORE)) $(abspath $(DATA))/bundle) && 		cd tools/bundle && uv run --frozen python verify.py $(abspath $(DATA))/bundle/$$v
 
 images: ## Build the gateway, annshard and ingest images as recserve/<name>:TAG; DOCKER_BUILD_FLAGS adds docker build flags
 	for t in gateway annshard ingest; do docker build $(DOCKER_BUILD_FLAGS) --target $$t -t recserve/$$t:$(TAG) . || exit 1; done
