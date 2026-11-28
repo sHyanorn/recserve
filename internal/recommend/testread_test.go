@@ -23,7 +23,7 @@ const (
 	// registration and of its amendments, which a test read checks before
 	// it opens a test file.
 	registrationSHA256 = "aceb32b6c93c8deb48c795dcbf115374c05056cee9a55f883e6e8884c4b59bd4"
-	amendmentsSHA256   = "4a5caee4d13c17e262937792d686364e72e27e612f560a7b5853ce649825520d"
+	amendmentsSHA256   = "38a2c4fab9f2d52fc0068f0ab93add1d93aa34da784615d8b077e43244dde7aa"
 	registrationPath   = "../../docs/registration/m8-freshness.md"
 	amendmentsPath     = "../../docs/registration/m8-freshness-amendments.md"
 	testReadsLog       = "../../bench-results/m8/test-reads.log"
