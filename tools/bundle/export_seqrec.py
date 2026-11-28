@@ -124,7 +124,7 @@ def main(run_dir, zero_core, out, random_weights):
         if manifest["train_fingerprint"] != splits.train.fingerprint or manifest["hparams"] != model.hparams:
             sys.exit(f"manifest.json: fingerprint {manifest['train_fingerprint']}, hparams {manifest['hparams']}; "
                      f"rebuilt {splits.train.fingerprint}, {model.hparams}")
-        model.load_state_dict(torch.load(f"{run_dir}/best.pt", weights_only=True))
+        model.load_state_dict(torch.load(f"{run_dir}/best.pt", weights_only=True, map_location="cpu"))  # saved on CUDA
         run |= {"git_commit": manifest["git_commit"], "checkpoint_hash": checkpoint,
                 "train_fingerprint": manifest["train_fingerprint"], "validation_ndcg@10": summary["validation"]["ndcg@10"]}
     max_len = max_len_of(cfg)
