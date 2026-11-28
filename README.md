@@ -45,7 +45,7 @@ bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 ## Limits
 
 - The ranker's effect on users is for an A/B experiment to show. Offline, before MMR, its recall@10 is 0.091 against 0.026 for retrieval order on 680 held-out users (D027).
-- M7's quality figures come from one bundle trained once and not updated over the test period, July 2022 to September 2023. The target item of 60% of the Video_Games test events, and of 33% of Musical_Instruments', has no train event; on those events every row of M8's first Video_Games test read has recall@10 0.0000 ([its file](bench-results/m8/Video_Games/read-1.md)).
+- M7's quality figures come from bundles trained once and not updated over the test period, July 2022 to September 2023. The target item of 60% of the Video_Games test events, and of 33% of Musical_Instruments', has no train event; on those events every row of M8's first Video_Games test read has recall@10 0.0000 ([its file](bench-results/m8/Video_Games/read-1.md)).
 - M8's quality figures come from the pipeline in process. Its serving figures, three runs per rate on one boot, are not compared with M6's or M7's; at 100 recommend requests/s the replicas' CPU per call was higher with the state in every run, on both shards, a measurement anomaly of unknown cause.
 - A gateway whose first bundle names a stream window keeps every event in its process. Its state misses the events produced before it started that its preload files do not hold, and, without Kafka, the events other gateways receive (D062).
 - M8's confirmatory result is one test read of one category. Video_Games' test split had been used in M7 and for 18 exploratory configurations, so its figures are exploratory (D061).
