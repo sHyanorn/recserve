@@ -15,3 +15,5 @@ uv run pytest                          # verify.py on hand-written bundles; buil
 uv run python histories.py DATA ZERO_CORE  # test events' histories in recserve's data and in seqrec-lab's; ZERO_CORE is the 0-core Video_Games.csv.gz
 uv run python testdata.py ../../internal/onnx/onnxtest/testdata  # the Go tests' ONNX models and SHA256SUMS
 ```
+
+`export_seqrec.py` exports a seqrec-lab run as a bundle (D056, D064). It runs in seqrec-lab's environment, not this one, so from the repository root `make seqrec-bundle RUN=DIR SEQREC=DIR ZERO_CORE=FILE` runs it and then `verify.py`.
