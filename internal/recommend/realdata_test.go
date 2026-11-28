@@ -81,7 +81,14 @@ func TestRealDataSmoke(t *testing.T) {
 	t.Logf("%d users (%d with history, %d with over 200 items), %d items, none seen or repeated",
 		len(users), withHistory, long, items)
 
-	// A copy of the bundle whose cutoff is the first test event must be rejected.
+	requireCutoffRejected(t, dir, first)
+}
+
+// requireCutoffRejected fails t unless a copy of the bundle in dir whose
+// train_cutoff_ts is first, the first test event's time, is rejected
+// with ErrCutoff.
+func requireCutoffRejected(t *testing.T, dir string, first int64) {
+	t.Helper()
 	bad := t.TempDir()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
