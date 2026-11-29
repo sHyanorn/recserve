@@ -19,7 +19,7 @@ import fresh
 
 KINDS = ("encoder", "exact")  # u_j's kind (D066 point 3), in the order D066 point 4 lists them
 RIDGE = (0.1, 1.0, 10.0, 100.0)
-SCALES = (0.01, 0.1, 1.0, 10.0, 100.0)  # λ_c = s · tr(G) / D
+SCALES = (0.0, 0.001, 0.01, 0.1, 1.0, 10.0, 100.0)  # λ_c = s · tr(G) / D; at 0 the prior drops out (D066, amended)
 
 
 def user_step(train, item_ix, vecs, alpha, reg):
@@ -173,8 +173,10 @@ def direct(evs, ts, user_vec, gram, alpha, lam, prior_i):
 class VectorsAt:
     """The item vectors at a moving time: the bundle's rows, and the layer's
     entries before ts applied in time order. active marks the rows vector
-    retrieval may return: items with a train vector, and layer items with
-    an entry before ts. advance takes non-decreasing times."""
+    retrieval may return: the non-zero rows, that is items with a train
+    vector and layer items whose last entry before ts is not zero (at s = 0
+    an item whose earlier users all lack a history has a zero entry).
+    advance takes non-decreasing times."""
 
     def __init__(self, vecs, layer):
         self.m = vecs.copy()
@@ -188,7 +190,7 @@ class VectorsAt:
             _, i, v = self.entries[self.k]
             self.m[i] = v
             self.m64[i] = v
-            self.active[i] = True
+            self.active[i] = bool(np.any(v != 0))
             self.k += 1
         return self.m
 

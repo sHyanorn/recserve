@@ -55,7 +55,7 @@ def layer_mismatches(seed, at=None, firsts_of=None, prior_scale=1.0, lam=0.7):
             got = lay.at(i, ts) if at is None else at(lay, i, ts)
             if (want is None) != (got is None):
                 bad += 1
-            elif want is not None and np.max(np.abs(got - want)) > 1e-5 * max(1.0, np.max(np.abs(want))):
+            elif want is not None and not np.max(np.abs(got - want)) <= 1e-5 * max(1.0, np.max(np.abs(want))):  # NaN counts
                 bad += 1
     return bad
 
@@ -101,6 +101,13 @@ def test_repeated_user_counted_twice_fails():
 
 def test_prior_left_out_fails():
     assert sum(layer_mismatches(s, prior_scale=0.0) for s in range(8)) > 0
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_scale_zero_drops_the_prior(seed):  # s = 0, λ_c = 0 (D066, amended 2026-11-29)
+    assert layer_mismatches(seed, lam=0.0) == 0
+    assert layer_mismatches(seed, lam=0.0, prior_scale=0.0) == 0
+    assert il.SCALES[0] == 0 and list(il.SCALES) == sorted(il.SCALES)
 
 
 def test_sequential_updates_equal_direct_solve_to_1e9():
@@ -186,6 +193,9 @@ def test_vectors_at_applies_entries_before_ts():
     assert va.advance(6)[2].tolist() == [2, 2] and va.active[2] and not va.active[3]
     m = va.advance(10)
     assert m[2].tolist() == [3, 3] and m[3].tolist() == [4, 4] and va.active[3]
+    zero = il.VectorsAt(vecs, il.Layer({2: [5, 9]}, {2: [v(0), v(2)]}))  # a zero entry stays inactive until a non-zero one
+    assert not zero.advance(6)[2].any() and not zero.active[2]
+    assert zero.advance(10)[2].tolist() == [2, 2] and zero.active[2]
 
 
 def test_user_step_solves_the_implicit_user_equation():

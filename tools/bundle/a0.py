@@ -134,6 +134,7 @@ class World:
             self._u = il.user_step(self.train, self.item_ix, self.vecs, als["alpha"], als["regularization"])
             u = np.array([self._u[name] for name in sorted(self._u)])
             self._gram = u.T @ u
+            np.linalg.cholesky(self._gram)  # raises unless G is positive definite, which s = 0 needs
         return self._gram
 
 
@@ -165,21 +166,41 @@ def ranks_vector_only(world, events, layer):
 def grid(world):
     """D066 point 4: every setting's recall@10 and NDCG@10 on P; the chosen
     one; and, for it, the figure with U's rows for train users."""
-    rows = []
+    rows, ranks = [], {}
     for kind in il.KINDS:
         for strength in il.RIDGE:
             for scale in il.SCALES:
-                r = ranks_vector_only(world, world.p, world.layer(kind, strength, scale))
+                r = ranks[kind, strength, scale] = ranks_vector_only(world, world.p, world.layer(kind, strength, scale))
                 rows.append({"kind": kind, "ridge": strength, "scale": scale, **{k: float(v) for k, v in als_grid.metrics(r).items()}})
                 print(json.dumps(rows[-1]), file=sys.stderr, flush=True)
     order = {(k, s, c): n for n, (k, s, c) in enumerate((k, s, c) for k in il.KINDS for s in il.RIDGE for c in il.SCALES)}
     best = min(rows, key=lambda r: (-round(r["recall@10"], 4), -r["ndcg@10"], order[r["kind"], r["ridge"], r["scale"]]))
-    world.gram()
+    eig = np.linalg.eigvalsh(world.gram())
     u_rows = ranks_vector_only(world, world.p, world.layer(best["kind"], best["ridge"], best["scale"], users=world._u))
     none = ranks_vector_only(world, world.p, None)
     return {"settings": rows, "chosen": best, "chosen_with_u_rows": {k: float(v) for k, v in als_grid.metrics(u_rows).items()},
             "without_layer": {k: float(v) for k, v in als_grid.metrics(none).items()},
+            "gram_eigenvalues": {"min": float(eig[0]), "max": float(eig[-1])},
+            "new_item_targets": new_item_targets(world, ranks[best["kind"], best["ridge"], best["scale"]]),
             "item_step_against_items_npy": item_step_check(world), "window_on_p": window_on_p(world)}
+
+
+def new_item_targets(world, ranks):
+    """D066's stop check (amended 2026-11-29): on the P events whose target
+    has no train event, the chosen setting's vector recall@10 (ranks, one
+    per P event; an event whose user has no history is a miss) beside the
+    stream popular source's at the category's window, the history's items
+    left out, on the same events."""
+    layer = il.layer_items(world.vecs)
+    pick = [n for n, (_, raw, _) in enumerate(world.p) if world.item_ix[raw] in layer]
+    if not pick:
+        raise ValueError("no P event has a target without train events")
+    st = world.stream()
+    pop = np.array([fresh.popularity_rank(st, world.item_ix[raw], ts, world.window, set(world.hist.before(u, ts)))
+                    for u, raw, ts in (world.p[n] for n in pick)])
+    vec = ranks[pick]
+    return {"events": len(pick), "vector_recall@10": float(((vec >= 1) & (vec <= 10)).mean()),
+            "stream_popular_recall@10": float(((pop >= 1) & (pop <= 10)).mean())}
 
 
 def item_step_check(world, n=500):
@@ -498,6 +519,11 @@ def main():
         g = json.load(f)
     if g["category"] != a.category:
         raise SystemExit(f"{a.grid} holds {g['category']}'s choices, not {a.category}'s")
+    t = g["new_item_targets"]
+    if a.step == "read" and not t["vector_recall@10"] > t["stream_popular_recall@10"]:  # D066's stop check, unrounded
+        raise SystemExit(f"{a.grid}: on {t['events']} P events with targets without train events, the layer's vector recall@10 "
+                         f"{t['vector_recall@10']} is not above the stream popular source's {t['stream_popular_recall@10']}: "
+                         "E is not read; the PM decides (D066, amended 2026-11-29)")
     chosen = g["chosen"]
     layers = {r.name: layer_for(world, r, chosen) for r in ROWS}
     rankers, stats = {}, {}
