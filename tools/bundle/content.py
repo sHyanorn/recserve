@@ -60,7 +60,7 @@ class Encoder:
     token embeddings mean-pooled over the attention mask, L2-normalized, as
     its 1_Pooling config and modules.json give."""
 
-    def __init__(self, model_dir, threads=4):
+    def __init__(self, model_dir, threads=2):
         path = f"{model_dir}/onnx/model.onnx"
         with open(path, "rb") as f:
             digest = hashlib.sha256(f.read()).hexdigest()
@@ -99,14 +99,14 @@ def codes(texts_by_row, n, encode):
     return out
 
 
-def main(meta, ids_path, model_dir, out):
+def main(meta, ids_path, model_dir, out, threads):
     with open(ids_path, encoding="utf-8") as f:
         ids = f.read().split("\n")
     if ids and ids[-1] == "":
         ids.pop()
     texts = read_texts(meta, set(ids))
     by_row = {r: texts[a] for r, a in enumerate(ids, start=1) if texts.get(a)}
-    c = codes(by_row, len(ids) + 1, Encoder(model_dir))
+    c = codes(by_row, len(ids) + 1, Encoder(model_dir, threads))
     np.save(out, c)
     print(json.dumps({"items": len(ids), "with_text": len(by_row), "without_metadata": len(ids) - len(texts),
                       "empty_text": len(texts) - len(by_row), "out": out}), file=sys.stderr)
@@ -118,5 +118,6 @@ if __name__ == "__main__":
     p.add_argument("items_ids")
     p.add_argument("model_dir")
     p.add_argument("out")
+    p.add_argument("--threads", type=int, default=2, help="ONNX Runtime's intra-op threads")
     a = p.parse_args()
-    main(a.meta, a.items_ids, a.model_dir, a.out)
+    main(a.meta, a.items_ids, a.model_dir, a.out, a.threads)

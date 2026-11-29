@@ -3,17 +3,16 @@ train events, from a content prior and the item step of implicit ALS.
 
 v_i(ts) = (G + λ_c I + (α − 1) Σ_j u_j u_jᵀ)⁻¹ (α Σ_j u_j + λ_c W c_i), over
 the distinct users j with an event on i before ts, u_j being j's vector at
-its earliest event on i, from j's events strictly before that time. G = UᵀU
-from the ALS fit whose item factors are the bundle's. Offline only (stage 1).
+its earliest event on i, from j's events strictly before that time. G = UᵀU,
+U the exact user step against the bundle's item vectors. Offline only
+(stage 1).
 """
 
 import bisect
 from collections import defaultdict
 
-import implicit
 import numpy as np
 import scipy.linalg
-import scipy.sparse as sp
 
 import build
 import fresh
@@ -23,22 +22,20 @@ RIDGE = (0.1, 1.0, 10.0, 100.0)
 SCALES = (0.01, 0.1, 1.0, 10.0, 100.0)  # λ_c = s · tr(G) / D
 
 
-def als_factors(train, item_ix, als):
-    """build.als_vectors's item vectors, and the user factors of the same fit."""
-    users = sorted({u for u, _, _ in train})
-    user_ix = {u: n for n, u in enumerate(users)}
-    train_items = sorted({item_ix[i] for _, i, _ in train})
-    col = {iid: n for n, iid in enumerate(train_items)}
-    rows = np.array([user_ix[u] for u, _, _ in train])
-    cols = np.array([col[item_ix[i]] for _, i, _ in train])
-    ui = sp.csr_matrix((np.ones(len(train), dtype=np.float32), (rows, cols)), shape=(len(users), len(train_items)))
-    ui.sum_duplicates()
-    ui.data[:] = 1.0
-    model = implicit.cpu.als.AlternatingLeastSquares(**als, random_state=build.SEED, num_threads=1)
-    model.fit(ui, show_progress=False)
-    vecs = np.zeros((len(item_ix) + 1, als["factors"]), dtype=np.float32)
-    vecs[train_items] = model.item_factors
-    return vecs, np.asarray(model.user_factors), user_ix
+def user_step(train, item_ix, vecs, alpha, reg):
+    """Each train user's vector by the exact implicit ALS user step against
+    vecs: (YᵀY + reg I + (α − 1) Σ y_j y_jᵀ) u = α Σ y_j over the user's
+    distinct train items, as build.als_vectors binarizes them; in float64."""
+    items = defaultdict(set)
+    for u, raw, _ in train:
+        items[u].add(item_ix[raw])
+    y = vecs.astype(np.float64)
+    base = y.T @ y + reg * np.eye(y.shape[1])
+    out = {}
+    for u in sorted(items):
+        h = y[sorted(items[u])]
+        out[u] = scipy.linalg.cho_solve(scipy.linalg.cho_factor(base + (alpha - 1) * h.T @ h), alpha * h.sum(axis=0))
+    return out
 
 
 def ridge(codes, vecs, trained, strength):

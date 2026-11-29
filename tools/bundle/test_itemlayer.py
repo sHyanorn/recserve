@@ -186,3 +186,19 @@ def test_vectors_at_applies_entries_before_ts():
     assert va.advance(6)[2].tolist() == [2, 2] and va.active[2] and not va.active[3]
     m = va.advance(10)
     assert m[2].tolist() == [3, 3] and m[3].tolist() == [4, 4] and va.active[3]
+
+
+def test_user_step_solves_the_implicit_user_equation():
+    rng = np.random.default_rng(6)
+    vecs = rng.normal(size=(8, D)).astype(np.float32)
+    vecs[0] = 0
+    item_ix = {f"i{k}": k for k in range(1, 8)}
+    train = [("a", "i1", 1), ("a", "i3", 2), ("a", "i3", 5), ("b", "i2", 1)]
+    u = il.user_step(train, item_ix, vecs, ALPHA, 0.1)
+    y = vecs.astype(np.float64)
+    h = y[[1, 3]]  # a's distinct items; the repeated event counts once
+    want = np.linalg.solve(y.T @ y + 0.1 * np.eye(D) + (ALPHA - 1) * h.T @ h, ALPHA * h.sum(axis=0))
+    assert np.allclose(u["a"], want, rtol=1e-10, atol=1e-12)
+    h3 = y[[1, 3, 3]]  # broken variant: the repeated event counted twice
+    twice = np.linalg.solve(y.T @ y + 0.1 * np.eye(D) + (ALPHA - 1) * h3.T @ h3, ALPHA * h3.sum(axis=0))
+    assert not np.allclose(u["a"], twice)

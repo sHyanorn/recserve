@@ -126,13 +126,14 @@ class World:
         return il.build_layer(firsts, user_vec, base, alpha, lam, prior)
 
     def gram(self):
+        """G = UᵀU, U the exact implicit ALS user step against B1's item
+        vectors over each train user's distinct train items (D066 point 3,
+        amended 2026-11-29)."""
         if not hasattr(self, "_gram"):
             als = build.ALS.get(self.category, build.BASELINE_ALS)
-            vecs, u, user_ix = il.als_factors(self.train, self.item_ix, als)
-            if vecs.tobytes() != self.vecs.tobytes():
-                raise ValueError("ALS refit: its item vectors differ from the bundle's items.npy (D066 point 3)")
-            self._gram = u.astype(np.float64).T @ u.astype(np.float64)
-            self._u = {name: u[k] for name, k in user_ix.items()}
+            self._u = il.user_step(self.train, self.item_ix, self.vecs, als["alpha"], als["regularization"])
+            u = np.array([self._u[name] for name in sorted(self._u)])
+            self._gram = u.T @ u
         return self._gram
 
 
