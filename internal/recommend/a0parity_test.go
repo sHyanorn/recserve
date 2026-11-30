@@ -33,7 +33,10 @@ type a0Request struct {
 // ranker from ranker-<row>.onnx, and its 20 items must be a0.py's, in order.
 // The mismatches are written to mismatches.jsonl beside the requests. Only
 // the train and valid splits of RECSERVE_CATEGORY in RECSERVE_DATA are
-// opened; the bundles' cutoff is checked against the first valid event.
+// opened. B1's cutoff must precede the first valid event. B1s8's ranker,
+// which no row uses, was trained on the whole valid split (point 3), so its
+// cutoff is the last valid event and must precede one past it: B1s8 used no
+// event after the valid split (point 9, amended 2026-11-30).
 func TestA0Parity(t *testing.T) {
 	dir := os.Getenv("RECSERVE_A0_PARITY")
 	if dir == "" {
@@ -52,12 +55,18 @@ func TestA0Parity(t *testing.T) {
 			valid = r
 		}
 	}
-	opt := bundle.Options{FirstTestTS: dataset.FirstTS(valid)}
-	b1, err := bundle.Load(os.Getenv("RECSERVE_BUNDLE"), opt)
+	if len(valid) == 0 {
+		t.Fatal("the valid split is empty, so no cutoff can be checked")
+	}
+	lastValid := int64(0)
+	for _, r := range valid {
+		lastValid = max(lastValid, r.TS)
+	}
+	b1, err := bundle.Load(os.Getenv("RECSERVE_BUNDLE"), bundle.Options{FirstTestTS: dataset.FirstTS(valid)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s8, err := bundle.Load(os.Getenv("RECSERVE_BUNDLE_S8"), opt)
+	s8, err := bundle.Load(os.Getenv("RECSERVE_BUNDLE_S8"), bundle.Options{FirstTestTS: lastValid + 1})
 	if err != nil {
 		t.Fatal(err)
 	}
