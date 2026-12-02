@@ -1,0 +1,197 @@
+package fresh
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strconv"
+	"testing"
+
+	"github.com/sHyanorn/recserve/internal/dataset"
+	"github.com/sHyanorn/recserve/internal/history"
+)
+
+// same reports whether two lists hold the same IDs in the same order and
+// are both nil or both not.
+func same(a, b []int32) bool { return slices.Equal(a, b) && (a == nil) == (b == nil) }
+
+// compareAll is compare with every list length from 0 to past the number
+// of items, and nil and empty lists told apart.
+func compareAll(got, want reader, ts, w int64) error {
+	for n := range testItems + 2 {
+		if g, x := got.Popular(ts, w, n), want.Popular(ts, w, n); !same(g, x) {
+			return fmt.Errorf("Popular(ts=%d, w=%d, n=%d) = %v, want %v", ts, w, n, g, x)
+		}
+	}
+	for item := int32(1); item <= testItems; item++ {
+		for n := range testItems + 2 {
+			if g, x := got.Row(item, ts, n), want.Row(item, ts, n); !same(g, x) {
+				return fmt.Errorf("Row(%d, ts=%d, n=%d) = %v, want %v", item, ts, n, g, x)
+			}
+		}
+	}
+	return compare(got, want, ts, w)
+}
+
+// checkLive gives a state made by NewLive, changed by broken, and one made
+// by New the same random events, many at one time, mostly in time order
+// with some late, a few at a time, and between them reads both at times
+// near the latest event added, at times far from it and at event times,
+// which must be equal. It returns the paths the reads took, summed.
+func checkLive(seed uint64, cases int, broken func(*State)) ([4]uint64, error) {
+	var paths [4]uint64
+	r := rand.New(rand.NewPCG(seed, 0))
+	ctx := context.Background()
+	for c := range cases {
+		users := 1 + r.IntN(4)
+		var rows []dataset.Row
+		var stored []history.Event
+		ids := map[uint64]bool{}
+		for range r.IntN(150) {
+			row := dataset.Row{User: fmt.Sprint("u", r.IntN(users)), Item: strconv.Itoa(1 + r.IntN(testItems+1)), TS: int64(r.IntN(30))}
+			e := history.Event{ID: history.EventID(row.User, row.Item, row.TS, dataset.Kind), User: row.User, Item: row.Item, TS: row.TS}
+			if !ids[e.ID] {
+				ids[e.ID] = true
+				rows, stored = append(rows, row), append(stored, e)
+			}
+		}
+		h := history.NewMemory()
+		if err := h.Append(ctx, stored); err != nil {
+			return paths, err
+		}
+		events, err := Events(ctx, h, lookup, rows)
+		if err != nil {
+			return paths, err
+		}
+		slices.SortStableFunc(events, func(a, b Event) int { return cmp.Compare(a.TS, b.TS) })
+		for i := range events {
+			if r.IntN(5) == 0 { // late: taken after later events
+				j := i + r.IntN(len(events)-i)
+				events[i], events[j] = events[j], events[i]
+			}
+		}
+		got, want := NewLive(testItems), New(testItems)
+		broken(got)
+		var latest int64
+		for len(events) > 0 {
+			k := min(len(events), 1+r.IntN(4))
+			got.Add(events[:k]...)
+			want.Add(events[:k]...)
+			for _, e := range events[:k] {
+				latest = max(latest, e.TS)
+			}
+			events = events[k:]
+			for range 1 + r.IntN(3) {
+				ts := latest + int64(r.IntN(5)) - 1
+				switch r.IntN(6) {
+				case 0:
+					ts = int64(r.IntN(33)) - 1
+				case 1:
+					ts = rows[r.IntN(len(rows))].TS
+				}
+				w := []int64{1, 3, 7, 40}[r.IntN(4)]
+				if err := compareAll(got, want, ts, w); err != nil {
+					return paths, fmt.Errorf("case %d: %w", c, err)
+				}
+			}
+		}
+		a, b, m, rb := got.Paths()
+		paths[0], paths[1], paths[2], paths[3] = paths[0]+a, paths[1]+b, paths[2]+m, paths[3]+rb
+	}
+	return paths, nil
+}
+
+func TestLiveEqualsNew(t *testing.T) {
+	paths, err := checkLive(1, 300, func(*State) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"rows ranked", "rows counted", "windows moved", "windows rebuilt"} {
+		if paths[i] == 0 {
+			t.Errorf("no read took the path %s", name)
+		}
+	}
+}
+
+func TestLiveCatchesBrokenVariants(t *testing.T) {
+	for _, v := range []struct {
+		name  string
+		apply func(*State)
+	}{
+		{"keeps the pairs at ts or later in a row", func(s *State) { s.live.noTail = true }},
+		{"keeps a block's IDs in arrival order", func(s *State) {
+			for i := range s.live.rows {
+				s.live.rows[i].appendTies = true
+			}
+			s.live.window.appendTies = true
+		}},
+		{"leaves an event added inside the window out of it", func(s *State) { s.live.skipLate = true }},
+		{"walks only a row's first n IDs before leaving out later pairs", func(s *State) { s.live.shortWalk = true }},
+	} {
+		if _, err := checkLive(1, 300, v.apply); err == nil {
+			t.Errorf("the check passed a state that %s", v.name)
+		}
+	}
+}
+
+// pairs returns events that pair item 1 with partner at each time.
+func pairs(partner int32, times ...int64) []Event {
+	var out []Event
+	for _, ts := range times {
+		out = append(out, Event{Item: 1, TS: ts, Prev: []int32{partner}})
+	}
+	return out
+}
+
+// A row less its pairs at ts or later: the partner first over all pairs
+// falls behind, and one whose pairs are all later leaves the row.
+func TestLiveRowLessLaterPairs(t *testing.T) {
+	s := NewLive(4)
+	s.Add(pairs(2, 5, 6, 7)...)
+	s.Add(pairs(3, 1, 2)...)
+	s.Add(pairs(4, 0, 0)...)
+	if got := s.Row(1, 6, 1); !slices.Equal(got, []int32{3}) {
+		t.Errorf("Row(1, 6, 1) = %v, want [3]: before 6 item 2 has one pair, 3 two", got)
+	}
+	if got := s.Row(1, 5, 5); !slices.Equal(got, []int32{3, 4}) {
+		t.Errorf("Row(1, 5, 5) = %v, want [3 4]: item 2's pairs are all at 5 or later", got)
+	}
+	if got := s.Row(1, 8, 5); !slices.Equal(got, []int32{2, 3, 4}) {
+		t.Errorf("Row(1, 8, 5) = %v, want [2 3 4]", got)
+	}
+	if ranked, counted, _, _ := s.Paths(); ranked != 3 || counted != 0 {
+		t.Errorf("paths %d ranked and %d counted, want 3 and 0", ranked, counted)
+	}
+}
+
+// An event added late inside the window last read counts in the next
+// read; the window moves back and forth and is rebuilt far away.
+func TestLiveWindow(t *testing.T) {
+	s, want := NewLive(testItems), New(testItems)
+	add := func(evs ...Event) { s.Add(evs...); want.Add(evs...) }
+	read := func(ts, w int64) {
+		t.Helper()
+		if err := compareAll(s, want, ts, w); err != nil {
+			t.Error(err)
+		}
+	}
+	for ts := range int64(5) {
+		add(Event{Item: 1, TS: ts})
+	}
+	if got := s.Popular(10, 10, 3); !slices.Equal(got, []int32{1}) {
+		t.Errorf("Popular(10, 10) = %v, want [1]", got)
+	}
+	add(Event{Item: 2, TS: 3}, Event{Item: 2, TS: 4}, Event{Item: 3, TS: 12})
+	if got := s.Popular(10, 10, 3); !slices.Equal(got, []int32{1, 2}) {
+		t.Errorf("Popular(10, 10) after two late events = %v, want [1 2]", got)
+	}
+	read(4, 3)
+	read(13, 10)
+	read(100, 10)
+	read(13, 10)
+	if _, _, moved, rebuilt := s.Paths(); moved == 0 || rebuilt == 0 {
+		t.Errorf("windows moved %d and rebuilt %d, want both above 0", moved, rebuilt)
+	}
+}

@@ -74,6 +74,7 @@ func main() {
 	flag.Float64Var(&limits.Rate, "max-rate", 0, "recommend requests per second this gateway takes, with a burst of one second's worth; beyond it 503. 0 for no limit")
 	flag.IntVar(&limits.InFlight, "max-inflight", 0, "recommend requests this gateway serves at a time; beyond it 503. 0 for no limit")
 	exposureLog := flag.Bool("exposure-log", false, "write a JSON line to stdout for every answered recommend request: user, arm, ranking, version, items")
+	streamScan := flag.Bool("stream-scan", false, "keep the stream state as before D070: each popular list and co-occurrence row read counts and sorts the events, where by default ranked counts are kept as events arrive")
 	flag.Parse()
 	exp, err := experiment.Parse(*expName, *arms)
 	if err != nil {
@@ -84,13 +85,13 @@ func main() {
 	// gRPC's DNS resolver would look up only 30 s after the last time (D041).
 	dns.SetMinResolutionInterval(time.Second)
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if err := run(log, *addr, *adminAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, limits); err != nil {
+	if err := run(log, *addr, *adminAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, *streamScan, limits); err != nil {
 		log.Error("gateway stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, valkeyAddr, kafkaBrokers string, eventsTimeout time.Duration, shards shard.Config, shardAddrs string, hedgeDelay, prepareTimeout time.Duration, budgets recommend.Budgets, cacheSize int, cacheTTL time.Duration, drain, shutdownDelay time.Duration, exp *experiment.Experiment, exposureLog bool, limits api.Limits) (err error) {
+func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, valkeyAddr, kafkaBrokers string, eventsTimeout time.Duration, shards shard.Config, shardAddrs string, hedgeDelay, prepareTimeout time.Duration, budgets recommend.Budgets, cacheSize int, cacheTTL time.Duration, drain, shutdownDelay time.Duration, exp *experiment.Experiment, exposureLog, streamScan bool, limits api.Limits) (err error) {
 	if dir == "" {
 		return errors.New("-bundle is required")
 	}
@@ -164,6 +165,9 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	var tail *events.Tail
 	if first.Stream != nil {
 		feed = fresh.NewFeed()
+		if streamScan {
+			feed = fresh.NewScanFeed()
+		}
 		if kafkaBrokers != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			tail, err = events.NewTail(ctx, strings.Split(kafkaBrokers, ","), events.Topic, log)

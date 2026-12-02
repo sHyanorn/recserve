@@ -235,42 +235,44 @@ func TestPointInTimeCatchesBrokenVariants(t *testing.T) {
 // The window is [ts - w, ts): an event at ts - w counts, one at ts does
 // not, and neither does a pair made at ts.
 func TestReadBounds(t *testing.T) {
-	s := New(3)
-	s.Add(Event{Item: 1, TS: 89}, Event{Item: 1, TS: 90}, Event{Item: 1, TS: 99}, Event{Item: 2, TS: 100, Prev: []int32{1, 2}}, Event{Item: 1, TS: 100})
-	if got := s.Count(1, 90, 100); got != 2 {
-		t.Errorf("Count(1, [90, 100)) = %d, want 2", got)
-	}
-	if got := s.Popular(100, 10, 3); !slices.Equal(got, []int32{1}) {
-		t.Errorf("Popular(100, 10) = %v, want [1]", got)
-	}
-	if got := s.Popular(101, 10, 3); !slices.Equal(got, []int32{1, 2}) {
-		t.Errorf("Popular(101, 10) = %v, want [1 2]", got)
-	}
-	if got := s.Row(1, 100, 5); len(got) != 0 {
-		t.Errorf("Row(1, 100) = %v, want none: the pair is made at 100", got)
-	}
-	if got := s.Row(1, 101, 5); !slices.Equal(got, []int32{2}) {
-		t.Errorf("Row(1, 101) = %v, want [2]", got)
-	}
-	if got := s.Row(2, 101, 5); !slices.Equal(got, []int32{1}) {
-		t.Errorf("Row(2, 101) = %v, want [1], the item not paired with itself", got)
-	}
-	if _, ok := s.First(2, 100); ok {
-		t.Error("First(2, 100) found the event at 100")
-	}
-	if got, ok := s.First(1, 100); !ok || got != 89 {
-		t.Errorf("First(1, 100) = %d %v, want 89", got, ok)
+	for _, s := range []*State{New(3), NewLive(3)} {
+		s.Add(Event{Item: 1, TS: 89}, Event{Item: 1, TS: 90}, Event{Item: 1, TS: 99}, Event{Item: 2, TS: 100, Prev: []int32{1, 2}}, Event{Item: 1, TS: 100})
+		if got := s.Count(1, 90, 100); got != 2 {
+			t.Errorf("Count(1, [90, 100)) = %d, want 2", got)
+		}
+		if got := s.Popular(100, 10, 3); !slices.Equal(got, []int32{1}) {
+			t.Errorf("Popular(100, 10) = %v, want [1]", got)
+		}
+		if got := s.Popular(101, 10, 3); !slices.Equal(got, []int32{1, 2}) {
+			t.Errorf("Popular(101, 10) = %v, want [1 2]", got)
+		}
+		if got := s.Row(1, 100, 5); len(got) != 0 {
+			t.Errorf("Row(1, 100) = %v, want none: the pair is made at 100", got)
+		}
+		if got := s.Row(1, 101, 5); !slices.Equal(got, []int32{2}) {
+			t.Errorf("Row(1, 101) = %v, want [2]", got)
+		}
+		if got := s.Row(2, 101, 5); !slices.Equal(got, []int32{1}) {
+			t.Errorf("Row(2, 101) = %v, want [1], the item not paired with itself", got)
+		}
+		if _, ok := s.First(2, 100); ok {
+			t.Error("First(2, 100) found the event at 100")
+		}
+		if got, ok := s.First(1, 100); !ok || got != 89 {
+			t.Errorf("First(1, 100) = %d %v, want 89", got, ok)
+		}
 	}
 }
 
 // Ties go to the lower ID, and a list holds only items with a count.
 func TestTiesToLowerID(t *testing.T) {
-	s := New(4)
-	s.Add(Event{Item: 3, TS: 1}, Event{Item: 2, TS: 2}, Event{Item: 4, TS: 3, Prev: []int32{3, 2}}, Event{Item: 4, TS: 4})
-	if got := s.Popular(10, 10, 3); !slices.Equal(got, []int32{4, 2, 3}) {
-		t.Errorf("Popular = %v, want [4 2 3]", got)
-	}
-	if got := s.Row(4, 10, 5); !slices.Equal(got, []int32{2, 3}) {
-		t.Errorf("Row(4) = %v, want [2 3]", got)
+	for _, s := range []*State{New(4), NewLive(4)} {
+		s.Add(Event{Item: 3, TS: 1}, Event{Item: 2, TS: 2}, Event{Item: 4, TS: 3, Prev: []int32{3, 2}}, Event{Item: 4, TS: 4})
+		if got := s.Popular(10, 10, 3); !slices.Equal(got, []int32{4, 2, 3}) {
+			t.Errorf("Popular = %v, want [4 2 3]", got)
+		}
+		if got := s.Row(4, 10, 5); !slices.Equal(got, []int32{2, 3}) {
+			t.Errorf("Row(4) = %v, want [2 3]", got)
+		}
 	}
 }

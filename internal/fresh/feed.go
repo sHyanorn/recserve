@@ -17,6 +17,7 @@ type Feed struct {
 	users  map[string]*user
 	items  map[string]string // each raw item ID once, shared by its events
 	states map[string]*held  // by the SHA-256 of a bundle's items.ids
+	scan   bool              // states made by New, not NewLive
 
 	repeat   bool // test only: the broken variant that keeps an event taken again
 	sameTime bool // test only: the broken variant that pairs an event with those at its time
@@ -41,9 +42,17 @@ type held struct {
 	refs   int
 }
 
-// NewFeed returns a feed without events.
+// NewFeed returns a feed without events whose states are made by NewLive.
 func NewFeed() *Feed {
 	return &Feed{users: map[string]*user{}, items: map[string]string{}, states: map[string]*held{}}
+}
+
+// NewScanFeed returns a feed without events whose states are made by New,
+// so each read counts and sorts: the gateway's -stream-scan (D069).
+func NewScanFeed() *Feed {
+	f := NewFeed()
+	f.scan = true
+	return f
 }
 
 // Add takes events. One taken before is skipped, as the history store
@@ -118,7 +127,10 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
 	defer f.mu.Unlock()
 	h := f.states[key]
 	if h == nil {
-		h = &held{state: New(items), lookup: lookup}
+		h = &held{state: NewLive(items), lookup: lookup}
+		if f.scan {
+			h.state = New(items)
+		}
 		var all []Event
 		for _, u := range f.users {
 			for i := range u.evs {

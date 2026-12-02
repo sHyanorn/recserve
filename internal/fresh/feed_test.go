@@ -104,6 +104,13 @@ func TestFeedPairsAsEvents(t *testing.T) {
 	}
 }
 
+// The states of a feed made by NewScanFeed, made by New, pass the same check.
+func TestScanFeedPairsAsEvents(t *testing.T) {
+	if err := checkFeed(1, 300, func(f *Feed) { f.scan = true }); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFeedCatchesBrokenVariants(t *testing.T) {
 	if err := checkFeed(1, 300, func(f *Feed) { f.repeat = true }); err == nil {
 		t.Error("the check passed a feed that keeps an event taken twice")

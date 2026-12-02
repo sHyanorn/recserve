@@ -45,6 +45,8 @@ type State struct {
 	events []stamped   // every event, by time
 	// popular is the last popular list read, kept while no event is added.
 	popular atomic.Pointer[popularList]
+	// live is nil in a state made by New, whose reads count and sort.
+	live *live
 }
 
 type popularList struct {
@@ -55,6 +57,29 @@ type popularList struct {
 // New returns an empty state for the internal IDs 1 to items.
 func New(items int) *State {
 	return &State{times: make([][]int64, items+1), pairs: make([][]stamped, items+1)}
+}
+
+// NewLive returns an empty state whose reads equal those of New's, item
+// by item. It also keeps each item's pairs ranked by count, and the events
+// of the last popular window read ranked by count, so a read near the
+// time of the one before it takes the first n of a ranking, less the
+// pairs at ts or later, or moves the window by the events that enter or
+// leave it. A read far from that time counts as New's state does, or
+// rebuilds the window (D070).
+func NewLive(items int) *State {
+	s := New(items)
+	s.live = &live{rows: make([]ranking, items+1)}
+	return s
+}
+
+// Paths returns how many reads of a state made by NewLive took each path:
+// rows from a ranking and rows counted, popular lists from a window moved
+// and from a window rebuilt. A state made by New returns zeros.
+func (s *State) Paths() (ranked, counted, moved, rebuilt uint64) {
+	if s.live == nil {
+		return 0, 0, 0, 0
+	}
+	return s.live.ranked.Load(), s.live.counted.Load(), s.live.moved.Load(), s.live.rebuilt.Load()
 }
 
 // Add adds events, in any order. An event pairs its item with each of its
@@ -71,6 +96,9 @@ func (s *State) Add(events ...Event) {
 				s.pairs[e.Item] = insert(s.pairs[e.Item], stamped{e.TS, p}, stampedTS)
 				s.pairs[p] = insert(s.pairs[p], stamped{e.TS, e.Item}, stampedTS)
 			}
+		}
+		if s.live != nil {
+			s.live.add(e)
 		}
 	}
 	s.popular.Store(nil)
@@ -127,6 +155,9 @@ func (s *State) Popular(ts, w int64, n int) []int32 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	lo, hi := before(s.events, ts-w, stampedTS), before(s.events, ts, stampedTS)
+	if s.live != nil {
+		return s.live.popular(s.events, lo, hi, ts, w, n)
+	}
 	if p := s.popular.Load(); p != nil && p.lo == lo && p.hi == hi && p.n == n {
 		return p.ids
 	}
@@ -145,6 +176,11 @@ func (s *State) Row(item int32, ts int64, n int) []int32 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	pairs := s.pairs[item]
+	if s.live != nil {
+		if ids, ok := s.live.row(item, pairs, before(pairs, ts, stampedTS), n); ok {
+			return ids
+		}
+	}
 	counts := map[int32]int{}
 	for _, p := range pairs[:before(pairs, ts, stampedTS)] {
 		counts[p.item]++

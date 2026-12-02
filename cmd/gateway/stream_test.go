@@ -259,7 +259,7 @@ func TestRunStreamState(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- run(slog.New(slog.NewTextHandler(io.Discard, nil)), addr, "", dir, "", preload, "", "", "", 0, shard.DefaultConfig, "", 0, time.Minute,
-			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, api.Limits{})
+			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, api.Limits{})
 	}()
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		resp, err := http.Get("http://" + addr + "/readyz")

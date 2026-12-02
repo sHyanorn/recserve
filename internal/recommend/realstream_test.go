@@ -53,7 +53,7 @@ type streamBench struct {
 	train, valid []history.Event
 }
 
-func loadStreamBench(b *testing.B) streamBench {
+func loadStreamBench(b testing.TB) streamBench {
 	b.Helper()
 	rd := loadRealData(b)
 	dir := os.Getenv("RECSERVE_BUNDLE_S8")
@@ -76,16 +76,36 @@ func loadStreamBench(b *testing.B) streamBench {
 	return streamBench{rd: rd, s8: s8, train: historyEvents(train), valid: historyEvents(byTime(rd.valid))}
 }
 
-// feed returns a feed that holds evs and B1s8's state over them.
-func (sb streamBench) feed(b *testing.B, evs ...[]history.Event) (*fresh.Feed, *fresh.State) {
-	b.Helper()
+// feed returns a feed that holds evs and B1s8's state over them, a state
+// made by fresh.New if scan, as the gateway's -stream-scan keeps it, and
+// by fresh.NewLive otherwise.
+func (sb streamBench) feed(t testing.TB, scan bool, evs ...[]history.Event) (*fresh.Feed, *fresh.State) {
+	t.Helper()
 	f := fresh.NewFeed()
+	if scan {
+		f = fresh.NewScanFeed()
+	}
 	for _, e := range evs {
 		f.Add(e...)
 	}
 	st, release := f.State(sb.s8.SHA256["items.ids"], sb.s8.ItemCount, sb.s8.Lookup)
-	b.Cleanup(release)
+	t.Cleanup(release)
 	return f, st
+}
+
+// stateKinds are the two states a benchmark with a state runs on.
+var stateKinds = []struct {
+	name string
+	scan bool
+}{{"scan", true}, {"live", false}}
+
+// reportPaths reports how many reads of st took each path (State.Paths).
+func reportPaths(b *testing.B, st *fresh.State) {
+	ranked, counted, moved, rebuilt := st.Paths()
+	b.ReportMetric(float64(ranked), "rows-ranked")
+	b.ReportMetric(float64(counted), "rows-counted")
+	b.ReportMetric(float64(moved), "windows-moved")
+	b.ReportMetric(float64(rebuilt), "windows-rebuilt")
 }
 
 // BenchmarkRealStreamTake takes the valid split's events one at a time, in
@@ -95,36 +115,40 @@ func (sb streamBench) feed(b *testing.B, evs ...[]history.Event) (*fresh.Feed, *
 // split's 34,510 events.
 func BenchmarkRealStreamTake(b *testing.B) {
 	sb := loadStreamBench(b)
-	feed, _ := sb.feed(b, sb.train)
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	n := 0
-	for b.Loop() {
-		if n == len(sb.valid) {
-			b.Fatalf("more iterations than the %d valid events", len(sb.valid))
-		}
-		feed.Add(sb.valid[n])
-		n++
+	for _, k := range stateKinds {
+		b.Run(k.name, func(b *testing.B) {
+			feed, _ := sb.feed(b, k.scan, sb.train)
+			var before, after runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&before)
+			n := 0
+			for b.Loop() {
+				if n == len(sb.valid) {
+					b.Fatalf("more iterations than the %d valid events", len(sb.valid))
+				}
+				feed.Add(sb.valid[n])
+				n++
+			}
+			runtime.GC()
+			runtime.ReadMemStats(&after)
+			// The loaded data stays live too: freed between the two readings, it
+			// would count against the events.
+			runtime.KeepAlive(feed)
+			runtime.KeepAlive(sb)
+			b.ReportMetric(float64(int64(after.HeapAlloc)-int64(before.HeapAlloc))/float64(n), "heap-B/event")
+		})
 	}
-	runtime.GC()
-	runtime.ReadMemStats(&after)
-	// The loaded data stays live too: freed between the two readings, it
-	// would count against the events.
-	runtime.KeepAlive(feed)
-	runtime.KeepAlive(sb)
-	b.ReportMetric(float64(int64(after.HeapAlloc)-int64(before.HeapAlloc))/float64(n), "heap-B/event")
 }
 
 // BenchmarkRealStreamReads reads B1s8's state over the train and valid
-// splits at each valid event's time: popular, a popular list that misses
-// the one kept, the times being distinct and in order; rows, the
-// co-occurrence rows of the request's seeds, its user's 10 latest history
-// items as the pipeline takes them; count, the window count and the first
-// event of the event's item.
+// splits at each valid event's time: popular, a popular list at the next
+// distinct time, the times being in order; rows, the co-occurrence rows of
+// the request's seeds, its user's 10 latest history items as the pipeline
+// takes them; count, the window count and the first event of the event's
+// item. A state made by fresh.New misses its kept popular list at each
+// time; one made by fresh.NewLive moves its window.
 func BenchmarkRealStreamReads(b *testing.B) {
 	sb := loadStreamBench(b)
-	_, st := sb.feed(b, sb.train, sb.valid)
 	w := sb.s8.Stream.PopularWindowMS
 	type query struct {
 		ts    int64
@@ -147,33 +171,39 @@ func BenchmarkRealStreamReads(b *testing.B) {
 			times = append(times, e.TS)
 		}
 	}
-	b.Run("popular", func(b *testing.B) {
-		i := 0
-		for b.Loop() {
-			st.Popular(times[i%len(times)], w, bundle.PopularTop)
-			i++
-		}
-	})
-	b.Run("rows", func(b *testing.B) {
-		i := 0
-		for b.Loop() {
-			q := qs[i%len(qs)]
-			for _, s := range q.seeds {
-				st.Row(s, q.ts, bundle.CoocWidth)
-			}
-			i++
-		}
-		b.ReportMetric(float64(seeds)/float64(len(qs)), "seeds/op")
-	})
-	b.Run("count", func(b *testing.B) {
-		i := 0
-		for b.Loop() {
-			q := qs[i%len(qs)]
-			st.Count(q.item, q.ts-w, q.ts)
-			st.First(q.item, q.ts)
-			i++
-		}
-	})
+	for _, k := range stateKinds {
+		b.Run(k.name, func(b *testing.B) {
+			_, st := sb.feed(b, k.scan, sb.train, sb.valid)
+			b.Run("popular", func(b *testing.B) {
+				i := 0
+				for b.Loop() {
+					st.Popular(times[i%len(times)], w, bundle.PopularTop)
+					i++
+				}
+			})
+			b.Run("rows", func(b *testing.B) {
+				i := 0
+				for b.Loop() {
+					q := qs[i%len(qs)]
+					for _, s := range q.seeds {
+						st.Row(s, q.ts, bundle.CoocWidth)
+					}
+					i++
+				}
+				b.ReportMetric(float64(seeds)/float64(len(qs)), "seeds/op")
+			})
+			b.Run("count", func(b *testing.B) {
+				i := 0
+				for b.Loop() {
+					q := qs[i%len(qs)]
+					st.Count(q.item, q.ts-w, q.ts)
+					st.First(q.item, q.ts)
+					i++
+				}
+			})
+			reportPaths(b, st)
+		})
+	}
 }
 
 // BenchmarkRealStreamPipeline answers every tenth valid event's request,
@@ -184,33 +214,36 @@ func BenchmarkRealStreamReads(b *testing.B) {
 // request once per count.
 func BenchmarkRealStreamPipeline(b *testing.B) {
 	sb := loadStreamBench(b)
-	_, st := sb.feed(b, sb.train, sb.valid)
 	var reqs []Request
 	for i := 0; i < len(sb.valid); i += 10 {
 		reqs = append(reqs, Request{User: sb.valid[i].User, K: 20, TS: sb.valid[i].TS})
 	}
-	for _, c := range []struct {
-		name  string
-		b     *bundle.Bundle
-		state *fresh.State
-	}{{"F0", sb.rd.bundle, nil}, {"S3", sb.s8, st}} {
-		b.Run(c.name, func(b *testing.B) {
-			s, err := shard.Build(c.b.Vectors, shard.DefaultConfig)
-			if err != nil {
-				b.Fatal(err)
+	run := func(b *testing.B, bun *bundle.Bundle, state *fresh.State) {
+		s, err := shard.Build(bun.Vectors, shard.DefaultConfig)
+		if err != nil {
+			b.Fatal(err)
+		}
+		p := New(bun, sb.rd.store, s)
+		p.Fresh = state
+		i := 0
+		for b.Loop() {
+			resp, err := p.Recommend(context.Background(), reqs[i%len(reqs)])
+			if err != nil || len(resp.Degraded) > 0 {
+				b.Fatalf("request %d: degraded %v, %v", i%len(reqs), resp.Degraded, err)
 			}
-			p := New(c.b, sb.rd.store, s)
-			p.Fresh = c.state
-			i := 0
-			for b.Loop() {
-				resp, err := p.Recommend(context.Background(), reqs[i%len(reqs)])
-				if err != nil || len(resp.Degraded) > 0 {
-					b.Fatalf("request %d: degraded %v, %v", i%len(reqs), resp.Degraded, err)
-				}
-				i++
-			}
-		})
+			i++
+		}
 	}
+	b.Run("F0", func(b *testing.B) { run(b, sb.rd.bundle, nil) })
+	b.Run("S3", func(b *testing.B) {
+		for _, k := range stateKinds {
+			b.Run(k.name, func(b *testing.B) {
+				_, st := sb.feed(b, k.scan, sb.train, sb.valid)
+				run(b, sb.s8, st)
+				reportPaths(b, st)
+			})
+		}
+	})
 }
 
 // BenchmarkRealStreamScenario answers requests as the gateway does in the
@@ -221,42 +254,130 @@ func BenchmarkRealStreamPipeline(b *testing.B) {
 // on B1 and keeps no events, as a gateway whose bundle names no window
 // does; S3 runs on B1s8 with a feed that holds the train split and takes
 // each event after its request, so every popular read after the first
-// follows a write. A degraded response fails it. Its -benchtime must not exceed the valid
-// split's 34,510 events.
+// follows a write. A degraded response fails it. Its -benchtime must not
+// exceed the valid split's 34,510 events.
 func BenchmarkRealStreamScenario(b *testing.B) {
 	sb := loadStreamBench(b)
-	for _, c := range []struct {
-		name  string
-		b     *bundle.Bundle
-		state bool
-	}{{"F0", sb.rd.bundle, false}, {"S3", sb.s8, true}} {
-		b.Run(c.name, func(b *testing.B) {
-			s, err := shard.Build(c.b.Vectors, shard.DefaultConfig)
-			if err != nil {
-				b.Fatal(err)
+	run := func(b *testing.B, bun *bundle.Bundle, feed *fresh.Feed, state *fresh.State) {
+		s, err := shard.Build(bun.Vectors, shard.DefaultConfig)
+		if err != nil {
+			b.Fatal(err)
+		}
+		p := New(bun, sb.rd.store, s)
+		p.Fresh = state
+		j := 0
+		for b.Loop() {
+			if j == len(sb.valid) {
+				b.Fatalf("more iterations than the %d valid events", len(sb.valid))
 			}
-			p := New(c.b, sb.rd.store, s)
-			var feed *fresh.Feed
-			if c.state {
-				feed, p.Fresh = sb.feed(b, sb.train)
+			e := sb.valid[j]
+			resp, err := p.Recommend(context.Background(), Request{User: e.User, K: 20, TS: e.TS})
+			if err != nil || len(resp.Degraded) > 0 {
+				b.Fatalf("request %d: degraded %v, %v", j, resp.Degraded, err)
 			}
-			j := 0
+			if feed != nil {
+				feed.Add(e)
+			}
+			j++
+		}
+	}
+	b.Run("F0", func(b *testing.B) { run(b, sb.rd.bundle, nil, nil) })
+	b.Run("S3", func(b *testing.B) {
+		for _, k := range stateKinds {
+			b.Run(k.name, func(b *testing.B) {
+				feed, st := sb.feed(b, k.scan, sb.train)
+				run(b, sb.s8, feed, st)
+				reportPaths(b, st)
+			})
+		}
+	})
+}
+
+// BenchmarkRealStreamBuild builds B1s8's state from a feed that holds the
+// train and valid splits, as a swap builds it (D062 point 4): the time per
+// build, and the heap one built state adds, after GC.
+func BenchmarkRealStreamBuild(b *testing.B) {
+	sb := loadStreamBench(b)
+	for _, k := range stateKinds {
+		b.Run(k.name, func(b *testing.B) {
+			feed, _ := sb.feed(b, k.scan, sb.train, sb.valid)
+			build := func(key string) (*fresh.State, func()) {
+				return feed.State(key, sb.s8.ItemCount, sb.s8.Lookup)
+			}
+			var before, after runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&before)
+			kept, release := build("kept")
+			runtime.GC()
+			runtime.ReadMemStats(&after)
+			runtime.KeepAlive(kept)
+			release()
+			i := 0
 			for b.Loop() {
-				if j == len(sb.valid) {
-					b.Fatalf("more iterations than the %d valid events", len(sb.valid))
-				}
-				e := sb.valid[j]
-				resp, err := p.Recommend(context.Background(), Request{User: e.User, K: 20, TS: e.TS})
-				if err != nil || len(resp.Degraded) > 0 {
-					b.Fatalf("request %d: degraded %v, %v", j, resp.Degraded, err)
-				}
-				if feed != nil {
-					feed.Add(e)
-				}
-				j++
+				_, release := build(fmt.Sprint("build ", i))
+				release()
+				i++
 			}
+			b.ReportMetric(float64(int64(after.HeapAlloc)-int64(before.HeapAlloc)), "state-heap-B")
 		})
 	}
+}
+
+// TestRealStreamLiveEqualsScan takes the valid split's events one at a
+// time, in time order, into a feed that holds the train split and B1s8's
+// state made by fresh.NewLive, as the gateway takes them, and into a state
+// made by fresh.New from fresh.Events over the histories, as the gate's
+// pipeline in process reads (streamState). Before each event it compares
+// the two states' reads at the event's time, as the pipeline reads them:
+// the popular list, the co-occurrence rows of the request's seeds, and the
+// window count and first event of the event's item.
+func TestRealStreamLiveEqualsScan(t *testing.T) {
+	sb := loadStreamBench(t)
+	w := sb.s8.Stream.PopularWindowMS
+	liveFeed, live := sb.feed(t, false, sb.train)
+	ctx := context.Background()
+	scan := fresh.New(sb.s8.ItemCount)
+	evs, err := fresh.Events(ctx, sb.rd.store, sb.s8.Lookup, sb.rd.train[:len(sb.rd.train)-len(sb.rd.valid)])
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan.Add(evs...)
+	rows := byTime(sb.rd.valid)
+	reads := 0
+	for j, e := range sb.valid {
+		if r := rows[j]; r.User != e.User || r.Item != e.Item || r.TS != e.TS {
+			t.Fatalf("event %d: row %v, event %v", j, r, e)
+		}
+		raw, err := sb.rd.store.Before(context.Background(), e.User, e.TS, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hist := internalIDs(sb.s8, raw)
+		if g, x := live.Popular(e.TS, w, bundle.PopularTop), scan.Popular(e.TS, w, bundle.PopularTop); !slices.Equal(g, x) {
+			t.Fatalf("event %d: popular list %v, the scan state's %v", j, g, x)
+		}
+		for _, s := range hist[max(0, len(hist)-bundle.CoocSeeds):] {
+			if g, x := live.Row(s, e.TS, bundle.CoocWidth), scan.Row(s, e.TS, bundle.CoocWidth); !slices.Equal(g, x) {
+				t.Fatalf("event %d: item %d's row %v, the scan state's %v", j, s, g, x)
+			}
+			reads++
+		}
+		if item, ok := sb.s8.Lookup(e.Item); ok {
+			gf, gok := live.First(item, e.TS)
+			xf, xok := scan.First(item, e.TS)
+			if g, x := live.Count(item, e.TS-w, e.TS), scan.Count(item, e.TS-w, e.TS); g != x || gf != xf || gok != xok {
+				t.Fatalf("event %d: item %d's count %d and first %d %v, the scan state's %d and %d %v", j, item, g, gf, gok, x, xf, xok)
+			}
+		}
+		ev, err := fresh.Events(ctx, sb.rd.store, sb.s8.Lookup, rows[j:j+1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		scan.Add(ev...)
+		liveFeed.Add(e)
+	}
+	ranked, counted, moved, rebuilt := live.Paths()
+	t.Logf("%d events, %d rows compared; live paths: rows %d ranked, %d counted; windows %d moved, %d rebuilt", len(sb.valid), reads, ranked, counted, moved, rebuilt)
 }
 
 // gateway is a running gateway, its admin API and its ingest consumer's
