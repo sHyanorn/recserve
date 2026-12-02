@@ -3,6 +3,9 @@
 # version, the result directory, and the session's noise reference in ns
 # (make bench-ref). Raw samples go to OUT/raw, which git ignores.
 set -euo pipefail
+# A script that runs the scan group of D069 sets STREAM_SCAN itself; a value
+# left in the caller's shell would change the gateway silently.
+unset STREAM_SCAN
 
 REF=${REF:-$(sed -n 's/^ *"median_ns": \([0-9.]*\),*$/\1/p' "${REF_FILE:-bench-results/m7/noise-reference.json}")}
 COMPOSE=(docker compose -f deploy/compose.yaml -f deploy/bench.compose.yaml)

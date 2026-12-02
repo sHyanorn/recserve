@@ -26,7 +26,7 @@ gate | micro | phase1 | phase2 | swap | profile) OUT=$SERVING/$STEP ;;
 *) echo "unknown step $STEP" >&2; exit 2 ;;
 esac
 # The gateway's flags and the reference come from this script alone.
-unset SHARD_ADDRS VALKEY_ADDR HEDGE_DELAY BUDGET_HISTORY GOGC GODEBUG ANNSHARD1_IMAGE REF
+unset SHARD_ADDRS VALKEY_ADDR HEDGE_DELAY BUDGET_HISTORY STREAM_SCAN GOGC GODEBUG ANNSHARD1_IMAGE REF
 COMMIT=$(git rev-parse HEAD)
 if [[ -n $(git status --porcelain -- cmd internal deploy scripts Dockerfile go.mod go.sum) ]]; then
 	[[ $STEP == gate ]] || { echo "the code differs from $COMMIT: commit it first" >&2; exit 1; }

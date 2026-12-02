@@ -20,6 +20,12 @@ export CACHE_SIZE=0
 wt=$(mktemp -d)
 git worktree add --detach "$wt" "$BEFORE" >/dev/null
 trap 'git worktree remove --force "$wt"' EXIT
+# deploy/bench.compose.yaml gives every gateway -stream-scan (D069), which an
+# older gateway does not define: it would exit at start and restart in a loop.
+if [[ -n $RATES ]] && ! grep -q '"stream-scan"' "$wt/cmd/gateway/main.go"; then
+	echo "$BEFORE's gateway has no -stream-scan, which deploy/bench.compose.yaml passes: compare with a later commit, or set RATES= to skip the runs in compose" >&2
+	exit 1
+fi
 cp internal/vec/dot_bench_test.go "$wt/internal/vec/"
 (cd "$wt" && go test -c -o "$OLDPWD/$OUT/raw/vec.before.test" ./internal/vec && go build -o "$OLDPWD/$OUT/raw/annbench.before" ./cmd/annbench)
 go test -c -o "$OUT/raw/vec.after.test" ./internal/vec

@@ -267,12 +267,12 @@ func ParseRecommend(r io.Reader, now int64) (recommend.Request, error) {
 	}
 	ts := now
 	if in.TS != nil {
+		// Below 1, the earliest event time, a request sees no event, and
+		// near the smallest int64 the popular read's ts - w wraps (D071).
+		if *in.TS < 1 {
+			return recommend.Request{}, badRequest(fmt.Errorf("ts must be at least 1, the earliest event time; got %d", *in.TS))
+		}
 		ts = *in.TS
-	}
-	// Below 1, the earliest event time, a request sees no event, and near
-	// the smallest int64 the popular read's ts - w wraps (D071).
-	if ts < 1 {
-		return recommend.Request{}, badRequest(fmt.Errorf("ts must be at least 1, the earliest event time; got %d", ts))
 	}
 	return recommend.Request{User: in.UserID, K: in.K, TS: ts, Exclude: in.Exclude, Recent: in.Recent}, nil
 }

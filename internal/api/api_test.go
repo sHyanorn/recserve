@@ -266,6 +266,8 @@ func TestProbesAndMetrics(t *testing.T) {
 func FuzzParseRecommend(f *testing.F) {
 	f.Add([]byte(`{"user_id":"u","k":5,"ts":10,"exclude":["a"]}`))
 	f.Add([]byte(`{"user_id":"u","k":101}`))
+	f.Add([]byte(`{"user_id":"u","k":5,"ts":0}`))
+	f.Add([]byte(`{"user_id":"u","k":5,"ts":-9223372036854775808}`))
 	f.Fuzz(func(t *testing.T, body []byte) {
 		req, err := ParseRecommend(bytes.NewReader(body), 7)
 		if err != nil {
