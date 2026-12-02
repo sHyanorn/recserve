@@ -1,0 +1,2 @@
+profile run F0: BenchmarkRealStreamScenario/F0         	    3451	   1731303 ns/op
+profile run S3: BenchmarkRealStreamScenario/S3         	    3451	   3137398 ns/op

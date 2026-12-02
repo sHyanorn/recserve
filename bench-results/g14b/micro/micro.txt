@@ -1,0 +1,642 @@
+boot: 944c64b3-ed03-4086-9f15-872d350d15b0
+commit: a9a27ea3c9f9d06f05a20bcc5d6e5ba5c25d2014
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/live         	       1	2921205409 ns/op	 211822560 state-heap-B	       274.6 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/live         	       1	2852800366 ns/op	 211842928 state-heap-B	       274.6 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/live         	       1	3051515530 ns/op	 211851072 state-heap-B	       274.7 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/live         	       1	3138148025 ns/op	 211851072 state-heap-B	       274.7 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/live         	       1	3005507180 ns/op	 211880992 state-heap-B	       274.7 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/live         	       1	2884044862 ns/op	 211842896 state-heap-B	       274.6 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/live         	       1	3133503400 ns/op	 211860608 state-heap-B	       274.7 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/live         	       1	2947972328 ns/op	 211822576 state-heap-B	       274.6 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/live         	       1	3935192224 ns/op	 211785744 state-heap-B	       274.6 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/live         	       1	5334089496 ns/op	 211860560 state-heap-B	       274.7 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/scan         	       1	1272455197 ns/op	 127853400 state-heap-B	       165.8 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/scan         	       1	1265965327 ns/op	 127853400 state-heap-B	       165.8 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/scan         	       1	1402544443 ns/op	 127853400 state-heap-B	       165.8 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/scan         	       1	1331701976 ns/op	 127853368 state-heap-B	       165.8 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/scan         	       1	1312654468 ns/op	 127853384 state-heap-B	       165.8 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/scan         	       1	1356083420 ns/op	 127853400 state-heap-B	       165.8 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/scan         	       1	1310464922 ns/op	 127853400 state-heap-B	       165.8 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/scan         	       1	1416036588 ns/op	 127853416 state-heap-B	       165.8 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/scan         	       1	2287600060 ns/op	 127853368 state-heap-B	       165.8 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamBuild/scan         	       1	1853920387 ns/op	 127853368 state-heap-B	       165.8 state-heap-B/event-kept
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/F0         	    3451	   1940957 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/F0         	    3451	   1766484 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/F0         	    3451	   1778280 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/F0         	    3451	   1745018 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/F0         	    3451	   1796381 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/F0         	    3451	   1784326 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/F0         	    3451	   1781147 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/F0         	    3451	   1787423 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/F0         	    3451	   1783930 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/F0         	    3451	   1762232 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/live    	    3451	   1831461 ns/op	         0.1950 rows-counted/op	         5.331 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/live    	    3451	   1829266 ns/op	         0.1950 rows-counted/op	         5.331 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/live    	    3451	   1876596 ns/op	         0.1950 rows-counted/op	         5.331 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/live    	    3451	   1831403 ns/op	         0.1950 rows-counted/op	         5.331 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/live    	    3451	   1837947 ns/op	         0.1950 rows-counted/op	         5.331 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/live    	    3451	   1801698 ns/op	         0.1950 rows-counted/op	         5.331 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/live    	    3451	   1823410 ns/op	         0.1950 rows-counted/op	         5.331 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/live    	    3451	   1801524 ns/op	         0.1950 rows-counted/op	         5.331 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/live    	    3451	   1812787 ns/op	         0.1950 rows-counted/op	         5.331 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/live    	    3451	   1795484 ns/op	         0.1950 rows-counted/op	         5.331 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/scan    	    3451	   2779015 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/scan    	    3451	   2825854 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/scan    	    3451	   2766646 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/scan    	    3451	   2796964 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/scan    	    3451	   2780657 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/scan    	    3451	   2781736 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/scan    	    3451	   2812821 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/scan    	    3451	   2825126 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/scan    	    3451	   2749533 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamPipeline/S3/scan    	    3451	   2763029 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/live/popular 	 1292323	       925.9 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         1.000 windows-moved/op	         0.0000294 windows-rebuilt/op
+BenchmarkRealStreamReads/live/rows    	   47176	     30300 ns/op	         0.2190 rows-counted/op	         5.317 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/live/count   	12926293	        88.34 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/live/popular 	 1306236	       915.7 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         1.000 windows-moved/op	         0.0000291 windows-rebuilt/op
+BenchmarkRealStreamReads/live/rows    	   44748	     31587 ns/op	         0.2128 rows-counted/op	         5.325 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/live/count   	13245506	        87.66 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/live/popular 	 1284806	       954.9 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         1.000 windows-moved/op	         0.0000296 windows-rebuilt/op
+BenchmarkRealStreamReads/live/rows    	   47594	     30277 ns/op	         0.2193 rows-counted/op	         5.317 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/live/count   	12874449	        87.71 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/live/popular 	 1378885	       973.9 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         1.000 windows-moved/op	         0.0000290 windows-rebuilt/op
+BenchmarkRealStreamReads/live/rows    	   45118	     31352 ns/op	         0.2138 rows-counted/op	         5.321 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/live/count   	12961340	        86.92 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/live/popular 	 1243065	       966.6 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         1.000 windows-moved/op	         0.0000298 windows-rebuilt/op
+BenchmarkRealStreamReads/live/rows    	   45399	     31378 ns/op	         0.2145 rows-counted/op	         5.319 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/live/count   	 9598605	       104.8 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/live/popular 	 1290421	       956.3 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         1.000 windows-moved/op	         0.0000294 windows-rebuilt/op
+BenchmarkRealStreamReads/live/rows    	   45116	     32398 ns/op	         0.2138 rows-counted/op	         5.321 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/live/count   	10574644	        99.01 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/live/popular 	 1255224	       975.3 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         1.000 windows-moved/op	         0.0000295 windows-rebuilt/op
+BenchmarkRealStreamReads/live/rows    	   32002	     34189 ns/op	         0.2057 rows-counted/op	         5.321 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/live/count   	 8935908	       113.5 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/live/popular 	 1214431	      1003 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         1.000 windows-moved/op	         0.0000296 windows-rebuilt/op
+BenchmarkRealStreamReads/live/rows    	   33378	     30146 ns/op	         0.1982 rows-counted/op	         5.327 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/live/count   	12174098	        98.34 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/live/popular 	 1216638	      1016 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         1.000 windows-moved/op	         0.0000296 windows-rebuilt/op
+BenchmarkRealStreamReads/live/rows    	   31728	     31937 ns/op	         0.2073 rows-counted/op	         5.316 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/live/count   	12687853	        93.84 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/live/popular 	 1277314	       962.5 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         1.000 windows-moved/op	         0.0000297 windows-rebuilt/op
+BenchmarkRealStreamReads/live/rows    	   40958	     32032 ns/op	         0.2052 rows-counted/op	         5.331 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/live/count   	12539350	       102.9 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/scan/popular 	    5163	    244536 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/rows    	    1594	    788147 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/count   	13449972	        84.70 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/scan/popular 	    5282	    244128 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/rows    	    1542	    779130 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/count   	13785556	        85.72 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/scan/popular 	    5200	    247078 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/rows    	    1581	    772792 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/count   	13447274	        85.11 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/scan/popular 	    5395	    237888 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/rows    	    1561	    793210 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/count   	14220829	        83.31 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/scan/popular 	    5061	    248094 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/rows    	    1484	    769133 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/count   	14221240	        83.58 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/scan/popular 	    5104	    249267 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/rows    	    1464	    808740 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/count   	13789489	        85.97 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/scan/popular 	    4340	    444259 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/rows    	    1224	   1090736 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/count   	12319711	       105.5 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/scan/popular 	    5102	    252999 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/rows    	    1458	    791019 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/count   	12778784	        94.66 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/scan/popular 	    4344	    259600 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/rows    	    1383	    940112 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/count   	12028496	        98.92 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamReads/scan/popular 	    5074	    256273 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/rows    	    1458	    771034 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         5.533 seeds/op	         0 windows-moved/op	         0 windows-rebuilt/op
+BenchmarkRealStreamReads/scan/count   	13118199	        89.09 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/F0         	    3451	   1796655 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/F0         	    3451	   1801229 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/F0         	    3451	   1821827 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/F0         	    3451	   1841458 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/F0         	    3451	   1798336 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/F0         	    3451	   1786506 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/F0         	    3451	   1790787 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/F0         	    3451	   1786577 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/F0         	    3451	   1820707 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/F0         	    3451	   1819126 ns/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/live    	    3451	   1786003 ns/op	         0 rows-counted/op	         5.536 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/live    	    3451	   1796893 ns/op	         0 rows-counted/op	         5.536 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/live    	    3451	   1810182 ns/op	         0 rows-counted/op	         5.536 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/live    	    3451	   1793510 ns/op	         0 rows-counted/op	         5.536 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/live    	    3451	   1797587 ns/op	         0 rows-counted/op	         5.536 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/live    	    3451	   1768104 ns/op	         0 rows-counted/op	         5.536 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/live    	    3451	   1768492 ns/op	         0 rows-counted/op	         5.536 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/live    	    3451	   1751312 ns/op	         0 rows-counted/op	         5.536 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/live    	    3451	   1771711 ns/op	         0 rows-counted/op	         5.536 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/live    	    3451	   1765047 ns/op	         0 rows-counted/op	         5.536 rows-ranked/op	         0.9997 windows-moved/op	         0.0002898 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/scan    	    3451	   2809920 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/scan    	    3451	   2803020 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/scan    	    3451	   2759615 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/scan    	    3451	   2874912 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/scan    	    3451	   2764201 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/scan    	    3451	   2829174 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/scan    	    3451	   2774336 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/scan    	    3451	   2772122 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/scan    	    3451	   2784680 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamScenario/S3/scan    	    3451	   2755693 ns/op	         0 rows-counted/op	         0 rows-ranked/op	         0 windows-moved/op	         0 windows-rebuilt/op
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/live         	   34510	      4773 ns/op	       373.7 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/live         	   34510	      4978 ns/op	       374.5 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/live         	   34510	      4644 ns/op	       373.4 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/live         	   34510	      4747 ns/op	       373.2 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/live         	   34510	      5384 ns/op	       372.6 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/live         	   34510	      4625 ns/op	       374.3 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/live         	   34510	      5049 ns/op	       374.0 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/live         	   34510	      4699 ns/op	       373.4 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/live         	   34510	      4702 ns/op	       373.5 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/live         	   34510	      4544 ns/op	       372.6 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/scan         	   34510	      2435 ns/op	       230.5 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/scan         	   34510	      1695 ns/op	       230.5 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/scan         	   34510	      1646 ns/op	       230.5 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/scan         	   34510	      1759 ns/op	       230.5 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/scan         	   34510	      1726 ns/op	       230.5 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/scan         	   34510	      1693 ns/op	       230.5 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/scan         	   34510	      1641 ns/op	       230.5 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/scan         	   34510	      1589 ns/op	       230.5 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/scan         	   34510	      1668 ns/op	       230.5 heap-B/event
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkRealStreamTake/scan         	   34510	      1584 ns/op	       230.5 heap-B/event
