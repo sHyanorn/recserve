@@ -1,0 +1,80 @@
+{
+ "category": "Musical_Instruments",
+ "target_events": 1483,
+ "norm_U_rows": {
+  "n": 54483,
+  "p10": 8.321097907525095,
+  "median": 11.118798269394318,
+  "p90": 16.49134999941141
+ },
+ "norm_trained_items": {
+  "n": 22753,
+  "p10": 0.04784612793693896,
+  "median": 0.06233081831257996,
+  "p90": 0.09638525279210826
+ },
+ "encoder": {
+  "norm_u_j_with_history": {
+   "n": 3851,
+   "p10": 0.1440756109652616,
+   "median": 0.6577886358106575,
+   "p90": 1.9981474951534477
+  },
+  "norm_layer_last_entries_nonzero": {
+   "n": 816,
+   "p10": 0.00043053540866822004,
+   "median": 0.001533237867988646,
+   "p90": 0.006268585799261928
+  },
+  "layer_items": 829,
+  "layer_items_last_entry_zero": 13,
+  "target_rank": {
+   "n": 957,
+   "p10": 4406.6,
+   "median": 11141.0,
+   "p90": 13153.6
+  },
+  "target_rank_le": {
+   "10": 0,
+   "100": 0,
+   "1000": 7
+  },
+  "no_rank": {
+   "no_history": 96,
+   "inactive": 430,
+   "seen": 0
+  }
+ },
+ "exact": {
+  "norm_u_j_with_history": {
+   "n": 3851,
+   "p10": 4.5260011420567725,
+   "median": 10.852896267635742,
+   "p90": 24.13879666982155
+  },
+  "norm_layer_last_entries_nonzero": {
+   "n": 816,
+   "p10": 0.00915638031437993,
+   "median": 0.029675209894776344,
+   "p90": 0.08458663150668144
+  },
+  "layer_items": 829,
+  "layer_items_last_entry_zero": 13,
+  "target_rank": {
+   "n": 957,
+   "p10": 416.00000000000006,
+   "median": 5819.0,
+   "p90": 13982.599999999999
+  },
+  "target_rank_le": {
+   "10": 0,
+   "100": 12,
+   "1000": 258
+  },
+  "no_rank": {
+   "no_history": 96,
+   "inactive": 430,
+   "seen": 0
+  }
+ }
+}
