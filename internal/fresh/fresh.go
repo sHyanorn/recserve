@@ -61,11 +61,11 @@ func New(items int) *State {
 
 // NewLive returns an empty state whose reads equal those of New's, item
 // by item. It also keeps each item's pairs ranked by count, and the events
-// of the last popular window read ranked by count, so a read near the
-// time of the one before it takes the first n of a ranking, less the
-// pairs at ts or later, or moves the window by the events that enter or
-// leave it. A read far from that time counts as New's state does, or
-// rebuilds the window (D070).
+// of the last popular window read ranked by count. A row is the first n of
+// its item's ranking less the pairs at ts or later, or is counted as New's
+// state counts it when those outnumber the pairs before ts. A popular read
+// moves the window by the events that enter or leave it, or rebuilds it
+// when that visits fewer events (D070).
 func NewLive(items int) *State {
 	s := New(items)
 	s.live = &live{rows: make([]ranking, items+1)}

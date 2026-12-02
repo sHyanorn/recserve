@@ -1,0 +1,9 @@
+# TestRealStreamLiveEqualsScan on the code of the commit that adds this file (rs-b, after both reviews' fixes), 2026-12-02 (date -u), WSL Ubuntu-24.04, nice -n 19, GOMAXPROCS 2, GOMEMLIMIT=1100MiB, memory watchdog 1,536 MiB; B1 9c399652a6d5, B1s8 9b370dcf0658
+# go test -p 1 -count=1 -v -run '^TestRealStreamLiveEqualsScan$' ./internal/recommend/
+2026-12-02T04:47:57Z
+    realstream_test.go:401: 34510 events, 190935 rows compared; live paths: rows 190935 ranked, 0 counted; windows 34509 moved, 1 rebuilt
+--- PASS: TestRealStreamLiveEqualsScan (41.34s)
+PASS
+ok  	github.com/sHyanorn/recserve/internal/recommend	41.366s
+peak_rss_mib=1214
+2026-12-02T04:48:40Z

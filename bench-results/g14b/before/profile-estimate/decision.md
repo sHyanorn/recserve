@@ -7,7 +7,7 @@ Commit a6ae4a8 (`git archive`), 2026-12-02 from 03:25:31Z to 03:26:23Z (date -u)
 | F0, ms per iteration | 2.101 | 1.882 | 1.992 |
 | S3, ms per iteration | 3.222 | 3.725 | 3.473 |
 
-Ceiling of B's gain: 3.473 − 1.992 = 1.481 ms per iteration; half of it 0.741 ms.
+Ceiling of B's gain: 3.473 − 1.992 = 1.482 ms per iteration, from the unrounded means (3.47333 − 1.99174); half of it 0.741 ms.
 
 Cumulative samples over the two S3 profiles together (`s3-cum.txt`; 29.94 s of samples, 6,902 iterations):
 

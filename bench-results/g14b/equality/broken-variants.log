@@ -1,0 +1,16 @@
+# TestRealStreamLiveEqualsScan with two broken variants, each made by sed in a copy of internal/fresh/live.go, on the code of ea76ae6 before the reviews' fixes (its reference was fresh.Events over the raw rows), 2026-12-02 (date -u), WSL Ubuntu-24.04, nice -n 19, GOMAXPROCS 2, memory watchdog 1,536 MiB
+# ties: 'if r.appendTies {' made 'if true {' (blocks in arrival order); tail: 'if len(later) == 0 || l.noTail {' made 'if true {' (rows keep the pairs at ts or later)
+== ties: 2 lines changed
+--- FAIL: TestRealStreamLiveEqualsScan (119.50s)
+    realstream_test.go:357: event 0: popular list [21816 25353 22119 24800 21818 21257 22697 15575 23218 21987 25016 22422 20530 25419 21564 22123 21877 22725 21844 22097 16979 25003 19509 25425 20566 24285 20908 19328 2
+FAIL
+FAIL	github.com/sHyanorn/recserve/internal/recommend	119.526s
+FAIL
+peak_rss_mib=1098
+== tail: 1 lines changed
+--- FAIL: TestRealStreamLiveEqualsScan (120.41s)
+    realstream_test.go:361: event 1297: item 21493's row [5734 10613 20390 20689 21077 21095 21246 21926 22103 22280 22418 22615 23793 24200 24209 24365 25111 25252 25468 19903 20112 20691 20828 21165 21247 21261 21411 2
+FAIL
+FAIL	github.com/sHyanorn/recserve/internal/recommend	120.436s
+FAIL
+peak_rss_mib=1360

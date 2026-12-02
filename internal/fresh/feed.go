@@ -127,10 +127,11 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
 	defer f.mu.Unlock()
 	h := f.states[key]
 	if h == nil {
-		h = &held{state: NewLive(items), lookup: lookup}
+		newState := NewLive
 		if f.scan {
-			h.state = New(items)
+			newState = New
 		}
+		h = &held{state: newState(items), lookup: lookup}
 		var all []Event
 		for _, u := range f.users {
 			for i := range u.evs {

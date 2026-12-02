@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/sHyanorn/recserve/internal/dataset"
@@ -193,5 +194,40 @@ func TestLiveWindow(t *testing.T) {
 	read(13, 10)
 	if _, _, moved, rebuilt := s.Paths(); moved == 0 || rebuilt == 0 {
 		t.Errorf("windows moved %d and rebuilt %d, want both above 0", moved, rebuilt)
+	}
+}
+
+// Reads from several goroutines while events are added leave a live
+// state whose reads equal New's; under -race this also checks the locks.
+func TestLiveConcurrentReads(t *testing.T) {
+	s, want := NewLive(testItems), New(testItems)
+	r := rand.New(rand.NewPCG(2, 0))
+	var evs []Event
+	for i := range 400 {
+		e := Event{Item: int32(1 + r.IntN(testItems)), TS: int64(r.IntN(100))}
+		if i%3 == 0 {
+			e.Prev = []int32{int32(1 + r.IntN(testItems))}
+		}
+		evs = append(evs, e)
+	}
+	want.Add(evs...)
+	var wg sync.WaitGroup
+	for g := range 4 {
+		wg.Go(func() {
+			for i := range 200 {
+				ts := int64((i*7 + g*13) % 110)
+				s.Popular(ts, 10, 5)
+				s.Row(int32(1+i%testItems), ts, 5)
+			}
+		})
+	}
+	for i := 0; i < len(evs); i += 20 {
+		s.Add(evs[i : i+20]...)
+	}
+	wg.Wait()
+	for ts := int64(0); ts <= 110; ts += 5 {
+		if err := compareAll(s, want, ts, 10); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
