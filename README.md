@@ -17,6 +17,7 @@ The load and fault rows of M6 to M8, except the one in kind, were measured on 4-
 | recall@10 with state kept from the event stream for retrieval and ranking, against the bundle frozen: Musical_Instruments, its one test read, registered before it (M8) | 0.0317 against 0.0200, +0.0117, 95% interval over users +0.0096 to +0.0137, confirming the registered hypothesis; bundles rebuilt every 7 or 30 days 0.0242 and 0.0231 |
 | The same on Video_Games, exploratory (M8) | 0.0375 against 0.0197, +0.0178, 95% interval over users +0.0152 to +0.0202; a bundle rebuilt every 7 days about the same, 0.0381 |
 | Headline on the recommendations, Video_Games test events requested then written in time order, cache off (M8) | 150 recommend requests/s with the stream state, 300 without; with it, at 100, 200, 400 and 800 recommend requests/s, the gateway's median CPU per recommendation 1.79 to 1.91 times as high and median resident memory before load 215 to 246 MB higher |
+| The stream state kept ranked as events arrive (G14 B), in process on one laptop core | a request then its event 1.779 ms, against 2.780 ms with the state that counts and sorts at each read and 1.800 ms on B1, which keeps no state (no difference shown from live); the gateway under load not yet measured |
 
 ### Scale
 
@@ -47,6 +48,7 @@ bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 - The ranker's effect on users is for an A/B experiment to show. Offline, before MMR, its recall@10 is 0.091 against 0.026 for retrieval order on 680 held-out users (D027).
 - M7's quality figures come from bundles trained once and not updated over the test period, July 2022 to September 2023. The target item of 60% of the Video_Games test events, and of 33% of Musical_Instruments', has no train event; on those events every row of M8's first Video_Games test read has recall@10 0.0000 ([its file](bench-results/m8/Video_Games/read-1.md)).
 - M8's quality figures come from the pipeline in process. Its serving figures, three runs per rate on one boot, are not compared with M6's or M7's; at 100 recommend requests/s the replicas' CPU per call was higher with the state in every run, on both shards, a measurement anomaly of unknown cause.
+- G14 B's ranked stream state is measured in process only; its correctness gates and every run in compose have not run, so the gateway has not served it under load.
 - A gateway whose first bundle names a stream window keeps every event in its process. Its state misses the events produced before it started that its preload files do not hold, and, without Kafka, the events other gateways receive (D062).
 - M8's confirmatory result is one test read of one category. Video_Games' test split had been used in M7 and for 18 exploratory configurations, so its figures are exploratory (D061).
 - User histories keep every event, with no cap and no expiry. When they fill Valkey's memory, `/v1/events` answers 503 (D023, D033).

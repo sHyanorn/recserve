@@ -14,11 +14,37 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | recall@10 on 43,249 Video_Games test events, each degradation forced | 0.0181 healthy, 0.0098 without co-occurrence, 0.0050 without the ranker; without the encoder, with a shard missing or with HNSW at ef 400, within 0.0004 of healthy | [M7](#m7-2026-11-12) |
 | recall@10 with state kept from the event stream against the bundle frozen, Musical_Instruments, its one registered test read | 0.0317 against 0.0200, +0.0117, 95% interval over users +0.0096 to +0.0137, confirming the registered hypothesis; Video_Games, exploratory, 0.0375 against 0.0197 | [M8](#m8-2026-11-14-and-15) |
 | Headline on the recommendations, test events requested then written in time order, cache off | 150 recommend requests/s with the stream state, 300 without; gateway CPU per recommendation 1.79 to 1.91 times as high with it; not compared with M6's or M7's | [M8, stream state](#m8-stream-state-in-serving-2026-11-15) |
+| The stream state kept ranked as events arrive (G14 B, D070) against the state that counts and sorts at each read, in process on one laptop core | a request then its event 1.779 ms against 2.780 ms, and 1.800 ms on B1, which keeps no state (no difference shown from live); the built state's heap 211.85 MB against 127.85 MB; the gateway under load not yet measured | [G14 B](#g14-b-the-stream-state-at-production-cost-2026-12-02) |
 | `vec.Dot` in AVX2, `vec.Dot32` in AVX | replicas' CPU per request 37% lower and p99 15 to 26% lower at 200/s; `Dot32` 2.7 to 3.3 times faster, p99 in the service lower only at 400/s, by 0.01 ms, not attributed | [M6](#m6-2026-11-11) |
 | HNSW on glove-100, one thread | p99 1.0 to 1.3 times faiss's at the same ef; recall@100 reaches 0.95 only at p99 7.66 ms, above M2's 5 ms | [M6](#m6-2026-11-11) |
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### G14 B, the stream state at production cost (2026-12-02)
+
+Option B keeps the gateway's stream state ranked as events arrive (D070), where before each co-occurrence row read counted and sorted the item's pairs, and each popular list read counted and sorted the window's events unless it covered the same events as the last read with no event added since. Its reads equal the old state's item by item: on the real data, the reads at the times of Video_Games' 34,510 valid events, taken one at a time, were all equal, 190,935 rows (`bench-results/g14b/equality/`). The gateway keeps the old state with `-stream-scan` (scan) and B's by default (live). Measured by [the protocol](BENCHMARK_PROTOCOL.md#stream-state-at-production-cost-g14-b-d069), written before its runs, in process on one core of the owner's laptop (Intel Core Ultra 7 256V, WSL2), so not comparable with M8's cloud VM.
+
+**The decision to go on** (profile runs on a6ae4a8 while the machine was not quiet, as the protocol's first amendment allows; estimates, `bench-results/g14b/before/profile-estimate/decision.md`). The state added about 1.482 ms to each iteration of the stream scenario (a request, then its event); half of that is 0.741 ms. `fresh.(*State).Popular` and `fresh.(*State).Row` took an estimated 1.194 ms of it, so B went on. The protocol's rule took their share of the samples under `recommend.(*Pipeline).Recommend`, which cannot be computed: the pipeline runs its sources in goroutines of their own, so the two functions are not under `Recommend` in a profile, and their samples exceeded `Recommend`'s (8.24 s against 4.46 s). An amendment written after the runs, which the PM accepted, divides their samples by the iterations instead. Taken as their share of all the S3 profiles' samples, 27.5%, times S3's mean, the part is 0.956 ms, also above 0.741 ms.
+
+**Before B's code, ten counts** (a6ae4a8, in a quiet slot, `bench-results/g14b/before/`): an iteration of the stream scenario took 3.032 ms (2.951 to 3.171) with the state and 1.810 ms (1.744 to 1.950) without, a ceiling of 1.222 ms for B's gain; in the profile of one more invocation with the state, `Popular` and `Row` took 1.029 ms per iteration, 84% of it. These figures are reported apart and are not compared with the readings in process below.
+
+**In process** (a9a27ea, one boot, ten counts of each state, `bench-results/g14b/micro/`). Medians, with the lowest and highest of the ten counts; a difference is stated only where the two ranges do not overlap.
+
+| Benchmark | scan | live | Difference |
+|---|---|---|---|
+| Taking an event, ns | 1,680.5 (1,584 to 2,435) | 4,724.5 (4,544 to 5,384) | live higher |
+| Popular list read that misses the kept list, µs | 248.7 (237.9 to 444.3) | 0.965 (0.916 to 1.016) | live lower |
+| Co-occurrence rows of a request's seeds, µs | 789.6 (769.1 to 1,090.7) | 31.5 (30.1 to 34.2) | live lower |
+| Window count, ns | 85.8 (83.3 to 105.5) | 96.1 (86.9 to 113.5) | none shown |
+| Request through the pipeline, every tenth valid event, ms | 2.781 (2.750 to 2.826) | 1.826 (1.795 to 1.877) | live lower |
+| Stream scenario, a request then its event, ms per iteration | 2.780 (2.756 to 2.875) | 1.779 (1.751 to 1.810) | live lower |
+| Building B1s8's state from the train and valid splits, s | 1.344 (1.266 to 2.288) | 3.029 (2.853 to 5.334) | live higher |
+| Heap the built state adds, MB | 127.85 | 211.85 (211.79 to 211.88) | live higher |
+
+On B1, which keeps no state, a request through the pipeline takes 1.783 ms (1.745 to 1.941) and an iteration of the stream scenario 1.800 ms (1.787 to 1.841). Live's ranges overlap these, so no difference from B1 is shown; scan's lie above them. In the stream scenario every row live read came from its ranking, and 1 popular window in 3,451 was rebuilt rather than moved; in the pipeline, whose state also holds the events after each request's time, 0.195 of a request's 5.526 rows were counted as the old state counts them. Taking an event adds 373.45 B of heap per event live and 230.5 B scan; that figure includes the spare capacity of the slices grown while the events were taken, so it is not a steady cost per event, and the built state's heap is the one to compare for memory.
+
+**Not yet run:** the correctness gates in compose, for live and for scan, and every run in compose: each group's headline (off, scan, live), the gateway's CPU per recommendation, latency and memory at the grid's first four rates, and the profiles. They need Docker on this computer. Until they run, the gateway has not served this state under load, and these figures do not give its capacity.
 
 ### M7, seqrec-lab's bundle against the baseline (2026-11-28)
 
@@ -321,6 +347,7 @@ One cloud VM: Intel Xeon @ 2.10GHz, 4 vCPU, 15 GiB, kernel 6.18.44, Go 1.27.3. S
 - **Not resolved.** A higher p99 in the swap windows is not attributed to GC; the hedge delay's and `Dot32`'s effects on p99 are not resolved.
 - **Retrieval and quality.** glove fails M2's p99 criterion in recserve's index and in faiss, and two shards on 4 vCPUs do not lower p99. M7's figures come from bundles trained once and not updated over the test period; seqrec-lab's bundle was compared with the baseline in one exploratory read, on 680d27400738, whose item vectors and the files computed from them differ from b7ff0634dd7b's. M8's confirmatory result is one test read of one category; Video_Games' rows are exploratory.
 - **Stream state in serving.** One boot, not compared with M6 or M7; the replicas' CPU per call at 100 recommend requests/s was higher with the state on both shards, for a cause not known.
+- **Stream state at production cost (G14 B).** In process only, on one laptop core; its correctness gates and every run in compose, by the same protocol, have not run.
 - **Not measured.** The sharded tier through annshard on glove; the cost of tracing (compose samples every request, a production deployment would sample about 1%, D051); `Dot32`'s Go code on CPUs without AVX2.
 
 ## Reproduce
