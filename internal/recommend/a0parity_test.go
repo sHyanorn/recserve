@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,6 +43,10 @@ func TestA0Parity(t *testing.T) {
 	dir := os.Getenv("RECSERVE_A0_PARITY")
 	if dir == "" {
 		t.Skip("RECSERVE_A0_PARITY not set")
+	}
+	// An earlier run's file must not stand for this one if it stops early.
+	if err := os.Remove(filepath.Join(dir, "mismatches.jsonl")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
 	}
 	data, category := os.Getenv("RECSERVE_DATA"), os.Getenv("RECSERVE_CATEGORY")
 	initORTIfSet(t)

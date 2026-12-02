@@ -396,12 +396,14 @@ def decide(results):
     dlf = [r["diffs"]["S3+L - S3+F"] for r in results]
     layer, frozen = passes(dl), passes(df)
     frozen_wins = frozen and all(x["mean"] < 0 for x in dlf) and any(x["hi"] < 0 for x in dlf)
-    if layer and not frozen_wins:
-        outcome = "stage 2 registers S3+L as its primary condition, S3+F as a secondary row"
-    elif frozen_wins or frozen:
+    if frozen_wins or (frozen and not layer):  # the table's rows 1 and 4
         outcome = "stage 2 registers S3+F in the layer's place"
+    elif layer and frozen:
+        outcome = "stage 2 registers S3+L as its primary condition, S3+F as a secondary row"
+    elif layer:
+        outcome = "stage 2 registers S3+L as its primary condition"
     else:
-        outcome = "option A stops; the work moves to option B"
+        outcome = "option A stops and the work moves to option B"
     return {"layer_passes": layer, "frozen_passes": frozen, "frozen_wins": frozen_wins, "outcome": outcome}
 
 
@@ -424,13 +426,13 @@ def isolation(world, chosen, rankers, responses, args):
     data, bundle, codes, _ = args
     noe = World(data, bundle, codes, world.category, drop_e=True)
     noe._gram, noe._u = world.gram(), world._u
-    checks = {}
+    checks, retrained = {}, {}
     for row in ROWS:
-        r, _ = train_ranker(noe, row, layer_for(noe, row, chosen))
-        checks[f"ranker {row.name}"] = r.model == rankers[row.name].model
+        retrained[row.name], _ = train_ranker(noe, row, layer_for(noe, row, chosen))
+        checks[f"ranker {row.name}"] = retrained[row.name].model == rankers[row.name].model
     fig = [als_grid.metrics(ranks_vector_only(w, w.p, w.layer(chosen["kind"], chosen["ridge"], chosen["scale"]))) for w in (world, noe)]
     checks["chosen P figure"] = fig[0] == fig[1]
-    checks["parity responses"] = parity_responses(noe, rankers) == responses
+    checks["parity responses"] = parity_responses(noe, retrained) == responses
     return {"passed": all(checks.values()), "checks": checks}
 
 
@@ -531,6 +533,8 @@ def main():
         rankers[row.name], stats[row.name] = train_ranker(world, row, layers[row.name])
     if a.step == "parity":
         os.makedirs(out, exist_ok=True)
+        if os.path.exists(f"{out}/mismatches.jsonl"):  # an earlier Go check's result must not pass these requests
+            os.remove(f"{out}/mismatches.jsonl")
         responses = parity_responses(world, rankers)
         with open(f"{out}/requests.jsonl", "w") as f:
             for r in responses:

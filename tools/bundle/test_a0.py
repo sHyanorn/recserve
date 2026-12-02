@@ -61,22 +61,28 @@ def result(layer, frozen, layer_frozen):
     return {"diffs": {"S3+L - S3": layer, "S3+F - S3": frozen, "S3+L - S3+F": layer_frozen}}
 
 
+F = "stage 2 registers S3+F in the layer's place"  # D065 point 7's outcomes, as its table words them
+LF = "stage 2 registers S3+L as its primary condition, S3+F as a secondary row"
+L = "stage 2 registers S3+L as its primary condition"
+B = "option A stops and the work moves to option B"
+
+
 @pytest.mark.parametrize("vg,mi,want", [
     (result(d(.004, .001, .007), d(.001, -.002, .004), d(.003, 0, .006)),
-     result(d(.001, -.002, .004), d(.0, -.003, .003), d(.001, -.002, .004)), "S3+L as its primary"),
+     result(d(.001, -.002, .004), d(.0, -.003, .003), d(.001, -.002, .004)), L),  # Δ_L passes, Δ_F fails
     (result(d(.004, .001, .007), d(.006, .003, .009), d(-.002, -.004, -.0001)),
-     result(d(.001, -.002, .004), d(.002, -.001, .005), d(-.001, -.004, .002)), "S3+F in the layer's place"),
+     result(d(.001, -.002, .004), d(.002, -.001, .005), d(-.001, -.004, .002)), F),  # Δ_L passes, frozen features win
     (result(d(-.001, -.004, .002), d(.004, .001, .007), d(-.005, -.008, -.002)),
-     result(d(.001, -.002, .004), d(.001, -.002, .004), d(0, -.003, .003)), "S3+F in the layer's place"),
+     result(d(.001, -.002, .004), d(.001, -.002, .004), d(0, -.003, .003)), F),  # Δ_L fails, Δ_F passes
     (result(d(.004, .001, .007), d(.004, .001, .007), d(0, -.003, .003)),
-     result(d(.001, -.002, .004), d(.001, -.002, .004), d(0, -.003, .003)), "S3+L as its primary"),
+     result(d(.001, -.002, .004), d(.001, -.002, .004), d(0, -.003, .003)), LF),  # both pass, no win
     (result(d(.004, .002, .006), d(-.001, -.004, .002), d(.005, .002, .008)),
-     result(d(-.0001, -.003, .003), d(.001, -.002, .004), d(-.001, -.004, .002)), "option B"),
+     result(d(-.0001, -.003, .003), d(.001, -.002, .004), d(-.001, -.004, .002)), B),
     (result(d(.004, 0, .008), d(.004, 0, .008), d(0, -.003, .003)),
-     result(d(.004, 0, .008), d(.004, 0, .008), d(0, -.003, .003)), "option B"),  # a bound at 0 does not pass
+     result(d(.004, 0, .008), d(.004, 0, .008), d(0, -.003, .003)), B),  # a bound at 0 does not pass
 ])
 def test_rule(vg, mi, want):
-    assert want in a0.decide([vg, mi])["outcome"]
+    assert a0.decide([vg, mi])["outcome"] == want
 
 
 def test_e_is_read_once(tmp_path):
