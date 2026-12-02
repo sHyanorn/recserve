@@ -22,6 +22,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/cache"
 	"github.com/sHyanorn/recserve/internal/events"
 	"github.com/sHyanorn/recserve/internal/experiment"
+	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/infratest"
 	"github.com/sHyanorn/recserve/internal/onnx"
@@ -196,6 +197,40 @@ func TestBadRequests(t *testing.T) {
 	}
 }
 
+// A request time below 1, the earliest event time, is refused with 400
+// (D071). Accepted, the smallest int64 made the popular read's ts - w wrap
+// to a time after every event, and events[lo:hi] with lo > hi panicked in
+// the popular stage's goroutine, ending the process, with either state. A
+// time past 2^53 is still taken (D033 point 3).
+func TestRecommendTSBounds(t *testing.T) {
+	for name, newState := range map[string]func(int) *fresh.State{"scan": fresh.New, "live": fresh.NewLive} {
+		t.Run(name, func(t *testing.T) {
+			m, err := vec.NewMatrix(2, []float32{0, 0, 1, 0, 0.9, 0.1, 0, 1, -1, 0})
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50},
+				[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
+			st := newState(4)
+			st.Add(fresh.Event{Item: 1, TS: 1}, fresh.Event{Item: 2, TS: 5})
+			store := history.NewMemory()
+			p := pipeline(t, b, store)
+			p.Fresh, p.FreshWindow = st, 14*24*3600*1000
+			log := slog.New(slog.NewTextHandler(io.Discard, nil))
+			srv := httptest.NewServer(New(recommend.NewLive(p, log), store, log).Handler())
+			defer srv.Close()
+			for _, tc := range []struct {
+				ts   int64
+				want int
+			}{{math.MinInt64, http.StatusBadRequest}, {0, http.StatusBadRequest}, {1, http.StatusOK}, {math.MaxInt64, http.StatusOK}} {
+				if code, out := post(t, srv.URL+"/v1/recommend", fmt.Sprintf(`{"user_id":"u","k":2,"ts":%d}`, tc.ts)); code != tc.want {
+					t.Errorf("ts %d: status %d, want %d (%v)", tc.ts, code, tc.want, out)
+				}
+			}
+		})
+	}
+}
+
 func TestOversizedBody(t *testing.T) {
 	_, ts := testServer(t)
 	if code, _ := post(t, ts.URL+"/v1/recommend", `{"user_id":"`+strings.Repeat("x", MaxBody)+`","k":1}`); code != http.StatusRequestEntityTooLarge {
@@ -236,7 +271,7 @@ func FuzzParseRecommend(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if req.User == "" || req.K < 1 || req.K > recommend.MaxK || len(req.Recent) > recommend.MaxRecent {
+		if req.User == "" || req.K < 1 || req.K > recommend.MaxK || len(req.Recent) > recommend.MaxRecent || req.TS < 1 {
 			t.Fatalf("accepted invalid request %+v", req)
 		}
 	})
