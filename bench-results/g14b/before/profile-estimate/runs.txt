@@ -1,0 +1,8 @@
+1-F0: BenchmarkRealStreamScenario/F0         	    3451	   2101081 ns/op
+1-F0: peak_rss_mib=670
+2-S3: BenchmarkRealStreamScenario/S3         	    3451	   3222043 ns/op
+2-S3: peak_rss_mib=1122
+3-S3: BenchmarkRealStreamScenario/S3         	    3451	   3724618 ns/op
+3-S3: peak_rss_mib=1149
+4-F0: BenchmarkRealStreamScenario/F0         	    3451	   1882404 ns/op
+4-F0: peak_rss_mib=673

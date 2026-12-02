@@ -1,0 +1,39 @@
+File: recommend.test
+Build ID: 8f655d13d64bcdb33a8e83885790713d9e614ad5
+Type: cpu
+Time: 2026-12-02 14:25:41 AEDT
+Duration: 30.33s, Total samples = 29.94s (98.71%)
+Showing nodes accounting for 23.71s, 79.19% of 29.94s total
+Dropped 309 nodes (cum <= 0.15s)
+Showing top 30 nodes out of 163
+      flat  flat%   sum%        cum   cum%
+     8.59s 28.69% 28.69%      8.59s 28.69%  github.com/sHyanorn/recserve/internal/vec.dotAVX2
+     1.33s  4.44% 33.13%      4.61s 15.40%  runtime.mapaccess2_fast32
+     1.30s  4.34% 37.47%      1.30s  4.34%  internal/runtime/maps.(*groupReference).key (inline)
+     1.08s  3.61% 41.08%      1.08s  3.61%  internal/runtime/maps.ctrlGroup.matchH2 (inline)
+     1.04s  3.47% 44.56%      1.06s  3.54%  github.com/sHyanorn/recserve/internal/fresh.(*State).First
+     0.92s  3.07% 47.63%      0.92s  3.07%  runtime.memmove
+     0.87s  2.91% 50.53%      0.87s  2.91%  runtime.cgocall
+     0.77s  2.57% 53.11%      1.47s  4.91%  runtime.scanObject
+     0.75s  2.51% 55.61%      0.75s  2.51%  internal/runtime/maps.memHash32AES
+     0.67s  2.24% 57.85%      0.68s  2.27%  slices.swapRangeCmpFunc[go.shape.struct { Item int32; TS int64; Prev []int32 }] (inline)
+     0.60s  2.00% 59.85%      0.89s  2.97%  runtime.tryDeferToSpanScan
+     0.54s  1.80% 61.66%      0.54s  1.80%  github.com/sHyanorn/recserve/internal/vec.Better (inline)
+     0.52s  1.74% 63.39%      1.11s  3.71%  container/heap.down
+     0.52s  1.74% 65.13%      5.53s 18.47%  github.com/sHyanorn/recserve/internal/fresh.top.func1
+     0.42s  1.40% 66.53%      4.98s 16.63%  runtime.mapaccess1_fast32
+     0.41s  1.37% 67.90%      0.47s  1.57%  slices.BinarySearchFunc[go.shape.[]go.shape.struct { github.com/sHyanorn/recserve/internal/fresh.ts int64; github.com/sHyanorn/recserve/internal/fresh.item int32 },go.shape.struct { github.com/sHyanorn/recserve/internal/fresh.ts int64; github.com/sHyanorn/recserve/internal/fresh.item int32 },go.shape.int64]
+     0.38s  1.27% 69.17%      0.38s  1.27%  runtime.memclrNoHeapPointers
+     0.31s  1.04% 70.21%      0.31s  1.04%  internal/runtime/maps.(*groupsReference).group (inline)
+     0.29s  0.97% 71.18%         2s  6.68%  runtime.mapassign_fast32
+     0.27s   0.9% 72.08%      0.96s  3.21%  slices.symMergeCmpFunc[go.shape.struct { Item int32; TS int64; Prev []int32 }]
+     0.26s  0.87% 72.95%      0.26s  0.87%  internal/runtime/maps.h1 (inline)
+     0.26s  0.87% 73.81%      0.26s  0.87%  runtime.spanClass.sizeclass (inline)
+     0.23s  0.77% 74.58%      0.26s  0.87%  slices.BinarySearchFunc[go.shape.[]go.shape.int64,go.shape.int64,go.shape.int64]
+     0.22s  0.73% 75.32%      0.22s  0.73%  crypto/internal/fips140/sha256.blockSHANI
+     0.22s  0.73% 76.05%      8.81s 29.43%  github.com/sHyanorn/recserve/internal/vec.Dot
+     0.21s   0.7% 76.75%      0.21s   0.7%  cmp.Compare[go.shape.int] (inline)
+     0.21s   0.7% 77.45%      1.31s  4.38%  github.com/sHyanorn/recserve/internal/fresh.(*State).Add
+     0.19s  0.63% 78.09%      4.08s 13.63%  slices.partitionCmpFunc[go.shape.int32]
+     0.17s  0.57% 78.66%      0.17s  0.57%  cmp.Or[go.shape.int] (inline)
+     0.16s  0.53% 79.19%      1.41s  4.71%  github.com/sHyanorn/recserve/internal/vec.(*Top).Push

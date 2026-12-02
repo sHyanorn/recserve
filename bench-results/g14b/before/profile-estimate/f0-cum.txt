@@ -1,0 +1,39 @@
+File: recommend.test
+Build ID: 8f655d13d64bcdb33a8e83885790713d9e614ad5
+Type: cpu
+Time: 2026-12-02 14:25:31 AEDT
+Duration: 16.85s, Total samples = 16.48s (97.83%)
+Showing nodes accounting for 10.78s, 65.41% of 16.48s total
+Dropped 256 nodes (cum <= 0.08s)
+Showing top 30 nodes out of 131
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%        10s 60.68%  sync.(*WaitGroup).Go.func1
+         0     0%     0%      9.85s 59.77%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).searchShards.func1
+     0.01s 0.061% 0.061%      9.85s 59.77%  github.com/sHyanorn/recserve/internal/shard.(*Set).Search
+     0.15s  0.91%  0.97%      9.84s 59.71%  github.com/sHyanorn/recserve/internal/shard.(*Part).Search
+     0.30s  1.82%  2.79%      8.56s 51.94%  github.com/sHyanorn/recserve/internal/vec.Dot
+     8.26s 50.12% 52.91%      8.26s 50.12%  github.com/sHyanorn/recserve/internal/vec.dotAVX2
+         0     0% 52.91%      5.74s 34.83%  testing.(*B).run1.func1
+         0     0% 52.91%      5.74s 34.83%  testing.(*B).runN
+         0     0% 52.91%      3.20s 19.42%  github.com/sHyanorn/recserve/internal/recommend.BenchmarkRealStreamScenario.func1
+         0     0% 52.91%      3.17s 19.24%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).Recommend
+     0.01s 0.061% 52.97%      3.12s 18.93%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).compute
+         0     0% 52.97%      2.54s 15.41%  github.com/sHyanorn/recserve/internal/recommend.BenchmarkRealStreamScenario
+         0     0% 52.97%      2.54s 15.41%  github.com/sHyanorn/recserve/internal/recommend.loadStreamBench
+     0.04s  0.24% 53.22%      1.86s 11.29%  github.com/sHyanorn/recserve/internal/recommend.loadRealData
+     0.19s  1.15% 54.37%      1.40s  8.50%  github.com/sHyanorn/recserve/internal/vec.(*Top).Push
+         0     0% 54.37%      1.37s  8.31%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).rank
+     0.54s  3.28% 57.65%      1.11s  6.74%  container/heap.down
+     0.01s 0.061% 57.71%      1.06s  6.43%  runtime.systemstack
+     0.03s  0.18% 57.89%      0.98s  5.95%  container/heap.Fix
+     0.76s  4.61% 62.50%      0.76s  4.61%  runtime.cgocall
+     0.03s  0.18% 62.68%      0.74s  4.49%  github.com/sHyanorn/recserve/internal/dataset.Read
+     0.01s 0.061% 62.74%      0.70s  4.25%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).retrievalScores
+         0     0% 62.74%      0.70s  4.25%  runtime.gcBgMarkWorker
+         0     0% 62.74%      0.70s  4.25%  runtime.gcBgMarkWorker.func2
+         0     0% 62.74%      0.70s  4.25%  runtime.gcDrain
+     0.32s  1.94% 64.68%      0.69s  4.19%  runtime.scanObject
+         0     0% 64.68%      0.66s  4.00%  github.com/sHyanorn/recserve/internal/bundle.(*Bundle).load
+         0     0% 64.68%      0.66s  4.00%  github.com/sHyanorn/recserve/internal/bundle.Load
+         0     0% 64.68%      0.64s  3.88%  github.com/sHyanorn/recserve/internal/onnx.run
+     0.12s  0.73% 65.41%      0.64s  3.88%  github.com/sHyanorn/recserve/internal/recommend.mmr
