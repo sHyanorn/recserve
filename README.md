@@ -2,7 +2,27 @@
 
 [![CI](https://github.com/sHyanorn/recserve/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sHyanorn/recserve/actions/workflows/ci.yml?query=branch%3Amain)
 
-A recommendation serving system in Go: retrieval, features, ranking and rerank behind one HTTP API, with a sharded vector tier, caching, degradation, rate limiting, A/B assignment, metrics and tracing. Its headline, the highest rate with p99 ≤ 50 ms and at most 1% of the responses degraded, is 550 requests/s on a 4-vCPU cloud VM, replaying requests with the cache off; p99 there is 4.6 to 5.1 ms. Every service shares that VM's CPUs, so the figures show behavior under load and do not predict the capacity of a multi-machine deployment. In an offline evaluation registered before the Musical_Instruments test split was read, state kept from the event stream for retrieval and ranking raised that category's recall@10 from 0.0200 to 0.0317, each on a bundle trained once. A gateway whose first bundle names a window keeps that state, from the events topic with `-kafka-brokers`. On a workload requesting then writing the Video_Games test events in time order, the highest rate meeting that condition on the recommendations is 150 recommend requests/s with the state and 300 without.
+A recommendation serving system in Go: one HTTP API runs each request through retrieval, features, ranking and rerank, with a sharded vector tier, caching, degradation and A/B assignment.
+
+- **Small scale, one machine.** The catalog has 25.6k items, and the load and fault runs on cloud VMs put every service on one 4-vCPU machine. Sharding only demonstrates the mechanism, and the throughput does not predict the capacity of a multi-machine deployment.
+- **550 requests/s with p99 ≤ 50 ms** and at most 1% of responses degraded, replaying requests with the cache off; p99 there is 4.6 to 5.1 ms, and at 600 one run is 1.69% degraded.
+- **Faults judged by criteria committed before the runs:** a killed or paused replica, hanging searches and 50 ms added on a shard pass at 275 requests/s with the cache off, in M7's second set of runs; Valkey down fails, one run recovering in 7 s with 5 allowed.
+- **State kept from the event stream raises recall@10 from 0.0200 to 0.0317** on Musical_Instruments, in an offline test registered before the test split was read. With each Video_Games test request followed by its event, in time order, the highest rate meeting the same condition on the recommendations is 150 recommend requests/s with the state, 300 without.
+
+```mermaid
+flowchart LR
+    client(["client"])
+    gw["gateway<br>retrieval, features, ranking, rerank"]
+    ann["annshard replicas<br>vector shards over gRPC"]
+    valkey[("Valkey<br>user histories, result cache")]
+    kafka[["Kafka events"]]
+    ingest["ingest consumer"]
+    client -- "HTTP" --> gw
+    gw -- "search, failover, hedge" --> ann
+    gw --> valkey
+    kafka --> ingest --> valkey
+    kafka -. "stream state" .-> gw
+```
 
 ## Results
 
