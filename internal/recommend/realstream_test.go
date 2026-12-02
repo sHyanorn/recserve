@@ -213,6 +213,52 @@ func BenchmarkRealStreamPipeline(b *testing.B) {
 	}
 }
 
+// BenchmarkRealStreamScenario answers requests as the gateway does in the
+// stream scenario (docs/BENCHMARK_PROTOCOL.md, Stream state in serving):
+// iteration j answers the request of valid event j, at its time and with
+// k 20, through the pipeline in process with every stage budget off and
+// two in-process shards, and then takes event j, j in time order. F0 runs
+// on B1 and keeps no events, as a gateway whose bundle names no window
+// does; S3 runs on B1s8 with a feed that holds the train split and takes
+// each event after its request, so every popular read after the first
+// follows a write. A degraded response fails it. Its -benchtime must not exceed the valid
+// split's 34,510 events.
+func BenchmarkRealStreamScenario(b *testing.B) {
+	sb := loadStreamBench(b)
+	for _, c := range []struct {
+		name  string
+		b     *bundle.Bundle
+		state bool
+	}{{"F0", sb.rd.bundle, false}, {"S3", sb.s8, true}} {
+		b.Run(c.name, func(b *testing.B) {
+			s, err := shard.Build(c.b.Vectors, shard.DefaultConfig)
+			if err != nil {
+				b.Fatal(err)
+			}
+			p := New(c.b, sb.rd.store, s)
+			var feed *fresh.Feed
+			if c.state {
+				feed, p.Fresh = sb.feed(b, sb.train)
+			}
+			j := 0
+			for b.Loop() {
+				if j == len(sb.valid) {
+					b.Fatalf("more iterations than the %d valid events", len(sb.valid))
+				}
+				e := sb.valid[j]
+				resp, err := p.Recommend(context.Background(), Request{User: e.User, K: 20, TS: e.TS})
+				if err != nil || len(resp.Degraded) > 0 {
+					b.Fatalf("request %d: degraded %v, %v", j, resp.Degraded, err)
+				}
+				if feed != nil {
+					feed.Add(e)
+				}
+				j++
+			}
+		})
+	}
+}
+
 // gateway is a running gateway, its admin API and its ingest consumer's
 // metrics, by address.
 type gateway struct{ api, admin, ingest string }
