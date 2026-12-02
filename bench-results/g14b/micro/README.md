@@ -19,9 +19,9 @@ docs/BENCHMARK_PROTOCOL.md, "Stream state at production cost (G14 B, D069)", In 
 
 F0, without a state: the pipeline 1.783 ms (1.745 to 1.941), the stream scenario 1.800 ms (1.787 to 1.841). Live's ranges overlap F0's in both, so no difference between them is shown; scan's lie above F0's.
 
-**Paths of the live reads** (per op, the same in every count unless a range is given). The stream scenario: 5.536 rows from a ranking and none counted, 0.9997 windows moved and 0.0002898 rebuilt (1 in 3,451). The pipeline: 5.331 rows ranked and 0.195 counted, the windows as in the scenario. Reads: rows 5.321 ranked (5.316 to 5.331) and 0.2133 counted (0.1982 to 0.2193); popular lists 1 window moved and 0.00002955 rebuilt. The scan state takes none of these paths, so its counts are 0.
+**Paths of the live reads** (per op, the same in every count unless a range is given). The stream scenario: 5.536 rows from a ranking and none counted, 0.9997 windows moved and 0.0002898 rebuilt (1 in 3,451). The pipeline, whose state also holds the events after each request's time: 5.331 rows ranked and 0.195 counted, the windows as in the scenario. Reads: rows 5.321 ranked (5.316 to 5.331) and 0.2133 counted (0.1982 to 0.2193); popular lists 1 window moved and 0.00002955 rebuilt. The scan state takes none of these paths, so its counts are 0.
 
 **Caveats.**
-- `heap-B/event` of taking an event (230.5 B scan, 373.45 B live) is the heap after GC over the events taken, and moves with the steps in which Go grows a slice; the built state's heap (`state-heap-B`, with `state-heap-B/event-kept` 165.8 B scan and 274.65 B live per event the feed keeps) is the figure to compare for memory.
+- `heap-B/event` of taking an event (230.5 B scan, 373.45 B live) is the heap after GC over the events taken; it includes the spare capacity of the slices grown while they were taken, so it is not a steady cost per event, and the built state's heap (`state-heap-B`, with `state-heap-B/event-kept` 165.8 B scan and 274.65 B live per event the feed keeps) is the figure to compare for memory.
 - In Reads, `seeds/op` averages over all 34,510 queries and `rows-*/op` over the reads a count ran, so ranked plus counted need not equal it.
 - One laptop core on one boot; not comparable with M8's cloud VM or with `../before/`.
