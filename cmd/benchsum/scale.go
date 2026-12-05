@@ -197,7 +197,8 @@ func summarizeScale(prefix, raw, group, version string) (scaleRun, error) {
 	if err != nil {
 		return scaleRun{}, err
 	}
-	names := map[string]bool{}
+	// The gateway and the four replicas must be read in every snapshot.
+	names := map[string]bool{"gateway": true, "annshard-0": true, "annshard-1": true, "annshard-2": true, "annshard-3": true}
 	for _, m := range []map[string]procReading{ready, p0, p1} {
 		for n := range m {
 			names[n] = true
@@ -206,14 +207,15 @@ func summarizeScale(prefix, raw, group, version string) (scaleRun, error) {
 	for _, n := range slices.Sorted(maps.Keys(names)) {
 		a, ok0 := p0[n]
 		b, ok1 := p1[n]
-		if !ok0 || !ok1 || a.PID != b.PID || a.Start != b.Start {
+		x, okR := ready[n]
+		if !ok0 || !ok1 || !okR || a.PID != b.PID || a.Start != b.Start || x.PID != a.PID || x.Start != a.Start {
 			problem("process %s missing or replaced over the window", n)
 			continue
 		}
 		if s.Answers > 0 {
 			s.CPU[n] = (b.CPU - a.CPU) / 1e6 / float64(s.Answers)
 		}
-		if x, ok := ready[n]; ok && x.RSS != nil {
+		if x.RSS != nil {
 			s.RSSReady[n] = *x.RSS
 		}
 		if b.RSS != nil {
@@ -393,6 +395,7 @@ func scaleTable(w *strings.Builder, grid, bol []scaleRun) {
 
 	fmt.Fprintf(w, "\n## Reading 2: headline\n\n")
 	heads := map[string]*float64{}
+	capped := map[string]bool{} // the headline is 4,000 or more
 	for _, g := range []string{"s1m", "s26k"} {
 		var runs []scaleRun
 		for _, r := range grid {
@@ -413,17 +416,22 @@ func scaleTable(w *strings.Builder, grid, bol []scaleRun) {
 		case h == 0:
 			fmt.Fprintf(w, "- %s: no headline\n", g)
 		case h >= 4000:
-			heads[g] = p(h)
+			heads[g], capped[g] = p(h), true
 			fmt.Fprintf(w, "- %s: 4000 requests/s or more\n", g)
 		default:
 			heads[g] = p(h)
 			fmt.Fprintf(w, "- %s: %g requests/s\n", g, h)
 		}
 	}
-	if heads["s1m"] != nil && heads["s26k"] != nil {
-		fmt.Fprintf(w, "- s1m minus s26k: %g requests/s\n", *heads["s1m"]-*heads["s26k"])
-	} else {
+	switch a, b := heads["s1m"], heads["s26k"]; {
+	case a == nil || b == nil || capped["s1m"] && capped["s26k"]:
 		fmt.Fprintf(w, "- s1m minus s26k: missing\n")
+	case capped["s1m"]:
+		fmt.Fprintf(w, "- s1m minus s26k: at least %g requests/s\n", *a-*b)
+	case capped["s26k"]:
+		fmt.Fprintf(w, "- s1m minus s26k: at most %g requests/s\n", *a-*b)
+	default:
+		fmt.Fprintf(w, "- s1m minus s26k: %g requests/s\n", *a-*b)
 	}
 
 	// Reading 3 takes 1,000 requests/s from the bol.com check only, though

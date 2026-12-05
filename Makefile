@@ -54,7 +54,7 @@ synth: ## The scale stage's synthetic catalogues (D072) into DATA/synth from SEE
 		v2=$$(uv run --locked python synth.py $(abspath $(DATA))/synth/s1m --items 1000000 --seed $(SEED) --vector-seed 2 --ranker-from $(abspath $(DATA))/synth/s26k/bundle/$$v) && \
 		uv run --locked python verify.py $(abspath $(DATA))/synth/s1m/bundle/$$v2 && echo "s1m-v2 $$v2"
 
-bench-scale: ## The scale stage (docs/BENCHMARK_PROTOCOL.md, Scale (G19 R1, D073)): STEP fit, ref, gate, recall, grid, bol or swap, or dry with DRY_OUT; DATA with make synth's catalogues and Video_Games' bundle; RECSERVE_ORT_LIB
+bench-scale: ## The scale stage (docs/BENCHMARK_PROTOCOL.md, Scale (G19 R1, D073)): STEP fit, ref, gate, gatebreak, recall, grid, bol or swap, or dry with DRY_OUT; DATA with make synth's catalogues and Video_Games' bundle; RECSERVE_ORT_LIB
 	$(GO) build -o bin/ ./cmd/...
 	$(GO) test -c -o bin/recommend.test ./internal/recommend/
 	DATA=$(abspath $(DATA)) DRY_OUT=$(if $(DRY_OUT),$(abspath $(DRY_OUT))) scripts/bench-scale.sh $(STEP)

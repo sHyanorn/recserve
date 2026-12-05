@@ -126,7 +126,7 @@ def test_verify_catches_a_golden_history_reordered(tmp_path):
     moved = s.parent / m["model_version"]
     s.rename(moved)
     (moved / "manifest.json").write_text(json.dumps(m))
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="features differ"):
         verify.main(str(moved))
 
 

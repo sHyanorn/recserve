@@ -2,10 +2,10 @@
 # The scale stage, docs/BENCHMARK_PROTOCOL.md, Scale (G19 R1, D073): the gateway
 # and 2 shards x 2 annshard replicas as processes on this machine.
 #   scripts/bench-scale.sh STEP
-# STEP is fit, ref, gate, recall, grid, bol or swap, in that order after
-# fit; dry runs one short run of s26k at 100 requests/s into DRY_OUT, on two
-# CPUs at nice 19, and is not a result. make bench-scale builds the
-# binaries and the test binary first.
+# STEP is fit, ref, gate, gatebreak, recall, grid, bol or swap, in that
+# order after fit; dry runs one short run of s26k at 100 requests/s into
+# DRY_OUT, on two CPUs at nice 19, and is not a result. make bench-scale
+# builds the binaries and the test binary first.
 #
 # DATA holds synth/s26k and synth/s1m (make synth) and Video_Games' splits
 # and its bundle (make data, make bundle RANKER=1 BASELINE=1); the versions
@@ -28,6 +28,7 @@ B8=${BOOT:0:8}
 LOADGEN_CPU=0 NOISE_CPU=1 SERVICE_CPUS=1-7 NICE=() WARMUP=10 DURATION=60
 case $STEP in
 fit | ref | gate | recall | grid | bol | swap) OUT=$R1/$STEP ;;
+gatebreak) OUT=$R1/gate ;;
 dry)
 	OUT=${DRY_OUT:?DRY_OUT, a directory outside the repository}
 	SERVICE_CPUS=1 NICE=(nice -n 19) DURATION=50
@@ -37,7 +38,7 @@ dry)
 esac
 : "${RECSERVE_ORT_LIB:?RECSERVE_ORT_LIB}"
 [[ $DATA == /* ]] || { echo "DATA must be an absolute path" >&2; exit 2; }
-unset STREAM_SCAN GOGC GODEBUG
+unset STREAM_SCAN GOGC GODEBUG RECSERVE_GATE_WORKERS
 # Outside a clone, as in a `git archive` copy, COMMIT names the archive's
 # commit (git get-tar-commit-id reads it from the archive).
 if ! git rev-parse --git-dir >/dev/null 2>&1; then
@@ -93,10 +94,17 @@ PROCS=()
 GW_PID=
 
 # replicas G: starts group G's four replicas once per invocation, shard i's
-# on ports base + 2i and base + 2i + 1, each logging to OUT/raw.
+# on ports base + 2i and base + 2i + 1, each logging to OUT/raw; stops if
+# one started earlier has exited.
 replicas() {
-	local g=$1 base k pid
-	[[ -n ${REPLICAS[$g]:-} ]] && return
+	local g=$1 base k pid e
+	if [[ -n ${REPLICAS[$g]:-} ]]; then
+		IFS=';' read -ra e <<<"${REPLICAS[$g]}"
+		for e in "${e[@]}"; do
+			kill -0 "${e#* }" 2>/dev/null || { log "replica ${e% *} of $g has exited; see $OUT/raw/$g-${e% *}.$B8.log"; exit 1; }
+		done
+		return
+	fi
 	base=$(group_port "$g")
 	REPLICAS[$g]=
 	for k in 0 1 2 3; do
@@ -151,6 +159,7 @@ stop_gateway() {
 }
 
 stop_all() {
+	[[ -n ${LOADGEN:-} ]] && { kill "$LOADGEN" 2>/dev/null || true; }
 	stop_gateway
 	local g e
 	for g in "${!REPLICAS[@]}"; do
@@ -242,13 +251,17 @@ started() {
 	echo "$t0"
 }
 
-# set_aside P...: the runs' files to OUT/set-aside/<their boot>/.
+# set_aside WHY P...: the runs' files to OUT/set-aside/<their boot>/<now>/,
+# with WHY in its file why.
 set_aside() {
-	local p b d f
+	local why=$1 p b d f now
+	shift
+	now=$(date -u +%Y%m%dT%H%M%SZ)
 	for p in "$@"; do
 		b=$(cat "$p.boot" 2>/dev/null || echo "$B8")
-		d=$OUT/set-aside/${b:0:8}
+		d=$OUT/set-aside/${b:0:8}/$now
 		mkdir -p "$d/raw"
+		echo "$why" >"$d/why"
 		for f in "$p".*; do [[ -e $f ]] && mv "$f" "$d/"; done
 		for f in "$OUT/raw/$(basename "$p")".*; do [[ -e $f ]] && mv "$f" "$d/raw/"; done
 	done
@@ -282,7 +295,7 @@ one_run() {
 		stop_gateway
 		echo "$attempt" >"$p.attempt"
 		if ! power_ok "$p.power0" || ! power_ok "$p.power1"; then
-			set_aside "$p"
+			set_aside "power readings differ from the boot's" "$p"
 			log "$(basename "$p"): the power readings differ from the boot's; restore them and run the step again"
 			exit 1
 		fi
@@ -291,20 +304,21 @@ one_run() {
 	bin/benchsum scale -prefix "$p" -samples "$OUT/raw/$(basename "$p").csv.gz" -group "$g" -version "$(group_version "$g")"
 }
 
-# boot_runs: if any of the step's runs is of another boot, every run of
-# the step moves aside: a restart within the grid, the bol.com check or the
-# swap run starts it again in full.
+# boot_runs: if any of the step's runs is of another boot or commit, every
+# run of the step moves aside: a restart within the grid or the bol.com
+# check, or a new commit, starts it again in full.
 boot_runs() {
-	local f old=()
+	local f p old=()
 	for f in "$OUT"/*.boot; do
 		[[ -e $f ]] || continue
-		[[ $(cat "$f") == "$BOOT" ]] || old+=("${f%.boot}")
+		p=${f%.boot}
+		[[ $(cat "$f") == "$BOOT" && $(cat "$p.commit" 2>/dev/null) == "$COMMIT" ]] || old+=("$p")
 	done
 	((${#old[@]} == 0)) && return
-	log "runs of another boot: ${#old[@]}, set aside; the step starts again"
+	log "runs of another boot or commit: ${#old[@]}, set aside; the step starts again"
 	local all=()
 	for f in "$OUT"/*.boot; do all+=("${f%.boot}"); done
-	set_aside "${all[@]}"
+	set_aside "runs of another boot or commit; the step started again" "${all[@]}"
 }
 
 done_run() { [[ -s $1.summary.json ]]; }
@@ -333,15 +347,24 @@ dry)
 fit)
 	# Untimed: the s1m gateway and replicas from start to ready, their
 	# memory and the replicas' builds.
-	PROCS=()
+	# Then the s1m-exact gateway beside the s1m replicas, as the bol.com
+	# check holds both sets.
 	gateway s1m
 	snapshot "$OUT/ready.proc"
 	echo "$GW_READY_S" >"$OUT/ready_s"
-	grep -h '"index prepared"' "$OUT"/raw/s1m-annshard-*."$B8".log >"$OUT/builds.txt" || true
+	hnsw=("${PROCS[@]:1}")
+	stop_gateway
+	gateway s1m-exact
+	PROCS+=("${hnsw[@]/annshard/hnsw-annshard}")
+	snapshot "$OUT/exact.proc"
+	grep -h '"index prepared"' "$OUT"/raw/s1m*-annshard-*."$B8".log >"$OUT/builds.txt" || true
 	{
-		echo "gateway ready after $GW_READY_S s"
-		awk '$3 ~ /^Vm/ {printf "%s %s %.0f MB\n", $1, $3, $4 / 1024}' "$OUT/ready.proc"
-		awk '$3 == "VmHWM:" {s += $4} END {printf "sum of VmHWM %.0f MB\n", s / 1024}' "$OUT/ready.proc"
+		echo "s1m gateway ready after $(cat "$OUT/ready_s") s, s1m-exact gateway after $GW_READY_S s"
+		for f in ready exact; do
+			echo "$f:"
+			awk '$3 ~ /^Vm/ {printf "%s %s %.0f MB\n", $1, $3, $4 / 1024}' "$OUT/$f.proc"
+			awk '$3 == "VmHWM:" {s += $4} END {printf "sum of VmHWM %.0f MB\n", s / 1024}' "$OUT/$f.proc"
+		done
 		cat "$OUT/builds.txt"
 	} | tee "$OUT/fit.txt"
 	;;
@@ -358,7 +381,7 @@ gate | recall)
 		env=(RECSERVE_DATA="$d" RECSERVE_CATEGORY=Synth RECSERVE_BUNDLE="$(group_bundles $g)/$(group_version $g)" RECSERVE_ORT_LIB="$RECSERVE_ORT_LIB")
 		if [[ $STEP == gate ]]; then
 			gateway "$g" -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
-			env RECSERVE_GATEWAY=127.0.0.1:18080 "${env[@]}" bin/recommend.test -test.run '^TestScaleGate$' -test.v -test.timeout 2h >"$OUT/$g.txt.new" 2>&1
+			env -u RECSERVE_GATE_WORKERS RECSERVE_GATEWAY=127.0.0.1:18080 "${env[@]}" bin/recommend.test -test.run '^TestScaleGate$' -test.v -test.timeout 2h >"$OUT/$g.txt.new" 2>&1
 			stop_gateway
 		else
 			[[ $g == s1m ]] || continue
@@ -367,6 +390,26 @@ gate | recall)
 		echo "commit: $COMMIT" >>"$OUT/$g.txt.new"
 		mv "$OUT/$g.txt.new" "$OUT/$g.txt"
 		tail -3 "$OUT/$g.txt"
+	done
+	;;
+gatebreak)
+	# The gate's broken variant: the shards in process built with 4
+	# workers must fail it on each group.
+	for g in s1m s26k; do
+		grep -qxF "commit: $COMMIT" "$OUT/$g-break.txt" 2>/dev/null && continue
+		d=$(group_dir $g)
+		gateway "$g" -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
+		if env RECSERVE_GATE_WORKERS=4 RECSERVE_GATEWAY=127.0.0.1:18080 RECSERVE_DATA="$d" RECSERVE_CATEGORY=Synth \
+			RECSERVE_BUNDLE="$(group_bundles $g)/$(group_version $g)" RECSERVE_ORT_LIB="$RECSERVE_ORT_LIB" \
+			bin/recommend.test -test.run '^TestScaleGate$' -test.v -test.timeout 2h >"$OUT/$g-break.txt.new" 2>&1; then
+			log "the gate's broken variant passed on $g: the gate does not tell the graphs apart"
+			exit 1
+		fi
+		stop_gateway
+		grep -q '^--- FAIL: TestScaleGate' "$OUT/$g-break.txt.new" || { log "the broken variant did not fail the comparison on $g"; exit 1; }
+		echo "commit: $COMMIT" >>"$OUT/$g-break.txt.new"
+		mv "$OUT/$g-break.txt.new" "$OUT/$g-break.txt"
+		grep -m1 -A2 'request [0-9]*' "$OUT/$g-break.txt" || true
 	done
 	;;
 grid)
@@ -420,7 +463,6 @@ swap)
 	# One s1m run at 200/s: at 15 s after the first measured request the
 	# admin API swaps to s1m-v2, and 15 s after its answer back to s1m.
 	timed
-	boot_runs
 	p=$OUT/s1m-200-swap
 	if [[ ! -s $p.swap.json ]]; then
 		rm -f "$p".*
@@ -456,7 +498,8 @@ swap)
 		power >"$p.power1"
 		stop_gateway
 		grep '^gc ' "$GW_LOG" >"$p.gctrace" || true
-		power_ok "$p.power0" && power_ok "$p.power1" || { set_aside "$p"; log "the power readings differ from the boot's"; exit 1; }
+		power_ok "$p.power0" && power_ok "$p.power1" || { set_aside "power readings differ from the boot's" "$p"; log "the power readings differ from the boot's"; exit 1; }
+		((e <= t0 + (WARMUP + 420) * 1000)) || { set_aside "the swap back ended after the window" "$p"; log "the swap back ended after the measured window"; exit 1; }
 		bin/benchsum swap -prefix "$p" -samples "$OUT/raw/$(basename "$p").csv.gz" >/dev/null
 	fi
 	{

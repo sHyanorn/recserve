@@ -1,3 +1,15 @@
+diff cmd/benchsum/scale_test.go.orig cmd/benchsum/scale_test.go
+--- cmd/benchsum/scale_test.go.orig
++++ cmd/benchsum/scale_test.go
+@@ -119,7 +119,7 @@
+ 		"missing":  {map[string]string{".at1.proc": "clk_tck 100\n"}, "process annshard-0 missing or replaced"},
+ 		"never read": {map[string]string{".ready.proc": strings.ReplaceAll(procFixture(4242, 0, 0), "annshard-3 80", "x 80"),
+ 			".at0.proc": strings.ReplaceAll(procFixture(4242, 100, 100), "annshard-3 80", "x 80"), ".at1.proc": strings.ReplaceAll(procFixture(4242, 150, 150), "annshard-3 80", "x 80")}, "process annshard-3 missing or replaced"},
+-		"version":  {map[string]string{".json": `{"target_rate":1000,"valid":true,"versions":{"v1":90,"v2":10}}`}, "versions answered"},
++		"version": {map[string]string{".json": `{"target_rate":1000,"valid":true,"versions":{"v1":90,"v2":10}}`}, "versions answered"},
+ 	} {
+ 		p := scaleFixture(t, dir, name, c.edit)
+ 		s, err := summarizeScale(p, p+".csv.gz", "s1m", "v1")
 package main
 
 import (
@@ -18,7 +30,8 @@ func procFixture(gwPID, u, s int) string {
 	return "clk_tck 100\n" +
 		fmt.Sprintf("gateway %d stat %s\n", gwPID, stat(gwPID, "gate way) (x", u, s)) +
 		fmt.Sprintf("gateway %d VmRSS:\t  204800 kB\ngateway %d VmHWM:\t  409600 kB\n", gwPID, gwPID) +
-		fmt.Sprintf("annshard-0 77 stat %s\nannshard-0 77 VmRSS:\t 1024 kB\nannshard-0 77 VmHWM:\t 2048 kB\n", stat(77, "annshard", 10*u, 0))
+		fmt.Sprintf("annshard-0 77 stat %s\nannshard-0 77 VmRSS:\t 1024 kB\nannshard-0 77 VmHWM:\t 2048 kB\n", stat(77, "annshard", 10*u, 0)) +
+		fmt.Sprintf("annshard-1 78 stat %s\nannshard-2 79 stat %s\nannshard-3 80 stat %s\n", stat(78, "annshard", 0, 0), stat(79, "annshard", 0, 0), stat(80, "annshard", 0, 0))
 }
 
 func TestParseProc(t *testing.T) {
@@ -38,7 +51,7 @@ func TestParseProc(t *testing.T) {
 	if r := got["annshard-0"]; r.CPU != 25e9 || *r.HWM != 2048*1024 {
 		t.Fatalf("annshard-0 %+v", r)
 	}
-	for _, bad := range []string{"gateway 1 stat 1 (x S 1\n", "clk_tck 100\ngateway 1 stat 1 (x) S 1 2 3\n", "gateway 1 VmRSS: 12 MB\n", "gateway 1 stat 1 (x) S" + strings.Repeat(" 1", 20) + "\n"} {
+	for _, bad := range []string{"gateway 1 stat 1 (x S 1\n", "clk_tck 100\ngateway 1 stat 1 (x) S 1 2 3\n", "gateway 1 VmRSS: 12 MB\n", "clk_tck 100\ngateway 1 stat 1 (x) S" + strings.Repeat(" 1", 16) + "\n", "gateway 1 stat 1 (x) S" + strings.Repeat(" 1", 20) + "\n"} {
 		if err := os.WriteFile(path, []byte(bad), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -116,7 +129,9 @@ func TestScaleRunChecks(t *testing.T) {
 	}{
 		"replaced": {map[string]string{".at1.proc": procFixture(4343, 150, 150)}, "process gateway missing or replaced"},
 		"missing":  {map[string]string{".at1.proc": "clk_tck 100\n"}, "process annshard-0 missing or replaced"},
-		"version":  {map[string]string{".json": `{"target_rate":1000,"valid":true,"versions":{"v1":90,"v2":10}}`}, "versions answered"},
+		"never read": {map[string]string{".ready.proc": strings.ReplaceAll(procFixture(4242, 0, 0), "annshard-3 80", "x 80"),
+			".at0.proc": strings.ReplaceAll(procFixture(4242, 100, 100), "annshard-3 80", "x 80"), ".at1.proc": strings.ReplaceAll(procFixture(4242, 150, 150), "annshard-3 80", "x 80")}, "process annshard-3 missing or replaced"},
+		"version": {map[string]string{".json": `{"target_rate":1000,"valid":true,"versions":{"v1":90,"v2":10}}`}, "versions answered"},
 	} {
 		p := scaleFixture(t, dir, name, c.edit)
 		s, err := summarizeScale(p, p+".csv.gz", "s1m", "v1")
@@ -166,7 +181,7 @@ func TestScaleNextAndTable(t *testing.T) {
 	if err != nil || done || next != 1000 {
 		t.Fatalf("s1m: next %g, done %v, %v; want the bisection's 1000", next, done, err)
 	}
-	if next, _, _, _ := scaleNext(grid, "s26k", "b"); next != 1200 {
+	if next, _, _, err := scaleNext(grid, "s26k", "b"); err != nil || next != 1200 {
 		t.Fatalf("s26k: next %g, want 1200", next)
 	}
 	grid[0].Boot = "other"
