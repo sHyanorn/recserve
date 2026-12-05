@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// The scale stage (docs/BENCHMARK_PROTOCOL.md, Scale (R1, D073)): the
+// The scale stage (docs/BENCHMARK_PROTOCOL.md, Scale (G19 R1, D073)): the
 // gateway and the replicas run as processes, read from /proc. A reading
 // that could not be taken is missing, never 0.
 
@@ -27,10 +27,11 @@ var costRates = []float64{100, 200, 400, 800, 1000}
 
 // procReading is one process in a /proc snapshot.
 type procReading struct {
-	PID int
-	CPU float64  // utime plus stime, in ns
-	RSS *float64 // VmRSS, bytes
-	HWM *float64 // VmHWM, bytes
+	PID   int
+	Start float64  // starttime, in ticks since boot: with PID, which process it is
+	CPU   float64  // utime plus stime, in ns
+	RSS   *float64 // VmRSS, bytes
+	HWM   *float64 // VmHWM, bytes
 }
 
 // parseProc reads a snapshot written by scripts/bench-scale.sh: a line
@@ -76,16 +77,17 @@ func parseProc(path string) (map[string]procReading, error) {
 			}
 			rest := strings.Fields(stat[end+1:])
 			// rest[0] is field 3 (state), so field n is rest[n-3]: utime is
-			// field 14 and stime field 15 (proc(5)).
-			if len(rest) < 13 {
+			// field 14, stime field 15 and starttime field 22 (proc(5)).
+			if len(rest) < 20 {
 				return nil, fmt.Errorf("%s: stat of %s has %d fields after the command name", path, name, len(rest))
 			}
 			utime, err1 := strconv.ParseFloat(rest[11], 64)
 			stime, err2 := strconv.ParseFloat(rest[12], 64)
-			if err1 != nil || err2 != nil {
-				return nil, fmt.Errorf("%s: utime or stime of %s", path, name)
+			start, err3 := strconv.ParseFloat(rest[19], 64)
+			if err1 != nil || err2 != nil || err3 != nil {
+				return nil, fmt.Errorf("%s: utime, stime or starttime of %s", path, name)
 			}
-			out[name] = procReading{PID: pid, CPU: utime + stime}
+			out[name] = procReading{PID: pid, Start: start, CPU: utime + stime}
 		case "VmRSS:", "VmHWM:":
 			if len(f) != 5 || f[4] != "kB" {
 				return nil, fmt.Errorf("%s: line %q", path, strings.TrimSpace(line))
@@ -204,7 +206,7 @@ func summarizeScale(prefix, raw, group, version string) (scaleRun, error) {
 	for _, n := range slices.Sorted(maps.Keys(names)) {
 		a, ok0 := p0[n]
 		b, ok1 := p1[n]
-		if !ok0 || !ok1 || a.PID != b.PID {
+		if !ok0 || !ok1 || a.PID != b.PID || a.Start != b.Start {
 			problem("process %s missing or replaced over the window", n)
 			continue
 		}
@@ -351,7 +353,7 @@ func scaleTable(w *strings.Builder, grid, bol []scaleRun) {
 		byGroupRate[r.Group][r.Rate] = append(byGroupRate[r.Group][r.Rate], r)
 	}
 
-	fmt.Fprintf(w, "## Runs\n\n| Run | Group | Rate | Valid | Noisy | p50 | p90 | p99 | Degraded | Gateway CPU ms/rec | Replicas CPU ms/rec | Gateway RSS ready MB | Gateway RSS end MB | Gateway VmHWM MB | Largest replica VmHWM MB | Problems |\n|%s\n", strings.Repeat("---|", 16))
+	fmt.Fprintf(w, "## Runs\n\n| Run | Group | Rate | Valid | Noisy | p50 | p90 | p99 | Degraded | Gateway CPU ms/rec | Replicas CPU ms/rec | Gateway RSS ready MB | Gateway RSS end MB | Gateway VmHWM MB | Largest replica VmHWM MB | Gateway ready s | Problems |\n|%s\n", strings.Repeat("---|", 17))
 	for _, r := range all {
 		var hwm *float64
 		for n, v := range r.HWM {
@@ -359,10 +361,10 @@ func scaleTable(w *strings.Builder, grid, bol []scaleRun) {
 				hwm = p(v)
 			}
 		}
-		fmt.Fprintf(w, "| %s | %s | %.0f | %v | %v | %.2f | %.2f | %.2f | %.2f%% | %s | %s | %s | %s | %s | %s | %s |\n", r.Name, r.Group, r.Rate, r.Valid, r.Noisy,
+		fmt.Fprintf(w, "| %s | %s | %.0f | %v | %v | %.2f | %.2f | %.2f | %.2f%% | %s | %s | %s | %s | %s | %s | %s | %s |\n", r.Name, r.Group, r.Rate, r.Valid, r.Noisy,
 			r.P50, r.P90, r.P99, 100*r.Degraded, show(entry(r.CPU, "gateway"), 1, "%.3f"), show(replicasCPU(r), 1, "%.3f"),
 			show(entry(r.RSSReady, "gateway"), 1.0/(1<<20), "%.0f"), show(entry(r.RSSEnd, "gateway"), 1.0/(1<<20), "%.0f"),
-			show(entry(r.HWM, "gateway"), 1.0/(1<<20), "%.0f"), show(hwm, 1.0/(1<<20), "%.0f"), strings.Join(r.Problems, "; "))
+			show(entry(r.HWM, "gateway"), 1.0/(1<<20), "%.0f"), show(hwm, 1.0/(1<<20), "%.0f"), show(r.ReadyS, 1, "%.1f"), strings.Join(r.Problems, "; "))
 	}
 
 	fmt.Fprintf(w, "\n## Reading 1: the bol.com check, 1,000 requests/s\n\n| Group | Verdict | p90 of each run | p99 of each run | Degraded, each run |\n|---|---|---|---|---|\n")
@@ -424,12 +426,21 @@ func scaleTable(w *strings.Builder, grid, bol []scaleRun) {
 		fmt.Fprintf(w, "- s1m minus s26k: missing\n")
 	}
 
-	fmt.Fprintf(w, "\n## Reading 3: cost, medians over each group's runs at a rate\n\n| Rate | Group | Runs | Gateway CPU ms/rec | Replicas CPU ms/rec | p90 | p99 |\n|---|---|---|---|---|---|---|\n")
+	// Reading 3 takes 1,000 requests/s from the bol.com check only, though
+	// a bisection may run it in the grid too.
+	costRuns := map[string]map[float64][]scaleRun{}
+	for _, r := range append(slices.DeleteFunc(slices.Clone(grid), func(r scaleRun) bool { return r.Rate == 1000 }), bol...) {
+		if costRuns[r.Group] == nil {
+			costRuns[r.Group] = map[float64][]scaleRun{}
+		}
+		costRuns[r.Group][r.Rate] = append(costRuns[r.Group][r.Rate], r)
+	}
+	fmt.Fprintf(w, "\n## Reading 3: cost, medians over each group's runs at a rate, 1,000 from the bol.com check\n\n| Rate | Group | Runs | Gateway CPU ms/rec | Replicas CPU ms/rec | p90 | p99 |\n|---|---|---|---|---|---|---|\n")
 	type cost struct{ gw, rep, p90, p99 *float64 }
 	costs := map[string]map[float64]cost{}
 	for _, rate := range costRates {
 		for _, g := range scaleGroups {
-			runs := byGroupRate[g][rate]
+			runs := costRuns[g][rate]
 			if len(runs) == 0 {
 				continue
 			}
@@ -473,7 +484,7 @@ func scaleTable(w *strings.Builder, grid, bol []scaleRun) {
 		fmt.Fprintf(w, "| %.0f | %s | %s | %s | %s |\n", rate, show(ratio(a.gw, b.gw), 1, "%.2f"), show(ratio(a.rep, b.rep), 1, "%.2f"), show(ratio(a.p90, b.p90), 1, "%.2f"), show(ratio(a.p99, b.p99), 1, "%.2f"))
 	}
 
-	fmt.Fprintf(w, "\n## Reading 4: memory per process, MB, over every run of a group\n\n| Group | Process | Median RSS before load | Median RSS at the end | Largest VmHWM |\n|---|---|---|---|---|\n")
+	fmt.Fprintf(w, "\n## Reading 4: memory per process, MB, over every run of a group, grid and bol.com check\n\n| Group | Process | Median RSS before load | Median RSS at the end | Largest VmHWM |\n|---|---|---|---|---|\n")
 	for _, g := range scaleGroups {
 		procs := map[string]bool{}
 		var runs []scaleRun

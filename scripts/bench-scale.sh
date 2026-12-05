@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The scale stage, docs/BENCHMARK_PROTOCOL.md, Scale (R1, D073): the gateway
+# The scale stage, docs/BENCHMARK_PROTOCOL.md, Scale (G19 R1, D073): the gateway
 # and 2 shards x 2 annshard replicas as processes on this machine.
 #   scripts/bench-scale.sh STEP
 # STEP is fit, ref, gate, recall, grid, bol or swap, in that order after
@@ -12,7 +12,6 @@
 # of s26k, s1m, s1m-v2 and vg are read from bench-results/r1/versions.txt,
 # lines "<name> <version>", written before the first timed step. Every
 # bundle has a ranker: RECSERVE_ORT_LIB names libonnxruntime.so.1.31.1.
-# EXACT=0 leaves s1m-exact out of bol.
 #
 # A boot is /proc/sys/kernel/random/boot_id. Each boot takes its noise
 # reference, power record and environment record (ref); runs of an earlier
@@ -61,8 +60,9 @@ at() {
 declare -A V
 if [[ -s $R1/versions.txt ]]; then
 	while read -r name v; do V[$name]=$v; done <"$R1/versions.txt"
-elif [[ $STEP == dry || $STEP == fit ]]; then
-	V[s26k]=$(ls "$DATA/synth/s26k/bundle" | head -1) V[s1m]=$(ls "$DATA/synth/s1m/bundle" 2>/dev/null | head -1)
+elif [[ $STEP == dry ]]; then
+	# Before the record exists, the bundle of s26k.
+	V[s26k]=$(ls "$DATA/synth/s26k/bundle" 2>/dev/null | head -1 || true)
 else
 	echo "$R1/versions.txt is missing" >&2
 	exit 1
@@ -78,12 +78,13 @@ group_version() { case $1 in s1m | s1m-exact) echo "${V[s1m]}" ;; *) echo "${V[$
 group_mode() { case $1 in s1m-exact) echo exact ;; *) echo hnsw ;; esac; }
 group_port() { case $1 in s1m) echo 19100 ;; s26k) echo 19110 ;; vg) echo 19120 ;; s1m-exact) echo 19130 ;; esac; }
 
-for g in s26k s1m vg; do
+for g in s26k s1m s1m-v2 vg; do
 	[[ $STEP == dry && $g != s26k ]] && continue
 	[[ $STEP == fit && $g != s1m ]] && continue
-	v=$(group_version $g)
-	[[ -n $v ]] && grep -q "\"model_version\": \"$v\"" "$(group_bundles $g)/$v/manifest.json" ||
-		{ echo "bundle $g ($v) is not in $(group_bundles $g)" >&2; exit 1; }
+	v=${V[$g]:-}
+	b=$(group_bundles "${g%-v2}")
+	[[ -n $v ]] && grep -q "\"model_version\": \"$v\"" "$b/$v/manifest.json" ||
+		{ echo "bundle $g ($v) is not in $b" >&2; exit 1; }
 done
 
 # PROCS: "name pid" of the processes read; REPLICAS[G]: group G's replicas.
@@ -135,7 +136,7 @@ gateway() {
 		kill -0 "$GW_PID" 2>/dev/null || { log "the gateway of $g exited"; tail -5 "$GW_LOG" >&2; return 1; }
 		sleep 0.2
 	done
-	GW_READY_S=$(echo "scale=3; ($(now_ms) - t0) / 1000" | bc)
+	GW_READY_S=$(echo "scale=3; ($(now_ms) - $t0) / 1000" | bc)
 	PROCS=("gateway $GW_PID")
 	local e
 	IFS=';' read -ra e <<<"${REPLICAS[$g]}"
@@ -290,9 +291,9 @@ one_run() {
 	bin/benchsum scale -prefix "$p" -samples "$OUT/raw/$(basename "$p").csv.gz" -group "$g" -version "$(group_version "$g")"
 }
 
-# boot_runs GLOB: stops the step's runs of another boot, which move aside:
-# a restart within the grid, the bol.com check or the swap run starts it
-# again in full.
+# boot_runs: if any of the step's runs is of another boot, every run of
+# the step moves aside: a restart within the grid, the bol.com check or the
+# swap run starts it again in full.
 boot_runs() {
 	local f old=()
 	for f in "$OUT"/*.boot; do
@@ -307,6 +308,18 @@ boot_runs() {
 }
 
 done_run() { [[ -s $1.summary.json ]]; }
+
+# gate_passed FILE: whether FILE holds a pass of the gate or the recall
+# test on this commit.
+gate_passed() { grep -q '^--- PASS: TestScale' "$1" 2>/dev/null && grep -qxF "commit: $COMMIT" "$1"; }
+
+# timed: stops unless this boot has its reference and power record and
+# the gate passed on this commit for s1m and s26k.
+timed() {
+	REF=$(sed -n 's/^ *"median_ns": \([0-9.]*\),*$/\1/p' "$REF_FILE" 2>/dev/null)
+	[[ -n $REF && -s $R1/power-$B8.txt ]] || { echo "run the step ref on this boot first" >&2; exit 1; }
+	gate_passed "$R1/gate/s1m.txt" && gate_passed "$R1/gate/s26k.txt" || { echo "the gate has not passed on $COMMIT" >&2; exit 1; }
+}
 
 case $STEP in
 dry)
@@ -340,7 +353,7 @@ ref)
 gate | recall)
 	[[ -x bin/recommend.test ]] || { echo "bin/recommend.test is missing: make bench-scale builds it" >&2; exit 1; }
 	for g in s1m s26k; do
-		[[ -s $OUT/$g.txt ]] && continue
+		gate_passed "$OUT/$g.txt" && continue
 		d=$(group_dir $g)
 		env=(RECSERVE_DATA="$d" RECSERVE_CATEGORY=Synth RECSERVE_BUNDLE="$(group_bundles $g)/$(group_version $g)" RECSERVE_ORT_LIB="$RECSERVE_ORT_LIB")
 		if [[ $STEP == gate ]]; then
@@ -357,8 +370,7 @@ gate | recall)
 	done
 	;;
 grid)
-	REF=$(sed -n 's/^ *"median_ns": \([0-9.]*\),*$/\1/p' "$REF_FILE")
-	[[ -n $REF && -s $R1/power-$B8.txt ]] || { echo "run the step ref on this boot first" >&2; exit 1; }
+	timed
 	boot_runs
 	# Steps: each group not done takes its next rate; vg takes the grid's
 	# first four rates only. Three blocks, each group once a block, in a
@@ -388,15 +400,13 @@ grid)
 	bin/benchsum scaletable -dir "$OUT,$R1/bol" | tee "$R1/tables.md"
 	;;
 bol)
-	REF=$(sed -n 's/^ *"median_ns": \([0-9.]*\),*$/\1/p' "$REF_FILE")
-	[[ -n $REF && -s $R1/power-$B8.txt ]] || { echo "run the step ref on this boot first" >&2; exit 1; }
+	timed
 	boot_runs
 	# Readings 1 to 4 take the grid's runs and these from one boot.
 	for f in "$R1"/grid/*.boot; do
 		[[ ! -e $f || $(cat "$f") == "$BOOT" ]] || { echo "the grid ran on another boot: run it again first" >&2; exit 1; }
 	done
 	groups=(s1m s26k vg s1m-exact)
-	[[ ${EXACT:-1} == 0 ]] && groups=(s1m s26k vg)
 	for block in 1 2 3; do
 		order=("${groups[@]:block-1}" "${groups[@]:0:block-1}")
 		for g in "${order[@]}"; do
@@ -409,8 +419,7 @@ bol)
 swap)
 	# One s1m run at 200/s: at 15 s after the first measured request the
 	# admin API swaps to s1m-v2, and 15 s after its answer back to s1m.
-	REF=$(sed -n 's/^ *"median_ns": \([0-9.]*\),*$/\1/p' "$REF_FILE")
-	[[ -n $REF && -s $R1/power-$B8.txt ]] || { echo "run the step ref on this boot first" >&2; exit 1; }
+	timed
 	boot_runs
 	p=$OUT/s1m-200-swap
 	if [[ ! -s $p.swap.json ]]; then
@@ -418,6 +427,7 @@ swap)
 		echo "$BOOT" >"$p.boot"
 		echo "$COMMIT" >"$p.commit"
 		power >"$p.power0"
+		replicas s1m # before GODEBUG: only the gateway traces its GC
 		export GODEBUG=gctrace=1
 		gateway s1m
 		unset GODEBUG
@@ -449,7 +459,12 @@ swap)
 		power_ok "$p.power0" && power_ok "$p.power1" || { set_aside "$p"; log "the power readings differ from the boot's"; exit 1; }
 		bin/benchsum swap -prefix "$p" -samples "$OUT/raw/$(basename "$p").csv.gz" >/dev/null
 	fi
-	bin/benchsum swaps -dir "$OUT" | tee "$OUT/swaps.md"
+	{
+		bin/benchsum swaps -dir "$OUT"
+		echo
+		echo "Peak resident memory at the end of the run, MB:"
+		awk '$3 == "VmHWM:" {printf "- %s %.0f\n", $1, $4 / 1024}' "$p.end.proc"
+	} | tee "$OUT/swaps.md"
 	grep -h '"index prepared"' "$OUT"/raw/s1m-annshard-*.log >"$OUT/builds.txt" || true
 	;;
 esac

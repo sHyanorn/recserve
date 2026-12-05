@@ -175,11 +175,12 @@ func TestScaleNextAndTable(t *testing.T) {
 	}
 	grid[0].Boot = "b"
 	bol := scaleRuns("s1m", 1000, []float64{40, 41, 42}, []float64{60, 61, 62}, 0)
+	grid = append(grid, scaleRuns("s1m", 1000, []float64{1, 1, 1}, []float64{1, 1, 1}, 0)...) // a bisection rate: not in reading 3
 	var b strings.Builder
 	scaleTable(&b, grid, bol)
 	out := b.String()
-	for _, want := range []string{"| s1m | pass | 40.00 / 41.00 / 42.00 | 60.00 / 61.00 / 62.00 |", "- s1m: not decided, next rate 1000",
-		"| 100 | s1m | 3 | 2.000 | 4.000 | 1.00 | 10.00 |", "| 100 | 1.00 | 1.00 | 1.00 | 2.00 |", "- s1m minus s26k: missing"} {
+	for _, want := range []string{"| s1m | pass | 40.00 / 41.00 / 42.00 | 60.00 / 61.00 / 62.00 |", "- s1m: not decided, next rate 1100",
+		"| 100 | s1m | 3 | 2.000 | 4.000 | 1.00 | 10.00 |", "| 100 | 1.00 | 1.00 | 1.00 | 2.00 |", "- s1m minus s26k: missing", "| 1000 | s1m | 3 | 2.000 | 4.000 | 41.00 | 61.00 |"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("table lacks %q:\n%s", want, out)
 		}

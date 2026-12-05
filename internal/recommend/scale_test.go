@@ -17,7 +17,7 @@ import (
 )
 
 // The scale stage's checks in process (docs/BENCHMARK_PROTOCOL.md, Scale
-// (R1, D073)) on a synthetic catalogue: RECSERVE_DATA holds its splits as
+// (G19 R1, D073)) on a synthetic catalogue: RECSERVE_DATA holds its splits as
 // RECSERVE_CATEGORY (Synth), RECSERVE_BUNDLE its bundle.
 
 // scaleConfig is the gateway's in the scale stage: -shard-mode hnsw with
@@ -35,7 +35,8 @@ func scaleConfig() shard.Config {
 // splits of RECSERVE_DATA preloaded: the gateway answers the requests of
 // test events 0 to 999, in time order, with the items, in order, that the
 // pipeline in process gives over the same bundle and histories with the
-// shards built in process by scaleConfig, and degrades none. With
+// shards built in process by scaleConfig, and degrades none. A budget of
+// 0 is none. With
 // RECSERVE_GATE_WORKERS set, the shards in process are built with that many
 // workers, the broken variant: their graphs differ from the replicas'.
 func TestScaleGate(t *testing.T) {

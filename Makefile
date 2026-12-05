@@ -45,13 +45,16 @@ data: ## Download an Amazon 2023 category's split into DATA: CATEGORY, Video_Gam
 bundle: ## Build CATEGORY's bundle into DATA/bundle (needs uv); ENCODER=onnx adds user_encoder.onnx, RANKER=1 a trained ranker.onnx, STREAM=DAYS with RANKER=1 a stream window and a ranker trained on the stream state (RECENCY=1: with the recency features), BASELINE=1 b7ff0634dd7b's ALS settings
 	cd tools/bundle && uv run --locked python build.py $(abspath $(DATA)) $(abspath $(DATA))/bundle --category $(CATEGORY) --encoder $(ENCODER) $(if $(RANKER),--ranker) $(if $(STREAM),--stream $(STREAM)) $(if $(RECENCY),--recency) $(if $(BASELINE),--baseline)
 
-synth: ## The scale stage's synthetic catalogues (D072) into DATA/synth from SEED: s26k, 25,612 items with a ranker; s1m, 1,000,000 items, and s1m-v2, its vectors from seed 2, both with s26k's ranker; prints each version (needs uv)
+synth: ## The scale stage's synthetic catalogues (D072) into DATA/synth from SEED: s26k, 25,612 items with a ranker; s1m, 1,000,000 items, and s1m-v2, its vectors from seed 2, both with s26k's ranker; checks each with verify.py and prints its version (needs uv)
 	@test -n "$(SEED)" || { echo "set SEED"; exit 1; }
-	cd tools/bundle && v=$$(uv run --locked python synth.py $(abspath $(DATA))/synth/s26k --items 25612 --seed $(SEED) --ranker) && echo "s26k $$v" && \
-		v1=$$(uv run --locked python synth.py $(abspath $(DATA))/synth/s1m --items 1000000 --seed $(SEED) --ranker-from $(abspath $(DATA))/synth/s26k/bundle/$$v) && echo "s1m $$v1" && \
-		v2=$$(uv run --locked python synth.py $(abspath $(DATA))/synth/s1m --items 1000000 --seed $(SEED) --vector-seed 2 --ranker-from $(abspath $(DATA))/synth/s26k/bundle/$$v) && echo "s1m-v2 $$v2"
+	cd tools/bundle && v=$$(uv run --locked python synth.py $(abspath $(DATA))/synth/s26k --items 25612 --seed $(SEED) --ranker) && \
+		uv run --locked python verify.py $(abspath $(DATA))/synth/s26k/bundle/$$v && echo "s26k $$v" && \
+		v1=$$(uv run --locked python synth.py $(abspath $(DATA))/synth/s1m --items 1000000 --seed $(SEED) --ranker-from $(abspath $(DATA))/synth/s26k/bundle/$$v) && \
+		uv run --locked python verify.py $(abspath $(DATA))/synth/s1m/bundle/$$v1 && echo "s1m $$v1" && \
+		v2=$$(uv run --locked python synth.py $(abspath $(DATA))/synth/s1m --items 1000000 --seed $(SEED) --vector-seed 2 --ranker-from $(abspath $(DATA))/synth/s26k/bundle/$$v) && \
+		uv run --locked python verify.py $(abspath $(DATA))/synth/s1m/bundle/$$v2 && echo "s1m-v2 $$v2"
 
-bench-scale: ## The scale stage (docs/BENCHMARK_PROTOCOL.md, Scale (R1, D073)): STEP fit, ref, gate, recall, grid, bol or swap, or dry with DRY_OUT; DATA with make synth's catalogues and Video_Games' bundle; RECSERVE_ORT_LIB
+bench-scale: ## The scale stage (docs/BENCHMARK_PROTOCOL.md, Scale (G19 R1, D073)): STEP fit, ref, gate, recall, grid, bol or swap, or dry with DRY_OUT; DATA with make synth's catalogues and Video_Games' bundle; RECSERVE_ORT_LIB
 	$(GO) build -o bin/ ./cmd/...
 	$(GO) test -c -o bin/recommend.test ./internal/recommend/
 	DATA=$(abspath $(DATA)) DRY_OUT=$(if $(DRY_OUT),$(abspath $(DRY_OUT))) scripts/bench-scale.sh $(STEP)
