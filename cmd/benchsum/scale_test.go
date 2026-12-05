@@ -1,15 +1,3 @@
-diff cmd/benchsum/scale_test.go.orig cmd/benchsum/scale_test.go
---- cmd/benchsum/scale_test.go.orig
-+++ cmd/benchsum/scale_test.go
-@@ -119,7 +119,7 @@
- 		"missing":  {map[string]string{".at1.proc": "clk_tck 100\n"}, "process annshard-0 missing or replaced"},
- 		"never read": {map[string]string{".ready.proc": strings.ReplaceAll(procFixture(4242, 0, 0), "annshard-3 80", "x 80"),
- 			".at0.proc": strings.ReplaceAll(procFixture(4242, 100, 100), "annshard-3 80", "x 80"), ".at1.proc": strings.ReplaceAll(procFixture(4242, 150, 150), "annshard-3 80", "x 80")}, "process annshard-3 missing or replaced"},
--		"version":  {map[string]string{".json": `{"target_rate":1000,"valid":true,"versions":{"v1":90,"v2":10}}`}, "versions answered"},
-+		"version": {map[string]string{".json": `{"target_rate":1000,"valid":true,"versions":{"v1":90,"v2":10}}`}, "versions answered"},
- 	} {
- 		p := scaleFixture(t, dir, name, c.edit)
- 		s, err := summarizeScale(p, p+".csv.gz", "s1m", "v1")
 package main
 
 import (
