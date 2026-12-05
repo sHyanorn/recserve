@@ -109,6 +109,26 @@ def sequences(rows, item_ix):
     return {u: [i for _, i in sorted(v)] for u, v in by_user.items()}
 
 
+def cooc_table(seqs, n):
+    """cooc_ids.npy and cooc_counts.npy of n rows from the sequences seqs:
+    each item's COOC_TOP partners by the number of times they lie within
+    COOC_WINDOW positions of it in a sequence, ties to the lower ID."""
+    pair = defaultdict(Counter)
+    for seq in seqs.values():
+        for a in range(len(seq)):
+            for b in range(a + 1, min(a + 1 + COOC_WINDOW, len(seq))):
+                if seq[a] != seq[b]:
+                    pair[seq[a]][seq[b]] += 1
+                    pair[seq[b]][seq[a]] += 1
+    cooc_ids = np.zeros((n, COOC_TOP), dtype=np.int64)
+    cooc_counts = np.zeros((n, COOC_TOP), dtype=np.float32)
+    for i, c in pair.items():
+        top = sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))[:COOC_TOP]
+        cooc_ids[i, : len(top)] = [j for j, _ in top]
+        cooc_counts[i, : len(top)] = [v for _, v in top]
+    return cooc_ids, cooc_counts
+
+
 def mean_vector(vecs, history, max_len=MAX_SEQ_LEN):
     h = history[-max_len:]
     return vecs[h].astype(np.float64).mean(axis=0).astype(np.float32)
@@ -431,19 +451,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     vecs = als_vectors(train, item_ix, als)
 
     seqs = sequences(train, item_ix)
-    pair = defaultdict(Counter)
-    for seq in seqs.values():
-        for a in range(len(seq)):
-            for b in range(a + 1, min(a + 1 + COOC_WINDOW, len(seq))):
-                if seq[a] != seq[b]:
-                    pair[seq[a]][seq[b]] += 1
-                    pair[seq[b]][seq[a]] += 1
-    cooc_ids = np.zeros((n, COOC_TOP), dtype=np.int64)
-    cooc_counts = np.zeros((n, COOC_TOP), dtype=np.float32)
-    for i, c in pair.items():
-        top = sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))[:COOC_TOP]
-        cooc_ids[i, : len(top)] = [j for j, _ in top]
-        cooc_counts[i, : len(top)] = [v for _, v in top]
+    cooc_ids, cooc_counts = cooc_table(seqs, n)
 
     cutoff = max(ts for _, _, ts in train)
     recent = Counter(item_ix[i] for _, i, ts in train if ts > cutoff - POPULAR_DAYS * 86_400_000)

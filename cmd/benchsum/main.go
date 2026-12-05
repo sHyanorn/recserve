@@ -26,6 +26,11 @@
 //	                                             a group's next rate in phase 2, or "done headline=H": none, a rate, or "4000 or more"
 //	benchsum streamswap -prefix P -samples S     the run of swaps with the stream state: P.swap.json and its table
 //	benchsum bench -file F                       median and range of each benchmark's counts in go test -bench output
+//	benchsum scale -prefix P -samples S -group G -version V
+//	                                             a run of the scale stage, group G serving V: P.summary.json
+//	benchsum scaletable -dir GRID,BOL            the scale stage's runs, tables and readings
+//	benchsum scalenext -dir D -group G -boot B   a scale group's next grid or bisection rate, or "done headline=H"
+//	benchsum cpu -file F                         each process's CPU time in ns from a /proc snapshot of scripts/bench-scale.sh, a line each
 //	benchsum value -after M -name N [-label k=v,...]
 //	                                             the value of a series in a /metrics scrape; an error and no output if it has none
 package main
@@ -67,7 +72,7 @@ func parseLabels(s string) (map[string]string, error) {
 
 func run(args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return fmt.Errorf("a subcommand is required: run, rate, next, sweep, fault, faults, breakers, swap, swaps, phases, quantile, hedge, histories, stream, streamtable, streamnext, streamswap, bench or value")
+		return fmt.Errorf("a subcommand is required: run, rate, next, sweep, fault, faults, breakers, swap, swaps, phases, quantile, hedge, histories, stream, streamtable, streamnext, streamswap, scale, scaletable, scalenext, cpu, bench or value")
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	prefix := fs.String("prefix", "", "path of the run's files without their suffixes")
@@ -86,10 +91,10 @@ func run(args []string, out io.Writer) error {
 	preload := fs.String("preload", "", "histories: comma-separated splits the gateway preloaded")
 	split := fs.String("split", "", "histories: the split loadgen replayed")
 	valkeyAddr := fs.String("valkey", "", "histories: the Valkey server that holds the histories")
-	group := fs.String("group", "", "stream, streamnext: off or on")
-	version := fs.String("version", "", "stream: the bundle version the group serves")
-	boot := fs.String("boot", "", "streamnext: the boot that phase 2 runs on")
-	file := fs.String("file", "", "bench: go test -bench output")
+	group := fs.String("group", "", "stream, streamnext: off or on; scale, scalenext: a group of the scale stage")
+	version := fs.String("version", "", "stream, scale: the bundle version the group serves")
+	boot := fs.String("boot", "", "streamnext, scalenext: the boot that the runs are on")
+	file := fs.String("file", "", "bench: go test -bench output; cpu: a /proc snapshot")
 	readings := fs.Bool("readings", true, "streamtable: the readings of each rate below the table")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -219,6 +224,60 @@ func run(args []string, out io.Writer) error {
 		var b strings.Builder
 		streamSwapTable(&b, s)
 		return printf(out, "%s", b.String())
+	case "scale":
+		s, err := summarizeScale(*prefix, *samples, *group, *version)
+		if err != nil {
+			return err
+		}
+		if err := writeJSON(*prefix+".summary.json", s); err != nil {
+			return err
+		}
+		return printf(out, "%s: valid %v %v, noisy %v, p90 %.2f ms, p99 %.2f ms, degraded %.2f%%\n", s.Name, s.Valid, s.Problems, s.Noisy, s.P90, s.P99, 100*s.Degraded)
+	case "scaletable":
+		dirs := strings.Split(*dir, ",")
+		if len(dirs) != 2 {
+			return fmt.Errorf("-dir %q: want GRID,BOL", *dir)
+		}
+		grid, err := readScaleRuns(dirs[0])
+		if err != nil {
+			return err
+		}
+		bol, err := readScaleRuns(dirs[1])
+		if err != nil {
+			return err
+		}
+		var b strings.Builder
+		scaleTable(&b, grid, bol)
+		return printf(out, "%s", b.String())
+	case "scalenext":
+		runs, err := readScaleRuns(*dir)
+		if err != nil {
+			return err
+		}
+		next, done, headline, err := scaleNext(runs, *group, *boot)
+		if err != nil {
+			return err
+		}
+		switch {
+		case done && headline == 0:
+			return printf(out, "done headline=none\n")
+		case done && headline >= 4000:
+			return printf(out, "done headline=%g or more\n", headline)
+		case done:
+			return printf(out, "done headline=%g\n", headline)
+		}
+		return printf(out, "%g\n", next)
+	case "cpu":
+		procs, err := parseProc(*file)
+		if err != nil {
+			return err
+		}
+		for _, n := range slices.Sorted(maps.Keys(procs)) {
+			if err := printf(out, "%s %.0f\n", n, procs[n].CPU); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "bench":
 		t, err := benchMedians(*file)
 		if err != nil {

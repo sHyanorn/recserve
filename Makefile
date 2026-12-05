@@ -10,7 +10,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 
 .DEFAULT_GOAL := help
 BENCH   := DATA=$(abspath $(DATA)) VERSION=$(VERSION) REF_FILE=$(REF_FILE)
-.PHONY: bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream report seqrec-bundle
+.PHONY: synth bench-scale bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream report seqrec-bundle
 .PHONY: help build test test-real e2e lint fmt proto data bundle images infra-up infra-down up down test-alerts kind-up kind-swap kind-check kind-netpol kind-down
 
 help: ## Show available targets
@@ -44,6 +44,17 @@ data: ## Download an Amazon 2023 category's split into DATA: CATEGORY, Video_Gam
 
 bundle: ## Build CATEGORY's bundle into DATA/bundle (needs uv); ENCODER=onnx adds user_encoder.onnx, RANKER=1 a trained ranker.onnx, STREAM=DAYS with RANKER=1 a stream window and a ranker trained on the stream state (RECENCY=1: with the recency features), BASELINE=1 b7ff0634dd7b's ALS settings
 	cd tools/bundle && uv run --locked python build.py $(abspath $(DATA)) $(abspath $(DATA))/bundle --category $(CATEGORY) --encoder $(ENCODER) $(if $(RANKER),--ranker) $(if $(STREAM),--stream $(STREAM)) $(if $(RECENCY),--recency) $(if $(BASELINE),--baseline)
+
+synth: ## The scale stage's synthetic catalogues (D072) into DATA/synth from SEED: s26k, 25,612 items with a ranker; s1m, 1,000,000 items, and s1m-v2, its vectors from seed 2, both with s26k's ranker; prints each version (needs uv)
+	@test -n "$(SEED)" || { echo "set SEED"; exit 1; }
+	cd tools/bundle && v=$$(uv run --locked python synth.py $(abspath $(DATA))/synth/s26k --items 25612 --seed $(SEED) --ranker) && echo "s26k $$v" && \
+		v1=$$(uv run --locked python synth.py $(abspath $(DATA))/synth/s1m --items 1000000 --seed $(SEED) --ranker-from $(abspath $(DATA))/synth/s26k/bundle/$$v) && echo "s1m $$v1" && \
+		v2=$$(uv run --locked python synth.py $(abspath $(DATA))/synth/s1m --items 1000000 --seed $(SEED) --vector-seed 2 --ranker-from $(abspath $(DATA))/synth/s26k/bundle/$$v) && echo "s1m-v2 $$v2"
+
+bench-scale: ## The scale stage (docs/BENCHMARK_PROTOCOL.md, Scale (R1, D073)): STEP fit, ref, gate, recall, grid, bol or swap, or dry with DRY_OUT; DATA with make synth's catalogues and Video_Games' bundle; RECSERVE_ORT_LIB
+	$(GO) build -o bin/ ./cmd/...
+	$(GO) test -c -o bin/recommend.test ./internal/recommend/
+	DATA=$(abspath $(DATA)) DRY_OUT=$(if $(DRY_OUT),$(abspath $(DRY_OUT))) scripts/bench-scale.sh $(STEP)
 
 seqrec-bundle: ## Export seqrec-lab's run RUN, a directory with its best.pt, config.json, manifest.json and summary.json, as a bundle into DATA/bundle and verify it (D064): tools/bundle/export_seqrec.py in SEQREC, a copy of seqrec-lab at the run's commit, on ZERO_CORE, the 0-core Video_Games.csv.gz
 	@test -n "$(RUN)" -a -n "$(SEQREC)" -a -n "$(ZERO_CORE)" || { echo "set RUN, SEQREC and ZERO_CORE"; exit 1; }
