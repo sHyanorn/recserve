@@ -34,7 +34,8 @@
 # grid and a bol.com check both complete on one earlier boot stand. A step
 # that measures needs a tree without changes to the code. A machine whose
 # processes held more than 12 GiB after a run has memory-stop.txt in its
-# directory and runs no timed step again.
+# directory and runs no timed step again; gatebreak does not run again where
+# it has stopped (<group>-break.stopped.txt).
 set -Eeuo pipefail
 trap 'echo "$(date -u +%H:%M:%S) failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 cd "$(dirname "$0")/.."
@@ -610,7 +611,13 @@ gatebreak)
 	# variant is then built again, at most three builds, each recorded. A
 	# build fails the comparison if the test fails and names a request whose
 	# items differ; one that fails any other way stops the step, and is no
-	# build of the three.
+	# build of the three. The three are of one invocation: a stop is
+	# reported, and the step does not run again while a group's record of it
+	# is in place.
+	for g in s1m s26k; do
+		[[ ! -e $OUT/$g-break.stopped.txt ]] ||
+			{ echo "the gate's broken variant stopped for $g, $OUT/$g-break.stopped.txt ($(tail -n 1 "$OUT/$g-break.stopped.txt")): a stop is reported, and the variant is not built again" >&2; exit 1; }
+	done
 	for g in s1m s26k; do
 		break_failed "$OUT/$g-break.txt" && continue
 		gate_passed "$OUT/$g.txt" || { echo "the gate has not passed for $g on $COMMIT: run the step gate first" >&2; exit 1; }
