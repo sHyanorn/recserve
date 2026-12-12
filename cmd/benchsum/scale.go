@@ -541,13 +541,15 @@ func entry(m map[string]float64, k string) *float64 {
 }
 
 // replicasCPU is the replicas' CPU per recommendation summed over the
-// processes named annshard-*, nil unless all four were read.
+// processes named annshard-*, nil unless all four were read. It adds them
+// in the order of their names: a floating-point sum depends on the order,
+// and a map's changes from one call to the next.
 func replicasCPU(r scaleRun) *float64 {
 	var sum float64
 	n := 0
-	for name, v := range r.CPU {
+	for _, name := range slices.Sorted(maps.Keys(r.CPU)) {
 		if strings.HasPrefix(name, "annshard-") {
-			sum += v
+			sum += r.CPU[name]
 			n++
 		}
 	}

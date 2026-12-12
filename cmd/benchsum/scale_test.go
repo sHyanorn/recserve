@@ -404,6 +404,21 @@ func TestConclude(t *testing.T) {
 	}
 }
 
+// The replicas' sum is the same on every call. These four values add to 1
+// in the order of the replicas' names and to 0 or 2 in other orders.
+func TestReplicasCPUOrder(t *testing.T) {
+	r := scaleRun{CPU: map[string]float64{"gateway": 3, "annshard-0": 1e16, "annshard-1": 1, "annshard-2": -1e16, "annshard-3": 1}}
+	for i := range 200 {
+		if got := replicasCPU(r); got == nil || *got != 1 {
+			t.Fatalf("call %d: got %s, want 1", i, show(got, 1, "%g"))
+		}
+	}
+	delete(r.CPU, "annshard-3")
+	if got := replicasCPU(r); got != nil {
+		t.Errorf("three replicas: got %g, want nil", *got)
+	}
+}
+
 func TestScaleNextAndTable(t *testing.T) {
 	var grid []scaleRun
 	for _, rate := range []float64{100, 200, 400, 800} {
