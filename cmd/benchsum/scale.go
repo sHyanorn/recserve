@@ -12,14 +12,16 @@ import (
 	"strings"
 )
 
-// The scale stage (docs/BENCHMARK_PROTOCOL.md, Scale (G19 R1, D073)): the
-// gateway and the replicas run as processes, read from /proc. A reading
-// that could not be taken is missing, never 0.
+// The scale stage (docs/BENCHMARK_PROTOCOL.md, Scale (G19 R1, D073), and its
+// amendment of 2026-12-12 for rented machines, D074): the gateway and the
+// replicas run as processes, read from /proc. A reading that could not be
+// taken is missing, never 0.
 
 // scaleGroups are the groups of the scale stage, in table order: the
-// 1M-item and 25,612-item synthetic catalogues, Video_Games (the real
-// control) and the 1M-item catalogue searched exactly.
-var scaleGroups = []string{"s1m", "s26k", "vg", "s1m-exact"}
+// 1M-item and 25,612-item synthetic catalogues, the latter a second time
+// (the A/A control of the bol.com check), Video_Games (the real control)
+// and the 1M-item catalogue searched exactly.
+var scaleGroups = []string{"s1m", "s26k", "s26k-aa", "vg", "s1m-exact"}
 
 // costRates are the rates of reading 3: the grid's first four and the
 // bol.com check's.
@@ -136,18 +138,61 @@ type scaleRun struct {
 	RSSEnd   map[string]float64 `json:"rss_end"`
 	HWM      map[string]float64 `json:"vm_hwm"`
 	ReadyS   *float64           `json:"gateway_ready_s"` // from the gateway's start to its first /readyz 200
+	// Round is the run's round of the bol.com check, 0 for any other run.
+	Round int `json:"round,omitempty"`
+	// Throttled is the rise of the cgroup's nr_throttled over the run, nil
+	// if it could not be read or fell.
+	Throttled *float64 `json:"throttled_periods"`
+	// Attempt is the run's attempt under the noise rule, from 1, and Reruns
+	// the times it ran again before this for throttling; nil if the script
+	// did not record them.
+	Attempt *float64 `json:"attempt"`
+	Reruns  *float64 `json:"throttled_reruns"`
+}
+
+// throttled reports whether the cgroup is known to have reached its CPU
+// quota during the run.
+func (r scaleRun) throttled() bool { return r.Throttled != nil && *r.Throttled > 0 }
+
+// readThrottled reads nr_throttled from a cloud record of
+// scripts/bench-scale.sh, its line "nr_throttled: <n>", nil if the script
+// could not read it ("missing").
+func readThrottled(path string) (*float64, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	for line := range strings.Lines(string(data)) {
+		v, ok := strings.CutPrefix(strings.TrimSpace(line), "nr_throttled: ")
+		if !ok {
+			continue
+		}
+		if v == "missing" {
+			return nil, nil
+		}
+		n, err := strconv.ParseFloat(v, 64)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("%s: nr_throttled %q", path, v)
+		}
+		return &n, nil
+	}
+	return nil, fmt.Errorf("%s: no nr_throttled line", path)
 }
 
 // summarizeScale reads a run of group serving version: PREFIX.json, the
 // loadgen report; raw, its samples; PREFIX.noise-before.json and
 // -after.json; PREFIX.boot and .commit; PREFIX.ready.proc, .at0.proc and
 // .at1.proc, the processes' /proc snapshots just before loadgen starts,
-// when the window starts and once loadgen has stopped (parseProc); and
-// PREFIX.ready_s, if the gateway's time to ready was taken. The run is
-// invalid if loadgen's checks fail, a recommendation names another
-// version, or a process is missing at either end of the window or was
-// replaced in it.
-func summarizeScale(prefix, raw, group, version string) (scaleRun, error) {
+// when the window starts and once loadgen has stopped (parseProc);
+// PREFIX.ready_s, if the gateway's time to ready was taken; PREFIX.attempt
+// and .throttled_reruns, if the script recorded them; and PREFIX.cloud0 and
+// .cloud1, the cloud records before and after the run (readThrottled).
+// round is its round of the bol.com check, 0 for any other run. The run is
+// invalid if loadgen's checks fail, a recommendation names another version,
+// or a process is missing at either end of the window or was replaced in
+// it. A count of nr_throttled lower after the run than before it is not one
+// cgroup's, and is read as not read.
+func summarizeScale(prefix, raw, group, version string, round int) (scaleRun, error) {
 	if !slices.Contains(scaleGroups, group) {
 		return scaleRun{}, fmt.Errorf("group %q, want one of %v", group, scaleGroups)
 	}
@@ -162,7 +207,7 @@ func summarizeScale(prefix, raw, group, version string) (scaleRun, error) {
 	if err != nil {
 		return scaleRun{}, err
 	}
-	s := scaleRun{Name: filepath.Base(prefix), Group: group, Version: version, Rate: r.Target, Valid: r.Valid,
+	s := scaleRun{Name: filepath.Base(prefix), Group: group, Version: version, Round: round, Rate: r.Target, Valid: r.Valid,
 		Problems: r.Problems, Achieved: r.Achieved, stats: describe(samples, r.Warmup*1000, math.Inf(1)),
 		CPU: map[string]float64{}, RSSReady: map[string]float64{}, RSSEnd: map[string]float64{}, HWM: map[string]float64{}}
 	problem := func(format string, a ...any) {
@@ -225,14 +270,33 @@ func summarizeScale(prefix, raw, group, version string) (scaleRun, error) {
 			s.HWM[n] = *b.HWM
 		}
 	}
-	if data, err := optional(prefix + ".ready_s"); err != nil {
-		return scaleRun{}, err
-	} else if data != nil {
+	for _, f := range []struct {
+		suffix string
+		v      **float64
+	}{{".ready_s", &s.ReadyS}, {".attempt", &s.Attempt}, {".throttled_reruns", &s.Reruns}} {
+		data, err := optional(prefix + f.suffix)
+		if err != nil {
+			return scaleRun{}, err
+		}
+		if data == nil {
+			continue
+		}
 		v, err := strconv.ParseFloat(strings.TrimSpace(string(data)), 64)
 		if err != nil {
-			return scaleRun{}, fmt.Errorf("%s.ready_s: %w", prefix, err)
+			return scaleRun{}, fmt.Errorf("%s%s: %w", prefix, f.suffix, err)
 		}
-		s.ReadyS = &v
+		*f.v = &v
+	}
+	t0, err := readThrottled(prefix + ".cloud0")
+	if err != nil {
+		return scaleRun{}, err
+	}
+	t1, err := readThrottled(prefix + ".cloud1")
+	if err != nil {
+		return scaleRun{}, err
+	}
+	if t0 != nil && t1 != nil && *t1 >= *t0 {
+		s.Throttled = p(*t1 - *t0)
 	}
 	return s, nil
 }
@@ -283,19 +347,171 @@ func scaleNext(runs []scaleRun, group, boot string) (next float64, done bool, he
 	return next, done, headline, nil
 }
 
-// bolPass is the bol.com check of a group's runs at 1,000 requests/s: three
-// runs, each valid and unflagged, with p90 ≤ 50 ms and at most 1% of its
-// recommendations degraded.
-func bolPass(runs []scaleRun) bool {
-	if len(runs) != 3 {
-		return false
-	}
+// bolVerdict is the bol.com check of a group's runs at 1,000 requests/s on
+// one machine. It fails if a run that is unflagged and not throttled is
+// invalid or misses a bound, p90 ≤ 50 ms and at most 1% of its
+// recommendations degraded: the machine gives no excuse for it, however
+// many runs there are. It passes if its runs are rounds 1 to bolRounds, one
+// each, and each is valid, unflagged, not throttled and within the bounds.
+// Otherwise it is not judged, and the verdict says why: a flagged or
+// throttled run neither passes nor fails the group. A run whose
+// nr_throttled could not be read counts as not throttled.
+func bolVerdict(runs []scaleRun) string {
+	excused := 0
+	rounds := map[int]bool{}
 	for _, r := range runs {
-		if !r.Valid || r.Noisy || r.P90 > 50 || r.Degraded > 0.01 {
-			return false
+		rounds[r.Round] = true
+		switch {
+		case r.Noisy || r.throttled():
+			excused++
+		case !r.Valid || r.P90 > 50 || r.Degraded > 0.01:
+			return "fail"
 		}
 	}
-	return true
+	if len(runs) != bolRounds {
+		return fmt.Sprintf("not judged: %d runs", len(runs))
+	}
+	for round := 1; round <= bolRounds; round++ {
+		if !rounds[round] {
+			return fmt.Sprintf("not judged: no run of round %d", round)
+		}
+	}
+	if excused > 0 {
+		return fmt.Sprintf("not judged: %d runs flagged or throttled", excused)
+	}
+	return "pass"
+}
+
+// ofGroup returns the runs of group g, a bol.com check's in round order.
+func ofGroup(runs []scaleRun, g string) []scaleRun {
+	var out []scaleRun
+	for _, r := range runs {
+		if r.Group == g {
+			out = append(out, r)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b scaleRun) int { return cmp.Compare(a.Round, b.Round) })
+	return out
+}
+
+// headline describes a group's headline from the grid's runs: its value, or
+// nil with why there is none; capped if it is 4,000 or more.
+func headline(grid []scaleRun, g string) (h *float64, capped bool, text string) {
+	runs := ofGroup(grid, g)
+	if len(runs) == 0 {
+		return nil, false, "no runs"
+	}
+	next, done, v, err := scaleNext(runs, g, runs[0].Boot)
+	switch {
+	case err != nil:
+		return nil, false, err.Error()
+	case !done:
+		return nil, false, fmt.Sprintf("not decided, next rate %g", next)
+	case v == 0:
+		return nil, false, "no headline"
+	case v >= 4000:
+		return p(v), true, "4000 requests/s or more"
+	}
+	return p(v), false, fmt.Sprintf("%g requests/s", v)
+}
+
+// pairFigures are the figures of a run that reading 7 compares, in table
+// order; a figure that could not be taken is nil.
+var pairFigures = []struct {
+	name string
+	of   func(scaleRun) *float64
+}{
+	{"Gateway CPU", func(r scaleRun) *float64 { return entry(r.CPU, "gateway") }},
+	{"Replicas CPU", replicasCPU},
+	{"p90", func(r scaleRun) *float64 { return p(r.P90) }},
+	{"p99", func(r scaleRun) *float64 { return p(r.P99) }},
+}
+
+// scalePairs are the pairs of groups of reading 7: the comparison, and the
+// A/A control that gives the machine's own spread.
+var scalePairs = [][2]string{{"s1m", "s26k"}, {"s26k-aa", "s26k"}}
+
+// pairedReading is reading 7 for one pair of groups on one machine.
+type pairedReading struct {
+	Rounds   []int    // the rounds compared
+	Excluded int      // rounds of the check left out
+	Noisy    int      // rounds compared in which a run is flagged
+	Figures  []paired // as pairFigures; N 0 where no round has the figure in both runs
+}
+
+// pairRounds compares groups a and b over the rounds of the bol.com check's
+// runs. A round is compared if both groups have a run of it that is valid,
+// not throttled and at most 1% degraded (a degraded response skips work, so
+// a run that degrades more costs less than the work it was asked for);
+// flagged runs are compared and counted.
+func pairRounds(bol []scaleRun, a, b string) pairedReading {
+	byRound := func(g string) map[int]scaleRun {
+		m := map[int]scaleRun{}
+		for _, r := range bol {
+			if r.Group == g {
+				m[r.Round] = r
+			}
+		}
+		return m
+	}
+	ra, rb := byRound(a), byRound(b)
+	usable := func(r scaleRun) bool { return r.Valid && !r.throttled() && r.Degraded <= 0.01 }
+	var out pairedReading
+	for round := 1; round <= bolRounds; round++ {
+		x, okA := ra[round]
+		y, okB := rb[round]
+		if !okA || !okB || !usable(x) || !usable(y) {
+			out.Excluded++
+			continue
+		}
+		out.Rounds = append(out.Rounds, round)
+		if x.Noisy || y.Noisy {
+			out.Noisy++
+		}
+	}
+	for _, f := range pairFigures {
+		va, vb := map[int]float64{}, map[int]float64{}
+		for _, round := range out.Rounds {
+			if x, y := f.of(ra[round]), f.of(rb[round]); x != nil && y != nil {
+				va[round], vb[round] = *x, *y
+			}
+		}
+		var d paired
+		if rs := ratios(va, vb); len(rs) > 0 {
+			d = describePaired(rs)
+		}
+		out.Figures = append(out.Figures, d)
+	}
+	return out
+}
+
+// showP formats a test's p, "none" where the test could not be made.
+func showP(v *float64) string {
+	if v == nil {
+		return "none"
+	}
+	return fmt.Sprintf("%.4f", *v)
+}
+
+// pairedTable writes reading 7's rows for one machine and returns its
+// readings, one for each of scalePairs.
+func pairedTable(w *strings.Builder, bol []scaleRun) []pairedReading {
+	var readings []pairedReading
+	for _, pair := range scalePairs {
+		pr := pairRounds(bol, pair[0], pair[1])
+		readings = append(readings, pr)
+		fmt.Fprintf(w, "| Pair | Figure | Rounds | Median ratio | 95%% interval | Signed-rank p |\n|---|---|---|---|---|---|\n")
+		for i, f := range pairFigures {
+			d := pr.Figures[i]
+			if d.N == 0 {
+				fmt.Fprintf(w, "| %s over %s | %s | 0 | missing | missing | none |\n", pair[0], pair[1], f.name)
+				continue
+			}
+			fmt.Fprintf(w, "| %s over %s | %s | %d | %.3f | %.3f to %.3f | %s |\n", pair[0], pair[1], f.name, d.N, d.Median, d.Lo, d.Hi, showP(d.P))
+		}
+		fmt.Fprintf(w, "\n%s over %s: %d rounds compared, %d left out (a run missing, invalid, throttled or more than 1%% degraded), %d compared with a flagged run.\n\n", pair[0], pair[1], len(pr.Rounds), pr.Excluded, pr.Noisy)
+	}
+	return readings
 }
 
 // median of the values that exist, and how many do not.
@@ -355,7 +571,7 @@ func scaleTable(w *strings.Builder, grid, bol []scaleRun) {
 		byGroupRate[r.Group][r.Rate] = append(byGroupRate[r.Group][r.Rate], r)
 	}
 
-	fmt.Fprintf(w, "## Runs\n\n| Run | Group | Rate | Valid | Noisy | p50 | p90 | p99 | Degraded | Gateway CPU ms/rec | Replicas CPU ms/rec | Gateway RSS ready MB | Gateway RSS end MB | Gateway VmHWM MB | Largest replica VmHWM MB | Gateway ready s | Problems |\n|%s\n", strings.Repeat("---|", 17))
+	fmt.Fprintf(w, "## Runs\n\n| Run | Group | Rate | Valid | Noisy | p50 | p90 | p99 | Degraded | Gateway CPU ms/rec | Replicas CPU ms/rec | Gateway RSS ready MB | Gateway RSS end MB | Gateway VmHWM MB | Largest replica VmHWM MB | Gateway ready s | Throttled periods | Attempt | Runs set aside for throttling | Problems |\n|%s\n", strings.Repeat("---|", 20))
 	for _, r := range all {
 		var hwm *float64
 		for n, v := range r.HWM {
@@ -363,20 +579,15 @@ func scaleTable(w *strings.Builder, grid, bol []scaleRun) {
 				hwm = p(v)
 			}
 		}
-		fmt.Fprintf(w, "| %s | %s | %.0f | %v | %v | %.2f | %.2f | %.2f | %.2f%% | %s | %s | %s | %s | %s | %s | %s | %s |\n", r.Name, r.Group, r.Rate, r.Valid, r.Noisy,
+		fmt.Fprintf(w, "| %s | %s | %.0f | %v | %v | %.2f | %.2f | %.2f | %.2f%% | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", r.Name, r.Group, r.Rate, r.Valid, r.Noisy,
 			r.P50, r.P90, r.P99, 100*r.Degraded, show(entry(r.CPU, "gateway"), 1, "%.3f"), show(replicasCPU(r), 1, "%.3f"),
 			show(entry(r.RSSReady, "gateway"), 1.0/(1<<20), "%.0f"), show(entry(r.RSSEnd, "gateway"), 1.0/(1<<20), "%.0f"),
-			show(entry(r.HWM, "gateway"), 1.0/(1<<20), "%.0f"), show(hwm, 1.0/(1<<20), "%.0f"), show(r.ReadyS, 1, "%.1f"), strings.Join(r.Problems, "; "))
+			show(entry(r.HWM, "gateway"), 1.0/(1<<20), "%.0f"), show(hwm, 1.0/(1<<20), "%.0f"), show(r.ReadyS, 1, "%.1f"), show(r.Throttled, 1, "%.0f"), show(r.Attempt, 1, "%.0f"), show(r.Reruns, 1, "%.0f"), strings.Join(r.Problems, "; "))
 	}
 
-	fmt.Fprintf(w, "\n## Reading 1: the bol.com check, 1,000 requests/s\n\n| Group | Verdict | p90 of each run | p99 of each run | Degraded, each run |\n|---|---|---|---|---|\n")
+	fmt.Fprintf(w, "\n## Reading 1: the bol.com check, 1,000 requests/s, runs in round order\n\n| Group | Verdict | p90 of each run | p99 of each run | Degraded, each run |\n|---|---|---|---|---|\n")
 	for _, g := range scaleGroups {
-		var runs []scaleRun
-		for _, r := range bol {
-			if r.Group == g {
-				runs = append(runs, r)
-			}
-		}
+		runs := ofGroup(bol, g)
 		if len(runs) == 0 {
 			continue
 		}
@@ -386,42 +597,16 @@ func scaleTable(w *strings.Builder, grid, bol []scaleRun) {
 			p99 = append(p99, fmt.Sprintf("%.2f", r.P99))
 			deg = append(deg, fmt.Sprintf("%.2f%%", 100*r.Degraded))
 		}
-		v := map[bool]string{true: "pass", false: "fail"}[bolPass(runs)]
-		if len(runs) != 3 {
-			v = fmt.Sprintf("not judged: %d runs", len(runs))
-		}
-		fmt.Fprintf(w, "| %s | %s | %s | %s | %s |\n", g, v, strings.Join(p90, " / "), strings.Join(p99, " / "), strings.Join(deg, " / "))
+		fmt.Fprintf(w, "| %s | %s | %s | %s | %s |\n", g, bolVerdict(runs), strings.Join(p90, " / "), strings.Join(p99, " / "), strings.Join(deg, " / "))
 	}
 
 	fmt.Fprintf(w, "\n## Reading 2: headline\n\n")
 	heads := map[string]*float64{}
 	capped := map[string]bool{} // the headline is 4,000 or more
 	for _, g := range []string{"s1m", "s26k"} {
-		var runs []scaleRun
-		for _, r := range grid {
-			if r.Group == g {
-				runs = append(runs, r)
-			}
-		}
-		if len(runs) == 0 {
-			fmt.Fprintf(w, "- %s: no runs\n", g)
-			continue
-		}
-		next, done, h, err := scaleNext(runs, g, runs[0].Boot)
-		switch {
-		case err != nil:
-			fmt.Fprintf(w, "- %s: %v\n", g, err)
-		case !done:
-			fmt.Fprintf(w, "- %s: not decided, next rate %g\n", g, next)
-		case h == 0:
-			fmt.Fprintf(w, "- %s: no headline\n", g)
-		case h >= 4000:
-			heads[g], capped[g] = p(h), true
-			fmt.Fprintf(w, "- %s: 4000 requests/s or more\n", g)
-		default:
-			heads[g] = p(h)
-			fmt.Fprintf(w, "- %s: %g requests/s\n", g, h)
-		}
+		var text string
+		heads[g], capped[g], text = headline(grid, g)
+		fmt.Fprintf(w, "- %s: %s\n", g, text)
 	}
 	switch a, b := heads["s1m"], heads["s26k"]; {
 	case a == nil || b == nil || capped["s1m"] && capped["s26k"]:
@@ -519,4 +704,7 @@ func scaleTable(w *strings.Builder, grid, bol []scaleRun) {
 			fmt.Fprintf(w, "| %s | %s | %s | %s | %s |\n", g, n, show(a, 1.0/(1<<20), "%.0f"), show(b, 1.0/(1<<20), "%.0f"), show(top, 1.0/(1<<20), "%.0f"))
 		}
 	}
+
+	fmt.Fprintf(w, "\n## Reading 7: paired ratios at 1,000 requests/s, by round of the bol.com check\n\n")
+	pairedTable(w, bol)
 }

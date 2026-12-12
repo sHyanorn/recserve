@@ -26,9 +26,11 @@
 //	                                             a group's next rate in phase 2, or "done headline=H": none, a rate, or "4000 or more"
 //	benchsum streamswap -prefix P -samples S     the run of swaps with the stream state: P.swap.json and its table
 //	benchsum bench -file F                       median and range of each benchmark's counts in go test -bench output
-//	benchsum scale -prefix P -samples S -group G -version V
-//	                                             a run of the scale stage, group G serving V: P.summary.json
-//	benchsum scaletable -dir GRID,BOL            the scale stage's runs, tables and readings
+//	benchsum scale -prefix P -samples S -group G -version V [-round K]
+//	                                             a run of the scale stage, group G serving V, in round K of the bol.com check: P.summary.json
+//	benchsum scaletable -dir GRID,BOL            the scale stage's runs, tables and readings on one machine
+//	benchsum scaleorder -machine M -round K      the groups of round K of the bol.com check on machine M, in the order they run
+//	benchsum scalepods -dir M1,M2,...            the scale stage across machines, each a directory with env.txt, grid/ and bol/
 //	benchsum scalenext -dir D -group G -boot B   a scale group's next grid or bisection rate, or "done headline=H"
 //	benchsum cpu -file F                         each process's CPU time in ns from a /proc snapshot of scripts/bench-scale.sh, a line each
 //	benchsum value -after M -name N [-label k=v,...]
@@ -72,7 +74,7 @@ func parseLabels(s string) (map[string]string, error) {
 
 func run(args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return fmt.Errorf("a subcommand is required: run, rate, next, sweep, fault, faults, breakers, swap, swaps, phases, quantile, hedge, histories, stream, streamtable, streamnext, streamswap, scale, scaletable, scalenext, cpu, bench or value")
+		return fmt.Errorf("a subcommand is required: run, rate, next, sweep, fault, faults, breakers, swap, swaps, phases, quantile, hedge, histories, stream, streamtable, streamnext, streamswap, scale, scaletable, scalenext, scaleorder, scalepods, cpu, bench or value")
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	prefix := fs.String("prefix", "", "path of the run's files without their suffixes")
@@ -96,6 +98,8 @@ func run(args []string, out io.Writer) error {
 	boot := fs.String("boot", "", "streamnext, scalenext: the boot that the runs are on")
 	file := fs.String("file", "", "bench: go test -bench output; cpu: a /proc snapshot")
 	readings := fs.Bool("readings", true, "streamtable: the readings of each rate below the table")
+	machine := fs.String("machine", "", "scaleorder: the machine's name")
+	round := fs.Int("round", 0, "scale, scaleorder: the round of the bol.com check (scale: 0 for a run outside it)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -225,14 +229,43 @@ func run(args []string, out io.Writer) error {
 		streamSwapTable(&b, s)
 		return printf(out, "%s", b.String())
 	case "scale":
-		s, err := summarizeScale(*prefix, *samples, *group, *version)
+		if *round < 0 || *round > bolRounds {
+			return fmt.Errorf("-round %d: want 0 to %d", *round, bolRounds)
+		}
+		s, err := summarizeScale(*prefix, *samples, *group, *version, *round)
 		if err != nil {
 			return err
 		}
 		if err := writeJSON(*prefix+".summary.json", s); err != nil {
 			return err
 		}
-		return printf(out, "%s: valid %v %v, noisy %v, p90 %.2f ms, p99 %.2f ms, degraded %.2f%%\n", s.Name, s.Valid, s.Problems, s.Noisy, s.P90, s.P99, 100*s.Degraded)
+		return printf(out, "%s: valid %v %v, noisy %v, throttled periods %s, p90 %.2f ms, p99 %.2f ms, degraded %.2f%%\n", s.Name, s.Valid, s.Problems, s.Noisy, show(s.Throttled, 1, "%.0f"), s.P90, s.P99, 100*s.Degraded)
+	case "scaleorder":
+		if *machine == "" || *round < 1 || *round > bolRounds {
+			return fmt.Errorf("scaleorder: want -machine and -round 1 to %d", bolRounds)
+		}
+		return printf(out, "%s\n", strings.Join(scaleOrder(*machine, *round), " "))
+	case "scalepods":
+		if *dir == "" {
+			return fmt.Errorf("scalepods: want -dir M1,M2,..., the machines' directories")
+		}
+		var ms []scaleMachine
+		for d := range strings.SplitSeq(*dir, ",") {
+			if d == "" {
+				return fmt.Errorf("scalepods: -dir %q names an empty directory", *dir)
+			}
+			m, err := readScaleMachine(d)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(ms, func(o scaleMachine) bool { return o.Name == m.Name }) {
+				return fmt.Errorf("scalepods: machine %s is named twice", m.Name)
+			}
+			ms = append(ms, m)
+		}
+		var b strings.Builder
+		scalePods(&b, ms)
+		return printf(out, "%s", b.String())
 	case "scaletable":
 		dirs := strings.Split(*dir, ",")
 		if len(dirs) != 2 {

@@ -13,6 +13,9 @@ __pycache__/
 bench-results/m6/**/raw/
 bench-results/m7/**/raw/
 bench-results/m8/**/raw/
+bench-results/r1/**/raw/
+bench-results/r1/**/*.new
+bench-results/r1/**/*.build
 bench-results/m8/**/valid-ranks.txt.gz
 # The stream state's runs keep their summaries, tables, records and profile
 # texts; the scrapes and other per-run files stay with the machine.

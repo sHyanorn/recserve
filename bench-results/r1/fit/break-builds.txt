@@ -1,0 +1,64 @@
+The gate's broken variant on s26k (version 694f4c5a9979), built 48 times
+against one gateway. 2026-12-11, 22:53 to 22:57 UTC (2026-12-12 AEDT), in
+the fit check's container, on four CPUs. Code: the gate and its broken
+variant as in the commit of this file, parent 0862344.
+
+A build is the step gatebreak's command for one build: TestScaleGate with
+RECSERVE_GATE_WORKERS=4 against a gateway and four replicas started with the
+step's flags. The builds ran at nice 10, with other work of this stage
+running in the container at the time. A build fails the comparison if the
+test fails and names a request whose items differ, the step's rule.
+
+build 1: failed the comparison first at request 210
+build 2: failed the comparison first at request 188
+build 3: failed the comparison first at request 449
+build 4: failed the comparison first at request 336
+build 5: failed the comparison first at request 899
+build 6: failed the comparison first at request 448
+build 7: failed the comparison first at request 710
+build 8: failed the comparison first at request 412
+build 9: failed the comparison first at request 899
+build 10: failed the comparison first at request 576
+build 11: failed the comparison first at request 576
+build 12: failed the comparison first at request 207
+build 13: failed the comparison first at request 210
+build 14: failed the comparison first at request 576
+build 15: failed the comparison first at request 207
+build 16: failed the comparison first at request 520
+build 17: failed the comparison first at request 636
+build 18: failed the comparison first at request 354
+build 19: failed the comparison first at request 576
+build 20: gave the gateway's answers
+build 21: failed the comparison first at request 899
+build 22: failed the comparison first at request 402
+build 23: failed the comparison first at request 188
+build 24: failed the comparison first at request 773
+build 25: failed the comparison first at request 210
+build 26: failed the comparison first at request 156
+build 27: failed the comparison first at request 514
+build 28: failed the comparison first at request 108
+build 29: failed the comparison first at request 308
+build 30: failed the comparison first at request 308
+build 31: failed the comparison first at request 494
+build 32: failed the comparison first at request 210
+build 33: failed the comparison first at request 311
+build 34: failed the comparison first at request 268
+build 35: failed the comparison first at request 205
+build 36: gave the gateway's answers
+build 37: failed the comparison first at request 981
+build 38: failed the comparison first at request 210
+build 39: failed the comparison first at request 205
+build 40: failed the comparison first at request 981
+build 41: failed the comparison first at request 849
+build 42: failed the comparison first at request 981
+build 43: failed the comparison first at request 981
+build 44: failed the comparison first at request 422
+build 45: failed the comparison first at request 341
+build 46: failed the comparison first at request 62
+build 47: failed the comparison first at request 188
+build 48: failed the comparison first at request 899
+
+46 builds failed the comparison, first at 28 different requests from 62 to
+981 (request 210 five times; 576, 899 and 981 four times each). 2 builds
+gave the gateway's answers to all 1,000 requests. No build failed in
+another way.

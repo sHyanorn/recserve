@@ -1,0 +1,7 @@
+The machine of the fit check and of the builds in break-builds.txt: a
+container, read at 21:27 UTC on 2026-12-11 (2026-12-12 AEDT), when the fit
+check ran. The builds ran on the same boot.
+
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz, 4 CPUs
+memory: 16087 MB in total (free -m)
+kernel: 6.18.44-fc-v1523
