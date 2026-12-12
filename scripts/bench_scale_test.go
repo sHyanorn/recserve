@@ -69,8 +69,10 @@ func gatebreak(t *testing.T, root string, env []string) (code int, stderr string
 }
 
 // A broken variant that stopped is not built again: the step refuses while
-// a group's record of the stop is in place, whatever commit it names, and
-// leaves the record as it is.
+// a group's record of the stop is in place, whatever commit it names, says
+// how to go on, leaves the record as it is and starts nothing. The gate has
+// passed for both groups here, so a step that went on would start the
+// group's replicas, log it and write under raw.
 func TestGatebreakStoppedIsNotRunAgain(t *testing.T) {
 	for _, tc := range []struct{ name, group, commit string }{
 		{"this commit", "s26k", "c0ffee"},
@@ -83,9 +85,20 @@ func TestGatebreakStoppedIsNotRunAgain(t *testing.T) {
 			record := filepath.Join(gate, tc.group+"-break.stopped.txt")
 			want := []byte("build 1\nPASS\nbuild 2\nPASS\nbuild 3\nPASS\nstopped: three builds gave the gateway's answers\ncommit: " + tc.commit + "\n")
 			write(t, record, want)
+			for _, g := range []string{"s1m", "s26k"} {
+				write(t, filepath.Join(gate, g+".txt"), []byte("--- PASS: TestScaleGate (1.00s)\nPASS\ncommit: c0ffee\n"))
+			}
 			code, stderr := gatebreak(t, root, env)
-			if code != 1 || !strings.Contains(stderr, tc.group+"-break.stopped.txt") || !strings.Contains(stderr, "commit: "+tc.commit) || !strings.Contains(stderr, "not built again") {
-				t.Errorf("exit %d, stderr %q, want exit 1 and the record named", code, stderr)
+			if code != 1 {
+				t.Errorf("exit %d, want 1", code)
+			}
+			if strings.Count(stderr, "\n") != 1 {
+				t.Errorf("stderr %q, want the refusal's one line and nothing after it", stderr)
+			}
+			for _, part := range []string{tc.group + "-break.stopped.txt", "commit: " + tc.commit, "not built again", filepath.Join("gate", "set-aside") + "/", "docs/DECISIONS.md"} {
+				if !strings.Contains(stderr, part) {
+					t.Errorf("stderr %q does not hold %q", stderr, part)
+				}
 			}
 			if got, err := os.ReadFile(record); err != nil || !bytes.Equal(got, want) {
 				t.Errorf("the record is now %q (%v)", got, err)
@@ -93,6 +106,9 @@ func TestGatebreakStoppedIsNotRunAgain(t *testing.T) {
 			left, err := filepath.Glob(filepath.Join(gate, "*-break.txt*"))
 			if err != nil || len(left) != 0 {
 				t.Errorf("the step wrote %v (%v)", left, err)
+			}
+			if logs, err := os.ReadDir(filepath.Join(gate, "raw")); err != nil || len(logs) != 0 {
+				t.Errorf("the step started processes: raw holds %v (%v)", logs, err)
 			}
 		})
 	}

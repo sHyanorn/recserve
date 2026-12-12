@@ -35,7 +35,8 @@
 # that measures needs a tree without changes to the code. A machine whose
 # processes held more than 12 GiB after a run has memory-stop.txt in its
 # directory and runs no timed step again; gatebreak does not run again where
-# it has stopped (<group>-break.stopped.txt).
+# it has stopped (<group>-break.stopped.txt) until a person has moved the
+# record to gate/set-aside/.
 set -Eeuo pipefail
 trap 'echo "$(date -u +%H:%M:%S) failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 cd "$(dirname "$0")/.."
@@ -613,10 +614,12 @@ gatebreak)
 	# items differ; one that fails any other way stops the step, and is no
 	# build of the three. The three are of one invocation: a stop is
 	# reported, and the step does not run again while a group's record of it
-	# is in place.
+	# is in place. The script never moves the record: after the report a
+	# person moves it to OUT/set-aside/, deleting nothing, and
+	# docs/DECISIONS.md says why.
 	for g in s1m s26k; do
 		[[ ! -e $OUT/$g-break.stopped.txt ]] ||
-			{ echo "the gate's broken variant stopped for $g, $OUT/$g-break.stopped.txt ($(tail -n 1 "$OUT/$g-break.stopped.txt")): a stop is reported, and the variant is not built again" >&2; exit 1; }
+			{ echo "the gate's broken variant stopped for $g, $OUT/$g-break.stopped.txt ($(tail -n 1 "$OUT/$g-break.stopped.txt")): a stop is reported, and the variant is not built again while the record is in place; to go on after the report, a person moves the record to $OUT/set-aside/, deleting nothing, and docs/DECISIONS.md records why" >&2; exit 1; }
 	done
 	for g in s1m s26k; do
 		break_failed "$OUT/$g-break.txt" && continue
