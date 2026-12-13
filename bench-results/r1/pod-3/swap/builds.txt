@@ -1,0 +1,8 @@
+{"time":"2026-12-13T13:57:51.990162918Z","level":"INFO","msg":"index prepared","version":"f0426271fa4a","shard":0,"shards":2,"mode":"hnsw","items":499973,"took":137490248768}
+{"time":"2026-12-13T14:01:13.528836643Z","level":"INFO","msg":"index prepared","version":"81f777ae2684","shard":0,"shards":2,"mode":"hnsw","items":499973,"took":166747130736}
+{"time":"2026-12-13T13:57:53.589743644Z","level":"INFO","msg":"index prepared","version":"f0426271fa4a","shard":0,"shards":2,"mode":"hnsw","items":499973,"took":139090514761}
+{"time":"2026-12-13T14:01:07.016969834Z","level":"INFO","msg":"index prepared","version":"81f777ae2684","shard":0,"shards":2,"mode":"hnsw","items":499973,"took":160236234932}
+{"time":"2026-12-13T13:58:29.80761916Z","level":"INFO","msg":"index prepared","version":"f0426271fa4a","shard":1,"shards":2,"mode":"hnsw","items":500027,"took":175307753631}
+{"time":"2026-12-13T14:02:00.265691172Z","level":"INFO","msg":"index prepared","version":"81f777ae2684","shard":1,"shards":2,"mode":"hnsw","items":500027,"took":213484621771}
+{"time":"2026-12-13T13:57:47.001181621Z","level":"INFO","msg":"index prepared","version":"f0426271fa4a","shard":1,"shards":2,"mode":"hnsw","items":500027,"took":132501262860}
+{"time":"2026-12-13T14:01:29.549172909Z","level":"INFO","msg":"index prepared","version":"81f777ae2684","shard":1,"shards":2,"mode":"hnsw","items":500027,"took":182768195630}

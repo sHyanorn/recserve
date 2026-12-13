@@ -1,0 +1,10 @@
+1: s1m s26k-aa s26k s1m-exact vg
+2: s1m-exact vg s1m s26k-aa s26k
+3: vg s26k-aa s1m-exact s1m s26k
+4: s1m-exact s26k-aa vg s26k s1m
+5: s26k s26k-aa s1m s1m-exact vg
+6: vg s26k s26k-aa s1m-exact s1m
+7: s1m-exact s26k s1m vg s26k-aa
+8: s1m-exact vg s26k-aa s1m s26k
+9: s26k-aa s1m vg s1m-exact s26k
+10: s26k-aa s1m s26k s1m-exact vg

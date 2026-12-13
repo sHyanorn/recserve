@@ -1,0 +1,30 @@
+{
+  "cpu": 23,
+  "env": {
+    "commit": "4b0681152f932cbcc7917cd8189fc99d0bc06a3d",
+    "cpu": "AMD EPYC 7713 64-Core Processor",
+    "cpu_affinity": "23",
+    "cpu_flags": "sse4_2 avx avx2 fma",
+    "date": "2026-12-13T10:42:34Z",
+    "executable_sha256": "b6606bde3413e13e62394bc9e1d9a02af1a60ef4d6c069afc28d67933c5e9d36",
+    "go": "go1.27.4",
+    "gomaxprocs": "1",
+    "kernel": "6.8.0-147-generic",
+    "memory": "1056577684 kB",
+    "numcpu": "1",
+    "uncommitted_changes": "false"
+  },
+  "median_ns": 753951.7975,
+  "runs_ns": [
+    753386.1425,
+    753423.1425,
+    753568.3725,
+    754279.395,
+    753928.985,
+    753789.0025,
+    753974.61,
+    754650.0275,
+    755938.695,
+    754319.9625
+  ]
+}

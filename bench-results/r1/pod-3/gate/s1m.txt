@@ -1,0 +1,5 @@
+=== RUN   TestScaleGate
+    scale_test.go:64: largest score difference 0
+--- PASS: TestScaleGate (289.25s)
+PASS
+commit: 4b0681152f932cbcc7917cd8189fc99d0bc06a3d
