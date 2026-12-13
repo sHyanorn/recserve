@@ -8,6 +8,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 | What | Result | Section |
 |---|---|---|
+| A 1,000,000-item synthetic catalog (s1m) against a 25,612-item one (s26k), three rented 8-vCPU machines, each figure the machine's | bol.com's bar (1,000 requests/s, p90 ≤ 50 ms) met by s1m on each machine, p90 2.48 to 2.51, 2.74 to 2.85 and 4.68 to 6.45 ms; exact search over s1m fails it on each, 99.60%, 99.43% and 99.98% of responses past the vector budget; headline of s1m 2,750, 2,400 and 1,350 requests/s; at 1,000 requests/s s1m's gateway CPU per recommendation and p99 lower than s26k's on all three machines, the replicas' CPU and p90 not concluded | [R1](#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) |
 | Headline, replay, cache off, with the earlier 3 ms history budget | 550 requests/s, p99 4.61, 4.59 and 5.07 ms; one gateway on 2 CPUs about 1,800 requests/s, an estimate | [M6](#m6-2026-11-11) |
 | Faults at 275 requests/s, cache off, outlier detection, three runs each, second set (a second VM) | pass: replica killed, 50 ms on a shard, replica paused, searches hanging, fault-phase p99 6.8 to 20.5 ms; fail: Valkey down, one run recovering in 7 s with 5 allowed; not judged: consumer paused. The first set, another VM, failed 50 ms on a shard and searches hanging on one run each. No breaker opening in five no-fault runs, cache on | [M7, second set](#m7-second-set-2026-11-12) |
 | Rollouts and a swap in kind, 100 requests/s, SPEC §5's budgets | no failed response; at most 0.133% of a phase's responses degraded | [M6](#m6-2026-11-11) |
@@ -20,6 +21,41 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### R1, a 1,000,000-item catalog on three rented machines (2026-12-12 and 13, UTC)
+
+The gateway with two shards of two `annshard` replicas, HNSW (M 16, efConstruction 200, ef 400), the histories in its process and the cache off, served a synthetic catalog of 1,000,000 items (s1m) and one of 25,612 items (s26k) with the same users, home clusters and event times (D072), and Video_Games (vg) beside them as the real control, replaying each group's test split. Measured by [the protocol](BENCHMARK_PROTOCOL.md#scale-g19-r1-d073) and its amendment of 2026-12-12 (D074), both committed before any timed run, on three Runpod Secure Cloud pods of type cpu3c, 8 vCPUs and 16 GB, each in its own data centre: pod-1 in EU-NL-1 and pod-2 in EU-CZ-1 on AMD EPYC 9654, pod-3 in US-CA-2 on AMD EPYC 7713. Each machine cloned commit 4b06811, built its own data, checked the versions of s26k, s1m and s1m-v2 against `bench-results/r1/versions.txt` (all equal) and ran `make bench-scale STEP=all`, whose correctness gate passed and whose broken variant failed before its timed steps. Its summaries, records and the SHA-256 of its raw files are in `bench-results/r1/pod-<n>/`. The tables there and the comparison across machines, `bench-results/r1/pods.md`, were computed from the committed summaries by `benchsum` at 26a6281, whose only change from 4b06811 is the order in which it adds the replicas' CPU. Each machine's own copy of its tables, written by the earlier tool and known here by the SHA-256 the machine printed, differs from them in that column: pod-1's in two cells, pod-2's in two and pod-3's in one.
+
+A machine shares its host with tenants it cannot see, so each figure belongs to its machine and none is pooled. The protocol concludes only on ratios of two groups run on one machine in the same round, read against an A/A control (s26k-aa, s26k's bundle run a second time). No machine had a CPU quota, so no run could be throttled, and only the noise baseline can show other tenants' load. Of the 420 counted runs, two on pod-2, s1m's first run at 100 requests/s in the grid and its run in the first round of the bol.com check, counted at their second attempt after a flagged noise baseline.
+
+| Reading | pod-1 | pod-2 | pod-3 |
+|---|---|---|---|
+| bol.com check, 1,000 requests/s, ten rounds: s1m (p90 of the runs) | pass (2.48 to 2.51 ms) | pass (2.74 to 2.85 ms) | pass (4.68 to 6.45 ms) |
+| The same, s26k | pass (2.46 to 2.49 ms) | pass (2.95 to 3.23 ms) | pass (6.05 to 7.30 ms) |
+| The same, s1m-exact, exact search over s1m | fail: every run 100.00% degraded, p90 21.93 to 23.56 ms | fail: every run 100.00% degraded, p90 22.45 to 22.70 ms | fail: every run 100.00% degraded, p90 17.87 to 36.89 ms |
+| Headline (p99 ≤ 50 ms, at most 1% degraded): s1m, s26k | 2,750 and 2,650 requests/s | 2,400 and 2,100 requests/s | 1,350 and 1,200 requests/s |
+| Medians at 1,000 requests/s, s1m: gateway and replicas' CPU per recommendation; p90 and p99 | 1.204 and 1.536 ms; 2.50 and 3.53 ms | 1.254 and 1.729 ms; 2.79 and 4.67 ms | 1.774 and 2.565 ms; 4.95 and 10.81 ms |
+| The same, s26k | 1.273 and 1.511 ms; 2.48 and 6.52 ms | 1.342 and 1.873 ms; 3.15 and 8.46 ms | 1.821 and 2.538 ms; 6.46 and 15.66 ms |
+| s1m's resident memory before load, medians: gateway; each replica | 1,908 MB; 468 to 470 MB | 1,908 MB; 469 MB | 1,908 MB; 415 to 453 MB |
+| s1m's largest peak (VmHWM): gateway; each replica | 3,701 MB; 1,095 to 1,098 MB | 3,704 MB; 1,095 to 1,097 MB | 3,702 MB; 1,092 to 1,096 MB |
+| A replica's HNSW build of a 500,000-item shard, one worker, in the swap run: s1m before load; s1m-v2 under 200 requests/s | 103 to 127 s; 116 to 123 s | 118 to 129 s; 134 to 142 s | 133 to 175 s; 160 to 214 s |
+| Swap to s1m-v2 and back at 200 requests/s: prepare | 124.7 s and 1.8 s | 142.5 s and 2.0 s | 191.0 s and 2.8 s |
+| The same: p99 and max over the windows that overlap a swap; over the others | 3.94 and 47.11 ms; 4.18 and 12.00 ms | 4.25 and 65.17 ms; 4.32 and 12.79 ms | 9.33 and 79.68 ms; 5.79 and 33.45 ms |
+
+s1m-exact's responses degraded because exact search over 500,000 items a shard ran past the vector stage's budget: on the three machines, a mean of 99.60%, 99.43% and 99.98% of each run's responses report `vector_timeout`. It stands in for ETUDE's CPU deployment, which scores every item, as an analogy and not a reproduction. Every invalid grid run is at a rate above its group's headline: two of s1m's three runs at 3,600 requests/s on pod-1, all six of s1m's and s26k's at 3,600 on pod-2, and three of s1m's and one of s26k's at 2,400 on pod-3.
+
+**Paired ratios at 1,000 requests/s, s1m over s26k** (reading 7): the median over the ten rounds, with its bootstrap interval, nominally 95%. Every machine compared all ten rounds in both pairs.
+
+| Figure | pod-1 | pod-2 | pod-3 | Across the three |
+|---|---|---|---|---|
+| Gateway CPU per recommendation | 0.944 (0.939 to 0.948) | 0.935 (0.933 to 0.938) | 0.976 (0.958 to 0.983) | s1m lower |
+| Replicas' CPU per recommendation | 1.017 (1.013 to 1.019) | 0.920 (0.916 to 0.937) | 1.005 (0.987 to 1.042) | no conclusion: on pod-3 the interval holds 1 and overlaps the A/A interval, 0.966 to 1.048 |
+| p90 | 1.009 (1.006 to 1.012) | 0.891 (0.881 to 0.898) | 0.774 (0.733 to 0.821) | no conclusion: higher on one machine, lower on two |
+| p99 | 0.556 (0.533 to 0.572) | 0.562 (0.546 to 0.578) | 0.678 (0.624 to 0.789) | s1m lower |
+
+On pod-1 the A/A interval of the replicas' CPU, 0.993 to 0.997, does not hold 1. Why s1m's p99 is lower than s26k's at this rate is not established.
+
+**Recall loss, in process and untimed** (on 147221b, in the container of the fit check, `bench-results/r1/recall/s1m.txt`; its code is unchanged at 4b06811): over the first 10,000 test events of s1m, HNSW over two shards at ef 400 against exact search has recall@10 0.99985 (95% interval 0.99975 to 0.99993), recall@100 0.99950 and recall@200 0.99923; at ef 100 and 200, recall@10 0.99910. The share of the pipeline's final top 10 that HNSW at ef 400 and exact search have in common is 0.99838 (0.99800 to 0.99873).
 
 ### G14 B, the stream state at production cost (2026-12-02)
 
@@ -348,6 +384,7 @@ One cloud VM: Intel Xeon @ 2.10GHz, 4 vCPU, 15 GiB, kernel 6.18.44, Go 1.27.3. S
 - **Retrieval and quality.** glove fails M2's p99 criterion in recserve's index and in faiss, and two shards on 4 vCPUs do not lower p99. M7's figures come from bundles trained once and not updated over the test period; seqrec-lab's bundle was compared with the baseline in one exploratory read, on 680d27400738, whose item vectors and the files computed from them differ from b7ff0634dd7b's. M8's confirmatory result is one test read of one category; Video_Games' rows are exploratory.
 - **Stream state in serving.** One boot, not compared with M6 or M7; the replicas' CPU per call at 100 recommend requests/s was higher with the state on both shards, for a cause not known.
 - **Stream state at production cost (G14 B).** In process only, on one laptop core; its correctness gates and every run in compose, by the same protocol, have not run.
+- **Scale stage (R1).** Three rented pods, each sharing its host with tenants it cannot see; a figure is its machine's, and only paired ratios within a machine are concluded on. The catalogs s1m and s26k are synthetic (D072), with Video_Games' interaction volume, and the histories are in the gateway's process, with no Valkey or Kafka. The raw samples and logs were not kept once each machine was deleted; `raw.sha256` records what each summary was made from, which cannot be checked again. The recall loss ran once, in process, on 147221b.
 - **Not measured.** The sharded tier through annshard on glove; the cost of tracing (compose samples every request, a production deployment would sample about 1%, D051); `Dot32`'s Go code on CPUs without AVX2.
 
 ## Reproduce
@@ -361,4 +398,5 @@ Most targets take DATA, the data directory, and VERSION, the baseline bundle; th
 - `bench-ann` (PY with faiss-cpu 1.15.1, h5py and numpy): `m6/ann`; ANN in M6.
 - `bench-quality`: `m7/quality.md`; Recommendation quality. `bench-bundles`: `m7/bundles-acfe7625e64d.md`; seqrec-lab's bundle against the baseline, by the steps of TASKS, M7.
 - `bench-als-grid`, `valid-reference`, `bench-windows`, `rebuilds`, `bench-read`: `m8/<category>/`; [the registration](registration/m8-freshness.md). `bench-stream`: `m8/serving/`; Stream state in serving.
+- `synth`, `bench-scale` (needs uv and `RECSERVE_ORT_LIB`): `r1/`; Scale (G19 R1, D073) and its amendment of 2026-12-12. A machine runs `MACHINE=<name> WHERE=<what it is> make bench-scale STEP=all`; its tables, `benchsum scaletable -dir <machine>/grid,<machine>/bol`, and the three machines', `benchsum scalepods -dir pod-1,pod-2,pod-3` (`r1/pods.md`).
 - `report` (needs uv): the charts in `m6/figures`.
