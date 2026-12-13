@@ -1,0 +1,30 @@
+{
+  "cpu": 47,
+  "env": {
+    "commit": "4b0681152f932cbcc7917cd8189fc99d0bc06a3d",
+    "cpu": "AMD EPYC 9654 96-Core Processor",
+    "cpu_affinity": "47",
+    "cpu_flags": "sse4_2 avx avx2 fma avx512f avx512_vnni avx512_bf16",
+    "date": "2026-12-12T09:20:06Z",
+    "executable_sha256": "b6606bde3413e13e62394bc9e1d9a02af1a60ef4d6c069afc28d67933c5e9d36",
+    "go": "go1.27.4",
+    "gomaxprocs": "1",
+    "kernel": "6.8.0-147-generic",
+    "memory": "791857892 kB",
+    "numcpu": "1",
+    "uncommitted_changes": "false"
+  },
+  "median_ns": 543300.98375,
+  "runs_ns": [
+    542973.395,
+    544054.35,
+    544760.375,
+    544215.2175,
+    543065.18,
+    542460.3075,
+    542338.125,
+    543820.23,
+    543520.635,
+    543081.3325
+  ]
+}

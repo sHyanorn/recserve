@@ -1,0 +1,57 @@
+{
+  "name": "s1m-1000-2",
+  "group": "s1m",
+  "version": "f0426271fa4a",
+  "boot": "be0108fe-2953-4d9a-bed1-9fb0eddcb750",
+  "commit": "4b0681152f932cbcc7917cd8189fc99d0bc06a3d",
+  "rate": 1000,
+  "valid": true,
+  "noisy": false,
+  "achieved_rate": 1000,
+  "answers": 60000,
+  "p50_ms": 1.929,
+  "p90_ms": 2.513,
+  "p99_ms": 3.478,
+  "p99_9_ms": 7.455,
+  "max_ms": 16.177,
+  "errors": 0,
+  "busy": 0,
+  "degraded_share": 0,
+  "degraded_by_reason": {},
+  "mean_coverage": 1,
+  "events": 0,
+  "events_p99_ms": 0,
+  "cpu_ms_per_recommendation": {
+    "annshard-0": 0.38233333333333336,
+    "annshard-1": 0.3825,
+    "annshard-2": 0.386,
+    "annshard-3": 0.38616666666666666,
+    "gateway": 1.2053333333333334
+  },
+  "rss_ready": {
+    "annshard-0": 469901312,
+    "annshard-1": 476037120,
+    "annshard-2": 467898368,
+    "annshard-3": 475791360,
+    "gateway": 2001784832
+  },
+  "rss_end": {
+    "annshard-0": 493051904,
+    "annshard-1": 491397120,
+    "annshard-2": 491790336,
+    "annshard-3": 489775104,
+    "gateway": 1496440832
+  },
+  "vm_hwm": {
+    "annshard-0": 1149972480,
+    "annshard-1": 1148358656,
+    "annshard-2": 1151586304,
+    "annshard-3": 1148411904,
+    "gateway": 3876487168
+  },
+  "gateway_ready_s": 2.961,
+  "round": 2,
+  "throttled_periods": 0,
+  "attempt": 1,
+  "throttled_reruns": 0
+}
