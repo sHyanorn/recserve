@@ -16,7 +16,7 @@ Replay, cache off, three runs per rate, on the second VM. The headline is the hi
 
 ## Profiles and two optimizations
 
-`vec.Dot`, exact search's float64 inner product, had 54% of a replica's CPU at 400 requests/s on the first VM. In AVX2 (D053) it takes 4.2 to 5.4 times less time, the replicas use about 37% less CPU per request, and p99 falls by 15 to 26% at 200/s and 33 to 45% at 400/s; the gateway's CPU per request is not resolved at 400/s. `vec.Dot32`, the HNSW index's float32 product, had 76% of annbench's CPU on glove on the fourth VM; in AVX (D055) it takes 2.7 to 3.3 times less time and annbench's p99 on glove is 0.50 to 0.61 times the p99 before at every ef, with the same recall@100. In the service it runs only in MMR, with no difference resolved in the gateway's CPU per request.
+`vec.Dot`, exact search's float64 inner product, had 54% of a replica's CPU at 400 requests/s on the first VM. In AVX2 (D053) it takes 4.2 to 5.4 times less time, the replicas use about 37% less CPU per request, and p99 falls by 15 to 26% at 200/s and 33 to 45% at 400/s; the gateway's CPU per request is not resolved at 400/s. `vec.Dot32`, the HNSW index's float32 product, had 76% of annbench's CPU on glove on the fourth VM; in AVX (D055) it takes 2.7 to 3.2 times less time and annbench's p99 on glove is 0.50 to 0.61 times the p99 before at every ef, with the same recall@100. In the service it runs only in MMR, with no difference resolved in the gateway's CPU per request.
 
 ## Faults (superseded by M7)
 

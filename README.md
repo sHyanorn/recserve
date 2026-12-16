@@ -75,14 +75,14 @@ bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 - G14 B's ranked stream state is measured in process only; its correctness gates and every run in compose have not run, so the gateway has not served it under load.
 - A gateway whose first bundle names a stream window keeps every event in its process. Its state misses the events produced before it started that its preload files do not hold, and, without Kafka, the events other gateways receive (D062).
 - M8's confirmatory result is one test read of one category. Video_Games' test split had been used in M7 and for 18 exploratory configurations, so its figures are exploratory (D061).
-- User histories keep every event, with no cap and no expiry. When they fill Valkey's memory, `/v1/events` answers 503 (D023, D033).
+- User histories keep every event, with no cap and no expiry. When they fill Valkey's memory, `/v1/events` answers 503 without Kafka; with Kafka it answers 202 and the ingest consumer retries the events until Valkey has room (D023, D033, D035).
 - Valkey persists with snapshots only, so events since the last snapshot are lost if it stops uncleanly.
 - The circuit breaker on Valkey never opens below 100 calls a second; there, while Valkey keeps its connections open without answering, every request waits out its 5 ms history budget (D037).
 - With Kafka, a request may not see an event sent just before it.
 - The gateway and the replicas talk without TLS or authentication (D040). The admin API, on 127.0.0.1:8081, has no authentication either. kind's NetworkPolicy is enforced only on a kernel with nftables' queue expression (D047).
 - The kind manifests deploy only the gateways and the replicas, with stage budgets of 100 ms. A production deployment also needs Valkey, Kafka and ingest (D047).
-- When both replicas of a shard are slow, neither is left out. Beyond the hedge budget the shard is left out and responses report `shards_partial` (D041).
-- A replica holds two bundle versions. With three in use at once, a replica drops one that another gateway still serves, and a starting gateway can have a replica drop the version the running gateways serve. While no replica of a shard holds that version, responses report `shards_partial`, or `vector_error` when that holds for every shard (D042, D043, D044, D048).
+- When both replicas of a shard are slow, at most one replica is left out, under the conditions in D041. Beyond the hedge budget a search waits for its first replica, and if that replica does not answer by the shard deadline the shard is left out and responses report `shards_partial` (D041).
+- A replica holds the version each gateway serves and at most one other. A gateway cut off from a replica for more than 30 s can find the version it serves dropped there, if another gateway has the replica build a new one meanwhile. While no replica of a shard holds that version, responses report `shards_partial`, or `vector_error` when that holds for every shard (D042, D043, D044, D048, D063).
 - Exposure lines can be dropped or lost (D049). The cost of tracing is not measured, and Valkey and Kafka calls have no spans of their own (D051).
 
 [docs/RUNNING.md](docs/RUNNING.md#limits-in-detail) gives each limit in full, with its measurements.

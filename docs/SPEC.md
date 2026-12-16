@@ -65,7 +65,7 @@ All load tests run on one 4-vCPU VM. Kafka, Valkey, the shards and their replica
      ┌───────▼───────┐          ┌──────▼────────┐
      │ annshard 0    │          │ annshard 1    │   each shard: R replicas
      │ replica a, b  │          │ replica a, b  │   exact search or HNSW
-     └───────────────┘          └───────────────┘   indexes of two versions
+     └───────────────┘          └───────────────┘   indexes of the versions served and at most one other
 ```
 
 - **gateway** holds item features, the co-occurrence table, the popularity list and the models in memory, loaded from versioned bundles; per-user state lives in Valkey, so gateway instances are interchangeable.
