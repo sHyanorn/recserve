@@ -427,7 +427,8 @@ func TestEndedRequestFails(t *testing.T) {
 						resp, err := p.Recommend(ctx, Request{User: fmt.Sprint("u", r.IntN(3)), K: 10, TS: int64(r.IntN(110))})
 						cancel()
 						if !ran {
-							if err != nil {
+							// The deadline can pass in a stage before this one.
+							if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 								t.Fatal(err)
 							}
 							continue
