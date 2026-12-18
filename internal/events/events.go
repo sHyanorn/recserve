@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/sHyanorn/recserve/internal/history"
 )
@@ -19,6 +20,9 @@ type Event struct {
 	ItemID string `json:"item_id"`
 	TS     int64  `json:"ts"` // milliseconds since the Unix epoch
 	Kind   string `json:"kind"`
+	// Accepted is when a gateway handed the event to the producer, as the
+	// record that a Tail read gives it; zero otherwise.
+	Accepted time.Time `json:"-"`
 }
 
 // Validate reports what makes the event unusable.

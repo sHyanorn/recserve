@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -169,7 +170,8 @@ func TestFollowTopic(t *testing.T) {
 	produce := func(values ...string) {
 		t.Helper()
 		for i, v := range values {
-			if err := cl.ProduceSync(context.Background(), &kgo.Record{Key: fmt.Appendf(nil, "k%d", i), Value: []byte(v)}).FirstErr(); err != nil {
+			accepted := []kgo.RecordHeader{{Key: events.AcceptedHeader, Value: strconv.AppendInt(nil, time.Now().UnixNano(), 10)}}
+			if err := cl.ProduceSync(context.Background(), &kgo.Record{Key: fmt.Appendf(nil, "k%d", i), Value: []byte(v), Headers: accepted}).FirstErr(); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -197,6 +199,7 @@ func TestFollowTopic(t *testing.T) {
 		`recserve_stream_events_total{result="duplicate"}`: 1,
 		`recserve_stream_events_total{result="poison"}`:    1,
 		`recserve_stream_lag_records`:                      0,
+		`recserve_stream_freshness_seconds_count`:          21,
 	}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		done := true

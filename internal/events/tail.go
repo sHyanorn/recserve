@@ -113,8 +113,9 @@ func endOffsets(ctx context.Context, brokers []string, topic string) (map[int32]
 }
 
 // Run reads until ctx ends and returns its error. It gives apply the
-// valid events of each fetch, in each partition's order, and the number
-// of records that held none, which it leaves out.
+// valid events of each fetch, in each partition's order, each with the
+// time its record was accepted if the record gives it, and the number of
+// records that held none, which it leaves out.
 func (t *Tail) Run(ctx context.Context, apply func(events []Event, poison int)) error {
 	behind := map[int32]int64{}
 	for {
@@ -136,6 +137,7 @@ func (t *Tail) Run(ctx context.Context, apply func(events []Event, poison int)) 
 					invalid++
 					continue
 				}
+				e.Accepted, _ = Accepted(r)
 				evs = append(evs, e)
 			}
 			if n := len(p.Records); n > 0 {

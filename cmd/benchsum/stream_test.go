@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -320,4 +321,119 @@ func TestBenchMedians(t *testing.T) {
 			t.Errorf("table lacks %q:\n%s", want, got)
 		}
 	}
+}
+
+// freshEdits are the files of a run that recorded R3's freshness (D075):
+// in the window the stream path observes 100 events, 60 within 1 ms, 39
+// within 10 ms and 1 above every bound, and the ingest path 101, 60 within
+// 5 ms and 41 within 50 ms; over the processes' life each observed the 104
+// events the gateway accepted; the clock moved 0.5 ms.
+func freshEdits() map[string]string {
+	stream := func(a, b, inf int) string {
+		return fmt.Sprintf("# TYPE recserve_stream_freshness_seconds histogram\nrecserve_stream_freshness_seconds_bucket{le=\"0.001\"} %d\nrecserve_stream_freshness_seconds_bucket{le=\"0.01\"} %d\nrecserve_stream_freshness_seconds_bucket{le=\"+Inf\"} %d\nrecserve_stream_freshness_seconds_sum 1\nrecserve_stream_freshness_seconds_count %d\n", a, b, inf, inf)
+	}
+	ingest := func(a, b int) string {
+		return fmt.Sprintf("# TYPE recserve_ingest_freshness_seconds histogram\nrecserve_ingest_freshness_seconds_bucket{le=\"0.005\"} %d\nrecserve_ingest_freshness_seconds_bucket{le=\"0.05\"} %d\nrecserve_ingest_freshness_seconds_bucket{le=\"+Inf\"} %d\nrecserve_ingest_freshness_seconds_sum 1\nrecserve_ingest_freshness_seconds_count %d\n", a, b, b, b)
+	}
+	return map[string]string{
+		".at0.metrics": "recserve_stream_events_total{result=\"applied\"} 5\nrecserve_stream_events_total{result=\"duplicate\"} 0\nrecserve_stream_events_total{result=\"poison\"} 0\n" +
+			"# TYPE recserve_shard_search_seconds histogram\nrecserve_shard_search_seconds_bucket{shard=\"0\",le=\"+Inf\"} 100\nrecserve_shard_search_seconds_sum{shard=\"0\"} 1\nrecserve_shard_search_seconds_count{shard=\"0\"} 100\n" + stream(2, 4, 4),
+		".fresh.metrics":        "recserve_http_requests_total{code=\"202\",route=\"events\"} 104\nrecserve_http_requests_total{code=\"200\",route=\"recommend\"} 900\n" + stream(62, 103, 104),
+		".ingest-at0.metrics":   ingest(3, 3),
+		".ingest-fresh.metrics": ingest(63, 104),
+		".clock0":               "1000000000000 5000000\n",
+		".clock1":               "1000060500000 65000000\n",
+		".cloud0":               "cpus: 0-3\nquota: -1 100000\nnr_throttled: 7\n",
+		".cloud1":               "cpus: 0-3\nquota: -1 100000\nnr_throttled: 7\n",
+		".attempt":              "2\n",
+		".throttled_reruns":     "0\n",
+	}
+}
+
+func TestStreamFreshness(t *testing.T) {
+	summarize := func(t *testing.T, group string, change map[string]string) streamRun {
+		t.Helper()
+		dir := t.TempDir()
+		edit := freshEdits()
+		for k, v := range change {
+			edit[k] = v
+		}
+		s, err := summarizeStream(streamFixture(t, dir, "200-"+group+"-1", edit), filepath.Join(dir, "200-"+group+"-1.csv.gz"), group, "vON")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	bound := func(u *upper) float64 {
+		if u == nil {
+			return math.NaN()
+		}
+		return float64(*u)
+	}
+	s := summarize(t, "live", nil)
+	if !s.Valid || !s.freshValid() || s.ClockStepMS == nil || math.Abs(*s.ClockStepMS-0.5) > 1e-9 {
+		t.Fatalf("valid %v %v, freshness valid %v %v, clock step %v", s.Valid, s.Problems, s.freshValid(), s.FreshProblems, deref(s.ClockStepMS))
+	}
+	st, in := s.StreamFresh, s.IngestFresh
+	if st == nil || in == nil {
+		t.Fatalf("stream %v, ingest %v", st, in)
+	}
+	if st.Observed != 100 || bound(st.P50) != 1 || bound(st.P99) != 10 || !math.IsInf(bound(st.Max), 1) || st.Total != 104 || st.Accepted != 104 {
+		t.Errorf("stream %+v: p50 %v p99 %v max %v", *st, bound(st.P50), bound(st.P99), bound(st.Max))
+	}
+	if in.Observed != 101 || bound(in.P50) != 5 || bound(in.P99) != 50 || bound(in.Max) != 50 {
+		t.Errorf("ingest %+v: p50 %v p99 %v max %v", *in, bound(in.P50), bound(in.P99), bound(in.Max))
+	}
+	if deref(s.Attempt) != 2.0 || deref(s.Reruns) != 0.0 || deref(s.Throttled) != 0.0 {
+		t.Errorf("attempt %v, run again %v, throttled %v", deref(s.Attempt), deref(s.Reruns), deref(s.Throttled))
+	}
+	// The summary keeps the bound above every finite one.
+	path := filepath.Join(t.TempDir(), "s.json")
+	var back streamRun
+	if err := writeJSON(path, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := readJSON(path, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.StreamFresh == nil || !math.IsInf(bound(back.StreamFresh.Max), 1) || bound(back.StreamFresh.P99) != 10 {
+		t.Errorf("read back %+v", back.StreamFresh)
+	}
+
+	t.Run("scan", func(t *testing.T) {
+		if s := summarize(t, "scan", nil); !s.Valid || !s.freshValid() || s.StreamFresh == nil {
+			t.Errorf("valid %v %v, freshness %v %v", s.Valid, s.Problems, s.freshValid(), s.FreshProblems)
+		}
+	})
+	t.Run("off has the ingest path only", func(t *testing.T) {
+		s := summarize(t, "off", nil)
+		if s.StreamFresh != nil || s.IngestFresh == nil || !s.freshValid() {
+			t.Errorf("stream %v, ingest %v, freshness valid %v %v", s.StreamFresh, s.IngestFresh, s.freshValid(), s.FreshProblems)
+		}
+	})
+	for name, c := range map[string]struct {
+		change map[string]string
+		want   []string
+	}{
+		"clock":          {map[string]string{".clock1": "1000062000001 65000000\n"}, []string{"CLOCK_REALTIME minus CLOCK_MONOTONIC moved 2.000 ms"}},
+		"no clock after": {map[string]string{".clock1": ""}, []string{"no clock record after the catch-up"}},
+		"an event not seen": {map[string]string{".fresh.metrics": strings.Replace(freshEdits()[".fresh.metrics"], "} 104\n", "} 105\n", 1)},
+			[]string{"the ingest path observed 104 events, the gateway accepted 105", "the stream path observed 104 events, the gateway accepted 105"}},
+		"no ingest scrape": {map[string]string{".ingest-fresh.metrics": ""}, []string{"the ingest path: a scrape is missing"}},
+		"nothing in the window": {map[string]string{".ingest-at0.metrics": freshEdits()[".ingest-fresh.metrics"]},
+			[]string{"the ingest path observed no event from the window's start"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := summarize(t, "live", c.change)
+			if s.freshValid() || !slices.Equal(s.FreshProblems, c.want) {
+				t.Errorf("freshness valid %v, problems %q, want %q", s.freshValid(), s.FreshProblems, c.want)
+			}
+		})
+	}
+	t.Run("a run that recorded no clock has no reading", func(t *testing.T) {
+		s := summarize(t, "live", map[string]string{".clock0": "", ".clock1": ""})
+		if s.StreamFresh != nil || s.IngestFresh != nil || s.FreshProblems != nil || s.freshValid() {
+			t.Errorf("stream %v, ingest %v, problems %v", s.StreamFresh, s.IngestFresh, s.FreshProblems)
+		}
+	})
 }

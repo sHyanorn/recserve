@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
 
@@ -255,12 +256,14 @@ func TestRepeatedAndReorderedEventsThroughTheTopic(t *testing.T) {
 	}
 	w.r.Shuffle(len(deliveries), func(i, j int) { deliveries[i], deliveries[j] = deliveries[j], deliveries[i] })
 
-	stop := start(newConsumer(t, brokers, topic, store))
+	c := newConsumer(t, brokers, topic, store)
+	stop := start(c)
 	k, err := events.NewKafka(brokers, topic, 10*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer k.Close()
+	produced := len(deliveries)
 	for len(deliveries) > 0 {
 		n := min(1+w.r.IntN(40), len(deliveries))
 		if err := k.Produce(context.Background(), deliveries[:n]); err != nil {
@@ -272,6 +275,14 @@ func TestRepeatedAndReorderedEventsThroughTheTopic(t *testing.T) {
 	stop()
 	if d := w.diff(t, store); d != "" {
 		t.Error(d)
+	}
+	// Each record gives its time, so each applied event has its freshness.
+	var m dto.Metric
+	if err := c.freshness.Write(&m); err != nil {
+		t.Fatal(err)
+	}
+	if n := m.GetHistogram().GetSampleCount(); n != uint64(produced) {
+		t.Errorf("freshness of %d events, want %d", n, produced)
 	}
 }
 

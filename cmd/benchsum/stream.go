@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	dto "github.com/prometheus/client_model/go"
 )
 
 // The stream state's cost in serving (docs/BENCHMARK_PROTOCOL.md, Stream state in
@@ -25,7 +27,7 @@ import (
 // stream state adds to it.
 type streamRun struct {
 	runSummary
-	Group   string `json:"group"`   // off or on
+	Group   string `json:"group"`   // off or on; or off, scan or live (G14 B, D069)
 	Version string `json:"version"` // the bundle the group serves
 	Boot    string `json:"boot"`
 	Commit  string `json:"commit"` // the commit the binaries and images were built from, "-dirty" if the tree differed
@@ -46,6 +48,179 @@ type streamRun struct {
 	Duplicate *float64 `json:"duplicate"`
 	Poison    *float64 `json:"poison"`
 	Lag       *float64 `json:"lag_records"`
+	// Freshness (R3, D075), in a run that recorded the clock: each path's
+	// reading, nil where the group has no such path or it could not be
+	// read; the change of CLOCK_REALTIME minus CLOCK_MONOTONIC from the
+	// window's start to the catch-up, in ms; and why the reading is not
+	// valid, if it is not.
+	StreamFresh   *freshness `json:"stream_freshness,omitempty"`
+	IngestFresh   *freshness `json:"ingest_freshness,omitempty"`
+	ClockStepMS   *float64   `json:"clock_step_ms,omitempty"`
+	FreshProblems []string   `json:"freshness_problems,omitempty"`
+	// The cloud record (D074) and the noise rule, where the script
+	// recorded them: the rise of nr_throttled over the run, nil if it could
+	// not be read or fell; the run's attempt under the noise rule; and the
+	// times it ran again before this for throttling.
+	Throttled *float64 `json:"throttled_periods,omitempty"`
+	Attempt   *float64 `json:"attempt,omitempty"`
+	Reruns    *float64 `json:"throttled_reruns,omitempty"`
+}
+
+// freshness is one path's reading in a run (R3, D075): the observations
+// of its histogram from the window's start to the catch-up and, of those,
+// the upper bounds of the buckets that hold the median, the 99th
+// percentile and the largest, nil without an observation; and, over the
+// processes' life, its observations and the events the gateway accepted.
+type freshness struct {
+	Observed float64 `json:"observed"`
+	P50      *upper  `json:"p50_ms"`
+	P99      *upper  `json:"p99_ms"`
+	Max      *upper  `json:"max_ms"`
+	Total    float64 `json:"observed_in_life"`
+	Accepted float64 `json:"accepted_in_life"`
+}
+
+// upper is a histogram bucket's upper bound in ms. The last bucket's,
+// +Inf, is written "+Inf", which a JSON number cannot hold.
+type upper float64
+
+func (u upper) MarshalJSON() ([]byte, error) {
+	if math.IsInf(float64(u), 1) {
+		return []byte(`"+Inf"`), nil
+	}
+	return json.Marshal(float64(u))
+}
+
+func (u *upper) UnmarshalJSON(b []byte) error {
+	if string(b) == `"+Inf"` {
+		*u = upper(math.Inf(1))
+		return nil
+	}
+	var f float64
+	err := json.Unmarshal(b, &f)
+	*u = upper(f)
+	return err
+}
+
+// freshValid reports whether the run's freshness can be read: the clock
+// recorded at both ends, having moved by at most 1 ms, and each of the
+// group's paths read, having observed every event the gateway accepted.
+func (r streamRun) freshValid() bool { return r.ClockStepMS != nil && len(r.FreshProblems) == 0 }
+
+// bucketBounds returns the observations of the histogram name between two
+// scrapes and, for each q of qs, the upper bound in ms of the first bucket
+// whose cumulative count reaches q of them, by rank ceil(q n); nil bounds
+// without an observation.
+func bucketBounds(after, before metrics, name string, qs ...float64) (float64, []*upper) {
+	h := func(m metrics) *dto.Histogram {
+		for _, x := range m[name].GetMetric() {
+			return x.GetHistogram()
+		}
+		return nil
+	}
+	a, b := h(after), h(before)
+	n := float64(a.GetSampleCount()) - float64(b.GetSampleCount())
+	bounds := make([]*upper, len(qs))
+	if n <= 0 {
+		return n, bounds
+	}
+	for i, q := range qs {
+		rank := max(1, math.Ceil(q*n-1e-9))
+		u := upper(math.Inf(1))
+		for j, x := range a.GetBucket() {
+			c := float64(x.GetCumulativeCount())
+			if bb := b.GetBucket(); j < len(bb) {
+				c -= float64(bb[j].GetCumulativeCount())
+			}
+			if c >= rank {
+				u = upper(1000 * x.GetUpperBound())
+				break
+			}
+		}
+		bounds[i] = &u
+	}
+	return n, bounds
+}
+
+// readFreshness reads the freshness of a run that recorded the clock:
+// PREFIX.clock0 and .clock1, the clocks at the window's start and after
+// the catch-up (benchsum clock); PREFIX.fresh.metrics, the gateway's
+// scrape after the catch-up; and PREFIX.ingest-at0.metrics and
+// .ingest-fresh.metrics, ingest's at the window's start and after the
+// catch-up. m0 is the gateway's scrape at the window's start. The gateway
+// and ingest start anew for each run, so their observations over their
+// life hold every event of the run that they saw.
+func (s *streamRun) readFreshness(prefix string, m0 metrics) error {
+	c0, err := optional(prefix + ".clock0")
+	if c0 == nil || err != nil {
+		return err
+	}
+	problem := func(format string, a ...any) { s.FreshProblems = append(s.FreshProblems, fmt.Sprintf(format, a...)) }
+	if s.ClockStepMS, err = clockStep(prefix); err != nil {
+		return err
+	}
+	switch {
+	case s.ClockStepMS == nil:
+		problem("no clock record after the catch-up")
+	case *s.ClockStepMS > 1:
+		problem("CLOCK_REALTIME minus CLOCK_MONOTONIC moved %.3f ms", *s.ClockStepMS)
+	}
+	var scrapes [3]metrics
+	for i, suffix := range []string{".fresh.metrics", ".ingest-at0.metrics", ".ingest-fresh.metrics"} {
+		if scrapes[i], err = optionalMetrics(prefix + suffix); err != nil {
+			return err
+		}
+	}
+	g1, i0, i1 := scrapes[0], scrapes[1], scrapes[2]
+	accepted := g1.value("recserve_http_requests_total", map[string]string{"route": "events", "code": "202"})
+	type path struct {
+		name, metric  string
+		before, after metrics
+		v             **freshness
+	}
+	paths := []path{{"ingest", "recserve_ingest_freshness_seconds", i0, i1, &s.IngestFresh}}
+	if s.Group != "off" {
+		paths = append(paths, path{"stream", "recserve_stream_freshness_seconds", m0, g1, &s.StreamFresh})
+	}
+	for _, p := range paths {
+		total := p.after.value(p.metric, nil)
+		if total == nil || p.before.value(p.metric, nil) == nil || accepted == nil {
+			problem("the %s path: a scrape is missing", p.name)
+			continue
+		}
+		f := &freshness{Total: *total, Accepted: *accepted}
+		var b []*upper
+		f.Observed, b = bucketBounds(p.after, p.before, p.metric, 0.5, 0.99, 1)
+		f.P50, f.P99, f.Max = b[0], b[1], b[2]
+		if f.Observed <= 0 {
+			problem("the %s path observed no event from the window's start", p.name)
+		}
+		if f.Total < f.Accepted {
+			problem("the %s path observed %.0f events, the gateway accepted %.0f", p.name, f.Total, f.Accepted)
+		}
+		*p.v = f
+	}
+	return nil
+}
+
+// clockStep reads PREFIX.clock0 and .clock1, each "<CLOCK_REALTIME ns>
+// <CLOCK_MONOTONIC ns>", and returns by how much the first minus the
+// second changed between them, in ms; nil without PREFIX.clock1.
+func clockStep(prefix string) (*float64, error) {
+	var d [2]float64
+	for i := range d {
+		data, err := optional(fmt.Sprintf("%s.clock%d", prefix, i))
+		if data == nil || err != nil {
+			return nil, err
+		}
+		var wall, mono int64
+		if _, err := fmt.Sscan(string(data), &wall, &mono); err != nil {
+			return nil, fmt.Errorf("%s.clock%d: %w", prefix, i, err)
+		}
+		d[i] = float64(wall - mono)
+	}
+	step := math.Abs(d[1]-d[0]) / 1e6
+	return &step, nil
 }
 
 // memory is the gateway's, in bytes: resident and Go heap in use just
@@ -105,7 +280,10 @@ func optionalMetrics(path string) (metrics, error) {
 // restart count once the services were up and at the end; PREFIX.started
 // and .serving, the gateway container's start and its log line that it
 // serves; PREFIX.ready.metrics, its scrape just before loadgen started;
-// PREFIX.hwm, its process's VmHWM line at the end.
+// PREFIX.hwm, its process's VmHWM line at the end. Where the script
+// wrote them: the files of readFreshness; PREFIX.attempt and
+// .throttled_reruns; and PREFIX.cloud0 and .cloud1, the cloud records
+// before and after the run (readThrottled).
 func summarizeStream(prefix, raw, group, version string) (streamRun, error) {
 	base, err := summarizeRun(prefix, raw)
 	if err != nil {
@@ -113,8 +291,8 @@ func summarizeStream(prefix, raw, group, version string) (streamRun, error) {
 	}
 	s := streamRun{runSummary: base, Group: group, Version: version, CPU: map[string]float64{}, ReplicaCPUPerCall: map[string]float64{}}
 	s.CPUPerRequest = nil // replaced by CPU, which leaves out a container not read at both ends
-	if group != "off" && group != "on" {
-		return streamRun{}, fmt.Errorf("group %q, want off or on", group)
+	if !slices.Contains([]string{"off", "on", "scan", "live"}, group) {
+		return streamRun{}, fmt.Errorf("group %q, want off or on, or off, scan or live", group)
 	}
 	for _, f := range []struct {
 		suffix string
@@ -196,11 +374,11 @@ func summarizeStream(prefix, raw, group, version string) (streamRun, error) {
 	const counter = "recserve_stream_events_total"
 	kept := m1.value(counter, nil) != nil
 	switch {
-	case group == "on" && !kept:
+	case group != "off" && !kept:
 		problem("the gateway keeps no stream state")
 	case group == "off" && kept:
 		problem("the gateway keeps a stream state")
-	case group == "on":
+	case group != "off":
 		for _, c := range []struct {
 			result string
 			v      **float64
@@ -212,6 +390,40 @@ func summarizeStream(prefix, raw, group, version string) (streamRun, error) {
 			}
 		}
 		s.Lag = end.value("recserve_stream_lag_records", nil)
+	}
+	if err := s.readFreshness(prefix, m0); err != nil {
+		return streamRun{}, err
+	}
+	for _, f := range []struct {
+		suffix string
+		v      **float64
+	}{{".attempt", &s.Attempt}, {".throttled_reruns", &s.Reruns}} {
+		data, err := optional(prefix + f.suffix)
+		if err != nil {
+			return streamRun{}, err
+		}
+		if data != nil {
+			v, err := strconv.ParseFloat(strings.TrimSpace(string(data)), 64)
+			if err != nil {
+				return streamRun{}, fmt.Errorf("%s%s: %w", prefix, f.suffix, err)
+			}
+			*f.v = &v
+		}
+	}
+	if c, err := optional(prefix + ".cloud0"); err != nil {
+		return streamRun{}, err
+	} else if c != nil {
+		t0, err := readThrottled(prefix + ".cloud0")
+		if err != nil {
+			return streamRun{}, err
+		}
+		t1, err := readThrottled(prefix + ".cloud1")
+		if err != nil {
+			return streamRun{}, err
+		}
+		if t0 != nil && t1 != nil && *t1 >= *t0 {
+			s.Throttled = p(*t1 - *t0)
+		}
 	}
 	return s, nil
 }
@@ -464,7 +676,7 @@ func streamTable(w *strings.Builder, runs []streamRun, readings bool) {
 			m := r.Memory
 			fmt.Fprintf(w, " %s | %s | %s | %s | %s | %s | %s |", show(r.Hedges, 1, "%.4f"), show(m.ReadyRSS, 1e-6, "%.0f"), show(m.ReadyHeap, 1e-6, "%.0f"),
 				show(m.EndRSS, 1e-6, "%.0f"), show(m.EndHeap, 1e-6, "%.0f"), show(m.PeakRSS, 1e-6, "%.0f"), show(r.ReadyS, 1, "%.2f"))
-			if r.Group == "on" {
+			if r.Group != "off" {
 				fmt.Fprintf(w, " %s | %s | %s | %s |\n", show(r.Applied, 1, "%.0f"), show(r.Duplicate, 1, "%.0f"), show(r.Poison, 1, "%.0f"), show(r.Lag, 1, "%.0f"))
 			} else {
 				fmt.Fprintln(w, " | | | |")

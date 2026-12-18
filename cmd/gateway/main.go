@@ -425,13 +425,23 @@ func follow(feed *fresh.Feed, tail *events.Tail, next events.Producer, srv *api.
 	for _, r := range []string{"applied", "duplicate", "poison"} {
 		taken.WithLabelValues(r)
 	}
-	srv.Register(taken)
+	freshness := prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    "recserve_stream_freshness_seconds",
+		Help:    "Seconds from a gateway's handing an event to the producer to the stream state's holding it, for each event read from the events topic whose record gives that time (D075). The start is the accepting gateway's clock.",
+		Buckets: events.FreshnessBuckets,
+	})
+	srv.Register(taken, freshness)
 	take := func(evs []events.Event, poison int) {
 		h := make([]history.Event, len(evs))
 		for i, e := range evs {
 			h[i] = e.History()
 		}
 		added, skipped := feed.Add(h...)
+		for _, e := range evs {
+			if !e.Accepted.IsZero() {
+				freshness.Observe(time.Since(e.Accepted).Seconds())
+			}
+		}
 		taken.WithLabelValues("applied").Add(float64(added))
 		taken.WithLabelValues("duplicate").Add(float64(skipped))
 		taken.WithLabelValues("poison").Add(float64(poison))

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kgo"
+
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/infratest"
 )
@@ -24,7 +26,8 @@ func newKafka(t *testing.T, brokers []string, topic string, timeout time.Duratio
 }
 
 // Every record of a user is in one partition, in the order produced, also
-// within one request; the users spread over the partitions.
+// within one request; the users spread over the partitions. Each record
+// gives the time it was accepted, within the produce calls.
 func TestKafkaKeysByUserAndKeepsOrder(t *testing.T) {
 	brokers, topic := infratest.KafkaBrokers(t), infratest.TopicName()
 	infratest.CreateTopic(t, topic, 4)
@@ -33,6 +36,7 @@ func TestKafkaKeysByUserAndKeepsOrder(t *testing.T) {
 	const users, total = 20, 600
 	sent := map[string][]int64{}
 	n := 0
+	began := time.Now()
 	for n < total {
 		var batch []Event
 		for range 1 + r.IntN(8) {
@@ -45,11 +49,15 @@ func TestKafkaKeysByUserAndKeepsOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	ended := time.Now()
 	got, partition, used := map[string][]int64{}, map[string]int32{}, map[int32]bool{}
 	for _, rec := range infratest.Records(t, topic, n) {
 		e, err := Decode(rec.Value)
 		if err != nil || string(rec.Key) != e.UserID {
 			t.Fatalf("record key %q, value %q: %v", rec.Key, rec.Value, err)
+		}
+		if at, ok := Accepted(rec); !ok || at.Before(began.Truncate(0)) || at.After(ended.Truncate(0)) {
+			t.Fatalf("record of %s accepted at %v (%v), produced from %v to %v", e.UserID, at, ok, began, ended)
 		}
 		if p, ok := partition[e.UserID]; ok && p != rec.Partition {
 			t.Fatalf("user %s is in partitions %d and %d", e.UserID, p, rec.Partition)
@@ -64,6 +72,24 @@ func TestKafkaKeysByUserAndKeepsOrder(t *testing.T) {
 	}
 	if len(used) < 2 {
 		t.Fatalf("%d users are all in partitions %v", users, used)
+	}
+}
+
+func TestAccepted(t *testing.T) {
+	at := time.Unix(0, 1_765_000_000_123_456_789)
+	for _, c := range []struct {
+		headers []kgo.RecordHeader
+		want    time.Time
+		ok      bool
+	}{
+		{nil, time.Time{}, false},
+		{[]kgo.RecordHeader{{Key: "other", Value: []byte("1")}, {Key: AcceptedHeader, Value: []byte("1765000000123456789")}}, at, true},
+		{[]kgo.RecordHeader{{Key: AcceptedHeader, Value: []byte("1765000000123456789x")}}, time.Time{}, false},
+	} {
+		got, ok := Accepted(&kgo.Record{Headers: c.headers})
+		if !got.Equal(c.want) || ok != c.ok {
+			t.Errorf("headers %v: %v, %v; want %v, %v", c.headers, got, ok, c.want, c.ok)
+		}
 	}
 }
 

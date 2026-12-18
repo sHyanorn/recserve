@@ -53,8 +53,9 @@ type Consumer struct {
 	log     *slog.Logger
 	backoff time.Duration // the first wait after a failed apply
 
-	records  *prometheus.CounterVec
-	failures prometheus.Counter
+	records   *prometheus.CounterVec
+	failures  prometheus.Counter
+	freshness prometheus.Histogram
 
 	// held is set while the offsets of the last poll must not be committed:
 	// its batch is not applied yet.
@@ -89,6 +90,11 @@ func New(ctx context.Context, cfg Config) (*Consumer, error) {
 	c.failures = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "recserve_ingest_apply_failures_total", Help: "Attempts to apply records that the history store refused.",
 	})
+	c.freshness = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    "recserve_ingest_freshness_seconds",
+		Help:    "Seconds from a gateway's handing an event to the producer to the history store's acknowledging its append, for each event whose record gives that time (D075). The start is the gateway's clock.",
+		Buckets: events.FreshnessBuckets,
+	})
 	for _, r := range []string{"applied", "poison"} {
 		c.records.WithLabelValues(r)
 	}
@@ -116,7 +122,7 @@ func New(ctx context.Context, cfg Config) (*Consumer, error) {
 
 // Collectors returns the consumer's metrics.
 func (c *Consumer) Collectors() []prometheus.Collector {
-	return []prometheus.Collector{c.records, c.failures}
+	return []prometheus.Collector{c.records, c.failures, c.freshness}
 }
 
 // Close leaves the group. Polled offsets not yet committed are committed on
@@ -165,7 +171,14 @@ func (c *Consumer) Run(ctx context.Context) error {
 			if err != nil {
 				return
 			}
-			if err = c.apply(ctx, c.decode(p.Records)); err == nil && first && c.at(midApply) {
+			evs, accepted := c.decode(p.Records)
+			if err = c.apply(ctx, evs); err != nil {
+				return
+			}
+			for _, at := range accepted {
+				c.freshness.Observe(time.Since(at).Seconds())
+			}
+			if first && c.at(midApply) {
 				err = errCrashed
 			}
 			first = false
@@ -216,12 +229,13 @@ func (c *Consumer) commit(ctx context.Context) (crashed bool) {
 	return c.at(committed)
 }
 
-// decode returns the events of the records. A record that is not a valid
+// decode returns the events of the records, and the times at which those
+// whose records give one were accepted. A record that is not a valid
 // event is counted and left out: it will never decode, and waiting on it
 // would stop its partition for good. The log names its place, not its
 // content.
-func (c *Consumer) decode(records []*kgo.Record) []history.Event {
-	evs := make([]history.Event, 0, len(records))
+func (c *Consumer) decode(records []*kgo.Record) (evs []history.Event, accepted []time.Time) {
+	evs = make([]history.Event, 0, len(records))
 	for _, r := range records {
 		e, err := events.Decode(r.Value)
 		if err != nil {
@@ -230,8 +244,11 @@ func (c *Consumer) decode(records []*kgo.Record) []history.Event {
 			continue
 		}
 		evs = append(evs, e.History())
+		if at, ok := events.Accepted(r); ok {
+			accepted = append(accepted, at)
+		}
 	}
-	return evs
+	return evs, accepted
 }
 
 // apply appends the events of one partition to the store, trying again

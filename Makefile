@@ -10,7 +10,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 
 .DEFAULT_GOAL := help
 BENCH   := DATA=$(abspath $(DATA)) VERSION=$(VERSION) REF_FILE=$(REF_FILE)
-.PHONY: synth bench-scale bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream report seqrec-bundle
+.PHONY: synth bench-scale bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream bench-r3 report seqrec-bundle
 .PHONY: help build test test-real e2e lint fmt proto data bundle images infra-up infra-down up down test-alerts kind-up kind-swap kind-check kind-netpol kind-down
 
 help: ## Show available targets
@@ -165,6 +165,10 @@ bench-read: ## Test read READ of CATEGORY (docs/registration/m8-freshness.md, se
 bench-stream: images ## The stream state's cost in serving (docs/BENCHMARK_PROTOCOL.md, Stream state in serving): STEP gate, micro, phase1, swap, profile or phase2, in that order, on DATA's bundles; RECSERVE_ORT_LIB for gate and micro
 	$(GO) build -buildvcs=false -o bin/ ./cmd/...
 	DATA=$(abspath $(DATA)) scripts/bench-stream.sh $(STEP)
+
+bench-r3: images ## Freshness under load and Valkey recovery (docs/BENCHMARK_PROTOCOL.md, R3, D075): STEP bundles (OFF and ON, B1's and B1s8's versions), gate (RECSERVE_ORT_LIB), grid, or f3 (MAIN, the commit before R3's fix; VERSION, the fault runs' bundle), in that order, on DATA's bundles
+	$(GO) build -buildvcs=false -o bin/ ./cmd/...
+	DATA=$(abspath $(DATA)) OFF=$(OFF) ON=$(ON) MAIN=$(MAIN) VERSION=$(VERSION) scripts/bench-r3.sh $(STEP)
 
 bench-exact: ## Exact search of every item of the bundle DATA/bundle/VERSION on CPU 1 into bench-results/m8/exact-search.txt (README, Scale)
 	mkdir -p bench-results/m8

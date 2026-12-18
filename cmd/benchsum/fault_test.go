@@ -673,3 +673,50 @@ func TestFaultTableLeavesInvalidPassBlank(t *testing.T) {
 		}
 	}
 }
+
+// F3's reported values: history_unavailable in [150, 155 s) only, and the
+// healthy phase's 51 windows of 10 s, judged as a recovery window is.
+func TestF3Reported(t *testing.T) {
+	// 2 ms everywhere but 40 ms in [61, 61.5 s); history_unavailable at
+	// 149.99 s, 150 s to 150.5 s, 155 s, and on one event write.
+	s := answers(270_000, func(due float64) float64 {
+		if due >= 61_000 && due < 61_500 {
+			return 40
+		}
+		return 2
+	}, func(due float64) []string {
+		if due == 149_990 || (due >= removeAt && due < removeAt+500) || due == 155_000 {
+			return []string{"history_unavailable"}
+		}
+		return nil
+	})
+	s = append(s, sample{events: true, due: 151_000, status: 202, degraded: []string{"history_unavailable"}})
+	healthy := describe(s, 30_000, injectAt)
+	after, windows, failing := f3Reported(s, healthy)
+	// The phase's p99 is 2 ms. The windows from 52 to 61 s hold [61,
+	// 61.5 s): 50 of their 1,000 answers take 40 ms, so their p99 is 40 ms.
+	if after != 50 || windows != 51 || failing != 10 {
+		t.Errorf("after %d, windows %d, failing %d; want 50, 51, 10", after, windows, failing)
+	}
+}
+
+// The table gives F3's reported values only for runs that have them.
+func TestFaultTableF3Reported(t *testing.T) {
+	dir := t.TempDir()
+	after, windows, failing := 181, 51, 3
+	for _, f := range []faultRun{
+		{Name: "F3-run1-a1", Fault: "F3", Valid: true, Pass: true},
+		{Name: "F3-run2-a1", Fault: "F3", Valid: true, HistoryUnavailableAfter: &after, HealthyWindows: &windows, HealthyWindowsFailing: &failing},
+	} {
+		if err := writeJSON(filepath.Join(dir, f.Name+".fault.json"), f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var b strings.Builder
+	if err := faultTable(&b, dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.String(); !strings.Contains(got, "\n| F3-run2-a1 | true | 181 | 3 of 51 |\n") || strings.Count(got, "| F3-run1-a1 |") != 2 {
+		t.Errorf("table:\n%s", got)
+	}
+}

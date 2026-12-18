@@ -33,3 +33,18 @@ bench-results/m8/serving/**/raw/
 !bench-results/m8/serving/swap/swap.swap.json
 !bench-results/m8/serving/profile/*.top.txt
 !bench-results/m8/serving/profile/*.cum.txt
+# G14 B's runs in compose (R3) likewise; F3 again keeps its raw files.
+bench-results/g14b/serving/**
+!bench-results/g14b/serving/**/
+bench-results/g14b/serving/**/raw/
+!bench-results/g14b/serving/env.txt
+!bench-results/g14b/serving/versions.txt
+!bench-results/g14b/serving/cloud-*.txt
+!bench-results/g14b/serving/noise-reference-*.json
+!bench-results/g14b/serving/gate/gate-*.txt
+!bench-results/g14b/serving/**/*.summary.json
+!bench-results/g14b/serving/**/table.md
+!bench-results/g14b/serving/**/why
+!bench-results/g14b/serving/grid/done
+!bench-results/g14b/serving/profile/*.top.txt
+!bench-results/g14b/serving/profile/*.cum.txt

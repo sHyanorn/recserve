@@ -2,9 +2,11 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -57,6 +59,15 @@ type faultRun struct {
 	Pass         bool                          `json:"pass"`
 	Failures     []string                      `json:"failures,omitempty"`
 	Windows      []stats                       `json:"windows"` // each second from the first request
+
+	// F3, reported and not judged (R3, D075): the answers due in the 5 s
+	// from removal that name history_unavailable; and of the healthy
+	// phase's 10 s windows that start at a whole second and end within it,
+	// how many there are and how many fail the recovery condition against
+	// the phase.
+	HistoryUnavailableAfter *int `json:"history_unavailable_after_removal,omitempty"`
+	HealthyWindows          *int `json:"healthy_windows,omitempty"`
+	HealthyWindowsFailing   *int `json:"healthy_windows_failing,omitempty"`
 }
 
 var phaseNames = []string{"warmup", "healthy", "fault", "recovery"}
@@ -137,6 +148,10 @@ func summarizeFault(prefix, raw, readsPath, fault string) (faultRun, error) {
 		}
 	}
 	f.Breaker = reads.openings(changes)
+	if fault == "F3" {
+		after, windows, failing := f3Reported(samples, healthy)
+		f.HistoryUnavailableAfter, f.HealthyWindows, f.HealthyWindowsFailing = &after, &windows, &failing
+	}
 	f.Windows = windows(samples, 0, end)
 	if f.Noisy, err = noisy(prefix); err != nil {
 		return faultRun{}, err
@@ -173,6 +188,27 @@ func summarizeFault(prefix, raw, readsPath, fault string) (faultRun, error) {
 	}
 	f.verdict()
 	return f, nil
+}
+
+// f3Reported returns F3's reported values (R3, D075): the answers due in
+// [150, 155 s) that name history_unavailable; and the 10 s windows that
+// start at a whole second of the healthy phase, [30, 90 s), and end within
+// it, and how many of them fail the condition a recovery window must meet
+// (recovery) against the healthy phase.
+func f3Reported(samples []sample, healthy stats) (after, windows, failing int) {
+	for _, s := range samples {
+		if s.answer() && s.due >= removeAt && s.due < removeAt+5_000 && slices.Contains(s.degraded, "history_unavailable") {
+			after++
+		}
+	}
+	for from := 30_000.0; from+10_000 <= injectAt; from += 1000 {
+		windows++
+		w := describe(samples, from, from+10_000)
+		if !(w.Answers > 0 && w.P99 <= 1.2*healthy.P99 && math.Abs(w.Degraded-healthy.Degraded) <= 0.01) {
+			failing++
+		}
+	}
+	return after, windows, failing
 }
 
 // verdict judges f by its fault's criteria, if it is a valid fault run: an

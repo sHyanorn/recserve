@@ -19,12 +19,14 @@
 //	benchsum histories -valkey A -preload P1,P2 -split S -samples S
 //	                                             property 9 after a run with writes: "ok" or what differs
 //	benchsum stream -prefix P -samples S -group G -version V
-//	                                             a run of the stream scenario, group off or on serving V: P.summary.json
+//	                                             a run of the stream scenario, group off or on, or off, scan or live, serving V: P.summary.json
 //	benchsum streamtable -dir D1[,D2] [-readings=false]
 //	                                             the stream runs' table and, unless false, each rate's readings
 //	benchsum streamnext -dir D1[,D2] -group G -boot B
 //	                                             a group's next rate in phase 2, or "done headline=H": none, a rate, or "4000 or more"
 //	benchsum streamswap -prefix P -samples S     the run of swaps with the stream state: P.swap.json and its table
+//	benchsum g14b -dir D                         the runs of G14 B in compose, their tables, G14 B's readings and R3's freshness
+//	benchsum clock                               "<CLOCK_REALTIME ns> <CLOCK_MONOTONIC ns>"
 //	benchsum bench -file F                       median and range of each benchmark's counts in go test -bench output
 //	benchsum scale -prefix P -samples S -group G -version V [-round K]
 //	                                             a run of the scale stage, group G serving V, in round K of the bol.com check: P.summary.json
@@ -38,6 +40,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -46,6 +49,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 func main() {
@@ -74,7 +79,7 @@ func parseLabels(s string) (map[string]string, error) {
 
 func run(args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return fmt.Errorf("a subcommand is required: run, rate, next, sweep, fault, faults, breakers, swap, swaps, phases, quantile, hedge, histories, stream, streamtable, streamnext, streamswap, scale, scaletable, scalenext, scaleorder, scalepods, cpu, bench or value")
+		return fmt.Errorf("a subcommand is required: run, rate, next, sweep, fault, faults, breakers, swap, swaps, phases, quantile, hedge, histories, stream, streamtable, streamnext, streamswap, g14b, clock, scale, scaletable, scalenext, scaleorder, scalepods, cpu, bench or value")
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	prefix := fs.String("prefix", "", "path of the run's files without their suffixes")
@@ -93,7 +98,7 @@ func run(args []string, out io.Writer) error {
 	preload := fs.String("preload", "", "histories: comma-separated splits the gateway preloaded")
 	split := fs.String("split", "", "histories: the split loadgen replayed")
 	valkeyAddr := fs.String("valkey", "", "histories: the Valkey server that holds the histories")
-	group := fs.String("group", "", "stream, streamnext: off or on; scale, scalenext: a group of the scale stage")
+	group := fs.String("group", "", "stream, streamnext: off or on, or off, scan or live; scale, scalenext: a group of the scale stage")
 	version := fs.String("version", "", "stream, scale: the bundle version the group serves")
 	boot := fs.String("boot", "", "streamnext, scalenext: the boot that the runs are on")
 	file := fs.String("file", "", "bench: go test -bench output; cpu: a /proc snapshot")
@@ -217,6 +222,22 @@ func run(args []string, out io.Writer) error {
 			return printf(out, "done headline=%g\n", headline)
 		}
 		return printf(out, "%g\n", next)
+	case "g14b":
+		runs, err := readStreamRuns(strings.Split(*dir, ","))
+		if err != nil {
+			return err
+		}
+		var b strings.Builder
+		if err := g14bReport(&b, runs); err != nil {
+			return err
+		}
+		return printf(out, "%s", b.String())
+	case "clock":
+		var wall, mono unix.Timespec
+		if err := errors.Join(unix.ClockGettime(unix.CLOCK_REALTIME, &wall), unix.ClockGettime(unix.CLOCK_MONOTONIC, &mono)); err != nil {
+			return err
+		}
+		return printf(out, "%d %d\n", wall.Nano(), mono.Nano())
 	case "streamswap":
 		s, err := summarizeStreamSwap(*prefix, *samples)
 		if err != nil {
@@ -554,6 +575,18 @@ func faultTable(w *strings.Builder, dir string) error {
 			}
 		}
 		fmt.Fprintf(w, "| %s | %d | %d | %d | %d | %s |\n", k, len(byFault[k]), valid, n, invalid, faultVerdict(byFault[k]))
+	}
+	header := false
+	for _, r := range runs {
+		if r.HistoryUnavailableAfter == nil || r.HealthyWindows == nil || r.HealthyWindowsFailing == nil {
+			continue
+		}
+		if !header {
+			fmt.Fprintln(w, "\nReported, not judged (R3, D075):\n\n| Run | Valid | history_unavailable in [150, 155 s) | Healthy 10 s windows failing the recovery condition |")
+			fmt.Fprintln(w, "|---|---|---|---|")
+			header = true
+		}
+		fmt.Fprintf(w, "| %s | %v | %d | %d of %d |\n", r.Name, r.Valid, *r.HistoryUnavailableAfter, *r.HealthyWindowsFailing, *r.HealthyWindows)
 	}
 	return nil
 }
