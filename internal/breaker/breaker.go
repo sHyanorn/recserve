@@ -54,8 +54,10 @@ var Gateway = Settings{Window: time.Second, MinCalls: 100, FailureRate: 0.5, Ope
 // then one call at a time is let through, and the first that succeeds
 // closes it, while one that fails opens it again. A call whose context was
 // cancelled counts as neither, nor does one that ended waiting for a first
-// connection (valkeyclient.ErrConnecting): neither says that the server
-// fails. A call that ends in a later window than it began, or after the
+// connection (valkeyclient.ErrConnecting), nor one made while the client
+// held no connection (valkeyclient.ErrNoConnection): none says that the
+// server fails, and the last fails at once without reaching it, so it
+// costs no wait for the breaker to save. A call that ends in a later window than it began, or after the
 // breaker changed state, is not counted. onChange, if not nil, is called
 // with the states of every change.
 func New(s Settings, onChange func(from, to string)) *Breaker {
@@ -65,7 +67,7 @@ func New(s Settings, onChange func(from, to string)) *Breaker {
 		Timeout:     s.Open,
 		ReadyToTrip: func(c gobreaker.Counts) bool { return trips(c, s) },
 		IsExcluded: func(err error) bool {
-			return errors.Is(err, context.Canceled) || errors.Is(err, valkeyclient.ErrConnecting)
+			return errors.Is(err, context.Canceled) || errors.Is(err, valkeyclient.ErrConnecting) || errors.Is(err, valkeyclient.ErrNoConnection)
 		},
 		OnStateChange: func(_ string, from, to gobreaker.State) {
 			if onChange != nil {
@@ -74,7 +76,7 @@ func New(s Settings, onChange func(from, to string)) *Breaker {
 		},
 	}), calls: prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "recserve_valkey_calls_total",
-		Help: "Valkey calls through the circuit breaker, by call (history, cache_get, cache_put) and result: ok, timeout (the call's budget ended), error, cancelled, connecting (no connection within the budget), or refused (the breaker was open).",
+		Help: "Valkey calls through the circuit breaker, by call (history, cache_get, cache_put) and result: ok, timeout (the call's budget ended), error, cancelled, connecting (no connection within the budget), unreachable (no connection to the server, so the call did not reach it), or refused (the breaker was open).",
 	}, []string{"call", "result"})}
 }
 
@@ -136,6 +138,8 @@ func result(err error) string {
 		return "cancelled"
 	case errors.Is(err, valkeyclient.ErrConnecting):
 		return "connecting"
+	case errors.Is(err, valkeyclient.ErrNoConnection):
+		return "unreachable"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
 	}

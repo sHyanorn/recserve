@@ -38,11 +38,15 @@ var (
 	// client had lost its connections less than dialTimeout ago and no
 	// attempt to open one had failed. It says nothing about the server yet.
 	ErrConnecting = errors.New("valkey: no connection yet")
+	// ErrNoConnection is the error of a call made while the client holds no
+	// connection, once an attempt to open one has failed or dialTimeout has
+	// passed. The call fails at once and never reaches the server.
+	ErrNoConnection = errors.New("valkey: no connection")
 	// ErrClosed is the error of a call on a closed client.
 	ErrClosed = errors.New("valkey: client closed")
 
 	errSecondDial   = errors.New("valkey: connection lost")
-	errNoConnection = fmt.Errorf("valkey: no connection for %v", dialTimeout)
+	errNoConnection = fmt.Errorf("%w for %v", ErrNoConnection, dialTimeout)
 )
 
 // Client is a set of connections to one server.
@@ -63,9 +67,10 @@ type Client struct {
 // state is what a call sees; a change replaces it and closes next.
 type state struct {
 	up []*conn
-	// err, with no connection up, is why: the last attempt's error,
-	// errNoConnection or ErrClosed. It is nil until an attempt begun with
-	// no connection up has failed or dialTimeout has passed.
+	// err, with no connection up, is why: ErrNoConnection, with the last
+	// attempt's error or errNoConnection, or ErrClosed. It is nil until an
+	// attempt begun with no connection up has failed or dialTimeout has
+	// passed.
 	err  error
 	next chan struct{}
 }
@@ -148,7 +153,7 @@ func (c notifyConn) Close() error {
 // it sends must be safe to send twice. With no connection, Do waits for one as long as ctx
 // allows and then fails with ErrConnecting; once an attempt to connect has
 // failed, or the client has been without a connection for dialTimeout, it
-// fails at once until an attempt succeeds.
+// fails at once with ErrNoConnection until an attempt succeeds.
 func (c *Client) Do(ctx context.Context, call func(valkey.Client) error) error {
 	for {
 		st := c.state.Load()
@@ -287,7 +292,7 @@ func (c *Client) add(cn *conn, err error, first bool) bool {
 		return false
 	case err != nil:
 		if first && len(st.up) == 0 {
-			c.publish(&state{err: err})
+			c.publish(&state{err: fmt.Errorf("%w: %w", ErrNoConnection, err)})
 		}
 		return false
 	case cn.dead.Load():

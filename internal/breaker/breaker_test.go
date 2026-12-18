@@ -18,6 +18,10 @@ import (
 	"github.com/sHyanorn/recserve/internal/valkeyclient"
 )
 
+// errUnreachable is the error of a call made while the Valkey client held no
+// connection.
+var errUnreachable = fmt.Errorf("%w: valkey: connecting: connection refused", valkeyclient.ErrNoConnection)
+
 // server stands for Valkey behind a store and a cache: it counts the calls
 // that reach it and fails them with err.
 type server struct {
@@ -56,9 +60,10 @@ func TestBreaker(t *testing.T) {
 	}
 
 	// Cancelled calls are no failures, nor are calls that ended waiting
-	// for a first connection: they count as neither, or the breaker would
-	// open before the call below that opens it, or after.
-	for _, excluded := range []error{context.Canceled, fmt.Errorf("%w: %w", valkeyclient.ErrConnecting, context.DeadlineExceeded)} {
+	// for a first connection or were made with none: they count as
+	// neither, or the breaker would open before the call below that opens
+	// it, or after.
+	for _, excluded := range []error{context.Canceled, fmt.Errorf("%w: %w", valkeyclient.ErrConnecting, context.DeadlineExceeded), errUnreachable} {
 		srv.err = excluded
 		for range 5 {
 			if _, err := store.Before(ctx, "u", 1, 0); !errors.Is(err, excluded) {
@@ -191,7 +196,7 @@ func TestMetrics(t *testing.T) {
 	}
 	run(step{history, nil, nil}, step{get, nil, nil}, step{put, nil, nil},
 		step{get, context.Canceled, context.Canceled}, step{history, connecting, connecting},
-		step{history, timeout, timeout}, step{history, timeout, timeout}, step{put, down, down})
+		step{history, errUnreachable, errUnreachable}, step{history, timeout, timeout}, step{history, timeout, timeout}, step{put, down, down})
 	if s := state(); s != "open" {
 		t.Fatalf("after 3 failures of 6 calls: state %s, want open", s)
 	}
@@ -214,6 +219,7 @@ func TestMetrics(t *testing.T) {
 	want := map[string]float64{
 		"call=history,result=ok":          1,
 		"call=history,result=connecting":  1,
+		"call=history,result=unreachable": 1,
 		"call=history,result=timeout":     2,
 		"call=history,result=refused":     1,
 		"call=cache_get,result=ok":        2,
@@ -290,7 +296,7 @@ func TestStateMetricOneAtATime(t *testing.T) {
 // the next call must be let through too, at once or later.
 func TestHalfOpenExcludedTrial(t *testing.T) {
 	const openFor = 300 * time.Millisecond
-	for _, excluded := range []error{context.Canceled, fmt.Errorf("%w: %w", valkeyclient.ErrConnecting, context.DeadlineExceeded)} {
+	for _, excluded := range []error{context.Canceled, fmt.Errorf("%w: %w", valkeyclient.ErrConnecting, context.DeadlineExceeded), errUnreachable} {
 		for _, wait := range []time.Duration{0, openFor + 10*time.Millisecond} {
 			t.Run(fmt.Sprintf("%v after %v", excluded, wait), func(t *testing.T) {
 				ctx := context.Background()
