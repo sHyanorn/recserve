@@ -2,6 +2,12 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `/v1/events` answers 400 to an event whose `ts` is more than a day after the gateway's clock, as a time in microseconds is, and names the field, its value and the unit; such an event used to be stored where no request reads it (D078).
+
 ## [0.1.0] - 2026-12-18
 
 The first release: the gateway, the annshard replica and the ingest consumer, as images and as source.
@@ -37,4 +43,5 @@ The first release: the gateway, the annshard replica and the ingest consumer, as
 - The kind manifests deploy only the gateways and the replicas; a production deployment also needs Valkey, Kafka and ingest (D047).
 - Each limit in full, with its measurements: [docs/RUNNING.md](docs/RUNNING.md#limits-in-detail).
 
+[Unreleased]: https://github.com/sHyanorn/recserve/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/sHyanorn/recserve/releases/tag/v0.1.0

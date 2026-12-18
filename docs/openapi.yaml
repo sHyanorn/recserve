@@ -308,7 +308,10 @@ components:
           format: int64
           minimum: 1
           maximum: 9007199254740992
-          description: Milliseconds since the Unix epoch, at most 2^53.
+          description: |
+            Milliseconds since the Unix epoch, at most a day after the
+            gateway's clock: a later time, as one in microseconds, is
+            refused with 400.
         kind: {type: string, description: "The kind of interaction, as view or rating; part of the event's ID."}
     EventsResponse:
       type: object

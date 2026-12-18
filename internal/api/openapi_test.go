@@ -45,6 +45,19 @@ func loadContract(t *testing.T) *contract {
 // must refuse the request exactly when want is 400.
 func (c *contract) do(h http.Handler, method, path, body string, want int) *httptest.ResponseRecorder {
 	c.t.Helper()
+	return c.exchange(h, method, path, body, want, want == http.StatusBadRequest)
+}
+
+// beyondSchema is do for a request that h refuses with 400 by a bound no
+// schema can state, one relative to the server clock: the file must take
+// it, and state the bound in words.
+func (c *contract) beyondSchema(h http.Handler, method, path, body string) {
+	c.t.Helper()
+	c.exchange(h, method, path, body, http.StatusBadRequest, false)
+}
+
+func (c *contract) exchange(h http.Handler, method, path, body string, want int, fileRefuses bool) *httptest.ResponseRecorder {
+	c.t.Helper()
 	item := c.doc.Paths.Value(path)
 	if item == nil || item.GetOperation(method) == nil {
 		c.t.Fatalf("%s %s is not in docs/openapi.yaml", method, path)
@@ -68,7 +81,7 @@ func (c *contract) do(h http.Handler, method, path, body string, want int) *http
 	if rec.Code != want {
 		c.t.Fatalf("%s: status %d, want %d: %s", label, rec.Code, want, rec.Body)
 	}
-	if refused := reqErr != nil; refused != (want == http.StatusBadRequest) {
+	if refused := reqErr != nil; refused != fileRefuses {
 		c.t.Errorf("%s: answered %d, and the file refuses the request: %v (%v)", label, want, refused, reqErr)
 	}
 	if err := openapi3filter.ValidateResponse(context.Background(), &openapi3filter.ResponseValidationInput{
@@ -135,6 +148,7 @@ func TestOpenAPIContract(t *testing.T) {
 	} {
 		c.do(h, http.MethodPost, evs, body, http.StatusBadRequest)
 	}
+	c.beyondSchema(h, http.MethodPost, evs, `{"events":[{"user_id":"u","item_id":"a","ts":1700000000000000}]}`) // microseconds
 	c.do(h, http.MethodPost, evs, `{"events":[{"user_id":"`+strings.Repeat("x", MaxBody)+`","item_id":"a","ts":5}]}`, http.StatusRequestEntityTooLarge)
 
 	admin := s.AdminHandler()

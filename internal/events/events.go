@@ -41,7 +41,8 @@ func (e Event) History() history.Event {
 }
 
 // Decode reads an event from the value of a record and rejects one that
-// /v1/events would reject.
+// Validate rejects. It does not compare the time with a clock: /v1/events
+// did when it took the event (D078).
 func Decode(value []byte) (Event, error) {
 	var e Event
 	if err := json.Unmarshal(value, &e); err != nil {

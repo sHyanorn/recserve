@@ -375,11 +375,28 @@ func TestCoverage(t *testing.T) {
 	}
 }
 
-// The largest event time a sorted set's score holds exactly is accepted.
-func TestEventsAcceptsMaxTS(t *testing.T) {
-	_, ts := testServer(t)
-	if code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":9007199254740992}]}`); code != http.StatusAccepted {
-		t.Fatalf("status %d: %v", code, out)
+// An event time more than a day after the server clock is refused with 400,
+// and the error names the field, the time and its unit. A time in
+// microseconds, 1.7e15 now, is below 2^53, and stored it would lie some
+// 56,000 years ahead, where no request reads it (D078). A time up to a day
+// ahead is taken.
+func TestEventsRefuseTimesFarAhead(t *testing.T) {
+	s, ts := testServer(t)
+	now := time.UnixMilli(1_765_000_000_000)
+	s.Now = func() time.Time { return now }
+	ms, day := now.UnixMilli(), (24 * time.Hour).Milliseconds()
+	for _, c := range []struct {
+		ts   int64
+		want int
+	}{{ms * 1000, http.StatusBadRequest}, {ms + 23*day/24, http.StatusAccepted}, {ms + day, http.StatusAccepted}, {ms + day + 1, http.StatusBadRequest}} {
+		code, out := post(t, ts.URL+"/v1/events", fmt.Sprintf(`{"events":[{"user_id":"u","item_id":"a","ts":%d}]}`, c.ts))
+		if code != c.want {
+			t.Errorf("ts %d: status %d, want %d (%v)", c.ts, code, c.want, out)
+			continue
+		}
+		if msg := fmt.Sprint(out["error"]); code == http.StatusBadRequest && (!strings.Contains(msg, "ts "+fmt.Sprint(c.ts)) || !strings.Contains(msg, "milliseconds")) {
+			t.Errorf("ts %d: the error %q does not name the field, its value and the unit", c.ts, msg)
+		}
 	}
 }
 

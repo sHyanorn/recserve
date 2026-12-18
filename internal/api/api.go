@@ -36,6 +36,11 @@ const MaxEvents = 1000
 // accepted before it answers 503.
 const DefaultEventsTimeout = 2 * time.Second
 
+// MaxEventLead bounds how far after the server clock an event's time may
+// be: a time in microseconds lies thousands of years ahead, where no
+// request would read it (D078).
+const MaxEventLead = 24 * time.Hour
+
 // Server holds the handlers' dependencies.
 type Server struct {
 	Live *recommend.Live
@@ -362,9 +367,13 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	if len(in.Events) == 0 || len(in.Events) > MaxEvents {
 		return badRequest(fmt.Errorf("events must hold 1..%d events", MaxEvents))
 	}
+	now := s.Now().UnixMilli()
 	for i, e := range in.Events {
 		if err := e.Validate(); err != nil {
 			return badRequest(fmt.Errorf("event %d: %w", i, err))
+		}
+		if e.TS > now+MaxEventLead.Milliseconds() {
+			return badRequest(fmt.Errorf("event %d: ts %d is more than a day after the server clock, %d; ts counts milliseconds since the Unix epoch", i, e.TS, now))
 		}
 	}
 	ctx := r.Context()

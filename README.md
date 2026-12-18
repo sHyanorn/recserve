@@ -59,7 +59,7 @@ It runs as processes, in compose with Prometheus, Grafana and Jaeger, and in kin
 
 ## Run it
 
-Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests of its images, `ghcr.io/shyanorn/recserve-gateway`, `recserve-annshard` and `recserve-ingest`, tagged with its version. The HTTP API is in [docs/openapi.yaml](docs/openapi.yaml).
+Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests of its images, `ghcr.io/shyanorn/recserve-gateway`, `recserve-annshard` and `recserve-ingest`, tagged with its version. The HTTP API is in [docs/openapi.yaml](docs/openapi.yaml). An event's `ts` counts milliseconds since the Unix epoch, and `/v1/events` refuses with 400 a time more than a day after the gateway's clock, as a time in microseconds is.
 
 ```bash
 make data DATA=data      # Amazon Reviews 2023 Video_Games, 5-core timestamp split

@@ -24,9 +24,9 @@ type Event struct {
 	TS   int64 // milliseconds since the Unix epoch
 }
 
-// MaxTS is the largest event time /v1/events accepts, 2^53 ms: a Valkey
-// sorted set scores an event by its time as a float64, which is exact up to
-// there.
+// MaxTS is the largest event time the Valkey store and the readers of the
+// events topic take, 2^53 ms: a Valkey sorted set scores an event by its
+// time as a float64, which is exact up to there.
 const MaxTS = 1 << 53
 
 // EventID derives an event's ID from its fields, so an identical event sent twice is one event.
