@@ -1,0 +1,29 @@
+{
+  "cpu": 1,
+  "env": {
+    "commit": "unknown",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cpu_affinity": "1",
+    "cpu_flags": "sse4_2 avx avx2 fma avx512f avx512_vnni avx512_bf16 amx_tile amx_bf16 amx_int8",
+    "date": "2026-12-18T05:43:44Z",
+    "executable_sha256": "651e649914213d33fc76885263a0ea99e7fb623ef2f078d051cf483dd80a0063",
+    "go": "go1.27.4",
+    "gomaxprocs": "1",
+    "kernel": "6.18.44-fc-v2836",
+    "memory": "16473144 kB",
+    "numcpu": "1"
+  },
+  "median_ns": 616216.485,
+  "runs_ns": [
+    639924.95,
+    627343.26,
+    548507.705,
+    593273.2525,
+    595168.8925,
+    621119.3425,
+    571441.015,
+    627848.0525,
+    611313.6275,
+    625987.875
+  ]
+}

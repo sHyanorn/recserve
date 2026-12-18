@@ -1,0 +1,11 @@
+=== RUN   TestRealDataStreamGateway
+    realstream_test.go:537: preload: largest score difference 0
+    realstream_test.go:563: written: largest score difference 0
+    realstream_test.go:568: rebuilt: largest score difference 0
+--- PASS: TestRealDataStreamGateway (40.33s)
+PASS
+ok  	github.com/sHyanorn/recserve/internal/recommend	40.370s
+group: scan
+gateway arguments: ["-bundle=/data/bundle/74ad6c83bf3c","-test-split=/data/Video_Games.test.csv.gz","-preload=/data/Video_Games.train.csv.gz,/data/Video_Games.valid.csv.gz","-ort-lib=/usr/local/lib/libonnxruntime.so.1.31.1","-valkey-addr=valkey:6379","-kafka-brokers=kafka:9092","-shard-addrs=annshard-0:9090,annshard-1:9090;annshard-2:9090,annshard-3:9090","-admin-addr=:8081","-cache-size=0","-hedge-delay=2.5ms","-stream-scan=true","-budget-history=0","-budget-encoder=0","-budget-retrieval=0","-budget-shard=0","-budget-ranker=0"]
+commit: bdce0d36cfc74042e0c5d1d573cd5b66ac57a62c
+boot: bcf70d61-281a-45b8-ad96-6764c30f38ec
