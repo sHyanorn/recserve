@@ -404,21 +404,35 @@ set_aside_tables() {
 case $STEP in
 gate)
 	# Both gates, each on a new topic: the gateway as in the live group,
-	# then as in the scan group. A passed gate stands across boots.
+	# then as in the scan group, with every stage budget off, as the
+	# pipeline in process it is compared with (Correctness gate, amendment
+	# of 2026-12-18). A passed gate stands across boots.
 	status=0
+	base=("${COMPOSE[@]}")
+	ov=$(mktemp --suffix .json)
+	off=(-budget-history=0 -budget-encoder=0 -budget-retrieval=0 -budget-shard=0 -budget-ranker=0)
 	for g in live scan; do
 		f=$OUT/gate-$g-$B8.txt
 		mkdir -p "$OUT"
+		COMPOSE=("${base[@]}")
 		down
+		# The group's gateway command with its budget flags replaced by off's.
+		STREAM_SCAN=$(scan_of "$g") VERSION=$ON "${COMPOSE[@]}" --profile app config --format json |
+			jq --argjson off "$(printf '%s\n' "${off[@]}" | jq -R . | jq -s .)" \
+				'{services: {gateway: {command: ([.services.gateway.command[] | select(startswith("-budget-") | not)] + $off)}}}' >"$ov"
+		COMPOSE=("${base[@]}" -f "$ov")
 		STREAM_SCAN=$(scan_of "$g") VERSION=$ON fresh
 		args=$(docker inspect -f '{{json .Args}}' recserve-gateway-1)
 		[[ $args == *"\"-stream-scan=$(scan_of "$g")\""* ]] || { echo "the gateway's arguments $args lack -stream-scan=$(scan_of "$g")" >&2; exit 1; }
+		[[ $(jq -c '[.[] | select(startswith("-budget-"))]' <<<"$args") == "$(printf '%s\n' "${off[@]}" | jq -R . | jq -sc .)" ]] ||
+			{ echo "the gateway's arguments $args do not turn every stage budget off" >&2; exit 1; }
 		RECSERVE_DATA=$DATA RECSERVE_BUNDLE=$DATA/bundle/$ON RECSERVE_REQUIRE_ORT=1 \
 			RECSERVE_GATEWAY=$(ip_of gateway):8080 RECSERVE_GATEWAY_ADMIN=$(ip_of gateway):8081 RECSERVE_INGEST=$(ip_of ingest):8082 \
 			RECSERVE_VIA=/data/bundle/$OFF go test -count=1 -timeout 30m -run '^TestRealDataStreamGateway$' -v ./internal/recommend/ | tee "$f" || status=1
 		{ echo "group: $g"; echo "gateway arguments: $args"; echo "commit: $COMMIT"; echo "boot: $BOOT"; } >>"$f"
 	done
 	down
+	rm -f "$ov"
 	exit "$status"
 	;;
 grid)
