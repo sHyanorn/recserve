@@ -22,7 +22,7 @@ The first release: the gateway, the annshard replica and the ingest consumer, as
 Each figure was measured on the hardware named and is not a prediction for another.
 
 - 550 requests/s with p99 ≤ 50 ms and at most 1% of the responses degraded, p99 4.59 to 5.07 ms, replaying Video_Games test requests with the cache off, every service on one 4-vCPU VM (M6; [bench-results/m6/report.md](bench-results/m6/report.md)).
-- A replica killed, a replica paused, searches hanging and 50 ms added on a shard each pass at 275 requests/s, three runs each, by criteria committed before the runs (M7, second set; [docs/BENCHMARKS.md](docs/BENCHMARKS.md#m7-second-set-2026-11-12)). Valkey down fails there and passes after D037's revision, recovering in 0, 0 and 1 s (R3; [docs/BENCHMARKS.md](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18), `bench-results/r3/f3`).
+- A replica killed, a replica paused, searches hanging and 50 ms added on a shard each pass at 275 requests/s, three runs each, by criteria committed before the runs (M7, second set; [docs/BENCHMARKS.md](docs/BENCHMARKS.md#m7-second-set-2026-11-12)). Valkey down fails there and passes after D037's R3 revision, recovering in 0, 0 and 1 s (R3; [docs/BENCHMARKS.md](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18), `bench-results/r3/f3`).
 - Rolling restarts of the gateways and the replicas and a swap in kind at 100 requests/s: no failed response, at most 0.133% of a phase's responses degraded (M6; [bench-results/m6/kind/kind.md](bench-results/m6/kind/kind.md)).
 - recall@10 on 43,249 Video_Games test events with each degradation forced: 0.0181 healthy, 0.0098 without co-occurrence, 0.0050 without the ranker (M7; [bench-results/m7/quality.md](bench-results/m7/quality.md)).
 - State kept from the event stream raises recall@10 on Musical_Instruments from 0.0200 to 0.0317, +0.0117 with a 95% interval over users of +0.0096 to +0.0137, in a test registered before the test split was read (M8; [bench-results/m8/Musical_Instruments/read-1.md](bench-results/m8/Musical_Instruments/read-1.md), [docs/registration/m8-freshness.md](docs/registration/m8-freshness.md)).
@@ -31,11 +31,11 @@ Each figure was measured on the hardware named and is not a prediction for anoth
 
 ### Known limits
 
-- The real catalogs are small, 25.6k items, and the load runs put every service on one machine; the 1,000,000-item catalog is synthetic, with its histories in the gateway's process.
+- The real catalogs are small, 25.6k items in Video_Games and 24.6k in Musical_Instruments, and the load runs put every service on one machine; the 1,000,000-item catalog is synthetic, with its histories in the gateway's process.
 - The ranker's effect on users is for an A/B experiment to show.
 - User histories keep every event, with no cap and no expiry; once they fill Valkey's memory, `/v1/events` answers 503 without Kafka (D023, D033).
 - Valkey persists with snapshots only, so events since the last snapshot are lost if it stops uncleanly.
-- The gateway and the replicas talk without TLS or authentication, and the admin API has no authentication (D040).
+- The gateway and the replicas talk without TLS or authentication (D040), and the admin API has no authentication.
 - The kind manifests deploy only the gateways and the replicas; a production deployment also needs Valkey, Kafka and ingest (D047).
 - Each limit in full, with its measurements: [docs/RUNNING.md](docs/RUNNING.md#limits-in-detail).
 
