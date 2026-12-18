@@ -1,0 +1,336 @@
+openapi: 3.1.0
+info:
+  title: recserve
+  version: 0.1.0
+  summary: The gateway's HTTP API.
+  description: |
+    The gateway's HTTP API (docs/SPEC.md §6). Every body is JSON, and every
+    error is answered with `{"error": "..."}`. A request body is at most
+    1 MiB, and a body with an unknown field or trailing data is refused
+    with 400. While the gateway is not ready, as when it is stopping, every
+    response closes its connection (D045).
+
+    `/metrics` (Prometheus text format) and `/debug/pprof/*` (Go's runtime
+    profiles, admin listener only) are not described here.
+    internal/api's conformance test drives the handlers through every
+    operation and status in this file and validates each request and
+    response against it.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://localhost:8080
+    description: The gateway's listener (`-addr`, :8080 by default).
+tags:
+  - name: serving
+  - name: probes
+  - name: admin
+    description: |
+      The operator API, on a listener of its own (`-admin-addr`,
+      127.0.0.1:8081 by default) with no authentication.
+paths:
+  /v1/recommend:
+    post:
+      tags: [serving]
+      operationId: recommend
+      summary: Recommend items to a user.
+      description: |
+        Runs retrieval, features, ranking and rerank, each stage within its
+        budget. A stage that runs out of time or fails is skipped or falls
+        back, and the response is still 200: `degraded` lists why (SPEC §5,
+        D029).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecommendRequest"}
+            example: {user_id: u42, k: 10}
+      responses:
+        "200":
+          description: The recommendations, degraded or not.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RecommendResponse"}
+              example:
+                items: [{id: B00004SVZ6, score: 0.83}, {id: B0000A1MLE, score: 0.71}]
+                arm: default
+                ranking: ranker
+                model_version: b7ff0634dd7b
+                degraded: [shards_partial]
+                coverage: {shards: 2, answered: 1}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503":
+          description: |
+            Turned away by `-max-rate` or `-max-inflight`, with
+            `Retry-After: 1` and before the pipeline runs (D050), or the
+            gateway is shutting down and has closed its bundle.
+          headers:
+            Retry-After:
+              description: Seconds to wait; set only when the admission limits turned the request away.
+              schema: {type: string, const: "1"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /v1/events:
+    post:
+      tags: [serving]
+      operationId: events
+      summary: Append user events.
+      description: |
+        Answers 202 once every event is accepted: acknowledged by Kafka with
+        `-kafka-brokers`, stored in the history otherwise. Through Kafka the
+        next request may not see the event yet (D034). An event's ID is a
+        hash of its four fields, so sending an event again is safe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/EventsRequest"}
+            example: {events: [{user_id: u42, item_id: B00004SVZ6, ts: 1700000000000, kind: view}]}
+      responses:
+        "202":
+          description: Every event was accepted.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EventsResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "503":
+          description: |
+            The producer failed or took longer than `-events-timeout`. Some
+            of the events may have been accepted; send them again.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /livez:
+    get:
+      tags: [probes]
+      operationId: livez
+      summary: Liveness.
+      responses:
+        "200":
+          description: The process serves. No body.
+  /readyz:
+    get:
+      tags: [probes]
+      operationId: readyz
+      summary: Readiness.
+      description: |
+        Ready once a bundle is active, until SIGTERM. Valkey and Kafka do
+        not count: their failures are handled by degradation.
+      responses:
+        "200":
+          description: Ready. No body.
+        "503":
+          description: Not ready yet, or stopping (D045). No body.
+  /v1/admin/swap:
+    servers:
+      - url: http://127.0.0.1:8081
+        description: The admin listener (`-admin-addr`).
+    post:
+      tags: [admin]
+      operationId: swap
+      summary: Prepare a bundle and make it the active one.
+      description: |
+        Loads, verifies and indexes the bundle in a directory on the
+        gateway's file system while the active bundle serves, then
+        activates it atomically and returns once no request holds the
+        previous one. On any failure the active bundle stays (D031).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SwapRequest"}
+            example: {bundle: /data/bundle/b7ff0634dd7b}
+      responses:
+        "200":
+          description: The bundle is active.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SwapResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "409":
+          description: Another swap is running, or the bundle's version is already active.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "422":
+          description: The bundle failed to load or verify, or its item IDs differ from the active bundle's.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "501":
+          description: The gateway was started without swaps.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503":
+          description: The gateway is shutting down.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+components:
+  responses:
+    BadRequest:
+      description: The body is not valid JSON, has an unknown field or trailing data, or breaks a bound of its schema.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    TooLarge:
+      description: The body is over 1 MiB.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Internal:
+      description: An unexpected error, logged by the gateway.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: {type: string}
+    RecommendRequest:
+      type: object
+      additionalProperties: false
+      required: [user_id, k]
+      properties:
+        user_id: {type: string, minLength: 1}
+        k:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: The number of items wanted; fewer come back when fewer are left after the filters.
+        ts:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |
+            Milliseconds since the Unix epoch; only events strictly before it
+            are used. The server's clock when absent (D071).
+        exclude:
+          type: array
+          items: {type: string}
+          description: Item IDs never to return.
+        recent:
+          type: array
+          maxItems: 500
+          items: {type: string}
+          description: |
+            The user's latest item IDs, oldest first, used as the history
+            only when the stored one cannot be read. IDs the bundle does not
+            know are ignored.
+    RecommendResponse:
+      type: object
+      additionalProperties: false
+      required: [items, arm, ranking, model_version, degraded, coverage]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: {$ref: "#/components/schemas/Item"}
+        arm:
+          type: string
+          description: The user's A/B arm; `default` without an experiment.
+        ranking:
+          type: string
+          enum: [ranker, retrieval]
+          description: |
+            What ordered the items: `ranker` only if the ranker scored them;
+            `retrieval` when the arm does not rank, the bundle has no ranker,
+            or the ranker timed out or failed.
+        model_version:
+          type: string
+          description: The version of the bundle that answered, the digest of its files.
+        degraded:
+          type: array
+          uniqueItems: true
+          items: {$ref: "#/components/schemas/DegradationReason"}
+          description: What was skipped or fell back, in the order of SPEC §5; empty if nothing.
+        coverage:
+          description: The shards searched for vector retrieval and those that answered in time; null when vector retrieval did not run (no user vector, or the encoder failed).
+          type: [object, "null"]
+          additionalProperties: false
+          required: [shards, answered]
+          properties:
+            shards: {type: integer, minimum: 1}
+            answered: {type: integer, minimum: 0}
+    Item:
+      type: object
+      additionalProperties: false
+      required: [id, score]
+      properties:
+        id: {type: string}
+        score: {type: number}
+    DegradationReason:
+      type: string
+      enum:
+        - history_unavailable
+        - encoder_timeout
+        - encoder_error
+        - vector_timeout
+        - vector_error
+        - shards_partial
+        - cooc_timeout
+        - cooc_error
+        - popular_timeout
+        - popular_error
+        - ranker_timeout
+        - ranker_error
+    EventsRequest:
+      type: object
+      additionalProperties: false
+      required: [events]
+      properties:
+        events:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: {$ref: "#/components/schemas/Event"}
+    Event:
+      type: object
+      additionalProperties: false
+      required: [user_id, item_id, ts]
+      properties:
+        user_id: {type: string, minLength: 1}
+        item_id:
+          type: string
+          minLength: 1
+          description: Stored under this raw ID, also when the active bundle does not know it.
+        ts:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740992
+          description: Milliseconds since the Unix epoch, at most 2^53.
+        kind: {type: string, description: "The kind of interaction, as view or rating; part of the event's ID."}
+    EventsResponse:
+      type: object
+      additionalProperties: false
+      required: [accepted]
+      properties:
+        accepted: {type: integer, minimum: 1, maximum: 1000}
+    SwapRequest:
+      type: object
+      additionalProperties: false
+      required: [bundle]
+      properties:
+        bundle:
+          type: string
+          minLength: 1
+          description: The bundle's directory on the gateway's file system.
+    SwapResponse:
+      type: object
+      additionalProperties: false
+      required: [model_version, previous, prepare_ms, drain_ms]
+      properties:
+        model_version: {type: string, description: The version now active.}
+        previous: {type: string, description: The version it replaced.}
+        prepare_ms: {type: number, minimum: 0, description: "Loading, verifying and indexing the bundle."}
+        drain_ms: {type: number, minimum: 0, description: From activation until the previous bundle was closed.}
