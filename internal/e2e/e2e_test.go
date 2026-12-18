@@ -1,7 +1,9 @@
 // Package e2e runs the gateway, ingest and annshard binaries, most tests
 // against the compose Kafka and Valkey (make e2e). Two of its tests pause
 // Valkey and stop Kafka, which would fail every other test that uses them,
-// so the package runs only with RECSERVE_E2E=1, on its own.
+// so the package runs only with RECSERVE_E2E=1, on its own. With
+// RECSERVE_E2E_TAG set, each process runs in its image of make images,
+// recserve/<name>:<tag>, instead of a binary built here.
 package e2e
 
 import (
@@ -30,12 +32,17 @@ import (
 
 const composeFile = "../../deploy/compose.yaml"
 
-// bin holds the built binaries; empty without RECSERVE_E2E.
-var bin string
+var (
+	// bin holds the built binaries; empty without RECSERVE_E2E or with
+	// RECSERVE_E2E_TAG.
+	bin string
+	// tag names the images to run, if set.
+	tag = os.Getenv("RECSERVE_E2E_TAG")
+)
 
 func TestMain(m *testing.M) {
 	os.Exit(func() int {
-		if os.Getenv("RECSERVE_E2E") == "" {
+		if os.Getenv("RECSERVE_E2E") == "" || tag != "" {
 			return m.Run()
 		}
 		dir, err := os.MkdirTemp("", "recserve-e2e")
@@ -55,17 +62,26 @@ func TestMain(m *testing.M) {
 
 func need(t *testing.T) {
 	t.Helper()
-	if bin == "" {
+	if os.Getenv("RECSERVE_E2E") == "" {
 		t.Skip("RECSERVE_E2E is not set")
 	}
 }
 
-// start runs a built binary until the test ends; its output is logged if
-// the test fails.
+// start runs a built binary, or its image, until the test ends; its output
+// is logged if the test fails.
 func start(t *testing.T, name string, args ...string) *exec.Cmd {
 	t.Helper()
 	var out bytes.Buffer
 	cmd := exec.Command(filepath.Join(bin, name), args...)
+	if tag != "" {
+		// On the host's network, as the user running the test, with the
+		// temporary directories, where the tests put their bundles, at their
+		// own paths. docker passes its signals on to the process, all but
+		// SIGKILL, which kill sends with docker kill.
+		tmp := os.TempDir()
+		cmd = exec.Command("docker", append([]string{"run", "--name", id("e2e-" + name), "--rm", "--network", "host",
+			"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "-v", tmp + ":" + tmp + ":ro", "recserve/" + name + ":" + tag}, args...)...)
+	}
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -81,6 +97,9 @@ func start(t *testing.T, name string, args ...string) *exec.Cmd {
 
 // kill ends a process as a crash would, with SIGKILL, and waits for it.
 func kill(cmd *exec.Cmd) {
+	if tag != "" {
+		exec.Command("docker", "kill", cmd.Args[3]).Run() //nolint:errcheck // it has exited already; Args[3] is the container's name
+	}
 	cmd.Process.Kill() //nolint:errcheck // it has exited already
 	cmd.Wait()         //nolint:errcheck // killed
 }

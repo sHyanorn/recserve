@@ -40,7 +40,7 @@ A bundle that names a stream window (`make bundle ... RANKER=1 STREAM=DAYS`) is 
 
 ## Compose and kind
 
-To run it in containers, `make images` builds the gateway, annshard and ingest images. `make up DATA=data VERSION=<version>` starts them in compose on Kafka and Valkey, with four replicas, Prometheus (localhost:9090, with an alert on replica failovers), Grafana (localhost:3000) and Jaeger (localhost:16686), to which the gateway and the replicas send every request's trace; `make down` stops them. In kind (v0.33, with kubectl):
+To run it in containers, `make images` builds the gateway, annshard and ingest images, and `RECSERVE_E2E_TAG=dev make e2e` runs the end-to-end tests with each process in its image. `make up DATA=data VERSION=<version>` starts them in compose on Kafka and Valkey, with four replicas, Prometheus (localhost:9090, with an alert on replica failovers), Grafana (localhost:3000) and Jaeger (localhost:16686), to which the gateway and the replicas send every request's trace; `make down` stops them. In kind (v0.33, with kubectl):
 
 ```bash
 make kind-up DATA=data                        # the cluster, the images, deploy/kind; prints how long it took to be ready
