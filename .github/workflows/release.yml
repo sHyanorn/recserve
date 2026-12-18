@@ -1,0 +1,113 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+env:
+  REGISTRY: ghcr.io/shyanorn
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      gateway: ${{ steps.push.outputs.gateway }}
+      annshard: ${{ steps.push.outputs.annshard }}
+      ingest: ${{ steps.push.outputs.ingest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Before anything is pushed: the release page needs the section.
+      - name: CHANGELOG.md has a section for the tag's version
+        run: grep -q "^## \[${GITHUB_REF_NAME#v}\]" CHANGELOG.md
+      - name: Build
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          make images TAG="$version" DOCKER_BUILD_FLAGS="--label org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY \
+            --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version \
+            --label org.opencontainers.image.licenses=MIT"
+      - name: Push
+        id: push
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for t in gateway annshard ingest; do
+            ref=$REGISTRY/recserve-$t:$version
+            docker tag "recserve/$t:$version" "$ref"
+            docker push "$ref"
+            echo "$t=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -r .digest)" >> "$GITHUB_OUTPUT"
+          done
+          cat "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # The end-to-end tests on the pushed images, each pulled by its digest.
+  smoke:
+    needs: images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      RECSERVE_REQUIRE_INFRA: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Pull by digest
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for t in gateway annshard ingest; do
+            digest=$(jq -r --arg t "$t" '.[$t]' <<< "$DIGESTS")
+            docker pull "$REGISTRY/recserve-$t@$digest"
+            docker tag "$REGISTRY/recserve-$t@$digest" "recserve/$t:release"
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGESTS: ${{ toJSON(needs.images.outputs) }}
+      - name: Kafka and Valkey
+        run: docker compose -f deploy/compose.yaml up -d --wait --wait-timeout 180
+      - run: make e2e
+        env:
+          RECSERVE_E2E_TAG: release
+      - name: Service logs
+        if: failure()
+        run: docker compose -f deploy/compose.yaml logs --no-color --tail 200
+
+  release:
+    needs: [images, smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The release notes are the CHANGELOG.md section of the tag's version and the images' digests
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          awk -v h="## [$version]" 'index($0, h) == 1 { f = 1; next } f && /^## \[/ { exit } f' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no section for version $version" >&2; exit 1; }
+          {
+            printf '\n### Images\n\n'
+            for t in gateway annshard ingest; do
+              printf -- '- `%s/recserve-%s:%s`, `%s`\n' "$REGISTRY" "$t" "$version" "$(jq -r --arg t "$t" '.[$t]' <<< "$DIGESTS")"
+            done
+          } >> "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+        env:
+          DIGESTS: ${{ toJSON(needs.images.outputs) }}
+      - name: Create the release page
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "${GITHUB_REPOSITORY#*/} ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
+        env:
+          GH_TOKEN: ${{ github.token }}

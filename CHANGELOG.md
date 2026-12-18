@@ -1,0 +1,42 @@
+# Changelog
+
+All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - Unreleased
+
+The first release: the gateway, the annshard replica and the ingest consumer, as images and as source.
+
+### Added
+
+- The gateway: one HTTP API that runs each request through retrieval (co-occurrence, popularity and item vectors), features, an ONNX ranker and MMR rerank, each stage within its own deadline. A stage that runs out of time or fails is skipped or falls back, and the response says which in `degraded` (SPEC §5, D029).
+- The HTTP API, described in [docs/openapi.yaml](docs/openapi.yaml): `POST /v1/recommend`, `POST /v1/events`, `GET /livez`, `GET /readyz`, and the operator's `POST /v1/admin/swap` on its own listener; `GET /metrics` for Prometheus.
+- The annshard replica: item vectors split into shards, searched exactly or with a hand-written HNSW over gRPC, with failover to a shard's next replica, a hedge to a second one when the first is slow, and outlier detection (D041).
+- The ingest consumer: user events from Kafka into Valkey, delivered at least once and applied idempotently, so a redelivered event changes nothing (D019, D020, D034).
+- Two-phase bundle swaps in the gateway and across its replicas, the active bundle serving until the new one is verified (D031, D042).
+- A result cache in Valkey shared by every gateway, behind a circuit breaker (D036, D037); admission limits that answer 503 at once (D050); A/B arms with an exposure log (D049); tracing (D051).
+- State kept from the event stream for retrieval and ranking, ranked as events arrive (D062, D070).
+- Images of the three services on distroless, running as a non-root user: `ghcr.io/shyanorn/recserve-gateway`, `recserve-annshard` and `recserve-ingest`. deploy/compose.yaml runs them on Kafka and Valkey with Prometheus, Grafana and Jaeger; deploy/kind runs the gateways and the replicas.
+
+### Measured
+
+Each figure was measured on the hardware named and is not a prediction for another.
+
+- 550 requests/s with p99 ≤ 50 ms and at most 1% of the responses degraded, p99 4.59 to 5.07 ms, replaying Video_Games test requests with the cache off, every service on one 4-vCPU VM (M6; [bench-results/m6/report.md](bench-results/m6/report.md)).
+- A replica killed, a replica paused, searches hanging and 50 ms added on a shard each pass at 275 requests/s, three runs each, by criteria committed before the runs (M7, second set; [docs/BENCHMARKS.md](docs/BENCHMARKS.md#m7-second-set-2026-11-12)). Valkey down fails there and passes after D037's revision, recovering in 0, 0 and 1 s (R3; [docs/BENCHMARKS.md](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18), `bench-results/r3/f3`).
+- Rolling restarts of the gateways and the replicas and a swap in kind at 100 requests/s: no failed response, at most 0.133% of a phase's responses degraded (M6; [bench-results/m6/kind/kind.md](bench-results/m6/kind/kind.md)).
+- recall@10 on 43,249 Video_Games test events with each degradation forced: 0.0181 healthy, 0.0098 without co-occurrence, 0.0050 without the ranker (M7; [bench-results/m7/quality.md](bench-results/m7/quality.md)).
+- State kept from the event stream raises recall@10 on Musical_Instruments from 0.0200 to 0.0317, +0.0117 with a 95% interval over users of +0.0096 to +0.0137, in a test registered before the test split was read (M8; [bench-results/m8/Musical_Instruments/read-1.md](bench-results/m8/Musical_Instruments/read-1.md), [docs/registration/m8-freshness.md](docs/registration/m8-freshness.md)).
+- A synthetic 1,000,000-item catalog meets 1,000 requests/s with p90 ≤ 50 ms on each of three rented 8-vCPU machines, p90 2.48 to 2.51, 2.74 to 2.85 and 4.68 to 6.45 ms; headlines 2,750, 2,400 and 1,350 requests/s (R1; [docs/BENCHMARKS.md](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc), [bench-results/r1/pods.md](bench-results/r1/pods.md)).
+- With each test event requested then written, in time order, on one 4-vCPU VM: 50 recommend requests/s with the ranked stream state, 150 with the state that counts and sorts at each read, 250 without; an accepted event reaches the stream state and Valkey with p99 at most 11.369 ms up to each headline (R3; [docs/BENCHMARKS.md](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18), `bench-results/g14b/serving/grid/table.md`).
+
+### Known limits
+
+- The real catalogs are small, 25.6k items, and the load runs put every service on one machine; the 1,000,000-item catalog is synthetic, with its histories in the gateway's process.
+- The ranker's effect on users is for an A/B experiment to show.
+- User histories keep every event, with no cap and no expiry; once they fill Valkey's memory, `/v1/events` answers 503 without Kafka (D023, D033).
+- Valkey persists with snapshots only, so events since the last snapshot are lost if it stops uncleanly.
+- The gateway and the replicas talk without TLS or authentication, and the admin API has no authentication (D040).
+- The kind manifests deploy only the gateways and the replicas; a production deployment also needs Valkey, Kafka and ingest (D047).
+- Each limit in full, with its measurements: [docs/RUNNING.md](docs/RUNNING.md#limits-in-detail).
+
+[0.1.0]: https://github.com/sHyanorn/recserve/releases/tag/v0.1.0
