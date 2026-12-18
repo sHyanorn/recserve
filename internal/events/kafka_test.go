@@ -93,6 +93,21 @@ func TestAccepted(t *testing.T) {
 	}
 }
 
+// R3's predicted bounds and its pass bound are bucket bounds, so that a
+// quantile read as its bucket's upper bound is held against them exactly.
+func TestFreshnessBuckets(t *testing.T) {
+	for _, want := range []float64{0.005, 0.010, 0.025, 0.050, 1} {
+		if !slices.Contains(FreshnessBuckets, want) {
+			t.Errorf("no bound at %g s in %v", want, FreshnessBuckets)
+		}
+	}
+	for i := 1; i < len(FreshnessBuckets); i++ {
+		if FreshnessBuckets[i] <= FreshnessBuckets[i-1] {
+			t.Errorf("bound %d, %g s, after %g s", i, FreshnessBuckets[i], FreshnessBuckets[i-1])
+		}
+	}
+}
+
 // An event produced twice is two records, and one event in a history that
 // both are applied to.
 func TestKafkaSameEventTwice(t *testing.T) {

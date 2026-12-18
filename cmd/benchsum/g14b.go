@@ -300,12 +300,15 @@ func freshTable(w *strings.Builder, runs []streamRun) {
 
 // freshReadings writes R3's readings: each group's freshness over its runs
 // up to its headline against the predictions, whether live's headline is
-// above scan's, and the pass rule.
+// above scan's, and the pass rule. A path that had not caught up fails the
+// rule, its p99 counted as above the bound. Any other run whose freshness
+// is not valid is listed apart, and while one is, or no group has a
+// headline, the rule is not judged unless a run fails it.
 func freshReadings(w *strings.Builder, runs []streamRun, heads map[string]groupHeadline) {
 	fmt.Fprintln(w, "\nFreshness (R3, D075), over each group's runs up to its headline that are valid and unflagged; quantiles are bucket upper bounds:")
 	fmt.Fprintln(w)
 	var fails, left []string
-	decided := true
+	decided, headed, empty := true, false, false
 	for _, g := range g14bGroups {
 		h := heads[g]
 		if !h.decided || h.rate == 0 {
@@ -313,31 +316,45 @@ func freshReadings(w *strings.Builder, runs []streamRun, heads map[string]groupH
 			fmt.Fprintf(w, "- %s: headline %s, so no run is read.\n", g, h)
 			continue
 		}
+		headed = true
 		var counted []streamRun
 		for _, r := range runs {
-			if r.Group != g || !h.upTo(r.Rate) {
+			if r.Group != g || !h.upTo(r.Rate) || !r.Valid || r.Noisy {
 				continue
 			}
-			switch {
-			case !r.Valid || r.Noisy:
-			case !r.freshValid():
-				left = append(left, fmt.Sprintf("%s (%s)", r.Name, strings.Join(append(slices.Clone(r.FreshProblems), missingClock(r)...), "; ")))
-			default:
-				counted = append(counted, r)
+			for _, path := range paths(g) {
+				if f := r.fresh(path); f != nil && !f.caughtUp() {
+					fails = append(fails, fmt.Sprintf("%s %s not caught up (%.0f of %.0f events)", r.Name, path, f.Total, f.Accepted))
+				}
 			}
+			if !r.freshJudged() {
+				left = append(left, fmt.Sprintf("%s (%s)", r.Name, strings.Join(append(slices.Clone(r.FreshProblems), missingClock(r)...), "; ")))
+				continue
+			}
+			counted = append(counted, r)
 		}
+		empty = empty || len(counted) == 0
 		var ps []string
 		for _, path := range paths(g) {
 			var p50, p99, mx float64
 			var misses []string
+			behind := false
 			for _, r := range counted {
 				f := r.fresh(path)
-				a, b, c := float64(*f.P50), float64(*f.P99), float64(*f.Max)
+				var a, b, c float64
+				if f.Observed > 0 {
+					a, b, c = float64(*f.P50), float64(*f.P99), float64(*f.Max)
+				}
+				if !f.caughtUp() {
+					// Its events not yet observed are older than 120 s,
+					// above the last finite bound.
+					behind, c = true, math.Inf(1)
+				}
 				p50, p99, mx = max(p50, a), max(p99, b), max(mx, c)
-				if a > freshPredicted[path][0] || b > freshPredicted[path][1] {
+				if !f.caughtUp() || a > freshPredicted[path][0] || b > freshPredicted[path][1] {
 					misses = append(misses, r.Name)
 				}
-				if b > freshBound {
+				if f.caughtUp() && b > freshBound {
 					fails = append(fails, fmt.Sprintf("%s %s p99 %s ms", r.Name, path, showUpper(f.P99)))
 				}
 			}
@@ -348,9 +365,13 @@ func freshReadings(w *strings.Builder, runs []streamRun, heads map[string]groupH
 			case len(misses) > 0:
 				held = "not held (" + strings.Join(misses, ", ") + ")"
 			}
+			p99s := showUpper((*upper)(&p99))
+			if behind && p99 <= freshBound {
+				p99s = fmt.Sprintf("above %g", freshBound)
+			}
 			pred := freshPredicted[path]
 			ps = append(ps, fmt.Sprintf("%s path highest p50 %s ms, p99 %s ms, max %s ms; p50 ≤ %g ms and p99 ≤ %g ms %s",
-				path, showUpper((*upper)(&p50)), showUpper((*upper)(&p99)), showUpper((*upper)(&mx)), pred[0], pred[1], held))
+				path, showUpper((*upper)(&p50)), p99s, showUpper((*upper)(&mx)), pred[0], pred[1], held))
 		}
 		fmt.Fprintf(w, "- %s, headline %s, %d runs read: %s.\n", g, h, len(counted), strings.Join(ps, "; "))
 	}
@@ -374,6 +395,12 @@ func freshReadings(w *strings.Builder, runs []streamRun, heads map[string]groupH
 		verdict = "not judged: a headline is not decided"
 	case len(fails) > 0:
 		verdict = "fail: " + strings.Join(fails, "; ")
+	case !headed:
+		verdict = "not judged: no group has a headline"
+	case len(left) > 0:
+		verdict = "not judged: a run's freshness is not valid"
+	case empty:
+		verdict = "not judged: a group with a headline has no run read"
 	}
 	fmt.Fprintf(w, "\nPass rule, every such run's p99 ≤ %g ms on each of its paths: %s.\n", freshBound, verdict)
 	if len(left) > 0 {

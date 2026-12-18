@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -21,8 +22,14 @@ const AcceptedHeader = "accepted_ns"
 
 // FreshnessBuckets are the buckets of the freshness histograms, the
 // gateway's stream state's and ingest's, in seconds: from 0.5 ms, each 1.25
-// times the one before, to about 55 s.
-var FreshnessBuckets = prometheus.ExponentialBuckets(0.0005, 1.25, 53)
+// times the one before, to about 55 s, and among them R3's predicted bounds
+// and pass bound, 5, 10, 25 and 50 ms and 1 s, so that a quantile read as
+// its bucket's upper bound is held against them exactly.
+var FreshnessBuckets = func() []float64 {
+	b := append(prometheus.ExponentialBuckets(0.0005, 1.25, 53), 0.005, 0.010, 0.025, 0.050, 1)
+	slices.Sort(b)
+	return b
+}()
 
 // Accepted returns the time r's AcceptedHeader gives, if it gives one.
 func Accepted(r *kgo.Record) (time.Time, bool) {

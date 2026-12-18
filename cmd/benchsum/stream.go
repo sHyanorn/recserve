@@ -107,6 +107,24 @@ func (u *upper) UnmarshalJSON(b []byte) error {
 // group's paths read, having observed every event the gateway accepted.
 func (r streamRun) freshValid() bool { return r.ClockStepMS != nil && len(r.FreshProblems) == 0 }
 
+// caughtUp reports whether the path had observed every event the gateway
+// accepted when it was read after the catch-up, which waits for it until
+// 120 s after loadgen stops.
+func (f *freshness) caughtUp() bool { return f.Total >= f.Accepted }
+
+// freshJudged reports whether R3's pass rule judges the run: its freshness
+// valid, or not valid only because a path had not caught up, which fails
+// the rule on that path. Such a path adds one problem and no other.
+func (r streamRun) freshJudged() bool {
+	behind := 0
+	for _, path := range paths(r.Group) {
+		if f := r.fresh(path); f != nil && !f.caughtUp() {
+			behind++
+		}
+	}
+	return r.ClockStepMS != nil && len(r.FreshProblems) == behind
+}
+
 // bucketBounds returns the observations of the histogram name between two
 // scrapes and, for each q of qs, the upper bound in ms of the first bucket
 // whose cumulative count reaches q of them, by rank ceil(q n); nil bounds
@@ -192,11 +210,11 @@ func (s *streamRun) readFreshness(prefix string, m0 metrics) error {
 		var b []*upper
 		f.Observed, b = bucketBounds(p.after, p.before, p.metric, 0.5, 0.99, 1)
 		f.P50, f.P99, f.Max = b[0], b[1], b[2]
-		if f.Observed <= 0 {
-			problem("the %s path observed no event from the window's start", p.name)
-		}
-		if f.Total < f.Accepted {
+		switch {
+		case !f.caughtUp():
 			problem("the %s path observed %.0f events, the gateway accepted %.0f", p.name, f.Total, f.Accepted)
+		case f.Observed <= 0:
+			problem("the %s path observed no event from the window's start", p.name)
 		}
 		*p.v = f
 	}

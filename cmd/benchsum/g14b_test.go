@@ -2,8 +2,13 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/sHyanorn/recserve/internal/events"
 )
 
 // g14bRuns returns three runs of each group at 100 requests/s, which meet
@@ -107,4 +112,102 @@ func TestG14bReport(t *testing.T) {
 	if err := g14bReport(&b, runs); err == nil {
 		t.Error("runs of two boots read")
 	}
+}
+
+// R3's pass rule (D075) fails a path that had not caught up, is not judged
+// while another run's freshness is not valid or no group has a headline,
+// and holds a p99 of exactly 1 s within its bound.
+func TestFreshPassRule(t *testing.T) {
+	report := func(t *testing.T, runs []streamRun) string {
+		t.Helper()
+		var b strings.Builder
+		if err := g14bReport(&b, runs); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	// With every rate's p99 at 200 ms and three runs of each group at 50
+	// requests/s, no group has a headline.
+	none := g14bRuns(func(r *streamRun) { r.P99 = 200 })
+	for _, r := range slices.Clone(none) {
+		if r.Rate == 100 {
+			r.Name, r.Rate = strings.Replace(r.Name, "100-", "50-", 1), 50
+			none = append(none, r)
+		}
+	}
+	const rule = "Pass rule, every such run's p99 ≤ 1000 ms on each of its paths: "
+	for name, c := range map[string]struct {
+		runs []streamRun
+		want []string
+	}{
+		"a path not caught up fails": {g14bRuns(func(r *streamRun) {
+			switch r.Name {
+			case "100-off-2":
+				r.IngestFresh.Total = 29
+				r.FreshProblems = []string{"the ingest path observed 29 events, the gateway accepted 30"}
+			case "100-scan-1":
+				r.IngestFresh = &freshness{Accepted: 30}
+				r.FreshProblems = []string{"the ingest path observed 0 events, the gateway accepted 30"}
+			}
+		}), []string{
+			"- off, headline 100, 3 runs read: ingest path highest p50 2.000 ms, p99 above 1000 ms, max +Inf ms; p50 ≤ 10 ms and p99 ≤ 50 ms not held (100-off-2).",
+			rule + "fail: 100-off-2 ingest not caught up (29 of 30 events); 100-scan-1 ingest not caught up (0 of 30 events).",
+		}},
+		"every run's freshness not valid": {g14bRuns(func(r *streamRun) {
+			step := 2.0
+			r.ClockStepMS = &step
+			r.FreshProblems = []string{"CLOCK_REALTIME minus CLOCK_MONOTONIC moved 2.000 ms"}
+		}), []string{
+			"- off, headline 100, 0 runs read:",
+			rule + "not judged: a run's freshness is not valid.",
+			"whose freshness is not valid: 100-off-1 (CLOCK_REALTIME minus CLOCK_MONOTONIC moved 2.000 ms);",
+		}},
+		"no headline": {none, []string{
+			"Reading 1. Headlines: off none, scan none, live none;",
+			rule + "not judged: no group has a headline.",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := report(t, c.runs)
+			for _, want := range c.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("no %q in\n%s", want, got)
+				}
+			}
+		})
+	}
+	t.Run("a p99 of exactly 1 s passes", func(t *testing.T) {
+		reg := prometheus.NewRegistry()
+		h := prometheus.NewHistogram(prometheus.HistogramOpts{Name: "recserve_ingest_freshness_seconds", Buckets: events.FreshnessBuckets})
+		reg.MustRegister(h)
+		scrape := func() metrics {
+			mfs, err := reg.Gather()
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := metrics{}
+			for _, mf := range mfs {
+				m[mf.GetName()] = mf
+			}
+			return m
+		}
+		before := scrape()
+		for i := range 100 {
+			h.Observe(map[bool]float64{true: 1, false: 0.002}[i >= 98])
+		}
+		_, b := bucketBounds(scrape(), before, "recserve_ingest_freshness_seconds", 0.99)
+		if b[0] == nil || float64(*b[0]) != 1000 {
+			t.Fatalf("p99 of 98 events at 2 ms and 2 at 1 s read as %s ms, want 1000", showUpper(b[0]))
+		}
+		got := report(t, g14bRuns(func(r *streamRun) {
+			if r.Name == "100-off-1" {
+				r.IngestFresh.P99, r.IngestFresh.Max = b[0], b[0]
+			}
+		}))
+		for _, want := range []string{"ingest path highest p50 2.000 ms, p99 1000.000 ms, max 1000.000 ms", rule + "pass."} {
+			if !strings.Contains(got, want) {
+				t.Errorf("no %q in\n%s", want, got)
+			}
+		}
+	})
 }
