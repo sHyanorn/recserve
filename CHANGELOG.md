@@ -4,6 +4,10 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- docs/RUNNING.md gives the steps to replay the user histories from Kafka after Valkey stops uncleanly and loses the events applied since its last snapshot, and an end-to-end test kills Valkey and runs them (D080).
+
 ### Changed
 
 - `/v1/events` answers 400 to an event whose `ts` is more than a day after the gateway's clock, as a time in microseconds is, and names the field, its value and the unit; such an event used to be stored where no request reads it (D078).

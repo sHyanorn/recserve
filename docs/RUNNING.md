@@ -38,6 +38,24 @@ Start order with Kafka: `make infra-up`, then `bin/ingest -kafka-brokers localho
 
 A bundle that names a stream window (`make bundle ... RANKER=1 STREAM=DAYS`) is served from the stream state, which the gateway builds at start from the `-preload` files. With `-kafka-brokers` it lists the events topic's end offsets before the preload and reads every partition from them after it, so its state holds every event produced after it started; without the flag it takes the events of its own `/v1/events` only. A gateway started on a bundle without a window keeps no state and rejects one with a window in a swap (D062). With `-stream-scan` the gateway keeps the stream state as before D070: each co-occurrence row it reads counts and sorts the item's pairs, and each popular list counts and sorts the window's events, as the evaluation's state does; only a popular read over the same events as the last one, with no event added since, returns that read's list. By default it keeps the counts ranked as events arrive, and its reads are the same (D070).
 
+## Replaying the histories after Valkey loses writes
+
+Valkey persists with snapshots only: after an unclean stop it starts from its last snapshot, and the histories lack the events applied since. Kafka still holds those events for its retention, 7 days by default, and ingest applies an event with `ZADD NX`, which leaves an event already stored as it is, so they can be replayed from a time before the snapshot (D020, D080). Events older than the retention, and those of a gateway that writes the histories itself without `-kafka-brokers`, cannot be replayed. In compose:
+
+1. Find the snapshot's time. Valkey logs its age as it loads it at start: `docker compose -f deploy/compose.yaml logs valkey | grep 'RDB age'` prints a line such as `18 Dec 2026 20:05:14.693 * RDB age 6 seconds`, so this snapshot was taken at 20:05:08 UTC. Take a time T a minute before it, more if ingest was further behind then (`recserve_ingest_freshness_seconds`): an event produced before the snapshot but applied after it comes back only if T is before its record's time.
+2. Stop every ingest instance; Kafka resets a group's offsets only while it has no member: `docker compose -f deploy/compose.yaml stop ingest`.
+3. Move the group `ingest` back to T on the topic `events`. `--dry-run` in place of `--execute` lists the new offsets without moving them.
+
+   ```bash
+   docker compose -f deploy/compose.yaml exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+     --bootstrap-server localhost:9092 --group ingest --topic events \
+     --reset-offsets --to-datetime 2026-12-18T20:04:08.000Z --execute
+   ```
+
+4. Start ingest: `docker compose -f deploy/compose.yaml start ingest`. The histories are whole again once the same tool with `--describe --group ingest` in place of the reset options shows a lag of 0 on every partition.
+
+The gateways need no restart: their stream state is in their own memory, and result cache entries lost with Valkey are computed again. A gateway that started after the snapshot wrote its `-preload` files to Valkey outside Kafka; a restart writes them again. `TestValkeyKilledAndReplayed` runs these steps on the compose services.
+
 ## Compose and kind
 
 To run it in containers, `make images` builds the gateway, annshard and ingest images, and `RECSERVE_E2E_TAG=dev make e2e` runs the end-to-end tests with each process in its image. `make up DATA=data VERSION=<version>` starts them in compose on Kafka and Valkey, with four replicas, Prometheus (localhost:9090, with an alert on replica failovers), Grafana (localhost:3000) and Jaeger (localhost:16686), to which the gateway and the replicas send every request's trace; `make down` stops them. In kind (v0.33, with kubectl):
@@ -52,7 +70,7 @@ make kind-down
 ## Limits in detail
 
 - User histories keep every event: no cap per user and no expiry (D023, D033). In Valkey they are never evicted (`maxmemory` is 1 GB in compose; a long history takes about 87 bytes per event). Once they fill it, reads go on and writes fail until memory is added or histories are deleted: without Kafka `/v1/events` answers 503; with Kafka, as in compose, it answers 202 and ingest retries the events, their offsets uncommitted (D035).
-- Valkey persists with snapshots only, so events since the last snapshot are lost if it stops uncleanly.
+- Valkey persists with snapshots only. After an unclean stop, the events applied since the last snapshot are missing from the histories until ingest replays them from Kafka (above); events past Kafka's retention, 7 days by default, are lost.
 - Once every connection to Valkey is lost, and while the server accepts new ones without answering, each request waits out its history budget (5 ms) for up to a second; after that its calls fail at once without reaching the server, and the circuit breaker does not count them. While Valkey refuses connections they fail at once from the start, and reads reach it again once the client has reconnected after it starts taking connections (D037, revised in R3). With the cache off at 275 requests/s, in the 5 s after Valkey's outage ended, 26, 27 and 39 answers reported `history_unavailable` with the revision and 182 and 175 without it, and with it the breaker did not open (BENCHMARKS, R3).
 - The history read and cache lookup budget is 5 ms: with the cache on, up to 1.74% of the requests at 400 requests/s ran past the earlier 3 ms, and at most 0.02% run past 5 ms at 550 requests/s (D039).
 - The circuit breaker on Valkey opens for a second once at least 100 calls have ended in its current window of 1 s and at least half of them failed, a call that runs out of its budget included; for that second every response reports `history_unavailable`. Below 100 calls a second, as on a gateway serving fewer than 100 requests a second without the cache, it never opens; there, while Valkey keeps its connections open without answering, every request waits out its 5 ms history budget. At 275 requests/s with no fault it did not open in five runs with the cache on, nor, with the cache off, in any fault run outside Valkey's outage. Under the earlier rule, five failed calls in a row, it opened 6 times in 9 such attempts on another VM, and its openings failed F2 in M7's first set and F4 and F5 in M6. Its state and calls are metrics (D037; BENCHMARKS, M6 and M7).

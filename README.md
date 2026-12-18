@@ -81,7 +81,7 @@ bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 - A gateway whose first bundle names a stream window keeps every event in its process. Its state misses the events produced before it started that its preload files do not hold, and, without Kafka, the events other gateways receive (D062).
 - M8's confirmatory result is one test read of one category. Video_Games' test split had been used in M7 and for 18 exploratory configurations, so its figures are exploratory (D061).
 - User histories keep every event, with no cap and no expiry. When they fill Valkey's memory, `/v1/events` answers 503 without Kafka; with Kafka it answers 202 and the ingest consumer retries the events until Valkey has room (D023, D033, D035).
-- Valkey persists with snapshots only, so events since the last snapshot are lost if it stops uncleanly.
+- Valkey persists with snapshots only. After an unclean stop, the events applied since the last snapshot are missing from the histories until ingest is reset to replay them from Kafka, which keeps them 7 days by default ([docs/RUNNING.md](docs/RUNNING.md#replaying-the-histories-after-valkey-loses-writes), D080).
 - The circuit breaker on Valkey never opens below 100 calls a second; there, while Valkey keeps its connections open without answering, every request waits out its 5 ms history budget (D037).
 - With Kafka, a request may not see an event sent just before it.
 - The gateway and the replicas talk without TLS or authentication (D040). The admin API, on 127.0.0.1:8081, has no authentication either. kind's NetworkPolicy is enforced only on a kernel with nftables' queue expression (D047).

@@ -1,7 +1,7 @@
 // Package e2e runs the gateway, ingest and annshard binaries, most tests
-// against the compose Kafka and Valkey (make e2e). Two of its tests pause
-// Valkey and stop Kafka, which would fail every other test that uses them,
-// so the package runs only with RECSERVE_E2E=1, on its own. With
+// against the compose Kafka and Valkey (make e2e). Three of its tests pause
+// Valkey, kill it and stop Kafka, which would fail every other test that
+// uses them, so the package runs only with RECSERVE_E2E=1, on its own. With
 // RECSERVE_E2E_TAG set, each process runs in its image of make images,
 // recserve/<name>:<tag>, instead of a binary built here.
 package e2e
@@ -23,6 +23,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/events"
@@ -404,4 +406,92 @@ func TestKafkaStopped(t *testing.T) {
 			t.Fatalf("/v1/recommend with Kafka stopped: %d %+v", code, resp)
 		}
 	}
+}
+
+// Valkey is killed, so it loses the events applied after its last
+// snapshot, and started again. Once ingest's group is reset to the
+// snapshot's time with kafka-consumer-groups, as docs/RUNNING.md tells,
+// every user's history is the one before the kill (D080).
+func TestValkeyKilledAndReplayed(t *testing.T) {
+	need(t)
+	const users = 4
+	gw := gateway(t)
+	group, prefix := id("e2e"), id("r")
+	consumer := ingest(t, group)
+	store := valkeyStore(t)
+	ctx := context.Background()
+	want := history.NewMemory()
+	histories := func(s history.Store) ([][]string, error) {
+		out := make([][]string, users)
+		for u := range out {
+			var err error
+			if out[u], err = s.Before(ctx, fmt.Sprint(prefix, "-", u), history.MaxTS, 0); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
+	}
+	// send posts three events a user, from ts on, and returns the histories
+	// once Valkey holds them.
+	send := func(ts int64) [][]string {
+		var batch []events.Event
+		for u := range users {
+			for i := range int64(3) {
+				batch = append(batch, events.Event{UserID: fmt.Sprint(prefix, "-", u), ItemID: fmt.Sprint("item", ts+i), TS: ts + i, Kind: "view"})
+			}
+		}
+		if code, resp := post(t, gw+"/v1/events", map[string]any{"events": batch}); code != http.StatusAccepted {
+			t.Fatalf("/v1/events: %d %+v", code, resp)
+		}
+		for _, e := range batch {
+			if err := want.Append(ctx, []history.Event{e.History()}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h, err := histories(want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, 30*time.Second, "the events did not reach Valkey", func() bool {
+			got, err := histories(store)
+			return err == nil && slices.EqualFunc(got, h, slices.Equal)
+		})
+		return h
+	}
+	snapshotted := send(1)
+	var snapshot int64
+	if err := infratest.ValkeyClient(t, infratest.ValkeyAddr(t)).Do(ctx, func(c valkey.Client) error {
+		if err := c.Do(ctx, c.B().Save().Build()).Error(); err != nil {
+			return err
+		}
+		var err error
+		snapshot, err = c.Do(ctx, c.B().Lastsave().Build()).AsInt64()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := send(4)
+
+	compose(t, "kill", "valkey")
+	t.Cleanup(func() { compose(t, "up", "-d", "--wait", "valkey") })
+	compose(t, "up", "-d", "--wait", "valkey")
+	var got [][]string
+	eventually(t, 20*time.Second, "Valkey does not answer after its start", func() bool {
+		var err error
+		got, err = histories(store)
+		return err == nil
+	})
+	if !slices.EqualFunc(got, snapshotted, slices.Equal) {
+		t.Fatalf("after the kill the histories are %v, not the snapshot's %v", got, snapshotted)
+	}
+
+	// The group can be reset only while it has no member.
+	terminate(t, consumer, 10*time.Second)
+	compose(t, "exec", "-T", "kafka", "/opt/kafka/bin/kafka-consumer-groups.sh", "--bootstrap-server", "localhost:9092",
+		"--group", group, "--topic", events.Topic, "--reset-offsets", "--to-datetime", time.Unix(snapshot, 0).UTC().Format("2006-01-02T15:04:05.000Z"), "--execute")
+	ingest(t, group)
+	eventually(t, 30*time.Second, "a history differs from the one before the kill", func() bool {
+		got, err := histories(store)
+		return err == nil && slices.EqualFunc(got, before, slices.Equal)
+	})
 }

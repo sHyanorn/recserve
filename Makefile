@@ -26,7 +26,7 @@ test-real: ## Run internal/recommend on the real data (make data) and BUNDLE, a 
 	@test -n "$(BUNDLE)" || { echo "set BUNDLE"; exit 1; }
 	RECSERVE_DATA=$(abspath $(DATA)) RECSERVE_BUNDLE=$(abspath $(BUNDLE)) $(GO) test -race -count=1 -timeout 50m -skip '^TestRealDataQuality$$' ./internal/recommend/
 
-e2e: ## Run the binaries, most tests against Kafka and Valkey (needs infra-up); pauses Valkey and stops Kafka, so run nothing else on them
+e2e: ## Run the binaries, most tests against Kafka and Valkey (needs infra-up); pauses and kills Valkey and stops Kafka, so run nothing else on them
 	RECSERVE_E2E=1 RECSERVE_VALKEY_ADDR=localhost:6379 RECSERVE_KAFKA_BROKERS=localhost:9094 $(GO) test -race -count=1 ./internal/e2e/
 
 lint: ## Run golangci-lint
