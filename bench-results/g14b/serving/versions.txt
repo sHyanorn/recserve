@@ -1,0 +1,8 @@
+off a8d9c526fb03
+scan 74ad6c83bf3c
+live 74ad6c83bf3c
+sha256 items.ids d1cd862e2ba0763cfdab6946d774b94907bfd846966410f95709b6fb3bcfc5c6
+sha256 items.npy c2f919aa990acbc4f142fa2b190ccf78626d4b3697d9cbd12cda93bdfba4cfb4
+sha256 user_encoder.onnx a7307bf387e2959421c5cff97ae7ec5a0719de4e9ba327988542fb135852972f
+M8's versions: off a8d9c526fb03, on 74ad6c83bf3c
+recorded: 2026-12-18T05:26:11Z, boot bcf70d61-281a-45b8-ad96-6764c30f38ec, commit 297290fa8dbddb9265404107fc5f836598689fbd

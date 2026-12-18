@@ -1,0 +1,11 @@
+=== RUN   TestRealDataStreamGateway
+    realstream_test.go:537: preload: largest score difference 0
+    realstream_test.go:563: request 592: degraded [history_unavailable], version 74ad6c83bf3c
+--- FAIL: TestRealDataStreamGateway (25.03s)
+FAIL
+FAIL	github.com/sHyanorn/recserve/internal/recommend	25.078s
+FAIL
+group: scan
+gateway arguments: ["-bundle=/data/bundle/74ad6c83bf3c","-test-split=/data/Video_Games.test.csv.gz","-preload=/data/Video_Games.train.csv.gz,/data/Video_Games.valid.csv.gz","-ort-lib=/usr/local/lib/libonnxruntime.so.1.31.1","-valkey-addr=valkey:6379","-kafka-brokers=kafka:9092","-shard-addrs=annshard-0:9090,annshard-1:9090;annshard-2:9090,annshard-3:9090","-admin-addr=:8081","-cache-size=0","-hedge-delay=2.5ms","-budget-history=5ms","-stream-scan=true"]
+commit: 297290fa8dbddb9265404107fc5f836598689fbd
+boot: bcf70d61-281a-45b8-ad96-6764c30f38ec
