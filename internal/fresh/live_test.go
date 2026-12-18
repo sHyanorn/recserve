@@ -38,9 +38,11 @@ func compareAll(got, want reader, ts, w int64) error {
 
 // checkLive gives a state made by NewLive, changed by broken, and one made
 // by New the same random events, many at one time, mostly in time order
-// with some late, a few at a time, and between them reads both at times
-// near the latest event added, at times far from it and at event times,
-// which must be equal. It returns the paths the reads took, summed.
+// with some late, a few at a time, and after some of those the same
+// repair of an event given, one of its pairs taken away and one added.
+// Between them it reads both at times near the latest event added, at
+// times far from it and at event times, which must be equal. It returns
+// the paths the reads took, summed.
 func checkLive(seed uint64, cases int, broken func(*State)) ([4]uint64, error) {
 	var paths [4]uint64
 	r := rand.New(rand.NewPCG(seed, 0))
@@ -76,6 +78,7 @@ func checkLive(seed uint64, cases int, broken func(*State)) ([4]uint64, error) {
 		got, want := NewLive(testItems), New(testItems)
 		broken(got)
 		var latest int64
+		var given []Event
 		for len(events) > 0 {
 			k := min(len(events), 1+r.IntN(4))
 			got.Add(events[:k]...)
@@ -83,7 +86,21 @@ func checkLive(seed uint64, cases int, broken func(*State)) ([4]uint64, error) {
 			for _, e := range events[:k] {
 				latest = max(latest, e.TS)
 			}
+			given = append(given, events[:k]...)
 			events = events[k:]
+			if r.IntN(3) == 0 {
+				e := &given[r.IntN(len(given))]
+				var gone []int32
+				if len(e.Prev) > 0 {
+					j := r.IntN(len(e.Prev))
+					gone = []int32{e.Prev[j]}
+					e.Prev = slices.Delete(e.Prev, j, j+1)
+				}
+				come := []int32{int32(1 + r.IntN(testItems))}
+				e.Prev = append(e.Prev, come...)
+				got.Repair(e.Item, e.TS, gone, come)
+				want.Repair(e.Item, e.TS, gone, come)
+			}
 			for range 1 + r.IntN(3) {
 				ts := latest + int64(r.IntN(5)) - 1
 				switch r.IntN(6) {

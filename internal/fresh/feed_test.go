@@ -5,9 +5,13 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/sHyanorn/recserve/internal/dataset"
 	"github.com/sHyanorn/recserve/internal/history"
@@ -18,11 +22,12 @@ func event(user, item string, ts int64) history.Event {
 }
 
 // checkFeed sends a feed random events, many at one time: each user's in
-// time order, those at one time in any order, the users' interleaved at
-// random, and one in ten sent again later. A state held from the start,
-// and one built from the events kept at the end, must read as a state
-// given the events by Events through a history that holds them. broken
-// sets a feed's broken variant.
+// time order but for one in five moved after later events of the user,
+// those at one time in any order, the users' interleaved at random, and
+// one in ten sent again later. A state held from the start, and one built
+// from the events kept at the end, must read as a state given the events
+// by Events through a history that holds them. broken sets a feed's
+// broken variant.
 func checkFeed(seed uint64, cases int, broken func(*Feed)) error {
 	r := rand.New(rand.NewPCG(seed, 0))
 	ctx := context.Background()
@@ -44,6 +49,14 @@ func checkFeed(seed uint64, cases int, broken func(*Feed)) error {
 		for _, evs := range byUser {
 			r.Shuffle(len(evs), func(i, j int) { evs[i], evs[j] = evs[j], evs[i] })
 			slices.SortStableFunc(evs, func(a, b history.Event) int { return cmp.Compare(a.TS, b.TS) })
+			for i := len(evs) - 1; i >= 0; i-- {
+				if r.IntN(5) == 0 { // late: moved after later events of its user
+					j := i + r.IntN(len(evs)-i)
+					e := evs[i]
+					copy(evs[i:j], evs[i+1:j+1])
+					evs[j] = e
+				}
+			}
 		}
 		var sent []history.Event
 		for left := len(stored); left > 0; left-- {
@@ -118,23 +131,37 @@ func TestFeedCatchesBrokenVariants(t *testing.T) {
 	if err := checkFeed(1, 300, func(f *Feed) { f.sameTime = true }); err == nil {
 		t.Error("the check passed a feed that pairs events at one time")
 	}
+	if err := checkFeed(1, 300, func(f *Feed) { f.noRepair = true }); err == nil {
+		t.Error("the check passed a feed that leaves the pairs of the events after a late one")
+	}
 }
 
-// An event taken after a later event of its user is not paired with that
-// later event in the states held, while a state built afterwards from the
-// events kept pairs them as Events does.
+// An event taken after later events of its user pairs with them in the
+// states held, as in a state built afterwards from the events kept: in
+// the same call to Add, and in a later call that pushes an earlier event
+// out of the five latest before one of them.
 func TestFeedLateEvent(t *testing.T) {
 	f := NewFeed()
 	held, _ := f.State("held", testItems, lookup)
 	if added, skipped := f.Add(event("u", "1", 10), event("u", "2", 5), event("u", "2", 5)); added != 2 || skipped != 1 {
 		t.Fatalf("Add = %d added, %d skipped; want 2 and 1", added, skipped)
 	}
-	if got := held.Row(1, 11, 5); len(got) != 0 {
-		t.Errorf("held Row(1, 11) = %v, want none: the event at 5 arrived after the one at 10", got)
+	if got := held.Row(1, 11, 5); !slices.Equal(got, []int32{2}) {
+		t.Errorf("held Row(1, 11) = %v, want [2]: the event at 5 is before the one at 10", got)
 	}
+	f.Add(event("u", "3", 1), event("u", "4", 2), event("u", "5", 3), event("u", "6", 4))
+	f.Add(event("u", "7", 6))
 	built, _ := f.State("built", testItems, lookup)
-	if got := built.Row(1, 11, 5); !slices.Equal(got, []int32{2}) {
-		t.Errorf("built Row(1, 11) = %v, want [2]", got)
+	for _, s := range []struct {
+		name  string
+		state *State
+	}{{"held", held}, {"built", built}} {
+		if got := s.state.Row(1, 11, 6); !slices.Equal(got, []int32{2, 4, 5, 6, 7}) {
+			t.Errorf("%s Row(1, 11) = %v, want [2 4 5 6 7]: the item at 1 is not among the five latest before 10", s.name, got)
+		}
+		if got := s.state.Row(3, 11, 6); !slices.Equal(got, []int32{2, 4, 5, 6, 7}) {
+			t.Errorf("%s Row(3, 11) = %v, want [2 4 5 6 7]", s.name, got)
+		}
 	}
 	if got := built.Count(2, 0, 11); got != 1 {
 		t.Errorf("built Count(2) = %d, want 1: the event sent twice is kept once", got)
@@ -179,4 +206,89 @@ func TestFeedStates(t *testing.T) {
 	if f.Len() != 4 {
 		t.Errorf("Len = %d, want 4", f.Len())
 	}
+}
+
+// BenchmarkFeedLateEvent takes events into a feed that holds the train
+// split of RECSERVE_DATA's category, RECSERVE_CATEGORY or Video_Games,
+// with a state made by NewLive over the items of the train and valid
+// splits. Op j takes a burst of n events of the user of the valid split's
+// event j, on the items of that split's events j to j + n - 1, at times
+// after every event held, one at a time: in time order when j is even,
+// and late when j is odd, the earliest taken last, so that it enters the
+// pairs of the n - 1 others. It reports the mean CPU time of each kind of
+// burst, which on a shared machine leaves out the waits for a core; their
+// difference is the cost of an event taken after n - 1 later events of
+// its user, less that of one in time order. Its -benchtime must not
+// exceed the valid split's events less 5.
+func BenchmarkFeedLateEvent(b *testing.B) {
+	data := os.Getenv("RECSERVE_DATA")
+	if data == "" {
+		b.Skip("RECSERVE_DATA not set")
+	}
+	category := cmp.Or(os.Getenv("RECSERVE_CATEGORY"), "Video_Games")
+	var split [2][]dataset.Row
+	ids := map[string]int32{}
+	for k, name := range []string{"train", "valid"} {
+		rows, err := dataset.Read(filepath.Join(data, category+"."+name+".csv.gz"))
+		if err != nil {
+			b.Fatal(err)
+		}
+		split[k] = rows
+		for _, r := range rows {
+			if ids[r.Item] == 0 {
+				ids[r.Item] = int32(len(ids) + 1)
+			}
+		}
+	}
+	train, valid := split[0], split[1]
+	held := make([]history.Event, len(train))
+	var last int64
+	for i, r := range train {
+		held[i] = event(r.User, r.Item, r.TS)
+		last = max(last, r.TS)
+	}
+	for _, n := range []int{2, 6} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			bursts := make([][]history.Event, len(valid)-5)
+			for j := range bursts {
+				for k := range n {
+					bursts[j] = append(bursts[j], event(valid[j].User, valid[j+k].Item, last+1+int64(j*n+k)))
+				}
+				if j%2 == 1 {
+					bursts[j] = append(bursts[j][1:], bursts[j][0])
+				}
+			}
+			f := NewFeed()
+			f.Add(held...)
+			_, release := f.State("s", len(ids), func(raw string) (int32, bool) {
+				id, ok := ids[raw]
+				return id, ok
+			})
+			defer release()
+			var spent [2]int64
+			j := 0
+			for b.Loop() {
+				if j == len(bursts) {
+					b.Fatalf("more iterations than the %d bursts", len(bursts))
+				}
+				start := cpuNanos(b)
+				for _, e := range bursts[j] {
+					f.Add(e)
+				}
+				spent[j%2] += cpuNanos(b) - start
+				j++
+			}
+			b.ReportMetric(float64(spent[0])/float64((j+1)/2), "in-order-cpu-ns/burst")
+			b.ReportMetric(float64(spent[1])/float64(j/2), "late-cpu-ns/burst")
+		})
+	}
+}
+
+// cpuNanos returns the CPU time the process has used, in nanoseconds.
+func cpuNanos(b *testing.B) int64 {
+	var ts unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_PROCESS_CPUTIME_ID, &ts); err != nil {
+		b.Fatal(err)
+	}
+	return ts.Nano()
 }

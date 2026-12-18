@@ -12,6 +12,10 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 - `/v1/events` answers 400 to an event whose `ts` is more than a day after the gateway's clock, as a time in microseconds is, and names the field, its value and the unit; such an event used to be stored where no request reads it (D078).
 
+### Fixed
+
+- The gateway's stream state pairs an event that arrives after later events of its user as a state built from the same events pairs it. It used to leave the later events' pairs as they were, so co-occurrence rows, and the ranks served from them, could differ from the rebuilt state's without any error (D079).
+
 ## [0.1.0] - 2026-12-18
 
 The first release: the gateway, the annshard replica and the ingest consumer, as images and as source.

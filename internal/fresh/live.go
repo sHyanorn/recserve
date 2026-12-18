@@ -107,16 +107,11 @@ type live struct {
 	shortWalk bool // test only: the broken variant that walks only a row's first n IDs before leaving out later pairs
 }
 
-// add adds e to the rankings; the state's write lock is held.
+// add adds e to the window's ranking if it is inside; the state's write
+// lock is held, and State.pair adds its pairs to the rows.
 func (l *live) add(e Event) {
 	if l.from <= e.TS && e.TS < l.to && !l.skipLate {
 		l.window.add(e.Item, 1)
-	}
-	for _, p := range e.Prev {
-		if p != e.Item {
-			l.rows[e.Item].add(p, 1)
-			l.rows[p].add(e.Item, 1)
-		}
 	}
 }
 

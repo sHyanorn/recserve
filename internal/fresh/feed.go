@@ -21,6 +21,7 @@ type Feed struct {
 
 	repeat   bool // test only: the broken variant that keeps an event taken again
 	sameTime bool // test only: the broken variant that pairs an event with those at its time
+	noRepair bool // test only: the broken variant that leaves the pairs of the events after a late one
 }
 
 // user is a user's events, by time, then event ID.
@@ -55,15 +56,27 @@ func NewScanFeed() *Feed {
 	return f
 }
 
+// repair is a change to the pairs of an event a state holds, as
+// State.Repair makes it.
+type repair struct {
+	item       int32
+	ts         int64
+	gone, come []int32
+}
+
 // Add takes events. One taken before is skipped, as the history store
 // skips it. Each other one is kept and added to every state held, paired
 // with the items of its user's at most PairSpan latest events before its
-// time among those taken so far. It returns the numbers of events added
-// and skipped.
+// time among those taken so far. One taken after later events of its user
+// changes the pairs of those whose at most PairSpan latest events before
+// their time it joins, and each state held repairs them, so that it stays
+// the state built from the events kept (D079). It returns the numbers of
+// events added and skipped.
 func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	batches := make(map[*held][]Event, len(f.states))
+	repairs := make(map[*held][]repair)
 	for _, e := range events {
 		u := f.users[e.User]
 		if u == nil {
@@ -87,12 +100,56 @@ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 			if se, ok := f.paired(u.evs, i, h.lookup); ok {
 				batches[h] = append(batches[h], se)
 			}
+			if i+1 < len(u.evs) && !f.noRepair {
+				repairs[h] = f.repaired(repairs[h], u.evs, i, h.lookup)
+			}
 		}
 	}
 	for h, b := range batches {
 		h.state.Add(b...)
 	}
+	// After the events: a repair can change the pairs of one of them.
+	for h, rs := range repairs {
+		for _, r := range rs {
+			h.state.Repair(r.item, r.ts, r.gone, r.come)
+		}
+	}
 	return added, skipped
+}
+
+// repaired appends to rs the repairs, in a state that lookup serves, of
+// the events after evs[i], which has just been inserted. Each event whose
+// time group starts at most PairSpan positions after i now has evs[i]
+// among the PairSpan events before its time, in place of the one before
+// them.
+func (f *Feed) repaired(rs []repair, evs []kept, i int, lookup func(raw string) (int32, bool)) []repair {
+	start := i // where evs[q]'s time group starts, as paired finds it; i within evs[i]'s
+	for q := i + 1; q < len(evs); q++ {
+		if evs[q].ts != evs[q-1].ts || f.sameTime {
+			start = q
+		}
+		if start == i {
+			continue // at evs[i]'s time: its pairs are before evs[i]
+		}
+		if start > i+PairSpan {
+			break
+		}
+		item, ok := lookup(evs[q].item)
+		if !ok {
+			continue
+		}
+		r := repair{item: item, ts: evs[q].ts}
+		if j := start - PairSpan - 1; j >= 0 {
+			if id, ok := lookup(evs[j].item); ok {
+				r.gone = []int32{id}
+			}
+		}
+		if id, ok := lookup(evs[i].item); ok {
+			r.come = []int32{id}
+		}
+		rs = append(rs, r)
+	}
+	return rs
 }
 
 // paired returns evs[i] as a state takes it, with the items of the at most

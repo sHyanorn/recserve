@@ -92,16 +92,48 @@ func (s *State) Add(events ...Event) {
 		s.times[e.Item] = insert(s.times[e.Item], e.TS, func(t int64) int64 { return t })
 		s.events = insert(s.events, stamped{e.TS, e.Item}, stampedTS)
 		for _, p := range e.Prev {
-			if p != e.Item {
-				s.pairs[e.Item] = insert(s.pairs[e.Item], stamped{e.TS, p}, stampedTS)
-				s.pairs[p] = insert(s.pairs[p], stamped{e.TS, e.Item}, stampedTS)
-			}
+			s.pair(e.Item, p, e.TS, 1)
 		}
 		if s.live != nil {
 			s.live.add(e)
 		}
 	}
 	s.popular.Store(nil)
+}
+
+// Repair changes the pairs of an event of item at ts that the state took:
+// one pair with each item in gone, which the state must hold, is taken
+// away, and one with each item in come is added, as Add pairs them. A
+// feed repairs a user's later events when one of theirs arrives late
+// (D079).
+func (s *State) Repair(item int32, ts int64, gone, come []int32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range gone {
+		s.pair(item, p, ts, -1)
+	}
+	for _, p := range come {
+		s.pair(item, p, ts, 1)
+	}
+}
+
+// pair adds d, 1 or -1, pairs of items a and b at ts, in the rows of both,
+// unless a is b.
+func (s *State) pair(a, b int32, ts int64, d int32) {
+	if a == b {
+		return
+	}
+	if d > 0 {
+		s.pairs[a] = insert(s.pairs[a], stamped{ts, b}, stampedTS)
+		s.pairs[b] = insert(s.pairs[b], stamped{ts, a}, stampedTS)
+	} else {
+		s.pairs[a] = remove(s.pairs[a], stamped{ts, b})
+		s.pairs[b] = remove(s.pairs[b], stamped{ts, a})
+	}
+	if s.live != nil {
+		s.live.rows[a].add(b, d)
+		s.live.rows[b].add(a, d)
+	}
 }
 
 func stampedTS(s stamped) int64 { return s.ts }
@@ -117,6 +149,15 @@ func insert[T any](list []T, x T, ts func(T) int64) []T {
 		return 1
 	})
 	return slices.Insert(list, i, x)
+}
+
+// remove takes x out of list, kept ascending by ts; list must hold x.
+func remove(list []stamped, x stamped) []stamped {
+	i := before(list, x.ts, stampedTS)
+	for list[i] != x {
+		i++
+	}
+	return slices.Delete(list, i, i+1)
 }
 
 // before returns the number of elements of list with ts below t.
