@@ -8,6 +8,9 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 | What | Result | Section |
 |---|---|---|
+| Headline on the recommendations with the stream state kept ranked (live), with the state that counts and sorts at each read (scan) and without a state (off), test events requested then written in time order, cache off, one 4-vCPU VM | live 50, scan 150, off 250 recommend requests/s; live missed the condition at 100 only by a run flagged noisy after three attempts; both correctness gates pass with every stage budget off | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
+| Freshness under load, from the gateway's hand-off of an event to the producer until the stream state and the user's history in Valkey hold it | pass: every valid, unflagged run up to its group's headline has p99 ≤ 1 s on each path; highest p99 on the stream path 11.369 ms in scan and 2.980 ms in live, on the ingest path 9.095 ms in off and scan and 4.657 ms in live; every predicted bound held; the prediction that live's headline is above scan's did not | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
+| Valkey unavailable (F3) at 275 requests/s, cache off, before and after D037's R3 revision, interleaved on one VM | fail at 78c9064, one run recovering in 15 s with 5 allowed and one with no valid attempt in three; pass at bdce0d3, recovery 0, 0 and 1 s, the breaker opening in no attempt | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | A 1,000,000-item synthetic catalog (s1m) against a 25,612-item one (s26k), three rented 8-vCPU machines, each figure the machine's | bol.com's bar (1,000 requests/s, p90 ≤ 50 ms) met by s1m on each machine, p90 2.48 to 2.51, 2.74 to 2.85 and 4.68 to 6.45 ms; exact search over s1m fails the check on each machine by its degraded share, with at most 1% allowed, 99.60%, 99.43% and 99.98% of responses past the vector budget; headline of s1m 2,750, 2,400 and 1,350 requests/s; at 1,000 requests/s s1m's gateway CPU per recommendation and p99 lower than s26k's on all three machines, the replicas' CPU and p90 not concluded | [R1](#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) |
 | Headline, replay, cache off, with the earlier 3 ms history budget | 550 requests/s, p99 4.61, 4.59 and 5.07 ms; one gateway on 2 CPUs about 1,800 requests/s, an estimate | [M6](#m6-2026-11-11) |
 | Faults at 275 requests/s, cache off, outlier detection, three runs each, second set (a second VM) | pass: replica killed, 50 ms on a shard, replica paused, searches hanging, fault-phase p99 6.8 to 20.5 ms; fail: Valkey down, one run recovering in 7 s with 5 allowed; not judged: consumer paused. The first set, another VM, failed 50 ms on a shard and searches hanging on one run each. No breaker opening in five no-fault runs, cache on | [M7, second set](#m7-second-set-2026-11-12) |
@@ -15,12 +18,82 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | recall@10 on 43,249 Video_Games test events, each degradation forced | 0.0181 healthy, 0.0098 without co-occurrence, 0.0050 without the ranker; without the encoder, with a shard missing or with HNSW at ef 400, within 0.0004 of healthy | [M7](#m7-2026-11-12) |
 | recall@10 with state kept from the event stream against the bundle frozen, Musical_Instruments, its one registered test read | 0.0317 against 0.0200, +0.0117, 95% interval over users +0.0096 to +0.0137, confirming the registered hypothesis; Video_Games, exploratory, 0.0375 against 0.0197 | [M8](#m8-2026-11-14-and-15) |
 | Headline on the recommendations, test events requested then written in time order, cache off | 150 recommend requests/s with the stream state, 300 without; gateway CPU per recommendation 1.79 to 1.91 times as high with it; not compared with M6's or M7's | [M8, stream state](#m8-stream-state-in-serving-2026-11-15) |
-| The stream state kept ranked as events arrive (G14 B, D070) against the state that counts and sorts at each read, in process on one laptop core | a request then its event 1.779 ms against 2.780 ms, and 1.800 ms on B1, which keeps no state (no difference shown from live); the built state's heap 211.85 MB against 127.85 MB; the gateway under load not yet measured | [G14 B](#g14-b-the-stream-state-at-production-cost-2026-12-02) |
+| The stream state kept ranked as events arrive (G14 B, D070) against the state that counts and sorts at each read, in process on one laptop core | a request then its event 1.779 ms against 2.780 ms, and 1.800 ms on B1, which keeps no state (no difference shown from live); the built state's heap 211.85 MB against 127.85 MB; the gateway under load in R3 | [G14 B](#g14-b-the-stream-state-at-production-cost-2026-12-02) |
 | `vec.Dot` in AVX2, `vec.Dot32` in AVX | replicas' CPU per request 36% lower and p99 15 to 26% lower at 200/s; `Dot32` 2.7 to 3.2 times faster, p99 in the service lower only at 400/s, by 0.01 ms, not attributed | [M6](#m6-2026-11-11) |
 | HNSW on glove-100, one thread | p99 1.0 to 1.3 times faiss's at the same ef; recall@100 reaches 0.95 only at p99 7.66 ms, above M2's 5 ms | [M6](#m6-2026-11-11) |
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### R3, freshness under load, Valkey recovery and G14 B in compose (2026-12-18)
+
+By [Freshness under load and Valkey recovery](BENCHMARK_PROTOCOL.md#freshness-under-load-and-valkey-recovery-r3-d075), committed before any of its runs, and [Stream state at production cost](BENCHMARK_PROTOCOL.md#stream-state-at-production-cost-g14-b-d069) with its two amendments of 2026-12-18 (D075), made before any run in compose. Every step ran on one boot, bcf70d61, of one cloud VM of the type the second M7 set used (Intel Xeon @ 2.10GHz, 4 vCPU, MemTotal 16473144 kB, kernel 6.18.44, Go 1.27.4, Docker 29.9.3, cgroup v1; `bench-results/g14b/serving/env.txt`). The script's cgroup had no CPU quota (quota -1, period 100000, `cloud-bcf70d61.txt`), and no run of the grid or the profiles was throttled or run again for throttling. Three groups ran from one commit: off, B1, which keeps no state; scan, B1s8 with the state that counts and sorts at each read (`-stream-scan=true`); and live, B1s8 with the state kept ranked as events arrive (D070). The bundles built on the VM have M8's versions, B1 a8d9c526fb03 and B1s8 74ad6c83bf3c, with the same `items.ids`, `items.npy` and `user_encoder.onnx` by SHA-256 (`versions.txt`). The gates, the grid and the profiles ran at bdce0d3, against a noise reference of 616,216 ns per pass; F3 took its own reference on the same boot, 627,195 ns. Files: `bench-results/g14b/serving/` and `bench-results/r3/f3/`. Rates are recommend requests/s.
+
+**Correctness gates: pass, both** (`gate/gate-live-bcf70d61.txt`, `gate/gate-scan-bcf70d61.txt`), at bdce0d3 with every stage budget off, as the amendment of 2026-12-18 to the gate has it; each file records the gateway's arguments, `-budget-history=0` to `-budget-ranker=0` among them. On the preload, after 2,000 writes and after a swap away and back, the gateway answered with the items, in order, that the pipeline in process gives, with a largest score difference of 0 in each phase. The first records, at 297290f with `-budget-history=5ms`, stay in `gate/297290f/`: live passed there, and scan failed at request 592 of the written phase, degraded with `history_unavailable`.
+
+**Headlines (reading 1): off 250, scan 150, live 50**; live minus scan -100, live minus off -200 (`grid/table.md`, `grid/done`). Off and scan bisected; live met the condition at no grid rate, so 50 ran.
+
+- off: the grid stopped at 1,200, where two of the three runs had p99 above 100 ms (273.49 and 108.69 ms). Its highest grid rate that meets the condition is 200. At 300 every run had more than 1% degraded (1.27, 2.13 and 1.04%); 250 meets it, with p99 16.35, 14.43 and 14.46 ms and 0.25, 0.16 and 0.16% degraded.
+- scan: the grid stopped at 800, where every run had p99 above 100 ms (197.87, 188.73 and 147.22 ms). Its highest grid rate that meets the condition is 100; at 200 two runs had more than 1% degraded (1.32 and 2.73%). 150 meets it, with p99 17.13, 23.53 and 21.65 ms and 0.16, 0.58 and 0.48% degraded.
+- live: the grid stopped at 1,200, where 1200-live-1 is invalid. At 100 every run was valid with p99 ≤ 50 ms and at most 1% degraded, and 100-live-3 was flagged noisy after three attempts; at 200, 200-live-2 had 1.06% degraded; at 400 and 800 every run had more than 1%. 50 meets the condition, with p99 10.25, 10.14 and 9.48 ms and 0.00% degraded in each run.
+
+**Freshness: the pass rule passes.** Every run of the grid has valid freshness: each path caught up within the 120 s, no read is missing and no clock step exceeded 1 ms (`Freshness valid` in the second table of `grid/table.md`). Over each group's valid, unflagged runs up to its headline, quantiles as bucket upper bounds, the highest of the runs' values:
+
+| Group | Headline | Runs read | Path | p50, ms | p99, ms | max, ms | Predicted | Prediction |
+|---|---:|---:|---|---:|---:|---:|---|---|
+| off | 250 | 9 | ingest | 1.221 | 9.095 | 105.879 | p50 ≤ 10 ms, p99 ≤ 50 ms | held |
+| scan | 150 | 6 | stream | 1.221 | 11.369 | 67.763 | p50 ≤ 5 ms, p99 ≤ 25 ms | held |
+| scan | 150 | 6 | ingest | 1.526 | 9.095 | 67.763 | p50 ≤ 10 ms, p99 ≤ 50 ms | held |
+| live | 50 | 3 | stream | 0.977 | 2.980 | 34.694 | p50 ≤ 5 ms, p99 ≤ 25 ms | held |
+| live | 50 | 3 | ingest | 1.221 | 4.657 | 34.694 | p50 ≤ 10 ms, p99 ≤ 50 ms | held |
+
+- The prediction that live's headline is above scan's: not held.
+- Pass rule, every such run's p99 ≤ 1,000 ms on each of its paths: pass. Every headline is decided and each group has one.
+- Above the headlines, where neither the predictions nor the rule apply, the stream path's p99 was 132.349, 165.436 and 132.349 ms in scan's runs at 800, and 84.703 and 67.763 ms in live's two valid runs at 1,200.
+
+**Readings 2 to 4** at the grid's first four rates, as `benchsum g14b` printed them: medians over each group's three runs, with the lowest and highest in brackets.
+
+| Rate | Gateway CPU per recommendation, ms: off | scan | live | p99, ms: off | scan | live |
+|---:|---|---|---|---|---|---|
+| 100 | 3.257 (3.211 to 3.423) | 5.475 (5.362 to 5.489) | 3.687 (3.470 to 4.131) | 10.29 (9.85 to 12.60) | 15.11 (13.57 to 15.36) | 10.52 (9.54 to 13.58) |
+| 200 | 2.351 (2.275 to 2.627) | 4.077 (4.005 to 4.210) | 2.895 (2.798 to 3.053) | 13.52 (12.06 to 18.50) | 30.69 (25.90 to 40.37) | 18.09 (17.30 to 21.97) |
+| 400 | 1.511 (1.491 to 1.541) | 2.760 (2.723 to 2.800) | 1.778 (1.740 to 1.800) | 31.54 (26.53 to 31.83) | 79.43 (68.87 to 91.06) | 34.64 (30.72 to 37.48) |
+| 800 | 1.029 (0.988 to 1.068) | 1.887 (1.887 to 1.926) | 1.233 (1.225 to 1.236) | 45.42 (45.36 to 52.75) | 188.73 (147.22 to 197.87) | 59.09 (55.57 to 61.92) |
+
+| Rate | Resident memory before load, live minus scan | Heap in use before load, live minus scan | Highest peak resident memory, off, scan and live | Kafka CPU per recommendation, medians, off, scan and live |
+|---:|---:|---:|---|---|
+| 100 | +91 MB | +131 MB | 387, 585 and 743 MB | 1.298, 1.491 and 1.359 ms |
+| 200 | +103 MB | +135 MB | 392, 602 and 743 MB | 0.882, 1.104 and 1.116 ms |
+| 400 | +55 MB | +76 MB | 402, 596 and 767 MB | 0.642, 0.643 and 0.694 ms |
+| 800 | +83 MB | +92 MB | 407, 628 and 810 MB | 0.327, 0.311 and 0.330 ms |
+
+- Reading 2, live against scan: not judged at any of the four rates, since "a run of scan or live is invalid, flagged or more than 1% degraded". At 100 that run is 100-live-3, flagged; at 200, 400 and 800 runs of both groups had more than 1% degraded.
+- Reading 4, the replicas' check: at 100 no anomaly for any pair of groups; at 200, 400 and 800 not judged for any pair (a run more than 1% degraded).
+- In every scan and live run no event taken was a duplicate or poison, and no record was left to read at the window's end.
+
+**Invalid and flagged runs.** One run is invalid: 1200-live-1, "achieved 1183/s, below 99% of the target" (`problems` in `grid/1200-live-1.summary.json`), at the rate that stopped live's grid, above its headline. Two counted runs are flagged noisy, each at its third attempt: 100-live-3, the only run that kept live from meeting the condition at 100, and 400-live-3. The Attempt column of the second table gives each counted run's attempt under the noise rule.
+
+**Profiles at 400** (`profile/`), outside the readings, both runs valid and unflagged: the scan run had 22.54% of its recommendations degraded and p99 71.12 ms, the live run 9.37% and 32.01 ms; gateway CPU per recommendation 2.712 ms scan and 1.750 ms live. In scan's profile `fresh.top` has 35.94% of the samples cumulative, `fresh.(*State).Row` 29.64% and `fresh.(*State).Popular` 15.51%; in live's, `fresh.(*State).First` has 8.90% and `fresh.(*ranking).top` 0.52%.
+
+**F3 again: fail at 78c9064, pass at bdce0d3** (`bench-results/r3/f3/`: `faults.md` and `breaker.md` of each side). Valkey unavailable at 275 requests/s with the cache off, by the criteria of Faults amended for M7 and the second M7 set's readings of them, at 78c9064, the commit before D037's R3 revision (`main/`), and at bdce0d3, which holds it (`fix/`), their runs interleaved on boot bcf70d61. Each side's images were built from its commit (`images.txt`); the bundle is b7ff0634dd7b, M7's version (`env.txt` of each side).
+
+| | 78c9064 | bdce0d3 |
+|---|---|---|
+| Verdict | fail: F3-run1 | pass |
+| Runs, valid runs, attempts, invalid attempts | 3, 2, 7, 5 | 3, 3, 5, 2 |
+| Recovery, s, with 5 allowed | 15 (run 1), 1 (run 3) | 0, 0, 1 |
+| Healthy phase p99, ms | 7.57, 8.33 | 8.23, 9.00, 9.19 |
+| Fault phase p99, ms | 2.51, 2.69 | 2.42, 2.68, 3.09 |
+| Fault phase degraded | 99.9%, `history_unavailable` +99.9 points in each run | 99.9%, `history_unavailable` +99.9, +99.8 and +99.9 points |
+| Breaker openings | 1 in each attempt | 0 in each attempt |
+| Answers due in [150, 155 s) naming `history_unavailable`, reported | 182, 175; 188 in run 2's last attempt, invalid | 26, 27, 39 |
+| Healthy 10 s windows that fail the recovery condition, of 51, reported | 0, 0; 0 in run 2's last attempt | 0, 4, 2 |
+
+- At 78c9064, F3-run1 is valid and was not recovered within 5 s: it recovered in 15 s. F3-run3 passed, recovering in 1 s. F3-run2 has no valid attempt: each of its three attempts had a flagged noise baseline, as did the first attempts of runs 1 and 3. The verdict is "fail: F3-run1", with two valid runs of the three the protocol asks for.
+- The breaker opened once in each of the seven attempts at 78c9064, in the fault phase: at 90.514 s in F3-run1 and 90.507 s in F3-run3, both attributed to errors. At bdce0d3 it opened in none of the five attempts, and `fix/breaker.md` has no row.
+- At bdce0d3 runs 1 and 2 counted at their first attempt and run 3 at its third, after two flagged noise baselines.
+- The protocol predicted about 180 answers naming `history_unavailable` in [150, 155 s) in each run at 78c9064 and at most 30 at the fix; at the fix F3-run3 had 39, above that 30.
+- No counted run on either side had an error, and outlier detection took no replica out in a healthy phase (ejections in [30, 90 s): 0).
 
 ### R1, a 1,000,000-item catalog on three rented machines (2026-12-12 and 13, UTC)
 
@@ -82,7 +155,7 @@ Option B keeps the gateway's stream state ranked as events arrive (D070), where 
 
 On B1, which keeps no state, a request through the pipeline takes 1.783 ms (1.745 to 1.941) and an iteration of the stream scenario 1.800 ms (1.787 to 1.841). Live's ranges overlap these, so no difference from B1 is shown; scan's lie above them. In the stream scenario every row live read came from its ranking, and 1 popular window in 3,451 was rebuilt rather than moved; in the pipeline, whose state also holds the events after each request's time, 0.195 of a request's 5.526 rows were counted as the old state counts them. Taking an event adds 373.45 B of heap per event live and 230.5 B scan; that figure includes the spare capacity of the slices grown while the events were taken, so it is not a steady cost per event, and the built state's heap is the one to compare for memory.
 
-**Not yet run:** the correctness gates in compose, for live and for scan, and every run in compose: each group's headline (off, scan, live), the gateway's CPU per recommendation, latency and memory at the grid's first four rates, and the profiles. They need Docker on this computer. Until they run, the gateway has not served this state under load, and these figures do not give its capacity.
+**Not yet run:** the correctness gates in compose, for live and for scan, and every run in compose: each group's headline (off, scan, live), the gateway's CPU per recommendation, latency and memory at the grid's first four rates, and the profiles. They need Docker on this computer. Until they run, the gateway has not served this state under load, and these figures do not give its capacity. They ran in [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18), above.
 
 ### M7, seqrec-lab's bundle against the baseline (2026-11-28)
 
@@ -385,7 +458,7 @@ One cloud VM: Intel Xeon @ 2.10GHz, 4 vCPU, 15 GiB, kernel 6.18.44, Go 1.27.3. S
 - **Not resolved.** A higher p99 in the swap windows is not attributed to GC; the hedge delay's and `Dot32`'s effects on p99 are not resolved.
 - **Retrieval and quality.** glove fails M2's p99 criterion in recserve's index and in faiss, and two shards on 4 vCPUs do not lower p99. M7's figures come from bundles trained once and not updated over the test period; seqrec-lab's bundle was compared with the baseline in one exploratory read, on 680d27400738, whose item vectors and the files computed from them differ from b7ff0634dd7b's. M8's confirmatory result is one test read of one category; Video_Games' rows are exploratory.
 - **Stream state in serving.** One boot, not compared with M6 or M7; the replicas' CPU per call at 100 recommend requests/s was higher with the state on both shards, for a cause not known.
-- **Stream state at production cost (G14 B).** In process only, on one laptop core; its correctness gates and every run in compose, by the same protocol, have not run.
+- **Stream state at production cost (G14 B).** In compose it ran on one boot of one 4-vCPU cloud VM ([R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18)). Live's headline there, 50 recommend requests/s, rests on one run flagged noisy at 100, and live against scan was not judged at any of the four rates.
 - **Scale stage (R1).** Three rented pods, each sharing its host with tenants it cannot see; a figure is its machine's, and only paired ratios within a machine are concluded on. The catalogs s1m and s26k are synthetic (D072), with Video_Games' interaction volume, and the histories are in the gateway's process, with no Valkey or Kafka. The raw samples and logs were not kept once each machine was deleted; `raw.sha256` records what each summary was made from, which cannot be checked again. The recall loss ran once, in process, on 147221b.
 - **Not measured.** The sharded tier through annshard on glove; the cost of tracing (compose samples every request, a production deployment would sample about 1%, D051); `Dot32`'s Go code on CPUs without AVX2.
 
