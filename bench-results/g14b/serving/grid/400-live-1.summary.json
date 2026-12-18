@@ -1,0 +1,81 @@
+{
+  "name": "400-live-1",
+  "rate": 400,
+  "valid": true,
+  "noisy": false,
+  "achieved_rate": 400,
+  "answers": 24000,
+  "p50_ms": 10.215,
+  "p90_ms": 20.238,
+  "p99_ms": 30.717,
+  "p99_9_ms": 40.684,
+  "max_ms": 64.812,
+  "errors": 0,
+  "busy": 0,
+  "degraded_share": 0.0725,
+  "degraded_by_reason": {
+    "encoder_timeout": 0.0003333333333333333,
+    "history_unavailable": 0.022458333333333334,
+    "ranker_timeout": 0.0007916666666666666,
+    "shards_partial": 0.04375,
+    "vector_timeout": 0.00525
+  },
+  "mean_coverage": 0.9648943054357204,
+  "events": 24000,
+  "events_p99_ms": 21.477,
+  "past_budget_share": 0.022479876548358844,
+  "cache_hit_rate": 0,
+  "cpu_ms_per_request": null,
+  "group": "live",
+  "version": "74ad6c83bf3c",
+  "boot": "bcf70d61-281a-45b8-ad96-6764c30f38ec",
+  "commit": "bdce0d36cfc74042e0c5d1d573cd5b66ac57a62c",
+  "image": "sha256:184cbd1bd7135e1ab685bbec088484347df0919bd9c1c25d19503dc03f44c321",
+  "cpu_ms_per_recommendation": {
+    "annshard-0": 0.8592574838333333,
+    "annshard-1": 0.859290748875,
+    "annshard-2": 0.8911023734166666,
+    "annshard-3": 0.8856693787083333,
+    "gateway": 1.7404262958749999,
+    "ingest": 0.41667346970833335,
+    "kafka": 0.6857815599583333,
+    "valkey": 0.18184811125
+  },
+  "replica_cpu_ms_per_call": {
+    "0": 2.0299811785116644,
+    "1": 2.095455629041769
+  },
+  "hedges_per_recommendation": 0.15108333333333332,
+  "memory": {
+    "ready_rss": 554045440,
+    "ready_heap_inuse": 464125952,
+    "end_rss": 755216384,
+    "end_heap_inuse": 435642368,
+    "peak_rss": 755580928
+  },
+  "ready_s": 7.338024115,
+  "applied": 23977,
+  "duplicate": 0,
+  "poison": 0,
+  "lag_records": 0,
+  "stream_freshness": {
+    "observed": 23977,
+    "p50_ms": 4.656612873077393,
+    "p99_ms": 22.20446049250313,
+    "max_ms": 54.21010862427522,
+    "observed_in_life": 28000,
+    "accepted_in_life": 28000
+  },
+  "ingest_freshness": {
+    "observed": 23956,
+    "p50_ms": 3.725290298461914,
+    "p99_ms": 17.763568394002505,
+    "max_ms": 50,
+    "observed_in_life": 28000,
+    "accepted_in_life": 28000
+  },
+  "clock_step_ms": 0.000256,
+  "throttled_periods": 0,
+  "attempt": 1,
+  "throttled_reruns": 0
+}

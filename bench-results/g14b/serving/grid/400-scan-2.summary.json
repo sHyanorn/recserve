@@ -1,0 +1,81 @@
+{
+  "name": "400-scan-2",
+  "rate": 400,
+  "valid": true,
+  "noisy": false,
+  "achieved_rate": 400,
+  "answers": 24000,
+  "p50_ms": 15.297,
+  "p90_ms": 33.638,
+  "p99_ms": 68.873,
+  "p99_9_ms": 111.838,
+  "max_ms": 172.404,
+  "errors": 0,
+  "busy": 0,
+  "degraded_share": 0.18758333333333332,
+  "degraded_by_reason": {
+    "encoder_timeout": 0.000125,
+    "history_unavailable": 0.05975,
+    "ranker_timeout": 0.030791666666666665,
+    "shards_partial": 0.08733333333333333,
+    "vector_timeout": 0.018875
+  },
+  "mean_coverage": 0.9156172700697099,
+  "events": 24000,
+  "events_p99_ms": 29.391,
+  "past_budget_share": 0.05974318352372217,
+  "cache_hit_rate": 0,
+  "cpu_ms_per_request": null,
+  "group": "scan",
+  "version": "74ad6c83bf3c",
+  "boot": "bcf70d61-281a-45b8-ad96-6764c30f38ec",
+  "commit": "bdce0d36cfc74042e0c5d1d573cd5b66ac57a62c",
+  "image": "sha256:184cbd1bd7135e1ab685bbec088484347df0919bd9c1c25d19503dc03f44c321",
+  "cpu_ms_per_recommendation": {
+    "annshard-0": 0.6703133524166667,
+    "annshard-1": 0.7441822459583333,
+    "annshard-2": 0.7298424220416667,
+    "annshard-3": 0.7642106865416666,
+    "gateway": 2.7228595643333335,
+    "ingest": 0.40499937774999994,
+    "kafka": 0.6430475754166667,
+    "valkey": 0.17771556108333333
+  },
+  "replica_cpu_ms_per_call": {
+    "0": 1.7619709534956143,
+    "1": 1.8527061385760049
+  },
+  "hedges_per_recommendation": 0.127875,
+  "memory": {
+    "ready_rss": 504377344,
+    "ready_heap_inuse": 391766016,
+    "end_rss": 593219584,
+    "end_heap_inuse": 452608000,
+    "peak_rss": 593612800
+  },
+  "ready_s": 4.884292198,
+  "applied": 23982,
+  "duplicate": 0,
+  "poison": 0,
+  "lag_records": 0,
+  "stream_freshness": {
+    "observed": 23979,
+    "p50_ms": 9.094947017729282,
+    "p99_ms": 50,
+    "max_ms": 132.34889800848444,
+    "observed_in_life": 28000,
+    "accepted_in_life": 28000
+  },
+  "ingest_freshness": {
+    "observed": 23961,
+    "p50_ms": 3.725290298461914,
+    "p99_ms": 17.763568394002505,
+    "max_ms": 50,
+    "observed_in_life": 28000,
+    "accepted_in_life": 28000
+  },
+  "clock_step_ms": 0.000512,
+  "throttled_periods": 0,
+  "attempt": 1,
+  "throttled_reruns": 0
+}

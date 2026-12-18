@@ -1,0 +1,73 @@
+{
+  "name": "400-off-1",
+  "rate": 400,
+  "valid": true,
+  "noisy": false,
+  "achieved_rate": 400,
+  "answers": 24000,
+  "p50_ms": 10.34,
+  "p90_ms": 20.993,
+  "p99_ms": 31.827,
+  "p99_9_ms": 44.424,
+  "max_ms": 57.326,
+  "errors": 0,
+  "busy": 0,
+  "degraded_share": 0.10729166666666666,
+  "degraded_by_reason": {
+    "encoder_timeout": 0.0006666666666666666,
+    "history_unavailable": 0.026708333333333334,
+    "ranker_timeout": 0.00025,
+    "shards_partial": 0.06945833333333333,
+    "vector_timeout": 0.010333333333333333
+  },
+  "mean_coverage": 0.9413376003471469,
+  "events": 24000,
+  "events_p99_ms": 26.423,
+  "past_budget_share": 0.026562695467244903,
+  "cache_hit_rate": 0,
+  "cpu_ms_per_request": null,
+  "group": "off",
+  "version": "a8d9c526fb03",
+  "boot": "bcf70d61-281a-45b8-ad96-6764c30f38ec",
+  "commit": "bdce0d36cfc74042e0c5d1d573cd5b66ac57a62c",
+  "image": "sha256:184cbd1bd7135e1ab685bbec088484347df0919bd9c1c25d19503dc03f44c321",
+  "cpu_ms_per_recommendation": {
+    "annshard-0": 0.8976134992916667,
+    "annshard-1": 0.938614685125,
+    "annshard-2": 0.8689468382083334,
+    "annshard-3": 0.9528448269583334,
+    "gateway": 1.4913521834583334,
+    "ingest": 0.436795468125,
+    "kafka": 0.7404967206666667,
+    "valkey": 0.19063062449999998
+  },
+  "replica_cpu_ms_per_call": {
+    "0": 2.183278495219222,
+    "1": 2.164826457592712
+  },
+  "hedges_per_recommendation": 0.14741666666666667,
+  "memory": {
+    "ready_rss": 255651840,
+    "ready_heap_inuse": 127377408,
+    "end_rss": 185634816,
+    "end_heap_inuse": 56401920,
+    "peak_rss": 386347008
+  },
+  "ready_s": 2.794561743,
+  "applied": null,
+  "duplicate": null,
+  "poison": null,
+  "lag_records": null,
+  "ingest_freshness": {
+    "observed": 23957,
+    "p50_ms": 3.725290298461914,
+    "p99_ms": 25,
+    "max_ms": 67.76263578034403,
+    "observed_in_life": 28000,
+    "accepted_in_life": 28000
+  },
+  "clock_step_ms": 0,
+  "throttled_periods": 0,
+  "attempt": 1,
+  "throttled_reruns": 0
+}

@@ -1,0 +1,73 @@
+{
+  "name": "800-off-3",
+  "rate": 800,
+  "valid": true,
+  "noisy": false,
+  "achieved_rate": 800,
+  "answers": 48000,
+  "p50_ms": 18.069,
+  "p90_ms": 30.322,
+  "p99_ms": 45.361,
+  "p99_9_ms": 60.426,
+  "max_ms": 81.453,
+  "errors": 0,
+  "busy": 0,
+  "degraded_share": 0.3877083333333333,
+  "degraded_by_reason": {
+    "encoder_timeout": 0.0009583333333333333,
+    "history_unavailable": 0.1090625,
+    "ranker_timeout": 0.00075,
+    "shards_partial": 0.2230625,
+    "vector_timeout": 0.05429166666666667
+  },
+  "mean_coverage": 0.7691158554272786,
+  "events": 48000,
+  "events_p99_ms": 38.411,
+  "past_budget_share": 0.1089707507244564,
+  "cache_hit_rate": 0,
+  "cpu_ms_per_request": null,
+  "group": "off",
+  "version": "a8d9c526fb03",
+  "boot": "bcf70d61-281a-45b8-ad96-6764c30f38ec",
+  "commit": "bdce0d36cfc74042e0c5d1d573cd5b66ac57a62c",
+  "image": "sha256:184cbd1bd7135e1ab685bbec088484347df0919bd9c1c25d19503dc03f44c321",
+  "cpu_ms_per_recommendation": {
+    "annshard-0": 0.46500884633333334,
+    "annshard-1": 0.44655506477083334,
+    "annshard-2": 0.46597670975,
+    "annshard-3": 0.47674639779166667,
+    "gateway": 0.9883005832499999,
+    "ingest": 0.223543739125,
+    "kafka": 0.30695448672916664,
+    "valkey": 0.10874331135416666
+  },
+  "replica_cpu_ms_per_call": {
+    "0": 1.1965398089313062,
+    "1": 1.232049367294707
+  },
+  "hedges_per_recommendation": 0.09127083333333333,
+  "memory": {
+    "ready_rss": 258510848,
+    "ready_heap_inuse": 127401984,
+    "end_rss": 188559360,
+    "end_heap_inuse": 73678848,
+    "peak_rss": 406990848
+  },
+  "ready_s": 2.384965449,
+  "applied": null,
+  "duplicate": null,
+  "poison": null,
+  "lag_records": null,
+  "ingest_freshness": {
+    "observed": 47922,
+    "p50_ms": 7.275957614183426,
+    "p99_ms": 25,
+    "max_ms": 67.76263578034403,
+    "observed_in_life": 56000,
+    "accepted_in_life": 56000
+  },
+  "clock_step_ms": 0,
+  "throttled_periods": 0,
+  "attempt": 1,
+  "throttled_reruns": 0
+}

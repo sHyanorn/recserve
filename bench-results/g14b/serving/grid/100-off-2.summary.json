@@ -1,0 +1,69 @@
+{
+  "name": "100-off-2",
+  "rate": 100,
+  "valid": true,
+  "noisy": false,
+  "achieved_rate": 100,
+  "answers": 6000,
+  "p50_ms": 5.515,
+  "p90_ms": 7.742,
+  "p99_ms": 10.289,
+  "p99_9_ms": 15.731,
+  "max_ms": 20.431,
+  "errors": 0,
+  "busy": 0,
+  "degraded_share": 0.00016666666666666666,
+  "degraded_by_reason": {
+    "history_unavailable": 0.00016666666666666666
+  },
+  "mean_coverage": 1,
+  "events": 6000,
+  "events_p99_ms": 4.336,
+  "past_budget_share": 0.0001668335001668335,
+  "cache_hit_rate": 0,
+  "cpu_ms_per_request": null,
+  "group": "off",
+  "version": "a8d9c526fb03",
+  "boot": "bcf70d61-281a-45b8-ad96-6764c30f38ec",
+  "commit": "bdce0d36cfc74042e0c5d1d573cd5b66ac57a62c",
+  "image": "sha256:184cbd1bd7135e1ab685bbec088484347df0919bd9c1c25d19503dc03f44c321",
+  "cpu_ms_per_recommendation": {
+    "annshard-0": 1.3637382553333333,
+    "annshard-1": 1.3987110643333331,
+    "annshard-2": 1.4573532688333335,
+    "annshard-3": 1.3756270081666668,
+    "gateway": 3.2106358786666664,
+    "ingest": 0.7759951005,
+    "kafka": 1.1645120483333333,
+    "valkey": 0.5178076871666666
+  },
+  "replica_cpu_ms_per_call": {
+    "0": 2.886571911877395,
+    "1": 2.9602719717868338
+  },
+  "hedges_per_recommendation": 0.174,
+  "memory": {
+    "ready_rss": 317554688,
+    "ready_heap_inuse": 126951424,
+    "end_rss": 179044352,
+    "end_heap_inuse": 73392128,
+    "peak_rss": 348585984
+  },
+  "ready_s": 2.884902205,
+  "applied": null,
+  "duplicate": null,
+  "poison": null,
+  "lag_records": null,
+  "ingest_freshness": {
+    "observed": 5990,
+    "p50_ms": 0.9765625,
+    "p99_ms": 3.725290298461914,
+    "max_ms": 25,
+    "observed_in_life": 7000,
+    "accepted_in_life": 7000
+  },
+  "clock_step_ms": 0,
+  "throttled_periods": 0,
+  "attempt": 1,
+  "throttled_reruns": 0
+}

@@ -1,0 +1,78 @@
+{
+  "name": "100-scan-2",
+  "rate": 100,
+  "valid": true,
+  "noisy": false,
+  "achieved_rate": 100,
+  "answers": 6000,
+  "p50_ms": 6.378,
+  "p90_ms": 9.347,
+  "p99_ms": 15.361,
+  "p99_9_ms": 20.741,
+  "max_ms": 23.421,
+  "errors": 0,
+  "busy": 0,
+  "degraded_share": 0.0003333333333333333,
+  "degraded_by_reason": {
+    "history_unavailable": 0.00016666666666666666,
+    "shards_partial": 0.00016666666666666666
+  },
+  "mean_coverage": 0.9999043245311902,
+  "events": 6000,
+  "events_p99_ms": 5.32,
+  "past_budget_share": 0.0001667778519012675,
+  "cache_hit_rate": 0,
+  "cpu_ms_per_request": null,
+  "group": "scan",
+  "version": "74ad6c83bf3c",
+  "boot": "bcf70d61-281a-45b8-ad96-6764c30f38ec",
+  "commit": "bdce0d36cfc74042e0c5d1d573cd5b66ac57a62c",
+  "image": "sha256:184cbd1bd7135e1ab685bbec088484347df0919bd9c1c25d19503dc03f44c321",
+  "cpu_ms_per_recommendation": {
+    "annshard-0": 1.3662946011666666,
+    "annshard-1": 1.2437713238333334,
+    "annshard-2": 1.3030765081666666,
+    "annshard-3": 1.2783880165000001,
+    "gateway": 5.489274000166667,
+    "ingest": 0.7899043961666666,
+    "kafka": 1.4962150838333335,
+    "valkey": 0.5310736363333333
+  },
+  "replica_cpu_ms_per_call": {
+    "0": 2.7263919829387184,
+    "1": 2.696046500957354
+  },
+  "hedges_per_recommendation": 0.17416666666666666,
+  "memory": {
+    "ready_rss": 492994560,
+    "ready_heap_inuse": 359489536,
+    "end_rss": 584744960,
+    "end_heap_inuse": 363077632,
+    "peak_rss": 585166848
+  },
+  "ready_s": 5.168132583,
+  "applied": 5996,
+  "duplicate": 0,
+  "poison": 0,
+  "lag_records": 0,
+  "stream_freshness": {
+    "observed": 5996,
+    "p50_ms": 0.9765625,
+    "p99_ms": 4.656612873077393,
+    "max_ms": 43.36808689942018,
+    "observed_in_life": 7000,
+    "accepted_in_life": 7000
+  },
+  "ingest_freshness": {
+    "observed": 5993,
+    "p50_ms": 1.220703125,
+    "p99_ms": 4.656612873077393,
+    "max_ms": 43.36808689942018,
+    "observed_in_life": 7000,
+    "accepted_in_life": 7000
+  },
+  "clock_step_ms": 0,
+  "throttled_periods": 0,
+  "attempt": 1,
+  "throttled_reruns": 0
+}

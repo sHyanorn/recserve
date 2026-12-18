@@ -1,0 +1,39 @@
+File: gateway
+Build ID: 0dc96fc5c18e87b8153927ae53598595834e2ef2
+Type: cpu
+Time: 2026-12-18 08:26:47 UTC
+Duration: 30s, Total samples = 19.33s (64.43%)
+Showing nodes accounting for 11.52s, 59.60% of 19.33s total
+Dropped 847 nodes (cum <= 0.10s)
+Showing top 30 nodes out of 292
+      flat  flat%   sum%        cum   cum%
+     2.74s 14.17% 14.17%      2.74s 14.17%  internal/runtime/syscall/linux.Syscall6
+     1.89s  9.78% 23.95%      1.89s  9.78%  github.com/sHyanorn/recserve/internal/vec.dotAVX2
+     1.81s  9.36% 33.32%      1.81s  9.36%  runtime.cgocall
+     1.53s  7.92% 41.23%      1.72s  8.90%  github.com/sHyanorn/recserve/internal/fresh.(*State).First
+     0.34s  1.76% 42.99%      0.34s  1.76%  sync/atomic.(*Int32).Add (inline)
+     0.31s  1.60% 44.59%      0.40s  2.07%  slices.BinarySearchFunc[go.shape.[]go.shape.int64,go.shape.int64,go.shape.int64]
+     0.20s  1.03% 45.63%      0.20s  1.03%  math.log1p
+     0.20s  1.03% 46.66%      0.20s  1.03%  runtime.futex
+     0.20s  1.03% 47.70%      0.20s  1.03%  runtime.memclrNoHeapPointers
+     0.19s  0.98% 48.68%      0.19s  0.98%  internal/runtime/maps.ctrlGroup.matchH2 (inline)
+     0.18s  0.93% 49.61%      0.18s  0.93%  runtime.nextFreeFast (inline)
+     0.16s  0.83% 50.44%      0.26s  1.35%  slices.partitionCmpFunc[go.shape.struct { github.com/sHyanorn/recserve/internal/recommend.id int32; github.com/sHyanorn/recserve/internal/recommend.score float64 }]
+     0.14s  0.72% 51.16%      0.14s  0.72%  runtime.memmove
+     0.13s  0.67% 51.84%      0.13s  0.67%  cmp.Or[go.shape.int] (inline)
+     0.12s  0.62% 52.46%      0.12s  0.62%  cmp.Compare[go.shape.int32] (inline)
+     0.12s  0.62% 53.08%      0.44s  2.28%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).rank.func1
+     0.12s  0.62% 53.70%      0.32s  1.66%  runtime.mapaccess2_fast32
+     0.10s  0.52% 54.22%      0.14s  0.72%  cmp.Compare[go.shape.float64] (inline)
+     0.10s  0.52% 54.73%      0.10s  0.52%  runtime.spanClass.sizeclass (inline)
+     0.10s  0.52% 55.25%      0.11s  0.57%  runtime.step
+     0.10s  0.52% 55.77%      0.21s  1.09%  slices.insertionSortCmpFunc[go.shape.struct { ID int32; Score float64 }]
+     0.09s  0.47% 56.23%      0.10s  0.52%  internal/sync.(*Mutex).Unlock
+     0.09s  0.47% 56.70%      0.11s  0.57%  runtime.(*spanSet).push
+     0.09s  0.47% 57.17%      0.17s  0.88%  runtime.selectgo
+     0.08s  0.41% 57.58%      0.10s  0.52%  github.com/sHyanorn/recserve/internal/fresh.(*ranking).top
+     0.08s  0.41% 57.99%      0.27s  1.40%  github.com/sHyanorn/recserve/internal/recommend.mmr
+     0.08s  0.41% 58.41%      0.22s  1.14%  runtime.mapaccess2_faststr
+     0.08s  0.41% 58.82%      0.20s  1.03%  runtime.tryDeferToSpanScan
+     0.08s  0.41% 59.23%      0.34s  1.76%  slices.partitionCmpFunc[go.shape.struct { ID int32; Score float64 }]
+     0.07s  0.36% 59.60%      0.12s  0.62%  context.(*cancelCtx).Done

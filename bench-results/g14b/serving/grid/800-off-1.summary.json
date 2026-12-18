@@ -1,0 +1,73 @@
+{
+  "name": "800-off-1",
+  "rate": 800,
+  "valid": true,
+  "noisy": false,
+  "achieved_rate": 800,
+  "answers": 48000,
+  "p50_ms": 18.733,
+  "p90_ms": 30.844,
+  "p99_ms": 45.425,
+  "p99_9_ms": 61.459,
+  "max_ms": 102.812,
+  "errors": 0,
+  "busy": 0,
+  "degraded_share": 0.45545833333333335,
+  "degraded_by_reason": {
+    "encoder_timeout": 0.0007708333333333333,
+    "history_unavailable": 0.1189375,
+    "ranker_timeout": 0.000625,
+    "shards_partial": 0.25445833333333334,
+    "vector_timeout": 0.08097916666666667
+  },
+  "mean_coverage": 0.7068176484393335,
+  "events": 48000,
+  "events_p99_ms": 38.421,
+  "past_budget_share": 0.11902825565634449,
+  "cache_hit_rate": 0,
+  "cpu_ms_per_request": null,
+  "group": "off",
+  "version": "a8d9c526fb03",
+  "boot": "bcf70d61-281a-45b8-ad96-6764c30f38ec",
+  "commit": "bdce0d36cfc74042e0c5d1d573cd5b66ac57a62c",
+  "image": "sha256:184cbd1bd7135e1ab685bbec088484347df0919bd9c1c25d19503dc03f44c321",
+  "cpu_ms_per_recommendation": {
+    "annshard-0": 0.453637988375,
+    "annshard-1": 0.4370170317708333,
+    "annshard-2": 0.5303654974166666,
+    "annshard-3": 0.5031270732083334,
+    "gateway": 1.0293355116875,
+    "ingest": 0.24052745179166668,
+    "kafka": 0.3296924000625,
+    "valkey": 0.11439400429166667
+  },
+  "replica_cpu_ms_per_call": {
+    "0": 1.2157384037252952,
+    "1": 1.3768809400760498
+  },
+  "hedges_per_recommendation": 0.06425,
+  "memory": {
+    "ready_rss": 255225856,
+    "ready_heap_inuse": 127500288,
+    "end_rss": 187404288,
+    "end_heap_inuse": 53665792,
+    "peak_rss": 398458880
+  },
+  "ready_s": 2.6136111680000003,
+  "applied": null,
+  "duplicate": null,
+  "poison": null,
+  "lag_records": null,
+  "ingest_freshness": {
+    "observed": 47906,
+    "p50_ms": 7.275957614183426,
+    "p99_ms": 27.755575615628914,
+    "max_ms": 84.70329472543003,
+    "observed_in_life": 56000,
+    "accepted_in_life": 56000
+  },
+  "clock_step_ms": 0.000256,
+  "throttled_periods": 0,
+  "attempt": 1,
+  "throttled_reruns": 0
+}

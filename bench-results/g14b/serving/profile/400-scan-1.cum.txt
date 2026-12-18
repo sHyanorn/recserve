@@ -1,0 +1,39 @@
+File: gateway
+Build ID: 0dc96fc5c18e87b8153927ae53598595834e2ef2
+Type: cpu
+Time: 2026-12-18 08:25:14 UTC
+Duration: 30s, Total samples = 30.94s (103.12%)
+Showing nodes accounting for 7.11s, 22.98% of 30.94s total
+Dropped 894 nodes (cum <= 0.15s)
+Showing top 30 nodes out of 215
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%     14.30s 46.22%  sync.(*WaitGroup).Go.func1
+     0.01s 0.032% 0.032%     11.18s 36.13%  net/http.(*conn).serve
+     0.05s  0.16%  0.19%     11.12s 35.94%  github.com/sHyanorn/recserve/internal/fresh.top
+         0     0%  0.19%     10.66s 34.45%  slices.SortFunc[go.shape.[]int32,go.shape.int32] (inline)
+     0.08s  0.26%  0.45%     10.66s 34.45%  slices.pdqsortCmpFunc[go.shape.int32]
+     0.80s  2.59%  3.04%     10.03s 32.42%  github.com/sHyanorn/recserve/internal/fresh.top.func1
+     0.02s 0.065%  3.10%      9.66s 31.22%  net/http.HandlerFunc.ServeHTTP
+         0     0%  3.10%      9.66s 31.22%  net/http.serverHandler.ServeHTTP
+         0     0%  3.10%      9.64s 31.16%  github.com/sHyanorn/recserve/internal/api.(*Server).Handler.func3
+         0     0%  3.10%      9.63s 31.12%  net/http.(*ServeMux).ServeHTTP
+     0.01s 0.032%  3.14%      9.55s 30.87%  github.com/sHyanorn/recserve/internal/api.(*Server).instrument.func1
+     0.01s 0.032%  3.17%      9.24s 29.86%  github.com/sHyanorn/recserve/internal/bundle.CoocHitsOf (inline)
+         0     0%  3.17%      9.24s 29.86%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).cooc
+         0     0%  3.17%      9.24s 29.86%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).retrieve.func2
+     0.12s  0.39%  3.56%      9.17s 29.64%  github.com/sHyanorn/recserve/internal/fresh.(*State).Row
+         0     0%  3.56%      9.17s 29.64%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).cooc.func1 (inline)
+     0.01s 0.032%  3.59%      9.15s 29.57%  github.com/sHyanorn/recserve/internal/api.(*Server).recommend
+         0     0%  3.59%      8.68s 28.05%  github.com/sHyanorn/recserve/internal/recommend.(*Live).Recommend
+     0.01s 0.032%  3.62%      8.68s 28.05%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).Recommend
+     0.02s 0.065%  3.68%      8.39s 27.12%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).compute
+     0.38s  1.23%  4.91%      8.36s 27.02%  runtime.mapaccess1_fast32
+     2.52s  8.14% 13.06%      8.09s 26.15%  runtime.mapaccess2_fast32
+     0.34s  1.10% 14.16%      7.83s 25.31%  slices.partitionCmpFunc[go.shape.int32]
+     0.02s 0.065% 14.22%      5.26s 17.00%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).rank
+         0     0% 14.22%      4.82s 15.58%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).popular
+         0     0% 14.22%      4.82s 15.58%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).retrieve.func3
+     0.04s  0.13% 14.35%      4.80s 15.51%  github.com/sHyanorn/recserve/internal/fresh.(*State).Popular
+     0.09s  0.29% 14.64%      3.19s 10.31%  github.com/sHyanorn/recserve/internal/bundle.(*Bundle).Features
+     0.43s  1.39% 16.03%      2.71s  8.76%  runtime.mapassign_fast32
+     2.15s  6.95% 22.98%      2.15s  6.95%  internal/runtime/syscall/linux.Syscall6

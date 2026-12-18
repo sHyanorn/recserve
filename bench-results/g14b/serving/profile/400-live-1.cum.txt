@@ -1,0 +1,39 @@
+File: gateway
+Build ID: 0dc96fc5c18e87b8153927ae53598595834e2ef2
+Type: cpu
+Time: 2026-12-18 08:26:47 UTC
+Duration: 30s, Total samples = 19.33s (64.43%)
+Showing nodes accounting for 8.14s, 42.11% of 19.33s total
+Dropped 847 nodes (cum <= 0.10s)
+Showing top 30 nodes out of 292
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%     12.32s 63.74%  net/http.(*conn).serve
+     0.01s 0.052% 0.052%     10.42s 53.91%  net/http.HandlerFunc.ServeHTTP
+         0     0% 0.052%     10.42s 53.91%  net/http.serverHandler.ServeHTTP
+         0     0% 0.052%     10.41s 53.85%  github.com/sHyanorn/recserve/internal/api.(*Server).Handler.func3
+         0     0% 0.052%     10.41s 53.85%  net/http.(*ServeMux).ServeHTTP
+         0     0% 0.052%     10.39s 53.75%  github.com/sHyanorn/recserve/internal/api.(*Server).instrument.func1
+         0     0% 0.052%      9.90s 51.22%  github.com/sHyanorn/recserve/internal/api.(*Server).recommend
+         0     0% 0.052%      9.37s 48.47%  github.com/sHyanorn/recserve/internal/recommend.(*Live).Recommend
+     0.01s 0.052%   0.1%      9.36s 48.42%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).Recommend
+     0.03s  0.16%  0.26%      9.14s 47.28%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).compute
+     0.01s 0.052%  0.31%      5.96s 30.83%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).rank
+     0.02s   0.1%  0.41%      3.62s 18.73%  github.com/sHyanorn/recserve/internal/bundle.(*Bundle).Features
+     2.74s 14.17% 14.59%      2.74s 14.17%  internal/runtime/syscall/linux.Syscall6
+         0     0% 14.59%      2.64s 13.66%  syscall.Syscall
+     0.01s 0.052% 14.64%      2.60s 13.45%  syscall.RawSyscall6
+         0     0% 14.64%      2.52s 13.04%  internal/poll.ignoringEINTRIO (inline)
+     0.01s 0.052% 14.69%      2.27s 11.74%  net.(*conn).Write
+     0.01s 0.052% 14.74%      2.26s 11.69%  internal/poll.(*FD).Write
+         0     0% 14.74%      2.26s 11.69%  net.(*netFD).Write
+         0     0% 14.74%      2.21s 11.43%  syscall.Write (inline)
+         0     0% 14.74%      2.21s 11.43%  syscall.write
+         0     0% 14.74%      1.94s 10.04%  github.com/sHyanorn/recserve/internal/onnx.run
+     0.03s  0.16% 14.90%      1.92s  9.93%  github.com/sHyanorn/recserve/internal/vec.Dot
+     1.89s  9.78% 24.68%      1.89s  9.78%  github.com/sHyanorn/recserve/internal/vec.dotAVX2
+     0.02s   0.1% 24.78%      1.87s  9.67%  github.com/yalue/onnxruntime_go.(*DynamicAdvancedSession).RunWithOptions
+         0     0% 24.78%      1.85s  9.57%  github.com/yalue/onnxruntime_go.(*DynamicAdvancedSession).RunWithOptions.func1 (inline)
+     0.01s 0.052% 24.83%      1.82s  9.42%  github.com/yalue/onnxruntime_go._Cfunc_RunOrtSessionWithOptions
+     1.81s  9.36% 34.20%      1.81s  9.36%  runtime.cgocall
+         0     0% 34.20%      1.76s  9.11%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).retrievalScores
+     1.53s  7.92% 42.11%      1.72s  8.90%  github.com/sHyanorn/recserve/internal/fresh.(*State).First

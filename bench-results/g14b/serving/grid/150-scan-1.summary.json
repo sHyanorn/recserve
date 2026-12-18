@@ -1,0 +1,79 @@
+{
+  "name": "150-scan-1",
+  "rate": 150,
+  "valid": true,
+  "noisy": false,
+  "achieved_rate": 150,
+  "answers": 9000,
+  "p50_ms": 6.233,
+  "p90_ms": 9.802,
+  "p99_ms": 17.129,
+  "p99_9_ms": 29.667,
+  "max_ms": 41.194,
+  "errors": 0,
+  "busy": 0,
+  "degraded_share": 0.0015555555555555555,
+  "degraded_by_reason": {
+    "history_unavailable": 0.00022222222222222223,
+    "ranker_timeout": 0.00022222222222222223,
+    "shards_partial": 0.0011111111111111111
+  },
+  "mean_coverage": 0.9993590565312139,
+  "events": 9000,
+  "events_p99_ms": 7.572,
+  "past_budget_share": 0.0002223951962637607,
+  "cache_hit_rate": 0,
+  "cpu_ms_per_request": null,
+  "group": "scan",
+  "version": "74ad6c83bf3c",
+  "boot": "bcf70d61-281a-45b8-ad96-6764c30f38ec",
+  "commit": "bdce0d36cfc74042e0c5d1d573cd5b66ac57a62c",
+  "image": "sha256:184cbd1bd7135e1ab685bbec088484347df0919bd9c1c25d19503dc03f44c321",
+  "cpu_ms_per_recommendation": {
+    "annshard-0": 1.3313719597777778,
+    "annshard-1": 1.2673871308888889,
+    "annshard-2": 1.3139874992222222,
+    "annshard-3": 1.2209676619999998,
+    "gateway": 4.561559039777777,
+    "ingest": 0.6397971045555556,
+    "kafka": 1.1010180255555555,
+    "valkey": 0.36356648
+  },
+  "replica_cpu_ms_per_call": {
+    "0": 2.72692454424624,
+    "1": 2.660284101096082
+  },
+  "hedges_per_recommendation": 0.17322222222222222,
+  "memory": {
+    "ready_rss": 498806784,
+    "ready_heap_inuse": 348438528,
+    "end_rss": 614121472,
+    "end_heap_inuse": 464576512,
+    "peak_rss": 630927360
+  },
+  "ready_s": 5.136273648,
+  "applied": 8993,
+  "duplicate": 0,
+  "poison": 0,
+  "lag_records": 0,
+  "stream_freshness": {
+    "observed": 8993,
+    "p50_ms": 0.9765625,
+    "p99_ms": 7.275957614183426,
+    "max_ms": 34.69446951953614,
+    "observed_in_life": 10500,
+    "accepted_in_life": 10500
+  },
+  "ingest_freshness": {
+    "observed": 8987,
+    "p50_ms": 1.220703125,
+    "p99_ms": 7.275957614183426,
+    "max_ms": 34.69446951953614,
+    "observed_in_life": 10500,
+    "accepted_in_life": 10500
+  },
+  "clock_step_ms": 0.000256,
+  "throttled_periods": 0,
+  "attempt": 1,
+  "throttled_reruns": 0
+}
