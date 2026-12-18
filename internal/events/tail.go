@@ -35,7 +35,7 @@ type Tail struct {
 // Tail that reads from them. It waits for the topic to exist until ctx
 // ends.
 func NewTail(ctx context.Context, brokers []string, topic string, log *slog.Logger) (*Tail, error) {
-	ends, err := endOffsets(ctx, brokers, topic)
+	ends, err := EndOffsets(ctx, brokers, topic)
 	if err != nil {
 		return nil, err
 	}
@@ -50,9 +50,12 @@ func NewTail(ctx context.Context, brokers []string, topic string, log *slog.Logg
 	return &Tail{cl: cl, log: log}, nil
 }
 
-// endOffsets returns the offset after the last record of each of the
-// topic's partitions.
-func endOffsets(ctx context.Context, brokers []string, topic string) (map[int32]int64, error) {
+// EndOffsets returns the offset after the last record of each of the
+// topic's partitions. It waits for the topic to exist until ctx ends, and
+// the client asks a partition's leader again while it does not answer for
+// the partition, as a new topic's leaders do not for a while after its
+// creation is acknowledged.
+func EndOffsets(ctx context.Context, brokers []string, topic string) (map[int32]int64, error) {
 	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
 	if err != nil {
 		return nil, err

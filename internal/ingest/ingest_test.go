@@ -15,8 +15,10 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 
 	"github.com/sHyanorn/recserve/internal/events"
 	"github.com/sHyanorn/recserve/internal/history"
@@ -392,6 +394,68 @@ func TestRefusedBatchIsRetriedAndNotCommitted(t *testing.T) {
 	stop()
 	if d := w.diff(t, store); d != "" {
 		t.Error(d)
+	}
+}
+
+// A new topic's leaders refuse records for a while after its creation is
+// acknowledged. New returns once they take them, so an event produced with
+// the gateway's shortest timeout as soon as ingest serves is written.
+func TestNewWaitsForTheLeaders(t *testing.T) {
+	cluster, err := kfake.NewCluster(kfake.NumBrokers(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cluster.Close)
+	var created atomic.Int64
+	cluster.ControlKey(-1, func(kreq kmsg.Request) (kmsg.Response, error, bool) {
+		if _, ok := kreq.(*kmsg.CreateTopicsRequest); ok {
+			created.CompareAndSwap(0, time.Now().UnixNano())
+		}
+		if c := created.Load(); c == 0 || time.Since(time.Unix(0, c)) > 1500*time.Millisecond {
+			return nil, nil, false
+		}
+		code := kerr.NotLeaderForPartition.Code
+		switch req := kreq.(type) {
+		case *kmsg.ProduceRequest:
+			resp := req.ResponseKind().(*kmsg.ProduceResponse)
+			for _, rt := range req.Topics {
+				st := kmsg.NewProduceResponseTopic()
+				st.Topic, st.TopicID = rt.Topic, rt.TopicID
+				for _, rp := range rt.Partitions {
+					sp := kmsg.NewProduceResponseTopicPartition()
+					sp.Partition, sp.ErrorCode = rp.Partition, code
+					st.Partitions = append(st.Partitions, sp)
+				}
+				resp.Topics = append(resp.Topics, st)
+			}
+			cluster.KeepControl()
+			return resp, nil, true
+		case *kmsg.ListOffsetsRequest:
+			resp := req.ResponseKind().(*kmsg.ListOffsetsResponse)
+			for _, rt := range req.Topics {
+				st := kmsg.NewListOffsetsResponseTopic()
+				st.Topic = rt.Topic
+				for _, rp := range rt.Partitions {
+					sp := kmsg.NewListOffsetsResponseTopicPartition()
+					sp.Partition, sp.ErrorCode = rp.Partition, code
+					st.Partitions = append(st.Partitions, sp)
+				}
+				resp.Topics = append(resp.Topics, st)
+			}
+			cluster.KeepControl()
+			return resp, nil, true
+		}
+		return nil, nil, false
+	})
+	brokers, topic := cluster.ListenAddrs(), infratest.TopicName()
+	newConsumer(t, brokers, topic, history.NewMemory()).Close()
+	k, err := events.NewKafka(brokers, topic, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	if err := k.Produce(context.Background(), []events.Event{{UserID: "u", ItemID: "a", TS: 1}}); err != nil {
+		t.Fatalf("%v after the topic's creation", err)
 	}
 }
 

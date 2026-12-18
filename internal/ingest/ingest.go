@@ -77,8 +77,9 @@ const (
 
 var errCrashed = errors.New("ingest: stopped by a test hook")
 
-// New creates the topic if it does not exist and joins the group. A group
-// without committed offsets starts at the beginning of the topic.
+// New creates the topic if it does not exist, waits until its partitions
+// take records, and joins the group. A group without committed offsets
+// starts at the beginning of the topic.
 func New(ctx context.Context, cfg Config) (*Consumer, error) {
 	if err := ensureTopic(ctx, cfg.Brokers, cfg.Topic); err != nil {
 		return nil, err
@@ -279,7 +280,9 @@ func (c *Consumer) apply(ctx context.Context, evs []history.Event) error {
 }
 
 // ensureTopic creates the topic with Partitions partitions and the broker's
-// default replication factor. A topic that exists is left as it is.
+// default replication factor, and returns once each partition's leader
+// answers for it: until then the leaders refuse records. A topic that
+// exists is left as it is.
 func ensureTopic(ctx context.Context, brokers []string, topic string) error {
 	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
 	if err != nil {
@@ -298,5 +301,6 @@ func ensureTopic(ctx context.Context, brokers []string, topic string) error {
 	if err != nil && !errors.Is(err, kerr.TopicAlreadyExists) {
 		return fmt.Errorf("creating topic %s: %w", topic, err)
 	}
-	return nil
+	_, err = events.EndOffsets(ctx, brokers, topic)
+	return err
 }

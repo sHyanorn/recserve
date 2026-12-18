@@ -168,7 +168,7 @@ func gateway(t *testing.T) string {
 }
 
 // ingest starts an ingest consumer of the group and returns it once it
-// serves, which is after it has created the topic.
+// serves, which is after the topic it created takes records.
 func ingest(t *testing.T, group string) *exec.Cmd {
 	t.Helper()
 	addr := freeAddr(t)

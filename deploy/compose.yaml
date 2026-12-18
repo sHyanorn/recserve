@@ -9,9 +9,10 @@
 # gateway at localhost:8080, its admin API at localhost:8081 (swaps take a path
 # under /data), Prometheus at localhost:9090, Grafana at localhost:3000, Jaeger
 # at localhost:16686. The gateway and the replicas trace every request (D051).
-# ingest creates the events topic; until it exists a gateway started with
-# -kafka-brokers answers 503 on /v1/events (D034). A gateway that cannot
-# prepare its bundle on the replicas exits and is restarted.
+# ingest creates the events topic and starts once its partitions take records;
+# until then a gateway started with -kafka-brokers answers 503 on /v1/events
+# (D034, D077). A gateway that cannot prepare its bundle on the replicas exits
+# and is restarted.
 name: recserve
 
 services:
