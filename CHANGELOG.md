@@ -19,8 +19,6 @@ The first release: the gateway, the annshard replica and the ingest consumer, as
 
 ### Measured
 
-Each figure was measured on the hardware named and is not a prediction for another.
-
 - 550 requests/s with p99 ≤ 50 ms and at most 1% of the responses degraded, p99 4.59 to 5.07 ms, replaying Video_Games test requests with the cache off, every service on one 4-vCPU VM (M6; [bench-results/m6/report.md](bench-results/m6/report.md)).
 - A replica killed, a replica paused, searches hanging and 50 ms added on a shard each pass at 275 requests/s, three runs each, by criteria committed before the runs (M7, second set; [docs/BENCHMARKS.md](docs/BENCHMARKS.md#m7-second-set-2026-11-12)). Valkey down fails there and passes after D037's R3 revision, recovering in 0, 0 and 1 s (R3; [docs/BENCHMARKS.md](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18), `bench-results/r3/f3`).
 - Rolling restarts of the gateways and the replicas and a swap in kind at 100 requests/s: no failed response, at most 0.133% of a phase's responses degraded (M6; [bench-results/m6/kind/kind.md](bench-results/m6/kind/kind.md)).
