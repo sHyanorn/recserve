@@ -58,6 +58,9 @@ func run(log *slog.Logger, brokers, valkeyAddr, group, addr string, sessionTimeo
 	store := history.NewValkey(vk, retention)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if err := store.RecordRetention(ctx); err != nil {
+		return err
+	}
 	c, err := ingest.New(ctx, ingest.Config{Brokers: strings.Split(brokers, ","), Group: group, Topic: events.Topic, Store: store, Log: log, SessionTimeout: sessionTimeout})
 	if err != nil {
 		return err

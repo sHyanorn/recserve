@@ -186,13 +186,14 @@ func startGateway(t *testing.T, args ...string) (string, *exec.Cmd) {
 	return url, cmd
 }
 
-// ingest starts an ingest consumer of the group and returns it once it
-// serves, which is after the topic it created takes records.
-func ingest(t *testing.T, group string) *exec.Cmd {
+// ingest starts an ingest consumer of the group, with args added to its
+// flags, and returns it once it serves, which is after the topic it
+// created takes records.
+func ingest(t *testing.T, group string, args ...string) *exec.Cmd {
 	t.Helper()
 	addr := freeAddr(t)
-	cmd := start(t, "ingest", "-addr", addr, "-group", group, "-session-timeout", "6s",
-		"-valkey-addr", infratest.ValkeyAddr(t), "-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ","))
+	cmd := start(t, "ingest", append([]string{"-addr", addr, "-group", group, "-session-timeout", "6s",
+		"-valkey-addr", infratest.ValkeyAddr(t), "-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ",")}, args...)...)
 	eventually(t, 30*time.Second, "ingest is not live", func() bool { return up("http://" + addr + "/livez") })
 	return cmd
 }
@@ -644,4 +645,33 @@ func TestGatewayRestartedKeepsStreamState(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A gateway with Kafka whose -history-retention differs from the one ingest
+// recorded in Valkey exits at start, naming both; one with the same value
+// starts (D082).
+func TestGatewayRefusesAnotherRetention(t *testing.T) {
+	need(t)
+	client := infratest.ValkeyClient(t, infratest.ValkeyAddr(t))
+	t.Cleanup(func() { // the other tests' processes keep every event
+		ctx := context.Background()
+		if err := client.Do(ctx, func(c valkey.Client) error { return c.Do(ctx, c.B().Del().Key("history-retention").Build()).Error() }); err != nil {
+			t.Error(err)
+		}
+	})
+	ingest(t, id("e2e"), "-history-retention", "1h")
+	cmd := start(t, "gateway", "-addr", freeAddr(t), "-admin-addr", "", "-bundle", bundletest.Write(t),
+		"-valkey-addr", infratest.ValkeyAddr(t), "-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ","))
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	select {
+	case err := <-exited:
+		const want = "-history-retention differs from ingest's: 0s here, 1h0m0s recorded by ingest in Valkey"
+		if out := cmd.Stdout.(*bytes.Buffer).String(); err == nil || !strings.Contains(out, want) {
+			t.Fatalf("gateway exited with %v, output %q; want an error and %q", err, out, want)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("a gateway without ingest's -history-retention still runs 20 s after its start")
+	}
+	startGateway(t, "-bundle", bundletest.Write(t), "-history-retention", "1h")
 }

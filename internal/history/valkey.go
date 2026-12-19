@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -23,9 +24,10 @@ import (
 // more than R before the newest of them and sets the key to expire R
 // later, and a read at ts takes only events from ts - R.
 type Valkey struct {
-	c         *valkeyclient.Client
-	prefix    string
-	retention int64 // ms; 0 keeps every event
+	c            *valkeyclient.Client
+	prefix       string
+	retention    int64  // ms; 0 keeps every event
+	retentionKey string // where RecordRetention keeps the retention
 }
 
 // idLen is the length of the event ID that starts a member.
@@ -40,7 +42,51 @@ const (
 // NewValkey returns the store on the server c is connected to, which keeps
 // events for retention, every event if it is 0.
 func NewValkey(c *valkeyclient.Client, retention time.Duration) *Valkey {
-	return &Valkey{c: c, prefix: "h:", retention: retention.Milliseconds()}
+	return &Valkey{c: c, prefix: "h:", retention: retention.Milliseconds(), retentionKey: "history-retention"}
+}
+
+// RecordRetention keeps the store's retention on the server, in
+// milliseconds, for CheckRetention. Ingest, which trims the histories,
+// records its own at start (D082).
+func (v *Valkey) RecordRetention(ctx context.Context) error {
+	err := v.c.Do(ctx, func(c valkey.Client) error {
+		return c.Do(ctx, c.B().Set().Key(v.retentionKey).Value(strconv.FormatInt(v.retention, 10)).Build()).Error()
+	})
+	if err != nil {
+		return fmt.Errorf("valkey set %s: %w", v.retentionKey, err)
+	}
+	return nil
+}
+
+// ErrOtherRetention is the error of CheckRetention when the server holds
+// another retention than the store's.
+var ErrOtherRetention = errors.New("-history-retention differs from ingest's")
+
+// CheckRetention returns an error that wraps ErrOtherRetention if the
+// retention recorded on the server differs from the store's, since reads
+// would then take another span than the writes keep, and nil if none is
+// recorded.
+func (v *Valkey) CheckRetention(ctx context.Context) error {
+	var raw string
+	err := v.c.Do(ctx, func(c valkey.Client) (err error) {
+		raw, err = c.Do(ctx, c.B().Get().Key(v.retentionKey).Build()).ToString()
+		return err
+	})
+	if valkey.IsValkeyNil(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("valkey get %s: %w", v.retentionKey, err)
+	}
+	ms, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return fmt.Errorf("valkey %s holds %q: %w", v.retentionKey, raw, err)
+	}
+	if ms != v.retention {
+		return fmt.Errorf("%w: %v here, %v recorded by ingest in Valkey under %s; give both one value",
+			ErrOtherRetention, time.Duration(v.retention)*time.Millisecond, time.Duration(ms)*time.Millisecond, v.retentionKey)
+	}
+	return nil
 }
 
 func member(e Event) string {

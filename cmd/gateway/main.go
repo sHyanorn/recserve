@@ -129,6 +129,18 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		return err
 	}
 	defer closeStore()
+	// Ingest writes the histories that a gateway with Kafka reads (D082).
+	if v, ok := store.(*history.Valkey); ok && kafkaBrokers != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := v.CheckRetention(ctx)
+		cancel()
+		if errors.Is(err, history.ErrOtherRetention) {
+			return err
+		}
+		if err != nil {
+			log.Warn("-history-retention not checked against ingest's", "err", err)
+		}
+	}
 	c, closeCache, err := openCache(valkeyAddr, cacheSize, cacheTTL)
 	if err != nil {
 		return err
