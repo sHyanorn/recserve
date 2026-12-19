@@ -10,6 +10,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 - Ingest records its `-history-retention` in Valkey at start, and a gateway with Kafka whose value differs refuses to start and names both, where the reads and the trims took different spans with no error (D082).
 - An alert, `ValkeyEvictingKeys`, on any key Valkey evicts, with redis_exporter in compose to give Prometheus Valkey's statistics: with `-history-retention`, a full Valkey evicts whole histories once the result cache's entries are gone, which nothing reported (D083).
 - tools/bundle/README.md gives the format of the three split files a bundle is built from, for events other than Amazon Reviews 2023, and `build.py --dataset NAME` names them in the manifest, which holds the category by default where it held an Amazon Reviews 2023 name. The build exits naming the cause when the test users or the items are too few for the golden cases, where it failed in numpy or wrote a bundle the gateway refused (D084).
+- A gateway that keeps the stream state warns at start when Kafka may have deleted records of the span it reads back, naming the partition and the time from which its state holds every event, and gives that time as `recserve_stream_complete_from_timestamp_seconds`. The state lacked those events with no message (D062).
 
 ### Changed
 

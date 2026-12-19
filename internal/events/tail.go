@@ -33,18 +33,22 @@ var catchUpLimit = time.Minute
 // or after a time, outside any consumer group and committing nothing, so
 // each reader gets every event produced since then (D062).
 type Tail struct {
-	cl     *kgo.Client
-	topic  string
-	log    *slog.Logger
-	lag    atomic.Int64
-	behind map[int32]int64 // each partition's records not yet read, as of its last fetch that returned records
-	until  map[int32]int64 // the end offsets NewTail listed of the partitions not yet read up to them
+	cl       *kgo.Client
+	topic    string
+	log      *slog.Logger
+	lag      atomic.Int64
+	behind   map[int32]int64 // each partition's records not yet read, as of its last fetch that returned records
+	until    map[int32]int64 // the end offsets NewTail listed of the partitions not yet read up to them
+	complete time.Time       // from when the Tail reads every record the topic was given
 }
 
 // NewTail lists the end offsets of the topic's partitions and the offset
 // of each one's first record stamped at or after since, and returns a Tail
-// that reads from the latter. It waits for the topic to exist until ctx
-// ends.
+// that reads from the latter. A partition whose first record stamped since
+// then is its first record left, at an offset above 0, may have lost some
+// stamped since then to Kafka's retention: a warning names it and the time
+// of that record, from which on the Tail reads every record, as Complete
+// gives. It waits for the topic to exist until ctx ends.
 func NewTail(ctx context.Context, brokers []string, topic string, since time.Time, log *slog.Logger) (*Tail, error) {
 	// The ends first: a record produced after this listing is at or past
 	// its partition's end, so it is read whatever the next one gives.
@@ -52,16 +56,27 @@ func NewTail(ctx context.Context, brokers []string, topic string, since time.Tim
 	if err != nil {
 		return nil, err
 	}
-	starts, err := listOffsets(ctx, brokers, topic, since.UnixMilli())
+	starts, stamps, err := listOffsets(ctx, brokers, topic, since.UnixMilli())
 	if err != nil {
 		return nil, err
 	}
+	firsts, _, err := listOffsets(ctx, brokers, topic, -2)
+	if err != nil {
+		return nil, err
+	}
+	complete := since
 	offsets := make(map[int32]kgo.Offset, len(ends))
 	until := map[int32]int64{}
 	for p, end := range ends {
 		start := starts[p]
 		if start < 0 { // no record stamped since then
 			start = end
+		} else if start == firsts[p] && start > 0 {
+			from := time.UnixMilli(stamps[p])
+			log.Warn("records stamped since the start may be deleted: the stream state holds every event from complete_from on", "topic", topic, "partition", p, "start", since, "complete_from", from)
+			if from.After(complete) {
+				complete = from
+			}
 		}
 		offsets[p] = kgo.NewOffset().At(start)
 		if start < end {
@@ -74,7 +89,7 @@ func NewTail(ctx context.Context, brokers []string, topic string, since time.Tim
 	if err != nil {
 		return nil, err
 	}
-	return &Tail{cl: cl, topic: topic, log: log, behind: map[int32]int64{}, until: until}, nil
+	return &Tail{cl: cl, topic: topic, log: log, behind: map[int32]int64{}, until: until, complete: complete}, nil
 }
 
 // EndOffsets returns the offset after the last record of each of the
@@ -83,25 +98,26 @@ func NewTail(ctx context.Context, brokers []string, topic string, since time.Tim
 // the partition, as a new topic's leaders do not for a while after its
 // creation is acknowledged.
 func EndOffsets(ctx context.Context, brokers []string, topic string) (map[int32]int64, error) {
-	return listOffsets(ctx, brokers, topic, -1)
+	ends, _, err := listOffsets(ctx, brokers, topic, -1)
+	return ends, err
 }
 
 // listOffsets returns an offset of each of the topic's partitions, waiting
 // as EndOffsets does: with ts -1 the offset after its last record, with -2
 // that of its first record, otherwise the offset of its first record
 // stamped at or after ts, in milliseconds since the Unix epoch, or -1 if
-// it has none.
-func listOffsets(ctx context.Context, brokers []string, topic string, ts int64) (map[int32]int64, error) {
+// it has none, and that record's time.
+func listOffsets(ctx context.Context, brokers []string, topic string, ts int64) (map[int32]int64, map[int32]int64, error) {
 	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer cl.Close()
 	return offsets(ctx, cl, topic, ts)
 }
 
 // offsets is listOffsets on the client cl.
-func offsets(ctx context.Context, cl *kgo.Client, topic string, ts int64) (map[int32]int64, error) {
+func offsets(ctx context.Context, cl *kgo.Client, topic string, ts int64) (map[int32]int64, map[int32]int64, error) {
 	var mresp *kmsg.MetadataResponse
 	var err error
 	for {
@@ -110,21 +126,21 @@ func offsets(ctx context.Context, cl *kgo.Client, topic string, ts int64) (map[i
 		mt.Topic = kmsg.StringPtr(topic)
 		meta.Topics = append(meta.Topics, mt)
 		if mresp, err = meta.RequestWith(ctx, cl); err != nil {
-			return nil, fmt.Errorf("topic %s: %w", topic, err)
+			return nil, nil, fmt.Errorf("topic %s: %w", topic, err)
 		}
 		if len(mresp.Topics) != 1 {
-			return nil, fmt.Errorf("topic %s: metadata names %d topics", topic, len(mresp.Topics))
+			return nil, nil, fmt.Errorf("topic %s: metadata names %d topics", topic, len(mresp.Topics))
 		}
 		err := kerr.ErrorForCode(mresp.Topics[0].ErrorCode)
 		if err == nil {
 			break
 		}
 		if !errors.Is(err, kerr.UnknownTopicOrPartition) {
-			return nil, fmt.Errorf("topic %s: %w", topic, err)
+			return nil, nil, fmt.Errorf("topic %s: %w", topic, err)
 		}
 		select {
 		case <-ctx.Done():
-			return nil, fmt.Errorf("topic %s: %w", topic, errors.Join(err, ctx.Err()))
+			return nil, nil, fmt.Errorf("topic %s: %w", topic, errors.Join(err, ctx.Err()))
 		case <-time.After(topicWait):
 		}
 	}
@@ -140,21 +156,21 @@ func offsets(ctx context.Context, cl *kgo.Client, topic string, ts int64) (map[i
 	list.Topics = append(list.Topics, lt)
 	lresp, err := list.RequestWith(ctx, cl)
 	if err != nil {
-		return nil, fmt.Errorf("topic %s: %w", topic, err)
+		return nil, nil, fmt.Errorf("topic %s: %w", topic, err)
 	}
-	offsets := map[int32]int64{}
+	offsets, stamps := map[int32]int64{}, map[int32]int64{}
 	for _, t := range lresp.Topics {
 		for _, p := range t.Partitions {
 			if err := kerr.ErrorForCode(p.ErrorCode); err != nil {
-				return nil, fmt.Errorf("topic %s, partition %d: %w", topic, p.Partition, err)
+				return nil, nil, fmt.Errorf("topic %s, partition %d: %w", topic, p.Partition, err)
 			}
-			offsets[p.Partition] = p.Offset
+			offsets[p.Partition], stamps[p.Partition] = p.Offset, p.Timestamp
 		}
 	}
 	if len(offsets) != len(mresp.Topics[0].Partitions) {
-		return nil, fmt.Errorf("topic %s: offsets of %d of its %d partitions", topic, len(offsets), len(mresp.Topics[0].Partitions))
+		return nil, nil, fmt.Errorf("topic %s: offsets of %d of its %d partitions", topic, len(offsets), len(mresp.Topics[0].Partitions))
 	}
-	return offsets, nil
+	return offsets, stamps, nil
 }
 
 // Run reads until ctx ends and returns its error. It gives apply the
@@ -190,7 +206,7 @@ func (t *Tail) CatchUp(ctx context.Context, apply func(events []Event, poison in
 		}
 		checked = time.Now()
 		lctx, cancel := context.WithTimeout(ctx, catchUpCheck)
-		firsts, err := offsets(lctx, t.cl, t.topic, -2)
+		firsts, _, err := offsets(lctx, t.cl, t.topic, -2)
 		cancel()
 		if err != nil {
 			if time.Since(answered) >= catchUpLimit {
@@ -261,6 +277,11 @@ func (t *Tail) poll(ctx context.Context, apply func(events []Event, poison int))
 	}
 	return nil
 }
+
+// Complete returns the time from which on the Tail reads every record of
+// the topic: the time given to NewTail, or the later time of a first
+// record left that NewTail warned of.
+func (t *Tail) Complete() time.Time { return t.complete }
 
 // Lag returns the records produced but not yet read and applied, summed
 // over the partitions, as of each partition's last fetch that returned

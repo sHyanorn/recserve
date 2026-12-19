@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"fmt"
@@ -18,8 +19,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 
 	"github.com/sHyanorn/recserve/internal/api"
 	"github.com/sHyanorn/recserve/internal/bundle"
@@ -225,6 +228,63 @@ func TestFollowTopic(t *testing.T) {
 	}
 	if feed.Len() != 20 {
 		t.Errorf("feed holds %d events, want 20: an event stamped before the tail's time was taken", feed.Len())
+	}
+}
+
+// Kafka has deleted the first records of partition 0 stamped since the
+// tail's time, so the catch-up starts at its first record left: a warning
+// names the partition and the time of that record, from which the state
+// holds every event, and the gauge gives it. Partition 1 lost nothing.
+func TestFollowReportsDeletedRecords(t *testing.T) {
+	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(2, events.Topic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cluster.Close()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(cluster.ListenAddrs()...), kgo.DefaultProduceTopic(events.Topic), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	now := time.Now().Truncate(time.Millisecond)
+	deleted, kept := now.Add(-90*time.Minute), now.Add(-10*time.Minute)
+	for i, r := range []struct {
+		partition int32
+		stamp     time.Time
+	}{{0, deleted}, {0, deleted}, {0, deleted}, {0, kept}, {0, kept}, {1, deleted}} {
+		v := fmt.Sprintf(`{"user_id":"u%d","item_id":"item1","ts":%d,"kind":"view"}`, i, r.stamp.UnixMilli())
+		if err := cl.ProduceSync(context.Background(), &kgo.Record{Value: []byte(v), Partition: r.partition, Timestamp: r.stamp}).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := kmsg.NewPtrDeleteRecordsRequest()
+	rt := kmsg.NewDeleteRecordsRequestTopic()
+	rt.Topic = events.Topic
+	rp := kmsg.NewDeleteRecordsRequestTopicPartition()
+	rp.Partition, rp.Offset = 0, 3
+	rt.Partitions = append(rt.Partitions, rp)
+	req.Topics = append(req.Topics, rt)
+	resp, err := req.RequestWith(context.Background(), cl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := kerr.ErrorForCode(resp.Topics[0].Partitions[0].ErrorCode); err != nil {
+		t.Fatal(err)
+	}
+	var logged bytes.Buffer
+	tail, err := events.NewTail(context.Background(), cluster.ListenAddrs(), events.Topic, now.Add(-2*time.Hour), slog.New(slog.NewTextHandler(&logged, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tail.Close()
+	if line := logged.String(); !strings.Contains(line, "partition=0") || !strings.Contains(line, kept.Format("2006-01-02T15:04:05.000Z07:00")) || strings.Contains(line, "partition=1") {
+		t.Errorf("want a warning naming partition 0 and %v, and none naming partition 1; logged:\n%s", kept, line)
+	}
+	srv := api.New(nil, history.NewMemory(0), slog.New(slog.DiscardHandler))
+	_, stop := follow(fresh.NewFeed(0), tail, nil, srv)
+	defer stop()
+	if got, ok := metric(t, srv, "recserve_stream_complete_from_timestamp_seconds"); !ok || got != float64(kept.UnixMilli())/1000 {
+		t.Errorf("recserve_stream_complete_from_timestamp_seconds = %v (present %v), want %v, the time of the first record left", got, ok, float64(kept.UnixMilli())/1000)
 	}
 }
 
