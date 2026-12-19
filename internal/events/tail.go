@@ -21,11 +21,20 @@ const tailErrorWait = time.Second
 // exist yet.
 const topicWait = time.Second
 
+// catchUpCheck is how often CatchUp lists the first offsets of the
+// partitions it waits for, which also tells whether the brokers answer.
+const catchUpCheck = time.Second
+
+// catchUpLimit is how long CatchUp goes on while the brokers do not
+// answer: the minute the gateway gives NewTail.
+var catchUpLimit = time.Minute
+
 // Tail reads every partition of a topic from its first record stamped at
 // or after a time, outside any consumer group and committing nothing, so
 // each reader gets every event produced since then (D062).
 type Tail struct {
 	cl     *kgo.Client
+	topic  string
 	log    *slog.Logger
 	lag    atomic.Int64
 	behind map[int32]int64 // each partition's records not yet read, as of its last fetch that returned records
@@ -59,11 +68,13 @@ func NewTail(ctx context.Context, brokers []string, topic string, since time.Tim
 			until[p] = end
 		}
 	}
-	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{topic: offsets}))
+	// The control records too, so that a transaction's marker before an
+	// end counts as read.
+	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{topic: offsets}), kgo.KeepControlRecords())
 	if err != nil {
 		return nil, err
 	}
-	return &Tail{cl: cl, log: log, behind: map[int32]int64{}, until: until}, nil
+	return &Tail{cl: cl, topic: topic, log: log, behind: map[int32]int64{}, until: until}, nil
 }
 
 // EndOffsets returns the offset after the last record of each of the
@@ -76,16 +87,23 @@ func EndOffsets(ctx context.Context, brokers []string, topic string) (map[int32]
 }
 
 // listOffsets returns an offset of each of the topic's partitions, waiting
-// as EndOffsets does: with ts -1 the offset after its last record,
-// otherwise the offset of its first record stamped at or after ts, in
-// milliseconds since the Unix epoch, or -1 if it has none.
+// as EndOffsets does: with ts -1 the offset after its last record, with -2
+// that of its first record, otherwise the offset of its first record
+// stamped at or after ts, in milliseconds since the Unix epoch, or -1 if
+// it has none.
 func listOffsets(ctx context.Context, brokers []string, topic string, ts int64) (map[int32]int64, error) {
 	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
 	if err != nil {
 		return nil, err
 	}
 	defer cl.Close()
+	return offsets(ctx, cl, topic, ts)
+}
+
+// offsets is listOffsets on the client cl.
+func offsets(ctx context.Context, cl *kgo.Client, topic string, ts int64) (map[int32]int64, error) {
 	var mresp *kmsg.MetadataResponse
+	var err error
 	for {
 		meta := kmsg.NewPtrMetadataRequest()
 		mt := kmsg.NewMetadataRequestTopic()
@@ -153,11 +171,39 @@ func (t *Tail) Run(ctx context.Context, apply func(events []Event, poison int)) 
 
 // CatchUp reads as Run does until every partition has given its records
 // before the end offsets NewTail listed, and returns ctx's error if it
-// ends first.
+// ends first. A partition whose first record is at or past its end, as
+// once the records before it are deleted, counts as read, with a line
+// naming it. CatchUp returns an error once the brokers have not answered
+// for catchUpLimit.
 func (t *Tail) CatchUp(ctx context.Context, apply func(events []Event, poison int)) error {
+	answered := time.Now()
+	var checked time.Time
 	for len(t.until) > 0 {
-		if err := t.poll(ctx, apply); err != nil {
-			return err
+		pctx, cancel := context.WithTimeout(ctx, catchUpCheck)
+		err := t.poll(pctx, apply)
+		cancel()
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if time.Since(checked) < catchUpCheck {
+			continue
+		}
+		checked = time.Now()
+		lctx, cancel := context.WithTimeout(ctx, catchUpCheck)
+		firsts, err := offsets(lctx, t.cl, t.topic, -2)
+		cancel()
+		if err != nil {
+			if time.Since(answered) >= catchUpLimit {
+				return fmt.Errorf("no answer from the brokers for %v: %w", catchUpLimit, err)
+			}
+			continue
+		}
+		answered = checked
+		for p, end := range t.until {
+			if firsts[p] >= end {
+				t.log.Warn("records deleted before they were read", "topic", t.topic, "partition", p, "first", firsts[p], "end", end)
+				delete(t.until, p)
+			}
 		}
 	}
 	return nil
@@ -179,6 +225,9 @@ func (t *Tail) poll(ctx context.Context, apply func(events []Event, poison int))
 	invalid := 0
 	fetches.EachPartition(func(p kgo.FetchTopicPartition) {
 		for _, r := range p.Records {
+			if r.Attrs.IsControl() {
+				continue
+			}
 			e, err := Decode(r.Value)
 			if err != nil {
 				invalid++

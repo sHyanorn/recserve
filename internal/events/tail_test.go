@@ -1,15 +1,18 @@
 package events
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
@@ -187,4 +190,141 @@ func TestTailWaitsForTheTopic(t *testing.T) {
 	if err := <-created; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// catchUpWithin runs CatchUp on tail for at most limit and returns the
+// events and records without one it read, and its error.
+func catchUpWithin(tail *Tail, limit time.Duration) (n, poison int, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	err = tail.CatchUp(ctx, func(evs []Event, p int) { n, poison = n+len(evs), poison+p })
+	return n, poison, err
+}
+
+// A partition whose records up to the end NewTail listed are deleted before
+// CatchUp reads them, as Kafka's retention deletes them, counts as read:
+// CatchUp returns and logs the partition. The cluster holds every fetch
+// until the records are deleted.
+func TestCatchUpAfterRecordsDeleted(t *testing.T) {
+	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, "t"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cluster.Close()
+	deleted := make(chan struct{})
+	cluster.ControlKey(kmsg.Fetch.Int16(), func(kmsg.Request) (kmsg.Response, error, bool) {
+		cluster.KeepControl()
+		cluster.SleepControl(func() { <-deleted })
+		return nil, nil, false
+	})
+	brokers := cluster.ListenAddrs()
+	produceValues(t, brokers, "t", eventValue("a", 1), eventValue("b", 2), eventValue("c", 3), eventValue("d", 4), eventValue("e", 5))
+	var logged syncBuffer
+	tail, err := NewTail(context.Background(), brokers, "t", time.Now().Add(-time.Hour), slog.New(slog.NewTextHandler(&logged, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tail.Close()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	req := kmsg.NewPtrDeleteRecordsRequest()
+	rt := kmsg.NewDeleteRecordsRequestTopic()
+	rt.Topic = "t"
+	rp := kmsg.NewDeleteRecordsRequestTopicPartition()
+	rp.Partition, rp.Offset = 0, 5
+	rt.Partitions = append(rt.Partitions, rp)
+	req.Topics = append(req.Topics, rt)
+	resp, err := req.RequestWith(context.Background(), cl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := kerr.ErrorForCode(resp.Topics[0].Partitions[0].ErrorCode); err != nil {
+		t.Fatal(err)
+	}
+	close(deleted)
+	n, _, err := catchUpWithin(tail, 10*time.Second)
+	if err != nil {
+		t.Fatalf("CatchUp after the records were deleted: %v after %d events", err, n)
+	}
+	if !strings.Contains(logged.String(), "partition=0") {
+		t.Errorf("no line names the partition:\n%s", logged.String())
+	}
+}
+
+// A partition whose last offset before the end NewTail listed is a
+// transaction's commit marker counts as read once its records are: CatchUp
+// returns them, and the marker is no record without an event.
+func TestCatchUpPastATransactionMarker(t *testing.T) {
+	brokers := fakeCluster(t, "t", 1)
+	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.DefaultProduceTopic("t"), kgo.TransactionalID("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if err := cl.BeginTransaction(); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{eventValue("a", 1), eventValue("b", 2), eventValue("c", 3)} {
+		if err := cl.ProduceSync(context.Background(), &kgo.Record{Value: []byte(v)}).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cl.EndTransaction(context.Background(), kgo.TryCommit); err != nil {
+		t.Fatal(err)
+	}
+	tail, err := NewTail(context.Background(), brokers, "t", time.Now().Add(-time.Hour), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tail.Close()
+	n, poison, err := catchUpWithin(tail, 10*time.Second)
+	if err != nil || n != 3 || poison != 0 {
+		t.Fatalf("CatchUp past a commit marker: %v after %d events and %d without one, want 3 and 0", err, n, poison)
+	}
+}
+
+// With the brokers gone during the catch-up, CatchUp returns an error once
+// catchUpLimit has passed without an answer.
+func TestCatchUpWithoutBrokers(t *testing.T) {
+	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, "t"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	brokers := cluster.ListenAddrs()
+	produceValues(t, brokers, "t", eventValue("a", 1))
+	tail, err := NewTail(context.Background(), brokers, "t", time.Now().Add(-time.Hour), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tail.Close()
+	cluster.Close()
+	defer func(l time.Duration) { catchUpLimit = l }(catchUpLimit)
+	catchUpLimit = 2 * time.Second
+	start := time.Now()
+	n, _, err := catchUpWithin(tail, 15*time.Second)
+	if err == nil || time.Since(start) > 10*time.Second {
+		t.Fatalf("CatchUp without brokers: %v after %d events and %v, want an error within 10 s", err, n, time.Since(start).Round(time.Second))
+	}
+	t.Logf("after %v: %v", time.Since(start).Round(100*time.Millisecond), err)
+}
+
+// syncBuffer is a bytes.Buffer safe for concurrent use.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
