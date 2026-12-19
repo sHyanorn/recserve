@@ -233,8 +233,9 @@ func TestFollowTopic(t *testing.T) {
 
 // Kafka has deleted the first records of partition 0 stamped since the
 // tail's time, so the catch-up starts at its first record left: a warning
-// names the partition and the time of that record, from which the state
-// holds every event, and the gauge gives it. Partition 1 lost nothing.
+// names the partition and the millisecond after that record's time, from
+// which the state holds every event, and the gauge gives it. Partition 1
+// lost nothing.
 func TestFollowReportsDeletedRecords(t *testing.T) {
 	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(2, events.Topic))
 	if err != nil {
@@ -248,6 +249,7 @@ func TestFollowReportsDeletedRecords(t *testing.T) {
 	defer cl.Close()
 	now := time.Now().Truncate(time.Millisecond)
 	deleted, kept := now.Add(-90*time.Minute), now.Add(-10*time.Minute)
+	complete := kept.Add(time.Millisecond)
 	for i, r := range []struct {
 		partition int32
 		stamp     time.Time
@@ -277,14 +279,14 @@ func TestFollowReportsDeletedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tail.Close()
-	if line := logged.String(); !strings.Contains(line, "partition=0") || !strings.Contains(line, kept.Format("2006-01-02T15:04:05.000Z07:00")) || strings.Contains(line, "partition=1") {
-		t.Errorf("want a warning naming partition 0 and %v, and none naming partition 1; logged:\n%s", kept, line)
+	if line := logged.String(); !strings.Contains(line, "partition=0") || !strings.Contains(line, complete.Format("2006-01-02T15:04:05.000Z07:00")) || strings.Contains(line, "partition=1") {
+		t.Errorf("want a warning naming partition 0 and %v, and none naming partition 1; logged:\n%s", complete, line)
 	}
 	srv := api.New(nil, history.NewMemory(0), slog.New(slog.DiscardHandler))
 	_, stop := follow(fresh.NewFeed(0), tail, nil, srv)
 	defer stop()
-	if got, ok := metric(t, srv, "recserve_stream_complete_from_timestamp_seconds"); !ok || got != float64(kept.UnixMilli())/1000 {
-		t.Errorf("recserve_stream_complete_from_timestamp_seconds = %v (present %v), want %v, the time of the first record left", got, ok, float64(kept.UnixMilli())/1000)
+	if got, ok := metric(t, srv, "recserve_stream_complete_from_timestamp_seconds"); !ok || got != float64(complete.UnixMilli())/1000 {
+		t.Errorf("recserve_stream_complete_from_timestamp_seconds = %v (present %v), want %v, past the time of the first record left", got, ok, float64(complete.UnixMilli())/1000)
 	}
 }
 

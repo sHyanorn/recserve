@@ -39,16 +39,19 @@ type Tail struct {
 	lag      atomic.Int64
 	behind   map[int32]int64 // each partition's records not yet read, as of its last fetch that returned records
 	until    map[int32]int64 // the end offsets NewTail listed of the partitions not yet read up to them
-	complete time.Time       // from when the Tail reads every record the topic was given
+	next     map[int32]int64 // the offset of each partition's next record, which a fetch that starts later skipped
+	listed   int64           // a millisecond after NewTail listed the end offsets, past the stamps of the records before them
+	complete atomic.Int64    // the time, in milliseconds, from which on the Tail reads every record the topic was given
 }
 
 // NewTail lists the end offsets of the topic's partitions and the offset
 // of each one's first record stamped at or after since, and returns a Tail
-// that reads from the latter. A partition whose first record stamped since
-// then is its first record left, at an offset above 0, may have lost some
-// stamped since then to Kafka's retention: a warning names it and the time
-// of that record, from which on the Tail reads every record, as Complete
-// gives. It waits for the topic to exist until ctx ends.
+// that reads from the latter. Kafka may have deleted records stamped since
+// then from a partition whose first record stamped since then is its first
+// record left, at an offset above 0, or that has no record left before its
+// end at an offset above 0: a warning names the partition and the time from
+// which on the Tail reads every record, which Complete gives. It waits for
+// the topic to exist until ctx ends.
 func NewTail(ctx context.Context, brokers []string, topic string, since time.Time, log *slog.Logger) (*Tail, error) {
 	// The ends first: a record produced after this listing is at or past
 	// its partition's end, so it is read whatever the next one gives.
@@ -56,6 +59,7 @@ func NewTail(ctx context.Context, brokers []string, topic string, since time.Tim
 	if err != nil {
 		return nil, err
 	}
+	listed := time.Now().UnixMilli() + 1
 	starts, stamps, err := listOffsets(ctx, brokers, topic, since.UnixMilli())
 	if err != nil {
 		return nil, err
@@ -64,23 +68,27 @@ func NewTail(ctx context.Context, brokers []string, topic string, since time.Tim
 	if err != nil {
 		return nil, err
 	}
-	complete := since
+	t := &Tail{topic: topic, log: log, behind: map[int32]int64{}, until: map[int32]int64{}, next: map[int32]int64{}, listed: listed}
+	t.complete.Store(since.UnixMilli())
 	offsets := make(map[int32]kgo.Offset, len(ends))
-	until := map[int32]int64{}
 	for p, end := range ends {
 		start := starts[p]
-		if start < 0 { // no record stamped since then
+		switch {
+		case start < 0 && firsts[p] > 0 && firsts[p] >= end: // no record left before the end
 			start = end
-		} else if start == firsts[p] && start > 0 {
-			from := time.UnixMilli(stamps[p])
-			log.Warn("records stamped since the start may be deleted: the stream state holds every event from complete_from on", "topic", topic, "partition", p, "start", since, "complete_from", from)
-			if from.After(complete) {
-				complete = from
-			}
+			t.lost(p, listed, "records stamped since the start may be deleted", "start", since)
+		case start < 0: // no record stamped since then
+			start = end
+		case start == firsts[p] && start > 0:
+			// The records before it may be stamped at its time. A start
+			// below the first offset, after a deletion between the two
+			// listings, is found at the first fetch, which gives the first
+			// record's time.
+			t.lost(p, stamps[p]+1, "records stamped since the start may be deleted", "start", since)
 		}
-		offsets[p] = kgo.NewOffset().At(start)
+		offsets[p], t.next[p] = kgo.NewOffset().At(start), start
 		if start < end {
-			until[p] = end
+			t.until[p] = end
 		}
 	}
 	// The control records too, so that a transaction's marker before an
@@ -89,7 +97,8 @@ func NewTail(ctx context.Context, brokers []string, topic string, since time.Tim
 	if err != nil {
 		return nil, err
 	}
-	return &Tail{cl: cl, topic: topic, log: log, behind: map[int32]int64{}, until: until, complete: complete}, nil
+	t.cl = cl
+	return t, nil
 }
 
 // EndOffsets returns the offset after the last record of each of the
@@ -176,7 +185,10 @@ func offsets(ctx context.Context, cl *kgo.Client, topic string, ts int64) (map[i
 // Run reads until ctx ends and returns its error. It gives apply the
 // valid events of each fetch, in each partition's order, each with the
 // time its record was accepted if the record gives it, and the number of
-// records that held none, which it leaves out.
+// records that held none, which it leaves out. A fetch that starts past a
+// partition's next record, as the client resumes at the first record left
+// once Kafka has deleted those before it, is warned of, and Complete moves
+// past that record's time.
 func (t *Tail) Run(ctx context.Context, apply func(events []Event, poison int)) error {
 	for {
 		if err := t.poll(ctx, apply); err != nil {
@@ -189,7 +201,7 @@ func (t *Tail) Run(ctx context.Context, apply func(events []Event, poison int)) 
 // before the end offsets NewTail listed, and returns ctx's error if it
 // ends first. A partition whose first record is at or past its end, as
 // once the records before it are deleted, counts as read, with a line
-// naming it. CatchUp returns an error once the brokers have not answered
+// naming it, and Complete moves past the listing of the ends. CatchUp returns an error once the brokers have not answered
 // for catchUpLimit.
 func (t *Tail) CatchUp(ctx context.Context, apply func(events []Event, poison int)) error {
 	answered := time.Now()
@@ -217,7 +229,8 @@ func (t *Tail) CatchUp(ctx context.Context, apply func(events []Event, poison in
 		answered = checked
 		for p, end := range t.until {
 			if firsts[p] >= end {
-				t.log.Warn("records deleted before they were read", "topic", t.topic, "partition", p, "first", firsts[p], "end", end)
+				t.lost(p, t.listed, "records deleted before they were read", "first", firsts[p], "end", end)
+				t.next[p] = firsts[p]
 				delete(t.until, p)
 			}
 		}
@@ -240,6 +253,10 @@ func (t *Tail) poll(ctx context.Context, apply func(events []Event, poison int))
 	var evs []Event
 	invalid := 0
 	fetches.EachPartition(func(p kgo.FetchTopicPartition) {
+		if len(p.Records) > 0 && p.Records[0].Offset > t.next[p.Partition] {
+			r := p.Records[0]
+			t.lost(p.Partition, r.Timestamp.UnixMilli()+1, "records deleted before they were read", "next", t.next[p.Partition], "read_from", r.Offset)
+		}
 		for _, r := range p.Records {
 			if r.Attrs.IsControl() {
 				continue
@@ -254,6 +271,7 @@ func (t *Tail) poll(ctx context.Context, apply func(events []Event, poison int))
 		}
 		if n := len(p.Records); n > 0 {
 			next := p.Records[n-1].Offset + 1
+			t.next[p.Partition] = next
 			t.behind[p.Partition] = p.HighWatermark - next
 			if next >= t.until[p.Partition] {
 				delete(t.until, p.Partition)
@@ -279,9 +297,23 @@ func (t *Tail) poll(ctx context.Context, apply func(events []Event, poison int))
 }
 
 // Complete returns the time from which on the Tail reads every record of
-// the topic: the time given to NewTail, or the later time of a first
-// record left that NewTail warned of.
-func (t *Tail) Complete() time.Time { return t.complete }
+// the topic, as far as the offsets show: the time given to NewTail, or a
+// later one past the records a warning named as deleted. Each record is
+// stamped by its producer's clock, so the bound holds for the clock of the
+// record it was taken from.
+func (t *Tail) Complete() time.Time { return time.UnixMilli(t.complete.Load()) }
+
+// lost logs msg with args, naming partition p and the time from, in
+// milliseconds, from which on the Tail reads every record, and moves
+// Complete there if that is later. Only NewTail and the goroutine that
+// reads call it, so one writer at a time.
+func (t *Tail) lost(p int32, from int64, msg string, args ...any) {
+	args = append([]any{"topic", t.topic, "partition", p}, args...)
+	t.log.Warn(msg+": the stream state holds every event from complete_from on", append(args, "complete_from", time.UnixMilli(from))...)
+	if from > t.complete.Load() {
+		t.complete.Store(from)
+	}
+}
 
 // Lag returns the records produced but not yet read and applied, summed
 // over the partitions, as of each partition's last fetch that returned

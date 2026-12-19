@@ -206,18 +206,7 @@ func catchUpWithin(tail *Tail, limit time.Duration) (n, poison int, err error) {
 // CatchUp returns and logs the partition. The cluster holds every fetch
 // until the records are deleted.
 func TestCatchUpAfterRecordsDeleted(t *testing.T) {
-	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, "t"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cluster.Close()
-	deleted := make(chan struct{})
-	cluster.ControlKey(kmsg.Fetch.Int16(), func(kmsg.Request) (kmsg.Response, error, bool) {
-		cluster.KeepControl()
-		cluster.SleepControl(func() { <-deleted })
-		return nil, nil, false
-	})
-	brokers := cluster.ListenAddrs()
+	brokers, release := heldCluster(t, "t")
 	produceValues(t, brokers, "t", eventValue("a", 1), eventValue("b", 2), eventValue("c", 3), eventValue("d", 4), eventValue("e", 5))
 	var logged syncBuffer
 	tail, err := NewTail(context.Background(), brokers, "t", time.Now().Add(-time.Hour), slog.New(slog.NewTextHandler(&logged, nil)))
@@ -225,6 +214,127 @@ func TestCatchUpAfterRecordsDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tail.Close()
+	deleteRecords(t, brokers, "t", 0, 5)
+	release()
+	n, _, err := catchUpWithin(tail, 10*time.Second)
+	if err != nil {
+		t.Fatalf("CatchUp after the records were deleted: %v after %d events", err, n)
+	}
+	if !strings.Contains(logged.String(), "partition=0") {
+		t.Errorf("no line names the partition:\n%s", logged.String())
+	}
+}
+
+// Kafka has deleted every record of the partition, all stamped since the
+// tail's time, as its retention deletes an idle partition's last segment:
+// a warning names the partition, and Complete is past their stamps.
+func TestTailAfterEveryRecordDeleted(t *testing.T) {
+	brokers := fakeCluster(t, "t", 1)
+	now := time.Now().Truncate(time.Millisecond)
+	at := now.Add(-10 * time.Minute)
+	produceAt(t, brokers, "t", 0, at, eventValue("a", 1), eventValue("b", 2))
+	deleteRecords(t, brokers, "t", 0, 2)
+	var logged syncBuffer
+	tail, err := NewTail(context.Background(), brokers, "t", now.Add(-2*time.Hour), slog.New(slog.NewTextHandler(&logged, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tail.Close()
+	if !strings.Contains(logged.String(), "partition=0") || !tail.Complete().After(at) {
+		t.Errorf("records stamped %v deleted: Complete() = %v, want a later time and a line naming partition 0; logged:\n%s", at, tail.Complete(), logged.String())
+	}
+}
+
+// Kafka deletes the first two of four records stamped since the tail's
+// time after NewTail listed the offsets and before the catch-up fetches
+// them, and the client resumes at the third: a warning names the
+// partition, and Complete is past the deleted records' stamps.
+func TestCatchUpRecordsDeletedAfterTheListing(t *testing.T) {
+	brokers, release := heldCluster(t, "t")
+	now := time.Now().Truncate(time.Millisecond)
+	at := now.Add(-10 * time.Minute)
+	produceAt(t, brokers, "t", 0, at, eventValue("a", 1), eventValue("b", 2), eventValue("c", 3), eventValue("d", 4))
+	var logged syncBuffer
+	tail, err := NewTail(context.Background(), brokers, "t", now.Add(-2*time.Hour), slog.New(slog.NewTextHandler(&logged, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tail.Close()
+	deleteRecords(t, brokers, "t", 0, 2)
+	release()
+	n, _, err := catchUpWithin(tail, 10*time.Second)
+	if err != nil || n != 2 {
+		t.Fatalf("CatchUp: %v after %d events, want the 2 left", err, n)
+	}
+	if !strings.Contains(logged.String(), "partition=0") || !tail.Complete().After(at) {
+		t.Errorf("records stamped %v deleted unread: Complete() = %v, want a later time and a line naming partition 0; logged:\n%s", at, tail.Complete(), logged.String())
+	}
+}
+
+// As above with every record deleted: Complete is past the listing of the
+// ends, after the records' stamps.
+func TestCatchUpAllRecordsDeletedAfterTheListing(t *testing.T) {
+	brokers, release := heldCluster(t, "t")
+	now := time.Now().Truncate(time.Millisecond)
+	at := now.Add(-10 * time.Minute)
+	produceAt(t, brokers, "t", 0, at, eventValue("a", 1), eventValue("b", 2))
+	tail, err := NewTail(context.Background(), brokers, "t", now.Add(-2*time.Hour), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tail.Close()
+	deleteRecords(t, brokers, "t", 0, 2)
+	release()
+	if n, _, err := catchUpWithin(tail, 10*time.Second); err != nil || n != 0 {
+		t.Fatalf("CatchUp: %v after %d events, want none", err, n)
+	}
+	if !tail.Complete().After(at) {
+		t.Errorf("records stamped %v deleted unread: Complete() = %v, want a later time", at, tail.Complete())
+	}
+}
+
+// The deleted record and the first record left share a millisecond:
+// Complete is past it.
+func TestTailCompletePastADeletedStamp(t *testing.T) {
+	brokers := fakeCluster(t, "t", 1)
+	now := time.Now().Truncate(time.Millisecond)
+	at := now.Add(-10 * time.Minute)
+	produceAt(t, brokers, "t", 0, at, eventValue("a", 1), eventValue("b", 2), eventValue("c", 3))
+	deleteRecords(t, brokers, "t", 0, 1)
+	tail, err := NewTail(context.Background(), brokers, "t", now.Add(-2*time.Hour), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tail.Close()
+	if !tail.Complete().After(at) {
+		t.Errorf("a record stamped %v deleted: Complete() = %v, want a later time", at, tail.Complete())
+	}
+}
+
+// heldCluster returns the brokers of a fake cluster with the topic in one
+// partition, whose fetches wait until release is called.
+func heldCluster(t *testing.T, topic string) (brokers []string, release func()) {
+	t.Helper()
+	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, topic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cluster.Close)
+	held := make(chan struct{})
+	release = sync.OnceFunc(func() { close(held) })
+	t.Cleanup(release)
+	cluster.ControlKey(kmsg.Fetch.Int16(), func(kmsg.Request) (kmsg.Response, error, bool) {
+		cluster.KeepControl()
+		cluster.SleepControl(func() { <-held })
+		return nil, nil, false
+	})
+	return cluster.ListenAddrs(), release
+}
+
+// deleteRecords deletes the records of the topic's partition before
+// offset.
+func deleteRecords(t *testing.T, brokers []string, topic string, partition int32, offset int64) {
+	t.Helper()
 	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
 	if err != nil {
 		t.Fatal(err)
@@ -232,9 +342,9 @@ func TestCatchUpAfterRecordsDeleted(t *testing.T) {
 	defer cl.Close()
 	req := kmsg.NewPtrDeleteRecordsRequest()
 	rt := kmsg.NewDeleteRecordsRequestTopic()
-	rt.Topic = "t"
+	rt.Topic = topic
 	rp := kmsg.NewDeleteRecordsRequestTopicPartition()
-	rp.Partition, rp.Offset = 0, 5
+	rp.Partition, rp.Offset = partition, offset
 	rt.Partitions = append(rt.Partitions, rp)
 	req.Topics = append(req.Topics, rt)
 	resp, err := req.RequestWith(context.Background(), cl)
@@ -243,14 +353,6 @@ func TestCatchUpAfterRecordsDeleted(t *testing.T) {
 	}
 	if err := kerr.ErrorForCode(resp.Topics[0].Partitions[0].ErrorCode); err != nil {
 		t.Fatal(err)
-	}
-	close(deleted)
-	n, _, err := catchUpWithin(tail, 10*time.Second)
-	if err != nil {
-		t.Fatalf("CatchUp after the records were deleted: %v after %d events", err, n)
-	}
-	if !strings.Contains(logged.String(), "partition=0") {
-		t.Errorf("no line names the partition:\n%s", logged.String())
 	}
 }
 

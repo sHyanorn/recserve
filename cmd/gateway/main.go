@@ -490,7 +490,7 @@ func follow(feed *fresh.Feed, tail *events.Tail, next events.Producer, srv *api.
 	}, func() float64 { return float64(tail.Lag()) }))
 	srv.Register(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "recserve_stream_complete_from_timestamp_seconds",
-		Help: "Unix time from which the stream state holds every event of the events topic: the time the gateway read the topic from at start, or a later one where Kafka had deleted records stamped since then, which a warning names (D062).",
+		Help: "Unix time from which the stream state holds every event of the events topic: the time the gateway read the topic from at start, or a later one where Kafka may have deleted records stamped since then, which a warning names (D062).",
 	}, func() float64 { return float64(tail.Complete().UnixMilli()) / 1000 }))
 	runCtx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
