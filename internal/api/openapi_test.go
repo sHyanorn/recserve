@@ -124,8 +124,8 @@ func TestOpenAPIContract(t *testing.T) {
 	c.do(h, http.MethodGet, "/readyz", "", http.StatusOK)
 
 	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":2}`, http.StatusOK) // no history, so no user vector: coverage null
-	c.do(h, http.MethodPost, evs, `{"events":[{"user_id":"u","item_id":"a","ts":500,"kind":"view"},{"user_id":"u","item_id":"zz","ts":500}]}`, http.StatusAccepted)
-	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":4,"ts":1000,"exclude":["b"],"recent":["c"]}`, http.StatusOK)
+	c.do(h, http.MethodPost, evs, `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500,"kind":"view"},{"user_id":"u","item_id":"zz","ts":1700000000500}]}`, http.StatusAccepted)
+	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":4,"ts":1700000001000,"exclude":["b"],"recent":["c"]}`, http.StatusOK)
 	for _, body := range []string{
 		`{"user_id":"u","k":0}`,
 		`{"user_id":"u","k":101}`,
@@ -133,6 +133,7 @@ func TestOpenAPIContract(t *testing.T) {
 		`{"k":5}`,
 		`{"user_id":"u","k":5,"extra":1}`,
 		`{"user_id":"u","k":5,"ts":0}`,
+		`{"user_id":"u","k":5,"ts":1700000000}`, // seconds
 		`{"user_id":"u","k":5,"recent":["a"` + strings.Repeat(`,"a"`, recommend.MaxRecent) + `]}`,
 		`not json`,
 	} {
@@ -141,15 +142,16 @@ func TestOpenAPIContract(t *testing.T) {
 	c.do(h, http.MethodPost, rec, big, http.StatusRequestEntityTooLarge)
 	for _, body := range []string{
 		`{"events":[]}`,
-		`{"events":[{"user_id":"u","ts":5}]}`,
+		`{"events":[{"user_id":"u","ts":1700000000005}]}`,
 		`{"events":[{"user_id":"u","item_id":"a","ts":0}]}`,
+		`{"events":[{"user_id":"u","item_id":"a","ts":1700000000}]}`,       // seconds
 		`{"events":[{"user_id":"u","item_id":"a","ts":9007199254740994}]}`, // 2^53 + 2: the validator reads numbers as float64, where 2^53 + 1 is 2^53
-		`{"events":[{"user_id":"u","item_id":"a","ts":5,"extra":1}]}`,
+		`{"events":[{"user_id":"u","item_id":"a","ts":1700000000005,"extra":1}]}`,
 	} {
 		c.do(h, http.MethodPost, evs, body, http.StatusBadRequest)
 	}
 	c.beyondSchema(h, http.MethodPost, evs, `{"events":[{"user_id":"u","item_id":"a","ts":1700000000000000}]}`) // microseconds
-	c.do(h, http.MethodPost, evs, `{"events":[{"user_id":"`+strings.Repeat("x", MaxBody)+`","item_id":"a","ts":5}]}`, http.StatusRequestEntityTooLarge)
+	c.do(h, http.MethodPost, evs, `{"events":[{"user_id":"`+strings.Repeat("x", MaxBody)+`","item_id":"a","ts":1700000000005}]}`, http.StatusRequestEntityTooLarge)
 
 	admin := s.AdminHandler()
 	c.do(admin, http.MethodPost, swp, `{"bundle":"v1"}`, http.StatusConflict)
@@ -182,7 +184,7 @@ func TestOpenAPIContract(t *testing.T) {
 	// The history store fails: 200, degraded, from the request's recent items.
 	c.do(degradedServer(t, failingStore{history.NewMemory(0)}, io.Discard).Handler(), http.MethodPost, rec, `{"user_id":"u","k":3,"recent":["a"]}`, http.StatusOK)
 	// It refuses writes: 503.
-	c.do(degradedServer(t, fullStore{history.NewMemory(0)}, io.Discard).Handler(), http.MethodPost, evs, `{"events":[{"user_id":"u","item_id":"a","ts":5}]}`, http.StatusServiceUnavailable)
+	c.do(degradedServer(t, fullStore{history.NewMemory(0)}, io.Discard).Handler(), http.MethodPost, evs, `{"events":[{"user_id":"u","item_id":"a","ts":1700000000005}]}`, http.StatusServiceUnavailable)
 
 	// An unexpected error: a bundle that reads the stream state, on a
 	// pipeline without one.

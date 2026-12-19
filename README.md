@@ -59,7 +59,7 @@ It runs as processes, in compose with Prometheus, Grafana and Jaeger, and in kin
 
 ## Run it
 
-Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests of its images, `ghcr.io/shyanorn/recserve-gateway`, `recserve-annshard` and `recserve-ingest`, tagged with its version. The HTTP API is in [docs/openapi.yaml](docs/openapi.yaml). An event's `ts` counts milliseconds since the Unix epoch, and `/v1/events` refuses with 400 a time more than a day after the gateway's clock, as a time in microseconds is.
+Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests of its images, `ghcr.io/shyanorn/recserve-gateway`, `recserve-annshard` and `recserve-ingest`, tagged with its version. The HTTP API is in [docs/openapi.yaml](docs/openapi.yaml). A `ts` counts milliseconds since the Unix epoch: `/v1/events` and `/v1/recommend` refuse with 400 a time before 1e11, in 1973, as a time in seconds is, and `/v1/events` one more than a day after the gateway's clock, as a time in microseconds is.
 
 On Linux, building from source needs Go 1.27.4 with a C compiler, as the gateway links ONNX Runtime's Go binding through cgo, [uv](https://docs.astral.sh/uv/), which installs Python 3.12 or later if there is none and the bundle tools' packages, make, curl, sha256sum and awk. A bundle made with `ENCODER=onnx` or `RANKER=1` also needs ONNX Runtime 1.31 in the gateway, through `-ort-lib` ([docs/RUNNING.md](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing)).
 

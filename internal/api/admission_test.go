@@ -89,7 +89,7 @@ func checkInFlight(t *testing.T, handler func(*Server) http.Handler) error {
 			err = errors.Join(err, e, fmt.Errorf("%s answered %d while full", path, c))
 		}
 	}
-	if c, _, e := do(http.MethodPost, ts.URL+"/v1/events", `{"events":[{"user_id":"v","item_id":"a","ts":1,"kind":"view"}]}`); e != nil || c != http.StatusAccepted {
+	if c, _, e := do(http.MethodPost, ts.URL+"/v1/events", `{"events":[{"user_id":"v","item_id":"a","ts":1700000000001,"kind":"view"}]}`); e != nil || c != http.StatusAccepted {
 		err = errors.Join(err, e, fmt.Errorf("/v1/events answered %d while full", c))
 	}
 	close(store.release)

@@ -79,7 +79,7 @@ func checkTrace(t *testing.T, propagate bool) error {
 	ts := httptest.NewServer(tracing.Handler(srv.Handler(), "/v1/recommend"))
 	defer ts.Close()
 
-	resp, err := http.Post(ts.URL+"/v1/recommend", "application/json", strings.NewReader(`{"user_id":"u","k":2,"ts":5}`))
+	resp, err := http.Post(ts.URL+"/v1/recommend", "application/json", strings.NewReader(`{"user_id":"u","k":2,"ts":1700000000005}`))
 	if err != nil {
 		return err
 	}

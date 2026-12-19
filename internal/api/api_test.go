@@ -20,6 +20,7 @@ import (
 
 	"github.com/sHyanorn/recserve/internal/bundle"
 	"github.com/sHyanorn/recserve/internal/cache"
+	"github.com/sHyanorn/recserve/internal/dataset"
 	"github.com/sHyanorn/recserve/internal/events"
 	"github.com/sHyanorn/recserve/internal/experiment"
 	"github.com/sHyanorn/recserve/internal/fresh"
@@ -42,7 +43,7 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 		[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
 	store := history.NewMemory(0)
 	s := New(live(t, b, store), store, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	s.Now = func() time.Time { return time.UnixMilli(1000) }
+	s.Now = func() time.Time { return time.UnixMilli(1_700_000_001_000) }
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	return s, ts
@@ -108,7 +109,7 @@ func TestExposures(t *testing.T) {
 	s.Experiment, s.Exposures = e, NewExposures(&log)
 	// u1 is in bucket 4561, control; u2 in 5518, treatment.
 	var answered []map[string]any
-	for _, body := range []string{`{"user_id":"u1","k":2}`, `{"user_id":"u2","k":2}`, `{"user_id":"u2","k":2,"ts":5}`, `{"user_id":"u2","k":0}`} {
+	for _, body := range []string{`{"user_id":"u1","k":2}`, `{"user_id":"u2","k":2}`, `{"user_id":"u2","k":2,"ts":1700000000005}`, `{"user_id":"u2","k":0}`} {
 		code, out := post(t, ts.URL+"/v1/recommend", body)
 		if code == http.StatusOK {
 			answered = append(answered, out)
@@ -128,9 +129,9 @@ func TestExposures(t *testing.T) {
 		if out["arm"] != wantArm || out["ranking"] != recommend.RankedByRetrieval || x.Arm != wantArm || x.Ranking != recommend.RankedByRetrieval {
 			t.Errorf("request %d: response arm %v, ranking %v; exposure arm %q, ranking %q; want %s, retrieval", i, out["arm"], out["ranking"], x.Arm, x.Ranking, wantArm)
 		}
-		wantTS := map[bool]int64{true: 5, false: 1000}[i == 2]
+		wantTS := map[bool]int64{true: 1_700_000_000_005, false: 1_700_000_001_000}[i == 2]
 		if x.Experiment != "ranker-v1" || x.UserID != map[bool]string{true: "u1", false: "u2"}[i == 0] || x.TS != wantTS ||
-			!x.Time.Equal(time.UnixMilli(1000)) || x.ModelVersion != "v1" || !slices.Equal(x.Items, ids(out)) || x.Cached {
+			!x.Time.Equal(time.UnixMilli(1_700_000_001_000)) || x.ModelVersion != "v1" || !slices.Equal(x.Items, ids(out)) || x.Cached {
 			t.Errorf("request %d: exposure %+v, response %v", i, x, out)
 		}
 	}
@@ -157,7 +158,7 @@ func TestExposuresDropWhenFull(t *testing.T) {
 
 func TestEventsThenRecommend(t *testing.T) {
 	_, ts := testServer(t)
-	code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":500,"kind":"view"},{"user_id":"u","item_id":"zz","ts":500,"kind":"view"}]}`)
+	code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500,"kind":"view"},{"user_id":"u","item_id":"zz","ts":1700000000500,"kind":"view"}]}`)
 	// zz is stored too, though no bundle knows it; requests ignore it.
 	if code != http.StatusAccepted || out["accepted"] != 2.0 || len(out) != 1 {
 		t.Fatalf("events: %d %v", code, out)
@@ -171,7 +172,7 @@ func TestEventsThenRecommend(t *testing.T) {
 		t.Fatalf("items %v; want b first (closest to a), a never", got)
 	}
 	// Before the event, the history is empty and popularity decides.
-	_, out = post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":1,"ts":400}`)
+	_, out = post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":1,"ts":1700000000400}`)
 	if got := ids(out); len(got) != 1 || got[0] != "d" {
 		t.Fatalf("items at ts 400: %v", got)
 	}
@@ -197,11 +198,11 @@ func TestBadRequests(t *testing.T) {
 	}
 }
 
-// A request time below 1, the earliest event time, is refused with 400
-// (D071). Accepted, the smallest int64 made the popular read's ts - w wrap
-// to a time after every event, and events[lo:hi] with lo > hi panicked in
-// the popular stage's goroutine, ending the process, with either state. A
-// time past 2^53 is still taken (D033 point 3).
+// A request time below 1e11 ms is refused with 400 (D085), the smallest
+// int64 among them (D071). Accepted, that made the popular read's ts - w
+// wrap to a time after every event, and events[lo:hi] with lo > hi panicked
+// in the popular stage's goroutine, ending the process, with either state.
+// A time past 2^53 is still taken (D033 point 3).
 func TestRecommendTSBounds(t *testing.T) {
 	for name, newState := range map[string]func(int) *fresh.State{"scan": fresh.New, "live": fresh.NewLive} {
 		t.Run(name, func(t *testing.T) {
@@ -222,7 +223,7 @@ func TestRecommendTSBounds(t *testing.T) {
 			for _, tc := range []struct {
 				ts   int64
 				want int
-			}{{math.MinInt64, http.StatusBadRequest}, {0, http.StatusBadRequest}, {1, http.StatusOK}, {math.MaxInt64, http.StatusOK}} {
+			}{{math.MinInt64, http.StatusBadRequest}, {0, http.StatusBadRequest}, {dataset.MinTS, http.StatusOK}, {math.MaxInt64, http.StatusOK}} {
 				if code, out := post(t, srv.URL+"/v1/recommend", fmt.Sprintf(`{"user_id":"u","k":2,"ts":%d}`, tc.ts)); code != tc.want {
 					t.Errorf("ts %d: status %d, want %d (%v)", tc.ts, code, tc.want, out)
 				}
@@ -264,16 +265,16 @@ func TestProbesAndMetrics(t *testing.T) {
 }
 
 func FuzzParseRecommend(f *testing.F) {
-	f.Add([]byte(`{"user_id":"u","k":5,"ts":10,"exclude":["a"]}`))
+	f.Add([]byte(`{"user_id":"u","k":5,"ts":1700000000010,"exclude":["a"]}`))
 	f.Add([]byte(`{"user_id":"u","k":101}`))
 	f.Add([]byte(`{"user_id":"u","k":5,"ts":0}`))
 	f.Add([]byte(`{"user_id":"u","k":5,"ts":-9223372036854775808}`))
 	f.Fuzz(func(t *testing.T, body []byte) {
-		req, err := ParseRecommend(bytes.NewReader(body), 7)
+		req, err := ParseRecommend(bytes.NewReader(body), 1_700_000_000_007)
 		if err != nil {
 			return
 		}
-		if req.User == "" || req.K < 1 || req.K > recommend.MaxK || len(req.Recent) > recommend.MaxRecent || req.TS < 1 {
+		if req.User == "" || req.K < 1 || req.K > recommend.MaxK || len(req.Recent) > recommend.MaxRecent || req.TS < dataset.MinTS {
 			t.Fatalf("accepted invalid request %+v", req)
 		}
 	})
@@ -340,7 +341,7 @@ func TestRankerTruncationIsCounted(t *testing.T) {
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	for range 2 {
-		if code, out := post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":10,"ts":100}`); code != http.StatusOK || len(ids(out)) != 10 {
+		if code, out := post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":10,"ts":1700000000100}`); code != http.StatusOK || len(ids(out)) != 10 {
 			t.Fatalf("%d %v", code, out)
 		}
 	}
@@ -356,7 +357,7 @@ func TestRankerTruncationIsCounted(t *testing.T) {
 // user without one gets no vector retrieval, and coverage is null.
 func TestCoverage(t *testing.T) {
 	_, ts := testServer(t)
-	post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":500,"kind":"view"}]}`)
+	post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500,"kind":"view"}]}`)
 	for _, c := range []struct {
 		user string
 		want string
@@ -400,6 +401,32 @@ func TestEventsRefuseTimesFarAhead(t *testing.T) {
 	}
 }
 
+// A time before 1e11 ms, in 1973, as a time in seconds is, is refused with
+// 400 by both endpoints, with the message of a split file's (D085). Taken,
+// a request in seconds read no event and an event in seconds lay before
+// every stream window, with 200 or 202 and nothing to tell.
+func TestTimesInSeconds(t *testing.T) {
+	_, ts := testServer(t)
+	const tail = " is before 1e11 ms, in 1973, so it looks like seconds; ts counts milliseconds since the Unix epoch"
+	for _, c := range []struct {
+		ts   int64
+		want int
+	}{{1_766_000_000, http.StatusBadRequest}, {dataset.MinTS - 1, http.StatusBadRequest}, {dataset.MinTS, http.StatusOK}} {
+		for _, r := range []struct{ path, body, msg string }{
+			{"/v1/recommend", fmt.Sprintf(`{"user_id":"u","k":2,"ts":%d}`, c.ts), fmt.Sprintf("ts %d", c.ts) + tail},
+			{"/v1/events", fmt.Sprintf(`{"events":[{"user_id":"u","item_id":"a","ts":%d}]}`, c.ts), fmt.Sprintf("event 0: ts %d", c.ts) + tail},
+		} {
+			code, out := post(t, ts.URL+r.path, r.body)
+			if c.want == http.StatusBadRequest && (code != c.want || out["error"] != r.msg) {
+				t.Errorf("%s at %d: %d %v, want 400 with %q", r.path, c.ts, code, out, r.msg)
+			}
+			if c.want == http.StatusOK && code != http.StatusOK && code != http.StatusAccepted {
+				t.Errorf("%s at %d: %d %v", r.path, c.ts, code, out)
+			}
+		}
+	}
+}
+
 // fullStore refuses writes, as Valkey does once its memory is full.
 type fullStore struct{ history.Store }
 
@@ -412,7 +439,7 @@ func TestEventsStoreFailure(t *testing.T) {
 	var log bytes.Buffer
 	ts := httptest.NewServer(degradedServer(t, fullStore{history.NewMemory(0)}, &log).Handler())
 	defer ts.Close()
-	code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":500,"kind":"view"}]}`)
+	code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500,"kind":"view"}]}`)
 	if code != http.StatusServiceUnavailable || !strings.Contains(fmt.Sprint(out["error"]), "OOM") {
 		t.Fatalf("status %d: %v", code, out)
 	}
@@ -435,7 +462,7 @@ func TestEventsTimeout(t *testing.T) {
 	s, ts := testServer(t)
 	s.Events, s.EventsTimeout = stuckProducer{}, 50*time.Millisecond
 	start := time.Now()
-	code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":500,"kind":"view"}]}`)
+	code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500,"kind":"view"}]}`)
 	if code != http.StatusServiceUnavailable || time.Since(start) > 5*time.Second {
 		t.Fatalf("status %d after %v: %v", code, time.Since(start), out)
 	}
@@ -454,7 +481,7 @@ func TestEventsThroughKafka(t *testing.T) {
 	}
 	defer k.Close()
 	s.Events, s.EventsTimeout = k, time.Second
-	const body = `{"events":[{"user_id":"u","item_id":"a","ts":500,"kind":"view"}]}`
+	const body = `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500,"kind":"view"}]}`
 
 	start := time.Now()
 	if code, out := post(t, ts.URL+"/v1/events", body); code != http.StatusServiceUnavailable || time.Since(start) > 5*time.Second {
@@ -481,10 +508,10 @@ func TestEventsThroughKafka(t *testing.T) {
 		}
 		ids[e.History().ID] = true
 	}
-	if len(ids) != 1 || !ids[history.EventID("u", "a", 500, "view")] {
+	if len(ids) != 1 || !ids[history.EventID("u", "a", 1_700_000_000_500, "view")] {
 		t.Fatalf("event IDs %v", ids)
 	}
-	if got, err := s.History.Before(context.Background(), "u", 1000, 0); err != nil || len(got) != 0 {
+	if got, err := s.History.Before(context.Background(), "u", 1_700_000_001_000, 0); err != nil || len(got) != 0 {
 		t.Fatalf("the gateway wrote the history itself: %v, %v", got, err)
 	}
 
@@ -616,7 +643,7 @@ func TestEncoderErrorDegrades(t *testing.T) {
 	s := New(live(t, b, store), store, slog.New(slog.NewTextHandler(&log, nil)))
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
-	code, out := post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":2,"ts":5}`)
+	code, out := post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":2,"ts":1700000000005}`)
 	if code != http.StatusOK || out["coverage"] != nil {
 		t.Fatalf("%d %v", code, out)
 	}

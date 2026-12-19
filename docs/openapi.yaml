@@ -210,10 +210,11 @@ components:
         ts:
           type: integer
           format: int64
-          minimum: 1
+          minimum: 100000000000
           description: |
             Milliseconds since the Unix epoch; only events strictly before it
-            are used. The server's clock when absent (D071).
+            are used. The server's clock when absent. A time before 1e11, in
+            1973, as one in seconds, is refused with 400 (D071, D085).
         exclude:
           type: array
           items: {type: string}
@@ -306,12 +307,12 @@ components:
         ts:
           type: integer
           format: int64
-          minimum: 1
+          minimum: 100000000000
           maximum: 9007199254740992
           description: |
-            Milliseconds since the Unix epoch, at most a day after the
-            gateway's clock: a later time, as one in microseconds, is
-            refused with 400.
+            Milliseconds since the Unix epoch, from 1e11, in 1973, to a day
+            after the gateway's clock: an earlier time, as one in seconds,
+            or a later one, as one in microseconds, is refused with 400.
         kind: {type: string, description: "The kind of interaction, as view or rating; part of the event's ID."}
     EventsResponse:
       type: object
