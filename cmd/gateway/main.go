@@ -191,15 +191,20 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		}
 	}
 	var preloadEnd int64 // the last event time of the preload files, 0 without any
+	var pre preloaded    // their rows, with a stream state
 	if preload != "" {
 		for _, path := range strings.Split(preload, ",") {
-			n, last, err := preloadHistory(store, feed, path)
+			ids, last, err := preloadHistory(store, feed, path)
 			if err != nil {
 				return err
 			}
+			if feed != nil {
+				pre = append(pre, ids...)
+			}
 			preloadEnd = max(preloadEnd, last)
-			log.Info("history preloaded", "file", path, "events", n)
+			log.Info("history preloaded", "file", path, "events", len(ids))
 		}
+		slices.Sort(pre)
 	}
 	var tail *events.Tail
 	if feed != nil && kafkaBrokers != "" {
@@ -211,7 +216,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 			return fmt.Errorf("stream state: %w", err)
 		}
 		defer tail.Close()
-		n, err := catchUp(tail, feed)
+		n, err := catchUp(tail, feed, pre)
 		if err != nil {
 			return fmt.Errorf("stream state: %w", err)
 		}
@@ -241,7 +246,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	if feed != nil {
 		log.Info("stream events kept", "events", feed.Len())
 		var stop func()
-		producer, stop = follow(feed, tail, producer, srv)
+		producer, stop = follow(feed, pre, tail, producer, srv)
 		defer stop() // after the servers have shut down
 	}
 	srv.Prepare, srv.Events, srv.EventsTimeout, srv.Experiment, srv.Limits = prepare, producer, eventsTimeout, exp, limits
@@ -447,12 +452,12 @@ func preparer(opt bundle.Options, store history.Store, index func(*bundle.Bundle
 	}
 }
 
-// follow feeds feed every event served from now on, with its metrics on
-// srv, and returns the producer for /v1/events and the function that
-// stops it (D062). With a tail of the events topic it reads every
+// follow feeds feed every event served from now on but for the preloaded
+// rows, with its metrics on srv, and returns the producer for /v1/events
+// and the function that stops it (D062). With a tail of the events topic it reads every
 // partition; without, the producer adds to feed the events that next has
 // stored.
-func follow(feed *fresh.Feed, tail *events.Tail, next events.Producer, srv *api.Server) (events.Producer, func()) {
+func follow(feed *fresh.Feed, pre preloaded, tail *events.Tail, next events.Producer, srv *api.Server) (events.Producer, func()) {
 	taken := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "recserve_stream_events_total",
 		Help: "Events the stream state took while serving, by result: applied (kept and added to the states), duplicate (taken before) or poison (a record of the events topic that holds no valid event, skipped).",
@@ -467,11 +472,9 @@ func follow(feed *fresh.Feed, tail *events.Tail, next events.Producer, srv *api.
 	})
 	srv.Register(taken, freshness)
 	take := func(evs []events.Event, poison int) {
-		h := make([]history.Event, len(evs))
-		for i, e := range evs {
-			h[i] = e.History()
-		}
+		h := pre.drop(evs)
 		added, skipped := feed.Add(h...)
+		skipped += len(evs) - len(h)
 		for _, e := range evs {
 			if !e.Accepted.IsZero() {
 				freshness.Observe(time.Since(e.Accepted).Seconds())
@@ -564,36 +567,47 @@ func catchUpSince(now time.Time, window, retention time.Duration, preloadEnd int
 }
 
 // catchUp gives feed the topic's records up to the end offsets the tail
-// listed, and returns the number of events they held. A preloaded row has
-// the kind "rating", so an event whose user, item and time match one the
-// feed keeps with that kind is that row, whatever its own kind, and is not
-// taken again (D062).
-func catchUp(tail *events.Tail, feed *fresh.Feed) (int, error) {
+// listed, but for the preloaded rows, and returns the number of events
+// they held.
+func catchUp(tail *events.Tail, feed *fresh.Feed, pre preloaded) (int, error) {
 	n := 0
 	err := tail.CatchUp(context.Background(), func(evs []events.Event, _ int) {
-		h := make([]history.Event, 0, len(evs))
-		for _, e := range evs {
-			if !feed.Holds(e.UserID, e.TS, history.EventID(e.UserID, e.ItemID, e.TS, dataset.Kind)) {
-				h = append(h, e.History())
-			}
-		}
-		feed.Add(h...)
+		feed.Add(pre.drop(evs)...)
 		n += len(evs)
 	})
 	return n, err
 }
 
+// preloaded holds the sorted event IDs of the preloaded rows. Each row has
+// the kind "rating", so an event of the topic whose user, item and time
+// match one is that row, whatever its own kind, and the stream state takes
+// it once, running or restarted (D062).
+type preloaded []uint64
+
+// drop returns the events of evs that are no preloaded row.
+func (p preloaded) drop(evs []events.Event) []history.Event {
+	h := make([]history.Event, 0, len(evs))
+	for _, e := range evs {
+		if _, found := slices.BinarySearch(p, history.EventID(e.UserID, e.ItemID, e.TS, dataset.Kind)); !found {
+			h = append(h, e.History())
+		}
+	}
+	return h
+}
+
 // preloadHistory appends the events of a split file to store and, if
 // there is one, feed, 100,000 at a time, so that with a retention they
-// drop old events as they go. It returns their number and the last time.
-func preloadHistory(store history.Store, feed *fresh.Feed, path string) (n int, last int64, err error) {
+// drop old events as they go. It returns their IDs and the last time.
+func preloadHistory(store history.Store, feed *fresh.Feed, path string) (ids []uint64, last int64, err error) {
 	rows, err := dataset.Read(path)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
 	evs := make([]history.Event, len(rows))
+	ids = make([]uint64, len(rows))
 	for i, r := range rows {
-		evs[i] = history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS}
+		ids[i] = history.EventID(r.User, r.Item, r.TS, dataset.Kind)
+		evs[i] = history.Event{ID: ids[i], User: r.User, Item: r.Item, TS: r.TS}
 		last = max(last, r.TS)
 	}
 	for chunk := range slices.Chunk(evs, 100_000) {
@@ -601,8 +615,8 @@ func preloadHistory(store history.Store, feed *fresh.Feed, path string) (n int, 
 			feed.Add(chunk...)
 		}
 		if err := store.Append(context.Background(), chunk); err != nil {
-			return 0, 0, err
+			return nil, 0, err
 		}
 	}
-	return len(evs), last, nil
+	return ids, last, nil
 }
