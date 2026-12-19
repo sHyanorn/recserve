@@ -224,7 +224,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	}
 	prepare := preparer(opt, store, index, budgets, c, feed)
 	if tail != nil {
-		prepare = warnItemAges(prepare, log, tail.Complete, preloadEnd)
+		prepare = warnItemAges(prepare, log, tail, preloadEnd)
 	}
 	p, err := prepare(dir)
 	if err != nil {
@@ -461,28 +461,37 @@ func preparer(opt bundle.Options, store history.Store, index func(*bundle.Bundle
 	}
 }
 
+// topicRead is what warnItemAges reads of the Tail of the events topic.
+type topicRead interface {
+	Whole() bool
+	Complete() time.Time
+}
+
 // warnItemAges wraps prepare for a gateway that reads the events topic.
-// Its stream state holds every event of the topic from complete() on, and
-// those of the preload files, which end at preloadEnd, 0 without any. An
-// item_age counts from the earlier of an item's first event in the
+// An item_age counts from the earlier of an item's first event in the
 // bundle's data, which first_ts.npy gives up to train_cutoff_ts, and in the
-// state (D081, amended): for an item first seen after both, and before
-// complete(), it counts from a later event. So a bundle whose ranker takes
-// item_age is prepared with a warning when its data and the preload files
-// end before complete().
-func warnItemAges(prepare func(string) (*recommend.Pipeline, error), log *slog.Logger, complete func() time.Time, preloadEnd int64) func(string) (*recommend.Pipeline, error) {
+// stream state, which holds the events of the preload files, up to
+// preloadEnd, 0 without any, and those of the topic the Tail read (D081,
+// amended). Unless the Tail read every record of the topic, the state
+// lacks records stamped before its Complete time, whose events are at most
+// api.MaxEventLead later than that; an item first seen in one of them after
+// the bundle's data and the preload files gets its age from a later event.
+// So a bundle whose ranker takes item_age is prepared with a warning when
+// the two end before the latest of those event times.
+func warnItemAges(prepare func(string) (*recommend.Pipeline, error), log *slog.Logger, read topicRead, preloadEnd int64) func(string) (*recommend.Pipeline, error) {
 	return func(dir string) (*recommend.Pipeline, error) {
 		p, err := prepare(dir)
-		if err != nil || !p.Bundle.Recency() {
+		if err != nil || !p.Bundle.Recency() || read.Whole() {
 			return p, err
 		}
 		end := preloadEnd
 		if p.Bundle.FirstTS != nil {
 			end = max(end, p.Bundle.TrainCutoffTS)
 		}
-		if from := complete(); end+1 < from.UnixMilli() {
-			log.Warn("the bundle's data and the preload files end before complete_from: an item first seen between them gets an item_age from a later event",
-				"model_version", p.Bundle.ModelVersion, "data_end", time.UnixMilli(end), "complete_from", from)
+		from := read.Complete()
+		if latest := from.UnixMilli() - 1 + api.MaxEventLead.Milliseconds(); end < latest {
+			log.Warn("the stream state lacks records of the events topic stamped before complete_from, whose events may be as late as latest_event, after the bundle's data and the preload files: an item first seen in them gets an item_age from a later event",
+				"model_version", p.Bundle.ModelVersion, "data_end", time.UnixMilli(end), "latest_event", time.UnixMilli(latest), "complete_from", from)
 		}
 		return p, nil
 	}

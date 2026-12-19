@@ -248,7 +248,8 @@ func TestTailAfterEveryRecordDeleted(t *testing.T) {
 // Kafka deletes the first two of four records stamped since the tail's
 // time after NewTail listed the offsets and before the catch-up fetches
 // them, and the client resumes at the third: a warning names the
-// partition, and Complete is past the deleted records' stamps.
+// partition, Complete is past the deleted records' stamps, and Whole is
+// false, though the Tail started at offset 0.
 func TestCatchUpRecordsDeletedAfterTheListing(t *testing.T) {
 	brokers, release := heldCluster(t, "t")
 	now := time.Now().Truncate(time.Millisecond)
@@ -266,8 +267,8 @@ func TestCatchUpRecordsDeletedAfterTheListing(t *testing.T) {
 	if err != nil || n != 2 {
 		t.Fatalf("CatchUp: %v after %d events, want the 2 left", err, n)
 	}
-	if !strings.Contains(logged.String(), "partition=0") || !tail.Complete().After(at) {
-		t.Errorf("records stamped %v deleted unread: Complete() = %v, want a later time and a line naming partition 0; logged:\n%s", at, tail.Complete(), logged.String())
+	if !strings.Contains(logged.String(), "partition=0") || !tail.Complete().After(at) || tail.Whole() {
+		t.Errorf("records stamped %v deleted unread: Complete() = %v, Whole() = %v, want a later time, false and a line naming partition 0; logged:\n%s", at, tail.Complete(), tail.Whole(), logged.String())
 	}
 }
 

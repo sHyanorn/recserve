@@ -42,6 +42,7 @@ type Tail struct {
 	next     map[int32]int64 // the offset of each partition's next record, which a fetch that starts later skipped
 	listed   int64           // a millisecond after NewTail listed the end offsets, past the stamps of the records before them
 	complete atomic.Int64    // the time, in milliseconds, from which on the Tail reads every record the topic was given
+	whole    atomic.Bool     // the Tail reads every record the topic was given: it started at each partition's offset 0 and skipped none since
 }
 
 // NewTail lists the end offsets of the topic's partitions and the offset
@@ -70,6 +71,7 @@ func NewTail(ctx context.Context, brokers []string, topic string, since time.Tim
 	}
 	t := &Tail{topic: topic, log: log, behind: map[int32]int64{}, until: map[int32]int64{}, next: map[int32]int64{}, listed: listed}
 	t.complete.Store(since.UnixMilli())
+	t.whole.Store(true)
 	offsets := make(map[int32]kgo.Offset, len(ends))
 	for p, end := range ends {
 		start := starts[p]
@@ -87,6 +89,9 @@ func NewTail(ctx context.Context, brokers []string, topic string, since time.Tim
 			t.lost(p, stamps[p]+1, "records stamped since the start may be deleted", "start", since)
 		}
 		offsets[p], t.next[p] = kgo.NewOffset().At(start), start
+		if start > 0 {
+			t.whole.Store(false)
+		}
 		if start < end {
 			t.until[p] = end
 		}
@@ -303,11 +308,18 @@ func (t *Tail) poll(ctx context.Context, apply func(events []Event, poison int))
 // record it was taken from.
 func (t *Tail) Complete() time.Time { return time.UnixMilli(t.complete.Load()) }
 
+// Whole reports whether the Tail reads every record the topic was given:
+// it started at each partition's first offset, 0, so no record was stamped
+// before the time given to NewTail or deleted, and no fetch has skipped a
+// record since.
+func (t *Tail) Whole() bool { return t.whole.Load() }
+
 // lost logs msg with args, naming partition p and the time from, in
 // milliseconds, from which on the Tail reads every record, and moves
 // Complete there if that is later. Only NewTail and the goroutine that
 // reads call it, so one writer at a time.
 func (t *Tail) lost(p int32, from int64, msg string, args ...any) {
+	t.whole.Store(false)
 	args = append([]any{"topic", t.topic, "partition", p}, args...)
 	t.log.Warn(msg+": the stream state holds every event from complete_from on", append(args, "complete_from", time.UnixMilli(from))...)
 	if from > t.complete.Load() {

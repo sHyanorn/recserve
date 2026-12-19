@@ -34,6 +34,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/npy"
+	"github.com/sHyanorn/recserve/internal/onnx"
 	"github.com/sHyanorn/recserve/internal/onnx/onnxtest"
 	"github.com/sHyanorn/recserve/internal/recommend"
 	"github.com/sHyanorn/recserve/internal/shard"
@@ -178,13 +179,27 @@ func TestRefusesAnotherRetention(t *testing.T) {
 	})
 }
 
+// topicReadAt is a topicRead.
+type topicReadAt struct {
+	whole    bool
+	complete time.Time
+}
+
+func (r topicReadAt) Whole() bool         { return r.whole }
+func (r topicReadAt) Complete() time.Time { return r.complete }
+
 // A gateway that reads the events topic warns when it prepares a bundle
 // whose ranker takes item_age and whose data and preload files end before
-// the time from which its state holds every event: the bundle's data ends
-// at train_cutoff_ts if first_ts.npy gives its first event times, and
-// before any event without the file (D081, amended).
+// the latest event of a record its state lacks: the bundle's data ends at
+// train_cutoff_ts if first_ts.npy gives its first event times, and before
+// any event without the file; a record it lacks is stamped before
+// complete_from, and its event at most a day after its stamp. A state that
+// holds every record of the topic, as after a replay of dated events into
+// a topic whose records are all stamped since complete_from, lacks none
+// (D081, amended).
 func TestWarnItemAges(t *testing.T) {
 	complete := time.UnixMilli(1_700_000_000_000)
+	latest := complete.UnixMilli() - 1 + api.MaxEventLead.Milliseconds()
 	before := func(ms int64) int64 { return complete.UnixMilli() - ms }
 	recency := slices.Concat(bundle.RankerFeatures, bundle.RecencyFeatures)
 	for _, c := range []struct {
@@ -193,14 +208,17 @@ func TestWarnItemAges(t *testing.T) {
 		cutoff     int64
 		firstTS    bool
 		preloadEnd int64
+		whole      bool
 		warn       bool
 	}{
-		{"data to the last ms before", recency, before(1), true, 0, false},
-		{"data to 2 ms before", recency, before(2), true, 0, true},
-		{"no first_ts.npy", recency, before(1), false, 0, true},
-		{"no first_ts.npy, preload to the last ms before", recency, before(1), false, before(1), false},
-		{"data and preload to 2 ms before", recency, before(2), true, before(2), true},
-		{"no item_age", bundle.RankerFeatures, before(2), false, 0, false},
+		{"data to the latest event lacked", recency, latest, true, 0, false, false},
+		{"data to a ms before it", recency, latest - 1, true, 0, false, true},
+		{"data to 2 ms before complete_from", recency, before(2), true, 0, false, true},
+		{"no first_ts.npy", recency, latest, false, 0, false, true},
+		{"no first_ts.npy, preload to the latest event lacked", recency, before(1), false, latest, false, false},
+		{"data and preload to 2 ms before complete_from", recency, before(2), true, before(2), false, true},
+		{"no item_age", bundle.RankerFeatures, before(2), false, 0, false, false},
+		{"every record read, data a year before complete_from", recency, before(365 * 86_400_000), true, 0, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := &bundle.Bundle{Manifest: bundle.Manifest{ModelVersion: "v", TrainCutoffTS: c.cutoff, RankerFeatures: c.features}}
@@ -209,7 +227,7 @@ func TestWarnItemAges(t *testing.T) {
 			}
 			var logged bytes.Buffer
 			prepare := warnItemAges(func(string) (*recommend.Pipeline, error) { return recommend.New(b, nil, nil), nil },
-				slog.New(slog.NewTextHandler(&logged, nil)), func() time.Time { return complete }, c.preloadEnd)
+				slog.New(slog.NewTextHandler(&logged, nil)), topicReadAt{c.whole, complete}, c.preloadEnd)
 			if _, err := prepare(""); err != nil {
 				t.Fatal(err)
 			}
@@ -626,6 +644,12 @@ func writeSplit(t *testing.T, rows ...history.Event) string {
 // is ready, and returns its address and the function that stops it.
 func runGateway(t *testing.T, dir, preload, brokers string) (string, func()) {
 	t.Helper()
+	return runGatewayLog(t, slog.New(slog.NewTextHandler(io.Discard, nil)), dir, preload, brokers)
+}
+
+// runGatewayLog is runGateway logging to log.
+func runGatewayLog(t *testing.T, log *slog.Logger, dir, preload, brokers string) (string, func()) {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -636,7 +660,7 @@ func runGateway(t *testing.T, dir, preload, brokers string) (string, func()) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- run(slog.New(slog.NewTextHandler(io.Discard, nil)), addr, "", dir, "", preload, "", "", brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+		done <- run(log, addr, "", dir, "", preload, "", "", brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
 			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{})
 	}()
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
@@ -691,6 +715,66 @@ func TestRunStreamState(t *testing.T) {
 	}
 	if got := items(); !slices.Equal(got, []string{"item2", "item5", "item9"}) {
 		t.Fatalf("after the event: %v, want item9 too", got)
+	}
+}
+
+// withRecency gives a test bundle stream_golden.jsonl's window of 7 days,
+// its ranker over the eight features and its golden cases, and the first
+// event times of the events before them, where the bundle's data ends.
+func withRecency(t *testing.T) func(map[string][]byte, map[string]any) {
+	ranker, golden := onnxtest.Model(t, "stream_ranker.onnx"), onnxtest.Model(t, "stream_golden.jsonl")
+	return func(f map[string][]byte, m map[string]any) {
+		f["ranker.onnx"], f["golden.jsonl"] = ranker, golden
+		f["first_ts.npy"] = npy.Encode([]int{bundletest.Items + 1}, nil, onnxtest.StreamFirstTS())
+		m["ranker_features"] = slices.Concat(bundle.RankerFeatures, bundle.RecencyFeatures)
+		m["stream"] = map[string]any{"popular_window_ms": 7 * 86_400_000}
+		m["train_cutoff_ts"] = onnxtest.StreamTS - 1
+	}
+}
+
+// A gateway with Kafka, started on a bundle whose ranker takes item_age,
+// warns of item ages from a later event when the topic holds records
+// stamped before the span it reads back, and not when it reads every
+// record of the topic, as after dated events, here from before and after
+// the bundle's data end, were replayed into it since the span's start
+// (D081, amended).
+func TestRunWarnsOfItemAges(t *testing.T) {
+	if err := onnx.Init(onnxtest.Lib(t)); err != nil {
+		t.Fatal(err)
+	}
+	dir := bundletest.Write(t, withRecency(t))
+	for _, c := range []struct {
+		name  string
+		stamp time.Duration // of the topic's records, from now
+		warn  bool
+	}{
+		{"records stamped before the span", -30 * 24 * time.Hour, true},
+		{"every record read", -time.Hour, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, events.Topic))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cluster.Close()
+			cl, err := kgo.NewClient(kgo.SeedBrokers(cluster.ListenAddrs()...), kgo.DefaultProduceTopic(events.Topic))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cl.Close()
+			for _, ts := range []int64{onnxtest.StreamTS - 2, 1_700_000_000_030} {
+				v := fmt.Sprintf(`{"user_id":"v","item_id":"item4","ts":%d,"kind":"view"}`, ts)
+				if err := cl.ProduceSync(context.Background(), &kgo.Record{Value: []byte(v), Timestamp: time.Now().Add(c.stamp)}).FirstErr(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var logged bytes.Buffer
+			_, stop := runGatewayLog(t, slog.New(slog.NewTextHandler(&logged, nil)), dir, "", strings.Join(cluster.ListenAddrs(), ","))
+			stop()
+			if got := strings.Contains(logged.String(), "item_age from a later event"); got != c.warn {
+				t.Errorf("warned %v, want %v; logged:\n%s", got, c.warn, logged.String())
+			}
+		})
 	}
 }
 
