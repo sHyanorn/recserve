@@ -68,6 +68,8 @@ make data DATA=data      # Amazon Reviews 2023 Video_Games, 5-core timestamp spl
 make bundle DATA=data    # baseline ALS bundle into data/bundle/<version>
 make build
 bin/gateway -bundle data/bundle/<version> -test-split data/Video_Games.test.csv.gz -preload data/Video_Games.train.csv.gz,data/Video_Games.valid.csv.gz
+curl -s localhost:8080/v1/recommend -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10}'    # ten items for a user of the test split
+curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","item_id":"B09QZZPVCY","ts":1661366739812,"kind":"rating"}]}'    # the user's first test event
 bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 ```
 
