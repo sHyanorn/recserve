@@ -226,6 +226,27 @@ func TestFollowTopic(t *testing.T) {
 	}
 }
 
+// A restarted gateway reads back the bundle's window, or with a retention R
+// what its feed keeps: an event up to R late pairs with the events up to R
+// before it, so the feed keeps those up to 2R before its newest (D081), and
+// a span of R would leave out the oldest of them.
+func TestCatchUpSpan(t *testing.T) {
+	window, r := 14*24*time.Hour, 365*24*time.Hour
+	if got := catchUpSpan(window, 0); got != window {
+		t.Errorf("without a retention: %v, want the window, %v", got, window)
+	}
+	feed := fresh.NewFeed(r)
+	newest := ev("v", "item2", 1_700_000_000_000)
+	oldest := ev("u", "item1", newest.TS-(2*r).Milliseconds()+1)
+	feed.Add(oldest, newest)
+	if !feed.Holds(oldest.User, oldest.TS, oldest.ID) {
+		t.Fatal("the feed dropped an event less than 2R before its newest")
+	}
+	if span := catchUpSpan(window, r); newest.TS-span.Milliseconds() > oldest.TS {
+		t.Errorf("with a retention of %v: %v, which leaves out an event the feed keeps %v before its newest", r, span, time.Duration(newest.TS-oldest.TS)*time.Millisecond)
+	}
+}
+
 // An event both in the preload, where every row has the kind "rating", and
 // among the topic's records the catch-up reads, there of kind "view", is
 // taken once (D062).

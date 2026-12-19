@@ -189,10 +189,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 			feed = fresh.NewScanFeed(retention)
 		}
 		if kafkaBrokers != "" {
-			span := time.Duration(first.Stream.PopularWindowMS) * time.Millisecond
-			if retention > 0 {
-				span = 2 * retention
-			}
+			span := catchUpSpan(time.Duration(first.Stream.PopularWindowMS)*time.Millisecond, retention)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			tail, err = events.NewTail(ctx, strings.Split(kafkaBrokers, ","), events.Topic, time.Now().Add(-span), log)
 			cancel()
@@ -533,6 +530,17 @@ func zeroVectors(b *bundle.Bundle) int {
 func loopback(a net.Addr) bool {
 	t, ok := a.(*net.TCPAddr)
 	return ok && t.IP.IsLoopback()
+}
+
+// catchUpSpan returns how far before its start a gateway that keeps the
+// stream state reads the events topic: the bundle's window, or with a
+// retention R the 2R its feed keeps, so that an event up to R late still
+// pairs with those up to R before it (D062, D081).
+func catchUpSpan(window, retention time.Duration) time.Duration {
+	if retention > 0 {
+		return 2 * retention
+	}
+	return window
 }
 
 // catchUp gives feed the topic's records up to the end offsets the tail
