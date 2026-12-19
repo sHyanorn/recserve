@@ -58,10 +58,12 @@ noise() { taskset -c 1 bin/noisebase -n 1 -cpu 1 -ref "$REF" -out "$1.noise-$2.j
 
 noisy() { grep -q '"noisy": true' "$1.noise-before.json" "$1.noise-after.json"; }
 
-# fresh [SERVICE...]: Valkey emptied, the services recreated, the gateway
-# ready (it preloads the train and valid splits first).
+# fresh [SERVICE...]: Kafka recreated, with no events of an earlier run for
+# the gateway to read at start (D062), Valkey emptied, the services
+# recreated, the gateway ready (it preloads the train and valid splits first).
 fresh() {
-	"${COMPOSE[@]}" up -d --wait kafka valkey >/dev/null
+	"${COMPOSE[@]}" up -d --force-recreate --wait kafka >/dev/null 2>&1
+	"${COMPOSE[@]}" up -d --wait valkey >/dev/null
 	"${COMPOSE[@]}" exec -T valkey valkey-cli FLUSHALL >/dev/null
 	"${COMPOSE[@]}" up -d --force-recreate "$@" "${SERVICES[@]}" >/dev/null 2>&1
 	local ip deadline=$((SECONDS + 300))
