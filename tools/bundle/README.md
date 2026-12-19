@@ -11,7 +11,7 @@ uv run python build.py DATA OUT --encoder onnx --cutoff T --ranker-from B  # fro
 uv run python als_grid.py DATA ITEMS_IDS OUT  # the ALS grid on the valid split (docs/registration/m8-freshness.md, 6.1)
 uv run python fresh.py DATA ITEMS_IDS OUT  # the popularity reference on the valid split for each window (6.2)
 uv run python verify.py OUT/<version>  # checksums, shapes, the ranker check, golden cases
-uv run pytest                          # verify.py on hand-written bundles; build.py, the grid and the stream state on small data
+uv run pytest                          # verify.py on hand-written bundles; build.py, the grid and the stream state on small data; testdata.py against the committed files
 uv run python histories.py DATA ZERO_CORE  # test events' histories in recserve's data and in seqrec-lab's; ZERO_CORE is the 0-core Video_Games.csv.gz
 uv run python testdata.py ../../internal/onnx/onnxtest/testdata  # the Go tests' ONNX models and SHA256SUMS
 ```
