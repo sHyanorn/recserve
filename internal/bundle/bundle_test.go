@@ -404,18 +404,29 @@ func TestLoadRejectsRanker(t *testing.T) {
 // withStreamRanker adds a stream window of 7 days and the test ranker over
 // the eight features, with golden cases that carry their stream inputs
 // (stream_golden.jsonl): the stream state they come from differs from the
-// bundle's co-occurrence table and popularity list.
+// bundle's co-occurrence table and popularity list. As build.py does, it
+// adds each item's first event time in the events before the cases, where
+// the bundle's data ends (first_ts.npy).
 func withStreamRanker(t testing.TB) editFunc {
 	data, golden := onnxtest.Model(t, "stream_ranker.onnx"), onnxtest.Model(t, "stream_golden.jsonl")
 	return func(f map[string][]byte, m map[string]any) {
 		f["ranker.onnx"], f["golden.jsonl"] = data, golden
+		f["first_ts.npy"] = npy.Encode([]int{bundletest.Items + 1}, nil, onnxtest.StreamFirstTS())
 		m["ranker_features"] = slices.Concat(RankerFeatures, RecencyFeatures)
 		m["stream"] = map[string]any{"popular_window_ms": 7 * day}
+		m["train_cutoff_ts"] = onnxtest.StreamTS - 1
+	}
+}
+
+// withFirstTS makes first the bundle's first_ts.npy.
+func withFirstTS(first []int64) editFunc {
+	return func(f map[string][]byte, _ map[string]any) {
+		f["first_ts.npy"] = npy.Encode([]int{len(first)}, nil, first)
 	}
 }
 
 // sixFeatures makes stream_golden.jsonl's cases those of a ranker over the
-// six features, without the recency columns.
+// six features, without the recency columns or first_ts.npy.
 func sixFeatures(t testing.TB) editFunc {
 	data := onnxtest.Model(t, "linear_ranker.onnx")
 	cases := editCases(t, func(c map[string]any) {
@@ -427,17 +438,20 @@ func sixFeatures(t testing.TB) editFunc {
 	return func(f map[string][]byte, m map[string]any) {
 		cases(f, m)
 		f["ranker.onnx"], m["ranker_features"] = data, RankerFeatures
+		delete(f, "first_ts.npy")
 	}
 }
 
 // A bundle with a stream window loads with a ranker over the eight
 // features or the six, its golden features computed from the stream inputs
-// of each case.
+// of each case; over the eight also without first_ts.npy, as built before
+// it (D081, amended).
 func TestLoadStreamRanker(t *testing.T) {
 	initORT(t)
 	for name, edits := range map[string][]editFunc{
-		"eight": {withStreamRanker(t)},
-		"six":   {withStreamRanker(t), sixFeatures(t)},
+		"eight":                  {withStreamRanker(t)},
+		"eight without first_ts": {withStreamRanker(t), func(f map[string][]byte, _ map[string]any) { delete(f, "first_ts.npy") }},
+		"six":                    {withStreamRanker(t), sixFeatures(t)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, err := Load(writeBundle(t, edits...), Options{})
@@ -447,6 +461,9 @@ func TestLoadStreamRanker(t *testing.T) {
 			defer b.Close() //nolint:errcheck // a test bundle
 			if b.Stream == nil || b.Stream.PopularWindowMS != 7*day || b.Ranker.Features != len(b.RankerFeatures) {
 				t.Errorf("stream %+v, ranker of %d features for %q", b.Stream, b.Ranker.Features, b.RankerFeatures)
+			}
+			if want := name == "eight"; (b.FirstTS != nil) != want || want && !slices.Equal(b.FirstTS, onnxtest.StreamFirstTS()) {
+				t.Errorf("first event times %v", b.FirstTS)
 			}
 		})
 	}
@@ -471,6 +488,15 @@ func TestLoadRejectsStream(t *testing.T) {
 		"no first_ts": {[]editFunc{withStreamRanker(t), sixFeatures(t), editCases(t, func(c map[string]any) {
 			delete(c, "first_ts")
 		})}, "needs window_counts and first_ts for each candidate"},
+		"first_ts.npy without item_age": {[]editFunc{withStreamRanker(t), sixFeatures(t), withFirstTS(onnxtest.StreamFirstTS())},
+			"first_ts.npy listed for a ranker without item_age"},
+		"first_ts.npy of another shape": {[]editFunc{withStreamRanker(t), withFirstTS(onnxtest.StreamFirstTS()[1:])},
+			"first_ts.npy: shape [12], want int64 [13]"},
+		"first_ts.npy after the cutoff": {[]editFunc{withStreamRanker(t), withFirstTS(append(onnxtest.StreamFirstTS()[:12], onnxtest.StreamTS))},
+			"item 12's first event, 864000000, is after train_cutoff_ts 863999999"},
+		// Item 1's first event a millisecond earlier than the golden cases'.
+		"first_ts.npy not the cases'": {[]editFunc{withStreamRanker(t), withFirstTS(append([]int64{math.MaxInt64, day - 1}, onnxtest.StreamFirstTS()[2:]...))},
+			"item 1's first event is 86399999 in first_ts.npy, 86400000 in the trainer's state"},
 		"stream inputs without a window": {[]editFunc{withRanker(t, "linear_ranker.onnx"), editCases(t, func(c map[string]any) {
 			c["ts"] = 1
 		})}, "stream inputs without a stream window"},

@@ -1,12 +1,13 @@
 """verify.py on a hand-written bundle of twelve items, and on faults it rejects as the service's bundle.Load
 does: a checksum, the manifest's fields, train_cutoff_ts, items.ids, the .npy files, history_raw, the golden
-cases, an optional file the manifest does not list, and a stream window's golden inputs."""
+cases, an optional file the manifest does not list, and a stream window's golden inputs and first_ts.npy."""
 
 import json
 
 import numpy as np
 import pytest
 
+import fresh
 import testdata
 import verify
 from build import (RANKER_FEATURES, RECENCY_FEATURES, fold_in, fold_in_encoder, fold_in_matrix, mean_vector, sha256,
@@ -289,9 +290,16 @@ def test_golden_line_limit(tmp_path, capsys, pad, ok):
         assert rejection(tmp_path) == "golden 0: 1048576 bytes, the service reads lines of at most 1048575"
 
 
-def write_stream_bundle(d, edit=lambda c: None, **fields):
+def stream_first_ts():
+    """first_ts.npy of write_stream_bundle's bundle: each item's first event before the cases' time."""
+    first = fresh.State(testdata.STREAM_EVENTS, {f"item{k}": k for k in range(1, 13)}).first_ts
+    return np.where(first < testdata.STREAM_TS, first, fresh.NONE)
+
+
+def write_stream_bundle(d, edit=lambda c: None, first=None, **fields):
     """testdata.py's bundle with a stream window of 7 days and the linear ranker over the eight features, its
-    golden cases (stream_golden.jsonl) changed by edit, the manifest by fields."""
+    golden cases (stream_golden.jsonl) changed by edit, with first as first_ts.npy, the manifest changed by
+    fields."""
     vecs = testdata.mean_vectors()
     cases = [json.loads(line) for line in testdata.ranker_golden(stream=True).decode().splitlines()]
     for c in cases:
@@ -299,15 +307,39 @@ def write_stream_bundle(d, edit=lambda c: None, **fields):
     write_bundle(d, golden=cases, ids=[f"item{k}" for k in range(1, 13)], vectors=vecs)
     np.save(d / "popular.npy", np.array([3, 1], dtype=np.int64))
     (d / "ranker.onnx").write_bytes(testdata.linear_ranker(testdata.STREAM_W, testdata.LINEAR_B).SerializeToString())
+    files = ("golden.jsonl", "items.ids", "items.npy", "popular.npy", "ranker.onnx")
+    if first is not None:
+        np.save(d / "first_ts.npy", first)
+        files += ("first_ts.npy",)
     m = {"stream": {"popular_window_ms": testdata.STREAM_DAYS * 86_400_000},
          "ranker_features": RANKER_FEATURES + RECENCY_FEATURES, "max_seq_len": 50} | fields
-    write_manifest(d, files=("golden.jsonl", "items.ids", "items.npy", "popular.npy", "ranker.onnx"), **m)
+    write_manifest(d, files=files, **m)
 
 
-def test_accepts_stream_ranker(tmp_path, capsys):
-    write_stream_bundle(tmp_path)
+@pytest.mark.parametrize("first", [None, stream_first_ts()])
+def test_accepts_stream_ranker(tmp_path, capsys, first):
+    write_stream_bundle(tmp_path, first=first)
     verify.main(str(tmp_path))
     assert capsys.readouterr().out == "ok: 2 golden cases, 12 items, user encoder mean, ranker yes\n"
+
+
+def test_rejects_first_ts_without_item_age(tmp_path):
+    write_bundle(tmp_path)
+    np.save(tmp_path / "first_ts.npy", np.full(13, fresh.NONE))
+    write_manifest(tmp_path, files=("golden.jsonl", "items.ids", "items.npy", "first_ts.npy"))
+    assert rejection(tmp_path) == "first_ts.npy listed for a ranker without item_age"
+
+
+@pytest.mark.parametrize("first,fields,message", [
+    (stream_first_ts()[1:], {}, "first_ts.npy: shape (12,), want (13,)"),
+    (stream_first_ts(), {"train_cutoff_ts": testdata.STREAM_TS - 2},
+     "first_ts.npy: item 8's first event, 863999999, is after train_cutoff_ts 863999998"),
+    (np.where(np.arange(13) == 2, 3 * testdata.DAY - 1, stream_first_ts()), {},
+     "golden 0: item 2's first event is 259199999 in first_ts.npy, 259200000 in the trainer's state"),
+])
+def test_rejects_first_ts(tmp_path, first, fields, message):
+    write_stream_bundle(tmp_path, first=first, **fields)
+    assert rejection(tmp_path) == message
 
 
 def hours(c):

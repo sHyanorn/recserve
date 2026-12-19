@@ -87,7 +87,7 @@ var RecencyFeatures = []string{"window_count", "item_age"}
 
 // optionalFiles are the files a bundle may have; each is read only if the
 // manifest lists it.
-var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy"}
+var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy"}
 
 // RankerRows is the number of rows every ranker call passes: at most this
 // many candidates are ranked, and the rest of the rows are zero.
@@ -104,6 +104,10 @@ type Bundle struct {
 	Popular  []int32       // best first
 	Encoder  *onnx.Encoder // user_encoder.onnx; nil when the user vector is the mean
 	Ranker   *onnx.Ranker  // ranker.onnx; nil without one
+	// FirstTS holds each item's first event time in the data the bundle was
+	// built on, up to train_cutoff_ts, math.MaxInt64 for none
+	// (first_ts.npy); nil without the file (D081, amended).
+	FirstTS []int64
 
 	index map[string]int32
 }
@@ -318,6 +322,15 @@ func (b *Bundle) load(opt Options) error {
 		}
 	}
 
+	if data, ok := files["first_ts.npy"]; ok {
+		if !m.Recency() {
+			return errors.New("first_ts.npy listed for a ranker without item_age")
+		}
+		if b.FirstTS, err = firstTimes(data, m.ItemCount, m.TrainCutoffTS); err != nil {
+			return fmt.Errorf("first_ts.npy: %w", err)
+		}
+	}
+
 	if _, listed := files["user_encoder.onnx"]; listed && m.UserEncoder == "mean" {
 		return errors.New("user_encoder.onnx listed for user_encoder mean")
 	}
@@ -422,6 +435,24 @@ func (b *Bundle) loadRanker(model []byte) error {
 		}
 	}
 	return nil
+}
+
+// firstTimes parses first_ts.npy: an int64 per internal ID, each a time at
+// or before cutoff or math.MaxInt64 for none.
+func firstTimes(data []byte, itemCount int, cutoff int64) ([]int64, error) {
+	a, err := npy.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if a.I64 == nil || !slices.Equal(a.Shape, []int{itemCount + 1}) {
+		return nil, fmt.Errorf("shape %v, want int64 [%d]", a.Shape, itemCount+1)
+	}
+	for i, t := range a.I64 {
+		if t > cutoff && t != math.MaxInt64 {
+			return nil, fmt.Errorf("item %d's first event, %d, is after train_cutoff_ts %d", i, t, cutoff)
+		}
+	}
+	return a.I64, nil
 }
 
 // idArray parses an int64 array of internal IDs in [0, itemCount]; shape, if
@@ -603,7 +634,8 @@ func (b *Bundle) checkFeatures(c goldenCase) error {
 
 // streamInputs returns the sources' scores, and with RecencyFeatures what
 // they read, of a golden case of a bundle with a stream window, from the
-// stream inputs the case carries.
+// stream inputs the case carries; their first event times must be
+// first_ts.npy's, if the bundle has it.
 func (b *Bundle) streamInputs(c goldenCase) (cooc, popular map[int32]float64, rec *Recency, err error) {
 	seeds := min(CoocSeeds, len(c.History))
 	if c.TS == nil || len(c.CoocRows) != seeds || c.Popular == nil {
@@ -624,6 +656,14 @@ func (b *Bundle) streamInputs(c goldenCase) (cooc, popular map[int32]float64, re
 	counts, firsts := make(map[int32]int, len(c.Candidates)), make(map[int32]*int64, len(c.Candidates))
 	for i, id := range c.Candidates {
 		counts[id], firsts[id] = c.WindowCounts[i], c.FirstTS[i]
+		// The cases read the trainer's state of the bundle's data after its last event.
+		want := int64(math.MaxInt64)
+		if t := c.FirstTS[i]; t != nil {
+			want = *t
+		}
+		if b.FirstTS != nil && b.FirstTS[id] != want {
+			return nil, nil, nil, fmt.Errorf("item %d's first event is %d in first_ts.npy, %d in the trainer's state", id, b.FirstTS[id], want)
+		}
 	}
 	rec = &Recency{TS: *c.TS, Count: func(id int32) int { return counts[id] }, First: func(id int32) (int64, bool) {
 		if t := firsts[id]; t != nil {

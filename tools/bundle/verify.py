@@ -12,7 +12,8 @@ ranker_features, or with a stream window those followed by the recency
 features (D060), and pass its load check (build.check_ranker), and then
 every golden case must give the features of its candidates, which are
 recomputed from the case's history and user vector (build.features), and
-with a stream window from the stream inputs the case carries.
+with a stream window from the stream inputs the case carries, whose first
+event times must be first_ts.npy's if the bundle has it.
 """
 
 import json
@@ -29,7 +30,7 @@ from fresh import NONE
 TOL = 1e-4
 # Read only when the manifest lists them; one on disk that it does not list
 # rejects the bundle, as in the service.
-OPTIONAL = ("user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy")
+OPTIONAL = ("user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy")
 REQUIRED = ("items.ids", "items.npy", "golden.jsonl")
 COOC_WIDTH = 50
 # The JSON types of the manifest fields the service reads (train_cutoff_ts is
@@ -98,12 +99,13 @@ def read_manifest(d):
     return m
 
 
-def stream_sources(n, c, cands, recency):
+def stream_sources(n, c, cands, recency, first_file=None):
     """The sources of golden case n of a bundle with a stream window, from the
     stream inputs it carries (D060): the co-occurrence row of each seed, the
     latest history item first, the popular list and each candidate's window
     count and first event time (None for none), which the recency features
-    read if the ranker takes them."""
+    read if the ranker takes them, and which must be those of first_file,
+    first_ts.npy, if given."""
     h, ts, rows, popular = c["history"], c.get("ts"), c.get("cooc_rows"), c.get("popular")
     if not (type(ts) is int and type(rows) is list and len(rows) == min(COOC_SEEDS, len(h)) and all(ints(r) for r in rows)
             and ints(popular)):
@@ -119,6 +121,9 @@ def stream_sources(n, c, cands, recency):
     counts, first_ts = np.zeros(size, dtype=np.int64), np.full(size, NONE, dtype=np.int64)
     counts[cands] = wc
     first_ts[cands] = [NONE if t is None else t for t in first]
+    if first_file is not None and (differ := cands[first_file[cands] != first_ts[cands]]).size:
+        i = differ[0]
+        sys.exit(f"golden {n}: item {i}'s first event is {first_file[i]} in first_ts.npy, {first_ts[i]} in the trainer's state")
     return Sources(lambda i: by_seed[i], popular, (ts, counts, first_ts))
 
 
@@ -193,6 +198,15 @@ def main(d):
                 sys.exit(f"ranker.onnx: {msg}")
     elif names:
         sys.exit("ranker_features without ranker.onnx")
+    first_file = None
+    if "first_ts.npy" in m["sha256"]:
+        if not (ranker and len(names) > len(RANKER_FEATURES)):
+            sys.exit("first_ts.npy listed for a ranker without item_age")
+        first_file = load_npy(d, "first_ts.npy", "<i8")
+        if first_file.shape != (m["item_count"] + 1,):
+            sys.exit(f"first_ts.npy: shape {first_file.shape}, want ({m['item_count'] + 1},)")
+        if (late := np.flatnonzero((first_file > cutoff) & (first_file != NONE))).size:
+            sys.exit(f"first_ts.npy: item {late[0]}'s first event, {first_file[late[0]]}, is after train_cutoff_ts {cutoff}")
     # Split as the service's line scanner splits it: at "\n", dropping one
     # "\r" before it; after a final "\n" there is no line.
     with open(f"{d}/golden.jsonl", "rb") as f:
@@ -244,7 +258,7 @@ def main(d):
         if min(cands) < 1 or max(cands) > m["item_count"]:
             sys.exit(f"golden {n}: candidate IDs out of range")
         cands = np.array(cands, dtype=np.int64)
-        src = stream_sources(n, c, cands, len(names) > len(RANKER_FEATURES)) if stream else tables(cooc_ids, popular)
+        src = stream_sources(n, c, cands, len(names) > len(RANKER_FEATURES), first_file) if stream else tables(cooc_ids, popular)
         if not stream and set(c) & STREAM_FIELDS:
             sys.exit(f"golden {n}: stream inputs without a stream window")
         got = features(vecs, *source_scores(src, h), h, np.array(emb, dtype=np.float32), cands, src.recency)

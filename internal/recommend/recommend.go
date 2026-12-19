@@ -726,8 +726,19 @@ func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, result
 	var rec *bundle.Recency
 	if p.Bundle.Recency() {
 		w := p.window()
+		// An item's first event is the earlier of its first in the bundle's
+		// data and in the state (D081, amended).
 		rec = &bundle.Recency{TS: ts, Count: func(id int32) int { return p.Fresh.Count(id, ts-w, ts) },
-			First: func(id int32) (int64, bool) { return p.Fresh.First(id, ts) }}
+			First: func(id int32) (int64, bool) {
+				first := int64(math.MaxInt64)
+				if p.Bundle.FirstTS != nil {
+					first = p.Bundle.FirstTS[id]
+				}
+				if t, ok := p.Fresh.First(id, ts); ok {
+					first = min(first, t)
+				}
+				return first, first < ts
+			}}
 	}
 	features := p.Bundle.Features(ids, hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), rec)
 	scores, err := rk.Rank(ctx, features)

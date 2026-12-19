@@ -1,7 +1,8 @@
 """build.py end to end on small splits: a bundle with the fold-in encoder and a trained ranker, then one
 rebuilt at a time in the test period with that ranker, both accepted by verify.py; the rebuild uses the
 events before its time and no other. Rankers trained on the stream state, over six features and eight,
-and a rebuild with one: their golden inputs are the stream state's."""
+and a rebuild with one: their golden inputs are the stream state's, and with eight the bundle carries each
+item's first event time up to its cutoff."""
 
 import gzip
 import json
@@ -145,11 +146,16 @@ def test_stream_rankers_and_a_rebuild_with_one(tmp_path, capsys):
         assert c["window_counts"] == [state.count(i, ts - 86_400_000, ts) for i in c["candidates"]]
         assert c["first_ts"] == [state.first(i, ts) for i in c["candidates"]]
     assert all("window_counts" in json.loads(line) for line in (s6 / "golden.jsonl").read_text().splitlines())
+    first = np.load(s8 / "first_ts.npy")
+    assert first.dtype == np.int64
+    assert first.tolist() == [fresh.NONE] + [state.first(i, ts) or fresh.NONE for i in range(1, len(ids) + 1)]
+    assert not (s6 / "first_ts.npy").exists() and not (b1 / "first_ts.npy").exists()
 
     build.main(str(tmp_path), str(tmp_path / "r"), "onnx", False, "T", cutoff_at=CUTOFF, ranker_from=str(s8))
     r, mr = built(tmp_path / "r")
     assert mr["stream"] == m8["stream"] and mr["ranker_features"] == m8["ranker_features"]
     assert (r / "ranker.onnx").read_bytes() == (s8 / "ranker.onnx").read_bytes()
+    assert "first_ts.npy" in mr["sha256"]
     assert {json.loads(line)["ts"] for line in (r / "golden.jsonl").read_text().splitlines()} == {mr["train_cutoff_ts"] + 1}
     assert capsys.readouterr().out.count("ok:") == 4
 

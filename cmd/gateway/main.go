@@ -223,6 +223,9 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		log.Info("stream events read from the topic", "events", n, "since", since)
 	}
 	prepare := preparer(opt, store, index, budgets, c, feed)
+	if tail != nil {
+		prepare = warnItemAges(prepare, log, tail.Complete, preloadEnd)
+	}
 	p, err := prepare(dir)
 	if err != nil {
 		return err
@@ -448,6 +451,33 @@ func preparer(opt bundle.Options, store history.Store, index func(*bundle.Bundle
 		}
 		p := recommend.New(b, store, s)
 		p.Budgets, p.Cache, p.Fresh, p.Release = budgets, c, state, release
+		return p, nil
+	}
+}
+
+// warnItemAges wraps prepare for a gateway that reads the events topic.
+// Its stream state holds every event of the topic from complete() on, and
+// those of the preload files, which end at preloadEnd, 0 without any. An
+// item_age counts from the earlier of an item's first event in the
+// bundle's data, which first_ts.npy gives up to train_cutoff_ts, and in the
+// state (D081, amended): for an item first seen after both, and before
+// complete(), it counts from a later event. So a bundle whose ranker takes
+// item_age is prepared with a warning when its data and the preload files
+// end before complete().
+func warnItemAges(prepare func(string) (*recommend.Pipeline, error), log *slog.Logger, complete func() time.Time, preloadEnd int64) func(string) (*recommend.Pipeline, error) {
+	return func(dir string) (*recommend.Pipeline, error) {
+		p, err := prepare(dir)
+		if err != nil || !p.Bundle.Recency() {
+			return p, err
+		}
+		end := preloadEnd
+		if p.Bundle.FirstTS != nil {
+			end = max(end, p.Bundle.TrainCutoffTS)
+		}
+		if from := complete(); end+1 < from.UnixMilli() {
+			log.Warn("the bundle's data and the preload files end before complete_from: an item first seen between them gets an item_age from a later event",
+				"model_version", p.Bundle.ModelVersion, "data_end", time.UnixMilli(end), "complete_from", from)
+		}
 		return p, nil
 	}
 }

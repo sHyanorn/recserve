@@ -211,6 +211,36 @@ func TestFreshFeaturesMatchBuild(t *testing.T) {
 	}
 }
 
+// A gateway restarted with a retention reads back part of the events, here
+// those from day 3, so its state lacks the first events of items 1 and 3,
+// at days 1 and 2. With each item's first event time in the data its bundle
+// was built on (first_ts.npy), the events before the cases or before day 5,
+// whose first events of items 4 and 8 are then only in the state, the
+// recency features are still build.py's (D081, amended).
+func TestFreshItemAgeAfterRestart(t *testing.T) {
+	const day = 86_400_000
+	feed := fresh.NewFeed(8 * 24 * time.Hour)
+	for _, r := range onnxtest.StreamEvents {
+		if r.TS >= 3*day {
+			feed.Add(history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})
+		}
+	}
+	for name, end := range map[string]int64{"bundle data before the cases": onnxtest.StreamTS, "bundle data before day 5": 5 * day} {
+		t.Run(name, func(t *testing.T) {
+			b := streamBundle(t)
+			b.FirstTS = onnxtest.StreamFirstTS()
+			for i, ts := range b.FirstTS {
+				if ts >= end {
+					b.FirstTS[i] = math.MaxInt64
+				}
+			}
+			s, release := feed.State("s", b.ItemCount, b.Lookup)
+			defer release()
+			checkFeaturesMatchBuild(t, b, s, bundle.RecencyFeatures...)
+		})
+	}
+}
+
 // streamBundle returns a bundle over mean.onnx's items whose ranker takes
 // the recency features, with stream_golden.jsonl's window.
 func streamBundle(t *testing.T) *bundle.Bundle {
@@ -224,9 +254,10 @@ func streamBundle(t *testing.T) *bundle.Bundle {
 	return bundle.New(m, ids, matrix(t, onnxtest.MeanDim, onnxtest.MeanVectors()), nil, nil)
 }
 
-// checkFeaturesMatchBuild requires the features of stream_golden.jsonl's
-// cases, served by b from s, to be build.py's.
-func checkFeaturesMatchBuild(t *testing.T, b *bundle.Bundle, s *fresh.State) {
+// checkFeaturesMatchBuild requires the named features, or all of them if
+// none is named, of stream_golden.jsonl's cases, served by b from s, to be
+// build.py's.
+func checkFeaturesMatchBuild(t *testing.T, b *bundle.Bundle, s *fresh.State, names ...string) {
 	t.Helper()
 	cols := len(b.RankerFeatures)
 	sc := bufio.NewScanner(bytes.NewReader(onnxtest.Model(t, "stream_golden.jsonl")))
@@ -259,6 +290,9 @@ func checkFeaturesMatchBuild(t *testing.T, b *bundle.Bundle, s *fresh.State) {
 		}
 		for i, row := range c.Features {
 			for j, want := range row {
+				if len(names) > 0 && !slices.Contains(names, b.RankerFeatures[j]) {
+					continue
+				}
 				if g := got[i*cols+j]; !(math.Abs(float64(g)-want) <= bundle.FeatureTolerance) {
 					t.Errorf("case %d: %s of candidate %d is %g, build.py's %g", n, b.RankerFeatures[j], c.Candidates[i], g, want)
 				}

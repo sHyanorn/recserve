@@ -25,7 +25,10 @@ place: a bundle rebuilt at T. With --stream DAYS and --ranker the bundle
 names a stream window of DAYS days (D060): the ranker is trained on
 candidates and features from the stream state (fresh.State) at each
 request's time, and with --recency also on window_count and item_age; each
-golden case carries the stream inputs of its features.
+golden case carries the stream inputs of its features. A bundle whose
+ranker takes item_age also carries first_ts.npy, each item's first event
+time up to the cutoff, which the service's item_age reads with the stream
+state's.
 """
 
 import argparse
@@ -563,6 +566,9 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     np.save(f"{d}/cooc_ids.npy", cooc_ids)
     np.save(f"{d}/cooc_counts.npy", cooc_counts)
     np.save(f"{d}/popular.npy", popular)
+    if rank and stream and len(names) > len(RANKER_FEATURES):
+        # item_age's first events from the data the bundle used, which a gateway's state may no longer hold (D081).
+        np.save(f"{d}/first_ts.npy", golden_state.first_ts)
     if enc:
         with open(f"{d}/user_encoder.onnx", "wb") as f:
             f.write(enc)

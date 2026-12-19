@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -126,4 +127,29 @@ var StreamEvents = []dataset.Row{
 	{User: "b", Item: "item3", TS: 3 * day}, {User: "e", Item: "item1", TS: 4 * day}, {User: "e", Item: "item7", TS: 4*day + 1},
 	{User: "b", Item: "item1", TS: 5 * day}, {User: "c", Item: "item4", TS: 6 * day}, {User: "c", Item: "item3", TS: 9*day + 7},
 	{User: "f", Item: "item8", TS: 10*day - 1}, {User: "d", Item: "item6", TS: 10 * day},
+}
+
+// StreamTS is the time of stream_golden.jsonl's cases, testdata.py's
+// STREAM_TS.
+const StreamTS = 10 * day
+
+// StreamFirstTS returns each internal ID's first event time in
+// StreamEvents before StreamTS, math.MaxInt64 for none: first_ts.npy of a
+// bundle whose golden cases are stream_golden.jsonl's, built on the events
+// before them.
+func StreamFirstTS() []int64 {
+	first := make([]int64, MeanItems+1)
+	for i := range first {
+		first[i] = math.MaxInt64
+	}
+	for _, r := range StreamEvents {
+		id, err := strconv.Atoi(strings.TrimPrefix(r.Item, "item"))
+		if err != nil {
+			panic(err)
+		}
+		if r.TS < StreamTS {
+			first[id] = min(first[id], r.TS)
+		}
+	}
+	return first
 }

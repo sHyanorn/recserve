@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -108,6 +109,48 @@ func TestPreparerStreamState(t *testing.T) {
 	short := fresh.NewFeed(time.Millisecond)
 	if _, err := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, short)(bundletest.Write(t, withWindow)); err == nil || !strings.Contains(err.Error(), "longer than -history-retention") {
 		t.Fatalf("a bundle with a window longer than the feed's retention: %v", err)
+	}
+}
+
+// A gateway that reads the events topic warns when it prepares a bundle
+// whose ranker takes item_age and whose data and preload files end before
+// the time from which its state holds every event: the bundle's data ends
+// at train_cutoff_ts if first_ts.npy gives its first event times, and
+// before any event without the file (D081, amended).
+func TestWarnItemAges(t *testing.T) {
+	complete := time.UnixMilli(1_700_000_000_000)
+	before := func(ms int64) int64 { return complete.UnixMilli() - ms }
+	recency := slices.Concat(bundle.RankerFeatures, bundle.RecencyFeatures)
+	for _, c := range []struct {
+		name       string
+		features   []string
+		cutoff     int64
+		firstTS    bool
+		preloadEnd int64
+		warn       bool
+	}{
+		{"data to the last ms before", recency, before(1), true, 0, false},
+		{"data to 2 ms before", recency, before(2), true, 0, true},
+		{"no first_ts.npy", recency, before(1), false, 0, true},
+		{"no first_ts.npy, preload to the last ms before", recency, before(1), false, before(1), false},
+		{"data and preload to 2 ms before", recency, before(2), true, before(2), true},
+		{"no item_age", bundle.RankerFeatures, before(2), false, 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := &bundle.Bundle{Manifest: bundle.Manifest{ModelVersion: "v", TrainCutoffTS: c.cutoff, RankerFeatures: c.features}}
+			if c.firstTS {
+				b.FirstTS = []int64{math.MaxInt64}
+			}
+			var logged bytes.Buffer
+			prepare := warnItemAges(func(string) (*recommend.Pipeline, error) { return recommend.New(b, nil, nil), nil },
+				slog.New(slog.NewTextHandler(&logged, nil)), func() time.Time { return complete }, c.preloadEnd)
+			if _, err := prepare(""); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(logged.String(), "item_age from a later event"); got != c.warn {
+				t.Errorf("warned %v, want %v; logged:\n%s", got, c.warn, logged.String())
+			}
+		})
 	}
 }
 
