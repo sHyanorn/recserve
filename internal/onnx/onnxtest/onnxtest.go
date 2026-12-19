@@ -12,6 +12,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/sHyanorn/recserve/internal/dataset"
 )
 
 //go:embed testdata
@@ -113,4 +115,15 @@ func Linear(features []float32) []float32 {
 		out[i] = float32(s)
 	}
 	return out
+}
+
+const day = 86_400_000
+
+// StreamEvents are testdata.py's STREAM_EVENTS, from which
+// stream_golden.jsonl's stream inputs come: user, item, ts.
+var StreamEvents = []dataset.Row{
+	{User: "a", Item: "item1", TS: day}, {User: "a", Item: "item3", TS: 2 * day}, {User: "a", Item: "item2", TS: 3 * day},
+	{User: "b", Item: "item3", TS: 3 * day}, {User: "e", Item: "item1", TS: 4 * day}, {User: "e", Item: "item7", TS: 4*day + 1},
+	{User: "b", Item: "item1", TS: 5 * day}, {User: "c", Item: "item4", TS: 6 * day}, {User: "c", Item: "item3", TS: 9*day + 7},
+	{User: "f", Item: "item8", TS: 10*day - 1}, {User: "d", Item: "item6", TS: 10 * day},
 }

@@ -495,14 +495,6 @@ func TestLoadRejectsItemAgeInHours(t *testing.T) {
 	checkRejected(t, writeBundle(t, withStreamRanker(t)), Options{}, "feature item_age of candidate 2 differs")
 }
 
-// streamEvents are testdata.py's STREAM_EVENTS: user, item, ts.
-var streamEvents = []dataset.Row{
-	{User: "a", Item: "item1", TS: day}, {User: "a", Item: "item3", TS: 2 * day}, {User: "a", Item: "item2", TS: 3 * day},
-	{User: "b", Item: "item3", TS: 3 * day}, {User: "e", Item: "item1", TS: 4 * day}, {User: "e", Item: "item7", TS: 4*day + 1},
-	{User: "b", Item: "item1", TS: 5 * day}, {User: "c", Item: "item4", TS: 6 * day}, {User: "c", Item: "item3", TS: 9*day + 7},
-	{User: "d", Item: "item6", TS: 10 * day},
-}
-
 const day = 86_400_000
 
 // The stream state in Go, given the events the golden cases' stream state
@@ -532,11 +524,11 @@ func TestCheckStreamGolden(t *testing.T) {
 		s.Add(fe...)
 		return s
 	}
-	if err := b.CheckStreamGolden(state(streamEvents)); err != nil {
+	if err := b.CheckStreamGolden(state(onnxtest.StreamEvents)); err != nil {
 		t.Fatal(err)
 	}
-	for i := range streamEvents[:len(streamEvents)-1] { // the last is at the cases' time
-		if err := b.CheckStreamGolden(state(slices.Delete(slices.Clone(streamEvents), i, i+1))); err == nil {
+	for i := range onnxtest.StreamEvents[:len(onnxtest.StreamEvents)-1] { // the last is at the cases' time
+		if err := b.CheckStreamGolden(state(slices.Delete(slices.Clone(onnxtest.StreamEvents), i, i+1))); err == nil {
 			t.Errorf("without event %d: no error", i)
 		}
 	}

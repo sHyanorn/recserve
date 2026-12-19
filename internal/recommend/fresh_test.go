@@ -1,7 +1,10 @@
 package recommend
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -13,6 +16,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/dataset"
 	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
+	"github.com/sHyanorn/recserve/internal/onnx/onnxtest"
 	"github.com/sHyanorn/recserve/internal/vec"
 )
 
@@ -179,6 +183,67 @@ func TestFreshStreamBundle(t *testing.T) {
 	p.Fresh = nil
 	if _, err := p.Recommend(context.Background(), Request{User: "u", K: 5, TS: 10 * day}); err == nil || !strings.Contains(err.Error(), "stream state") {
 		t.Errorf("without the state: %v", err)
+	}
+}
+
+// A request's features from the stream state, window_count and item_age
+// among them, are those build.py gives stream_golden.jsonl's cases from the
+// same events, some at ts − w, ts − 1 and ts (D060).
+func TestFreshFeaturesMatchBuild(t *testing.T) {
+	m := bundle.Manifest{ModelVersion: "s", ItemCount: onnxtest.MeanItems, Dim: onnxtest.MeanDim, MaxSeqLen: 50,
+		Stream: &bundle.Stream{PopularWindowMS: 7 * 86_400_000}, RankerFeatures: slices.Concat(bundle.RankerFeatures, bundle.RecencyFeatures)}
+	ids := []string{""}
+	for i := 1; i <= onnxtest.MeanItems; i++ {
+		ids = append(ids, fmt.Sprint("item", i))
+	}
+	b := bundle.New(m, ids, matrix(t, onnxtest.MeanDim, onnxtest.MeanVectors()), nil, nil)
+	var evs []history.Event
+	for _, r := range onnxtest.StreamEvents {
+		evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})
+	}
+	s, err := streamState(b, storeWith(t, evs...), onnxtest.StreamEvents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cols := len(m.RankerFeatures)
+	sc := bufio.NewScanner(bytes.NewReader(onnxtest.Model(t, "stream_golden.jsonl")))
+	for n := 0; sc.Scan(); n++ {
+		var c struct {
+			History    []int32
+			TS         int64
+			Candidates []int32
+			Features   [][]float64
+		}
+		if err := json.Unmarshal(sc.Bytes(), &c); err != nil {
+			t.Fatal(err)
+		}
+		var hist []history.Event
+		for i, id := range c.History {
+			hist = append(hist, history.Event{ID: uint64(i + 1), User: "u", Item: ids[id], TS: int64(i + 1)})
+		}
+		var got []float32
+		p := newPipeline(t, b, storeWith(t, hist...))
+		p.Fresh = s
+		p.rankWith = rankFunc(func(_ context.Context, x []float32) ([]float32, error) {
+			got = slices.Clone(x)
+			return make([]float32, len(x)/cols), nil
+		})
+		if _, err := p.Recommend(context.Background(), Request{User: "u", K: 10, TS: c.TS}); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != len(c.Candidates)*cols {
+			t.Fatalf("case %d: %d features, want %d for candidates %v", n, len(got), len(c.Candidates)*cols, c.Candidates)
+		}
+		for i, row := range c.Features {
+			for j, want := range row {
+				if g := got[i*cols+j]; !(math.Abs(float64(g)-want) <= bundle.FeatureTolerance) {
+					t.Errorf("case %d: %s of candidate %d is %g, build.py's %g", n, m.RankerFeatures[j], c.Candidates[i], g, want)
+				}
+			}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
 	}
 }
 

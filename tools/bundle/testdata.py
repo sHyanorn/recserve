@@ -51,10 +51,11 @@ LINEAR_B = 0.125
 STREAM_W = LINEAR_W + [0.75, -0.25]
 STREAM_DAYS = 7
 STREAM_TS = 10 * DAY
-# (user, item, ts): the event at STREAM_TS is not before it.
+# (user, item, ts): events at the first and the last time of the window [STREAM_TS - 7 days, STREAM_TS), and one at
+# STREAM_TS, which is not before it.
 STREAM_EVENTS = [("a", "item1", DAY), ("a", "item3", 2 * DAY), ("a", "item2", 3 * DAY), ("b", "item3", 3 * DAY),
                  ("e", "item1", 4 * DAY), ("e", "item7", 4 * DAY + 1), ("b", "item1", 5 * DAY), ("c", "item4", 6 * DAY),
-                 ("c", "item3", 9 * DAY + 7), ("d", "item6", STREAM_TS)]
+                 ("c", "item3", 9 * DAY + 7), ("f", "item8", STREAM_TS - 1), ("d", "item6", STREAM_TS)]
 
 
 def mean_vectors():
