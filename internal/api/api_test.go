@@ -508,10 +508,10 @@ func TestEventsThroughKafka(t *testing.T) {
 		}
 		ids[e.History().ID] = true
 	}
-	if len(ids) != 1 || !ids[history.EventID("u", "a", 500, "view")] {
+	if len(ids) != 1 || !ids[history.EventID("u", "a", 1_700_000_000_500, "view")] {
 		t.Fatalf("event IDs %v", ids)
 	}
-	if got, err := s.History.Before(context.Background(), "u", 1000, 0); err != nil || len(got) != 0 {
+	if got, err := s.History.Before(context.Background(), "u", 1_700_000_001_000, 0); err != nil || len(got) != 0 {
 		t.Fatalf("the gateway wrote the history itself: %v, %v", got, err)
 	}
 
