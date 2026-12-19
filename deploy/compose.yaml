@@ -37,6 +37,9 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       # A missing topic is an error, not a new topic with one partition.
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # Every record is kept: a restarted gateway without -history-retention
+      # reads the events topic back to its preload's last event (D062).
+      KAFKA_LOG_RETENTION_MS: "-1"
       KAFKA_HEAP_OPTS: -Xms1g -Xmx1g
     # Each check starts a JVM: every 2 s an idle broker used about two thirds
     # of a CPU, so checks are 2 s apart only until it is healthy.
