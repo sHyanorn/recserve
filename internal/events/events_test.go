@@ -37,7 +37,7 @@ func TestRecordRoundTrip(t *testing.T) {
 
 // Direct stores before it returns, and an event sent twice is stored once.
 func TestDirect(t *testing.T) {
-	store, ctx := history.NewMemory(), context.Background()
+	store, ctx := history.NewMemory(0), context.Background()
 	e := Event{UserID: "u", ItemID: "a", TS: 5, Kind: "view"}
 	for range 2 {
 		if err := (Direct{store}).Produce(ctx, []Event{e, {UserID: "u", ItemID: "b", TS: 6}}); err != nil {

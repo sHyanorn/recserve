@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -74,8 +75,13 @@ func main() {
 	flag.Float64Var(&limits.Rate, "max-rate", 0, "recommend requests per second this gateway takes, with a burst of one second's worth; beyond it 503. 0 for no limit")
 	flag.IntVar(&limits.InFlight, "max-inflight", 0, "recommend requests this gateway serves at a time; beyond it 503. 0 for no limit")
 	exposureLog := flag.Bool("exposure-log", false, "write a JSON line to stdout for every answered recommend request: user, arm, ranking, version, items")
+	retention := flag.Duration("history-retention", 0, "how long a user's events count, by event time: a request reads its user's latest 500 events in the span before its time, and older events leave the histories and the stream state; set the same on ingest. 0 keeps every event")
 	streamScan := flag.Bool("stream-scan", false, "keep the stream state as before D070: each popular list and co-occurrence row read counts and sorts the events, where by default ranked counts are kept as events arrive")
 	flag.Parse()
+	if *retention < 0 {
+		fmt.Fprintln(os.Stderr, "-history-retention must not be negative")
+		os.Exit(2)
+	}
 	exp, err := experiment.Parse(*expName, *arms)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "-experiment, -arms:", err)
@@ -85,13 +91,13 @@ func main() {
 	// gRPC's DNS resolver would look up only 30 s after the last time (D041).
 	dns.SetMinResolutionInterval(time.Second)
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if err := run(log, *addr, *adminAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, *streamScan, limits); err != nil {
+	if err := run(log, *addr, *adminAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, *streamScan, *retention, limits); err != nil {
 		log.Error("gateway stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, valkeyAddr, kafkaBrokers string, eventsTimeout time.Duration, shards shard.Config, shardAddrs string, hedgeDelay, prepareTimeout time.Duration, budgets recommend.Budgets, cacheSize int, cacheTTL time.Duration, drain, shutdownDelay time.Duration, exp *experiment.Experiment, exposureLog, streamScan bool, limits api.Limits) (err error) {
+func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, valkeyAddr, kafkaBrokers string, eventsTimeout time.Duration, shards shard.Config, shardAddrs string, hedgeDelay, prepareTimeout time.Duration, budgets recommend.Budgets, cacheSize int, cacheTTL time.Duration, drain, shutdownDelay time.Duration, exp *experiment.Experiment, exposureLog, streamScan bool, retention time.Duration, limits api.Limits) (err error) {
 	if dir == "" {
 		return errors.New("-bundle is required")
 	}
@@ -118,7 +124,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	} else {
 		log.Warn("no -test-split: the bundle's train cutoff is not checked")
 	}
-	store, closeStore, err := openStore(valkeyAddr)
+	store, closeStore, err := openStore(valkeyAddr, retention)
 	if err != nil {
 		return err
 	}
@@ -164,9 +170,9 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	var feed *fresh.Feed
 	var tail *events.Tail
 	if first.Stream != nil {
-		feed = fresh.NewFeed()
+		feed = fresh.NewFeed(retention)
 		if streamScan {
-			feed = fresh.NewScanFeed()
+			feed = fresh.NewScanFeed(retention)
 		}
 		if kafkaBrokers != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -280,16 +286,17 @@ func shutdown(log *slog.Logger, srv *api.Server, servers []*http.Server, live *r
 }
 
 // openStore returns the history store on the Valkey server at addr, or an
-// in-process one if addr is empty, and the function that closes it.
-func openStore(addr string) (history.Store, func(), error) {
+// in-process one if addr is empty, keeping events for retention, and the
+// function that closes it.
+func openStore(addr string, retention time.Duration) (history.Store, func(), error) {
 	if addr == "" {
-		return history.NewMemory(), func() {}, nil
+		return history.NewMemory(retention), func() {}, nil
 	}
 	c, err := valkeyclient.New(addr)
 	if err != nil {
 		return nil, nil, err
 	}
-	return history.NewValkey(c), c.Close, nil
+	return history.NewValkey(c, retention), c.Close, nil
 }
 
 // openCache returns the result cache and the function that closes it: on
@@ -381,7 +388,8 @@ func openShards(replicas [][]string, cfg shard.Config, hedgeDelay, timeout time.
 // checksums, golden cases and train cutoff are checked against opt, and
 // index puts the vectors into shards. A bundle that names a stream window
 // is served from feed's state for its items (D062), and rejected without
-// a feed. The pipelines share store and cache c, and have budgets.
+// a feed or with a window longer than the feed's retention. The pipelines
+// share store and cache c, and have budgets.
 func preparer(opt bundle.Options, store history.Store, index func(*bundle.Bundle) (recommend.Shards, error), budgets recommend.Budgets, c recommend.Cache, feed *fresh.Feed) func(dir string) (*recommend.Pipeline, error) {
 	return func(dir string) (*recommend.Pipeline, error) {
 		b, err := bundle.Load(dir, opt)
@@ -396,6 +404,9 @@ func preparer(opt bundle.Options, store history.Store, index func(*bundle.Bundle
 		if b.Stream != nil {
 			if feed == nil {
 				return nil, errors.Join(fmt.Errorf("bundle %s names a stream window, and the gateway keeps no stream state: its first bundle named none", b.ModelVersion), b.Close())
+			}
+			if r := feed.Retention(); r > 0 && b.Stream.PopularWindowMS > r.Milliseconds() {
+				return nil, errors.Join(fmt.Errorf("bundle %s's stream window, %d ms, is longer than -history-retention, %v", b.ModelVersion, b.Stream.PopularWindowMS, r), b.Close())
 			}
 			state, release = feed.State(b.SHA256["items.ids"], b.ItemCount, b.Lookup)
 		}
@@ -500,7 +511,8 @@ func loopback(a net.Addr) bool {
 }
 
 // preloadHistory appends the events of a split file to store and, if
-// there is one, feed.
+// there is one, feed, 100,000 at a time, so that with a retention they
+// drop old events as they go.
 func preloadHistory(store history.Store, feed *fresh.Feed, path string) (int, error) {
 	rows, err := dataset.Read(path)
 	if err != nil {
@@ -510,8 +522,13 @@ func preloadHistory(store history.Store, feed *fresh.Feed, path string) (int, er
 	for i, r := range rows {
 		evs[i] = history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS}
 	}
-	if feed != nil {
-		feed.Add(evs...)
+	for chunk := range slices.Chunk(evs, 100_000) {
+		if feed != nil {
+			feed.Add(chunk...)
+		}
+		if err := store.Append(context.Background(), chunk); err != nil {
+			return 0, err
+		}
 	}
-	return len(evs), store.Append(context.Background(), evs)
+	return len(evs), nil
 }

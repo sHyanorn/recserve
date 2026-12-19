@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -32,15 +33,20 @@ func main() {
 	group := flag.String("group", "ingest", "consumer group")
 	addr := flag.String("addr", ":8082", "listen address of /metrics and /livez")
 	sessionTimeout := flag.Duration("session-timeout", 45*time.Second, "time after which the group gives the partitions of a member that stopped without leaving to the others; the broker allows 6s to 5m by default")
+	retention := flag.Duration("history-retention", 0, "how long a user's events are kept, by event time: each write deletes the user's events older than that before their newest and sets the history to expire that long after; the gateways' value. 0 keeps every event")
 	flag.Parse()
+	if *retention < 0 {
+		fmt.Fprintln(os.Stderr, "-history-retention must not be negative")
+		os.Exit(2)
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if err := run(log, *brokers, *valkeyAddr, *group, *addr, *sessionTimeout); err != nil {
+	if err := run(log, *brokers, *valkeyAddr, *group, *addr, *sessionTimeout, *retention); err != nil {
 		log.Error("ingest stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, brokers, valkeyAddr, group, addr string, sessionTimeout time.Duration) error {
+func run(log *slog.Logger, brokers, valkeyAddr, group, addr string, sessionTimeout, retention time.Duration) error {
 	if brokers == "" || valkeyAddr == "" {
 		return errors.New("-kafka-brokers and -valkey-addr are required")
 	}
@@ -49,7 +55,7 @@ func run(log *slog.Logger, brokers, valkeyAddr, group, addr string, sessionTimeo
 		return err
 	}
 	defer vk.Close()
-	store := history.NewValkey(vk)
+	store := history.NewValkey(vk, retention)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	c, err := ingest.New(ctx, ingest.Config{Brokers: strings.Split(brokers, ","), Group: group, Topic: events.Topic, Store: store, Log: log, SessionTimeout: sessionTimeout})

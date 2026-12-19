@@ -209,7 +209,7 @@ func comparisonBundles(t *testing.T) (base, b *bundle.Bundle, h history.Store, e
 		[]string{"", "a", "b", "c", "d", "z"}, matrix(0, 0, 1, 0, 0, 1, 1, 1, 2, 0, 0, 0), nil, nil)
 	b = bundle.New(bundle.Manifest{ModelVersion: "b", ItemCount: 4, Dim: 2, MaxSeqLen: 5},
 		[]string{"", "d", "c", "x", "b"}, matrix(0, 0, 0, 1, 1, 0, 1, 2, 2, 0), nil, nil)
-	h = history.NewMemory()
+	h = history.NewMemory(0)
 	var evs []history.Event
 	for _, e := range []dataset.Row{{User: "u1", Item: "b", TS: 1}, {User: "u2", Item: "a", TS: 1}, {User: "u3", Item: "x", TS: 1}} {
 		evs = append(evs, history.Event{ID: history.EventID(e.User, e.Item, e.TS, dataset.Kind), User: e.User, Item: e.Item, TS: e.TS})

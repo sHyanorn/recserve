@@ -49,9 +49,13 @@ services:
 
   valkey:
     image: valkey/valkey:9.1@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7
-    # Only keys with a TTL are evicted. The histories have none, so once they
-    # fill the memory, writes fail and reads go on (D033).
-    command: ["valkey-server", "--maxmemory", "1gb", "--maxmemory-policy", "volatile-lru"]
+    # Only keys with a TTL are evicted, those nearest their expiry first: the
+    # result cache's, which expire within 5.5 minutes, then, with
+    # -history-retention set, the histories nearest theirs; 10 samples, where
+    # the default 5 let histories go while cache entries remained. Without a
+    # retention the histories have none, so once they fill the memory,
+    # writes fail and reads go on (D033, D081).
+    command: ["valkey-server", "--maxmemory", "1gb", "--maxmemory-policy", "volatile-ttl", "--maxmemory-samples", "10"]
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:

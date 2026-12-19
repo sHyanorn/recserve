@@ -103,6 +103,8 @@ type live struct {
 	ranked, counted, moved, rebuilt atomic.Uint64
 
 	noTail    bool // test only: the broken variant that keeps the pairs at ts or later in a row
+	noHead    bool // test only: the broken variant that keeps the pairs before ts less the retention in a row
+	keepGone  bool // test only: the broken variant that leaves the events a state forgets in the window
 	skipLate  bool // test only: the broken variant that leaves an event added inside the window out of it
 	shortWalk bool // test only: the broken variant that walks only a row's first n IDs before leaving out later pairs
 }
@@ -112,6 +114,17 @@ type live struct {
 func (l *live) add(e Event) {
 	if l.from <= e.TS && e.TS < l.to && !l.skipLate {
 		l.window.add(e.Item, 1)
+	}
+}
+
+// forget takes events, which the state drops, out of the window's ranking.
+func (l *live) forget(events []stamped) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, e := range events {
+		if l.from <= e.ts && e.ts < l.to && !l.keepGone {
+			l.window.add(e.item, -1)
+		}
 	}
 }
 
@@ -153,22 +166,32 @@ func (l *live) popular(events []stamped, lo, hi int, ts, w int64, n int) []int32
 }
 
 // row returns the at most n items paired with item most often among
-// pairs[:h], the pairs before ts, ties to the lower ID: item's ranking
-// less the pairs at ts or later. It is false when those outnumber the
-// pairs before ts, and the caller counts as New's state does.
-func (l *live) row(item int32, pairs []stamped, h, n int) ([]int32, bool) {
-	later := pairs[h:]
-	if len(later) > h {
+// pairs[lo:hi], the pairs a read at ts takes, ties to the lower ID: item's
+// ranking less the pairs at ts or later and those before ts less the
+// retention. It is false when those outnumber the pairs the read takes,
+// and the caller counts as New's state does.
+func (l *live) row(item int32, pairs []stamped, lo, hi, n int) ([]int32, bool) {
+	later, earlier := pairs[hi:], pairs[:lo]
+	if l.noTail {
+		later = nil
+	}
+	if l.noHead {
+		earlier = nil
+	}
+	if len(later)+len(earlier) > hi-lo {
 		l.counted.Add(1)
 		return nil, false
 	}
 	l.ranked.Add(1)
 	r := &l.rows[item]
-	if len(later) == 0 || l.noTail {
+	if len(later)+len(earlier) == 0 {
 		return r.top(n, nil), true
 	}
-	sub := make(map[int32]int32, len(later))
+	sub := make(map[int32]int32, len(later)+len(earlier))
 	for _, p := range later {
+		sub[p.item]++
+	}
+	for _, p := range earlier {
 		sub[p.item]++
 	}
 	// The IDs without later pairs keep their counts and their order, so

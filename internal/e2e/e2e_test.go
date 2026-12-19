@@ -225,7 +225,7 @@ func id(prefix string) string { return fmt.Sprintf("%s-%016x", prefix, rand.Uint
 func valkeyStore(t *testing.T) *history.Valkey {
 	t.Helper()
 	addr := infratest.ValkeyAddr(t)
-	return history.NewValkey(infratest.ValkeyClient(t, addr))
+	return history.NewValkey(infratest.ValkeyClient(t, addr), 0)
 }
 
 // An event sent to /v1/events goes through Kafka and ingest into Valkey,
@@ -267,7 +267,7 @@ func TestIngestKilledAndRestarted(t *testing.T) {
 	r := rand.New(rand.NewPCG(seed, 9))
 	gw := gateway(t)
 	group, prefix := id("e2e"), id("k")
-	want := history.NewMemory()
+	want := history.NewMemory(0)
 	var sent []events.Event
 	ctx := context.Background()
 
@@ -420,7 +420,7 @@ func TestValkeyKilledAndReplayed(t *testing.T) {
 	consumer := ingest(t, group)
 	store := valkeyStore(t)
 	ctx := context.Background()
-	want := history.NewMemory()
+	want := history.NewMemory(0)
 	histories := func(s history.Store) ([][]string, error) {
 		out := make([][]string, users)
 		for u := range out {

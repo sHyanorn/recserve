@@ -69,6 +69,8 @@ bin/gateway -bundle data/bundle/<version> -test-split data/Video_Games.test.csv.
 bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 ```
 
+In production set `-history-retention` on the gateways and on ingest, to one value, such as `8760h` for a year: a request reads its user's latest 500 events within that span before its time, and older events are deleted. Without it every event is kept and memory grows with each one, by about 280 bytes in a gateway that keeps the stream state and 87 bytes in Valkey. With it, size Valkey's `maxmemory` for one span of events at 87 bytes each, besides the result cache ([docs/RUNNING.md](docs/RUNNING.md#kafka-and-valkey), D081).
+
 [docs/RUNNING.md](docs/RUNNING.md) covers the ONNX encoder and the ranker, bundle swaps, A/B arms, tracing, replicas, Kafka and Valkey, compose and kind. `make e2e` runs the tests on the built binaries under faults, and the `make bench-*` targets rerun the measurements, except `bench-quality`, `bench-bundles` and `bench-read`, which compute quality on a test split: once a category's registered reads are logged, another is refused.
 
 ## Limits
@@ -78,9 +80,10 @@ bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 - M8's quality figures come from the pipeline in process. Its serving figures, three runs per rate on one boot, are not compared with M6's or M7's; at 100 recommend requests/s the replicas' CPU per call was higher with the state in every run, on both shards, a measurement anomaly of unknown cause.
 - R1's catalogs are synthetic, with Video_Games' interaction volume, and its histories live in the gateway's process. Its machines are rented pods that share their hosts with other tenants; each figure is its machine's, and only ratios measured within one machine are concluded on.
 - G14 B's ranked stream state ran in compose on one boot of one 4-vCPU cloud VM (R3). Live's headline there, 50 recommend requests/s, rests on one run flagged noisy at 100, and live against scan was not judged at any of the four rates.
-- A gateway whose first bundle names a stream window keeps every event in its process. Its state misses the events produced before it started that its preload files do not hold, and, without Kafka, the events other gateways receive (D062).
+- A gateway whose first bundle names a stream window keeps every event in its process, or with `-history-retention` R those of the last 2R. Its state misses the events produced before it started that its preload files do not hold, and, without Kafka, the events other gateways receive (D062).
 - M8's confirmatory result is one test read of one category. Video_Games' test split had been used in M7 and for 18 exploratory configurations, so its figures are exploratory (D061).
-- User histories keep every event, with no cap and no expiry. When they fill Valkey's memory, `/v1/events` answers 503 without Kafka; with Kafka it answers 202 and the ingest consumer retries the events until Valkey has room (D023, D033, D035).
+- Without `-history-retention` user histories keep every event, with no expiry. When they fill Valkey's memory, `/v1/events` answers 503 without Kafka; with Kafka it answers 202 and the ingest consumer retries the events until Valkey has room (D033, D035). With it, a full Valkey evicts the result cache's entries first and then the histories nearest their expiry, those written least recently; it picks among samples of keys, 10 in compose, where the default 5 let a few histories go while cache entries remained, so set 10 on your own Valkey too (D033, D081).
+- A request reads its user's latest 500 events, so the seen filter misses an item a user saw only before those (D023, D081).
 - Valkey persists with snapshots only. After an unclean stop, the events applied since the last snapshot are missing from the histories until ingest is reset to replay them from Kafka, which keeps them 7 days by default ([docs/RUNNING.md](docs/RUNNING.md#replaying-the-histories-after-valkey-loses-writes), D080).
 - The circuit breaker on Valkey never opens below 100 calls a second; there, while Valkey keeps its connections open without answering, every request waits out its 5 ms history budget (D037).
 - With Kafka, a request may not see an event sent just before it.

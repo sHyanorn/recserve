@@ -51,7 +51,7 @@ func checkSlowSetup(t *testing.T, client func(addr string) (*valkeyclient.Client
 	}
 	var changes []string
 	br := breaker.New(breaker.Gateway, func(from, to string) { changes = append(changes, from+">"+to) })
-	store := breaker.Store{Store: history.NewValkey(clients[0]), Breaker: br}
+	store := breaker.Store{Store: history.NewValkey(clients[0], 0), Breaker: br}
 	results := breaker.Cache[string]{Cache: vc, Breaker: br}
 	user := fmt.Sprintf("slow-setup-%016x", rand.Uint64())
 	key := cache.Key{0: byte(rand.Uint32()), 1: byte(rand.Uint32()), 2: byte(rand.Uint32()), 3: byte(rand.Uint32())}

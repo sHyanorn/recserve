@@ -77,7 +77,7 @@ func TestRealDataValkey(t *testing.T) {
 	if err := rd.store.Append(ctx, evs); err != nil {
 		t.Fatal(err)
 	}
-	vstore := history.NewValkey(infratest.ValkeyClient(t, addr))
+	vstore := history.NewValkey(infratest.ValkeyClient(t, addr), 0)
 	loaded := time.Now()
 	if err := vstore.Append(ctx, evs); err != nil {
 		t.Fatal(err)

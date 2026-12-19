@@ -3,12 +3,15 @@
 // and co-occurrence pairs made as events arrive (docs/DECISIONS.md D059).
 // Every read takes the request time ts and uses only events before it, as
 // history.Store.Before does, so a state given every event of a data set
-// answers a request as a state given only the events before it would.
+// answers a request as a state given only the events before it would. A
+// state with a retention R reads only events from ts - R, as a history
+// store with that retention does.
 package fresh
 
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -47,6 +50,10 @@ type State struct {
 	popular atomic.Pointer[popularList]
 	// live is nil in a state made by New, whose reads count and sort.
 	live *live
+	// retention is the span of a read in ms, 0 for no bound: a co-occurrence
+	// row or a first event at ts takes pairs and events from ts - retention.
+	// A feed sets it, and drops what no read at its newest time can see.
+	retention int64
 }
 
 type popularList struct {
@@ -171,6 +178,46 @@ func before[T any](list []T, t int64, ts func(T) int64) int {
 	return i
 }
 
+// forget drops the events and pairs before oldest, from the rankings too.
+func (s *State) forget(oldest int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := func(t int64) int64 { return t }
+	for i, t := range s.times {
+		if k := before(t, oldest, id); k > 0 {
+			s.times[i] = slices.Clone(t[k:])
+		}
+	}
+	for i, p := range s.pairs {
+		k := before(p, oldest, stampedTS)
+		if k == 0 {
+			continue
+		}
+		if s.live != nil {
+			for _, x := range p[:k] {
+				s.live.rows[i].add(x.item, -1)
+			}
+		}
+		s.pairs[i] = slices.Clone(p[k:])
+	}
+	if k := before(s.events, oldest, stampedTS); k > 0 {
+		if s.live != nil {
+			s.live.forget(s.events[:k])
+		}
+		s.events = slices.Clone(s.events[k:])
+	}
+	s.popular.Store(nil)
+}
+
+// from returns the time a read at ts starts from: ts less the retention,
+// or the earliest time without one.
+func (s *State) from(ts int64) int64 {
+	if s.retention > 0 {
+		return ts - s.retention
+	}
+	return math.MinInt64
+}
+
 // Count returns the number of item's events in [from, to).
 func (s *State) Count(item int32, from, to int64) int {
 	s.mu.RLock()
@@ -179,13 +226,14 @@ func (s *State) Count(item int32, from, to int64) int {
 	return max(0, before(s.times[item], to, id)-before(s.times[item], from, id))
 }
 
-// First returns the time of item's first event before ts, and false if it
-// has none.
+// First returns the time of item's first event before ts, from ts less
+// the retention, and false if it has none.
 func (s *State) First(item int32, ts int64) (int64, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if t := s.times[item]; len(t) > 0 && t[0] < ts {
-		return t[0], true
+	t := s.times[item]
+	if i := before(t, s.from(ts), func(t int64) int64 { return t }); i < len(t) && t[i] < ts {
+		return t[i], true
 	}
 	return 0, false
 }
@@ -212,18 +260,19 @@ func (s *State) Popular(ts, w int64, n int) []int32 {
 }
 
 // Row returns the at most n items paired with item most often before ts,
-// ties to the lower ID.
+// from ts less the retention, ties to the lower ID.
 func (s *State) Row(item int32, ts int64, n int) []int32 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	pairs := s.pairs[item]
+	lo, hi := before(pairs, s.from(ts), stampedTS), before(pairs, ts, stampedTS)
 	if s.live != nil {
-		if ids, ok := s.live.row(item, pairs, before(pairs, ts, stampedTS), n); ok {
+		if ids, ok := s.live.row(item, pairs, lo, hi, n); ok {
 			return ids
 		}
 	}
 	counts := map[int32]int{}
-	for _, p := range pairs[:before(pairs, ts, stampedTS)] {
+	for _, p := range pairs[lo:hi] {
 		counts[p.item]++
 	}
 	return top(counts, n)

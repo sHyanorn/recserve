@@ -150,7 +150,7 @@ A bundle is a directory `bundle/<version>/`:
 
 ### Ranker features
 
-H is the request's history: every stored event of the user strictly before the request time whose item the bundle knows, ordered by time, then event ID, one entry per event (an item may appear more than once); when the stored history cannot be read, the request's `recent` items the bundle knows, in their order (§6). u is the user vector, computed from the last `max_seq_len` entries of H (none if H is empty, the vector is zero, or the encoder fails or times out); v_i is row i of `items.npy`. Every value is computed in float64 from these float32 inputs and rounded to float32. For candidate i:
+H is the request's history: of the user's latest 500 stored events strictly before the request time, and with `-history-retention` R at or after the request time less R (D081), those whose item the bundle knows, ordered by time, then event ID, one entry per event (an item may appear more than once); when the stored history cannot be read, the request's `recent` items the bundle knows, in their order (§6). u is the user vector, computed from the last `max_seq_len` entries of H (none if H is empty, the vector is zero, or the encoder fails or times out); v_i is row i of `items.npy`. Every value is computed in float64 from these float32 inputs and rounded to float32. For candidate i:
 
 1. `vector_score`: u · v_i; 0 without a user vector
 2. `cooc_score`: the largest 1 / ((s + 1)(r + 1)) over the seeds s = 0, 1, …, min(10, |H|) − 1, seed s being the entry H[|H| − 1 − s] (s = 0 is the latest), and the positions r, counted from 0, where i appears in that item's row of `cooc_ids.npy` before the row's first 0; 0 if there is none

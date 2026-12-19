@@ -86,7 +86,7 @@ func TestA0Parity(t *testing.T) {
 	if !slices.Equal(b1.IDs, s8.IDs) || !slices.Equal(b1.Vectors.Data, s8.Vectors.Data) {
 		t.Fatal("B1 and B1s8 have different items or vectors, so a0.py's S3, on B1's, is not this S3")
 	}
-	store := history.NewMemory()
+	store := history.NewMemory(0)
 	evs := make([]history.Event, 0, len(rows))
 	for _, r := range rows {
 		evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})

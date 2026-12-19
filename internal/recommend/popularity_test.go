@@ -209,7 +209,7 @@ func TestRealDataPopularityReference(t *testing.T) {
 func TestStreamStateDedupes(t *testing.T) {
 	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 3, Dim: 1, MaxSeqLen: 5}, []string{"", "a", "b", "c"}, matrix(t, 1, []float32{0, 1, 1, 1}), nil, nil)
 	rows := []dataset.Row{{User: "u", Item: "a", TS: 3}, {User: "u", Item: "b", TS: 1}, {User: "u", Item: "c", TS: 2}, {User: "u", Item: "a", TS: 3}}
-	h := history.NewMemory()
+	h := history.NewMemory(0)
 	for _, r := range rows {
 		if err := h.Append(context.Background(), []history.Event{{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS}}); err != nil {
 			t.Fatal(err)

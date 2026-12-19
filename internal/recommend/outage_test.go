@@ -40,7 +40,7 @@ func checkProperty10(t *testing.T, blackhole, broken bool) error {
 	if blackhole {
 		take = proxy.Blackhole
 	}
-	store := history.NewValkey(infratest.ValkeyClient(t, proxy.Addr()))
+	store := history.NewValkey(infratest.ValkeyClient(t, proxy.Addr()), 0)
 	vc, err := cache.NewValkey[Response](infratest.ValkeyClient(t, proxy.Addr()), time.Minute)
 	if err != nil {
 		t.Fatal(err)

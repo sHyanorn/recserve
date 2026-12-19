@@ -516,7 +516,7 @@ func TestCheckStreamGolden(t *testing.T) {
 	}
 	defer b.Close() //nolint:errcheck // a test bundle
 	state := func(rows []dataset.Row) *fresh.State {
-		h := history.NewMemory()
+		h := history.NewMemory(0)
 		var evs []history.Event
 		for _, r := range rows {
 			evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})

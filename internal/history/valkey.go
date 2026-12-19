@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/valkey-io/valkey-go"
 
@@ -18,23 +19,29 @@ import (
 // ID as 16 hex digits followed by the raw item ID, scored by the event
 // time. The server orders members of equal score as byte strings, which for
 // the fixed-width ID is the order by ID, so both stores order events alike.
-// Nothing is trimmed and nothing expires.
+// With a retention R, each write of a user's events also takes away those
+// more than R before the newest of them and sets the key to expire R
+// later, and a read at ts takes only events from ts - R.
 type Valkey struct {
-	c      *valkeyclient.Client
-	prefix string
+	c         *valkeyclient.Client
+	prefix    string
+	retention int64 // ms; 0 keeps every event
 }
 
 // idLen is the length of the event ID that starts a member.
 const idLen = 16
 
-// Limits of one Append: the events in one ZADD and the commands in one pipeline.
+// Limits of one Append: the events in one ZADD and the ZADDs in one pipeline.
 const (
 	maxMembers  = 1000
 	maxPipeline = 100
 )
 
-// NewValkey returns the store on the server c is connected to.
-func NewValkey(c *valkeyclient.Client) *Valkey { return &Valkey{c: c, prefix: "h:"} }
+// NewValkey returns the store on the server c is connected to, which keeps
+// events for retention, every event if it is 0.
+func NewValkey(c *valkeyclient.Client, retention time.Duration) *Valkey {
+	return &Valkey{c: c, prefix: "h:", retention: retention.Milliseconds()}
+}
 
 func member(e Event) string {
 	var id [8]byte
@@ -44,7 +51,10 @@ func member(e Event) string {
 
 // Append implements Store. ZADD NX leaves a stored event as it is. The
 // events are sent as several commands, not as a transaction: after an error
-// some may be stored, and appending them again is safe.
+// some may be stored, and appending them again is safe. With a retention,
+// each ZADD is followed by a ZREMRANGEBYSCORE of the events more than R
+// before the newest of the chunk and a PEXPIRE of R, in the same round
+// trip.
 func (v *Valkey) Append(ctx context.Context, events []Event) error {
 	byUser := map[string][]Event{}
 	for _, e := range events {
@@ -67,13 +77,20 @@ func (v *Valkey) Append(ctx context.Context, events []Event) error {
 	}
 	for batch := range slices.Chunk(zadds, maxPipeline) {
 		err := v.c.Do(ctx, func(c valkey.Client) error {
-			cmds := make(valkey.Commands, len(batch))
-			for i, z := range batch {
+			cmds := make(valkey.Commands, 0, len(batch))
+			for _, z := range batch {
 				cmd := c.B().Zadd().Key(z.key).Nx().ScoreMember()
+				newest := z.events[0].TS
 				for _, e := range z.events {
 					cmd = cmd.ScoreMember(float64(e.TS), member(e))
+					newest = max(newest, e.TS)
 				}
-				cmds[i] = cmd.Build()
+				cmds = append(cmds, cmd.Build())
+				if v.retention > 0 {
+					cmds = append(cmds,
+						c.B().Zremrangebyscore().Key(z.key).Min("-inf").Max("("+strconv.FormatInt(newest-v.retention, 10)).Build(),
+						c.B().Pexpire().Key(z.key).Milliseconds(v.retention).Build())
+				}
 			}
 			for _, r := range c.DoMulti(ctx, cmds...) {
 				if err := r.Error(); err != nil {
@@ -97,14 +114,18 @@ func (v *Valkey) Before(ctx context.Context, user string, ts int64, n int) ([]st
 	if ts > MaxTS {
 		below = "+inf"
 	}
+	from := "-inf"
+	if v.retention > 0 {
+		from = strconv.FormatInt(ts-v.retention, 10)
+	}
 	var out []string
 	err := v.c.Do(ctx, func(c valkey.Client) (err error) {
 		z := c.B().Zrange().Key(v.prefix + user)
 		var cmd valkey.Completed
 		if n > 0 { // the last n: read downwards, then turn around
-			cmd = z.Min(below).Max("-inf").Byscore().Rev().Limit(0, int64(n)).Build()
+			cmd = z.Min(below).Max(from).Byscore().Rev().Limit(0, int64(n)).Build()
 		} else {
-			cmd = z.Min("-inf").Max(below).Byscore().Build()
+			cmd = z.Min(from).Max(below).Byscore().Build()
 		}
 		out, err = c.Do(ctx, cmd).AsStrSlice()
 		return err

@@ -2,6 +2,16 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `-history-retention` on the gateway and on ingest: a request reads only its user's events within that span before its time, Valkey trims and expires each history as it is written, and the gateway's stream state drops what no read can take, so memory stops growing. It is 0 by default, which keeps every event (D081).
+
+### Changed
+
+- A request reads its user's latest 500 stored events, where it read all of them, and the compose Valkey evicts by `volatile-ttl` with 10 samples in place of `volatile-lru` (D081).
+
 ## [0.1.0] - 2026-12-19
 
 The first release: the gateway, the annshard replica and the ingest consumer, as images and as source.

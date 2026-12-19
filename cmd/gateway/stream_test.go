@@ -49,13 +49,14 @@ func ev(user, item string, ts int64) history.Event {
 // items: bundles with the same items share one, a bundle with other items
 // has its own, built from every event kept, and one without a window has
 // none. Each later event reaches every state held, and a state is no
-// longer fed once the pipelines holding it are closed. Without a feed a
-// bundle with a window is rejected.
+// longer fed once the pipelines holding it are closed. Without a feed, or
+// with a feed whose retention is shorter than the window, a bundle with a
+// window is rejected.
 func TestPreparerStreamState(t *testing.T) {
 	ctx := context.Background()
-	feed := fresh.NewFeed()
+	feed := fresh.NewFeed(0)
 	feed.Add(ev("u", "item2", 1), ev("u", "item5", 2))
-	prepare := preparer(bundle.Options{}, history.NewMemory(), localShards(t), recommend.Budgets{}, nil, feed)
+	prepare := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, feed)
 	pipelines := map[string]*recommend.Pipeline{}
 	for name, dir := range map[string]string{
 		"a":     bundletest.Write(t, withWindow),
@@ -95,8 +96,12 @@ func TestPreparerStreamState(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := preparer(bundle.Options{}, history.NewMemory(), localShards(t), recommend.Budgets{}, nil, nil)(bundletest.Write(t, withWindow)); err == nil || !strings.Contains(err.Error(), "keeps no stream state") {
+	if _, err := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, nil)(bundletest.Write(t, withWindow)); err == nil || !strings.Contains(err.Error(), "keeps no stream state") {
 		t.Fatalf("a bundle with a window without a feed: %v", err)
+	}
+	short := fresh.NewFeed(time.Millisecond)
+	if _, err := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, short)(bundletest.Write(t, withWindow)); err == nil || !strings.Contains(err.Error(), "longer than -history-retention") {
+		t.Fatalf("a bundle with a window longer than the feed's retention: %v", err)
 	}
 }
 
@@ -122,7 +127,7 @@ func metric(t *testing.T, srv *api.Server, series string) (float64, bool) {
 // Without brokers, the events the producer stores reach the feed, an event
 // sent twice counted as a duplicate; there is no lag metric.
 func TestFollowDirect(t *testing.T) {
-	store, feed := history.NewMemory(), fresh.NewFeed()
+	store, feed := history.NewMemory(0), fresh.NewFeed(0)
 	srv := api.New(nil, store, slog.New(slog.DiscardHandler))
 	producer, stop := follow(feed, nil, events.Direct{Store: store}, srv)
 	defer stop()
@@ -185,8 +190,8 @@ func TestFollowTopic(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tail.Close()
-	feed := fresh.NewFeed()
-	srv := api.New(nil, history.NewMemory(), slog.New(slog.DiscardHandler))
+	feed := fresh.NewFeed(0)
+	srv := api.New(nil, history.NewMemory(0), slog.New(slog.DiscardHandler))
 	_, stop := follow(feed, tail, nil, srv)
 	defer stop()
 	var after []string
@@ -262,7 +267,7 @@ func TestRunStreamState(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- run(slog.New(slog.NewTextHandler(io.Discard, nil)), addr, "", dir, "", preload, "", "", "", 0, shard.DefaultConfig, "", 0, time.Minute,
-			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, api.Limits{})
+			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{})
 	}()
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		resp, err := http.Get("http://" + addr + "/readyz")

@@ -180,9 +180,9 @@ func TestOpenAPIContract(t *testing.T) {
 	c.do(s.AdminHandler(), http.MethodPost, swp, `{"bundle":"v2"}`, http.StatusNotImplemented)
 
 	// The history store fails: 200, degraded, from the request's recent items.
-	c.do(degradedServer(t, failingStore{history.NewMemory()}, io.Discard).Handler(), http.MethodPost, rec, `{"user_id":"u","k":3,"recent":["a"]}`, http.StatusOK)
+	c.do(degradedServer(t, failingStore{history.NewMemory(0)}, io.Discard).Handler(), http.MethodPost, rec, `{"user_id":"u","k":3,"recent":["a"]}`, http.StatusOK)
 	// It refuses writes: 503.
-	c.do(degradedServer(t, fullStore{history.NewMemory()}, io.Discard).Handler(), http.MethodPost, evs, `{"events":[{"user_id":"u","item_id":"a","ts":5}]}`, http.StatusServiceUnavailable)
+	c.do(degradedServer(t, fullStore{history.NewMemory(0)}, io.Discard).Handler(), http.MethodPost, evs, `{"events":[{"user_id":"u","item_id":"a","ts":5}]}`, http.StatusServiceUnavailable)
 
 	// An unexpected error: a bundle that reads the stream state, on a
 	// pipeline without one.
@@ -192,7 +192,7 @@ func TestOpenAPIContract(t *testing.T) {
 	}
 	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50, Stream: &bundle.Stream{PopularWindowMS: 1}},
 		[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
-	store := history.NewMemory()
+	store := history.NewMemory(0)
 	c.do(New(live(t, b, store), store, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler(), http.MethodPost, rec, `{"user_id":"u","k":1}`, http.StatusInternalServerError)
 
 	var missing []string

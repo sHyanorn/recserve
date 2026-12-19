@@ -79,7 +79,7 @@ func TestPreparerOnReplicas(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeShards()
-	store := history.NewMemory()
+	store := history.NewMemory(0)
 	if err := store.Append(context.Background(), []history.Event{{ID: 1, User: "u", Item: "item2", TS: 1}, {ID: 2, User: "u", Item: "item5", TS: 2}}); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestPreparerOnReplicas(t *testing.T) {
 // the active one keeps serving.
 func TestSwapThroughPreparer(t *testing.T) {
 	opt := bundle.Options{FirstTestTS: 150}
-	store := history.NewMemory()
+	store := history.NewMemory(0)
 	prepare := preparer(opt, store, localShards(t), recommend.DefaultBudgets, cache.New[recommend.Response](100, time.Hour), nil)
 	p, err := prepare(bundletest.Write(t))
 	if err != nil {
@@ -208,7 +208,7 @@ func TestLoopback(t *testing.T) {
 
 func newLive(t *testing.T) *recommend.Live {
 	t.Helper()
-	p, err := preparer(bundle.Options{}, history.NewMemory(), localShards(t), recommend.Budgets{}, nil, nil)(bundletest.Write(t))
+	p, err := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, nil)(bundletest.Write(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func newLive(t *testing.T) *recommend.Live {
 // for a request still running past the drain.
 func TestShutdown(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	server := func(live *recommend.Live) *api.Server { return api.New(live, history.NewMemory(), log) }
+	server := func(live *recommend.Live) *api.Server { return api.New(live, history.NewMemory(0), log) }
 
 	live := newLive(t)
 	if err := shutdown(log, server(live), nil, live, 0, time.Second); err != nil || live.Version() != "" {
@@ -283,7 +283,7 @@ func TestShutdown(t *testing.T) {
 func TestShutdownDelay(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	live := newLive(t)
-	srv := api.New(live, history.NewMemory(), log)
+	srv := api.New(live, history.NewMemory(0), log)
 	srv.SetReady(true)
 	entered, unblock := make(chan struct{}), make(chan struct{})
 	mux := http.NewServeMux()
@@ -397,7 +397,7 @@ func TestRunOnReplicas(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- run(log, addr, "", dir, "", "", "", "", "", 0, shard.DefaultConfig, a+";"+b, 0, 10*time.Second,
-			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, api.Limits{})
+			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{})
 	}()
 	eventually := func(what string, ok func() bool) {
 		t.Helper()
@@ -433,15 +433,15 @@ func TestRunOnReplicas(t *testing.T) {
 // Without an address the histories stay in the process; with one they are
 // in Valkey, and a server that does not answer fails the start.
 func TestOpenStore(t *testing.T) {
-	s, closeStore, err := openStore("")
+	s, closeStore, err := openStore("", 0)
 	if _, ok := s.(*history.Memory); !ok || err != nil {
 		t.Fatalf("no address: %T, %v", s, err)
 	}
 	closeStore()
-	if _, _, err := openStore("127.0.0.1:1"); err == nil {
+	if _, _, err := openStore("127.0.0.1:1", 0); err == nil {
 		t.Fatal("a closed port opened a store")
 	}
-	s, closeStore, err = openStore(infratest.ValkeyAddr(t))
+	s, closeStore, err = openStore(infratest.ValkeyAddr(t), 0)
 	if _, ok := s.(*history.Valkey); !ok || err != nil {
 		t.Fatalf("valkey: %T, %v", s, err)
 	}
@@ -480,7 +480,7 @@ func TestOpenCache(t *testing.T) {
 // Without brokers /v1/events writes the store itself; with them it
 // produces to Kafka, and the client is not asked to connect at the start.
 func TestOpenProducer(t *testing.T) {
-	store := history.NewMemory()
+	store := history.NewMemory(0)
 	p, closeProducer, err := openProducer("", store, 0)
 	if d, ok := p.(events.Direct); !ok || d.Store != history.Store(store) || err != nil {
 		t.Fatalf("no brokers: %T, %v", p, err)

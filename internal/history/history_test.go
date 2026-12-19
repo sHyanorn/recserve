@@ -8,6 +8,9 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/valkey-io/valkey-go"
 )
 
 // naiveBefore is the reference for property 1: the last n distinct events
@@ -179,7 +182,7 @@ func (s byArrival) Append(ctx context.Context, events []Event) error {
 // random cases a property check should run, fewer where an operation is a
 // network round trip.
 func forEachStore(t *testing.T, f func(t *testing.T, newStore func() Store, cases int)) {
-	t.Run("memory", func(t *testing.T) { f(t, func() Store { return NewMemory() }, 300) })
+	t.Run("memory", func(t *testing.T) { f(t, func() Store { return NewMemory(0) }, 300) })
 	t.Run("valkey", func(t *testing.T) { f(t, valkeyStores(t), 40) })
 }
 
@@ -361,4 +364,118 @@ func TestEventID(t *testing.T) {
 	if EventID("ab", "c", 1, "") == EventID("a", "bc", 1, "") {
 		t.Fatal("field boundaries collide")
 	}
+}
+
+// retained sets the retention of a store made by NewMemory or NewValkey.
+func retained(s Store, r time.Duration) Store {
+	switch s := s.(type) {
+	case *Memory:
+		s.retention = r.Milliseconds()
+	case *Valkey:
+		s.retention = r.Milliseconds()
+	}
+	return s
+}
+
+// stored returns the number of the user's events a store holds.
+func stored(t *testing.T, s Store, user string) int {
+	t.Helper()
+	switch s := s.(type) {
+	case *Memory:
+		sh := &s.shards[s.shard(user)]
+		sh.RLock()
+		defer sh.RUnlock()
+		return len(sh.users[user])
+	case *Valkey:
+		var n int64
+		err := s.c.Do(context.Background(), func(c valkey.Client) (err error) {
+			n, err = c.Do(context.Background(), c.B().Zcard().Key(s.prefix+user).Build()).AsInt64()
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return int(n)
+	}
+	t.Fatalf("no count for %T", s)
+	return 0
+}
+
+// With a retention R, a read at ts sees the latest stored events in
+// [ts - R, ts) and none before; once a user's newest event is more than R
+// after the others, the store holds those no longer, and a user whose
+// events are all older than R is dropped (in Valkey, the key expires
+// within R).
+func TestRetention(t *testing.T) {
+	const second = 1000 // ms; Valkey expires the keys R after their last write
+	r := 10 * time.Second
+	forEachStore(t, func(t *testing.T, newStore func() Store, _ int) {
+		ctx := context.Background()
+		// Random order and batches: the reads at and after the newest event.
+		s := retained(newStore(), r)
+		var events []Event
+		at := map[string]int64{}
+		for k := range 40 {
+			ts := int64(1+k/2) * second // two events a second
+			item := fmt.Sprint("e", k)
+			events = append(events, Event{ID: EventID("u", item, ts, ""), User: "u", Item: item, TS: ts})
+			at[item] = ts
+		}
+		rand.New(rand.NewPCG(1, 0)).Shuffle(len(events), func(i, j int) { events[i], events[j] = events[j], events[i] })
+		for batch := range slices.Chunk(events, 7) {
+			if err := s.Append(ctx, batch); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for ts := int64(0); ts <= 32*second; ts += second / 2 {
+			for _, n := range []int{0, 3, 500} {
+				got, err := s.Before(ctx, "u", ts, n)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, item := range got {
+					if at[item] < ts-r.Milliseconds() || at[item] >= ts {
+						t.Fatalf("Before(ts=%d, n=%d) returned the event at %d, outside [ts - %d, ts)", ts, n, at[item], r.Milliseconds())
+					}
+				}
+				var window []Event
+				for _, e := range events {
+					if e.TS >= ts-r.Milliseconds() {
+						window = append(window, e)
+					}
+				}
+				if want := naiveBefore(window, ts, n); ts >= 20*second && !slices.Equal(got, want) {
+					t.Fatalf("Before(ts=%d, n=%d) = %v, want %v", ts, n, got, want)
+				}
+			}
+		}
+		// In time order: older events go as newer ones arrive.
+		s = retained(newStore(), r)
+		if err := s.Append(ctx, []Event{{ID: 1, User: "idle", Item: "a", TS: second}}); err != nil {
+			t.Fatal(err)
+		}
+		for k := range 40 {
+			ts := int64(1+k) * second
+			if err := s.Append(ctx, []Event{{ID: uint64(10 + k), User: "u", Item: fmt.Sprint(k), TS: ts}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := stored(t, s, "u"); got != 11 {
+			t.Errorf("the store holds %d of u's events, want 11: those at 30 s to 40 s", got)
+		}
+		if v, ok := s.(*Valkey); ok {
+			for _, user := range []string{"u", "idle"} {
+				var ttl int64
+				err := v.c.Do(ctx, func(c valkey.Client) (err error) {
+					ttl, err = c.Do(ctx, c.B().Pttl().Key(v.prefix+user).Build()).AsInt64()
+					return err
+				})
+				if err != nil || ttl <= 0 || ttl > r.Milliseconds() {
+					t.Errorf("%s's history expires in %d ms, %v; want within %d ms", user, ttl, err, r.Milliseconds())
+				}
+			}
+		} else if got := stored(t, s, "idle"); got != 0 {
+			t.Errorf("the store holds %d events of a user whose last event is 39 s before the newest", got)
+		}
+	})
 }

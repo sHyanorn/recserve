@@ -2,26 +2,36 @@ package fresh
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sHyanorn/recserve/internal/history"
 )
 
 // Feed keeps every event a gateway takes, by user, and the states built
-// from them in the internal IDs of the bundles in use (D062). It is safe
-// for concurrent use.
+// from them in the internal IDs of the bundles in use (D062). With a
+// retention R it pairs an event only with events at most R before it, and
+// each time the newest event taken has moved on by R/8 it drops the events
+// more than 2R before it, so that an event up to R late still finds its
+// pairs, and its states drop those more than R before it, which no read at
+// that time takes (D081). It is safe for concurrent use.
 type Feed struct {
-	mu     sync.Mutex
-	users  map[string]*user
-	items  map[string]string // each raw item ID once, shared by its events
-	states map[string]*held  // by the SHA-256 of a bundle's items.ids
-	scan   bool              // states made by New, not NewLive
+	mu        sync.Mutex
+	users     map[string]*user
+	items     map[string]string // each raw item ID once, shared by its events
+	states    map[string]*held  // by the SHA-256 of a bundle's items.ids
+	scan      bool              // states made by New, not NewLive
+	retention int64             // ms; 0 keeps every event
+	newest    int64             // the newest event time taken
+	swept     int64             // the newest event time when events were last dropped
 
 	repeat   bool // test only: the broken variant that keeps an event taken again
 	sameTime bool // test only: the broken variant that pairs an event with those at its time
 	noRepair bool // test only: the broken variant that leaves the pairs of the events after a late one
+	allAges  bool // test only: the broken variant that pairs an event with those more than the retention before it
 }
 
 // user is a user's events, by time, then event ID.
@@ -43,15 +53,16 @@ type held struct {
 	refs   int
 }
 
-// NewFeed returns a feed without events whose states are made by NewLive.
-func NewFeed() *Feed {
-	return &Feed{users: map[string]*user{}, items: map[string]string{}, states: map[string]*held{}}
+// NewFeed returns a feed without events whose states are made by NewLive,
+// with a retention, 0 for none.
+func NewFeed(retention time.Duration) *Feed {
+	return &Feed{users: map[string]*user{}, items: map[string]string{}, states: map[string]*held{}, retention: retention.Milliseconds()}
 }
 
 // NewScanFeed returns a feed without events whose states are made by New,
 // so each read counts and sorts: the gateway's -stream-scan (D069).
-func NewScanFeed() *Feed {
-	f := NewFeed()
+func NewScanFeed(retention time.Duration) *Feed {
+	f := NewFeed(retention)
 	f.scan = true
 	return f
 }
@@ -96,6 +107,7 @@ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 		}
 		u.evs = slices.Insert(u.evs, i, k)
 		added++
+		f.newest = max(f.newest, k.ts)
 		for _, h := range f.states {
 			if se, ok := f.paired(u.evs, i, h.lookup); ok {
 				batches[h] = append(batches[h], se)
@@ -114,14 +126,52 @@ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 			h.state.Repair(r.item, r.ts, r.gone, r.come)
 		}
 	}
+	if f.retention > 0 && f.newest-f.swept >= max(f.retention/8, 1) {
+		f.drop()
+	}
 	return added, skipped
+}
+
+// drop takes away the events more than twice the retention before the
+// newest, the users left with none and the items no event names, and the
+// states' events and pairs more than the retention before it.
+func (f *Feed) drop() {
+	f.swept = f.newest
+	oldest := f.newest - 2*f.retention
+	f.items = map[string]string{}
+	for name, u := range f.users {
+		k, _ := slices.BinarySearchFunc(u.evs, kept{ts: oldest}, order)
+		if k == len(u.evs) {
+			delete(f.users, name)
+			continue
+		}
+		if k > 0 {
+			u.evs = slices.Clone(u.evs[k:])
+		}
+		for _, e := range u.evs {
+			f.items[e.item] = e.item
+		}
+	}
+	for _, h := range f.states {
+		h.state.forget(f.forgotten())
+	}
+}
+
+// forgotten returns the time before which the states have dropped events
+// and pairs.
+func (f *Feed) forgotten() int64 {
+	if f.retention > 0 {
+		return f.swept - f.retention
+	}
+	return math.MinInt64
 }
 
 // repaired appends to rs the repairs, in a state that lookup serves, of
 // the events after evs[i], which has just been inserted. Each event whose
-// time group starts at most PairSpan positions after i now has evs[i]
-// among the PairSpan events before its time, in place of the one before
-// them.
+// time group starts at most PairSpan positions after i, and which is at
+// most the retention after evs[i], now has evs[i] among the PairSpan events
+// before its time, in place of the one before them if that one is within
+// the retention.
 func (f *Feed) repaired(rs []repair, evs []kept, i int, lookup func(raw string) (int32, bool)) []repair {
 	start := i // where evs[q]'s time group starts, as paired finds it; i within evs[i]'s
 	for q := i + 1; q < len(evs); q++ {
@@ -134,12 +184,19 @@ func (f *Feed) repaired(rs []repair, evs []kept, i int, lookup func(raw string) 
 		if start > i+PairSpan {
 			break
 		}
+		if evs[q].ts < f.forgotten() {
+			continue // its pairs are dropped
+		}
+		from := f.from(evs[q].ts)
+		if evs[i].ts < from {
+			break // too old to pair with evs[q] and those after it
+		}
 		item, ok := lookup(evs[q].item)
 		if !ok {
 			continue
 		}
 		r := repair{item: item, ts: evs[q].ts}
-		if j := start - PairSpan - 1; j >= 0 {
+		if j := start - PairSpan - 1; j >= 0 && evs[j].ts >= from {
 			if id, ok := lookup(evs[j].item); ok {
 				r.gone = []int32{id}
 			}
@@ -153,9 +210,10 @@ func (f *Feed) repaired(rs []repair, evs []kept, i int, lookup func(raw string) 
 }
 
 // paired returns evs[i] as a state takes it, with the items of the at most
-// PairSpan events before its time that precede it in evs: the event that
-// history.Store.Before and Events give for a history holding evs. It is
-// false if lookup does not know the event's item.
+// PairSpan events before its time, and at most the retention before it,
+// that precede it in evs: the event that history.Store.Before and Events
+// give for a history holding evs. It is false if lookup does not know the
+// event's item.
 func (f *Feed) paired(evs []kept, i int, lookup func(raw string) (int32, bool)) (Event, bool) {
 	item, ok := lookup(evs[i].item)
 	if !ok {
@@ -165,13 +223,25 @@ func (f *Feed) paired(evs []kept, i int, lookup func(raw string) (int32, bool)) 
 	for j > 0 && evs[j-1].ts == evs[i].ts && !f.sameTime {
 		j--
 	}
+	first, _ := slices.BinarySearchFunc(evs, kept{ts: f.from(evs[i].ts)}, order)
 	e := Event{Item: item, TS: evs[i].ts}
-	for _, p := range evs[max(0, j-PairSpan):j] {
+	for _, p := range evs[max(first, j-PairSpan):j] {
 		if id, ok := lookup(p.item); ok {
 			e.Prev = append(e.Prev, id)
 		}
 	}
 	return e, true
+}
+
+// Retention returns the feed's retention, 0 for none.
+func (f *Feed) Retention() time.Duration { return time.Duration(f.retention) * time.Millisecond }
+
+// from returns the earliest time of an event that one at ts pairs with.
+func (f *Feed) from(ts int64) int64 {
+	if f.retention > 0 && !f.allAges {
+		return ts - f.retention
+	}
+	return math.MinInt64
 }
 
 // State returns the state for the bundles whose items.ids have the SHA-256
@@ -189,6 +259,7 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
 			newState = New
 		}
 		h = &held{state: newState(items), lookup: lookup}
+		h.state.retention = f.retention
 		var all []Event
 		for _, u := range f.users {
 			for i := range u.evs {
@@ -200,6 +271,7 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
 		// In time order every event goes to the end of the state's lists.
 		slices.SortStableFunc(all, func(a, b Event) int { return cmp.Compare(a.TS, b.TS) })
 		h.state.Add(all...)
+		h.state.forget(f.forgotten()) // as the states held dropped them
 		f.states[key] = h
 	}
 	h.refs++

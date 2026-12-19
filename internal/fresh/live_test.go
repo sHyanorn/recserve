@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -37,12 +38,14 @@ func compareAll(got, want reader, ts, w int64) error {
 }
 
 // checkLive gives a state made by NewLive, changed by broken, and one made
-// by New the same random events, many at one time, mostly in time order
-// with some late, a few at a time, and after some of those the same
-// repair of an event given, one of its pairs taken away and one added.
-// Between them it reads both at times near the latest event added, at
-// times far from it and at event times, which must be equal. It returns
-// the paths the reads took, summed.
+// by New, both with a retention of 0, 3, 7 or 15, the same random events,
+// many at one time, mostly in time order with some late, a few at a time,
+// and after some of those the same repair of an event given, one of its
+// pairs taken away and one added, and with a retention the same drop of
+// the events and pairs before a time near the latest event less the
+// retention. Between them it reads both at times near the latest event
+// added, at times far from it and at event times, which must be equal. It
+// returns the paths the reads took, summed.
 func checkLive(seed uint64, cases int, broken func(*State)) ([4]uint64, error) {
 	var paths [4]uint64
 	r := rand.New(rand.NewPCG(seed, 0))
@@ -60,7 +63,7 @@ func checkLive(seed uint64, cases int, broken func(*State)) ([4]uint64, error) {
 				rows, stored = append(rows, row), append(stored, e)
 			}
 		}
-		h := history.NewMemory()
+		h := history.NewMemory(0)
 		if err := h.Append(ctx, stored); err != nil {
 			return paths, err
 		}
@@ -76,8 +79,11 @@ func checkLive(seed uint64, cases int, broken func(*State)) ([4]uint64, error) {
 			}
 		}
 		got, want := NewLive(testItems), New(testItems)
+		retention := []int64{0, 3, 7, 15}[r.IntN(4)]
+		got.retention, want.retention = retention, retention
 		broken(got)
 		var latest int64
+		forgotten := int64(math.MinInt64)
 		var given []Event
 		for len(events) > 0 {
 			k := min(len(events), 1+r.IntN(4))
@@ -88,7 +94,13 @@ func checkLive(seed uint64, cases int, broken func(*State)) ([4]uint64, error) {
 			}
 			given = append(given, events[:k]...)
 			events = events[k:]
-			if r.IntN(3) == 0 {
+			if retention > 0 && r.IntN(3) == 0 {
+				forgotten = max(forgotten, latest-retention-int64(r.IntN(3)))
+				got.forget(forgotten)
+				want.forget(forgotten)
+				given = slices.DeleteFunc(given, func(e Event) bool { return e.TS < forgotten })
+			}
+			if r.IntN(3) == 0 && len(given) > 0 {
 				e := &given[r.IntN(len(given))]
 				var gone []int32
 				if len(e.Prev) > 0 {
@@ -147,6 +159,8 @@ func TestLiveCatchesBrokenVariants(t *testing.T) {
 		}},
 		{"leaves an event added inside the window out of it", func(s *State) { s.live.skipLate = true }},
 		{"walks only a row's first n IDs before leaving out later pairs", func(s *State) { s.live.shortWalk = true }},
+		{"keeps the pairs before ts less the retention in a row", func(s *State) { s.live.noHead = true }},
+		{"leaves the events it drops in the window", func(s *State) { s.live.keepGone = true }},
 	} {
 		if _, err := checkLive(1, 300, v.apply); err == nil {
 			t.Errorf("the check passed a state that %s", v.name)

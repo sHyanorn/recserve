@@ -7,9 +7,11 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -21,13 +23,15 @@ func event(user, item string, ts int64) history.Event {
 	return history.Event{ID: history.EventID(user, item, ts, dataset.Kind), User: user, Item: item, TS: ts}
 }
 
-// checkFeed sends a feed random events, many at one time: each user's in
-// time order but for one in five moved after later events of the user,
-// those at one time in any order, the users' interleaved at random, and
-// one in ten sent again later. A state held from the start, and one built
-// from the events kept at the end, must read as a state given the events
-// by Events through a history that holds them. broken sets a feed's
-// broken variant.
+// checkFeed sends a feed with a retention of 0, 3, 7 or 15 random events,
+// many at one time: each user's in time order but for one in five moved
+// after later events of the user, those at one time in any order, the
+// users' interleaved at random, and one in ten sent again later. A state
+// held from the start, and one built from the events kept at the end, must
+// read as a state given the events by Events through a history that holds
+// them; with a retention, as a naive count with it, at the latest event's
+// time and up to the retention after it, with windows within it. broken
+// sets a feed's broken variant.
 func checkFeed(seed uint64, cases int, broken func(*Feed)) error {
 	r := rand.New(rand.NewPCG(seed, 0))
 	ctx := context.Background()
@@ -73,7 +77,8 @@ func checkFeed(seed uint64, cases int, broken func(*Feed)) error {
 			}
 		}
 
-		f := NewFeed()
+		retention := []int64{0, 3, 7, 15}[r.IntN(4)]
+		f := NewFeed(time.Duration(retention) * time.Millisecond)
 		broken(f)
 		held, release := f.State("held", testItems, lookup)
 		for len(sent) > 0 {
@@ -84,7 +89,7 @@ func checkFeed(seed uint64, cases int, broken func(*Feed)) error {
 		built, _ := f.State("built", testItems, lookup)
 		release()
 
-		h := history.NewMemory()
+		h := history.NewMemory(0)
 		if err := h.Append(ctx, stored); err != nil {
 			return err
 		}
@@ -92,14 +97,28 @@ func checkFeed(seed uint64, cases int, broken func(*Feed)) error {
 		if err != nil {
 			return err
 		}
-		want := New(testItems)
-		want.Add(events...)
+		var want reader
 		times := []int64{-1, 31, int64(r.IntN(32))}
 		for _, row := range rows {
 			times = append(times, row.TS)
 		}
+		windows := []int64{1, 3, 7, 40}
+		if retention == 0 {
+			s := New(testItems)
+			s.Add(events...)
+			want = s
+		} else {
+			slices.SortFunc(stored, func(a, b history.Event) int { return cmp.Or(cmp.Compare(a.TS, b.TS), cmp.Compare(a.ID, b.ID)) })
+			want = naive{events: stored, retention: retention}
+			var latest int64
+			for _, e := range stored {
+				latest = max(latest, e.TS)
+			}
+			times = []int64{latest, latest + 1 + r.Int64N(retention)}
+			windows = []int64{1, retention}
+		}
 		for _, ts := range times {
-			w := []int64{1, 3, 7, 40}[r.IntN(4)]
+			w := windows[r.IntN(len(windows))]
 			if err := compare(held, want, ts, w); err != nil {
 				return fmt.Errorf("case %d, the state held while the events arrived: %w", c, err)
 			}
@@ -134,6 +153,9 @@ func TestFeedCatchesBrokenVariants(t *testing.T) {
 	if err := checkFeed(1, 300, func(f *Feed) { f.noRepair = true }); err == nil {
 		t.Error("the check passed a feed that leaves the pairs of the events after a late one")
 	}
+	if err := checkFeed(1, 300, func(f *Feed) { f.allAges = true }); err == nil {
+		t.Error("the check passed a feed that pairs an event with those more than the retention before it")
+	}
 }
 
 // An event taken after later events of its user pairs with them in the
@@ -141,7 +163,7 @@ func TestFeedCatchesBrokenVariants(t *testing.T) {
 // the same call to Add, and in a later call that pushes an earlier event
 // out of the five latest before one of them.
 func TestFeedLateEvent(t *testing.T) {
-	f := NewFeed()
+	f := NewFeed(0)
 	held, _ := f.State("held", testItems, lookup)
 	if added, skipped := f.Add(event("u", "1", 10), event("u", "2", 5), event("u", "2", 5)); added != 2 || skipped != 1 {
 		t.Fatalf("Add = %d added, %d skipped; want 2 and 1", added, skipped)
@@ -176,7 +198,7 @@ func TestFeedStates(t *testing.T) {
 		id, ok := lookup(raw)
 		return testItems + 1 - id, ok
 	}
-	f := NewFeed()
+	f := NewFeed(0)
 	f.Add(event("u", "1", 1), event("u", "2", 2))
 	a, releaseA := f.State("a", testItems, lookup)
 	a2, releaseA2 := f.State("a", testItems, lookup)
@@ -258,7 +280,7 @@ func BenchmarkFeedLateEvent(b *testing.B) {
 					bursts[j] = append(bursts[j][1:], bursts[j][0])
 				}
 			}
-			f := NewFeed()
+			f := NewFeed(0)
 			f.Add(held...)
 			_, release := f.State("s", len(ids), func(raw string) (int32, bool) {
 				id, ok := ids[raw]
@@ -291,4 +313,59 @@ func cpuNanos(b *testing.B) int64 {
 		b.Fatal(err)
 	}
 	return ts.Nano()
+}
+
+// BenchmarkFeedMemory takes 3,000,000 synthetic events into a feed with a
+// state made by NewLive, as a gateway serving a bundle with a stream window
+// holds them: 100,000 users with 28-byte IDs, 25,612 items with 10-byte IDs
+// drawn from a Zipf law, in time order over 40 days, 10,000 at a time. It
+// reports the live heap after a collection in MiB after 1, 2 and 3 million
+// events, with no retention and with 10 days, and without one also in
+// bytes per event.
+func BenchmarkFeedMemory(b *testing.B) {
+	const events, users, items, span = 3_000_000, 100_000, 25_612, 40 * 24 * time.Hour
+	r := rand.New(rand.NewPCG(1, 0))
+	zipf := rand.NewZipf(r, 1.1, 1, items-1)
+	userIDs, itemIDs := make([]string, users), make([]string, items)
+	for i := range userIDs {
+		userIDs[i] = fmt.Sprintf("U%027d", i)
+	}
+	lookupIDs := make(map[string]int32, items)
+	for i := range itemIDs {
+		itemIDs[i] = fmt.Sprintf("B%09d", i)
+		lookupIDs[itemIDs[i]] = int32(i + 1)
+	}
+	all := make([]history.Event, events)
+	for i := range all {
+		ts := 1 + int64(i)*span.Milliseconds()/events
+		all[i] = event(userIDs[r.IntN(users)], itemIDs[zipf.Uint64()], ts)
+	}
+	heap := func() float64 {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return float64(m.HeapAlloc)
+	}
+	for _, retention := range []time.Duration{0, 10 * 24 * time.Hour} {
+		b.Run(fmt.Sprint("retention=", retention), func(b *testing.B) {
+			for b.Loop() {
+				base := heap()
+				f := NewFeed(retention)
+				_, release := f.State("s", items, func(raw string) (int32, bool) {
+					id, ok := lookupIDs[raw]
+					return id, ok
+				})
+				for i := 0; i < events; i += 10_000 {
+					f.Add(all[i : i+10_000]...)
+					if (i+10_000)%1_000_000 == 0 {
+						b.ReportMetric((heap()-base)/(1<<20), fmt.Sprintf("MiB@%dM", (i+10_000)/1_000_000))
+					}
+				}
+				if retention == 0 {
+					b.ReportMetric((heap()-base)/events, "B/event")
+				}
+				release()
+			}
+		})
+	}
 }

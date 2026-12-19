@@ -61,7 +61,7 @@ func TestRealBundleB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := history.NewMemory()
+	h := history.NewMemory(0)
 	var evs []history.Event
 	var requests []dataset.Row
 	for i, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {

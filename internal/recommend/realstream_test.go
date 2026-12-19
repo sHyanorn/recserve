@@ -81,9 +81,9 @@ func loadStreamBench(b testing.TB) streamBench {
 // by fresh.NewLive otherwise.
 func (sb streamBench) feed(t testing.TB, scan bool, evs ...[]history.Event) (*fresh.Feed, *fresh.State) {
 	t.Helper()
-	f := fresh.NewFeed()
+	f := fresh.NewFeed(0)
 	if scan {
-		f = fresh.NewScanFeed()
+		f = fresh.NewScanFeed(0)
 	}
 	for _, e := range evs {
 		f.Add(e...)

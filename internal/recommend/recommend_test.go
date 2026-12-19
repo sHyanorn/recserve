@@ -45,7 +45,7 @@ func randomPipeline(r *rand.Rand, n, users int) (*Pipeline, error) {
 		popular[i] = int32(1 + r.IntN(n))
 	}
 	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: n, Dim: dim, MaxSeqLen: 5}, ids, m, cooc, popular)
-	store := history.NewMemory()
+	store := history.NewMemory(0)
 	var events []history.Event
 	for u := range users {
 		for e := range r.IntN(300) {
@@ -325,7 +325,7 @@ func newPipeline(t testing.TB, b *bundle.Bundle, h history.Store) *Pipeline {
 
 func storeWith(t testing.TB, events ...history.Event) *history.Memory {
 	t.Helper()
-	s := history.NewMemory()
+	s := history.NewMemory(0)
 	if err := s.Append(context.Background(), events); err != nil {
 		t.Fatal(err)
 	}
@@ -434,4 +434,34 @@ func newLocal(b *bundle.Bundle, h history.Store, cfg shard.Config) (*Pipeline, e
 		return nil, err
 	}
 	return New(b, h, s), nil
+}
+
+// readCounter is a store that records how many events each read returns.
+type readCounter struct {
+	history.Store
+	read []int
+}
+
+func (s *readCounter) Before(ctx context.Context, user string, ts int64, n int) ([]string, error) {
+	items, err := s.Store.Before(ctx, user, ts, n)
+	s.read = append(s.read, len(items))
+	return items, err
+}
+
+// A request reads its user's latest MaxRecent events, however many are
+// stored.
+func TestHistoryReadIsBounded(t *testing.T) {
+	m := matrix(t, 2, []float32{0, 0, 1, 0, 0, 1})
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 2, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b"}, m, nil, []int32{1, 2})
+	var events []history.Event
+	for i := range 600 {
+		events = append(events, history.Event{ID: uint64(i), User: "u", Item: []string{"a", "b"}[i%2], TS: int64(1 + i)})
+	}
+	store := &readCounter{Store: storeWith(t, events...)}
+	if _, err := newPipeline(t, b, store).Recommend(context.Background(), Request{User: "u", K: 1, TS: 601}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(store.read, []int{MaxRecent}) {
+		t.Fatalf("the request read %v events of the 600 stored, want [%d]", store.read, MaxRecent)
+	}
 }

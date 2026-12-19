@@ -34,7 +34,7 @@ const (
 	MaxK          = 100
 	VectorTop     = 200 // candidates from vector retrieval
 	MMRLambda     = 0.7 // weight of relevance against diversity
-	MaxRecent     = 500 // items in a request's recent list
+	MaxRecent     = 500 // items in a request's recent list, and the latest stored events a request reads
 	SourceVector  = "vector"
 	SourceCooc    = "cooc"
 	SourcePopular = "popular"
@@ -549,15 +549,15 @@ func (p *Pipeline) cacheKey(req Request, hist []int32) cache.Key {
 	return sha256.Sum256(b)
 }
 
-// history returns the user's stored history before req.TS or, if it cannot
-// be read within hctx, the request's context bounded by the history budget,
-// req.Recent, as the bundle's internal IDs: the store holds raw item IDs,
-// and those the bundle does not know are left out.
+// history returns the user's latest MaxRecent stored events before req.TS
+// or, if they cannot be read within hctx, the request's context bounded by
+// the history budget, req.Recent, as the bundle's internal IDs: the store
+// holds raw item IDs, and those the bundle does not know are left out.
 func (p *Pipeline) history(ctx, hctx context.Context, req Request, d *degradation) ([]int32, error) {
 	err := p.stalled(hctx, stageHistory, -1)
 	var raw []string
 	if err == nil {
-		raw, err = p.History.Before(hctx, req.User, req.TS, 0)
+		raw, err = p.History.Before(hctx, req.User, req.TS, MaxRecent)
 	}
 	if err != nil {
 		if err := ended(ctx, stageHistory); err != nil {

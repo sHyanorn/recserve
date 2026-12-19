@@ -70,7 +70,7 @@ func checkTrace(t *testing.T, propagate bool) error {
 		return err
 	}
 	b := bundle.New(bundle.Manifest{ModelVersion: version, ItemCount: 4, Dim: 2, MaxSeqLen: 50}, []string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
-	store := history.NewMemory()
+	store := history.NewMemory(0)
 	if err := store.Append(context.Background(), []history.Event{{ID: 1, User: "u", Item: "a", TS: 1}}); err != nil {
 		return err
 	}

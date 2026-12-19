@@ -40,7 +40,7 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 	}
 	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50},
 		[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
-	store := history.NewMemory()
+	store := history.NewMemory(0)
 	s := New(live(t, b, store), store, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.Now = func() time.Time { return time.UnixMilli(1000) }
 	ts := httptest.NewServer(s.Handler())
@@ -213,7 +213,7 @@ func TestRecommendTSBounds(t *testing.T) {
 				[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
 			st := newState(4)
 			st.Add(fresh.Event{Item: 1, TS: 1}, fresh.Event{Item: 2, TS: 5})
-			store := history.NewMemory()
+			store := history.NewMemory(0)
 			p := pipeline(t, b, store)
 			p.Fresh, p.FreshWindow = st, 14*24*3600*1000
 			log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -328,7 +328,7 @@ func TestRankerTruncationIsCounted(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	store := history.NewMemory()
+	store := history.NewMemory(0)
 	var evs []history.Event
 	for i := range bundle.CoocSeeds {
 		evs = append(evs, history.Event{ID: uint64(i), User: "u", Item: fmt.Sprint("i", 1+97*i), TS: int64(i)})
@@ -410,7 +410,7 @@ func (fullStore) Append(context.Context, []history.Event) error {
 // A store that cannot take the events answers 503 and logs the error.
 func TestEventsStoreFailure(t *testing.T) {
 	var log bytes.Buffer
-	ts := httptest.NewServer(degradedServer(t, fullStore{history.NewMemory()}, &log).Handler())
+	ts := httptest.NewServer(degradedServer(t, fullStore{history.NewMemory(0)}, &log).Handler())
 	defer ts.Close()
 	code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":500,"kind":"view"}]}`)
 	if code != http.StatusServiceUnavailable || !strings.Contains(fmt.Sprint(out["error"]), "OOM") {
@@ -531,7 +531,7 @@ func degradedServer(t *testing.T, h history.Store, log io.Writer) *Server {
 // error.
 func TestHistoryUnavailableUsesRecent(t *testing.T) {
 	var log bytes.Buffer
-	s := degradedServer(t, failingStore{history.NewMemory()}, &log)
+	s := degradedServer(t, failingStore{history.NewMemory(0)}, &log)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	code, out := post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":3,"recent":["a","zz"]}`)
@@ -559,7 +559,7 @@ func TestEndedRequestStatus(t *testing.T) {
 		deadline bool
 		want     int
 	}{{false, statusClientClosed}, {true, http.StatusGatewayTimeout}} {
-		store := blockingStore{history.NewMemory(), make(chan struct{})}
+		store := blockingStore{history.NewMemory(0), make(chan struct{})}
 		s := degradedServer(t, store, io.Discard)
 		ctx, cancel := context.WithCancel(context.Background())
 		if c.deadline {
@@ -608,7 +608,7 @@ func TestEncoderErrorDegrades(t *testing.T) {
 	if err := b.Encoder.Close(); err != nil { // later calls fail with onnx.ErrClosed
 		t.Fatal(err)
 	}
-	store := history.NewMemory()
+	store := history.NewMemory(0)
 	if err := store.Append(context.Background(), []history.Event{{ID: 1, User: "u", Item: "i1", TS: 1}}); err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@ func TestCheckHistories(t *testing.T) {
 		{i: 3, events: true, status: 500}, // u's event, not accepted
 	}
 	stored := func(extra ...history.Event) history.Store {
-		m := history.NewMemory()
+		m := history.NewMemory(0)
 		evs := []history.Event{ev("u", "a", 1), ev("v", "b", 2), ev("w", "d", 10)}
 		if err := m.Append(ctx, append(evs, extra...)); err != nil {
 			t.Fatal(err)
@@ -38,7 +38,7 @@ func TestCheckHistories(t *testing.T) {
 	if got := check(stored()); got != "ok" {
 		t.Fatalf("matching store: %s", got)
 	}
-	missing := history.NewMemory()
+	missing := history.NewMemory(0)
 	if err := missing.Append(ctx, []history.Event{ev("u", "a", 1), ev("v", "b", 2)}); err != nil {
 		t.Fatal(err)
 	}

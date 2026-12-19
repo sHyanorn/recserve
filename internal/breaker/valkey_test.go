@@ -25,7 +25,7 @@ func TestHistoryReadsBackSoonAfterValkey(t *testing.T) {
 		opened = opened || to == "open"
 		reopened = reopened || from == "half-open" && to == "open"
 	})
-	store := Store{history.NewValkey(infratest.ValkeyClient(t, proxy.Addr())), b}
+	store := Store{history.NewValkey(infratest.ValkeyClient(t, proxy.Addr()), 0), b}
 	read := func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
 		defer cancel()

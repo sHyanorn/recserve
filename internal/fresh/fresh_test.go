@@ -50,8 +50,12 @@ func lookup(raw string) (int32, bool) {
 
 // naive computes a request's reads at ts from the events, without a State.
 type naive struct {
-	events []history.Event // as stored: by time, then event ID
+	events    []history.Event // as stored: by time, then event ID
+	retention int64           // 0 for none
 }
+
+// in reports whether an event at t is in the retention before ts.
+func (v naive) in(t, ts int64) bool { return v.retention == 0 || t >= ts-v.retention }
 
 func (v naive) Count(item int32, from, to int64) int {
 	n := 0
@@ -65,7 +69,7 @@ func (v naive) Count(item int32, from, to int64) int {
 
 func (v naive) First(item int32, ts int64) (int64, bool) {
 	for _, e := range v.events {
-		if id, ok := lookup(e.Item); ok && id == item && e.TS < ts {
+		if id, ok := lookup(e.Item); ok && id == item && e.TS < ts && v.in(e.TS, ts) {
 			return e.TS, true
 		}
 	}
@@ -86,16 +90,16 @@ func (v naive) Row(item int32, ts int64, n int) []int32 {
 	counts := map[int32]int{}
 	for k, e := range v.events {
 		id, ok := lookup(e.Item)
-		if !ok || e.TS >= ts {
+		if !ok || e.TS >= ts || !v.in(e.TS, ts) {
 			continue
 		}
-		// The user's latest PairSpan events before e, known items or not,
-		// counted back from e.
+		// The user's latest PairSpan events before e and in the retention
+		// before it, known items or not, counted back from e.
 		var latest []int32
 		seen := 0
 		for j := k - 1; j >= 0 && seen < PairSpan; j-- {
 			p := v.events[j]
-			if p.User != e.User || p.TS >= e.TS {
+			if p.User != e.User || p.TS >= e.TS || !v.in(p.TS, e.TS) {
 				continue
 			}
 			seen++
@@ -178,7 +182,7 @@ func checkPointInTime(seed uint64, cases int, read func(*State) reader, prev fun
 				rows, stored = append(rows, row), append(stored, e)
 			}
 		}
-		h := history.NewMemory()
+		h := history.NewMemory(0)
 		if err := h.Append(ctx, stored); err != nil {
 			return err
 		}
@@ -206,7 +210,7 @@ func checkPointInTime(seed uint64, cases int, read func(*State) reader, prev fun
 			if err := compare(read(full), prefix, ts, w); err != nil {
 				return fmt.Errorf("case %d, against the state of the earlier events: %w", c, err)
 			}
-			if err := compare(read(full), naive{stored}, ts, w); err != nil {
+			if err := compare(read(full), naive{events: stored}, ts, w); err != nil {
 				return fmt.Errorf("case %d, against a naive count: %w", c, err)
 			}
 		}
@@ -260,6 +264,30 @@ func TestReadBounds(t *testing.T) {
 		}
 		if got, ok := s.First(1, 100); !ok || got != 89 {
 			t.Errorf("First(1, 100) = %d %v, want 89", got, ok)
+		}
+	}
+}
+
+// With a retention of 10, a read at ts takes pairs and first events from
+// ts - 10: a pair at ts - 10 counts, one at ts - 11 does not.
+func TestRetentionReadBounds(t *testing.T) {
+	for _, s := range []*State{New(3), NewLive(3)} {
+		s.retention = 10
+		s.Add(Event{Item: 1, TS: 89, Prev: []int32{3}}, Event{Item: 1, TS: 90, Prev: []int32{2}}, Event{Item: 1, TS: 95, Prev: []int32{2}})
+		if got := s.Row(1, 100, 5); !slices.Equal(got, []int32{2}) {
+			t.Errorf("Row(1, 100) = %v, want [2]: the pair with 3 is at 89", got)
+		}
+		if got := s.Row(1, 101, 5); !slices.Equal(got, []int32{2}) {
+			t.Errorf("Row(1, 101) = %v, want [2]", got)
+		}
+		if got := s.Row(3, 99, 5); !slices.Equal(got, []int32{1}) {
+			t.Errorf("Row(3, 99) = %v, want [1]", got)
+		}
+		if got, ok := s.First(1, 100); !ok || got != 90 {
+			t.Errorf("First(1, 100) = %d %v, want 90", got, ok)
+		}
+		if _, ok := s.First(1, 106); ok {
+			t.Error("First(1, 106) found an event before 96")
 		}
 	}
 }

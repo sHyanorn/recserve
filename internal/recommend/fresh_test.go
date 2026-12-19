@@ -159,7 +159,7 @@ func TestFreshStreamBundle(t *testing.T) {
 	s := fresh.New(n)
 	s.Add(fresh.Event{Item: 2, TS: day}, fresh.Event{Item: 3, TS: 5 * day}, fresh.Event{Item: 3, TS: 9 * day}, fresh.Event{Item: 4, TS: 10 * day})
 	var got []float32
-	p := New(b, history.NewMemory(), nil)
+	p := New(b, history.NewMemory(0), nil)
 	p.Fresh, p.FreshWindow = s, 100*day
 	p.rankWith = rankFunc(func(_ context.Context, x []float32) ([]float32, error) {
 		got = slices.Clone(x)

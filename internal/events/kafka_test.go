@@ -120,7 +120,7 @@ func TestKafkaSameEventTwice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	store := history.NewMemory()
+	store := history.NewMemory(0)
 	for _, rec := range infratest.Records(t, topic, 2) {
 		got, err := Decode(rec.Value)
 		if err != nil || got != e {

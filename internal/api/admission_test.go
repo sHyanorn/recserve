@@ -61,7 +61,7 @@ const recommendBody = `{"user_id":"u","k":2}`
 // probes, /metrics and /v1/events still answer; once the 3 are released
 // they answer 200, and so does the next.
 func checkInFlight(t *testing.T, handler func(*Server) http.Handler) error {
-	store := heldStore{Store: history.NewMemory(), entered: make(chan struct{}, 3), release: make(chan struct{})}
+	store := heldStore{Store: history.NewMemory(0), entered: make(chan struct{}, 3), release: make(chan struct{})}
 	s := degradedServer(t, store, io.Discard)
 	s.Limits = Limits{InFlight: 3}
 	s.SetReady(true)
@@ -137,7 +137,7 @@ func TestInFlightLimitCatchesQueueing(t *testing.T) {
 // turns the next away until a token comes back, 200 ms later on the
 // server's clock.
 func TestRateLimit(t *testing.T) {
-	s := degradedServer(t, history.NewMemory(), io.Discard)
+	s := degradedServer(t, history.NewMemory(0), io.Discard)
 	var now atomic.Int64 // ms
 	now.Store(1000)
 	s.Limits, s.Now = Limits{Rate: 5}, func() time.Time { return time.UnixMilli(now.Load()) }
@@ -166,7 +166,7 @@ func TestRateLimit(t *testing.T) {
 // A client that sends its headers and then holds back the body takes no
 // in-flight slot: it would hold one for as long as it liked.
 func TestSlowBodyTakesNoSlot(t *testing.T) {
-	s := degradedServer(t, history.NewMemory(), io.Discard)
+	s := degradedServer(t, history.NewMemory(0), io.Discard)
 	s.Limits = Limits{InFlight: 1}
 	ts := httptest.NewServer(s.Handler())
 	defer ts.Close()

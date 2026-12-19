@@ -143,7 +143,7 @@ func (w *workload) draw(n int) []events.Event {
 func (w *workload) diff(t *testing.T, store history.Store) string {
 	t.Helper()
 	ctx := context.Background()
-	want := history.NewMemory()
+	want := history.NewMemory(0)
 	for _, e := range w.all {
 		if err := want.Append(ctx, []history.Event{e.History()}); err != nil {
 			t.Fatal(err)
@@ -212,7 +212,7 @@ func fake(t *testing.T) []string {
 func valkeyStore(t *testing.T) *history.Valkey {
 	t.Helper()
 	addr := infratest.ValkeyAddr(t)
-	return history.NewValkey(infratest.ValkeyClient(t, addr))
+	return history.NewValkey(infratest.ValkeyClient(t, addr), 0)
 }
 
 // Property 9: after the consumer is stopped at random points and restarted,
@@ -221,7 +221,7 @@ func TestCrashedConsumersApplyEveryEventOnce(t *testing.T) {
 	t.Run("kfake", func(t *testing.T) {
 		brokers := fake(t)
 		for seed := range uint64(4) {
-			if d := crashes(t, brokers, infratest.TopicName(), history.NewMemory(), seed, 40, false); d != "" {
+			if d := crashes(t, brokers, infratest.TopicName(), history.NewMemory(0), seed, 40, false); d != "" {
 				t.Errorf("seed %d: %s", seed, d)
 			}
 		}
@@ -238,7 +238,7 @@ func TestCrashedConsumersApplyEveryEventOnce(t *testing.T) {
 // The broken variant commits a batch before applying it, so a consumer
 // stopped in between loses the batch.
 func TestCommitBeforeApplyLosesEvents(t *testing.T) {
-	if d := crashes(t, fake(t), infratest.TopicName(), history.NewMemory(), 0, 40, true); d == "" {
+	if d := crashes(t, fake(t), infratest.TopicName(), history.NewMemory(0), 0, 40, true); d == "" {
 		t.Fatal("the broken variant passed")
 	}
 }
@@ -291,7 +291,7 @@ func TestRepeatedAndReorderedEventsThroughTheTopic(t *testing.T) {
 // A member joins and another leaves while events arrive; in the end every
 // event is applied.
 func TestMembersJoinAndLeave(t *testing.T) {
-	brokers, store, topic := infratest.KafkaBrokers(t), history.NewMemory(), infratest.TopicName()
+	brokers, store, topic := infratest.KafkaBrokers(t), history.NewMemory(0), infratest.TopicName()
 	infratest.CreateTopic(t, topic, Partitions)
 	w := newWorkload(1)
 	stopA := start(newConsumer(t, brokers, topic, store))
@@ -317,7 +317,7 @@ func TestMembersJoinAndLeave(t *testing.T) {
 // A record that is not a valid event is counted, skipped and committed: the
 // events after it are applied, and the next member does not get it again.
 func TestPoisonRecordsAreSkipped(t *testing.T) {
-	brokers, store, topic := infratest.KafkaBrokers(t), history.NewMemory(), infratest.TopicName()
+	brokers, store, topic := infratest.KafkaBrokers(t), history.NewMemory(0), infratest.TopicName()
 	infratest.CreateTopic(t, topic, Partitions)
 	w := newWorkload(1)
 	evs := []events.Event{{UserID: w.users[0], ItemID: "i1", TS: 5, Kind: "view"}, {UserID: w.users[0], ItemID: "i2", TS: 3, Kind: "view"}}
@@ -338,7 +338,7 @@ func TestPoisonRecordsAreSkipped(t *testing.T) {
 		t.Errorf("%v poison records counted, want 2", n)
 	}
 
-	next := newConsumer(t, brokers, topic, history.NewMemory())
+	next := newConsumer(t, brokers, topic, history.NewMemory(0))
 	stop = start(next)
 	drained(t, brokers, topic, next.store)
 	stop()
@@ -378,7 +378,7 @@ func (s *refusing) waitRefused(t *testing.T, n int64) {
 func TestRefusedBatchIsRetriedAndNotCommitted(t *testing.T) {
 	brokers, topic := infratest.KafkaBrokers(t), infratest.TopicName()
 	infratest.CreateTopic(t, topic, Partitions)
-	store := &refusing{Store: history.NewMemory()}
+	store := &refusing{Store: history.NewMemory(0)}
 	store.fail.Store(true)
 	w := newWorkload(1)
 	produceEvents(t, brokers, topic, w.draw(100))
@@ -448,7 +448,7 @@ func TestNewWaitsForTheLeaders(t *testing.T) {
 		return nil, nil, false
 	})
 	brokers, topic := cluster.ListenAddrs(), infratest.TopicName()
-	newConsumer(t, brokers, topic, history.NewMemory()).Close()
+	newConsumer(t, brokers, topic, history.NewMemory(0)).Close()
 	k, err := events.NewKafka(brokers, topic, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -464,7 +464,7 @@ func TestNewCreatesTheTopic(t *testing.T) {
 	brokers, topic := infratest.KafkaBrokers(t), infratest.TopicName()
 	infratest.DeleteTopic(t, topic)
 	for range 2 {
-		newConsumer(t, brokers, topic, history.NewMemory()).Close()
+		newConsumer(t, brokers, topic, history.NewMemory(0)).Close()
 	}
 	produce(t, brokers, &kgo.Record{Topic: topic, Partition: Partitions - 1, Value: []byte("x")})
 }

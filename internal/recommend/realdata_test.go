@@ -151,7 +151,7 @@ func loadRealData(t testing.TB) realData {
 		t.Skip("RECSERVE_DATA and RECSERVE_BUNDLE not set")
 	}
 	category := cmp.Or(os.Getenv("RECSERVE_CATEGORY"), "Video_Games")
-	rd := realData{dir: dir, store: history.NewMemory()}
+	rd := realData{dir: dir, store: history.NewMemory(0)}
 	var err error
 	if rd.test, err = dataset.Read(filepath.Join(data, category+".test.csv.gz")); err != nil {
 		t.Fatal(err)

@@ -37,7 +37,7 @@ func histories(addr, preload, split, samples string) (string, error) {
 		return "", err
 	}
 	defer c.Close()
-	return checkHistories(context.Background(), history.NewValkey(c), pre, rows, s)
+	return checkHistories(context.Background(), history.NewValkey(c, 0), pre, rows, s)
 }
 
 // checkHistories checks property 9 after a run with writes: every user's
@@ -48,7 +48,7 @@ func histories(addr, preload, split, samples string) (string, error) {
 // as the preloaded ones, so an event stored without its 202 shows. It returns
 // "ok" or what differs.
 func checkHistories(ctx context.Context, store history.Store, preload [][]dataset.Row, split []dataset.Row, samples []sample) (string, error) {
-	want := history.NewMemory()
+	want := history.NewMemory(0)
 	users := map[string]bool{}
 	event := func(r dataset.Row) history.Event {
 		users[r.User] = true
