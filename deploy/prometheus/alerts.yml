@@ -12,3 +12,14 @@ groups:
           severity: warning
         annotations:
           summary: Replica {{ $labels.replica }} of shard {{ $labels.shard }} keeps failing searches that another replica answers
+
+      # A full Valkey evicts by volatile-ttl the result cache's entries first,
+      # then, with -history-retention set, whole histories nearest their
+      # expiry, which no request reports (D081, D083). Any eviction means
+      # maxmemory is short of one span of histories and the cache.
+      - alert: ValkeyEvictingKeys
+        expr: increase(redis_evicted_keys_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Valkey {{ $labels.instance }} is evicting keys; once the result cache's entries are gone it evicts users' histories

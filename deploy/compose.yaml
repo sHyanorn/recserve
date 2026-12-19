@@ -4,7 +4,8 @@
 #
 # The profile "app" adds the service on them, from the images of make images
 # (make up DATA=... VERSION=...): ingest, four annshard replicas (two shards of
-# two), the gateway, Prometheus, Grafana and Jaeger. DATA is mounted read-only
+# two), the gateway, Prometheus with an exporter of Valkey's statistics,
+# Grafana and Jaeger. DATA is mounted read-only
 # at /data and the gateway serves DATA/bundle/VERSION. From the host: the
 # gateway at localhost:8080, its admin API at localhost:8081 (swaps take a path
 # under /data), Prometheus at localhost:9090, Grafana at localhost:3000, Jaeger
@@ -63,6 +64,14 @@ services:
       interval: 1s
       timeout: 3s
       retries: 30
+
+  # Valkey's statistics for Prometheus, its evicted keys among them.
+  valkey-exporter:
+    profiles: [app]
+    image: oliver006/redis_exporter:v1.100.0@sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9
+    command: [--redis.addr=redis://valkey:6379]
+    depends_on:
+      valkey: {condition: service_healthy}
 
   ingest:
     profiles: [app]

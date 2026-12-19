@@ -38,3 +38,36 @@ tests:
               replica: annshard-3:9090
             exp_annotations:
               summary: Replica annshard-3:9090 of shard 1 keeps failing searches that another replica answers
+
+  # Valkey evicting no key: no alert.
+  - interval: 1m
+    input_series:
+      - series: redis_evicted_keys_total{job="valkey",instance="valkey-exporter:9121"}
+        values: 0x20
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ValkeyEvictingKeys
+        exp_alerts: []
+
+  # Valkey evicting 40 keys at minute 5: an alert at once, which ends 5
+  # minutes after the last eviction.
+  - interval: 1m
+    input_series:
+      - series: redis_evicted_keys_total{job="valkey",instance="valkey-exporter:9121"}
+        values: 0x4 40x15
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ValkeyEvictingKeys
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ValkeyEvictingKeys
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: valkey
+              instance: valkey-exporter:9121
+            exp_annotations:
+              summary: Valkey valkey-exporter:9121 is evicting keys; once the result cache's entries are gone it evicts users' histories
+      - eval_time: 12m
+        alertname: ValkeyEvictingKeys
+        exp_alerts: []

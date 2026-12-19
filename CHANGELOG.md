@@ -8,6 +8,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 - `-history-retention` on the gateway and on ingest: a request reads only its user's events within that span before its time, Valkey trims and expires each history as it is written, and the gateway's stream state drops what no read can take, so memory stops growing. It is 0 by default, which keeps every event (D081).
 - Ingest records its `-history-retention` in Valkey at start, and a gateway with Kafka whose value differs refuses to start and names both, where the reads and the trims took different spans with no error (D082).
+- An alert, `ValkeyEvictingKeys`, on any key Valkey evicts, with redis_exporter in compose to give Prometheus Valkey's statistics: with `-history-retention`, a full Valkey evicts whole histories once the result cache's entries are gone, which nothing reported (D083).
 
 ### Changed
 
