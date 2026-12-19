@@ -73,6 +73,9 @@ services:
     depends_on:
       valkey: {condition: service_healthy}
 
+  # No -history-retention here or on the gateway, so every event is kept: the
+  # benchmark scripts run this ingest, and a span changes their inputs (D081).
+  # Set one in production (docs/RUNNING.md).
   ingest:
     profiles: [app]
     image: recserve/ingest:${TAG:-dev}
