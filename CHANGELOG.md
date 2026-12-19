@@ -2,21 +2,7 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
-
-### Added
-
-- docs/RUNNING.md gives the steps to replay the user histories from Kafka after Valkey stops uncleanly and loses the events applied since its last snapshot, and an end-to-end test kills Valkey and runs them (D080).
-
-### Changed
-
-- `/v1/events` answers 400 to an event whose `ts` is more than a day after the gateway's clock, as a time in microseconds is, and names the field, its value and the unit; such an event used to be stored where no request reads it (D078).
-
-### Fixed
-
-- The gateway's stream state pairs an event that arrives after later events of its user as a state built from the same events pairs it. It used to leave the later events' pairs as they were, so co-occurrence rows, and the ranks served from them, could differ from the rebuilt state's without any error (D079).
-
-## [0.1.0] - 2026-12-18
+## [0.1.0] - 2026-12-19
 
 The first release: the gateway, the annshard replica and the ingest consumer, as images and as source.
 
@@ -24,12 +10,15 @@ The first release: the gateway, the annshard replica and the ingest consumer, as
 
 - The gateway: one HTTP API that runs each request through retrieval (co-occurrence, popularity and item vectors), features, an ONNX ranker and MMR rerank, each stage within its own deadline. A stage that runs out of time or fails is skipped or falls back, and the response says which in `degraded` (SPEC §5, D029).
 - The HTTP API, described in [docs/openapi.yaml](docs/openapi.yaml): `POST /v1/recommend`, `POST /v1/events`, `GET /livez`, `GET /readyz`, and the operator's `POST /v1/admin/swap` on its own listener; `GET /metrics` for Prometheus.
+- `/v1/events` answers 400 to an event whose `ts` is more than a day after the gateway's clock, as a time in microseconds is, and names the field, its value and the unit (D078).
 - The annshard replica: item vectors split into shards, searched exactly or with a hand-written HNSW over gRPC, with failover to a shard's next replica, a hedge to a second one when the first is slow, and outlier detection (D041).
 - The ingest consumer: user events from Kafka into Valkey, delivered at least once and applied idempotently, so a redelivered event changes nothing (D019, D020, D034).
 - Two-phase bundle swaps in the gateway and across its replicas, the active bundle serving until the new one is verified (D031, D042).
 - A result cache in Valkey shared by every gateway, behind a circuit breaker (D036, D037); admission limits that answer 503 at once (D050); A/B arms with an exposure log (D049); tracing (D051).
 - State kept from the event stream for retrieval and ranking, ranked as events arrive (D062, D070).
+- The stream state repairs the pairs of a user's later events when an event of theirs arrives late, so it equals a state built from the same events (D079).
 - Images of the three services on distroless, running as a non-root user: `ghcr.io/shyanorn/recserve-gateway`, `recserve-annshard` and `recserve-ingest`. deploy/compose.yaml runs them on Kafka and Valkey with Prometheus, Grafana and Jaeger; deploy/kind runs the gateways and the replicas.
+- docs/RUNNING.md gives the steps to replay the user histories from Kafka after Valkey stops uncleanly and loses the events applied since its last snapshot, and an end-to-end test kills Valkey and runs them (D080).
 
 ### Measured
 
@@ -46,10 +35,9 @@ The first release: the gateway, the annshard replica and the ingest consumer, as
 - The real catalogs are small, 25.6k items in Video_Games and 24.6k in Musical_Instruments, and the load runs put every service on one machine; the 1,000,000-item catalog is synthetic, with its histories in the gateway's process.
 - The ranker's effect on users is for an A/B experiment to show.
 - User histories keep every event, with no cap and no expiry; once they fill Valkey's memory, `/v1/events` answers 503 without Kafka (D023, D033).
-- Valkey persists with snapshots only, so events since the last snapshot are lost if it stops uncleanly.
+- Valkey persists with snapshots only. After an unclean stop, the events applied since the last snapshot are missing from the histories until ingest is reset to replay them from Kafka, which keeps them 7 days by default (D080).
 - The gateway and the replicas talk without TLS or authentication (D040), and the admin API has no authentication.
 - The kind manifests deploy only the gateways and the replicas; a production deployment also needs Valkey, Kafka and ingest (D047).
 - Each limit in full, with its measurements: [docs/RUNNING.md](docs/RUNNING.md#limits-in-detail).
 
-[Unreleased]: https://github.com/sHyanorn/recserve/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/sHyanorn/recserve/releases/tag/v0.1.0
