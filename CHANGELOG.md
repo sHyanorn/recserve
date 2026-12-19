@@ -13,6 +13,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ### Changed
 
+- `make data` downloads a category's three split files, 13 MB for Video_Games, and its item metadata, 103 MB more, only with `META=1`, as only tools/bundle/content.py reads it. The README names what building from source needs: Go 1.27.4 with a C compiler, uv, make and curl, and ONNX Runtime 1.31 for a bundle with an encoder or a ranker (D061, amended).
 - A request reads its user's latest 500 stored events, where it read all of them, and the compose Valkey evicts by `volatile-ttl` with 10 samples in place of `volatile-lru` (D081).
 
 ### Fixed

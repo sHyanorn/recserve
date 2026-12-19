@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Downloads a category of Amazon Reviews 2023 (5-core, timestamp split) into
-# DIR, Video_Games by default, with its item metadata when scripts/data.sha256
-# lists that file, and verifies the files against scripts/data.sha256, which
-# must list each split file before any is downloaded.
-# usage: scripts/data.sh DIR [CATEGORY]
+# Downloads the three split files of a category of Amazon Reviews 2023
+# (5-core, timestamp split) into DIR, Video_Games by default, and with meta
+# also its item metadata, which only tools/bundle/content.py reads, and
+# verifies the files against scripts/data.sha256, which must list each one
+# before any is downloaded.
+# usage: scripts/data.sh DIR [CATEGORY] [meta]
 set -euo pipefail
-dir=${1:?usage: scripts/data.sh DIR [CATEGORY]}
+dir=${1:?usage: scripts/data.sh DIR [CATEGORY] [meta]}
 cat=${2:-Video_Games}
 base=https://mcauleylab.ucsd.edu/public_datasets/data/amazon_2023
 sums=$(cd "$(dirname "$0")" && pwd)/data.sha256
 files=("$cat.train.csv.gz" "$cat.valid.csv.gz" "$cat.test.csv.gz")
-if awk -v f="meta_$cat.jsonl.gz" '$2 == f { n++ } END { exit n != 1 }' "$sums"; then files+=("meta_$cat.jsonl.gz"); fi
+if [ "${3:-}" = meta ]; then files+=("meta_$cat.jsonl.gz"); fi
 for f in "${files[@]}"; do
 	awk -v f="$f" '$2 == f { n++ } END { exit n != 1 }' "$sums" || { echo "data.sha256 has no checksum for $f" >&2; exit 1; }
 done

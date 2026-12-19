@@ -3,6 +3,8 @@ metadata text encoded by all-MiniLM-L6-v2 through ONNX Runtime, a row per
 internal ID of a bundle's items.ids, row 0 and items without metadata zero.
 
 usage: python content.py META_JSONL_GZ ITEMS_IDS MODEL_DIR OUT_NPY
+
+META_JSONL_GZ is a category's metadata, which `make data META=1` downloads.
 """
 
 import argparse

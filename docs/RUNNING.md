@@ -4,7 +4,7 @@ The README has the quick start. This file covers the rest of running it, then ea
 
 ## Encoder, ranker, swaps, A/B arms and tracing
 
-`make bundle DATA=data ENCODER=onnx` adds an ONNX user encoder, which gives a history the user vector ALS would fit for it (D058), and `RANKER=1` adds a logistic-regression ranker trained on the valid split; the gateway then needs `-ort-lib` pointing to ONNX Runtime 1.31.x (`libonnxruntime.so`). To swap the served bundle while the gateway runs (the new bundle may hold other items):
+`make bundle DATA=data ENCODER=onnx` adds an ONNX user encoder, which gives a history the user vector ALS would fit for it (D058), and `RANKER=1` adds a logistic-regression ranker trained on the valid split; the gateway then needs `-ort-lib` pointing to ONNX Runtime 1.31.x (`libonnxruntime.so`), which `make bundle` installs as `tools/bundle/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1`. To swap the served bundle while the gateway runs (the new bundle may hold other items):
 
 ```bash
 curl -X POST localhost:8081/v1/admin/swap -d '{"bundle":"data/bundle/<version>"}'

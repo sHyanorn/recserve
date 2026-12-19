@@ -676,6 +676,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   5. `scripts/data.sh DIR [CATEGORY]` downloads a category's split files, Video_Games and its metadata by default, and checks them against `scripts/data.sha256`, downloading nothing for a category unless `scripts/data.sha256` lists every one of its files
 - Rationale: A result whose conditions were set with the test figures in view does not test them. A category from the same source and split keeps the protocol and the terms, at a similar scale. Resampling events treats a user's events as independent, which they are not
 - Alternatives: a later period of Video_Games (none: the split runs to the end of the data); Baby_Products (larger, and second by the rule); the interval over events as primary (it assumes an independence the data do not have)
+- Amended 2026-12-19: point 5's script downloads a category's metadata only when asked, `scripts/data.sh DIR [CATEGORY] meta` or `make data META=1`, since only tools/bundle/content.py reads it (D067, whose point 3 said otherwise); the quick start's `make data` fetched Video_Games' 103 MB of metadata besides its 13 MB of split files, and now fetches the split files only
 
 ## D062 The gateway keeps the stream state from the events topic
 - Date: 2026-11-15

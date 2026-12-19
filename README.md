@@ -61,8 +61,10 @@ It runs as processes, in compose with Prometheus, Grafana and Jaeger, and in kin
 
 Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests of its images, `ghcr.io/shyanorn/recserve-gateway`, `recserve-annshard` and `recserve-ingest`, tagged with its version. The HTTP API is in [docs/openapi.yaml](docs/openapi.yaml). An event's `ts` counts milliseconds since the Unix epoch, and `/v1/events` refuses with 400 a time more than a day after the gateway's clock, as a time in microseconds is.
 
+From source it needs Go 1.27.4 with a C compiler, as the gateway links ONNX Runtime's Go binding through cgo, [uv](https://docs.astral.sh/uv/), which installs Python 3.12 or later if there is none and the bundle tools' packages, make and curl. A bundle made with `ENCODER=onnx` or `RANKER=1` also needs ONNX Runtime 1.31 in the gateway, through `-ort-lib` ([docs/RUNNING.md](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing)).
+
 ```bash
-make data DATA=data      # Amazon Reviews 2023 Video_Games, 5-core timestamp split
+make data DATA=data      # Amazon Reviews 2023 Video_Games, 5-core timestamp split: three files, 13 MB
 make bundle DATA=data    # baseline ALS bundle into data/bundle/<version>
 make build
 bin/gateway -bundle data/bundle/<version> -test-split data/Video_Games.test.csv.gz -preload data/Video_Games.train.csv.gz,data/Video_Games.valid.csv.gz
