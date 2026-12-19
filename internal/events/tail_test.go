@@ -306,6 +306,11 @@ func TestTailCompletePastADeletedStamp(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tail.Close()
+	// Reading first keeps Close from meeting the first fetch's answer, a
+	// race inside the client.
+	if n, _, err := catchUpWithin(tail, 10*time.Second); err != nil || n != 2 {
+		t.Fatalf("CatchUp: %v after %d events, want the 2 left", err, n)
+	}
 	if !tail.Complete().After(at) {
 		t.Errorf("a record stamped %v deleted: Complete() = %v, want a later time", at, tail.Complete())
 	}
