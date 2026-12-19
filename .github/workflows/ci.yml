@@ -91,6 +91,42 @@ jobs:
       - run: uv sync --frozen
       - run: uv run --frozen pytest -q
 
+  quickstart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: 0.11.32
+          python-version: "3.13"
+      # README.md's quick start, each command read from the file, on test_build.py's Shop splits under the names
+      # make data downloads: the recommend request must answer 200 with items, the event 202.
+      - name: README.md's quick start
+        run: |
+          mkdir data
+          (cd tools/bundle && uv run --locked python -c 'import pathlib, test_build; test_build.write_own(pathlib.Path("../../data"), 25, 30)')
+          for s in train valid test; do mv "data/Shop.$s.csv.gz" "data/Video_Games.$s.csv.gz"; done
+          line() { grep -e "^$1" README.md | awk -v p="$1" '{ print } END { if (NR != 1) { print "README.md: " NR " lines match ^" p > "/dev/stderr"; exit 1 } }'; }
+          bundle=$(line 'make bundle ')
+          eval "$bundle"
+          build=$(line 'make build')
+          eval "$build"
+          gateway=$(line 'bin/gateway ')
+          eval "${gateway//<version>/$(ls data/bundle)} &"
+          for _ in $(seq 30); do curl -fs localhost:8080/readyz && break; sleep 1; done
+          curl() { command curl -w '\n%{http_code}' "$@"; }
+          for want in "/v1/recommend 200 .items | length > 0" "/v1/events 202 .accepted == 1"; do
+            read -r path code check <<< "$want"
+            req=$(line "curl .*$path")
+            out=$(eval "$req")
+            echo "$out"
+            [ "${out##*$'\n'}" = "$code" ] || exit 1
+            jq -e "$check" <<< "${out%$'\n'*}" > /dev/null
+          done
+
   deploy:
     runs-on: ubuntu-latest
     steps:
