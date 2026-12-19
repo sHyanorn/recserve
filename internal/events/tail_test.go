@@ -45,46 +45,84 @@ func eventValue(user string, ts int64) string {
 	return fmt.Sprintf(`{"user_id":%q,"item_id":"i","ts":%d,"kind":"rating"}`, user, ts)
 }
 
-// A Tail reads every partition from where each ended when it was made:
-// records produced before are not read, every one produced after is, those
-// that hold no valid event are counted apart, and once all are applied no
+// produceAt produces values to a partition of the topic, each record
+// stamped at.
+func produceAt(t *testing.T, brokers []string, topic string, partition int32, at time.Time, values ...string) {
+	t.Helper()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.DefaultProduceTopic(topic), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	records := make([]*kgo.Record, len(values))
+	for i, v := range values {
+		records[i] = &kgo.Record{Value: []byte(v), Partition: partition, Timestamp: at}
+	}
+	if err := cl.ProduceSync(context.Background(), records...).FirstErr(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A Tail reads every partition from its first record stamped at or after a
+// time. CatchUp returns once it has read the records produced before the
+// Tail was made and stamped since then, and no other; it waits for no
+// partition that has none. Run then reads every record produced after,
+// counts those that hold no valid event apart, and once all are applied no
 // record is left behind.
-func TestTailReadsFromTheEnd(t *testing.T) {
+func TestTailReadsFromATime(t *testing.T) {
 	const topic = "events"
 	brokers := fakeCluster(t, topic, 3)
-	var before []string
-	for i := range 30 {
-		before = append(before, eventValue(fmt.Sprint("before", i), 1))
+	now := time.Now()
+	var old, recent []string
+	for i := range 10 {
+		old = append(old, eventValue(fmt.Sprint("old", i), 1))
+		recent = append(recent, eventValue(fmt.Sprint("recent", i), 2))
 	}
-	produceValues(t, brokers, topic, before...)
-	tail, err := NewTail(context.Background(), brokers, topic, slog.New(slog.DiscardHandler))
+	for p := range int32(3) {
+		produceAt(t, brokers, topic, p, now.Add(-time.Hour), old...)
+	}
+	// Partition 2 holds no record stamped since the Tail's time.
+	produceAt(t, brokers, topic, 0, now.Add(-time.Minute), recent[:4]...)
+	produceAt(t, brokers, topic, 1, now.Add(-time.Minute), recent[4:]...)
+	tail, err := NewTail(context.Background(), brokers, topic, now.Add(-30*time.Minute), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tail.Close()
-	var after []string
-	var want []string
-	for i := range 30 {
-		u := fmt.Sprint("after", i)
-		after, want = append(after, eventValue(u, 2)), append(want, u)
-	}
-	produceValues(t, brokers, topic, append(after, "not an event", `{"user_id":"x"}`)...)
-
-	ctx, cancel := context.WithCancel(context.Background())
 	var mu sync.Mutex
 	var got []string
 	invalid := 0
+	read := func(evs []Event, bad int) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, e := range evs {
+			got = append(got, e.UserID)
+		}
+		invalid += bad
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := tail.CatchUp(ctx, read); err != nil {
+		t.Fatalf("CatchUp: %v", err)
+	}
+	var want []string
+	for i := range 10 {
+		want = append(want, fmt.Sprint("recent", i))
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("CatchUp read %v, want %v", got, want)
+	}
+
+	var after []string
+	for i := range 30 {
+		u := fmt.Sprint("after", i)
+		after, want = append(after, eventValue(u, 3)), append(want, u)
+	}
+	produceValues(t, brokers, topic, append(after, "not an event", `{"user_id":"x"}`)...)
+	ctx, cancel = context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() {
-		done <- tail.Run(ctx, func(evs []Event, bad int) {
-			mu.Lock()
-			defer mu.Unlock()
-			for _, e := range evs {
-				got = append(got, e.UserID)
-			}
-			invalid += bad
-		})
-	}()
+	go func() { done <- tail.Run(ctx, read) }()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		mu.Lock()
@@ -120,7 +158,7 @@ func TestTailWaitsForTheTopic(t *testing.T) {
 	brokers := cluster.ListenAddrs()
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	if _, err := NewTail(ctx, brokers, "missing", slog.New(slog.DiscardHandler)); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := NewTail(ctx, brokers, "missing", time.Now(), slog.New(slog.DiscardHandler)); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("NewTail on a missing topic: %v, want the context's end", err)
 	}
 	created := make(chan error, 1)
@@ -141,7 +179,7 @@ func TestTailWaitsForTheTopic(t *testing.T) {
 	}()
 	ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	tail, err := NewTail(ctx, brokers, "late", slog.New(slog.DiscardHandler))
+	tail, err := NewTail(ctx, brokers, "late", time.Now(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("NewTail on a topic created after it started: %v", err)
 	}

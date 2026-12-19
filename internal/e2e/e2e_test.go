@@ -8,8 +8,11 @@ package e2e
 
 import (
 	"bytes"
+	"cmp"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net"
@@ -26,10 +29,15 @@ import (
 
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/sHyanorn/recserve/internal/bundle"
 	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
+	"github.com/sHyanorn/recserve/internal/dataset"
 	"github.com/sHyanorn/recserve/internal/events"
+	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/infratest"
+	rec "github.com/sHyanorn/recserve/internal/recommend"
+	"github.com/sHyanorn/recserve/internal/shard"
 )
 
 const composeFile = "../../deploy/compose.yaml"
@@ -156,17 +164,26 @@ func up(url string) bool {
 }
 
 // gateway starts a gateway on the compose services with the test bundle
-// and returns its URL once it is ready. Its history budget is 100 ms: the
-// client opens a connection within the budget of the request that first
-// uses it, and at the default of 3 ms that request may be degraded.
+// and returns its URL once it is ready.
 func gateway(t *testing.T) string {
 	t.Helper()
+	url, _ := startGateway(t, "-bundle", bundletest.Write(t))
+	return url
+}
+
+// startGateway starts a gateway on the compose services with args added to
+// its flags, and returns its URL and process once it is ready. Its history
+// budget is 100 ms: the client opens a connection within the budget of the
+// request that first uses it, and at the default of 3 ms that request may
+// be degraded.
+func startGateway(t *testing.T, args ...string) (string, *exec.Cmd) {
+	t.Helper()
 	addr := freeAddr(t)
-	start(t, "gateway", "-addr", addr, "-admin-addr", "", "-bundle", bundletest.Write(t),
-		"-valkey-addr", infratest.ValkeyAddr(t), "-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ","), "-events-timeout", "1s", "-budget-history", "100ms")
+	cmd := start(t, "gateway", append([]string{"-addr", addr, "-admin-addr", "", "-valkey-addr", infratest.ValkeyAddr(t),
+		"-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ","), "-events-timeout", "1s", "-budget-history", "100ms"}, args...)...)
 	url := "http://" + addr
 	eventually(t, 20*time.Second, "the gateway is not ready", func() bool { return up(url + "/readyz") })
-	return url
+	return url, cmd
 }
 
 // ingest starts an ingest consumer of the group and returns it once it
@@ -494,4 +511,137 @@ func TestValkeyKilledAndReplayed(t *testing.T) {
 		got, err := histories(store)
 		return err == nil && slices.EqualFunc(got, before, slices.Equal)
 	})
+}
+
+// writeSplit writes events as a split file, which -preload reads, in a new
+// temporary directory.
+func writeSplit(t *testing.T, evs []events.Event) string {
+	t.Helper()
+	var csv strings.Builder
+	csv.WriteString("user_id,parent_asin,rating,timestamp\n")
+	for _, e := range evs {
+		fmt.Fprintf(&csv, "%s,%s,5.0,%d\n", e.UserID, e.ItemID, e.TS)
+	}
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	_, err := z.Write([]byte(csv.String()))
+	if err := errors.Join(err, z.Close()); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "split.csv.gz")
+	if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// A gateway that keeps the stream state, restarted after events went
+// through the topic, answers as the pipeline in process does over the same
+// bundle, histories and state: its state holds the events produced before
+// its start that its -preload file lacks (D062 point 3). The bundle's items
+// are this test's own, so the other tests' events on the topic, which it
+// also reads, are left out of the state.
+func TestGatewayRestartedKeepsStreamState(t *testing.T) {
+	need(t)
+	ingest(t, id("e2e"))
+	prefix := id("s")
+	item := func(n int) string { return fmt.Sprint(prefix, "-item", n) }
+	user := func(n int) string { return fmt.Sprint(prefix, "-u", n) }
+	dir := bundletest.Write(t, func(f map[string][]byte, m map[string]any) {
+		var ids strings.Builder
+		for i := 1; i <= bundletest.Items; i++ {
+			fmt.Fprintln(&ids, item(i))
+		}
+		f["items.ids"] = []byte(ids.String())
+		m["stream"] = map[string]any{"popular_window_ms": time.Hour.Milliseconds()}
+	})
+	preload := []events.Event{{UserID: user(0), ItemID: item(1), TS: 100}, {UserID: user(0), ItemID: item(2), TS: 200}}
+	sent := []events.Event{
+		{UserID: user(1), ItemID: item(5), TS: 1000}, {UserID: user(1), ItemID: item(6), TS: 1010}, {UserID: user(1), ItemID: item(7), TS: 1020},
+		{UserID: user(2), ItemID: item(6), TS: 1030}, {UserID: user(2), ItemID: item(7), TS: 1040}, {UserID: user(2), ItemID: item(8), TS: 1050},
+		{UserID: user(3), ItemID: item(7), TS: 1060}, {UserID: user(3), ItemID: item(9), TS: 1070}, {UserID: user(0), ItemID: item(7), TS: 1080},
+	}
+	for i := range preload {
+		preload[i].Kind = dataset.Kind
+	}
+	for i := range sent {
+		sent[i].Kind = "view"
+	}
+	// No cache, and no stage budgets, as in process.
+	args := []string{"-bundle", dir, "-preload", writeSplit(t, preload), "-cache-size", "0",
+		"-budget-history", "0", "-budget-encoder", "0", "-budget-retrieval", "0", "-budget-shard", "0"}
+	gw, cmd := startGateway(t, args...)
+	if code, resp := post(t, gw+"/v1/events", map[string]any{"events": sent}); code != http.StatusAccepted {
+		t.Fatalf("/v1/events: %d %+v", code, resp)
+	}
+
+	ctx := context.Background()
+	all := append(slices.Clone(preload), sent...)
+	want := history.NewMemory(0)
+	rows := make([]dataset.Row, len(all))
+	for i, e := range all {
+		if err := want.Append(ctx, []history.Event{e.History()}); err != nil {
+			t.Fatal(err)
+		}
+		rows[i] = dataset.Row{User: e.UserID, Item: e.ItemID, TS: e.TS}
+	}
+	store := valkeyStore(t)
+	eventually(t, 30*time.Second, "the events did not reach Valkey", func() bool {
+		for u := range 4 {
+			w, err := want.Before(ctx, user(u), history.MaxTS, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := store.Before(ctx, user(u), history.MaxTS, 0)
+			if err != nil || !slices.Equal(got, w) {
+				return false
+			}
+		}
+		return true
+	})
+	terminate(t, cmd, 20*time.Second)
+	gw, _ = startGateway(t, args...)
+
+	b, err := bundle.Load(dir, bundle.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close() //nolint:errcheck // read only
+	shards, err := shard.Build(b.Vectors, shard.DefaultConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(rows, func(a, b dataset.Row) int { return cmp.Compare(a.TS, b.TS) })
+	evs, err := fresh.Events(ctx, want, b.Lookup, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := rec.New(b, want, shards)
+	p.Fresh = fresh.New(b.ItemCount)
+	p.Fresh.Add(evs...)
+	for _, u := range []string{user(0), user(1), user(2), user(3), id("new")} {
+		for _, ts := range []int64{1045, 5000} {
+			req := rec.Request{User: u, K: bundletest.Items, TS: ts}
+			w, err := p.Recommend(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(map[string]any{"user_id": u, "k": req.K, "ts": ts})
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := http.Post(gw+"/v1/recommend", "application/json", bytes.NewReader(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got rec.Response
+			err = json.NewDecoder(resp.Body).Decode(&got)
+			if err := errors.Join(err, resp.Body.Close()); err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("/v1/recommend: %d %v", resp.StatusCode, err)
+			}
+			if len(got.Degraded) > 0 || !slices.Equal(got.Items, w.Items) {
+				t.Fatalf("user %s at %d after the restart: degraded %v, items %v; in process %v", u, ts, got.Degraded, got.Items, w.Items)
+			}
+		}
+	}
 }

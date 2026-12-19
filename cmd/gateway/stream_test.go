@@ -159,8 +159,9 @@ func TestFollowDirect(t *testing.T) {
 }
 
 // With brokers, the feed takes every event produced to the topic after the
-// start, from every partition, and none before; duplicates and records
-// that hold no event are counted apart; the lag returns to 0.
+// start, from every partition, and none stamped before the tail's time;
+// duplicates and records that hold no event are counted apart; the lag
+// returns to 0.
 func TestFollowTopic(t *testing.T) {
 	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(6, events.Topic))
 	if err != nil {
@@ -172,11 +173,11 @@ func TestFollowTopic(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cl.Close()
-	produce := func(values ...string) {
+	produce := func(stamp time.Time, values ...string) {
 		t.Helper()
 		for i, v := range values {
 			accepted := []kgo.RecordHeader{{Key: events.AcceptedHeader, Value: strconv.AppendInt(nil, time.Now().UnixNano(), 10)}}
-			if err := cl.ProduceSync(context.Background(), &kgo.Record{Key: fmt.Appendf(nil, "k%d", i), Value: []byte(v), Headers: accepted}).FirstErr(); err != nil {
+			if err := cl.ProduceSync(context.Background(), &kgo.Record{Key: fmt.Appendf(nil, "k%d", i), Value: []byte(v), Headers: accepted, Timestamp: stamp}).FirstErr(); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -184,8 +185,8 @@ func TestFollowTopic(t *testing.T) {
 	value := func(user string, ts int64) string {
 		return fmt.Sprintf(`{"user_id":%q,"item_id":"item1","ts":%d,"kind":"rating"}`, user, ts)
 	}
-	produce(value("before", 1))
-	tail, err := events.NewTail(context.Background(), cluster.ListenAddrs(), events.Topic, slog.New(slog.DiscardHandler))
+	produce(time.Now().Add(-time.Hour), value("before", 1))
+	tail, err := events.NewTail(context.Background(), cluster.ListenAddrs(), events.Topic, time.Now().Add(-time.Minute), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +199,7 @@ func TestFollowTopic(t *testing.T) {
 	for i := range 20 {
 		after = append(after, value(fmt.Sprint("u", i), 2))
 	}
-	produce(append(after, after[0], "{}")...)
+	produce(time.Now(), append(after, after[0], "{}")...)
 	want := map[string]float64{
 		`recserve_stream_events_total{result="applied"}`:   20,
 		`recserve_stream_events_total{result="duplicate"}`: 1,
@@ -221,7 +222,7 @@ func TestFollowTopic(t *testing.T) {
 		}
 	}
 	if feed.Len() != 20 {
-		t.Errorf("feed holds %d events, want 20: an event produced before the start was taken", feed.Len())
+		t.Errorf("feed holds %d events, want 20: an event stamped before the tail's time was taken", feed.Len())
 	}
 }
 

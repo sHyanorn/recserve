@@ -160,9 +160,11 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	}
 	defer closeShards() // after live is closed: no request is searching
 	// The first bundle decides whether the gateway keeps the stream state
-	// (D062): then it keeps every event, from the preload on. The topic's
-	// end is listed before the preload, so no event produced meanwhile is
-	// lost; one also in the preload is taken once.
+	// (D062): then it keeps every event, from the preload on, and with
+	// Kafka the topic's records stamped since the span before the start
+	// that the state needs, the window or, with a retention R, the 2R the
+	// feed keeps. It reads them up to the ends listed at the start before
+	// it reports ready; an event also in the preload is taken once.
 	first, err := bundle.ReadManifest(dir)
 	if err != nil {
 		return fmt.Errorf("bundle %s: %w", dir, err)
@@ -175,8 +177,12 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 			feed = fresh.NewScanFeed(retention)
 		}
 		if kafkaBrokers != "" {
+			span := time.Duration(first.Stream.PopularWindowMS) * time.Millisecond
+			if retention > 0 {
+				span = 2 * retention
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			tail, err = events.NewTail(ctx, strings.Split(kafkaBrokers, ","), events.Topic, log)
+			tail, err = events.NewTail(ctx, strings.Split(kafkaBrokers, ","), events.Topic, time.Now().Add(-span), log)
 			cancel()
 			if err != nil {
 				return fmt.Errorf("stream state: %w", err)
@@ -192,6 +198,20 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 			}
 			log.Info("history preloaded", "file", path, "events", n)
 		}
+	}
+	if tail != nil {
+		n := 0
+		if err := tail.CatchUp(context.Background(), func(evs []events.Event, _ int) {
+			h := make([]history.Event, len(evs))
+			for i, e := range evs {
+				h[i] = e.History()
+			}
+			feed.Add(h...)
+			n += len(evs)
+		}); err != nil {
+			return fmt.Errorf("stream state: %w", err)
+		}
+		log.Info("stream events read from the topic", "events", n)
 	}
 	prepare := preparer(opt, store, index, budgets, c, feed)
 	p, err := prepare(dir)

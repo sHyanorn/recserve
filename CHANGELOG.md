@@ -12,6 +12,10 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 - A request reads its user's latest 500 stored events, where it read all of them, and the compose Valkey evicts by `volatile-ttl` with 10 samples in place of `volatile-lru` (D081).
 
+### Fixed
+
+- A gateway that keeps the stream state reads the events topic at start from the bundle's window before then, or twice `-history-retention`, up to the topic's end, before it reports ready. It read only the events produced after its start, so after a restart its window counts and co-occurrence rows lacked those its `-preload` files did not hold, with no error (D062).
+
 ## [0.1.0] - 2026-12-19
 
 The first release: the gateway, the annshard replica and the ingest consumer, as images and as source.
