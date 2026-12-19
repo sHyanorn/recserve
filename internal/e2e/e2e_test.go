@@ -164,11 +164,24 @@ func up(url string) bool {
 }
 
 // gateway starts a gateway on the compose services with the test bundle
-// and returns its URL once it is ready.
+// and returns its URL once it is ready. It deletes the -history-retention
+// ingest records in Valkey first, which a test that starts its ingest after
+// the gateway would find left by an earlier run (D082).
 func gateway(t *testing.T) string {
 	t.Helper()
+	clearRetention(t)
 	url, _ := startGateway(t, "-bundle", bundletest.Write(t))
 	return url
+}
+
+// clearRetention deletes the -history-retention ingest records in Valkey.
+func clearRetention(t *testing.T) {
+	t.Helper()
+	client := infratest.ValkeyClient(t, infratest.ValkeyAddr(t))
+	ctx := context.Background()
+	if err := client.Do(ctx, func(c valkey.Client) error { return c.Do(ctx, c.B().Del().Key("history-retention").Build()).Error() }); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // startGateway starts a gateway on the compose services with args added to
@@ -647,18 +660,27 @@ func TestGatewayRestartedKeepsStreamState(t *testing.T) {
 	}
 }
 
+// A -history-retention left in Valkey by an interrupted run, or by an
+// ingest run by hand with another value, does not stop the gateway of a
+// test that starts it before its ingest.
+func TestGatewayAfterARetentionLeftInValkey(t *testing.T) {
+	need(t)
+	client := infratest.ValkeyClient(t, infratest.ValkeyAddr(t))
+	ctx := context.Background()
+	if err := client.Do(ctx, func(c valkey.Client) error {
+		return c.Do(ctx, c.B().Set().Key("history-retention").Value("3600000").Build()).Error()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gateway(t)
+}
+
 // A gateway with Kafka whose -history-retention differs from the one ingest
 // recorded in Valkey exits at start, naming both; one with the same value
 // starts (D082).
 func TestGatewayRefusesAnotherRetention(t *testing.T) {
 	need(t)
-	client := infratest.ValkeyClient(t, infratest.ValkeyAddr(t))
-	t.Cleanup(func() { // the other tests' processes keep every event
-		ctx := context.Background()
-		if err := client.Do(ctx, func(c valkey.Client) error { return c.Do(ctx, c.B().Del().Key("history-retention").Build()).Error() }); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { clearRetention(t) }) // the other tests' processes keep every event
 	ingest(t, id("e2e"), "-history-retention", "1h")
 	cmd := start(t, "gateway", "-addr", freeAddr(t), "-admin-addr", "", "-bundle", bundletest.Write(t),
 		"-valkey-addr", infratest.ValkeyAddr(t), "-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ","))
