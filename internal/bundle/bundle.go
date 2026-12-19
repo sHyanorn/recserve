@@ -59,6 +59,9 @@ type Manifest struct {
 // Stream is the stream state a bundle's sources and ranker read (D060).
 type Stream struct {
 	PopularWindowMS int64 `json:"popular_window_ms"`
+	// HistoryRetentionMS is the -history-retention of the gateways the
+	// ranker was trained to be served by, 0 for none (D081, amended).
+	HistoryRetentionMS int64 `json:"history_retention_ms,omitempty"`
 }
 
 // Recency reports whether the bundle's ranker takes RecencyFeatures.

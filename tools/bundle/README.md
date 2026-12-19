@@ -8,6 +8,7 @@ uv run python build.py DATA OUT --encoder onnx  # with user_encoder.onnx, the AL
 uv run python build.py DATA OUT --encoder onnx --ranker  # also a logistic-regression ranker.onnx trained on the valid split (D027)
 uv run python build.py DATA OUT --category Musical_Instruments  # another category's split; --baseline for b7ff0634dd7b's ALS settings
 uv run python build.py DATA OUT --encoder onnx --cutoff T --ranker-from B  # from every event before T, with the ranker of the bundle B
+uv run python build.py DATA OUT --encoder onnx --ranker --stream 14 --recency --retention 365  # for gateways with -history-retention 8760h (D081)
 uv run python als_grid.py DATA ITEMS_IDS OUT  # the ALS grid on the valid split (docs/registration/m8-freshness.md, 6.1)
 uv run python fresh.py DATA ITEMS_IDS OUT  # the popularity reference on the valid split for each window (6.2)
 uv run python verify.py OUT/<version>  # checksums, shapes, the ranker check, golden cases

@@ -2,7 +2,8 @@
 rebuilt at a time in the test period with that ranker, both accepted by verify.py; the rebuild uses the
 events before its time and no other. Rankers trained on the stream state, over six features and eight,
 and a rebuild with one: their golden inputs are the stream state's, and with eight the bundle carries each
-item's first event time up to its cutoff."""
+item's first event time up to its cutoff. A stream ranker built with a retention, and a rebuild with it: their
+golden cases read as a gateway with that retention does."""
 
 import gzip
 import json
@@ -19,17 +20,18 @@ T0 = 1_700_000_000_000  # 2023-11-14 in milliseconds; the splits' times count fr
 CUTOFF = T0 + 13_000
 
 
-def write_splits(d):
+def write_splits(d, unit=1):
     """Splits of 120 users over 40 items: train at times T0 + 1 to T0 + 9,999, valid T0 + 10,000 to T0 + 11,999,
-    test from T0 + 12,000; item "early" has test events only before CUTOFF, "late" only after it."""
+    test from T0 + 12,000; item "early" has test events only before CUTOFF, "late" only after it. With a unit
+    each time past T0 is that many ms."""
     rng = np.random.default_rng(7)
     splits = {"train": [], "valid": [], "test": []}
     for u in range(120):
         for name, lo, hi, n in (("train", 1, 10_000, 12), ("valid", 10_000, 12_000, 2), ("test", 12_000, 14_000, 2)):
             for ts in sorted(rng.choice(np.arange(lo, hi), size=n, replace=False)):
-                splits[name].append((f"u{u}", f"i{rng.integers(40)}", T0 + int(ts)))
+                splits[name].append((f"u{u}", f"i{rng.integers(40)}", T0 + int(ts) * unit))
     for u in range(0, 120, 3):
-        splits["test"] += [(f"u{u}", "early", T0 + 12_500 + u), (f"u{u}", "late", CUTOFF + u)]
+        splits["test"] += [(f"u{u}", "early", T0 + (12_500 + u) * unit), (f"u{u}", "late", T0 + (CUTOFF - T0 + u) * unit)]
     for name, rows in splits.items():
         with gzip.open(d / f"T.{name}.csv.gz", "wt") as f:
             f.write("user_id,parent_asin,rating,timestamp\n")
@@ -158,6 +160,50 @@ def test_stream_rankers_and_a_rebuild_with_one(tmp_path, capsys):
     assert "first_ts.npy" in mr["sha256"]
     assert {json.loads(line)["ts"] for line in (r / "golden.jsonl").read_text().splitlines()} == {mr["train_cutoff_ts"] + 1}
     assert capsys.readouterr().out.count("ok:") == 4
+
+
+def test_stream_ranker_with_a_retention(tmp_path, capsys):
+    # Splits over days: train over 6.9 days, valid 1.4 more; a window of 1 day and a retention of 3.
+    write_splits(tmp_path, unit=60_000)
+    retention = 3 * fresh.DAY
+    build.main(str(tmp_path), str(tmp_path / "s"), "onnx", True, "T", stream_days=1, recency=True)
+    build.main(str(tmp_path), str(tmp_path / "sr"), "onnx", True, "T", stream_days=1, recency=True, retention_days=3)
+    s, m = built(tmp_path / "s")
+    sr, mr = built(tmp_path / "sr")
+    assert m["stream"] == {"popular_window_ms": fresh.DAY}
+    assert mr["stream"] == {"popular_window_ms": fresh.DAY, "history_retention_ms": retention}
+    # The ranker's requests read only the last 3 days of their users' events, so it learns other weights.
+    assert mr["build"]["ranker"]["weights"] != m["build"]["ranker"]["weights"]
+
+    rows = [r for split in ("train", "valid", "test") for r in build.read_split(str(tmp_path), split, "T")]
+    train = build.read_split(str(tmp_path), "train", "T")
+    ids = (sr / "items.ids").read_text().split()
+    ix = {raw: n + 1 for n, raw in enumerate(ids)}
+    ts = mr["train_cutoff_ts"] + 1
+
+    def check(bundle_dir, ts, train):
+        # Each golden case is a test user's request at ts to a gateway with the retention: its history holds the
+        # user's train events from ts - 3 days, and the state pairs and reads within 3 days.
+        state = fresh.State([r for r in rows if r[2] < ts], ix, retention)
+        history = build.retained(train, ix, retention)
+        test_users = {u for u, _, _ in build.read_split(str(tmp_path), "test", "T")}
+        read = [history(u, ts) for u in sorted(test_users)]
+        for line in (bundle_dir / "golden.jsonl").read_text().splitlines():
+            c = json.loads(line)
+            assert c["ts"] == ts and c["history"] in read and 0 < len(c["history"]) < 12
+            assert c["cooc_rows"] == [state.row(i, ts) for i in c["history"][::-1][: build.COOC_SEEDS]]
+            assert c["popular"] == state.popular(ts, fresh.DAY)
+
+    check(sr, ts, train)
+    whole = fresh.State([r for r in rows if r[2] < ts], ix)
+    assert any(whole.row(i, ts) != fresh.State([r for r in rows if r[2] < ts], ix, retention).row(i, ts) for i in ix.values())
+
+    cutoff = T0 + (CUTOFF - T0) * 60_000
+    build.main(str(tmp_path), str(tmp_path / "r"), "onnx", False, "T", cutoff_at=cutoff, ranker_from=str(sr))
+    rebuilt, mrr = built(tmp_path / "r")
+    assert mrr["stream"] == mr["stream"]
+    check(rebuilt, mrr["train_cutoff_ts"] + 1, [r for r in rows if r[2] < cutoff])
+    assert capsys.readouterr().out.count("ok:") == 3
 
 
 def test_rebuilds_through_the_test_period_and_resume(tmp_path, monkeypatch, capsys):

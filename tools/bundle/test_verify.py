@@ -316,9 +316,13 @@ def write_stream_bundle(d, edit=lambda c: None, first=None, **fields):
     write_manifest(d, files=files, **m)
 
 
-@pytest.mark.parametrize("first", [None, stream_first_ts()])
-def test_accepts_stream_ranker(tmp_path, capsys, first):
-    write_stream_bundle(tmp_path, first=first)
+@pytest.mark.parametrize("first,fields", [
+    (None, {}),
+    (stream_first_ts(), {}),
+    (None, {"stream": {"popular_window_ms": testdata.STREAM_DAYS * 86_400_000, "history_retention_ms": 8 * 86_400_000}}),
+])
+def test_accepts_stream_ranker(tmp_path, capsys, first, fields):
+    write_stream_bundle(tmp_path, first=first, **fields)
     verify.main(str(tmp_path))
     assert capsys.readouterr().out == "ok: 2 golden cases, 12 items, user encoder mean, ranker yes\n"
 
@@ -355,6 +359,7 @@ def hours(c):
     (lambda c: c.pop("first_ts"), {}, "needs window_counts and first_ts"),
     (lambda c: None, {"stream": None}, "with a stream window"),
     (lambda c: None, {"stream": {"popular_window_ms": 0}}, "popular_window_ms must be a window above 0"),
+    (lambda c: None, {"stream": {"popular_window_ms": 1, "history_retention_ms": "8760h"}}, "history_retention_ms a number"),
 ])
 def test_rejects_stream(tmp_path, edit, fields, message):
     write_stream_bundle(tmp_path, edit, **fields)

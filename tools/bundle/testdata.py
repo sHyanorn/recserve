@@ -28,7 +28,11 @@ six and the recency features, with STREAM_W and LINEAR_B, and
 stream_golden.jsonl the same two cases for a bundle with a stream window
 of STREAM_DAYS days (D060): their sources, features and stream inputs come
 from fresh.State over STREAM_EVENTS at STREAM_TS, which differ from the
-bundle's own tables. The same inputs give the same bytes.
+bundle's own tables. stream_retention_golden.jsonl holds the cases of the
+users RETENTION_USERS at STREAM_TS, read as build.py --retention reads them
+with RETENTION_DAYS days from RETENTION_EVENTS (D081, amended): their
+histories and the state's pairs and rows within the retention. The same
+inputs give the same bytes.
 """
 
 import hashlib
@@ -40,7 +44,7 @@ import numpy as np
 from onnx import TensorProto, helper, numpy_helper
 
 from build import (COOC_SEEDS, RANKER_FEATURES, fold_in_encoder, fold_in_matrix, linear_ranker, mean_encoder, mean_vector,
-                   model, ranker_input, streamed, tables, top_k)
+                   model, ranker_input, retained, streamed, tables, top_k)
 from fresh import DAY, State
 
 MEAN_ITEMS = 12
@@ -56,6 +60,11 @@ STREAM_TS = 10 * DAY
 STREAM_EVENTS = [("a", "item1", DAY), ("a", "item3", 2 * DAY), ("a", "item2", 3 * DAY), ("b", "item3", 3 * DAY),
                  ("e", "item1", 4 * DAY), ("e", "item7", 4 * DAY + 1), ("b", "item1", 5 * DAY), ("c", "item4", 6 * DAY),
                  ("c", "item3", 9 * DAY + 7), ("f", "item8", STREAM_TS - 1), ("d", "item6", STREAM_TS)]
+RETENTION_DAYS = 7
+# a's event at 9 days pairs with a's events from 2 days on, not with item1 at 1 day; a's history at STREAM_TS holds
+# its events from 3 days on, and b's row of item1 reads the pairs from 3 days on, without item3's at 2 days.
+RETENTION_EVENTS = STREAM_EVENTS + [("a", "item5", 9 * DAY)]
+RETENTION_USERS = ["a", "b"]
 
 
 def mean_vectors():
@@ -123,16 +132,23 @@ def slow_ranker():
         [numpy_helper.from_array(np.array([1], dtype=np.int64), "axis1")]))
 
 
-def ranker_golden(stream=False):
+def ranker_golden(stream=False, retention=None):
+    """The cases of ranker_golden.jsonl, or of stream_golden.jsonl with
+    stream, or with a retention in ms of stream_retention_golden.jsonl."""
     vecs = mean_vectors()
     cooc_ids = np.zeros((MEAN_ITEMS + 1, 50), dtype=np.int64)
     cooc_ids[1, :2] = [3, 2]
     src = tables(cooc_ids, [3, 1])
+    hists = ([1], [2, 5])
     if stream:
-        state = State(STREAM_EVENTS, {f"item{k}": k for k in range(1, MEAN_ITEMS + 1)})
+        ix = {f"item{k}": k for k in range(1, MEAN_ITEMS + 1)}
+        state = State(RETENTION_EVENTS if retention else STREAM_EVENTS, ix, retention)
         src = streamed(state, STREAM_TS, STREAM_DAYS * DAY, recency=True)
+        if retention:
+            history = retained(RETENTION_EVENTS, ix, retention)
+            hists = [history(u, STREAM_TS) for u in RETENTION_USERS]
     lines = []
-    for hist in ([1], [2, 5]):
+    for hist in hists:
         uv = mean_vector(vecs, hist)
         ids, _, x = ranker_input(vecs, src, hist, uv)
         case = {"history": hist, "user_emb": uv.tolist(), "top10": top_k(vecs, uv, set(hist), 10),
@@ -159,7 +175,8 @@ def main(d):
         "stream_ranker.onnx": linear_ranker(STREAM_W, LINEAR_B),
     }
     files = {name: m.SerializeToString() for name, m in models.items()} | {
-        "ranker_golden.jsonl": ranker_golden(), "stream_golden.jsonl": ranker_golden(stream=True)}
+        "ranker_golden.jsonl": ranker_golden(), "stream_golden.jsonl": ranker_golden(stream=True),
+        "stream_retention_golden.jsonl": ranker_golden(stream=True, retention=RETENTION_DAYS * DAY)}
     sums = []
     for name, data in files.items():
         with open(os.path.join(d, name), "wb") as f:

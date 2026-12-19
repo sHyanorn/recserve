@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -128,6 +129,18 @@ var StreamEvents = []dataset.Row{
 	{User: "b", Item: "item1", TS: 5 * day}, {User: "c", Item: "item4", TS: 6 * day}, {User: "c", Item: "item3", TS: 9*day + 7},
 	{User: "f", Item: "item8", TS: 10*day - 1}, {User: "d", Item: "item6", TS: 10 * day},
 }
+
+// RetentionEvents, RetentionDays and RetentionUsers are testdata.py's
+// RETENTION_EVENTS, RETENTION_DAYS and RETENTION_USERS:
+// stream_retention_golden.jsonl's case n is a request of RetentionUsers[n]
+// at StreamTS to a gateway given RetentionEvents with a retention of
+// RetentionDays days.
+var (
+	RetentionEvents = append(slices.Clone(StreamEvents), dataset.Row{User: "a", Item: "item5", TS: 9 * day})
+	RetentionUsers  = []string{"a", "b"}
+)
+
+const RetentionDays = 7
 
 // StreamTS is the time of stream_golden.jsonl's cases, testdata.py's
 // STREAM_TS.

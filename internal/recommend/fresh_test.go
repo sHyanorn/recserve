@@ -189,25 +189,58 @@ func TestFreshStreamBundle(t *testing.T) {
 
 // A request's features from the stream state, window_count and item_age
 // among them, are those build.py gives stream_golden.jsonl's cases from the
-// same events, some at ts − w, ts − 1 and ts (D060). So are those from the
-// state of a gateway with a retention R of 8 days, which pairs and reads
-// within R, from day 2 for the cases at day 10: item 3's first event is at
-// day 2, and item 1's at day 1, more than R before them (D081).
+// same events, some at ts − w, ts − 1 and ts (D060). Those of a gateway
+// with a retention R of 7 days, whose histories, pairs and rows hold only
+// the events from day 3 for the cases at day 10, are those build.py gives
+// with that retention, stream_retention_golden.jsonl's (D081, amended):
+// user a's history leaves out its events at days 1 and 2, its event at day
+// 9 pairs only with those from day 2, and b's row of item 1 leaves out the
+// pair at day 2. Item 1's first event, at day 1, is more than R before the
+// cases.
 func TestFreshFeaturesMatchBuild(t *testing.T) {
 	b := streamBundle(t)
-	var evs []history.Event
-	for _, r := range onnxtest.StreamEvents {
-		evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})
-	}
+	evs := events(onnxtest.StreamEvents)
 	every, err := streamState(b, storeWith(t, evs...), onnxtest.StreamEvents)
 	if err != nil {
 		t.Fatal(err)
 	}
-	feed := fresh.NewFeed(8 * 24 * time.Hour)
-	feed.Add(evs...)
-	retained, _ := feed.State("s", b.ItemCount, b.Lookup)
-	for name, s := range map[string]*fresh.State{"every event": every, "retention of 8 days": retained} {
-		t.Run(name, func(t *testing.T) { checkFeaturesMatchBuild(t, b, s) })
+	t.Run("every event", func(t *testing.T) {
+		checkFeaturesMatchBuild(t, b, every, "stream_golden.jsonl", caseHistory(t, b))
+	})
+	t.Run("retention of 7 days", func(t *testing.T) {
+		r := onnxtest.RetentionDays * 24 * time.Hour
+		feed, store := fresh.NewFeed(r), history.NewMemory(r)
+		evs := events(onnxtest.RetentionEvents)
+		feed.Add(evs...)
+		if err := store.Append(context.Background(), evs); err != nil {
+			t.Fatal(err)
+		}
+		s, release := feed.State("s", b.ItemCount, b.Lookup)
+		defer release()
+		checkFeaturesMatchBuild(t, b, s, "stream_retention_golden.jsonl", func(n int, _ []int32) (history.Store, string) {
+			return store, onnxtest.RetentionUsers[n]
+		})
+	})
+}
+
+// events returns rows as the history store keeps them.
+func events(rows []dataset.Row) []history.Event {
+	var evs []history.Event
+	for _, r := range rows {
+		evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})
+	}
+	return evs
+}
+
+// caseHistory gives a golden case a store that holds its history, as the
+// events of user u, and u.
+func caseHistory(t *testing.T, b *bundle.Bundle) func(int, []int32) (history.Store, string) {
+	return func(_ int, ids []int32) (history.Store, string) {
+		var hist []history.Event
+		for i, id := range ids {
+			hist = append(hist, history.Event{ID: uint64(i + 1), User: "u", Item: b.IDs[id], TS: int64(i + 1)})
+		}
+		return storeWith(t, hist...), "u"
 	}
 }
 
@@ -220,9 +253,9 @@ func TestFreshFeaturesMatchBuild(t *testing.T) {
 func TestFreshItemAgeAfterRestart(t *testing.T) {
 	const day = 86_400_000
 	feed := fresh.NewFeed(8 * 24 * time.Hour)
-	for _, r := range onnxtest.StreamEvents {
-		if r.TS >= 3*day {
-			feed.Add(history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})
+	for _, e := range events(onnxtest.StreamEvents) {
+		if e.TS >= 3*day {
+			feed.Add(e)
 		}
 	}
 	for name, end := range map[string]int64{"bundle data before the cases": onnxtest.StreamTS, "bundle data before day 5": 5 * day} {
@@ -236,7 +269,7 @@ func TestFreshItemAgeAfterRestart(t *testing.T) {
 			}
 			s, release := feed.State("s", b.ItemCount, b.Lookup)
 			defer release()
-			checkFeaturesMatchBuild(t, b, s, bundle.RecencyFeatures...)
+			checkFeaturesMatchBuild(t, b, s, "stream_golden.jsonl", caseHistory(t, b), bundle.RecencyFeatures...)
 		})
 	}
 }
@@ -255,12 +288,13 @@ func streamBundle(t *testing.T) *bundle.Bundle {
 }
 
 // checkFeaturesMatchBuild requires the named features, or all of them if
-// none is named, of stream_golden.jsonl's cases, served by b from s, to be
-// build.py's.
-func checkFeaturesMatchBuild(t *testing.T, b *bundle.Bundle, s *fresh.State, names ...string) {
+// none is named, of the cases of onnxtest's golden file, served by b from s,
+// to be build.py's. Case n is a request of the user that request gives for
+// it and its history, with the store it gives.
+func checkFeaturesMatchBuild(t *testing.T, b *bundle.Bundle, s *fresh.State, golden string, request func(n int, ids []int32) (history.Store, string), names ...string) {
 	t.Helper()
 	cols := len(b.RankerFeatures)
-	sc := bufio.NewScanner(bytes.NewReader(onnxtest.Model(t, "stream_golden.jsonl")))
+	sc := bufio.NewScanner(bytes.NewReader(onnxtest.Model(t, golden)))
 	for n := 0; sc.Scan(); n++ {
 		var c struct {
 			History    []int32
@@ -271,18 +305,15 @@ func checkFeaturesMatchBuild(t *testing.T, b *bundle.Bundle, s *fresh.State, nam
 		if err := json.Unmarshal(sc.Bytes(), &c); err != nil {
 			t.Fatal(err)
 		}
-		var hist []history.Event
-		for i, id := range c.History {
-			hist = append(hist, history.Event{ID: uint64(i + 1), User: "u", Item: b.IDs[id], TS: int64(i + 1)})
-		}
+		store, user := request(n, c.History)
 		var got []float32
-		p := newPipeline(t, b, storeWith(t, hist...))
+		p := newPipeline(t, b, store)
 		p.Fresh = s
 		p.rankWith = rankFunc(func(_ context.Context, x []float32) ([]float32, error) {
 			got = slices.Clone(x)
 			return make([]float32, len(x)/cols), nil
 		})
-		if _, err := p.Recommend(context.Background(), Request{User: "u", K: 10, TS: c.TS}); err != nil {
+		if _, err := p.Recommend(context.Background(), Request{User: user, K: 10, TS: c.TS}); err != nil {
 			t.Fatal(err)
 		}
 		if len(got) != len(c.Candidates)*cols {

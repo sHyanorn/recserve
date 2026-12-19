@@ -1,5 +1,5 @@
 """fresh.py's state on hand-written events: event IDs as Go computes them, the window's bounds, the pairing rule
-and ties."""
+with and without a retention, and ties."""
 
 import numpy as np
 
@@ -32,6 +32,15 @@ def test_pairs_with_the_latest_events_before_and_not_at_the_time():
     assert s.row(2, 7) == [1, 3, 4]  # i1 at 3 and 6, i3 at 4, i4 at 5
     assert s.row(3, 7) == [1, 2, 4]
     assert s.row(1, 3) == []  # the pair of i1 and i2 is made at 3
+
+
+def test_pairs_and_rows_within_the_retention():
+    # With a retention of 10, i2 at 20 pairs with i1 at 10 and not at 9, and a row at 30 reads the pairs from 20.
+    rows = [("u", "i1", 9), ("u", "i1", 10), ("u", "i2", 20), ("v", "i3", 15), ("v", "i4", 19)]
+    s, every = State(rows, IX, 10), State(rows, IX)
+    assert s.row(2, 21) == [1] and s.row(1, 30) == [2] and every.row(1, 30) == [2]
+    assert s.row(4, 29) == [3] and s.row(4, 30) == [] and every.row(4, 30) == [3]
+    assert State([("u", "i1", 9), ("u", "i2", 20)], IX, 10).row(2, 21) == [] and every.row(2, 21) == [1]
 
 
 def test_a_row_given_twice_is_one_event():

@@ -420,8 +420,9 @@ func openShards(replicas [][]string, cfg shard.Config, hedgeDelay, timeout time.
 // checksums, golden cases and train cutoff are checked against opt, and
 // index puts the vectors into shards. A bundle that names a stream window
 // is served from feed's state for its items (D062), and rejected without
-// a feed or with a window longer than the feed's retention. The pipelines
-// share store and cache c, and have budgets.
+// a feed, with a window longer than the feed's retention, or with another
+// retention recorded (D081, amended). The pipelines share store and cache
+// c, and have budgets.
 func preparer(opt bundle.Options, store history.Store, index func(*bundle.Bundle) (recommend.Shards, error), budgets recommend.Budgets, c recommend.Cache, feed *fresh.Feed) func(dir string) (*recommend.Pipeline, error) {
 	return func(dir string) (*recommend.Pipeline, error) {
 		b, err := bundle.Load(dir, opt)
@@ -439,6 +440,11 @@ func preparer(opt bundle.Options, store history.Store, index func(*bundle.Bundle
 			}
 			if r := feed.Retention(); r > 0 && b.Stream.PopularWindowMS > r.Milliseconds() {
 				return nil, errors.Join(fmt.Errorf("bundle %s's stream window, %d ms, is longer than -history-retention, %v", b.ModelVersion, b.Stream.PopularWindowMS, r), b.Close())
+			}
+			// Its ranker's features were computed as a gateway with that
+			// retention reads histories and pairs.
+			if r, built := feed.Retention(), time.Duration(b.Stream.HistoryRetentionMS)*time.Millisecond; built != r {
+				return nil, errors.Join(fmt.Errorf("bundle %s was built for -history-retention %v (its stream history_retention_ms), and the gateway runs with -history-retention %v", b.ModelVersion, built, r), b.Close())
 			}
 			state, release = feed.State(b.SHA256["items.ids"], b.ItemCount, b.Lookup)
 		}

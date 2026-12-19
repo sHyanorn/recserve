@@ -4,7 +4,10 @@ training a ranker on its features (D060) and for the popularity reference.
 Every read takes a request time ts and uses only events before it. An event
 of user u on item i at time t is paired with the items of u's at most
 PAIR_SPAN latest events before t, except those on i, in both items' rows, at
-time t; a user's events at one time are ordered by event ID (event_id).
+time t; a user's events at one time are ordered by event ID (event_id). With
+a retention R, as a gateway with -history-retention R keeps it (D081), an
+event pairs only with events at most R before it, and a co-occurrence row at
+ts reads the pairs from ts - R.
 
 usage: fresh.py DATA ITEMS_IDS OUT [--category C] [--days 1,3,7,14,30]
 
@@ -45,13 +48,14 @@ def event_id(user, item, ts, kind=KIND):
 
 
 class State:
-    """The state of rows (user, raw item, ts) in the internal IDs of item_ix.
-    Rows, and previous items, that item_ix does not know are left out, as
-    fresh.Events leaves them out; a row given twice is one event, as the
-    history store keeps it."""
+    """The state of rows (user, raw item, ts) in the internal IDs of item_ix,
+    with a retention in ms, None for none. Rows, and previous items, that
+    item_ix does not know are left out, as fresh.Events leaves them out; a
+    row given twice is one event, as the history store keeps it."""
 
-    def __init__(self, rows, item_ix):
+    def __init__(self, rows, item_ix, retention=None):
         self.n = len(item_ix) + 1
+        self.retention = retention
         by_user = defaultdict(set)
         for u, raw, ts in rows:
             by_user[u].add((ts, event_id(u, raw, ts), raw))
@@ -66,7 +70,8 @@ class State:
                 times[i].append(ts)
                 events.append((ts, i))
                 j = bisect.bisect_left(ts_of, ts)
-                for _, _, p in evs[max(0, j - PAIR_SPAN) : j]:
+                lo = max(0, j - PAIR_SPAN) if retention is None else max(bisect.bisect_left(ts_of, ts - retention), j - PAIR_SPAN)
+                for _, _, p in evs[lo:j]:
                     q = item_ix.get(p)
                     if q is not None and q != i:
                         pairs[i].append((ts, q))
@@ -106,12 +111,13 @@ class State:
         return ids[np.lexsort((ids, -c[ids]))[:n]].tolist()
 
     def row(self, item, ts, n=50):
-        """The at most n items paired with item most often before ts, ties to
-        the lower ID."""
+        """The at most n items paired with item most often before ts, and
+        from ts less the retention, ties to the lower ID."""
         p = self.pairs.get(item)
         if p is None:
             return []
-        c = Counter(p[1][: np.searchsorted(p[0], ts)].tolist())
+        lo = 0 if self.retention is None else np.searchsorted(p[0], ts - self.retention)
+        c = Counter(p[1][lo : np.searchsorted(p[0], ts)].tolist())
         return sorted(c, key=lambda j: (-c[j], j))[:n]
 
 

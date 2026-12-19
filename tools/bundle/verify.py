@@ -185,8 +185,9 @@ def main(d):
             except Exception as e:  # ONNX Runtime raises its own error types
                 sys.exit(f"user_encoder.onnx: items {probe[i : i + L]}: {e}")
     stream = m.get("stream")
-    if stream is not None and not (type(stream.get("popular_window_ms")) is int and stream["popular_window_ms"] > 0):
-        sys.exit(f"stream {stream!r}: popular_window_ms must be a window above 0")
+    if stream is not None and not (type(stream.get("popular_window_ms")) is int and stream["popular_window_ms"] > 0
+                                   and type(stream.get("history_retention_ms", 0)) is int):
+        sys.exit(f"stream {stream!r}: popular_window_ms must be a window above 0, and history_retention_ms a number")
     ranker = "ranker.onnx" in m["sha256"]
     names = m.get("ranker_features")
     if ranker:

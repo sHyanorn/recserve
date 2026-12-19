@@ -42,8 +42,8 @@ proto: ## Lint the proto files and regenerate their Go code (needs buf v1.75.0)
 data: ## Download an Amazon 2023 category's three split files into DATA: CATEGORY, Video_Games by default; META=1, and no other value, adds its item metadata, which only tools/bundle/content.py reads
 	scripts/data.sh $(DATA) $(CATEGORY) $(if $(filter 1,$(META)),meta)
 
-bundle: ## Build CATEGORY's bundle into DATA/bundle (needs uv); ENCODER=onnx adds user_encoder.onnx, RANKER=1 a trained ranker.onnx, STREAM=DAYS with RANKER=1 a stream window and a ranker trained on the stream state (RECENCY=1: with the recency features), BASELINE=1 b7ff0634dd7b's ALS settings
-	cd tools/bundle && uv run --locked python build.py $(abspath $(DATA)) $(abspath $(DATA))/bundle --category $(CATEGORY) --encoder $(ENCODER) $(if $(RANKER),--ranker) $(if $(STREAM),--stream $(STREAM)) $(if $(RECENCY),--recency) $(if $(BASELINE),--baseline)
+bundle: ## Build CATEGORY's bundle into DATA/bundle (needs uv); ENCODER=onnx adds user_encoder.onnx, RANKER=1 a trained ranker.onnx, STREAM=DAYS with RANKER=1 a stream window and a ranker trained on the stream state (RECENCY=1: with the recency features; RETENTION=DAYS: for gateways with that -history-retention), BASELINE=1 b7ff0634dd7b's ALS settings
+	cd tools/bundle && uv run --locked python build.py $(abspath $(DATA)) $(abspath $(DATA))/bundle --category $(CATEGORY) --encoder $(ENCODER) $(if $(RANKER),--ranker) $(if $(STREAM),--stream $(STREAM)) $(if $(RECENCY),--recency) $(if $(RETENTION),--retention $(RETENTION)) $(if $(BASELINE),--baseline)
 
 synth: ## The scale stage's synthetic catalogues (D072) into DATA/synth from SEED: s26k, 25,612 items with a ranker; s1m, 1,000,000 items, and s1m-v2, its vectors from seed 2, both with s26k's ranker; checks each with verify.py and prints its version (needs uv)
 	@test -n "$(SEED)" || { echo "set SEED"; exit 1; }

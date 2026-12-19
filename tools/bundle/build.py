@@ -1,7 +1,7 @@
 """Build a baseline bundle (docs/SPEC.md §8) from a time split of user events.
 
 usage: build.py DATA OUT [--encoder mean|onnx] [--ranker | --ranker-from DIR] [--category C]
-                [--dataset NAME] [--baseline] [--cutoff T] [--stream DAYS [--recency]]
+                [--dataset NAME] [--baseline] [--cutoff T] [--stream DAYS [--recency] [--retention DAYS]]
 
 DATA holds C.train.csv.gz, C.valid.csv.gz and C.test.csv.gz for the
 category C, any name, Video_Games by default; scripts/data.sh downloads
@@ -28,10 +28,15 @@ request's time, and with --recency also on window_count and item_age; each
 golden case carries the stream inputs of its features. A bundle whose
 ranker takes item_age also carries first_ts.npy, each item's first event
 time up to the cutoff, which the service's item_age reads with the stream
-state's.
+state's. With --retention DAYS the ranker's requests and the golden cases
+read as a gateway with -history-retention of DAYS days does, whose value
+the manifest records: a request's history holds the events from its time
+less DAYS days, and the stream state pairs and reads as fresh.State with
+that retention does (D081).
 """
 
 import argparse
+import bisect
 import csv
 import gzip
 import hashlib
@@ -123,6 +128,22 @@ def sequences(rows, item_ix):
     for user, item, ts in rows:
         by_user[user].append((ts, item_ix[item]))
     return {u: [i for _, i in sorted(v)] for u, v in by_user.items()}
+
+
+def retained(rows, item_ix, retention):
+    """history(user, ts): the user's events of rows in [ts - retention, ts),
+    internal item IDs in the order of sequences, the history a gateway with
+    -history-retention reads (SPEC §8)."""
+    by_user = defaultdict(list)
+    for user, item, ts in rows:
+        by_user[user].append((ts, item_ix[item]))
+    for v in by_user.values():
+        v.sort()
+
+    def history(user, ts):
+        v = by_user.get(user, [])
+        return [i for _, i in v[bisect.bisect_left(v, (ts - retention,)) : bisect.bisect_left(v, (ts,))]]
+    return history
 
 
 def cooc_table(seqs, n):
@@ -367,10 +388,11 @@ def recall_at_10(scores, ids, relevant):
     return len(relevant & set(top.tolist())) / len(relevant)
 
 
-def train_ranker(vecs, sources, seqs, valid, item_ix, user_vector):
+def train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
     """Fit the ranker on the valid split: a request at each valid user's
-    first valid event, whose history is the user's train events, labels its
-    candidates 1 if the user has a valid event on them. sources(ts) gives
+    first valid event, whose history is the user's train events, or
+    history(user, ts) if given, labels its candidates 1 if the user has a
+    valid event on them. sources(ts) gives
     the sources of a request at ts: tables built from the train split,
     which ends before the valid split starts, or the stream state before
     ts. Users none of whose valid items are candidates teach a ranker
@@ -383,8 +405,8 @@ def train_ranker(vecs, sources, seqs, valid, item_ix, user_vector):
         first[user] = min(ts, first.get(user, ts))
     queries = []
     for user in sorted(u for u in relevant if u in seqs):
-        hist = seqs[user]
-        uv = user_vector(hist)
+        hist = seqs[user] if history is None else history(user, first[user])
+        uv = user_vector(hist) if hist else None
         ids, retrieval, x = ranker_input(vecs, sources(first[user]), hist, uv if np.any(uv) else None)
         y = np.isin(ids, list(relevant[user]))
         if y.any():
@@ -451,7 +473,7 @@ def version_of(sums):
 
 
 def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cutoff_at=None, ranker_from=None,
-         stream_days=None, recency=False, dataset=None):
+         stream_days=None, recency=False, dataset=None, retention_days=None):
     train = read_split(data, "train", category)
     test = read_split(data, "test", category)
     valid = read_split(data, "valid", category)
@@ -488,7 +510,10 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
 
     rank = None
     stream = {"popular_window_ms": stream_days * fresh.DAY} if stream_days else None
+    if stream and retention_days:
+        stream["history_retention_ms"] = retention_days * fresh.DAY
     names = RANKER_FEATURES + (RECENCY_FEATURES if recency else [])
+    retention = None  # that of a gateway serving the ranker, in ms (D081)
     if ranker_from:
         # Another bundle's ranker and stream window, checked against its manifest; its labels' events count as used.
         with open(f"{ranker_from}/manifest.json") as f:
@@ -497,6 +522,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         if (names not in (RANKER_FEATURES, RANKER_FEATURES + RECENCY_FEATURES) or (names != RANKER_FEATURES and not stream)
                 or sha256(f"{ranker_from}/ranker.onnx") != src["sha256"].get("ranker.onnx")):
             sys.exit(f"{ranker_from} has no ranker over {RANKER_FEATURES}, or those and {RECENCY_FEATURES} with a stream window, that matches its manifest")
+        retention = stream and stream.get("history_retention_ms")
         with open(f"{ranker_from}/ranker.onnx", "rb") as f:
             rank = f.read()
         if msg := check_ranker(session(rank), len(names)):
@@ -508,14 +534,16 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         if not cutoff < min(ts for _, _, ts in valid):
             sys.exit("the valid split must start after the train split")
         if stream:
-            state = fresh.State(train + valid, item_ix)
+            retention = stream.get("history_retention_ms")
+            state = fresh.State(train + valid, item_ix, retention)
 
             def sources(ts):
                 return streamed(state, ts, stream["popular_window_ms"], recency)
         else:
             def sources(ts):
                 return tables(cooc_ids, popular)
-        w, b, ranker_stats = train_ranker(vecs, sources, seqs, valid, item_ix, user_vector)
+        history = retained(train, item_ix, retention) if retention else None
+        w, b, ranker_stats = train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history)
         rank = linear_ranker(w, b).SerializeToString()
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
@@ -523,22 +551,27 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     if rank and stream:
         # The golden cases read the stream state of the events the bundle used, just after the last of them.
         golden_ts, w = cutoff + 1, stream["popular_window_ms"]
-        golden_state = fresh.State([r for r in events if r[2] <= cutoff], item_ix)
+        golden_state = fresh.State([r for r in events if r[2] <= cutoff], item_ix, retention)
         golden_src = streamed(golden_state, golden_ts, w, len(names) > len(RANKER_FEATURES))
         golden_counts = golden_state.counts(golden_ts, w)
     elif rank:
         golden_src = tables(cooc_ids, popular)
 
+    # The golden histories: each user's train events, with a retention those a request at the cases' time reads.
+    hists = seqs
+    if retention:
+        history = retained(train, item_ix, retention)
+        hists = {u: h for u in seqs if (h := history(u, golden_ts))}
     rng = np.random.default_rng(SEED)
-    test_users = sorted({u for u, _, _ in test if u in seqs})
+    test_users = sorted({u for u, _, _ in test if u in hists})
     if len(test_users) < GOLDEN_CASES:
-        sys.exit(f"{len(test_users)} test users have train events; the {GOLDEN_CASES} golden cases need as many")
+        sys.exit(f"{len(test_users)} test users have train events{' in the retention' if retention else ''}; the {GOLDEN_CASES} golden cases need as many")
     golden = []
     # Half the cases from users with the longest histories, so the window of the last MAX_SEQ_LEN items is exercised.
-    longest = sorted(test_users, key=lambda u: (-len(seqs[u]), u))[: GOLDEN_CASES // 2]
+    longest = sorted(test_users, key=lambda u: (-len(hists[u]), u))[: GOLDEN_CASES // 2]
     rest = sorted(set(test_users) - set(longest))
     for u in longest + list(rng.choice(rest, size=GOLDEN_CASES - len(longest), replace=False)):
-        hist = seqs[str(u)]
+        hist = hists[str(u)]
         uv = user_vector(hist)
         if sess:
             got = encode(sess, hist)
@@ -629,9 +662,13 @@ if __name__ == "__main__":
     p.add_argument("--cutoff", type=int, metavar="T", help="build from every event before T (ms), of any split, in place of the train split")
     p.add_argument("--stream", type=int, metavar="DAYS", help="with --ranker: a stream window of DAYS days, the ranker trained on the stream state")
     p.add_argument("--recency", action="store_true", help="with --stream: the ranker also takes window_count and item_age")
+    p.add_argument("--retention", type=int, metavar="DAYS", help="with --stream: the -history-retention, in days, of the gateways that serve the bundle")
     a = p.parse_args()
     if a.stream is not None and (not a.ranker or a.stream <= 0):
         p.error("--stream takes a number of days above 0, and --ranker")
     if a.recency and not a.stream:
         p.error("--recency needs --stream")
-    main(a.data, a.out, a.encoder, a.ranker, a.category, a.baseline, a.cutoff, a.ranker_from, a.stream, a.recency, a.dataset)
+    if a.retention is not None and (not a.stream or a.retention < a.stream):
+        p.error("--retention takes a number of days at least --stream's, which it needs")
+    main(a.data, a.out, a.encoder, a.ranker, a.category, a.baseline, a.cutoff, a.ranker_from, a.stream, a.recency, a.dataset,
+         a.retention)

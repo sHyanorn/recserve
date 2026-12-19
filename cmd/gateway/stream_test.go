@@ -112,6 +112,72 @@ func TestPreparerStreamState(t *testing.T) {
 	}
 }
 
+// A gateway refuses a bundle with a stream window built for another
+// -history-retention, at start and at a swap, naming both values and the
+// flag: its ranker would be served histories and co-occurrence rows other
+// than those it was trained on (D081, amended).
+func TestRefusesAnotherRetention(t *testing.T) {
+	withRetention := func(ms int64) func(map[string][]byte, map[string]any) {
+		return func(_ map[string][]byte, m map[string]any) {
+			m["stream"] = map[string]any{"popular_window_ms": 1000, "history_retention_ms": ms}
+		}
+	}
+	hour := time.Hour.Milliseconds()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	for _, c := range []struct {
+		name      string
+		edit      func(map[string][]byte, map[string]any)
+		retention time.Duration
+		want      string
+	}{
+		{"built without, run with 1h", withWindow, time.Hour, "built for -history-retention 0s (its stream history_retention_ms), and the gateway runs with -history-retention 1h0m0s"},
+		{"built with 1h, run without", withRetention(hour), 0, "built for -history-retention 1h0m0s (its stream history_retention_ms), and the gateway runs with -history-retention 0s"},
+	} {
+		t.Run("start: "+c.name, func(t *testing.T) {
+			done := make(chan error, 1)
+			go func() {
+				done <- run(log, "127.0.0.1:0", "", bundletest.Write(t, c.edit), "", "", "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+					recommend.Budgets{}, 0, time.Minute, 0, 0, experiment.None(), false, false, c.retention, api.Limits{})
+			}()
+			select {
+			case err := <-done:
+				if err == nil || !strings.Contains(err.Error(), c.want) {
+					t.Fatalf("exited: %v, want %q", err, c.want)
+				}
+			case <-time.After(20 * time.Second):
+				if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+					t.Fatal(err)
+				}
+				t.Fatalf("serving 20 s after its start (then %v), want an exit with %q", <-done, c.want)
+			}
+		})
+	}
+	t.Run("swap", func(t *testing.T) {
+		store := history.NewMemory(time.Hour)
+		prepare := preparer(bundle.Options{}, store, localShards(t), recommend.Budgets{}, nil, fresh.NewFeed(time.Hour))
+		p, err := prepare(bundletest.Write(t, withRetention(hour)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		live := recommend.NewLive(p, log)
+		t.Cleanup(func() {
+			if err := live.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		srv := api.New(live, store, log)
+		srv.Prepare = prepare
+		admin := httptest.NewServer(srv.AdminHandler())
+		t.Cleanup(admin.Close)
+		body := fmt.Sprintf(`{"bundle":%q}`, bundletest.Write(t, bundletest.Variant(t, 1), withRetention(2*hour)))
+		code, out := post(t, admin.URL+"/v1/admin/swap", body)
+		want := "built for -history-retention 2h0m0s (its stream history_retention_ms), and the gateway runs with -history-retention 1h0m0s"
+		if got, _ := out["error"].(string); code != http.StatusUnprocessableEntity || !strings.Contains(got, want) {
+			t.Fatalf("swap: %d %v, want 422 with %q", code, out, want)
+		}
+	})
+}
+
 // A gateway that reads the events topic warns when it prepares a bundle
 // whose ranker takes item_age and whose data and preload files end before
 // the time from which its state holds every event: the bundle's data ends
