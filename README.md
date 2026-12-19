@@ -69,6 +69,8 @@ bin/gateway -bundle data/bundle/<version> -test-split data/Video_Games.test.csv.
 bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 ```
 
+For events of your own, write them as the three files of [tools/bundle/README.md](tools/bundle/README.md#your-own-data) and build with `make bundle DATA=DIR CATEGORY=NAME`.
+
 In production set `-history-retention` on the gateways and on ingest, to one value, such as `8760h` for a year: a request reads its user's latest 500 events within that span before its time, and older events are deleted. A gateway whose value differs from the one ingest records in Valkey refuses to start. Without it every event is kept and memory grows with each one, by about 280 bytes in a gateway that keeps the stream state and 87 bytes in Valkey. With it, size Valkey's `maxmemory` for one span of events at 87 bytes each, besides the result cache ([docs/RUNNING.md](docs/RUNNING.md#kafka-and-valkey), D081).
 
 [docs/RUNNING.md](docs/RUNNING.md) covers the ONNX encoder and the ranker, bundle swaps, A/B arms, tracing, replicas, Kafka and Valkey, compose and kind. `make e2e` runs the tests on the built binaries under faults, and the `make bench-*` targets rerun the measurements, except `bench-quality`, `bench-bundles` and `bench-read`, which compute quality on a test split: once a category's registered reads are logged, another is refused.

@@ -1,14 +1,16 @@
-"""Build a baseline bundle (docs/SPEC.md §8) from an Amazon 2023 category's split.
+"""Build a baseline bundle (docs/SPEC.md §8) from a time split of user events.
 
 usage: build.py DATA OUT [--encoder mean|onnx] [--ranker | --ranker-from DIR] [--category C]
-                [--baseline] [--cutoff T] [--stream DAYS [--recency]]
+                [--dataset NAME] [--baseline] [--cutoff T] [--stream DAYS [--recency]]
 
-DATA holds the files downloaded by scripts/data.sh for the category C,
-Video_Games by default. Writes OUT/<version>/ with item vectors from
-implicit-feedback ALS trained on the train split, with the category's
-settings in ALS or, with --baseline or for a category not there,
-BASELINE_ALS; a co-occurrence table, a popularity list, golden cases and
-manifest.json, and prints the version. With --encoder onnx the bundle
+DATA holds C.train.csv.gz, C.valid.csv.gz and C.test.csv.gz for the
+category C, any name, Video_Games by default; scripts/data.sh downloads
+them for an Amazon Reviews 2023 category, and README.md gives their format.
+The manifest names the dataset NAME, C by default. Writes OUT/<version>/
+with item vectors from implicit-feedback ALS trained on the train split,
+with the category's settings in ALS or, with --baseline or for a category
+not there, BASELINE_ALS; a co-occurrence table, a popularity list, golden
+cases and manifest.json, and prints the version. With --encoder onnx the bundle
 carries user_encoder.onnx, which gives the last MAX_SEQ_LEN history items
 the user vector ALS would fit for them (fold_in, D058), and the golden user
 vectors come from running it with ONNX Runtime. With --encoder mean (the
@@ -435,7 +437,7 @@ def version_of(sums):
 
 
 def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cutoff_at=None, ranker_from=None,
-         stream_days=None, recency=False):
+         stream_days=None, recency=False, dataset=None):
     train = read_split(data, "train", category)
     test = read_split(data, "test", category)
     valid = read_split(data, "valid", category)
@@ -515,6 +517,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
 
     rng = np.random.default_rng(SEED)
     test_users = sorted({u for u, _, _ in test if u in seqs})
+    if len(test_users) < GOLDEN_CASES:
+        sys.exit(f"{len(test_users)} test users have train events; the {GOLDEN_CASES} golden cases need as many")
     golden = []
     # Half the cases from users with the longest histories, so the window of the last MAX_SEQ_LEN items is exercised.
     longest = sorted(test_users, key=lambda u: (-len(seqs[u]), u))[: GOLDEN_CASES // 2]
@@ -528,6 +532,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             if not np.isfinite(got).all() or not diff <= PARITY:
                 sys.exit(f"user encoder differs from the fold-in by {diff} for user {u}")
             uv = got
+        if len(items) - len(set(hist)) < 10:
+            sys.exit(f"user {u}'s history holds {len(set(hist))} of the {len(items)} items, leaving fewer than the 10 a golden case ranks")
         case = {"history": hist, "user_emb": uv.tolist(), "top10": top_k(vecs, uv, set(hist), 10)}
         if rank:
             ids, _, x = ranker_input(vecs, golden_src, hist, uv if np.any(uv) else None)
@@ -568,7 +574,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     manifest = {
         "format_version": 1,
         "model_version": version,
-        "dataset": f"amazon2023-{category.lower()}-5core-timestamp",
+        "dataset": dataset or category,
         "train_cutoff_ts": cutoff,
         "item_count": len(items),
         "dim": vecs.shape[1],
@@ -597,7 +603,8 @@ if __name__ == "__main__":
     p.add_argument("data")
     p.add_argument("out")
     p.add_argument("--encoder", choices=["mean", "onnx"], default="mean")
-    p.add_argument("--category", default="Video_Games")
+    p.add_argument("--category", default="Video_Games", help="the name the three split files in DATA start with")
+    p.add_argument("--dataset", metavar="NAME", help="the dataset the manifest names; the category by default")
     p.add_argument("--baseline", action="store_true", help="the baseline's ALS settings, BASELINE_ALS, whatever the category")
     r = p.add_mutually_exclusive_group()
     r.add_argument("--ranker", action="store_true", help="train and add a logistic-regression ranker")
@@ -610,4 +617,4 @@ if __name__ == "__main__":
         p.error("--stream takes a number of days above 0, and --ranker")
     if a.recency and not a.stream:
         p.error("--recency needs --stream")
-    main(a.data, a.out, a.encoder, a.ranker, a.category, a.baseline, a.cutoff, a.ranker_from, a.stream, a.recency)
+    main(a.data, a.out, a.encoder, a.ranker, a.category, a.baseline, a.cutoff, a.ranker_from, a.stream, a.recency, a.dataset)

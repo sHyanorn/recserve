@@ -59,6 +59,43 @@ def test_rebuild_with_another_bundle_s_ranker(tmp_path, capsys):
     assert capsys.readouterr().out.count("ok:") == 2
 
 
+def write_own(d, customers, skus):
+    """Shop.train.csv.gz, Shop.valid.csv.gz and Shop.test.csv.gz in the format README.md gives, with times in
+    milliseconds: each customer has two events in each, on the SKUs in turn; train in January 2024, valid in
+    February, test in March."""
+    hour, day = 3_600_000, 86_400_000
+    for name, start, first in (("train", 1_704_067_200_000, 0), ("valid", 1_706_745_600_000, 2), ("test", 1_709_251_200_000, 4)):
+        with gzip.open(d / f"Shop.{name}.csv.gz", "wt") as f:
+            f.write("user_id,parent_asin,rating,timestamp\n")
+            f.writelines(f"customer{c},sku-{(3 * c + first + k) % skus:02d},4.0,{start + c * day + k * hour}\n"
+                         for c in range(customers) for k in range(2))
+
+
+def test_own_data(tmp_path, capsys):
+    """50 events in each file, 25 customers on 30 SKUs: a bundle with an encoder and a ranker that verify.py
+    accepts, which names the dataset given; each golden top 10 holds items outside its history, as the
+    gateway requires."""
+    write_own(tmp_path, 25, 30)
+    build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop", dataset="shop-2024")
+    d, m = built(tmp_path / "out")
+    assert m["dataset"] == "shop-2024" and m["item_count"] == 30
+    assert m["train_cutoff_ts"] == 1_706_745_600_000 + 24 * 86_400_000 + 3_600_000  # the valid split's last event
+    for line in (d / "golden.jsonl").read_text().splitlines():
+        c = json.loads(line)
+        assert len(c["top10"]) == 10 and min(c["top10"]) >= 1 and not set(c["top10"]) & set(c["history"])
+    assert "ranker yes" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("customers, skus, msg", [
+    (19, 30, "19 test users have train events; the 20 golden cases need as many"),
+    (25, 11, "leaving fewer than the 10 a golden case ranks"),
+])
+def test_own_data_too_small(tmp_path, customers, skus, msg):
+    write_own(tmp_path, customers, skus)
+    with pytest.raises(SystemExit, match=msg):
+        build.main(str(tmp_path), str(tmp_path / "out"), "mean", False, "Shop")
+
+
 def test_rejects_a_ranker_that_does_not_match_its_manifest(tmp_path):
     write_splits(tmp_path)
     build.main(str(tmp_path), str(tmp_path / "b1"), "onnx", True, "T")
