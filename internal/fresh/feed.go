@@ -17,11 +17,14 @@ import (
 // each time the newest event taken has moved on by R/8 it drops the events
 // more than 2R before it, so that an event up to R late still finds its
 // pairs, and its states drop those more than R before it, which no read at
-// that time takes (D081). It is safe for concurrent use.
+// that time takes (D081). It keeps each item's first event time whatever
+// the retention, and gives it to each state it builds. It is safe for
+// concurrent use.
 type Feed struct {
 	mu        sync.Mutex
 	users     map[string]*user
 	items     map[string]string // each raw item ID once, shared by its events
+	first     map[string]int64  // each raw item ID's first event time taken; drop keeps it
 	states    map[string]*held  // by the SHA-256 of a bundle's items.ids
 	scan      bool              // states made by New, not NewLive
 	retention int64             // ms; 0 keeps every event
@@ -56,7 +59,7 @@ type held struct {
 // NewFeed returns a feed without events whose states are made by NewLive,
 // with a retention, 0 for none.
 func NewFeed(retention time.Duration) *Feed {
-	return &Feed{users: map[string]*user{}, items: map[string]string{}, states: map[string]*held{}, retention: retention.Milliseconds()}
+	return &Feed{users: map[string]*user{}, items: map[string]string{}, first: map[string]int64{}, states: map[string]*held{}, retention: retention.Milliseconds()}
 }
 
 // NewScanFeed returns a feed without events whose states are made by New,
@@ -106,6 +109,9 @@ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 			f.items[k.item] = k.item
 		}
 		u.evs = slices.Insert(u.evs, i, k)
+		if t, ok := f.first[k.item]; !ok || k.ts < t {
+			f.first[k.item] = k.ts
+		}
 		added++
 		f.newest = max(f.newest, k.ts)
 		for _, h := range f.states {
@@ -247,8 +253,9 @@ func (f *Feed) from(ts int64) int64 {
 // State returns the state for the bundles whose items.ids have the SHA-256
 // key, in the internal IDs 1 to items that lookup gives, and the function
 // that releases it. A state that is not held is built from every event
-// kept, each paired as Events pairs it; the feed adds every event it takes
-// later to each state until its last holder releases it.
+// kept, each paired as Events pairs it, and each item's first event time
+// taken; the feed adds every event it takes later to each state until its
+// last holder releases it.
 func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool)) (*State, func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -272,6 +279,11 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
 		slices.SortStableFunc(all, func(a, b Event) int { return cmp.Compare(a.TS, b.TS) })
 		h.state.Add(all...)
 		h.state.forget(f.forgotten()) // as the states held dropped them
+		for raw, t := range f.first {
+			if id, ok := lookup(raw); ok {
+				h.state.first[id] = min(h.state.first[id], t)
+			}
+		}
 		f.states[key] = h
 	}
 	h.refs++

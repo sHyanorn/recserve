@@ -49,6 +49,8 @@ func lookup(raw string) (int32, bool) {
 }
 
 // naive computes a request's reads at ts from the events, without a State.
+// With a retention it reads pairs from ts less the retention, and an
+// item's first event whatever its age.
 type naive struct {
 	events    []history.Event // as stored: by time, then event ID
 	retention int64           // 0 for none
@@ -69,7 +71,7 @@ func (v naive) Count(item int32, from, to int64) int {
 
 func (v naive) First(item int32, ts int64) (int64, bool) {
 	for _, e := range v.events {
-		if id, ok := lookup(e.Item); ok && id == item && e.TS < ts && v.in(e.TS, ts) {
+		if id, ok := lookup(e.Item); ok && id == item && e.TS < ts {
 			return e.TS, true
 		}
 	}
@@ -268,8 +270,9 @@ func TestReadBounds(t *testing.T) {
 	}
 }
 
-// With a retention of 10, a read at ts takes pairs and first events from
-// ts - 10: a pair at ts - 10 counts, one at ts - 11 does not.
+// With a retention of 10, a read at ts takes pairs from ts - 10: a pair at
+// ts - 10 counts, one at ts - 11 does not. An item's first event counts
+// whatever its age.
 func TestRetentionReadBounds(t *testing.T) {
 	for _, s := range []*State{New(3), NewLive(3)} {
 		s.retention = 10
@@ -283,11 +286,9 @@ func TestRetentionReadBounds(t *testing.T) {
 		if got := s.Row(3, 99, 5); !slices.Equal(got, []int32{1}) {
 			t.Errorf("Row(3, 99) = %v, want [1]", got)
 		}
-		if got, ok := s.First(1, 100); !ok || got != 90 {
-			t.Errorf("First(1, 100) = %d %v, want 90", got, ok)
-		}
-		if _, ok := s.First(1, 106); ok {
-			t.Error("First(1, 106) found an event before 96")
+		s.forget(95)
+		if got, ok := s.First(1, 106); !ok || got != 89 {
+			t.Errorf("First(1, 106) after the events before 95 are dropped = %d %v, want 89", got, ok)
 		}
 	}
 }

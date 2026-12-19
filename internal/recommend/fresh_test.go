@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
 	"github.com/sHyanorn/recserve/internal/dataset"
@@ -188,24 +189,46 @@ func TestFreshStreamBundle(t *testing.T) {
 
 // A request's features from the stream state, window_count and item_age
 // among them, are those build.py gives stream_golden.jsonl's cases from the
-// same events, some at ts − w, ts − 1 and ts (D060).
+// same events, some at ts − w, ts − 1 and ts (D060). So are those from the
+// state of a gateway with a retention R of 8 days, which pairs and reads
+// within R, from day 2 for the cases at day 10: item 3's first event is at
+// day 2, and item 1's at day 1, more than R before them (D081).
 func TestFreshFeaturesMatchBuild(t *testing.T) {
+	b := streamBundle(t)
+	var evs []history.Event
+	for _, r := range onnxtest.StreamEvents {
+		evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})
+	}
+	every, err := streamState(b, storeWith(t, evs...), onnxtest.StreamEvents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feed := fresh.NewFeed(8 * 24 * time.Hour)
+	feed.Add(evs...)
+	retained, _ := feed.State("s", b.ItemCount, b.Lookup)
+	for name, s := range map[string]*fresh.State{"every event": every, "retention of 8 days": retained} {
+		t.Run(name, func(t *testing.T) { checkFeaturesMatchBuild(t, b, s) })
+	}
+}
+
+// streamBundle returns a bundle over mean.onnx's items whose ranker takes
+// the recency features, with stream_golden.jsonl's window.
+func streamBundle(t *testing.T) *bundle.Bundle {
+	t.Helper()
 	m := bundle.Manifest{ModelVersion: "s", ItemCount: onnxtest.MeanItems, Dim: onnxtest.MeanDim, MaxSeqLen: 50,
 		Stream: &bundle.Stream{PopularWindowMS: 7 * 86_400_000}, RankerFeatures: slices.Concat(bundle.RankerFeatures, bundle.RecencyFeatures)}
 	ids := []string{""}
 	for i := 1; i <= onnxtest.MeanItems; i++ {
 		ids = append(ids, fmt.Sprint("item", i))
 	}
-	b := bundle.New(m, ids, matrix(t, onnxtest.MeanDim, onnxtest.MeanVectors()), nil, nil)
-	var evs []history.Event
-	for _, r := range onnxtest.StreamEvents {
-		evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})
-	}
-	s, err := streamState(b, storeWith(t, evs...), onnxtest.StreamEvents)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cols := len(m.RankerFeatures)
+	return bundle.New(m, ids, matrix(t, onnxtest.MeanDim, onnxtest.MeanVectors()), nil, nil)
+}
+
+// checkFeaturesMatchBuild requires the features of stream_golden.jsonl's
+// cases, served by b from s, to be build.py's.
+func checkFeaturesMatchBuild(t *testing.T, b *bundle.Bundle, s *fresh.State) {
+	t.Helper()
+	cols := len(b.RankerFeatures)
 	sc := bufio.NewScanner(bytes.NewReader(onnxtest.Model(t, "stream_golden.jsonl")))
 	for n := 0; sc.Scan(); n++ {
 		var c struct {
@@ -219,7 +242,7 @@ func TestFreshFeaturesMatchBuild(t *testing.T) {
 		}
 		var hist []history.Event
 		for i, id := range c.History {
-			hist = append(hist, history.Event{ID: uint64(i + 1), User: "u", Item: ids[id], TS: int64(i + 1)})
+			hist = append(hist, history.Event{ID: uint64(i + 1), User: "u", Item: b.IDs[id], TS: int64(i + 1)})
 		}
 		var got []float32
 		p := newPipeline(t, b, storeWith(t, hist...))
@@ -237,7 +260,7 @@ func TestFreshFeaturesMatchBuild(t *testing.T) {
 		for i, row := range c.Features {
 			for j, want := range row {
 				if g := got[i*cols+j]; !(math.Abs(float64(g)-want) <= bundle.FeatureTolerance) {
-					t.Errorf("case %d: %s of candidate %d is %g, build.py's %g", n, m.RankerFeatures[j], c.Candidates[i], g, want)
+					t.Errorf("case %d: %s of candidate %d is %g, build.py's %g", n, b.RankerFeatures[j], c.Candidates[i], g, want)
 				}
 			}
 		}

@@ -4,8 +4,9 @@
 // Every read takes the request time ts and uses only events before it, as
 // history.Store.Before does, so a state given every event of a data set
 // answers a request as a state given only the events before it would. A
-// state with a retention R reads only events from ts - R, as a history
-// store with that retention does.
+// state with a retention R reads only events and pairs from ts - R, as a
+// history store with that retention does, but for an item's first event,
+// whose time it keeps whatever its age (D081).
 package fresh
 
 import (
@@ -44,6 +45,7 @@ type stamped struct {
 type State struct {
 	mu     sync.RWMutex
 	times  [][]int64   // item i's event times, ascending
+	first  []int64     // item i's first event time, math.MaxInt64 for none; kept by forget
 	pairs  [][]stamped // item i's pairs: each partner at the pair's time, by time
 	events []stamped   // every event, by time
 	// popular is the last popular list read, kept while no event is added.
@@ -51,7 +53,7 @@ type State struct {
 	// live is nil in a state made by New, whose reads count and sort.
 	live *live
 	// retention is the span of a read in ms, 0 for no bound: a co-occurrence
-	// row or a first event at ts takes pairs and events from ts - retention.
+	// row at ts takes pairs from ts - retention.
 	// A feed sets it, and drops what no read at its newest time can see.
 	retention int64
 }
@@ -63,7 +65,11 @@ type popularList struct {
 
 // New returns an empty state for the internal IDs 1 to items.
 func New(items int) *State {
-	return &State{times: make([][]int64, items+1), pairs: make([][]stamped, items+1)}
+	first := make([]int64, items+1)
+	for i := range first {
+		first[i] = math.MaxInt64
+	}
+	return &State{times: make([][]int64, items+1), first: first, pairs: make([][]stamped, items+1)}
 }
 
 // NewLive returns an empty state whose reads equal those of New's, item
@@ -97,6 +103,7 @@ func (s *State) Add(events ...Event) {
 	defer s.mu.Unlock()
 	for _, e := range events {
 		s.times[e.Item] = insert(s.times[e.Item], e.TS, func(t int64) int64 { return t })
+		s.first[e.Item] = min(s.first[e.Item], e.TS)
 		s.events = insert(s.events, stamped{e.TS, e.Item}, stampedTS)
 		for _, p := range e.Prev {
 			s.pair(e.Item, p, e.TS, 1)
@@ -178,7 +185,8 @@ func before[T any](list []T, t int64, ts func(T) int64) int {
 	return i
 }
 
-// forget drops the events and pairs before oldest, from the rankings too.
+// forget drops the events and pairs before oldest, from the rankings too,
+// and keeps each item's first event time.
 func (s *State) forget(oldest int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -226,14 +234,13 @@ func (s *State) Count(item int32, from, to int64) int {
 	return max(0, before(s.times[item], to, id)-before(s.times[item], from, id))
 }
 
-// First returns the time of item's first event before ts, from ts less
-// the retention, and false if it has none.
+// First returns the time of item's first event before ts, whatever the
+// retention, and false if it has none.
 func (s *State) First(item int32, ts int64) (int64, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	t := s.times[item]
-	if i := before(t, s.from(ts), func(t int64) int64 { return t }); i < len(t) && t[i] < ts {
-		return t[i], true
+	if t := s.first[item]; t < ts {
+		return t, true
 	}
 	return 0, false
 }
