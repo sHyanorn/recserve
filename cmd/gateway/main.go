@@ -175,45 +175,47 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	// (D062): then it keeps every event, from the preload on, and with
 	// Kafka the topic's records stamped since the span before the start
 	// that the state needs, the window or, with a retention R, the 2R the
-	// feed keeps. It reads them up to the ends listed at the start before
-	// it reports ready; an event also in the preload is taken once.
+	// feed keeps, or without one since the preload's last event if that is
+	// earlier. After the preload it reads them up to the ends it lists
+	// then, before it reports ready; an event also in the preload is taken
+	// once.
 	first, err := bundle.ReadManifest(dir)
 	if err != nil {
 		return fmt.Errorf("bundle %s: %w", dir, err)
 	}
 	var feed *fresh.Feed
-	var tail *events.Tail
 	if first.Stream != nil {
 		feed = fresh.NewFeed(retention)
 		if streamScan {
 			feed = fresh.NewScanFeed(retention)
 		}
-		if kafkaBrokers != "" {
-			span := catchUpSpan(time.Duration(first.Stream.PopularWindowMS)*time.Millisecond, retention)
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			tail, err = events.NewTail(ctx, strings.Split(kafkaBrokers, ","), events.Topic, time.Now().Add(-span), log)
-			cancel()
-			if err != nil {
-				return fmt.Errorf("stream state: %w", err)
-			}
-			defer tail.Close()
-		}
 	}
+	var preloadEnd int64 // the last event time of the preload files, 0 without any
 	if preload != "" {
 		for _, path := range strings.Split(preload, ",") {
-			n, err := preloadHistory(store, feed, path)
+			n, last, err := preloadHistory(store, feed, path)
 			if err != nil {
 				return err
 			}
+			preloadEnd = max(preloadEnd, last)
 			log.Info("history preloaded", "file", path, "events", n)
 		}
 	}
-	if tail != nil {
+	var tail *events.Tail
+	if feed != nil && kafkaBrokers != "" {
+		since := catchUpSince(time.Now(), time.Duration(first.Stream.PopularWindowMS)*time.Millisecond, retention, preloadEnd)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		tail, err = events.NewTail(ctx, strings.Split(kafkaBrokers, ","), events.Topic, since, log)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("stream state: %w", err)
+		}
+		defer tail.Close()
 		n, err := catchUp(tail, feed)
 		if err != nil {
 			return fmt.Errorf("stream state: %w", err)
 		}
-		log.Info("stream events read from the topic", "events", n)
+		log.Info("stream events read from the topic", "events", n, "since", since)
 	}
 	prepare := preparer(opt, store, index, budgets, c, feed)
 	p, err := prepare(dir)
@@ -543,6 +545,20 @@ func catchUpSpan(window, retention time.Duration) time.Duration {
 	return window
 }
 
+// catchUpSince returns the time from which a gateway that keeps the stream
+// state reads the events topic at start: catchUpSpan before now or,
+// without a retention, where the feed keeps every event, the last event
+// time of its preload files if that is earlier, so that after a restart
+// its state holds every event since them (D062, amended). preloadEnd is 0
+// without preload files.
+func catchUpSince(now time.Time, window, retention time.Duration, preloadEnd int64) time.Time {
+	since := now.Add(-catchUpSpan(window, retention))
+	if retention == 0 && preloadEnd > 0 && preloadEnd < since.UnixMilli() {
+		return time.UnixMilli(preloadEnd)
+	}
+	return since
+}
+
 // catchUp gives feed the topic's records up to the end offsets the tail
 // listed, and returns the number of events they held. A preloaded row has
 // the kind "rating", so an event whose user, item and time match one the
@@ -565,23 +581,24 @@ func catchUp(tail *events.Tail, feed *fresh.Feed) (int, error) {
 
 // preloadHistory appends the events of a split file to store and, if
 // there is one, feed, 100,000 at a time, so that with a retention they
-// drop old events as they go.
-func preloadHistory(store history.Store, feed *fresh.Feed, path string) (int, error) {
+// drop old events as they go. It returns their number and the last time.
+func preloadHistory(store history.Store, feed *fresh.Feed, path string) (n int, last int64, err error) {
 	rows, err := dataset.Read(path)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	evs := make([]history.Event, len(rows))
 	for i, r := range rows {
 		evs[i] = history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS}
+		last = max(last, r.TS)
 	}
 	for chunk := range slices.Chunk(evs, 100_000) {
 		if feed != nil {
 			feed.Add(chunk...)
 		}
 		if err := store.Append(context.Background(), chunk); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 	}
-	return len(evs), nil
+	return len(evs), last, nil
 }

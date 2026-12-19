@@ -28,6 +28,8 @@ import (
 	"github.com/sHyanorn/recserve/internal/experiment"
 	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
+	"github.com/sHyanorn/recserve/internal/npy"
+	"github.com/sHyanorn/recserve/internal/onnx/onnxtest"
 	"github.com/sHyanorn/recserve/internal/recommend"
 	"github.com/sHyanorn/recserve/internal/shard"
 )
@@ -247,6 +249,28 @@ func TestCatchUpSpan(t *testing.T) {
 	}
 }
 
+// Without a retention a restarted gateway reads from its preload's last
+// event when that is before the window; with one it reads 2R back, as its
+// feed keeps nothing older.
+func TestCatchUpSince(t *testing.T) {
+	now, window, r := time.UnixMilli(1_800_000_000_000), time.Hour, 24*time.Hour
+	old, recent := now.Add(-48*time.Hour), now.Add(-time.Minute)
+	for _, c := range []struct {
+		retention  time.Duration
+		preloadEnd int64
+		want       time.Time
+	}{
+		{0, 0, now.Add(-window)},
+		{0, old.UnixMilli(), old},
+		{0, recent.UnixMilli(), now.Add(-window)},
+		{r, old.UnixMilli(), now.Add(-2 * r)},
+	} {
+		if got := catchUpSince(now, window, c.retention, c.preloadEnd); !got.Equal(c.want) {
+			t.Errorf("retention %v, preload ending %d: %v, want %v", c.retention, c.preloadEnd, got, c.want)
+		}
+	}
+}
+
 // An event both in the preload, where every row has the kind "rating", and
 // among the topic's records the catch-up reads, there of kind "view", is
 // taken once (D062).
@@ -267,7 +291,7 @@ func TestCatchUpTakesAPreloadedEventOnce(t *testing.T) {
 		}
 	}
 	feed := fresh.NewFeed(0)
-	if _, err := preloadHistory(history.NewMemory(0), feed, writeSplit(t, history.Event{User: "u", Item: "item1", TS: 1_700_000_000_010})); err != nil {
+	if _, _, err := preloadHistory(history.NewMemory(0), feed, writeSplit(t, history.Event{User: "u", Item: "item1", TS: 1_700_000_000_010})); err != nil {
 		t.Fatal(err)
 	}
 	tail, err := events.NewTail(context.Background(), cluster.ListenAddrs(), events.Topic, time.Now().Add(-time.Hour), slog.New(slog.DiscardHandler))
@@ -310,11 +334,11 @@ func writeSplit(t *testing.T, rows ...history.Event) string {
 	return path
 }
 
-// A gateway started on a bundle with a window serves it from the state:
-// the preload is in it, and an event sent to /v1/events reaches it.
-func TestRunStreamState(t *testing.T) {
-	dir := bundletest.Write(t, withWindow)
-	preload := writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_010}, history.Event{User: "u", Item: "item5", TS: 1_700_000_000_020})
+// runGateway runs the gateway on the bundle dir with the -preload files
+// preload and, unless brokers is empty, -kafka-brokers brokers until it
+// is ready, and returns its address and the function that stops it.
+func runGateway(t *testing.T, dir, preload, brokers string) (string, func()) {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -325,7 +349,7 @@ func TestRunStreamState(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- run(slog.New(slog.NewTextHandler(io.Discard, nil)), addr, "", dir, "", preload, "", "", "", 0, shard.DefaultConfig, "", 0, time.Minute,
+		done <- run(slog.New(slog.NewTextHandler(io.Discard, nil)), addr, "", dir, "", preload, "", "", brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
 			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{})
 	}()
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
@@ -337,6 +361,29 @@ func TestRunStreamState(t *testing.T) {
 			t.Fatal("the gateway is not ready")
 		}
 	}
+	return addr, func() {
+		t.Helper()
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("still running 20 s after SIGTERM")
+		}
+	}
+}
+
+// A gateway started on a bundle with a window serves it from the state:
+// the preload is in it, and an event sent to /v1/events reaches it.
+func TestRunStreamState(t *testing.T) {
+	dir := bundletest.Write(t, withWindow)
+	preload := writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_010}, history.Event{User: "u", Item: "item5", TS: 1_700_000_000_020})
+	addr, stop := runGateway(t, dir, preload, "")
+	defer stop()
 	items := func() []string {
 		code, out := post(t, "http://"+addr+"/v1/recommend", `{"user_id":"w","k":10,"ts":1700000000100}`)
 		if code != http.StatusOK {
@@ -358,15 +405,62 @@ func TestRunStreamState(t *testing.T) {
 	if got := items(); !slices.Equal(got, []string{"item2", "item5", "item9"}) {
 		t.Fatalf("after the event: %v, want item9 too", got)
 	}
-	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+}
+
+// A gateway without a retention, restarted, reads the events topic from
+// the last event of its preload files, so its state again holds the events
+// it took while serving whose records are stamped before its window: its
+// co-occurrence rows, and so its answers, are those it had before the
+// restart (D062, amended).
+func TestRunRestartedReadsSinceThePreload(t *testing.T) {
+	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, events.Topic))
+	if err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case err := <-done:
-		if err != nil {
+	defer cluster.Close()
+	brokers := strings.Join(cluster.ListenAddrs(), ",")
+	// u's items, item3 and item4, have no vector, so u's answer at a time
+	// whose window of 1,000 ms holds no event comes from the state's
+	// co-occurrence rows alone.
+	dir := bundletest.Write(t, withWindow, func(f map[string][]byte, _ map[string]any) {
+		v := onnxtest.MeanVectors()
+		clear(v[3*2 : 5*2])
+		f["items.npy"] = npy.Encode([]int{bundletest.Items + 1, 2}, v, nil)
+		f["golden.jsonl"] = []byte(bundletest.GoldenLine(t, v, 50, []int32{1}))
+	})
+	preload := writeSplit(t, ev("u", "item3", 1_700_000_000_010), ev("u", "item4", 1_700_000_000_020))
+	answer := func(addr string) string {
+		code, out := post(t, "http://"+addr+"/v1/recommend", `{"user_id":"u","k":10,"ts":1700000010000}`)
+		if code != http.StatusOK {
+			t.Fatalf("recommend: %d %v", code, out)
+		}
+		return fmt.Sprint(out["items"])
+	}
+	addr, stop := runGateway(t, dir, preload, brokers)
+	preloaded := answer(addr)
+	cl, err := kgo.NewClient(kgo.SeedBrokers(cluster.ListenAddrs()...), kgo.DefaultProduceTopic(events.Topic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	// v pairs item9 with item4 after the preload's end, in records stamped
+	// an hour ago, before the window of the next start.
+	for _, v := range []string{`{"user_id":"v","item_id":"item4","ts":1700000000030,"kind":"view"}`, `{"user_id":"v","item_id":"item9","ts":1700000000040,"kind":"view"}`} {
+		if err := cl.ProduceSync(context.Background(), &kgo.Record{Value: []byte(v), Timestamp: time.Now().Add(-time.Hour)}).FirstErr(); err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(20 * time.Second):
-		t.Fatal("still running 20 s after SIGTERM")
+	}
+	before := preloaded
+	for deadline := time.Now().Add(10 * time.Second); before == preloaded; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the answer is still %s: the gateway did not take the topic's events", preloaded)
+		}
+		before = answer(addr)
+	}
+	stop()
+	addr, stop = runGateway(t, dir, preload, brokers)
+	defer stop()
+	if after := answer(addr); after != before {
+		t.Errorf("after the restart %s, before it %s", after, before)
 	}
 }
