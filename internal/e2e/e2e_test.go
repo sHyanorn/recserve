@@ -42,6 +42,9 @@ import (
 
 const composeFile = "../../deploy/compose.yaml"
 
+// t0 is a time in milliseconds, 2023-11-14, which the events' times follow.
+const t0 = 1_700_000_000_000
+
 var (
 	// bin holds the built binaries; empty without RECSERVE_E2E or with
 	// RECSERVE_E2E_TAG.
@@ -270,7 +273,7 @@ func TestEventReachesRecommend(t *testing.T) {
 	if code, resp := recommend(t, gw, user); code != http.StatusOK || !resp.has("item3") || len(resp.Degraded) != 0 {
 		t.Fatalf("before the event: %d %+v", code, resp)
 	}
-	event := events.Event{UserID: user, ItemID: "item3", TS: 1, Kind: "view"}
+	event := events.Event{UserID: user, ItemID: "item3", TS: t0 + 1, Kind: "view"}
 	if code, resp := post(t, gw+"/v1/events", map[string]any{"events": []events.Event{event}}); code != http.StatusAccepted || resp.Accepted != 1 {
 		t.Fatalf("/v1/events: %d %+v", code, resp)
 	}
@@ -316,7 +319,7 @@ func TestIngestKilledAndRestarted(t *testing.T) {
 				}
 				batch[i] = events.Event{
 					UserID: fmt.Sprint(prefix, "-", r.IntN(users)), ItemID: fmt.Sprint("item", 1+r.IntN(bundletest.Items+2)),
-					TS: int64(1 + r.IntN(200)), Kind: "view",
+					TS: t0 + int64(1+r.IntN(200)), Kind: "view",
 				}
 			}
 			sent = append(sent, batch...)
@@ -422,7 +425,7 @@ func TestKafkaStopped(t *testing.T) {
 	ingest(t, id("e2e")) // creates the topic
 	user := id("u")
 	event := func(ts int64) map[string]any {
-		return map[string]any{"events": []events.Event{{UserID: user, ItemID: "item3", TS: ts, Kind: "view"}}}
+		return map[string]any{"events": []events.Event{{UserID: user, ItemID: "item3", TS: t0 + ts, Kind: "view"}}}
 	}
 	if code, resp := post(t, gw+"/v1/events", event(1)); code != http.StatusAccepted {
 		t.Fatalf("/v1/events with Kafka up: %d %+v", code, resp)
@@ -468,7 +471,7 @@ func TestValkeyKilledAndReplayed(t *testing.T) {
 		var batch []events.Event
 		for u := range users {
 			for i := range int64(3) {
-				batch = append(batch, events.Event{UserID: fmt.Sprint(prefix, "-", u), ItemID: fmt.Sprint("item", ts+i), TS: ts + i, Kind: "view"})
+				batch = append(batch, events.Event{UserID: fmt.Sprint(prefix, "-", u), ItemID: fmt.Sprint("item", ts+i), TS: t0 + ts + i, Kind: "view"})
 			}
 		}
 		if code, resp := post(t, gw+"/v1/events", map[string]any{"events": batch}); code != http.StatusAccepted {
@@ -569,7 +572,6 @@ func TestGatewayRestartedKeepsStreamState(t *testing.T) {
 		f["items.ids"] = []byte(ids.String())
 		m["stream"] = map[string]any{"popular_window_ms": time.Hour.Milliseconds()}
 	})
-	const t0 = 1_700_000_000_000 // 2023-11-14 in milliseconds
 	preload := []events.Event{{UserID: user(0), ItemID: item(1), TS: t0 + 100}, {UserID: user(0), ItemID: item(2), TS: t0 + 200}}
 	sent := []events.Event{
 		{UserID: user(1), ItemID: item(5), TS: t0 + 1000}, {UserID: user(1), ItemID: item(6), TS: t0 + 1010}, {UserID: user(1), ItemID: item(7), TS: t0 + 1020},

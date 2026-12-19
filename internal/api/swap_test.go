@@ -74,7 +74,7 @@ func TestAdminSwap(t *testing.T) {
 	}
 
 	// w's history holds d, which only v1 knows, and e, which only v2 knows.
-	if code, out := post(t, api.URL+"/v1/events", `{"events":[{"user_id":"w","item_id":"d","ts":400,"kind":"view"},{"user_id":"w","item_id":"e","ts":401,"kind":"view"}]}`); code != http.StatusAccepted || out["accepted"] != 2.0 {
+	if code, out := post(t, api.URL+"/v1/events", `{"events":[{"user_id":"w","item_id":"d","ts":1700000000400,"kind":"view"},{"user_id":"w","item_id":"e","ts":1700000000401,"kind":"view"}]}`); code != http.StatusAccepted || out["accepted"] != 2.0 {
 		t.Fatalf("events before the swap: %d %v", code, out)
 	}
 	if _, out := post(t, api.URL+"/v1/recommend", `{"user_id":"w","k":4}`); !slices.Equal(ids(out), []string{"c", "b", "a"}) {
@@ -93,7 +93,7 @@ func TestAdminSwap(t *testing.T) {
 		t.Fatalf("swap: no drain_ms in %v", out)
 	}
 	// Requests are served by the new bundle.
-	if code, out := post(t, api.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"b","ts":500,"kind":"view"}]}`); code != http.StatusAccepted || out["accepted"] != 1.0 {
+	if code, out := post(t, api.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"b","ts":1700000000500,"kind":"view"}]}`); code != http.StatusAccepted || out["accepted"] != 1.0 {
 		t.Fatalf("events after the swap: %d %v", code, out)
 	}
 	code, out = post(t, api.URL+"/v1/recommend", `{"user_id":"u","k":1}`)
@@ -186,7 +186,7 @@ func TestClosedLiveIs503(t *testing.T) {
 		}
 	}
 	// Events need no bundle and are still stored.
-	if code, out := post(t, api.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":5,"kind":"view"}]}`); code != http.StatusAccepted {
+	if code, out := post(t, api.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":1700000000005,"kind":"view"}]}`); code != http.StatusAccepted {
 		t.Fatalf("events: %d %v", code, out)
 	}
 	if logs.Len() != 0 {

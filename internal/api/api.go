@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/sHyanorn/recserve/internal/dataset"
 	"github.com/sHyanorn/recserve/internal/events"
 	"github.com/sHyanorn/recserve/internal/experiment"
 	"github.com/sHyanorn/recserve/internal/history"
@@ -35,6 +36,12 @@ const MaxEvents = 1000
 // DefaultEventsTimeout is the time /v1/events waits for its events to be
 // accepted before it answers 503.
 const DefaultEventsTimeout = 2 * time.Second
+
+// tooEarly is the error for a time ts before dataset.MinTS, 1e11 ms, as a
+// time in seconds is: read as milliseconds it lies in January 1970 (D085).
+func tooEarly(ts int64) error {
+	return fmt.Errorf("ts %d is before 1e11 ms, in 1973, so it looks like seconds; ts counts milliseconds since the Unix epoch", ts)
+}
 
 // MaxEventLead bounds how far after the server clock an event's time may
 // be: a time in microseconds lies thousands of years ahead, where no
@@ -272,10 +279,10 @@ func ParseRecommend(r io.Reader, now int64) (recommend.Request, error) {
 	}
 	ts := now
 	if in.TS != nil {
-		// Below 1, the earliest event time, a request sees no event, and
-		// near the smallest int64 the popular read's ts - w wraps (D071).
-		if *in.TS < 1 {
-			return recommend.Request{}, badRequest(fmt.Errorf("ts must be at least 1, the earliest event time; got %d", *in.TS))
+		// A time in seconds reads no event (D085), and near the smallest
+		// int64 the popular read's ts - w would wrap (D071).
+		if *in.TS < dataset.MinTS {
+			return recommend.Request{}, badRequest(tooEarly(*in.TS))
 		}
 		ts = *in.TS
 	}
@@ -371,6 +378,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	for i, e := range in.Events {
 		if err := e.Validate(); err != nil {
 			return badRequest(fmt.Errorf("event %d: %w", i, err))
+		}
+		if e.TS < dataset.MinTS {
+			return badRequest(fmt.Errorf("event %d: %w", i, tooEarly(e.TS)))
 		}
 		if e.TS > now+MaxEventLead.Milliseconds() {
 			return badRequest(fmt.Errorf("event %d: ts %d is more than a day after the server clock, %d; ts counts milliseconds since the Unix epoch", i, e.TS, now))

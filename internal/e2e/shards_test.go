@@ -112,7 +112,7 @@ func newTier(t *testing.T, root, first string) *tier {
 	eventually(t, 20*time.Second, "the gateway is not ready", func() bool { return up(x.gw + "/readyz") })
 	// A user with a history has a user vector, so its requests search the shards.
 	if status, _ := post(t, x.gw+"/v1/events", map[string]any{"events": []map[string]any{
-		{"user_id": "u", "item_id": "item2", "ts": 1, "kind": "view"}, {"user_id": "u", "item_id": "item5", "ts": 2, "kind": "view"},
+		{"user_id": "u", "item_id": "item2", "ts": t0 + 1, "kind": "view"}, {"user_id": "u", "item_id": "item5", "ts": t0 + 2, "kind": "view"},
 	}}); status != http.StatusAccepted {
 		t.Fatalf("events: status %d", status)
 	}

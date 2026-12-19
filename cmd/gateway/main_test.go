@@ -180,7 +180,7 @@ func TestSwapThroughPreparer(t *testing.T) {
 		if code != s.code || !strings.Contains(got, s.want) {
 			t.Fatalf("%s: %d %v, want %d with %q", s.name, code, out, s.code, s.want)
 		}
-		code, out = post(t, apiSrv.URL+"/v1/recommend", `{"user_id":"u","k":3,"ts":120}`)
+		code, out = post(t, apiSrv.URL+"/v1/recommend", `{"user_id":"u","k":3,"ts":1700000000120}`)
 		if code != http.StatusOK || out["model_version"] != active {
 			t.Fatalf("%s: then recommend: %d %v, want version %s", s.name, code, out, active)
 		}
