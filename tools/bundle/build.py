@@ -77,9 +77,20 @@ FEATURE_TOL = 1e-6  # largest accepted difference between the service's features
 RANKER = {"C": 1.0, "held_out_share": 0.2}  # inverse L2 strength, and the share of users held out
 
 
+# The earliest time a split file may hold, 1e11 ms, in 1973. A time in seconds, 1.7e9 in 2023, is below it, and
+# read as milliseconds it would make a 14-day window span 14,000 days.
+MIN_TS = 100_000_000_000
+
+
 def read_split(data, name, category="Video_Games"):
-    with gzip.open(f"{data}/{category}.{name}.csv.gz", "rt", newline="") as f:
-        return [(r["user_id"], r["parent_asin"], int(r["timestamp"])) for r in csv.DictReader(f)]
+    path = f"{data}/{category}.{name}.csv.gz"
+    with gzip.open(path, "rt", newline="") as f:
+        rows = [(r["user_id"], r["parent_asin"], int(r["timestamp"])) for r in csv.DictReader(f)]
+    for line, (_, _, ts) in enumerate(rows, 2):
+        if ts < MIN_TS:
+            sys.exit(f"{path} line {line}: timestamp {ts} is before 1e11 ms, in 1973, so it looks like seconds; "
+                     "timestamp counts milliseconds since the Unix epoch")
+    return rows
 
 
 def als_vectors(train, item_ix, als):

@@ -47,3 +47,17 @@ func TestReadSaysWhatItExpectedAndFound(t *testing.T) {
 		t.Errorf("bad timestamp: got %v, want line 2 and the parse error", err)
 	}
 }
+
+// A file with its times in seconds, as many datasets keep them, would pass
+// as events of 1970 and stretch a 14-day window to 14,000 days: a time
+// before 1e11 ms, in 1973, is refused and named as seconds.
+func TestReadRefusesSeconds(t *testing.T) {
+	_, err := Read(writeSplit(t, "user_id,parent_asin,rating,timestamp\nu1,i1,5.0,1700000000000\nu2,i2,5.0,1700000000\n"))
+	if err == nil || !strings.Contains(err.Error(), "line 3") || !strings.Contains(err.Error(), "1700000000") ||
+		!strings.Contains(err.Error(), "seconds") || !strings.Contains(err.Error(), "milliseconds") {
+		t.Errorf("got %v, want line 3, its time, and that it looks like seconds where milliseconds are wanted", err)
+	}
+	if _, err := Read(writeSplit(t, "user_id,parent_asin,rating,timestamp\nu1,i1,5.0,100000000000\n")); err != nil {
+		t.Errorf("1e11 ms: %v, want it read", err)
+	}
+}

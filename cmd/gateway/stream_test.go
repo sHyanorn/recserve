@@ -240,13 +240,13 @@ func TestCatchUpTakesAPreloadedEventOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cl.Close()
-	for _, v := range []string{`{"user_id":"u","item_id":"item1","ts":10,"kind":"view"}`, `{"user_id":"u","item_id":"item2","ts":20,"kind":"view"}`} {
+	for _, v := range []string{`{"user_id":"u","item_id":"item1","ts":1700000000010,"kind":"view"}`, `{"user_id":"u","item_id":"item2","ts":1700000000020,"kind":"view"}`} {
 		if err := cl.ProduceSync(context.Background(), &kgo.Record{Value: []byte(v)}).FirstErr(); err != nil {
 			t.Fatal(err)
 		}
 	}
 	feed := fresh.NewFeed(0)
-	if _, err := preloadHistory(history.NewMemory(0), feed, writeSplit(t, history.Event{User: "u", Item: "item1", TS: 10})); err != nil {
+	if _, err := preloadHistory(history.NewMemory(0), feed, writeSplit(t, history.Event{User: "u", Item: "item1", TS: 1_700_000_000_010})); err != nil {
 		t.Fatal(err)
 	}
 	tail, err := events.NewTail(context.Background(), cluster.ListenAddrs(), events.Topic, time.Now().Add(-time.Hour), slog.New(slog.DiscardHandler))
@@ -293,7 +293,7 @@ func writeSplit(t *testing.T, rows ...history.Event) string {
 // the preload is in it, and an event sent to /v1/events reaches it.
 func TestRunStreamState(t *testing.T) {
 	dir := bundletest.Write(t, withWindow)
-	preload := writeSplit(t, history.Event{User: "u", Item: "item2", TS: 10}, history.Event{User: "u", Item: "item5", TS: 20})
+	preload := writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_010}, history.Event{User: "u", Item: "item5", TS: 1_700_000_000_020})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -317,7 +317,7 @@ func TestRunStreamState(t *testing.T) {
 		}
 	}
 	items := func() []string {
-		code, out := post(t, "http://"+addr+"/v1/recommend", `{"user_id":"w","k":10,"ts":100}`)
+		code, out := post(t, "http://"+addr+"/v1/recommend", `{"user_id":"w","k":10,"ts":1700000000100}`)
 		if code != http.StatusOK {
 			t.Fatalf("recommend: %d %v", code, out)
 		}
@@ -331,7 +331,7 @@ func TestRunStreamState(t *testing.T) {
 	if got := items(); !slices.Equal(got, []string{"item2", "item5"}) {
 		t.Fatalf("before the event: %v, want the preload's items", got)
 	}
-	if code, out := post(t, "http://"+addr+"/v1/events", `{"events":[{"user_id":"v","item_id":"item9","ts":50,"kind":"rating"}]}`); code != http.StatusAccepted {
+	if code, out := post(t, "http://"+addr+"/v1/events", `{"events":[{"user_id":"v","item_id":"item9","ts":1700000000050,"kind":"rating"}]}`); code != http.StatusAccepted {
 		t.Fatalf("events: %d %v", code, out)
 	}
 	if got := items(); !slices.Equal(got, []string{"item2", "item5", "item9"}) {

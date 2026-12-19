@@ -23,7 +23,12 @@ type Row struct {
 // Kind is the event kind given to dataset rows.
 const Kind = "rating"
 
-// Read reads a .csv.gz split file.
+// MinTS is the earliest time Read takes, 1e11 ms, in 1973. A time in
+// seconds, 1.7e9 in 2023, is below it, and read as milliseconds it would
+// make a 14-day window span 14,000 days.
+const MinTS = 100_000_000_000
+
+// Read reads a .csv.gz split file. It refuses a time before MinTS.
 func Read(path string) (_ []Row, err error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -55,6 +60,9 @@ func Read(path string) (_ []Row, err error) {
 		ts, err := strconv.ParseInt(rec[3], 10, 64)
 		if err != nil {
 			return nil, fmt.Errorf("%s line %d: timestamp %q: %w", path, len(rows)+2, rec[3], err)
+		}
+		if ts < MinTS {
+			return nil, fmt.Errorf("%s line %d: timestamp %d is before 1e11 ms, in 1973, so it looks like seconds; timestamp counts milliseconds since the Unix epoch", path, len(rows)+2, ts)
 		}
 		rows = append(rows, Row{User: rec[0], Item: rec[1], TS: ts})
 	}

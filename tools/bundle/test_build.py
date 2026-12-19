@@ -14,20 +14,21 @@ import verify
 import numpy as np
 import pytest
 
-CUTOFF = 13_000
+T0 = 1_700_000_000_000  # 2023-11-14 in milliseconds; the splits' times count from it
+CUTOFF = T0 + 13_000
 
 
 def write_splits(d):
-    """Splits of 120 users over 40 items: train at times 1 to 9,999, valid 10,000 to 11,999, test from
-    12,000; item "early" has test events only before CUTOFF, "late" only after it."""
+    """Splits of 120 users over 40 items: train at times T0 + 1 to T0 + 9,999, valid T0 + 10,000 to T0 + 11,999,
+    test from T0 + 12,000; item "early" has test events only before CUTOFF, "late" only after it."""
     rng = np.random.default_rng(7)
     splits = {"train": [], "valid": [], "test": []}
     for u in range(120):
         for name, lo, hi, n in (("train", 1, 10_000, 12), ("valid", 10_000, 12_000, 2), ("test", 12_000, 14_000, 2)):
             for ts in sorted(rng.choice(np.arange(lo, hi), size=n, replace=False)):
-                splits[name].append((f"u{u}", f"i{rng.integers(40)}", int(ts)))
+                splits[name].append((f"u{u}", f"i{rng.integers(40)}", T0 + int(ts)))
     for u in range(0, 120, 3):
-        splits["test"] += [(f"u{u}", "early", 12_500 + u), (f"u{u}", "late", CUTOFF + u)]
+        splits["test"] += [(f"u{u}", "early", T0 + 12_500 + u), (f"u{u}", "late", CUTOFF + u)]
     for name, rows in splits.items():
         with gzip.open(d / f"T.{name}.csv.gz", "wt") as f:
             f.write("user_id,parent_asin,rating,timestamp\n")
@@ -46,8 +47,8 @@ def test_rebuild_with_another_bundle_s_ranker(tmp_path, capsys):
     b1, m1 = built(tmp_path / "b1")
     build.main(str(tmp_path), str(tmp_path / "r"), "onnx", False, "T", cutoff_at=CUTOFF, ranker_from=str(b1))
     r, mr = built(tmp_path / "r")
-    assert m1["train_cutoff_ts"] < 12_000  # the valid split, the ranker's labels
-    assert mr["build"]["cutoff"] == CUTOFF and 12_500 <= mr["train_cutoff_ts"] < CUTOFF
+    assert m1["train_cutoff_ts"] < T0 + 12_000  # the valid split, the ranker's labels
+    assert mr["build"]["cutoff"] == CUTOFF and T0 + 12_500 <= mr["train_cutoff_ts"] < CUTOFF
     assert mr["build"]["ranker"]["from"] == m1["model_version"] and mr["ranker_features"] == m1["ranker_features"]
     assert (r / "ranker.onnx").read_bytes() == (b1 / "ranker.onnx").read_bytes()
     ids = (r / "items.ids").read_text().split()
@@ -59,15 +60,15 @@ def test_rebuild_with_another_bundle_s_ranker(tmp_path, capsys):
     assert capsys.readouterr().out.count("ok:") == 2
 
 
-def write_own(d, customers, skus):
+def write_own(d, customers, skus, unit=1):
     """Shop.train.csv.gz, Shop.valid.csv.gz and Shop.test.csv.gz in the format README.md gives, with times in
-    milliseconds: each customer has two events in each, on the SKUs in turn; train in January 2024, valid in
-    February, test in March."""
+    milliseconds, or in seconds with unit 1000: each customer has two events in each, on the SKUs in turn; train
+    in January 2024, valid in February, test in March."""
     hour, day = 3_600_000, 86_400_000
     for name, start, first in (("train", 1_704_067_200_000, 0), ("valid", 1_706_745_600_000, 2), ("test", 1_709_251_200_000, 4)):
         with gzip.open(d / f"Shop.{name}.csv.gz", "wt") as f:
             f.write("user_id,parent_asin,rating,timestamp\n")
-            f.writelines(f"customer{c},sku-{(3 * c + first + k) % skus:02d},4.0,{start + c * day + k * hour}\n"
+            f.writelines(f"customer{c},sku-{(3 * c + first + k) % skus:02d},4.0,{(start + c * day + k * hour) // unit}\n"
                          for c in range(customers) for k in range(2))
 
 
@@ -94,6 +95,14 @@ def test_own_data_too_small(tmp_path, customers, skus, msg):
     write_own(tmp_path, customers, skus)
     with pytest.raises(SystemExit, match=msg):
         build.main(str(tmp_path), str(tmp_path / "out"), "mean", False, "Shop")
+
+
+def test_own_data_in_seconds(tmp_path):
+    """Times in seconds, as many datasets keep them, are refused and named as such, where they made a bundle whose
+    14-day window spans 14,000 days."""
+    write_own(tmp_path, 25, 30, unit=1000)
+    with pytest.raises(SystemExit, match=r"Shop\.train\.csv\.gz line 2: timestamp 1704067200 .*seconds.*milliseconds"):
+        build.main(str(tmp_path), str(tmp_path / "out"), "mean", True, "Shop", stream_days=14)
 
 
 def test_rejects_a_ranker_that_does_not_match_its_manifest(tmp_path):
@@ -149,12 +158,12 @@ def test_rebuilds_through_the_test_period_and_resume(tmp_path, monkeypatch, caps
     write_splits(tmp_path)
     build.main(str(tmp_path), str(tmp_path / "b1"), "onnx", True, "T")
     (b1,) = (tmp_path / "b1").iterdir()
-    monkeypatch.setattr(rebuilds, "START", 12_000)
+    monkeypatch.setattr(rebuilds, "START", T0 + 12_000)
     monkeypatch.setattr(rebuilds, "DAY", 500)
     out = tmp_path / "r"
     rebuilds.main(str(tmp_path), str(out), 1, str(b1), "T", 2)
     last = max(ts for _, _, ts in build.read_split(str(tmp_path), "test", "T"))
     cutoffs = sorted(json.loads((d / "manifest.json").read_text())["build"]["cutoff"] for d in out.iterdir())
-    assert cutoffs == list(range(12_000, last + 1, 500)) and cutoffs[-1] + 500 > last
+    assert cutoffs == list(range(T0 + 12_000, last + 1, 500)) and cutoffs[-1] + 500 > last
     rebuilds.main(str(tmp_path), str(out), 1, str(b1), "T", 2)  # nothing left to build
     assert len(list(out.iterdir())) == len(cutoffs)

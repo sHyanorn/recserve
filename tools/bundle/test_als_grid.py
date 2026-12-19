@@ -98,9 +98,10 @@ def test_selection_rule():
 
 
 def write_split(d, name, rows):
+    """A split file of rows whose times count milliseconds from 2023-11-14."""
     with gzip.open(d / f"T.{name}.csv.gz", "wt") as f:
         f.write("user_id,parent_asin,rating,timestamp\n")
-        f.writelines(f"{u},{i},5.0,{ts}\n" for u, i, ts in rows)
+        f.writelines(f"{u},{i},5.0,{1_700_000_000_000 + ts}\n" for u, i, ts in rows)
 
 
 @pytest.fixture

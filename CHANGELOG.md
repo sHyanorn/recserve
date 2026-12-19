@@ -17,6 +17,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ### Fixed
 
+- `build.py` and the gateway's `-preload` and `-test-split` refuse a split file time before 1e11, in 1973 as milliseconds, naming the file, the line and the unit. A file in seconds, as many datasets keep them, built a bundle that `verify.py` passed and the gateway served with no message, its 14-day stream window spanning 14,000 days (D085).
 - A gateway that keeps the stream state reads the events topic at start from the bundle's window before then, or twice `-history-retention`, up to the topic's end, before it reports ready, and takes an event also in its `-preload` files once. It read only the events produced after its start, so after a restart its window counts lacked those its `-preload` files did not hold, with no error. Its co-occurrence rows and item ages come back only with `-history-retention` set; without it they still lack the events before the window that its `-preload` files do not hold (D062).
 
 ## [0.1.0] - 2026-12-19

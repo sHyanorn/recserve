@@ -569,11 +569,12 @@ func TestGatewayRestartedKeepsStreamState(t *testing.T) {
 		f["items.ids"] = []byte(ids.String())
 		m["stream"] = map[string]any{"popular_window_ms": time.Hour.Milliseconds()}
 	})
-	preload := []events.Event{{UserID: user(0), ItemID: item(1), TS: 100}, {UserID: user(0), ItemID: item(2), TS: 200}}
+	const t0 = 1_700_000_000_000 // 2023-11-14 in milliseconds
+	preload := []events.Event{{UserID: user(0), ItemID: item(1), TS: t0 + 100}, {UserID: user(0), ItemID: item(2), TS: t0 + 200}}
 	sent := []events.Event{
-		{UserID: user(1), ItemID: item(5), TS: 1000}, {UserID: user(1), ItemID: item(6), TS: 1010}, {UserID: user(1), ItemID: item(7), TS: 1020},
-		{UserID: user(2), ItemID: item(6), TS: 1030}, {UserID: user(2), ItemID: item(7), TS: 1040}, {UserID: user(2), ItemID: item(8), TS: 1050},
-		{UserID: user(3), ItemID: item(7), TS: 1060}, {UserID: user(3), ItemID: item(9), TS: 1070}, {UserID: user(0), ItemID: item(7), TS: 1080},
+		{UserID: user(1), ItemID: item(5), TS: t0 + 1000}, {UserID: user(1), ItemID: item(6), TS: t0 + 1010}, {UserID: user(1), ItemID: item(7), TS: t0 + 1020},
+		{UserID: user(2), ItemID: item(6), TS: t0 + 1030}, {UserID: user(2), ItemID: item(7), TS: t0 + 1040}, {UserID: user(2), ItemID: item(8), TS: t0 + 1050},
+		{UserID: user(3), ItemID: item(7), TS: t0 + 1060}, {UserID: user(3), ItemID: item(9), TS: t0 + 1070}, {UserID: user(0), ItemID: item(7), TS: t0 + 1080},
 	}
 	for i := range preload {
 		preload[i].Kind = dataset.Kind
@@ -634,7 +635,7 @@ func TestGatewayRestartedKeepsStreamState(t *testing.T) {
 	p.Fresh = fresh.New(b.ItemCount)
 	p.Fresh.Add(evs...)
 	for _, u := range []string{user(0), user(1), user(2), user(3), id("new")} {
-		for _, ts := range []int64{1045, 5000} {
+		for _, ts := range []int64{t0 + 1045, t0 + 5000} {
 			req := rec.Request{User: u, K: bundletest.Items, TS: ts}
 			w, err := p.Recommend(ctx, req)
 			if err != nil {
