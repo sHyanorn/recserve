@@ -212,15 +212,8 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		}
 	}
 	if tail != nil {
-		n := 0
-		if err := tail.CatchUp(context.Background(), func(evs []events.Event, _ int) {
-			h := make([]history.Event, len(evs))
-			for i, e := range evs {
-				h[i] = e.History()
-			}
-			feed.Add(h...)
-			n += len(evs)
-		}); err != nil {
+		n, err := catchUp(tail, feed)
+		if err != nil {
 			return fmt.Errorf("stream state: %w", err)
 		}
 		log.Info("stream events read from the topic", "events", n)
@@ -540,6 +533,26 @@ func zeroVectors(b *bundle.Bundle) int {
 func loopback(a net.Addr) bool {
 	t, ok := a.(*net.TCPAddr)
 	return ok && t.IP.IsLoopback()
+}
+
+// catchUp gives feed the topic's records up to the end offsets the tail
+// listed, and returns the number of events they held. A preloaded row has
+// the kind "rating", so an event whose user, item and time match one the
+// feed keeps with that kind is that row, whatever its own kind, and is not
+// taken again (D062).
+func catchUp(tail *events.Tail, feed *fresh.Feed) (int, error) {
+	n := 0
+	err := tail.CatchUp(context.Background(), func(evs []events.Event, _ int) {
+		h := make([]history.Event, 0, len(evs))
+		for _, e := range evs {
+			if !feed.Holds(e.UserID, e.TS, history.EventID(e.UserID, e.ItemID, e.TS, dataset.Kind)) {
+				h = append(h, e.History())
+			}
+		}
+		feed.Add(h...)
+		n += len(evs)
+	})
+	return n, err
 }
 
 // preloadHistory appends the events of a split file to store and, if

@@ -287,6 +287,19 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
 	}
 }
 
+// Holds reports whether the feed keeps the user's event at ts with the
+// event ID id.
+func (f *Feed) Holds(user string, ts int64, id uint64) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u := f.users[user]
+	if u == nil {
+		return false
+	}
+	_, found := slices.BinarySearchFunc(u.evs, kept{ts: ts, id: id}, order)
+	return found
+}
+
 // Len returns the number of events kept.
 func (f *Feed) Len() int {
 	f.mu.Lock()

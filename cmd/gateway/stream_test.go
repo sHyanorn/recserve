@@ -226,6 +226,43 @@ func TestFollowTopic(t *testing.T) {
 	}
 }
 
+// An event both in the preload, where every row has the kind "rating", and
+// among the topic's records the catch-up reads, there of kind "view", is
+// taken once (D062).
+func TestCatchUpTakesAPreloadedEventOnce(t *testing.T) {
+	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, events.Topic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cluster.Close()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(cluster.ListenAddrs()...), kgo.DefaultProduceTopic(events.Topic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	for _, v := range []string{`{"user_id":"u","item_id":"item1","ts":10,"kind":"view"}`, `{"user_id":"u","item_id":"item2","ts":20,"kind":"view"}`} {
+		if err := cl.ProduceSync(context.Background(), &kgo.Record{Value: []byte(v)}).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	feed := fresh.NewFeed(0)
+	if _, err := preloadHistory(history.NewMemory(0), feed, writeSplit(t, history.Event{User: "u", Item: "item1", TS: 10})); err != nil {
+		t.Fatal(err)
+	}
+	tail, err := events.NewTail(context.Background(), cluster.ListenAddrs(), events.Topic, time.Now().Add(-time.Hour), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tail.Close()
+	n, err := catchUp(tail, feed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 || feed.Len() != 2 {
+		t.Fatalf("read %d events, feed holds %d; want 2 and 2: the preloaded event of item1 taken again", n, feed.Len())
+	}
+}
+
 // writeSplit writes rows as a split file.
 func writeSplit(t *testing.T, rows ...history.Event) string {
 	t.Helper()
