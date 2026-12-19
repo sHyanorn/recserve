@@ -675,6 +675,37 @@ func TestGatewayAfterARetentionLeftInValkey(t *testing.T) {
 	gateway(t)
 }
 
+// Ingest starts on a full Valkey, where it cannot record its
+// -history-retention: it logs a warning and goes on, and retries the
+// events until Valkey has room (D035, D082).
+func TestIngestStartsOnAFullValkey(t *testing.T) {
+	need(t)
+	client := infratest.ValkeyClient(t, infratest.ValkeyAddr(t))
+	ctx := context.Background()
+	var maxmemory string
+	if err := client.Do(ctx, func(c valkey.Client) error {
+		m, err := c.Do(ctx, c.B().ConfigGet().Parameter("maxmemory").Build()).AsStrMap()
+		maxmemory = m["maxmemory"]
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	config := func(v string) error {
+		return client.Do(ctx, func(c valkey.Client) error {
+			return c.Do(ctx, c.B().ConfigSet().ParameterValue().ParameterValue("maxmemory", v).Build()).Error()
+		})
+	}
+	t.Cleanup(func() {
+		if err := config(maxmemory); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := config("1"); err != nil {
+		t.Fatal(err)
+	}
+	ingest(t, id("e2e"), "-history-retention", "1h")
+}
+
 // A gateway with Kafka whose -history-retention differs from the one ingest
 // recorded in Valkey exits at start, naming both; one with the same value
 // starts (D082).
