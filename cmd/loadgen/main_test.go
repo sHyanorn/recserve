@@ -45,17 +45,45 @@ func testConfig(addr string) config {
 	}
 }
 
+// The achieved rate counts the requests sent before the window ends, which
+// a loaded machine sends late, so the run is checked for failed requests,
+// and the rate on given counts: a request sent before the window ends and
+// one sent after, and 500, 495 and 494 requests sent in the second.
 func TestMeasure(t *testing.T) {
-	r, err := measure(context.Background(), testConfig(fakeGateway(t, nil, http.StatusOK)))
+	cfg := testConfig(fakeGateway(t, nil, http.StatusOK))
+	r, err := measure(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.Valid {
-		t.Fatalf("invalid: %v", r.Problems)
+	if r.TargetRate != 500 || r.Achieved > 500 {
+		t.Fatalf("target %v, achieved %v; want 500 requests/s", r.TargetRate, r.Achieved)
+	}
+	if n := r.Outcomes["busy"] + r.Outcomes["error"]; n > 0 {
+		t.Fatalf("%d requests failed: %v", n, r.Problems)
 	}
 	// 500 measured requests, a tenth of them writes.
 	if n := r.Outcomes["recommend_ok"] + r.Outcomes["events_ok"]; n < 495 || n > 500 || r.Outcomes["events_ok"] < 47 || r.Outcomes["events_ok"] > 53 {
 		t.Fatalf("outcomes %v", r.Outcomes)
+	}
+	w, err := newWorker(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, end := range []time.Time{time.Now().Add(time.Hour), time.Now()} {
+		w.end = end
+		w.handle(context.Background(), job{measured: true})
+	}
+	if w.sent != 1 {
+		t.Fatalf("a request sent before the window ended and one after: %d counted as sent, want 1", w.sent)
+	}
+	for _, c := range []struct {
+		sent     int
+		problems []string
+	}{{500, nil}, {495, nil}, {494, []string{"achieved 494/s, below 99% of the target"}}} {
+		r := summarizeRun(cfg, []*worker{{sent: c.sent}})
+		if r.TargetRate != 500 || r.Achieved != float64(c.sent) || r.Valid != (c.problems == nil) || !slices.Equal(r.Problems, c.problems) {
+			t.Fatalf("%d sent: target %v, achieved %v, valid %v %v; want 500, %v, %v", c.sent, r.TargetRate, r.Achieved, r.Valid, r.Problems, c.sent, c.problems)
+		}
 	}
 }
 
