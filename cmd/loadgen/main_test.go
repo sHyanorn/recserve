@@ -145,8 +145,11 @@ func TestDegradedAndVersions(t *testing.T) {
 // Property 7: a stall of the gateway delays every request due during it,
 // not only those in flight, and the latency shows it because it counts from
 // when each request was due. The service time, which counts from the actual
-// send as a closed-loop generator would, hides most of it: it is the broken
-// variant, and the check below fails on it.
+// send as a closed-loop generator would, hides most of it on an idle
+// machine: it is the broken variant, and the latency's check fails on it. A
+// loaded machine slows the service time too, so the two are told apart on
+// one request sent a second after it was due: its latency is its service
+// time and that second.
 func TestStallIsChargedToEveryDelayedRequest(t *testing.T) {
 	const stall = 400 * time.Millisecond
 	var n atomic.Int64
@@ -168,8 +171,13 @@ func TestStallIsChargedToEveryDelayedRequest(t *testing.T) {
 	if p := r.Latency["send_lag"].P90; p < limit {
 		t.Errorf("p90 send lag %.0f µs, want over %d", p, limit)
 	}
-	if p := r.Latency["service"].P90; p >= limit {
-		t.Errorf("p90 service time %.0f µs, want under %d", p, limit)
+	w, err := newWorker(context.Background(), testConfig(addr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.handle(context.Background(), job{planned: time.Now().Add(-time.Second), measured: true})
+	if len(w.reply) != 1 || w.lag[0] < int64(time.Second) || w.reply[0] != w.service[0]+w.lag[0] {
+		t.Errorf("a request sent a second after it was due: latency %v, service time %v, send lag %v ns; want the lag over a second and the latency the sum", w.reply, w.service, w.lag)
 	}
 }
 
