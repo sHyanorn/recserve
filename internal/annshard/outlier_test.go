@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/sHyanorn/recserve/internal/annshard"
@@ -19,17 +20,23 @@ import (
 	"github.com/sHyanorn/recserve/internal/shard/shardtest"
 )
 
-// How a scripted replica handles a search.
+// How a scripted replica handles a search. One that hangs ends it at once
+// with the status of a call its deadline ended, which the client counts as
+// such, as TestCallsByReplicaAndResult checks on a deadline that passes:
+// the searches so have a deadline that a replica answering on a loaded
+// machine meets (answerDeadline), and calls to one that hangs end without
+// waiting for it.
 const (
 	answer int32 = iota
-	hang         // until its caller cancels it or the deadline ends it
+	hang         // ends it at once as its deadline would
+	stall        // holds it until its caller cancels it or the deadline ends it
 	fail
 	crawl // answers crawlFor after it arrived, unless cancelled or ended first
 )
 
 // crawlFor is how long a crawling replica takes to answer a search: past
 // the hedge delay of TestNoHedgeToTakenOutReplica, and well within
-// outlierDeadline.
+// answerDeadline.
 const crawlFor = 15 * time.Millisecond
 
 // scripted returns a server interceptor that handles every search as mode,
@@ -38,6 +45,8 @@ func scripted(mode *atomic.Int32) grpc.ServerOption {
 	return grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		switch mode.Load() {
 		case hang:
+			return endSearches(ctx, req, info, handler)
+		case stall:
 			return hangSearches(ctx, req, info, handler)
 		case fail:
 			return failSearches(ctx, req, info, handler)
@@ -62,13 +71,18 @@ func crawlSearches(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handle
 	return handler(ctx, req)
 }
 
-// outlierDeadline is the deadline of the searches of the outlier tests: far
-// above a search's time on loopback, and short, for many to end at it.
-const outlierDeadline = 50 * time.Millisecond
+// endSearches is a server interceptor that ends every search at once with
+// the status of a call its deadline ended.
+func endSearches(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	if _, ok := req.(*annshardpb.SearchRequest); ok {
+		return nil, status.Error(codes.DeadlineExceeded, "injected")
+	}
+	return handler(ctx, req)
+}
 
-// answerDeadline is the deadline of the searches a test needs answered: far
-// above a search's time on a loaded machine, so that only a replica that
-// does not answer, such as one hanging, makes one fail.
+// answerDeadline is the deadline of the outlier tests' searches: far above
+// a search's time on a loaded machine, so that only a replica that does not
+// answer, one that hangs, stalls or fails, makes one fail.
 const answerDeadline = time.Second
 
 // outlierShard is a shard of two replicas, a and b, that handle searches as
@@ -130,19 +144,23 @@ func (o *outlierShard) ejections() map[string]float64 {
 	return counts(o.t, o.c, "recserve_shard_ejections_total", "replica")
 }
 
-// until searches within outlierDeadline until n more calls to the replica
-// at addr have ended as result, and fails the test if that takes longer
-// than within. The searches' own results are not checked.
-func (o *outlierShard) until(addr, result string, n float64, within time.Duration) {
+// until searches within answerDeadline until n more calls to the replica
+// at addr have ended as result, and returns when the last search began. It
+// fails the test if that takes longer than within. The searches' own
+// results are not checked.
+func (o *outlierShard) until(addr, result string, n float64, within time.Duration) time.Time {
 	o.t.Helper()
 	key := addr + " " + result
 	want := o.calls()[key] + n
+	var began time.Time
 	for end := time.Now().Add(within); o.calls()[key] < want; {
 		if time.Now().After(end) {
 			o.t.Fatalf("not %v more calls to %s %s within %v: %v", n, addr, result, within, o.calls())
 		}
-		o.search(outlierDeadline) //nolint:errcheck // the calls' counts are the test
+		began = time.Now()
+		o.search(answerDeadline) //nolint:errcheck // the calls' counts are the test
 	}
+	return began
 }
 
 // Every replica has its series of recserve_shard_ejections_total from the
@@ -235,7 +253,7 @@ func TestNoReplicaTakenOutWhileAllHang(t *testing.T) {
 	o.until(o.b, "answered", 1, 2*time.Second)
 	o.bMode.Store(hang)
 	for range 20 {
-		o.search(outlierDeadline) //nolint:errcheck // the calls' counts are the test
+		o.search(answerDeadline) //nolint:errcheck // the calls' counts are the test
 	}
 	if got := o.calls(); got[o.a+" deadline"] < 8 || got[o.b+" deadline"] < 8 {
 		t.Fatalf("calls %v, want each replica asked first by about half of 20 searches", got)
@@ -279,8 +297,8 @@ func TestOneReplicaOutAtATime(t *testing.T) {
 func TestCoverMustAnswerDuringTheRun(t *testing.T) {
 	o := newOutlierShard(t, 0)
 	o.until(o.b, "answered", 2, 2*time.Second)
-	// An answer from a ends any run of its calls that began before it
-	// hangs, as one that a loaded machine slows past the deadline does.
+	// An answer from a ends any run of its calls, so that its run begins
+	// after b's answers.
 	o.until(o.a, "answered", 1, 2*time.Second)
 	o.aMode.Store(hang)
 	o.bMode.Store(fail)
@@ -327,12 +345,13 @@ func TestFailuresCountNeitherWay(t *testing.T) {
 // A call cancelled because a hedge answered first counts neither way: a
 // replica that always loses the race to its hedge stays in the selection,
 // and lost races between calls that end at the deadline neither clear their
-// count nor add to it. The hedge delay is above outlierDeadline, so the
-// searches within that send no hedge.
+// count nor add to it. A call that hangs ends before the hedge delay, so
+// the searches send no hedge; one that stalls loses to its hedge.
 func TestLostHedgesCountNeitherWay(t *testing.T) {
-	o := newOutlierShard(t, 2*outlierDeadline)
+	o := newOutlierShard(t, 100*time.Millisecond)
 	o.aMode.Store(hang)
 	o.until(o.a, "deadline", 4, 2*time.Second)
+	o.aMode.Store(stall)
 	before := o.calls()
 	for j := range 16 { // about 8 hedges, within the budget's reserve of 10
 		if err := o.search(5 * time.Second); err != nil {
@@ -345,6 +364,7 @@ func TestLostHedgesCountNeitherWay(t *testing.T) {
 	if got := o.ejections(); got[o.a] != 0 {
 		t.Fatalf("ejections %v after four calls ended at the deadline and lost hedges, want none", got)
 	}
+	o.aMode.Store(hang)
 	o.until(o.a, "deadline", 1, 2*time.Second)
 	if got := o.ejections(); got[o.a] != 1 {
 		t.Fatalf("ejections %v after the fifth call in a row ended at the deadline, lost hedges between, want one of %s", got, o.a)
@@ -376,12 +396,11 @@ func TestAnswerClearsTheCount(t *testing.T) {
 // searches of its shard wait for the other replica, which takes longer than
 // the hedge delay, and send the one taken out nothing but its probes, a
 // second apart. The budget is not what holds the hedges back: the searches
-// that took the replica out spent a few of its reserve of ten.
+// that took the replica out spent at most a few of its reserve of ten.
 func TestNoHedgeToTakenOutReplica(t *testing.T) {
 	o := newOutlierShard(t, 5*time.Millisecond)
-	// With b failing at once, every search waits for a until the deadline:
-	// one that asks b first goes on to a, and one that asks a first sends
-	// its hedge to b, which fails.
+	// With b failing at once, every search ends with a call to a that ends
+	// at the deadline: one that asks b first goes on to a.
 	o.aMode.Store(hang)
 	o.bMode.Store(fail)
 	o.until(o.a, "deadline", 4, 2*time.Second)
@@ -395,6 +414,8 @@ func TestNoHedgeToTakenOutReplica(t *testing.T) {
 	if got := o.ejections(); got[o.a] != 1 || got[o.b] != 0 {
 		t.Fatalf("ejections %v after five calls to %s ended at the deadline, want one of it", got, o.a)
 	}
+	// A probe of a, once a second, is answered by its hedge to b.
+	o.aMode.Store(stall)
 	o.bMode.Store(crawl)
 	before := o.calls()
 	for j := range 20 {
@@ -442,7 +463,7 @@ func TestNoEjectionWhileOtherReplicaDown(t *testing.T) {
 			t.Fatalf("searches still ask %s first 5 s after it stopped: %v", o.b, o.calls())
 		}
 		before := failovers()
-		o.search(outlierDeadline) //nolint:errcheck // both replicas fail it
+		o.search(answerDeadline) //nolint:errcheck // both replicas fail it
 		if failovers() == before {
 			without++
 		} else {
