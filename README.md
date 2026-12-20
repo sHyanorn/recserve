@@ -24,6 +24,34 @@ flowchart LR
     kafka -. "stream state" .-> gw
 ```
 
+## Run it
+
+Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests of its images, `ghcr.io/shyanorn/recserve-gateway`, `recserve-annshard` and `recserve-ingest`, tagged with its version. The HTTP API is in [docs/openapi.yaml](docs/openapi.yaml). A `ts` counts milliseconds since the Unix epoch: `/v1/events` and `/v1/recommend` refuse with 400 a time before 1e11, in 1973, as a time in seconds is, and `/v1/events` one more than a day after the gateway's clock, as a time in microseconds is.
+
+On Linux, building from source needs Go 1.27.4 with a C compiler, as the gateway links ONNX Runtime's Go binding through cgo, [uv](https://docs.astral.sh/uv/), which installs Python 3.12 or later if there is none and the bundle tools' packages, make, curl, sha256sum and awk. A bundle made with `ENCODER=onnx` or `RANKER=1` also needs ONNX Runtime 1.31 in the gateway, through `-ort-lib` ([docs/RUNNING.md](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing)).
+
+```bash
+make data DATA=data      # Amazon Reviews 2023 Video_Games, 5-core timestamp split: three files, 13 MB
+make bundle DATA=data    # baseline ALS bundle into data/bundle/<version>
+make build
+bin/gateway -bundle data/bundle/<version> -test-split data/Video_Games.test.csv.gz -preload data/Video_Games.train.csv.gz,data/Video_Games.valid.csv.gz
+curl -s localhost:8080/v1/recommend -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10}'    # ten items for a user of the test split
+curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","item_id":"B09QZZPVCY","ts":1661366739812,"kind":"rating"}]}'    # the user's first test event
+bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
+```
+
+For events of your own, write them as the three files of [tools/bundle/README.md](tools/bundle/README.md#your-own-data) and build with `make bundle DATA=DIR CATEGORY=NAME`.
+
+In production set:
+
+- `-history-retention 8760h`, or the span you keep, on every gateway and on ingest, one value for all: a request reads its user's latest 500 events within that span before its time, and older events are deleted. A gateway whose value differs from the one ingest records in Valkey refuses to start. Without the flag every event is kept, and memory grows by about 280 bytes per event in a gateway that keeps the stream state and 87 bytes in Valkey.
+- `RETENTION=365`, the same span in days, on `make bundle ... STREAM=14` for a bundle with a ranker, so that the ranker learns from the histories and co-occurrence rows such a gateway reads. A gateway refuses, at start and at a swap, a bundle built for another span and one whose ranker has no stream window, trained on whole histories; a bundle built without `RETENTION` is built for none. What it costs a ranker on Video_Games is in [docs/RUNNING.md](docs/RUNNING.md#kafka-and-valkey).
+- Valkey's `maxmemory`: one span of events at 87 bytes each, besides the result cache ([docs/RUNNING.md](docs/RUNNING.md#kafka-and-valkey), D081).
+- The events topic's `retention.ms`: at least what a restarted gateway reads back, two spans. Ingest creates the topic with the brokers' default, 7 days; the compose broker keeps every record. Without `-history-retention` a gateway reads back the bundle's stream window, or to the last event of its `-preload` files if that is earlier; with preload files the topic must then keep every record since their last event, `retention.ms` -1 unless preload files exported more recently move that event closer, and each restart reads all of those records before the gateway reports ready.
+- An alert on the warning a gateway logs when records of that span, or records it has not read yet, may be deleted: it names the partition and the time from which its state holds every event, which `recserve_stream_complete_from_timestamp_seconds` gives (D062).
+
+[docs/RUNNING.md](docs/RUNNING.md) covers the ONNX encoder and the ranker, bundle swaps, A/B arms, tracing, replicas, Kafka and Valkey, compose and kind. `make e2e` runs the tests on the built binaries under faults, and the `make bench-*` targets rerun the measurements, except `bench-quality`, `bench-bundles` and `bench-read`, which compute quality on a test split: once a category's registered reads are logged, another is refused.
+
 ## Results
 
 The load and fault rows of M6 to M8 and R3, except the one in kind, were measured on 4-vCPU cloud VMs, with the load generator on one CPU and every service on the other three. Figures from different VMs are not compared. The load and fault runs are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md), and M6 has a [report with charts](bench-results/m6/report.md). Faults were judged by criteria committed before the runs. The quality rows run the pipeline in process, offline, one request per test event of an Amazon Reviews 2023 category; M8's are judged by [a registration](docs/registration/m8-freshness.md) committed before its runs.
@@ -56,34 +84,6 @@ The gateway runs each request through retrieval, features, ranking and rerank, e
 User histories reach Valkey from Kafka through an ingest consumer. The result cache is in Valkey too, shared by every gateway, behind a circuit breaker. A model bundle's version is the digest of its files. A swap is two-phase: the new version is prepared and verified in the background, then activated atomically; across replicas, one per shard is enough to go on, and the shard's other replicas get 5 s to follow. Every response reports its degradation reasons and shard coverage.
 
 It runs as processes, in compose with Prometheus, Grafana and Jaeger, and in kind with only the gateways and the replicas. [docs/FEATURES.md](docs/FEATURES.md) lists every component with its decision; the design is in [docs/SPEC.md](docs/SPEC.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
-
-## Run it
-
-Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests of its images, `ghcr.io/shyanorn/recserve-gateway`, `recserve-annshard` and `recserve-ingest`, tagged with its version. The HTTP API is in [docs/openapi.yaml](docs/openapi.yaml). A `ts` counts milliseconds since the Unix epoch: `/v1/events` and `/v1/recommend` refuse with 400 a time before 1e11, in 1973, as a time in seconds is, and `/v1/events` one more than a day after the gateway's clock, as a time in microseconds is.
-
-On Linux, building from source needs Go 1.27.4 with a C compiler, as the gateway links ONNX Runtime's Go binding through cgo, [uv](https://docs.astral.sh/uv/), which installs Python 3.12 or later if there is none and the bundle tools' packages, make, curl, sha256sum and awk. A bundle made with `ENCODER=onnx` or `RANKER=1` also needs ONNX Runtime 1.31 in the gateway, through `-ort-lib` ([docs/RUNNING.md](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing)).
-
-```bash
-make data DATA=data      # Amazon Reviews 2023 Video_Games, 5-core timestamp split: three files, 13 MB
-make bundle DATA=data    # baseline ALS bundle into data/bundle/<version>
-make build
-bin/gateway -bundle data/bundle/<version> -test-split data/Video_Games.test.csv.gz -preload data/Video_Games.train.csv.gz,data/Video_Games.valid.csv.gz
-curl -s localhost:8080/v1/recommend -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10}'    # ten items for a user of the test split
-curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","item_id":"B09QZZPVCY","ts":1661366739812,"kind":"rating"}]}'    # the user's first test event
-bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
-```
-
-For events of your own, write them as the three files of [tools/bundle/README.md](tools/bundle/README.md#your-own-data) and build with `make bundle DATA=DIR CATEGORY=NAME`.
-
-In production set:
-
-- `-history-retention 8760h`, or the span you keep, on every gateway and on ingest, one value for all: a request reads its user's latest 500 events within that span before its time, and older events are deleted. A gateway whose value differs from the one ingest records in Valkey refuses to start. Without the flag every event is kept, and memory grows by about 280 bytes per event in a gateway that keeps the stream state and 87 bytes in Valkey.
-- `RETENTION=365`, the same span in days, on `make bundle ... STREAM=14` for a bundle with a ranker, so that the ranker learns from the histories and co-occurrence rows such a gateway reads. A gateway refuses, at start and at a swap, a bundle built for another span and one whose ranker has no stream window, trained on whole histories; a bundle built without `RETENTION` is built for none. On Video_Games' valid split, with `ENCODER=onnx RANKER=1 STREAM=14 RECENCY=1`, a seeded fifth of the 14,239 users with train events and a valid item, 2,847, is held out of both rankers; 62% of them read an empty history with the retention. Their ranker recall@10 before MMR, 0 for a user whose valid items are not among the candidates, is 0.0649 with the retention against 0.0655 without, a difference of -0.0006 with a 95% interval over users of -0.0045 to +0.0033: on one category and one seed, no measurable recall@10 cost ([bench-results/retention](bench-results/retention/Video_Games.txt), `make bench-retention`).
-- Valkey's `maxmemory`: one span of events at 87 bytes each, besides the result cache ([docs/RUNNING.md](docs/RUNNING.md#kafka-and-valkey), D081).
-- The events topic's `retention.ms`: at least what a restarted gateway reads back, two spans. Ingest creates the topic with the brokers' default, 7 days; the compose broker keeps every record. Without `-history-retention` a gateway reads back the bundle's stream window, or to the last event of its `-preload` files if that is earlier; with preload files the topic must then keep every record since their last event, `retention.ms` -1 unless preload files exported more recently move that event closer, and each restart reads all of those records before the gateway reports ready.
-- An alert on the warning a gateway logs when records of that span, or records it has not read yet, may be deleted: it names the partition and the time from which its state holds every event, which `recserve_stream_complete_from_timestamp_seconds` gives (D062).
-
-[docs/RUNNING.md](docs/RUNNING.md) covers the ONNX encoder and the ranker, bundle swaps, A/B arms, tracing, replicas, Kafka and Valkey, compose and kind. `make e2e` runs the tests on the built binaries under faults, and the `make bench-*` targets rerun the measurements, except `bench-quality`, `bench-bundles` and `bench-read`, which compute quality on a test split: once a category's registered reads are logged, another is refused.
 
 ## Limits
 
