@@ -395,12 +395,17 @@ func TestCatchUpPastATransactionMarker(t *testing.T) {
 }
 
 // With the brokers gone during the catch-up, CatchUp returns an error once
-// catchUpLimit has passed without an answer.
+// catchUpLimit has passed without an answer. The cluster answers no fetch,
+// so the Tail has read no record when the brokers go.
 func TestCatchUpWithoutBrokers(t *testing.T) {
 	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, "t"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	cluster.ControlKey(kmsg.Fetch.Int16(), func(kmsg.Request) (kmsg.Response, error, bool) {
+		cluster.KeepControl()
+		return nil, nil, true
+	})
 	brokers := cluster.ListenAddrs()
 	produceValues(t, brokers, "t", eventValue("a", 1))
 	tail, err := NewTail(context.Background(), brokers, "t", time.Now().Add(-time.Hour), slog.New(slog.DiscardHandler))
