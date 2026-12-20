@@ -1,4 +1,5 @@
 Video_Games, a stream window of 14 days, recency features, encoder onnx, retention 365 days
-users with a request: 5214 without the retention, 4470 with it, 4192 both; 838 of those held out, of whom 756 read a shorter history with the retention and 430 an empty one
-without the retention: ranker recall@10 0.2117 AUC 0.8754; retrieval order recall@10 0.0267 AUC 0.3499
-with the retention: ranker recall@10 0.2232 AUC 0.7560; retrieval order recall@10 0.1652 AUC 0.5912
+users with train events and a valid item: 14239; 2847 held out of both rankers, drawn with seed 1, of whom 2647 (93.0%) read a shorter history with the retention and 1769 (62.1%) an empty one
+without the retention: 1051 held-out users with a valid item among the candidates; ranker recall@10 0.0655, retrieval order recall@10 0.0147
+with the retention: 898 held-out users with a valid item among the candidates; ranker recall@10 0.0649, retrieval order recall@10 0.0518
+ranker recall@10 with the retention minus without, by user: mean -0.0006, 95% interval -0.0045 to +0.0033 (10000 resamples of the held-out users, seed 1)

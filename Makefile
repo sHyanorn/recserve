@@ -170,7 +170,7 @@ bench-r3: images ## Freshness under load and Valkey recovery (docs/BENCHMARK_PRO
 	$(GO) build -buildvcs=false -o bin/ ./cmd/...
 	DATA=$(abspath $(DATA)) OFF=$(OFF) ON=$(ON) MAIN=$(MAIN) VERSION=$(VERSION) scripts/bench-r3.sh $(STEP)
 
-bench-retention: ## What -history-retention costs a stream ranker into bench-results/retention/CATEGORY.txt: tools/bundle/retention.py on DATA, the ranker of make bundle ENCODER=onnx RANKER=1 STREAM=14 RECENCY=1 trained without and with RETENTION days, 365 by default, both scored on the same held-out users of the valid split
+bench-retention: ## What -history-retention costs a stream ranker into bench-results/retention/CATEGORY.txt: tools/bundle/retention.py on DATA, the ranker of make bundle ENCODER=onnx RANKER=1 STREAM=14 RECENCY=1 trained without and with RETENTION days, 365 by default, both scored on one seeded share of the valid split's users with train events, held out of both
 	mkdir -p bench-results/retention
 	cd tools/bundle && uv run --locked python retention.py $(abspath $(DATA)) --category $(CATEGORY) --encoder onnx --stream 14 --recency --retention $(or $(RETENTION),365) > $(abspath bench-results/retention)/$(CATEGORY).txt
 	cat bench-results/retention/$(CATEGORY).txt
