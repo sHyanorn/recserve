@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sHyanorn/recserve/internal/apitoken"
 	"github.com/sHyanorn/recserve/internal/bench"
 	"github.com/sHyanorn/recserve/internal/dataset"
 )
@@ -54,6 +55,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	stream := fs.Bool("stream", false, "for each event its recommendation request, then a request that writes it; -rate counts the recommendations")
 	fs.StringVar(&cfg.samples, "samples", "", "gzipped CSV file for one sample per measured request")
 	out := fs.String("out", "", "file to write the JSON report to")
+	tokenFile := fs.String("api-token-file", "", "file holding the gateway's bearer token, sent with every request; empty for none")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -67,6 +69,13 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		!(*writeShare >= 0 && *writeShare <= 1) || !(*repeat >= 0 && *repeat <= 1) || *k < 1 || *split == "" ||
 		*stream && (*writeShare > 0 || *repeat > 0) {
 		return errors.New("loadgen: -split is required; -rate, -duration, -conns and -k must be positive, -warmup not negative, -write-share and -repeat in [0, 1] and 0 with -stream")
+	}
+	if *tokenFile != "" {
+		token, err := apitoken.Read(*tokenFile)
+		if err != nil {
+			return fmt.Errorf("loadgen: -api-token-file: %w", err)
+		}
+		cfg.auth = "Bearer " + token
 	}
 	rows, err := dataset.Read(*split)
 	if err != nil {

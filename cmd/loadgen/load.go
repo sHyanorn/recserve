@@ -23,6 +23,7 @@ type config struct {
 	warmup   time.Duration
 	duration time.Duration
 	conns    int
+	auth     string // the Authorization header of every request; none if empty
 	work     *datasetWorkload
 	samples  string    // file for one sample per measured request; empty for none
 	started  io.Writer // if set, told "start <unix ms>" once request 0's due time is fixed
@@ -161,6 +162,9 @@ func (w *worker) do(ctx context.Context, method, path string, body []byte) (int,
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if w.cfg.auth != "" {
+		req.Header.Set("Authorization", w.cfg.auth)
 	}
 	res, err := w.client.Do(req)
 	if err != nil {

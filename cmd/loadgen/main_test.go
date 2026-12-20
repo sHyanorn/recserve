@@ -1,11 +1,15 @@
 package main
 
 import (
+	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -267,5 +271,68 @@ func TestStreamTakesNoWritesOrRepeats(t *testing.T) {
 		if err := run(context.Background(), []string{"-split", "x.csv.gz", "-stream", extra}, io.Discard); err == nil || !strings.Contains(err.Error(), "-stream") {
 			t.Errorf("-stream %s: %v", extra, err)
 		}
+	}
+}
+
+// With -api-token-file every request carries "Authorization: Bearer
+// <token>", the file's trailing newline dropped, and a gateway that
+// requires it fails none; without the flag no request carries the header,
+// as before. A file that holds no token is refused, naming it (D086).
+func TestTokenFile(t *testing.T) {
+	dir := t.TempDir()
+	split := filepath.Join(dir, "split.csv.gz")
+	f, err := os.Create(split)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := gzip.NewWriter(f)
+	_, err = z.Write([]byte("user_id,parent_asin,rating,timestamp\nu,i,5.0,1700000000000\nv,j,5.0,1700000000001\n"))
+	if err := errors.Join(err, z.Close(), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	token, empty := filepath.Join(dir, "token"), filepath.Join(dir, "empty")
+	if err := errors.Join(os.WriteFile(token, []byte("s3cret\n"), 0o600), os.WriteFile(empty, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	seen := map[string]int{} // requests by Authorization header
+	gateway := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		mu.Lock()
+		seen[auth]++
+		mu.Unlock()
+		switch {
+		case r.URL.Path == "/readyz":
+		case auth != "Bearer s3cret":
+			w.WriteHeader(http.StatusUnauthorized)
+		case r.URL.Path == "/v1/events":
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			_, _ = w.Write([]byte(`{"items":[],"arm":"default","model_version":"v"}`)) //nolint:errcheck // loadgen may have given up on the request; the test checks what it received
+		}
+	})
+	s := httptest.NewServer(gateway)
+	t.Cleanup(s.Close)
+	args := []string{"-addr", strings.TrimPrefix(s.URL, "http://"), "-split", split, "-rate", "100", "-warmup", "0s", "-duration", "200ms", "-conns", "2", "-write-share", "0.5"}
+	for _, c := range []struct {
+		flags []string
+		auth  string
+	}{
+		{[]string{"-api-token-file", token}, "Bearer s3cret"},
+		{nil, ""},
+	} {
+		err := run(context.Background(), append(slices.Clip(args), c.flags...), io.Discard)
+		if c.auth != "" && err != nil && strings.Contains(err.Error(), "failed") {
+			t.Errorf("%v: %v", c.flags, err)
+		}
+		mu.Lock()
+		if len(seen) != 1 || seen[c.auth] == 0 {
+			t.Errorf("%v: requests by Authorization header %v, want all with %q", c.flags, seen, c.auth)
+		}
+		clear(seen)
+		mu.Unlock()
+	}
+	if err := run(context.Background(), append(slices.Clip(args), "-api-token-file", empty), io.Discard); err == nil || !strings.Contains(err.Error(), empty) {
+		t.Errorf("an empty token file: %v", err)
 	}
 }
