@@ -213,9 +213,10 @@ func (st *swapTest) check(req Request, resp Response) error {
 }
 
 // checkProperty4 sends requests from workers goroutines while it swaps
-// between versions a and b swaps times, and on until each version has
-// served a response or a request failed; the first request to reach vector
-// retrieval is held there until a swap has activated the other version.
+// between versions a and b swaps times, and on for up to 30 s until each
+// version has served a response or a request failed; the first request to
+// reach vector retrieval is held there until a swap has activated the
+// other version.
 // It returns the first response that does not recompute from the version
 // it names, and the number of responses per version.
 func checkProperty4(st *swapTest, workers, swaps int) (map[string]int, error) {
@@ -261,11 +262,13 @@ func checkProperty4(st *swapTest, workers, swaps int) (map[string]int, error) {
 	case <-time.After(10 * time.Second):
 		fail(errors.New("no request reached vector retrieval"))
 	}
-	// A loaded machine can delay a version's first response past the last swap.
+	// A loaded machine can delay a version's first response past the last
+	// swap; 30 s bounds the wait for one that never serves.
+	start := time.Now()
 	more := func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return firstErr == nil && (served["a"] == 0 || served["b"] == 0)
+		return firstErr == nil && (served["a"] == 0 || served["b"] == 0) && time.Since(start) < 30*time.Second
 	}
 	for i := 0; i < swaps || more(); i++ {
 		if _, err := st.live.Swap(st.prepare([]string{"b", "a"}[i%2])); err != nil {
