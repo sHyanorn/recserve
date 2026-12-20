@@ -12,6 +12,7 @@ Every component in place, with the decisions that define it. The README gives th
 - User encoder and ranker through ONNX Runtime (D026, D027); a logistic-regression ranker over six features, trained on the valid split in `tools/bundle`, whose bundle carries golden features that the gateway recomputes at load, within 1e-6 (D027)
 - A/B arms by a hash of the experiment and the user, ranked or in retrieval order, in the response, the cache key and an exposure log (D049)
 - Rate and in-flight limits answering 503 at once, without touching readiness; kind's values come from M6's capacity estimate (D050)
+- An optional bearer token on `/v1/recommend` and `/v1/events`, read from `-api-token-file` and checked before the limits, compared in constant time (D086)
 - OpenTelemetry traces from the gateway's API through each stage to the replicas' searches, exported over OTLP; Jaeger in compose (D051)
 - Seen-item filter, deduplication and MMR; per-stage deadlines with degradation reasons and shard coverage in every response (D029)
 - Result cache keyed by bundle version, A/B arm and the user's history (D030)

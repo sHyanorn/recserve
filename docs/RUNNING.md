@@ -19,6 +19,19 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 bin/gateway -bundle data/bundl
   -experiment ranker-v1 -arms control=retrieval:50,treatment=ranker:50 -exposure-log -max-rate 400 -max-inflight 64
 ```
 
+## A token on the API
+
+By default anyone who reaches the gateway's port can ask for recommendations and write events. With `-api-token-file`, `POST /v1/recommend` and `POST /v1/events` need the header `Authorization: Bearer <token>`, and answer 401 without it before `-max-rate` and `-max-inflight` count the request; `/livez`, `/readyz` and `/metrics` stay open for probes and scrapes, and the admin API still has no authentication (D086). The file holds the token alone. The gateway reads it once at start, drops one trailing newline, and does not start if the token is then empty or holds whitespace or a control character. To make a token, start the gateway with it and send it, here with curl reading the header from a file so that the token stays out of its command line:
+
+```bash
+openssl rand -hex 32 > token && chmod 600 token
+bin/gateway -bundle data/bundle/<version> -api-token-file token
+curl -s localhost:8080/v1/recommend -H @<(echo "Authorization: Bearer $(cat token)") -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10}'
+bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s -api-token-file token
+```
+
+The gateway speaks plain HTTP, so the token crosses the network as it is: beyond a network you trust, put a proxy that terminates TLS in front of it.
+
 ## Replicas
 
 By default the gateway holds the shards itself. To put them on replicas, here two shards of two replicas each, start `annshard` processes over the directory that holds the bundle versions and name them to the gateway, shards separated by `;` and a shard's replicas by `,`:
