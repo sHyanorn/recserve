@@ -759,6 +759,39 @@ func TestRunStreamState(t *testing.T) {
 	}
 }
 
+// A user with no events, at a time whose stream window holds none, as
+// after a start whose preload ends before the window, is answered from the
+// bundle's popular list, items 3 and 1, with stream_window_empty in
+// degraded; at a time whose window holds the preload, from the state, not
+// degraded (SPEC §5).
+func TestRunEmptyWindow(t *testing.T) {
+	dir := bundletest.Write(t, withWindow)
+	preload := writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_010}, history.Event{User: "u", Item: "item5", TS: 1_700_000_000_020})
+	addr, stop := runGateway(t, dir, preload, "")
+	defer stop()
+	for _, c := range []struct {
+		ts       int64
+		items    []string
+		degraded []any
+	}{
+		{1_700_000_010_000, []string{"item1", "item3"}, []any{"stream_window_empty"}},
+		{1_700_000_000_100, []string{"item2", "item5"}, []any{}},
+	} {
+		code, out := post(t, "http://"+addr+"/v1/recommend", fmt.Sprintf(`{"user_id":"w","k":10,"ts":%d}`, c.ts))
+		if code != http.StatusOK {
+			t.Fatalf("recommend at %d: %d %v", c.ts, code, out)
+		}
+		var ids []string
+		for _, it := range out["items"].([]any) {
+			ids = append(ids, it.(map[string]any)["id"].(string))
+		}
+		slices.Sort(ids)
+		if !slices.Equal(ids, c.items) || !slices.Equal(out["degraded"].([]any), c.degraded) {
+			t.Fatalf("at %d: items %v, degraded %v; want %v, %v", c.ts, ids, out["degraded"], c.items, c.degraded)
+		}
+	}
+}
+
 // withRecency gives a test bundle stream_golden.jsonl's window of 7 days,
 // its ranker over the eight features and its golden cases, and the first
 // event times of the events before them, where the bundle's data ends.

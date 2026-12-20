@@ -52,6 +52,7 @@ const (
 	CoocError          = "cooc_error"
 	PopularTimeout     = "popular_timeout"
 	PopularError       = "popular_error"
+	StreamWindowEmpty  = "stream_window_empty"
 	RankerTimeout      = "ranker_timeout"
 	RankerError        = "ranker_error"
 )
@@ -59,7 +60,7 @@ const (
 // Reasons lists the degradation reasons in the order a response reports them.
 var Reasons = []string{
 	HistoryUnavailable, EncoderTimeout, EncoderError, VectorTimeout, VectorError, ShardsPartial,
-	CoocTimeout, CoocError, PopularTimeout, PopularError, RankerTimeout, RankerError,
+	CoocTimeout, CoocError, PopularTimeout, PopularError, StreamWindowEmpty, RankerTimeout, RankerError,
 }
 
 // Stages of a request, as the test hook names them.
@@ -604,7 +605,8 @@ func (p *Pipeline) userVector(ctx context.Context, hist []int32, d *degradation)
 // retrieve runs the retrieval sources in parallel within the retrieval
 // budget and returns their hits, in the order of srcVector, srcCooc and
 // srcPopular, nil for a source that failed, and the coverage of vector
-// retrieval, nil without a user vector.
+// retrieval, nil without a user vector. When the stream state's window
+// holds no event before ts, the popular items are the bundle's.
 func (p *Pipeline) retrieve(ctx context.Context, ts int64, hist []int32, uv []float32, seen map[int32]bool, d *degradation) ([][]vec.Hit, *Coverage, error) {
 	rctx, cancel := within(ctx, p.Budgets.Retrieval)
 	defer cancel()
@@ -630,6 +632,10 @@ func (p *Pipeline) retrieve(ctx context.Context, ts int64, hist []int32, uv []fl
 			results[s.src] = nil
 			d.add(timeoutOr(err, s.timeout, s.failure), err)
 		}
+	}
+	if p.Fresh != nil && errs[srcPopular] == nil && len(results[srcPopular]) == 0 {
+		results[srcPopular] = p.Bundle.PopularHits()
+		d.add(StreamWindowEmpty, nil)
 	}
 	if uv == nil {
 		return results, nil, nil

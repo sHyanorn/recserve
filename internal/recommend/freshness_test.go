@@ -886,7 +886,10 @@ func (c shifted) Count(item int32, from, to int64) int { return c.s.Count(item, 
 
 // freshnessFixture returns section 7's inputs on random bundles and 600
 // random events: the conditions' freshness, whose rebuilt bundles open
-// from memory, the events, and the rebuilt bundles of R7, R30 and S3+R30.
+// from memory, the events from one window after the first on, which the
+// conditions request as the test events follow the train and valid
+// splits, so that each request's window holds events, and the rebuilt
+// bundles of R7, R30 and S3+R30.
 func freshnessFixture(t *testing.T) (freshness, []dataset.Row, [3][]*bundle.Bundle) {
 	t.Helper()
 	r := rand.New(rand.NewPCG(31, 31))
@@ -960,7 +963,7 @@ func freshnessFixture(t *testing.T) (freshness, []dataset.Row, [3][]*bundle.Bund
 				return out, nil
 			})
 		}}
-	return f, rows, [3][]*bundle.Bundle{r7, r30, r30s8}
+	return f, slices.DeleteFunc(rows, func(e dataset.Row) bool { return e.TS < w }), [3][]*bundle.Bundle{r7, r30, r30s8}
 }
 
 // memoryRefs refers to bundles in memory, which close as nothing.

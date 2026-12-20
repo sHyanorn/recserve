@@ -282,6 +282,7 @@ components:
         - cooc_error
         - popular_timeout
         - popular_error
+        - stream_window_empty
         - ranker_timeout
         - ranker_error
     EventsRequest:
