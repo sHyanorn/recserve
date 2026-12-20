@@ -107,6 +107,37 @@ func TestRankerScoresDecide(t *testing.T) {
 	}
 }
 
+// Each candidate gets the score of its own row: with a ranker that scores a
+// row by its item_norm, every item's score is its vector's norm.
+func TestRankerScoresStayWithTheirRows(t *testing.T) {
+	r := rand.New(rand.NewPCG(12, 12))
+	col := slices.Index(bundle.RankerFeatures, "item_norm")
+	for c := range 100 {
+		p, err := randomPipeline(r, 2+r.IntN(40), 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.rankWith = rankFunc(func(_ context.Context, x []float32) ([]float32, error) {
+			out := make([]float32, len(x)/nf)
+			for i := range out {
+				out[i] = x[i*nf+col]
+			}
+			return out, nil
+		})
+		resp, err := p.Recommend(context.Background(), Request{User: fmt.Sprint("u", r.IntN(3)), K: 1 + r.IntN(MaxK), TS: int64(r.IntN(110))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range resp.Items {
+			id, _ := p.Bundle.Lookup(it.ID)
+			row := p.Bundle.Vectors.Row(id)
+			if norm := float64(float32(math.Sqrt(vec.Dot(row, row)))); it.Score != norm {
+				t.Fatalf("case %d: %s scored %v, its norm is %v", c, it.ID, it.Score, norm)
+			}
+		}
+	}
+}
+
 // MMR scales relevance to [0, 1] over the candidates, so a positive affine
 // change of the ranker's scores changes no pick.
 func TestRankerScaleDoesNotChangeOrder(t *testing.T) {
