@@ -388,49 +388,68 @@ def recall_at_10(scores, ids, relevant):
     return len(relevant & set(top.tolist())) / len(relevant)
 
 
-def train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
-    """Fit the ranker on the valid split: a request at each valid user's
-    first valid event, whose history is the user's train events, or
-    history(user, ts) if given, labels its candidates 1 if the user has a
-    valid event on them. sources(ts) gives
-    the sources of a request at ts: tables built from the train split,
-    which ends before the valid split starts, or the stream state before
-    ts. Users none of whose valid items are candidates teach a ranker
-    nothing and are left out. Returns the weights and bias of a logistic
-    regression on the raw features, and what it scored on the users held
-    out. user_vector(history) is the bundle's user vector."""
+def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
+    """The ranker's training requests on the valid split, by user: a request
+    at each valid user's first valid event, whose history is the user's
+    train events, or history(user, ts) if given, labels its candidates 1 if
+    the user has a valid event on them. sources(ts) gives the sources of a
+    request at ts: tables built from the train split, which ends before the
+    valid split starts, or the stream state before ts. user_vector(history)
+    is the bundle's user vector. Users none of whose valid items are
+    candidates teach a ranker nothing and are left out. Each request is
+    (features, labels, candidates, retrieval scores, valid items)."""
     relevant, first = defaultdict(set), {}
     for user, item, ts in valid:
         relevant[user].add(item_ix[item])
         first[user] = min(ts, first.get(user, ts))
-    queries = []
+    queries = {}
     for user in sorted(u for u in relevant if u in seqs):
         hist = seqs[user] if history is None else history(user, first[user])
         uv = user_vector(hist) if hist else None
         ids, retrieval, x = ranker_input(vecs, sources(first[user]), hist, uv if np.any(uv) else None)
         y = np.isin(ids, list(relevant[user]))
         if y.any():
-            queries.append((x, y, ids, retrieval, relevant[user]))
-    held = set(np.random.default_rng(SEED).choice(len(queries), size=int(len(queries) * RANKER["held_out_share"]), replace=False).tolist())
-    fit = [q for k, q in enumerate(queries) if k not in held]
-    X = np.concatenate([q[0] for q in fit]).astype(np.float64)
-    labels = np.concatenate([q[1] for q in fit])
+            queries[user] = (x, y, ids, retrieval, relevant[user])
+    return queries
+
+
+def fit_ranker(queries):
+    """The weights and bias of a logistic regression on the raw features of
+    the requests queries."""
+    X = np.concatenate([q[0] for q in queries]).astype(np.float64)
+    labels = np.concatenate([q[1] for q in queries])
     # Standardized for the solver; the scaling is folded into the weights.
     mean, std = X.mean(axis=0), X.std(axis=0)
     std[std == 0] = 1
     lr = LogisticRegression(C=RANKER["C"], max_iter=1000).fit((X - mean) / std, labels)
     w = lr.coef_[0] / std
     b = float(lr.intercept_[0] - np.sum(lr.coef_[0] * mean / std))
+    return w, b
+
+
+def held_out_scores(queries, w, b):
+    """The mean AUC and recall@10 over the requests queries of the ranker
+    w, b and of retrieval order, to four decimals."""
     report = {"ranker": {"auc": [], "recall_at_10": []}, "retrieval": {"auc": [], "recall_at_10": []}}
-    for k in sorted(held):
-        x, y, ids, retrieval, rel = queries[k]
+    for x, y, ids, retrieval, rel in queries:
         for name, scores in (("ranker", x.astype(np.float64) @ w + b), ("retrieval", retrieval)):
             if not y.all():
                 report[name]["auc"].append(roc_auc_score(y, scores))
             report[name]["recall_at_10"].append(recall_at_10(scores, ids, rel))
-    scores = {name: {k: round(float(np.mean(v)), 4) for k, v in r.items()} for name, r in report.items()}
+    return {name: {k: round(float(np.mean(v)), 4) for k, v in r.items()} for name, r in report.items()}
+
+
+def train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
+    """Fit the ranker on the requests of ranker_queries, a share of the
+    users held out. Returns the weights and bias of a logistic regression on
+    the raw features, and what it scored on the users held out."""
+    queries = list(ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history).values())
+    held = set(np.random.default_rng(SEED).choice(len(queries), size=int(len(queries) * RANKER["held_out_share"]), replace=False).tolist())
+    fit = [q for k, q in enumerate(queries) if k not in held]
+    w, b = fit_ranker(fit)
+    labels = np.concatenate([q[1] for q in fit])
     stats = {"users": len(queries), "held_out_users": len(held), "rows": len(labels), "positives": int(labels.sum()),
-             "weights": [float(v) for v in w], "bias": b, "held_out": scores}
+             "weights": [float(v) for v in w], "bias": b, "held_out": held_out_scores([queries[k] for k in sorted(held)], w, b)}
     return w, b, stats
 
 
