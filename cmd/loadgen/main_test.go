@@ -206,6 +206,9 @@ func TestMeasureStream(t *testing.T) {
 	if r.TargetRate != 250 || r.Achieved > 251 {
 		t.Fatalf("target %v, achieved %v; want 250 recommendations/s", r.TargetRate, r.Achieved)
 	}
+	if n := r.Outcomes["busy"] + r.Outcomes["error"]; n > 0 {
+		t.Fatalf("%d requests failed: %v", n, r.Problems)
+	}
 	if ok, ev := r.Outcomes["recommend_ok"], r.Outcomes["events_ok"]; ok < 245 || ok > 250 || ev < 245 || ev > 250 {
 		t.Fatalf("outcomes %v", r.Outcomes)
 	}
