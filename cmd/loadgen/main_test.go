@@ -111,7 +111,9 @@ func TestFailuresMakeTheRunInvalid(t *testing.T) {
 }
 
 // A recommendation that reports a degradation is an answer, counted apart
-// from the others, and every recommendation counts under its version.
+// from the others, and every recommendation counts under its version. The
+// run is checked for failed requests; its rate, which a loaded machine
+// lowers, is TestMeasure's.
 func TestDegradedAndVersions(t *testing.T) {
 	var n atomic.Int64
 	mux := http.NewServeMux()
@@ -132,8 +134,8 @@ func TestDegradedAndVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok, degraded := r.Outcomes["recommend_ok"], r.Outcomes["recommend_degraded"]
-	if !r.Valid || ok == 0 || degraded == 0 || ok+degraded < 495 {
-		t.Fatalf("valid %v %v, outcomes %v", r.Valid, r.Problems, r.Outcomes)
+	if n := r.Outcomes["busy"] + r.Outcomes["error"]; n > 0 || ok == 0 || degraded == 0 || ok+degraded < 495 {
+		t.Fatalf("%d requests failed %v, outcomes %v", n, r.Problems, r.Outcomes)
 	}
 	if r.Versions["b"] != ok || r.Versions["a"] != degraded || len(r.Versions) != 2 {
 		t.Fatalf("versions %v, outcomes %v", r.Versions, r.Outcomes)
