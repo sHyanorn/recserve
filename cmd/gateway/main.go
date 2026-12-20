@@ -222,7 +222,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		}
 		log.Info("stream events read from the topic", "events", n, "since", since)
 	}
-	prepare := preparer(opt, store, index, budgets, c, feed)
+	prepare := preparer(opt, store, index, budgets, c, feed, retention)
 	if tail != nil {
 		prepare = warnItemAges(prepare, log, tail, preloadEnd)
 	}
@@ -421,9 +421,10 @@ func openShards(replicas [][]string, cfg shard.Config, hedgeDelay, timeout time.
 // index puts the vectors into shards. A bundle that names a stream window
 // is served from feed's state for its items (D062), and rejected without
 // a feed, with a window longer than the feed's retention, or with another
-// retention recorded (D081, amended). The pipelines share store and cache
-// c, and have budgets.
-func preparer(opt bundle.Options, store history.Store, index func(*bundle.Bundle) (recommend.Shards, error), budgets recommend.Budgets, c recommend.Cache, feed *fresh.Feed) func(dir string) (*recommend.Pipeline, error) {
+// retention recorded (D081, amended). With a retention, a bundle whose
+// ranker has no window is rejected, as it was trained on whole histories
+// (D081, amended). The pipelines share store and cache c, and have budgets.
+func preparer(opt bundle.Options, store history.Store, index func(*bundle.Bundle) (recommend.Shards, error), budgets recommend.Budgets, c recommend.Cache, feed *fresh.Feed, retention time.Duration) func(dir string) (*recommend.Pipeline, error) {
 	return func(dir string) (*recommend.Pipeline, error) {
 		b, err := bundle.Load(dir, opt)
 		if errors.Is(err, onnx.ErrNotInitialized) {
@@ -431,6 +432,9 @@ func preparer(opt bundle.Options, store history.Store, index func(*bundle.Bundle
 		}
 		if err != nil {
 			return nil, err
+		}
+		if retention > 0 && b.Ranker != nil && b.Stream == nil {
+			return nil, errors.Join(fmt.Errorf("bundle %s has a ranker without a stream window, trained on whole histories, and the gateway runs with -history-retention %v, which shortens them: build it with STREAM and RETENTION", b.ModelVersion, retention), b.Close())
 		}
 		var state *fresh.State
 		var release func()

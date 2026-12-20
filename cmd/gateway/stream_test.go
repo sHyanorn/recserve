@@ -64,7 +64,7 @@ func TestPreparerStreamState(t *testing.T) {
 	ctx := context.Background()
 	feed := fresh.NewFeed(0)
 	feed.Add(ev("u", "item2", 1), ev("u", "item5", 2))
-	prepare := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, feed)
+	prepare := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, feed, 0)
 	pipelines := map[string]*recommend.Pipeline{}
 	for name, dir := range map[string]string{
 		"a":     bundletest.Write(t, withWindow),
@@ -104,11 +104,11 @@ func TestPreparerStreamState(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, nil)(bundletest.Write(t, withWindow)); err == nil || !strings.Contains(err.Error(), "keeps no stream state") {
+	if _, err := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, nil, 0)(bundletest.Write(t, withWindow)); err == nil || !strings.Contains(err.Error(), "keeps no stream state") {
 		t.Fatalf("a bundle with a window without a feed: %v", err)
 	}
 	short := fresh.NewFeed(time.Millisecond)
-	if _, err := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, short)(bundletest.Write(t, withWindow)); err == nil || !strings.Contains(err.Error(), "longer than -history-retention") {
+	if _, err := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, short, time.Millisecond)(bundletest.Write(t, withWindow)); err == nil || !strings.Contains(err.Error(), "longer than -history-retention") {
 		t.Fatalf("a bundle with a window longer than the feed's retention: %v", err)
 	}
 }
@@ -155,7 +155,7 @@ func TestRefusesAnotherRetention(t *testing.T) {
 	}
 	t.Run("swap", func(t *testing.T) {
 		store := history.NewMemory(time.Hour)
-		prepare := preparer(bundle.Options{}, store, localShards(t), recommend.Budgets{}, nil, fresh.NewFeed(time.Hour))
+		prepare := preparer(bundle.Options{}, store, localShards(t), recommend.Budgets{}, nil, fresh.NewFeed(time.Hour), time.Hour)
 		p, err := prepare(bundletest.Write(t, withRetention(hour)))
 		if err != nil {
 			t.Fatal(err)
@@ -177,6 +177,47 @@ func TestRefusesAnotherRetention(t *testing.T) {
 			t.Fatalf("swap: %d %v, want 422 with %q", code, out, want)
 		}
 	})
+}
+
+// A gateway with -history-retention refuses a bundle whose ranker has no
+// stream window, at start and at a swap, naming the bundle and the flag:
+// build.py trained that ranker on whole histories, which the retention
+// shortens. Without the flag the bundle is served (D081, amended).
+func TestRefusesAWholeHistoryRanker(t *testing.T) {
+	if err := onnx.Init(onnxtest.Lib(t)); err != nil {
+		t.Fatal(err)
+	}
+	dir := bundletest.Write(t, func(f map[string][]byte, m map[string]any) {
+		f["ranker.onnx"], f["golden.jsonl"] = onnxtest.Model(t, "linear_ranker.onnx"), onnxtest.Model(t, "ranker_golden.jsonl")
+		m["ranker_features"] = bundle.RankerFeatures
+	})
+	want := fmt.Sprintf("bundle %s has a ranker without a stream window, trained on whole histories, and the gateway runs with -history-retention 1h0m0s", bundletest.VersionOf(t, dir))
+	done := make(chan error, 1)
+	go func() {
+		done <- run(slog.New(slog.NewTextHandler(io.Discard, nil)), "127.0.0.1:0", "", dir, "", "", "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+			recommend.Budgets{}, 0, time.Minute, 0, 0, experiment.None(), false, false, time.Hour, api.Limits{})
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("exited: %v, want %q", err, want)
+		}
+	case <-time.After(20 * time.Second):
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		t.Fatalf("serving 20 s after its start (then %v), want an exit with %q", <-done, want)
+	}
+	if _, err := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, nil, time.Hour)(dir); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("swap: %v, want %q", err, want)
+	}
+	p, err := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, nil, 0)(dir)
+	if err != nil {
+		t.Fatalf("without a retention: %v", err)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // topicReadAt is a topicRead.
