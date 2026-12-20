@@ -61,6 +61,24 @@ func TestFreshSources(t *testing.T) {
 	}
 }
 
+// With the stream's state, a popular source that fails is reported as
+// failed, and the bundle's popular list does not stand in for it: that is
+// only for a window that holds no event (SPEC §5).
+func TestFreshPopularErrorIsNotAnEmptyWindow(t *testing.T) {
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 2, Dim: 1, MaxSeqLen: 5}, []string{"", "i1", "i2"}, matrix(t, 1, []float32{0, 1, 1}), make([]int32, 3*bundle.CoocWidth), []int32{2})
+	p := newPipeline(t, b, history.NewMemory(0))
+	p.Fresh, p.FreshWindow = fresh.New(2), 15
+	p.Fresh.Add(fresh.Event{Item: 1, TS: 10})
+	p.stall = (&fault{faults: []stageFault{{stagePopular, -1, false}}}).stall
+	resp, err := p.Recommend(context.Background(), Request{User: "u", K: 5, TS: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(resp.Degraded, []string{PopularError}) || len(resp.Items) != 0 {
+		t.Fatalf("items %v, degraded %v; want none, [%s]", resp.Items, resp.Degraded, PopularError)
+	}
+}
+
 // Property 1 with the stream's state: a pipeline whose state holds every
 // event answers a request as one whose state holds only the events before
 // the request's time. The requests are at the events' own times, among
