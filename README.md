@@ -32,7 +32,7 @@ On Linux, building from source needs Go 1.27.4 with a C compiler, as the gateway
 
 ```bash
 make data DATA=data      # Amazon Reviews 2023 Video_Games, 5-core timestamp split: three files, 13 MB
-make bundle DATA=data    # baseline ALS bundle into data/bundle/<version>
+make bundle DATA=data    # baseline ALS bundle into data/bundle/<version>; ls data/bundle prints the version
 make build
 bin/gateway -bundle data/bundle/<version> -test-split data/Video_Games.test.csv.gz -preload data/Video_Games.train.csv.gz,data/Video_Games.valid.csv.gz
 curl -s localhost:8080/v1/recommend -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10}'    # ten items for a user of the test split
