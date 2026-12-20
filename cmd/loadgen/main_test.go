@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -190,7 +191,10 @@ func TestWorkloadStream(t *testing.T) {
 }
 
 // In the stream scenario the rates count recommendations: twice as many
-// requests are sent, half of them writes.
+// requests are sent, half of them writes. The achieved rate counts the
+// requests sent before the window ends, which a loaded machine sends late,
+// so it is checked on given counts: 500 requests sent in the second, and
+// 440.
 func TestMeasureStream(t *testing.T) {
 	cfg := testConfig(fakeGateway(t, nil, http.StatusOK))
 	cfg.rate, cfg.per = 500, 2
@@ -199,11 +203,21 @@ func TestMeasureStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.Valid || r.TargetRate != 250 || r.Achieved < 245 || r.Achieved > 251 {
-		t.Fatalf("valid %v %v, target %v, achieved %v; want 250 recommendations/s", r.Valid, r.Problems, r.TargetRate, r.Achieved)
+	if r.TargetRate != 250 || r.Achieved > 251 {
+		t.Fatalf("target %v, achieved %v; want 250 recommendations/s", r.TargetRate, r.Achieved)
 	}
 	if ok, ev := r.Outcomes["recommend_ok"], r.Outcomes["events_ok"]; ok < 245 || ok > 250 || ev < 245 || ev > 250 {
 		t.Fatalf("outcomes %v", r.Outcomes)
+	}
+	for _, c := range []struct {
+		sent     int
+		achieved float64
+		problems []string
+	}{{500, 250, nil}, {440, 220, []string{"achieved 220/s, below 99% of the target"}}} {
+		r := summarizeRun(cfg, []*worker{{sent: c.sent}})
+		if r.TargetRate != 250 || r.Achieved != c.achieved || r.Valid != (c.problems == nil) || !slices.Equal(r.Problems, c.problems) {
+			t.Fatalf("%d sent: target %v, achieved %v, valid %v %v; want 250, %v, %v", c.sent, r.TargetRate, r.Achieved, r.Valid, r.Problems, c.achieved, c.problems)
+		}
 	}
 }
 

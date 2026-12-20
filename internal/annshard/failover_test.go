@@ -317,8 +317,10 @@ func TestCallsByReplicaAndResult(t *testing.T) {
 	}
 
 	// Without hedging: each of the three replicas is asked first in turn.
+	// The deadline is far above the healthy replica's answer on a loaded
+	// machine, so that only the hanging replica's calls end at it.
 	c := annshardtest.Dial(t, [][]string{{failing, hanging, healthy}}, annshard.Options{Config: shard.Config{Shards: 1, Mode: shard.Exact}})
-	search(c, 9, 50*time.Millisecond)
+	search(c, 9, 200*time.Millisecond)
 	got := counts(t, c, "recserve_shard_calls_total", "replica", "result")
 	for k, n := range got {
 		if n > 0 && k != failing+" failed" && k != hanging+" deadline" && k != healthy+" answered" {

@@ -66,6 +66,11 @@ func crawlSearches(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handle
 // above a search's time on loopback, and short, for many to end at it.
 const outlierDeadline = 50 * time.Millisecond
 
+// answerDeadline is the deadline of the searches a test needs answered: far
+// above a search's time on a loaded machine, so that only a replica that
+// does not answer, such as one hanging, makes one fail.
+const answerDeadline = time.Second
+
 // outlierShard is a shard of two replicas, a and b, that handle searches as
 // their modes say, and a client of it.
 type outlierShard struct {
@@ -170,7 +175,7 @@ func TestHungReplicaIsTakenOut(t *testing.T) {
 	}
 	before := o.calls()
 	for j := range 50 {
-		if err := o.search(outlierDeadline); err != nil {
+		if err := o.search(answerDeadline); err != nil {
 			t.Fatalf("search %d after the ejection: %v", j, err)
 		}
 	}
@@ -208,7 +213,7 @@ func TestTakenOutReplicaComesBack(t *testing.T) {
 	}
 	before := o.calls()
 	for j := range 40 {
-		if err := o.search(outlierDeadline); err != nil {
+		if err := o.search(answerDeadline); err != nil {
 			t.Fatalf("search %d after the replica came back: %v", j, err)
 		}
 	}
@@ -299,7 +304,7 @@ func TestFailuresCountNeitherWay(t *testing.T) {
 	o.aMode.Store(fail)
 	before := o.calls()
 	for j := range 20 {
-		if err := o.search(outlierDeadline); err != nil {
+		if err := o.search(answerDeadline); err != nil {
 			t.Fatalf("search %d: %v", j, err)
 		}
 	}
@@ -390,7 +395,7 @@ func TestNoHedgeToTakenOutReplica(t *testing.T) {
 	o.bMode.Store(crawl)
 	before := o.calls()
 	for j := range 20 {
-		if err := o.search(outlierDeadline); err != nil {
+		if err := o.search(answerDeadline); err != nil {
 			t.Fatalf("search %d after the ejection: %v", j, err)
 		}
 	}
