@@ -182,15 +182,17 @@ func TestEjectionsCountedFromDial(t *testing.T) {
 
 // A replica whose searches hang is taken out of its shard's selection once
 // five of its calls in a row have ended at the deadline, and the ejection
-// is counted: the 50 searches that follow, well within the second before it
-// is asked again, are all answered by the other replica, none left out.
+// is counted: the 50 searches that follow are all answered by the other
+// replica, none left out, and ask the one taken out nothing but its probes,
+// a second apart. It fails meanwhile, so that a probe goes on to the other.
 func TestHungReplicaIsTakenOut(t *testing.T) {
 	o := newOutlierShard(t, 0)
 	o.aMode.Store(hang)
-	o.until(o.a, "deadline", 5, 2*time.Second)
+	fifth := o.until(o.a, "deadline", 5, 2*time.Second)
 	if got := o.ejections(); got[o.a] != 1 || got[o.b] != 0 {
 		t.Fatalf("ejections %v after five calls to %s ended at the deadline, want one of it", got, o.a)
 	}
+	o.aMode.Store(fail)
 	before := o.calls()
 	for j := range 50 {
 		if err := o.search(answerDeadline); err != nil {
@@ -198,10 +200,9 @@ func TestHungReplicaIsTakenOut(t *testing.T) {
 		}
 	}
 	after := o.calls()
-	for _, result := range []string{"answered", "failed", "deadline", "cancelled"} {
-		if n := after[o.a+" "+result] - before[o.a+" "+result]; n != 0 {
-			t.Fatalf("%v calls to the replica taken out ended %s", n, result)
-		}
+	took := time.Since(fifth)
+	if n, probes := callsTo(after, o.a)-callsTo(before, o.a), float64(took/time.Second); n > probes {
+		t.Fatalf("%v calls to the replica taken out in %v, want at most %v, its probes: %v", n, took, probes, after)
 	}
 	if n := after[o.b+" answered"] - before[o.b+" answered"]; n != 50 {
 		t.Fatalf("%v of 50 searches answered by %s, want all", n, o.b)
