@@ -216,19 +216,17 @@ func TestHungReplicaIsTakenOut(t *testing.T) {
 func TestTakenOutReplicaComesBack(t *testing.T) {
 	o := newOutlierShard(t, 0)
 	o.aMode.Store(hang)
-	o.until(o.a, "deadline", 5, 2*time.Second)
-	ejected := time.Now()
-	o.until(o.a, "deadline", 1, 3*time.Second)
-	if d := time.Since(ejected); d < 900*time.Millisecond {
-		t.Fatalf("%s asked again %v after it was taken out, want a second", o.a, d)
+	// Each probe is due a second after the search that took the replica
+	// out, or sent the last probe, began.
+	fifth := o.until(o.a, "deadline", 5, 2*time.Second)
+	probed := o.until(o.a, "deadline", 1, 3*time.Second)
+	if d := time.Since(fifth); d < time.Second {
+		t.Fatalf("%s asked again %v after the search that took it out began, want a second", o.a, d)
 	}
 	o.aMode.Store(answer)
-	probed := time.Now()
 	o.until(o.a, "answered", 1, 3*time.Second)
-	// The next probe is due a second after the last one was sent, so about
-	// 950 ms after that one ended at the deadline.
-	if d := time.Since(probed); d < 800*time.Millisecond {
-		t.Fatalf("%s asked again %v after a probe that ended at the deadline, want a second", o.a, d)
+	if d := time.Since(probed); d < time.Second {
+		t.Fatalf("%s asked again %v after the search of a probe that ended at the deadline began, want a second", o.a, d)
 	}
 	before := o.calls()
 	for j := range 40 {
