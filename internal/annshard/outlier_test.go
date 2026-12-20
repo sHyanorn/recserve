@@ -279,6 +279,9 @@ func TestOneReplicaOutAtATime(t *testing.T) {
 func TestCoverMustAnswerDuringTheRun(t *testing.T) {
 	o := newOutlierShard(t, 0)
 	o.until(o.b, "answered", 2, 2*time.Second)
+	// An answer from a ends any run of its calls that began before it
+	// hangs, as one that a loaded machine slows past the deadline does.
+	o.until(o.a, "answered", 1, 2*time.Second)
 	o.aMode.Store(hang)
 	o.bMode.Store(fail)
 	o.until(o.a, "deadline", 8, 2*time.Second)
