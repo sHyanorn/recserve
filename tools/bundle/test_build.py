@@ -3,7 +3,7 @@ rebuilt at a time in the test period with that ranker, both accepted by verify.p
 events before its time and no other. Rankers trained on the stream state, over six features and eight,
 and a rebuild with one: their golden inputs are the stream state's, and with eight the bundle carries each
 item's first event time up to its cutoff. A stream ranker built with a retention, and a rebuild with it: their
-golden cases read as a gateway with that retention does."""
+golden cases read as a gateway with that retention does, and so do the requests the ranker is trained on."""
 
 import gzip
 import json
@@ -204,6 +204,36 @@ def test_stream_ranker_with_a_retention(tmp_path, capsys):
     assert mrr["stream"] == mr["stream"]
     check(rebuilt, mrr["train_cutoff_ts"] + 1, [r for r in rows if r[2] < cutoff])
     assert capsys.readouterr().out.count("ok:") == 3
+
+
+def test_stream_ranker_trained_on_what_a_gateway_with_the_retention_reads(tmp_path, monkeypatch):
+    """Each of the ranker's training requests, at a valid user's first valid event, reads that user's train events
+    from its time less the retention, and the sources of the train and valid events' stream state with the
+    retention, as a gateway with that retention serves them."""
+    write_splits(tmp_path, unit=60_000)
+    retention = 3 * fresh.DAY
+    got = {}
+    train_ranker = build.train_ranker
+
+    def capture(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
+        got.update(sources=sources, history=history, item_ix=item_ix)
+        return train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history)
+
+    monkeypatch.setattr(build, "train_ranker", capture)
+    build.main(str(tmp_path), str(tmp_path / "sr"), "onnx", True, "T", stream_days=1, recency=True, retention_days=3)
+    train, valid = (build.read_split(str(tmp_path), split, "T") for split in ("train", "valid"))
+    ix = got["item_ix"]
+    history, state = build.retained(train, ix, retention), fresh.State(train + valid, ix, retention)
+    assert got["history"] is not None, "the ranker's requests read whole histories"
+    first = {}
+    for u, _, ts in valid:
+        first[u] = min(ts, first.get(u, ts))
+    for u, ts in sorted(first.items()):
+        assert got["history"](u, ts) == history(u, ts), f"history of {u} at {ts}"
+        src, want = got["sources"](ts), build.streamed(state, ts, fresh.DAY, True)
+        assert src.popular == want.popular, f"popular list at {ts}"
+        assert [src.row(i) for i in ix.values()] == [want.row(i) for i in ix.values()], f"co-occurrence rows at {ts}"
+        assert src.recency[0] == ts and all(np.array_equal(a, b) for a, b in zip(src.recency[1:], want.recency[1:]))
 
 
 def test_rebuilds_through_the_test_period_and_resume(tmp_path, monkeypatch, capsys):
