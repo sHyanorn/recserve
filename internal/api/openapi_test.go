@@ -26,6 +26,7 @@ type contract struct {
 	t    *testing.T
 	doc  *openapi3.T
 	seen map[string]bool // "POST /v1/recommend 200"
+	auth string          // the Authorization header of each request; none if empty
 }
 
 func loadContract(t *testing.T) *contract {
@@ -67,12 +68,15 @@ func (c *contract) exchange(h http.Handler, method, path, body string, want int,
 		if body != "" {
 			r.Header.Set("Content-Type", "application/json")
 		}
+		if c.auth != "" {
+			r.Header.Set("Authorization", c.auth)
+		}
 		return r
 	}
 	in := &openapi3filter.RequestValidationInput{
 		Request: newRequest(),
 		Route:   &routers.Route{Spec: c.doc, Path: path, PathItem: item, Method: method, Operation: item.GetOperation(method)},
-		Options: &openapi3filter.Options{IncludeResponseStatus: true},
+		Options: &openapi3filter.Options{IncludeResponseStatus: true, AuthenticationFunc: openapi3filter.NoopAuthenticationFunc},
 	}
 	reqErr := openapi3filter.ValidateRequest(context.Background(), in)
 	rec := httptest.NewRecorder()
@@ -160,6 +164,16 @@ func TestOpenAPIContract(t *testing.T) {
 	c.do(admin, http.MethodPost, swp, `{"bundle":"v2","extra":1}`, http.StatusBadRequest)
 	c.do(admin, http.MethodPost, swp, `{"bundle":"`+strings.Repeat("x", MaxBody)+`"}`, http.StatusRequestEntityTooLarge)
 	c.do(admin, http.MethodPost, swp, `{"bundle":"v2"}`, http.StatusOK)
+
+	// With a token: 401 with WWW-Authenticate unless the request has it.
+	s.Token = testToken
+	h = s.Handler()
+	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":1}`, http.StatusUnauthorized)
+	c.do(h, http.MethodPost, evs, eventsBody, http.StatusUnauthorized)
+	c.auth = "Bearer " + testToken
+	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":1}`, http.StatusOK)
+	c.do(h, http.MethodPost, evs, eventsBody, http.StatusAccepted)
+	c.auth, s.Token = "", ""
 
 	// Over the rate: 503 with Retry-After, before the pipeline.
 	s.Limits = Limits{Rate: 1}

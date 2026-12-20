@@ -397,7 +397,7 @@ func TestRunOnReplicas(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- run(log, addr, "", dir, "", "", "", "", "", 0, shard.DefaultConfig, a+";"+b, 0, 10*time.Second,
-			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{})
+			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
 	}()
 	eventually := func(what string, ok func() bool) {
 		t.Helper()
@@ -417,6 +417,99 @@ func TestRunOnReplicas(t *testing.T) {
 	stopA()
 	annshardtest.StartOn(t, a, root)
 	eventually("the restarted replica is not ready", func() bool { return annshardtest.Ready(t, a) })
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("still running 20 s after SIGTERM")
+	}
+}
+
+// A gateway started with -api-token-file serves /v1 only to requests with
+// the file's token, its trailing newline dropped, and its probes and
+// /metrics to any; a file that holds no token, or one with a space in it,
+// stops the start with an error that names the file and not the token
+// (D086).
+func TestRunWithAToken(t *testing.T) {
+	dir := bundletest.Write(t)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	start := func(addr, content string) (string, chan error) {
+		path := filepath.Join(t.TempDir(), "token")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			done <- run(log, addr, "", dir, "", "", "", "", "", 0, shard.DefaultConfig, "", 0, time.Minute,
+				recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, path)
+		}()
+		return path, done
+	}
+	for _, content := range []string{"", "\n", "s3 cret\n"} {
+		path, done := start("127.0.0.1:0", content)
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), "s3") {
+				t.Errorf("%q: exited with %v, want an error naming %s and not the token", content, err, path)
+			}
+		case <-time.After(20 * time.Second):
+			if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+			t.Fatalf("%q: serving 20 s after its start (then %v), want an exit", content, <-done)
+		}
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, done := start(addr, "s3cret\n")
+	send := func(method, path, auth string) int {
+		req, err := http.NewRequest(method, "http://"+addr+path, strings.NewReader(`{"user_id":"u","k":2}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0
+		}
+		_, err = io.Copy(io.Discard, resp.Body)
+		if err := errors.Join(err, resp.Body.Close()); err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode
+	}
+	for deadline := time.Now().Add(20 * time.Second); send(http.MethodGet, "/readyz", "") != http.StatusOK; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the gateway is not ready")
+		}
+	}
+	for _, c := range []struct {
+		method, path, auth string
+		want               int
+	}{
+		{http.MethodPost, "/v1/recommend", "", http.StatusUnauthorized},
+		{http.MethodPost, "/v1/recommend", "Bearer s3cret", http.StatusOK},
+		{http.MethodGet, "/livez", "", http.StatusOK},
+		{http.MethodGet, "/metrics", "", http.StatusOK},
+	} {
+		if got := send(c.method, c.path, c.auth); got != c.want {
+			t.Errorf("%s %s with %q: %d, want %d", c.method, c.path, c.auth, got, c.want)
+		}
+	}
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}

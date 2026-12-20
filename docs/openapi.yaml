@@ -8,7 +8,9 @@ info:
     error is answered with `{"error": "..."}`. A request body is at most
     1 MiB, and a body with an unknown field or trailing data is refused
     with 400. While the gateway is not ready, as when it is stopping, every
-    response closes its connection (D045).
+    response closes its connection (D045). A gateway started with
+    `-api-token-file` takes `/v1/recommend` and `/v1/events` only with its
+    token (D086).
 
     `/metrics` (Prometheus text format) and `/debug/pprof/*` (Go's runtime
     profiles, admin listener only) are not described here.
@@ -45,6 +47,7 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/RecommendRequest"}
             example: {user_id: u42, k: 10}
+      security: [{bearer: []}, {}]
       responses:
         "200":
           description: The recommendations, degraded or not.
@@ -59,6 +62,7 @@ paths:
                 degraded: [shards_partial]
                 coverage: {shards: 2, answered: 1}
         "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/Internal"}
         "503":
@@ -89,6 +93,7 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/EventsRequest"}
             example: {events: [{user_id: u42, item_id: B00004SVZ6, ts: 1700000000000, kind: view}]}
+      security: [{bearer: []}, {}]
       responses:
         "202":
           description: Every event was accepted.
@@ -96,6 +101,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/EventsResponse"}
         "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "503":
           description: |
@@ -173,7 +179,28 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
 components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: |
+        The token in the gateway's `-api-token-file`, sent as
+        `Authorization: Bearer <token>`, the scheme in any case. A gateway
+        without the flag takes requests without it (D086).
   responses:
+    Unauthorized:
+      description: |
+        The gateway has a token, and the request's `Authorization` header is
+        missing, names another scheme or holds another token. Answered
+        before the body is read and before `-max-rate` and `-max-inflight`
+        count the request.
+      headers:
+        WWW-Authenticate:
+          required: true
+          schema: {type: string, const: Bearer}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
     BadRequest:
       description: The body is not valid JSON, has an unknown field or trailing data, or breaks a bound of its schema.
       content:

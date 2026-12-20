@@ -138,7 +138,7 @@ func TestRefusesAnotherRetention(t *testing.T) {
 			done := make(chan error, 1)
 			go func() {
 				done <- run(log, "127.0.0.1:0", "", bundletest.Write(t, c.edit), "", "", "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
-					recommend.Budgets{}, 0, time.Minute, 0, 0, experiment.None(), false, false, c.retention, api.Limits{})
+					recommend.Budgets{}, 0, time.Minute, 0, 0, experiment.None(), false, false, c.retention, api.Limits{}, "")
 			}()
 			select {
 			case err := <-done:
@@ -195,7 +195,7 @@ func TestRefusesAWholeHistoryRanker(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- run(slog.New(slog.NewTextHandler(io.Discard, nil)), "127.0.0.1:0", "", dir, "", "", "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
-			recommend.Budgets{}, 0, time.Minute, 0, 0, experiment.None(), false, false, time.Hour, api.Limits{})
+			recommend.Budgets{}, 0, time.Minute, 0, 0, experiment.None(), false, false, time.Hour, api.Limits{}, "")
 	}()
 	select {
 	case err := <-done:
@@ -702,7 +702,7 @@ func runGatewayLog(t *testing.T, log *slog.Logger, dir, preload, brokers string)
 	done := make(chan error, 1)
 	go func() {
 		done <- run(log, addr, "", dir, "", preload, "", "", brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
-			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{})
+			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
 	}()
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		resp, err := http.Get("http://" + addr + "/readyz")

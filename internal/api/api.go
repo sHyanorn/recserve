@@ -66,6 +66,9 @@ type Server struct {
 	Experiment *experiment.Experiment
 	// Exposures, if not nil, logs every answered recommend request.
 	Exposures *Exposures
+	// Token, if not empty, is the bearer token that POST /v1/recommend and
+	// POST /v1/events require, as Handler finds it (D086).
+	Token string
 	// Limits turns recommend requests away with 503 beyond a rate or a
 	// number in flight, as Handler finds it.
 	Limits Limits
@@ -143,8 +146,8 @@ func (s *Server) SetReady(v bool) { s.ready.Store(v) }
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.gate = newGate(s.Limits)
-	mux.Handle("POST /v1/recommend", s.instrument("recommend", s.recommend))
-	mux.Handle("POST /v1/events", s.instrument("events", s.events))
+	mux.Handle("POST /v1/recommend", s.instrument("recommend", s.authorized(s.recommend)))
+	mux.Handle("POST /v1/events", s.instrument("events", s.authorized(s.events)))
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		if !s.ready.Load() {
