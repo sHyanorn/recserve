@@ -4,6 +4,8 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 ### Added
 
 - The quick start in README.md asks the gateway for a test user's recommendations and writes an event with curl. CI runs its commands as README.md gives them, on small splits written in place of the download, and requires 200 with items and 202.
