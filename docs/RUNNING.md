@@ -68,7 +68,7 @@ They come first, each with `"own": true`, and the others follow as they do witho
 
 Events of every kind count, since a stored history does not hold the kind. If you send views to `/v1/events`, the own items are the ones a customer viewed most: send purchases alone, or leave `own` out.
 
-To test it, let every request of the page ask for `own` and hold it back in one arm, with a third number that bounds the arm's own places:
+On a wholesale shop, offline, 5 of 10 own places made the answered items that the customer bought within the week 2.74 times as many and kept 0.57 of the hits on new items ([BENCHMARKS](BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)). The customers may have bought them without being shown them, so test it on yours. Let every request of the page ask for `own` and hold it back in one arm, with a third number that bounds the arm's own places:
 
 ```bash
 bin/gateway -bundle data/shop/bundle/<version> -experiment own-v1 -arms control=ranker:50:0,treatment=ranker:50 -exposure-log

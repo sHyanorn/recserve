@@ -6,9 +6,9 @@ recserve is a recommendation server in Go. You build a **bundle**, the model fil
 
 **It is for** a team that has a log of user events and runs its own services. It answers within deadlines, swaps to a new bundle without a restart, and keeps answering when a replica, Valkey or Kafka fails. Each answer names what was skipped.
 
-**It leaves out what a customer already has:** the items of their latest 500 events within the retention, the time a history is kept, a year in the settings below. For buying again, show customers their own purchases beside it.
+**It leaves out what a customer already has,** the items of their latest 500 events within the retention, the time a history is kept, a year in the settings below. If your customers buy again, `own` is worth switching on: `"k":10,"own":5` gives half the places to the items they have most events on, marked, so one answer fills two shelves, buy again and new for you. On one wholesale shop it took the answered items bought within the week from 6.3% to 17.1% and lost 43% of the hits on new items ([record](docs/BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)).
 
-**Take [Gorse](https://github.com/gorse-io/gorse) instead** if you want a system that trains itself from the users, items and events you send it, can use the texts and images of items, and has a dashboard. With recserve you build each bundle yourself, and it recommends only items that have events.
+**Take [Gorse](https://github.com/gorse-io/gorse) instead** if you want a system that trains itself, can use the texts and images of items, and has a dashboard. With recserve you build each bundle yourself, from events alone.
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ flowchart LR
     kafka -. "stream state" .-> gw
 ```
 
-The gateway alone is enough to start: it then holds everything itself.
+The gateway alone is enough to start.
 
 ## Run it
 
@@ -41,7 +41,7 @@ curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"AFFZVSTUS3U2ZD22A2NP
 bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 ```
 
-This smallest bundle, without a ranker, is for trying the service and measuring its speed. The test file stays out of `-preload` because `loadgen` replays it. For your customers, use the settings of the next section.
+This smallest bundle, without a ranker, is for trying the service and measuring its speed. The test file stays out of `-preload` because `loadgen` replays it. For your customers, use the next section.
 
 ## Your own data
 
@@ -60,7 +60,7 @@ curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku-12","sku-31"]}'    # without two items out of stock
 ```
 
-**The split.** `make split` finds the usual column names, or takes `USER_COLUMN`, `ITEM_COLUMN` and `TIME_COLUMN`. Times are ISO 8601, or epoch seconds or milliseconds. For times as 12/1/2010 8:26, name their format, as `TIME_FORMAT='%m/%d/%Y %H:%M'`. `TIMEZONE=Europe/London` names your zone, which is UTC otherwise. It leaves out rows without a customer, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. The [bundle tools' README](tools/bundle/README.md#your-own-data) gives its rules, and the files' format if you write them yourself.
+**The split.** `make split` finds the usual column names, or takes `USER_COLUMN`, `ITEM_COLUMN` and `TIME_COLUMN`. Times are ISO 8601, or epoch seconds or milliseconds. For times as 12/1/2010 8:26, name their format, as `TIME_FORMAT='%m/%d/%Y %H:%M'`. `TIMEZONE=Europe/London` names your zone, which is UTC otherwise. It leaves out rows without a customer, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. The [bundle tools' README](tools/bundle/README.md#your-own-data) gives its rules and the files' format.
 
 **The bundle** has a ranker, trained on the middle file, and follows what sold in the last 14 days, also from the events that arrive while it serves. That costs speed (row 2 of [Results](#results)).
 
@@ -68,7 +68,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku
 
 **To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds what sells now. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the oldest file, and for one whose last event is older than the retention.
 
-**Items out of stock** go into the request's `exclude`, as in the last command. Send the current list with each request.
+**Items out of stock** go into each request's `exclude`, as in the last command.
 
 An item in none of the files is never recommended: when your catalog changes, build again from a fresh export in a new directory, and [swap](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing) to the new bundle.
 
@@ -81,7 +81,7 @@ An item in none of the files is never recommended: when your catalog changes, bu
 - **Valkey:** `maxmemory` for one span of events at 87 bytes each, besides the result cache.
 - **Kafka:** the events topic's `retention.ms` at two spans or more.
 - **Access:** `-api-token-file` if clients outside your network reach the gateway.
-- **A large catalog:** `-shard-mode hnsw`. The default, exact search, served 25,612 items and failed at 1,000,000 ([large catalogs](docs/RUNNING.md#large-catalogs)).
+- **A large catalog:** `-shard-mode hnsw` ([large catalogs](docs/RUNNING.md#large-catalogs)).
 - **Alerts:** the rules of [deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml), without `IngestNotApplying` if you run no Kafka.
 - **After a swap:** the new bundle in the start command, since a restart serves the bundle named there.
 
@@ -100,22 +100,21 @@ Rows 1, 2, 3 and 6 ran on 4-vCPU cloud VMs that also held the load generator and
 
 ## Limits
 
-- **Quality** was measured offline on two Amazon categories. What it is for your users an A/B test must show; the gateway can run one.
-- **Load figures** hold for the machine they were measured on, and predict no others.
-- **A request** reads its user's latest 500 events within the retention. An item seen only before those can come back.
+- **Quality** was measured offline: on two Amazon categories, and for `own` on one wholesale shop, whose customers may have bought those items anyway. Only an A/B test shows what it is for your users; the gateway can run one, [of `own` too](docs/RUNNING.md#items-to-buy-again).
+- **Load figures** hold for the machine they were measured on.
+- **An item** that a user had only before their latest 500 events, or before the retention, can come back.
 - **Through Kafka**, a request may miss an event sent just before it.
 - **Valkey** persists with snapshots only. After a crash, replay the missing events from Kafka by [the steps in RUNNING.md](docs/RUNNING.md#replaying-the-histories-after-valkey-loses-writes).
 - **No TLS** anywhere, and no authentication on the admin API or the replicas. Keep those two inside your network, and put a proxy with TLS in front of the gateway.
 - **Kubernetes:** the manifests, for kind, cover the gateways and the replicas only.
 
-[docs/RUNNING.md](docs/RUNNING.md#limits-in-detail) gives every limit in full, with its measurements.
+[docs/RUNNING.md](docs/RUNNING.md#limits-in-detail) gives every limit in full.
 
 ## More
 
 - [docs/RUNNING.md](docs/RUNNING.md): replicas, Kafka and Valkey, swaps, alerts, compose, kind
 - [docs/openapi.yaml](docs/openapi.yaml): the HTTP API
-- [tools/bundle/README.md](tools/bundle/README.md): the bundle tools and the file format
 - [docs/FEATURES.md](docs/FEATURES.md), [docs/SPEC.md](docs/SPEC.md), [docs/DECISIONS.md](docs/DECISIONS.md): the components, the design and its reasons
 - [Releases](https://github.com/sHyanorn/recserve/releases) and [CHANGELOG.md](CHANGELOG.md)
 
-MIT license. Datasets are downloaded by script under their own terms and are not redistributed.
+MIT license. Scripts download the datasets, under their own terms.
