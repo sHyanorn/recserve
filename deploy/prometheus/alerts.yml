@@ -30,7 +30,7 @@ groups:
       # at most 0.22% (docs/BENCHMARKS.md). The 5-minute window lets an outage of a few
       # minutes, as a restart of Valkey or of a replica, stand above 1% for up
       # to 5 minutes after its end, so only one longer than 5 minutes lasts the
-      # 10.
+      # 10; with a wait of 5 minutes one of a single minute would fire.
       - alert: AnswersDegraded
         expr: |
           sum by (reason) (rate(recserve_degraded_total[5m]))
