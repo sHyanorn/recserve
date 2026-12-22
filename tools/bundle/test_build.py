@@ -92,7 +92,7 @@ def test_own_data(tmp_path, capsys):
 
 @pytest.mark.parametrize("customers, skus, msg", [
     (19, 30, "19 test users have train events; the 20 golden cases need as many"),
-    (25, 11, "leaving fewer than the 10 a golden case ranks"),
+    (25, 11, "0 test users leave 10 of the 11 items or more for a golden case to rank; the 20 golden cases need as many, so 12 items or more"),
 ])
 def test_own_data_too_small(tmp_path, customers, skus, msg):
     write_own(tmp_path, customers, skus)
@@ -123,6 +123,35 @@ def test_a_ranker_with_nothing_to_learn(tmp_path):
                                          "with 30 items in the files; it needs items they did not take"):
         build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop")
     assert not (tmp_path / "out").exists()
+
+
+def test_the_held_out_users_teach_nothing(monkeypatch):
+    """The ranker learns from the users not held out: a candidate not taken by one held out does not make two classes."""
+    held = np.random.default_rng(build.SEED).choice(10, size=2, replace=False)
+    x, ids = np.ones((3, 6), dtype=np.float32), np.array([1, 2, 3])
+    queries = {f"u{k}": (x, np.array([True, True, k not in held]), ids, np.zeros(3), {1, 2, 3}) for k in range(10)}
+    monkeypatch.setattr(build, "ranker_queries", lambda *a, **kw: queries)
+    with pytest.raises(SystemExit, match="its users have valid events on all of their candidates"):
+        build.train_ranker(np.zeros((4, 2)), None, None, None, None, None)
+
+
+@pytest.mark.parametrize("off, ok", [(5e-5, True), (2e-4, False)])
+def test_encoder_off_the_fold_in(tmp_path, monkeypatch, off, ok):
+    """The build takes the encoder's vector within 1e-4 of the fold-in's in each place, and no further."""
+    write_own(tmp_path, 25, 30)
+    monkeypatch.setattr(build, "encode", lambda sess, history: build.fold_in(m[0], m[1], history) + np.float32(off))
+    m, matrix = [], build.fold_in_matrix
+
+    def kept(vecs, reg):
+        m[:] = [matrix(vecs, reg), vecs]
+        return m[0]
+
+    monkeypatch.setattr(build, "fold_in_matrix", kept)
+    if ok:
+        build.main(str(tmp_path), str(tmp_path / "out"), "onnx", False, "Shop")
+    else:
+        with pytest.raises(SystemExit, match="user encoder differs from the fold-in by 0.0002"):
+            build.main(str(tmp_path), str(tmp_path / "out"), "onnx", False, "Shop")
 
 
 def test_encoder_parity_is_the_service_s(tmp_path):

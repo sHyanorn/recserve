@@ -78,6 +78,7 @@ POPULAR_DAYS = 30
 POPULAR_TOP = 500
 MAX_SEQ_LEN = 50
 GOLDEN_CASES = 20
+RANKED = 10  # the items a golden case ranks, none of them in its history
 OPSET, IR_VERSION = 17, 8  # IR version 8 is the one that goes with opset 17
 PARITY = 1e-4  # largest accepted difference between the ONNX encoder and the float64 fold-in, as the service takes (SPEC §8)
 # Retrieval as the service runs it (recommend.VectorTop, bundle.CoocSeeds, bundle.PopularTop).
@@ -621,6 +622,13 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     test_users = sorted({u for u, _, _ in test if u in hists})
     if len(test_users) < GOLDEN_CASES:
         sys.exit(f"{len(test_users)} test users have train events{' in the retention' if retention else ''}; the {GOLDEN_CASES} golden cases need as many")
+    # A user who has nearly every item leaves none to rank, and is no golden case.
+    left = {u: len(items) - len(set(hists[u])) for u in test_users}
+    test_users = [u for u in test_users if left[u] >= RANKED]
+    if len(test_users) < GOLDEN_CASES:
+        need = len(items) + RANKED - sorted(left.values(), reverse=True)[GOLDEN_CASES - 1]
+        sys.exit(f"{len(test_users)} test users leave {RANKED} of the {len(items)} items or more for a golden case to rank; "
+                 f"the {GOLDEN_CASES} golden cases need as many, so {need} items or more")
     golden = []
     # Half the cases from users with the longest histories, so the window of the last MAX_SEQ_LEN items is exercised.
     longest = sorted(test_users, key=lambda u: (-len(hists[u]), u))[: GOLDEN_CASES // 2]
@@ -634,9 +642,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             if not np.isfinite(got).all() or not diff <= PARITY:
                 sys.exit(f"user encoder differs from the fold-in by {diff} for user {u}")
             uv = got
-        if len(items) - len(set(hist)) < 10:
-            sys.exit(f"user {u}'s history holds {len(set(hist))} of the {len(items)} items, leaving fewer than the 10 a golden case ranks")
-        case = {"history": hist, "user_emb": uv.tolist(), "top10": top_k(vecs, uv, set(hist), 10)}
+        case = {"history": hist, "user_emb": uv.tolist(), "top10": top_k(vecs, uv, set(hist), RANKED)}
         if rank:
             ids, _, x = ranker_input(vecs, golden_src, hist, uv if np.any(uv) else None)
             case |= {"candidates": ids.tolist(), "features": x.tolist()}

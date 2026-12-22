@@ -318,11 +318,11 @@ def few_items(path, items, bought):
 
 
 def test_refuses_too_few_items(tmp_path, clock):
-    """The build ranks 10 items that a customer does not have, so with the customers who have most of the items it says
-    how many it takes; with that many the build has the 10."""
+    """The build ranks 10 items that a customer does not have, for 20 customers: with fewer who leave 10 it says how
+    many items it takes, and with that many the build has them."""
     few_items(tmp_path / "e.csv", 24, 17)
-    with pytest.raises(SystemExit, match=r"e\.csv: a customer has 17 of the 24 items in the oldest 80%, and the build ranks 10 that "
-                                         r"a customer does not have: it needs 27 items or more$"):
+    with pytest.raises(SystemExit, match=r"e\.csv: 0 of the 25 returning users leave 10 of the 24 items for the build to rank; it needs "
+                                         r"20 of them, so 27 items or more$"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert not (tmp_path / "d").exists()
     few_items(tmp_path / "e27.csv", 27, 17)
@@ -330,23 +330,89 @@ def test_refuses_too_few_items(tmp_path, clock):
     build.main(str(tmp_path / "d"), str(tmp_path / "out"), "onnx", False, "Shop")
 
 
-def test_day_and_month_that_may_be_exchanged(tmp_path, capsys, clock):
+def shop(path, items, all_of_them, others=20, more=()):
+    """An order a day of others customers for one of their 5 items, and of all_of_them more for every item in turn, over
+    240 days; more are rows besides."""
+    rows = [[f"u{u:02d}", f"i{(u + n) % 5:02d}", str(NOW - (240 - n) * 24 * HOUR + u * 60_000)] for n in range(240) for u in range(others)]
+    rows += [[f"all{u}", f"i{n % items:02d}", str(NOW - (240 - n) * 24 * HOUR + (50 + u) * 60_000)] for n in range(240) for u in range(all_of_them)]
+    with open(path, "w", newline="") as f:
+        csv.writer(f).writerows([["user_id", "item_id", "timestamp"]] + list(more) + rows)
+
+
+def test_a_few_customers_with_everything(tmp_path, clock):
+    """Customers who have nearly every item are no golden cases, so a few of them stop neither the split nor the build,
+    as long as 20 others leave 10 items."""
+    shop(tmp_path / "e.csv", 24, 4)
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    build.main(str(tmp_path / "d"), str(tmp_path / "out"), "onnx", False, "Shop")
+    (d,) = (tmp_path / "out").iterdir()
+    verify.main(str(d))
+    cases = [json.loads(line) for line in (d / "golden.jsonl").read_text().splitlines()]
+    assert len(cases) == 20 and all(len(set(c["history"])) == 5 and len(c["top10"]) == 10 for c in cases)
+    # Without the 20th the next customer has 17 items, so 10 more than that are enough, whatever the four have.
+    mid = [["mid", f"i{i:02d}", str(NOW - (200 - i) * 24 * HOUR)] for i in range(17)] + [["mid", "i00", str(NOW - 2 * 24 * HOUR)]]
+    shop(tmp_path / "e19.csv", 24, 4, others=19, more=mid)
+    with pytest.raises(SystemExit, match="19 of the 24 returning users leave 10 of the 24 items for the build to rank; it needs 20 of "
+                                         "them, so 27 items or more"):
+        split.main([str(tmp_path / "e19.csv"), str(tmp_path / "d19")])
+
+
+def test_items_before_the_retention_do_not_count(tmp_path, clock):
+    """What a customer took more than the retention ago is in no history the build ranks for: every customer here took
+    each of the 24 items then and 5 since, and one other in the middle file, from which the ranker learns."""
+    old = [[f"u{u:02d}", f"i{i:02d}", str(NOW - 700 * 24 * HOUR + (u * 24 + i) * 60_000)] for u in range(20) for i in range(24)]
+    new = [[f"u{u:02d}", f"i{5 + u % 8:02d}", str(NOW - 36 * 24 * HOUR + u)] for u in range(20)]
+    shop(tmp_path / "e.csv", 24, 0, more=old + new)
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    build.main(str(tmp_path / "d"), str(tmp_path / "out"), "onnx", True, "Shop", stream_days=14, recency=True, retention_days=365)
+
+
+@pytest.mark.parametrize("ident", ["5.90123E+12", "5,90123E+12", "6E+12", "5.90123412e+12"])
+def test_refuses_an_id_a_spreadsheet_rounded(tmp_path, clock, ident):
+    """Excel shows a long number as 5.90123E+12 and saves that, so different barcodes become one item."""
+    for extra, what in (((" " + ident, "i1", T), "user"), (("u1", ident, T), "item")):
+        export(tmp_path / "e.csv", extra=[extra])
+        with pytest.raises(SystemExit) as e:
+            split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+        assert str(e.value).endswith(f"line 302: the {what}, '{what}_id', is {ident!r}, a number that a spreadsheet has rounded, so that "
+                                     "different IDs become one; format the column as text and export again")
+    export(tmp_path / "e.csv")
+    (tmp_path / "s.csv").write_text(f'sku\ni1\n"{ident}"\n')
+    with pytest.raises(SystemExit, match=r"s\.csv line 3: the item, 'sku', is .* spreadsheet has rounded"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
+    export(tmp_path / "sku.csv", extra=[("u1", "12E10", T), ("1E5", "E+12", T)])  # IDs of a shop's own
+    split.main([str(tmp_path / "sku.csv"), str(tmp_path / "d")])
+
+
+@pytest.mark.parametrize("guests, share", [(15, None), (16, "16 of the 316 rows kept, 5.1%"), (100, "100 of the 400 rows kept, 25.0%")])
+def test_guests_under_one_id(tmp_path, capsys, clock, guests, share):
+    """A shop system may write one customer, as 0, for every guest: a customer with more than 5% of the rows is named."""
+    export(tmp_path / "e.csv", extra=[("0", f"i{k % 30}", str(NOW - (300 - k) * HOUR + 1)) for k in range(guests)])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    out = capsys.readouterr().out
+    assert ("note: customer" in out) == (share is not None)
+    if share:
+        assert (f"note: customer '0' has {share}; if that is what your shop writes for guests, take those rows out first, since guests "
+                "under one ID count as one customer\n") in out
+
+
+@pytest.mark.parametrize("first, zone, noted", [
+    (1, "UTC", True),  # the 1st to the 12th
+    (2, "UTC", False),  # to the 13th
+    (1, "America/New_York", True),  # to the 12th as written, the 13th in UTC
+    (2, "Asia/Shanghai", False),  # to the 13th as written
+])
+def test_day_and_month_that_may_be_exchanged(tmp_path, capsys, clock, first, zone, noted):
     """No day above 12 in the whole file means the format may have the two the wrong way round: one line says so with
-    the dates as read. A day above 12, and ISO 8601, which has one order, leave it out."""
-    note = "note: no day is above 12, so --time-format may have day and month exchanged: read as "
-    month = 30 * 24 * HOUR
-    for name, when, args, want in (
-        ("a", lambda ts: f"{(ts // month) % 12 + 1}/{(ts // HOUR) % 12 + 1}/2025 {(ts // 60_000) % 24}:{(ts // HOUR) % 60:02}", ["--time-format", "%d/%m/%Y %H:%M"], True),
-        ("b", dated("{d}/{m}/{y} {H}:{M:02}"), ["--time-format", "%d/%m/%Y %H:%M"], False),
-        ("c", lambda ts: iso(ts - 12 * 24 * HOUR + (NOW - ts) * 23 // 24), [], False),
-    ):
-        export(tmp_path / f"{name}.csv", when=when)
-        split.main([str(tmp_path / f"{name}.csv"), str(tmp_path / name), *args])
+    the dates as read. A day above 12 leaves it out, and so does ISO 8601, which has one order."""
+    start = datetime.datetime(2025, 12, first)
+    at = [start + datetime.timedelta(minutes=57 * k) for k in range(300)]  # 11 days and 21 hours
+    for name, write, args, want in (("a", "%d/%m/%Y %H:%M", ["--time-format", "%d/%m/%Y %H:%M"], noted), ("b", "%Y-%m-%d %H:%M", [], False)):
+        with open(tmp_path / f"{name}.csv", "w", newline="") as f:
+            csv.writer(f).writerows([["user_id", "item_id", "timestamp"]] + [[f"u{k % 25}", f"i{k % 30}", t.strftime(write)] for k, t in enumerate(at)])
+        split.main([str(tmp_path / f"{name}.csv"), str(tmp_path / name), "--timezone", zone, *args])
         out = capsys.readouterr().out
-        assert (note in out) == want, out
-        if want:
-            rows = [r[2] for part in splits(tmp_path / name) for r in part]
-            assert f"{note}{iso(rows[0])[:10]} to {iso(rows[-1])[:10]}\n" in out
+        assert ("note: no day is above 12, so --time-format may have day and month exchanged: read as 2025-12-01 to 2025-12-1" in out) == want, out
 
 
 def test_refuses_too_few_returning_customers(tmp_path, clock):
@@ -468,7 +534,8 @@ def test_an_old_export_is_named(tmp_path, capsys, clock):
     split.main([str(tmp_path / "old.csv"), str(tmp_path / "old")])
     out = capsys.readouterr().out
     # The request printed is at the export's time, where the events are read.
-    assert "an event at today's time deletes its user's events from more than 365 days before it, here all of them" in out
+    assert ("an event at today's time deletes the events from more than 365 days before it, here all of them: every user's with the "
+            "gateway alone, that event's user's with Valkey\n") in out
     assert "the newest event is 400 days old" in out and f'"ts":{NOW - 400 * 24 * HOUR - HOUR + 1}}}' in out
 
 

@@ -30,11 +30,12 @@ import re
 import shlex
 import sys
 import time
+from collections import Counter
 from zoneinfo import ZoneInfo
 
 COLUMNS = ["user_id", "parent_asin", "rating", "timestamp"]  # build.py's
-GOLDEN_CASES = 20  # build.py's: the users of the newest file it needs in the oldest too,
-RANKED = 10  # and the items it ranks for each, none of which the user has
+GOLDEN_CASES, RANKED = 20, 10  # build.py's: the users it ranks items for, and the items for each
+GUESTS = 0.05  # the share of the rows above which one user may stand for every guest; UCI Online Retail's largest has 2%
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
 DAY = 86_400_000
 
@@ -48,6 +49,8 @@ NAMES = {
 }
 # What databases and data frames write for a missing value: no user, and no item.
 NO_ID = {"", "null", "nan", "none", "na", r"\n"}
+# A long number as a spreadsheet shows it, and saves it, in a column that is no text.
+ROUNDED = re.compile(r"[0-9]([.,][0-9]+)?E\+[0-9]{2,}", re.IGNORECASE)
 # The earliest time taken, 1990-01-01 in ms. Up to a day from now, no number is a time both in seconds and in
 # milliseconds, and a date written as digits, as 20251231 or 202512312359, is neither.
 FIRST = 631_152_000_000
@@ -98,6 +101,13 @@ def rows_of(path):
                         sys.exit(f"{path} line {n}: byte {line[e.start]:#04x} is not UTF-8; want a file in UTF-8, "
                                  "as iconv -f cp1252 -t utf-8 makes from a spreadsheet's CSV")
             raise
+
+
+def rounded(what, column, value):
+    """What is wrong with the ID value of a user or an item, if a spreadsheet has rounded it, or None."""
+    if ROUNDED.fullmatch(value.strip()):
+        return (f"the {what}, {column!r}, is {value.strip()!r}, a number that a spreadsheet has rounded, so that different IDs become "
+                "one; format the column as text and export again")
 
 
 def find_columns(path, head, named):
@@ -256,6 +266,8 @@ def main(argv):
         for n, row in rows:
             if len(row) != len(head):
                 sys.exit(f"{a.for_sale} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
+            if wrong := rounded("item", head[at], row[at]):
+                sys.exit(f"{a.for_sale} line {n}: {wrong}")
             for_sale.add(row[at].strip())
             for_sale_blanks += row[at] != row[at].strip()
 
@@ -278,6 +290,8 @@ def main(argv):
             continue
         if item.strip().lower() in NO_ID:
             refuse(f"the item, {head[col['item']]!r}, is {item!r}; want an item ID, under another name if this is one")
+        if wrong := rounded("user", head[col["user"]], user) or rounded("item", head[col["item"]], item):
+            refuse(wrong)
         blanks += (user, item) != (user.strip(), item.strip())
         user, item = user.strip(), item.strip()
         if for_sale is not None and item not in for_sale:
@@ -322,17 +336,17 @@ def main(argv):
                  f"up to {iso(last)}; the build needs {GOLDEN_CASES}"
                  + (f". The rows between them span {between} days: export fewer years" if between > RETENTION_DAYS // 2 else ""))
 
-    # The build ranks for the users with the longest histories, among others (golden cases).
-    history = {}
+    # The build ranks items for GOLDEN_CASES of them, each with RANKED items or more that the user does not have.
+    has = {}
     for ts, user, item in files[0]:
         if ts > last - RETENTION_DAYS * DAY and user in known:
-            history.setdefault(user, []).append(item)
-    longest = sorted(history, key=lambda u: (-len(history[u]), u))[: GOLDEN_CASES // 2]
-    most = max(len(set(history[u])) for u in longest)
+            has.setdefault(user, set()).add(item)
     items = len({item for _, _, item in rows})
-    if items < most + RANKED:
-        sys.exit(f"{a.csv}: a customer has {most} of the {items} items in the oldest 80%, and the build ranks {RANKED} that a customer "
-                 f"does not have: it needs {most + RANKED} items or more")
+    leave = sum(items - len(h) >= RANKED for h in has.values())
+    if leave < GOLDEN_CASES:
+        need = sorted(map(len, has.values()))[GOLDEN_CASES - 1] + RANKED
+        sys.exit(f"{a.csv}: {leave} of the {len(has)} returning users leave {RANKED} of the {items} items for the build to rank; "
+                 f"it needs {GOLDEN_CASES} of them, so {need} items or more")
 
     print(f"{a.csv}: {total} rows; " + ", ".join(f"{what} in {head[col[what]]!r}" for what in NAMES))
     print(f"times read as {form}")
@@ -348,6 +362,10 @@ def main(argv):
     print(f"left out: {repeats} rows that repeat another row's user, item and time")
     print(f"kept: {len(rows)} rows of {len({u for _, u, _ in rows})} users and {items} items, "
           f"{iso(times[0])} to {iso(times[-1])} UTC")
+    most, count = Counter(user for _, user, _ in rows).most_common(1)[0]
+    if count > GUESTS * len(rows):
+        print(f"note: customer {most!r} has {count} of the {len(rows)} rows kept, {count / len(rows):.1%}; if that is what your shop writes "
+              "for guests, take those rows out first, since guests under one ID count as one customer")
     if a.time_format is not None and {"%d", "%m"} <= set(re.findall("%.", a.time_format)) and last_day <= 12:
         print("note: no day is above 12, so --time-format may have day and month exchanged: read as "
               f"{iso(times[0])[:10]} to {iso(times[-1])[:10]}")
@@ -356,7 +374,8 @@ def main(argv):
         request["ts"] = times[-1] + 1
         print(f"note: the newest event is {age} days old, and a request at today's time reads what sold in the last {STREAM_DAYS} "
               f"days and its user's last {RETENTION_DAYS}; export again, or give each request a \"ts\" just after that event, as below; an event at today's "
-              f"time deletes its user's events from more than {RETENTION_DAYS} days before it" + (", here all of them" if age >= RETENTION_DAYS else ""))
+              f"time deletes the events from more than {RETENTION_DAYS} days before it{', here all of them' if age >= RETENTION_DAYS else ''}: "
+              "every user's with the gateway alone, that event's user's with Valkey")
 
     os.makedirs(a.data, exist_ok=True)
     write(paths, files)
