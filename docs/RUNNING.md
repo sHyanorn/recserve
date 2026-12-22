@@ -77,7 +77,7 @@ bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \
   -experiment own-v1 -arms control=ranker:50:0,treatment=ranker:50 -exposure-log
 ```
 
-A page that sends no `own` gets the same answers in both arms. The exposure log gives as `own` how many of `items`, from the first, are own items. `recserve_own_places_total`, by `result`, counts the places the answers were asked for and that the arm allows: `filled`, or `unfilled` for want of own items (D092). Send `own` only once every gateway runs a version that has it: an older one answers 400.
+A page that sends no `own` gets the same answers in both arms. The exposure log gives as `own` how many of `items`, from the first, are own items. `recserve_own_places_total`, by `result`, counts the places the answers were asked for and that the arm allows: `filled`, or `unfilled` for want of own items (D092).
 
 ## Items out of stock
 
