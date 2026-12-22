@@ -67,6 +67,25 @@ func flightRun(t *testing.T, n int, broken, cancelLeader bool) (resps []Response
 	return resps, errs, int(computations.Load()), leader
 }
 
+// Requests that share one computation each read their own history, and each
+// response gives its counts, the leader's and the others' (D090).
+func TestFlightCountsEachHistory(t *testing.T) {
+	const n = 8
+	resps, errs, computed, _ := flightRun(t, n, false, false)
+	if computed != 1 {
+		t.Fatalf("%d requests computed the response %d times", n, computed)
+	}
+	for i, resp := range resps {
+		if errs[i] != nil {
+			t.Fatal(errs[i])
+		}
+		if resp.HistoryItems == 0 || resp.HistoryUnknown == 0 || resp.HistoryUnknown >= resp.HistoryItems ||
+			resp.HistoryItems != resps[0].HistoryItems || resp.HistoryUnknown != resps[0].HistoryUnknown {
+			t.Errorf("request %d counts %d history items, %d unknown; request 0 %d and %d", i, resp.HistoryItems, resp.HistoryUnknown, resps[0].HistoryItems, resps[0].HistoryUnknown)
+		}
+	}
+}
+
 // checkProperty11 returns an error unless n concurrent identical requests
 // that miss the cache compute the response once and all get it.
 func checkProperty11(t *testing.T, broken bool) error {
