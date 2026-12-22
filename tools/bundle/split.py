@@ -2,11 +2,12 @@
 
 usage: split.py CSV DATA [--category C] [--for-sale FILE]
                 [--user-column NAME] [--item-column NAME] [--time-column NAME]
+                [--time-format FORMAT] [--timezone ZONE]
 
 CSV has a header and a row per event with a user, an item and a time, in any
 columns: the usual names (NAMES) are found, others are named. Times are ISO
-8601, with a zone or without one, then taken as UTC, or epoch seconds or
-milliseconds, all rows in one form. Left out, and counted, are rows without a
+8601, epoch seconds or milliseconds, or in the FORMAT given, as strptime reads
+it, all rows in one form; one without a zone is taken in ZONE, UTC by default. Left out, and counted, are rows without a
 user, rows of items that FILE, a CSV with the item column, does not list, and
 rows that repeat another's user, item and time. The others go, by time, the
 oldest 80% to DATA/C.train.csv.gz, the next 10% to C.valid.csv.gz and the
@@ -28,6 +29,7 @@ import re
 import shlex
 import sys
 import time
+from zoneinfo import ZoneInfo
 
 COLUMNS = ["user_id", "parent_asin", "rating", "timestamp"]  # build.py's
 GOLDEN_CASES = 20  # build.py's: the users of the newest file it needs in the oldest too
@@ -49,7 +51,7 @@ NO_USER = {"", "null", "nan", "none", r"\n"}
 FIRST = 631_152_000_000
 EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
 SECONDS, MILLISECONDS = "epoch seconds", "epoch milliseconds"
-ZONE, NO_ZONE = "ISO 8601 with a zone", "ISO 8601 without a zone, taken as UTC"
+TAKEN = ", taken as "  # ends the form of times without a zone, before the zone they are taken in
 
 
 def now_ms():
@@ -81,7 +83,8 @@ def rows_of(path):
                     try:
                         line.decode("utf-8")
                     except UnicodeDecodeError as e:
-                        sys.exit(f"{path} line {n}: byte {line[e.start]:#04x} is not UTF-8; want a file in UTF-8")
+                        sys.exit(f"{path} line {n}: byte {line[e.start]:#04x} is not UTF-8; want a file in UTF-8, "
+                                 "as iconv -f cp1252 -t utf-8 makes from a spreadsheet's CSV")
             raise
 
 
@@ -111,22 +114,48 @@ def find_columns(path, head, named):
     return found
 
 
-def read_time(text, last):
-    """The time text gives in ms and the form it is in, or None if it is in none or not between FIRST and last."""
+def read_time(text, last, fmt=None, zone=datetime.UTC):
+    """The time text gives in ms and the form it is in, or None if it cannot be read or is not between FIRST and last:
+    a time in the strptime format fmt if one is given, else an epoch time or ISO 8601. A time without a zone is taken
+    in zone, and its form says so."""
     text = text.strip()
-    if re.fullmatch("[0-9]+", text):
+    if fmt is None and re.fullmatch("[0-9]+", text):
         for form, unit in ((SECONDS, 1000), (MILLISECONDS, 1)):
             if FIRST <= int(text) * unit <= last:
                 return int(text) * unit, form
         return None
     try:
-        t = datetime.datetime.fromisoformat(re.sub(" UTC$", "+00:00", text))
-        form = ZONE if t.tzinfo else NO_ZONE
-        ts = (t if t.tzinfo else t.replace(tzinfo=datetime.UTC)) - EPOCH
+        if fmt is None:
+            t = datetime.datetime.fromisoformat(re.sub(" UTC$", "+00:00", text))
+            form = "ISO 8601 with a zone" if t.tzinfo else "ISO 8601 without a zone"
+        else:
+            t, form = datetime.datetime.strptime(text, fmt), repr(fmt)
+        if t.tzinfo is None:
+            t, form = t.replace(tzinfo=zone), f"{form}{TAKEN}{zone}"
+        ts = (t - EPOCH) // datetime.timedelta(milliseconds=1)
     except (ValueError, OverflowError):
         return None
-    ts //= datetime.timedelta(milliseconds=1)
     return (ts, form) if FIRST <= ts <= last else None
+
+
+def readings(text):
+    """What a date such as 12/1/2010 8:26 can mean, each with the format to name for it, or None for another text: day
+    and month come in either order, and a file does not say in which."""
+    text = text.strip()
+    m = re.fullmatch(r"\d{1,2}([/.-])\d{1,2}\1(\d{4}|\d\d)(\s+\d{1,2}:\d\d(:\d\d)?((\s?)[AaPp][Mm])?)?", text)
+    if not m:
+        return None
+    sep, year, clock, seconds, half, space = m.groups()
+    rest = f"{sep}%{'Y' if len(year) == 4 else 'y'}"
+    if clock:
+        rest += f" %{'I' if half else 'H'}:%M" + (":%S" if seconds else "") + (space + "%p" if half else "")
+    out = []
+    for order, fmt in (("month first", f"%m{sep}%d{rest}"), ("day first", f"%d{sep}%m{rest}")):
+        try:
+            out.append(f"{order}, {datetime.datetime.strptime(text, fmt)}, with {fmt!r}")
+        except ValueError:
+            pass
+    return ", or ".join(out) or None
 
 
 def cuts(times):
@@ -176,7 +205,22 @@ def main(argv):
     p.add_argument("--for-sale", metavar="FILE", help="a CSV with the item column: rows of items it does not list are left out")
     for what in NAMES:
         p.add_argument(f"--{what}-column", metavar="NAME", help=f"the column of the {what}, if it has none of the usual names")
+    p.add_argument("--time-format", metavar="FORMAT", help="the times' format as strptime reads it, such as '%%m/%%d/%%Y %%H:%%M'")
+    p.add_argument("--timezone", metavar="ZONE", help="the zone of times without one, such as Europe/London; UTC by default")
     a = p.parse_args(argv)
+
+    if a.time_format is not None:
+        try:
+            datetime.datetime.strptime("", a.time_format)
+        except ValueError as e:
+            if "does not match format" not in str(e):  # which an empty time never does
+                sys.exit(f"--time-format {a.time_format!r}: {e}")
+    zone = datetime.UTC
+    if a.timezone is not None:
+        try:
+            zone = ZoneInfo(a.timezone)
+        except (KeyError, ValueError, OSError):  # ZoneInfoNotFoundError is a KeyError
+            sys.exit(f"--timezone {a.timezone!r}: want a name of the IANA time zone database, as Europe/London")
 
     names = ["train", "valid", "test"]
     paths = [f"{a.data}/{a.category}.{name}.csv.gz" for name in names]
@@ -217,11 +261,18 @@ def main(argv):
         if for_sale is not None and item not in for_sale:
             gone.append(item)
             continue
-        got = read_time(when, now + DAY)
+        got = read_time(when, now + DAY, a.time_format, zone)
         if got is None:
-            refuse(f"the time, {head[col['time']]!r}, is {when!r}; want ISO 8601, as 2025-03-02T08:26:00Z, or epoch seconds or "
-                   "milliseconds, between 1990 and a day from now")
+            found = f"the time, {head[col['time']]!r}, is {when!r}"
+            if a.time_format is not None:
+                refuse(f"{found}; want {a.time_format!r}, as --time-format names, between 1990 and a day from now")
+            if either := readings(when):
+                refuse(f"{found}: {either}; name the format with --time-format, TIME_FORMAT of make split")
+            refuse(f"{found}; want ISO 8601, as 2025-03-02T08:26:00Z, epoch seconds or milliseconds, or a format named with "
+                   "--time-format, TIME_FORMAT of make split, between 1990 and a day from now")
         ts, this = got
+        if a.timezone is not None and TAKEN not in this:
+            refuse(f"the time {when!r} is {this}, which gives its own zone; leave out --timezone")
         if form not in (None, this):
             refuse(f"the time {when!r} is {this}, and the rows before it have {form}; want one form in the file")
         form = this
@@ -249,6 +300,8 @@ def main(argv):
 
     print(f"{a.csv}: {total} rows; " + ", ".join(f"{what} in {head[col[what]]!r}" for what in NAMES))
     print(f"times read as {form}")
+    if TAKEN in form and a.timezone is None:
+        print("note: --timezone, TIMEZONE of make split, names the shop's zone if it is another")
     print(f"left out: {no_user} rows without a user")
     if for_sale is None:
         print("left out: no rows by item: without --for-sale, FOR_SALE of make split, every item in the file can be recommended")
@@ -257,9 +310,11 @@ def main(argv):
     print(f"left out: {repeats} rows that repeat another row's user, item and time")
     print(f"kept: {len(rows)} rows of {len({u for _, u, _ in rows})} users and {len({i for _, _, i in rows})} items, "
           f"{iso(times[0])} to {iso(times[-1])} UTC")
+    request = {"user_id": known[-1], "k": 10}
     if (age := (now - times[-1]) // DAY) >= STREAM_DAYS:
+        request["ts"] = times[-1] + 1
         print(f"note: the newest event is {age} days old, and a request at today's time reads what sold in the last {STREAM_DAYS} "
-              f"days and its user's last {RETENTION_DAYS}; export again, or give each request a \"ts\" just after that event")
+              f"days and its user's last {RETENTION_DAYS}; export again, or give each request a \"ts\" just after that event, as below")
 
     os.makedirs(a.data, exist_ok=True)
     write(paths, files)
@@ -268,7 +323,7 @@ def main(argv):
         print(f"{path}: {len(part)} rows, the {which} {len(part) / len(rows):.1%}, to {iso(part[-1][0])}")
     print("\nBuild the bundle, serve it with <version>, the last line that make bundle prints, and ask for a returning customer:\n")
     print(commands(a.data, a.category), end="")
-    print("curl -s localhost:8080/v1/recommend -d " + shlex.quote(json.dumps({"user_id": known[-1], "k": 10}, separators=(",", ":"))))
+    print("curl -s localhost:8080/v1/recommend -d " + shlex.quote(json.dumps(request, separators=(",", ":"))))
 
 
 if __name__ == "__main__":

@@ -58,7 +58,7 @@ curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku-12","sku-31"]}'    # without two items out of stock
 ```
 
-**The split.** `make split` finds the usual column names, or takes `USER_COLUMN`, `ITEM_COLUMN` and `TIME_COLUMN`. Times are ISO 8601, taken as UTC without a zone, or epoch seconds or milliseconds. It leaves out rows without a customer, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. The [bundle tools' README](tools/bundle/README.md#your-own-data) gives its rules, and the files' format if you write them yourself.
+**The split.** `make split` finds the usual column names, or takes `USER_COLUMN`, `ITEM_COLUMN` and `TIME_COLUMN`. Times are ISO 8601, or epoch seconds or milliseconds. For times as 12/1/2010 8:26, name their format, as `TIME_FORMAT='%m/%d/%Y %H:%M'`. `TIMEZONE=Europe/London` names your zone, which is UTC otherwise. It leaves out rows without a customer, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. The [bundle tools' README](tools/bundle/README.md#your-own-data) gives its rules, and the files' format if you write them yourself.
 
 **The bundle** has a ranker, trained on the middle file, and follows what sold in the last 14 days, also from the events that arrive while it serves. That costs speed (row 2 of [Results](#results)).
 

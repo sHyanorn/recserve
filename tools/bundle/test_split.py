@@ -77,6 +77,7 @@ def test_an_export(tmp_path, capsys, clock, monkeypatch):
     assert out == f"""\
 orders.csv: 628 rows; user in 'Customer ID', item in 'StockCode', time in 'InvoiceDate'
 times read as ISO 8601 without a zone, taken as UTC
+note: --timezone, TIMEZONE of make split, names the shop's zone if it is another
 left out: 12 rows without a user
 left out: 9 rows of 3 items that for-sale.csv does not list
 left out: 5 rows that repeat another row's user, item and time
@@ -165,12 +166,85 @@ def test_times(tmp_path, capsys, clock, when, form):
     assert f"times read as {form}\n" in capsys.readouterr().out
 
 
+def dated(fmt, shift=0):
+    """when for export: the moment less shift hours in UTC as fmt writes it, hours and days without a leading zero."""
+    def when(ts):
+        t = datetime.datetime.fromtimestamp(ts / 1000 - shift * 3600, datetime.UTC)
+        return fmt.format(d=t.day, m=t.month, y=t.year, H=t.hour, M=t.minute, h=(t.hour + 11) % 12 + 1, p="AM" if t.hour < 12 else "PM")
+    return when
+
+
+@pytest.mark.parametrize("when, args, form", [
+    (dated("{m}/{d}/{y} {H}:{M:02}"), ["--time-format", "%m/%d/%Y %H:%M"], "'%m/%d/%Y %H:%M', taken as UTC"),  # UCI Online Retail
+    (dated("{d:02}.{m:02}.{y} {H:02}:{M:02}"), ["--time-format", "%d.%m.%Y %H:%M"], "'%d.%m.%Y %H:%M', taken as UTC"),
+    (dated("{m}/{d}/{y} {h}:{M:02} {p}"), ["--time-format", "%m/%d/%Y %I:%M %p"], "'%m/%d/%Y %I:%M %p', taken as UTC"),
+    (dated("{d}/{m}/{y} {H}:{M:02} +0000"), ["--time-format", "%d/%m/%Y %H:%M %z"], "'%d/%m/%Y %H:%M %z'"),
+    (dated("{m}/{d}/{y} {H}:{M:02}", shift=5), ["--time-format", "%m/%d/%Y %H:%M", "--timezone", "America/New_York"],
+     "'%m/%d/%Y %H:%M', taken as America/New_York"),
+    (dated("{y}-{m:02}-{d:02} {H:02}:{M:02}", shift=-8), ["--timezone", "Asia/Shanghai"], "ISO 8601 without a zone, taken as Asia/Shanghai"),
+])
+def test_named_formats_and_the_shop_s_zone(tmp_path, capsys, clock, when, args, form):
+    export(tmp_path / "e.csv", when=when)
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), *args])
+    train, valid, test = splits(tmp_path / "d")
+    assert [r[2] for r in train + valid + test] == [NOW - (300 - k) * HOUR for k in range(300)]
+    assert f"times read as {form}\n" in capsys.readouterr().out
+
+
+def test_a_zone_s_summer_time():
+    """A shop's clock is an hour ahead in summer, so one zone gives two offsets."""
+    london = split.ZoneInfo("Europe/London")
+    last = NOW + split.DAY
+    assert [split.read_time(t, last, None, london)[0] for t in ("2025-01-15 12:00", "2025-07-15 12:00")] == \
+        [split.read_time(t, last)[0] for t in ("2025-01-15T12:00Z", "2025-07-15T11:00Z")]
+
+
+@pytest.mark.parametrize("text, readings", [
+    ("12/1/2010 8:26", r"month first, 2010-12-01 08:26:00, with '%m/%d/%Y %H:%M', or day first, 2010-01-12 08:26:00, with '%d/%m/%Y %H:%M'"),
+    ("1.12.2010 08:26:05", r"month first, 2010-01-12 08:26:05, with '%m.%d.%Y %H:%M:%S', or day first, 2010-12-01 08:26:05, with '%d.%m.%Y %H:%M:%S'"),
+    ("12/1/10 8:26 PM", r"month first, 2010-12-01 20:26:00, with '%m/%d/%y %I:%M %p', or day first, 2010-01-12 20:26:00, with '%d/%m/%y %I:%M %p'"),
+    ("12-01-2010", r"month first, 2010-12-01 00:00:00, with '%m-%d-%Y', or day first, 2010-01-12 00:00:00, with '%d-%m-%Y'"),
+    ("13/12/2010 8:26", r"day first, 2010-12-13 08:26:00, with '%d/%m/%Y %H:%M'"),  # there is no month 13
+])
+def test_a_day_and_month_in_either_order_are_not_guessed(tmp_path, clock, text, readings):
+    """The refusal shows each date the row could be, with the format to name for it."""
+    export(tmp_path / "e.csv", extra=[("u1", "i1", text)])
+    with pytest.raises(SystemExit) as e:
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert str(e.value).endswith(f"line 302: the time, 'timestamp', is {text!r}: {readings}; name the format with --time-format, "
+                                 "TIME_FORMAT of make split")
+    assert not (tmp_path / "d").exists()
+
+
+@pytest.mark.parametrize("args, extra, msg", [
+    (["--time-format", "%m/%d/%Y"], [("u1", "i1", "13/12/2025")], r"line 302: .* is '13/12/2025'; want '%m/%d/%Y', as --time-format names, between"),
+    (["--time-format", "%m/%d/%Y"], [("u1", "i1", "12/13/2025 8:26")], r"line 302: .* want '%m/%d/%Y'"),
+    (["--time-format", "%m/%d/%Y"], [("u1", "i1", "2025-12-13")], r"line 302: .* want '%m/%d/%Y'"),
+    (["--time-format", "%m/%d/%Y"], [("u1", "i1", "12/13/1910")], r"line 302: .* between 1990 and a day from now"),
+    (["--time-format", "%m/%d/%Q"], [], r"^--time-format '%m/%d/%Q': 'Q' is a bad directive"),
+    (["--timezone", "Londn"], [], r"^--timezone 'Londn': want a name of the IANA time zone database, as Europe/London"),
+])
+def test_refuses_against_the_format_named(tmp_path, clock, args, extra, msg):
+    export(tmp_path / "e.csv", when=dated("{m}/{d}/{y}"), extra=extra)
+    with pytest.raises(SystemExit, match=msg):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), *args])
+    assert not (tmp_path / "d").exists()
+
+
+@pytest.mark.parametrize("when", [str, lambda ts: iso(ts, "Z")])
+def test_refuses_a_zone_the_times_do_not_need(tmp_path, clock, when):
+    export(tmp_path / "e.csv", when=when)
+    with pytest.raises(SystemExit, match=r"line 2: .* which gives its own zone; leave out --timezone"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--timezone", "Europe/London"])
+
+
 T = str(NOW - HOUR)
 
 
 @pytest.mark.parametrize("extra, msg", [
     ([("u1", "", T)], r"line 302: the item, 'item_id', is ''; want an item ID"),
-    ([("u1", "i1", "3/2/2025 8:26")], r"line 302: the time, 'timestamp', is '3/2/2025 8:26'; want ISO 8601, as 2025-03-02T08:26:00Z, or epoch"),
+    ([("u1", "i1", "2 March 2025")], r"line 302: the time, 'timestamp', is '2 March 2025'; want ISO 8601, as 2025-03-02T08:26:00Z, epoch .* "
+                                     r"or a format named with --time-format, TIME_FORMAT of make split"),
     ([("u1", "i1", "")], r"line 302: the time, 'timestamp', is ''; want ISO 8601"),
     ([("u1", "i1", "20251231")], r"line 302: .* is '20251231'; want ISO 8601"),  # a date, which is no epoch time of a shop
     ([("u1", "i1", "202512312359")], r"line 302: .* is '202512312359'; want ISO 8601"),
@@ -196,7 +270,7 @@ def test_refuses_a_row(tmp_path, clock, extra, msg):
     (b"user_id,name,timestamp\n", [], r"line 1: no column for the item in 'user_id,name,timestamp'; want one such as .*sku.*, or name it with --item-column"),
     (b"user_id,sku,product_id,timestamp\n", [], r"line 1: 'sku' and 'product_id' could both be the item; name one with --item-column"),
     (b"user_id,item_id,timestamp\n", ["--user-column", "buyer"], r"line 1: no column 'buyer' in 'user_id,item_id,timestamp'"),
-    (b"user_id,item_id,timestamp\nu\xe9,i,1767000000\n", [], r"line 2: byte 0xe9 is not UTF-8; want a file in UTF-8"),
+    (b"user_id,item_id,timestamp\nu\xe9,i,1767000000\n", [], r"line 2: byte 0xe9 is not UTF-8; want a file in UTF-8, as iconv -f cp1252 -t utf-8 makes"),
     (b'user_id,item_id,timestamp\nu,"i,1767000000\n', [], r"line 2: .*; want CSV"),
     (b"user_id,item_id,timestamp\n,i,1767000000\n", [], r"no row is left"),
     (b"user_id,item_id,timestamp\nu,i,1767000000\nu,j,1767000000\nv,i,1767000060\n", [], r"the rows left have 2 different times; want 3 or more"),
@@ -289,7 +363,9 @@ def test_an_old_export_is_named(tmp_path, capsys, clock):
     assert "days old" not in capsys.readouterr().out
     export(tmp_path / "old.csv", when=lambda ts: str(ts - 400 * 24 * HOUR))
     split.main([str(tmp_path / "old.csv"), str(tmp_path / "old")])
-    assert "the newest event is 400 days old" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    # The request printed is at the export's time, where the events are read.
+    assert "the newest event is 400 days old" in out and f'"ts":{NOW - 400 * 24 * HOUR - HOUR + 1}}}' in out
 
 
 def test_cut_by_time(tmp_path, clock):
