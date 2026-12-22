@@ -1,6 +1,7 @@
 // Package recommend runs the request path: history lookup, retrieval from
 // several sources in parallel, scoring, ranking with the bundle's ranker,
-// and re-ranking with the seen-item filter, deduplication and MMR.
+// and re-ranking with the seen-item filter, deduplication and MMR, and puts
+// the user's own items first when the request asks for them.
 package recommend
 
 import (
@@ -109,8 +110,11 @@ const (
 
 // Request is one recommendation request.
 type Request struct {
-	User    string
-	K       int
+	User string
+	K    int
+	// Own is how many of the K places go to items of the user's own history,
+	// 0 to K (D092).
+	Own     int
 	TS      int64    // only events strictly before TS are used
 	Exclude []string // raw item IDs never to return
 	// Recent is the client's list of the user's latest items, oldest
@@ -128,15 +132,19 @@ const (
 
 // Item is one recommended item.
 type Item struct {
-	ID    string  `json:"id"`
+	ID string `json:"id"`
+	// Score is what ordered the item among those with the same Own: the
+	// ranker's or the retrieval score, or the item's events in the history.
 	Score float64 `json:"score"`
+	// Own is true for an item of the user's history (Request.Own).
+	Own bool `json:"own,omitempty"`
 }
 
 // Response is the result of a request.
 type Response struct {
 	Items []Item `json:"items"`
 	Arm   string `json:"arm"`
-	// Ranking says what ordered the items: RankedByRanker, or
+	// Ranking says what ordered the items not Own: RankedByRanker, or
 	// RankedByRetrieval when the arm does not rank, the bundle has no
 	// ranker, or the ranker timed out or failed.
 	Ranking      string    `json:"ranking"`
@@ -354,6 +362,9 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (out Response, er
 	if req.K <= 0 || req.K > MaxK {
 		return Response{}, fmt.Errorf("k must be in 1..%d", MaxK)
 	}
+	if req.Own < 0 || req.Own > req.K {
+		return Response{}, fmt.Errorf("own must be in 0..k, %d", req.K)
+	}
 	if len(req.Recent) > MaxRecent {
 		return Response{}, fmt.Errorf("recent holds more than %d items", MaxRecent)
 	}
@@ -474,13 +485,14 @@ func (p *Pipeline) once(ctx context.Context, key cache.Key, compute func() (Resp
 func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, d *degradation) (Response, error) {
 	b := p.Bundle
 	seen := make(map[int32]bool, len(hist)+len(req.Exclude))
-	for _, id := range hist {
-		seen[id] = true
-	}
 	for _, raw := range req.Exclude {
 		if id, ok := b.Lookup(raw); ok {
 			seen[id] = true
 		}
+	}
+	own := ownItems(hist, seen, req.Own)
+	for _, id := range hist {
+		seen[id] = true
 	}
 	_, span := tracer.Start(ctx, stageEncoder)
 	uv, err := p.userVector(ctx, hist, d)
@@ -516,18 +528,42 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, d *de
 			scored, resp.Dropped, resp.Ranking = ranked, dropped, RankedByRanker
 		}
 	}
-	picked := mmr(b.Vectors, b.InvNorms, scored, req.K, MMRLambda)
-	resp.Items = make([]Item, len(picked))
-	for i, h := range picked {
-		resp.Items[i] = Item{ID: b.IDs[h.ID], Score: h.Score}
+	picked := mmr(b.Vectors, b.InvNorms, scored, req.K-len(own), MMRLambda)
+	resp.Items = make([]Item, 0, len(own)+len(picked))
+	for _, h := range own {
+		resp.Items = append(resp.Items, Item{ID: b.IDs[h.ID], Score: h.Score, Own: true})
+	}
+	for _, h := range picked {
+		resp.Items = append(resp.Items, Item{ID: b.IDs[h.ID], Score: h.Score})
 	}
 	resp.Degraded, resp.Failures = d.list(), d.failures
 	return resp, nil
 }
 
+// ownItems returns the n items with the most events in hist, the latest
+// first among equals, without those in excluded; an item's score is its
+// number of events.
+func ownItems(hist []int32, excluded map[int32]bool, n int) []vec.Hit {
+	if n == 0 {
+		return nil
+	}
+	events := map[int32]float64{}
+	var own []vec.Hit // each item once, the latest first
+	for _, id := range slices.Backward(hist) {
+		if events[id]++; events[id] == 1 && !excluded[id] {
+			own = append(own, vec.Hit{ID: id})
+		}
+	}
+	for i := range own {
+		own[i].Score = events[own[i].ID]
+	}
+	slices.SortStableFunc(own, func(a, b vec.Hit) int { return cmp.Compare(b.Score, a.Score) })
+	return own[:min(n, len(own))]
+}
+
 // cacheKey returns the digest of what a response depends on, given the
 // history: the bundle version, the shard settings, the arm, the user, k,
-// the exclusions as a set and the history items in order, and with the
+// own, the exclusions as a set and the history items in order, and with the
 // stream's state the request time and the window. Otherwise the request
 // time only selects the history. The recent items are used only when the
 // history cannot be read, which is never cached.
@@ -542,6 +578,7 @@ func (p *Pipeline) cacheKey(req Request, hist []int32) cache.Key {
 	b = str(b, fmt.Sprintf("%+v", p.Shards.Config()))
 	b = str(str(b, req.Arm.Name), string(req.Arm.Mode))
 	b = binary.AppendUvarint(str(b, req.User), uint64(req.K))
+	b = binary.AppendUvarint(b, uint64(req.Own))
 	exclude := slices.Compact(slices.Sorted(slices.Values(req.Exclude)))
 	b = binary.AppendUvarint(b, uint64(len(exclude)))
 	for _, raw := range exclude {

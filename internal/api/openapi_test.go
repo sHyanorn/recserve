@@ -50,8 +50,8 @@ func (c *contract) do(h http.Handler, method, path, body string, want int) *http
 }
 
 // beyondSchema is do for a request that h refuses with 400 by a bound no
-// schema can state, one relative to the server clock: the file must take
-// it, and state the bound in words.
+// schema can state, one relative to the server clock or to another field:
+// the file must take it, and state the bound in words.
 func (c *contract) beyondSchema(h http.Handler, method, path, body string) {
 	c.t.Helper()
 	c.exchange(h, method, path, body, http.StatusBadRequest, false)
@@ -129,10 +129,12 @@ func TestOpenAPIContract(t *testing.T) {
 
 	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":2}`, http.StatusOK) // no history, so no user vector: coverage null
 	c.do(h, http.MethodPost, evs, `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500,"kind":"view"},{"user_id":"u","item_id":"zz","ts":1700000000500}]}`, http.StatusAccepted)
-	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":4,"ts":1700000001000,"exclude":["b"],"recent":["c"]}`, http.StatusOK)
+	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":4,"own":2,"ts":1700000001000,"exclude":["b"],"recent":["c"]}`, http.StatusOK)
 	for _, body := range []string{
 		`{"user_id":"u","k":0}`,
 		`{"user_id":"u","k":101}`,
+		`{"user_id":"u","k":5,"own":-1}`,
+		`{"user_id":"u","k":5,"own":101}`,
 		`{"user_id":"","k":5}`,
 		`{"k":5}`,
 		`{"user_id":"u","k":5,"extra":1}`,
@@ -143,6 +145,7 @@ func TestOpenAPIContract(t *testing.T) {
 	} {
 		c.do(h, http.MethodPost, rec, body, http.StatusBadRequest)
 	}
+	c.beyondSchema(h, http.MethodPost, rec, `{"user_id":"u","k":5,"own":6}`) // own above k
 	c.do(h, http.MethodPost, rec, big, http.StatusRequestEntityTooLarge)
 	for _, body := range []string{
 		`{"events":[]}`,

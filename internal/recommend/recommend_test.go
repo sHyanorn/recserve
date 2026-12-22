@@ -60,9 +60,33 @@ func randomPipeline(r *rand.Rand, n, users int) (*Pipeline, error) {
 	return newLocal(b, store, shard.DefaultConfig)
 }
 
-// checkProperty2 returns the first response that contains an item from the
-// user's history before the request (or the request's exclusions) or repeats
-// an item; rk, if not nil, ranks the candidates, and f, if not nil, makes
+// naiveOwn returns the n items of a history that b knows and exclude does not
+// hold with the most events, the latest first among equals.
+func naiveOwn(b *bundle.Bundle, hist, exclude []string, n int) []Item {
+	var own []Item
+	for i, raw := range hist {
+		if _, ok := b.Lookup(raw); !ok || slices.Contains(exclude, raw) || slices.Contains(hist[i+1:], raw) {
+			continue // each item at its last event
+		}
+		events := 0
+		for _, other := range hist {
+			if other == raw {
+				events++
+			}
+		}
+		at := slices.IndexFunc(own, func(it Item) bool { return it.Score <= float64(events) })
+		if at < 0 {
+			at = len(own)
+		}
+		own = slices.Insert(own, at, Item{ID: raw, Score: float64(events), Own: true})
+	}
+	return own[:min(n, len(own))]
+}
+
+// checkProperty2 returns the first response whose first items are not the
+// request's own items as naiveOwn gives them, or whose others are not the
+// first of the answer without own, hold an item from the user's history
+// before the request (or the request's exclusions) or repeat an item; rk, if not nil, ranks the candidates, and f, if not nil, makes
 // stages fail. When the stored history is unavailable, the history is the
 // request's recent items (property 10).
 func checkProperty2(seed uint64, cases int, broken bool, rk Ranker, f *fault) error {
@@ -82,27 +106,38 @@ func checkProperty2(seed uint64, cases int, broken bool, rk Ranker, f *fault) er
 			ts := int64(r.IntN(110))
 			exclude := []string{fmt.Sprint("i", 1+r.IntN(p.Bundle.ItemCount)), "unknown"}
 			recent := randomRecent(r, p.Bundle.ItemCount)
-			resp, err := p.Recommend(ctx, Request{User: user, K: 1 + r.IntN(MaxK), TS: ts, Exclude: exclude, Recent: recent})
+			k := 1 + r.IntN(MaxK)
+			req := Request{User: user, K: k, TS: ts, Exclude: exclude, Recent: recent}
+			without, err := p.Recommend(ctx, req)
 			if err != nil {
 				return err
 			}
-			banned := map[string]bool{exclude[0]: true}
-			if slices.Contains(resp.Degraded, HistoryUnavailable) {
-				for _, raw := range recent {
-					banned[raw] = true
-				}
-			} else {
+			req.Own = r.IntN(k + 1)
+			resp, err := p.Recommend(ctx, req)
+			if err != nil {
+				return err
+			}
+			hist := recent
+			if !slices.Contains(resp.Degraded, HistoryUnavailable) {
 				// Everything stored for the user before ts.
-				kept, err := p.History.Before(ctx, user, ts, 0)
-				if err != nil {
+				if hist, err = p.History.Before(ctx, user, ts, 0); err != nil {
 					return err
 				}
-				for _, raw := range kept {
-					banned[raw] = true
-				}
+			}
+			own := naiveOwn(p.Bundle, hist, exclude, req.Own)
+			if len(resp.Items) < len(own) || !slices.Equal(resp.Items[:len(own)], own) {
+				return fmt.Errorf("case %d: %s at ts %d, own %d: got %v, want first %v", c, user, ts, req.Own, resp.Items, own)
+			}
+			rest := resp.Items[len(own):]
+			if want := without.Items[:min(k-len(own), len(without.Items))]; !slices.Equal(rest, want) {
+				return fmt.Errorf("case %d: %s at ts %d, own %d of %d: the others are %v, without own %v", c, user, ts, req.Own, k, rest, want)
+			}
+			banned := map[string]bool{exclude[0]: true}
+			for _, raw := range hist {
+				banned[raw] = true
 			}
 			got := map[string]bool{}
-			for _, it := range resp.Items {
+			for _, it := range rest {
 				if banned[it.ID] {
 					return fmt.Errorf("case %d: %s at ts %d got seen item %s", c, user, ts, it.ID)
 				}
@@ -262,7 +297,7 @@ func TestMMRMatchesEager(t *testing.T) {
 	}
 }
 
-func TestRejectsBadK(t *testing.T) {
+func TestRejectsBadKAndOwn(t *testing.T) {
 	p, err := randomPipeline(rand.New(rand.NewPCG(1, 1)), 5, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -270,6 +305,11 @@ func TestRejectsBadK(t *testing.T) {
 	for _, k := range []int{0, -1, MaxK + 1} {
 		if _, err := p.Recommend(context.Background(), Request{User: "u0", K: k, TS: 50}); err == nil {
 			t.Errorf("k=%d accepted", k)
+		}
+	}
+	for _, own := range []int{-1, 6} {
+		if _, err := p.Recommend(context.Background(), Request{User: "u0", K: 5, Own: own, TS: 50}); err == nil {
+			t.Errorf("own=%d of 5 accepted", own)
 		}
 	}
 }

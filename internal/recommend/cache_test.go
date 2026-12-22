@@ -11,6 +11,8 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -170,7 +172,7 @@ func TestInstancesShareValkeyCache(t *testing.T) {
 	}
 	a, b := instance(), instance()
 	ctx := context.Background()
-	req := Request{User: "u", K: 20, TS: 10, Exclude: []string{"i5"}}
+	req := Request{User: "u", K: 20, Own: 2, TS: 10, Exclude: []string{"i5"}}
 	miss, err := a.Recommend(ctx, req)
 	if err != nil {
 		t.Fatal(err)
@@ -307,6 +309,54 @@ func TestArmJoinsCacheKey(t *testing.T) {
 	}
 	if slices.Equal(items["control"], items["treatment"]) {
 		t.Fatal("the ranker left the order as it was; the arms are not told apart")
+	}
+}
+
+// own is in the cache key: requests that differ only in it, sent at the same
+// time and again once their answers are cached, each get their own.
+func TestOwnJoinsCacheKey(t *testing.T) {
+	p, err := randomPipeline(rand.New(rand.NewPCG(17, 17)), 30, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Cache = memoryCache()
+	var joined atomic.Int32
+	both := make(chan struct{})
+	p.join = func() {
+		if joined.Add(1) == 2 {
+			close(both)
+		}
+	}
+	p.stall = func(_ context.Context, stage string, _ int) error {
+		if stage == stageEncoder {
+			<-both // neither is cached before both have missed the cache
+		}
+		return nil
+	}
+	for _, cached := range []bool{false, true} {
+		var resps [2]Response
+		var errs [2]error
+		var wg sync.WaitGroup
+		for i := range resps {
+			wg.Go(func() {
+				resps[i], errs[i] = p.Recommend(context.Background(), Request{User: "u0", K: 5, Own: 3 * i, TS: 50})
+			})
+		}
+		wg.Wait()
+		for i, resp := range resps {
+			if errs[i] != nil {
+				t.Fatal(errs[i])
+			}
+			own := 0
+			for _, it := range resp.Items {
+				if it.Own {
+					own++
+				}
+			}
+			if own != 3*i || *resp.Cached != cached {
+				t.Errorf("own %d: %d own items, cached %v, want cached %v", 3*i, own, *resp.Cached, cached)
+			}
+		}
 	}
 }
 

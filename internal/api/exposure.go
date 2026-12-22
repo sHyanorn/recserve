@@ -22,6 +22,7 @@ type Exposure struct {
 	Ranking      string    `json:"ranking"`
 	ModelVersion string    `json:"model_version"`
 	Items        []string  `json:"items"`
+	Own          int       `json:"own,omitempty"` // how many of Items, from the first, are the user's own
 	Degraded     []string  `json:"degraded"`
 	Cached       bool      `json:"cached"`
 }

@@ -56,6 +56,26 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 bin/gateway -bundle data/bundl
   -experiment ranker-v1 -arms control=retrieval:50,treatment=ranker:50 -exposure-log -max-rate 400 -max-inflight 64
 ```
 
+## Items to buy again
+
+By default no answer holds an item of the user's latest 500 events within the retention. `own` in a request gives that many of its `k` places to such items, those the user has the most events on, the latest first among equals:
+
+```bash
+curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":5}'
+```
+
+They come first, each with `"own": true`, and the others follow as they do without `own`, so a page can show one answer as two shelves, buy again and new for you. An item's `score` is the number of its events for an own item and the ranker's or the retrieval score for another, so scores compare only within each of the two. A user with fewer own items than places gets the other items in their stead, and a stranger only those. `exclude` keeps items out of stock from both. When the stored history cannot be read, the own items are those of the request's `recent`.
+
+Events of every kind count, since a stored history does not hold the kind. If you send views to `/v1/events`, the own items are the ones a customer viewed most: send purchases alone, or leave `own` out.
+
+To test it, let every request of the page ask for `own` and hold it back in one arm, with a third number that bounds the arm's own places:
+
+```bash
+bin/gateway -bundle data/shop/bundle/<version> -experiment own-v1 -arms control=ranker:50:0,treatment=ranker:50 -exposure-log
+```
+
+A page that sends no `own` gets the same answers in both arms. The exposure log gives as `own` how many of `items`, from the first, are own items. `recserve_own_places_total`, by `result`, counts the places the answers were asked for and that the arm allows: `filled`, or `unfilled` for want of own items (D092). Send `own` only once every gateway runs a version that has it: an older one answers 400.
+
 ## Items out of stock
 
 Name the items you cannot sell now in the request's `exclude`: the answer holds none of them and is filled with the next best items. The list applies to that one request, so send the current one with each; an item gone for good stays in the bundle until you build one without its rows, which `make split` leaves out with `FOR_SALE` ([tools/bundle/README.md](../tools/bundle/README.md#from-one-csv)).

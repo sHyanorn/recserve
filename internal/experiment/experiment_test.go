@@ -112,6 +112,23 @@ func TestAssign(t *testing.T) {
 	}
 }
 
+// A third number bounds an arm's own places, 0 included; without one, and
+// without an experiment, there is no bound.
+func TestParseOwn(t *testing.T) {
+	e, err := Parse("e", "a=ranker:50:0,b=retrieval:30:3,c=ranker:20")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []int{0, 3, math.MaxInt} {
+		if got := e.Arms[i].Own; got != want {
+			t.Errorf("arm %s: own %d, want %d", e.Arms[i].Name, got, want)
+		}
+	}
+	if got := None().Arms[0].Own; got != math.MaxInt {
+		t.Errorf("without an experiment: own %d, want no bound", got)
+	}
+}
+
 func TestParseRejects(t *testing.T) {
 	for _, c := range []struct{ name, arms string }{
 		{"e", ""},
@@ -121,6 +138,9 @@ func TestParseRejects(t *testing.T) {
 		{"e", "a=shuffle:100"},
 		{"e", "a=ranker:0,b=ranker:100"},
 		{"e", "a=ranker:x"},
+		{"e", "a=ranker:100:-1"},
+		{"e", "a=ranker:100:x"},
+		{"e", "a=ranker:100:3:4"},
 		{"e", "a:100"},
 		{"e", "=ranker:100"},
 		{"e", "a=ranker:60,b=retrieval:60"},
