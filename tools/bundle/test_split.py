@@ -282,6 +282,73 @@ def test_refuses_a_file(tmp_path, clock, text, args, msg):
     assert not (tmp_path / "d").exists()
 
 
+@pytest.mark.parametrize("text, msg", [
+    (None, r"e\.csv: no such file or directory$"),
+    ("user_id,item_id,timestamp\nu,i,1\n".encode("utf-16"), r"e\.csv is in UTF-16; want UTF-8, as iconv -f utf-16 -t utf-8 makes$"),
+    ("user_id,item_id,timestamp\nu,i,1\n".encode("utf-16-le"), r"e\.csv is in UTF-16; want UTF-8"),
+    (b"user_id;item_id;timestamp\nu;i;1767000000\n", r"e\.csv separates its columns with ';'; want commas$"),
+    (b"user_id\titem_id\ttimestamp\nu\ti\t1767000000\n", r"e\.csv separates its columns with '\\t'; want commas$"),
+])
+def test_names_a_file_of_another_kind(tmp_path, clock, text, msg):
+    if text is not None:
+        (tmp_path / "e.csv").write_bytes(text)
+    export(tmp_path / "good.csv")
+    for args in ([str(tmp_path / "e.csv")], [str(tmp_path / "good.csv"), "--for-sale", str(tmp_path / "e.csv")]):
+        with pytest.raises(SystemExit, match=msg):
+            split.main([args[0], str(tmp_path / "d"), *args[1:]])
+    assert not (tmp_path / "d").exists()
+
+
+@pytest.mark.parametrize("data, category", [("my shop", "Shop"), ("shop's", "Shop"), ("a,b", "Shop"), ("d", "My Shop"), ("d", 'S"'), ("d", "a/b"), ("d", "")])
+def test_refuses_a_name_the_commands_cannot_take(tmp_path, clock, monkeypatch, data, category):
+    """make splits a DATA with a blank in it, and -preload one with a comma."""
+    export(tmp_path / "e.csv")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match="want letters, digits and"):
+        split.main(["e.csv", data, "--category", category])
+    assert [p.name for p in tmp_path.iterdir()] == ["e.csv"]
+
+
+def few_items(path, items, bought):
+    """25 customers with an order every ten days on the first bought of items, and the other items in the last order."""
+    rows = [[f"u{u}", f"i{(u + n) % bought:02d}", str(NOW - (40 - n) * 240 * HOUR + u * 60_000)] for n in range(40) for u in range(25)]
+    rows += [["u0", f"i{i:02d}", str(NOW - HOUR)] for i in range(bought, items)]
+    with open(path, "w", newline="") as f:
+        csv.writer(f).writerows([["user_id", "item_id", "timestamp"]] + rows)
+
+
+def test_refuses_too_few_items(tmp_path, clock):
+    """The build ranks 10 items that a customer does not have, so with the customers who have most of the items it says
+    how many it takes; with that many the build has the 10."""
+    few_items(tmp_path / "e.csv", 24, 17)
+    with pytest.raises(SystemExit, match=r"e\.csv: a customer has 17 of the 24 items in the oldest 80%, and the build ranks 10 that "
+                                         r"a customer does not have: it needs 27 items or more$"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert not (tmp_path / "d").exists()
+    few_items(tmp_path / "e27.csv", 27, 17)
+    split.main([str(tmp_path / "e27.csv"), str(tmp_path / "d")])
+    build.main(str(tmp_path / "d"), str(tmp_path / "out"), "onnx", False, "Shop")
+
+
+def test_day_and_month_that_may_be_exchanged(tmp_path, capsys, clock):
+    """No day above 12 in the whole file means the format may have the two the wrong way round: one line says so with
+    the dates as read. A day above 12, and ISO 8601, which has one order, leave it out."""
+    note = "note: no day is above 12, so --time-format may have day and month exchanged: read as "
+    month = 30 * 24 * HOUR
+    for name, when, args, want in (
+        ("a", lambda ts: f"{(ts // month) % 12 + 1}/{(ts // HOUR) % 12 + 1}/2025 {(ts // 60_000) % 24}:{(ts // HOUR) % 60:02}", ["--time-format", "%d/%m/%Y %H:%M"], True),
+        ("b", dated("{d}/{m}/{y} {H}:{M:02}"), ["--time-format", "%d/%m/%Y %H:%M"], False),
+        ("c", lambda ts: iso(ts - 12 * 24 * HOUR + (NOW - ts) * 23 // 24), [], False),
+    ):
+        export(tmp_path / f"{name}.csv", when=when)
+        split.main([str(tmp_path / f"{name}.csv"), str(tmp_path / name), *args])
+        out = capsys.readouterr().out
+        assert (note in out) == want, out
+        if want:
+            rows = [r[2] for part in splits(tmp_path / name) for r in part]
+            assert f"{note}{iso(rows[0])[:10]} to {iso(rows[-1])[:10]}\n" in out
+
+
 def test_refuses_too_few_returning_customers(tmp_path, clock):
     """The build needs 20 customers of the newest file in the oldest too, so fewer are refused before it runs."""
     rows = [[f"u{k % 19}", f"i{k % 30}", str(NOW - (400 - k) * HOUR)] for k in range(400)]
@@ -342,12 +409,48 @@ def test_the_items_for_sale(tmp_path, capsys, clock):
     (tmp_path / "s.csv").write_text("price,sku\n1,i3\n2\n")
     with pytest.raises(SystemExit, match=r"s\.csv line 3: 1 fields; want 2, as in line 1"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
+    # A list of nothing keeps no row, and neither it nor an empty name counts as no list.
+    (tmp_path / "s.csv").write_text("price,sku\n")
+    with pytest.raises(SystemExit, match="no row is left of 300: 0 have no user and 300 an item that is not for sale"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
+    with pytest.raises(SystemExit, match="^--for-sale names no file"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", ""])
+    # The column named for the item is that of the list too, if the list has it.
+    export(tmp_path / "named.csv", ("user_id", "code", "timestamp"))
+    (tmp_path / "s.csv").write_text("sku,code\n" + "".join(f"x,i{k}\n" for k in range(30)))
+    split.main([str(tmp_path / "named.csv"), str(tmp_path / "named"), "--item-column", "code", "--for-sale", str(tmp_path / "s.csv")])
+    assert sum(map(len, splits(tmp_path / "named"))) == 300
     (tmp_path / "s.csv").write_text("price,sku\n1,none of them\n")
     with pytest.raises(SystemExit, match="no row is left of 300: 0 have no user and 300 an item that is not for sale"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
 
 
-@pytest.mark.parametrize("user", ["", " ", "NULL", "null", "NaN", "None", r"\N"])
+@pytest.mark.parametrize("item", ["", " ", "NULL", "nan", "None", "NA", r"\N"])
+def test_refuses_a_row_without_an_item(tmp_path, clock, item):
+    """The words written for a missing value are no item either, where each became one that many customers had."""
+    export(tmp_path / "e.csv", extra=[("u1", item, T)])
+    with pytest.raises(SystemExit) as e:
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert str(e.value).endswith(f"line 302: the item, 'item_id', is {item!r}; want an item ID, under another name if this is one")
+
+
+def test_blanks_around_ids(tmp_path, capsys, clock):
+    """An ID with blanks around it is the ID without them, in the export and in the list of items for sale, and the
+    output says so: a request for the customer 1001 would find a stranger where the file had '1001 '."""
+    export(tmp_path / "e.csv", extra=[("u1 ", "i1", T), (" u1", " i2\t", T), ("u1", "i1 ", T)])
+    (tmp_path / "s.csv").write_text("sku\n" + "".join(f"i{k} \n" for k in range(30)))
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
+    rows = [r for part in splits(tmp_path / "d") for r in part]
+    assert {u for u, _, _ in rows} == {f"u{k}" for k in range(25)} and {i for _, i, _ in rows} == {f"i{k}" for k in range(30)}
+    out = capsys.readouterr().out
+    assert f"blanks around IDs dropped: in 3 rows, and in 30 rows of {tmp_path}/s.csv\n" in out
+    assert "left out: 1 rows that repeat" in out
+    export(tmp_path / "e2.csv")
+    split.main([str(tmp_path / "e2.csv"), str(tmp_path / "d2")])
+    assert "blanks around" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("user", ["", " ", "NULL", "null", "NaN", "None", "NA", r"\N"])
 def test_rows_without_a_user(tmp_path, capsys, clock, user):
     """An empty user and the words a database or a data frame writes for none are no user."""
     export(tmp_path / "e.csv", extra=[(user, "i1", T), (user, "i2", T)])
@@ -365,6 +468,7 @@ def test_an_old_export_is_named(tmp_path, capsys, clock):
     split.main([str(tmp_path / "old.csv"), str(tmp_path / "old")])
     out = capsys.readouterr().out
     # The request printed is at the export's time, where the events are read.
+    assert "an event at today's time deletes its user's events from more than 365 days before it, here all of them" in out
     assert "the newest event is 400 days old" in out and f'"ts":{NOW - 400 * 24 * HOUR - HOUR + 1}}}' in out
 
 

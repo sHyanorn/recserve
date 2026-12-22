@@ -9,7 +9,7 @@ columns: the usual names (NAMES) are found, others are named. Times are ISO
 8601, epoch seconds or milliseconds, or in the FORMAT given, as strptime reads
 it, all rows in one form; one without a zone is taken in ZONE, UTC by default. Left out, and counted, are rows without a
 user, rows of items that FILE, a CSV with the item column, does not list, and
-rows that repeat another's user, item and time. The others go, by time, the
+rows that repeat another's user, item and time. Blanks around IDs are dropped. The others go, by time, the
 oldest 80% to DATA/C.train.csv.gz, the next 10% to C.valid.csv.gz and the
 newest 10% to C.test.csv.gz, rows of one time to one file (D091). It prints
 the commands that build a bundle from them and serve it.
@@ -19,6 +19,7 @@ is expected, before it writes anything, and it never overwrites a file.
 """
 
 import argparse
+import codecs
 import csv
 import datetime
 import gzip
@@ -32,7 +33,8 @@ import time
 from zoneinfo import ZoneInfo
 
 COLUMNS = ["user_id", "parent_asin", "rating", "timestamp"]  # build.py's
-GOLDEN_CASES = 20  # build.py's: the users of the newest file it needs in the oldest too
+GOLDEN_CASES = 20  # build.py's: the users of the newest file it needs in the oldest too,
+RANKED = 10  # and the items it ranks for each, none of which the user has
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
 DAY = 86_400_000
 
@@ -44,8 +46,8 @@ NAMES = {
     "time": ["time", "timestamp", "ts", "date", "datetime", "event_time", "created_at", "order_date", "invoice_date",
              "purchase_date"],
 }
-# What databases and data frames write for a missing user.
-NO_USER = {"", "null", "nan", "none", r"\n"}
+# What databases and data frames write for a missing value: no user, and no item.
+NO_ID = {"", "null", "nan", "none", "na", r"\n"}
 # The earliest time taken, 1990-01-01 in ms. Up to a day from now, no number is a time both in seconds and in
 # milliseconds, and a date written as digits, as 20251231 or 202512312359, is neither.
 FIRST = 631_152_000_000
@@ -68,10 +70,20 @@ def plain(name):
 
 def rows_of(path):
     """The header of the CSV at path, then each row that is not blank, with the number of its last line."""
+    try:
+        with open(path, "rb") as f:
+            start = f.read(4096)
+    except OSError as e:
+        sys.exit(f"{path}: {e.strerror.lower()}")
+    if start[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE) or b"\0" in start:
+        sys.exit(f"{path} is in UTF-16; want UTF-8, as iconv -f utf-16 -t utf-8 makes")
     with open(path, encoding="utf-8-sig", newline="") as f:
         lines = csv.reader(f, strict=True)
         try:
-            yield 1, next(lines, [])
+            head = next(lines, [])
+            if len(head) == 1 and (other := next((c for c in ";\t|" if c in head[0]), None)):
+                sys.exit(f"{path} separates its columns with {other!r}; want commas")
+            yield 1, head
             for row in lines:
                 if row:
                     yield lines.line_num, row
@@ -115,14 +127,14 @@ def find_columns(path, head, named):
 
 
 def read_time(text, last, fmt=None, zone=datetime.UTC):
-    """The time text gives in ms and the form it is in, or None if it cannot be read or is not between FIRST and last:
-    a time in the strptime format fmt if one is given, else an epoch time or ISO 8601. A time without a zone is taken
-    in zone, and its form says so."""
+    """The time text gives in ms, the form it is in and its day of the month as written, 0 for an epoch time, or None if
+    it cannot be read or is not between FIRST and last: a time in the strptime format fmt if one is given, else an
+    epoch time or ISO 8601. A time without a zone is taken in zone, and its form says so."""
     text = text.strip()
     if fmt is None and re.fullmatch("[0-9]+", text):
         for form, unit in ((SECONDS, 1000), (MILLISECONDS, 1)):
             if FIRST <= int(text) * unit <= last:
-                return int(text) * unit, form
+                return int(text) * unit, form, 0
         return None
     try:
         if fmt is None:
@@ -135,7 +147,7 @@ def read_time(text, last, fmt=None, zone=datetime.UTC):
         ts = (t - EPOCH) // datetime.timedelta(milliseconds=1)
     except (ValueError, OverflowError):
         return None
-    return (ts, form) if FIRST <= ts <= last else None
+    return (ts, form, t.day) if FIRST <= ts <= last else None
 
 
 def readings(text):
@@ -222,14 +234,21 @@ def main(argv):
         except (KeyError, ValueError, OSError):  # ZoneInfoNotFoundError is a KeyError
             sys.exit(f"--timezone {a.timezone!r}: want a name of the IANA time zone database, as Europe/London")
 
+    # make splits DATA at a blank, and the gateway -preload at a comma.
+    for name, value, also in (("DATA", a.data, "/"), ("--category", a.category, "")):
+        if not re.fullmatch(rf"[\w.+@{also}-]+", value):
+            sys.exit(f"{name} {value!r}: want letters, digits and . _ + @ - {also}".rstrip() + ", as the commands printed hold it")
+
     names = ["train", "valid", "test"]
     paths = [f"{a.data}/{a.category}.{name}.csv.gz" for name in names]
     for path in paths:
         if os.path.lexists(path):
             sys.exit(f"{path} exists; want a DATA without it, as nothing is overwritten")
 
-    for_sale = None
-    if a.for_sale:
+    for_sale, for_sale_blanks = None, 0
+    if a.for_sale == "":
+        sys.exit("--for-sale names no file; leave it out if every item is still for sale")
+    if a.for_sale is not None:
         rows = rows_of(a.for_sale)
         _, head = next(rows)
         at = find_columns(a.for_sale, head, {"item": a.item_column if a.item_column in head else None})["item"]
@@ -237,13 +256,14 @@ def main(argv):
         for n, row in rows:
             if len(row) != len(head):
                 sys.exit(f"{a.for_sale} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
-            for_sale.add(row[at])
+            for_sale.add(row[at].strip())
+            for_sale_blanks += row[at] != row[at].strip()
 
     now = now_ms()
     lines = rows_of(a.csv)
     _, head = next(lines)
     col = find_columns(a.csv, head, {"user": a.user_column, "item": a.item_column, "time": a.time_column})
-    total = no_user = repeats = 0
+    total = no_user = repeats = blanks = last_day = 0
     gone, form, kept = [], None, set()
     for n, row in lines:
         def refuse(msg):
@@ -253,11 +273,13 @@ def main(argv):
         if len(row) != len(head):
             refuse(f"{len(row)} fields; want {len(head)}, as in line 1")
         user, item, when = (row[col[what]] for what in ("user", "item", "time"))
-        if user.strip().lower() in NO_USER:
+        if user.strip().lower() in NO_ID:
             no_user += 1
             continue
-        if not item.strip():
-            refuse(f"the item, {head[col['item']]!r}, is {item!r}; want an item ID")
+        if item.strip().lower() in NO_ID:
+            refuse(f"the item, {head[col['item']]!r}, is {item!r}; want an item ID, under another name if this is one")
+        blanks += (user, item) != (user.strip(), item.strip())
+        user, item = user.strip(), item.strip()
         if for_sale is not None and item not in for_sale:
             gone.append(item)
             continue
@@ -270,7 +292,8 @@ def main(argv):
                 refuse(f"{found}: {either}; name the format with --time-format, TIME_FORMAT of make split")
             refuse(f"{found}; want ISO 8601, as 2025-03-02T08:26:00Z, epoch seconds or milliseconds, or a format named with "
                    "--time-format, TIME_FORMAT of make split, between 1990 and a day from now")
-        ts, this = got
+        ts, this, day = got
+        last_day = max(last_day, day)
         if a.timezone is not None and TAKEN not in this:
             refuse(f"the time {when!r} is {this}, which gives its own zone; leave out --timezone")
         if form not in (None, this):
@@ -291,30 +314,49 @@ def main(argv):
     # What the build reads of the oldest file for its golden cases, with the retention of the commands below.
     last = files[1][-1][0]
     returning = {user for ts, user, _ in files[0] if ts > last - RETENTION_DAYS * DAY}
-    known = [user for _, user, _ in files[2] if user in returning]
-    if len(set(known)) < GOLDEN_CASES:
+    newest = [user for _, user, _ in files[2] if user in returning]
+    known = set(newest)
+    if len(known) < GOLDEN_CASES:
         between = (last - files[1][0][0]) // DAY
-        sys.exit(f"{a.csv}: {len(set(known))} users of the newest 10% have events in the oldest 80% within the {RETENTION_DAYS} days "
+        sys.exit(f"{a.csv}: {len(known)} users of the newest 10% have events in the oldest 80% within the {RETENTION_DAYS} days "
                  f"up to {iso(last)}; the build needs {GOLDEN_CASES}"
                  + (f". The rows between them span {between} days: export fewer years" if between > RETENTION_DAYS // 2 else ""))
+
+    # The build ranks for the users with the longest histories, among others (golden cases).
+    history = {}
+    for ts, user, item in files[0]:
+        if ts > last - RETENTION_DAYS * DAY and user in known:
+            history.setdefault(user, []).append(item)
+    longest = sorted(history, key=lambda u: (-len(history[u]), u))[: GOLDEN_CASES // 2]
+    most = max(len(set(history[u])) for u in longest)
+    items = len({item for _, _, item in rows})
+    if items < most + RANKED:
+        sys.exit(f"{a.csv}: a customer has {most} of the {items} items in the oldest 80%, and the build ranks {RANKED} that a customer "
+                 f"does not have: it needs {most + RANKED} items or more")
 
     print(f"{a.csv}: {total} rows; " + ", ".join(f"{what} in {head[col[what]]!r}" for what in NAMES))
     print(f"times read as {form}")
     if TAKEN in form and a.timezone is None:
         print("note: --timezone, TIMEZONE of make split, names the shop's zone if it is another")
+    if blanks or for_sale_blanks:
+        print(f"blanks around IDs dropped: in {blanks} rows" + (f", and in {for_sale_blanks} rows of {a.for_sale}" if for_sale_blanks else ""))
     print(f"left out: {no_user} rows without a user")
     if for_sale is None:
         print("left out: no rows by item: without --for-sale, FOR_SALE of make split, every item in the file can be recommended")
     else:
         print(f"left out: {len(gone)} rows of {len(set(gone))} items that {a.for_sale} does not list")
     print(f"left out: {repeats} rows that repeat another row's user, item and time")
-    print(f"kept: {len(rows)} rows of {len({u for _, u, _ in rows})} users and {len({i for _, _, i in rows})} items, "
+    print(f"kept: {len(rows)} rows of {len({u for _, u, _ in rows})} users and {items} items, "
           f"{iso(times[0])} to {iso(times[-1])} UTC")
-    request = {"user_id": known[-1], "k": 10}
+    if a.time_format is not None and {"%d", "%m"} <= set(re.findall("%.", a.time_format)) and last_day <= 12:
+        print("note: no day is above 12, so --time-format may have day and month exchanged: read as "
+              f"{iso(times[0])[:10]} to {iso(times[-1])[:10]}")
+    request = {"user_id": newest[-1], "k": 10}
     if (age := (now - times[-1]) // DAY) >= STREAM_DAYS:
         request["ts"] = times[-1] + 1
         print(f"note: the newest event is {age} days old, and a request at today's time reads what sold in the last {STREAM_DAYS} "
-              f"days and its user's last {RETENTION_DAYS}; export again, or give each request a \"ts\" just after that event, as below")
+              f"days and its user's last {RETENTION_DAYS}; export again, or give each request a \"ts\" just after that event, as below; an event at today's "
+              f"time deletes its user's events from more than {RETENTION_DAYS} days before it" + (", here all of them" if age >= RETENTION_DAYS else ""))
 
     os.makedirs(a.data, exist_ok=True)
     write(paths, files)
