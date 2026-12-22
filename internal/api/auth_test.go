@@ -22,6 +22,8 @@ const testToken = "0123456789abcdef"
 var unauthorized = []struct{ name, header string }{
 	{"no header", ""},
 	{"another scheme", "Basic " + testToken},
+	{"the scheme alone", "Bearer"},
+	{"an empty token", "Bearer "},
 	{"another token", "Bearer fedcba9876543210"},
 	{"the last byte differs", "Bearer " + testToken[:len(testToken)-1] + "e"},
 }

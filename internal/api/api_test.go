@@ -178,6 +178,33 @@ func TestEventsThenRecommend(t *testing.T) {
 	}
 }
 
+// A request's exclude keeps every item it names out of the answer, in any
+// place of the list and next to an ID the bundle does not know, for a user
+// with a history and one without; the items left fill the answer.
+func TestExclude(t *testing.T) {
+	_, ts := testServer(t)
+	if code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500,"kind":"view"}]}`); code != http.StatusAccepted {
+		t.Fatalf("events: %d %v", code, out)
+	}
+	for _, c := range []struct {
+		user, exclude string
+		want          []string
+	}{
+		{"u", `[]`, []string{"b", "c", "d"}},
+		{"u", `["b","d"]`, []string{"c"}},
+		{"u", `["zz","d","c"]`, []string{"b"}},
+		{"w", `[]`, []string{"c", "d"}}, // the popular items
+		{"w", `["zz","c","d"]`, nil},
+	} {
+		code, out := post(t, ts.URL+"/v1/recommend", fmt.Sprintf(`{"user_id":%q,"k":4,"exclude":%s}`, c.user, c.exclude))
+		got := ids(out)
+		slices.Sort(got)
+		if code != http.StatusOK || !slices.Equal(got, c.want) {
+			t.Errorf("%s without %s: %d %v, want %v", c.user, c.exclude, code, got, c.want)
+		}
+	}
+}
+
 func TestBadRequests(t *testing.T) {
 	_, ts := testServer(t)
 	for _, tc := range []struct{ path, body string }{

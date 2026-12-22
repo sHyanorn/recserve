@@ -108,6 +108,45 @@ def test_own_data_in_seconds(tmp_path):
         build.main(str(tmp_path), str(tmp_path / "out"), "mean", True, "Shop", stream_days=14)
 
 
+def test_popular_list_counts_its_window(tmp_path):
+    """popular.npy ranks the items by their train events in the 30 days up to the last one, ties to the lower ID, and
+    holds no other item: one that sold best only before them is not in it."""
+    write_own(tmp_path, 25, 30)
+    with gzip.open(tmp_path / "Shop.train.csv.gz", "rt") as f:
+        lines = f.read().splitlines()
+    before = 1_704_067_200_000 - 40 * 86_400_000  # train's own events span 25 days
+    old = [f"customer{c},{item},4.0,{before + c}" for c in range(25) for item in ("sku-07", "summer-hat")]
+    with gzip.open(tmp_path / "Shop.train.csv.gz", "wt") as f:
+        f.writelines(line + "\n" for line in lines[:1] + old + lines[1:])
+    build.main(str(tmp_path), str(tmp_path / "out"), "mean", False, "Shop")
+    d, _ = built(tmp_path / "out")
+    ids = (d / "items.ids").read_text().split()
+    sold = [line.split(",")[1] for line in lines[1:]]
+    want = sorted(set(sold), key=lambda i: (-sold.count(i), ids.index(i)))
+    assert [ids[i - 1] for i in np.load(d / "popular.npy")] == want and "summer-hat" not in want and "sku-07" in want
+
+
+def test_order_of_a_file_s_rows(tmp_path, capsys):
+    """A sequence is a user's train events in time order whatever the order of the file's rows, as an export sorted by
+    customer or newest first has them: each golden history is one, and the bundle is that of the sorted file."""
+    write_splits(tmp_path)
+    build.main(str(tmp_path), str(tmp_path / "sorted"), "mean", False, "T")
+    with gzip.open(tmp_path / "T.train.csv.gz", "rt") as f:
+        head, *rows = f.read().splitlines()
+    with gzip.open(tmp_path / "T.train.csv.gz", "wt") as f:
+        f.writelines(line + "\n" for line in [head] + rows[::-1])
+    build.main(str(tmp_path), str(tmp_path / "reversed"), "mean", False, "T")
+    d, m = built(tmp_path / "reversed")
+    ids = (d / "items.ids").read_text().split()
+    events = {}
+    for user, item, _, ts in (row.split(",") for row in rows):
+        events.setdefault(user, []).append((int(ts), ids.index(item) + 1))
+    sequences = [[i for _, i in sorted(e)] for e in events.values()]
+    cases = [json.loads(line) for line in (d / "golden.jsonl").read_text().splitlines()]
+    assert cases and all(c["history"] in sequences for c in cases)
+    assert m["model_version"] == built(tmp_path / "sorted")[1]["model_version"]
+
+
 HEADER = "user_id,parent_asin,rating,timestamp"
 ROW = "c1,sku-1,5.0,1704067200000"
 

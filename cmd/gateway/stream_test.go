@@ -759,6 +759,36 @@ func TestRunStreamState(t *testing.T) {
 	}
 }
 
+// Every -preload file is read, so a returning customer is known whichever
+// file holds their events, as with the train, valid and test files of a
+// shop: the answer leaves out the item they had and its coverage names the
+// shards searched for them. A stranger's coverage is null, as no user vector
+// was searched for, and neither answer is degraded.
+func TestRunPreloadsEveryFile(t *testing.T) {
+	had := map[string]string{"u1": "item2", "u2": "item5", "u3": "item9"}
+	var files []string
+	for _, user := range []string{"u1", "u2", "u3"} {
+		files = append(files, writeSplit(t, history.Event{User: user, Item: had[user], TS: 1_700_000_000_010}))
+	}
+	addr, stop := runGateway(t, bundletest.Write(t), strings.Join(files, ","), "")
+	defer stop()
+	for _, user := range []string{"u1", "u2", "u3", "stranger"} {
+		code, out := post(t, "http://"+addr+"/v1/recommend", fmt.Sprintf(`{"user_id":%q,"k":12,"ts":1700000000100}`, user))
+		if code != http.StatusOK || len(out["degraded"].([]any)) > 0 {
+			t.Fatalf("%s: %d %v", user, code, out)
+		}
+		item, known := had[user]
+		if searched := out["coverage"] != nil; searched != known {
+			t.Errorf("%s: coverage %v, want one only for a returning customer", user, out["coverage"])
+		}
+		for _, it := range out["items"].([]any) {
+			if id := it.(map[string]any)["id"]; known && id == item {
+				t.Errorf("%s was recommended %s, which they had", user, item)
+			}
+		}
+	}
+}
+
 // A user with no events, at a time whose stream window holds none, as
 // after a start whose preload ends before the window, is answered from the
 // bundle's popular list, items 3 and 1, with stream_window_empty in
