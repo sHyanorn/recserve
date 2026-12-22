@@ -8,6 +8,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 | What | Result | Section |
 |---|---|---|
+| p@10 with 5 of 10 places for own items (`own`) against none, UCI Online Retail II, four registered weeks of 2010, 1,285 customer weeks | 0.1714 against 0.0626, 2.74 times, 95% interval over customers 2.51 to 3.00; the hits on new items 0.57 of those without | [`own`](#own-places-on-a-wholesale-shop-2026-12-22) |
 | Headline on the recommendations with the stream state kept ranked (live), with the state that counts and sorts at each read (scan) and without a state (off), test events requested then written in time order, cache off, one 4-vCPU VM | live 50, scan 150, off 250 recommend requests/s; live missed the condition at 100 only by a run flagged noisy after three attempts; both correctness gates pass with every stage budget off | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | Freshness under load, from the gateway's hand-off of an event to the producer until the stream state and the user's history in Valkey hold it | pass: every valid, unflagged run up to its group's headline has p99 ≤ 1 s on each path; highest p99 on the stream path 11.369 ms in scan and 2.980 ms in live, on the ingest path 9.095 ms in off and scan and 4.657 ms in live; every predicted bound held; the prediction that live's headline is above scan's did not | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | Valkey unavailable (F3) at 275 requests/s, cache off, before and after D037's R3 revision, interleaved on one VM | fail at 78c9064, one run recovering in 15 s with 5 allowed and one with no valid attempt in three; pass at bdce0d3, recovery 0, 0 and 1 s, the breaker opening in no attempt | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
@@ -25,6 +26,31 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### Own places on a wholesale shop (2026-12-22)
+
+By D093, registered at 6ca4179 before its one run, `make bench-own` at 693b8ce (`bench-results/own/result.md`; the trial on the following year, known before, in `trial.md`). For each of four weeks of 2010 a bundle is built on what a British wholesale shop sold before it, and a gateway answers each customer who buys in the week and has bought before, at the week's start, with 0, 3, 5, 7 and 10 of 10 places for own items (D092).
+
+**The criterion holds.** At 5 of 10, p@10 is 2.74 times that at 0, where 2 were asked, the lower end of its interval 2.51, where above 1.5 was asked, and the hits on new items are 0.57 of those at 0, where 0.5 were asked. Pooled over 1,285 customer weeks of 986 customers, with 95% intervals over customers:
+
+| own of 10 | p@10 | of it own items | of it new items | recall@10 |
+|---:|---|---:|---:|---|
+| 0 | 0.0626 (0.0569 to 0.0684) | 0.0010 | 0.0616 | 0.0295 (0.0261 to 0.0331) |
+| 3 | 0.1356 (0.1287 to 0.1427) | 0.0889 | 0.0466 | 0.1093 (0.0988 to 0.1207) |
+| 5 | 0.1714 (0.1627 to 0.1802) | 0.1364 | 0.0349 | 0.1367 (0.1245 to 0.1498) |
+| 7 | 0.2003 (0.1901 to 0.2111) | 0.1764 | 0.0239 | 0.1594 (0.1458 to 0.1741) |
+| 10 | 0.2330 (0.2204 to 0.2459) | 0.2325 | 0.0005 | 0.1807 (0.1661 to 0.1962) |
+
+| The week from | Customers | p@10 at 0 | at 5 | The ratio, 95% interval | Hits on new items, at 5 over at 0 |
+|---|---:|---:|---:|---|---:|
+| 2010-06-25 | 275 | 0.0604 | 0.1785 | 2.96 (2.50 to 3.54) | 0.61 |
+| 2010-08-13 | 210 | 0.0476 | 0.1829 | 3.84 (3.17 to 4.79) | 0.64 |
+| 2010-10-01 | 318 | 0.0799 | 0.1667 | 2.09 (1.79 to 2.47) | 0.57 |
+| 2010-11-19 | 482 | 0.0589 | 0.1654 | 2.81 (2.48 to 3.20) | 0.52 |
+
+- Each further place for an own item adds to p@10 and takes from the hits on new items: 3 of 10 keep 0.76 of those, 7 keep 0.39. No mixture is best on both, and a shop chooses by what its page is for.
+- Own items were short for 32 customer weeks of 1,285 at 5 of 10 and for 71 at 10; their places went to the pipeline's items.
+- At 0 of 10 a hit on an own item, 0.0010, is one the customer bought before the latest 500 events that a request reads.
 
 ### R3, freshness under load, Valkey recovery and G14 B in compose (2026-12-18)
 
@@ -469,6 +495,7 @@ One cloud VM: Intel Xeon @ 2.10GHz, 4 vCPU, 15 GiB, kernel 6.18.44, Go 1.27.3. S
 - **Stream state at production cost (G14 B).** In process, on one laptop core; those figures are not compared with the runs in compose, which are R3's.
 - **R3.** One boot of one 4-vCPU cloud VM. Live's headline, 50 recommend requests/s, rests on one run flagged noisy at 100, and live against scan was not judged at any of the four rates. Each freshness figure starts when the gateway hands the events to the producer, which precedes the 202 by the produce acknowledgement, so it bounds from above the time from the 202; its quantiles are bucket upper bounds. F3 at 78c9064 has two valid runs of the three the protocol asks for.
 - **Scale stage (R1).** Three rented pods, each sharing its host with tenants it cannot see; a figure is its machine's, and only paired ratios within a machine are concluded on. The catalogs s1m and s26k are synthetic (D072), with Video_Games' interaction volume, and the histories are in the gateway's process, with no Valkey or Kafka. The raw samples and logs were not kept once each machine was deleted; `raw.sha256` records what each summary was made from, which cannot be checked again. The recall loss ran once, in process, on 147221b.
+- **Own places.** One shop, wholesale for the most part, offline: a customer who bought an own item may have bought it without being shown it, so p@10 says nothing of sales, which an A/B test measures. The 285 strangers of the four weeks, who get the same answer in every mixture, are left out.
 - **Not measured.** The sharded tier through annshard on glove; the cost of tracing (compose samples every request, a production deployment would sample about 1%, D051); `Dot32`'s Go code on CPUs without AVX2.
 
 ## Reproduce
@@ -483,5 +510,6 @@ Most targets take DATA, the data directory, and VERSION, the baseline bundle; th
 - `bench-quality`: `m7/quality.md`; Recommendation quality. `bench-bundles`: `m7/bundles-acfe7625e64d.md`; seqrec-lab's bundle against the baseline, by the steps of TASKS, M7.
 - `bench-als-grid`, `valid-reference`, `bench-windows`, `rebuilds`, `bench-read`: `m8/<category>/`; [the registration](registration/m8-freshness.md). `bench-stream`: `m8/serving/`; Stream state in serving.
 - `synth`, `bench-scale` (needs uv and `RECSERVE_ORT_LIB`): `r1/`; Scale (G19 R1, D073) and its amendment of 2026-12-12. A machine runs `MACHINE=<name> WHERE=<what it is> make bench-scale STEP=all`; its tables, `benchsum scaletable -dir <machine>/grid,<machine>/bol`, and the three machines', `benchsum scalepods -dir pod-1,pod-2,pod-3` (`r1/pods.md`).
+- `bench-own` (needs uv): `own/result.md`; D093.
 - `report` (needs uv): the charts in `m6/figures`.
 - `bench-quality`, `bench-bundles` and `bench-read` compute quality on a test split: once a category's registered reads are logged in `m8/test-reads.log`, another is refused.
