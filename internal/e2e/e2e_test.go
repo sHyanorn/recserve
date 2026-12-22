@@ -215,13 +215,13 @@ func ingest(t *testing.T, group string, args ...string) *exec.Cmd {
 }
 
 type response struct {
-	Items    []struct{ ID string } `json:"items"`
-	Degraded []string              `json:"degraded"`
-	Accepted int                   `json:"accepted"`
+	Items    []rec.Item `json:"items"`
+	Degraded []string   `json:"degraded"`
+	Accepted int        `json:"accepted"`
 }
 
 func (r response) has(item string) bool {
-	return slices.ContainsFunc(r.Items, func(i struct{ ID string }) bool { return i.ID == item })
+	return slices.ContainsFunc(r.Items, func(i rec.Item) bool { return i.ID == item })
 }
 
 func post(t *testing.T, url string, body any) (int, response) {
@@ -284,6 +284,37 @@ func TestEventReachesRecommend(t *testing.T) {
 		}
 		return !resp.has("item3") && len(resp.Items) > 0
 	})
+}
+
+// Purchases sent as they happen, and then held too by the newer export that
+// a restarted gateway preloads, count once: the score of each own item stays
+// the number of the user's purchases of it (D094).
+func TestOwnScoreIsTheNumberOfPurchases(t *testing.T) {
+	need(t)
+	ingest(t, id("e2e"))
+	dir, user := bundletest.Write(t), id("u")
+	var bought []events.Event
+	for i, item := range []string{"item3", "item5", "item3", "item8", "item3", "item5"} {
+		bought = append(bought, events.Event{UserID: user, ItemID: item, TS: t0 + int64(1+i), Kind: "purchase"})
+	}
+	want := []rec.Item{{ID: "item3", Score: 3, Own: true}, {ID: "item5", Score: 2, Own: true}, {ID: "item8", Score: 1, Own: true}}
+	own := func(gw string) []rec.Item {
+		code, resp := post(t, gw+"/v1/recommend", map[string]any{"user_id": user, "k": bundletest.Items, "own": 3})
+		if code != http.StatusOK || len(resp.Degraded) != 0 {
+			t.Fatalf("%d %+v", code, resp)
+		}
+		return slices.DeleteFunc(resp.Items, func(i rec.Item) bool { return !i.Own })
+	}
+	gw, cmd := startGateway(t, "-bundle", dir)
+	if code, resp := post(t, gw+"/v1/events", map[string]any{"events": bought}); code != http.StatusAccepted {
+		t.Fatalf("/v1/events: %d %+v", code, resp)
+	}
+	eventually(t, 30*time.Second, "the purchases did not reach /v1/recommend", func() bool { return slices.Equal(own(gw), want) })
+	terminate(t, cmd, 20*time.Second)
+	gw, _ = startGateway(t, "-bundle", dir, "-preload", writeSplit(t, bought))
+	if got := own(gw); !slices.Equal(got, want) {
+		t.Fatalf("after a restart with an export that holds the purchases: %v, want %v", got, want)
+	}
 }
 
 // Ingest is killed with SIGKILL at random moments while events arrive, and
@@ -577,9 +608,6 @@ func TestGatewayRestartedKeepsStreamState(t *testing.T) {
 		{UserID: user(1), ItemID: item(5), TS: t0 + 1000}, {UserID: user(1), ItemID: item(6), TS: t0 + 1010}, {UserID: user(1), ItemID: item(7), TS: t0 + 1020},
 		{UserID: user(2), ItemID: item(6), TS: t0 + 1030}, {UserID: user(2), ItemID: item(7), TS: t0 + 1040}, {UserID: user(2), ItemID: item(8), TS: t0 + 1050},
 		{UserID: user(3), ItemID: item(7), TS: t0 + 1060}, {UserID: user(3), ItemID: item(9), TS: t0 + 1070}, {UserID: user(0), ItemID: item(7), TS: t0 + 1080},
-	}
-	for i := range preload {
-		preload[i].Kind = dataset.Kind
 	}
 	for i := range sent {
 		sent[i].Kind = "view"

@@ -414,7 +414,7 @@ func appendTest(t *testing.T, rd realData) {
 	t.Helper()
 	evs := make([]history.Event, len(rd.test))
 	for i, r := range rd.test {
-		evs[i] = history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS}
+		evs[i] = history.Event{ID: history.EventID(r.User, r.Item, r.TS), User: r.User, Item: r.Item, TS: r.TS}
 	}
 	if err := rd.store.Append(context.Background(), evs); err != nil {
 		t.Fatal(err)

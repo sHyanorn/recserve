@@ -19,7 +19,9 @@ type Event struct {
 	UserID string `json:"user_id"`
 	ItemID string `json:"item_id"`
 	TS     int64  `json:"ts"` // milliseconds since the Unix epoch
-	Kind   string `json:"kind"`
+	// Kind is what the user did, carried in the topic's records and used by
+	// nothing here: it tells no two events apart (D094).
+	Kind string `json:"kind"`
 	// Accepted is when a gateway handed the event to the producer, as the
 	// record that a Tail read gives it; zero otherwise.
 	Accepted time.Time `json:"-"`
@@ -34,10 +36,19 @@ func (e Event) Validate() error {
 }
 
 // History returns the event as the history store keeps it. Its ID is
-// derived from the four fields, so an event that arrives twice is stored
-// once.
+// derived from its user, item and time, so an event that arrives twice is
+// stored once.
 func (e Event) History() history.Event {
-	return history.Event{ID: history.EventID(e.UserID, e.ItemID, e.TS, e.Kind), User: e.UserID, Item: e.ItemID, TS: e.TS}
+	return history.Event{ID: history.EventID(e.UserID, e.ItemID, e.TS), User: e.UserID, Item: e.ItemID, TS: e.TS}
+}
+
+// History returns evs as the history store keeps them.
+func History(evs []Event) []history.Event {
+	out := make([]history.Event, len(evs))
+	for i, e := range evs {
+		out[i] = e.History()
+	}
+	return out
 }
 
 // Decode reads an event from the value of a record and rejects one that
@@ -69,9 +80,5 @@ type Direct struct{ Store history.Store }
 
 // Produce implements Producer.
 func (d Direct) Produce(ctx context.Context, events []Event) error {
-	evs := make([]history.Event, len(events))
-	for i, e := range events {
-		evs[i] = e.History()
-	}
-	return d.Store.Append(ctx, evs)
+	return d.Store.Append(ctx, History(events))
 }

@@ -32,16 +32,16 @@ from collections import Counter, defaultdict
 import numpy as np
 
 PAIR_SPAN = 5
-KIND = "rating"  # dataset.Kind
 DAY = 86_400_000
 NONE = np.iinfo(np.int64).max  # State.first_ts of an item without events
 
 
-def event_id(user, item, ts, kind=KIND):
+def event_id(user, item, ts):
     """history.EventID: the first 8 bytes, little-endian, of the SHA-256 of the
-    four fields, each after its length as a little-endian uint32."""
+    three fields and the word "rating", each after its length as a
+    little-endian uint32."""
     h = hashlib.sha256()
-    for s in (user, item, str(ts), kind):
+    for s in (user, item, str(ts), "rating"):
         b = s.encode()
         h.update(struct.pack("<I", len(b)) + b)
     return struct.unpack("<Q", h.digest()[:8])[0]

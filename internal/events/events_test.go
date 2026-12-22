@@ -35,6 +35,20 @@ func TestRecordRoundTrip(t *testing.T) {
 	}
 }
 
+// The kind is no part of an event's identity: an event sent under several
+// kinds is one in the history, as is one sent under none (D094).
+func TestKindTellsNoEventsApart(t *testing.T) {
+	store, ctx := history.NewMemory(0), context.Background()
+	for _, kind := range []string{"rating", "purchase", "view", ""} {
+		if err := (Direct{store}).Produce(ctx, []Event{{UserID: "u", ItemID: "a", TS: 5, Kind: kind}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := store.Before(ctx, "u", 6, 0); err != nil || !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("history %v, %v, want a once", got, err)
+	}
+}
+
 // Direct stores before it returns, and an event sent twice is stored once.
 func TestDirect(t *testing.T) {
 	store, ctx := history.NewMemory(0), context.Background()

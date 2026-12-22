@@ -78,7 +78,7 @@ func TestRealBundleB(t *testing.T) {
 		user := fmt.Sprint("golden", i)
 		for j, item := range c.HistoryRaw {
 			ts := int64(j + 1)
-			evs = append(evs, history.Event{ID: history.EventID(user, item, ts, dataset.Kind), User: user, Item: item, TS: ts})
+			evs = append(evs, history.Event{ID: history.EventID(user, item, ts), User: user, Item: item, TS: ts})
 		}
 		requests = append(requests, dataset.Row{User: user, Item: b.IDs[c.Top10[0]], TS: int64(len(c.HistoryRaw) + 1)})
 	}

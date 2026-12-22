@@ -31,11 +31,15 @@ type Event struct {
 // time as a float64, which is exact up to there.
 const MaxTS = 1 << 53
 
-// EventID derives an event's ID from its fields, so an identical event sent twice is one event.
-func EventID(user, item string, ts int64, kind string) uint64 {
+// EventID derives an event's ID from its user, item and time, so an event is
+// one event however often it comes, from a client or a split file, and
+// whatever kind it is given (D094). The word "rating" is hashed as the kind
+// of every event: it was the kind of the split files' rows when the ID held
+// one, and stored IDs must not change.
+func EventID(user, item string, ts int64) uint64 {
 	h := sha256.New()
 	var n [4]byte
-	for _, s := range []string{user, item, strconv.FormatInt(ts, 10), kind} {
+	for _, s := range []string{user, item, strconv.FormatInt(ts, 10), "rating"} {
 		binary.LittleEndian.PutUint32(n[:], uint32(len(s)))
 		h.Write(n[:])
 		h.Write([]byte(s))

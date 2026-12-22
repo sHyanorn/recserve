@@ -85,8 +85,9 @@ paths:
       description: |
         Answers 202 once every event is accepted: acknowledged by Kafka with
         `-kafka-brokers`, stored in the history otherwise. Through Kafka the
-        next request may not see the event yet (D034). An event's ID is a
-        hash of its four fields, so sending an event again is safe.
+        next request may not see the event yet (D034). An event is its user,
+        item and time, whatever its kind, so sending one again is safe, and
+        so is a `-preload` file that holds it (D094).
       requestBody:
         required: true
         content:
@@ -379,7 +380,13 @@ components:
             Milliseconds since the Unix epoch, from 1e11, in 1973, to a day
             after the gateway's clock: an earlier time, as one in seconds,
             or a later one, as one in microseconds, is refused with 400.
-        kind: {type: string, description: "The kind of interaction, as view or rating; part of the event's ID."}
+        kind:
+          type: string
+          description: |
+            What the user did, as view or purchase. The histories do not
+            hold it, and it tells no two events apart: two of one user on
+            one item in the same millisecond are one, whatever their kinds
+            (D094).
     EventsResponse:
       type: object
       additionalProperties: false

@@ -68,7 +68,7 @@ func streamState(b *bundle.Bundle, h history.Store, rows []dataset.Row) (*fresh.
 	seen := make(map[uint64]bool, len(rows))
 	var unique []dataset.Row
 	for _, r := range rows {
-		if id := history.EventID(r.User, r.Item, r.TS, dataset.Kind); !seen[id] {
+		if id := history.EventID(r.User, r.Item, r.TS); !seen[id] {
 			seen[id] = true
 			unique = append(unique, r)
 		}
@@ -211,7 +211,7 @@ func TestStreamStateDedupes(t *testing.T) {
 	rows := []dataset.Row{{User: "u", Item: "a", TS: 3}, {User: "u", Item: "b", TS: 1}, {User: "u", Item: "c", TS: 2}, {User: "u", Item: "a", TS: 3}}
 	h := history.NewMemory(0)
 	for _, r := range rows {
-		if err := h.Append(context.Background(), []history.Event{{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS}}); err != nil {
+		if err := h.Append(context.Background(), []history.Event{{ID: history.EventID(r.User, r.Item, r.TS), User: r.User, Item: r.Item, TS: r.TS}}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -89,7 +89,7 @@ func TestA0Parity(t *testing.T) {
 	store := history.NewMemory(0)
 	evs := make([]history.Event, 0, len(rows))
 	for _, r := range rows {
-		evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})
+		evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS), User: r.User, Item: r.Item, TS: r.TS})
 	}
 	if err := store.Append(context.Background(), evs); err != nil {
 		t.Fatal(err)

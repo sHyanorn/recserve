@@ -929,7 +929,7 @@ func freshnessFixture(t *testing.T) (freshness, []dataset.Row, [3][]*bundle.Bund
 	store := history.NewMemory(0)
 	evs := make([]history.Event, len(rows))
 	for i, e := range rows {
-		evs[i] = history.Event{ID: history.EventID(e.User, e.Item, e.TS, dataset.Kind), User: e.User, Item: e.Item, TS: e.TS}
+		evs[i] = history.Event{ID: history.EventID(e.User, e.Item, e.TS), User: e.User, Item: e.Item, TS: e.TS}
 	}
 	if err := store.Append(context.Background(), evs); err != nil {
 		t.Fatal(err)

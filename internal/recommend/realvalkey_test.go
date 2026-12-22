@@ -71,7 +71,7 @@ func TestRealDataValkey(t *testing.T) {
 	evs := make([]history.Event, 0, len(rd.train)+len(rd.test))
 	for _, rows := range [][]dataset.Row{rd.train, rd.test} {
 		for _, r := range rows {
-			evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})
+			evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS), User: r.User, Item: r.Item, TS: r.TS})
 		}
 	}
 	if err := rd.store.Append(ctx, evs); err != nil {

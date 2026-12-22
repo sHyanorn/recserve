@@ -20,9 +20,6 @@ type Row struct {
 	TS   int64 // milliseconds since the Unix epoch
 }
 
-// Kind is the event kind given to dataset rows.
-const Kind = "rating"
-
 // MinTS is the earliest time Read takes, 1e11 ms, in 1973. A time in
 // seconds, 1.7e9 in 2023, is below it, and read as milliseconds it would
 // make a 14-day window span 14,000 days.

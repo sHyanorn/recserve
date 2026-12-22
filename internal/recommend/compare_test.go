@@ -212,7 +212,7 @@ func comparisonBundles(t *testing.T) (base, b *bundle.Bundle, h history.Store, e
 	h = history.NewMemory(0)
 	var evs []history.Event
 	for _, e := range []dataset.Row{{User: "u1", Item: "b", TS: 1}, {User: "u2", Item: "a", TS: 1}, {User: "u3", Item: "x", TS: 1}} {
-		evs = append(evs, history.Event{ID: history.EventID(e.User, e.Item, e.TS, dataset.Kind), User: e.User, Item: e.Item, TS: e.TS})
+		evs = append(evs, history.Event{ID: history.EventID(e.User, e.Item, e.TS), User: e.User, Item: e.Item, TS: e.TS})
 	}
 	if err := h.Append(context.Background(), evs); err != nil {
 		t.Fatal(err)

@@ -184,7 +184,7 @@ func loadRealData(t testing.TB) realData {
 		if _, ok := rd.bundle.Lookup(r.Item); !ok {
 			t.Fatalf("item %s not in the bundle", r.Item)
 		}
-		evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})
+		evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS), User: r.User, Item: r.Item, TS: r.TS})
 	}
 	if err := rd.store.Append(context.Background(), evs); err != nil {
 		t.Fatal(err)
