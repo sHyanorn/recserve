@@ -10,7 +10,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 
 .DEFAULT_GOAL := help
 BENCH   := DATA=$(abspath $(DATA)) VERSION=$(VERSION) REF_FILE=$(REF_FILE)
-.PHONY: synth bench-scale bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream bench-r3 bench-retention report seqrec-bundle
+.PHONY: synth bench-scale bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream bench-r3 bench-retention bench-own report seqrec-bundle
 .PHONY: help build test test-real e2e lint fmt proto data split bundle images infra-up infra-down up down test-alerts kind-up kind-swap kind-check kind-netpol kind-down
 
 help: ## Show available targets
@@ -178,6 +178,9 @@ bench-retention: ## What -history-retention costs a stream ranker into bench-res
 	mkdir -p bench-results/retention
 	cd tools/bundle && uv run --locked python retention.py $(abspath $(DATA)) --category $(CATEGORY) --encoder onnx --stream 14 --recency --retention $(or $(RETENTION),365) > $(abspath bench-results/retention)/$(CATEGORY).txt
 	cat bench-results/retention/$(CATEGORY).txt
+
+bench-own: build ## p@10 and recall@10 of the gateway's answers with 0, 3, 5, 7 and 10 of 10 places for own items (D093) into bench-results/own/result.md, a new file: tools/bundle/own.py on four weeks of 2010 of UCI Online Retail II, which it downloads into DATA/own
+	cd tools/bundle && uv run --locked --with openpyxl==3.1.5 python own.py $(abspath $(DATA))/own $(abspath bench-results/own/result.md) --sheet "Year 2009-2010" --weeks 2010-06-25 2010-08-13 2010-10-01 2010-11-19
 
 bench-exact: ## Exact search of every item of the bundle DATA/bundle/VERSION on CPU 1 into bench-results/m8/exact-search.txt (README, Scale)
 	mkdir -p bench-results/m8
