@@ -19,6 +19,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ### Changed
 
+- README.md is 1,400 words, where it was 3,150: what recserve is and when to take Gorse instead, how to run it, your own data, the production settings as a list, six results, the limits. The details of the production settings are in docs/RUNNING.md, and the exact-search time and the swap run's memory in docs/BENCHMARKS.md, which hold every result and limit the README gave.
 - `make data` downloads a category's three split files, 13 MB for Video_Games, and its item metadata, 103 MB more, only with `META=1`, as only tools/bundle/content.py reads it. The README names what building from source on Linux needs: Go 1.27.4 with a C compiler, uv, make, curl, sha256sum and awk, and ONNX Runtime 1.31 for a bundle with an encoder or a ranker (D061, amended).
 - A request reads its user's latest 500 stored events, where it read all of them, and the compose Valkey evicts by `volatile-ttl` with 10 samples in place of `volatile-lru` (D081).
 

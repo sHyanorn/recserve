@@ -20,6 +20,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | Headline on the recommendations, test events requested then written in time order, cache off | 150 recommend requests/s with the stream state, 300 without; gateway CPU per recommendation 1.79 to 1.91 times as high with it; not compared with M6's or M7's | [M8, stream state](#m8-stream-state-in-serving-2026-11-15) |
 | The stream state kept ranked as events arrive (G14 B, D070) against the state that counts and sorts at each read, in process on one laptop core | a request then its event 1.779 ms against 2.780 ms, and 1.800 ms on B1, which keeps no state (no difference shown from live); the built state's heap 211.85 MB against 127.85 MB; the gateway under load in R3 | [G14 B](#g14-b-the-stream-state-at-production-cost-2026-12-02) |
 | `vec.Dot` in AVX2, `vec.Dot32` in AVX | replicas' CPU per request 36% lower and p99 15 to 26% lower at 200/s; `Dot32` 2.7 to 3.2 times faster, p99 in the service lower only at 400/s, by 0.01 ms, not attributed | [M6](#m6-2026-11-11) |
+| Exact search over the catalog served, 22,976 items at 256 dimensions, one core | median 1.784 ms | [Exact search](#exact-search-over-the-catalog-served) |
 | HNSW on glove-100, one thread | p99 1.0 to 1.3 times faiss's at the same ef; recall@100 reaches 0.95 only at p99 7.66 ms, above M2's 5 ms | [M6](#m6-2026-11-11) |
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
@@ -115,6 +116,7 @@ Memory is given in MiB (2^20 bytes); the tables under `bench-results/r1` label i
 | The same, s26k | 1.273 and 1.511 ms; 2.48 and 6.52 ms | 1.342 and 1.873 ms; 3.15 and 8.46 ms | 1.821 and 2.538 ms; 6.46 and 15.66 ms |
 | s1m's resident memory before load, medians: gateway; each replica | 1,908 MiB; 468 to 470 MiB | 1,908 MiB; 469 MiB | 1,908 MiB; 415 to 453 MiB |
 | s1m's largest peak (VmHWM): gateway; each replica | 3,701 MiB; 1,095 to 1,098 MiB | 3,704 MiB; 1,095 to 1,097 MiB | 3,702 MiB; 1,092 to 1,096 MiB |
+| The gateway's largest peak in the swap run, which holds two versions (`swap/swaps.md`) | 4,738 MiB | 4,741 MiB | 4,343 MiB |
 | A replica's HNSW build of a 500,000-item shard, one worker, in the swap run: s1m before load; s1m-v2 under 200 requests/s | 103 to 127 s; 116 to 123 s | 118 to 129 s; 134 to 142 s | 133 to 175 s; 160 to 213 s |
 | Swap to s1m-v2 and back at 200 requests/s: prepare | 124.7 s and 1.8 s | 142.5 s and 2.0 s | 191.0 s and 2.8 s |
 | The same: p99 and max over the windows that overlap a swap; over the others | 3.94 and 47.11 ms; 4.18 and 12.00 ms | 4.25 and 65.17 ms; 4.32 and 12.79 ms | 9.33 and 79.68 ms; 5.79 and 33.45 ms |
@@ -253,6 +255,10 @@ By [the registration](registration/m8-freshness.md) and its amendment "2026-11-1
 **Reads** (`bench-results/m8/test-reads.log`): Video_Games' read 1 at 868f9be (2026-11-14T22:01:40Z); its read 2, stopped by the kernel for memory before any metric, run again under the amendment at b1df253 (2026-11-15T00:37:15Z); Musical_Instruments' one read at 6bfdbab (02:36:09Z). Two tests before it and `TestRealDataStreamGolden` after it opened Musical_Instruments' test file through `loadRealData` for its earliest event time only; none sent a test event as a request. Between Video_Games' read 1 and the stopped read 2 a script read its test file's event times, and a temporary test outside the repository built the stream state from all three splits, the 43,249 test events included, to check golden stream inputs, printing no metric (the amendment).
 
 **Validity (section 10).** A read that fails a condition stops before it writes its file, and each of the three counted reads wrote its file. The checks, at a5ff644 in `internal/recommend` (the two on-valid ones earlier, at d0eb293 for Video_Games and 6bfdbab for Musical_Instruments): no response of a condition is degraded and the forced conditions report their reasons exactly when forced; every test event is at or after 1658002729837; each request's window count equals a binary search of its item's sorted event times; Video_Games' read 2 repeats read 1's F0 and vector-reference ranks; on valid, the popularity reference equals fresh.py's for every window and B1's vector reference equals the grid script's.
+
+### Exact search over the catalog served
+
+`make bench-exact` (`bench-results/m8/exact-search.txt`): exact search over the 22,976 of the catalog's 25.6k items that have a vector (Amazon Reviews 2023 Video_Games, 5-core), at 256 dimensions, takes a median of 1.784 ms on one core of an Intel Xeon at 2.30 GHz, over ten runs of 2,000 searches that range from 1.663 to 1.890 ms. At this size neither HNSW nor sharding is needed; the shards in the load and fault runs exercise the mechanism.
 
 ### M7, second set (2026-11-12)
 
@@ -478,3 +484,4 @@ Most targets take DATA, the data directory, and VERSION, the baseline bundle; th
 - `bench-als-grid`, `valid-reference`, `bench-windows`, `rebuilds`, `bench-read`: `m8/<category>/`; [the registration](registration/m8-freshness.md). `bench-stream`: `m8/serving/`; Stream state in serving.
 - `synth`, `bench-scale` (needs uv and `RECSERVE_ORT_LIB`): `r1/`; Scale (G19 R1, D073) and its amendment of 2026-12-12. A machine runs `MACHINE=<name> WHERE=<what it is> make bench-scale STEP=all`; its tables, `benchsum scaletable -dir <machine>/grid,<machine>/bol`, and the three machines', `benchsum scalepods -dir pod-1,pod-2,pod-3` (`r1/pods.md`).
 - `report` (needs uv): the charts in `m6/figures`.
+- `bench-quality`, `bench-bundles` and `bench-read` compute quality on a test split: once a category's registered reads are logged in `m8/test-reads.log`, another is refused.
