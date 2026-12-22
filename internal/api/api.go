@@ -86,6 +86,7 @@ type Server struct {
 	degraded        *prometheus.CounterVec
 	cacheLookups    *prometheus.CounterVec
 	swaps           *prometheus.CounterVec
+	historyItems    *prometheus.CounterVec
 	reg             *prometheus.Registry
 }
 
@@ -129,9 +130,41 @@ func New(l *recommend.Live, h history.Store, log *slog.Logger) *Server {
 	for _, r := range []string{swapOK, swapRejected, swapBusy} {
 		s.swaps.WithLabelValues(r)
 	}
-	s.reg.MustRegister(s.requests, s.armRequests, s.shed, s.latency, s.rankerTruncated, s.rankerDropped, s.degraded, s.cacheLookups, s.swaps,
+	s.historyItems = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "recserve_history_items_total", Help: "Items of the histories that recommend requests read, by whether the bundle that served the request knows them: known, or unknown and left out (D090).",
+	}, []string{"result"})
+	for _, r := range []string{historyKnown, historyUnknown} {
+		s.historyItems.WithLabelValues(r)
+	}
+	s.reg.MustRegister(s.historyItems, bundleInfo{s}, s.requests, s.armRequests, s.shed, s.latency, s.rankerTruncated, s.rankerDropped, s.degraded, s.cacheLookups, s.swaps,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return s
+}
+
+// The results recserve_history_items_total counts.
+const (
+	historyKnown   = "known"
+	historyUnknown = "unknown"
+)
+
+var bundleInfoDesc = prometheus.NewDesc("recserve_bundle_info",
+	"1, with the version of the bundle being served as its label (D090).", []string{"model_version"}, nil)
+
+// bundleInfo is the metric that names the bundle s serves. It asks at each
+// scrape, so that a version swapped out leaves no series.
+type bundleInfo struct{ s *Server }
+
+// Describe implements prometheus.Collector.
+func (bundleInfo) Describe(ch chan<- *prometheus.Desc) { ch <- bundleInfoDesc }
+
+// Collect implements prometheus.Collector.
+func (b bundleInfo) Collect(ch chan<- prometheus.Metric) {
+	if b.s.Live == nil {
+		return
+	}
+	if v := b.s.Live.Version(); v != "" { // none once closed
+		ch <- prometheus.MustNewConstMetric(bundleInfoDesc, prometheus.GaugeValue, 1, v)
+	}
 }
 
 // Register adds metrics of other parts of the gateway to /metrics.
@@ -309,6 +342,8 @@ func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
 	defer s.gate.leave()
 	req.Arm = s.Experiment.Assign(req.User)
 	resp, err := s.Live.Recommend(r.Context(), req)
+	s.historyItems.WithLabelValues(historyKnown).Add(float64(resp.HistoryItems - resp.HistoryUnknown))
+	s.historyItems.WithLabelValues(historyUnknown).Add(float64(resp.HistoryUnknown))
 	if resp.Cached != nil { // also set when the request failed after the lookup
 		result := "miss"
 		switch {
@@ -421,8 +456,11 @@ type SwapRequest struct {
 type SwapResponse struct {
 	ModelVersion string  `json:"model_version"`
 	Previous     string  `json:"previous"`
-	PrepareMS    float64 `json:"prepare_ms"` // loading, verifying and indexing the bundle
-	DrainMS      float64 `json:"drain_ms"`   // from activation until the previous bundle was closed
+	Items        int     `json:"items"`          // of the bundle now active
+	OldItems     int     `json:"previous_items"` // of the bundle it replaced
+	Missing      int     `json:"missing_items"`  // items of the previous bundle that the new one does not hold
+	PrepareMS    float64 `json:"prepare_ms"`     // loading, verifying and indexing the bundle
+	DrainMS      float64 `json:"drain_ms"`       // from activation until the previous bundle was closed
 }
 
 // swap prepares the bundle in the requested directory and activates it:
@@ -457,9 +495,10 @@ func (s *Server) swap(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.swaps.WithLabelValues(swapOK).Inc()
 	s.Log.Info("bundle swapped", "bundle", in.Bundle, "model_version", res.Version, "previous", res.Previous,
-		"prepare", res.Prepare, "drain", res.Drain)
+		"items", res.Items, "previous_items", res.OldItems, "missing_items", res.Missing, "prepare", res.Prepare, "drain", res.Drain)
 	return writeJSON(w, http.StatusOK, SwapResponse{
 		ModelVersion: res.Version, Previous: res.Previous,
+		Items: res.Items, OldItems: res.OldItems, Missing: res.Missing,
 		PrepareMS: ms(res.Prepare), DrainMS: ms(res.Drain),
 	})
 }

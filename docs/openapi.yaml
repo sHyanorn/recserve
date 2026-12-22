@@ -369,9 +369,18 @@ components:
     SwapResponse:
       type: object
       additionalProperties: false
-      required: [model_version, previous, prepare_ms, drain_ms]
+      required: [model_version, previous, items, previous_items, missing_items, prepare_ms, drain_ms]
       properties:
         model_version: {type: string, description: The version now active.}
         previous: {type: string, description: The version it replaced.}
+        items: {type: integer, minimum: 1, description: The number of items of the bundle now active.}
+        previous_items: {type: integer, minimum: 1, description: The number of items of the bundle it replaced.}
+        missing_items:
+          type: integer
+          minimum: 0
+          description: |
+            How many items of the previous bundle the new one does not hold.
+            They are no longer recommended, and left out of the histories.
+            The swap is made whatever the number (D090).
         prepare_ms: {type: number, minimum: 0, description: "Loading, verifying and indexing the bundle."}
         drain_ms: {type: number, minimum: 0, description: From activation until the previous bundle was closed.}

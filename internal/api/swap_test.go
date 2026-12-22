@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,37 +12,42 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
+	"github.com/sHyanorn/recserve/internal/cache"
 	"github.com/sHyanorn/recserve/internal/recommend"
 	"github.com/sHyanorn/recserve/internal/vec"
 )
 
 // swapServer returns testServer's server with an admin API whose Prepare
 // serves directories by name: "v1" a bundle of the active version, "v2"
-// one of version v2 that holds item e in place of d, and anything else an
-// error.
+// one of version v2 that holds item e in place of d, "v3" v2 with item f
+// more, and anything else an error.
 func swapServer(t *testing.T) (s *Server, api, admin *httptest.Server, logs *bytes.Buffer) {
 	t.Helper()
 	s, api = testServer(t)
 	logs = &bytes.Buffer{}
 	s.Log = slog.New(slog.NewTextHandler(logs, nil))
 	s.Prepare = func(dir string) (*recommend.Pipeline, error) {
-		ids := []string{"", "a", "b", "c", "d"}
+		ids, vectors := []string{"", "a", "b", "c", "d"}, []float32{0, 0, 0, 1, 1, 0, 0.9, 0.1, -1, 0}
 		switch dir {
 		case "v1":
 		case "v2":
 			ids[4] = "e"
+		case "v3":
+			ids[4] = "e"
+			ids, vectors = append(ids, "f"), append(vectors, 0, -1)
 		default:
 			return nil, errors.New("checksum mismatch in " + dir)
 		}
-		m, err := vec.NewMatrix(2, []float32{0, 0, 0, 1, 1, 0, 0.9, 0.1, -1, 0})
+		m, err := vec.NewMatrix(2, vectors)
 		if err != nil {
 			return nil, err
 		}
-		b := bundle.New(bundle.Manifest{ModelVersion: dir, ItemCount: 4, Dim: 2, MaxSeqLen: 50}, ids, m, nil, []int32{1, 2})
+		b := bundle.New(bundle.Manifest{ModelVersion: dir, ItemCount: len(ids) - 1, Dim: 2, MaxSeqLen: 50}, ids, m, nil, []int32{1, 2})
 		return pipeline(t, b, s.History), nil
 	}
 	admin = httptest.NewServer(s.AdminHandler())
@@ -112,6 +118,65 @@ func TestAdminSwap(t *testing.T) {
 	if code, _ := postRaw(t, admin.URL+"/v1/recommend", `{"user_id":"u","k":1}`); code != http.StatusNotFound {
 		t.Fatalf("API route on the admin listener: %d", code)
 	}
+}
+
+// A bundle that does not fit the users' histories shows in the metrics and in
+// the swap's answer: recserve_history_items_total counts each request's
+// history items by whether the bundle that serves it knows them, for an
+// answer from the cache too, recserve_bundle_info names the version served
+// and no other, and the answer gives the items of both bundles and how many
+// of the previous one's the new one lacks.
+func TestBundleFit(t *testing.T) {
+	s, api, admin, _ := swapServer(t)
+	p, release, err := s.Live.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Cache = cache.New[recommend.Response](10, time.Hour)
+	release()
+	// v1 knows a and d, v3 a only; no bundle knows zz.
+	if code, out := post(t, api.URL+"/v1/events", `{"events":[{"user_id":"w","item_id":"a","ts":1700000000400},{"user_id":"w","item_id":"d","ts":1700000000401},{"user_id":"w","item_id":"zz","ts":1700000000402}]}`); code != http.StatusAccepted {
+		t.Fatalf("events: %d %v", code, out)
+	}
+	check := func(when, version string, known, unknown int) {
+		t.Helper()
+		resp, err := http.Get(api.URL + "/metrics")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for line := range strings.Lines(string(readBody(t, resp))) {
+			if strings.HasPrefix(line, "recserve_history_items_total{") || strings.HasPrefix(line, "recserve_bundle_info{") {
+				got = append(got, strings.TrimSpace(line))
+			}
+		}
+		want := []string{
+			fmt.Sprintf("recserve_bundle_info{model_version=%q} 1", version),
+			fmt.Sprintf(`recserve_history_items_total{result="known"} %d`, known),
+			fmt.Sprintf(`recserve_history_items_total{result="unknown"} %d`, unknown),
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: metrics %q, want %q", when, got, want)
+		}
+	}
+	recommend := func(user string) {
+		t.Helper()
+		if code, out := post(t, api.URL+"/v1/recommend", fmt.Sprintf(`{"user_id":%q,"k":2}`, user)); code != http.StatusOK {
+			t.Fatalf("recommend to %s: %d %v", user, code, out)
+		}
+	}
+	check("at start", "v1", 0, 0)
+	recommend("w")
+	recommend("stranger")
+	check("after one request", "v1", 2, 1)
+	recommend("w")
+	check("after the same from the cache", "v1", 4, 2)
+	code, out := post(t, admin.URL+"/v1/admin/swap", `{"bundle":"v3"}`)
+	if code != http.StatusOK || out["items"] != 5.0 || out["previous_items"] != 4.0 || out["missing_items"] != 1.0 {
+		t.Fatalf("swap: %d %v, want 5 items, 4 before and 1 of them missing", code, out)
+	}
+	recommend("w")
+	check("after the swap", "v3", 5, 4)
 }
 
 // A swap requested while another prepares gets 409 and changes nothing.

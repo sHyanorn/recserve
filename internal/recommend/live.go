@@ -112,6 +112,9 @@ func (l *Live) Version() string {
 type SwapResult struct {
 	Version  string        // the version now active
 	Previous string        // the version it replaced
+	Items    int           // the new bundle's items
+	OldItems int           // the previous bundle's items
+	Missing  int           // items of the previous bundle that the new one does not hold
 	Prepare  time.Duration // loading, verifying and indexing the new bundle
 	Drain    time.Duration // from activation until the previous bundle was closed
 }
@@ -143,7 +146,12 @@ func (l *Live) Swap(prepare func() (*Pipeline, error)) (SwapResult, error) {
 	if nb.ModelVersion == ob.ModelVersion {
 		return SwapResult{}, errors.Join(fmt.Errorf("%w: %s", ErrActive, nb.ModelVersion), p.Close())
 	}
-	res := SwapResult{Version: nb.ModelVersion, Previous: ob.ModelVersion, Prepare: time.Since(start)}
+	res := SwapResult{Version: nb.ModelVersion, Previous: ob.ModelVersion, Items: nb.ItemCount, OldItems: ob.ItemCount, Prepare: time.Since(start)}
+	for _, raw := range ob.IDs[1:] { // 0 is padding
+		if _, ok := nb.Lookup(raw); !ok {
+			res.Missing++
+		}
+	}
 	activated := time.Now()
 	l.cur.Store(newVersion(p))
 	if err := l.retire(old); err != nil {

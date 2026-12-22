@@ -152,6 +152,10 @@ type Response struct {
 	// Cached is true for a response from the cache, nil if the
 	// pipeline has none or the history could not be read.
 	Cached *bool `json:"-"`
+	// HistoryItems counts the items of the user's history that the request
+	// read, and HistoryUnknown those of them that the bundle does not
+	// know, which are left out (D032, D090).
+	HistoryItems, HistoryUnknown int `json:"-"`
 	// CacheErr is the first error of reading or writing the cache. The
 	// request went on as a miss and is not degraded by it.
 	CacheErr error `json:"-"`
@@ -344,8 +348,9 @@ type candidate struct {
 // fails or runs out of time is skipped or falls back, and the response
 // reports why. If ctx ends, the request fails with an error that wraps
 // ctx.Err(). A request that fails after its cache lookup returns a response
-// that holds Cached and CacheErr only, so the lookup can still be counted.
-func (p *Pipeline) Recommend(ctx context.Context, req Request) (Response, error) {
+// that holds Cached, CacheErr and the history's counts only, so the lookup
+// can still be counted.
+func (p *Pipeline) Recommend(ctx context.Context, req Request) (out Response, err error) {
 	if req.K <= 0 || req.K > MaxK {
 		return Response{}, fmt.Errorf("k must be in 1..%d", MaxK)
 	}
@@ -360,11 +365,13 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (Response, error)
 	hctx, cancel := within(ctx, p.Budgets.History)
 	defer cancel()
 	_, span := tracer.Start(ctx, stageHistory)
-	hist, err := p.history(ctx, hctx, req, &d)
+	hist, read, err := p.history(ctx, hctx, req, &d)
 	span.End()
 	if err != nil {
 		return Response{}, err
 	}
+	// Of this request, also when its response is another's or the cache's.
+	defer func() { out.HistoryItems, out.HistoryUnknown = read, read-len(hist) }()
 	if p.Cache == nil || len(d.reasons) > 0 && !p.cacheDegraded {
 		return p.compute(ctx, req, hist, &d)
 	}
@@ -552,22 +559,23 @@ func (p *Pipeline) cacheKey(req Request, hist []int32) cache.Key {
 
 // history returns the user's latest MaxRecent stored events before req.TS
 // or, if they cannot be read within hctx, the request's context bounded by
-// the history budget, req.Recent, as the bundle's internal IDs: the store
-// holds raw item IDs, and those the bundle does not know are left out.
-func (p *Pipeline) history(ctx, hctx context.Context, req Request, d *degradation) ([]int32, error) {
-	err := p.stalled(hctx, stageHistory, -1)
+// the history budget, req.Recent, as the bundle's internal IDs, and their
+// number: the store holds raw item IDs, and those the bundle does not know
+// are counted and left out.
+func (p *Pipeline) history(ctx, hctx context.Context, req Request, d *degradation) (known []int32, read int, err error) {
+	err = p.stalled(hctx, stageHistory, -1)
 	var raw []string
 	if err == nil {
 		raw, err = p.History.Before(hctx, req.User, req.TS, MaxRecent)
 	}
 	if err != nil {
 		if err := ended(ctx, stageHistory); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		d.add(HistoryUnavailable, err)
 		raw = req.Recent
 	}
-	return internalIDs(p.Bundle, raw), nil
+	return internalIDs(p.Bundle, raw), len(raw), nil
 }
 
 // internalIDs maps raw item IDs to b's internal IDs, in order, leaving out

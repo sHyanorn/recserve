@@ -1000,3 +1000,15 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: A degraded answer is a 200, and with ingest stopped the histories stand still while `/v1/events` answers 202 and nothing is degraded, so neither showed unless someone looked. 1% is the share SPEC §5's headline allows, and the healthy phases of the fault runs had at most 0.22% (BENCHMARKS, M7, second set). The rate's 5 minutes keep an outage above 1% for as long after its end, so the wait of 10 minutes passes over one of under 5 minutes, as a restart of Valkey or of a replica, whose build of 500,000 items took up to 175 s (BENCHMARKS, R1). Every event request holds an event, so requests accepted and no event applied over the same 10 minutes mean a stopped ingest whatever the rate; 10 minutes let a single event in a quiet hour show, and 5 more are time to restart.
 - Limits: The second rule counts over all partitions, so one that stands still while others move is not seen; no metric gives ingest's lag by partition. It also fires on a gateway without `-kafka-brokers`, which has no ingest.
 - Alternatives: `up{job="ingest"} == 0` (misses an ingest that runs and applies nothing, as on a full Valkey); `recserve_ingest_apply_failures_total` (misses one that is gone); a wait of 5 minutes for the first rule (an outage of one minute would fire it)
+
+## D090 Signals for a bundle that does not fit the histories
+- Date: 2026-12-22
+- Decision:
+  1. `recserve_history_items_total{result="known"|"unknown"}` counts the items of the history each recommend request reads, by whether the bundle that serves the request knows them. A request answered from the cache counts too, and so does one answered from its `recent` items
+  2. `recserve_bundle_info{model_version}` is 1 for the version served. It is read at each scrape, so a version swapped out leaves no series
+  3. The answer to `/v1/admin/swap`, and the log line of the swap, give `items`, `previous_items` and `missing_items`: the items of the new bundle, those of the previous one, and how many of the previous one's the new one does not hold, counted between the preparation and the activation while the previous bundle serves
+  4. Nothing is refused that was taken before, and no alert is added
+  5. `TestBundleFit` holds both, across a swap and for an answer from the cache
+- Rationale: A swap takes a bundle with other items (D032), and a request leaves out the history items its bundle does not know. A bundle of another shop's data, or one whose item IDs are written another way, so turned every customer into a stranger with nothing in `degraded`.
+- Limits: The count compares item IDs only. A bundle that holds the same IDs for other items shows nothing.
+- Alternatives: refusing a bundle that lacks more than a share of the items (a new season's catalog lacks most of them and is right); an alert on the share of unknown items (a healthy share depends on how fast the shop's catalog changes, since a bundle leaves out the items no longer for sale while the histories keep them, so no threshold has a reason that holds for every shop)

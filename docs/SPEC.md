@@ -103,7 +103,7 @@ With the shards on replicas, a shard search is one call to one replica, within t
 |---|---|---|
 | POST | `/v1/recommend` | `{"user_id", "k", "ts"?, "exclude"?, "recent"?}` → items, scores, arm, ranking, versions, degraded reasons (§5), coverage |
 | POST | `/v1/events` | Append user events, `{"events": [...]}`, each with `user_id`, `item_id`, `ts`, `kind`; 202 once the broker has acknowledged them, or, without `-kafka-brokers`, once they are stored; 503 if that fails or takes longer than `-events-timeout` |
-| POST | `/v1/admin/swap` | `{"bundle": dir}`: prepare and activate the bundle in a directory → version, previous version, prepare and drain times; 409 while another swap runs or if the version is active, 422 if the bundle fails to load or verify. Served on its own listener (`-admin-addr`, 127.0.0.1:8081 by default), without authentication |
+| POST | `/v1/admin/swap` | `{"bundle": dir}`: prepare and activate the bundle in a directory → version, previous version, the items of both and how many of the previous one's the new one lacks (D090), prepare and drain times; 409 while another swap runs or if the version is active, 422 if the bundle fails to load or verify. Served on its own listener (`-admin-addr`, 127.0.0.1:8081 by default), without authentication |
 | GET | `/debug/pprof/*` | Go runtime profiles, on the admin listener only, without authentication (D052) |
 | GET | `/livez`, `/readyz`, `/metrics` | Liveness (the process serves), readiness (a bundle is active and the instance is not stopping: 503 from SIGTERM on, D045), Prometheus metrics |
 

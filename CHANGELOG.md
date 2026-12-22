@@ -16,6 +16,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 - A gateway that keeps the stream state warns when Kafka may have deleted records of the span it reads back at start, or records it has not read yet, naming the partition and the time from which its state holds every event, and gives that time as `recserve_stream_complete_from_timestamp_seconds`. The state lacked those events with no message (D062).
 - `-api-token-file` on the gateway: `/v1/recommend` and `/v1/events` then need `Authorization: Bearer <token>` and answer 401 without it, before reading the body and before the admission limits count the request, while the probes, `/metrics` and the admin API answer as before. `loadgen -api-token-file` sends the token. Without the flag, the default, anyone who reaches the port can still write events and read recommendations (D086).
 - Two alerts: `AnswersDegraded`, when for 10 minutes more than 1% of the recommendations report one reason, and `IngestNotApplying`, when the gateways accept events and ingest applies none, which no answer and no gateway metric showed (D089).
+- Two signals for a bundle that does not fit the shop's data, which the gateway serves with nothing in `degraded`: the answer to a swap has `items`, `previous_items` and `missing_items`, the items of the previous bundle that the new one does not hold, and the gateway's metrics `recserve_history_items_total`, by whether the bundle knows a request's history items, and `recserve_bundle_info`, whose label is the version served (D090).
 
 ### Changed
 
