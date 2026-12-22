@@ -61,3 +61,19 @@ func TestReadRefusesSeconds(t *testing.T) {
 		t.Errorf("1e11 ms: %v, want it read", err)
 	}
 }
+
+// A row without a user or an item is refused, as the bundle's build refuses
+// it, with the file, its line there, blank lines counted, and what is wanted
+// (D088).
+func TestReadRefusesNoUserOrItem(t *testing.T) {
+	const head = "user_id,parent_asin,rating,timestamp\nu1,i1,5.0,1700000000000\n\n"
+	for row, want := range map[string]string{
+		",i2,5.0,1700000000000": "line 4: user_id is empty; want the user of the event",
+		"u2,,5.0,1700000000000": "line 4: parent_asin is empty; want the item of the event",
+	} {
+		path := writeSplit(t, head+row+"\n")
+		if rows, err := Read(path); err == nil || !strings.Contains(err.Error(), path+" "+want) {
+			t.Errorf("%s: got %v, %v, want %s %s", row, rows, err, path, want)
+		}
+	}
+}

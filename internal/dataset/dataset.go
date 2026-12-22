@@ -28,7 +28,8 @@ const Kind = "rating"
 // make a 14-day window span 14,000 days.
 const MinTS = 100_000_000_000
 
-// Read reads a .csv.gz split file. It refuses a time before MinTS.
+// Read reads a .csv.gz split file. It refuses a row without a user or an
+// item and a time before MinTS, as the bundle's build does (D085, D088).
 func Read(path string) (_ []Row, err error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -57,12 +58,19 @@ func Read(path string) (_ []Row, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+		line, _ := r.FieldPos(0)
+		if rec[0] == "" {
+			return nil, fmt.Errorf("%s line %d: user_id is empty; want the user of the event, so leave out the rows of anonymous users", path, line)
+		}
+		if rec[1] == "" {
+			return nil, fmt.Errorf("%s line %d: parent_asin is empty; want the item of the event", path, line)
+		}
 		ts, err := strconv.ParseInt(rec[3], 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("%s line %d: timestamp %q: %w", path, len(rows)+2, rec[3], err)
+			return nil, fmt.Errorf("%s line %d: timestamp %q: %w", path, line, rec[3], err)
 		}
 		if ts < MinTS {
-			return nil, fmt.Errorf("%s line %d: timestamp %d is before 1e11 ms, in 1973, so it looks like seconds; timestamp counts milliseconds since the Unix epoch", path, len(rows)+2, ts)
+			return nil, fmt.Errorf("%s line %d: timestamp %d is before 1e11 ms, in 1973, so it looks like seconds; timestamp counts milliseconds since the Unix epoch", path, line, ts)
 		}
 		rows = append(rows, Row{User: rec[0], Item: rec[1], TS: ts})
 	}

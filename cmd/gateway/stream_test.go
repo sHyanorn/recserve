@@ -789,6 +789,32 @@ func TestRunPreloadsEveryFile(t *testing.T) {
 	}
 }
 
+// A gateway does not start on a -preload file with a row that names no user
+// or no item, and says which file and line (D088).
+func TestRunRefusesAPreloadWithoutAUser(t *testing.T) {
+	good := writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_010})
+	for _, row := range []history.Event{{Item: "item5", TS: 1_700_000_000_020}, {User: "u", TS: 1_700_000_000_020}} {
+		bad := writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_010}, row)
+		dir, done := bundletest.Write(t), make(chan error, 1)
+		go func() {
+			done <- run(slog.New(slog.DiscardHandler), "127.0.0.1:0", "", dir, "", good+","+bad, "", "", "", 2*time.Second,
+				shard.DefaultConfig, "", 0, time.Minute, recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
+		}()
+		var err error
+		select {
+		case err = <-done:
+		case <-time.After(5 * time.Second):
+			if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+			t.Fatalf("row %+v: serving 5 s after its start (then %v), want an exit", row, <-done)
+		}
+		if err == nil || !strings.Contains(err.Error(), bad+" line 3: ") || !strings.Contains(err.Error(), "is empty") {
+			t.Errorf("row %+v: %v, want the start refused with %s line 3", row, err, bad)
+		}
+	}
+}
+
 // A user with no events, at a time whose stream window holds none, as
 // after a start whose preload ends before the window, is answered from the
 // bundle's popular list, items 3 and 1, with stream_window_empty in
