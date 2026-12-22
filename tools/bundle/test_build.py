@@ -7,6 +7,7 @@ golden cases read as a gateway with that retention does, and so do the requests 
 
 import gzip
 import json
+import time
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import fresh
@@ -73,6 +74,23 @@ def write_own(d, customers, skus, unit=1):
             f.write("user_id,parent_asin,rating,timestamp\n")
             f.writelines(f"customer{c},sku-{(3 * c + first + k) % skus:02d},4.0,{(start + c * day + k * hour) // unit}\n"
                          for c in range(customers) for k in range(2))
+
+
+def write_shop(d):
+    """write_own's splits moved so that their last event is an hour old, as a fresh export's, and customer 1042 in
+    the newest file only: what CI runs README.md's Your own data on (scripts/readme-check.sh)."""
+    write_own(d, 25, 30)
+    splits = {}
+    for name in ("train", "valid", "test"):
+        with gzip.open(d / f"Shop.{name}.csv.gz", "rt") as f:
+            splits[name] = [line.rstrip("\n").split(",") for line in f][1:]
+    last = max(int(r[3]) for r in splits["test"])
+    splits["test"] += [["1042", "sku-07", "4.0", str(last)], ["1042", "sku-12", "4.0", str(last)]]
+    shift = int(time.time() * 1000) - 3_600_000 - last
+    for name, rows in splits.items():
+        with gzip.open(d / f"Shop.{name}.csv.gz", "wt") as f:
+            f.write("user_id,parent_asin,rating,timestamp\n")
+            f.writelines(f"{u},{i},{r},{int(ts) + shift}\n" for u, i, r, ts in rows)
 
 
 def test_own_data(tmp_path, capsys):

@@ -20,12 +20,14 @@ uv run python testdata.py ../../internal/onnx/onnxtest/testdata  # the Go tests'
 
 ## Your own data
 
+[README.md](../../README.md#your-own-data) gives the steps from an export to a served bundle; this section describes the files.
+
 `build.py` reads three files in DATA, `C.train.csv.gz`, `C.valid.csv.gz` and `C.test.csv.gz`, where C is the name given to `--category`, any name, Video_Games by default. Each is a gzip-compressed CSV whose first line is `user_id,parent_asin,rating,timestamp`, followed by a line per event: the user, the item, a rating that nothing reads, and the event's time as an integer count of milliseconds since the Unix epoch, the unit of `/v1/events` and of the popularity and stream windows. The gateway's `-preload` and `-test-split` read the same files. The build refuses a file with other columns, a row without a user or an item, a time that is not an integer and a time before 1e11, in 1973, as one in seconds; each error names the file, the line, what was found and what is expected. The gateway refuses the same but for a row without a user or an item, which it takes, so build from a file before you preload it. Items of all three make up the catalog. `--dataset NAME` gives the name the manifest's `dataset` holds, C by default.
 
 The files split the events by time. ALS, the co-occurrence table and the popularity list come from train. `--ranker` takes its labels from valid, whose first event must come after train's last. Test holds the events sent as requests; the 20 golden cases are test users with train events, so at least 20 must have them, and each ranks 10 items on which its user has no train event, so each of those users needs 10 such items in the catalog. The manifest's `train_cutoff_ts` is train's last event time, or valid's with a ranker, and the gateway refuses a bundle whose cutoff is not before the first event of its `-test-split`. `uv run pytest` builds and verifies a bundle from 50 events per file (`test_own_data`).
 
 ```bash
-uv run python build.py ~/shop out --category Shop --dataset shop-2024 --encoder onnx --ranker
+uv run python build.py ~/shop out --category Shop --dataset shop-2024 --encoder onnx --ranker --stream 14 --recency --retention 365
 uv run python verify.py out/<version>
 ```
 

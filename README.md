@@ -40,9 +40,7 @@ curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"AFFZVSTUS3U2ZD22A2NP
 bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 ```
 
-For events of your own, write them as the three files of [tools/bundle/README.md](tools/bundle/README.md#your-own-data) and build with `make bundle DATA=DIR CATEGORY=NAME`.
-
-Items out of stock go into the request's `exclude`, as in `{"user_id":"u42","k":10,"exclude":["sku-7","sku-12"]}`: the answer holds none of them and is filled with the next best items. The list applies to that one request, so send the current one with each ([docs/RUNNING.md](docs/RUNNING.md#items-out-of-stock)).
+This is the smallest bundle, without a ranker. Use it to try the service and to measure its speed. The test file stays out of `-preload` because `loadgen` replays it. For recommendations you show to customers, use the settings of [Your own data](#your-own-data).
 
 In production set:
 
@@ -54,6 +52,42 @@ In production set:
 - An alert on the warning a gateway logs when records of that span, or records it has not read yet, may be deleted: it names the partition and the time from which its state holds every event, which `recserve_stream_complete_from_timestamp_seconds` gives (D062).
 
 [docs/RUNNING.md](docs/RUNNING.md) covers the ONNX encoder and the ranker, bundle swaps, A/B arms, tracing, a token on the API, replicas, Kafka and Valkey, compose and kind. `make e2e` runs the tests on the built binaries under faults, and the `make bench-*` targets rerun the measurements, except `bench-quality`, `bench-bundles` and `bench-read`, which compute quality on a test split: once a category's registered reads are logged, another is refused.
+
+## Your own data
+
+**1. Leave out rows.** Take out the rows without a customer, the repeated rows, and the rows of items you no longer sell. The bundle recommends any item in its files, so one you no longer sell would come back.
+
+**2. Write three files.** Sort the rows by time and cut them at 80% and 90%. Keep rows of the same time in one file.
+
+| File in `data/shop/` | Holds | A row |
+|---|---|---|
+| `Shop.train.csv.gz` | the oldest 80% | `1042,sku-07,1,1772409600000` |
+| `Shop.valid.csv.gz` | the next 10% | `1043,sku-12,1,1794268800000` |
+| `Shop.test.csv.gz` | the newest 10% | `1042,sku-31,1,1797292800000` |
+
+Each is gzip-compressed and starts with the line `user_id,parent_asin,rating,timestamp`. `parent_asin` is your item ID, nothing reads `rating`, and `timestamp` counts milliseconds since the Unix epoch. The build stops at the first row without a user, an item or such a time, and names its file and line. At least 20 customers of the newest file must be in the oldest one too.
+
+**3. Build and serve.**
+
+```bash
+make bundle DATA=data/shop CATEGORY=Shop ENCODER=onnx RANKER=1 STREAM=14 RECENCY=1 RETENTION=365
+make build
+bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \
+  -ort-lib tools/bundle/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1 \
+  -preload data/shop/Shop.train.csv.gz,data/shop/Shop.valid.csv.gz,data/shop/Shop.test.csv.gz
+curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a returning customer
+curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'     # a stranger
+curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku-07","ts":'$(date +%s000)',"kind":"purchase"}]}'
+curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku-12","sku-31"]}'    # without two items out of stock
+```
+
+This bundle has a ranker, trained on the middle file, and follows what sold in the last 14 days, also from the events that arrive while it serves. Preload all three files: a customer whose events are only in the newest one is a stranger otherwise.
+
+**4. Check that a returning customer is known.** Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds what sells now. `degraded` is empty in both, so look at `coverage`. It is `null` too for a customer whose items all first sold after the oldest file, though their events count.
+
+**5. Items out of stock** go into the request's `exclude`, as in the last request. The list applies to that one request, so send the current one with each.
+
+An item that is in none of the files is never recommended. Build again from a fresh export when your catalog changes, and [swap](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing) to the new bundle.
 
 ## Results
 
