@@ -52,6 +52,13 @@ By D093, registered at 6ca4179 before its one run, `make bench-own` at 693b8ce (
 - Own items were short for 32 customer weeks of 1,285 at 5 of 10 and for 71 at 10; their places went to the pipeline's items.
 - At 0 of 10 a hit on an own item, 0.0010, is one the customer bought before the latest 500 events that a request reads.
 
+Post hoc, asked once the result was known (`make bench-own-posthoc`, `bench-results/own/posthoc.md`), with 95% intervals over customers:
+
+- The gain comes from the own items. 5 own places filled up with the best sellers of the last 14 days that the customer has not bought give a p@10 of 0.1685 against 0.1714 with the pipeline's items, a difference of 0.0029 (-0.0006 to 0.0063): on this shop the pipeline's half is not shown to beat a best-seller list.
+- It is smaller for customers with little history: 1.83 times (1.54 to 2.21) with one earlier order, 2.10 (1.87 to 2.38) with one to three, an order being a time at which the customer bought.
+- Over all 13,766 customer weeks with a history, a purchase in the week or not, p@10 is 0.0160 against 0.0058.
+- The hits on new items fall because the list keeps ten places. With `k` 15 and `own` 5 the ten items of the answer without `own` all stay, by property 2 (SPEC §7).
+
 ### R3, freshness under load, Valkey recovery and G14 B in compose (2026-12-18)
 
 Every step ran on one boot of one 4-vCPU cloud VM. Both correctness gates pass; the headlines are off 250, scan 150 and live 50 recommend requests/s, live held at 50 by one run flagged noisy at 100; freshness passes, its highest p99 11.369 ms against the rule's 1 s; and F3 fails at 78c9064 and passes at bdce0d3.

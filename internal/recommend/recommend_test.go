@@ -85,7 +85,7 @@ func naiveOwn(b *bundle.Bundle, hist, exclude []string, n int) []Item {
 
 // checkProperty2 returns the first response whose first items are not the
 // request's own items as naiveOwn gives them, or whose others are not the
-// first of the answer without own, hold an item from the user's history
+// first of the longest answer without own, hold an item from the user's history
 // before the request (or the request's exclusions) or repeat an item; rk, if not nil, ranks the candidates, and f, if not nil, makes
 // stages fail. When the stored history is unavailable, the history is the
 // request's recent items (property 10).
@@ -107,12 +107,12 @@ func checkProperty2(seed uint64, cases int, broken bool, rk Ranker, f *fault) er
 			exclude := []string{fmt.Sprint("i", 1+r.IntN(p.Bundle.ItemCount)), "unknown"}
 			recent := randomRecent(r, p.Bundle.ItemCount)
 			k := 1 + r.IntN(MaxK)
-			req := Request{User: user, K: k, TS: ts, Exclude: exclude, Recent: recent}
+			req := Request{User: user, K: MaxK, TS: ts, Exclude: exclude, Recent: recent}
 			without, err := p.Recommend(ctx, req)
 			if err != nil {
 				return err
 			}
-			req.Own = r.IntN(k + 1)
+			req.K, req.Own = k, r.IntN(k+1)
 			resp, err := p.Recommend(ctx, req)
 			if err != nil {
 				return err

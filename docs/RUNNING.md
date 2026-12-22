@@ -64,14 +64,17 @@ By default no answer holds an item of the user's latest 500 events within the re
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":5}'
 ```
 
-They come first, each with `"own": true`, and the others follow as they do without `own`, so a page can show one answer as two shelves, buy again and new for you. An item's `score` is the number of its events for an own item and the ranker's or the retrieval score for another, so scores compare only within each of the two. A user with fewer own items than places gets the other items in their stead, and a stranger only those. `exclude` keeps items out of stock from both. When the stored history cannot be read, the own items are those of the request's `recent`.
+They come first, each with `"own": true`, and the others follow as they do without `own`, so a page can show one answer as two shelves, buy again and new for you. An item's `score` is the number of its events for an own item and the ranker's or the retrieval score for another, so scores compare only within each of the two. The own items take places from the others: to keep all ten of `"k":10`, ask for `"k":15,"own":5`. A user with fewer own items than places gets the other items in their stead, and a stranger only those. `exclude` keeps items out of stock from both. When the stored history cannot be read, the own items are those of the request's `recent`.
 
-Events of every kind count, since a stored history does not hold the kind. If you send views to `/v1/events`, the own items are the ones a customer viewed most: send purchases alone, or leave `own` out.
+Events of every kind count, since a stored history does not hold the kind. If you send views to `/v1/events`, the own items are the ones a customer viewed most: send purchases alone, or leave `own` out. Send each with the time your export will give it: the event and the export's row are then one purchase, and two if the times differ by a millisecond (D094).
 
 On a wholesale shop, offline, 5 of 10 own places made the answered items that the customer bought within the week 2.74 times as many and kept 0.57 of the hits on new items ([BENCHMARKS](BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)). The customers may have bought them without being shown them, so test it on yours. Let every request of the page ask for `own` and hold it back in one arm, with a third number that bounds the arm's own places:
 
 ```bash
-bin/gateway -bundle data/shop/bundle/<version> -experiment own-v1 -arms control=ranker:50:0,treatment=ranker:50 -exposure-log
+bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \
+  -ort-lib tools/bundle/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1 \
+  -preload data/shop/Shop.train.csv.gz,data/shop/Shop.valid.csv.gz,data/shop/Shop.test.csv.gz \
+  -experiment own-v1 -arms control=ranker:50:0,treatment=ranker:50 -exposure-log
 ```
 
 A page that sends no `own` gets the same answers in both arms. The exposure log gives as `own` how many of `items`, from the first, are own items. `recserve_own_places_total`, by `result`, counts the places the answers were asked for and that the arm allows: `filled`, or `unfilled` for want of own items (D092). Send `own` only once every gateway runs a version that has it: an older one answers 400.
