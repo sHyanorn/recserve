@@ -536,8 +536,9 @@ func TestCatchUpTakesAPreloadedEventOnce(t *testing.T) {
 }
 
 // A record that repeats a preloaded row under a kind, produced while the
-// gateway runs, is taken once, as after a restart (D062, D094).
-func TestFollowTakesAPreloadedRowOnce(t *testing.T) {
+// gateway runs, is taken once, as after a restart; so is an event that two
+// records give under two kinds and the preload does not hold (D062, D094).
+func TestFollowTakesAnEventOnceWhateverItsKind(t *testing.T) {
 	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, events.Topic))
 	if err != nil {
 		t.Fatal(err)
@@ -556,11 +557,12 @@ func TestFollowTakesAPreloadedRowOnce(t *testing.T) {
 	}
 	srv := api.New(nil, history.NewMemory(0), slog.New(slog.DiscardHandler))
 	_, stop := follow(running, tail, nil, srv)
-	produceEvents(t, brokers, `{"user_id":"u","item_id":"item1","ts":1700000000010,"kind":"view"}`)
+	produceEvents(t, brokers, `{"user_id":"u","item_id":"item1","ts":1700000000010,"kind":"view"}`,
+		`{"user_id":"u","item_id":"item2","ts":1700000000020,"kind":"rating"}`, `{"user_id":"u","item_id":"item2","ts":1700000000020,"kind":"view"}`)
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		a, _ := metric(t, srv, `recserve_stream_events_total{result="applied"}`)
 		d, _ := metric(t, srv, `recserve_stream_events_total{result="duplicate"}`)
-		if a+d > 0 {
+		if a+d == 3 {
 			break
 		}
 	}
@@ -574,8 +576,8 @@ func TestFollowTakesAPreloadedRowOnce(t *testing.T) {
 	if _, err := catchUp(tail2, restarted); err != nil {
 		t.Fatal(err)
 	}
-	if running.Len() != 1 || restarted.Len() != 1 {
-		t.Errorf("the running gateway keeps %d events, the restarted one %d; want 1 and 1", running.Len(), restarted.Len())
+	if running.Len() != 2 || restarted.Len() != 2 {
+		t.Errorf("the running gateway keeps %d events, the restarted one %d; want 2 and 2", running.Len(), restarted.Len())
 	}
 }
 
