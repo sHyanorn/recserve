@@ -9,6 +9,7 @@ Every component in place, with the decisions that define it. The README gives th
 - Replica readiness on `grpc.health.v1`: ready while it holds every version a live gateway claim names, so a rolling restart that waits for it keeps every shard served (D044, D063)
 - Shutdown on SIGTERM: a replica reports not ready and drains its calls within `-drain`; the gateway answers `/readyz` with 503, goes on answering for `-shutdown-delay` with each response closing its connection, then drains (D045)
 - A bundle's version is the digest of its files, checked by the gateway and by every replica (D046)
+- `make split`: one CSV of a shop's events into the three files a bundle is built from, cut by time, without rows of no user, repeats and items no longer for sale (D091)
 - User encoder and ranker through ONNX Runtime (D026, D027); a logistic-regression ranker over six features, trained on the valid split in `tools/bundle`, whose bundle carries golden features that the gateway recomputes at load, within 1e-6 (D027)
 - A/B arms by a hash of the experiment and the user, ranked or in retrieval order, in the response, the cache key and an exposure log (D049)
 - Rate and in-flight limits answering 503 at once, without touching readiness; kind's values come from M6's capacity estimate (D050)

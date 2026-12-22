@@ -43,21 +43,10 @@ This is the smallest bundle, without a ranker. Use it to try the service and to 
 
 ## Your own data
 
-**1. Leave out rows** without a customer, repeated rows, and the rows of items you no longer sell. The bundle recommends any item in its files, so one you no longer sell would come back.
-
-**2. Write three files.** Sort the rows by time and cut them at 80% and 90%. Keep rows of the same time in one file.
-
-| File in `data/shop/` | Holds | A row |
-|---|---|---|
-| `Shop.train.csv.gz` | the oldest 80% | `1042,sku-07,1,1772409600000` |
-| `Shop.valid.csv.gz` | the next 10% | `1043,sku-12,1,1794268800000` |
-| `Shop.test.csv.gz` | the newest 10% | `1042,sku-31,1,1797292800000` |
-
-Each is gzip-compressed and starts with the line `user_id,parent_asin,rating,timestamp`. `parent_asin` is your item ID, nothing reads `rating`, and `timestamp` counts milliseconds since the Unix epoch. The build stops at the first row without a user, an item or such a time, and names its file and line. At least 20 customers of the newest file must be in the oldest one too.
-
-**3. Build and serve.**
+Export your events as one CSV with a header and a row per event: the customer, the item and the time. List the items you still sell in a second CSV, since the bundle recommends any item in its files; leave out `FOR_SALE` if you sell them all.
 
 ```bash
+make split CSV=data/orders.csv FOR_SALE=data/for-sale.csv DATA=data/shop CATEGORY=Shop
 make bundle DATA=data/shop CATEGORY=Shop ENCODER=onnx RANKER=1 STREAM=14 RECENCY=1 RETENTION=365
 make build
 bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \
@@ -69,13 +58,17 @@ curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku-12","sku-31"]}'    # without two items out of stock
 ```
 
-This bundle has a ranker, trained on the middle file, and follows what sold in the last 14 days, also from the events that arrive while it serves. That costs speed (row 2 of [Results](#results)). Preload all three files: a customer whose events are only in the newest one is a stranger otherwise.
+**The split.** `make split` finds the usual column names, or takes `USER_COLUMN`, `ITEM_COLUMN` and `TIME_COLUMN`. Times are ISO 8601, taken as UTC without a zone, or epoch seconds or milliseconds. It leaves out rows without a customer, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. The [bundle tools' README](tools/bundle/README.md#your-own-data) gives its rules, and the files' format if you write them yourself.
 
-**4. Check that a returning customer is known.** Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds what sells now. `degraded` is empty in both, so look at `coverage`. It is `null` too for a customer whose items all first sold after the oldest file, though their events count.
+**The bundle** has a ranker, trained on the middle file, and follows what sold in the last 14 days, also from the events that arrive while it serves. That costs speed (row 2 of [Results](#results)).
 
-**5. Items out of stock** go into the request's `exclude`, as in the last command. The list applies to that one request, so send the current one with each.
+**All three files go into `-preload`.** A customer whose events are only in the newest one is a stranger otherwise.
 
-An item that is in none of the files is never recommended. Build again from a fresh export when your catalog changes, and [swap](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing) to the new bundle.
+**To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds what sells now. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the oldest file, though their events count.
+
+**Items out of stock** go into the request's `exclude`, as in the last command. The list applies to that one request, so send the current one with each.
+
+An item that is in none of the files is never recommended. When your catalog changes, build again from a fresh export in a new directory, and [swap](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing) to the new bundle.
 
 ## In production
 

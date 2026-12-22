@@ -11,7 +11,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 .DEFAULT_GOAL := help
 BENCH   := DATA=$(abspath $(DATA)) VERSION=$(VERSION) REF_FILE=$(REF_FILE)
 .PHONY: synth bench-scale bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream bench-r3 bench-retention report seqrec-bundle
-.PHONY: help build test test-real e2e lint fmt proto data bundle images infra-up infra-down up down test-alerts kind-up kind-swap kind-check kind-netpol kind-down
+.PHONY: help build test test-real e2e lint fmt proto data split bundle images infra-up infra-down up down test-alerts kind-up kind-swap kind-check kind-netpol kind-down
 
 help: ## Show available targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -41,6 +41,10 @@ proto: ## Lint the proto files and regenerate their Go code (needs buf v1.75.0)
 
 data: ## Download an Amazon 2023 category's three split files into DATA: CATEGORY, Video_Games by default; META=1, and no other value, adds its item metadata, which only tools/bundle/content.py reads
 	scripts/data.sh $(DATA) $(CATEGORY) $(if $(filter 1,$(META)),meta)
+
+split: ## Split CSV, one file of your events, by time into CATEGORY's three split files in DATA (needs uv); FOR_SALE, a CSV of the items still for sale; USER_COLUMN, ITEM_COLUMN and TIME_COLUMN name columns it does not find; prints what it left out and the commands that build and serve
+	@test -n "$(CSV)" || { echo "set CSV"; exit 1; }
+	@uv run --locked --project tools/bundle python tools/bundle/split.py '$(CSV)' '$(DATA)' --category '$(CATEGORY)' $(if $(FOR_SALE),--for-sale '$(FOR_SALE)') $(if $(USER_COLUMN),--user-column '$(USER_COLUMN)') $(if $(ITEM_COLUMN),--item-column '$(ITEM_COLUMN)') $(if $(TIME_COLUMN),--time-column '$(TIME_COLUMN)')
 
 bundle: ## Build CATEGORY's bundle into DATA/bundle (needs uv); ENCODER=onnx adds user_encoder.onnx, RANKER=1 a trained ranker.onnx, STREAM=DAYS with RANKER=1 a stream window and a ranker trained on the stream state (RECENCY=1: with the recency features; RETENTION=DAYS: for gateways with that -history-retention), BASELINE=1 b7ff0634dd7b's ALS settings
 	cd tools/bundle && uv run --locked python build.py $(abspath $(DATA)) $(abspath $(DATA))/bundle --category $(CATEGORY) --encoder $(ENCODER) $(if $(RANKER),--ranker) $(if $(STREAM),--stream $(STREAM)) $(if $(RECENCY),--recency) $(if $(RETENTION),--retention $(RETENTION)) $(if $(BASELINE),--baseline)

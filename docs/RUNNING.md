@@ -57,7 +57,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 bin/gateway -bundle data/bundl
 
 ## Items out of stock
 
-Name the items you cannot sell now in the request's `exclude`: the answer holds none of them and is filled with the next best items. The list applies to that one request, so send the current one with each; an item gone for good stays in the bundle until you build one without its rows ([tools/bundle/README.md](../tools/bundle/README.md#your-own-data)).
+Name the items you cannot sell now in the request's `exclude`: the answer holds none of them and is filled with the next best items. The list applies to that one request, so send the current one with each; an item gone for good stays in the bundle until you build one without its rows, which `make split` leaves out with `FOR_SALE` ([tools/bundle/README.md](../tools/bundle/README.md#from-one-csv)).
 
 ```bash
 curl -s localhost:8080/v1/recommend -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10,"exclude":["B09QZZPVCY","B00004SVZ6"]}'

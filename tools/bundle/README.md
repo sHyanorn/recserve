@@ -3,6 +3,7 @@
 Builds the baseline bundle of docs/SPEC.md §8 from the files of `make data`, or of your own (below): item vectors from implicit-feedback ALS on the train split, with the settings recorded for the category once chosen on its valid split (D058), and b7ff0634dd7b's for a category with none recorded or with `--baseline`; a co-occurrence table and a popularity list. Dependencies are locked in `uv.lock`; the seed and all parameters are constants at the top of `build.py`. The same inputs, Python version and CPU type give the same version; the version is a hash of every file in the bundle.
 
 ```bash
+uv run python split.py CSV DATA        # the three split files from one CSV of your own events (below)
 uv run python build.py DATA OUT        # prints the version; writes OUT/<version>/
 uv run python build.py DATA OUT --encoder onnx  # with user_encoder.onnx, the ALS fold-in of the history (D026, D058)
 uv run python build.py DATA OUT --encoder onnx --ranker  # also a logistic-regression ranker.onnx trained on the valid split (D027)
@@ -13,14 +14,34 @@ uv run python retention.py DATA --recency  # that ranker trained without and wit
 uv run python als_grid.py DATA ITEMS_IDS OUT  # the ALS grid on the valid split (docs/registration/m8-freshness.md, 6.1)
 uv run python fresh.py DATA ITEMS_IDS OUT  # the popularity reference on the valid split for each window (6.2)
 uv run python verify.py OUT/<version>  # checksums, shapes, the ranker check, golden cases
-uv run pytest                          # verify.py on hand-written bundles; build.py, the grid and the stream state on small data; testdata.py against the committed files
+uv run pytest                          # verify.py on hand-written bundles; split.py, build.py, the grid and the stream state on small data; testdata.py against the committed files
 uv run python histories.py DATA ZERO_CORE  # test events' histories in recserve's data and in seqrec-lab's; ZERO_CORE is the 0-core Video_Games.csv.gz
 uv run python testdata.py ../../internal/onnx/onnxtest/testdata  # the Go tests' ONNX models and SHA256SUMS
 ```
 
 ## Your own data
 
-[README.md](../../README.md#your-own-data) gives the steps from an export to a served bundle; this section describes the files.
+[README.md](../../README.md#your-own-data) gives the steps from an export to a served bundle. This section gives the rules of `split.py`, which `make split` runs, and the format of the three files it writes and `build.py` reads.
+
+### From one CSV
+
+```bash
+uv run python split.py orders.csv DATA --category Shop --for-sale for-sale.csv  # --user-column, --item-column and --time-column name columns it does not find
+```
+
+- **The CSV** is in UTF-8, separated by commas, with a header. The columns are found by their usual names, as `customer_id`, `Customer ID` or `user_id`, `StockCode`, `sku` or `product_id`, and `InvoiceDate`, `created_at` or `timestamp`; `NAMES` in `split.py` lists them. If two could be meant, it asks for one by its option.
+- **Times** are ISO 8601 with a zone, ISO 8601 without one, then taken as UTC, epoch seconds, or epoch milliseconds, and the output says which. All rows have one form, and lie between 1990 and a day from now; a date in digits only, as 20251231, is refused.
+- **Left out and counted**, a row under the first that applies: rows without a user, which are empty or hold `NULL`, `NaN`, `None` or `\N`; rows of items that the `--for-sale` file does not list, a CSV with the item column; and rows that repeat another's user, item and time, which the gateway takes as one event.
+- **The cut** is by time: the oldest 80% to train, the next 10% to valid, the newest 10% to test, each moved to the nearest place where the time changes, so that rows of one time are in one file.
+- **Refused**, with the file, the line, what was found and what is expected, and nothing written: a row it cannot read, a file with no row left, one with fewer than three different times, and one with fewer than 20 users of the newest file in the oldest, which the build needs. A file that exists is never overwritten.
+
+### The three files
+
+| File | Holds | A row |
+|---|---|---|
+| `Shop.train.csv.gz` | the oldest events, about 80% | `1042,sku-07,1,1772409600000` |
+| `Shop.valid.csv.gz` | the next 10% | `1043,sku-12,1,1794268800000` |
+| `Shop.test.csv.gz` | the newest 10% | `1042,sku-31,1,1797292800000` |
 
 `build.py` reads three files in DATA, `C.train.csv.gz`, `C.valid.csv.gz` and `C.test.csv.gz`, where C is the name given to `--category`, any name, Video_Games by default. Each is a gzip-compressed CSV whose first line is `user_id,parent_asin,rating,timestamp`, followed by a line per event: the user, the item, a rating that nothing reads, and the event's time as an integer count of milliseconds since the Unix epoch, the unit of `/v1/events` and of the popularity and stream windows. The gateway's `-preload` and `-test-split` read the same files. The build refuses a file with other columns, a row without a user or an item, a time that is not an integer and a time before 1e11, in 1973, as one in seconds; each error names the file, the line, what was found and what is expected. The gateway refuses the same but for a row without a user or an item, which it takes, so build from a file before you preload it. Items of all three make up the catalog. `--dataset NAME` gives the name the manifest's `dataset` holds, C by default.
 

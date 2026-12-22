@@ -1,0 +1,294 @@
+"""split.py on small exports: the rows it leaves out and counts, the columns and times it reads, the cut by time, what
+it refuses with nothing written, and its files built into a bundle that verify.py accepts."""
+
+import csv
+import datetime
+import gzip
+import json
+import pathlib
+import random
+import time
+
+import build  # first: it limits BLAS to one thread before numpy loads
+import split
+import verify
+
+import pytest
+
+NOW = 1_767_225_600_000  # 2026-01-01T00:00:00Z
+HOUR = 3_600_000
+README = pathlib.Path(__file__).parents[2] / "README.md"
+
+
+def iso(ts, zone=""):
+    return datetime.datetime.fromtimestamp(ts / 1000, datetime.UTC).strftime("%Y-%m-%d %H:%M:%S") + zone
+
+
+def write_orders(d, now=None):
+    """orders.csv and for-sale.csv in d, a shop's export and its catalog: 40 customers buy two of 30 SKUs at a time
+    over the 60 days up to an hour before now, by default the clock, in times without a zone. Customer 1042's one
+    order is the newest. Besides, 12 rows of guests, 9 of three SKUs no longer for sale and 5 repeats. CI runs
+    README.md's Your own data on them (scripts/readme-check.sh)."""
+    now = now or int(time.time() * 1000)
+    rng = random.Random(3)
+    end, minutes = now - HOUR, 60 * 24 * 60
+    start = end - minutes * 60_000
+    rows = []
+    for n, at in enumerate(sorted(rng.sample(range(minutes - 60), 300))):
+        for sku in rng.sample(range(30), 2):
+            rows.append((start + at * 60_000, str(2000 + n % 40), f"sku-{sku:02d}"))
+    guests = [(rows[7 * k][0], "", rows[7 * k][2]) for k in range(12)]
+    gone = [(rows[11 * k][0], "2001", f"old-{k % 3}") for k in range(9)]
+    rows += guests + gone + rows[100:105] + [(end, "1042", "sku-07"), (end, "1042", "sku-12")]
+    with open(d / "orders.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["Invoice", "StockCode", "Description", "Quantity", "InvoiceDate", "Customer ID"])
+        w.writerows([1, sku, f"a {sku}, boxed", 1, iso(ts), user] for ts, user, sku in sorted(rows))
+    with open(d / "for-sale.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["StockCode", "Price"])
+        w.writerows([f"sku-{sku:02d}", "4.95"] for sku in range(30))
+
+
+def read(path):
+    with gzip.open(path, "rt", newline="") as f:
+        head, *rows = csv.reader(f)
+    assert head == build.COLUMNS
+    return [(u, i, int(ts)) for u, i, _, ts in rows]
+
+
+def splits(d, category="Shop"):
+    return [read(d / f"{category}.{name}.csv.gz") for name in ("train", "valid", "test")]
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    monkeypatch.setattr(split, "now_ms", lambda: NOW)
+
+
+def test_an_export(tmp_path, capsys, clock, monkeypatch):
+    """The output, word for word, and the files: every row but those left out, each once, the oldest first."""
+    write_orders(tmp_path, NOW)
+    monkeypatch.chdir(tmp_path)
+    split.main(["orders.csv", "data/shop", "--for-sale", "for-sale.csv"])
+    out = capsys.readouterr().out
+    train, valid, test = splits(tmp_path / "data/shop")
+    assert (len(train), len(valid), len(test)) == (482, 60, 60)
+    assert out == f"""\
+orders.csv: 628 rows; user in 'Customer ID', item in 'StockCode', time in 'InvoiceDate'
+times read as ISO 8601 without a zone, taken as UTC
+left out: 12 rows without a user
+left out: 9 rows of 3 items that for-sale.csv does not list
+left out: 5 rows that repeat another row's user, item and time
+kept: 602 rows of 41 users and 30 items, {iso(train[0][2])} to {iso(test[-1][2])} UTC
+
+data/shop/Shop.train.csv.gz: 482 rows, the oldest 80.1%, to {iso(train[-1][2])}
+data/shop/Shop.valid.csv.gz: 60 rows, the next 10.0%, to {iso(valid[-1][2])}
+data/shop/Shop.test.csv.gz: 60 rows, the newest 10.0%, to {iso(test[-1][2])}
+
+Build the bundle, serve it with <version>, the last line that make bundle prints, and ask for a returning customer:
+
+make bundle DATA=data/shop CATEGORY=Shop ENCODER=onnx RANKER=1 STREAM=14 RECENCY=1 RETENTION=365
+make build
+bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \\
+  -ort-lib tools/bundle/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1 \\
+  -preload data/shop/Shop.train.csv.gz,data/shop/Shop.valid.csv.gz,data/shop/Shop.test.csv.gz
+curl -s localhost:8080/v1/recommend -d '{{"user_id":"{test[-3][0]}","k":10}}'
+"""
+    with open("orders.csv", newline="") as f:
+        want = {(r["Customer ID"], r["StockCode"], r["InvoiceDate"]) for r in csv.DictReader(f)
+                if r["Customer ID"] and r["StockCode"].startswith("sku-")}
+    got = train + valid + test
+    assert len(got) == len(want) and {(u, i, iso(ts)) for u, i, ts in got} == want
+    assert [r[2] for r in got] == sorted(r[2] for r in got)
+
+
+def test_the_files_build_a_bundle(tmp_path, capsys):
+    """The build with the settings the command prints takes the files, and verify.py the bundle."""
+    write_orders(tmp_path)
+    split.main([str(tmp_path / "orders.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "for-sale.csv")])
+    build.main(str(tmp_path / "d"), str(tmp_path / "out"), "onnx", True, "Shop", stream_days=14, recency=True, retention_days=365)
+    (d,) = (tmp_path / "out").iterdir()
+    verify.main(str(d))
+    m = json.loads((d / "manifest.json").read_text())
+    assert m["item_count"] == 30 and m["stream"] == {"popular_window_ms": 14 * 24 * HOUR, "history_retention_ms": 365 * 24 * HOUR}
+    assert (split.COLUMNS, split.GOLDEN_CASES) == (build.COLUMNS, build.GOLDEN_CASES)
+
+
+def test_the_readme_s_commands():
+    """README.md's Your own data gives the build and serve commands that split.py prints for its example."""
+    section = README.read_text().split("\n## Your own data\n")[1].split("\n## ")[0]
+    assert split.commands("data/shop", "Shop") in section
+
+
+# An export of 25 customers with one event an hour each on 30 items, in the columns named and the times time gives.
+def export(path, head=("user_id", "item_id", "timestamp"), when=str, n=300, extra=()):
+    rows = [[f"u{k % 25}", f"i{k % 30}", when(NOW - (n - k) * HOUR)] for k in range(n)]
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows([list(head)] + rows + [list(r) for r in extra])
+
+
+@pytest.mark.parametrize("head", [
+    ("user_id", "item_id", "timestamp"), ("Customer ID", "StockCode", "InvoiceDate"), ("customerId", "productId", "createdAt"),
+    ("visitorid", "itemid", "event_time"), ("CLIENT", "SKU", "DATE"), ("user_id", "parent_asin", "timestamp"),
+    ("\ufeffuser", "article-id", "order date"),
+])
+def test_common_columns(tmp_path, clock, head):
+    export(tmp_path / "e.csv", head)
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert sum(map(len, splits(tmp_path / "d"))) == 300
+
+
+def test_named_columns_and_category(tmp_path, clock):
+    """A name given stands for one column, spelled as in the file, also where another column has a common name."""
+    export(tmp_path / "e.csv", ("who", "what", "when"))
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--category", "Toys", "--user-column", "who", "--item-column", "what",
+                "--time-column", "when"])
+    assert splits(tmp_path / "d", "Toys")[0][0][:2] == ("u0", "i0")
+
+
+@pytest.mark.parametrize("when, form", [
+    (str, "epoch milliseconds"),
+    (lambda ts: str(ts // 1000), "epoch seconds"),
+    (iso, "ISO 8601 without a zone, taken as UTC"),
+    (lambda ts: iso(ts).replace(" ", "T") + ".000", "ISO 8601 without a zone, taken as UTC"),
+    (lambda ts: iso(ts).replace(" ", "T") + "Z", "ISO 8601 with a zone"),
+    (lambda ts: iso(ts, " UTC"), "ISO 8601 with a zone"),
+    (lambda ts: iso(ts + 2 * HOUR, "+02:00"), "ISO 8601 with a zone"),
+])
+def test_times(tmp_path, capsys, clock, when, form):
+    """One moment in every form gives one time, and the output says which form was read."""
+    export(tmp_path / "e.csv", when=when)
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    train, valid, test = splits(tmp_path / "d")
+    assert [r[2] for r in train + valid + test] == [NOW - (300 - k) * HOUR for k in range(300)]
+    assert f"times read as {form}\n" in capsys.readouterr().out
+
+
+T = str(NOW - HOUR)
+
+
+@pytest.mark.parametrize("extra, msg", [
+    ([("u1", "", T)], r"line 302: the item, 'item_id', is ''; want an item ID"),
+    ([("u1", "i1", "3/2/2025 8:26")], r"line 302: the time, 'timestamp', is '3/2/2025 8:26'; want ISO 8601, as 2025-03-02T08:26:00Z, or epoch"),
+    ([("u1", "i1", "")], r"line 302: the time, 'timestamp', is ''; want ISO 8601"),
+    ([("u1", "i1", "20251231")], r"line 302: .* is '20251231'; want ISO 8601"),  # a date, which is no epoch time of a shop
+    ([("u1", "i1", "202512312359")], r"line 302: .* is '202512312359'; want ISO 8601"),
+    ([("u1", "i1", T + "000")], r"line 302: .*; want ISO 8601"),  # microseconds
+    ([("u1", "i1", str(NOW + 25 * HOUR))], r"line 302: .* between 1990 and a day from now"),
+    ([("u1", "i1", iso(NOW + 25 * HOUR, "Z"))], r"line 302: .* between 1990 and a day from now"),
+    ([("u1", "i1", "1900-01-01")], r"line 302: .* between 1990 and a day from now"),
+    ([("u1", "i1", iso(NOW - HOUR))], r"line 302: .* ISO 8601 without a zone, taken as UTC, and the rows before it have epoch milliseconds; want one"),
+    ([("u1", "i1", str(NOW // 1000 - 60))], r"line 302: .* epoch seconds, and the rows before it have epoch milliseconds"),
+    ([("u1", "i1")], r"line 302: 2 fields; want 3, as in line 1"),
+])
+def test_refuses_a_row(tmp_path, clock, extra, msg):
+    """A row that cannot be read ends the command with the file, the line, what was found and what is expected, and
+    nothing is written."""
+    export(tmp_path / "e.csv", extra=extra)
+    with pytest.raises(SystemExit, match=r"e\.csv " + msg):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert not (tmp_path / "d").exists()
+
+
+@pytest.mark.parametrize("text, args, msg", [
+    (b"", [], r"line 1: no column for the user, the item and the time in ''"),
+    (b"user_id,name,timestamp\n", [], r"line 1: no column for the item in 'user_id,name,timestamp'; want one such as .*sku.*, or name it with --item-column"),
+    (b"user_id,sku,product_id,timestamp\n", [], r"line 1: 'sku' and 'product_id' could both be the item; name one with --item-column"),
+    (b"user_id,item_id,timestamp\n", ["--user-column", "buyer"], r"line 1: no column 'buyer' in 'user_id,item_id,timestamp'"),
+    (b"user_id,item_id,timestamp\nu\xe9,i,1767000000\n", [], r"line 2: byte 0xe9 is not UTF-8; want a file in UTF-8"),
+    (b'user_id,item_id,timestamp\nu,"i,1767000000\n', [], r"line 2: .*; want CSV"),
+    (b"user_id,item_id,timestamp\n,i,1767000000\n", [], r"no row is left"),
+    (b"user_id,item_id,timestamp\nu,i,1767000000\nu,j,1767000000\nv,i,1767000060\n", [], r"the rows left have 2 different times; want 3 or more"),
+])
+def test_refuses_a_file(tmp_path, clock, text, args, msg):
+    (tmp_path / "e.csv").write_bytes(text)
+    with pytest.raises(SystemExit, match=r"e\.csv.*" + msg):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), *args])
+    assert not (tmp_path / "d").exists()
+
+
+def test_refuses_too_few_returning_customers(tmp_path, clock):
+    """The build needs 20 customers of the newest file in the oldest too, so fewer are refused before it runs."""
+    rows = [[f"u{k % 19}", f"i{k % 30}", str(NOW - (400 - k) * HOUR)] for k in range(400)]
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([["user_id", "item_id", "timestamp"]] + rows)
+    with pytest.raises(SystemExit, match="19 users of the newest rows are among the oldest 80% too; the build needs 20"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert not (tmp_path / "d").exists()
+
+
+@pytest.mark.parametrize("name", ["train", "valid", "test"])
+def test_never_overwrites(tmp_path, clock, name):
+    export(tmp_path / "e.csv")
+    (tmp_path / "d").mkdir()
+    there = tmp_path / "d" / f"Shop.{name}.csv.gz"
+    there.write_bytes(b"mine")
+    with pytest.raises(SystemExit, match=rf"Shop\.{name}\.csv\.gz exists"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert there.read_bytes() == b"mine" and list((tmp_path / "d").iterdir()) == [there]
+
+
+def test_a_failed_write_leaves_nothing(tmp_path, clock, monkeypatch):
+    """A disk that fills up while the second file is written leaves none of the three."""
+    export(tmp_path / "e.csv")
+    whole = gzip.GzipFile
+    opened = []
+
+    def full(*args, **kw):
+        opened.append(kw)
+        if len(opened) == 2:
+            raise OSError(28, "No space left on device")
+        return whole(*args, **kw)
+
+    monkeypatch.setattr(split.gzip, "GzipFile", full)
+    with pytest.raises(OSError, match="No space left"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert list((tmp_path / "d").iterdir()) == []
+
+
+def test_the_items_for_sale(tmp_path, capsys, clock):
+    """Without the file every item stays, and the output says so; a broken line of the file is refused."""
+    export(tmp_path / "e.csv")
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "all")])
+    assert "every item in the file can be recommended\n" in capsys.readouterr().out
+    (tmp_path / "s.csv").write_text("price,sku\n1,i3\n2\n")
+    with pytest.raises(SystemExit, match=r"s\.csv line 3: 1 fields; want 2, as in line 1"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
+    (tmp_path / "s.csv").write_text("price,sku\n1,none of them\n")
+    with pytest.raises(SystemExit, match="no row is left of 300: 0 have no user and 300 an item that is not for sale"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
+
+
+@pytest.mark.parametrize("user", ["", " ", "NULL", "null", "NaN", "None", r"\N"])
+def test_rows_without_a_user(tmp_path, capsys, clock, user):
+    """An empty user and the words a database or a data frame writes for none are no user."""
+    export(tmp_path / "e.csv", extra=[(user, "i1", T), (user, "i2", T)])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert "left out: 2 rows without a user\n" in capsys.readouterr().out
+    assert {u for rows in splits(tmp_path / "d") for u, _, _ in rows} == {f"u{k}" for k in range(25)}
+
+
+def test_an_old_export_is_named(tmp_path, capsys, clock):
+    """Served at today's time, events older than the bundle's window and the retention are not read: the output says so."""
+    export(tmp_path / "e.csv")
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "new")])
+    assert "days old" not in capsys.readouterr().out
+    export(tmp_path / "old.csv", when=lambda ts: str(ts - 400 * 24 * HOUR))
+    split.main([str(tmp_path / "old.csv"), str(tmp_path / "old")])
+    assert "the newest event is 400 days old" in capsys.readouterr().out
+
+
+def test_cut_by_time(tmp_path, clock):
+    """Whatever the number of rows at one time, no time is in two files, every file holds rows, and the cuts lie as
+    near 80% and 90% of the rows as whole times allow."""
+    rng = random.Random(1)
+    for case in range(200):
+        times = sorted(rng.choices(range(rng.randint(3, 40)), k=rng.randint(30, 200)))
+        if len(set(times)) < 3:
+            continue
+        a, b = split.cuts(times)
+        assert 0 < a < b < len(times) and times[a - 1] < times[a] and times[b - 1] < times[b]
+        ends = [k for k in range(1, len(times)) if times[k - 1] < times[k]]
+        assert abs(a - 0.8 * len(times)) == min(abs(k - 0.8 * len(times)) for k in ends[:-1])
+        assert abs(b - 0.9 * len(times)) == min(abs(k - 0.9 * len(times)) for k in ends if k > a)
