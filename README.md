@@ -6,6 +6,8 @@ recserve is a recommendation server in Go. You build a **bundle**, the model fil
 
 **It is for** a team that has a log of user events and runs its own services. It answers within deadlines, swaps to a new bundle without a restart, and keeps answering when a replica, Valkey or Kafka fails. Each answer names what was skipped.
 
+**It never recommends an item the customer already has events on.** It finds what they do not have yet. For buying again, show customers their own purchases beside it.
+
 **Take [Gorse](https://github.com/gorse-io/gorse) instead** if you want a system that trains itself from the users, items and events you send it, can use the texts and images of items, and has a dashboard. recserve has none of these. You build each bundle yourself, and it recommends only items that have events.
 
 ```mermaid
@@ -23,7 +25,7 @@ flowchart LR
     kafka -. "stream state" .-> gw
 ```
 
-The gateway alone is enough to start: it then holds the vectors and the histories itself. The replicas, Valkey and Kafka with ingest are added as you need them.
+The gateway alone is enough to start: it then holds the vectors and the histories itself.
 
 ## Run it
 
@@ -39,11 +41,11 @@ curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"AFFZVSTUS3U2ZD22A2NP
 bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 ```
 
-This is the smallest bundle, without a ranker. Use it to try the service and to measure its speed. The test file stays out of `-preload` because `loadgen` replays it. For recommendations you show to customers, use the settings of the next section.
+This is the smallest bundle, without a ranker. Use it to try the service and to measure its speed. The test file stays out of `-preload` because `loadgen` replays it. For your customers, use the settings of the next section.
 
 ## Your own data
 
-Export your events of the last two or three years as one CSV with a header and a row per event: the customer, the item and the time. List the items you still sell in a second CSV, since the bundle recommends any item in its files; leave out `FOR_SALE` if you sell them all.
+Export your events of the last two or three years as one CSV with a header and a row per event: the customer, the item and the time. Take out cancellations, postage and manual entries first, since every row counts as a purchase. List the items you still sell in a second CSV, or leave out `FOR_SALE` if you sell them all: the bundle recommends any item in its files.
 
 ```bash
 make split CSV=data/orders.csv FOR_SALE=data/for-sale.csv DATA=data/shop CATEGORY=Shop
@@ -62,9 +64,9 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku
 
 **The bundle** has a ranker, trained on the middle file, and follows what sold in the last 14 days, also from the events that arrive while it serves. That costs speed (row 2 of [Results](#results)).
 
-**All three files go into `-preload`.** A customer whose events are only in the newest one is a stranger otherwise.
+**All three files go into `-preload`,** or a customer whose events are only in the newest one is a stranger.
 
-**To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds what sells now. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the oldest file, though their events count.
+**To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds what sells now. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the oldest file, and for one whose last event is older than the retention.
 
 **Items out of stock** go into the request's `exclude`, as in the last command. The list applies to that one request, so send the current one with each.
 
@@ -79,7 +81,8 @@ An item that is in none of the files is never recommended. When your catalog cha
 - **Valkey:** `maxmemory` for one span of events at 87 bytes each, besides the result cache.
 - **Kafka:** the events topic's `retention.ms` at two spans or more.
 - **Access:** `-api-token-file` if clients outside your network reach the gateway.
-- **Alerts:** the four rules of [deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml).
+- **A large catalog:** `-shard-mode hnsw`. The default, exact search, served 25,612 items and failed at 1,000,000 ([large catalogs](docs/RUNNING.md#large-catalogs)).
+- **Alerts:** the rules of [deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml), without `IngestNotApplying` if you run no Kafka.
 - **After a swap:** the new bundle in the start command, since a restart serves the bundle named there.
 
 ## Results
@@ -91,7 +94,7 @@ Rows 1, 2, 3 and 6 ran on 4-vCPU cloud VMs that also held the load generator and
 | 1. How many requests can one 4-vCPU machine answer, with p99 within 50 ms and at most 1% degraded? | 550 a second, with p99 of 4.6 to 5.1 ms | [load sweep](docs/BENCHMARKS.md#load-sweep-replay-with-the-cache-off-headline-550-requestss) |
 | 2. And when an event follows each request? | 50 a second with a bundle built with `STREAM`, as under Your own data; 250 with one built without it | [with events](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | 3. Does it stay within its limits when a part fails, at 275 requests a second? | Yes with a replica killed or paused, searches that hang, and 50 ms added to a shard; an earlier set missed on the last two, by one run each. Valkey down failed: one run took 7 s to recover where 5 were allowed. Since a fix it passes, in 0, 0 and 1 s. A paused ingest was not judged, for want of valid runs | [faults](docs/BENCHMARKS.md#m7-second-set-2026-11-12), [Valkey since the fix](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
-| 4. Does it serve 1,000,000 items at 1,000 requests a second? | Yes on each of three 8-vCPU machines, on a synthetic catalog: p90 at most 2.51, 2.85 and 6.45 ms, with 50 allowed | [large catalog](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) |
+| 4. Does it serve 1,000,000 items at 1,000 requests a second? | Yes with `-shard-mode hnsw`, on each of three 8-vCPU machines and a synthetic catalog: p90 at most 2.51, 2.85 and 6.45 ms, with 50 allowed. With the default, exact search, nearly every answer was degraded | [large catalog](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) |
 | 5. Does following the events improve the recommendations? | recall@10 0.0317 with them, 0.0200 with the bundle alone; offline, on Amazon's Musical_Instruments, in a test registered before its one run | [quality](docs/BENCHMARKS.md#m8-2026-11-14-and-15) |
 | 6. How soon does an event count? | p99 at most 11.369 ms until the gateway's state holds it and 9.095 ms until the history in Valkey does, in the runs up to each setting's highest rate; 1 s was allowed | [freshness](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 

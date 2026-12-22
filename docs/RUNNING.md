@@ -14,6 +14,7 @@ From source on Linux, Go 1.27.4 needs a C compiler, as the gateway links ONNX Ru
 - Valkey's `maxmemory`: one span of events at 87 bytes each, besides the result cache, with `maxmemory-policy volatile-ttl` and `maxmemory-samples 10` (D081).
 - The events topic's `retention.ms`: at least what a restarted gateway reads back, two spans. Ingest creates the topic with the brokers' default, 7 days; the compose broker keeps every record. Without `-history-retention` a gateway reads back the bundle's stream window, or to the last event of its `-preload` files if that is earlier, and the topic must then keep every record since that event.
 - `-api-token-file` on a gateway that clients outside your own network can reach: without it `/v1/recommend` and `/v1/events` answer anyone ([A token on the API](#a-token-on-the-api), D086).
+- `-shard-mode hnsw` for a large catalog ([Large catalogs](#large-catalogs)).
 - The [alerts](#alerts), and one of your own on the warning a gateway logs when records of the span it reads back, or records it has not read yet, may be deleted: it names the partition and the time from which its state holds every event, which `recserve_stream_complete_from_timestamp_seconds` gives (D062).
 - After a swap or a rollback, the bundle now served in every gateway's start command (next section).
 
@@ -86,6 +87,17 @@ bin/gateway -bundle data/bundle/<version> -shard-addrs "127.0.0.1:9101,127.0.0.1
 ```
 
 A replica has no settings of its own: the gateway tells it which shard of which version to load, at start and in a swap, so every replica needs each bundle under its `-bundles` directory, in a directory named by the version, before the gateway is given it. The replicas' port has no TLS and no authentication (see [Limits in detail](#limits-in-detail)).
+
+## Large catalogs
+
+Each shard is searched exactly by default. The measurements give two sizes. With 25,612 items exact search answers within its deadline: 22,976 item vectors take a median of 1.784 ms on one core ([BENCHMARKS](BENCHMARKS.md#exact-search-over-the-catalog-served)). With 1,000,000 items in two shards at 1,000 requests/s it ran past the vector stage's budget on each of three 8-vCPU machines, and a mean of 99.43% to 99.98% of the answers reported `vector_timeout`; with `-shard-mode hnsw` the same catalog passed ([BENCHMARKS, R1](BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc)). No size between them was measured, so between them watch `vector_timeout` in `recserve_degraded_total`, and use HNSW once it shows at your rate.
+
+```bash
+bin/gateway -bundle data/bundle/<version> -shard-mode hnsw -prepare-timeout 15m \
+  -shard-addrs "127.0.0.1:9101,127.0.0.1:9102;127.0.0.1:9103,127.0.0.1:9104"
+```
+
+HNSW loses little: recall@10 is 0.99985 against exact search at 1,000,000 items. Its graph takes time to build, at start and in each swap: 103 to 175 s for a shard of 500,000 items with one worker. With replicas that runs into `-prepare-timeout`, 2 minutes by default, so raise it, as those runs did to 15 minutes.
 
 ## Kafka and Valkey
 
