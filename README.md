@@ -6,9 +6,9 @@ recserve is a recommendation server in Go. You build a **bundle**, the model fil
 
 **It is for** a team that has a log of user events and runs its own services. It answers within deadlines, swaps to a new bundle without a restart, and keeps answering when a replica, Valkey or Kafka fails. Each answer names what was skipped.
 
-**It never recommends an item the customer already has events on.** It finds what they do not have yet. For buying again, show customers their own purchases beside it.
+**It leaves out what a customer already has:** the items of their latest 500 events within the retention, the time a history is kept, a year in the settings below. For buying again, show customers their own purchases beside it.
 
-**Take [Gorse](https://github.com/gorse-io/gorse) instead** if you want a system that trains itself from the users, items and events you send it, can use the texts and images of items, and has a dashboard. recserve has none of these. You build each bundle yourself, and it recommends only items that have events.
+**Take [Gorse](https://github.com/gorse-io/gorse) instead** if you want a system that trains itself from the users, items and events you send it, can use the texts and images of items, and has a dashboard. With recserve you build each bundle yourself, and it recommends only items that have events.
 
 ```mermaid
 flowchart LR
@@ -25,11 +25,11 @@ flowchart LR
     kafka -. "stream state" .-> gw
 ```
 
-The gateway alone is enough to start: it then holds the vectors and the histories itself.
+The gateway alone is enough to start: it then holds everything itself.
 
 ## Run it
 
-On Linux you need Go 1.27.4 with a C compiler, [uv](https://docs.astral.sh/uv/), make, curl, sha256sum and awk.
+Linux needs Go 1.27.4 with a C compiler, [uv](https://docs.astral.sh/uv/), make, curl, sha256sum and awk.
 
 ```bash
 make data DATA=data      # Amazon Reviews 2023 Video_Games: three files, 13 MB
@@ -41,11 +41,11 @@ curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"AFFZVSTUS3U2ZD22A2NP
 bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 ```
 
-This is the smallest bundle, without a ranker. Use it to try the service and to measure its speed. The test file stays out of `-preload` because `loadgen` replays it. For your customers, use the settings of the next section.
+This smallest bundle, without a ranker, is for trying the service and measuring its speed. The test file stays out of `-preload` because `loadgen` replays it. For your customers, use the settings of the next section.
 
 ## Your own data
 
-Export your events of the last two or three years as one CSV with a header and a row per event: the customer, the item and the time. Take out cancellations, postage and manual entries first, since every row counts as a purchase. List the items you still sell in a second CSV, or leave out `FOR_SALE` if you sell them all: the bundle recommends any item in its files.
+Export your events of the last two or three years as one CSV with a header and a row per event: the customer, the item and the time. Take out cancellations, postage, manual entries and guests under a shared ID first, since every row counts as a customer's purchase. List the items you still sell in a second CSV, or leave out `FOR_SALE` if you sell them all: the bundle recommends any item in its files.
 
 ```bash
 make split CSV=data/orders.csv FOR_SALE=data/for-sale.csv DATA=data/shop CATEGORY=Shop
@@ -68,9 +68,9 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku
 
 **To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds what sells now. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the oldest file, and for one whose last event is older than the retention.
 
-**Items out of stock** go into the request's `exclude`, as in the last command. The list applies to that one request, so send the current one with each.
+**Items out of stock** go into the request's `exclude`, as in the last command. Send the current list with each request.
 
-An item that is in none of the files is never recommended. When your catalog changes, build again from a fresh export in a new directory, and [swap](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing) to the new bundle.
+An item in none of the files is never recommended: when your catalog changes, build again from a fresh export in a new directory, and [swap](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing) to the new bundle.
 
 ## In production
 
@@ -101,8 +101,8 @@ Rows 1, 2, 3 and 6 ran on 4-vCPU cloud VMs that also held the load generator and
 ## Limits
 
 - **Quality** was measured offline on two Amazon categories. What it is for your users an A/B test must show; the gateway can run one.
-- **Load figures** hold for the machine they were measured on. They do not predict several machines together.
-- **A request** reads its user's latest 500 events. An item seen only before those can come back.
+- **Load figures** hold for the machine they were measured on, and predict no others.
+- **A request** reads its user's latest 500 events within the retention. An item seen only before those can come back.
 - **Through Kafka**, a request may miss an event sent just before it.
 - **Valkey** persists with snapshots only. After a crash, replay the missing events from Kafka by [the steps in RUNNING.md](docs/RUNNING.md#replaying-the-histories-after-valkey-loses-writes).
 - **No TLS** anywhere, and no authentication on the admin API or the replicas. Keep those two inside your network, and put a proxy with TLS in front of the gateway.
