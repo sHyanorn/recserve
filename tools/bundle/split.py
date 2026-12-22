@@ -238,10 +238,14 @@ def main(argv):
     first, second = cuts(times)
     files = [rows[:first], rows[first:second], rows[second:]]
     # What the build reads of the oldest file for its golden cases, with the retention of the commands below.
-    returning = {user for ts, user, _ in files[0] if ts > files[1][-1][0] - RETENTION_DAYS * DAY}
+    last = files[1][-1][0]
+    returning = {user for ts, user, _ in files[0] if ts > last - RETENTION_DAYS * DAY}
     known = [user for _, user, _ in files[2] if user in returning]
     if len(set(known)) < GOLDEN_CASES:
-        sys.exit(f"{a.csv}: {len(set(known))} users of the newest rows are among the oldest 80% too; the build needs {GOLDEN_CASES}")
+        between = (last - files[1][0][0]) // DAY
+        sys.exit(f"{a.csv}: {len(set(known))} users of the newest 10% have events in the oldest 80% within the {RETENTION_DAYS} days "
+                 f"up to {iso(last)}; the build needs {GOLDEN_CASES}"
+                 + (f". The rows between them span {between} days: export fewer years" if between > RETENTION_DAYS // 2 else ""))
 
     print(f"{a.csv}: {total} rows; " + ", ".join(f"{what} in {head[col[what]]!r}" for what in NAMES))
     print(f"times read as {form}")

@@ -33,7 +33,7 @@ uv run python split.py orders.csv DATA --category Shop --for-sale for-sale.csv  
 - **Times** are ISO 8601 with a zone, ISO 8601 without one, then taken as UTC, epoch seconds, or epoch milliseconds, and the output says which. All rows have one form, and lie between 1990 and a day from now; a date in digits only, as 20251231, is refused.
 - **Left out and counted**, a row under the first that applies: rows without a user, which are empty or hold `NULL`, `NaN`, `None` or `\N`; rows of items that the `--for-sale` file does not list, a CSV with the item column; and rows that repeat another's user, item and time, which the gateway takes as one event.
 - **The cut** is by time: the oldest 80% to train, the next 10% to valid, the newest 10% to test, each moved to the nearest place where the time changes, so that rows of one time are in one file.
-- **Refused**, with the file, the line, what was found and what is expected, and nothing written: a row it cannot read, a file with no row left, one with fewer than three different times, and one with fewer than 20 users of the newest file in the oldest, which the build needs. A file that exists is never overwritten.
+- **Refused**, with the file, the line, what was found and what is expected, and nothing written: a row it cannot read, a file with no row left, one with fewer than three different times, and one with fewer than 20 users of the newest file who also have events in the oldest within the 365 days before the newest begins, which the build with `RETENTION=365` needs. An export of many years fails there, as its middle 10% alone spans a year: export the last two or three. A file that exists is never overwritten.
 
 ### The three files
 

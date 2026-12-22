@@ -213,7 +213,20 @@ def test_refuses_too_few_returning_customers(tmp_path, clock):
     rows = [[f"u{k % 19}", f"i{k % 30}", str(NOW - (400 - k) * HOUR)] for k in range(400)]
     with open(tmp_path / "e.csv", "w", newline="") as f:
         csv.writer(f).writerows([["user_id", "item_id", "timestamp"]] + rows)
-    with pytest.raises(SystemExit, match="19 users of the newest rows are among the oldest 80% too; the build needs 20"):
+    with pytest.raises(SystemExit, match=r"e\.csv: 19 users of the newest 10% have events in the oldest 80% within the 365 days up to "
+                                         r"\S+ \S+; the build needs 20$"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert not (tmp_path / "d").exists()
+
+
+def test_refuses_an_export_of_too_many_years(tmp_path, clock):
+    """Over 20 years a tenth of the rows spans two, so no user's events in the oldest file are within the retention of
+    the bundle's settings: the message says to export fewer."""
+    rows = [[f"u{k % 25}", f"i{k % 30}", str(NOW - (400 - k) * 18 * 24 * HOUR)] for k in range(400)]
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([["user_id", "item_id", "timestamp"]] + rows)
+    with pytest.raises(SystemExit, match=r"0 users of the newest 10% .*; the build needs 20\. The rows between them span 702 days: "
+                                         r"export fewer years"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert not (tmp_path / "d").exists()
 

@@ -43,7 +43,7 @@ This is the smallest bundle, without a ranker. Use it to try the service and to 
 
 ## Your own data
 
-Export your events as one CSV with a header and a row per event: the customer, the item and the time. List the items you still sell in a second CSV, since the bundle recommends any item in its files; leave out `FOR_SALE` if you sell them all.
+Export your events of the last two or three years as one CSV with a header and a row per event: the customer, the item and the time. List the items you still sell in a second CSV, since the bundle recommends any item in its files; leave out `FOR_SALE` if you sell them all.
 
 ```bash
 make split CSV=data/orders.csv FOR_SALE=data/for-sale.csv DATA=data/shop CATEGORY=Shop
