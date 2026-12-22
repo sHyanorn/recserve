@@ -47,7 +47,7 @@ func TestRealDataHistoryLimit(t *testing.T) {
 	for _, rows := range [][]dataset.Row{splits[0], requests} {
 		evs := make([]history.Event, len(rows))
 		for i, r := range rows {
-			evs[i] = history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS}
+			evs[i] = history.Event{ID: history.EventID(r.User, r.Item, r.TS), User: r.User, Item: r.Item, TS: r.TS}
 		}
 		if err := store.Append(context.Background(), evs); err != nil {
 			t.Fatal(err)

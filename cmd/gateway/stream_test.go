@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	crand "crypto/rand"
 	"fmt"
 	"io"
 	"log/slog"
@@ -303,7 +302,7 @@ func metric(t *testing.T, srv *api.Server, series string) (float64, bool) {
 func TestFollowDirect(t *testing.T) {
 	store, feed := history.NewMemory(0), fresh.NewFeed(0)
 	srv := api.New(nil, store, slog.New(slog.DiscardHandler))
-	producer, stop := follow(feed, nil, nil, events.Direct{Store: store}, srv)
+	producer, stop := follow(feed, nil, events.Direct{Store: store}, srv)
 	defer stop()
 	e := events.Event{UserID: "u", ItemID: "item1", TS: 5, Kind: "rating"}
 	for range 2 {
@@ -367,7 +366,7 @@ func TestFollowTopic(t *testing.T) {
 	defer tail.Close()
 	feed := fresh.NewFeed(0)
 	srv := api.New(nil, history.NewMemory(0), slog.New(slog.DiscardHandler))
-	_, stop := follow(feed, nil, tail, nil, srv)
+	_, stop := follow(feed, tail, nil, srv)
 	defer stop()
 	var after []string
 	for i := range 20 {
@@ -452,7 +451,7 @@ func TestFollowReportsDeletedRecords(t *testing.T) {
 		t.Errorf("want a warning naming partition 0 and %v, and none naming partition 1; logged:\n%s", complete, line)
 	}
 	srv := api.New(nil, history.NewMemory(0), slog.New(slog.DiscardHandler))
-	_, stop := follow(fresh.NewFeed(0), nil, tail, nil, srv)
+	_, stop := follow(fresh.NewFeed(0), tail, nil, srv)
 	defer stop()
 	if got, ok := metric(t, srv, "recserve_stream_complete_from_timestamp_seconds"); !ok || got != float64(complete.UnixMilli())/1000 {
 		t.Errorf("recserve_stream_complete_from_timestamp_seconds = %v (present %v), want %v, past the time of the first record left", got, ok, float64(complete.UnixMilli())/1000)
@@ -502,9 +501,9 @@ func TestCatchUpSince(t *testing.T) {
 	}
 }
 
-// An event both in the preload, where every row has the kind "rating", and
-// among the topic's records the catch-up reads, there of kind "view", is
-// taken once (D062).
+// An event both in the preload, whose rows have no kind, and among the
+// topic's records the catch-up reads, there of kind "view", is taken once
+// (D062, D094).
 func TestCatchUpTakesAPreloadedEventOnce(t *testing.T) {
 	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, events.Topic))
 	if err != nil {
@@ -521,13 +520,13 @@ func TestCatchUpTakesAPreloadedEventOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	feed, pre := preloadFeed(t, writeSplit(t, history.Event{User: "u", Item: "item1", TS: 1_700_000_000_010}))
+	feed := preloadFeed(t, writeSplit(t, history.Event{User: "u", Item: "item1", TS: 1_700_000_000_010}))
 	tail, err := events.NewTail(context.Background(), cluster.ListenAddrs(), events.Topic, time.Now().Add(-time.Hour), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tail.Close()
-	n, err := catchUp(tail, feed, pre)
+	n, err := catchUp(tail, feed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -536,8 +535,8 @@ func TestCatchUpTakesAPreloadedEventOnce(t *testing.T) {
 	}
 }
 
-// A record that repeats a preloaded row under another kind, produced
-// while the gateway runs, is taken once, as after a restart (D062).
+// A record that repeats a preloaded row under a kind, produced while the
+// gateway runs, is taken once, as after a restart (D062, D094).
 func TestFollowTakesAPreloadedRowOnce(t *testing.T) {
 	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, events.Topic))
 	if err != nil {
@@ -546,17 +545,17 @@ func TestFollowTakesAPreloadedRowOnce(t *testing.T) {
 	defer cluster.Close()
 	brokers := cluster.ListenAddrs()
 	preload := writeSplit(t, history.Event{User: "u", Item: "item1", TS: 1_700_000_000_010})
-	running, pre := preloadFeed(t, preload)
+	running := preloadFeed(t, preload)
 	tail, err := events.NewTail(context.Background(), brokers, events.Topic, time.Now(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tail.Close()
-	if _, err := catchUp(tail, running, pre); err != nil {
+	if _, err := catchUp(tail, running); err != nil {
 		t.Fatal(err)
 	}
 	srv := api.New(nil, history.NewMemory(0), slog.New(slog.DiscardHandler))
-	_, stop := follow(running, pre, tail, nil, srv)
+	_, stop := follow(running, tail, nil, srv)
 	produceEvents(t, brokers, `{"user_id":"u","item_id":"item1","ts":1700000000010,"kind":"view"}`)
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		a, _ := metric(t, srv, `recserve_stream_events_total{result="applied"}`)
@@ -566,13 +565,13 @@ func TestFollowTakesAPreloadedRowOnce(t *testing.T) {
 		}
 	}
 	stop()
-	restarted, pre := preloadFeed(t, preload)
+	restarted := preloadFeed(t, preload)
 	tail2, err := events.NewTail(context.Background(), brokers, events.Topic, time.Now().Add(-time.Hour), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tail2.Close()
-	if _, err := catchUp(tail2, restarted, pre); err != nil {
+	if _, err := catchUp(tail2, restarted); err != nil {
 		t.Fatal(err)
 	}
 	if running.Len() != 1 || restarted.Len() != 1 {
@@ -580,61 +579,14 @@ func TestFollowTakesAPreloadedRowOnce(t *testing.T) {
 	}
 }
 
-// Two records of one user, item and time, of the kinds "rating" and
-// "view", neither preloaded, with over a fetch's 1 MiB of records between
-// them so that the catch-up reads them in two fetches: the running gateway
-// and the restarted one keep both.
-func TestCatchUpKeepsTopicEventsOfOneTime(t *testing.T) {
-	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, events.Topic))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cluster.Close()
-	brokers := cluster.ListenAddrs()
-	running := fresh.NewFeed(0)
-	tail, err := events.NewTail(context.Background(), brokers, events.Topic, time.Now(), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tail.Close()
-	srv := api.New(nil, history.NewMemory(0), slog.New(slog.DiscardHandler))
-	_, stop := follow(running, nil, tail, nil, srv)
-	values := []string{`{"user_id":"u","item_id":"item1","ts":1700000000010,"kind":"rating"}`}
-	for i := range 6000 {
-		pad := make([]byte, 100)
-		_, _ = crand.Read(pad)
-		values = append(values, fmt.Sprintf(`{"user_id":"p%d-%x","item_id":"item2","ts":1700000000020,"kind":"rating"}`, i, pad))
-	}
-	values = append(values, `{"user_id":"u","item_id":"item1","ts":1700000000010,"kind":"view"}`)
-	produceEvents(t, brokers, values...)
-	for deadline := time.Now().Add(10 * time.Second); running.Len() < len(values) && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-	}
-	stop()
-	restarted := fresh.NewFeed(0)
-	tail2, err := events.NewTail(context.Background(), brokers, events.Topic, time.Now().Add(-time.Hour), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tail2.Close()
-	if _, err := catchUp(tail2, restarted, nil); err != nil {
-		t.Fatal(err)
-	}
-	if running.Len() != len(values) || restarted.Len() != len(values) {
-		t.Errorf("the running gateway keeps %d events, the restarted one %d; want %d and %d", running.Len(), restarted.Len(), len(values), len(values))
-	}
-}
-
-// preloadFeed returns a feed holding the split file's rows, and their IDs
-// sorted.
-func preloadFeed(t *testing.T, path string) (*fresh.Feed, preloaded) {
+// preloadFeed returns a feed holding the split file's rows.
+func preloadFeed(t *testing.T, path string) *fresh.Feed {
 	t.Helper()
 	feed := fresh.NewFeed(0)
-	ids, _, err := preloadHistory(history.NewMemory(0), feed, path)
-	if err != nil {
+	if _, _, err := preloadHistory(history.NewMemory(0), feed, path); err != nil {
 		t.Fatal(err)
 	}
-	slices.Sort(ids)
-	return feed, ids
+	return feed
 }
 
 // produceEvents produces values to the events topic in one batch.

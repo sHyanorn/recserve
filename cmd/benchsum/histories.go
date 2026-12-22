@@ -52,7 +52,7 @@ func checkHistories(ctx context.Context, store history.Store, preload [][]datase
 	users := map[string]bool{}
 	event := func(r dataset.Row) history.Event {
 		users[r.User] = true
-		return history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS}
+		return history.Event{ID: history.EventID(r.User, r.Item, r.TS), User: r.User, Item: r.Item, TS: r.TS}
 	}
 	var evs []history.Event
 	for _, rows := range preload {

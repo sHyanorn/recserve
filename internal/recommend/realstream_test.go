@@ -32,7 +32,7 @@ import (
 func historyEvents(rows []dataset.Row) []history.Event {
 	evs := make([]history.Event, len(rows))
 	for i, r := range rows {
-		evs[i] = history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS}
+		evs[i] = history.Event{ID: history.EventID(r.User, r.Item, r.TS), User: r.User, Item: r.Item, TS: r.TS}
 	}
 	return evs
 }
@@ -355,7 +355,7 @@ func TestRealStreamLiveEqualsScan(t *testing.T) {
 	// A row given again is one event, as the feed and the histories keep it.
 	seen := make(map[uint64]bool, len(sb.rd.train))
 	for _, r := range train {
-		seen[history.EventID(r.User, r.Item, r.TS, dataset.Kind)] = true
+		seen[history.EventID(r.User, r.Item, r.TS)] = true
 	}
 	rows := byTime(sb.rd.valid)
 	reads := 0
@@ -538,7 +538,7 @@ func TestRealDataStreamGateway(t *testing.T) {
 
 	written := test[:2000]
 	for _, r := range written {
-		g.post(t, g.api, "/v1/events", map[string]any{"events": []map[string]any{{"user_id": r.User, "item_id": r.Item, "ts": r.TS, "kind": dataset.Kind}}})
+		g.post(t, g.api, "/v1/events", map[string]any{"events": []map[string]any{{"user_id": r.User, "item_id": r.Item, "ts": r.TS, "kind": "rating"}}})
 	}
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(100 * time.Millisecond) {
 		applied, ok1 := metric(t, g.api, `recserve_stream_events_total{result="applied"}`)

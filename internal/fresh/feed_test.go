@@ -20,7 +20,7 @@ import (
 )
 
 func event(user, item string, ts int64) history.Event {
-	return history.Event{ID: history.EventID(user, item, ts, dataset.Kind), User: user, Item: item, TS: ts}
+	return history.Event{ID: history.EventID(user, item, ts), User: user, Item: item, TS: ts}
 }
 
 // checkFeed sends a feed with a retention of 0, 3, 7 or 15 random events,

@@ -51,5 +51,5 @@ func TestCheckHistories(t *testing.T) {
 }
 
 func ev(user, item string, ts int64) history.Event {
-	return history.Event{ID: history.EventID(user, item, ts, dataset.Kind), User: user, Item: item, TS: ts}
+	return history.Event{ID: history.EventID(user, item, ts), User: user, Item: item, TS: ts}
 }

@@ -245,7 +245,7 @@ func TestFreshFeaturesMatchBuild(t *testing.T) {
 func events(rows []dataset.Row) []history.Event {
 	var evs []history.Event
 	for _, r := range rows {
-		evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS, dataset.Kind), User: r.User, Item: r.Item, TS: r.TS})
+		evs = append(evs, history.Event{ID: history.EventID(r.User, r.Item, r.TS), User: r.User, Item: r.Item, TS: r.TS})
 	}
 	return evs
 }

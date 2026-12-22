@@ -178,7 +178,7 @@ func checkPointInTime(seed uint64, cases int, read func(*State) reader, prev fun
 		ids := map[uint64]bool{}
 		for range r.IntN(120) {
 			row := dataset.Row{User: fmt.Sprint("u", r.IntN(users)), Item: strconv.Itoa(1 + r.IntN(testItems+1)), TS: int64(r.IntN(30))}
-			e := history.Event{ID: history.EventID(row.User, row.Item, row.TS, dataset.Kind), User: row.User, Item: row.Item, TS: row.TS}
+			e := history.Event{ID: history.EventID(row.User, row.Item, row.TS), User: row.User, Item: row.Item, TS: row.TS}
 			if !ids[e.ID] {
 				ids[e.ID] = true
 				rows, stored = append(rows, row), append(stored, e)

@@ -53,7 +53,7 @@ func checkProperty1(newStore func() Store, seed uint64, cases int) error {
 			} else {
 				ts := int64(r.IntN(50)) // few distinct times, so ties are common
 				item := fmt.Sprint("i", 1+r.IntN(30))
-				e = Event{ID: EventID("u", item, ts, "view"), User: "u", Item: item, TS: ts}
+				e = Event{ID: EventID("u", item, ts), User: "u", Item: item, TS: ts}
 			}
 			sent = append(sent, e)
 			if err := s.Append(ctx, []Event{e}); err != nil {
@@ -87,8 +87,7 @@ func checkProperty8(newStore func() Store, seed uint64, cases int) error {
 		seen := map[uint64]bool{}
 		for range r.IntN(200) {
 			user, item, ts := fmt.Sprint("u", r.IntN(users)), fmt.Sprint("i", 1+r.IntN(30)), int64(r.IntN(times))
-			kind := []string{"view", "buy"}[r.IntN(2)]
-			if e := (Event{ID: EventID(user, item, ts, kind), User: user, Item: item, TS: ts}); !seen[e.ID] {
+			if e := (Event{ID: EventID(user, item, ts), User: user, Item: item, TS: ts}); !seen[e.ID] {
 				seen[e.ID] = true
 				events = append(events, e)
 			}
@@ -271,11 +270,11 @@ func TestLargeBatch(t *testing.T) {
 		var events []Event
 		for i := range 2500 {
 			ts := int64(1 + i%700)
-			events = append(events, Event{ID: EventID("long", fmt.Sprint(i), ts, ""), User: "long", Item: fmt.Sprint(i), TS: ts})
+			events = append(events, Event{ID: EventID("long", fmt.Sprint(i), ts), User: "long", Item: fmt.Sprint(i), TS: ts})
 		}
 		for u := range 350 {
 			user := fmt.Sprint("u", u)
-			events = append(events, Event{ID: EventID(user, "a", 3, ""), User: user, Item: "a", TS: 3})
+			events = append(events, Event{ID: EventID(user, "a", 3), User: user, Item: "a", TS: 3})
 		}
 		if err := s.Append(ctx, events); err != nil {
 			t.Fatal(err)
@@ -358,10 +357,11 @@ func TestConcurrentAppendAndRead(t *testing.T) {
 
 func TestEventID(t *testing.T) {
 	// The ID must not change across processes and releases: stored histories depend on it.
-	if got := EventID("u", "i", 1, "view"); got != 0xd6d78860cf2db18 {
+	// Computed with tools/bundle/fresh.py's event_id.
+	if got := EventID("u", "i", 1); got != 0x34d8a4c785e89872 {
 		t.Fatalf("EventID changed: %#x", got)
 	}
-	if EventID("ab", "c", 1, "") == EventID("a", "bc", 1, "") {
+	if EventID("ab", "c", 1) == EventID("a", "bc", 1) {
 		t.Fatal("field boundaries collide")
 	}
 }
@@ -418,7 +418,7 @@ func TestRetention(t *testing.T) {
 		for k := range 40 {
 			ts := int64(1+k/2) * second // two events a second
 			item := fmt.Sprint("e", k)
-			events = append(events, Event{ID: EventID("u", item, ts, ""), User: "u", Item: item, TS: ts})
+			events = append(events, Event{ID: EventID("u", item, ts), User: "u", Item: item, TS: ts})
 			at[item] = ts
 		}
 		rand.New(rand.NewPCG(1, 0)).Shuffle(len(events), func(i, j int) { events[i], events[j] = events[j], events[i] })
