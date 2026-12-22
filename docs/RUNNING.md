@@ -90,7 +90,7 @@ The gateways need no restart: their stream state is in their own memory, and res
 
 ## Compose and kind
 
-To run it in containers, `make images` builds the gateway, annshard and ingest images, and `RECSERVE_E2E_TAG=dev make e2e` runs the end-to-end tests with each process in its image. `make up DATA=data VERSION=<version>` starts them in compose on Kafka and Valkey, with four replicas, Prometheus (localhost:9090, with alerts on replica failovers and on keys Valkey evicts, through redis_exporter), Grafana (localhost:3000) and Jaeger (localhost:16686), to which the gateway and the replicas send every request's trace; `make down` stops them. In kind (v0.33, with kubectl):
+To run it in containers, `make images` builds the gateway, annshard and ingest images, and `RECSERVE_E2E_TAG=dev make e2e` runs the end-to-end tests with each process in its image. `make up DATA=data VERSION=<version>` starts them in compose on Kafka and Valkey, with four replicas, Prometheus (localhost:9090, with the [alerts](#alerts), and Valkey's statistics through redis_exporter), Grafana (localhost:3000) and Jaeger (localhost:16686), to which the gateway and the replicas send every request's trace; `make down` stops them. In kind (v0.33, with kubectl):
 
 ```bash
 make kind-up DATA=data                        # the cluster, the images, deploy/kind; prints how long it took to be ready
@@ -98,6 +98,19 @@ make kind-check DATA=data VERSION=<version>   # load through rolling restarts an
 make kind-swap VERSION=<version>              # a swap is a rollout of the gateways, one at a time
 make kind-down
 ```
+
+## Alerts
+
+`deploy/prometheus/alerts.yml` holds four rules. Compose's Prometheus evaluates them and lists them at localhost:9090/alerts; compose runs no Alertmanager, so nothing is sent. `make test-alerts` runs their unit tests.
+
+| Alert | Fires when | Look at |
+|---|---|---|
+| `AnswersDegraded` | for 10 minutes, more than 1% of the recommendations of the last 5 minutes report the reason it names | the reason: `history_unavailable` is Valkey, `shards_partial` and `vector_*` the replicas, another `*_timeout` a stage over its budget, `stream_window_empty` a stream window that holds no event ([SPEC §5](SPEC.md#5-request-path-and-latency-budget)) |
+| `IngestNotApplying` | for 5 minutes, the gateways have accepted events in the last 10 minutes and ingest has applied none in them; in a busy shop, 15 minutes after the last event applied | whether ingest runs, its log, and whether Valkey has room |
+| `ShardReplicaFailing` | for 10 minutes, a replica fails searches that another one answers | that replica's log |
+| `ValkeyEvictingKeys` | Valkey evicts a key | Valkey's `maxmemory` ([Kafka and Valkey](#kafka-and-valkey)) |
+
+With ingest stopped `/v1/events` still answers 202, since Kafka has the events, and no answer is degraded; the histories stand still until ingest runs again and applies what waited. `IngestNotApplying` counts over all partitions. It does not see one partition that stands still while others move: the customers whose events go to that partition then keep an old history. `kafka-consumer-groups.sh --describe --group ingest`, as in [Replaying the histories](#replaying-the-histories-after-valkey-loses-writes), shows each partition's lag. It also fires on a gateway without `-kafka-brokers`, which stores the events itself and has no ingest: leave the rule out there.
 
 ## Limits in detail
 

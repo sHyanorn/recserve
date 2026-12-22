@@ -23,3 +23,38 @@ groups:
           severity: warning
         annotations:
           summary: Valkey {{ $labels.instance }} is evicting keys; once the result cache's entries are gone it evicts users' histories
+
+      # An answer whose stage failed or ran out of time is still a 200 and says
+      # so only in its degraded field (SPEC §5). 1% is the share the load tests'
+      # headline allows; the healthy phases of M7's second set of fault runs had
+      # at most 0.22% (docs/BENCHMARKS.md). The 5-minute window lets an outage of a few
+      # minutes, as a restart of Valkey or of a replica, stand above 1% for up
+      # to 5 minutes after its end, so only one longer than 5 minutes lasts the
+      # 10.
+      - alert: AnswersDegraded
+        expr: |
+          sum by (reason) (rate(recserve_degraded_total[5m]))
+            / on () group_left () sum(rate(recserve_http_requests_total{route="recommend",code="200"}[5m])) > 0.01
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the recommendations are degraded by {{ $labels.reason }}"
+
+      # /v1/events answers 202 once Kafka has the event, so with ingest stopped,
+      # or refused by Valkey, the histories stand still and no answer says so
+      # (D034, D035). Accepted events and none applied in the same 10 minutes
+      # mean that ingest applies nothing; its missing series counts as none. The
+      # 10 minutes let one event in a quiet hour count, and the 5 give ingest
+      # time to restart and to apply it. One partition that stands still while
+      # others move is not seen. A gateway without -kafka-brokers stores the
+      # events itself: leave this rule out there.
+      - alert: IngestNotApplying
+        expr: |
+          sum(increase(recserve_http_requests_total{route="events",code="202"}[10m])) > 0
+            unless on () sum(increase(recserve_ingest_records_total{result="applied"}[10m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: The gateways accept events, and ingest has applied none to the users' histories for 10 minutes

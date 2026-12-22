@@ -71,3 +71,189 @@ tests:
       - eval_time: 12m
         alertname: ValkeyEvictingKeys
         exp_alerts: []
+
+  # 1,000 answers a minute, 5 of them degraded by one reason (0.5%), 20 by
+  # another (2%): an alert for the second only.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="recommend",code="200"}
+        values: 0+1000x40
+      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",reason="shards_partial"}
+        values: 0+5x40
+      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",reason="encoder_timeout"}
+        values: 0+20x40
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: AnswersDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              reason: encoder_timeout
+            exp_annotations:
+              summary: 2% of the recommendations are degraded by encoder_timeout
+
+  # Two gateways without Valkey from minute 5 on: one alert, which names the
+  # reason, once it has lasted; the reason under 1% has none.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway-a:8080",route="recommend",code="200"}
+        values: 0+500x40
+      - series: recserve_http_requests_total{job="gateway",instance="gateway-b:8080",route="recommend",code="200"}
+        values: 0+500x40
+      - series: recserve_degraded_total{job="gateway",instance="gateway-a:8080",reason="history_unavailable"}
+        values: 0x5 500+500x34
+      - series: recserve_degraded_total{job="gateway",instance="gateway-b:8080",reason="history_unavailable"}
+        values: 0x5 500+500x34
+      - series: recserve_degraded_total{job="gateway",instance="gateway-a:8080",reason="shards_partial"}
+        values: 0+4x40
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AnswersDegraded
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: AnswersDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              reason: history_unavailable
+            exp_annotations:
+              summary: 100% of the recommendations are degraded by history_unavailable
+
+  # Every answer degraded for 4 minutes, as while a replica or Valkey is
+  # restarted: no alert at any time.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="recommend",code="200"}
+        values: 0+1000x40
+      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",reason="history_unavailable"}
+        values: 0x5 1000 2000 3000 4000x31
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: AnswersDegraded
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: AnswersDegraded
+        exp_alerts: []
+
+  # One answer a minute, one of them degraded: no alert.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="recommend",code="200"}
+        values: 0+1x40
+      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",reason="ranker_timeout"}
+        values: 0x5 1x34
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AnswersDegraded
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: AnswersDegraded
+        exp_alerts: []
+
+  # One event a minute, applied by ingest: no alert.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="202"}
+        values: 0+1x60
+      - series: recserve_ingest_records_total{job="ingest",instance="ingest:8082",result="applied"}
+        values: 0+1x60
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: IngestNotApplying
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: IngestNotApplying
+        exp_alerts: []
+
+  # One event a minute; from minute 10 on ingest runs and applies none, as
+  # when Valkey refuses its writes.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="202"}
+        values: 0+1x60
+      - series: recserve_ingest_records_total{job="ingest",instance="ingest:8082",result="applied"}
+        values: 0+1x10 10x49
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: IngestNotApplying
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: IngestNotApplying
+        exp_alerts: &not_applying
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The gateways accept events, and ingest has applied none to the users' histories for 10 minutes
+
+  # The same with ingest's process gone, whose series ends.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="202"}
+        values: 0+1x60
+      - series: recserve_ingest_records_total{job="ingest",instance="ingest:8082",result="applied"}
+        values: 0+1x10 stale
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: IngestNotApplying
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: IngestNotApplying
+        exp_alerts: *not_applying
+
+  # Ingest never started: no series of its at all.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="202"}
+        values: 0+1x60
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: IngestNotApplying
+        exp_alerts: *not_applying
+
+  # Ingest restarted: 3 minutes without it, then its counter starts at 0.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="202"}
+        values: 0+1x60
+      - series: recserve_ingest_records_total{job="ingest",instance="ingest:8082",result="applied"}
+        values: 0+1x20 stale _x2 0 4+1x36
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: IngestNotApplying
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: IngestNotApplying
+        exp_alerts: []
+
+  # A quiet shop, no event for an hour after 20 of them: no alert.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="202"}
+        values: 0+1x20 20x70
+      - series: recserve_ingest_records_total{job="ingest",instance="ingest:8082",result="applied"}
+        values: 0+1x20 20x70
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: IngestNotApplying
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: IngestNotApplying
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: IngestNotApplying
+        exp_alerts: []
+
+  # A quiet shop whose one event of the hour ingest does not apply.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="202"}
+        values: 20x30 21x30
+      - series: recserve_ingest_records_total{job="ingest",instance="ingest:8082",result="applied"}
+        values: 20x60
+    alert_rule_test:
+      - eval_time: 33m
+        alertname: IngestNotApplying
+        exp_alerts: []
+      - eval_time: 37m
+        alertname: IngestNotApplying
+        exp_alerts: *not_applying
