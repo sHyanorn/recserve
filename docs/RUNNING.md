@@ -26,6 +26,14 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 bin/gateway -bundle data/bundl
   -experiment ranker-v1 -arms control=retrieval:50,treatment=ranker:50 -exposure-log -max-rate 400 -max-inflight 64
 ```
 
+## Items out of stock
+
+Name the items you cannot sell now in the request's `exclude`: the answer holds none of them and is filled with the next best items. The list applies to that one request, so send the current one with each; an item gone for good stays in the bundle until you build one without its rows ([tools/bundle/README.md](../tools/bundle/README.md#your-own-data)).
+
+```bash
+curl -s localhost:8080/v1/recommend -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10,"exclude":["B09QZZPVCY","B00004SVZ6"]}'
+```
+
 ## A token on the API
 
 By default anyone who reaches the gateway's port can ask for recommendations and write events. With `-api-token-file`, `POST /v1/recommend` and `POST /v1/events` need the header `Authorization: Bearer <token>`, and answer 401 without it before `-max-rate` and `-max-inflight` count the request; `/livez`, `/readyz` and `/metrics` stay open for probes and scrapes, and the admin API still has no authentication (D086). The file holds the token alone. The gateway reads it once at start, drops one trailing newline, and does not start if the token is then empty or holds whitespace or a control character. To make a token, start the gateway with it and send it, here with curl reading the header from a file so that the token stays out of its command line:

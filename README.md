@@ -42,6 +42,8 @@ bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
 
 For events of your own, write them as the three files of [tools/bundle/README.md](tools/bundle/README.md#your-own-data) and build with `make bundle DATA=DIR CATEGORY=NAME`.
 
+Items out of stock go into the request's `exclude`, as in `{"user_id":"u42","k":10,"exclude":["sku-7","sku-12"]}`: the answer holds none of them and is filled with the next best items. The list applies to that one request, so send the current one with each ([docs/RUNNING.md](docs/RUNNING.md#items-out-of-stock)).
+
 In production set:
 
 - `-history-retention 8760h`, or the span you keep, on every gateway and on ingest, one value for all: a request reads its user's latest 500 events within that span before its time, and older events are deleted. A gateway whose value differs from the one ingest records in Valkey refuses to start. Without the flag every event is kept, and memory grows by about 280 bytes per event in a gateway that keeps the stream state and 87 bytes in Valkey.
