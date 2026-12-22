@@ -87,6 +87,7 @@ type Server struct {
 	cacheLookups    *prometheus.CounterVec
 	swaps           *prometheus.CounterVec
 	historyItems    *prometheus.CounterVec
+	ownPlaces       *prometheus.CounterVec
 	reg             *prometheus.Registry
 }
 
@@ -136,7 +137,13 @@ func New(l *recommend.Live, h history.Store, log *slog.Logger) *Server {
 	for _, r := range []string{historyKnown, historyUnknown} {
 		s.historyItems.WithLabelValues(r)
 	}
-	s.reg.MustRegister(s.historyItems, bundleInfo{s}, s.requests, s.armRequests, s.shed, s.latency, s.rankerTruncated, s.rankerDropped, s.degraded, s.cacheLookups, s.swaps,
+	s.ownPlaces = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "recserve_own_places_total", Help: "Places that answered recommend requests asked for with own, by whether the user's history had an item for them: filled, or unfilled and left to the other items (D092).",
+	}, []string{"result"})
+	for _, r := range []string{ownFilled, ownUnfilled} {
+		s.ownPlaces.WithLabelValues(r)
+	}
+	s.reg.MustRegister(s.historyItems, s.ownPlaces, bundleInfo{s}, s.requests, s.armRequests, s.shed, s.latency, s.rankerTruncated, s.rankerDropped, s.degraded, s.cacheLookups, s.swaps,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return s
 }
@@ -145,6 +152,12 @@ func New(l *recommend.Live, h history.Store, log *slog.Logger) *Server {
 const (
 	historyKnown   = "known"
 	historyUnknown = "unknown"
+)
+
+// The results recserve_own_places_total counts.
+const (
+	ownFilled   = "filled"
+	ownUnfilled = "unfilled"
 )
 
 var bundleInfoDesc = prometheus.NewDesc("recserve_bundle_info",
@@ -293,6 +306,7 @@ func decode(r io.Reader, v any) error {
 type RecommendRequest struct {
 	UserID  string   `json:"user_id"`
 	K       int      `json:"k"`
+	Own     int      `json:"own,omitempty"` // places of the k for items of the user's history
 	TS      *int64   `json:"ts,omitempty"`
 	Exclude []string `json:"exclude,omitempty"`
 	Recent  []string `json:"recent,omitempty"` // the user's latest items, oldest first; the history when the stored one is unavailable
@@ -310,6 +324,9 @@ func ParseRecommend(r io.Reader, now int64) (recommend.Request, error) {
 	if in.K < 1 || in.K > recommend.MaxK {
 		return recommend.Request{}, badRequest(fmt.Errorf("k must be in 1..%d", recommend.MaxK))
 	}
+	if in.Own < 0 || in.Own > in.K {
+		return recommend.Request{}, badRequest(fmt.Errorf("own must be in 0..k, %d", in.K))
+	}
 	if len(in.Recent) > recommend.MaxRecent {
 		return recommend.Request{}, badRequest(fmt.Errorf("recent must hold at most %d items", recommend.MaxRecent))
 	}
@@ -322,7 +339,7 @@ func ParseRecommend(r io.Reader, now int64) (recommend.Request, error) {
 		}
 		ts = *in.TS
 	}
-	return recommend.Request{User: in.UserID, K: in.K, TS: ts, Exclude: in.Exclude, Recent: in.Recent}, nil
+	return recommend.Request{User: in.UserID, K: in.K, Own: in.Own, TS: ts, Exclude: in.Exclude, Recent: in.Recent}, nil
 }
 
 func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
@@ -341,6 +358,7 @@ func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer s.gate.leave()
 	req.Arm = s.Experiment.Assign(req.User)
+	req.Own = min(req.Own, req.Arm.Own)
 	resp, err := s.Live.Recommend(r.Context(), req)
 	s.historyItems.WithLabelValues(historyKnown).Add(float64(resp.HistoryItems - resp.HistoryUnknown))
 	s.historyItems.WithLabelValues(historyUnknown).Add(float64(resp.HistoryUnknown))
@@ -371,6 +389,12 @@ func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
 		s.Log.Warn("request degraded", "reason", f.Reason, "err", f.Err)
 	}
 	s.armRequests.WithLabelValues(resp.Arm, resp.Ranking).Inc()
+	var own int // the own items come first
+	for own < len(resp.Items) && resp.Items[own].Own {
+		own++
+	}
+	s.ownPlaces.WithLabelValues(ownFilled).Add(float64(own))
+	s.ownPlaces.WithLabelValues(ownUnfilled).Add(float64(req.Own - own))
 	if span := trace.SpanFromContext(r.Context()); span.IsRecording() {
 		span.SetAttributes(attribute.String("recserve.arm", resp.Arm), attribute.String("recserve.ranking", resp.Ranking),
 			attribute.String("recserve.model_version", resp.ModelVersion), attribute.Bool("recserve.cached", resp.Cached != nil && *resp.Cached),
@@ -383,7 +407,7 @@ func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
 		}
 		s.Exposures.Log(Exposure{
 			Time: now, UserID: req.User, TS: req.TS, Experiment: s.Experiment.Name, Arm: resp.Arm, Ranking: resp.Ranking,
-			ModelVersion: resp.ModelVersion, Items: items, Degraded: resp.Degraded, Cached: resp.Cached != nil && *resp.Cached,
+			ModelVersion: resp.ModelVersion, Items: items, Own: own, Degraded: resp.Degraded, Cached: resp.Cached != nil && *resp.Cached,
 		})
 	}
 	return writeJSON(w, http.StatusOK, resp)

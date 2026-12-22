@@ -260,7 +260,8 @@ func TestProperty10RecentReplacesHistory(t *testing.T) {
 				t.Fatal(err)
 			}
 			p.rankWith, p.stall = linearRanker, f.stall
-			req := Request{User: "u0", K: 1 + r.IntN(MaxK), TS: 50,
+			k := 1 + r.IntN(MaxK)
+			req := Request{User: "u0", K: k, Own: r.IntN(k + 1), TS: 50,
 				Exclude: []string{fmt.Sprint("i", 1+r.IntN(p.Bundle.ItemCount))}, Recent: randomRecent(r, p.Bundle.ItemCount)}
 			got, err := p.Recommend(context.Background(), req)
 			if err != nil {
@@ -272,7 +273,7 @@ func TestProperty10RecentReplacesHistory(t *testing.T) {
 			}
 			q := *p
 			q.History, q.stall, q.Budgets = storeWith(t, evs...), nil, Budgets{}
-			w, err := q.Recommend(context.Background(), Request{User: req.User, K: req.K, TS: int64(len(req.Recent)), Exclude: req.Exclude})
+			w, err := q.Recommend(context.Background(), Request{User: req.User, K: req.K, Own: req.Own, TS: int64(len(req.Recent)), Exclude: req.Exclude})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -204,6 +204,15 @@ func TestWorkloadSpreadsWrites(t *testing.T) {
 	}
 }
 
+// With own above 0 every recommendation asks for that many own places.
+func TestWorkloadOwn(t *testing.T) {
+	w := newDatasetWorkload([]row{{"u", "i", 7}}, 3, 0, 0, 1, 1)
+	w.own = 2
+	if _, body := w.request(0, nil); string(body) != `{"user_id":"u","k":3,"own":2,"ts":7}` {
+		t.Fatalf("recommend body %s", body)
+	}
+}
+
 func TestWokeLate(t *testing.T) {
 	got := wokeLate(nil, 3500*time.Microsecond)
 	if len(got) != 3 || got[0] != 3_500_000 || got[2] != 1_500_000 {

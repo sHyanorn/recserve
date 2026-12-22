@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -28,6 +29,7 @@ const Buckets = 10_000
 type Arm struct {
 	Name string
 	Mode Mode
+	Own  int // the most places the arm gives a request's own items; math.MaxInt for no bound (D092)
 	upto int // the arm holds the buckets below upto that no earlier arm holds
 }
 
@@ -42,13 +44,14 @@ type Experiment struct {
 // None returns no experiment: every user is in the arm "default", which
 // ranks.
 func None() *Experiment {
-	return &Experiment{Arms: []Arm{{Name: "default", Mode: Ranker, upto: Buckets}}}
+	return &Experiment{Arms: []Arm{{Name: "default", Mode: Ranker, Own: math.MaxInt, upto: Buckets}}}
 }
 
 // Parse returns the experiment named name with the arms given as
 // "name=mode:weight,...": weights are whole percentages summing to 100, and
-// the arms take consecutive buckets in the order listed. Without a name
-// and arms, it returns None.
+// the arms take consecutive buckets in the order listed. An arm given as
+// "name=mode:weight:own" bounds its requests' own places by own. Without a
+// name and arms, it returns None.
 func Parse(name, arms string) (*Experiment, error) {
 	if name == "" && arms == "" {
 		return None(), nil
@@ -62,20 +65,27 @@ func Parse(name, arms string) (*Experiment, error) {
 	for spec := range strings.SplitSeq(arms, ",") {
 		armName, rest, ok1 := strings.Cut(spec, "=")
 		mode, weight, ok2 := strings.Cut(rest, ":")
+		weight, places, bounded := strings.Cut(weight, ":")
 		w, err := strconv.Atoi(weight)
+		own := math.MaxInt
+		if bounded && err == nil {
+			own, err = strconv.Atoi(places)
+		}
 		switch {
 		case !ok1 || !ok2 || armName == "" || err != nil:
-			return nil, fmt.Errorf("arm %q: want name=mode:weight", spec)
+			return nil, fmt.Errorf("arm %q: want name=mode:weight or name=mode:weight:own", spec)
 		case seen[armName]:
 			return nil, fmt.Errorf("arm %q named twice", armName)
 		case Mode(mode) != Ranker && Mode(mode) != Retrieval:
 			return nil, fmt.Errorf("arm %q: mode %q, want %q or %q", armName, mode, Ranker, Retrieval)
 		case w < 1 || w > 100:
 			return nil, fmt.Errorf("arm %q: weight %d, want 1 to 100", armName, w)
+		case own < 0:
+			return nil, fmt.Errorf("arm %q: own %d, want 0 or more", armName, own)
 		}
 		seen[armName] = true
 		total += w
-		e.Arms = append(e.Arms, Arm{Name: armName, Mode: Mode(mode), upto: total * Buckets / 100})
+		e.Arms = append(e.Arms, Arm{Name: armName, Mode: Mode(mode), Own: own, upto: total * Buckets / 100})
 	}
 	if total != 100 {
 		return nil, fmt.Errorf("arm weights sum to %d, want 100", total)

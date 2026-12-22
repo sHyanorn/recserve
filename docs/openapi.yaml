@@ -243,6 +243,23 @@ components:
           minimum: 1
           maximum: 100
           description: The number of items wanted; fewer come back when fewer are left after the filters.
+        own:
+          type: integer
+          minimum: 0
+          maximum: 100
+          default: 0
+          description: |
+            How many of the `k` places go to items the user already has
+            events on; above `k` is refused with 400. They are the items
+            with the most events in the history the request reads, the
+            latest first among equals, without the excluded ones, and come
+            first in the answer, each with `own: true`. Places the history
+            cannot fill go to the other items. An A/B arm may bound them.
+
+            Events of every kind count, since the stored history does not
+            hold the kind: with views in it, the first items are those the
+            user viewed most. For items to buy again send purchases alone,
+            or leave `own` out (D092).
         ts:
           type: integer
           format: int64
@@ -279,7 +296,7 @@ components:
           type: string
           enum: [ranker, retrieval]
           description: |
-            What ordered the items: `ranker` only if the ranker scored them;
+            What ordered the items that are not `own`: `ranker` only if the ranker scored them;
             `retrieval` when the arm does not rank, the bundle has no ranker,
             or the ranker timed out or failed.
         model_version:
@@ -304,7 +321,19 @@ components:
       required: [id, score]
       properties:
         id: {type: string}
-        score: {type: number}
+        score:
+          type: number
+          description: |
+            What ordered the item, higher first but for the rerank's
+            diversity: for an `own` item the number of the user's events on
+            it in the history read, for another the ranker's or the
+            retrieval score. Scores compare among the `own` items and among
+            the others, and not between the two.
+        own:
+          type: boolean
+          description: |
+            True for an item of the user's own history, one of the places
+            that the request's `own` asked for; absent for every other item.
     DegradationReason:
       type: string
       enum:

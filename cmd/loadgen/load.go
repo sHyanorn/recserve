@@ -324,6 +324,7 @@ func wokeLate(late []int64, d time.Duration) []int64 {
 type datasetWorkload struct {
 	rows       []row
 	k          int
+	own        int // sent if above 0
 	writeShare float64
 	order      []int // row of each request; nil: request i takes row i mod len(rows)
 	stream     bool
@@ -380,6 +381,10 @@ func (d *datasetWorkload) request(i int, b []byte) (string, []byte) {
 	b = appendJSONString(b, r.user)
 	b = append(b, `,"k":`...)
 	b = strconv.AppendInt(b, int64(d.k), 10)
+	if d.own > 0 {
+		b = append(b, `,"own":`...)
+		b = strconv.AppendInt(b, int64(d.own), 10)
+	}
 	b = append(b, `,"ts":`...)
 	b = strconv.AppendInt(b, r.ts, 10)
 	b = append(b, '}')
