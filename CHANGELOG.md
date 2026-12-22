@@ -22,6 +22,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ### Fixed
 
+- `build.py` refuses a split file with other columns than `user_id,parent_asin,rating,timestamp`, a row without a user or an item, and a time that is not an integer, naming the file, the line, what was found and what is expected. It merged the rows without a user into one customer with no message, and answered the others with a Python traceback (D088).
 - `/v1/recommend` and `/v1/events` answer 400 to a `ts` before 1e11, in 1973 as milliseconds, naming the unit, as a split file's time is refused. A request in seconds was answered with the popular items and nothing in `degraded`, and an event in seconds was stored in January 1970, outside every stream window (D071, D078, D085).
 - `build.py` and the gateway's `-preload` and `-test-split` refuse a split file time before 1e11, in 1973 as milliseconds, naming the file, the line and the unit. A file in seconds, as many datasets keep them, built a bundle that `verify.py` passed and the gateway served with no message, its 14-day stream window spanning 14,000 days (D085).
 - A gateway that keeps the stream state takes a record of the events topic that repeats a `-preload` row under another kind once while it runs, as after a restart, where it took the row a second time (D062).

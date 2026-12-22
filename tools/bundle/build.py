@@ -42,6 +42,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 
@@ -90,14 +91,43 @@ RANKER = {"C": 1.0, "held_out_share": 0.2}  # inverse L2 strength, and the share
 MIN_TS = 100_000_000_000
 
 
+# The first line of a split file.
+COLUMNS = ["user_id", "parent_asin", "rating", "timestamp"]
+
+
 def read_split(data, name, category="Video_Games"):
+    """The rows (user, item, time in ms) of the split file C.name.csv.gz in
+    DATA. A file with other columns, and a row without a user, an item or a
+    time in milliseconds, end the build with the file, the line, what was
+    found and what is expected."""
     path = f"{data}/{category}.{name}.csv.gz"
+    rows = []
     with gzip.open(path, "rt", newline="") as f:
-        rows = [(r["user_id"], r["parent_asin"], int(r["timestamp"])) for r in csv.DictReader(f)]
-    for line, (_, _, ts) in enumerate(rows, 2):
-        if ts < MIN_TS:
-            sys.exit(f"{path} line {line}: timestamp {ts} is before 1e11 ms, in 1973, so it looks like seconds; "
-                     "timestamp counts milliseconds since the Unix epoch")
+        lines = csv.reader(f)
+
+        def refuse(msg):
+            sys.exit(f"{path} line {lines.line_num}: {msg}")
+
+        head = next(lines, [])
+        if head != COLUMNS:
+            sys.exit(f"{path} line 1: the columns are {','.join(head)!r}; want {','.join(COLUMNS)!r}")
+        for row in lines:
+            if not row:  # a blank line
+                continue
+            if len(row) != len(COLUMNS):
+                refuse(f"{len(row)} fields; want {len(COLUMNS)}: {','.join(COLUMNS)}")
+            user, item, _, ts = row
+            if not user:
+                refuse("user_id is empty; want the user of the event, so leave out the rows of anonymous users")
+            if not item:
+                refuse("parent_asin is empty; want the item of the event")
+            if not re.fullmatch("-?[0-9]+", ts):
+                refuse(f"timestamp {ts!r} is not an integer; timestamp counts milliseconds since the Unix epoch, "
+                       "1704067200000 for 2024-01-01T00:00:00Z")
+            if int(ts) < MIN_TS:
+                refuse(f"timestamp {ts} is before 1e11 ms, in 1973, so it looks like seconds; "
+                       "timestamp counts milliseconds since the Unix epoch")
+            rows.append((user, item, int(ts)))
     return rows
 
 

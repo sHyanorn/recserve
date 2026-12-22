@@ -108,6 +108,36 @@ def test_own_data_in_seconds(tmp_path):
         build.main(str(tmp_path), str(tmp_path / "out"), "mean", True, "Shop", stream_days=14)
 
 
+HEADER = "user_id,parent_asin,rating,timestamp"
+ROW = "c1,sku-1,5.0,1704067200000"
+
+
+@pytest.mark.parametrize("lines, msg", [
+    (["user_id,parent_asin,timestamp", "c1,sku-1,1704067200000"],
+     r"line 1: the columns are 'user_id,parent_asin,timestamp'; want 'user_id,parent_asin,rating,timestamp'"),
+    (["user_id,sku,rating,timestamp", ROW], r"line 1: the columns are 'user_id,sku,rating,timestamp'; want 'user_id,parent_asin,"),
+    ([], r"line 1: the columns are ''; want 'user_id,parent_asin,rating,timestamp'"),
+    ([HEADER, ROW, "c1,sku-1,1704067200000"], r"line 3: 3 fields; want 4: user_id,parent_asin,rating,timestamp"),
+    ([HEADER, ROW, "c1,sku-1,5.0,2024-01-01T00:00:00Z"],
+     r"line 3: timestamp '2024-01-01T00:00:00Z' is not an integer; timestamp counts milliseconds since the Unix epoch"),
+    ([HEADER, ROW, "c1,sku-1,5.0,1704067200000.0"], r"line 3: timestamp '1704067200000\.0' is not an integer"),
+    ([HEADER, ROW, "c1,sku-1,5.0,"], r"line 3: timestamp '' is not an integer"),
+    ([HEADER, ROW, ",sku-1,5.0,1704067200000"], r"line 3: user_id is empty; want the user of the event"),
+    ([HEADER, ROW, "c1,,5.0,1704067200000"], r"line 3: parent_asin is empty; want the item of the event"),
+    # A line is one of the file: blank ones count, and a quoted field may span two.
+    ([HEADER, ROW, "", "\"c\n1\",sku-1,5.0,1704067200000", ",sku-1,5.0,1704067200000"], r"line 6: user_id is empty"),
+])
+def test_refuses_a_row_that_is_no_event(tmp_path, lines, msg):
+    """A file with other columns, a time that is no integer, or a row without a user or an item is refused with its
+    name, the line, what was found and what is expected. Rows without a user became one customer of the bundle."""
+    write_own(tmp_path, 25, 30)
+    with gzip.open(tmp_path / "Shop.valid.csv.gz", "wt") as f:
+        f.writelines(line + "\n" for line in lines)
+    with pytest.raises(SystemExit, match=r"Shop\.valid\.csv\.gz " + msg):
+        build.main(str(tmp_path), str(tmp_path / "out"), "mean", False, "Shop")
+    assert not (tmp_path / "out").exists()
+
+
 def test_rejects_a_ranker_that_does_not_match_its_manifest(tmp_path):
     write_splits(tmp_path)
     build.main(str(tmp_path), str(tmp_path / "b1"), "onnx", True, "T")
