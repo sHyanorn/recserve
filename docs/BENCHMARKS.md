@@ -29,7 +29,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 ### Own places on a wholesale shop (2026-12-22)
 
-By D093, registered at 6ca4179 before its one run, `make bench-own` at 693b8ce (`bench-results/own/result.md`; the trial on the following year, known before, in `trial.md`). For each of four weeks of 2010 a bundle is built on what a British wholesale shop sold before it, and a gateway answers each customer who buys in the week and has bought before, at the week's start, with 0, 3, 5, 7 and 10 of 10 places for own items (D092).
+By D093, registered at df17f36 before its one run, `make bench-own` at 33e4b4e (`bench-results/own/result.md`; the trial on the following year, known before, in `trial.md`). For each of four weeks of 2010 a bundle is built on what a British wholesale shop sold before it, and a gateway answers each customer who buys in the week and has bought before, at the week's start, with 0, 3, 5, 7 and 10 of 10 places for own items (D092).
 
 **The criterion holds.** At 5 of 10, p@10 is 2.74 times that at 0, where 2 were asked, the lower end of its interval 2.51, where above 1.5 was asked, and the hits on new items are 0.57 of those at 0, where 0.5 were asked. Pooled over 1,285 customer weeks of 986 customers, with 95% intervals over customers:
 
