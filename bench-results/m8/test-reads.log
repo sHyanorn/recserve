@@ -3,3 +3,4 @@
 2026-11-15T00:37:15Z b1df253adf304eb78b2dec745ddddbb1a2ae6ee9 Video_Games 04b5dcba8e82381ba1648be798869c22b11caa916b49a138db994a5475890530
 2026-11-15T02:36:09Z 6bfdbabcb14c3e15e7efb1fd27abfa12ae053ba5 Musical_Instruments 5e58a46868ba08e850bf4c078bc910ca94971c682feb8658b6709cb90875c42b
 2026-11-28T11:52:20Z 594612f296d7baf54730eeaa46085f62dd347c51 Video_Games 683ba8759bc4a53dfa3140999c6bed7b16129ddec2f43d77ef3f0dd12393b281
+2026-12-22T10:43:03Z d2edf1f2e2ddb2de27c83ba777f76dd596385118 Video_Games none; not a registered read, and not counted: the train, valid and test files were each read once by build.py's read_split at this commit and once by the one committed as a82db0bcf27dfd2a65ef4852acf3b558a5975a6c, to check that the new one gives the same rows; the rows were compared for equality and counted, no metric was computed and no result on the test events was seen (D088)
