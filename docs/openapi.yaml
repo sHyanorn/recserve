@@ -143,7 +143,12 @@ paths:
         Loads, verifies and indexes the bundle in a directory on the
         gateway's file system while the active bundle serves, then
         activates it atomically and returns once no request holds the
-        previous one. On any failure the active bundle stays (D031).
+        previous one. On any failure the active bundle stays (D031). The
+        new bundle may hold other items: histories keep raw item IDs, so a
+        request leaves out the items of its user's history that the new
+        bundle does not know, and a later bundle that knows them reads
+        them again (D032). The swap ends with the process: a gateway
+        started again serves the bundle of its start command.
       requestBody:
         required: true
         content:
@@ -164,7 +169,11 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "422":
-          description: The bundle failed to load or verify, or its item IDs differ from the active bundle's.
+          description: |
+            The bundle failed to load or verify, was built for a stream
+            window or a retention that the gateway does not have (D062,
+            D081), or was prepared by no replica of some shard (D042). The
+            active bundle stays.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}

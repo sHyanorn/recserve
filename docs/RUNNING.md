@@ -10,7 +10,14 @@ The README has the quick start. This file covers the rest of running it, then ea
 curl -X POST localhost:8081/v1/admin/swap -d '{"bundle":"data/bundle/<version>"}'
 ```
 
-The admin API listens on 127.0.0.1:8081 (`-admin-addr`) and has no authentication.
+The admin API listens on 127.0.0.1:8081 (`-admin-addr`) and has no authentication. A swap changes the one gateway it is sent to, so send it to each. The new bundle may hold other items: histories keep raw item IDs, so a request leaves out the items of its user's history that the new bundle does not know, and a later bundle that knows them reads them again (D032).
+
+A swap ends with the process: a gateway started again, by hand, by a supervisor or after a crash, serves the bundle its start command names.
+
+- After a swap you keep, write the new directory into `-bundle` of every gateway's start command, as `VERSION` for `make up`. Until then a restart goes back to the old bundle, and only `model_version` in the answers shows it.
+- To roll back, swap to the previous directory, so keep it until you are sure of the new one. If the start command already names the new bundle, write the previous one back, or the next restart serves the bundle you rolled back from.
+
+In kind `make kind-swap` changes the Deployment itself, so a restarted pod serves the version swapped to.
 
 An A/B experiment splits users between arms by a hash of the experiment's name and the user ID; an arm ranks with the bundle's ranker or keeps retrieval order, and the response names the arm and what ordered its items. `-exposure-log` writes one JSON line per answered request to stdout. `-max-rate` and `-max-inflight` turn requests beyond them away with 503; both are off by default. Tracing is on when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the gateway and the replicas:
 
