@@ -6,7 +6,7 @@ recserve is a recommendation server in Go. You build a **bundle**, the model fil
 
 **It is for** a team that has a log of user events and runs its own services. It answers within deadlines, swaps to a new bundle without a restart, and keeps answering when a replica, Valkey or Kafka fails. Each answer names what was skipped.
 
-**It leaves out what a customer already has,** the items of their latest 500 events within the retention, the time a history is kept, a year in the settings below. If your customers buy again, `own` is worth switching on: `"k":10,"own":5` gives half the places to the items they have most events on, marked, so one answer fills two shelves, buy again and new for you. On one wholesale shop it took the answered items bought within the week from 6.3% to 17.1% and lost 43% of the hits on new items ([record](docs/BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)).
+**It leaves out what a customer already has,** the items of their latest 500 events within the retention, the time a history is kept, a year in the settings below. If your customers buy again, `own` is worth switching on: `"k":10,"own":5` gives half the places to the items they have most events on, marked, so one answer fills two shelves, buy again and new for you. Offline, a wholesale shop's customers who bought again within the week bought 17.1% of the items so answered, against 6.3% without `own`, with 43% of the hits on new items lost ([record](docs/BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)).
 
 **Take [Gorse](https://github.com/gorse-io/gorse) instead** if you want a system that trains itself, can use the texts and images of items, and has a dashboard. With recserve you build each bundle yourself, from events alone.
 
@@ -62,7 +62,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku
 
 **The split.** `make split` finds the usual column names, or takes `USER_COLUMN`, `ITEM_COLUMN` and `TIME_COLUMN`. Times are ISO 8601, or epoch seconds or milliseconds. For times as 12/1/2010 8:26, name their format, as `TIME_FORMAT='%m/%d/%Y %H:%M'`. `TIMEZONE=Europe/London` names your zone, which is UTC otherwise. It leaves out rows without a customer, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. The [bundle tools' README](tools/bundle/README.md#your-own-data) gives its rules and the files' format.
 
-**The bundle** has a ranker, trained on the middle file, and follows what sold in the last 14 days, also from the events that arrive while it serves. That costs speed (row 2 of [Results](#results)).
+**The bundle** has a ranker, trained on the middle file, and follows what sold in the last 14 days, events that arrive while it serves included. That costs speed (row 2 of [Results](#results)).
 
 **All three files go into `-preload`,** or a customer whose events are only in the newest one is a stranger.
 
@@ -87,7 +87,7 @@ An item in none of the files is never recommended: when your catalog changes, bu
 
 ## Results
 
-Rows 1, 2, 3 and 6 ran on 4-vCPU cloud VMs that also held the load generator and every other service; rows 1, 3 and 4 on bundles without `STREAM`. The faults were judged by criteria written before the runs. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has every run, with those that failed.
+Rows 1, 2, 3 and 6 ran on 4-vCPU cloud VMs that also held the load generator and every other service; rows 1, 3 and 4 on bundles without `STREAM`. The faults were judged by criteria written before the runs. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has every run, failed ones too.
 
 | Question | Result | Record |
 |---|---|---|

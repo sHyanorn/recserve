@@ -105,7 +105,7 @@ func TestOwnFromRecent(t *testing.T) {
 }
 
 // An arm with a number of own places bounds what its users' requests ask
-// for, and an arm without one leaves it.
+// for and never raises it, and an arm without one leaves it.
 func TestArmBoundsOwn(t *testing.T) {
 	s, ts := testServer(t)
 	e, err := experiment.Parse("ranker-v1", "control=ranker:50:0,treatment=ranker:50")
@@ -119,6 +119,13 @@ func TestArmBoundsOwn(t *testing.T) {
 		if got := answer(t, ts.URL, `{"user_id":"`+user+`","k":3,"own":1}`); strings.Contains(got, `{"id":"a","score":1,"own":true}`) != want {
 			t.Errorf("%s: %swant its own item a: %v", user, got, want)
 		}
+	}
+	if s.Experiment, err = experiment.Parse("ranker-v1", "all=ranker:100:3"); err != nil {
+		t.Fatal(err)
+	}
+	post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u2","item_id":"b","ts":1700000000002}]}`)
+	if got := answer(t, ts.URL, `{"user_id":"u2","k":3,"own":1}`); strings.Count(got, `"own":true`) != 1 {
+		t.Errorf("own 1 in an arm bounded by 3: %swant one own item", got)
 	}
 	if n := testutil.ToFloat64(s.ownPlaces.WithLabelValues(ownUnfilled)); n != 0 {
 		t.Errorf("%v places the control arm withholds counted as unfilled", n)

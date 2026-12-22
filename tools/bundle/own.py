@@ -74,14 +74,14 @@ def sheet(work, name):
         return list(rows)
 
 
-def build(work, events):
-    """The version of the bundle built in work from the events, as README.md
-    says."""
+def build(work, events, start):
+    """The version of the bundle built in work from the events before start,
+    as README.md says."""
     work.mkdir()
     with open(work / "orders.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["customer_id", "stock_code", "invoice_date"])
-        w.writerows((u, i, t.isoformat()) for u, i, t in events)
+        w.writerows((u, i, t.isoformat()) for u, i, t in events if t < start)
     out = ""
     for args in (["split.py", work / "orders.csv", work, "--category", "Shop"],
                  ["build.py", work, work / "bundle", "--category", "Shop", "--encoder", "onnx", "--ranker", "--stream", "14",
@@ -200,7 +200,7 @@ def main(work, out, name, starts):
              f"{len(events)} purchases of {len({u for u, _, _ in events})} customers; left out: "
              + ", ".join(f"{n} rows, {why}" for why, n in left.items()) + f". {RESAMPLES} resamples of the customers, seed {SEED}."]
     with ThreadPoolExecutor(os.cpu_count()) as ex:  # build.py runs on one thread
-        versions = list(ex.map(lambda s: build(work / f"{s:%Y-%m-%d}", [e for e in events if e[2] < s]), starts))
+        versions = list(ex.map(lambda s: build(work / f"{s:%Y-%m-%d}", events, s), starts))
     pooled = []
     for start, version in zip(starts, versions):
         rows, strangers = week(work / f"{start:%Y-%m-%d}", version, events, start)
@@ -214,11 +214,15 @@ def main(work, out, name, starts):
     print(out.read_text(), end="")
 
 
-if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="p@10 and recall@10 of the gateway's answers by the number of own places.")
+def arguments(description):
+    p = argparse.ArgumentParser(description=description)
     p.add_argument("work", type=pathlib.Path)
     p.add_argument("out", type=pathlib.Path)
     p.add_argument("--sheet", required=True)
     p.add_argument("--weeks", required=True, nargs="+", type=datetime.datetime.fromisoformat)
-    a = p.parse_args()
+    return p.parse_args()
+
+
+if __name__ == "__main__":
+    a = arguments("p@10 and recall@10 of the gateway's answers by the number of own places.")
     main(a.work.resolve(), a.out.resolve(), a.sheet, a.weeks)
