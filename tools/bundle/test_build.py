@@ -100,6 +100,45 @@ def test_own_data_too_small(tmp_path, customers, skus, msg):
         build.main(str(tmp_path), str(tmp_path / "out"), "mean", False, "Shop")
 
 
+def test_a_ranker_with_nothing_to_learn(tmp_path):
+    """The logistic regression needs bought and other candidates. A shop whose customers only buy again, or bought
+    every candidate, is told so, where scikit-learn or numpy answered with a traceback."""
+    write_own(tmp_path, 25, 30)
+    with gzip.open(tmp_path / "Shop.train.csv.gz", "rt") as f:
+        train = f.read().splitlines()
+    month = 31 * 86_400_000
+
+    def valid(rows):
+        with gzip.open(tmp_path / "Shop.valid.csv.gz", "wt") as f:
+            f.writelines(line + "\n" for line in [train[0]] + rows)
+
+    again = [",".join([*r.split(",")[:3], str(int(r.split(",")[3]) + month)]) for r in train[1:]]
+    valid(again)
+    with pytest.raises(SystemExit, match="the ranker has nothing to learn: no user of the train split has a valid event on a "
+                                         "candidate, an item new to them; take a longer export or build without a ranker"):
+        build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop")
+    first = int(again[0].split(",")[3])
+    valid([f"customer{c},sku-{i:02d},4.0,{first + i}" for c in range(25) for i in range(30)])
+    with pytest.raises(SystemExit, match="the ranker has nothing to learn: its users have valid events on all of their candidates, "
+                                         "with 30 items in the files; it needs items they did not take"):
+        build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop")
+    assert not (tmp_path / "out").exists()
+
+
+def test_encoder_parity_is_the_service_s(tmp_path):
+    """A small catalog's fold-in rounds by more than 1e-5 in float32, and ended the build. The service takes 1e-4."""
+    rng = np.random.default_rng(765669)
+    ts = 1_704_067_200_000
+    for name, orders in (("train", 400), ("valid", 50), ("test", 50)):
+        with gzip.open(tmp_path / f"Shop.{name}.csv.gz", "wt") as f:
+            f.write("user_id,parent_asin,rating,timestamp\n")
+            for k in range(orders):
+                ts += 3_600_000
+                f.writelines(f"u{k % 25},i{i:02d},1,{ts}\n" for i in rng.choice(60, 3, replace=False))
+    build.main(str(tmp_path), str(tmp_path / "out"), "onnx", False, "Shop")
+    built(tmp_path / "out")
+
+
 def test_own_data_in_seconds(tmp_path):
     """Times in seconds, as many datasets keep them, are refused and named as such, where they made a bundle whose
     14-day window spans 14,000 days."""

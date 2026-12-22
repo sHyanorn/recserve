@@ -79,7 +79,7 @@ POPULAR_TOP = 500
 MAX_SEQ_LEN = 50
 GOLDEN_CASES = 20
 OPSET, IR_VERSION = 17, 8  # IR version 8 is the one that goes with opset 17
-PARITY = 1e-5  # largest accepted difference between the ONNX encoder and the float64 fold-in
+PARITY = 1e-4  # largest accepted difference between the ONNX encoder and the float64 fold-in, as the service takes (SPEC §8)
 # Retrieval as the service runs it (recommend.VectorTop, bundle.CoocSeeds, bundle.PopularTop).
 VECTOR_TOP, COOC_SEEDS, POPULAR_CANDIDATES = 200, 10, 100
 FEATURE_TOL = 1e-6  # largest accepted difference between the service's features and the golden's
@@ -474,8 +474,14 @@ def train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history=None)
     users held out. Returns the weights and bias of a logistic regression on
     the raw features, and what it scored on the users held out."""
     queries = list(ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history).values())
+    if not queries:
+        sys.exit("the ranker has nothing to learn: no user of the train split has a valid event on a candidate, an item new to them; "
+                 "take a longer export or build without a ranker")
     held = set(np.random.default_rng(SEED).choice(len(queries), size=int(len(queries) * RANKER["held_out_share"]), replace=False).tolist())
     fit = [q for k, q in enumerate(queries) if k not in held]
+    if all(q[1].all() for q in fit):
+        sys.exit(f"the ranker has nothing to learn: its users have valid events on all of their candidates, with {len(vecs) - 1} items "
+                 "in the files; it needs items they did not take")
     w, b = fit_ranker(fit)
     labels = np.concatenate([q[1] for q in fit])
     stats = {"users": len(queries), "held_out_users": len(held), "rows": len(labels), "positives": int(labels.sum()),
