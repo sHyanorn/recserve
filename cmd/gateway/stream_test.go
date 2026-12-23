@@ -267,7 +267,7 @@ func TestWarnItemAges(t *testing.T) {
 			}
 			var logged bytes.Buffer
 			prepare := warnItemAges(func(string) (*recommend.Pipeline, error) { return recommend.New(b, nil, nil), nil },
-				slog.New(slog.NewTextHandler(&logged, nil)), topicReadAt{c.whole, complete}, c.preloadEnd)
+				slog.New(slog.NewTextHandler(&logged, nil)), topicReadAt{c.whole, complete}, func() int64 { return c.preloadEnd })
 			if _, err := prepare(""); err != nil {
 				t.Fatal(err)
 			}
@@ -585,7 +585,7 @@ func TestFollowTakesAnEventOnceWhateverItsKind(t *testing.T) {
 func preloadFeed(t *testing.T, path string) *fresh.Feed {
 	t.Helper()
 	feed := fresh.NewFeed(0)
-	if _, _, err := preloadHistory(history.NewMemory(0), feed, path); err != nil {
+	if _, _, err := preloadHistory(history.NewMemory(0), feed, path, 100_000); err != nil {
 		t.Fatal(err)
 	}
 	return feed

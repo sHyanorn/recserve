@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -117,6 +118,7 @@ func TestOpenAPIContract(t *testing.T) {
 		rec = "/v1/recommend"
 		evs = "/v1/events"
 		swp = "/v1/admin/swap"
+		pre = "/v1/admin/preload"
 	)
 	big := `{"user_id":"` + strings.Repeat("x", MaxBody) + `","k":1}`
 
@@ -166,7 +168,20 @@ func TestOpenAPIContract(t *testing.T) {
 	c.do(admin, http.MethodPost, swp, `{"bundle":""}`, http.StatusBadRequest)
 	c.do(admin, http.MethodPost, swp, `{"bundle":"v2","extra":1}`, http.StatusBadRequest)
 	c.do(admin, http.MethodPost, swp, `{"bundle":"`+strings.Repeat("x", MaxBody)+`"}`, http.StatusRequestEntityTooLarge)
+	s.Behind = func(b *bundle.Bundle) string {
+		return "the histories lack events " + b.ModelVersion + " was built from"
+	}
 	c.do(admin, http.MethodPost, swp, `{"bundle":"v2"}`, http.StatusOK)
+	s.Preload = func(files []string) (int, error) {
+		if files[0] == "none" {
+			return 0, errors.New("open none: no such file or directory")
+		}
+		return 7, nil
+	}
+	c.do(admin, http.MethodPost, pre, `{"files":["a","b"]}`, http.StatusOK)
+	c.do(admin, http.MethodPost, pre, `{"files":["none"]}`, http.StatusUnprocessableEntity)
+	c.do(admin, http.MethodPost, pre, `{"files":[]}`, http.StatusBadRequest)
+	c.do(admin, http.MethodPost, pre, `{"files":["`+strings.Repeat("x", MaxBody)+`"]}`, http.StatusRequestEntityTooLarge)
 
 	// With a token: 401 with WWW-Authenticate unless the request has it.
 	s.Token = testToken
@@ -197,6 +212,7 @@ func TestOpenAPIContract(t *testing.T) {
 	// Without swaps.
 	s, _ = testServer(t)
 	c.do(s.AdminHandler(), http.MethodPost, swp, `{"bundle":"v2"}`, http.StatusNotImplemented)
+	c.do(s.AdminHandler(), http.MethodPost, pre, `{"files":["a"]}`, http.StatusNotImplemented)
 
 	// The history store fails: 200, degraded, from the request's recent items.
 	c.do(degradedServer(t, failingStore{history.NewMemory(0)}, io.Discard).Handler(), http.MethodPost, rec, `{"user_id":"u","k":3,"recent":["a"]}`, http.StatusOK)

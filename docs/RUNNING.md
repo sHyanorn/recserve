@@ -16,7 +16,7 @@ From source on Linux, Go 1.27.4 needs a C compiler, as the gateway links ONNX Ru
 - `-api-token-file` on a gateway that clients outside your own network can reach: without it `/v1/recommend` and `/v1/events` answer anyone ([A token on the API](#a-token-on-the-api), D086).
 - `-shard-mode hnsw` for a large catalog ([Large catalogs](#large-catalogs)).
 - The [alerts](#alerts), and one of your own on the warning a gateway logs when records of the span it reads back, or records it has not read yet, may be deleted: it names the partition and the time from which its state holds every event, which `recserve_stream_complete_from_timestamp_seconds` gives (D062).
-- After a swap or a rollback, the bundle now served in every gateway's start command (next section).
+- After a swap or a rollback, the bundle now served, and the newest files, in every gateway's start command (next section).
 
 ## Encoder, ranker, swaps, A/B arms and tracing
 
@@ -26,7 +26,17 @@ From source on Linux, Go 1.27.4 needs a C compiler, as the gateway links ONNX Ru
 curl -X POST localhost:8081/v1/admin/swap -d '{"bundle":"data/bundle/<version>"}'
 ```
 
-The admin API listens on 127.0.0.1:8081 (`-admin-addr`) and has no authentication. A swap changes the one gateway it is sent to, so send it to each. The new bundle may hold other items: histories keep raw item IDs, so a request leaves out the items of its user's history that the new bundle does not know, and a later bundle that knows them reads them again (D032).
+The admin API listens on 127.0.0.1:8081 (`-admin-addr`) and has no authentication. A swap changes the one gateway it is sent to, so send it to each.
+
+A swap changes no history. If the bundle comes from a newer export whose events you did not all send to `/v1/events`, load its files first, on each gateway:
+
+```bash
+curl -X POST localhost:8081/v1/admin/preload -d '{"files":["data/shop-2/Shop.train.csv.gz","data/shop-2/Shop.valid.csv.gz","data/shop-2/Shop.test.csv.gz"]}'
+```
+
+It does what `-preload` does at start, for the histories, in Valkey too, and for that gateway's stream state, while the gateway serves. An event is its user, item and time, so one held already counts once (D094) and the whole export can be loaded each time. Without it, an answer holds what its customer bought since the export before, and a customer who is new since then is a stranger. The answer to a swap then has a `warning`, which the log repeats, with the time of the newest event the bundle was built from and that of the newest one the gateway has taken; a start on such a bundle with older `-preload` files logs it too (D095). It compares those two times only: one event sent since hides a missing week, and there is none with `-test-split`, for a bundle built before 0.2.0, and for a gateway with its histories in Valkey on a bundle without a stream window, as it does not know the newest event there.
+
+The new bundle may hold other items: histories keep raw item IDs, so a request leaves out the items of its user's history that the new bundle does not know, and a later bundle that knows them reads them again (D032).
 
 The answer to a swap gives the items of the new bundle, those of the previous one, and how many of the previous one's the new bundle does not hold:
 
@@ -44,7 +54,7 @@ Compare it with the share before the swap. No alert watches it, since a healthy 
 
 A swap ends with the process: a gateway started again, by hand, by a supervisor or after a crash, serves the bundle its start command names.
 
-- After a swap you keep, write the new directory into `-bundle` of every gateway's start command, as `VERSION` for `make up`. Until then a restart goes back to the old bundle, and only the version shows it, in `model_version`, in `recserve_bundle_info` and in the gateway's log at start.
+- After a swap you keep, write the new directory into `-bundle` of every gateway's start command, as `VERSION` for `make up`, and the new files into `-preload`. Until then a restart goes back to the old bundle, and only the version shows it, in `model_version`, in `recserve_bundle_info` and in the gateway's log at start.
 - To roll back, swap to the previous directory, so keep it until you are sure of the new one. If the start command already names the new bundle, write the previous one back, or the next restart serves the bundle you rolled back from.
 
 In kind `make kind-swap` changes the Deployment itself, so a restarted pod serves the version swapped to.

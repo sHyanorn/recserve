@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/sHyanorn/recserve/internal/bundle"
 	"github.com/sHyanorn/recserve/internal/dataset"
 	"github.com/sHyanorn/recserve/internal/events"
 	"github.com/sHyanorn/recserve/internal/experiment"
@@ -61,6 +62,13 @@ type Server struct {
 	// Prepare loads, verifies and indexes the bundle in a directory, for
 	// POST /v1/admin/swap; nil refuses swaps.
 	Prepare func(dir string) (*recommend.Pipeline, error)
+	// Behind says that the histories lack events the bundle was built
+	// from, or is empty: the warning in the answer to a swap. Nil never
+	// warns.
+	Behind func(*bundle.Bundle) string
+	// Preload adds the events of split files to the histories and returns
+	// their number, for POST /v1/admin/preload; nil refuses it.
+	Preload func(files []string) (int, error)
 	// Experiment assigns each recommend request's arm; New sets one
 	// without an experiment.
 	Experiment *experiment.Experiment
@@ -216,6 +224,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) AdminHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/admin/swap", s.instrument("admin_swap", s.swap))
+	mux.Handle("POST /v1/admin/preload", s.instrument("admin_preload", s.preload))
 	profiling.Handle(mux)
 	return mux
 }
@@ -480,11 +489,12 @@ type SwapRequest struct {
 type SwapResponse struct {
 	ModelVersion string  `json:"model_version"`
 	Previous     string  `json:"previous"`
-	Items        int     `json:"items"`          // of the bundle now active
-	OldItems     int     `json:"previous_items"` // of the bundle it replaced
-	Missing      int     `json:"missing_items"`  // items of the previous bundle that the new one does not hold
-	PrepareMS    float64 `json:"prepare_ms"`     // loading, verifying and indexing the bundle
-	DrainMS      float64 `json:"drain_ms"`       // from activation until the previous bundle was closed
+	Items        int     `json:"items"`             // of the bundle now active
+	OldItems     int     `json:"previous_items"`    // of the bundle it replaced
+	Missing      int     `json:"missing_items"`     // items of the previous bundle that the new one does not hold
+	PrepareMS    float64 `json:"prepare_ms"`        // loading, verifying and indexing the bundle
+	DrainMS      float64 `json:"drain_ms"`          // from activation until the previous bundle was closed
+	Warning      string  `json:"warning,omitempty"` // the histories lack events the new bundle was built from
 }
 
 // swap prepares the bundle in the requested directory and activates it:
@@ -501,7 +511,14 @@ func (s *Server) swap(w http.ResponseWriter, r *http.Request) error {
 	if s.Prepare == nil {
 		return httpError{http.StatusNotImplemented, errors.New("swaps are not configured")}
 	}
-	res, err := s.Live.Swap(func() (*recommend.Pipeline, error) { return s.Prepare(in.Bundle) })
+	var warning string
+	res, err := s.Live.Swap(func() (*recommend.Pipeline, error) {
+		p, err := s.Prepare(in.Bundle)
+		if err == nil && s.Behind != nil {
+			warning = s.Behind(p.Bundle)
+		}
+		return p, err
+	})
 	switch {
 	case errors.Is(err, recommend.ErrSwapInProgress):
 		s.swaps.WithLabelValues(swapBusy).Inc()
@@ -520,10 +537,13 @@ func (s *Server) swap(w http.ResponseWriter, r *http.Request) error {
 	s.swaps.WithLabelValues(swapOK).Inc()
 	s.Log.Info("bundle swapped", "bundle", in.Bundle, "model_version", res.Version, "previous", res.Previous,
 		"items", res.Items, "previous_items", res.OldItems, "missing_items", res.Missing, "prepare", res.Prepare, "drain", res.Drain)
+	if warning != "" {
+		s.Log.Warn(warning, "model_version", res.Version)
+	}
 	return writeJSON(w, http.StatusOK, SwapResponse{
 		ModelVersion: res.Version, Previous: res.Previous,
 		Items: res.Items, OldItems: res.OldItems, Missing: res.Missing,
-		PrepareMS: ms(res.Prepare), DrainMS: ms(res.Drain),
+		PrepareMS: ms(res.Prepare), DrainMS: ms(res.Drain), Warning: warning,
 	})
 }
 

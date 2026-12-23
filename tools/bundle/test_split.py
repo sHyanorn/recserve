@@ -27,8 +27,7 @@ def iso(ts, zone=""):
 def write_orders(d, now=None):
     """orders.csv and for-sale.csv in d, a shop's export and its catalog: 40 customers buy two of 30 SKUs at a time
     over the 60 days up to an hour before now, by default the clock, in times without a zone. Customer 1042's one
-    order is the newest. Besides, 12 rows of guests, 9 of three SKUs no longer for sale and 5 repeats. CI runs
-    README.md's Your own data on them (scripts/readme-check.sh)."""
+    order is the newest. Besides, 12 rows of guests, 9 of three SKUs no longer for sale and 5 repeats."""
     now = now or int(time.time() * 1000)
     rng = random.Random(3)
     end, minutes = now - HOUR, 60 * 24 * 60
@@ -48,6 +47,16 @@ def write_orders(d, now=None):
         w = csv.writer(f)
         w.writerow(["StockCode", "Price"])
         w.writerows([f"sku-{sku:02d}", "4.95"] for sku in range(30))
+
+
+def write_two_exports(d):
+    """write_orders' files in d as they were a week ago, and the export of now in new-orders.csv: in the week customer
+    1042 bought sku-20, and 1043, who is new, sku-21. CI runs README.md's Your own data on them
+    (scripts/readme-check.sh)."""
+    now = int(time.time() * 1000)
+    write_orders(d, now - 7 * 24 * HOUR)
+    when = iso(now - HOUR)
+    (d / "new-orders.csv").write_text((d / "orders.csv").read_text() + f"2,sku-20,,1,{when},1042\n2,sku-21,,1,{when},1043\n")
 
 
 def read(path):
