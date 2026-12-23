@@ -49,10 +49,10 @@ type stamped struct {
 // caller's.
 type State struct {
 	mu     sync.RWMutex
-	times  [][]int64   // item i's event times, ascending
-	first  []int64     // item i's first event time, math.MaxInt64 for none; kept by forget
-	pairs  [][]stamped // item i's pairs: each partner at the pair's time, by time
-	events []stamped   // every event, by time
+	times  [][]int64 // item i's event times, ascending
+	first  []int64   // item i's first event time, math.MaxInt64 for none; kept by forget
+	pairs  []series  // item i's pairs: each partner at the pair's time
+	events series    // every event
 	// popular is the last list of Popular or BestSellers, kept while no event
 	// is added.
 	popular atomic.Pointer[popularList]
@@ -65,7 +65,7 @@ type State struct {
 }
 
 type popularList struct {
-	lo, hi, n int  // the window's events, events[lo:hi], and the list's length
+	lo, hi, n int  // the window's events, from the lo-th to before the hi-th, and the list's length
 	users     bool // BestSellers' list
 	ids       []int32
 }
@@ -76,7 +76,7 @@ func New(items int) *State {
 	for i := range first {
 		first[i] = math.MaxInt64
 	}
-	return &State{times: make([][]int64, items+1), first: first, pairs: make([][]stamped, items+1)}
+	return &State{times: make([][]int64, items+1), first: first, pairs: make([]series, items+1)}
 }
 
 // NewLive returns an empty state whose reads equal those of New's, item
@@ -109,9 +109,10 @@ func (s *State) Add(events ...Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, e := range events {
-		s.times[e.Item] = insert(s.times[e.Item], e.TS, func(t int64) int64 { return t })
+		i := before(s.times[e.Item], e.TS+1, itself)
+		s.times[e.Item] = slices.Insert(s.times[e.Item], i, e.TS)
 		s.first[e.Item] = min(s.first[e.Item], e.TS)
-		s.events = insert(s.events, stamped{e.TS, e.Item, e.User}, stampedTS)
+		s.events = s.events.insert(stamped{e.TS, e.Item, e.User})
 		for _, p := range e.Prev {
 			s.pair(e.Item, p, e.TS, 1)
 		}
@@ -145,11 +146,11 @@ func (s *State) pair(a, b int32, ts int64, d int32) {
 		return
 	}
 	if d > 0 {
-		s.pairs[a] = insert(s.pairs[a], stamped{ts: ts, item: b}, stampedTS)
-		s.pairs[b] = insert(s.pairs[b], stamped{ts: ts, item: a}, stampedTS)
+		s.pairs[a] = s.pairs[a].insert(stamped{ts: ts, item: b})
+		s.pairs[b] = s.pairs[b].insert(stamped{ts: ts, item: a})
 	} else {
-		s.pairs[a] = remove(s.pairs[a], stamped{ts: ts, item: b})
-		s.pairs[b] = remove(s.pairs[b], stamped{ts: ts, item: a})
+		s.pairs[a] = s.pairs[a].remove(stamped{ts: ts, item: b})
+		s.pairs[b] = s.pairs[b].remove(stamped{ts: ts, item: a})
 	}
 	if s.live != nil {
 		s.live.rows[a].add(b, d)
@@ -157,29 +158,7 @@ func (s *State) pair(a, b int32, ts int64, d int32) {
 	}
 }
 
-func stampedTS(s stamped) int64 { return s.ts }
-
-// insert puts x into list, kept ascending by ts, after the elements of
-// equal ts: at the end when x is not earlier than the last.
-func insert[T any](list []T, x T, ts func(T) int64) []T {
-	t := ts(x)
-	i, _ := slices.BinarySearchFunc(list, t, func(e T, t int64) int {
-		if ts(e) <= t {
-			return -1
-		}
-		return 1
-	})
-	return slices.Insert(list, i, x)
-}
-
-// remove takes x out of list, kept ascending by ts; list must hold x.
-func remove(list []stamped, x stamped) []stamped {
-	i := before(list, x.ts, stampedTS)
-	for list[i] != x {
-		i++
-	}
-	return slices.Delete(list, i, i+1)
-}
+func itself(t int64) int64 { return t }
 
 // before returns the number of elements of list with ts below t.
 func before[T any](list []T, t int64, ts func(T) int64) int {
@@ -197,30 +176,23 @@ func before[T any](list []T, t int64, ts func(T) int64) int {
 func (s *State) forget(oldest int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id := func(t int64) int64 { return t }
 	for i, t := range s.times {
-		if k := before(t, oldest, id); k > 0 {
+		if k := before(t, oldest, itself); k > 0 {
 			s.times[i] = slices.Clone(t[k:])
 		}
 	}
 	for i, p := range s.pairs {
-		k := before(p, oldest, stampedTS)
-		if k == 0 {
-			continue
-		}
 		if s.live != nil {
-			for _, x := range p[:k] {
+			for x := range p.between(math.MinInt64, oldest) {
 				s.live.rows[i].add(x.item, -1)
 			}
 		}
-		s.pairs[i] = slices.Clone(p[k:])
+		s.pairs[i] = p.since(oldest)
 	}
-	if k := before(s.events, oldest, stampedTS); k > 0 {
-		if s.live != nil {
-			s.live.forget(s.events[:k])
-		}
-		s.events = slices.Clone(s.events[k:])
+	if s.live != nil {
+		s.live.forget(s.events.between(math.MinInt64, oldest))
 	}
+	s.events = s.events.since(oldest)
 	s.popular.Store(nil)
 }
 
@@ -237,8 +209,7 @@ func (s *State) from(ts int64) int64 {
 func (s *State) Count(item int32, from, to int64) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	id := func(t int64) int64 { return t }
-	return max(0, before(s.times[item], to, id)-before(s.times[item], from, id))
+	return max(0, before(s.times[item], to, itself)-before(s.times[item], from, itself))
 }
 
 // First returns the time of item's first event before ts, whatever the
@@ -265,15 +236,15 @@ func (s *State) BestSellers(ts, w int64, n int) []int32 { return s.best(ts, w, n
 func (s *State) best(ts, w int64, n int, users bool) []int32 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	lo, hi := before(s.events, ts-w, stampedTS), before(s.events, ts, stampedTS)
 	if s.live != nil {
-		return s.live.best(s.events, lo, hi, ts, w, n, users)
+		return s.live.best(s.events, ts-w, ts, n, users)
 	}
+	lo, hi := s.events.before(ts-w), s.events.before(ts)
 	if p := s.popular.Load(); p != nil && p.lo == lo && p.hi == hi && p.n == n && p.users == users {
 		return p.ids
 	}
 	counts, bought := map[int32]int{}, map[purchase]bool{}
-	for _, e := range s.events[lo:hi] {
+	for e := range s.events.between(ts-w, ts) {
 		if k := (purchase{e.user, e.item}); !users || !bought[k] {
 			bought[k] = true
 			counts[e.item]++
@@ -296,14 +267,13 @@ func (s *State) Row(item int32, ts int64, n int) []int32 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	pairs := s.pairs[item]
-	lo, hi := before(pairs, s.from(ts), stampedTS), before(pairs, ts, stampedTS)
 	if s.live != nil {
-		if ids, ok := s.live.row(item, pairs, lo, hi, n); ok {
+		if ids, ok := s.live.row(item, pairs, s.from(ts), ts, n); ok {
 			return ids
 		}
 	}
 	counts := map[int32]int{}
-	for _, p := range pairs[lo:hi] {
+	for p := range pairs.between(s.from(ts), ts) {
 		counts[p.item]++
 	}
 	return top(counts, n)
