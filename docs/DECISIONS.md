@@ -1370,6 +1370,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   5. `hits.py` holds the counting and the interval, for other programs to share
 - Rationale: A shop that has trained a model has two bundles and, before this, no figure to choose by. `make bench-bundles` compares ranks by the vectors alone, without a stream state, and an arm of the gateway's A/B test is a way to rank one bundle. Over HTTP the program needs no model and sees what a customer would
 - Tried on UCI Online Retail II's rows before 2011-09-30, 1,734 customers, in 12 s. One ALS bundle on both gateways: 0.7370 right items each, a difference of 0. Its vectors in random order under the same ranker: 0.6782, 0.92 times as many (0.88 to 0.96), so A stays. Its vectors one row off: 0.7226, 0.98 times (0.95 to 1.01), which the file cannot tell. There a stock code's neighbour is often of the same range, with a mean cosine of 0.42 between their vectors against 0.07 for two items at random, and the counts, the best sellers and the ranker are the same
+- What it waits for and when it gives no verdict was added to by D127
 - Limits: Offline, as D093. The counts of one file, two months here. A bundle chosen by a file is judged too well by that file
 - Alternatives: the program on the bundles' files (a second pipeline in Python that has to follow the gateway's); hits per item shown or per order (large customers would decide); buying again counted (`own` answers that, D092)
 
@@ -1413,3 +1414,16 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: D121 says that both read a history alike, and for a wholesaler's largest customers they did not. The length of the history is a feature of the ranker, and an item that a customer had only before the latest 500 events can come back in an answer, so the ranker has to see it as a candidate
 - Measured on UCI Online Retail II's rows before 2011-09-30: 52 of the 1,524 requests had more than 500 events, the longest 4,811. The weight of the history's length goes from 0.17 to 0.20, and that of `cooc_score` from 0.24 to 0.18. On the newest file `compare-bundles` gives 0.7364 right items for each of 1,734 customers with the new ranker and 0.7370 with the old, a difference of -0.0006 (-0.0046 to +0.0029), so it cannot tell them apart. A shop without a customer of more than 500 events in a year gets the same bundle as before
 - Tests: `test_the_ranker_learns_from_what_is_served` compares the ranker's requests with histories and user vectors made from the files by the contract of seqrec-lab's docs/EXPORT.md, one of them of more than 600 events
+
+## D127 `compare-bundles` waits for both gateways and checks that they hold the same events
+- Date: 2026-12-23
+- Decision: Adds to D123.
+  1. It asks `/readyz` of both every second and goes on once both answer 200, for five minutes at most. Then it names the gateway that is not ready and gives no verdict
+  2. It asks both for the items that up to 100 of the customers had before, `own` in a request, spread over the file's. Those come with the number of purchases and do not depend on the bundle. If they differ there is no verdict
+  3. An answer with `stream_window_empty` counts if the shop sold nothing in the day before it. It is what the customer saw, at both gateways
+  4. The commands of tools/bundle/README.md remove the two gateways only after a verdict, so that their logs are there otherwise
+- Rationale: Pasted whole, the commands asked a gateway that was still loading and ended in `ConnectionResetError`, then removed both. A gateway started without the oldest file knows most customers from the next one, and no answer says what it lacks. A shop that was closed got no verdict for the sake of its first customers after it
+- Measured on UCI Online Retail II's rows before 2011-09-30, 638,555, one bundle on both: pasted whole on two containers, a verdict after 12 s. With A started without the train file, 0.6522 right items against 0.7364 and "Serve B" before; now no verdict. With the newest file's orders three weeks later, a verdict, 0.7013 at both. Two gateways with five times the rows, 3,192,775, were ready after 23 s
+- Tests: `test_compare_bundles.py` has each of them, and `scripts/readme-images.sh` runs the commands of tools/bundle/README.md on the images, on an ALS bundle and one with the model of `fixtures/export`
+- Limits: Two gateways that lack the same file agree with each other. A container that has stopped looks like one that is loading, so it is waited for
+- Alternatives: a loop of curl in the text (longer to paste); a number of events in `/metrics` to compare (new in the gateway, and it would not say whose events differ)

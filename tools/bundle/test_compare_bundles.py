@@ -30,11 +30,11 @@ def test_hits_and_contrast(monkeypatch):
     assert hits.contrast(a, b)["difference_95"] == [1, 1] and hits.contrast(a, b)["ratio_95"] == [2, 2]
 
 
-def shop(d):
-    """40 customers: c0 to c29 ordered "old" twice before the test file, c30 to c39 are new. In the file each buys "new" at the
-    time T + 5 and "old" and "late" at T + 9."""
-    rows = {"train": [(f"c{n}", "old", T) for n in range(30)], "valid": [(f"c{n}", "old", T + 1) for n in range(30)],
-            "test": [(f"c{n}", i, t) for n in range(40) for i, t in (("new", T + 5), ("old", T + 9), ("late", T + 9))]}
+def shop(d, closed=0):
+    """40 customers: c0 to c29 ordered "old" and then "mid" before the test file, c30 to c39 are new. In the file, which begins
+    after closed ms without a sale, each buys "new" at the time T + 5 and "old", "mid" and "late" at T + 9."""
+    rows = {"train": [(f"c{n}", "old", T) for n in range(30)], "valid": [(f"c{n}", "mid", T + 1) for n in range(30)],
+            "test": [(f"c{n}", i, t + closed) for n in range(40) for i, t in (("new", T + 5), ("old", T + 9), ("mid", T + 9), ("late", T + 9))]}
     for name, events in rows.items():
         with gzip.open(d / f"Shop.{name}.csv.gz", "wt") as f:
             f.write("user_id,parent_asin,rating,timestamp\n")
@@ -42,20 +42,33 @@ def shop(d):
 
 
 @contextlib.contextmanager
-def gateway(answer, version="v"):
+def gateway(answer, version="v", own=("old", "mid"), loading=()):
     """The address of a server that answers /v1/recommend with answer(customer), a list of items or what to change of an
-    answer, and the requests it got."""
-    got = []
+    answer, and the requests it got. The items that a customer has bought are own. The first calls of /readyz end as those in
+    loading: "cut" without an answer, as docker's proxy does while the gateway does not listen, or with a status."""
+    got, first = [], list(loading)
 
     class Handler(http.server.BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
+        protocol_version, disable_nagle_algorithm = "HTTP/1.1", True
+
+        def do_GET(self):
+            status = first.pop(0) if first else 200
+            if status == "cut":
+                self.close_connection = True
+                return
+            self.send_response(status if self.path == "/readyz" else 404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def do_POST(self):
+            assert not first, "asked before the gateway was ready"
             q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             got.append(q)
             a = answer(q["user_id"])
+            if q.get("own"):
+                a = {"items": [], "own": own}
             a = {"items": a} if isinstance(a, list) else a
-            items = [{"id": i, "score": 1} for i in a.pop("items", [])]
+            items = [{"id": i, "score": 1, "own": True} for i in a.pop("own", ())] + [{"id": i, "score": 1} for i in a.pop("items", [])]
             body = json.dumps({"items": items, "degraded": [], "coverage": {"shards": 2, "answered": 2}, "model_version": version} | a).encode()
             self.send_response(a.pop("status", 200))
             self.send_header("Content-Length", str(len(body)))
@@ -65,7 +78,7 @@ def gateway(answer, version="v"):
         def log_message(self, *_):
             pass
     s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=s.serve_forever, daemon=True).start()
+    threading.Thread(target=s.serve_forever, args=(0.01,), daemon=True).start()
     try:
         yield f"127.0.0.1:{s.server_address[1]}", got
     finally:
@@ -80,30 +93,68 @@ FILL = [f"f{n}" for n in range(9)]
 def few_draws(request, monkeypatch):
     if request.node.name != "test_hits_and_contrast":
         monkeypatch.setattr(hits, "RESAMPLES", 500)
+        monkeypatch.setattr(compare_bundles.time, "sleep", lambda _: None)
 
 
-def run(d, a, b):
-    shop(d)
-    with gateway(a, "one") as (at_a, got), gateway(b, "two") as (at_b, _):
+def run(d, a, b, closed=0, **b_only):
+    shop(d, closed)
+    with gateway(a, "one") as (at_a, got), gateway(b, "two", **b_only) as (at_b, _):
         compare_bundles.main(str(d), at_a, at_b, "Shop")
-    return got
+    return [q for q in got if "own" not in q]
 
 
 @pytest.mark.parametrize("a, b, words", [
     (FILL + ["old"], FILL + ["new"], "Serve B."),
     (FILL + ["new"], FILL + ["old"], "Keep A."),
+    (FILL + ["mid"], FILL + ["new"], "Serve B."),
     (FILL + ["new"], FILL + ["late"], "This file cannot tell the two apart. Keep A, the bundle you serve now."),
 ])
 def test_verdict(tmp_path, capsys, a, b, words):
     """Each customer is asked for once, at the time of their first order in the file. What a customer bought before is not right
-    when they buy it again, so "old" counts for the ten new customers alone."""
+    when they buy it again, so "old", in the oldest file, and "mid", in the next, count for the ten new customers alone."""
     got = run(tmp_path, lambda _: a, lambda _: b)
     assert sorted((q["user_id"], q["ts"], q["k"]) for q in got) == sorted((f"c{n}", T + 5, 10) for n in range(40))
     out = capsys.readouterr().out
     assert words in out and "bundle one: 40 of 40 customers answered, 0 with fewer than 10 items\n" in out
-    share = {"old": "0.2500", "new": "1.0000", "late": "1.0000"}
+    had = ("old", "mid")
+    share = {"old": "0.2500", "mid": "0.2500", "new": "1.0000", "late": "1.0000"}
     assert f"| all | 40 | {share[a[-1]]} | {share[b[-1]]} |" in out
-    assert f"| with orders at two times or more before | 30 | {float(a[-1] != 'old'):.4f} | {float(b[-1] != 'old'):.4f} |" in out
+    assert f"| with orders at two times or more before | 30 | {float(a[-1] not in had):.4f} | {float(b[-1] not in had):.4f} |" in out
+
+
+def test_the_verdict_is_that_of_all_customers(tmp_path, capsys):
+    """B shows the ten new customers more, and the thirty others, who have a row of their own, the same."""
+    run(tmp_path, lambda _: FILL + ["other"], lambda u: FILL + ["new" if int(u[1:]) >= 30 else "other"])
+    out = capsys.readouterr().out
+    assert "| all | 40 | 0.0000 | 0.2500 |" in out and "| 30 | 0.0000 | 0.0000 | +0.0000 (+0.0000 to +0.0000) |" in out and "Serve B." in out
+
+
+def test_waits_until_both_gateways_have_loaded_their_files(tmp_path, capsys, monkeypatch):
+    run(tmp_path, lambda _: FILL + ["old"], lambda _: FILL + ["new"], loading=("cut", "cut", 503))
+    assert "Serve B." in capsys.readouterr().out
+    monkeypatch.setattr(compare_bundles, "WAIT", 0)
+    with pytest.raises(SystemExit, match=r"no verdict: B, 127\.0\.0\.1:\d+, is not ready after 0 minutes"):
+        run(tmp_path, lambda _: FILL + ["old"], lambda _: FILL + ["new"], loading=(503,) * 9)
+
+
+def test_no_verdict_if_a_gateway_lacks_a_file(tmp_path):
+    """Without the oldest file a gateway knows the customers from the next one, and nothing in its answers says so."""
+    with pytest.raises(SystemExit, match="no verdict: the gateways hold different events of customer c0. Start both with -preload of the three"):
+        run(tmp_path, lambda _: FILL + ["old"], lambda _: FILL + ["new"], own=("mid",))
+
+
+@pytest.mark.parametrize("closed, words", [(21, "Serve B."), (0, None)])
+def test_a_shop_that_was_closed(tmp_path, capsys, closed, words):
+    """After three weeks without a sale the first customers find an empty stream window: nothing is wrong. On a day with sales
+    before it the gateway lacks a file."""
+    def answer(item):
+        return lambda _: {"items": FILL + [item], "degraded": ["stream_window_empty"]}
+    if words:
+        run(tmp_path, answer("old"), answer("new"), closed * compare_bundles.fresh.DAY)
+        assert words in capsys.readouterr().out
+        return
+    with pytest.raises(SystemExit, match="no verdict: every customer needs both answers"):
+        run(tmp_path, answer("old"), answer("new"))
 
 
 @pytest.mark.parametrize("first", [True, False])
@@ -127,12 +178,12 @@ def test_no_verdict_with_a_failed_request(tmp_path, capsys, bad, why):
     assert f"39 of 40 customers answered, 0 with fewer than 10 items; 1 failed, {why}" in out and "Serve" not in out
 
 
-def test_no_verdict_without_a_gateway_or_its_histories(tmp_path, capsys):
+def test_no_verdict_without_a_gateway_or_its_histories(tmp_path, monkeypatch):
     shop(tmp_path)
+    monkeypatch.setattr(compare_bundles, "WAIT", 0)
     with gateway(lambda _: FILL + ["new"]) as (at, _):
-        with pytest.raises(SystemExit, match="no verdict: every customer"):
+        with pytest.raises(SystemExit, match="no verdict: B, 127.0.0.1:1, is not ready after 0 minutes"):
             compare_bundles.main(str(tmp_path), at, "127.0.0.1:1", "Shop")
-    assert "0 of 40 customers answered, 0 with fewer than 10 items; 1 failed, ConnectionRefusedError" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="no verdict: B knows none of the customers"):
         run(tmp_path, lambda _: FILL + ["new"], lambda _: {"items": FILL + ["new"], "coverage": None})
 

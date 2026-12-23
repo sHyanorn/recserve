@@ -8,8 +8,10 @@
 # customer 1043, who is new in it, must be known. Then docs/RUNNING.md's Kafka
 # and Valkey in Docker, from deploy/compose.yaml alone: what customer 1042 buys
 # reaches their history through Kafka, and is there after a restart. Built again
-# without a network, the first bundle must come out the same. Nothing else may
-# use compose's ports.
+# without a network, the first bundle must come out the same. Last,
+# tools/bundle/README.md's Which bundle to serve, on two bundles of the shop of
+# tools/bundle/fixtures: ALS's, and that of the model trained on its orders.
+# Nothing else may use compose's ports, 8090 or 8091.
 # usage: scripts/readme-images.sh TAG
 set -euo pipefail
 tag=${1:?usage: scripts/readme-images.sh TAG}
@@ -25,6 +27,7 @@ cleanup() {
     [ $status = 0 ] || docker compose logs --no-color --tail 50
     docker compose down -v
   fi
+  [ $status = 0 ] || docker rm -f bundle-a bundle-b
   rm -r "$dir"
 }
 trap cleanup EXIT
@@ -45,3 +48,11 @@ cd "$dir"
   '200 .degraded == [] and .items[0].id == "sku-25" and .items[0].own'
 again=$(docker run --rm --network none -v "$PWD:/data" "recserve/bundle:$tag" build day1 again --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365)
 [ "$again" = "$(ls day1/bundle)" ] || { echo "without a network the build gives $again" >&2; exit 1; }
+mkdir -p model/day1
+python3 "$root/tools/bundle/shop_fixture.py" model/day1
+cp -r "$root/tools/bundle/fixtures/export" model/
+for vectors in "--encoder onnx" "--vectors-from export"; do
+  # shellcheck disable=SC2086 # an option and its value
+  docker run --rm --network none -v "$PWD/model:/data" "recserve/bundle:$tag" build day1 day1/bundle --category Shop $vectors --ranker --stream 14 --recency --retention 365
+done
+(cd model && "$root/scripts/readme-check.sh" "$root/tools/bundle/README.md" 'Which bundle to serve')

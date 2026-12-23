@@ -5,8 +5,9 @@
 # files. A file that curl -O fetches from the repository is taken from this one.
 # The gateway, a binary, a container or docker compose's, runs until the end, and
 # what follows it waits until it is ready. DIR/bundle/<version> in a command is the
-# one bundle in DIR/bundle. Each curl must get the status and pass the jq check
-# of the CHECK in its place, and there must be as many checks as curls.
+# one bundle in DIR/bundle, or the older of two, and DIR/bundle/<other version>
+# the newer. Each curl must get the status and pass the jq check of the CHECK in
+# its place, and there must be as many checks as curls.
 # usage: scripts/readme-check.sh FILE SECTION CHECK...   CHECK: "200 .items | length > 0"
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -36,8 +37,9 @@ mapfile -t commands < <(awk -v h="$section" '
 
 curls=0
 for cmd in "${commands[@]}"; do
-  while [[ $cmd =~ ([^\ \"=]*/bundle)/\<version\> ]]; do
-    cmd=${cmd/"${BASH_REMATCH[0]}"/${BASH_REMATCH[1]}/$(ls "${BASH_REMATCH[1]}")}
+  while [[ $cmd =~ ([^\ \"=]*/bundle)/\<(other )?version\> ]]; do
+    if [ "${BASH_REMATCH[2]}" ]; then end=head; else end=tail; fi
+    cmd=${cmd/"${BASH_REMATCH[0]}"/${BASH_REMATCH[1]}/$(ls -t "${BASH_REMATCH[1]}" | $end -n 1)}
   done
   echo "+ $cmd"
   case $cmd in
@@ -46,6 +48,7 @@ for cmd in "${commands[@]}"; do
     eval "$cmd &"
     ready
     ;;
+  "docker run -d --name bundle-"*) eval "$cmd" ;; # compare-bundles waits for these
   "docker run -d "*)
     container=$(eval "$cmd")
     ready

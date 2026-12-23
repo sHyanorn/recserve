@@ -93,7 +93,7 @@ From source, give `make bundle` `VECTORS_FROM=DIR`, DIR from the repository's ro
 
 ## Which bundle to serve
 
-With two bundles built from the same three files, start a gateway on each beside the one that serves, and have both asked for every customer of the newest file, at the time of their first order in it:
+With two bundles built from the same three files, start a gateway on each beside the one that serves: `bundle-a` on the bundle that you serve now, `bundle-b` on the other. The third command waits until both have loaded their files, five minutes at most, and asks both for every customer of the newest file, at the time of their first order in it:
 
 ```bash
 docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/shyanorn/recserve-gateway:0.3.0 -bundle day1/bundle/<version> \
@@ -102,11 +102,10 @@ docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/
 docker run -d --name bundle-b -v "$PWD:/data:ro" -p 127.0.0.1:8091:8080 ghcr.io/shyanorn/recserve-gateway:0.3.0 -bundle day1/bundle/<other version> \
   -history-retention 8760h -test-split day1/Shop.test.csv.gz -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz \
   -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
-docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 compare-bundles day1 localhost:8090 localhost:8091 --category Shop
-docker rm -f bundle-a bundle-b
+docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 compare-bundles day1 localhost:8090 localhost:8091 --category Shop && docker rm -f bundle-a bundle-b
 ```
 
-It counts, of the ten items each customer is shown, those that they buy in that file and never bought before, and gives the difference with its 95% interval over the customers. If the interval holds 0, the file cannot tell the bundles apart, and you keep the one you serve. A small shop often gets that answer: with 1,734 customers a loss of 8% showed and one of 2% did not (D123). If a request fails or an answer is degraded it gives no verdict. From source it is `make compare-bundles DATA=data/shop CATEGORY=Shop A=localhost:8090 B=localhost:8091`.
+It counts, of the ten items each customer is shown, those that they buy in that file and never bought before, and gives the difference with its 95% interval over the customers. If the interval holds 0, the file cannot tell the bundles apart, and you keep A, the one you serve. A small shop often gets that answer: with 1,734 customers a loss of 8% showed and one of 2% did not (D123). It gives no verdict if a gateway is not ready in time, a request fails, an answer is degraded, or the two hold different events of a customer, as when one was started without a file. The gateways then stay for you to look at: `docker logs bundle-a` says what became of it, and `docker rm -f bundle-a bundle-b` removes them before you start again. From source it is `make compare-bundles DATA=data/shop CATEGORY=Shop A=localhost:8090 B=localhost:8091` (D127).
 
 It tells what customers buy anyway. What a bundle sells shows only in an A/B test, and the gateway's own compares ways to rank one bundle: for two bundles, run a gateway on each and split your customers between them yourself.
 
