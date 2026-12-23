@@ -123,7 +123,7 @@ Rows 1, 2, 3 and 6 ran on 4-vCPU cloud VMs that also held the load generator and
 - **Load figures** hold for the machine they were measured on.
 - **An item** that a user had only before their latest 500 events, or before the retention, can come back.
 - **Through Kafka**, a request may miss an event sent just before it.
-- **Valkey** persists with snapshots only. After a crash, replay the missing events from Kafka by [the steps in RUNNING.md](docs/RUNNING.md#replaying-the-histories-after-valkey-loses-writes).
+- **Valkey** persists with snapshots only. After a crash, replay the missing events from Kafka ([how](docs/RUNNING.md#replaying-the-histories-after-valkey-loses-writes)).
 - **No TLS** anywhere, and no authentication on the admin API or the replicas. Keep those two inside your network, and put a proxy with TLS in front of the gateway.
 - **Kubernetes:** the manifests, for kind, cover the gateways and the replicas only.
 
