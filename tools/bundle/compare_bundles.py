@@ -112,10 +112,11 @@ def main(data, a, b, category):
     times.sort()
     quiet = {ts for ts in asked.values() if bisect.bisect_left(times, ts) == bisect.bisect_left(times, ts - fresh.DAY)}
     known = [u for u in asked if u in before]
-    probes = {u: asked[u] for u in known[:: len(known) // 100 + 1]}
+    # What a customer has bought most and how often, up to the end of the files, which no bundle has a say in.
+    probes = dict.fromkeys(known[:: len(known) // 100 + 1], times[-1] + 1)
     with ThreadPoolExecutor() as ex:
         results = list(ex.map(lambda address: ask(address, asked, quiet), (a, b)))
-        probed = list(ex.map(lambda address: ask(address, probes, quiet, own=K), (a, b)))
+        probed = list(ex.map(lambda address: ask(address, probes, k=100, own=100), (a, b)))
     for name, address, (answers, failed, version) in zip("AB", (a, b), results):
         short = sum(len(x["items"]) < K for x in answers.values())
         print(f"{name}: {address}, bundle {version}: {len(answers)} of {len(asked)} customers answered, {short} with fewer than {K} items"
@@ -127,7 +128,6 @@ def main(data, a, b, category):
         if known and not any(answers[u]["coverage"] for u in known):
             sys.exit(f"no verdict: {name} knows none of the customers. Start it with -preload of the three files")
     for u in probes:
-        # What a customer has bought most and how often, which no bundle has a say in.
         x, y = ([(i["id"], i["score"]) for i in answers[u]["items"] if i.get("own")] for answers, _, _ in probed)
         if x != y:
             sys.exit(f"no verdict: the gateways hold different events of customer {u}. Start both with -preload of the three files")
