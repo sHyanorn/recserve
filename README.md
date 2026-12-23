@@ -47,7 +47,7 @@ This smallest bundle, without a ranker, is for trying the service and measuring 
 
 Export your events of the last two or three years as one CSV with a header and a row per event: the customer, the item and the time. Take out cancellations, postage, manual entries and guests under a shared ID first, since every row counts as a customer's purchase. List the items you still sell in a second CSV, or leave out `--for-sale` if you sell them all: the bundle recommends any item in its files.
 
-In a directory with the two files, on linux/amd64 with Docker:
+In a directory with the two files that other users can read (`chmod 755 .`, as the gateway runs as a user of its own), on linux/amd64 with Docker:
 
 ```bash
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.2.0 split orders.csv day1 --for-sale for-sale.csv

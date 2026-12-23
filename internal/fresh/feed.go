@@ -312,11 +312,19 @@ func (f *Feed) Holds(user string, ts int64, id uint64) bool {
 	return found
 }
 
-// Newest returns the time of the newest event taken, 0 without any.
-func (f *Feed) Newest() int64 {
+// Between returns the number of events kept with from < TS <= to.
+func (f *Feed) Between(from, to int64) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.newest
+	n := 0
+	for _, u := range f.users {
+		at := func(ts int64) int { // the first event at or after ts
+			i, _ := slices.BinarySearchFunc(u.evs, kept{ts: ts}, order)
+			return i
+		}
+		n += at(to+1) - at(from+1)
+	}
+	return n
 }
 
 // Len returns the number of events kept.

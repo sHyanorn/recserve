@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"time"
 )
 
 // Row is one interaction.
@@ -25,8 +26,14 @@ type Row struct {
 // make a 14-day window span 14,000 days.
 const MinTS = 100_000_000_000
 
+// MaxLead bounds how far after this host's clock an event's time may be, for
+// Read and for /v1/events. With a retention, one event years ahead would make
+// every other too old to keep (D078, D099).
+const MaxLead = 24 * time.Hour
+
 // Read reads a .csv.gz split file. It refuses a row without a user or an
-// item and a time before MinTS, as the bundle's build does (D085, D088).
+// item, a time before MinTS and one more than MaxLead ahead, as the bundle's
+// build does (D085, D088, D099).
 func Read(path string) (_ []Row, err error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -47,6 +54,7 @@ func Read(path string) (_ []Row, err error) {
 		return nil, fmt.Errorf("%s: header %v, want user_id,parent_asin,rating,timestamp", path, head)
 	}
 	var rows []Row
+	last := time.Now().Add(MaxLead).UnixMilli()
 	for {
 		rec, err := r.Read()
 		if errors.Is(err, io.EOF) {
@@ -68,6 +76,9 @@ func Read(path string) (_ []Row, err error) {
 		}
 		if ts < MinTS {
 			return nil, fmt.Errorf("%s line %d: timestamp %d is before 1e11 ms, in 1973, so it looks like seconds; timestamp counts milliseconds since the Unix epoch", path, line, ts)
+		}
+		if ts > last {
+			return nil, fmt.Errorf("%s line %d: timestamp %d, %s, is more than a day after this host's clock", path, line, ts, time.UnixMilli(ts).UTC().Format(time.RFC3339))
 		}
 		rows = append(rows, Row{User: rec[0], Item: rec[1], TS: ts})
 	}

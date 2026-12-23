@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/sHyanorn/recserve/internal/npy"
 	"github.com/sHyanorn/recserve/internal/onnx"
@@ -40,15 +41,17 @@ type Manifest struct {
 	TrainCutoffTS int64  `json:"train_cutoff_ts"`
 	// NewestEventTS is the time of the newest event in the files the bundle
 	// was built from, those after TrainCutoffTS included, whose items it
-	// holds; 0 in a bundle that does not say (D095).
-	NewestEventTS int64  `json:"newest_event_ts,omitempty"`
-	ItemCount     int    `json:"item_count"`
-	Dim           int    `json:"dim"`
-	Metric        string `json:"metric"`
-	Normalized    bool   `json:"normalized"`
-	MaxSeqLen     int    `json:"max_seq_len"`
-	PadID         int    `json:"pad_id"`
-	UserEncoder   string `json:"user_encoder"`
+	// holds, and LastWeekEvents the number of their events in the LastWeek
+	// up to it; 0 in a bundle that does not say (D095).
+	NewestEventTS  int64  `json:"newest_event_ts,omitempty"`
+	LastWeekEvents int    `json:"last_week_events,omitempty"`
+	ItemCount      int    `json:"item_count"`
+	Dim            int    `json:"dim"`
+	Metric         string `json:"metric"`
+	Normalized     bool   `json:"normalized"`
+	MaxSeqLen      int    `json:"max_seq_len"`
+	PadID          int    `json:"pad_id"`
+	UserEncoder    string `json:"user_encoder"`
 	// Stream, if set, names the stream state's window: the popularity and
 	// co-occurrence sources come from the stream state, not from
 	// popular.npy and cooc_ids.npy (D060).
@@ -59,6 +62,9 @@ type Manifest struct {
 	RankerFeatures []string          `json:"ranker_features,omitempty"`
 	SHA256         map[string]string `json:"sha256"`
 }
+
+// LastWeek is the span before NewestEventTS that LastWeekEvents counts.
+const LastWeek = 7 * 24 * time.Hour
 
 // Stream is the stream state a bundle's sources and ranker read (D060).
 type Stream struct {

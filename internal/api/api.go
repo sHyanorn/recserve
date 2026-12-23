@@ -47,7 +47,7 @@ func tooEarly(ts int64) error {
 // MaxEventLead bounds how far after the server clock an event's time may
 // be: a time in microseconds lies thousands of years ahead, where no
 // request would read it (D078).
-const MaxEventLead = 24 * time.Hour
+const MaxEventLead = dataset.MaxLead
 
 // Server holds the handlers' dependencies.
 type Server struct {

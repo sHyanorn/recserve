@@ -108,26 +108,33 @@ func (m *Memory) Append(_ context.Context, events []Event) error {
 		s.Unlock()
 		newest = max(newest, e.TS)
 	}
-	if len(events) > 0 {
+	if m.retention > 0 && len(events) > 0 {
 		m.drop(newest)
 	}
 	return nil
 }
 
-// Newest returns the time of the newest event taken, 0 without any.
-func (m *Memory) Newest() int64 {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.newest
+// Between returns the number of events held with from < TS <= to.
+func (m *Memory) Between(from, to int64) int {
+	n := 0
+	for i := range m.shards {
+		s := &m.shards[i]
+		s.RLock()
+		for _, evs := range s.users {
+			n += since(evs, to+1) - since(evs, from+1)
+		}
+		s.RUnlock()
+	}
+	return n
 }
 
-// drop notes the time of the newest event and, with a retention, takes away
-// the events more than it before that one, and the users left with none,
-// once the newest event is R/8 after the last time it did.
+// drop takes away the events more than the retention before the newest
+// event, and the users left with none, once the newest event is R/8 after
+// the last time it did.
 func (m *Memory) drop(newest int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.newest = max(m.newest, newest); m.retention == 0 || m.newest-m.swept < max(m.retention/8, 1) {
+	if m.newest = max(m.newest, newest); m.newest-m.swept < max(m.retention/8, 1) {
 		return
 	}
 	m.swept = m.newest

@@ -147,12 +147,10 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		switch {
 		case wrongSetting(err):
 			return err
-		case errors.Is(err, valkeyclient.ErrNoConnection):
+		case err != nil: // no connection, or LOADING while Valkey reads its snapshot
 			late = &lateStore{Store: v}
 			store = late
-			log.Warn("Valkey cannot be reached: answers report history_unavailable until it can, when -history-retention is checked and the -preload files are loaded into it", "err", err)
-		case err != nil:
-			log.Warn("-history-retention not checked against ingest's", "err", err)
+			log.Warn("Valkey cannot be read yet: answers report history_unavailable until it can, when -history-retention is checked and the -preload files are loaded into it", "err", err)
 		}
 	}
 	c, closeCache, err := openCache(valkeyAddr, cacheSize, cacheTTL)
@@ -259,10 +257,12 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		switch {
 		case testSplit != "": // its events, which the bundle's files hold, come as requests
 			return ""
+		case retention > 0 && retention < bundle.LastWeek: // part of that week is dropped
+			return ""
 		case feed != nil:
-			return behind(b.NewestEventTS, feed.Newest())
+			return behind(b, feed.Between)
 		case memory != nil:
-			return behind(b.NewestEventTS, memory.Newest())
+			return behind(b, memory.Between)
 		}
 		return "" // what Valkey holds is not known here
 	}
@@ -681,21 +681,18 @@ func catchUp(tail *events.Tail, feed *fresh.Feed) (int, error) {
 	return n, err
 }
 
-// behind says by how much the newest event a bundle was built from, 0 if it
-// does not say, is later than the newest one this gateway has taken, 0
-// without any, or returns "" if it is not. The histories then lack events of
-// the export the bundle comes from, and customers are recommended what they
-// bought in them (D095).
-func behind(built, taken int64) string {
-	if built <= taken {
+// behind says that this gateway holds fewer events of the last week before
+// the newest event a bundle was built from than the bundle was built from, or
+// returns "". held counts the events the gateway holds after one time up to
+// another. The histories then lack events of the export the bundle comes
+// from, and customers are recommended what they bought in them (D095).
+func behind(b *bundle.Bundle, held func(from, to int64) int) string {
+	n := held(b.NewestEventTS-bundle.LastWeek.Milliseconds(), b.NewestEventTS)
+	if n >= b.LastWeekEvents {
 		return ""
 	}
-	at := func(ts int64) string { return time.UnixMilli(ts).UTC().Format(time.RFC3339) }
-	have := "this gateway has taken no event"
-	if taken > 0 {
-		have = fmt.Sprintf("the newest event this gateway has taken is of %s, %v earlier", at(taken), time.Duration(built-taken)*time.Millisecond)
-	}
-	return fmt.Sprintf("the bundle was built from events up to %s, and %s: customers can be recommended what they have just bought; load the files the bundle was built from with POST /v1/admin/preload, and name them in -preload", at(built), have)
+	return fmt.Sprintf("the bundle was built from %d events of the 7 days up to %s, and this gateway holds %d of those days: customers can be recommended what they have just bought; load the files the bundle was built from with POST /v1/admin/preload, and name them in -preload",
+		b.LastWeekEvents, time.UnixMilli(b.NewestEventTS).UTC().Format(time.RFC3339), n)
 }
 
 // startChunk is how many events of a -preload file are added at a time while

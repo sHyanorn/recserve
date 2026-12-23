@@ -431,6 +431,69 @@ func TestIngestStartedAgainAfterAKill(t *testing.T) {
 	applied(2, 25*time.Second)
 }
 
+// A gateway started while Valkey reads its snapshot, when it answers every
+// command with LOADING, serves without the histories, and reads them once
+// they are all there, those of its -preload file too; with ingest's
+// -history-retention in the snapshot and another of its own it stops then,
+// as at a start on a whole Valkey (D097).
+func TestGatewayStartsWhileValkeyLoads(t *testing.T) {
+	need(t)
+	// Each key takes 1.5 ms to load, so 4,000 take 6 s.
+	addr, name := freeAddr(t), id("e2e-valkey")
+	compose(t, "run", "-d", "--no-deps", "--name", name, "-p", addr+":6379", "valkey", "valkey-server", "--save", "", "--key-load-delay", "1500", "--loading-process-events-interval-bytes", "1024")
+	t.Cleanup(func() { exec.Command("docker", "rm", "-f", "-v", name).Run() }) //nolint:errcheck // nothing is left to use it
+	docker := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("docker", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return string(out)
+	}
+	eventually(t, 20*time.Second, "Valkey does not answer", func() bool {
+		out, err := exec.Command("docker", "exec", name, "valkey-cli", "ping").Output()
+		return err == nil && strings.Contains(string(out), "PONG")
+	})
+	docker("exec", name, "valkey-cli", "eval", "for i=1,4000 do server.call('set', 'k'..i, 1) end", "0")
+	docker("exec", name, "valkey-cli", "set", "history-retention", "86400000")
+	docker("exec", name, "valkey-cli", "save")
+	dir, user := bundletest.Write(t), id("u")
+	file := writeSplit(t, []events.Event{{UserID: user, ItemID: "item3", TS: t0 + 1}})
+
+	docker("restart", name)
+	eventually(t, 5*time.Second, "Valkey does not answer LOADING", func() bool {
+		out, _ := exec.Command("docker", "exec", name, "valkey-cli", "ping").CombinedOutput() //nolint:errcheck // the output tells
+		return strings.Contains(string(out), "LOADING")
+	})
+	other := start(t, "gateway", "-addr", freeAddr(t), "-admin-addr", "", "-bundle", dir, "-valkey-addr", addr,
+		"-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ","), "-history-retention", "8760h")
+	gwAddr := freeAddr(t)
+	start(t, "gateway", "-addr", gwAddr, "-admin-addr", "", "-bundle", dir, "-valkey-addr", addr, "-preload", file, "-budget-history", "100ms")
+	gw := "http://" + gwAddr
+	eventually(t, 20*time.Second, "the gateway is not ready", func() bool { return up(gw + "/readyz") })
+	if code, resp := recommend(t, gw, user); code != http.StatusOK || !slices.Equal(resp.Degraded, []string{"history_unavailable"}) {
+		t.Fatalf("while Valkey loads: %d %+v", code, resp)
+	}
+	eventually(t, 30*time.Second, "the histories are not read once Valkey has loaded", func() bool {
+		code, resp := recommend(t, gw, user)
+		if code != http.StatusOK || len(resp.Degraded) == 0 && resp.has("item3") {
+			t.Fatalf("%d %+v; want item3, which the -preload file holds, left out of every whole answer", code, resp)
+		}
+		return len(resp.Degraded) == 0
+	})
+	exited := make(chan error, 1)
+	go func() { exited <- other.Wait() }()
+	select {
+	case err := <-exited:
+		const want = "-history-retention differs from ingest's: 8760h0m0s here, 24h0m0s recorded"
+		if out := other.Stdout.(*bytes.Buffer).String(); err == nil || !strings.Contains(out, want) {
+			t.Fatalf("the gateway with another retention exited with %v, output %q; want %q", err, out, want)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the gateway with another retention still runs")
+	}
+}
+
 // While Valkey is paused, the gateway answers every request with 200 from
 // the request's recent items, reports history_unavailable, and does not
 // wait for Valkey; after it, requests use the stored history again

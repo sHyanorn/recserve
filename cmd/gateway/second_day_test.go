@@ -23,7 +23,8 @@ import (
 )
 
 // A shop's second export holds a week more, in which u, a returning
-// customer, bought item7 and v, a new one, item9. A gateway swapped to the
+// customer, bought item7 and v, a new one, item9, both within the 7 days up
+// to its newest event. A gateway swapped to the
 // bundle built from it still has the first export's histories: it recommends
 // both items to their buyers, and the answer to the swap and the log say
 // that the histories lack that week. Once the export's files are loaded, by
@@ -35,9 +36,9 @@ func TestASecondExport(t *testing.T) {
 	first := []history.Event{{User: "u", Item: "item2", TS: 1_700_000_000_000}, {User: "w", Item: "item5", TS: 1_700_000_100_000}}
 	second := append(slices.Clone(first), history.Event{User: "u", Item: "item7", TS: first[1].TS + 6*day}, history.Event{User: "v", Item: "item9", TS: first[1].TS + 7*day})
 	builtTo := func(ts int64) bundletest.Edit {
-		return func(_ map[string][]byte, m map[string]any) { m["newest_event_ts"] = ts }
+		return func(_ map[string][]byte, m map[string]any) { m["newest_event_ts"], m["last_week_events"] = ts, 2 }
 	}
-	const lacks = "the bundle was built from events up to 2023-11-21T22:15:00Z, and the newest event this gateway has taken is of 2023-11-14T22:15:00Z, 168h0m0s earlier"
+	const lacks = "the bundle was built from 2 events of the 7 days up to 2023-11-21T22:15:00Z, and this gateway holds 0 of those days"
 	for _, c := range []struct {
 		name   string
 		window bundletest.Edit
@@ -64,6 +65,10 @@ func TestASecondExport(t *testing.T) {
 				return has, out["coverage"] != nil
 			}
 
+			// One event sent since, as README.md does, hides nothing.
+			if code, out := post(t, url+"/v1/events", fmt.Sprintf(`{"events":[{"user_id":"w","item_id":"item4","ts":%d}]}`, second[3].TS+1)); code != http.StatusAccepted {
+				t.Fatalf("events: %d %v", code, out)
+			}
 			code, out := post(t, admin+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, newBundle))
 			if code != http.StatusOK {
 				t.Fatalf("swap: %d %v", code, out)

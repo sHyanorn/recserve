@@ -3,11 +3,13 @@ package dataset
 import (
 	"compress/gzip"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func writeSplit(t *testing.T, body string) string {
@@ -59,6 +61,20 @@ func TestReadRefusesSeconds(t *testing.T) {
 	}
 	if _, err := Read(writeSplit(t, "user_id,parent_asin,rating,timestamp\nu1,i1,5.0,100000000000\n")); err != nil {
 		t.Errorf("1e11 ms: %v, want it read", err)
+	}
+}
+
+// A time more than a day after the clock is refused with its line, as
+// /v1/events refuses it: with a retention, one row years ahead would make
+// every other event too old to keep (D099).
+func TestReadRefusesTheFuture(t *testing.T) {
+	const head = "user_id,parent_asin,rating,timestamp\nu1,i1,5.0,1700000000000\n"
+	_, err := Read(writeSplit(t, head+"u2,i2,5.0,9751881600000\n"))
+	if err == nil || !strings.Contains(err.Error(), "line 3") || !strings.Contains(err.Error(), "2279-01-10T00:00:00Z") {
+		t.Errorf("got %v, want line 3 and its time in 2279", err)
+	}
+	if _, err := Read(writeSplit(t, fmt.Sprintf("%su2,i2,5.0,%d\n", head, time.Now().Add(23*time.Hour).UnixMilli()))); err != nil {
+		t.Errorf("23 hours ahead: %v, want it read", err)
 	}
 }
 
