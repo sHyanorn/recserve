@@ -475,13 +475,21 @@ def log(what, commit):
         f.write(f"{datetime.datetime.now(datetime.UTC):%Y-%m-%dT%H:%M:%SZ} {commit} {what}\n")
 
 
-def publish():
-    """Commits the log alone and pushes it, so that no other copy of the
-    repository can take the test period for unread."""
-    git("add", "--", LOG)
-    if git("status", "--porcelain", "--", LOG):
-        git("commit", "-q", "-m", "Record a read of the shops' test period", "--", LOG)
+def publish(path=None, message="Record a read of the shops' test period"):
+    """Commits a file alone and pushes it: the log, unless another is named,
+    so that no other copy of the repository can take the test period for
+    unread."""
+    path = path or LOG
+    git("add", "--", path)
+    if git("status", "--porcelain", "--", path):
+        git("commit", "-q", "-m", message, "--", path)
     git("push", "-q", "origin", "HEAD")
+
+
+def systems():
+    from shops_systems import SETTINGS
+
+    return list(SETTINGS)
 
 
 def test(work, out, commit, slots):
@@ -565,7 +573,9 @@ def main():
         return test(work, a.out, a.protocol, a.slots.resolve())
     if a.command == "choose":
         CHOSEN.parent.mkdir(parents=True, exist_ok=True)
-        CHOSEN.write_text(json.dumps(choose(work, a.but), indent=1) + "\n")
+        before = json.loads(CHOSEN.read_text()) if CHOSEN.exists() else {}
+        chosen = {name: before.get(name, {}) | settings for name, settings in choose(work, a.but).items()}
+        CHOSEN.write_text(json.dumps(chosen, indent=1) + "\n")
         return print(CHOSEN.read_text(), end="")
     at = work / a.shop / f"{a.period}-{a.order}"
     if a.command == "prepare":

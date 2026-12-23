@@ -1,279 +1,492 @@
 """Trains the sequence models of the comparison of
-docs/registration/shop-comparison.md, here or on a rented machine, with
-nothing but Python's standard library until uv is there.
+docs/registration/shop-comparison.md on a machine that nobody has to log in
+to, and brings the models here.
 
-usage: shops_train.py pack WORK PACK valid|rest SHOP... [--max-epochs N]
-       shops_train.py run PACK [--at-once N]
-       shops_train.py remote PACK SLOTS USER@HOST [--port N] [--identity FILE] [--at-once N]
-       shops_train.py all WORK SLOTS USER@HOST [--port N] [--identity FILE] [--at-once N] [--max-epochs N]
+usage: shops_train.py machine DIR [--hours 10] [--port 8000] [--shops SHOP...] [--max-epochs N]
+                      [--choices REPOSITORY BRANCH]
+       shops_train.py follow WORK SLOTS URL [--shops SHOP...]
 
-pack writes the tar PACK: this file, the list of trainings and, for each
-input, the train file of split.py with the customer, the item and the time
-alone. valid holds the six settings of the validation period, rest what
-follows the choice in bench-results/shops/chosen.json: the checks with other
-orders of lines, and the test period's three seeds. An input of the test
-period holds only orders from before its cut.
+machine runs on the machine with the graphics card, from a clone of this
+repository at the commit wanted, with nothing but Python, git and HTTPS. It
+downloads the shops' data and cuts the train files itself, as shops.py does
+anywhere, installs seqrec-lab at COMMIT, and compares and exports the six
+settings of each shop. Then it looks every half minute for the choice in
+bench-results/shops/chosen.json on BRANCH and trains what follows from it: the
+checks with other orders of lines and the test period's three seeds. Of the
+test period it reads the lines before the cut alone. It keeps everything in
+DIR, and the same command goes on after a stop.
 
-run is for the machine that trains. It installs uv and git if they are
-missing, fetches seqrec-lab at COMMIT, installs it for the graphics card, or
-for the CPU without one, compares and exports each training that has no
-export yet, and writes them all to PACK.exports.tar. The same command goes on
-after a stop.
+It serves on the port, to read only, its log, and for each shop and part a
+tar of the exports with its SHA-256. It takes no upload and holds no key.
+Once all is trained it serves for half an hour more and ends. HOURS after its
+first start it ends whatever it does.
 
-remote does it all over ssh: it copies PACK, starts run, which outlives the
-connection, follows its log and unpacks the exports into
-SLOTS/SHOP/PERIOD-ORDER/SETTING.SEED, or SLOTS/SHOP/test for the test
-period. The same command goes on after a stop.
-
-all does the whole comparison's trainings with one machine and lets it wait
-as little as it can: while it trains the next shop's six settings, this
-computer serves and scores the last one's on the validation period, writes
-the choice, and has what follows from it trained next. The answers of the
-other systems must be there. The same command goes on after a stop.
+follow runs here. It prints the machine's log, fetches each tar in pieces,
+since a proxy may cut a connection short, checks it against its SHA-256 and
+the exports against the train files made here, and unpacks them into
+SLOTS/SHOP/PERIOD-ORDER/SETTING.SEED, or SLOTS/SHOP/test for the test period.
+It serves and scores a shop's six settings on the validation period, and
+commits and pushes the choice, for the machine to find. The same command goes
+on after a stop.
 """
 
 import argparse
 import concurrent.futures
+import contextlib
 import csv
 import gzip
 import hashlib
+import http.client
+import http.server
 import json
 import os
 import pathlib
-import shlex
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
+import threading
 import time
+import urllib.error
+import urllib.request
 
-REPOSITORY = "https://github.com/sHyanorn/seqrec-lab"
-COMMIT = "8b550fcb84fb08279f32c2a84fa65b51708b0e62"
-SHOPS = ("uci", "cosmetics", "electronics")
+SEQREC = "https://github.com/sHyanorn/seqrec-lab"
+COMMIT = "64daceb04505f9c0948a6542980aaa30dc506d7d"
+RECSERVE = "https://github.com/sHyanorn/recserve"
+CHOSEN = "bench-results/shops/chosen.json"
+SHOPS = ("uci", "electronics", "cosmetics")  # the fastest first, since it tells how long the others take
 # The registered settings by number: the loss, the dataset that seqrec-lab tuned the settings on, and the least number of
 # different items of a customer, and of such customers of an item, that the model learns from. The first is what
 # seqrec-lab's README advises.
 SETTINGS = {1: ("sasrec-ce", "video-games", 5), 2: ("sasrec-ce", "video-games", 2), 3: ("sasrec-ss", "video-games", 5),
             4: ("sasrec-ss", "video-games", 2), 5: ("sasrec-ce", "ml-1m", 2), 6: ("sasrec-ce", "steam", 2)}
+POLL = 30  # seconds between two looks at the choice, or at the machine
+LINGER = 1800  # seconds that the machine serves once all is trained
+PIECE = 8 << 20  # bytes of a tar fetched at once
+HERE = pathlib.Path(__file__).resolve().parent
 
 
-def trainings(shop, what, chosen):
-    """(period, order, setting, seed) of each training."""
-    if what == "valid":
+def trainings(part, setting):
+    """(period, order, setting, seed) of each training of a shop's part."""
+    if part == "valid":
         return [("valid", 1, n, 1) for n in SETTINGS]
-    n = chosen[shop]["sequence"]
-    return [("valid", 2, n, 1), ("valid", 0, n, 1), *(("test", 1, n, seed) for seed in (1, 2, 3))]
+    return [("valid", 2, setting, 1), ("valid", 0, setting, 1), *(("test", 1, setting, seed) for seed in (1, 2, 3))]
 
 
-def pack(work, out, what, shops_named, max_epochs):
+def place(shop, period, order, setting, seed):
+    """Where shops.py looks for the export, under SLOTS."""
+    return f"{shop}/{'test' if period == 'test' else f'{period}-{order}'}/{setting}.{seed}"
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while piece := f.read(1 << 20):
+            h.update(piece)
+    return h.hexdigest()
+
+
+def train_file(work, shop, period, order):
+    """The customer, the item and the time of split.py's train file, for the
+    period and order of lines. It needs the packages of uv.lock."""
     import shops
 
-    chosen = json.loads(shops.CHOSEN.read_text()) if what == "rest" else None
-    jobs, inputs = [], {}
-    for shop in shops_named:
-        for period, order, n, seed in trainings(shop, what, chosen):
-            arm, tuned, core = SETTINGS[n]
-            at = shops.prepare(work, shop, period, order)
-            data = f"data/{shop}-{period}-{order}.csv"
-            inputs[data] = at
-            jobs.append({"data": data, "arm": arm, "settings": tuned, "core": core, "seed": seed, "max_epochs": max_epochs,
-                         "export": f"{shop}/{'test' if period == 'test' else at.name}/{n}.{seed}"})
-    with tarfile.open(out, "w:gz") as tar:
-        for data, at in inputs.items():
-            made = at / "train.csv"
-            if not made.exists():
-                with gzip.open(shops.split_files(at) / "Shop.train.csv.gz", "rt", newline="") as f, open(made.with_suffix(".new"), "w", newline="") as g:
-                    w = csv.writer(g)
-                    w.writerow(["user_id", "item_id", "timestamp"])
-                    w.writerows((r["user_id"], r["parent_asin"], r["timestamp"]) for r in csv.DictReader(f))
-                made.with_suffix(".new").rename(made)
-            tar.add(made, data)
-        listed = out.with_suffix(".jobs.json")
-        listed.write_text(json.dumps(jobs, indent=1))
-        tar.add(listed, "jobs.json")
-        tar.add(__file__, "shops_train.py")
-        listed.unlink()
-    print(f"{out}: {len(jobs)} trainings on {len(inputs)} files, {out.stat().st_size / 1e6:.0f} MB")
+    at = shops.prepare(work, shop, period, order)
+    made = at / "train.csv"
+    if not made.exists():
+        with gzip.open(shops.split_files(at) / "Shop.train.csv.gz", "rt", newline="") as f, open(made.with_suffix(".new"), "w", newline="") as g:
+            w = csv.writer(g)
+            w.writerow(["user_id", "item_id", "timestamp"])
+            w.writerows((r["user_id"], r["parent_asin"], r["timestamp"]) for r in csv.DictReader(f))
+        made.with_suffix(".new").rename(made)
+    return made
 
 
-def ready(at):
-    """seqrec-lab at COMMIT, installed in at/seqrec-lab; returns its command."""
-    if not shutil.which("git"):
-        subprocess.run("apt-get update -q && apt-get install -y -q git", shell=True, check=True)
-    uv = shutil.which("uv") or at / "uv/bin/uv"
-    if not os.path.exists(uv):
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--target", at / "uv", "uv"], check=True)
-    code = at / "seqrec-lab"
-    subprocess.run(["git", "init", "-q", code], check=True)
-    if subprocess.run(["git", "-C", code, "rev-parse", "-q", "--verify", "HEAD"], capture_output=True, text=True).stdout.strip() != COMMIT:
-        subprocess.run(["git", "-C", code, "fetch", "-q", "--depth", "1", REPOSITORY, COMMIT], check=True)
-        subprocess.run(["git", "-C", code, "checkout", "-q", COMMIT], check=True)
-    card = shutil.which("nvidia-smi") and not subprocess.run(["nvidia-smi"], capture_output=True).returncode
-    subprocess.run([uv, "sync", "-q", "--locked", "--extra", "cu132" if card else "cpu"], cwd=code, check=True)
-    return [str(code / ".venv/bin/seqrec")]
+# The machine
 
 
-def train(at, seqrec, job):
-    """One training, unless its export is there."""
-    done = at / "exports" / job["export"]
-    if done.exists():
+def handler(public):
+    """Serves the files of public, by name and to read only, whole or the one
+    range asked for."""
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            name = self.path.lstrip("/")
+            path = public / name
+            if not re.fullmatch(r"log\.txt|[a-z]+-(valid|rest)\.tar(\.sha256)?", name) or not path.is_file():
+                return self.send_error(404)
+            size, start, status = path.stat().st_size, 0, 200
+            end = size
+            if m := re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", "")):
+                start, status = int(m[1]), 206
+                end = min(size, int(m[2]) + 1) if m[2] else size
+                if start >= end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    return self.end_headers()
+            self.send_response(status)
+            self.send_header("Content-Type", "text/plain; charset=utf-8" if name == "log.txt" else "application/octet-stream")
+            self.send_header("Content-Length", str(end - start))
+            self.send_header("Cache-Control", "no-store")
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end - 1}/{size}")
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            with open(path, "rb") as f:
+                f.seek(start)
+                while start < end and (piece := f.read(min(1 << 20, end - start))):
+                    self.wfile.write(piece)
+                    start += len(piece)
+
+        do_HEAD = do_GET
+
+        def log_message(self, *args):
+            pass
+    return Handler
+
+
+class Machine:
+    def __init__(self, at, hours, shops, max_epochs, choices):
+        self.at, self.shops, self.max_epochs, self.choices, self.ending = at, shops, max_epochs, choices, False
+        self.public = at / "public"
+        self.public.mkdir(parents=True, exist_ok=True)
+        self.ends = self.since("started") + hours * 3600
+
+    def since(self, what):
+        """The moment something first happened, whatever was stopped since."""
+        path = self.at / what
+        if not path.exists():
+            path.write_text(str(time.time()))
+        return float(path.read_text())
+
+    def say(self, line):
+        line = f"{time.strftime('%H:%M:%SZ', time.gmtime())} {line}"
+        print(line, flush=True)
+        with open(self.public / "log.txt", "a") as f:
+            f.write(line + "\n")
+
+    def call(self, name, *command, cwd=None):
+        """Runs a command with its output in logs/NAME; the log says how it
+        ended if it failed."""
+        path = self.at / "logs" / name
+        path.parent.mkdir(exist_ok=True)
+        with open(path, "a") as log:
+            done = subprocess.run([str(a) for a in command], cwd=cwd, stdout=log, stderr=log, env=os.environ | {"PYTHONUNBUFFERED": "1"})
+        if self.ending:
+            time.sleep(60)  # end, in another thread, has stopped the command and stops this process next
+        if done.returncode:
+            self.say(f"{name} failed with {done.returncode}:")
+            for line in path.read_text(errors="replace").splitlines()[-12:]:
+                self.say(f"  {line[:300]}")
+            raise subprocess.CalledProcessError(done.returncode, name)
+
+    def ready(self):
+        """uv, the packages of this directory and seqrec-lab at COMMIT, for
+        the graphics card, or for the CPU without one."""
+        self.uv = shutil.which("uv") or self.at / "uv/bin/uv"
+        if not os.path.exists(self.uv):
+            self.call("uv", sys.executable, "-m", "pip", "install", "-q", "--target", self.at / "uv", "uv")
+        code = self.at / "seqrec-lab"
+        self.call("seqrec-lab", "git", "init", "-q", code)
+        self.call("seqrec-lab", "git", "-C", code, "fetch", "-q", "--depth", "1", SEQREC, COMMIT)
+        self.call("seqrec-lab", "git", "-C", code, "checkout", "-q", COMMIT)
+        card = shutil.which("nvidia-smi") and not subprocess.run(["nvidia-smi"], stdout=subprocess.DEVNULL).returncode
+        self.call("seqrec-lab", self.uv, "sync", "-q", "--locked", "--extra", "cu132" if card else "cpu", cwd=code)
+        self.say(f"ready, {'with' if card else 'without'} a graphics card")
+        self.seqrec = code / ".venv/bin/seqrec"
+
+    def data(self, shop, period, order):
+        """The train file, made here from the shop's public data."""
+        path = self.at / "work" / shop / f"{period}-{order}" / "train.csv"
+        if not path.exists():
+            self.call(f"data-{shop}-{period}-{order}", self.uv, "run", "-q", "--frozen", "--with", "openpyxl==3.1.5", "python", HERE / "shops_train.py",
+                      "data", self.at / "work", shop, period, order, cwd=HERE)
+        return path
+
+    def train(self, shop, period, order, setting, seed):
+        """One comparison, for the number of epochs, and one export, unless
+        the export is there."""
+        name = place(shop, period, order, setting, seed)
+        done = self.at / "exports" / name
+        if done.exists():
+            return
+        data, log, started = self.data(shop, period, order), name.replace("/", "-"), time.time()
+        (arm, tuned, core), own = SETTINGS[setting], self.at / "runs" / log
+        epochs = ["--max-epochs", self.max_epochs] if self.max_epochs else []
+        self.call(log, self.seqrec, "compare", data, "--arms", arm, "mostpop", "--settings", tuned, "--core", core, "--seeds", seed,
+                  "--validation-only", "--dir", own, *epochs, cwd=self.at / "seqrec-lab")
+        compared = time.time()
+        for made in (own / "export").glob("*/manifest.json"):  # moved away below, but for a stop just before
+            shutil.rmtree(made.parent)
+        self.call(log, self.seqrec, "export-model", data, "--arm", arm, "--seed", seed, "--dir", own, cwd=self.at / "seqrec-lab")
+        [made] = (own / "export").glob("*/manifest.json")
+        (made.parent / "training.json").write_text(json.dumps({
+            "arm": arm, "settings": tuned, "core": core, "seed": seed, "max_epochs": self.max_epochs, "seqrec_lab": COMMIT, "data": sha256(data),
+            "compare_seconds": round(compared - started), "export_seconds": round(time.time() - compared)}))
+        done.parent.mkdir(parents=True, exist_ok=True)
+        made.parent.rename(done)
+        self.say(f"{name}: compared in {compared - started:.0f} s, exported in {time.time() - compared:.0f} s")
+
+    def part(self, shop, part, setting=None):
+        """A shop's part, trained and put out as a tar. A training that fails
+        is tried once more."""
+        out = self.public / f"{shop}-{part}.tar"
+        if out.with_suffix(".tar.sha256").exists():
+            return
+        jobs = trainings(part, setting)
+        for job in jobs:
+            for last in (False, True):
+                try:
+                    self.train(shop, *job)
+                    break
+                except subprocess.CalledProcessError:
+                    if last:
+                        raise
+        with tarfile.open(out, "w") as tar:
+            for job in jobs:
+                name = place(shop, *job)
+                tar.add(self.at / "exports" / name, name)
+        out.with_suffix(".tar.sha256").write_text(sha256(out) + "\n")
+        self.say(f"{out.name} is there, {out.stat().st_size / 1e6:.0f} MB")
+
+    def choice(self):
+        """The sequence model's setting by shop, from the head of the
+        branch; what is there in another form is said and not used."""
+        repository, branch = self.choices
+        git = ["git", "-C", self.at / "choices"]
+        head = subprocess.run(["git", "ls-remote", repository, f"refs/heads/{branch}"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.split()
+        if not head or head[0] == getattr(self, "head", None):
+            return getattr(self, "chosen", {})
+        try:
+            subprocess.run(["git", "init", "-q", "--bare", self.at / "choices"], check=True)
+            subprocess.run([*git, "fetch", "-q", "--depth", "1", repository, branch], check=True, stderr=subprocess.DEVNULL)
+            there = subprocess.run([*git, "show", f"FETCH_HEAD:{CHOSEN}"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        except subprocess.CalledProcessError:
+            return getattr(self, "chosen", {})  # the next look may do
+        self.head, self.chosen = head[0], {}
+        if there.returncode:
+            return {}
+        try:
+            for shop, settings in json.loads(there.stdout).items():
+                if shop in SHOPS and "sequence" in settings:
+                    if type(settings["sequence"]) is not int or settings["sequence"] not in SETTINGS:
+                        raise ValueError(settings["sequence"])
+                    self.chosen[shop] = settings["sequence"]
+        except (ValueError, AttributeError, TypeError) as err:
+            self.say(f"{CHOSEN} at {head[0]} is no choice: {err!r}")
+            self.chosen = {}
+        return self.chosen
+
+    def settled(self, shop):
+        """The choice for a shop once it is there, and the same one ever
+        after, whatever the branch says later."""
+        path = self.at / f"chosen-{shop}"
+        if not path.exists() and shop in (chosen := self.choice()):
+            path.write_text(str(chosen[shop]))
+            self.say(f"{shop} goes on with setting {chosen[shop]}, from {self.head}")
+        return int(path.read_text()) if path.exists() else None
+
+    def everything(self):
+        self.ready()
+        for shop in self.shops:
+            self.part(shop, "valid")
+        left, said = list(self.shops), False
+        while left:
+            if shop := next((s for s in left if self.settled(s)), None):
+                self.part(shop, "rest", self.settled(shop))
+                left.remove(shop)
+                said = False
+                continue
+            if not said:
+                self.say(f"waiting for the choice for {', '.join(left)}")
+                said = True
+            time.sleep(POLL)
+
+    def end(self, why, status):
+        """Ends this process and all it started, from any thread."""
+        self.ending = True
+        self.say(why)
+        os.killpg(0, signal.SIGTERM)
+        time.sleep(2)
+        os._exit(status)
+
+
+def machine(at, hours, port, shops, max_epochs, choices):
+    at.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(PermissionError):
+        os.setpgrp()
+    m = Machine(at, hours, shops, max_epochs, choices)
+    trained, failures = at / "trained", at / "failures"
+    if failures.exists() and len(failures.read_text()) >= 2:
+        sys.exit(f"over: stopped twice by a failure; delete {failures} to try again")
+    if time.time() >= m.ends or trained.exists() and time.time() >= m.since("trained") + LINGER:
+        sys.exit("over: the time is up")
+    # A handler, not SIG_IGN, which the commands started here would inherit.
+    signal.signal(signal.SIGTERM, lambda *_: m.ending or m.end("stopped from outside", 143))
+    timer = threading.Timer(m.ends - time.time(), m.end, ("over: the time is up", 3))
+    timer.daemon = True
+    timer.start()
+    server = http.server.ThreadingHTTPServer(("0.0.0.0", port), handler(m.public))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    m.say(f"started at {COMMIT[:12]}, ends by {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(m.ends))}")
+    try:
+        if not trained.exists():
+            m.everything()
+            m.say("all is trained")
+        time.sleep(max(0, m.since("trained") + LINGER - time.time()))
+        m.end("over: all is trained", 0)
+    except subprocess.CalledProcessError as err:
+        # The log stays readable for a while, and the same command tries again, once.
+        m.say(f"stopped: {err}")
+        with open(failures, "a") as f:
+            f.write("x")
+        time.sleep(LINGER)
+        m.end("over: a training failed", 1)
+
+
+# Here
+
+
+def fetch(url, start=None, end=None):
+    """The bytes at url, all or those of [start, end)."""
+    request = urllib.request.Request(url, headers={"User-Agent": "shops"} | ({} if start is None else {"Range": f"bytes={start}-{end - 1 if end else ''}"}))
+    with urllib.request.urlopen(request, timeout=60) as r:
+        if start is not None and r.status != 206:
+            raise OSError(f"{url} was not given in part")
+        return r.read()
+
+
+def download(url, out, tries=20):
+    """The file at url into out, piece by piece, going on where it was; its
+    SHA-256 is at url.sha256."""
+    want = fetch(url + ".sha256").decode().strip()
+    if out.exists() and sha256(out) == want:
         return
-    name = job["export"].replace("/", "-")
-    own, started = at / "runs" / name, time.time()
-    data, threads = at / job["data"], os.cpu_count() or 1
-    compare = [*seqrec, "compare", data, "--arms", job["arm"], "mostpop", "--settings", job["settings"], "--seeds", job["seed"],
-               "--validation-only", "--dir", own, "--core", job["core"], *(["--max-epochs", job["max_epochs"]] if job["max_epochs"] else [])]
-    export = [*seqrec, "export-model", data, "--arm", job["arm"], "--seed", job["seed"], "--dir", own, "--core", job["core"]]
-    (at / "logs").mkdir(exist_ok=True)
-    with open(at / "logs" / name, "a") as log:
-        shutil.rmtree(own / "export", ignore_errors=True)  # what a stop may have left
-        for command in (compare, export):
-            subprocess.run([str(a) for a in command], cwd=at / "seqrec-lab", stdout=log, stderr=log, check=True,
-                           env=os.environ | {"PYTHONUNBUFFERED": "1"})
-    [made] = (own / "export").iterdir()
-    (made / "training.json").write_text(json.dumps(job | {"commit": COMMIT, "seconds": round(time.time() - started), "threads": threads}))
-    done.parent.mkdir(parents=True, exist_ok=True)
-    made.rename(done)
-    print(f"{job['export']}: {time.time() - started:.0f} s", flush=True)
+    part = out.with_suffix(".part")
+    while True:
+        have = part.stat().st_size if part.exists() else 0
+        try:
+            piece = fetch(url, have, have + PIECE)
+        except urllib.error.HTTPError as err:
+            if err.code != 416:
+                raise
+            break  # all of it is here
+        except (OSError, http.client.HTTPException):
+            tries -= 1
+            if not tries:
+                raise
+            time.sleep(2)
+            continue
+        with open(part, "ab") as f:
+            f.write(piece)
+    if (got := sha256(part)) != want:
+        part.unlink()
+        sys.exit(f"{url} has SHA-256 {got}, want {want}: the same command fetches it again")
+    part.rename(out)
 
 
-def exports_of(pack):
-    return pack.with_suffix(".exports.tar")
+def unpacked(work, slots, tar_path, shop):
+    """Unpacks a tar of exports, once each is known to be trained on the
+    train file that is made here."""
+    import shops_bundle
+    from shops import split_files
 
-
-def run(pack, at_once):
-    at = pack.with_suffix("")
-    with tarfile.open(pack) as tar:
-        tar.extractall(at, filter="data")
-    seqrec, jobs = ready(at), json.loads((at / "jobs.json").read_text())
-    failed = []
-    with concurrent.futures.ThreadPoolExecutor(at_once) as ex:
-        for job, result in [(job, ex.submit(train, at, seqrec, job)) for job in jobs]:
-            try:
-                result.result()
-            except (OSError, ValueError, subprocess.CalledProcessError) as err:
-                failed.append(job["export"])
-                print(f"{job['export']}: failed, {err}: logs/{job['export'].replace('/', '-')}", flush=True)
-    if failed:
-        sys.exit(f"{len(failed)} of {len(jobs)} trainings failed; the same command tries them again")
-    out = exports_of(pack)
-    with tarfile.open(out.with_suffix(".new"), "w") as tar:
-        tar.add(at / "exports", ".")
-    out.with_suffix(".new").rename(out)
-    print(f"all {len(jobs)} trainings done", flush=True)
-
-
-def remote(pack, slots, host, port, identity, at_once):
-    options = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30", *(["-i", identity] if identity else [])]
-
-    def ssh(command, **kwargs):
-        return subprocess.run(["ssh", *options, "-p", str(port), host, command], stdout=subprocess.PIPE, text=True, **kwargs).stdout
-
-    def copy(a, b):
-        subprocess.run(["scp", "-q", *options, "-P", str(port), a, b], check=True)
-
-    digest = hashlib.sha256(pack.read_bytes()).hexdigest()
-    there, log = f"shops/{pack.name}", f"shops/{pack.name}.log"
-    ssh("mkdir -p shops", check=True)
-    if digest not in ssh(f"sha256sum {shlex.quote(there)} 2>/dev/null; true", check=True):
-        copy(pack, f"{host}:{there}")
-        copy(__file__, f"{host}:shops/shops_train.py")
-    # A process that still trains is followed, any other started again; run skips what is done.
-    alive = f"kill -0 $(cat {shlex.quote(there)}.pid 2>/dev/null) 2>/dev/null"
-    ssh(f"{alive} || (nohup python3 shops/shops_train.py run {shlex.quote(there)} --at-once {at_once} > {shlex.quote(log)} 2>&1 < /dev/null & "
-        f"echo $! > {shlex.quote(there)}.pid)", check=True)
-    seen, running = 0, True
-    while running:
-        time.sleep(10)
-        out = ssh(f"tail -c +{seen + 1} {shlex.quote(log)}; {alive} && printf '\\1' || printf '\\2'")
-        if out[-1:] not in ("\1", "\2"):
-            continue  # the connection broke; the training does not depend on it
-        seen, running = seen + len(out[:-1].encode()), out[-1] == "\1"
-        print(out[:-1], end="", flush=True)
-    if not ssh(f"tail -n 1 {shlex.quote(log)}").startswith("all "):
-        sys.exit(f"the machine stopped before the end: {log} there")
-    back = exports_of(pack)
-    copy(f"{host}:{exports_of(pathlib.PurePosixPath(there))}", back)
-    unpack(back, slots)
+    with tarfile.open(tar_path) as tar:
+        tar.extractall(slots, filter="data")
+        places = sorted({pathlib.PurePosixPath(n).parent for n in tar.getnames() if n.endswith("/manifest.json")})
+    for name in places:
+        at = work / shop / ("test-1" if name.parent.name == "test" else name.parent.name)
+        order = int(at.name.split("-")[1])
+        made = train_file(work, shop, at.name.split("-")[0], order)
+        if json.loads((slots / name / "training.json").read_text())["data"] != sha256(made):
+            sys.exit(f"{name} was trained on another train file than {made}")
+        shops_bundle.suits(slots / name, split_files(at))
+    return places
 
 
 def scored(work, slots, shop, at_once):
-    """The six settings of a shop served on the validation period, and the
-    choice among them written beside the other shops'."""
+    """Serves the six settings of a shop on the validation period, and
+    commits and pushes the choice among them beside the other shops'."""
     import shops
 
-    at = work / shop / "valid-1"
+    at = shops.prepare(work, shop, "valid")
+    shops.reveal(work, at)
     with concurrent.futures.ThreadPoolExecutor(at_once) as ex:
         list(ex.map(lambda n: shops.run(at, "sequence", n, 1, slots / shop / "valid-1"), SETTINGS))
+    others = [s for s in shops.systems() if s != "sequence"]
     chosen = json.loads(shops.CHOSEN.read_text()) if shops.CHOSEN.exists() else {}
+    chosen[shop] = chosen.get(shop, {}) | shops.choose(work, others, [shop])[shop]
     shops.CHOSEN.parent.mkdir(parents=True, exist_ok=True)
-    shops.CHOSEN.write_text(json.dumps(chosen | shops.choose(work, names=[shop]), indent=1) + "\n")
+    shops.CHOSEN.write_text(json.dumps(chosen, indent=1) + "\n")
+    shops.publish(shops.CHOSEN, f"Choose the sequence model's setting for {shop}")
+    print(f"{shop}: setting {chosen[shop]['sequence']}, pushed", flush=True)
 
 
-def everything(work, slots, train_pack, max_epochs, at_once):
-    """Every shop's trainings through train_pack(PACK), one pack at a time.
-    A shop's second pack waits for its choice, which is made while another
-    pack trains. The shop whose settings are served fastest comes last, since
-    the machine waits for that one alone."""
-    order = ("electronics", "cosmetics", "uci")
-
-    def packed(shop, what):
-        out = work / f"{shop}-{what}.tar"
-        pack(work, out, what, [shop], max_epochs)
-        train_pack(out)
-
-    with concurrent.futures.ThreadPoolExecutor(1) as here:
-        choices = []
-        for shop in order:
-            packed(shop, "valid")
-            choices.append((shop, here.submit(scored, work, slots, shop, at_once)))
-        for shop, choice in choices:
-            choice.result()
-            packed(shop, "rest")
-
-
-def unpack(exports, slots):
+def follow(work, slots, url, shops_named):
+    """Fetches what the machine puts out, as soon as it is there, until all
+    is here."""
+    left, seen = [f"{shop}-{part}" for part in ("valid", "rest") for shop in shops_named], 0
     slots.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(exports) as tar:
-        tar.extractall(slots, filter="data")
-    print(f"{slots}: {len(list(slots.glob('*/*/*/manifest.json')))} exports")
+    while left:
+        try:
+            log = fetch(f"{url}/log.txt", seen)
+        except urllib.error.HTTPError as err:
+            log = b"" if err.code == 416 else None
+        except (OSError, http.client.HTTPException):
+            log = None
+        if log:
+            sys.stdout.write(log.decode(errors="replace"))
+            sys.stdout.flush()
+            seen += len(log)
+        for name in list(left):
+            shop, part = name.split("-")
+            try:
+                download(f"{url}/{name}.tar", slots / f"{name}.tar")
+            except urllib.error.HTTPError:
+                continue  # not there yet
+            except (OSError, http.client.HTTPException) as err:
+                print(f"{name}.tar: {err}", flush=True)
+                continue
+            places = unpacked(work, slots, slots / f"{name}.tar", shop)
+            print(f"{name}.tar: {len(places)} exports are here", flush=True)
+            if part == "valid":
+                scored(work, slots, shop, os.cpu_count() or 1)
+            left.remove(name)
+        if left:
+            time.sleep(POLL)
+    print("all exports are here", flush=True)
 
 
 def main():
     p = argparse.ArgumentParser(description="Trains the sequence models of the comparison on shops' orders.")
     sub = p.add_subparsers(dest="command", required=True)
-    c = sub.add_parser("pack")
-    c.add_argument("work", type=pathlib.Path)
-    c.add_argument("pack", type=pathlib.Path)
-    c.add_argument("what", choices=["valid", "rest"])
-    c.add_argument("shops", nargs="+", choices=SHOPS)
+    c = sub.add_parser("machine")
+    c.add_argument("dir", type=pathlib.Path)
+    c.add_argument("--hours", type=float, default=10, help="from the first start to the end, whatever is left to train")
+    c.add_argument("--port", type=int, default=8000)
+    c.add_argument("--shops", nargs="+", choices=SHOPS, default=SHOPS)
     c.add_argument("--max-epochs", type=int, help="for a dry run")
-    for command in ("run", "remote", "all"):
-        c = sub.add_parser(command)
-        c.add_argument("work" if command == "all" else "pack", type=pathlib.Path)
-        if command == "all":
-            c.add_argument("--max-epochs", type=int, help="for a dry run")
-        if command != "run":
-            c.add_argument("slots", type=pathlib.Path)
-            c.add_argument("host")
-            c.add_argument("--port", type=int, default=22)
-            c.add_argument("--identity")
-        c.add_argument("--at-once", type=int, default=1, help="trainings at a time")
-    c = sub.add_parser("unpack")
-    c.add_argument("pack", type=pathlib.Path)
+    c.add_argument("--choices", nargs=2, metavar=("REPOSITORY", "BRANCH"), default=[RECSERVE, "pm-rs-c1"])
+    c = sub.add_parser("follow")
+    c.add_argument("work", type=pathlib.Path)
     c.add_argument("slots", type=pathlib.Path)
+    c.add_argument("url")
+    c.add_argument("--shops", nargs="+", choices=SHOPS, default=SHOPS)
+    c = sub.add_parser("data")  # which machine calls in the packages of uv.lock
+    c.add_argument("work", type=pathlib.Path)
+    c.add_argument("shop", choices=SHOPS)
+    c.add_argument("period", choices=["valid", "test"])
+    c.add_argument("order", type=int)
     a = p.parse_args()
-    if a.command == "pack":
-        pack(a.work.resolve(), a.pack.resolve(), a.what, a.shops, a.max_epochs)
-    elif a.command == "run":
-        run(a.pack.resolve(), a.at_once)
-    elif a.command == "remote":
-        remote(a.pack.resolve(), a.slots.resolve(), a.host, a.port, a.identity, a.at_once)
-    elif a.command == "all":
-        slots = a.slots.resolve()
-        everything(a.work.resolve(), slots, lambda out: remote(out, slots, a.host, a.port, a.identity, a.at_once), a.max_epochs, os.cpu_count() or 1)
+    if a.command == "machine":
+        machine(a.dir.resolve(), a.hours, a.port, a.shops, a.max_epochs, a.choices)
+    elif a.command == "follow":
+        follow(a.work.resolve(), a.slots.resolve(), a.url.rstrip("/"), a.shops)
     else:
-        unpack(a.pack.resolve(), a.slots.resolve())
+        train_file(a.work.resolve(), a.shop, a.period, a.order)
 
 
 if __name__ == "__main__":
