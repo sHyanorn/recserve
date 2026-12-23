@@ -360,8 +360,8 @@ def table(at, again=False, only=None):
     the customers of each group, with its 95% interval."""
     o = outcome(at)
     count = {g: int((o.group == g).sum()) for g in GROUPS}
-    out = ["| system | setting | seeds | " + " | ".join(f"{name}, {count[g]} customers" for g, name in GROUPS.items()) + " |",
-           "|---|---:|---:|" + "---:|" * len(GROUPS)]
+    out = ["| system | setting | " + " | ".join(f"{name}, {count[g]} customers" for g, name in GROUPS.items()) + " | several orders, by seed |",
+           "|---|---:|" + "---:|" * len(GROUPS) + "---|"]
     for (system, setting), (mean, seeds) in scored(at, o, again, only).items():
         cells = []
         for g in GROUPS:
@@ -370,7 +370,8 @@ def table(at, again=False, only=None):
                 cells.append("")
                 continue
             cells.append(f"{x.mean():.4f} ({interval(np.percentile(resampled(x)[:, 0] / len(x), [2.5, 97.5]))})")
-        out.append(f"| {system} | {setting} | {len(seeds)} | " + " | ".join(cells) + " |")
+        by_seed = ", ".join(f"{s}: {x[o.group == 2].mean():.4f}" for s, x in sorted(seeds.items()))
+        out.append(f"| {system} | {setting} | " + " | ".join(cells) + f" | {by_seed} |")
     return "\n".join(out)
 
 

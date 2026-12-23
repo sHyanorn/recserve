@@ -226,7 +226,7 @@ def test_scored_and_contrast(work):
             {"system": "x", "setting": 4, "seed": seed, "again": False, "answers": {"a": a, "b": ["tie"], shops.STRANGER: []}}))
     mean, seeds = shops.scored(at, shops.outcome(at))["x", 4]
     assert mean.tolist() == [0.5, 1, 0] and seeds[2].tolist() == [0, 1, 0]
-    assert "| x | 4 | 2 | 0.7500 (0.5000 to 1.0000) |" in shops.table(at)
+    assert "| x | 4 | 0.7500 (0.5000 to 1.0000) |" in shops.table(at) and "| 1: 1.0000, 2: 0.5000 |" in shops.table(at)
     a, b = np.array([2.0, 0, 1, 1] * 50), np.array([1.0, 0, 1, 0] * 50)
     c = shops.contrast(a, b)
     assert c["difference"] == 0.5 and c["ratio"] == 2 and 1.7 < c["ratio_95"][0] < 2 < c["ratio_95"][1] < 2.5
@@ -623,11 +623,10 @@ def test_gorse_configuration():
 def test_trainings():
     """Six settings for the choice, each once, and what follows it: two
     other orders of lines and three seeds of the test period."""
-    for shop in shops.SHOPS:
-        settings = shops_train.settings(shop)
-        assert sorted(settings) == [1, 2, 3, 4, 5, 6] and len(set(map(str, settings.values()))) == 6
-        assert settings[1] == ("sasrec-ce", shops_train.NEAREST[shop], ())
-        assert shops_train.trainings(shop, "valid", None) == [("valid", 1, n, 1) for n in range(1, 7)]
+    assert tuple(shops.SHOPS) == shops_train.SHOPS
+    assert sorted(shops_train.SETTINGS) == [1, 2, 3, 4, 5, 6] and len(set(shops_train.SETTINGS.values())) == 6
+    assert len(shops_train.SETTINGS) == shops_systems.SETTINGS["sequence"]
+    assert shops_train.trainings("uci", "valid", None) == [("valid", 1, n, 1) for n in range(1, 7)]
     assert shops_train.trainings("uci", "rest", {"uci": {"sequence": 4}}) == [
         ("valid", 2, 4, 1), ("valid", 0, 4, 1), ("test", 1, 4, 1), ("test", 1, 4, 2), ("test", 1, 4, 3)]
 
@@ -648,7 +647,7 @@ if sys.argv[2] == "export-model":
     (own / "export/abc").mkdir(parents=True)
     (own / "export/abc/manifest.json").write_text("{}")
 """)
-    jobs = [{"data": "data/toy.csv", "arm": "sasrec-ce", "settings": "steam", "threshold": [], "seed": seed, "max_epochs": None, "export": f"toy/test/3.{seed}"}
+    jobs = [{"data": "data/toy.csv", "arm": "sasrec-ce", "settings": "steam", "core": 2, "seed": seed, "max_epochs": None, "export": f"toy/test/3.{seed}"}
             for seed in (1, 2)]
     (tmp_path / "jobs.json").write_text(json.dumps(jobs))
     with tarfile.open(tmp_path / "p.tar", "w:gz") as tar:
@@ -668,10 +667,3 @@ if sys.argv[2] == "export-model":
     shops_train.unpack(tmp_path / "p.exports.tar", tmp_path / "slots")
     assert sorted(p.relative_to(tmp_path / "slots").as_posix() for p in tmp_path.glob("slots/*/*/*/*")) == [
         f"toy/test/3.{seed}/{name}" for seed in (1, 2) for name in ("manifest.json", "training.json")]
-
-
-def test_a_pack_names_no_setting_that_seqrec_lab_cannot_train(work, monkeypatch):
-    monkeypatch.setattr(shops_train, "NEAREST", {"toy": "steam"})
-    if shops_train.LOW is None:
-        with pytest.raises(SystemExit, match="needs the flags of the lower threshold"):
-            shops_train.pack(work, work / "p.tar", "valid", ["toy"], None)

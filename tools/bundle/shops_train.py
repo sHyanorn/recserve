@@ -42,27 +42,18 @@ import time
 
 REPOSITORY = "https://github.com/sHyanorn/seqrec-lab"
 COMMIT = "8b550fcb84fb08279f32c2a84fa65b51708b0e62"
-STUDIED = ("ml-1m", "steam", "video-games")  # the datasets whose tuned settings seqrec compare knows
-# The one nearest to each shop in different items per customer, as seqrec compare picks it.
-NEAREST = {"uci": "ml-1m", "cosmetics": "steam", "electronics": "video-games"}
-# The flags of the lower threshold, once seqrec-lab has them: customers with at least 2 different items, items with at
-# least 2 such customers.
-LOW = None
-
-
-def settings(shop):
-    """The registered settings of a shop by number: the loss, whose tuned
-    settings, and the threshold's flags, () for seqrec-lab's own."""
-    near = NEAREST[shop]
-    others = [d for d in STUDIED if d != near]
-    return {1: ("sasrec-ce", near, ()), 2: ("sasrec-ss", near, ()), 3: ("sasrec-ce", near, LOW), 4: ("sasrec-ss", near, LOW),
-            5: ("sasrec-ce", others[0], LOW), 6: ("sasrec-ce", others[1], LOW)}
+SHOPS = ("uci", "cosmetics", "electronics")
+# The registered settings by number: the loss, the dataset that seqrec-lab tuned the settings on, and the least number of
+# different items of a customer, and of such customers of an item, that the model learns from. The first is what
+# seqrec-lab's README advises.
+SETTINGS = {1: ("sasrec-ce", "video-games", 5), 2: ("sasrec-ce", "video-games", 2), 3: ("sasrec-ss", "video-games", 5),
+            4: ("sasrec-ss", "video-games", 2), 5: ("sasrec-ce", "ml-1m", 2), 6: ("sasrec-ce", "steam", 2)}
 
 
 def trainings(shop, what, chosen):
     """(period, order, setting, seed) of each training."""
     if what == "valid":
-        return [("valid", 1, n, 1) for n in settings(shop)]
+        return [("valid", 1, n, 1) for n in SETTINGS]
     n = chosen[shop]["sequence"]
     return [("valid", 2, n, 1), ("valid", 0, n, 1), *(("test", 1, n, seed) for seed in (1, 2, 3))]
 
@@ -74,13 +65,11 @@ def pack(work, out, what, shops_named, max_epochs):
     jobs, inputs = [], {}
     for shop in shops_named:
         for period, order, n, seed in trainings(shop, what, chosen):
-            arm, tuned, threshold = settings(shop)[n]
-            if threshold is None:
-                sys.exit(f"setting {n} of {shop} needs the flags of the lower threshold: LOW")
+            arm, tuned, core = SETTINGS[n]
             at = shops.prepare(work, shop, period, order)
             data = f"data/{shop}-{period}-{order}.csv"
             inputs[data] = at
-            jobs.append({"data": data, "arm": arm, "settings": tuned, "threshold": list(threshold), "seed": seed, "max_epochs": max_epochs,
+            jobs.append({"data": data, "arm": arm, "settings": tuned, "core": core, "seed": seed, "max_epochs": max_epochs,
                          "export": f"{shop}/{'test' if period == 'test' else at.name}/{n}.{seed}"})
     with tarfile.open(out, "w:gz") as tar:
         for data, at in inputs.items():
@@ -126,8 +115,8 @@ def train(at, seqrec, job):
     own, started = at / "runs" / name, time.time()
     data, threads = at / job["data"], os.cpu_count() or 1
     compare = [*seqrec, "compare", data, "--arms", job["arm"], "mostpop", "--settings", job["settings"], "--seeds", job["seed"],
-               "--validation-only", "--dir", own, *job["threshold"], *(["--max-epochs", job["max_epochs"]] if job["max_epochs"] else [])]
-    export = [*seqrec, "export-model", data, "--arm", job["arm"], "--seed", job["seed"], "--dir", own, *job["threshold"]]
+               "--validation-only", "--dir", own, "--core", job["core"], *(["--max-epochs", job["max_epochs"]] if job["max_epochs"] else [])]
+    export = [*seqrec, "export-model", data, "--arm", job["arm"], "--seed", job["seed"], "--dir", own, "--core", job["core"]]
     (at / "logs").mkdir(exist_ok=True)
     with open(at / "logs" / name, "a") as log:
         shutil.rmtree(own / "export", ignore_errors=True)  # what a stop may have left
@@ -215,7 +204,7 @@ def main():
     c.add_argument("work", type=pathlib.Path)
     c.add_argument("pack", type=pathlib.Path)
     c.add_argument("what", choices=["valid", "rest"])
-    c.add_argument("shops", nargs="+", choices=NEAREST)
+    c.add_argument("shops", nargs="+", choices=SHOPS)
     c.add_argument("--max-epochs", type=int, help="for a dry run")
     for command in ("run", "remote"):
         c = sub.add_parser(command)
