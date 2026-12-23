@@ -425,13 +425,13 @@ def best_setting(rows, group):
     return {system: setting for system, (setting, _) in out.items()}
 
 
-def choose(work, but=()):
-    """The chosen settings by shop, of every system but those named. A
-    setting without answers ends the run."""
+def choose(work, but=(), names=None):
+    """The chosen settings by shop, all or those named, of every system but
+    those in but. A setting without answers ends the run."""
     from shops_systems import SETTINGS
 
     chosen = {}
-    for name in SHOPS:
+    for name in names or SHOPS:
         at = work / name / "valid-1"
         o = outcome(at)
         rows = {key: row for key, row in scored(at, o).items() if key[0] not in but}

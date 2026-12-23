@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 import tarfile
+import threading
 import zipfile
 
 import build
@@ -680,3 +681,38 @@ if sys.argv[2] == "export-model":
     shops_train.unpack(tmp_path / "p.exports.tar", tmp_path / "slots")
     assert sorted(p.relative_to(tmp_path / "slots").as_posix() for p in tmp_path.glob("slots/*/*/*/*")) == [
         f"toy/test/3.{seed}/{name}" for seed in (1, 2) for name in ("manifest.json", "training.json")]
+
+
+def test_the_machine_trains_while_the_last_shop_is_scored(tmp_path, monkeypatch):
+    """A shop's second pack comes after its choice, and the machine goes on
+    with the next shop's first meanwhile."""
+    happened, trained = [], threading.Event()
+    monkeypatch.setattr(shops_train, "pack", lambda work, out, what, names, max_epochs: happened.append(f"pack {out.name}"))
+
+    def scored(work, slots, shop, at_once):
+        if shop == "electronics":
+            assert trained.wait(10)  # by the training of cosmetics, so the two go on at once
+        happened.append(f"chosen {shop}")
+
+    def train(pack):
+        happened.append(f"trained {pack.name}")
+        if pack.name == "cosmetics-valid.tar":
+            trained.set()
+    monkeypatch.setattr(shops_train, "scored", scored)
+    shops_train.everything(tmp_path, tmp_path, train, None, 1)
+    assert [h for h in happened if h.startswith("trained")] == [
+        f"trained {shop}-{what}.tar" for what in ("valid", "rest") for shop in ("electronics", "cosmetics", "uci")]
+    for shop in shops_train.SHOPS:
+        assert happened.index(f"trained {shop}-valid.tar") < happened.index(f"chosen {shop}") < happened.index(f"pack {shop}-rest.tar")
+
+
+def test_a_shop_s_choice_leaves_the_others(work, monkeypatch):
+    monkeypatch.setattr(shops, "CHOSEN", work / "chosen/chosen.json")
+    monkeypatch.setattr(shops, "SHOPS", {"toy": None, "other": None})
+    ran = []
+    monkeypatch.setattr(shops, "run", lambda at, system, n, seed, slots: ran.append((at.name, system, n, seed, slots.name)))
+    monkeypatch.setattr(shops, "choose", lambda work, names: {n: {"sequence": len(ran)} for n in names})
+    shops_train.scored(work, work, "toy", 2)
+    shops_train.scored(work, work, "other", 2)
+    assert json.loads(shops.CHOSEN.read_text()) == {"toy": {"sequence": 6}, "other": {"sequence": 12}}
+    assert sorted(ran[:6]) == [("valid-1", "sequence", n, 1, "valid-1") for n in range(1, 7)]
