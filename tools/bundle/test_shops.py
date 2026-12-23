@@ -493,7 +493,9 @@ def exported(slot, data, items=None, vecs=None):
     slot.mkdir()
     (slot / "items.ids").write_text("".join(i + "\n" for i in items))
     np.save(slot / "items.npy", np.ones((len(items) + 1, 2), np.float32) if vecs is None else vecs)
-    onnx.save(position_encoder(np.ones((len(items) + 1, 2), np.float32), 50), slot / "user_encoder.onnx")
+    read = np.ones((len(items) + 1, 2), np.float32)
+    read[0] = 0  # nothing known gives no vector, as in EXPORT.md
+    onnx.save(position_encoder(read, 50), slot / "user_encoder.onnx")
     (slot / "manifest.json").write_text(json.dumps({"train_cutoff_ts": max(t for _, _, t in rows), "max_seq_len": 50}))
     histories = {}
     for u, i, t in sorted(rows, key=lambda r: (r[2], fresh.event_id(*r))):
@@ -593,6 +595,25 @@ def test_a_customer_with_few_items_above_0(tmp_path):
     zero = set(np.flatnonzero(~np.load(bundle / "items.npy").any(axis=1)).tolist()) - {0}
     golden = [json.loads(line)["top10"] for line in (bundle / "golden.jsonl").read_text().splitlines()]
     assert len(zero) == 10 and all(3 <= len(zero & set(top)) for top in golden)
+    checked = subprocess.run([sys.executable, HERE / "verify.py", bundle], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    assert not checked.returncode, checked.stderr
+
+
+def test_golden_cases_have_a_user_vector(tmp_path):
+    """A customer who bought nothing that the model knows has none, and the
+    service refuses a bundle with a golden case of theirs."""
+    test_build.write_own(tmp_path, 28, 120)
+    rows = build.read_split(tmp_path, "train", "Shop")
+    others = {i for u, i, _ in rows if u in ("customer1", "customer3", "customer5", "customer11", "customer20")}
+    known = sorted({i for _, i, _ in rows} - others)
+    assert len(others) == 10  # two each, and nobody else's
+    slot = exported(tmp_path / "slot", tmp_path, known)
+    lines = [line for line in (slot / "golden.jsonl").read_text().splitlines() if json.loads(line)["history_raw"]]
+    (slot / "golden.jsonl").write_text("\n".join(lines) + "\n")
+    done = subprocess.run([sys.executable, HERE / "shops_bundle.py", tmp_path, tmp_path / "out", "--als", '{"regularization": 0}', "--slot", slot],
+                          stdout=subprocess.PIPE, check=True, text=True)
+    bundle = tmp_path / "out" / done.stdout.split()[-1]
+    assert all(any(json.loads(line)["user_emb"]) for line in (bundle / "golden.jsonl").read_text().splitlines())
     checked = subprocess.run([sys.executable, HERE / "verify.py", bundle], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     assert not checked.returncode, checked.stderr
 
