@@ -3,7 +3,7 @@ the items that go with one item, ranked by what the gateway holds, and the
 answers a customer gets at their first event, both beside the best sellers of
 the last 14 days.
 
-usage: pages.py DATA WORK OUT --step choice|confirm    (make bench-pages)
+usage: pages.py DATA WORK OUT --step choice|confirm|check    (make bench-pages)
 
 It reads UCI Online Retail II from WORK, where own.py downloads it, and
 Musical_Instruments from DATA (scripts/data.sh). For each period of the step
@@ -12,7 +12,10 @@ period (own.build), asks their gateway for the strangers' answers and ranks
 the items that go with each asked item from the bundle's files and the stream
 state, both read at the request's time with the period's earlier events in
 them. It writes the tables to OUT, which must not exist, and what they are
-computed from to WORK.
+computed from to WORK. The step check reads the bundles that confirm left in
+WORK and compares the answers of bin/gateway with the lists that were
+measured: /v1/similar's with CHOSEN's, and a stranger's with the best sellers
+in plain order. It writes nothing and fails at the first that differs.
 """
 
 import argparse
@@ -43,6 +46,7 @@ VECTORS = 200  # items taken by inner product and put in order by cosine
 RRF = 60  # the constant of reciprocal rank fusion
 # The candidates of part A, the simplest first, and what they are held against.
 CANDIDATES = ("state", "table", "state, corrected", "table, corrected", "vectors", "blend")
+CHOSEN = "table"  # by the step choice, and what /v1/similar answers with (D100)
 BEST = "best sellers"
 NEAR = 0.98  # of the best candidate's figure, from which an earlier one is taken
 TODAY, UNRANKED, PLAIN = "today's", "best sellers through MMR", "best sellers in plain order"
@@ -245,13 +249,17 @@ def first_visits(work, version, lists, days, who, ports):
 EVENTS = {}  # by data set, read by the processes of the pool
 
 
+def place(work, data, start, days):
+    return work / f"{data.name.split()[0]}-{start:%Y-%m-%d}-{days}d"
+
+
 def period(args):
     """The rows of one period and window: the strangers' and, with the first
     window, the item page's."""
     data, start, days, work, port = args
     events = EVENTS[data.name]
     end = start + data.days * DAY
-    work = work / f"{data.name.split()[0]}-{start:%Y-%m-%d}-{days}d"
+    work = place(work, data, start, days)
     version = own.build(work, events, start, days)
     with gzip.open(work / "period.csv.gz", "wt", newline="") as f:
         w = csv.writer(f)
@@ -264,6 +272,36 @@ def period(args):
     with open(work / "rows.json", "w") as f:
         json.dump([version, first, page], f)
     return version, first, page
+
+
+def checked(args):
+    """The numbers of answers for item pages and to strangers in a period that
+    the gateway gave as they were measured. Half of the item pages name what
+    the customer had before in exclude."""
+    data, start, days, work, port = args
+    end = start + data.days * DAY
+    work = place(work, data, start, days)
+    [version] = os.listdir(work / "bundle")
+    lists = Lists(work / "bundle" / version, [(u, i, ms(t)) for u, i, t in EVENTS[data.name] if t < end])
+    customers = by_customer(EVENTS[data.name])
+    pages = visits = 0
+
+    def same(got, want, what):
+        if (got := [it["id"] for it in got]) != want:
+            sys.exit(f"{data.name} from {start:%Y-%m-%d}, {what}: the gateway answers {got}, measured was {want}")
+        return 1
+
+    with own.gateway(work, version, [*own.preloads(work), work / "period.csv.gz"], (port, port + 1)) as c:
+        for u, t, _ in strangers(customers, start, end):
+            visits += same(own.ask(c, version, "/v1/recommend", user_id=u, k=K, ts=ms(t)), [lists.raw[i] for i in lists.best(ms(t), days, K)], u)
+        for u in sorted(customers):
+            t, items = data.asks(customers[u], start, end) or (None, [])
+            for i, _ in items:
+                if i in lists.ix:
+                    had = sorted({j for s, j in customers[u] if s < t}) if pages % 2 else []
+                    got = own.ask(c, version, "/v1/similar", item_id=i, k=K, ts=ms(t), exclude=had)
+                    pages += same(got, lists.lists(i, ms(t), had)[CHOSEN], (i, u))
+    return pages, visits
 
 
 def resampled(rows):
@@ -323,15 +361,22 @@ def choose(shop, instruments):
 
 
 def main(data, work, out, step):
-    if out.exists():
+    if out.exists() and step != "check":
         sys.exit(f"{out} exists")
     work.mkdir(parents=True, exist_ok=True)
     EVENTS[SHOP.name] = own.clean(own.sheet(work, "Year 2009-2010"))[0]
     EVENTS[AMAZON.name] = amazon(data, AMAZON.name)
-    todo = [(d, start, days, work / "pages" / step) for d in (AMAZON, SHOP) for start in d.starts[step] for days in d.windows]
-    (work / "pages" / step).mkdir(parents=True)
+    of = "confirm" if step == "check" else step
+    todo = [(d, start, days, work / "pages" / of) for d in (AMAZON, SHOP) for start in d.starts[of] for days in d.windows]
     todo = [(*t, own.PORTS[0] + 2 * n) for n, t in enumerate(todo)]
-    with ProcessPoolExecutor(os.cpu_count(), mp_context=multiprocessing.get_context("fork")) as ex:  # the builds run on one thread each
+    pool = ProcessPoolExecutor(os.cpu_count(), mp_context=multiprocessing.get_context("fork"))  # the builds run on one thread each
+    if step == "check":
+        with pool as ex:
+            pages, visits = np.sum(list(ex.map(checked, [t for t in todo if t[2] == WINDOW])), axis=0)
+        print(f"{pages} answers for item pages and {visits} to strangers, all as measured")
+        return
+    (work / "pages" / step).mkdir(parents=True)
+    with pool as ex:
         got = dict(zip(((t[0].name, t[2], t[1]) for t in todo), ex.map(period, todo)))
     lines = [f"# The item page and the first visit: {step}", "", f"95% intervals over {own.RESAMPLES} resamples of the customers, seed {own.SEED}."]
     figures = {}
@@ -360,6 +405,6 @@ if __name__ == "__main__":
     p.add_argument("data", type=pathlib.Path)
     p.add_argument("work", type=pathlib.Path)
     p.add_argument("out", type=pathlib.Path)
-    p.add_argument("--step", choices=("choice", "confirm"), required=True)
+    p.add_argument("--step", choices=("choice", "confirm", "check"), required=True)
     a = p.parse_args()
     main(a.data.resolve(), a.work.resolve(), a.out.resolve(), a.step)

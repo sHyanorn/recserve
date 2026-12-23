@@ -8,6 +8,8 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 | What | Result | Section |
 |---|---|---|
+| p@10 of the items that go with one item (`/v1/similar`), by the bundle's co-occurrence table, against the best sellers of 14 days | UCI Online Retail II, the rest of the day's order, 15 weeks of 2010, 2,514 customers: 0.1250 against 0.0975, 95% interval of the difference 0.0237 to 0.0315. Musical_Instruments, the next item, four spans of 2020, 3,595 customers: 0.0033 against 0.0031, no gain shown | [item page](#an-item-page-and-a-first-visit-2026-12-23) |
+| p@10 of the answer to a customer without a history, the best sellers of 14 days in plain order against the ranker's and MMR's order of the same | the shop's 816 strangers: 0.0888 against 0.0576, 95% interval of the difference 0.0239 to 0.0387; Musical_Instruments' 1,223: 0.0089 against 0.0081, -0.0003 to 0.0020. The plain order is now the answer | [first visit](#an-item-page-and-a-first-visit-2026-12-23) |
 | p@10 with 5 of 10 places for own items (`own`) against none, UCI Online Retail II, four registered weeks of 2010, 1,285 customer weeks | 0.1714 against 0.0626, 2.74 times, 95% interval over customers 2.51 to 3.00; the hits on new items 0.57 of those without | [`own`](#own-places-on-a-wholesale-shop-2026-12-22) |
 | Headline on the recommendations with the stream state kept ranked (live), with the state that counts and sorts at each read (scan) and without a state (off), test events requested then written in time order, cache off, one 4-vCPU VM | live 50, scan 150, off 250 recommend requests/s; live missed the condition at 100 only by a run flagged noisy after three attempts; both correctness gates pass with every stage budget off | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | Freshness under load, from the gateway's hand-off of an event to the producer until the stream state and the user's history in Valkey hold it | pass: every valid, unflagged run up to its group's headline has p99 ≤ 1 s on each path; highest p99 on the stream path 11.369 ms in scan and 2.980 ms in live, on the ingest path 9.095 ms in off and scan and 4.657 ms in live; every predicted bound held; the prediction that live's headline is above scan's did not | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
@@ -26,6 +28,40 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### An item page and a first visit (2026-12-23)
+
+By D099, registered at fc868c0 before any run: `make bench-pages`, STEP=choice at 14f13c7 and STEP=confirm once at 51d7458 (`bench-results/pages/choice.md` and `confirm.md`). An earlier run of STEP=choice, at 6e2ec49, asked the shop the wrong question by a defect of the script; its table is `choice-first-run.md`, and the choice came out the same. Each period has a bundle built on every event before it, and each request reads the events before its own time. An interval is over customers, each counted once.
+
+**The item page.** At the shop, a British wholesaler whose orders hold many items, each item of a customer's first order day in the week is asked, and the day's other items are right. At Musical_Instruments, whose customers review one item at a time, the next item is right. p@10 on the confirming periods, with 95% intervals:
+
+| Ranked by | Shop, 2,514 customers | less the best sellers' | Musical_Instruments, 3,595 customers | less the best sellers' |
+|---|---:|---|---:|---|
+| the state's pairs | 0.1104 | 0.0130 (0.0092 to 0.0166) | 0.0029 | -0.0002 (-0.0009 to 0.0005) |
+| **the bundle's table** | 0.1250 | 0.0276 (0.0237 to 0.0315) | 0.0033 | 0.0002 (-0.0005 to 0.0008) |
+| the state's pairs, corrected for sales | 0.0964 | -0.0010 (-0.0054 to 0.0032) | 0.0027 | -0.0004 (-0.0011 to 0.0003) |
+| the table, corrected for sales | 0.1111 | 0.0137 (0.0095 to 0.0178) | 0.0026 | -0.0005 (-0.0012 to 0.0001) |
+| the item vectors | 0.1172 | 0.0198 (0.0152 to 0.0242) | 0.0018 | -0.0013 (-0.0019 to -0.0007) |
+| a blend of the last three | 0.1278 | 0.0303 (0.0257 to 0.0349) | 0.0032 | 0.0001 (-0.0007 to 0.0009) |
+| the best sellers of 14 days | 0.0975 | | 0.0031 | |
+
+- The choice periods, all earlier, took the table, and it alone was judged. It holds the criterion by the shop, so `/v1/similar` answers with it (D100). On Musical_Instruments it shows no gain.
+- On the shop's items new to the customer, with those they had excluded from every list, the table has 0.0822 and the best sellers 0.0616.
+- The blend is 0.0028 above the table on the shop. It was not chosen, and it would need the state and a vector search for every request.
+- The table pairs the items of one order, and the stream state does not (D059, point 2), which is the likely cause of the state's lower figure on a shop whose orders hold many items.
+- The gateway's answers are those measured: `make bench-pages STEP=check` sent it the 116,364 asked items of the confirming periods that the bundles know, every other one with the customer's earlier items excluded, and the 2,039 strangers, and each list was the same.
+- At 200 requests/s for 15 s after 5 s of warm-up, twice, on a 4-vCPU VM that also held the load generator, one gateway with its cache off and the last Musical_Instruments bundle, 21,488 items, answered `/v1/similar` with p99 2.6 and 2.5 ms and `/v1/recommend` with 3.5 and 3.7 ms. 6% of the item pages needed a vector search.
+
+**The first visit.** Each customer whose first event lies in a period is asked for at that event's time, and what they buy in the seven days from it is right:
+
+| Answer | Shop, 14 days, 816 customers | less the earlier answer's | Shop, 7 days | less | Musical_Instruments, 14 days, 1,223 customers | less |
+|---|---:|---|---:|---|---:|---|
+| the best sellers in the ranker's order, then MMR's, as before | 0.0576 | | 0.0550 | | 0.0081 | |
+| the best sellers through MMR | 0.0850 | 0.0275 (0.0216 to 0.0333) | 0.0842 | 0.0292 (0.0233 to 0.0353) | 0.0068 | -0.0013 (-0.0025 to -0.0002) |
+| **the best sellers in plain order** | 0.0888 | 0.0312 (0.0239 to 0.0387) | 0.0864 | 0.0314 (0.0240 to 0.0390) | 0.0089 | 0.0008 (-0.0003 to 0.0020) |
+
+- The plain order holds the registered rule and is the answer since D101. With 14 days it led in 14 of the shop's 15 weeks and tied in one.
+- The ranker's order cost more than MMR's: without the ranker alone, 0.0275 of the 0.0312 come back on the shop.
 
 ### Own places on a wholesale shop (2026-12-22)
 
@@ -503,6 +539,7 @@ One cloud VM: Intel Xeon @ 2.10GHz, 4 vCPU, 15 GiB, kernel 6.18.44, Go 1.27.3. S
 - **R3.** One boot of one 4-vCPU cloud VM. Live's headline, 50 recommend requests/s, rests on one run flagged noisy at 100, and live against scan was not judged at any of the four rates. Each freshness figure starts when the gateway hands the events to the producer, which precedes the 202 by the produce acknowledgement, so it bounds from above the time from the 202; its quantiles are bucket upper bounds. F3 at 78c9064 has two valid runs of the three the protocol asks for.
 - **Scale stage (R1).** Three rented pods, each sharing its host with tenants it cannot see; a figure is its machine's, and only paired ratios within a machine are concluded on. The catalogs s1m and s26k are synthetic (D072), with Video_Games' interaction volume, and the histories are in the gateway's process, with no Valkey or Kafka. The raw samples and logs were not kept once each machine was deleted; `raw.sha256` records what each summary was made from, which cannot be checked again. The recall loss ran once, in process, on 147221b.
 - **Own places.** One shop, wholesale for the most part, offline: a customer who bought an own item may have bought it without being shown it, so p@10 says nothing of sales, which an A/B test measures. The 285 strangers of the four weeks, who get the same answer in every mixture, are left out.
+- **Item page and first visit.** One shop, wholesale for the most part, and one category, offline: a customer may have bought an item without being shown it, which only an A/B test tells apart. The strangers of one week saw nearly the same list, so the intervals over customers do not hold how weeks differ; `confirm.md` gives each week. Reviews of Musical_Instruments stand for purchases, and several written on one day may be of purchases weeks apart. A customer with one or two events is not measured, and still gets the ranker's order (D101). M7's and M8's figures are from before D101 and count test events of users without a history in the ranker's order.
 - **Not measured.** The sharded tier through annshard on glove; the cost of tracing (compose samples every request, a production deployment would sample about 1%, D051); `Dot32`'s Go code on CPUs without AVX2.
 
 ## Reproduce
@@ -518,5 +555,6 @@ Most targets take DATA, the data directory, and VERSION, the baseline bundle; th
 - `bench-als-grid`, `valid-reference`, `bench-windows`, `rebuilds`, `bench-read`: `m8/<category>/`; [the registration](registration/m8-freshness.md). `bench-stream`: `m8/serving/`; Stream state in serving.
 - `synth`, `bench-scale` (needs uv and `RECSERVE_ORT_LIB`): `r1/`; Scale (G19 R1, D073) and its amendment of 2026-12-12. A machine runs `MACHINE=<name> WHERE=<what it is> make bench-scale STEP=all`; its tables, `benchsum scaletable -dir <machine>/grid,<machine>/bol`, and the three machines', `benchsum scalepods -dir pod-1,pod-2,pod-3` (`r1/pods.md`).
 - `bench-own` (needs uv): `own/result.md`; D093.
+- `bench-pages` (needs uv, and `make data CATEGORY=Musical_Instruments`): `pages/choice.md` and `pages/confirm.md`; D099. The answers called today's are those of a gateway before D101, as at 51d7458.
 - `report` (needs uv): the charts in `m6/figures`.
 - `bench-quality`, `bench-bundles` and `bench-read` compute quality on a test split: once a category's registered reads are logged in `m8/test-reads.log`, another is refused.

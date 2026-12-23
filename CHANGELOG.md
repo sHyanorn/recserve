@@ -4,6 +4,16 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Item pages.** `POST /v1/similar` takes an item and answers with the items that go with it: those customers had close to it, then the nearest by vectors, then the best sellers, each marked with its `source`. It has the token, limits, deadlines, cache and metrics of `/v1/recommend` (D100).
+- `recserve_similar_items_total` counts the items it answered by source.
+
+### Changed
+
+- **A customer without a history** gets the best sellers of the bundle's stream window in plain order, where the ranker and the rerank for diversity used to order them. Offline, on a wholesale shop, new customers bought 8.9% of the items so answered, against 5.8% before. `ranking` is `retrieval` in such an answer, in every arm. Answers to customers with a history are the same (D101).
+- `recserve_degraded_total` has a second label, `route`, and the alert `AnswersDegraded` takes each route's own share. A query that names the metric without a sum over `route` now gets a series per route.
+
 ## [0.1.0] - 2026-12-23
 
 The first release of recserve, a recommendation server in Go. You build a bundle, the model files, from your users' past events. The gateway serves it over HTTP: send a user ID and get items back, ranked from that user's latest events. [README.md](https://github.com/sHyanorn/recserve#your-own-data) takes a shop from one CSV of its events to recommendations.
