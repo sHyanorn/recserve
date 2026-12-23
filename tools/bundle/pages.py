@@ -166,7 +166,7 @@ class Lists:
         if pairs is None:
             return table, (np.array([], dtype=np.int64), np.array([]))
         lo, hi = np.searchsorted(pairs[0], (ts - self.state.retention, ts))
-        ids, counts = np.unique(pairs[1][lo:hi], return_counts=True)
+        ids, counts = np.unique(pairs[1][pairs[2][lo:hi]], return_counts=True)
         first = np.lexsort((ids, -counts))[:ROW]
         return table, (ids[first], counts[first])
 
