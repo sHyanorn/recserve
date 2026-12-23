@@ -352,7 +352,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		}()
 	}
 	srv.SetReady(true)
-	log.Info("serving", "addr", addr, "admin_addr", adminAddr, "model_version", p.Bundle.ModelVersion, "items", p.Bundle.ItemCount,
+	log.Info("serving", "addr", addr, "admin_addr", adminAddr, "model_version", p.Bundle.ModelVersion, "newest_event", p.Bundle.NewestEvent(), "items", p.Bundle.ItemCount,
 		"shards", shards.Shards, "shard_mode", shards.Mode, "shard_addrs", shardAddrs, "zero_vectors", zeroVectors(p.Bundle),
 		"experiment", exp.Name, "ranker", p.Bundle.Ranker != nil)
 	var serveErr error

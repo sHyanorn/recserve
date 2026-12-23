@@ -24,8 +24,9 @@ import (
 
 // swapServer returns testServer's server with an admin API whose Prepare
 // serves directories by name: "v1" a bundle of the active version, "v2"
-// one of version v2 that holds item e in place of d, "v3" v2 with item f
-// more, and anything else an error.
+// one of version v2 that holds item e in place of d and data up to noon,
+// "v3" v2 with item f more and data up to the second before, and anything
+// else an error. v1 does not say where its data ends.
 func swapServer(t *testing.T) (s *Server, api, admin *httptest.Server, logs *bytes.Buffer) {
 	t.Helper()
 	s, api = testServer(t)
@@ -33,12 +34,13 @@ func swapServer(t *testing.T) (s *Server, api, admin *httptest.Server, logs *byt
 	s.Log = slog.New(slog.NewTextHandler(logs, nil))
 	s.Prepare = func(dir string) (*recommend.Pipeline, error) {
 		ids, vectors := []string{"", "a", "b", "c", "d"}, []float32{0, 0, 0, 1, 1, 0, 0.9, 0.1, -1, 0}
+		var newest int64
 		switch dir {
 		case "v1":
 		case "v2":
-			ids[4] = "e"
+			ids[4], newest = "e", 1_700_049_600_000
 		case "v3":
-			ids[4] = "e"
+			ids[4], newest = "e", 1_700_049_599_000
 			ids, vectors = append(ids, "f"), append(vectors, 0, -1)
 		default:
 			return nil, errors.New("checksum mismatch in " + dir)
@@ -47,7 +49,7 @@ func swapServer(t *testing.T) (s *Server, api, admin *httptest.Server, logs *byt
 		if err != nil {
 			return nil, err
 		}
-		b := bundle.New(bundle.Manifest{ModelVersion: dir, ItemCount: len(ids) - 1, Dim: 2, MaxSeqLen: 50}, ids, m, nil, []int32{1, 2})
+		b := bundle.New(bundle.Manifest{ModelVersion: dir, NewestEventTS: newest, ItemCount: len(ids) - 1, Dim: 2, MaxSeqLen: 50}, ids, m, nil, []int32{1, 2})
 		return pipeline(t, b, s.History), nil
 	}
 	admin = httptest.NewServer(s.AdminHandler())
@@ -117,6 +119,49 @@ func TestAdminSwap(t *testing.T) {
 	}
 	if code, _ := postRaw(t, admin.URL+"/v1/recommend", `{"user_id":"u","k":1}`); code != http.StatusNotFound {
 		t.Fatalf("API route on the admin listener: %d", code)
+	}
+}
+
+// The answer to a swap, the log and a metric give the date at which the new
+// bundle's data ends, and the answer and the log a warning with both dates if
+// that is before the end of the data of the bundle it replaces, as with an
+// export that was cut short, or on the way back. A bundle that does not say
+// where its data ends gives neither (D104).
+func TestSwapToOlderData(t *testing.T) {
+	_, api, admin, logs := swapServer(t)
+	newest := func() string {
+		t.Helper()
+		resp, err := http.Get(api.URL + "/metrics")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(readBody(t, resp))) {
+			if strings.HasPrefix(line, "recserve_bundle_newest_event_timestamp_seconds{") {
+				return strings.TrimSpace(line)
+			}
+		}
+		return ""
+	}
+	if got := newest(); got != "" {
+		t.Errorf("before the first swap: %s, though v1 does not say", got)
+	}
+	for _, c := range []struct{ dir, date, metric, warning string }{
+		{"v2", "2023-11-15T12:00:00Z", `{model_version="v2"} 1.7000496e+09`, ""},
+		{"v3", "2023-11-15T11:59:59Z", `{model_version="v3"} 1.700049599e+09`,
+			"the bundle's data ends at 2023-11-15T11:59:59Z, before that of the bundle it replaces, which ends at 2023-11-15T12:00:00Z: unless you are going back on purpose, its export is an old one or was cut short, so swap back to version v2"},
+		{"v2", "2023-11-15T12:00:00Z", `{model_version="v2"} 1.7000496e+09`, ""},
+	} {
+		logs.Reset()
+		code, out := post(t, admin.URL+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, c.dir))
+		if warning, _ := out["warning"].(string); code != http.StatusOK || out["newest_event"] != c.date || warning != c.warning {
+			t.Errorf("swap to %s: %d %v, want newest_event %s and warning %q", c.dir, code, out, c.date, c.warning)
+		}
+		if got := newest(); got != "recserve_bundle_newest_event_timestamp_seconds"+c.metric {
+			t.Errorf("after the swap to %s: %s, want %s", c.dir, got, c.metric)
+		}
+		if got := logs.String(); !strings.Contains(got, "newest_event="+c.date) || strings.Contains(got, "level=WARN") != (c.warning != "") {
+			t.Errorf("the log of the swap to %s: %s", c.dir, got)
+		}
 	}
 }
 

@@ -59,3 +59,17 @@ groups:
           severity: warning
         annotations:
           summary: The gateways accept events, and ingest has applied none to the users' histories for 10 minutes
+
+      # A gateway started again serves the bundle its command names, which may be
+      # one that a swap had replaced, and a job that builds from an old or a cut
+      # export ends as well as another (D104). 14 days is the stream window of
+      # README.md's build, and right for an export each week: write in its place
+      # the number of days that is too long for yours, about twice the time from
+      # one export to the next. A bundle built before 0.2.0 does not say where
+      # its data ends, and this rule says nothing of it.
+      - alert: BundleDataOld
+        expr: time() - recserve_bundle_newest_event_timestamp_seconds > 14 * 86400
+        labels:
+          severity: warning
+        annotations:
+          summary: "Gateway {{ $labels.instance }} serves bundle {{ $labels.model_version }}, whose data ended {{ $value | humanizeDuration }} ago"

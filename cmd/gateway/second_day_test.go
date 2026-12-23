@@ -30,7 +30,8 @@ import (
 // that the histories lack that week. Once the export's files are loaded, by
 // docs/RUNNING.md's routine, neither gets the item and v is known. A gateway
 // started on the new bundle with the old files says the same in its log, and
-// one started with the new files does not (D095).
+// one started with the new files does not (D095). Both log the date at which
+// the bundle's data ends (D104).
 func TestASecondExport(t *testing.T) {
 	const day = 86_400_000
 	first := []history.Event{{User: "u", Item: "item2", TS: 1_700_000_000_000}, {User: "w", Item: "item5", TS: 1_700_000_100_000}}
@@ -88,10 +89,15 @@ func TestASecondExport(t *testing.T) {
 					t.Errorf("%s, who bought %s in the new week: offered it %v, known %v", user, item, has, known)
 				}
 			}
-			// Back to the old bundle and to the new one again: nothing is lacking now.
-			for _, dir := range []string{oldBundle, newBundle} {
-				if code, out := post(t, admin+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, dir)); code != http.StatusOK || out["warning"] != nil {
-					t.Errorf("a swap after the files were loaded: %d %v, want no warning", code, out)
+			// Back to the old bundle, whose data ends earlier, and to the new one
+			// again: no event is lacking now.
+			for _, to := range []struct{ dir, warning string }{
+				{oldBundle, "the bundle's data ends at 2023-11-14T22:15:00Z, before that of the bundle it replaces, which ends at 2023-11-21T22:15:00Z"},
+				{newBundle, ""},
+			} {
+				code, out := post(t, admin+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, to.dir))
+				if got, _ := out["warning"].(string); code != http.StatusOK || !strings.HasPrefix(got, to.warning) || to.warning == "" && got != "" || strings.Contains(got, "was built from") {
+					t.Errorf("a swap after the files were loaded: %d %v, want the warning %q alone", code, out, to.warning)
 				}
 			}
 			if code, out := post(t, admin+"/v1/admin/preload", `{"files":["none.csv.gz"]}`); code != http.StatusUnprocessableEntity {
@@ -106,6 +112,9 @@ func TestASecondExport(t *testing.T) {
 				logged.Reset()
 				_, _, stop := runWithAdmin(t, &logged, newBundle, file)
 				stop()
+				if !strings.Contains(logged.String(), "newest_event=2023-11-21T22:15:00Z") {
+					t.Errorf("the gateway does not log where its bundle's data ends:\n%s", logged.String())
+				}
 				if n := strings.Count(logged.String(), lacks); n != want {
 					t.Errorf("started on the new bundle, the gateway logged the warning %d times, want %d:\n%s", n, want, logged.String())
 				}
