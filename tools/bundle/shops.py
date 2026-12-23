@@ -5,6 +5,7 @@ shops: the data, the split, the answers and the tables
 usage: shops.py prepare WORK SHOP valid|test [--order N]
        shops.py run WORK SHOP valid|test SYSTEM [--setting N] [--seed N] [--order N] [--slots DIR] [--again]
        shops.py table WORK SHOP valid OUT [--order N]
+       shops.py choose WORK
        shops.py test WORK OUT --protocol COMMIT --slots DIR
 
 WORK holds the downloads, the inputs and the answers, and none of it enters
@@ -13,7 +14,8 @@ line before the period's cut, which is all that a system is given, and, of
 the validation period, asked.txt, the customers it is asked for, and
 bought.csv, what they bought in the 28 days from the cut. run writes one
 system's ten items for each of them under answers/. table reads bought.csv
-and writes the figures to OUT. Of the test period only test writes the last
+and writes the figures to OUT. choose writes the settings that the
+validation period picks to bench-results/shops/chosen.json. Of the test period only test writes the last
 two files. It runs every system with its chosen setting on every shop and
 then writes the tables, once: it refuses unless COMMIT holds the protocol,
 the program and the chosen settings as they stand here and has been pushed.
@@ -376,6 +378,17 @@ def contrasts(at, chosen):
     return "\n".join(out), primary
 
 
+def best_setting(rows, group):
+    """The setting of each system with the most right items, with seed 1,
+    among the customers of the group; of equals the lower number."""
+    out = {}
+    for system, setting in rows:  # in the order of the numbers
+        total = rows[system, setting][1][1][group].sum()
+        if system not in out or total > out[system][1]:
+            out[system] = setting, total
+    return {system: setting for system, (setting, _) in out.items()}
+
+
 def git(*args):
     return subprocess.run(["git", "-C", ROOT, *args], check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
@@ -452,6 +465,7 @@ def main():
             c.add_argument("--again", action="store_true", help="let the answer hold items the customer bought before")
         if command == "table":
             c.add_argument("out", type=pathlib.Path)
+    sub.add_parser("choose").add_argument("work", type=pathlib.Path)
     c = sub.add_parser("test")
     c.add_argument("work", type=pathlib.Path)
     c.add_argument("out", type=pathlib.Path)
@@ -461,6 +475,15 @@ def main():
     work = a.work.resolve()
     if a.command == "test":
         return test(work, a.out, a.protocol, a.slots.resolve())
+    if a.command == "choose":
+        chosen = {}
+        for name in SHOPS:
+            at = work / name / "valid-1"
+            o = outcome(at)
+            chosen[name] = best_setting(scored(at, o), o.group == 2)
+        CHOSEN.parent.mkdir(parents=True, exist_ok=True)
+        CHOSEN.write_text(json.dumps(chosen, indent=1) + "\n")
+        return print(CHOSEN.read_text(), end="")
     at = work / a.shop / f"{a.period}-{a.order}"
     if a.command == "prepare":
         prepare(work, a.shop, a.period, a.order)

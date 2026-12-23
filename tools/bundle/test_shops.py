@@ -206,6 +206,14 @@ def test_scored_and_contrast(work):
     assert 0.4 < c["difference_95"][0] < 0.5 < c["difference_95"][1] < 0.6
 
 
+def test_best_setting():
+    """The first of equals, by the group's customers and seed 1 alone."""
+    def row(*hits, other=9.0):
+        return np.zeros(3), {1: np.array([*hits, other]), 2: np.array([5.0, 5.0, 5.0])}
+    rows = {("a", 1): row(1, 0), ("a", 2): row(1, 1), ("a", 3): row(2, 0), ("b", 1): row(0, 0, other=0.0), ("b", 2): row(0, 0)}
+    assert shops.best_setting(rows, np.array([True, True, False])) == {"a": 2, "b": 1}
+
+
 def test_test(work, monkeypatch):
     """The command test opens every shop, runs each system on its chosen
     setting, the drawn ones with every seed, and recserve as README.md has
