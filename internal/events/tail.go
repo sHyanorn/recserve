@@ -1,10 +1,12 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -46,7 +48,7 @@ type Tail struct {
 	topic    string
 	log      *slog.Logger
 	lag      atomic.Int64
-	behind   map[int32]int64 // each partition's records not yet read, as of its last fetch that returned records
+	behind   map[int32]int64 // each partition's records not yet read, as of NewTail's listing or its last fetch that returned records
 	until    map[int32]int64 // the end offsets NewTail listed of the partitions not yet read up to them
 	next     map[int32]int64 // the offset of each partition's next record, which a fetch that starts later skipped
 	listed   int64           // a millisecond after NewTail listed the end offsets, past the stamps of the records before them
@@ -105,7 +107,8 @@ func NewTail(ctx context.Context, brokers []string, topic string, since time.Tim
 			t.whole.Store(false)
 		}
 		if start < end {
-			t.until[p] = end
+			t.until[p], t.behind[p] = end, end-start
+			t.lag.Add(end - start)
 		}
 	}
 	// The control records too, so that a transaction's marker before an
@@ -233,7 +236,7 @@ func offsets(ctx context.Context, cl *kgo.Client, topic string, ts int64) (map[i
 }
 
 // Run reads until ctx ends and returns its error. It gives apply the
-// valid events of each fetch, in each partition's order, each with the
+// valid events of each fetch, in the order of their times, each with the
 // time its record was accepted if the record gives it, and the number of
 // records that held none, which it leaves out. A fetch that starts past a
 // partition's next record, as the client resumes at the first record left
@@ -282,6 +285,8 @@ func (t *Tail) CatchUp(ctx context.Context, apply func(events []Event, poison in
 			if firsts[p] >= end {
 				t.lost(p, t.listed, "records deleted before they were read", "first", firsts[p], "end", end)
 				t.next[p] = firsts[p]
+				t.lag.Add(-t.behind[p])
+				delete(t.behind, p)
 				delete(t.until, p)
 			}
 		}
@@ -329,6 +334,9 @@ func (t *Tail) poll(ctx context.Context, apply func(events []Event, poison int))
 			}
 		}
 	})
+	// The partitions come in turns, each over the same time. In time order most
+	// events go to the end of the stream state's lists (D103).
+	slices.SortStableFunc(evs, func(a, b Event) int { return cmp.Compare(a.TS, b.TS) })
 	if len(evs) > 0 || invalid > 0 {
 		apply(evs, invalid)
 	}
@@ -374,8 +382,8 @@ func (t *Tail) lost(p int32, from int64, msg string, args ...any) {
 }
 
 // Lag returns the records produced but not yet read and applied, summed
-// over the partitions, as of each partition's last fetch that returned
-// records.
+// over the partitions, as of NewTail's listing or each partition's last fetch
+// that returned records.
 func (t *Tail) Lag() int64 { return t.lag.Load() }
 
 // Close closes the connections.

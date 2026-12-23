@@ -27,6 +27,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/events"
 	"github.com/sHyanorn/recserve/internal/experiment"
+	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/infratest"
 	"github.com/sHyanorn/recserve/internal/recommend"
@@ -306,6 +307,88 @@ func TestStartWithoutKafka(t *testing.T) {
 	for _, want := range []string{"no Kafka broker answers", "connection refused", "the events topic is read"} {
 		if !strings.Contains(logged.String(), want) {
 			t.Errorf("the log does not say %q:\n%s", want, logged.String())
+		}
+	}
+}
+
+// A gateway that reads the topic late, while it serves, ends with the state
+// of one started with Kafka up, on random events of which many are late,
+// share a time or are repeated, so its answers are the same (D103).
+func TestLateReadGivesTheStateOfARestart(t *testing.T) {
+	const base, window = 1_700_000_000_000, 100
+	r := rand.New(rand.NewPCG(103, 0))
+	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(2, events.Topic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cluster.Close()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(cluster.ListenAddrs()...), kgo.DefaultProduceTopic(events.Topic), kgo.ProducerBatchCompression(kgo.NoCompression()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	var records []*kgo.Record
+	kind := strings.Repeat("x", 4_000) // so that a partition takes several fetches, with events late for the ones before
+	for i := range 1_500 {
+		user := fmt.Sprint("u", r.IntN(40))
+		v := fmt.Appendf(nil, `{"user_id":%q,"item_id":"item%d","ts":%d,"kind":%q}`, user, 1+r.IntN(bundletest.Items), base+i/5+r.IntN(300), kind)
+		records = append(records, &kgo.Record{Key: []byte(user), Value: v})
+		if i%10 == 0 {
+			again := records[r.IntN(len(records))]
+			records = append(records, &kgo.Record{Key: again.Key, Value: again.Value})
+		}
+	}
+	if err := cl.ProduceSync(context.Background(), records...).FirstErr(); err != nil {
+		t.Fatal(err)
+	}
+	discard := slog.New(slog.DiscardHandler)
+	topic := func() *topicReader {
+		tail, err := events.NewTail(context.Background(), cluster.ListenAddrs(), events.Topic, time.UnixMilli(0), discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(tail.Close)
+		return reading(tail)
+	}
+	state := func(feed *fresh.Feed) *fresh.State {
+		s, release := feed.State("bundle", bundletest.Items, func(raw string) (int32, bool) {
+			n, err := strconv.Atoi(strings.TrimPrefix(raw, "item"))
+			return int32(n), err == nil
+		})
+		t.Cleanup(release)
+		return s
+	}
+	for _, retention := range []time.Duration{0, 2 * window * time.Millisecond} {
+		late, restarted := fresh.NewFeed(retention), fresh.NewFeed(retention)
+		got := state(late) // held from before the read, as by a gateway that serves
+		read := make(chan struct{})
+		_, stop := follow(late, topic(), nil, api.New(nil, history.NewMemory(0), discard), discard, func() { close(read) })
+		select {
+		case <-read:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the topic is not read after 20 s")
+		}
+		stop()
+		if _, err := catchUp(topic(), restarted); err != nil {
+			t.Fatal(err)
+		}
+		want := state(restarted)
+		from := int64(base)
+		if retention > 0 { // earlier reads lack what is dropped
+			from += 600
+		}
+		of := func(s *fresh.State, ts int64) string {
+			out := fmt.Sprint(s.Popular(ts, window, 12), s.BestSellers(ts, window, 12))
+			for i := range int32(bundletest.Items) {
+				first, ok := s.First(i+1, ts)
+				out += fmt.Sprint(" ", s.Row(i+1, ts, 12), s.Count(i+1, ts-window, ts), first, ok)
+			}
+			return out
+		}
+		for ts := from; ts < base+700; ts += 7 {
+			if g, w := of(got, ts), of(want, ts); g != w {
+				t.Fatalf("retention %v, at %d:\n%s after the late read,\n%s after a restart", retention, ts-base, g, w)
+			}
 		}
 	}
 }
