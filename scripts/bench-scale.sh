@@ -18,7 +18,8 @@
 # WHERE says what the machine is, in a line, for the environment record.
 #
 # DATA holds synth/s26k and synth/s1m (make synth) and Video_Games' splits
-# and its bundle (make data, make bundle RANKER=1 BASELINE=1). The versions
+# and its bundle (make data, make bundle RANKER=1 BASELINE=1
+# CUTOFF=1658003248622, the test file's first event, D145). The versions
 # of s26k, s1m and s1m-v2 are read from bench-results/r1/versions.txt, lines
 # "<name> <version>", written before the first timed step. Video_Games'
 # bundle is built on each machine and need not have the same version on
@@ -121,7 +122,7 @@ group_port() { case $1 in s1m) echo 19100 ;; s26k) echo 19110 ;; vg) echo 19120 
 # bundle in DATA/bundle; stops if the record names another.
 if [[ $STEP == vg ]]; then
 	mapfile -t found < <(ls "$DATA/bundle" 2>/dev/null || true)
-	((${#found[@]} == 1)) || { echo "$DATA/bundle holds ${#found[@]} bundles, want Video_Games' one (make data, make bundle RANKER=1 BASELINE=1)" >&2; exit 1; }
+	((${#found[@]} == 1)) || { echo "$DATA/bundle holds ${#found[@]} bundles, want Video_Games' one (make data, make bundle RANKER=1 BASELINE=1 CUTOFF=1658003248622)" >&2; exit 1; }
 	grep -q "\"model_version\": \"${found[0]}\"" "$DATA/bundle/${found[0]}/manifest.json" || { echo "$DATA/bundle/${found[0]} is not a bundle of that version" >&2; exit 1; }
 	if [[ -s $M/versions.txt ]]; then
 		[[ $(cat "$M/versions.txt") == "vg ${found[0]}" ]] || { echo "$M/versions.txt names another bundle than ${found[0]}: $(cat "$M/versions.txt")" >&2; exit 1; }
