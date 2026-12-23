@@ -3,6 +3,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import tarfile
 import zipfile
 
 import build
@@ -16,6 +17,7 @@ import shops
 import shops_bundle
 import shops_gorse
 import shops_systems
+import shops_train
 import test_build
 
 HERE = pathlib.Path(__file__).parent
@@ -405,3 +407,60 @@ def test_gorse_configuration():
         shops_gorse.edited(template, [("a", "other", 1)])
     settings = [n for s in shops_gorse.PIPELINES.values() for n in s]
     assert sorted(settings) == [1, 2, 3, 4, 5, 6] == sorted(shops_systems.RECSERVE) == sorted(shops_systems.BM25) == sorted(shops_systems.ALS)
+
+
+def test_trainings():
+    """Six settings for the choice, each once, and what follows it: two
+    other orders of lines and three seeds of the test period."""
+    for shop in shops.SHOPS:
+        settings = shops_train.settings(shop)
+        assert sorted(settings) == [1, 2, 3, 4, 5, 6] and len(set(map(str, settings.values()))) == 6
+        assert settings[1] == ("sasrec-ce", shops_train.NEAREST[shop], ())
+        assert shops_train.trainings(shop, "valid", None) == [("valid", 1, n, 1) for n in range(1, 7)]
+    assert shops_train.trainings("uci", "rest", {"uci": {"sequence": 4}}) == [
+        ("valid", 2, 4, 1), ("valid", 0, 4, 1), ("test", 1, 4, 1), ("test", 1, 4, 2), ("test", 1, 4, 3)]
+
+
+def test_run_goes_on_after_a_stop(tmp_path, monkeypatch, capsys):
+    """A training that failed is tried again by the same command, one whose
+    export is there is not, and the tar holds them all where the slots are
+    looked for."""
+    seqrec = tmp_path / "seqrec.py"
+    seqrec.write_text("""
+import pathlib, sys
+calls, own = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[sys.argv.index("--dir") + 1])
+with open(calls, "a") as f:
+    f.write(f"{sys.argv[2]} {own.name}\\n")
+if sys.argv[2] == "export-model":
+    if own.name == "toy-test-3.2" and calls.read_text().count("export-model toy-test-3.2") == 1:
+        sys.exit("out of memory")
+    (own / "export/abc").mkdir(parents=True)
+    (own / "export/abc/manifest.json").write_text("{}")
+""")
+    jobs = [{"data": "data/toy.csv", "arm": "sasrec-ce", "settings": "steam", "threshold": [], "seed": seed, "max_epochs": None, "export": f"toy/test/3.{seed}"}
+            for seed in (1, 2)]
+    (tmp_path / "jobs.json").write_text(json.dumps(jobs))
+    with tarfile.open(tmp_path / "p.tar", "w:gz") as tar:
+        tar.add(tmp_path / "jobs.json", "jobs.json")
+
+    def ready(at):
+        (at / "seqrec-lab").mkdir(exist_ok=True)
+        return [sys.executable, str(seqrec), str(tmp_path / "calls")]
+    monkeypatch.setattr(shops_train, "ready", ready)
+    with pytest.raises(SystemExit, match="1 of 2 trainings failed"):
+        shops_train.run(tmp_path / "p.tar", 1)
+    assert not (tmp_path / "p.exports.tar").exists()
+    shops_train.run(tmp_path / "p.tar", 1)
+    assert capsys.readouterr().out.splitlines()[-1] == "all 2 trainings done"
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        f"{c} toy-test-3.{seed}" for seed in (1, 2, 2) for c in ("compare", "export-model")]
+    shops_train.unpack(tmp_path / "p.exports.tar", tmp_path / "slots")
+    assert sorted(p.relative_to(tmp_path / "slots").as_posix() for p in tmp_path.glob("slots/*/*/*/*")) == [
+        f"toy/test/3.{seed}/{name}" for seed in (1, 2) for name in ("manifest.json", "training.json")]
+
+
+def test_a_pack_names_no_setting_that_seqrec_lab_cannot_train(work, monkeypatch):
+    monkeypatch.setattr(shops_train, "NEAREST", {"toy": "steam"})
+    if shops_train.LOW is None:
+        with pytest.raises(SystemExit, match="needs the flags of the lower threshold"):
+            shops_train.pack(work, work / "p.tar", "valid", ["toy"], None)
