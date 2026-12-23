@@ -44,14 +44,19 @@ def test_an_export(tmp_path, capsys, clock, monkeypatch):
     out = capsys.readouterr().out
     train, valid, test = splits(tmp_path / "data/shop")
     assert (len(train), len(valid), len(test)) == (482, 60, 60)
+    again = sum(any(r[:2] == (u, i) and r[2] < ts for r in train + valid + test) for u, i, ts in test) / 60
+    assert again > split.REPEATS
     assert out == f"""\
-orders.csv: 628 rows; user in 'Customer ID', item in 'StockCode', time in 'InvoiceDate'
+orders.csv: 632 rows; user in 'Customer ID', item in 'StockCode', time in 'InvoiceDate'
 times read as ISO 8601 without a zone, taken as UTC
 note: --timezone, TIMEZONE of make split, names the shop's zone if it is another
 left out: 12 rows without a user
+left out: 4 rows with a quantity below 0 in 'Quantity', as cancellations and returns have
 left out: 9 rows of 3 items that for-sale.csv does not list
 left out: 5 rows that repeat another row's user, item and time
 kept: 602 rows of 41 users and 30 items, {iso(train[0][2])} to {iso(test[-1][2])} UTC
+note: 1 of the 31 items that for-sale.csv lists have no row here, so they cannot be recommended: they are new, or never sold, or the two files write their IDs differently
+bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "own":5 in a request for 10 items gives half of the places to those, and is worth trying: with 33% to 40%, the answers held 2.1 to 3.8 times as many of the next purchases
 
 data/shop/Shop.train.csv.gz: 482 rows, the oldest 80.1%, to {iso(train[-1][2])}
 data/shop/Shop.valid.csv.gz: 60 rows, the next 10.0%, to {iso(valid[-1][2])}
@@ -73,7 +78,7 @@ curl -s localhost:8081/v1/admin/swap -d '{{"bundle":"data/shop/bundle/<version>"
 """
     with open("orders.csv", newline="") as f:
         want = {(r["Customer ID"], r["StockCode"], r["InvoiceDate"]) for r in csv.DictReader(f)
-                if r["Customer ID"] and r["StockCode"].startswith("sku-")}
+                if r["Customer ID"] and r["StockCode"].startswith("sku-") and r["Quantity"] == "1"}
     got = train + valid + test
     assert len(got) == len(want) and {(u, i, iso(ts)) for u, i, ts in got} == want
     assert [r[2] for r in got] == sorted(r[2] for r in got)
@@ -464,7 +469,7 @@ def test_the_items_for_sale(tmp_path, capsys, clock):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
     # A list of nothing keeps no row, and neither it nor an empty name counts as no list.
     (tmp_path / "s.csv").write_text("price,sku\n")
-    with pytest.raises(SystemExit, match="no row is left of 300: 0 have no user and 300 an item that is not for sale"):
+    with pytest.raises(SystemExit, match="no row is left of 300: 0 have no user, 0 a quantity below 0 and 300 an item that is not for sale"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
     with pytest.raises(SystemExit, match="^--for-sale names no file"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", ""])
@@ -474,7 +479,7 @@ def test_the_items_for_sale(tmp_path, capsys, clock):
     split.main([str(tmp_path / "named.csv"), str(tmp_path / "named"), "--item-column", "code", "--for-sale", str(tmp_path / "s.csv")])
     assert sum(map(len, splits(tmp_path / "named"))) == 300
     (tmp_path / "s.csv").write_text("price,sku\n1,none of them\n")
-    with pytest.raises(SystemExit, match="no row is left of 300: 0 have no user and 300 an item that is not for sale"):
+    with pytest.raises(SystemExit, match="no row is left of 300: 0 have no user, 0 a quantity below 0 and 300 an item that is not for sale"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
 
 
@@ -510,6 +515,43 @@ def test_rows_without_a_user(tmp_path, capsys, clock, user):
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert "left out: 2 rows without a user\n" in capsys.readouterr().out
     assert {u for rows in splits(tmp_path / "d") for u, _, _ in rows} == {f"u{k}" for k in range(25)}
+
+
+@pytest.mark.parametrize("name", ["Quantity", "qty", "Order Quantity"])
+def test_quantities_below_0(tmp_path, capsys, clock, name):
+    """A row whose quantity is below 0 is no purchase, even one without an item or a time; any other text is one."""
+    out = [("u1", "x1", T, "-1"), ("u1", "x2", T, " -2.50 "), ("u1", "x3", T, "-1,000"), ("u1", "", "", "- 3")]
+    kept = [("u1", "y1", T, "0"), ("u1", "y2", T, "-0.0"), ("u1", "y3", T, ""), ("u1", "y4", T, "2-pack"), ("u1", "y5", T, "-"), ("u1", "y6", T, "1")]
+    export(tmp_path / "e.csv", ("user_id", "item_id", "timestamp"))
+    with open(tmp_path / "e.csv", newline="") as f:
+        head, *rows = csv.reader(f)
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([[*head, name], *([*r, 1] for r in rows), *out, *kept])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert f"left out: 4 rows with a quantity below 0 in {name!r}, as cancellations and returns have\n" in capsys.readouterr().out
+    got = {i for part in splits(tmp_path / "d") for _, i, _ in part}
+    assert {i for i in got if i[0] in "xy"} == {i for _, i, _, _ in kept}
+
+
+def test_no_quantities(tmp_path, capsys, clock):
+    """Without a column of quantities nothing is said of it, and nor is one that names the item."""
+    export(tmp_path / "e.csv", ("user_id", "units", "timestamp"))
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--item-column", "units"])
+    assert "quantity below 0" not in capsys.readouterr().out
+
+
+def test_bought_again(tmp_path, capsys, clock):
+    """The share counts an item at an earlier time only, and one shop's record says from where on own is worth trying."""
+    # Of the 30 newest of 300 rows 3 repeat an item of their customer, and 2 one of another customer.
+    rows = [(f"u{k % 25}", f"i{k}", NOW - (400 - k) * HOUR) for k in range(270)]
+    rows += [("u1", "i1", NOW - 50 * HOUR), ("u2", "i2", NOW - 49 * HOUR), ("u1", "i1", NOW - 48 * HOUR)]
+    rows += [("u3", "j", NOW - 47 * HOUR), ("u4", "j", NOW - 46 * HOUR)] + [(f"u{k % 25}", f"n{k}", NOW - (40 - k) * HOUR) for k in range(25)]
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([("user_id", "item_id", "timestamp"), *rows])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert len(splits(tmp_path / "d")[2]) == 30
+    assert """bought again: 10% of the newest file's rows are an item that their customer had bought before; "own" in a request, which gives \
+places to those, was measured on a shop with more: with 33% to 40%, the answers held""" in capsys.readouterr().out
 
 
 def test_an_old_export_is_named(tmp_path, capsys, clock):
