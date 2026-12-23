@@ -253,7 +253,7 @@ def answer_file(at, system, setting, seed, again):
 
 # The files that decide a system's answers, besides its input.
 BUNDLE = ("shops_systems.py", "shops_bundle.py", "build.py", "fresh.py", "split.py", "own.py")
-PROGRAM = {"best": BUNDLE[:1], "bm25": BUNDLE[:1], "als": BUNDLE[:1], "recserve": BUNDLE, "sequence": BUNDLE, "gorse": ("shops_gorse.py",)}
+PROGRAM = {"best": BUNDLE[:1], "bm25": BUNDLE[:1], "als": BUNDLE[:1], "recserve": BUNDLE, "recserve-0.4.0": BUNDLE[:2], "sequence": BUNDLE, "gorse": ("shops_gorse.py",)}
 
 
 def made_by(at, system, export):
@@ -351,8 +351,8 @@ def interval(values):
 
 def registered(chosen):
     """The rows of the test period: the chosen settings, and README.md's of
-    recserve."""
-    return {*chosen.items(), ("recserve", 1)}
+    recserve 0.3.0 and of 0.4.0, which describes and decides nothing."""
+    return {*chosen.items(), ("recserve", 1), ("recserve-0.4.0", 1)}
 
 
 def table(at, again=False, only=None):
@@ -390,15 +390,15 @@ def verdict(shops):
 
 def contrasts(at, chosen):
     """The lines of the sequence model and of recserve, each with its chosen
-    setting, against every other row, and the registered contrasts by
-    group."""
+    setting, against every other row, those of recserve 0.4.0 against 0.3.0,
+    both as README.md sets them up, and the registered contrasts by group."""
     o = outcome(at)
     rows = scored(at, o, only=registered(chosen))
     model, default = ("sequence", chosen["sequence"]), ("recserve", chosen["recserve"])
     out = ["| | over | customers with | difference | 95% | ratio | 95% |", "|---|---|---|---:|---|---:|---|"]
     primary = {}
-    for base in (model, default):
-        for row in rows:
+    for base in (model, default, ("recserve-0.4.0", 1)):
+        for row in rows if base in (model, default) else [("recserve", 1)]:
             if row == base or (base == default and row == model):
                 continue
             for g in (2, 1):
@@ -519,10 +519,12 @@ def test(work, out, commit, slots):
         for name, at in places.items():
             for system, setting in chosen[name].items():
                 for again in (False, True):
-                    for seed in SEEDS if system in ("als", "recserve", "sequence") else (1,):
+                    # Gorse takes no seed and differs from run to run: three runs count as the three seeds do, but where bought items may come again.
+                    for seed in SEEDS if system in ("als", "recserve", "sequence") or system == "gorse" and not again else (1,):
                         run(at, system, setting, seed, slots / name / "test", again)
             for seed in SEEDS:  # README.md's commands as they are
                 run(at, "recserve", 1, seed)
+                run(at, "recserve-0.4.0", 1, seed)
         ready.write_text(report(places, chosen, commit))
         log("scored", commit)
     publish()
@@ -532,13 +534,16 @@ def test(work, out, commit, slots):
 
 def report(places, chosen, commit):
     parts, primary = ["# recserve beside Gorse, implicit and the best sellers",
-                      f"The test period of docs/registration/shop-comparison.md, at {commit}."], {}
+                      f"The test period of docs/registration/shop-comparison.md, at {commit}. The rows named recserve are 0.3.0."], {}
     for name, at in places.items():
         text, primary[name] = contrasts(at, chosen[name])
         parts += [f"## {name}", "Right items among the ten, those the customer had not bought before:",
                   table(at, only=registered(chosen[name])), text,
-                  "The same with bought items allowed and counted:", table(at, again=True, only=registered(chosen[name]))]
+                  "The same with bought items allowed and counted. Gorse ran once for this table and three times for the one above:", table(at, again=True, only=registered(chosen[name]))]
     parts.append(f"The registered rule says: {verdict(primary)}.")
+    if "uci" in primary:
+        parts.append("Sequence models and BM25 had been scored on a part of uci's test period before, by others (the amendments). On the other sets alone "
+                     f"the rule says: {verdict({name: c for name, c in primary.items() if name != 'uci'})}.")
     return "\n\n".join(parts) + "\n"
 
 

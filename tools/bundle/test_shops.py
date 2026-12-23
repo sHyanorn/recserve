@@ -267,7 +267,7 @@ def one_read(work, monkeypatch):
                     for n in ((1, 2, 3, 4) if name == "gorse" else (setting,))}
         return answers
     names = ("sequence", "recserve", "gorse")
-    monkeypatch.setattr(shops_systems, "SYSTEMS", {n: system(n) for n in names})
+    monkeypatch.setattr(shops_systems, "SYSTEMS", {n: system(n) for n in (*names, "recserve-0.4.0")})
     monkeypatch.setattr(shops_systems, "SETTINGS", dict.fromkeys(names, 6))
     monkeypatch.setattr(shops, "made_by", lambda at, system, export: "x")
     return lambda: shops.test(work, work / "out.md", "abc", work / "slots"), ran, pushed
@@ -275,18 +275,29 @@ def one_read(work, monkeypatch):
 
 def test_test(work, one_read):
     """It opens every shop, runs each system on its chosen setting, the
-    drawn ones with every seed, and recserve as README.md has it, and scores
-    these rows alone."""
+    drawn ones with every seed, Gorse as often but once with bought items,
+    and recserve as README.md has it, 0.3.0 and 0.4.0, and scores these rows
+    alone. The rule reads the sequence model over 0.3.0's chosen setting."""
     read, ran, pushed = one_read
     read()
-    assert sorted(ran) == sorted([("gorse", 2, 1, a) for a in (False, True)] + [("recserve", 1, s, False) for s in shops.SEEDS]
+    assert sorted(ran) == sorted([("gorse", 2, s, False) for s in shops.SEEDS] + [("gorse", 2, 1, True)] + [(n, 1, s, False) for n in ("recserve", "recserve-0.4.0") for s in shops.SEEDS]
                                  + [(n, k, s, a) for n, k in (("sequence", 5), ("recserve", 3)) for s in shops.SEEDS for a in (False, True)])
     assert [line.split(maxsplit=1)[1] for line in shops.LOG.read_text().splitlines()] == ["abc opened toy", "abc scored"]
     assert pushed == [0, 1]
     text = (work / "out.md").read_text()
     assert "| sequence 5 | recserve 3 | several orders |" in text and "The registered rule says: undecided." in text
-    assert "| gorse | 2 |" in text and "| recserve | 1 |" in text
+    assert "sequence 5 over recserve 3 by seed" in text and text.count("| recserve-0.4.0 1 | recserve 1 | several orders |") == 1
+    assert "| gorse | 2 |" in text and "| recserve | 1 |" in text and "| recserve-0.4.0 | 1 |" in text
     assert not any(f"gorse {n} |" in text or f"| gorse | {n} |" in text for n in (1, 3, 4))
+
+
+def test_the_report_says_what_the_rule_gives_without_uci(monkeypatch):
+    """A part of uci's test period had been scored before."""
+    ratio = {"uci": 1.3, "cosmetics": 1.3, "electronics": 1.0}
+    monkeypatch.setattr(shops, "table", lambda *a, **k: "")
+    monkeypatch.setattr(shops, "contrasts", lambda at, chosen: ("", dict.fromkeys((2, 1), {"ratio": ratio[at], "ratio_95": (ratio[at] - 0.05, ratio[at] + 0.15)})))
+    text = shops.report({n: n for n in ratio}, dict.fromkeys(ratio, {}), "abc")
+    assert "The registered rule says: recommend." in text and "On the other sets alone the rule says: undecided." in text
 
 
 def test_a_stop_before_the_tables_are_there_leaves_the_period_unread(work, one_read, monkeypatch):
@@ -482,6 +493,31 @@ def test_retained():
     want = [ix[i] for i in sorted("abcdef", key=lambda i: fresh.event_id("u", i, CUT))]
     assert history("u", CUT + 1) == [1, *want] != by_item("u", CUT + 1)
     assert history("u", CUT) == by_item("u", CUT) == [1] and history("u", CUT + 9) == [] == history("w", CUT)
+
+
+def test_recserve_next(tmp_path, monkeypatch):
+    """0.4.0 is built and served by its own files in a checkout of its
+    commit, and a file changed there ends the run."""
+    at = tmp_path / "toy" / "test-1"
+    x = shops.Input(at, 0, [], [])
+    called, served = [], []
+
+    def ran(args, cwd, check):
+        called.append([str(a) for a in args])
+        if args[1] == "worktree" and args[2] == "add":
+            (args[4] / "tools/bundle").mkdir(parents=True)
+        if args[1] == "diff" and changed:
+            raise subprocess.CalledProcessError(1, args)
+    monkeypatch.setattr(shops_systems.subprocess, "run", ran)
+    monkeypatch.setattr(shops_systems, "served", lambda x, als, seed, slot, again, here: served.append((als, seed, slot, here)) or "answers")
+    changed, there = False, tmp_path / "recserve-0.4.0"
+    assert shops_systems.recserve_next(x, 1, 3, None, False) == {1: "answers"}
+    assert ["git", "worktree", "add", "--detach", str(there), shops_systems.NEXT] in called and ["go", "build", "-o", "bin/", "./cmd/gateway"] in called
+    assert served == [(shops_systems.RECSERVE[1], 3, None, there / "tools/bundle")] and (there / "tools/bundle/shops_bundle.py").exists()
+    changed = True
+    with pytest.raises(subprocess.CalledProcessError):
+        shops_systems.recserve_next(x, 1, 3, None, False)
+    assert len(served) == 1
 
 
 def exported(slot, data, items=None, vecs=None):
@@ -826,6 +862,25 @@ def test_a_training_that_fails_is_tried_once_more(tmp_path, monkeypatch, fail):
     assert "--arms sasrec-ce mostpop --settings steam --core 2 --seeds 1 --validation-only" in calls[0] and calls[0].endswith("--max-epochs 3")
     made = json.loads((tmp_path / "exports/uci/valid-1/6.1/training.json").read_text())
     assert (made["core"], made["data"], made["seqrec_lab"]) == (2, hashlib.sha256(b"x").hexdigest(), shops_train.COMMIT)
+
+
+@pytest.mark.parametrize("card", [True, False])
+def test_a_card_that_pytorch_cannot_use_stops_the_machine(tmp_path, monkeypatch, card):
+    """In place of a training on the CPU at the card's price."""
+    m = shops_train.Machine(tmp_path, 1, ["uci"], None, None)
+    called = []
+
+    def call(name, *command, cwd=None):
+        called.append((name, command))
+        if name == "card":
+            raise subprocess.CalledProcessError(1, name)
+    monkeypatch.setattr(m, "call", call)
+    monkeypatch.setattr(shops_train.shutil, "which", lambda name: name if card or name == "uv" else None)
+    monkeypatch.setattr(shops_train.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0))
+    with pytest.raises(subprocess.CalledProcessError) if card else contextlib.nullcontext():
+        m.ready()
+    assert ("cu132" if card else "cpu") in called[-2 if card else -1][1]
+    assert ("ready" in (tmp_path / "public/log.txt").read_text() if (tmp_path / "public/log.txt").exists() else False) != card
 
 
 def test_the_machine_ends_when_its_time_is_up(tmp_path):
