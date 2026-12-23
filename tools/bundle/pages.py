@@ -26,7 +26,7 @@ import pathlib
 import sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 
 import numpy as np
 
@@ -50,6 +50,7 @@ TODAY, UNRANKED, PLAIN = "today's", "best sellers through MMR", "best sellers in
 
 class Data(NamedTuple):
     name: str
+    asks: Callable  # of a customer's events, what an item page is asked in a period
     days: int  # of a period
     windows: tuple  # of the stream state, in days
     starts: dict  # by step
@@ -57,15 +58,6 @@ class Data(NamedTuple):
 
 def dates(*days):
     return [datetime.datetime.fromisoformat(d) for d in days]
-
-
-SHOP = Data("Online Retail II", 7, (WINDOW, 7), {
-    "choice": dates("2010-04-09", "2010-04-30", "2010-05-21", "2010-06-11"),
-    "confirm": dates("2010-07-02", "2010-07-09", "2010-07-16", "2010-07-23", "2010-07-30", "2010-08-20", "2010-08-27", "2010-09-03",
-                     "2010-09-10", "2010-09-17", "2010-10-08", "2010-10-15", "2010-10-22", "2010-10-29", "2010-11-05")})
-AMAZON = Data("Musical_Instruments", 28, (WINDOW,), {
-    "choice": dates("2019-03-01", "2019-07-05"),
-    "confirm": dates("2020-01-03", "2020-04-03", "2020-07-03", "2020-10-02")})
 
 
 def ms(t):
@@ -114,6 +106,15 @@ def after(evs, start, end, within=28 * DAY):
             if later:
                 return t, [(i, {j for s, j in later if s == later[0][0]})]
     return None
+
+
+SHOP = Data("Online Retail II", together, 7, (WINDOW, 7), {
+    "choice": dates("2010-04-09", "2010-04-30", "2010-05-21", "2010-06-11"),
+    "confirm": dates("2010-07-02", "2010-07-09", "2010-07-16", "2010-07-23", "2010-07-30", "2010-08-20", "2010-08-27", "2010-09-03",
+                     "2010-09-10", "2010-09-17", "2010-10-08", "2010-10-15", "2010-10-22", "2010-10-29", "2010-11-05")})
+AMAZON = Data("Musical_Instruments", after, 28, (WINDOW,), {
+    "choice": dates("2019-03-01", "2019-07-05"),
+    "confirm": dates("2020-01-03", "2020-04-03", "2020-07-03", "2020-10-02")})
 
 
 def corrected(ids, counts, sold):
@@ -259,7 +260,7 @@ def period(args):
     lists = Lists(work / "bundle" / version, [(u, i, ms(t)) for u, i, t in events if t < end])
     customers = by_customer(events)
     first = first_visits(work, version, lists, days, strangers(customers, start, end), (port, port + 1))
-    page = item_page(lists, customers, together if data is SHOP else after, start, end) if days == WINDOW else []
+    page = item_page(lists, customers, data.asks, start, end) if days == WINDOW else []
     with open(work / "rows.json", "w") as f:
         json.dump([version, first, page], f)
     return version, first, page
