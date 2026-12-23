@@ -536,6 +536,11 @@ def version_of(sums):
     return hashlib.sha256("".join(f"{name}{sums[name]}" for name in sorted(sums)).encode()).hexdigest()[:12]
 
 
+def sold(pairs):
+    """The items to count for popular.npy, given the (user, item) of each event."""
+    return (i for _, i in pairs)
+
+
 def step(what):
     """Says on stderr what the build does next: a step takes up to half a minute on a million rows."""
     print(f"build: {what}", file=sys.stderr, flush=True)
@@ -564,7 +569,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     cooc_ids, cooc_counts = cooc_table(seqs, n)
 
     cutoff = max(ts for _, _, ts in train)
-    recent = Counter(item_ix[i] for _, i, ts in train if ts > cutoff - POPULAR_DAYS * 86_400_000)
+    recent = Counter(item_ix[i] for i in sold((u, i) for u, i, ts in train if ts > cutoff - POPULAR_DAYS * 86_400_000))
     popular = np.array([i for i, _ in sorted(recent.items(), key=lambda kv: (-kv[1], kv[0]))[:POPULAR_TOP]], dtype=np.int64)
 
     if encoder == "onnx":
