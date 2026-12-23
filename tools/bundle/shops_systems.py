@@ -97,7 +97,7 @@ def als(x, setting, seed, slots, again):
 
     def fit(m):
         if weighted:
-            m = bm25_weight(m, K1=100, B=0.8).tocsr().astype(np.float32)
+            m = bm25_weight(m.T, K1=100, B=0.8).T.tocsr().astype(np.float32)  # the tutorial weights items by customers
         model = implicit.cpu.als.AlternatingLeastSquares(factors=factors, regularization=regularization, alpha=alpha, random_state=seed)
         model.fit(m, show_progress=False)
         return model, m
@@ -153,4 +153,5 @@ def gorse_at(x, setting, seed, slots, again):
     return gorse(x, setting, seed, K, again)
 
 
+SETTINGS = {"best": 1, "bm25": len(BM25), "als": len(ALS), "recserve": len(RECSERVE), "sequence": 6, "gorse": 6}
 SYSTEMS = {"best": best, "bm25": bm25, "als": als, "recserve": recserve, "sequence": sequence, "gorse": gorse_at}

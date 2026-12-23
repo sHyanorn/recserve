@@ -183,6 +183,8 @@ def pipeline(x, template, ttl, settings, state, k, again):
             call(c, "PUT", "/api/feedback", [last])
     marks["loaded"] = time.time()
     log.unlink()
+    # Gorse runs its pipeline every minute while the data go in, and lists it made of a part would stand for days.
+    psql(database, "TRUNCATE documents")
     with served(state) as (c, log):
         # Gorse goes on to every customer's list when those by common customers are there.
         at = wait(log, "n_working_users" if alone else "complete ranking recommendation")

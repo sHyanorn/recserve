@@ -1,3 +1,5 @@
+import contextlib
+import gzip
 import hashlib
 import json
 import pathlib
@@ -182,6 +184,28 @@ def test_gate(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="has been read"):
         shops.gate(commit)
 
+    # Another copy of the repository read the period and pushed its log, on any branch; this one knows nothing of it.
+    shops.LOG.unlink()
+    assert shops.gate(commit) == commit
+    other = tmp_path / "other"
+    subprocess.run(["git", "clone", "-q", tmp_path / "origin", other], check=True)
+    monkeypatch.setattr(shops, "ROOT", other)
+    monkeypatch.setattr(shops, "LOG", other / shops.READS)
+    for key, value in (("user.name", "t"), ("user.email", "t@example.com")):
+        shops.git("config", key, value)
+    shops.git("switch", "-q", "-c", "elsewhere")
+    (other / "unrelated").write_text("")
+    shops.git("add", "unrelated")
+    shops.log("opened toy", commit)
+    shops.log("scored", commit)
+    shops.publish()
+    shops.publish()  # nothing new to say
+    assert shops.git("show", "--name-only", "--format=", "origin/elsewhere") == shops.READS
+    monkeypatch.setattr(shops, "ROOT", root)
+    monkeypatch.setattr(shops, "LOG", root / shops.READS)
+    with pytest.raises(SystemExit, match="has been read: bench-results/shops/test-reads.log on refs/remotes/origin/elsewhere"):
+        shops.gate(commit)
+
 
 def test_hits(work):
     """Right is an item bought in the period and never before; bought again
@@ -217,30 +241,131 @@ def test_best_setting():
     assert shops.best_setting(rows, np.array([True, True, False])) == {"a": 2, "b": 1}
 
 
-def test_test(work, monkeypatch):
-    """The command test opens every shop, runs each system on its chosen
-    setting, the drawn ones with every seed, and recserve as README.md has
-    it, scores once and refuses to do so again."""
+@pytest.fixture
+def one_read(work, monkeypatch):
+    """The command test on the toy shop with systems that answer at once.
+    Gorse's leaves the answers of a setting that was not chosen."""
     monkeypatch.setattr(shops, "RESAMPLES", 100)
     monkeypatch.setattr(shops, "gate", lambda commit: commit)
+    monkeypatch.setattr(shops, "split_files", lambda at: at)
     monkeypatch.setattr(shops.subprocess, "run", lambda args, **_: subprocess.CompletedProcess(args, 0, stdout=""))
     monkeypatch.setattr(shops, "CHOSEN", work / "chosen.json")
-    shops.CHOSEN.write_text(json.dumps({"toy": {"sequence": 5, "recserve": 3, "best": 1}}))
-    ran = []
+    monkeypatch.setattr(shops_bundle, "suits", lambda slot, data: None)
+    shops.CHOSEN.write_text(json.dumps({"toy": {"sequence": 5, "recserve": 3, "gorse": 2}}))
+    ran, pushed = [], []
+    monkeypatch.setattr(shops, "publish", lambda: pushed.append(shops.LOG.read_text().count("scored")))
 
     def system(name):
         def answers(x, setting, seed, slots, again):
             ran.append((name, setting, seed, again))
             items = shops_systems.best_sellers(x)
-            return {setting: {u: items[: 3 if name == "sequence" else 2] for u in [*x.asked, shops.STRANGER]}}
+            return {n: {u: items[: 3 if name == "sequence" else 2] for u in [*x.asked, shops.STRANGER]}
+                    for n in ((1, 2, 3, 4) if name == "gorse" else (setting,))}
         return answers
-    monkeypatch.setattr(shops_systems, "SYSTEMS", {n: system(n) for n in ("sequence", "recserve", "best")})
-    shops.test(work, work / "out.md", "abc", work / "slots")
-    assert sorted(ran) == sorted([("best", 1, 1, a) for a in (False, True)] + [("recserve", 1, s, False) for s in shops.SEEDS]
+    names = ("sequence", "recserve", "gorse")
+    monkeypatch.setattr(shops_systems, "SYSTEMS", {n: system(n) for n in names})
+    monkeypatch.setattr(shops_systems, "SETTINGS", dict.fromkeys(names, 6))
+    monkeypatch.setattr(shops, "made_by", lambda at, system, export: "x")
+    return lambda: shops.test(work, work / "out.md", "abc", work / "slots"), ran, pushed
+
+
+def test_test(work, one_read):
+    """It opens every shop, runs each system on its chosen setting, the
+    drawn ones with every seed, and recserve as README.md has it, and scores
+    these rows alone."""
+    read, ran, pushed = one_read
+    read()
+    assert sorted(ran) == sorted([("gorse", 2, 1, a) for a in (False, True)] + [("recserve", 1, s, False) for s in shops.SEEDS]
                                  + [(n, k, s, a) for n, k in (("sequence", 5), ("recserve", 3)) for s in shops.SEEDS for a in (False, True)])
     assert [line.split(maxsplit=1)[1] for line in shops.LOG.read_text().splitlines()] == ["abc opened toy", "abc scored"]
+    assert pushed == [0, 1]
     text = (work / "out.md").read_text()
     assert "| sequence 5 | recserve 3 | several orders |" in text and "The registered rule says: undecided." in text
+    assert "| gorse | 2 |" in text and "| recserve | 1 |" in text
+    assert not any(f"gorse {n} |" in text or f"| gorse | {n} |" in text for n in (1, 3, 4))
+
+
+def test_a_stop_before_the_tables_are_there_leaves_the_period_unread(work, one_read, monkeypatch):
+    """The same command then goes on, without running a system again."""
+    read, ran, pushed = one_read
+    table = shops.table
+    monkeypatch.setattr(shops, "table", lambda *a, **k: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        read()
+    assert "scored" not in shops.LOG.read_text() and not (work / "out.md").exists()
+    monkeypatch.setattr(shops, "table", table)
+    runs = len(ran)
+    read()
+    assert len(ran) == runs and (work / "out.md").exists() and pushed == [0, 1]
+
+
+def test_no_figure_is_shown_before_the_log_is_on_origin(work, one_read, monkeypatch):
+    """If the push fails there is no table; the same command pushes and
+    shows it, and reads nothing again."""
+    read, ran, pushed = one_read
+    publish = shops.publish
+
+    def refuse():
+        if "scored" in shops.LOG.read_text():
+            raise subprocess.CalledProcessError(1, "git push")
+    monkeypatch.setattr(shops, "publish", refuse)
+    with pytest.raises(subprocess.CalledProcessError):
+        read()
+    assert not (work / "out.md").exists()
+    monkeypatch.setattr(shops, "publish", publish)
+    monkeypatch.setattr(shops, "gate", lambda commit: 1 / 0)
+    monkeypatch.setattr(shops, "report", lambda *a: 1 / 0)
+    read()
+    assert "The registered rule says" in (work / "out.md").read_text() and pushed == [1]
+
+
+def test_the_period_stays_closed_without_every_export(work, one_read, monkeypatch):
+    """Missing or wrong exports, and a system without a chosen setting, end
+    the command before the log says opened."""
+    read, ran, _ = one_read
+    monkeypatch.setattr(shops_bundle, "suits", lambda slot, data: sys.exit(f"no export in {slot}") if slot.name == "5.3" else None)
+    with pytest.raises(SystemExit, match="no export in .*slots/toy/test/5.3"):
+        read()
+    monkeypatch.setattr(shops_bundle, "suits", lambda slot, data: None)
+    shops.CHOSEN.write_text(json.dumps({"toy": {"recserve": 3, "gorse": 2}}))
+    with pytest.raises(SystemExit, match="no setting of sequence for toy"):
+        read()
+    assert not ran and not shops.LOG.exists()
+
+
+def test_choose_wants_every_setting(work, monkeypatch):
+    monkeypatch.setattr(shops_systems, "SETTINGS", {"a": 2, "b": 1})
+    at = shops.prepare(work, "toy", "valid", 1)
+    shops.reveal(work, at)
+
+    def answered(system, setting, seed=1):
+        shops.answer_file(at, system, setting, seed, False).write_text(json.dumps(
+            {"system": system, "setting": setting, "seed": seed, "again": False, "answers": {"a": [], "b": [], shops.STRANGER: []}}))
+    answered("a", 1)
+    answered("a", 2, seed=2)
+    with pytest.raises(SystemExit, match="toy: no answers with seed 1 of a 2, b 1"):
+        shops.choose(work)
+    answered("a", 2)
+    with pytest.raises(SystemExit, match="seed 1 of b 1"):
+        shops.choose(work)
+    assert shops.choose(work, ["b"]) == {"toy": {"a": 1}}
+
+
+def test_run_stops_at_answers_of_another_program(work, monkeypatch):
+    """Answers stay while the orders and the program that made them do."""
+    at = prepared(work)
+    monkeypatch.setattr(shops, "git", lambda *a: "abc")
+    shops.run(at, "best")
+    there = shops.answer_file(at, "best", 1, 1, False)
+    before = there.read_text()
+    shops.run(at, "best")
+    assert there.read_text() == before
+    program = work / "program"
+    program.mkdir()
+    (program / "shops_systems.py").write_text((HERE / "shops_systems.py").read_text() + "# changed\n")
+    monkeypatch.setattr(shops, "HERE", program)
+    with pytest.raises(SystemExit, match="another version of the program"):
+        shops.run(at, "best")
 
 
 def test_verdict():
@@ -299,6 +424,23 @@ def test_implicit(x, system):
         assert all(len(had[u] & set(again[u])) >= 5 for u in x.asked)
 
 
+def test_als_weights_as_the_tutorial(x, monkeypatch):
+    """implicit's tutorial weights a matrix of items by customers and turns
+    it round for the fit; BM25 of the turned matrix is another one."""
+    import implicit
+    from implicit.nearest_neighbours import bm25_weight
+
+    fitted = []
+    monkeypatch.setattr(implicit.cpu.als.AlternatingLeastSquares, "fit", lambda self, m, **_: fitted.append(m) or 1 / 0)
+    for setting in (2, 1, 6):
+        with pytest.raises(ZeroDivisionError):
+            shops_systems.als(x, setting, 1, None, False)
+    counts = fitted[0]
+    want = bm25_weight(counts.T, K1=100, B=0.8).T.toarray()
+    assert not np.allclose(want, bm25_weight(counts, K1=100, B=0.8).toarray())
+    assert all(np.allclose(m.toarray(), want) for m in fitted[1:])
+
+
 def position_encoder(vecs, length):
     """An encoder whose output depends on where in its padded input each item
     stands, as a sequence model's does: the sum of the items' vectors, each
@@ -342,14 +484,58 @@ def test_a_golden_top_10_names_no_item_without_a_vector(tmp_path, monkeypatch):
     """The replicas do not hold them, so the bundle would be refused."""
     for name in ("als_vectors", "fold_in_matrix", "fold_in_encoder", "fold_in", "encode", "retained", "top_k"):
         monkeypatch.setattr(build, name, getattr(build, name))
-    monkeypatch.setattr(build, "read_split", lambda data, name, category: [("u", "a", 2)])
-    (tmp_path / "manifest.json").write_text('{"train_cutoff_ts": 1}')
+    monkeypatch.setattr(shops_bundle, "suits", lambda slot, data: None)
     (tmp_path / "items.ids").write_text("a\n")
     np.save(tmp_path / "items.npy", np.zeros((2, 2)))
     onnx.save(position_encoder(np.zeros((2, 2), np.float32), 3), tmp_path / "user_encoder.onnx")
     shops_bundle.fill(tmp_path, None)
     vecs = np.array([[0, 0], [-1, 0], [0, 0], [-3, 0], [-2, 0]], np.float32)
     assert build.top_k(vecs, np.array([1.0, 0.0]), {1}, 2) == [4, 3]
+
+
+def exported(slot, data, items=None):
+    """An export of the train file in data, as seqrec export-model writes
+    it, with ones for vectors."""
+    rows = build.read_split(data, "train", "Shop")
+    items = items or sorted({i for _, i, _ in rows})
+    slot.mkdir()
+    (slot / "items.ids").write_text("".join(i + "\n" for i in items))
+    np.save(slot / "items.npy", np.ones((len(items) + 1, 2), np.float32))
+    onnx.save(position_encoder(np.ones((len(items) + 1, 2), np.float32), 50), slot / "user_encoder.onnx")
+    (slot / "manifest.json").write_text(json.dumps({"train_cutoff_ts": max(t for _, _, t in rows), "max_seq_len": 50}))
+    histories = {}
+    for u, i, t in sorted(rows, key=lambda r: (r[2], fresh.event_id(*r))):
+        histories.setdefault(u, []).append(i)
+    (slot / "golden.jsonl").write_text("".join(json.dumps({"history_raw": [i for i in h if i in items]}) + "\n" for h in list(histories.values())[:20]))
+    return slot
+
+
+def test_an_export_of_other_data_is_refused(tmp_path):
+    """One of the validation period put where the test period's belongs has
+    an earlier cut-off; one of the same period with the items' IDs drawn anew
+    has the same, and histories that no customer has; one that has seen the
+    ranker's labels has a later one."""
+    period, other, redrawn = (tmp_path / n for n in ("test", "valid", "redrawn"))
+    for d in (period, other, redrawn):
+        d.mkdir()
+        test_build.write_own(d, 25, 30)
+    for d, change in ((other, lambda u, i, t: (u, i, t - 28 * shops.DAY)), (redrawn, lambda u, i, t: (u, f"sku-{(int(i[4:]) + 7) % 30:02d}", t))):
+        rows = [change(*r) for r in build.read_split(d, "train", "Shop")]
+        with gzip.open(d / "Shop.train.csv.gz", "wt") as f:
+            f.write("user_id,parent_asin,rating,timestamp\n" + "".join(f"{u},{i},1,{t}\n" for u, i, t in rows))
+    shops_bundle.suits(exported(tmp_path / "a", period), period)
+    items = sorted({i for _, i, _ in build.read_split(period, "train", "Shop")})
+    shops_bundle.suits(exported(tmp_path / "b", period, items[:20]), period)  # the model leaves rare items out
+    with pytest.raises(SystemExit, match="the oldest file ends at"):
+        shops_bundle.suits(exported(tmp_path / "c", other), period)
+    with pytest.raises(SystemExit, match="golden histories are no customer's"):
+        shops_bundle.suits(exported(tmp_path / "d", redrawn), period)
+    late = exported(tmp_path / "e", period)
+    (late / "manifest.json").write_text(json.dumps({"train_cutoff_ts": build.read_split(period, "valid", "Shop")[0][2]}))
+    with pytest.raises(SystemExit, match="the oldest file ends at"):
+        shops_bundle.suits(late, period)
+    with pytest.raises(SystemExit, match="no export in .*none: items.ids"):
+        shops_bundle.suits(tmp_path / "none", period)
 
 
 def test_bundle(tmp_path):
@@ -374,16 +560,12 @@ def test_bundle(tmp_path):
     items = (own / "items.ids").read_text().split("\n")[:-1]
     vecs = np.load(own / "items.npy")
     known = [n for n in range(1, len(vecs)) if vecs[n].any()]
-    slot = tmp_path / "slot"
-    slot.mkdir()
-    (slot / "items.ids").write_text("".join(items[n - 1] + "\n" for n in known[::-1]))  # in an order of its own
+    slot = exported(tmp_path / "slot", tmp_path, [items[n - 1] for n in known[::-1]])  # in an order of its own
     table = np.concatenate([vecs[:1], vecs[known[::-1]]])
     np.save(slot / "items.npy", table)
     graph = build.fold_in_encoder(table, build.fold_in_matrix(vecs, 0.05))
     graph.graph.input[0].type.tensor_type.shape.dim[1].dim_value = 50
     onnx.save(graph, slot / "user_encoder.onnx")
-    cutoff = max(ts for _, _, ts in build.read_split(tmp_path, "train", "Shop"))
-    (slot / "manifest.json").write_text(json.dumps({"train_cutoff_ts": cutoff}))
     got = built("c", "--als", '{"export": "slot", "regularization": 0}', "--slot", slot)
     for name in ("items.npy", "items.ids", "cooc_ids.npy", "popular.npy", "first_ts.npy"):
         assert (got / name).read_bytes() == (own / name).read_bytes(), name
@@ -394,8 +576,37 @@ def test_bundle(tmp_path):
     assert np.allclose(a, b, rtol=0.01)
 
     (slot / "manifest.json").write_text(json.dumps({"train_cutoff_ts": min(ts for _, _, ts in build.read_split(tmp_path, "valid", "Shop"))}))
-    with pytest.raises(AssertionError, match="has seen events"):
+    with pytest.raises(AssertionError, match="the oldest file ends at"):
         built("d", "--als", "{}", "--slot", slot)
+
+
+@pytest.mark.parametrize("setting", [1, 5])
+def test_gorse_starts_its_lists_anew_once_all_data_are_in(tmp_path, monkeypatch, setting):
+    """Gorse runs its pipeline while the data go in, and a list of
+    neighbours that is there is not made again for days, so every pipeline
+    deletes the lists between loading and the start that is asked."""
+    happened = []
+
+    @contextlib.contextmanager
+    def served(state):
+        (state / "gorse.log").write_text("")
+        happened.append("start")
+        yield None, state / "gorse.log"
+        happened.append("stop")
+    monkeypatch.setenv("GORSE", str(tmp_path))
+    monkeypatch.setenv("GORSE_POSTGRES", "postgres://nowhere")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/config.toml").write_text("")
+    monkeypatch.setattr(shops_gorse, "TEMPLATE", hashlib.sha256(b"").hexdigest())
+    monkeypatch.setattr(shops_gorse, "configuration", lambda *a: "")
+    monkeypatch.setattr(shops_gorse, "served", served)
+    monkeypatch.setattr(shops_gorse, "load", lambda *a: happened.append("load"))
+    monkeypatch.setattr(shops_gorse, "call", lambda *a: None)
+    monkeypatch.setattr(shops_gorse, "wait", lambda *a: 0)
+    monkeypatch.setattr(shops_gorse, "psql", lambda url, statement: happened.append("delete") if statement.startswith("TRUNCATE documents") else None)
+    monkeypatch.setattr(shops_gorse, "asked", lambda *a: happened.append("ask"))
+    shops_gorse.gorse(shops.Input(tmp_path, CUT, [], []), setting, 1, 10)
+    assert happened == ["start", "load", "stop", "delete", "start", *(["delete"] if setting == 1 else []), "ask", "stop"]
 
 
 def test_gorse_configuration():

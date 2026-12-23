@@ -5,7 +5,7 @@ shops: the data, the split, the answers and the tables
 usage: shops.py prepare WORK SHOP valid|test [--order N]
        shops.py run WORK SHOP valid|test SYSTEM [--setting N] [--seed N] [--order N] [--slots DIR] [--again]
        shops.py table WORK SHOP valid OUT [--order N]
-       shops.py choose WORK
+       shops.py choose WORK [--but SYSTEM]
        shops.py test WORK OUT --protocol COMMIT --slots DIR
 
 WORK holds the downloads, the inputs and the answers, and none of it enters
@@ -19,7 +19,8 @@ validation period picks to bench-results/shops/chosen.json. Of the test period o
 two files. It runs every system with its chosen setting on every shop and
 then writes the tables, once: it refuses unless COMMIT holds the protocol,
 the program and the chosen settings as they stand here and has been pushed.
-A test that stopped before its tables goes on where it was.
+It pushes its log to origin, when it opens the period and before it shows a
+table. A test that stopped before its tables goes on where it was.
 """
 
 import argparse
@@ -31,6 +32,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
@@ -51,7 +53,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 KAGGLE = "https://www.kaggle.com/api/v1/datasets/download/"
 RESULTS = ROOT / "bench-results/shops"
-LOG = RESULTS / "test-reads.log"
+READS = "bench-results/shops/test-reads.log"
+LOG = ROOT / READS
 CHOSEN = RESULTS / "chosen.json"
 # What the commit given to test must hold as it stands here.
 REGISTERED = ["docs/registration/shop-comparison.md", "docs/registration/shop-comparison-amendments.md",
@@ -201,6 +204,15 @@ def reveal(work, at):
         (at / "asked.txt").write_text("".join(u + "\n" for u in sorted({u for u, _, _ in bought})))
 
 
+def split_files(at):
+    """The directory of the three files that split.py makes of the orders."""
+    out = at / "split"
+    if not (out / "Shop.test.csv.gz").exists():
+        shutil.rmtree(out, ignore_errors=True)
+        subprocess.run([sys.executable, HERE / "split.py", at / "orders.csv", out, "--category", "Shop"], check=True, stdout=subprocess.PIPE)
+    return out
+
+
 class Input(NamedTuple):
     """What a system is given."""
 
@@ -239,11 +251,27 @@ def answer_file(at, system, setting, seed, again):
     return at / "answers" / f"{system}{'-again' if again else ''}.{setting}.{seed}.json"
 
 
+# The files that decide a system's answers, besides its input.
+BUNDLE = ("shops_systems.py", "shops_bundle.py", "build.py", "fresh.py", "split.py", "own.py")
+PROGRAM = {"best": BUNDLE[:1], "bm25": BUNDLE[:1], "als": BUNDLE[:1], "recserve": BUNDLE, "sequence": BUNDLE, "gorse": ("shops_gorse.py",)}
+
+
+def made_by(at, system, export):
+    """What the answers depend on, as one hash: the orders, the system's
+    program and, of the sequence model, the export."""
+    files = [at / "orders.csv", *(HERE / f for f in PROGRAM[system]), *([export / "manifest.json"] if system == "sequence" else [])]
+    return hashlib.sha256("".join(map(sha256, files)).encode()).hexdigest()
+
+
 def run(at, system, setting=1, seed=1, slots=None, again=False):
-    """One system's answers into answers/, unless they are there."""
+    """One system's answers into answers/. Answers that are there stay, and
+    end the run if another program, or other orders, made them."""
     import shops_systems
 
-    if answer_file(at, system, setting, seed, again).exists():
+    by, there = made_by(at, system, slots and slots / f"{setting}.{seed}"), answer_file(at, system, setting, seed, again)
+    if there.exists():
+        if json.loads(there.read_text()).get("made_by") != by:
+            sys.exit(f"{there} is from another version of the program, the orders or the export: delete it to run it again")
         return
     x = given(at)
     started = time.time()
@@ -251,7 +279,7 @@ def run(at, system, setting=1, seed=1, slots=None, again=False):
         valid_answers(x, answers)
         out = answer_file(at, system, n, seed, again)
         out.write_text(json.dumps({"system": system, "setting": n, "seed": seed, "again": again, "seconds": round(time.time() - started, 1),
-                                   "commit": git("rev-parse", "HEAD"), "answers": answers}))
+                                   "commit": git("rev-parse", "HEAD"), "made_by": by, "answers": answers}))
         print(out, flush=True)
 
 
@@ -302,13 +330,14 @@ def contrast(a, b):
             "ratio": a.sum() / max(b.sum(), 1e-9), "ratio_95": np.percentile(ratio, [2.5, 97.5]).tolist()}
 
 
-def scored(at, o, again=False):
+def scored(at, o, again=False, only=None):
     """The hits under every answer file, by system and setting, a mean over
-    the seeds, and each seed's."""
+    the seeds, and each seed's; with only, of those systems and settings
+    alone. A run of Gorse leaves answers of settings that were not chosen."""
     by = defaultdict(dict)
     for path in sorted((at / "answers").glob("*.json")):
         a = json.loads(path.read_text())
-        if a["again"] == again:
+        if a["again"] == again and (only is None or (a["system"], a["setting"]) in only):
             by[a["system"], a["setting"]][a["seed"]] = hits(o, a["answers"], again)
     return {key: (np.mean(list(seeds.values()), axis=0), seeds) for key, seeds in sorted(by.items())}
 
@@ -320,14 +349,20 @@ def interval(values):
     return "{:.4f} to {:.4f}".format(*values)
 
 
-def table(at, again=False):
+def registered(chosen):
+    """The rows of the test period: the chosen settings, and README.md's of
+    recserve."""
+    return {*chosen.items(), ("recserve", 1)}
+
+
+def table(at, again=False, only=None):
     """The Markdown table of a period: right items of the ten, a mean over
     the customers of each group, with its 95% interval."""
     o = outcome(at)
     count = {g: int((o.group == g).sum()) for g in GROUPS}
     out = ["| system | setting | seeds | " + " | ".join(f"{name}, {count[g]} customers" for g, name in GROUPS.items()) + " |",
            "|---|---:|---:|" + "---:|" * len(GROUPS)]
-    for (system, setting), (mean, seeds) in scored(at, o, again).items():
+    for (system, setting), (mean, seeds) in scored(at, o, again, only).items():
         cells = []
         for g in GROUPS:
             x = mean[o.group == g]
@@ -357,7 +392,7 @@ def contrasts(at, chosen):
     setting, against every other row, and the registered contrasts by
     group."""
     o = outcome(at)
-    rows = scored(at, o)
+    rows = scored(at, o, only=registered(chosen))
     model, default = ("sequence", chosen["sequence"]), ("recserve", chosen["recserve"])
     out = ["| | over | customers with | difference | 95% | ratio | 95% |", "|---|---|---|---:|---|---:|---|"]
     primary = {}
@@ -389,6 +424,23 @@ def best_setting(rows, group):
     return {system: setting for system, (setting, _) in out.items()}
 
 
+def choose(work, but=()):
+    """The chosen settings by shop, of every system but those named. A
+    setting without answers ends the run."""
+    from shops_systems import SETTINGS
+
+    chosen = {}
+    for name in SHOPS:
+        at = work / name / "valid-1"
+        o = outcome(at)
+        rows = {key: row for key, row in scored(at, o).items() if key[0] not in but}
+        if missing := [f"{system} {n}" for system, count in SETTINGS.items() if system not in but
+                       for n in range(1, count + 1) if 1 not in rows.get((system, n), (0, {}))[1]]:
+            sys.exit(f"{name}: no answers with seed 1 of {', '.join(missing)}")
+        chosen[name] = best_setting(rows, o.group == 2)
+    return chosen
+
+
 def git(*args):
     return subprocess.run(["git", "-C", ROOT, *args], check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
@@ -408,6 +460,11 @@ def gate(commit):
         sys.exit(f"the test period stays closed: {commit} has not been pushed")
     if LOG.exists() and "scored" in LOG.read_text():
         sys.exit(f"the test period has been read: {LOG}")
+    git("fetch", "-q", "origin")  # another copy may have read it
+    for branch in git("for-each-ref", "--format=%(refname)", "refs/remotes/origin").split():
+        there = subprocess.run(["git", "-C", ROOT, "show", f"{branch}:{READS}"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        if not there.returncode and "scored" in there.stdout:
+            sys.exit(f"the test period has been read: {READS} on {branch}")
     return commit
 
 
@@ -417,35 +474,63 @@ def log(what, commit):
         f.write(f"{datetime.datetime.now(datetime.UTC):%Y-%m-%dT%H:%M:%SZ} {commit} {what}\n")
 
 
+def publish():
+    """Commits the log alone and pushes it, so that no other copy of the
+    repository can take the test period for unread."""
+    git("add", "--", LOG)
+    if git("status", "--porcelain", "--", LOG):
+        git("commit", "-q", "-m", "Record a read of the shops' test period", "--", LOG)
+    git("push", "-q", "origin", "HEAD")
+
+
 def test(work, out, commit, slots):
-    """The one read of the test period."""
-    commit, chosen = gate(commit), json.loads(CHOSEN.read_text())
+    """The one read of the test period. The log says scored, on origin too,
+    before a figure is shown, and only once every figure is there."""
+    import shops_bundle
+    from shops_systems import SETTINGS
+
     if out.exists():
         sys.exit(f"{out} exists")
-    subprocess.run(["go", "build", "-o", "bin/", "./cmd/gateway"], cwd=ROOT, check=True)
-    places = {}
-    for name in SHOPS:
-        places[name] = at = prepare(work, name, "test")
-        if not (at / "asked.txt").exists():
-            log(f"opened {name}", commit)
-        reveal(work, at)
-    for name, at in places.items():
-        for system, setting in chosen[name].items():
-            for again in (False, True):
-                for seed in SEEDS if system in ("als", "recserve", "sequence") else (1,):
-                    run(at, system, setting, seed, slots / name / "test", again)
-        for seed in SEEDS:  # README.md's commands as they are
-            run(at, "recserve", 1, seed)
-    log("scored", commit)
+    ready = out.with_suffix(".unread")  # all figures, before the log on origin says so
+    if not (ready.exists() and LOG.exists() and "scored" in LOG.read_text()):
+        commit, chosen = gate(commit), json.loads(CHOSEN.read_text())
+        places = {}
+        for name in SHOPS:
+            if missing := set(SETTINGS) - set(chosen[name]):
+                sys.exit(f"the test period stays closed: {CHOSEN} has no setting of {', '.join(sorted(missing))} for {name}")
+            places[name] = at = prepare(work, name, "test")
+            for seed in SEEDS:
+                shops_bundle.suits(slots / name / "test" / f"{chosen[name]['sequence']}.{seed}", split_files(at))
+        subprocess.run(["go", "build", "-o", "bin/", "./cmd/gateway"], cwd=ROOT, check=True)
+        for name, at in places.items():
+            if not (at / "asked.txt").exists():
+                log(f"opened {name}", commit)
+                publish()
+            reveal(work, at)
+        for name, at in places.items():
+            for system, setting in chosen[name].items():
+                for again in (False, True):
+                    for seed in SEEDS if system in ("als", "recserve", "sequence") else (1,):
+                        run(at, system, setting, seed, slots / name / "test", again)
+            for seed in SEEDS:  # README.md's commands as they are
+                run(at, "recserve", 1, seed)
+        ready.write_text(report(places, chosen, commit))
+        log("scored", commit)
+    publish()
+    ready.rename(out)
+    print(out.read_text(), end="")
+
+
+def report(places, chosen, commit):
     parts, primary = ["# recserve beside Gorse, implicit and the best sellers",
                       f"The test period of docs/registration/shop-comparison.md, at {commit}."], {}
     for name, at in places.items():
         text, primary[name] = contrasts(at, chosen[name])
-        parts += [f"## {name}", "Right items among the ten, those the customer had not bought before:", table(at), text,
-                  "The same with bought items allowed and counted:", table(at, again=True)]
+        parts += [f"## {name}", "Right items among the ten, those the customer had not bought before:",
+                  table(at, only=registered(chosen[name])), text,
+                  "The same with bought items allowed and counted:", table(at, again=True, only=registered(chosen[name]))]
     parts.append(f"The registered rule says: {verdict(primary)}.")
-    out.write_text("\n\n".join(parts) + "\n")
-    print(out.read_text(), end="")
+    return "\n\n".join(parts) + "\n"
 
 
 def main():
@@ -465,7 +550,9 @@ def main():
             c.add_argument("--again", action="store_true", help="let the answer hold items the customer bought before")
         if command == "table":
             c.add_argument("out", type=pathlib.Path)
-    sub.add_parser("choose").add_argument("work", type=pathlib.Path)
+    c = sub.add_parser("choose")
+    c.add_argument("work", type=pathlib.Path)
+    c.add_argument("--but", action="append", default=[], metavar="SYSTEM", help="leave the system out; the command test wants them all")
     c = sub.add_parser("test")
     c.add_argument("work", type=pathlib.Path)
     c.add_argument("out", type=pathlib.Path)
@@ -476,13 +563,8 @@ def main():
     if a.command == "test":
         return test(work, a.out, a.protocol, a.slots.resolve())
     if a.command == "choose":
-        chosen = {}
-        for name in SHOPS:
-            at = work / name / "valid-1"
-            o = outcome(at)
-            chosen[name] = best_setting(scored(at, o), o.group == 2)
         CHOSEN.parent.mkdir(parents=True, exist_ok=True)
-        CHOSEN.write_text(json.dumps(chosen, indent=1) + "\n")
+        CHOSEN.write_text(json.dumps(choose(work, a.but), indent=1) + "\n")
         return print(CHOSEN.read_text(), end="")
     at = work / a.shop / f"{a.period}-{a.order}"
     if a.command == "prepare":
