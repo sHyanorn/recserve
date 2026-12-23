@@ -43,14 +43,14 @@ def bundle(tmp_path_factory):
     return make(tmp_path_factory.mktemp("shop"))
 
 
-def contract(d):
+def contract(d, splits=SPLITS):
     """What docs/EXPORT.md of seqrec-lab asks of a server in its points 1 to 5, from the export and the shop's files alone:
     by customer, the raw items of the history, the list with its scores, None without a user vector, and that vector, which the
     bundle gives the length 1 (D140)."""
     place = {item: n for n, item in enumerate(KNOWN, 1)}
     vectors, encoder = np.load(EXPORT / "items.npy").astype(np.float64), build.ort.InferenceSession(EXPORT / "user_encoder.onnx")
     events = defaultdict(set)
-    for split in SPLITS:
+    for split in splits:
         with gzip.open(d / f"Shop.{split}.csv.gz", "rt", newline="") as f:
             for r in csv.DictReader(f):
                 parts = [x.encode() for x in (r["user_id"], r["parent_asin"], r["timestamp"], "rating")]
