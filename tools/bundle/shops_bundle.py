@@ -125,10 +125,8 @@ def fill(slot, data):
     build.fold_in_matrix = lambda vecs, reg: None
     build.fold_in_encoder = lambda vecs, m: made["graph"]
     build.fold_in = lambda m, vecs, history: build.encode(made["session"], history, build.MAX_SEQ_LEN)
-    encode, top_k = build.encode, build.top_k
+    encode = build.encode
     build.encode = lambda sess, history, max_len=None: encode(sess, history, build.MAX_SEQ_LEN)
-    # The replicas hold no zero vector, so a golden top 10 must not name one, though its score, 0, is above a negative one.
-    build.top_k = lambda vecs, uv, exclude, k: top_k(vecs, uv, set(exclude) | set(np.flatnonzero(~vecs.any(axis=1)).tolist()), k)
     build.retained = retained
 
 
