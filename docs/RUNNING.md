@@ -64,8 +64,10 @@ The new bundle may hold other items: histories keep raw item IDs, so a request l
 The answer to a swap gives the items of the new bundle, those of the previous one, and how many of the previous one's the new bundle does not hold:
 
 ```json
-{"model_version":"ae595ab7a10a","previous":"c987896e1d74","items":3790,"previous_items":3760,"missing_items":12,"prepare_ms":412.7,"drain_ms":3.1}
+{"model_version":"ae595ab7a10a","previous":"c987896e1d74","items":3790,"previous_items":3760,"missing_items":12,"newest_event":"2026-12-20T17:41:09Z","prepare_ms":412.7,"drain_ms":3.1}
 ```
+
+`newest_event` is where the new bundle's data ends. If that is before the end of the previous bundle's data, as with an old export or one that was cut short, the answer has a `warning` with both dates, which the log repeats. The swap is made all the same, since the way back looks the same (D104). `recserve_bundle_newest_event_timestamp_seconds` gives the time while the bundle is served, and the alert `BundleDataOld` its age. A bundle built before 0.2.0 does not say where its data ends.
 
 Missing items are no longer recommended and no longer count in the histories. A few are the items you stopped selling. Nearly all of them mean a bundle of other data, or item IDs written another way, which the gateway serves as well: swap back. `recserve_history_items_total`, by `result`, then counts the history items of each request that the bundle knows and does not know, and `recserve_bundle_info` names the version served in its label `model_version` (D090). The share of unknown items is
 
@@ -77,7 +79,7 @@ Compare it with the share before the swap. No alert watches it, since a healthy 
 
 A swap ends with the process: a gateway started again, by hand, by a supervisor or after a crash, serves the bundle its start command names.
 
-- After a swap you keep, write the new directory into `-bundle` of every gateway's start command, as `VERSION` for `make up`, and the new files into `-preload`. Until then a restart goes back to the old bundle, and only the version shows it, in `model_version`, in `recserve_bundle_info` and in the gateway's log at start.
+- After a swap you keep, write the new directory into `-bundle` of every gateway's start command, as `VERSION` for `make up`, and the new files into `-preload`. Until then a restart goes back to the old bundle. The line `serving` of the gateway's log then shows its `model_version` and the date of its `newest_event`, `recserve_bundle_info` the version, and `BundleDataOld` fires once its data is old enough.
 - To roll back, swap to the previous directory, so keep it until you are sure of the new one. If the start command already names the new bundle, write the previous one back, or the next restart serves the bundle you rolled back from.
 
 In kind `make kind-swap` changes the Deployment itself, so a restarted pod serves the version swapped to.
@@ -228,12 +230,13 @@ make kind-down
 
 ## Alerts
 
-`deploy/prometheus/alerts.yml` holds four rules. Compose's Prometheus evaluates them and lists them at localhost:9090/alerts; compose runs no Alertmanager, so nothing is sent. `make test-alerts` runs their unit tests.
+`deploy/prometheus/alerts.yml` holds five rules. Compose's Prometheus evaluates them and lists them at localhost:9090/alerts; compose runs no Alertmanager, so nothing is sent. `make test-alerts` runs their unit tests.
 
 | Alert | Fires when | Look at |
 |---|---|---|
 | `AnswersDegraded` | for 10 minutes, more than 1% of the answers of `/v1/recommend` or of `/v1/similar` in the last 5 minutes report the reason it names; its label `route` says which | the reason: `history_unavailable` is Valkey, `shards_partial` and `vector_*` the replicas, another `*_timeout` a stage over its budget, `stream_window_empty` a stream window that holds no event, `stream_incomplete` a gateway [started without Kafka](#a-start-without-kafka) ([SPEC §5](SPEC.md#5-request-path-and-latency-budget)) |
 | `IngestNotApplying` | for 5 minutes, the gateways have accepted events in the last 10 minutes and ingest has applied none in them; in a busy shop, 15 minutes after the last event applied | whether ingest runs, its log, and whether Valkey has room |
+| `BundleDataOld` | a gateway serves a bundle whose newest event is more than 14 days old; write your own number of days into the rule, about twice the time between your exports | whether the last build and swap were made, on every gateway, and whether the start command names that bundle |
 | `ShardReplicaFailing` | for 10 minutes, a replica fails searches that another one answers | that replica's log |
 | `ValkeyEvictingKeys` | Valkey evicts a key | Valkey's `maxmemory` ([Kafka and Valkey](#kafka-and-valkey)) |
 

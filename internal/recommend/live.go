@@ -125,6 +125,8 @@ type SwapResult struct {
 	Items    int           // the new bundle's items
 	OldItems int           // the previous bundle's items
 	Missing  int           // items of the previous bundle that the new one does not hold
+	Newest   string        // the date of the newest event the new bundle was built from, "" if it does not say
+	Warning  string        // that the new bundle's data ends before the previous one's, or ""
 	Prepare  time.Duration // loading, verifying and indexing the new bundle
 	Drain    time.Duration // from activation until the previous bundle was closed
 }
@@ -156,7 +158,11 @@ func (l *Live) Swap(prepare func() (*Pipeline, error)) (SwapResult, error) {
 	if nb.ModelVersion == ob.ModelVersion {
 		return SwapResult{}, errors.Join(fmt.Errorf("%w: %s", ErrActive, nb.ModelVersion), p.Close())
 	}
-	res := SwapResult{Version: nb.ModelVersion, Previous: ob.ModelVersion, Items: nb.ItemCount, OldItems: ob.ItemCount, Prepare: time.Since(start)}
+	res := SwapResult{Version: nb.ModelVersion, Previous: ob.ModelVersion, Items: nb.ItemCount, OldItems: ob.ItemCount, Newest: nb.NewestEvent(), Prepare: time.Since(start)}
+	if nb.NewestEventTS > 0 && nb.NewestEventTS < ob.NewestEventTS {
+		res.Warning = fmt.Sprintf("the bundle's data ends at %s, before that of the bundle it replaces, which ends at %s: unless you are going back on purpose, its export is an old one or was cut short, so swap back to version %s",
+			nb.NewestEvent(), ob.NewestEvent(), ob.ModelVersion)
+	}
 	for _, raw := range ob.IDs[1:] { // 0 is padding
 		if _, ok := nb.Lookup(raw); !ok {
 			res.Missing++

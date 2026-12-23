@@ -583,15 +583,23 @@ components:
             How many items of the previous bundle the new one does not hold.
             They are no longer recommended, and left out of the histories.
             The swap is made whatever the number (D090).
+        newest_event:
+          type: string
+          format: date-time
+          description: |
+            When the newest event happened that the new bundle was built from.
+            Absent for a bundle built before 0.2.0, which does not say (D104).
         prepare_ms: {type: number, minimum: 0, description: "Loading, verifying and indexing the bundle."}
         drain_ms: {type: number, minimum: 0, description: From activation until the previous bundle was closed.}
         warning:
           type: string
           description: |
-            Present if this gateway holds fewer events of the last 7 days
-            of the bundle's export than the bundle was built from, with both
-            numbers: load the files it was built from with
-            `/v1/admin/preload` (D095).
+            Present if the new bundle's data ends before that of the bundle it
+            replaces, with both dates, as after an export that was cut short
+            and on the way back (D104), and if this gateway holds fewer events
+            of the last 7 days of the bundle's export than the bundle was
+            built from, with both numbers: load the files it was built from
+            with `/v1/admin/preload` (D095).
     PreloadRequest:
       type: object
       additionalProperties: false

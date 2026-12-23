@@ -282,3 +282,49 @@ tests:
       - eval_time: 37m
         alertname: IngestNotApplying
         exp_alerts: *not_applying
+
+  # Two gateways of 100 answers a minute each, one of them started at minute 5
+  # while no Kafka broker answers: half of the answers report it, and there is
+  # an alert once that has lasted 10 minutes.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway-a:8080",route="recommend",code="200"}
+        values: 0+100x40
+      - series: recserve_http_requests_total{job="gateway",instance="gateway-b:8080",route="recommend",code="200"}
+        values: 0+100x40
+      - series: recserve_degraded_total{job="gateway",instance="gateway-b:8080",route="recommend",reason="stream_incomplete"}
+        values: 0x5 100+100x35
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: AnswersDegraded
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AnswersDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              route: recommend
+              reason: stream_incomplete
+            exp_annotations:
+              summary: 50% of the answers of /v1/recommend are degraded by stream_incomplete
+
+  # A bundle whose data ended 13 days before the start of the series: an alert
+  # once it is older than 14 days. The test's clock starts at 0.
+  - interval: 1h
+    input_series:
+      - series: recserve_bundle_newest_event_timestamp_seconds{job="gateway",instance="gateway:8080",model_version="ae595ab7a10a"}
+        values: -1123200x30
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: BundleDataOld
+        exp_alerts: []
+      - eval_time: 25h
+        alertname: BundleDataOld
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: gateway
+              instance: gateway:8080
+              model_version: ae595ab7a10a
+            exp_annotations:
+              summary: Gateway gateway:8080 serves bundle ae595ab7a10a, whose data ended 14d 1h 0m 0s ago

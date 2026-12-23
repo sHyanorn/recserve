@@ -63,6 +63,15 @@ type Manifest struct {
 	SHA256         map[string]string `json:"sha256"`
 }
 
+// NewestEvent returns the date of the newest event the bundle was built from,
+// as logs and answers give it, or "" for a bundle that does not say.
+func (m Manifest) NewestEvent() string {
+	if m.NewestEventTS == 0 {
+		return ""
+	}
+	return time.UnixMilli(m.NewestEventTS).UTC().Format(time.RFC3339)
+}
+
 // LastWeek is the span before NewestEventTS that LastWeekEvents counts.
 const LastWeek = 7 * 24 * time.Hour
 

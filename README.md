@@ -83,7 +83,7 @@ curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
 ```
 
-**The swap leaves the histories as they are,** so the first `curl` loads the new files into them. Without it customers are offered what they have just bought, and the swap's answer has a `warning`. To go back, swap to `day1/bundle/<version>`. A restarted container serves what its command names: keep a new bundle by `docker rm -f recserve` and the `docker run` above with `day2` for `day1`.
+**The swap leaves the histories as they are,** so the first `curl` loads the new files into them. Without it customers are offered what they have just bought, and the swap's answer has a `warning`, as for a bundle of older data. To go back, swap to `day1/bundle/<version>`. A restarted container serves what its command names: keep a new bundle by `docker rm -f recserve` and the `docker run` above with `day2` for `day1`.
 
 ## An item page
 
@@ -103,7 +103,7 @@ First come the items your customers had close to it, then the nearest by the bun
 - **Kafka:** the events topic's `retention.ms` at two spans or more.
 - **Access:** the commands above open both ports to this host only. Leave 8081, the admin port, so; `-api-token-file` if clients outside your network reach 8080.
 - **A large catalog:** `-shard-mode hnsw` ([large catalogs](docs/RUNNING.md#large-catalogs)).
-- **Alerts:** the rules of [deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml), without `IngestNotApplying` if you run no Kafka.
+- **Alerts:** the rules of [deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml), with your own days in `BundleDataOld`, without `IngestNotApplying` if you run no Kafka.
 
 ## Results
 

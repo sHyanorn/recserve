@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -185,23 +186,35 @@ const (
 	ownUnfilled = "unfilled"
 )
 
-var bundleInfoDesc = prometheus.NewDesc("recserve_bundle_info",
-	"1, with the version of the bundle being served as its label (D090).", []string{"model_version"}, nil)
+var (
+	bundleInfoDesc = prometheus.NewDesc("recserve_bundle_info",
+		"1, with the version of the bundle being served as its label (D090).", []string{"model_version"}, nil)
+	newestEventDesc = prometheus.NewDesc("recserve_bundle_newest_event_timestamp_seconds",
+		"Unix time of the newest event the bundle being served was built from, with its version as the label; absent for a bundle built before 0.2.0, which does not say (D104).", []string{"model_version"}, nil)
+)
 
-// bundleInfo is the metric that names the bundle s serves. It asks at each
-// scrape, so that a version swapped out leaves no series.
+// bundleInfo is the metrics that name the bundle s serves and the end of its
+// data. It asks at each scrape, so that a version swapped out leaves no
+// series.
 type bundleInfo struct{ s *Server }
 
 // Describe implements prometheus.Collector.
-func (bundleInfo) Describe(ch chan<- *prometheus.Desc) { ch <- bundleInfoDesc }
+func (bundleInfo) Describe(ch chan<- *prometheus.Desc) { ch <- bundleInfoDesc; ch <- newestEventDesc }
 
 // Collect implements prometheus.Collector.
 func (b bundleInfo) Collect(ch chan<- prometheus.Metric) {
 	if b.s.Live == nil {
 		return
 	}
-	if v := b.s.Live.Version(); v != "" { // none once closed
-		ch <- prometheus.MustNewConstMetric(bundleInfoDesc, prometheus.GaugeValue, 1, v)
+	p, release, err := b.s.Live.Acquire()
+	if err != nil { // closed
+		return
+	}
+	defer release()
+	m := p.Bundle.Manifest
+	ch <- prometheus.MustNewConstMetric(bundleInfoDesc, prometheus.GaugeValue, 1, m.ModelVersion)
+	if m.NewestEventTS > 0 {
+		ch <- prometheus.MustNewConstMetric(newestEventDesc, prometheus.GaugeValue, float64(m.NewestEventTS)/1000, m.ModelVersion)
 	}
 }
 
@@ -596,12 +609,15 @@ type SwapRequest struct {
 type SwapResponse struct {
 	ModelVersion string  `json:"model_version"`
 	Previous     string  `json:"previous"`
-	Items        int     `json:"items"`             // of the bundle now active
-	OldItems     int     `json:"previous_items"`    // of the bundle it replaced
-	Missing      int     `json:"missing_items"`     // items of the previous bundle that the new one does not hold
-	PrepareMS    float64 `json:"prepare_ms"`        // loading, verifying and indexing the bundle
-	DrainMS      float64 `json:"drain_ms"`          // from activation until the previous bundle was closed
-	Warning      string  `json:"warning,omitempty"` // the histories lack events the new bundle was built from
+	Items        int     `json:"items"`                  // of the bundle now active
+	OldItems     int     `json:"previous_items"`         // of the bundle it replaced
+	Missing      int     `json:"missing_items"`          // items of the previous bundle that the new one does not hold
+	NewestEvent  string  `json:"newest_event,omitempty"` // the date at which the new bundle's data ends, if it says (D104)
+	PrepareMS    float64 `json:"prepare_ms"`             // loading, verifying and indexing the bundle
+	DrainMS      float64 `json:"drain_ms"`               // from activation until the previous bundle was closed
+	// Warning says that the new bundle's data ends before the previous
+	// one's, or that the histories lack events it was built from.
+	Warning string `json:"warning,omitempty"`
 }
 
 // swap prepares the bundle in the requested directory and activates it:
@@ -618,11 +634,11 @@ func (s *Server) swap(w http.ResponseWriter, r *http.Request) error {
 	if s.Prepare == nil {
 		return httpError{http.StatusNotImplemented, errors.New("swaps are not configured")}
 	}
-	var warning string
+	var behind string
 	res, err := s.Live.Swap(func() (*recommend.Pipeline, error) {
 		p, err := s.Prepare(in.Bundle)
 		if err == nil && s.Behind != nil {
-			warning = s.Behind(p.Bundle)
+			behind = s.Behind(p.Bundle)
 		}
 		return p, err
 	})
@@ -643,14 +659,18 @@ func (s *Server) swap(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.swaps.WithLabelValues(swapOK).Inc()
 	s.Log.Info("bundle swapped", "bundle", in.Bundle, "model_version", res.Version, "previous", res.Previous,
-		"items", res.Items, "previous_items", res.OldItems, "missing_items", res.Missing, "prepare", res.Prepare, "drain", res.Drain)
-	if warning != "" {
-		s.Log.Warn(warning, "model_version", res.Version)
+		"newest_event", res.Newest, "items", res.Items, "previous_items", res.OldItems, "missing_items", res.Missing, "prepare", res.Prepare, "drain", res.Drain)
+	var warnings []string
+	for _, w := range []string{res.Warning, behind} {
+		if w != "" {
+			s.Log.Warn(w, "model_version", res.Version)
+			warnings = append(warnings, w)
+		}
 	}
 	return writeJSON(w, http.StatusOK, SwapResponse{
 		ModelVersion: res.Version, Previous: res.Previous,
-		Items: res.Items, OldItems: res.OldItems, Missing: res.Missing,
-		PrepareMS: ms(res.Prepare), DrainMS: ms(res.Drain), Warning: warning,
+		Items: res.Items, OldItems: res.OldItems, Missing: res.Missing, NewestEvent: res.Newest,
+		PrepareMS: ms(res.Prepare), DrainMS: ms(res.Drain), Warning: strings.Join(warnings, "; "),
 	})
 }
 
