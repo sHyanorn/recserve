@@ -585,7 +585,7 @@ func TestFollowTakesAnEventOnceWhateverItsKind(t *testing.T) {
 func preloadFeed(t *testing.T, path string) *fresh.Feed {
 	t.Helper()
 	feed := fresh.NewFeed(0)
-	if _, _, err := preloadHistory(history.NewMemory(0), feed, path, 100_000); err != nil {
+	if _, _, err := preloadHistory(context.Background(), history.NewMemory(0), feed, path, 100_000); err != nil {
 		t.Fatal(err)
 	}
 	return feed

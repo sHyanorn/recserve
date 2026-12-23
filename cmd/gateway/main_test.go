@@ -36,6 +36,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/onnx/onnxtest"
 	"github.com/sHyanorn/recserve/internal/recommend"
 	"github.com/sHyanorn/recserve/internal/shard"
+	"github.com/sHyanorn/recserve/internal/valkeyclient"
 )
 
 func post(t *testing.T, url, body string) (int, map[string]any) {
@@ -524,16 +525,22 @@ func TestRunWithAToken(t *testing.T) {
 }
 
 // Without an address the histories stay in the process; with one they are
-// in Valkey, and a server that does not answer fails the start.
+// in Valkey, and a server that cannot be reached fails their reads and not
+// the start.
 func TestOpenStore(t *testing.T) {
 	s, closeStore, err := openStore("", 0)
 	if _, ok := s.(*history.Memory); !ok || err != nil {
 		t.Fatalf("no address: %T, %v", s, err)
 	}
 	closeStore()
-	if _, _, err := openStore("127.0.0.1:1", 0); err == nil {
-		t.Fatal("a closed port opened a store")
+	s, closeStore, err = openStore("127.0.0.1:1", 0)
+	if err != nil {
+		t.Fatalf("a closed port: %v", err)
 	}
+	if _, err := s.Before(context.Background(), "nobody", 1, 0); !errors.Is(err, valkeyclient.ErrNoConnection) {
+		t.Fatalf("a read with a closed port: %v", err)
+	}
+	closeStore()
 	s, closeStore, err = openStore(infratest.ValkeyAddr(t), 0)
 	if _, ok := s.(*history.Valkey); !ok || err != nil {
 		t.Fatalf("valkey: %T, %v", s, err)
@@ -560,9 +567,14 @@ func TestOpenCache(t *testing.T) {
 		}
 		closeCache()
 	}
-	if _, _, err := openCache("127.0.0.1:1", 10, time.Minute); err == nil {
-		t.Fatal("a closed port opened a cache")
+	c, closeCache, err = openCache("127.0.0.1:1", 10, time.Minute)
+	if err != nil {
+		t.Fatalf("a closed port: %v", err)
 	}
+	if _, _, err := c.Get(context.Background(), cache.Key{}); !errors.Is(err, valkeyclient.ErrNoConnection) {
+		t.Fatalf("a read with a closed port: %v", err)
+	}
+	closeCache()
 	c, closeCache, err = openCache(infratest.ValkeyAddr(t), 10, time.Minute)
 	if _, ok := c.(*cache.Valkey[recommend.Response]); !ok || err != nil {
 		t.Fatalf("valkey: %T, %v", c, err)

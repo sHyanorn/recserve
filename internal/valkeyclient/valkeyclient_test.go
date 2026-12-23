@@ -1,10 +1,13 @@
 package valkeyclient_test
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
+	"net"
 	"testing"
 	"time"
 
@@ -152,6 +155,65 @@ func TestServerGoneAndBack(t *testing.T) {
 	c.Close()
 	if _, err := ping(); !errors.Is(err, valkeyclient.ErrClosed) {
 		t.Fatalf("after Close: %v", err)
+	}
+}
+
+// Open goes on without a server that cannot be reached: calls fail at once
+// until it can and succeed from then on.
+func TestOpenBeforeTheServer(t *testing.T) {
+	proxy := infratest.NewProxy(t, infratest.ValkeyAddr(t))
+	proxy.Refuse()
+	c, err := valkeyclient.Open(proxy.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx := context.Background()
+	ping := func() error {
+		return c.Do(ctx, func(v valkey.Client) error { return v.Do(ctx, v.B().Ping().Build()).Error() })
+	}
+	if err := ping(); !errors.Is(err, valkeyclient.ErrNoConnection) {
+		t.Fatalf("without the server: %v", err)
+	}
+	proxy.Pass()
+	for deadline := time.Now().Add(10 * time.Second); ping() != nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("with the server: still %v", ping())
+		}
+	}
+}
+
+// A server that asks for a password fails New and Open, since the client has
+// none.
+func TestServerWithAPassword(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close() //nolint:errcheck // the test is over
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				for r := bufio.NewReader(c); ; {
+					line, err := r.ReadString('\n')
+					if err != nil {
+						return
+					}
+					if line[0] == '*' { // a command begins
+						io.WriteString(c, "-NOAUTH HELLO must be called with the client already authenticated\r\n") //nolint:errcheck // the client is gone
+					}
+				}
+			}()
+		}
+	}()
+	for name, open := range map[string]func(string) (*valkeyclient.Client, error){"New": valkeyclient.New, "Open": valkeyclient.Open} {
+		if c, err := open(ln.Addr().String()); !errors.Is(err, valkeyclient.ErrRefused) {
+			t.Errorf("%s: %v, %v", name, c, err)
+		}
 	}
 }
 

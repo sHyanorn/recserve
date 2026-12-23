@@ -89,6 +89,11 @@ func (v *Valkey) CheckRetention(ctx context.Context) error {
 	return nil
 }
 
+// Ping returns an error if the server does not answer.
+func (v *Valkey) Ping(ctx context.Context) error {
+	return v.c.Do(ctx, func(c valkey.Client) error { return c.Do(ctx, c.B().Ping().Build()).Error() })
+}
+
 func member(e Event) string {
 	var id [8]byte
 	binary.BigEndian.PutUint64(id[:], e.ID)
