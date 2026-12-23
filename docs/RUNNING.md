@@ -159,6 +159,10 @@ curl -s localhost:8081/v1/admin/out-of-stock -d '{"add":["sku-07"],"remove":["sk
 
 The next best items take the places. Where a customer's own candidates run out, and for a customer without a history, those are the best sellers that follow: every item with an event in the stream window, then the bundle's list, which ends at 500 items (D105). Once both are used up, the answer is shorter than `k`, with nothing in `degraded`: from a bundle without a stream window a customer without a history gets 5 items of 10 with 495 of its list of 500 out, and none with all of them. If hundreds of your best sellers can be out at once, build with a stream window (`--stream 14`), build again without the items that stay out, so that the list holds 500 others, or fill the places left on the page yourself.
 
+## New items
+
+An item that nobody has bought yet is in no answer, so show your new arrivals on the page in a shelf of their own; `split` counts how many of the items in `--for-sale` have no purchase (D114).
+
 ## A token on the API
 
 By default anyone who reaches the gateway's port can ask for recommendations and write events. With `-api-token-file`, `POST /v1/recommend`, `POST /v1/similar` and `POST /v1/events` need the header `Authorization: Bearer <token>`, and answer 401 without it before `-max-rate` and `-max-inflight` count the request; `/livez`, `/readyz` and `/metrics` stay open for probes and scrapes, and the admin API still has no authentication (D086). The file holds the token alone. The gateway reads it once at start, drops one trailing newline, and does not start if the token is then empty or holds whitespace or a control character. To make a token, start the gateway with it and send it, here with curl reading the header from a file so that the token stays out of its command line:
