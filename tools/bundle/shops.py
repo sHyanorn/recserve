@@ -172,6 +172,13 @@ def write(path, rows):
         w.writerows(rows)
 
 
+def put(path, text):
+    """Writes a file whole or not at all, whenever the run is stopped."""
+    new = path.with_name(path.name + ".new")
+    new.write_text(text)
+    new.rename(path)
+
+
 def read(path):
     with open(path, newline="") as f:
         return [(r["customer_id"], r["item_id"], int(r["timestamp"])) for r in csv.DictReader(f)]
@@ -187,8 +194,8 @@ def prepare(work, name, period, order=1):
         check(orders, [], cut, end)
         (at / "answers").mkdir(parents=True, exist_ok=True)
         write(at / "orders.csv", orders)
-        (at / "period.json").write_text(json.dumps({"shop": name, "period": period, "order": order, "cut": cut, "end": end,
-                                                    "orders": sha256(at / "orders.csv")}))
+        put(at / "period.json", json.dumps({"shop": name, "period": period, "order": order, "cut": cut, "end": end,
+                                            "orders": sha256(at / "orders.csv")}))
     return at
 
 
@@ -201,7 +208,7 @@ def reveal(work, at):
         bought = outcomes(lines(work, period["shop"], period["end"]), period["cut"], period["end"], period["order"])
         check([], bought, period["cut"], period["end"])
         write(at / "bought.csv", bought)
-        (at / "asked.txt").write_text("".join(u + "\n" for u in sorted({u for u, _, _ in bought})))
+        put(at / "asked.txt", "".join(u + "\n" for u in sorted({u for u, _, _ in bought})))
 
 
 def split_files(at):
@@ -282,8 +289,8 @@ def run(at, system, setting=1, seed=1, slots=None, again=False):
     for n, answers in shops_systems.SYSTEMS[system](x, setting, seed, slots, again).items():
         valid_answers(x, answers)
         out = answer_file(at, system, n, seed, again)
-        out.write_text(json.dumps({"system": system, "setting": n, "seed": seed, "again": again, "seconds": round(time.time() - started, 1),
-                                   "commit": git("rev-parse", "HEAD"), "made_by": by, "answers": answers}))
+        put(out, json.dumps({"system": system, "setting": n, "seed": seed, "again": again, "seconds": round(time.time() - started, 1),
+                             "commit": git("rev-parse", "HEAD"), "made_by": by, "answers": answers}))
         print(out, flush=True)
 
 
@@ -530,7 +537,7 @@ def test(work, out, commit, slots):
             for seed in SEEDS:  # README.md's commands as they are
                 for version in ("recserve", *NEXT):
                     run(at, version, 1, seed)
-        ready.write_text(report(places, chosen, commit))
+        put(ready, report(places, chosen, commit))
         log("scored", commit)
     publish()
     ready.rename(out)

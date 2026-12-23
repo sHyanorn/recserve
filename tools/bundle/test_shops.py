@@ -314,6 +314,25 @@ def test_a_stop_before_the_tables_are_there_leaves_the_period_unread(work, one_r
     assert len(ran) == runs and (work / "out.md").exists() and pushed == [0, 1]
 
 
+def test_a_stop_while_a_file_is_written_leaves_none(work, one_read, monkeypatch):
+    """Half an answer or half the list of customers would be taken for a
+    whole one by the same command."""
+    read, ran, _ = one_read
+    write = pathlib.Path.write_text
+    for half in ("asked.txt", "gorse.2.2.json"):
+        def stopped(path, text):
+            write(path, text[: len(text) // 2] if half in path.name else text)
+            if half in path.name:
+                raise KeyboardInterrupt
+        monkeypatch.setattr(pathlib.Path, "write_text", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            read()
+        assert not list((work / "toy").rglob(half))
+    monkeypatch.setattr(pathlib.Path, "write_text", write)
+    read()
+    assert "The registered rule says" in (work / "out.md").read_text() and [r for r in ran if r[0] == "gorse"].count(("gorse", 2, 2, False)) == 2
+
+
 def test_no_figure_is_shown_before_the_log_is_on_origin(work, one_read, monkeypatch):
     """If the push fails there is no table; the same command pushes and
     shows it, and reads nothing again."""
