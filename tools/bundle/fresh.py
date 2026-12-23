@@ -83,10 +83,11 @@ class State:
         events.sort()
         self.ev_ts = np.array([e[0] for e in events], dtype=np.int64)
         self.ev_item = np.array([e[1] for e in events], dtype=np.int64)
-        self.pairs = {}
+        self.pairs = {}  # by item: the pairs' times, the distinct partners, and each pair's place among those
         for i, ps in pairs.items():
             ps.sort()
-            self.pairs[i] = (np.array([p[0] for p in ps], dtype=np.int64), np.array([p[1] for p in ps], dtype=np.int64))
+            self.pairs[i] = (np.array([p[0] for p in ps], dtype=np.int64),
+                             *np.unique(np.array([p[1] for p in ps], dtype=np.int64), return_inverse=True))
 
     def count(self, item, lo, hi):
         """item's events in [lo, hi)."""
@@ -117,9 +118,9 @@ class State:
         if p is None:
             return []
         lo = 0 if self.retention is None else np.searchsorted(p[0], ts - self.retention)
-        c = np.bincount(p[1][lo : np.searchsorted(p[0], ts)])
-        ids = np.flatnonzero(c)
-        return ids[np.lexsort((ids, -c[ids]))[:n]].tolist()
+        c = np.bincount(p[2][lo : np.searchsorted(p[0], ts)])
+        at = np.flatnonzero(c)  # in the order of the IDs, as the partners are
+        return p[1][at[np.lexsort((at, -c[at]))[:n]]].tolist()
 
 
 def popularity_rank(state, item, ts, w, history):
