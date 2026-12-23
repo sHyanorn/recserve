@@ -38,7 +38,6 @@ import (
 const (
 	MaxK          = 100
 	VectorTop     = 200 // candidates from vector retrieval
-	MMRLambda     = 0.7 // weight of relevance against diversity
 	MaxRecent     = 500 // items in a request's recent list, and the latest stored events a request reads
 	SourceVector  = "vector"
 	SourceCooc    = "cooc"
@@ -607,13 +606,8 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, out *
 			scored, resp.Dropped, resp.Ranking = ranked, dropped, RankedByRanker
 		}
 	}
-	var picked []vec.Hit
-	if stranger {
-		slices.SortFunc(scored, better)
-		picked = scored[:min(req.K, len(scored))]
-	} else {
-		picked = mmr(b.Vectors, b.InvNorms, scored, req.K-len(own), MMRLambda)
-	}
+	slices.SortFunc(scored, better)
+	picked := scored[:min(req.K-len(own), len(scored))]
 	if results[srcPopular] != nil { // nor would another read answer in time
 		picked = p.fillUp(picked, req.K-len(own), req.TS, seen)
 	}
@@ -1016,108 +1010,4 @@ func merge(results [][]vec.Hit) []candidate {
 	}
 	slices.SortFunc(out, func(a, b candidate) int { return cmp.Compare(a.id, b.id) })
 	return out
-}
-
-// cosine is the cosine similarity of rows a and b of m, given the inverse
-// row norms; 0 if either row is zero.
-func cosine(m vec.Matrix, inv []float32, a, b int32) float64 {
-	if inv[a] == 0 || inv[b] == 0 {
-		return 0
-	}
-	return float64(vec.Dot32(m.Row(a), m.Row(b)) * inv[a] * inv[b])
-}
-
-// mmr picks k hits by maximal marginal relevance: relevance is the score
-// scaled to [0, 1] over the candidates, redundancy the highest cosine
-// similarity to an already picked item (0 before any pick); inv holds the
-// inverse row norms of m. Ties go to the lower ID.
-//
-// Redundancy only grows as items are picked, so a value computed in an
-// earlier round bounds the current one from above. The candidates sit in a
-// heap ordered by that bound; the top is brought up to date against the
-// items picked since its last update, and is picked once it is up to date
-// and still on top. This picks what recomputing every value each round
-// would, with far fewer similarity computations.
-func mmr(m vec.Matrix, inv []float32, hits []vec.Hit, k int, lambda float64) []vec.Hit {
-	if len(hits) == 0 || k <= 0 {
-		return nil
-	}
-	lo, hi := math.Inf(1), math.Inf(-1)
-	for _, h := range hits {
-		lo, hi = min(lo, h.Score), max(hi, h.Score)
-	}
-	rel := func(s float64) float64 {
-		if hi == lo {
-			return 1
-		}
-		return (s - lo) / (hi - lo)
-	}
-	value := func(e *mmrEntry) float64 { return lambda*rel(e.hit.Score) - (1-lambda)*e.redundancy }
-	h := make(mmrHeap, len(hits))
-	for i, hit := range hits {
-		h[i] = mmrEntry{hit: hit}
-		h[i].value = value(&h[i])
-	}
-	h.init()
-	out := make([]vec.Hit, 0, min(k, len(hits)))
-	for len(out) < k && len(h) > 0 {
-		e := &h[0]
-		if e.upTo == len(out) {
-			out = append(out, e.hit)
-			h = h.popTop()
-			continue
-		}
-		for _, p := range out[e.upTo:] {
-			e.redundancy = max(e.redundancy, cosine(m, inv, e.hit.ID, p.ID))
-		}
-		e.upTo = len(out)
-		e.value = value(e)
-		h.down(0)
-	}
-	return out
-}
-
-type mmrEntry struct {
-	hit        vec.Hit
-	redundancy float64 // highest similarity to the first upTo picked items
-	upTo       int
-	value      float64 // MMR value as of upTo picks: an upper bound on the current one
-}
-
-// mmrHeap is a max-heap by value, then by lower ID.
-type mmrHeap []mmrEntry
-
-func (h mmrHeap) less(i, j int) bool {
-	return h[i].value > h[j].value || (h[i].value == h[j].value && h[i].hit.ID < h[j].hit.ID)
-}
-
-func (h mmrHeap) init() {
-	for i := len(h)/2 - 1; i >= 0; i-- {
-		h.down(i)
-	}
-}
-
-func (h mmrHeap) down(i int) {
-	for {
-		c := 2*i + 1
-		if c >= len(h) {
-			return
-		}
-		if r := c + 1; r < len(h) && h.less(r, c) {
-			c = r
-		}
-		if !h.less(c, i) {
-			return
-		}
-		h[i], h[c] = h[c], h[i]
-		i = c
-	}
-}
-
-func (h mmrHeap) popTop() mmrHeap {
-	n := len(h) - 1
-	h[0] = h[n]
-	h = h[:n]
-	h.down(0)
-	return h
 }
