@@ -31,7 +31,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 ### Best sellers by events and by customers (2026-12-23)
 
-By D107, registered at 2da5a53 before its one run, `make bench-sellers` at fee05a9 (`bench-results/sellers/result.md`; a first run had stopped on a fault of the script before any figure). Each customer whose first event of all lies in a week is asked for at that event's time, and what they have events on in the seven days from it on is right. One list holds the ten items with the most events of the 14 days before, the other the ten that the most customers have events on.
+By D107, registered at 91043ea before its one run, `make bench-sellers` at cdd9266 (`bench-results/sellers/result.md`; a first run had stopped on a fault of the script before any figure). Each customer whose first event of all lies in a week is asked for at that event's time, and what they have events on in the seven days from it on is right. One list holds the ten items with the most events of the 14 days before, the other the ten that the most customers have events on.
 
 | Data | New customers | Right items by events | by customers | p@10 by events | by customers | difference, 95% interval |
 |---|---:|---:|---:|---:|---:|---|

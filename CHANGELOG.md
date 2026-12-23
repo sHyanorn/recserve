@@ -2,7 +2,7 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.3.0] - DATE
+## [0.3.0] - 2026-12-23
 
 - **Returns are no purchases.** The split leaves out rows with a quantity below 0, as cancellations and returns have, and counts them, where they counted as purchases. It reads `-1`, `1-` and `(1)`, and with two columns that could be the quantity it stops and asks for one with `--quantity-column`. Its output also says how many of the items for sale have no row and so cannot be recommended, and how often customers buy an item again, with the share from which `own` is worth trying (D106).
 - **Full answers when much is out of stock.** The next best sellers fill the places that `exclude` empties. With the 100 best sellers in it, a customer without a history got an empty list. Answers that were full are the same. [docs/RUNNING.md](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#items-out-of-stock) says how far the filling goes (D105).
