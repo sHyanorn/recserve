@@ -43,14 +43,14 @@ def bundle(tmp_path_factory):
     return make(tmp_path_factory.mktemp("shop"))
 
 
-def contract(d, splits=SPLITS):
+def contract(d):
     """What docs/EXPORT.md of seqrec-lab asks of a server in its points 1 to 5, from the export and the shop's files alone:
     by customer, the raw items of the history, the list with its scores, None without a user vector, and that vector, which the
     bundle gives the length 1 (D140)."""
     place = {item: n for n, item in enumerate(KNOWN, 1)}
     vectors, encoder = np.load(EXPORT / "items.npy").astype(np.float64), build.ort.InferenceSession(EXPORT / "user_encoder.onnx")
     events = defaultdict(set)
-    for split in splits:
+    for split in SPLITS:
         with gzip.open(d / f"Shop.{split}.csv.gz", "rt", newline="") as f:
             for r in csv.DictReader(f):
                 parts = [x.encode() for x in (r["user_id"], r["parent_asin"], r["timestamp"], "rating")]
@@ -84,7 +84,7 @@ def test_bundle(bundle, tmp_path):
     m = json.loads((bundle / "manifest.json").read_text())
     assert m["build"]["vectors"] == {"from": MANIFEST["model_version"], "train_cutoff_ts": MANIFEST["train_cutoff_ts"], "items_without": len(without)}
     assert (m["max_seq_len"], m["dim"], m["user_encoder"]) == (MANIFEST["max_seq_len"], MANIFEST["dim"], "onnx")
-    histories = {tuple(raw) for raw, _, _ in contract(bundle.parent.parent, ("train",)).values()}
+    histories = {tuple(raw) for raw, _, _ in contract(bundle.parent.parent).values()}
     for line in (bundle / "golden.jsonl").read_text().splitlines():
         assert tuple(ids[n - 1] for n in json.loads(line)["history"]) in histories
 

@@ -61,6 +61,7 @@ bought again: {again:.0%} of the newest file's rows are an item that their custo
 data/shop/Shop.train.csv.gz: 482 rows, the oldest 80.1%, to {iso(train[-1][2])}
 data/shop/Shop.valid.csv.gz: 60 rows, the next 10.0%, to {iso(valid[-1][2])}
 data/shop/Shop.test.csv.gz: 60 rows, the newest 10.0%, to {iso(test[-1][2])}
+To compare two bundles on the newest file, build both with --cutoff {test[0][2]}, so that neither has seen it.
 
 Build the bundle, serve it with <version>, the last line that make bundle prints, and ask for a returning customer:
 

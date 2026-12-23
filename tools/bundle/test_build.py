@@ -46,15 +46,40 @@ def built(out):
     return d, json.loads((d / "manifest.json").read_text())
 
 
+def test_the_ranker_learns_before_the_bundle_is_made_of_every_event(tmp_path, monkeypatch):
+    """The ranker's requests read vectors of the oldest file alone, since their labels come after it. The bundle then holds
+    vectors, pairs and best sellers of every event, or of those before --cutoff (D145)."""
+    seen, queries = [], build.ranker_queries
+    monkeypatch.setattr(build, "ranker_queries", lambda vecs, *a: seen.append(vecs) or queries(vecs, *a))
+    write_splits(tmp_path)
+    rows = {s: build.read_split(str(tmp_path), s, "T") for s in ("train", "valid", "test")}
+    build.main(str(tmp_path), str(tmp_path / "all"), "onnx", True, "T")
+    build.main(str(tmp_path), str(tmp_path / "held"), "onnx", True, "T", cutoff_at=T0 + 12_000)
+    (whole, m), (held, _) = built(tmp_path / "all"), built(tmp_path / "held")
+    ids = (whole / "items.ids").read_text().split()
+    ix = {raw: n for n, raw in enumerate(ids, 1)}
+    new = [ix["early"], ix["late"]]  # first sold in the newest file
+    oldest = build.als_vectors(rows["train"], ix, build.BASELINE_ALS)
+    assert len(seen) == 2 and all(np.array_equal(vecs, oldest) for vecs in seen) and not oldest[new].any()
+    assert (whole / "ranker.onnx").read_bytes() == (held / "ranker.onnx").read_bytes()
+    for d, used in ((whole, sum(rows.values(), [])), (held, rows["train"] + rows["valid"])):
+        assert np.array_equal(np.load(d / "items.npy"), build.als_vectors(used, ix, build.BASELINE_ALS))
+        assert np.array_equal(np.load(d / "cooc_ids.npy"), build.cooc_table(build.sequences(used, ix), len(ids) + 1)[0])
+    assert np.load(whole / "items.npy")[1:].any(axis=1).all() and not np.load(held / "items.npy")[new].any()
+    assert m["train_cutoff_ts"] == m["newest_event_ts"] == max(t for _, _, t in rows["test"])
+    labelled = max(t for _, _, t in rows["valid"])
+    with pytest.raises(SystemExit, match=f"learns from events up to {labelled}, and --cutoff {labelled} is not after them"):
+        build.main(str(tmp_path), str(tmp_path / "x"), "onnx", True, "T", cutoff_at=labelled)
+
+
 def test_rebuild_with_another_bundle_s_ranker(tmp_path, capsys):
     write_splits(tmp_path)
-    build.main(str(tmp_path), str(tmp_path / "b1"), "onnx", True, "T")
+    build.main(str(tmp_path), str(tmp_path / "b1"), "onnx", True, "T", cutoff_at=T0 + 12_000)
     b1, m1 = built(tmp_path / "b1")
     build.main(str(tmp_path), str(tmp_path / "r"), "onnx", False, "T", cutoff_at=CUTOFF, ranker_from=str(b1))
     r, mr = built(tmp_path / "r")
-    assert m1["train_cutoff_ts"] < T0 + 12_000  # the valid split, the ranker's labels
-    assert mr["build"]["cutoff"] == CUTOFF and T0 + 12_500 <= mr["train_cutoff_ts"] < CUTOFF
-    assert mr["newest_event_ts"] < CUTOFF < m1["newest_event_ts"]
+    assert m1["build"]["cutoff"] == T0 + 12_000 and m1["newest_event_ts"] == m1["train_cutoff_ts"] < T0 + 12_000  # no test event
+    assert mr["build"]["cutoff"] == CUTOFF and T0 + 12_500 <= mr["train_cutoff_ts"] == mr["newest_event_ts"] < CUTOFF
     assert mr["build"]["ranker"]["from"] == m1["model_version"] and mr["ranker_features"] == m1["ranker_features"]
     assert (r / "ranker.onnx").read_bytes() == (b1 / "ranker.onnx").read_bytes()
     ids = (r / "items.ids").read_text().split()
@@ -94,8 +119,7 @@ def test_own_data(tmp_path, capsys):
     build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop", dataset="shop-2024")
     d, m = built(tmp_path / "out")
     assert m["dataset"] == "shop-2024" and m["item_count"] == 30
-    assert m["train_cutoff_ts"] == 1_706_745_600_000 + 24 * 86_400_000 + 3_600_000  # the valid split's last event
-    assert m["newest_event_ts"] == 1_709_251_200_000 + 24 * 86_400_000 + 3_600_000  # the test split's
+    assert m["train_cutoff_ts"] == m["newest_event_ts"] == 1_709_251_200_000 + 24 * 86_400_000 + 3_600_000  # the test split's
     assert m["last_week_events"] == 14  # two a day for a customer
     for line in (d / "golden.jsonl").read_text().splitlines():
         c = json.loads(line)
@@ -359,7 +383,7 @@ def test_stream_ranker_with_a_retention(tmp_path, capsys):
     write_splits(tmp_path, unit=60_000)
     retention = 3 * fresh.DAY
     build.main(str(tmp_path), str(tmp_path / "s"), "onnx", True, "T", stream_days=1, recency=True)
-    build.main(str(tmp_path), str(tmp_path / "sr"), "onnx", True, "T", stream_days=1, recency=True, retention_days=3)
+    build.main(str(tmp_path), str(tmp_path / "sr"), "onnx", True, "T", stream_days=1, recency=True, retention_days=3, cutoff_at=T0 + 12_000 * 60_000)
     s, m = built(tmp_path / "s")
     sr, mr = built(tmp_path / "sr")
     assert m["stream"] == {"popular_window_ms": fresh.DAY}
@@ -368,25 +392,24 @@ def test_stream_ranker_with_a_retention(tmp_path, capsys):
     assert mr["build"]["ranker"]["weights"] != m["build"]["ranker"]["weights"]
 
     rows = [r for split in ("train", "valid", "test") for r in build.read_split(str(tmp_path), split, "T")]
-    train = build.read_split(str(tmp_path), "train", "T")
     ids = (sr / "items.ids").read_text().split()
     ix = {raw: n + 1 for n, raw in enumerate(ids)}
     ts = mr["train_cutoff_ts"] + 1
 
-    def check(bundle_dir, ts, train):
+    def check(bundle_dir, ts):
         # Each golden case is a test user's request at ts to a gateway with the retention: its history holds the
-        # user's train events from ts - 3 days, and the state pairs and reads within 3 days.
+        # user's events from ts - 3 days, and the state pairs and reads within 3 days.
         state = fresh.State([r for r in rows if r[2] < ts], ix, retention)
-        history = build.retained(train, ix, retention)
+        history = build.retained([r for r in rows if r[2] < ts], ix, retention)
         test_users = {u for u, _, _ in build.read_split(str(tmp_path), "test", "T")}
         read = [history(u, ts) for u in sorted(test_users)]
         for line in (bundle_dir / "golden.jsonl").read_text().splitlines():
             c = json.loads(line)
-            assert c["ts"] == ts and c["history"] in read and 0 < len(c["history"]) < 12
+            assert c["ts"] == ts and c["history"] in read and 0 < len(c["history"])
             assert c["cooc_rows"] == [state.row(i, ts) for i in c["history"][::-1][: build.COOC_SEEDS]]
             assert c["popular"] == state.popular(ts, fresh.DAY)
 
-    check(sr, ts, train)
+    check(sr, ts)
     whole = fresh.State([r for r in rows if r[2] < ts], ix)
     assert any(whole.row(i, ts) != fresh.State([r for r in rows if r[2] < ts], ix, retention).row(i, ts) for i in ix.values())
 
@@ -394,7 +417,7 @@ def test_stream_ranker_with_a_retention(tmp_path, capsys):
     build.main(str(tmp_path), str(tmp_path / "r"), "onnx", False, "T", cutoff_at=cutoff, ranker_from=str(sr))
     rebuilt, mrr = built(tmp_path / "r")
     assert mrr["stream"] == mr["stream"]
-    check(rebuilt, mrr["train_cutoff_ts"] + 1, [r for r in rows if r[2] < cutoff])
+    check(rebuilt, mrr["train_cutoff_ts"] + 1)
     assert capsys.readouterr().out.count("ok:") == 3
 
 
