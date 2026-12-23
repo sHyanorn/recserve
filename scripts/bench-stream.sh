@@ -42,7 +42,7 @@ if [[ -s $REF_FILE ]] && ! grep -q "\"executable_sha256\": \"$(sha256sum bin/noi
 	exit 1
 fi
 if [[ ! -s $REF_FILE ]]; then
-	docker compose -f deploy/compose.yaml -f deploy/bench.compose.yaml --profile app --profile faults down -v >/dev/null 2>&1 || true
+	docker compose -f deploy/compose.yaml -f deploy/bench.compose.yaml --profile '*' down -v >/dev/null 2>&1 || true
 	taskset -c 1 bin/noisebase -n 10 -cpu 1 -out "$REF_FILE"
 fi
 export REF_FILE CACHE_SIZE=0

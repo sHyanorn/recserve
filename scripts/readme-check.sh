@@ -2,12 +2,14 @@
 # Runs the commands of a section of a document as it gives them, in order, in
 # the current directory and on the files there: every line of the bash blocks
 # of the section and of those below it, but make data, which would download
-# files. The gateway, a binary or a container, runs until the end, and what
-# follows it waits until it is ready. DIR/bundle/<version> in a command is the
+# files. A file that curl -O fetches from the repository is taken from this one.
+# The gateway, a binary, a container or docker compose's, runs until the end, and
+# what follows it waits until it is ready. DIR/bundle/<version> in a command is the
 # one bundle in DIR/bundle. Each curl must get the status and pass the jq check
 # of the CHECK in its place, and there must be as many checks as curls.
 # usage: scripts/readme-check.sh FILE SECTION CHECK...   CHECK: "200 .items | length > 0"
 set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
 file=${1:?usage: scripts/readme-check.sh FILE SECTION CHECK...}
 section=${2:?usage: scripts/readme-check.sh FILE SECTION CHECK...}
 shift 2
@@ -34,7 +36,7 @@ mapfile -t commands < <(awk -v h="$section" '
 
 curls=0
 for cmd in "${commands[@]}"; do
-  while [[ $cmd =~ ([^\ \"]*/bundle)/\<version\> ]]; do
+  while [[ $cmd =~ ([^\ \"=]*/bundle)/\<version\> ]]; do
     cmd=${cmd/"${BASH_REMATCH[0]}"/${BASH_REMATCH[1]}/$(ls "${BASH_REMATCH[1]}")}
   done
   echo "+ $cmd"
@@ -48,6 +50,11 @@ for cmd in "${commands[@]}"; do
     container=$(eval "$cmd")
     ready
     ;;
+  "docker compose "*)
+    eval "$cmd"
+    ready
+    ;;
+  "curl -fsSLO "*) cp "$root/${cmd#*/main/}" . ;;
   curl\ *)
     curls=$((curls + 1))
     [ $# -gt 0 ] || fail "more curls than checks"

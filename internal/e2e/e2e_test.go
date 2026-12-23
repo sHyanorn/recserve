@@ -439,9 +439,10 @@ func TestIngestStartedAgainAfterAKill(t *testing.T) {
 // snapshot is read from the start (D097).
 func TestGatewayStartsWhileValkeyLoads(t *testing.T) {
 	need(t)
-	// Each key takes 1.5 ms to load, so 4,000 take 6 s.
+	// Each key takes 1.5 ms to load, so 4,000 take 6 s. Its snapshot goes to
+	// /tmp, as /data is the volume of the Valkey of the other tests.
 	addr, name := freeAddr(t), id("e2e-valkey")
-	compose(t, "run", "-d", "--no-deps", "--name", name, "-p", addr+":6379", "valkey", "valkey-server", "--save", "", "--key-load-delay", "1500", "--loading-process-events-interval-bytes", "1024")
+	compose(t, "run", "-d", "--no-deps", "--name", name, "-p", addr+":6379", "valkey", "valkey-server", "--dir", "/tmp", "--save", "", "--key-load-delay", "1500", "--loading-process-events-interval-bytes", "1024")
 	t.Cleanup(func() { exec.Command("docker", "rm", "-f", "-v", name).Run() }) //nolint:errcheck // nothing is left to use it
 	docker := func(args ...string) string {
 		t.Helper()
@@ -496,7 +497,7 @@ func TestGatewayStartsWhileValkeyLoads(t *testing.T) {
 
 	// A Valkey that cannot save a snapshot, as with a full disk, refuses
 	// writes and PING and goes on answering reads, which are all this start needs.
-	docker("exec", "-u", "root", name, "sh", "-c", "chown root /data && chmod 755 /data")
+	docker("exec", "-u", "root", name, "sh", "-c", "chown root /tmp && chmod 755 /tmp")
 	docker("exec", name, "valkey-cli", "config", "set", "save", "1 1")
 	eventually(t, 20*time.Second, "Valkey takes writes without a snapshot", func() bool {
 		out, _ := exec.Command("docker", "exec", name, "valkey-cli", "set", "k1", "2").CombinedOutput() //nolint:errcheck // the output tells

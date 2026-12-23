@@ -1,19 +1,38 @@
-# Kafka (KRaft, one node) and Valkey for local runs and the integration tests
-# (make infra-up). From the host: Kafka at localhost:9094, Valkey at
-# localhost:6379; from other containers on this network: kafka:9092, valkey:6379.
+# recserve with Kafka and Valkey in Docker, one gateway in production, from this
+# file alone. Put it beside your files, write a .env there and run
+# docker compose up -d (docs/RUNNING.md, Compose):
 #
-# The profile "app" adds the service on them, from the images of make images
-# (make up DATA=... VERSION=...): ingest, four annshard replicas (two shards of
-# two), the gateway, Prometheus with an exporter of Valkey's statistics,
-# Grafana and Jaeger. DATA is mounted read-only
-# at /data and the gateway serves DATA/bundle/VERSION. From the host: the
-# gateway at localhost:8080, its admin API at localhost:8081 (swaps take a path
-# under /data), Prometheus at localhost:9090, Grafana at localhost:3000, Jaeger
-# at localhost:16686. The gateway and the replicas trace every request (D051).
+#   COMPOSE_PROFILES=app
+#   BUNDLE=day1/bundle/<version>
+#   PRELOAD=day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz
+#
+# | Variable              | Default      | Holds                                                       |
+# |-----------------------|--------------|-------------------------------------------------------------|
+# | BUNDLE, PRELOAD       | none         | the gateway's bundle and files, by their paths in DATA      |
+# | DATA                  | .            | the directory mounted at /data, read-only for the gateway   |
+# | RETENTION             | 8760h        | how long a customer's events count, the build's --retention |
+# | KAFKA_RETENTION_HOURS | 17520        | how long Kafka keeps the events: twice RETENTION or more    |
+# | VALKEY_MEMORY         | 1gb          | 87 bytes for each event of one RETENTION, and the cache     |
+# | IMAGE_PREFIX, TAG     | the released | the start of the images' names, and their tag               |
+#
+# Kafka and Valkey keep their data in volumes, which docker compose down leaves
+# and down -v deletes. Every port is published on this host alone: the gateway
+# at localhost:8080, its admin API, without authentication, at localhost:8081
+# (swaps take a path in DATA), Kafka at localhost:9094, Valkey at
+# localhost:6379. From other containers on this network they are gateway:8080,
+# kafka:9092 and valkey:6379.
+#
+# Without a profile only Kafka and Valkey run, as the integration tests take
+# them (make infra-up). app adds ingest and the gateway. monitoring adds
+# Prometheus with the alerts (localhost:9090) and an exporter of Valkey's
+# statistics, Grafana (localhost:3000) and Jaeger (localhost:16686); it needs
+# the directories beside this file in the repository. shards adds four
+# annshard replicas, two shards of two. make up runs all of them on the images
+# of make images, the gateway and the replicas tracing every request (D051).
+#
 # ingest creates the events topic and starts once its partitions take records;
-# until then a gateway started with -kafka-brokers answers 503 on /v1/events
-# (D034, D077). A gateway that cannot prepare its bundle on the replicas exits
-# and is restarted.
+# until then a gateway answers 503 on /v1/events (D034, D077). A gateway that
+# cannot prepare its bundle on the replicas exits and is restarted.
 name: recserve
 
 services:
@@ -37,10 +56,14 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       # A missing topic is an error, not a new topic with one partition.
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
-      # Every record is kept: a restarted gateway without -history-retention
-      # reads the events topic back to its preload's last event (D062).
-      KAFKA_LOG_RETENTION_MS: "-1"
+      # A restarted gateway reads back two spans of its retention or, without
+      # one, to its preload's last event (D062).
+      KAFKA_LOG_RETENTION_HOURS: ${KAFKA_RETENTION_HOURS:-17520}
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_HEAP_OPTS: -Xms1g -Xmx1g
+    volumes:
+      - kafka:/var/lib/kafka/data
+    restart: unless-stopped
     # Each check starts a JVM: every 2 s an idle broker used about two thirds
     # of a CPU, so checks are 2 s apart only until it is healthy.
     healthcheck:
@@ -59,9 +82,12 @@ services:
     # the default 5 let histories go while cache entries remained. Without a
     # retention the histories have none, so once they fill the memory,
     # writes fail and reads go on (D033, D081).
-    command: ["valkey-server", "--maxmemory", "1gb", "--maxmemory-policy", "volatile-ttl", "--maxmemory-samples", "10"]
+    command: ["valkey-server", "--maxmemory", "${VALKEY_MEMORY:-1gb}", "--maxmemory-policy", "volatile-ttl", "--maxmemory-samples", "10"]
     ports:
       - "127.0.0.1:6379:6379"
+    volumes:
+      - valkey:/data
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 1s
@@ -70,72 +96,77 @@ services:
 
   # Valkey's statistics for Prometheus, its evicted keys among them.
   valkey-exporter:
-    profiles: [app]
+    profiles: [monitoring]
     image: oliver006/redis_exporter:v1.100.0@sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9
     command: [--redis.addr=redis://valkey:6379]
     depends_on:
       valkey: {condition: service_healthy}
 
-  # No -history-retention here or on the gateway, so every event is kept: the
-  # benchmark scripts run this ingest, and a span changes their inputs (D081).
-  # Set one in production (docs/RUNNING.md).
+  # The gateway refuses to start with another retention than ingest's (D082).
   ingest:
     profiles: [app]
-    image: recserve/ingest:${TAG:-dev}
-    command: [-kafka-brokers=kafka:9092, -valkey-addr=valkey:6379]
+    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}ingest:${TAG:-0.2.0}
+    command: [-kafka-brokers=kafka:9092, -valkey-addr=valkey:6379, "-history-retention=${RETENTION:-8760h}"]
     depends_on:
       kafka: {condition: service_healthy}
       valkey: {condition: service_healthy}
-    restart: on-failure
+    restart: unless-stopped
 
   annshard-0: &annshard
-    profiles: [app]
-    image: recserve/annshard:${TAG:-dev}
+    profiles: [shards]
+    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}annshard:${TAG:-0.2.0}
     command: [-bundles=/data/bundle]
     environment:
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${TRACES:-}
       OTEL_SERVICE_NAME: annshard
     volumes:
-      - ${DATA:-../data}:/data:ro
+      - ${DATA:-.}:/data:ro
     restart: on-failure
   annshard-1: *annshard
   annshard-2: *annshard
   annshard-3: *annshard
 
+  # TEST_SPLIT, SHARD_ADDRS and TRACES are make up's: the file loadgen
+  # replays, the replicas of the profile shards, and Jaeger.
   gateway:
     profiles: [app]
-    image: recserve/gateway:${TAG:-dev}
+    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}gateway:${TAG:-0.2.0}
     command:
-      - -bundle=/data/bundle/${VERSION:-}
-      - -test-split=/data/Video_Games.test.csv.gz
-      - -preload=/data/Video_Games.train.csv.gz,/data/Video_Games.valid.csv.gz
-      - -ort-lib=/usr/local/lib/libonnxruntime.so.1.31.1
+      - -bundle=${BUNDLE:-}
+      - -preload=${PRELOAD:-}
+      - -test-split=${TEST_SPLIT:-}
+      - -history-retention=${RETENTION:-8760h}
       - -valkey-addr=valkey:6379
       - -kafka-brokers=kafka:9092
-      - -shard-addrs=annshard-0:9090,annshard-1:9090;annshard-2:9090,annshard-3:9090
+      - -shard-addrs=${SHARD_ADDRS:-}
       - -admin-addr=:8081
     environment:
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${TRACES:-}
       OTEL_SERVICE_NAME: gateway
     volumes:
-      - ${DATA:-../data}:/data:ro
+      - ${DATA:-.}:/data:ro
     ports:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:8081:8081"
-    depends_on: [ingest, annshard-0, annshard-1, annshard-2, annshard-3]
-    restart: on-failure
+    depends_on:
+      ingest: {condition: service_started}
+      annshard-0: {condition: service_started, required: false}
+      annshard-1: {condition: service_started, required: false}
+      annshard-2: {condition: service_started, required: false}
+      annshard-3: {condition: service_started, required: false}
+    restart: unless-stopped
 
   # The bundle tools on DATA, one command at a time, as
-  # docker compose -f deploy/compose.yaml run --rm bundle verify bundle/VERSION
+  # docker compose run --rm bundle verify "$BUNDLE"
   bundle:
     profiles: [tools]
-    image: recserve/bundle:${TAG:-dev}
+    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}bundle:${TAG:-0.2.0}
     network_mode: none
     volumes:
-      - ${DATA:-../data}:/data
+      - ${DATA:-.}:/data
 
   prometheus:
-    profiles: [app]
+    profiles: [monitoring]
     image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
     volumes:
       - ./prometheus:/etc/prometheus:ro
@@ -143,7 +174,7 @@ services:
       - "127.0.0.1:9090:9090"
 
   grafana:
-    profiles: [app]
+    profiles: [monitoring]
     image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
@@ -154,8 +185,12 @@ services:
       - "127.0.0.1:3000:3000"
 
   jaeger:
-    profiles: [app]
+    profiles: [monitoring]
     # All in one, spans in memory; OTLP on 4317 inside this network.
     image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
     ports:
       - "127.0.0.1:16686:16686"
+
+volumes:
+  kafka:
+  valkey:

@@ -1,12 +1,15 @@
 # Overrides compose.yaml for the benchmarks of docs/BENCHMARK_PROTOCOL.md (M6, D052),
-# run by the scripts/bench-*.sh scripts: every service on CPUs 1 to 3, leaving CPU 0 to
-# loadgen; no tracing; annshard-0 serves its profiles on :6060. The gateway's
+# run by the scripts/bench-*.sh scripts: the images of make images, every service on
+# CPUs 1 to 3, leaving CPU 0 to loadgen; no retention, as a span changes the
+# inputs (D081); Kafka's data in its container, so that a new one is empty; no
+# tracing; annshard-0 serves its profiles on :6060. The gateway's
 # varying flags come from the environment, with the binary's defaults:
 # CACHE_SIZE, HEDGE_DELAY, BUDGET_HISTORY, SHARD_ADDRS, VALKEY_ADDR, STREAM_SCAN
 # (true: the stream state as before D070, D069's scan group), and GOGC and
 # GODEBUG for its runtime. The profile "faults" adds toxiproxy, whose
 # proxies (toxiproxy.json) the fault runs point the gateway at.
 x-annshard: &annshard
+  image: recserve/annshard:${TAG:-dev}
   cpuset: "1-3"
   environment:
     OTEL_EXPORTER_OTLP_ENDPOINT: ""
@@ -14,9 +17,13 @@ x-annshard: &annshard
 services:
   kafka:
     cpuset: "1-3"
+    environment:
+      KAFKA_LOG_DIRS: /tmp/kafka-logs
   valkey:
     cpuset: "1-3"
   ingest:
+    image: recserve/ingest:${TAG:-dev}
+    command: [-kafka-brokers=kafka:9092, -valkey-addr=valkey:6379]
     cpuset: "1-3"
   annshard-0:
     <<: *annshard
@@ -27,6 +34,7 @@ services:
   annshard-2: *annshard
   annshard-3: *annshard
   gateway:
+    image: recserve/gateway:${TAG:-dev}
     cpuset: "1-3"
     command:
       - -bundle=/data/bundle/${VERSION:-}

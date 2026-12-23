@@ -5,18 +5,29 @@
 # export's newest, must be known and not get the items they had, a stranger
 # must not be known, and the excluded items must stay out. The next export
 # holds a week more: loading its 604 events and the swap give no warning, and
-# customer 1043, who is new in it, must be known. Built again without a
-# network, the first bundle must come out the same.
+# customer 1043, who is new in it, must be known. Then docs/RUNNING.md's Kafka
+# and Valkey in Docker, from deploy/compose.yaml alone: what customer 1042 buys
+# reaches their history through Kafka, and is there after a restart. Built again
+# without a network, the first bundle must come out the same. Nothing else may
+# use compose's ports.
 # usage: scripts/readme-images.sh TAG
 set -euo pipefail
 tag=${1:?usage: scripts/readme-images.sh TAG}
 root=$(cd "$(dirname "$0")/.." && pwd)
-for image in $(grep -oE 'ghcr\.io/shyanorn/recserve-[a-z]+:[0-9.]+' "$root/README.md" | sort -u); do
-  name=${image#*recserve-}
-  docker tag "recserve/${name%:*}:$tag" "$image"
+version=$(grep -oE 'ghcr\.io/shyanorn/recserve-gateway:[0-9.]+' "$root/README.md" | head -1)
+for name in gateway ingest bundle; do
+  docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:${version##*:}"
 done
 dir=$(mktemp -d)
-trap 'rm -r "$dir"' EXIT
+cleanup() {
+  status=$?
+  if [ -f compose.yaml ]; then
+    [ $status = 0 ] || docker compose logs --no-color --tail 50
+    docker compose down -v
+  fi
+  rm -r "$dir"
+}
+trap cleanup EXIT
 chmod 755 "$dir" # mktemp makes it 0700, and the gateway reads it as another user
 python3 "$root/tools/bundle/sample_orders.py" "$dir"
 cd "$dir"
@@ -28,5 +39,9 @@ cd "$dir"
   '200 .events == 604' \
   '200 .warning == null and .missing_items == 0' \
   '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-21")'
+"$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Kafka and Valkey in Docker' \
+  '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12")' \
+  '202 .accepted == 1' \
+  '200 .degraded == [] and .items[0].id == "sku-25" and .items[0].own'
 again=$(docker run --rm --network none -v "$PWD:/data" "recserve/bundle:$tag" build day1 again --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365)
 [ "$again" = "$(ls day1/bundle)" ] || { echo "without a network the build gives $again" >&2; exit 1; }

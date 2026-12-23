@@ -77,12 +77,15 @@ infra-up: ## Start Kafka and Valkey (deploy/compose.yaml) and wait until they ar
 infra-down: ## Stop Kafka and Valkey and delete their data
 	$(COMPOSE) down -v
 
-up: ## Start the service in Docker on the images of make images and wait until the gateway answers: DATA, and VERSION, the bundle version to serve
-	DATA=$(abspath $(DATA)) VERSION=$(VERSION) TAG=$(TAG) $(COMPOSE) --profile app up -d --wait
+up: ## Start the service in Docker on the images of make images and wait until the gateway answers: DATA, CATEGORY, and VERSION, the bundle version to serve
+	IMAGE_PREFIX=recserve/ TAG=$(TAG) DATA=$(abspath $(DATA)) BUNDLE=bundle/$(VERSION) RETENTION=0 TEST_SPLIT=$(CATEGORY).test.csv.gz \
+		PRELOAD=$(CATEGORY).train.csv.gz,$(CATEGORY).valid.csv.gz TRACES=http://jaeger:4317 \
+		SHARD_ADDRS="annshard-0:9090,annshard-1:9090;annshard-2:9090,annshard-3:9090" \
+		$(COMPOSE) --profile app --profile monitoring --profile shards up -d --wait
 	@curl -fs --retry 120 --retry-delay 1 --retry-all-errors localhost:8080/readyz || { echo "the gateway is not ready after 2 minutes; its log: $(COMPOSE) logs gateway"; exit 1; }
 
 down: ## Stop what make up started and delete its data
-	$(COMPOSE) --profile app down -v
+	$(COMPOSE) --profile '*' down -v
 
 test-alerts: ## Unit-test the Prometheus alert rules with promtool
 	$(COMPOSE) run --rm --no-deps --entrypoint promtool -w /etc/prometheus prometheus test rules alerts_test.yml

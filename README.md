@@ -6,7 +6,7 @@ recserve is a recommendation server in Go. You build a **bundle**, the model fil
 
 **It is for** a team that has a log of user events and runs its own services. It answers within deadlines, swaps to a new bundle without a restart, and keeps answering when a replica, Valkey or Kafka fails. Each answer names what was skipped.
 
-**It leaves out what a customer already has,** the items of their latest 500 events within the retention, the time a history is kept, a year in the settings below. If your customers buy again, which the split below counts, `own` is worth switching on: `"k":10,"own":5` gives half the places to the items they have most events on, marked, so one answer fills two shelves, buy again and new for you. Offline, a wholesale shop's customers who bought again within the week bought 17.1% of the items so answered, against 6.3% without `own`, with 43% of the hits on new items lost ([record](docs/BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)).
+**It leaves out what a customer already has,** the items of their latest 500 events within the retention, the time a history is kept, a year in the settings below. If your customers buy again (the split counts it), `own` is worth switching on: `"k":10,"own":5` gives half the places to the items they have most events on, marked, so one answer fills two shelves, buy again and new for you. Offline, a wholesale shop's customers who bought again within the week bought 17.1% of the items so answered, against 6.3% without `own`, with 43% of the hits on new items lost ([record](docs/BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)).
 
 **Take [Gorse](https://github.com/gorse-io/gorse) instead** if you want a system that trains itself, can use the texts and images of items, and has a dashboard. With recserve you build each bundle yourself, from events alone.
 
@@ -95,15 +95,14 @@ First come the items your customers had close to it, then the nearest by the bun
 
 ## In production
 
-[docs/RUNNING.md](docs/RUNNING.md#production-settings) explains each setting.
+[deploy/compose.yaml](deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host with these settings, from the images above ([how](docs/RUNNING.md#kafka-and-valkey-in-docker)). [docs/RUNNING.md](docs/RUNNING.md#production-settings) explains each.
 
-- **Histories:** `-valkey-addr` and `-kafka-brokers` on the gateway, with the `recserve-ingest` image. Without them a gateway keeps the events in its own memory and loses them at a restart, all but its preload files.
+- **Histories:** `-valkey-addr` and `-kafka-brokers` on the gateway, with the `recserve-ingest` image. Without them a restart loses every event but those of the preload files.
 - **Retention:** `-history-retention 8760h`, or the span you keep, on every gateway and on ingest, and the same span in days as the build's `--retention`. Without it memory grows with every event.
-- **Valkey:** `maxmemory` for one span of events at 87 bytes each, besides the result cache.
-- **Kafka:** the events topic's `retention.ms` at two spans or more.
+- **Valkey's memory:** one span of events at 87 bytes each, besides the cache. **Kafka's retention:** two spans or more.
 - **Access:** the commands above open both ports to this host only. Leave 8081, the admin port, so; `-api-token-file` if clients outside your network reach 8080.
 - **A large catalog:** `-shard-mode hnsw` ([large catalogs](docs/RUNNING.md#large-catalogs)).
-- **Alerts:** the rules of [deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml), with your own days in `BundleDataOld`, without `IngestNotApplying` if you run no Kafka.
+- **Alerts:** [deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml), with your own days in `BundleDataOld`, without `IngestNotApplying` if you run no Kafka.
 
 ## Results
 

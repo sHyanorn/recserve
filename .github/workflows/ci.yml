@@ -129,7 +129,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make images
-      - name: README.md's Your own data on the images
+      - name: README.md's Your own data and RUNNING.md's compose file on the images
         run: scripts/readme-images.sh dev
       # The end-to-end tests with each process in its image, as release.yml runs them on the pushed images.
       - name: End to end on the images
