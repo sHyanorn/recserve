@@ -11,3 +11,5 @@
 !tools/bundle/build.py
 !tools/bundle/verify.py
 !tools/bundle/fresh.py
+!tools/bundle/compare_bundles.py
+!tools/bundle/hits.py

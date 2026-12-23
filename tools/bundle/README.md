@@ -84,10 +84,30 @@ From source, give `make bundle` `VECTORS_FROM=DIR`, DIR from the repository's ro
 
 - **Train on `Shop.train.csv.gz` alone.** The ranker learns from the next file, and a model that has seen it is refused.
 - **If `export-model` stops** because the best sellers scored highest, `compare` found no model to serve. Build the bundle as README.md does.
+- **Before you serve it** in place of another bundle, [compare the two](#which-bundle-to-serve).
 - **Each week,** split the new export and build with the same `--vectors-from`, then load the files and swap as in [The next export](../../README.md#the-next-export). The build says how many days the model is behind the new train file and how many items have no vector. Those are found by the counts and the best sellers.
 - **Each month,** or when many items have no vector, run `seqrec export-model` on the new `Shop.train.csv.gz`, without `compare`: it takes the loss, the settings and the number of epochs that the comparison chose. To compare again, give both commands another `--dir`.
 - **Refused besides:** a directory with a file missing or changed, and a model of other orders. The build looks for the ten longest histories of the model's `golden.jsonl` among your customers' and must find five, whole or in good part.
 - **What it costs:** on a 4-vCPU cloud VM, `compare` expected 0.9 to 1.7 hours for a train file of 479,144 rows and 4,880 customers, and `export-model` takes one of its three trainings. The gateway spends 2 ms on a customer's vector where ALS's takes 0.01 ms, and 12 ms with the largest model that `compare --settings all` can choose, which answered 150 requests a second within 50 ms (D122).
 - **A customer whose items all have no vector** is answered from the counts and the best sellers, in full, with `"coverage":null`.
+
+## Which bundle to serve
+
+With two bundles built from the same three files, start a gateway on each beside the one that serves, and have both asked for every customer of the newest file, at the time of their first order in it:
+
+```bash
+docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/shyanorn/recserve-gateway:0.3.0 -bundle day1/bundle/<version> \
+  -history-retention 8760h -test-split day1/Shop.test.csv.gz -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz \
+  -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
+docker run -d --name bundle-b -v "$PWD:/data:ro" -p 127.0.0.1:8091:8080 ghcr.io/shyanorn/recserve-gateway:0.3.0 -bundle day1/bundle/<other version> \
+  -history-retention 8760h -test-split day1/Shop.test.csv.gz -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz \
+  -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
+docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 compare-bundles day1 localhost:8090 localhost:8091 --category Shop
+docker rm -f bundle-a bundle-b
+```
+
+It counts, of the ten items each customer is shown, those that they buy in that file and never bought before, and gives the difference with its 95% interval over the customers. If the interval holds 0, the file cannot tell the bundles apart, and you keep the one you serve. A small shop often gets that answer: with 1,734 customers a loss of 8% showed and one of 2% did not (D123). If a request fails or an answer is degraded it gives no verdict. From source it is `make compare-bundles DATA=data/shop CATEGORY=Shop A=localhost:8090 B=localhost:8091`.
+
+It tells what customers buy anyway. What a bundle sells shows only in an A/B test, and the gateway's own compares ways to rank one bundle: for two bundles, run a gateway on each and split your customers between them yourself.
 
 `make seqrec-bundle` and `export_seqrec.py` are for something else: they repeat the export of one run of seqrec-lab's published study on Video_Games (D056, D064), and take no orders of yours.

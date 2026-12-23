@@ -12,7 +12,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 .DEFAULT_GOAL := help
 BENCH   := DATA=$(abspath $(DATA)) VERSION=$(VERSION) REF_FILE=$(REF_FILE)
 .PHONY: synth bench-scale bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream bench-r3 bench-retention bench-own bench-own-posthoc bench-pages bench-pages-posthoc bench-sellers bench-new-items report seqrec-bundle
-.PHONY: help build test test-real e2e lint fmt proto data split bundle images infra-up infra-down up down test-alerts kind-up kind-swap kind-check kind-netpol kind-down
+.PHONY: help build test test-real e2e lint fmt proto data split bundle compare-bundles images infra-up infra-down up down test-alerts kind-up kind-swap kind-check kind-netpol kind-down
 
 help: ## Show available targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -49,6 +49,10 @@ split: ## Split CSV, one file of your events, by time into CATEGORY's three spli
 
 bundle: ## Build CATEGORY's bundle into DATA/bundle (needs uv); ENCODER=onnx adds user_encoder.onnx, RANKER=1 a trained ranker.onnx, STREAM=DAYS with RANKER=1 a stream window and a ranker trained on the stream state (RECENCY=1: with the recency features; RETENTION=DAYS: for gateways with that -history-retention), BASELINE=1 b7ff0634dd7b's ALS settings; VECTORS_FROM=DIR, what seqrec-lab's seqrec export-model wrote from CATEGORY's train file, in place of ALS and ENCODER
 	cd tools/bundle && uv run --locked python build.py $(abspath $(DATA)) $(abspath $(DATA))/bundle --category $(CATEGORY) --encoder $(ENCODER) $(if $(RANKER),--ranker) $(if $(STREAM),--stream $(STREAM)) $(if $(RECENCY),--recency) $(if $(RETENTION),--retention $(RETENTION)) $(if $(BASELINE),--baseline) $(if $(VECTORS_FROM),--vectors-from '$(abspath $(VECTORS_FROM))')
+
+compare-bundles: ## Which of the bundles of two gateways, A on the one that serves today and B, host:port each, shows customers more of what they buy in CATEGORY's newest file in DATA (D123, tools/bundle/README.md)
+	@test -n "$(A)" -a -n "$(B)" || { echo "set A and B"; exit 1; }
+	cd tools/bundle && uv run --locked python compare_bundles.py $(abspath $(DATA)) '$(A)' '$(B)' --category $(CATEGORY)
 
 synth: ## The scale stage's synthetic catalogues (D072) into DATA/synth from SEED: s26k, 25,612 items with a ranker; s1m, 1,000,000 items, and s1m-v2, its vectors from seed 2, both with s26k's ranker; checks each with verify.py and prints its version (needs uv)
 	@test -n "$(SEED)" || { echo "set SEED"; exit 1; }
