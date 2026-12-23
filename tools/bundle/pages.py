@@ -15,7 +15,7 @@ them. It writes the tables to OUT, which must not exist, and what they are
 computed from to WORK. The step check reads the bundles that confirm left in
 WORK and compares the answers of bin/gateway with the lists that were
 measured: /v1/similar's with CHOSEN's, and a stranger's with the best sellers
-in plain order, both counted by customers as the gateway does since D107. It writes nothing and fails at the first that differs.
+in plain order, with the best sellers as the gateway has them now (Lists). It writes nothing and fails at the first that differs.
 """
 
 import argparse
@@ -142,9 +142,12 @@ def fuse(*lists):
 
 class Lists:
     """The lists of an item page at a request's time, from a bundle and the
-    stream state of rows (customer, raw item, ms)."""
+    stream state of rows (customer, raw item, ms): the best sellers as D099
+    measured them, the 100 with the most events, or if today as the gateway
+    has them since, by customers (D107), and beyond the first 100 the rest of
+    the window's and then the bundle's (D105)."""
 
-    def __init__(self, bundle, rows, by_customers=False):
+    def __init__(self, bundle, rows, today=False):
         with open(bundle / "items.ids") as f:
             self.raw = [None, *f.read().split("\n")[:-1]]
         self.ix = {raw: n for n, raw in enumerate(self.raw) if n}
@@ -152,11 +155,21 @@ class Lists:
         self.norm = np.sqrt((self.vecs * self.vecs).sum(1))
         self.table = np.load(bundle / "cooc_ids.npy"), np.load(bundle / "cooc_counts.npy")
         self.state = fresh.State(rows, self.ix, RETENTION * fresh.DAY)
-        self.sellers = self.state.best_sellers if by_customers else self.state.popular  # the gateway's since D107, D099's
+        self.popular = np.load(bundle / "popular.npy") if today else None
+        self.at = None, None  # today's best sellers of WINDOW, at the last time asked for
         self.sold = None, None  # every item's sales within the retention, at the last time asked for
 
     def best(self, ts, days, n=100):
-        return np.array(self.sellers(ts, days * fresh.DAY, n), dtype=np.int64)
+        read = self.state.popular if self.popular is None else self.state.best_sellers
+        return np.array(read(ts, days * fresh.DAY, n), dtype=np.int64)
+
+    def fill(self, ts):
+        """The best sellers that fill an answer at ts."""
+        if self.popular is None:
+            return self.best(ts, WINDOW)
+        if self.at[0] != ts:
+            self.at = ts, np.concatenate([self.best(ts, WINDOW, len(self.raw)), self.popular])
+        return self.at[1]
 
     def rows(self, item, ts):
         """The item's partners and pairs, most first, from the bundle's table
@@ -189,7 +202,7 @@ class Lists:
         sellers. For an item the bundle does not know, the best sellers alone."""
         out = np.zeros(len(self.raw), dtype=bool)
         out[[self.ix[i] for i in {raw, *excluded} if i in self.ix]] = True
-        best = self.best(ts, WINDOW)
+        best = self.fill(ts)
         best = best[~out[best]]
         got = {BEST: [best]}
         if item := self.ix.get(raw):
@@ -283,7 +296,7 @@ def checked(args):
     end = start + data.days * DAY
     work = place(work, data, start, days)
     [version] = os.listdir(work / "bundle")
-    lists = Lists(work / "bundle" / version, [(u, i, ms(t)) for u, i, t in EVENTS[data.name] if t < end], by_customers=True)
+    lists = Lists(work / "bundle" / version, [(u, i, ms(t)) for u, i, t in EVENTS[data.name] if t < end], today=True)
     customers = by_customer(EVENTS[data.name])
     pages = visits = 0
 
