@@ -1324,11 +1324,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   1. `build.py --vectors-from DIR`, `VECTORS_FROM=DIR` of `make bundle`, takes the item vectors and the user encoder of the directory that `seqrec export-model` of seqrec-lab wrote, by the contract of its docs/EXPORT.md. ALS's settings and `--encoder` have no say then. The rest of the build is the same code for both
   2. Items keep the internal IDs of every other bundle, so the counts, the best sellers and the first times are the same files as with ALS. The encoder's graph gets one node before it, which looks an ID up in a table: the export's ID, or the one after its last for an item it does not hold, which the encoder leaves out itself. Such an item has a zero vector and comes from the counts (D028). Items that only the export holds are passed over
   3. With `--ranker` an export whose `train_cutoff_ts` is not before the first event of the valid file is refused. So is one with a file missing or another checksum, and one whose encoder does not give the user vectors of its own `golden.jsonl`
-  4. An export of other orders is refused. Its golden cases name neither customer nor time, so the build takes the ten longest histories and looks for the end of each in the customers' events, in their order. Five of the ten must be there to at least half of their length
+  4. An export of other orders is refused. Its golden cases name neither customer nor time, so the build takes the ten longest histories and looks for the end of each among each customer's events, item after item without a gap. Five of the ten must be found, each to half of its length, or to a quarter and three items where the customer's events begin there
   5. The build says how many days the export ends before the train file and how many items have no vector. `build.vectors` in the manifest names the export
   6. A ranker is taken over by `--ranker-from` only between bundles with the vectors of one export, or both with ALS's
   7. A golden case needs a user vector, so the cases are drawn from customers with an item that has one
-- Rationale: The alternatives to point 2 were a list of items that begins with the export's, in which an item no longer for sale would have to stay, and moving the known items together in the graph, which the encoder does anyway. For point 4, an export of a shop's latest two years loses its first weeks with every new one, items leave the catalog and customers ask to be deleted, so whole histories would refuse a model a month old. A wrong shop, the same shop in another time zone and one with other item IDs match at most four of ten in the tests
+- Rationale: The alternatives to point 2 were a list of items that begins with the export's, in which an item no longer for sale would have to stay, and moving the known items together in the graph, which the encoder does anyway. For point 4, an export of a shop's latest two years loses its first weeks with every new one, items leave the catalog and customers ask to be deleted, so whole histories would refuse a model a month old
+- Measured for point 4: with the item IDs shuffled 100 times, 20 on UCI Online Retail II before 2011-09-30, the made-up shop of README.md's checks, with 30 items, found at most one of the ten histories, and the tests' shop of 60 items and UCI none, so none was taken. With the first four weeks and a tenth of the items gone from the orders, the three found at least 8, 9 and 10 of ten, so none was refused, in 30 draws each and 6 on UCI. Without the rule of the quarter the first shop, whose export spans 60 days, was refused in all of 20
 - Not seen by the build: a manifest whose `train_cutoff_ts` was changed by hand, since no checksum covers the manifest
 - Alternatives: a tool that puts vectors into a finished bundle (the ranker would have learned on other vectors); the ranker of the ALS bundle (its weights belong to the scale of ALS's scores)
 
@@ -1337,3 +1338,21 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: The histories of the ranker's requests and of the golden cases are ordered by time and then event ID, each event once, as SPEC §8 has it and the gateway reads them. They were ordered by time and then item ID. The co-occurrence table keeps its order
 - Rationale: The lines of one order have one time. A sequence model reads the order, so its ranker would have learned from other user vectors than those it is served with. ALS's user vector is a sum, and there the order decides which lines of an order are among the last 50 events and which are the last ten that the co-occurrence source starts from
 - Effect on an ALS bundle: from the same files the vectors, the encoder and the tables are the same bytes as before, and the ranker and the golden cases differ, and so does the version. A shop's item IDs often put a range's items next to each other, so the last items of an order by item ID were nearer to each other than those that the gateway reads. On UCI Online Retail II's 638,555 rows before 2011-09-30 the weight of `cooc_score` goes from -0.03 to 0.24 and that of `last_item_cosine` from 0.67 to 0.79. Which ranker answers better was not measured
+
+## D122 The encoder's budget is 30 ms
+- Date: 2026-12-23
+- Decision: `-budget-encoder` is 30 ms by default, where it was 5 ms
+- Measured on a 4-vCPU cloud VM (Intel Xeon at 2.80 GHz) that also ran the load generator, on UCI Online Retail II's 638,555 rows before 2011-09-30, 4,489 items, with README.md's bundle and gateway, the cache off. The models are SASRec's of seqrec-lab at 7a47ce9, trained for one or two epochs, which changes no time. `Video_Games` are the settings that `seqrec compare` takes by default, and `MovieLens` the largest that `--settings all` can choose (seqrec-lab at 64daceb)
+
+| | ALS | Video_Games: 2 blocks, 50 items of 200 events | MovieLens: 3 blocks, 200 items of 500 events |
+|---|---:|---:|---:|
+| Encoder, one call at a time: p50, p99 | 0.01, 0.05 ms | 2.2, 3.5 ms | 12.4, 19.4 ms |
+| Encoder, four at a time: p50, p99 | 0.02, 0.16 ms | 2.6, 7.7 ms | 17.2, 28.8 ms |
+| Answer's p99 at 50 requests a second | 8.2 ms | 9.2 ms | 23.5 ms |
+| Answer's p99 at 200 requests a second | 7.6 ms | 9.1 ms | 44.5 ms, 14% degraded |
+| Bundle on disk | 6.1 MB | 16 MB | 17 MB |
+| Gateway's memory once ready; at its peak at 50 requests a second | 370; 476 MB | 407; 481 MB | 420; 531 MB |
+
+- With 5 ms the largest model timed out in about 87% of the answers at 50 requests a second, and they went out without vector retrieval, `encoder_timeout` in `degraded`. With 30 ms none did at 100 requests a second, p99 26 ms, and 0.3% at 150, p99 34 ms. With 20 ms two did at 100. The target of 50 ms and 1% degraded holds up to 150 requests a second on this machine
+- Rationale: A shop that swaps from ALS to its model should not have to know a flag. An ALS bundle answers as before, since its encoder never comes near either limit
+- Alternatives: a flag in the commands of the docs (missed by the gateway that already runs); no budget (a stage without a limit); more threads for one call (D015: the machine has no more cores under load)

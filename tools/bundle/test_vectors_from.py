@@ -2,16 +2,19 @@
 the bundle, what a gateway answers with it, and the exports it refuses."""
 
 import csv
+import datetime
 import gzip
 import hashlib
 import json
 import os
 import pathlib
+import random
 import shutil
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import own
+import sample_orders
 import shop_fixture
 import verify
 
@@ -21,7 +24,7 @@ import pytest
 EXPORT = pathlib.Path(__file__).parent / "fixtures/export"
 KNOWN = (EXPORT / "items.ids").read_text().split()
 MANIFEST = json.loads((EXPORT / "manifest.json").read_text())
-END = shop_fixture.START + 100 * shop_fixture.DAY
+END = shop_fixture.END
 SPLITS = ("train", "valid", "test")
 
 
@@ -149,6 +152,40 @@ def other_ids(rows):
 def test_refuses_an_export_of_other_orders(tmp_path, other):
     with pytest.raises(SystemExit, match=r"was trained on other orders: of the 10 longest histories in its golden.jsonl, [0-4] are .* train it on"):
         make(tmp_path, other(shop_fixture.rows()))
+
+
+def sample_rows(d):
+    """The purchases of sample_orders.py's shop: 40 customers, 30 items, 60 days."""
+    sample_orders.write_orders(d, shop_fixture.END)
+    with open(d / "orders.csv", newline="") as f:
+        rows = [r for r in csv.DictReader(f) if r["Customer ID"] and int(r["Quantity"]) > 0]
+    return [(r["Customer ID"], r["StockCode"], int(datetime.datetime.fromisoformat(r["InvoiceDate"] + "Z").timestamp() * 1000)) for r in rows]
+
+
+@pytest.mark.parametrize("shop", [sample_rows, lambda d: shop_fixture.rows()])
+def test_which_orders_an_export_is_of(tmp_path, shop):
+    """Of twenty shops whose item IDs are those of this one shuffled none is taken for it, though in a small shop two histories
+    can agree by chance. And twenty times its own export is known again once the orders have lost their first four weeks
+    and a tenth of the items."""
+    rows = sorted(shop(tmp_path), key=lambda r: r[2])
+    train = rows[: len(rows) * 8 // 10]
+    items = sorted({i for _, i, _ in rows})
+    ix = {i: n for n, i in enumerate(items, 1)}
+    orders = Counter(u for u, _, _ in train)
+    ten = sorted(orders, key=lambda u: (-orders[u], u))[:10]
+
+    def histories(rows):
+        history = build.retained(rows, ix)
+        return [[items[n - 1] for n in history(u, shop_fixture.END)] for u in ten]
+    assert build.find_histories(histories(train), rows, ix, ix) == (10, 10)
+    kept = [r for r in rows if r[2] >= rows[0][2] + 28 * shop_fixture.DAY]
+    for seed in range(20):
+        rng = random.Random(seed)
+        other = dict(zip(items, rng.sample(items, len(items))))
+        assert build.find_histories(histories([(u, other[i], t) for u, i, t in train]), rows, ix, ix)[0] < 5, seed
+        gone = set(rng.sample(items, len(items) // 10))
+        left = {i: ix[i] for i in items if i not in gone}
+        assert build.find_histories(histories(train), [r for r in kept if r[1] in left], left, left)[0] >= 5, seed
 
 
 @pytest.mark.parametrize("name", ["manifest.json", *MANIFEST["sha256"]])

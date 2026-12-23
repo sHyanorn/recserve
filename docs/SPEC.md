@@ -84,14 +84,14 @@ All load tests run on one 4-vCPU VM. Kafka, Valkey, the shards and their replica
 | Rate limit, A/B | 1 ms | over `-max-rate` or `-max-inflight`: 503 with `Retry-After: 1`, at once |
 | Feature lookup (Valkey), then cache lookup | 5 ms | history from the request's `recent` only: `history_unavailable` |
 | List of the items out of stock, in memory | — | the last one read, once Valkey has not answered for 5 s or since the start: `stock_unavailable` (D112) |
-| User encoder | 5 ms | vector retrieval skipped: `encoder_timeout`, `encoder_error` |
+| User encoder | 30 ms, of which ALS's takes 0.01 ms (D122) | vector retrieval skipped: `encoder_timeout`, `encoder_error` |
 | Retrieval (parallel; shard deadline 15 ms, replicas included) | 15 ms | shards that did not answer skipped: `vector_timeout` (every shard timed out), `vector_error` (none answered, one failed) or `shards_partial` (some answered); source skipped: `cooc_timeout`, `cooc_error`, `popular_timeout`, `popular_error`; a stream window that holds no event before the request's time: the bundle's popular list, `stream_window_empty`; a stream state that lacks the events topic, since no broker has answered since the start: what it holds, `stream_incomplete` (D103) |
 | Ranking (at most 512 candidates) | 15 ms | retrieval order kept: `ranker_timeout`, `ranker_error` |
 | Re-ranking and filters | 2 ms | — |
 | Other overhead | 7 ms | — |
 | **Server-side end to end** | **50 ms** | |
 
-The service target is a server-side p99 of 50 ms; the headline figure is the highest request rate that meets it with at most 1% of the responses degraded (D005, D054). Filters are never skipped: a degraded response is still filtered.
+A budget is the most that a stage may take, and with a sequence model's encoder the budgets add up to 75 ms. The service target is a server-side p99 of 50 ms; the headline figure is the highest request rate that meets it with at most 1% of the responses degraded (D005, D054). Filters are never skipped: a degraded response is still filtered.
 
 The cache is looked up after the history, since its key includes the history (D030); a response is cached only if it was not degraded, so a request whose history cannot be read neither reads nor writes it. With `-valkey-addr` the cache is on Valkey and shared by the gateways; the cache read shares the history budget with the history read, the cache write gets it once more, and a cache that cannot be read or written within it costs the request nothing but the cache: it is answered in full as a miss, and is not degraded (D036). The gateway's calls to Valkey go through a circuit breaker: once at least 100 calls have ended in its current window of 1 s and at least half of them failed, it answers from `recent` without asking Valkey, and tries Valkey again after a second (D037). Connections to Valkey are opened in the background: a request that finds none waits for one within its history budget, or, once an attempt to open one has failed, not at all, and falls back the same way without counting as a failure. Requests that miss on the same key at the same time compute the response once and share it.
 

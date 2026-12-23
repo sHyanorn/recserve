@@ -104,7 +104,7 @@ type Budgets struct {
 // DefaultBudgets are the budgets of docs/SPEC.md §5.
 var DefaultBudgets = Budgets{
 	History:   5 * time.Millisecond,
-	Encoder:   5 * time.Millisecond,
+	Encoder:   30 * time.Millisecond, // a sequence model's; ALS's takes 0.01 ms (D122)
 	Retrieval: 15 * time.Millisecond,
 	Shard:     15 * time.Millisecond,
 	Ranker:    15 * time.Millisecond,
