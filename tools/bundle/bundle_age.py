@@ -372,7 +372,9 @@ def table(work, out, data, shops_dir):
             groups |= {f"{what}, {how}": k & (orders == 1 if what == "one order" else orders > 1) for what in ("one order", "several orders")
                        for how, k in (("anew", d["age"] == 0), ("kept from day 28", kept & (d["age"] > 0)))}
         groups = {what: k for what, k in groups.items() if k.any()}
-        text += ["", f"## {name}, {seeds} seed{'s' if seeds > 1 else ''}", "", "| | " + " | ".join(groups) + " |", "|---|" + "---:|" * len(groups),
+        behind = [(T - end) / DAY for T, end, *_ in (np.load(p)["about"].tolist() for p in (work / name / "1").glob("*.80.npz"))]
+        text += ["", f"## {name}, {seeds} seed{'s' if seeds > 1 else ''}", "",
+                 f"The oldest file ends {np.median(behind):.0f} days before the build at the median of {len(behind)} bundle{'s' if len(behind) > 1 else ''}, {min(behind):.0f} to {max(behind):.0f}.", "", "| | " + " | ".join(groups) + " |", "|---|" + "---:|" * len(groups),
                  "| requests | " + " | ".join(f"{k.sum():,}" for k in groups.values()) + " |",
                  "| wanted items that nobody had bought before the build | " + " | ".join(f"{1 - d['sold'][k].sum() / d['wanted'][k].sum():.0%}" for k in groups.values()) + " |"]
         for j, system in enumerate(systems):
