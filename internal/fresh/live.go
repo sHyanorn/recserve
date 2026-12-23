@@ -2,6 +2,8 @@ package fresh
 
 import (
 	"cmp"
+	"iter"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -146,84 +148,89 @@ func (l *live) add(e Event) {
 }
 
 // forget takes events, which the state drops, out of the window's ranking.
-func (l *live) forget(events []stamped) {
+func (l *live) forget(events iter.Seq[stamped]) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for _, e := range events {
+	for e := range events {
 		if l.from <= e.ts && e.ts < l.to && !l.keepGone {
 			l.window.add(e, -1)
 		}
 	}
 }
 
-// best returns the at most n items with the most events in events[lo:hi],
-// the window [ts - w, ts), or if users with the most users, ties to the lower
-// ID. It moves the window's rankings there, event by event, or rebuilds them
-// from the window's events when that is fewer events to visit.
-func (l *live) best(events []stamped, lo, hi int, ts, w int64, n int, users bool) []int32 {
+// best returns the at most n items with the most events in [from, to), or if
+// users with the most users, ties to the lower ID. It moves the window's
+// rankings there, event by event, or rebuilds them from the window's events when
+// that is fewer events to visit.
+func (l *live) best(events series, from, to int64, n int, users bool) []int32 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	a, b := before(events, l.from, stampedTS), before(events, l.to, stampedTS)
+	lo, hi, a, b := events.before(from), events.before(to), events.before(l.from), events.before(l.to)
 	if moves := max(a-lo, lo-a) + max(b-hi, hi-b); moves > hi-lo {
 		l.rebuilt.Add(1)
 		l.window = window{events: ranking{appendTies: l.window.events.appendTies}, everyEvent: l.window.everyEvent}
-		for _, e := range events[lo:hi] {
+		for e := range events.between(from, to) {
 			l.window.add(e, 1)
 		}
 	} else {
 		l.moved.Add(1)
 		// An event enters or leaves the window only between the two lower
-		// bounds or between the two upper ones; min(a, lo) <= min(b, hi).
-		r1, r2 := [2]int{min(a, lo), max(a, lo)}, [2]int{min(b, hi), max(b, hi)}
+		// bounds or between the two upper ones; min(l.from, from) <= min(l.to, to).
+		r1, r2 := [2]int64{min(l.from, from), max(l.from, from)}, [2]int64{min(l.to, to), max(l.to, to)}
 		if r2[0] < r1[1] {
-			r1, r2 = [2]int{r1[0], max(r1[1], r2[1])}, [2]int{}
+			r1, r2 = [2]int64{r1[0], max(r1[1], r2[1])}, [2]int64{}
 		}
-		for _, r := range [][2]int{r1, r2} {
-			for i := r[0]; i < r[1]; i++ {
-				in, was := lo <= i && i < hi, a <= i && i < b
+		for _, r := range [][2]int64{r1, r2} {
+			for e := range events.between(r[0], r[1]) {
+				in, was := from <= e.ts && e.ts < to, l.from <= e.ts && e.ts < l.to
 				if in && !was {
-					l.window.add(events[i], 1)
+					l.window.add(e, 1)
 				} else if was && !in {
-					l.window.add(events[i], -1)
+					l.window.add(e, -1)
 				}
 			}
 		}
 	}
-	l.from, l.to = ts-w, ts
+	l.from, l.to = from, to
 	if users {
 		return l.window.users.top(n, nil)
 	}
 	return l.window.events.top(n, nil)
 }
 
-// row returns the at most n items paired with item most often among
-// pairs[lo:hi], the pairs a read at ts takes, ties to the lower ID: item's
-// ranking less the pairs at ts or later and those before ts less the
-// retention. It is false when those outnumber the pairs the read takes,
-// and the caller counts as New's state does.
-func (l *live) row(item int32, pairs []stamped, lo, hi, n int) ([]int32, bool) {
-	later, earlier := pairs[hi:], pairs[:lo]
+// row returns the at most n items paired with item most often among its pairs
+// in [from, ts), those a read at ts takes, ties to the lower ID: item's ranking
+// less the pairs at ts or later and those before from. It is false when those
+// outnumber the pairs the read takes, and the caller counts as New's state does.
+func (l *live) row(item int32, pairs series, from, ts int64, n int) ([]int32, bool) {
+	earlier, taken := pairs.before(from), pairs.before(ts)
+	later := pairs.before(math.MaxInt64) - taken
+	taken -= earlier
 	if l.noTail {
-		later = nil
+		later = 0
 	}
 	if l.noHead {
-		earlier = nil
+		earlier = 0
 	}
-	if len(later)+len(earlier) > hi-lo {
+	if later+earlier > taken {
 		l.counted.Add(1)
 		return nil, false
 	}
 	l.ranked.Add(1)
 	r := &l.rows[item]
-	if len(later)+len(earlier) == 0 {
+	if later+earlier == 0 {
 		return r.top(n, nil), true
 	}
-	sub := make(map[int32]int32, len(later)+len(earlier))
-	for _, p := range later {
-		sub[p.item]++
+	sub := make(map[int32]int32, later+earlier)
+	if later > 0 {
+		for p := range pairs.between(ts, math.MaxInt64) {
+			sub[p.item]++
+		}
 	}
-	for _, p := range earlier {
-		sub[p.item]++
+	if earlier > 0 {
+		for p := range pairs.between(math.MinInt64, from) {
+			sub[p.item]++
+		}
 	}
 	// The IDs without later pairs keep their counts and their order, so
 	// any of them after the first n is behind n others.

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/sHyanorn/recserve/internal/dataset"
 	"github.com/sHyanorn/recserve/internal/history"
@@ -327,5 +328,70 @@ func TestTiesToLowerID(t *testing.T) {
 		if got := s.Row(4, 10, 5); !slices.Equal(got, []int32{2, 3}) {
 			t.Errorf("Row(4) = %v, want [2 3]", got)
 		}
+	}
+}
+
+// A series reads as the plain list of its elements, sorted by time and those of
+// one time in the order they came, after each insert, remove and since.
+func TestSeries(t *testing.T) {
+	r := rand.New(rand.NewPCG(113, 0))
+	for c := range 40 {
+		var got series
+		var want []stamped
+		span := int64(1 + r.IntN(60)*(c%2)*10) // times of many elements, of all of them at 1, and of few
+		for step := range 3 * chunkLen {
+			x := stamped{ts: r.Int64N(span), item: int32(r.IntN(3)), user: uint32(step)}
+			switch at := before(want, x.ts+1, stampedTS); {
+			case len(want) > 0 && r.IntN(4) == 0:
+				at = r.IntN(len(want))
+				got, want = got.remove(want[at]), slices.Delete(want, at, at+1)
+			case step == 2*chunkLen:
+				got, want = got.since(x.ts), slices.Clone(want[before(want, x.ts, stampedTS):])
+			default:
+				got, want = got.insert(x), slices.Insert(want, at, x)
+			}
+			if step%50 > 0 && step < 3*chunkLen-1 {
+				continue
+			}
+			from, to := r.Int64N(span+2)-1, r.Int64N(span+2)-1
+			lo, hi := before(want, from, stampedTS), before(want, to, stampedTS)
+			if all := slices.Collect(got.between(math.MinInt64, math.MaxInt64)); !slices.Equal(all, want) {
+				t.Fatalf("case %d, step %d: %d elements, want %d", c, step, len(all), len(want))
+			}
+			if in := slices.Collect(got.between(from, to)); got.before(from) != lo || got.before(to) != hi || !slices.Equal(in, want[lo:max(lo, hi)]) {
+				t.Fatalf("case %d, step %d: [%d, %d) has %d elements after %d, want %d after %d", c, step, from, to, len(in), got.before(from), max(0, hi-lo), lo)
+			}
+			for _, chunk := range got {
+				if len(chunk) == 0 || len(chunk) > chunkLen {
+					t.Fatalf("a chunk of %d", len(chunk))
+				}
+			}
+		}
+	}
+}
+
+// A state that holds a million events takes 5,000 older ones, in the batches of
+// /v1/events, within a second, where each of them moved half of the list of all
+// events, 8 MB (D113).
+func TestOldEventsAreFast(t *testing.T) {
+	const events, items = 1_000_000, 5000
+	r := rand.New(rand.NewPCG(114, 0))
+	made := func(n int) []Event {
+		out := make([]Event, n)
+		for i := range out {
+			out[i] = Event{Item: int32(1 + r.IntN(items)), User: r.Uint32N(20_000), TS: r.Int64N(events)}
+		}
+		return out
+	}
+	held, old := made(events), made(5000)
+	slices.SortFunc(held, func(a, b Event) int { return cmp.Compare(a.TS, b.TS) })
+	s := NewLive(items)
+	s.Add(held...)
+	start := time.Now()
+	for batch := range slices.Chunk(old, 1000) {
+		s.Add(batch...)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("%d old events took %v, want under a second", len(old), took)
 	}
 }
