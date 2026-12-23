@@ -45,7 +45,8 @@ def bundle(tmp_path_factory):
 
 def contract(d, splits=SPLITS):
     """What docs/EXPORT.md of seqrec-lab asks of a server in its points 1 to 5, from the export and the shop's files alone:
-    by customer, the raw items of the history, the list with its scores, None without a user vector, and that vector."""
+    by customer, the raw items of the history, the list with its scores, None without a user vector, and that vector, which the
+    bundle gives the length 1 (D140)."""
     place = {item: n for n, item in enumerate(KNOWN, 1)}
     vectors, encoder = np.load(EXPORT / "items.npy").astype(np.float64), build.ort.InferenceSession(EXPORT / "user_encoder.onnx")
     events = defaultdict(set)
@@ -63,6 +64,7 @@ def contract(d, splits=SPLITS):
         latest = history[-MANIFEST["max_seq_len"] :]
         window[0, -len(latest) :] = latest
         uv = encoder.run(["user_emb"], {"item_seq": window})[0][0].astype(np.float64)
+        uv /= np.linalg.norm(uv) or 1
         score = vectors @ uv
         rest = sorted(set(place.values()) - set(history), key=lambda n: (-score[n], n))
         out[user] = raw, [(KNOWN[n - 1], score[n]) for n in rest] if uv.any() else None, uv
@@ -282,7 +284,7 @@ def test_refuses_an_export_that_is_not_whole(tmp_path, name):
 
 def test_refuses_another_encoder(tmp_path, monkeypatch):
     """An encoder that reads the bundle's IDs as the export's gives other user vectors than golden.jsonl."""
-    monkeypatch.setattr(build, "translated", lambda encoder, table: encoder.SerializeToString())
+    monkeypatch.setattr(build, "translated", lambda encoder, table: encoder)
     with pytest.raises(SystemExit, match="user vector differs from that of golden.jsonl by"):
         make(tmp_path)
 

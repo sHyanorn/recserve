@@ -152,7 +152,7 @@ def test_the_held_out_users_teach_nothing(monkeypatch):
 def test_encoder_off_the_fold_in(tmp_path, monkeypatch, off, ok):
     """The build takes the encoder's vector within 1e-4 of the fold-in's in each place, and no further."""
     write_own(tmp_path, 25, 30)
-    monkeypatch.setattr(build, "encode", lambda sess, history, max_len: build.fold_in(m[0], m[1], history) + np.float32(off))
+    monkeypatch.setattr(build, "encode", lambda sess, history, max_len: build.unit(build.fold_in(m[0], m[1], history)) + np.float32(off))
     m, matrix = [], build.fold_in_matrix
 
     def kept(vecs, reg):
@@ -273,6 +273,39 @@ def test_rejects_a_ranker_that_does_not_match_its_manifest(tmp_path):
     (b1,) = (tmp_path / "b1").iterdir()
     (b1 / "ranker.onnx").write_bytes((b1 / "ranker.onnx").read_bytes() + b"\0")
     with pytest.raises(SystemExit, match="no ranker"):
+        build.main(str(tmp_path), str(tmp_path / "r"), "onnx", False, "T", cutoff_at=CUTOFF, ranker_from=str(b1))
+
+
+def test_a_user_vector_has_length_1(tmp_path, monkeypatch):
+    """ALS's vector of a history grows with its lines, and the ranker weighs u · v by one weight, so that a customer's first
+    order counted for little (D140). The encoder that is served and the ranker's requests read a vector of length 1, whatever
+    the lines, and zeros without any."""
+    lengths, queries = [], build.ranker_queries
+
+    def seen(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
+        lengths.extend((len(h), np.linalg.norm(user_vector(h))) for h in seqs.values())
+        return queries(vecs, sources, seqs, valid, item_ix, user_vector, history)
+
+    monkeypatch.setattr(build, "ranker_queries", seen)
+    write_splits(tmp_path)
+    build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "T")
+    b, _ = built(tmp_path / "out")
+    assert len(lengths) == 120 and all(abs(norm - 1) < 1e-6 for _, norm in lengths)
+    sess, item = build.session(str(b / "user_encoder.onnx")), np.flatnonzero(np.load(b / "items.npy").any(axis=1)).tolist()
+    for lines in (1, 2, 5, 20, 40):
+        assert abs(np.linalg.norm(build.encode(sess, item[:lines])) - 1) < 1e-6, lines
+    assert np.allclose(build.encode(sess, item[:20]), build.encode(sess, item[:20] * 2), atol=1e-6)  # each line twice
+    assert not build.encode(sess, []).any()
+
+
+def test_refuses_a_ranker_of_user_vectors_of_another_length(tmp_path):
+    """One of a bundle of recserve 0.3.0 weighs u · v for vectors that were longer or shorter."""
+    write_splits(tmp_path)
+    build.main(str(tmp_path), str(tmp_path / "b1"), "onnx", True, "T")
+    b1, m1 = built(tmp_path / "b1")
+    del m1["build"]["user_vector_length"]  # as 0.3.0 wrote it
+    (b1 / "manifest.json").write_text(json.dumps(m1))
+    with pytest.raises(SystemExit, match="learned on user vectors of another length, as those of recserve 0.3.0 and before"):
         build.main(str(tmp_path), str(tmp_path / "r"), "onnx", False, "T", cutoff_at=CUTOFF, ranker_from=str(b1))
 
 
