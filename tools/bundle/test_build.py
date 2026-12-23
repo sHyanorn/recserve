@@ -96,6 +96,7 @@ def test_own_data(tmp_path, capsys):
     assert m["dataset"] == "shop-2024" and m["item_count"] == 30
     assert m["train_cutoff_ts"] == 1_706_745_600_000 + 24 * 86_400_000 + 3_600_000  # the valid split's last event
     assert m["newest_event_ts"] == 1_709_251_200_000 + 24 * 86_400_000 + 3_600_000  # the test split's
+    assert m["last_week_events"] == 14  # two a day for a customer
     for line in (d / "golden.jsonl").read_text().splitlines():
         c = json.loads(line)
         assert len(c["top10"]) == 10 and min(c["top10"]) >= 1 and not set(c["top10"]) & set(c["history"])
@@ -178,6 +179,15 @@ def test_encoder_parity_is_the_service_s(tmp_path):
                 f.writelines(f"u{k % 25},i{i:02d},1,{ts}\n" for i in rng.choice(60, 3, replace=False))
     build.main(str(tmp_path), str(tmp_path / "out"), "onnx", False, "Shop")
     built(tmp_path / "out")
+
+
+def test_refuses_a_time_in_the_future(tmp_path):
+    """One wrong date years ahead would make every other event too old for a gateway to keep (D099)."""
+    write_own(tmp_path, 25, 30)
+    with gzip.open(tmp_path / "Shop.test.csv.gz", "at") as f:
+        f.write("customer1,sku-01,4.0,9751881600000\n")
+    with pytest.raises(SystemExit, match=r"Shop\.test\.csv\.gz line 52: timestamp 9751881600000 is more than a day after"):
+        build.main(str(tmp_path), str(tmp_path / "out"), "mean", False, "Shop")
 
 
 def test_own_data_in_seconds(tmp_path):

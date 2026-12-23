@@ -28,23 +28,27 @@ import (
 )
 
 // runOnValkey runs the gateway on the Valkey server at addr, with cache and
-// without stage budgets, and returns its URL and the channel that gets what
-// it ends with.
-func runOnValkey(t *testing.T, log *slog.Logger, addr, brokers, preload string) (string, chan error) {
+// without stage budgets, and returns the URLs of its API and its admin API
+// and the channel that gets what it ends with.
+func runOnValkey(t *testing.T, log *slog.Logger, addr, brokers, preload string) (url, admin string, done chan error) {
 	t.Helper()
-	s := httptest.NewServer(nil)
-	listen := s.Listener.Addr().String()
-	s.Close()
-	dir, done := bundletest.Write(t), make(chan error, 1)
+	listen := make([]string, 2)
+	for i := range listen {
+		s := httptest.NewServer(nil)
+		listen[i] = s.Listener.Addr().String()
+		s.Close()
+	}
+	dir := bundletest.Write(t)
+	done = make(chan error, 1)
 	go func() {
-		done <- run(log, listen, "", dir, "", preload, "", addr, brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+		done <- run(log, listen[0], listen[1], dir, "", preload, "", addr, brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
 			recommend.Budgets{}, 100, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
 	}()
-	url := "http://" + listen
+	url, admin = "http://"+listen[0], "http://"+listen[1]
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		resp, err := http.Get(url + "/readyz")
 		if err == nil && resp.Body.Close() == nil && resp.StatusCode == http.StatusOK {
-			return url, done
+			return url, admin, done
 		}
 		select {
 		case err := <-done:
@@ -65,7 +69,13 @@ func TestStartWithoutValkey(t *testing.T) {
 	proxy := infratest.NewProxy(t, infratest.ValkeyAddr(t))
 	proxy.Refuse()
 	user := fmt.Sprintf("late-%016x", rand.Uint64())
-	url, done := runOnValkey(t, slog.New(slog.DiscardHandler), proxy.Addr(), "", writeSplit(t, history.Event{User: user, Item: "item2", TS: 1_700_000_000_010}))
+	// The bundle recommends item3 to a stranger. The customer who has it comes
+	// last in the file, so histories read before it is loaded whole offer it.
+	rows := make([]history.Event, 20_000, 20_001)
+	for i := range rows {
+		rows[i] = history.Event{User: fmt.Sprint(user, "-", i), Item: "item1", TS: 1_700_000_000_000}
+	}
+	url, admin, done := runOnValkey(t, slog.New(slog.DiscardHandler), proxy.Addr(), "", writeSplit(t, append(rows, history.Event{User: user, Item: "item3", TS: 1_700_000_000_010})...))
 	ask := func() (items []string, degraded []any) {
 		code, out := post(t, url+"/v1/recommend", fmt.Sprintf(`{"user_id":%q,"k":12,"ts":1700000000100}`, user))
 		if code != http.StatusOK {
@@ -78,7 +88,7 @@ func TestStartWithoutValkey(t *testing.T) {
 	}
 	event := fmt.Sprintf(`{"events":[{"user_id":%q,"item_id":"item5","ts":1700000000020}]}`, user)
 	for range 3 {
-		if items, degraded := ask(); len(items) == 0 || !slices.Equal(degraded, []any{"history_unavailable"}) {
+		if items, degraded := ask(); !slices.Contains(items, "item3") || !slices.Equal(degraded, []any{"history_unavailable"}) {
 			t.Fatalf("without Valkey: %v, degraded %v", items, degraded)
 		}
 	}
@@ -86,12 +96,18 @@ func TestStartWithoutValkey(t *testing.T) {
 		t.Fatalf("/v1/events without Valkey: %d %v", code, out)
 	}
 
+	// A file that Valkey does not take is not loaded, whatever the stream
+	// state or the memory holds of it.
+	if code, out := post(t, admin+"/v1/admin/preload", fmt.Sprintf(`{"files":[%q]}`, writeSplit(t, history.Event{User: user, Item: "item7", TS: 1_700_000_000_015}))); code != http.StatusUnprocessableEntity {
+		t.Fatalf("/v1/admin/preload without Valkey: %d %v", code, out)
+	}
+
 	proxy.Pass()
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
 		items, degraded := ask()
 		if len(degraded) == 0 {
-			if slices.Contains(items, "item2") {
-				t.Fatalf("the first answer that is not degraded offers item2, which the -preload file holds: %v", items)
+			if slices.Contains(items, "item3") {
+				t.Fatalf("the first answer that is not degraded offers item3, which the -preload file holds: %v", items)
 			}
 			break
 		}
@@ -135,7 +151,7 @@ func TestStartWithoutValkeyChecksTheRetention(t *testing.T) {
 	proxy := infratest.NewProxy(t, addr)
 	proxy.Refuse()
 	var logged bytes.Buffer
-	_, done := runOnValkey(t, slog.New(slog.NewTextHandler(&logged, nil)), proxy.Addr(), "127.0.0.1:1", "")
+	_, _, done := runOnValkey(t, slog.New(slog.NewTextHandler(&logged, nil)), proxy.Addr(), "127.0.0.1:1", "")
 	proxy.Pass()
 	select {
 	case err := <-done:

@@ -45,6 +45,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 
 # One BLAS thread, as implicit recommends; set before numpy loads.
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
@@ -92,6 +93,9 @@ RANKER = {"C": 1.0, "held_out_share": 0.2}  # inverse L2 strength, and the share
 # The earliest time a split file may hold, 1e11 ms, in 1973. A time in seconds, 1.7e9 in 2023, is below it, and
 # read as milliseconds it would make a 14-day window span 14,000 days.
 MIN_TS = 100_000_000_000
+# And how far after the clock the latest may lie, as /v1/events takes it: one wrong date years ahead would make every
+# other event older than a gateway's retention.
+MAX_LEAD = 86_400_000
 
 
 # The first line of a split file.
@@ -104,7 +108,7 @@ def read_split(data, name, category="Video_Games"):
     time in milliseconds, end the build with the file, the line, what was
     found and what is expected."""
     path = f"{data}/{category}.{name}.csv.gz"
-    rows = []
+    rows, last = [], int(time.time() * 1000) + MAX_LEAD
     with gzip.open(path, "rt", newline="") as f:
         lines = csv.reader(f)
 
@@ -130,6 +134,8 @@ def read_split(data, name, category="Video_Games"):
             if int(ts) < MIN_TS:
                 refuse(f"timestamp {ts} is before 1e11 ms, in 1973, so it looks like seconds; "
                        "timestamp counts milliseconds since the Unix epoch")
+            if int(ts) > last:
+                refuse(f"timestamp {ts} is more than a day after this machine's clock; timestamp counts milliseconds since the Unix epoch")
             rows.append((user, item, int(ts)))
     return rows
 
@@ -687,6 +693,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     sums = {name: sha256(f"{d}/{name}") for name in files}
     # A change of any setting changes a file, and so the version.
     version = version_of(sums)
+    used = events if cutoff_at is None else train
+    newest = max(ts for _, _, ts in used)
     build = {"seed": SEED, "als": als, "implicit": implicit.__version__, "cooc_window": COOC_WINDOW, "popular_days": POPULAR_DAYS}
     if enc:
         build["user_encoder"] = {"graph": "als_fold_in", "regularization": als["regularization"], "opset": OPSET, "onnx": onnx.__version__, "onnxruntime": ort.__version__}
@@ -699,8 +707,9 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         "model_version": version,
         "dataset": dataset or category,
         "train_cutoff_ts": cutoff,
-        # For a gateway to compare with the newest event it has taken (D095): with --cutoff, the events before it.
-        "newest_event_ts": max(ts for _, _, ts in (events if cutoff_at is None else train)),
+        # For a gateway to compare with the events it holds (D095).
+        "newest_event_ts": newest,
+        "last_week_events": len({r for r in used if r[2] > newest - 7 * fresh.DAY}),
         "item_count": len(items),
         "dim": vecs.shape[1],
         "metric": "dot",

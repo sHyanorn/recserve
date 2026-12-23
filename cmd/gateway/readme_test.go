@@ -48,8 +48,8 @@ func TestReadmeRetention(t *testing.T) {
 	}
 }
 
-// README.md and docs/RUNNING.md name the images by the version of
-// CHANGELOG.md's newest section with one, the last that was or the next that
+// README.md and docs/RUNNING.md name the images, and docs/openapi.yaml the API,
+// by the version of CHANGELOG.md's newest section with one, the last that was or the next that
 // will be released.
 func TestReadmeImages(t *testing.T) {
 	log, err := os.ReadFile("../../CHANGELOG.md")
@@ -59,6 +59,13 @@ func TestReadmeImages(t *testing.T) {
 	newest := regexp.MustCompile(`(?m)^## \[([0-9.]+)\]`).FindSubmatch(log)
 	if newest == nil {
 		t.Fatal("CHANGELOG.md has no section with a version")
+	}
+	api, err := os.ReadFile("../../docs/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := regexp.MustCompile(`(?m)^  version: (.+)$`).FindSubmatch(api); v == nil || string(v[1]) != string(newest[1]) {
+		t.Errorf("docs/openapi.yaml gives %q, and CHANGELOG.md's newest version is %s", v, newest[1])
 	}
 	for _, path := range []string{"../../README.md", "../../docs/RUNNING.md"} {
 		text, err := os.ReadFile(path)
