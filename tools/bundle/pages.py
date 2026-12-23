@@ -181,8 +181,8 @@ class Lists:
         pool = pool[np.lexsort((pool, -dot[pool]))[:VECTORS]]
         return pool[np.lexsort((pool, -dot[pool] / self.norm[pool]))]
 
-    def lists(self, raw, ts, excluded=()):
-        """The K raw items of each candidate and of the best sellers, without
+    def lists(self, raw, ts, excluded=(), k=K):
+        """The k raw items of each candidate and of the best sellers, without
         the asked item and the excluded ones. Places a candidate leaves empty
         go to the vectors' items, if it has none in it, then to the best
         sellers. For an item the bundle does not know, the best sellers alone."""
@@ -202,7 +202,7 @@ class Lists:
             got |= {c: [ids, near, best] for c, ids in rows.items()}
             got["vectors"] = [near, best]
             got["blend"] = [fuse(rows["table, corrected"], rows["state, corrected"], near[:ROW]), best]
-        return {c: [self.raw[i] for i in list(dict.fromkeys(int(i) for ids in lists for i in ids))[:K]] for c, lists in got.items()}
+        return {c: [self.raw[i] for i in list(dict.fromkeys(int(i) for ids in lists for i in ids))[:k]] for c, lists in got.items()}
 
 
 def item_page(lists, customers, asks, start, end):

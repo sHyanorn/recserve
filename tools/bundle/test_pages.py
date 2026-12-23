@@ -6,6 +6,7 @@ import numpy as np
 
 import own
 import pages
+import pages_posthoc
 
 T = datetime.datetime(2010, 6, 1)
 
@@ -152,3 +153,25 @@ def test_choose():
         return {pages.BEST: (best,), **{c: (0.01,) for c in pages.CANDIDATES}, **{c: (v,) for c, v in at.items()}}
     assert pages.choose(f(0.1, table=0.4, blend=0.41), f(0.1, table=0.1, blend=0.1))[0] == "table"
     assert pages.choose(f(0.1, table=0.4, blend=0.5), f(0.1, table=0.1, blend=0.1))[0] == "blend"
+
+
+def test_posthoc_sources(tmp_path):
+    """The places by source are those of the answer's list: a has two
+    partners, one more item near it, and then e, which sells best but is near
+    it too; c has no vector and no partners."""
+    lists, ts = bundle(tmp_path)
+    assert pages_posthoc.sources(lists, "a", ts) == {"cooc": 2, "vector": 2, "popular": 0}
+    assert pages_posthoc.sources(lists, "c", ts) == {"cooc": 0, "vector": 0, "popular": 3}
+    assert sum(pages_posthoc.sources(lists, "a", ts).values()) == len(lists.lists("a", ts)[pages.CHOSEN])
+
+
+def test_posthoc_summary():
+    """A customer counts once over their periods; over resamples of the
+    periods, too, the two that disagree give an interval from one to the
+    other."""
+    weeks = [[("a", 0.4, 0.1), ("b", 0.2, 0.1)], [("a", 0.0, 0.1)]]
+    n, p, best, gap, customers, both, rows, alike, ahead, of = pages_posthoc.summary(weeks)
+    assert (n, ahead, of) == (2, 1, 2)
+    assert np.allclose([p, best, gap], [0.2, 0.1, 0.1])
+    assert np.allclose(customers, [0.1, 0.1]) and np.allclose(both, [-0.1, 0.2])
+    assert np.isclose(rows, 0.1) and np.isclose(alike[0], -0.1)  # (0.3 + 0.1 - 0.1) / 3

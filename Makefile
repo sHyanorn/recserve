@@ -10,7 +10,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 
 .DEFAULT_GOAL := help
 BENCH   := DATA=$(abspath $(DATA)) VERSION=$(VERSION) REF_FILE=$(REF_FILE)
-.PHONY: synth bench-scale bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream bench-r3 bench-retention bench-own bench-own-posthoc bench-pages report seqrec-bundle
+.PHONY: synth bench-scale bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream bench-r3 bench-retention bench-own bench-own-posthoc bench-pages bench-pages-posthoc report seqrec-bundle
 .PHONY: help build test test-real e2e lint fmt proto data split bundle images infra-up infra-down up down test-alerts kind-up kind-swap kind-check kind-netpol kind-down
 
 help: ## Show available targets
@@ -185,9 +185,12 @@ bench-own: build ## p@10 and recall@10 of the gateway's answers with 0, 3, 5, 7 
 bench-own-posthoc: ## What was asked of D093's run after its result into bench-results/own/posthoc.md, a new file, from the answers make bench-own left in DATA/own
 	cd tools/bundle && uv run --locked --with openpyxl==3.1.5 python own_posthoc.py $(abspath $(DATA))/own $(abspath bench-results/own/posthoc.md) --sheet "Year 2009-2010" --weeks 2010-06-25 2010-08-13 2010-10-01 2010-11-19
 
-bench-pages: build ## p@10 of what an item page and a customer without a history are shown, beside the best sellers' (D099), for STEP choice or confirm into bench-results/pages/STEP.md, a new file; STEP=check compares the gateway's answers with those measured by confirm, whose bundles it left in DATA/own: tools/bundle/pages.py on UCI Online Retail II, which it downloads into DATA/own, and on Musical_Instruments in DATA (make data CATEGORY=Musical_Instruments)
+bench-pages: build ## p@10 of what an item page and a customer without a history are shown, beside the best sellers' (D099), for STEP choice or confirm into bench-results/pages/STEP.md, a new file; STEP=confirm since D101 gives strangers three equal columns, as the gateway then answers with the best sellers in plain order in every arm; STEP=check compares the gateway's answers with those measured by confirm, whose bundles it left in DATA/own: tools/bundle/pages.py on UCI Online Retail II, which it downloads into DATA/own, and on Musical_Instruments in DATA (make data CATEGORY=Musical_Instruments)
 	@test -n "$(STEP)" || { echo "set STEP"; exit 1; }
 	cd tools/bundle && uv run --locked --with openpyxl==3.1.5 python pages.py $(abspath $(DATA)) $(abspath $(DATA))/own $(abspath bench-results/pages)/$(STEP).md --step $(STEP)
+
+bench-pages-posthoc: ## What was asked of D099's confirming run after its result into bench-results/pages/posthoc.md, a new file, from the bundles that make bench-pages STEP=confirm left in DATA/own
+	cd tools/bundle && uv run --locked --with openpyxl==3.1.5 python pages_posthoc.py $(abspath $(DATA)) $(abspath $(DATA))/own $(abspath bench-results/pages/posthoc.md)
 
 bench-exact: ## Exact search of every item of the bundle DATA/bundle/VERSION on CPU 1 into bench-results/m8/exact-search.txt (README, Scale)
 	mkdir -p bench-results/m8
