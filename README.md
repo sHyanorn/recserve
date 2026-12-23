@@ -45,7 +45,7 @@ This smallest bundle, without a ranker, is for trying the service and measuring 
 
 ## Your own data
 
-Export your events of the last two or three years as one CSV with a header and a row per event: the customer, the item and the time. Take out cancellations, postage, manual entries and guests under a shared ID first, since every row counts as a customer's purchase. List the items you still sell in a second CSV, or leave out `--for-sale` if you sell them all: the bundle recommends any item in its files.
+Export your events of the last two or three years as one CSV with a header and a row per event: the customer, the item and the time. Take out postage, manual entries, guests under a shared ID and cancellations without a negative `Quantity` first, since every other row counts as a customer's purchase. List the items you still sell in a second CSV, or leave out `--for-sale` if you sell them all: the bundle recommends any item in its files.
 
 In a directory with the two files that other users can read (`chmod 755 .`, as the gateway runs as a user of its own), on linux/amd64 with Docker:
 
@@ -63,7 +63,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku
 
 The build took 17 to 36 seconds and 0.6 GB of memory for 400,000 rows, and 45 to 82 seconds and 1.3 to 1.8 GB for 1,000,000, depending on the made-up shop, on a 4-vCPU cloud VM of which it uses one. Its last line is the `<version>`. The gateway answers once `docker logs recserve` says `serving`. The same [from source](docs/RUNNING.md#from-source) takes Go, uv and make.
 
-**The split** leaves out rows without a customer, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. [Its options](tools/bundle/README.md#your-own-data) name columns it does not find, your time zone, and the format of times such as 12/1/2010 8:26.
+**The split** leaves out rows without a customer or with a quantity below 0, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. [Its options](tools/bundle/README.md#your-own-data) name columns it does not find, your time zone, and the format of times such as 12/1/2010 8:26.
 
 **The bundle** has a ranker, trained on the middle file, and follows what sold in the last 14 days, events that arrive while it serves included. That costs speed (row 2 of [Results](#results)).
 

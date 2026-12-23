@@ -8,7 +8,8 @@ CSV has a header and a row per event with a user, an item and a time, in any
 columns: the usual names (NAMES) are found, others are named. Times are ISO
 8601, epoch seconds or milliseconds, or in the FORMAT given, as strptime reads
 it, all rows in one form; one without a zone is taken in ZONE, UTC by default. Left out, and counted, are rows without a
-user, rows of items that FILE, a CSV with the item column, does not list, and
+user, rows with a quantity below 0, if there is a column of quantities, rows of
+items that FILE, a CSV with the item column, does not list, and
 rows that repeat another's user, item and time. Blanks around IDs are dropped. The others go, by time, the
 oldest 80% to DATA/C.train.csv.gz, the next 10% to C.valid.csv.gz and the
 newest 10% to C.test.csv.gz, rows of one time to one file (D091). It prints
@@ -37,6 +38,9 @@ from zoneinfo import ZoneInfo
 COLUMNS = ["user_id", "parent_asin", "rating", "timestamp"]  # build.py's
 GOLDEN_CASES, RANKED = 20, 10  # build.py's: the users it ranks items for, and the items for each
 GUESTS = 0.05  # the share of the rows above which one user may stand for every guest; UCI Online Retail's largest has 2%
+# The least share of the newest file's rows that repeat an item of their customer among D093's four exports, 33.2% to 39.8%,
+# on which half of the places for own items made 2.09 to 3.84 times as many answered items right (D106).
+REPEATS = 0.33
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
 DAY = 86_400_000
 
@@ -48,6 +52,9 @@ NAMES = {
     "time": ["time", "timestamp", "ts", "date", "datetime", "event_time", "created_at", "order_date", "invoice_date",
              "purchase_date"],
 }
+# A column of quantities, found in the same way if there is one: a row below 0 is a cancellation or a return.
+QUANTITY = ["quantity", "qty", "order_quantity", "quantity_ordered", "item_quantity", "units"]
+BELOW_0 = re.compile(r"-\s*[0-9.,]*[1-9][0-9.,]*")
 # What databases and data frames write for a missing value: no user, and no item.
 NO_ID = {"", "null", "nan", "none", "na", r"\n"}
 # A long number as a spreadsheet shows it, and saves it, in a column that is no text.
@@ -297,7 +304,8 @@ def main(argv):
     lines = rows_of(a.csv)
     _, head = next(lines)
     col = find_columns(a.csv, head, {"user": a.user_column, "item": a.item_column, "time": a.time_column})
-    total = no_user = repeats = blanks = last_day = 0
+    quantity = next((i for i, n in enumerate(head) if plain(n) in map(plain, QUANTITY) and i not in col.values()), None)
+    total = no_user = returned = repeats = blanks = last_day = 0
     gone, form, kept = [], None, set()
     for n, row in lines:
         def refuse(msg):
@@ -309,6 +317,9 @@ def main(argv):
         user, item, when = (row[col[what]] for what in ("user", "item", "time"))
         if user.strip().lower() in NO_ID:
             no_user += 1
+            continue
+        if quantity is not None and BELOW_0.fullmatch(row[quantity].strip()):
+            returned += 1
             continue
         if item.strip().lower() in NO_ID:
             refuse(f"the item, {head[col['item']]!r}, is {item!r}; want an item ID, under another name if this is one")
@@ -340,7 +351,7 @@ def main(argv):
         kept.add((ts, user, item))
 
     if not kept:
-        sys.exit(f"{a.csv}: no row is left of {total}: {no_user} have no user and {len(gone)} an item that is not for sale")
+        sys.exit(f"{a.csv}: no row is left of {total}: {no_user} have no user, {returned} a quantity below 0 and {len(gone)} an item that is not for sale")
     rows = sorted(kept)
     times = [ts for ts, _, _ in rows]
     if len(set(times)) < 3:
@@ -363,7 +374,8 @@ def main(argv):
     for ts, user, item in files[0]:
         if ts > last - RETENTION_DAYS * DAY and user in known:
             has.setdefault(user, set()).add(item)
-    items = len({item for _, _, item in rows})
+    sold = {item for _, _, item in rows}
+    items = len(sold)
     leave = sum(items - len(h) >= RANKED for h in has.values())
     if leave < GOLDEN_CASES:
         need = sorted(map(len, has.values()))[GOLDEN_CASES - 1] + RANKED
@@ -377,6 +389,8 @@ def main(argv):
     if blanks or for_sale_blanks:
         print(f"blanks around IDs dropped: in {blanks} rows" + (f", and in {for_sale_blanks} rows of {a.for_sale}" if for_sale_blanks else ""))
     print(f"left out: {no_user} rows without a user")
+    if quantity is not None:
+        print(f"left out: {returned} rows with a quantity below 0 in {head[quantity]!r}, as cancellations and returns have")
     if for_sale is None:
         print("left out: no rows by item: without --for-sale, FOR_SALE of make split, every item in the file can be recommended")
     else:
@@ -384,6 +398,17 @@ def main(argv):
     print(f"left out: {repeats} rows that repeat another row's user, item and time")
     print(f"kept: {len(rows)} rows of {len({u for _, u, _ in rows})} users and {items} items, "
           f"{iso(times[0])} to {iso(times[-1])} UTC")
+    if for_sale is not None and (unsold := for_sale - sold - {""}):
+        print(f"note: {len(unsold)} of the {len(for_sale - {''})} items that {a.for_sale} lists have no row here, so they cannot be "
+              "recommended: they are new, or never sold, or the two files write their IDs differently")
+    first_bought = {}
+    for ts, user, item in rows:
+        first_bought.setdefault((user, item), ts)
+    again = sum(first_bought[user, item] < ts for ts, user, item in files[2]) / len(files[2])
+    print(f"bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "
+          + ('"own":5 in a request for 10 items gives half of the places to those, and is worth trying: ' if again >= REPEATS else
+             '"own" in a request, which gives places to those, was measured on a shop with more: ')
+          + "with 33% to 40%, the answers held 2.1 to 3.8 times as many of the next purchases")
     most, count = Counter(user for _, user, _ in rows).most_common(1)[0]
     if count > GUESTS * len(rows):
         print(f"note: customer {most!r} has {count} of the {len(rows)} rows kept, {count / len(rows):.1%}; if that is what your shop writes "

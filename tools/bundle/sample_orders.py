@@ -20,7 +20,8 @@ def iso(ts, zone=""):
 def write_orders(d, now=None):
     """orders.csv and for-sale.csv in d, a shop's export and its catalog: 40 customers buy two of 30 SKUs at a time
     over the 60 days up to an hour before now, by default the clock, in times without a zone. Customer 1042's one
-    order is the newest. Besides, 12 rows of guests, 9 of three SKUs no longer for sale and 5 repeats."""
+    order is the newest. Besides, 12 rows of guests, 9 of three SKUs no longer for sale, 5 repeats and 4 cancellations,
+    whose quantity is below 0. One SKU for sale was never sold."""
     now = now or int(time.time() * 1000)
     rng = random.Random(3)
     end, minutes = now - HOUR, 60 * 24 * 60
@@ -36,10 +37,11 @@ def write_orders(d, now=None):
         w = csv.writer(f)
         w.writerow(["Invoice", "StockCode", "Description", "Quantity", "InvoiceDate", "Customer ID"])
         w.writerows([1, sku, f"a {sku}, boxed", 1, iso(ts), user] for ts, user, sku in sorted(rows))
+        w.writerows(["C1", sku, f"a {sku}, boxed", -1, iso(ts + HOUR), user] for ts, user, sku in rows[50:54])
     with open(d / "for-sale.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["StockCode", "Price"])
-        w.writerows([f"sku-{sku:02d}", "4.95"] for sku in range(30))
+        w.writerows([f"sku-{sku:02d}", "4.95"] for sku in range(31))
 
 
 def write_two_exports(d):
