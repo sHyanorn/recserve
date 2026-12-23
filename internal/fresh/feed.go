@@ -28,6 +28,7 @@ type Feed struct {
 	states    map[string]*held  // by the SHA-256 of a bundle's items.ids
 	scan      bool              // states made by New, not NewLive
 	retention int64             // ms; 0 keeps every event
+	numbered  uint32            // the users numbered so far
 	newest    int64             // the newest event time taken
 	swept     int64             // the newest event time when events were last dropped
 
@@ -37,8 +38,12 @@ type Feed struct {
 	allAges  bool // test only: the broken variant that pairs an event with those more than the retention before it
 }
 
-// user is a user's events, by time, then event ID.
-type user struct{ evs []kept }
+// user is a user's number in the states and their events, by time, then event
+// ID.
+type user struct {
+	n   uint32
+	evs []kept
+}
 
 // kept is an event as a feed keeps it.
 type kept struct {
@@ -95,7 +100,8 @@ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 		u := f.users[e.User]
 		if u == nil {
 			// A key of its own: the event's strings may share a larger one.
-			u = &user{}
+			f.numbered++
+			u = &user{n: f.numbered}
 			f.users[strings.Clone(e.User)] = u
 		}
 		k := kept{ts: e.TS, id: e.ID}
@@ -115,7 +121,7 @@ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 		added++
 		f.newest = max(f.newest, k.ts)
 		for _, h := range f.states {
-			if se, ok := f.paired(u.evs, i, h.lookup); ok {
+			if se, ok := f.paired(u, i, h.lookup); ok {
 				batches[h] = append(batches[h], se)
 			}
 			if i+1 < len(u.evs) && !f.noRepair {
@@ -215,12 +221,13 @@ func (f *Feed) repaired(rs []repair, evs []kept, i int, lookup func(raw string) 
 	return rs
 }
 
-// paired returns evs[i] as a state takes it, with the items of the at most
+// paired returns u's event i as a state takes it, with the items of the at most
 // PairSpan events before its time, and at most the retention before it,
 // that precede it in evs: the event that history.Store.Before and Events
 // give for a history holding evs. It is false if lookup does not know the
 // event's item.
-func (f *Feed) paired(evs []kept, i int, lookup func(raw string) (int32, bool)) (Event, bool) {
+func (f *Feed) paired(u *user, i int, lookup func(raw string) (int32, bool)) (Event, bool) {
+	evs := u.evs
 	item, ok := lookup(evs[i].item)
 	if !ok {
 		return Event{}, false
@@ -230,7 +237,7 @@ func (f *Feed) paired(evs []kept, i int, lookup func(raw string) (int32, bool)) 
 		j--
 	}
 	first, _ := slices.BinarySearchFunc(evs, kept{ts: f.from(evs[i].ts)}, order)
-	e := Event{Item: item, TS: evs[i].ts}
+	e := Event{Item: item, User: u.n, TS: evs[i].ts}
 	for _, p := range evs[max(first, j-PairSpan):j] {
 		if id, ok := lookup(p.item); ok {
 			e.Prev = append(e.Prev, id)
@@ -270,7 +277,7 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
 		var all []Event
 		for _, u := range f.users {
 			for i := range u.evs {
-				if e, ok := f.paired(u.evs, i, lookup); ok {
+				if e, ok := f.paired(u, i, lookup); ok {
 					all = append(all, e)
 				}
 			}

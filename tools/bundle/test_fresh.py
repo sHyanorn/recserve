@@ -22,6 +22,13 @@ def test_window_bounds():
     assert s.first(2, 100) is None and s.first(1, 100) == 89
 
 
+def test_best_sellers_count_users():
+    # u has three events on i1 in the window, v and w one each on i2; the one on i3 is before it.
+    s = State([("u", "i1", 91), ("u", "i1", 92), ("u", "i1", 93), ("v", "i2", 90), ("w", "i2", 99), ("w", "i4", 99), ("w", "i3", 89), ("v", "i3", 100)], IX)
+    assert s.popular(100, 10) == [1, 2, 4] and s.best_sellers(100, 10) == [2, 1, 4]
+    assert s.best_sellers(100, 10, 2) == [2, 1] and s.best_sellers(90, 0) == []
+
+
 def test_pairs_with_the_latest_events_before_and_not_at_the_time():
     # u's events at 1 to 7 on i1, x (unknown), i2, i3, i4, i1, i2; and one on i3 at 7, the same time as i2.
     rows = [("u", r, t) for t, r in enumerate(["i1", "x", "i2", "i3", "i4", "i1", "i2"], start=1)] + [("u", "i3", 7)]

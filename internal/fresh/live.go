@@ -91,14 +91,15 @@ func (r *ranking) top(n int, skip map[int32]int32) []int32 {
 }
 
 // live is what a state made by NewLive keeps besides the events: each
-// item's ranking over all its pairs, and a ranking of the events in a
-// window [from, to), which a popular read moves to its own window.
+// item's ranking over all its pairs, and two rankings of the events in a
+// window [from, to), by events and by users, which a popular read moves to its
+// own window.
 type live struct {
 	rows []ranking
 
 	mu       sync.Mutex // guards the window during reads; Add holds the state's write lock
 	from, to int64
-	window   ranking
+	window   window
 
 	ranked, counted, moved, rebuilt atomic.Uint64
 
@@ -109,11 +110,38 @@ type live struct {
 	shortWalk bool // test only: the broken variant that walks only a row's first n IDs before leaving out later pairs
 }
 
+// window ranks the items of some events by the number of events and by the
+// number of users with one.
+type window struct {
+	events, users ranking
+	bought        map[purchase]int32 // a user's events on an item, above 0
+
+	everyEvent bool // test only: the broken variant that counts each event as a user
+}
+
+// add adds d, 1 or -1, of the event e.
+func (w *window) add(e stamped, d int32) {
+	w.events.add(e.item, d)
+	k := purchase{e.user, e.item}
+	n := w.bought[k] + d
+	if n == 0 {
+		delete(w.bought, k)
+	} else {
+		if w.bought == nil {
+			w.bought = map[purchase]int32{}
+		}
+		w.bought[k] = n
+	}
+	if n == max(d, 0) || w.everyEvent { // the user's first event on it comes, or their last one goes
+		w.users.add(e.item, d)
+	}
+}
+
 // add adds e to the window's ranking if it is inside; the state's write
 // lock is held, and State.pair adds its pairs to the rows.
 func (l *live) add(e Event) {
 	if l.from <= e.TS && e.TS < l.to && !l.skipLate {
-		l.window.add(e.Item, 1)
+		l.window.add(stamped{e.TS, e.Item, e.User}, 1)
 	}
 }
 
@@ -123,24 +151,24 @@ func (l *live) forget(events []stamped) {
 	defer l.mu.Unlock()
 	for _, e := range events {
 		if l.from <= e.ts && e.ts < l.to && !l.keepGone {
-			l.window.add(e.item, -1)
+			l.window.add(e, -1)
 		}
 	}
 }
 
-// popular returns the at most n items with the most events in
-// events[lo:hi], the window [ts - w, ts), ties to the lower ID. It moves
-// the window ranking there, event by event, or rebuilds it from the
-// window's events when that is fewer events to visit.
-func (l *live) popular(events []stamped, lo, hi int, ts, w int64, n int) []int32 {
+// best returns the at most n items with the most events in events[lo:hi],
+// the window [ts - w, ts), or if users with the most users, ties to the lower
+// ID. It moves the window's rankings there, event by event, or rebuilds them
+// from the window's events when that is fewer events to visit.
+func (l *live) best(events []stamped, lo, hi int, ts, w int64, n int, users bool) []int32 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	a, b := before(events, l.from, stampedTS), before(events, l.to, stampedTS)
 	if moves := max(a-lo, lo-a) + max(b-hi, hi-b); moves > hi-lo {
 		l.rebuilt.Add(1)
-		l.window = ranking{appendTies: l.window.appendTies}
+		l.window = window{events: ranking{appendTies: l.window.events.appendTies}, everyEvent: l.window.everyEvent}
 		for _, e := range events[lo:hi] {
-			l.window.add(e.item, 1)
+			l.window.add(e, 1)
 		}
 	} else {
 		l.moved.Add(1)
@@ -154,15 +182,18 @@ func (l *live) popular(events []stamped, lo, hi int, ts, w int64, n int) []int32
 			for i := r[0]; i < r[1]; i++ {
 				in, was := lo <= i && i < hi, a <= i && i < b
 				if in && !was {
-					l.window.add(events[i].item, 1)
+					l.window.add(events[i], 1)
 				} else if was && !in {
-					l.window.add(events[i].item, -1)
+					l.window.add(events[i], -1)
 				}
 			}
 		}
 	}
 	l.from, l.to = ts-w, ts
-	return l.window.top(n, nil)
+	if users {
+		return l.window.users.top(n, nil)
+	}
+	return l.window.events.top(n, nil)
 }
 
 // row returns the at most n items paired with item most often among

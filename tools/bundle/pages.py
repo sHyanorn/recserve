@@ -15,7 +15,7 @@ them. It writes the tables to OUT, which must not exist, and what they are
 computed from to WORK. The step check reads the bundles that confirm left in
 WORK and compares the answers of bin/gateway with the lists that were
 measured: /v1/similar's with CHOSEN's, and a stranger's with the best sellers
-in plain order. It writes nothing and fails at the first that differs.
+in plain order, both counted by customers as the gateway does since D107. It writes nothing and fails at the first that differs.
 """
 
 import argparse
@@ -144,7 +144,7 @@ class Lists:
     """The lists of an item page at a request's time, from a bundle and the
     stream state of rows (customer, raw item, ms)."""
 
-    def __init__(self, bundle, rows):
+    def __init__(self, bundle, rows, by_customers=False):
         with open(bundle / "items.ids") as f:
             self.raw = [None, *f.read().split("\n")[:-1]]
         self.ix = {raw: n for n, raw in enumerate(self.raw) if n}
@@ -152,10 +152,11 @@ class Lists:
         self.norm = np.sqrt((self.vecs * self.vecs).sum(1))
         self.table = np.load(bundle / "cooc_ids.npy"), np.load(bundle / "cooc_counts.npy")
         self.state = fresh.State(rows, self.ix, RETENTION * fresh.DAY)
+        self.sellers = self.state.best_sellers if by_customers else self.state.popular  # the gateway's since D107, D099's
         self.sold = None, None  # every item's sales within the retention, at the last time asked for
 
     def best(self, ts, days, n=100):
-        return np.array(self.state.popular(ts, days * fresh.DAY, n), dtype=np.int64)
+        return np.array(self.sellers(ts, days * fresh.DAY, n), dtype=np.int64)
 
     def rows(self, item, ts):
         """The item's partners and pairs, most first, from the bundle's table
@@ -282,7 +283,7 @@ def checked(args):
     end = start + data.days * DAY
     work = place(work, data, start, days)
     [version] = os.listdir(work / "bundle")
-    lists = Lists(work / "bundle" / version, [(u, i, ms(t)) for u, i, t in EVENTS[data.name] if t < end])
+    lists = Lists(work / "bundle" / version, [(u, i, ms(t)) for u, i, t in EVENTS[data.name] if t < end], by_customers=True)
     customers = by_customer(EVENTS[data.name])
     pages = visits = 0
 

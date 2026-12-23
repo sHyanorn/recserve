@@ -29,6 +29,20 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 ## Results
 
+### Best sellers by events and by customers (2026-12-23)
+
+By D107, registered at 2da5a53 before its one run, `make bench-sellers` at fee05a9 (`bench-results/sellers/result.md`; a first run had stopped on a fault of the script before any figure). Each customer whose first event of all lies in a week is asked for at that event's time, and what they have events on in the seven days from it on is right. One list holds the ten items with the most events of the 14 days before, the other the ten that the most customers have events on.
+
+| Data | New customers | Right items by events | by customers | p@10 by events | by customers | difference, 95% interval |
+|---|---:|---:|---:|---:|---:|---|
+| RetailRocket's clicks, 14 weeks | 993,046 | 12,127 | 12,832 | 0.00122 | 0.00129 | 0.00007 (0.00006 to 0.00008) |
+| Online Retail II, 86 weeks | 3,624 | 3,257 | 3,272 | 0.0899 | 0.0903 | 0.0004 (-0.0005 to 0.0014) |
+
+- The rule asked for no loss on either, so a customer without a history gets the count by customers. On the clicks it names 5.8% more right items; on the shop no difference is shown.
+- One visitor's part: at the start of the weeks, 24 of the site's 140 places went to an item that would not be there without its most active visitor, and 2 do now. Of the shop's 860 it was 148 and is 78, where one customer less moves an item behind the next.
+- Returning customers, on bundles without a stream window, whose ranker is trained on `popular.npy`: over 4,009 customer weeks of the shop p@10 is 0.0582 with the list by customers and 0.0578 with that by events, 0.0004 more (-0.0002 to 0.0009). With a stream window their candidates and the ranker's features count events as before.
+- A new visitor of the site mostly looks at one item, so the p@10 of any list is low there.
+
 ### An item page and a first visit (2026-12-23)
 
 By D099, registered at cc174bc before any run: `make bench-pages`, STEP=choice at 5ec5775 and STEP=confirm once at 3e63352 (`bench-results/pages/choice.md` and `confirm.md`). The item page's gain is for what is bought together on one day: for what the shop's customers bought next the best sellers did better (post hoc, below). An earlier run of STEP=choice, at b783a89, asked the shop the wrong question by a defect of the script; its table is `choice-first-run.md`, and the choice came out the same. Each period has a bundle built on every event before it, and each request reads the events before its own time. An interval is over customers, each counted once.

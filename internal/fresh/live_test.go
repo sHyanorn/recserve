@@ -26,6 +26,9 @@ func compareAll(got, want reader, ts, w int64) error {
 		if g, x := got.Popular(ts, w, n), want.Popular(ts, w, n); !same(g, x) {
 			return fmt.Errorf("Popular(ts=%d, w=%d, n=%d) = %v, want %v", ts, w, n, g, x)
 		}
+		if g, x := got.BestSellers(ts, w, n), want.BestSellers(ts, w, n); !same(g, x) {
+			return fmt.Errorf("BestSellers(ts=%d, w=%d, n=%d) = %v, want %v", ts, w, n, g, x)
+		}
 	}
 	for item := int32(1); item <= testItems; item++ {
 		for n := range testItems + 2 {
@@ -155,8 +158,9 @@ func TestLiveCatchesBrokenVariants(t *testing.T) {
 			for i := range s.live.rows {
 				s.live.rows[i].appendTies = true
 			}
-			s.live.window.appendTies = true
+			s.live.window.events.appendTies = true
 		}},
+		{"counts each event of a user as a user", func(s *State) { s.live.window.everyEvent = true }},
 		{"leaves an event added inside the window out of it", func(s *State) { s.live.skipLate = true }},
 		{"walks only a row's first n IDs before leaving out later pairs", func(s *State) { s.live.shortWalk = true }},
 		{"keeps the pairs before ts less the retention in a row", func(s *State) { s.live.noHead = true }},
