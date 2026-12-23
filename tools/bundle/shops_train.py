@@ -5,6 +5,7 @@ nothing but Python's standard library until uv is there.
 usage: shops_train.py pack WORK PACK valid|rest SHOP... [--max-epochs N]
        shops_train.py run PACK [--at-once N]
        shops_train.py remote PACK SLOTS USER@HOST [--port N] [--identity FILE] [--at-once N]
+       shops_train.py all WORK SLOTS USER@HOST [--port N] [--identity FILE] [--at-once N] [--max-epochs N]
 
 pack writes the tar PACK: this file, the list of trainings and, for each
 input, the train file of split.py with the customer, the item and the time
@@ -23,6 +24,12 @@ remote does it all over ssh: it copies PACK, starts run, which outlives the
 connection, follows its log and unpacks the exports into
 SLOTS/SHOP/PERIOD-ORDER/SETTING.SEED, or SLOTS/SHOP/test for the test
 period. The same command goes on after a stop.
+
+all does the whole comparison's trainings with one machine and lets it wait
+as little as it can: while it trains the next shop's six settings, this
+computer serves and scores the last one's on the validation period, writes
+the choice, and has what follows from it trained next. The answers of the
+other systems must be there. The same command goes on after a stop.
 """
 
 import argparse
@@ -190,6 +197,41 @@ def remote(pack, slots, host, port, identity, at_once):
     unpack(back, slots)
 
 
+def scored(work, slots, shop, at_once):
+    """The six settings of a shop served on the validation period, and the
+    choice among them written beside the other shops'."""
+    import shops
+
+    at = work / shop / "valid-1"
+    with concurrent.futures.ThreadPoolExecutor(at_once) as ex:
+        list(ex.map(lambda n: shops.run(at, "sequence", n, 1, slots / shop / "valid-1"), SETTINGS))
+    chosen = json.loads(shops.CHOSEN.read_text()) if shops.CHOSEN.exists() else {}
+    shops.CHOSEN.parent.mkdir(parents=True, exist_ok=True)
+    shops.CHOSEN.write_text(json.dumps(chosen | shops.choose(work, names=[shop]), indent=1) + "\n")
+
+
+def everything(work, slots, train_pack, max_epochs, at_once):
+    """Every shop's trainings through train_pack(PACK), one pack at a time.
+    A shop's second pack waits for its choice, which is made while another
+    pack trains. The shop whose settings are served fastest comes last, since
+    the machine waits for that one alone."""
+    order = ("electronics", "cosmetics", "uci")
+
+    def packed(shop, what):
+        out = work / f"{shop}-{what}.tar"
+        pack(work, out, what, [shop], max_epochs)
+        train_pack(out)
+
+    with concurrent.futures.ThreadPoolExecutor(1) as here:
+        choices = []
+        for shop in order:
+            packed(shop, "valid")
+            choices.append((shop, here.submit(scored, work, slots, shop, at_once)))
+        for shop, choice in choices:
+            choice.result()
+            packed(shop, "rest")
+
+
 def unpack(exports, slots):
     slots.mkdir(parents=True, exist_ok=True)
     with tarfile.open(exports) as tar:
@@ -206,10 +248,12 @@ def main():
     c.add_argument("what", choices=["valid", "rest"])
     c.add_argument("shops", nargs="+", choices=SHOPS)
     c.add_argument("--max-epochs", type=int, help="for a dry run")
-    for command in ("run", "remote"):
+    for command in ("run", "remote", "all"):
         c = sub.add_parser(command)
-        c.add_argument("pack", type=pathlib.Path)
-        if command == "remote":
+        c.add_argument("work" if command == "all" else "pack", type=pathlib.Path)
+        if command == "all":
+            c.add_argument("--max-epochs", type=int, help="for a dry run")
+        if command != "run":
             c.add_argument("slots", type=pathlib.Path)
             c.add_argument("host")
             c.add_argument("--port", type=int, default=22)
@@ -225,6 +269,9 @@ def main():
         run(a.pack.resolve(), a.at_once)
     elif a.command == "remote":
         remote(a.pack.resolve(), a.slots.resolve(), a.host, a.port, a.identity, a.at_once)
+    elif a.command == "all":
+        slots = a.slots.resolve()
+        everything(a.work.resolve(), slots, lambda out: remote(out, slots, a.host, a.port, a.identity, a.at_once), a.max_epochs, os.cpu_count() or 1)
     else:
         unpack(a.pack.resolve(), a.slots.resolve())
 
