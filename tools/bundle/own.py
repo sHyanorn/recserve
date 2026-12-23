@@ -92,7 +92,7 @@ def build(work, events, start, days=14):
 
 
 @contextlib.contextmanager
-def gateway(work, version, files, ports=PORTS, flags=()):
+def gateway(work, version, files, ports=PORTS, flags=(), binary=HERE / "../../bin/gateway"):
     """A connection to a gateway on the bundle, ready, with the files
     preloaded and the stages' budgets off."""
     os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")  # before onnxruntime loads (D096)
@@ -101,7 +101,7 @@ def gateway(work, version, files, ports=PORTS, flags=()):
     lib = pathlib.Path(onnxruntime.__file__).parent / "capi" / f"libonnxruntime.so.{onnxruntime.__version__}"
     budgets = [a for b in ("history", "encoder", "retrieval", "shard", "ranker") for a in (f"-budget-{b}", "0")]
     with open(work / "gateway.log", "w") as log:
-        process = subprocess.Popen([HERE / "../../bin/gateway", "-addr", f"127.0.0.1:{ports[0]}", "-admin-addr", f"127.0.0.1:{ports[1]}",
+        process = subprocess.Popen([binary, "-addr", f"127.0.0.1:{ports[0]}", "-admin-addr", f"127.0.0.1:{ports[1]}",
                                     "-bundle", work / "bundle" / version, "-history-retention", "8760h", "-ort-lib", lib,
                                     "-preload", ",".join(map(str, files)), *budgets, *flags], stdout=log, stderr=log)
     try:
