@@ -182,7 +182,7 @@ def test_encoder_parity_is_the_service_s(tmp_path):
 
 
 def test_refuses_a_time_in_the_future(tmp_path):
-    """One wrong date years ahead would make every other event too old for a gateway to keep (D099)."""
+    """One wrong date years ahead would make every other event too old for a gateway to keep (D102)."""
     write_own(tmp_path, 25, 30)
     with gzip.open(tmp_path / "Shop.test.csv.gz", "at") as f:
         f.write("customer1,sku-01,4.0,9751881600000\n")

@@ -1130,7 +1130,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Limits: An ingest cut off from Kafka for more than 10 s loses its partitions and joins again, and the batch in hand is applied twice, which changes nothing (D033)
 - Alternatives: static membership (a restart takes over at once, but every replica then needs a name of its own that outlives it); a sentence in the documents alone (a crash would go on costing 45 s of stale histories)
 
-## D099 A split file's times end a day after the clock
+## D102 A split file's times end a day after the clock
 - Date: 2026-12-23
 - Decision: `dataset.Read`, for `-preload`, `-test-split` and `/v1/admin/preload`, and `build.py`'s `read_split` refuse a row whose time is more than a day after the clock of the machine that reads it, with the file, the line and the time, as `/v1/events` does for an event (D078) and `split.py` for a row of the export (D091). `TestReadRefusesTheFuture` and `test_refuses_a_time_in_the_future` hold it
 - Rationale: A gateway with a retention drops the events older than the span before the newest one, so a single row of 2279 emptied every history in memory, and the ranker's window with them

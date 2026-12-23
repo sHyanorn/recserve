@@ -66,7 +66,7 @@ func TestReadRefusesSeconds(t *testing.T) {
 
 // A time more than a day after the clock is refused with its line, as
 // /v1/events refuses it: with a retention, one row years ahead would make
-// every other event too old to keep (D099).
+// every other event too old to keep (D102).
 func TestReadRefusesTheFuture(t *testing.T) {
 	const head = "user_id,parent_asin,rating,timestamp\nu1,i1,5.0,1700000000000\n"
 	_, err := Read(writeSplit(t, head+"u2,i2,5.0,9751881600000\n"))

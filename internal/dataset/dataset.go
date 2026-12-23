@@ -28,12 +28,12 @@ const MinTS = 100_000_000_000
 
 // MaxLead bounds how far after this host's clock an event's time may be, for
 // Read and for /v1/events. With a retention, one event years ahead would make
-// every other too old to keep (D078, D099).
+// every other too old to keep (D078, D102).
 const MaxLead = 24 * time.Hour
 
 // Read reads a .csv.gz split file. It refuses a row without a user or an
 // item, a time before MinTS and one more than MaxLead ahead, as the bundle's
-// build does (D085, D088, D099).
+// build does (D085, D088, D102).
 func Read(path string) (_ []Row, err error) {
 	f, err := os.Open(path)
 	if err != nil {
