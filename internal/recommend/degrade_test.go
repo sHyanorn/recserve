@@ -160,6 +160,17 @@ func want(t *testing.T, p *Pipeline, f *fault, req Request) Response {
 		t.Fatal(err)
 	}
 	scored := q.retrievalScores(results, uv, seen)
+	if len(hist) == 0 { // the best sellers as they come (D101)
+		for _, h := range results[srcPopular] {
+			it := Item{ID: b.IDs[h.ID], Score: h.Score}
+			if len(resp.Items) < req.K && !seen[h.ID] {
+				resp.Items = append(resp.Items, it)
+				seen[h.ID] = true
+			}
+		}
+		resp.Degraded = d.list()
+		return resp
+	}
 	if rk := q.ranker(); rk != nil && len(scored) > 0 {
 		if f.fails(stageRanker, -1) {
 			d.add(f.reason, nil)

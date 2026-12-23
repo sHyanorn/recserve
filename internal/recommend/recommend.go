@@ -1,8 +1,9 @@
 // Package recommend runs the request path: history lookup, retrieval from
 // several sources in parallel, scoring, ranking with the bundle's ranker,
 // and re-ranking with the seen-item filter, deduplication and MMR, and puts
-// the user's own items first when the request asks for them. Similar
-// answers for an item in place of a user.
+// the user's own items first when the request asks for them. A user without
+// a history gets the best sellers in order. Similar answers for an item in
+// place of a user.
 package recommend
 
 import (
@@ -153,7 +154,7 @@ type Response struct {
 	Arm   string `json:"arm"`
 	// Ranking says what ordered the items not Own: RankedByRanker, or
 	// RankedByRetrieval when the arm does not rank, the bundle has no
-	// ranker, or the ranker timed out or failed.
+	// ranker, the user no history, or the ranker timed out or failed.
 	Ranking      string    `json:"ranking"`
 	ModelVersion string    `json:"model_version"`
 	Degraded     []string  `json:"degraded"` // what was skipped or fell back, in the order of Reasons; empty if nothing
@@ -530,7 +531,11 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, d *de
 	}
 	resp := Response{Arm: req.Arm.Name, Ranking: RankedByRetrieval, ModelVersion: b.ModelVersion, Coverage: cov}
 	scored := p.retrievalScores(results, uv, seen)
-	if rk := p.ranker(); rk != nil && len(scored) > 0 && req.Arm.Mode != experiment.Retrieval {
+	// Without a history the best sellers stay in plain order: nothing here
+	// tells one user from another, and the ranker, which learned from users
+	// with a history, and MMR put them in a worse one (D101).
+	stranger := len(hist) == 0
+	if rk := p.ranker(); rk != nil && len(scored) > 0 && req.Arm.Mode != experiment.Retrieval && !stranger {
 		kctx, cancel := within(ctx, p.Budgets.Ranker)
 		_, span := tracer.Start(ctx, stageRanker)
 		err := p.stalled(kctx, stageRanker, -1)
@@ -550,7 +555,13 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, d *de
 			scored, resp.Dropped, resp.Ranking = ranked, dropped, RankedByRanker
 		}
 	}
-	picked := mmr(b.Vectors, b.InvNorms, scored, req.K-len(own), MMRLambda)
+	var picked []vec.Hit
+	if stranger {
+		slices.SortFunc(scored, better)
+		picked = scored[:min(req.K, len(scored))]
+	} else {
+		picked = mmr(b.Vectors, b.InvNorms, scored, req.K-len(own), MMRLambda)
+	}
 	resp.Items = make([]Item, 0, len(own)+len(picked))
 	for _, h := range own {
 		resp.Items = append(resp.Items, Item{ID: b.IDs[h.ID], Score: h.Score, Own: true})

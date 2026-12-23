@@ -19,6 +19,7 @@ Every component in place, with the decisions that define it. The README gives th
 - Result cache keyed by bundle version, A/B arm and the user's history (D030)
 - `own` places in a request for the items the user has the most events on, marked in the answer; an A/B arm can bound them (D092)
 - `/v1/similar` for an item page: the items customers had close to one item, then the nearest by vectors, then the best sellers, each marked with its source (D100)
+- The best sellers in plain order for a user without a history (D101)
 - Two-phase bundle swap: prepare and verify in the background, atomic activation, previous bundle closed once no request holds it (D031); the answer counts the items the new bundle lacks, and metrics name the version served and count the history items it does not know (D090)
 - Events through Kafka to an ingest consumer that applies them idempotently and commits after applying (D034, D035)
 - Stream state in each gateway whose first bundle names a window, read at the request's time: popularity over a sliding window, co-occurrence counted as events arrive and two recency features for the ranker, kept from every partition of the events topic with `-kafka-brokers` (D059, D060, D062)
