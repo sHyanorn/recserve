@@ -14,6 +14,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,6 +43,10 @@ var (
 	// connection, once an attempt to open one has failed or dialTimeout has
 	// passed. The call fails at once and never reaches the server.
 	ErrNoConnection = errors.New("valkey: no connection")
+	// ErrRefused is the error of a call or of an attempt to connect that the
+	// server answered by asking for a password, which this client has none
+	// of. Trying again does not help, unlike with every other error.
+	ErrRefused = errors.New("valkey: the server asks for a password")
 	// ErrClosed is the error of a call on a closed client.
 	ErrClosed = errors.New("valkey: client closed")
 
@@ -83,13 +88,28 @@ type conn struct {
 // New connects to the server at addr and fails if it cannot; further
 // connections are opened in the background.
 func New(addr string) (*Client, error) {
+	return open(addr, func(error) bool { return true })
+}
+
+// Open is New for a caller that goes on without the server: if it cannot be
+// reached, the client holds no connection, as one that has lost its own, and
+// goes on trying. A server that answers with ErrRefused fails it.
+func Open(addr string) (*Client, error) {
+	return open(addr, func(err error) bool { return errors.Is(err, ErrRefused) })
+}
+
+func open(addr string, fatal func(error) bool) (*Client, error) {
 	c := &Client{addr: addr, kick: make(chan struct{}, 1), done: make(chan struct{})}
 	c.state.Store(&state{next: make(chan struct{})}) // drop reads it if the handshake fails
 	first, err := c.connect()
-	if err != nil {
+	switch {
+	case err == nil:
+		c.state.Store(&state{up: []*conn{first}, next: make(chan struct{})})
+	case fatal(err):
 		return nil, err
+	default:
+		c.state.Store(&state{err: fmt.Errorf("%w: %w", ErrNoConnection, err), next: make(chan struct{})})
 	}
-	c.state.Store(&state{up: []*conn{first}, next: make(chan struct{})})
 	c.wg.Go(c.keep)
 	return c, nil
 }
@@ -129,6 +149,9 @@ func (c *Client) connect() (*conn, error) {
 	if err != nil {
 		if v != nil { // with ForceSingleClient a client comes back even so
 			v.Close()
+		}
+		if msg := err.Error(); strings.HasPrefix(msg, "NOAUTH ") || strings.HasPrefix(msg, "WRONGPASS ") {
+			return nil, fmt.Errorf("%w: %s: %s", ErrRefused, c.addr, msg)
 		}
 		return nil, fmt.Errorf("valkey %s: connecting: %v", c.addr, err) //nolint:errorlint // see above
 	}

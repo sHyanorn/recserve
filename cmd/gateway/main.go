@@ -139,15 +139,19 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	}
 	defer closeStore()
 	memory, _ := store.(*history.Memory) // nil with Valkey
-	// Ingest writes the histories that a gateway with Kafka reads (D082).
-	if v, ok := store.(*history.Valkey); ok && kafkaBrokers != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err := v.CheckRetention(ctx)
-		cancel()
-		if errors.Is(err, history.ErrOtherRetention) {
+	// Without Valkey the gateway starts all the same, and answers without
+	// the histories until late has checked and loaded them (D097).
+	var late *lateStore
+	if v, ok := store.(*history.Valkey); ok {
+		err := checkValkey(context.Background(), v, kafkaBrokers != "")
+		switch {
+		case wrongSetting(err):
 			return err
-		}
-		if err != nil {
+		case errors.Is(err, valkeyclient.ErrNoConnection):
+			late = &lateStore{Store: v}
+			store = late
+			log.Warn("Valkey cannot be reached: answers report history_unavailable until it can, when -history-retention is checked and the -preload files are loaded into it", "err", err)
+		case err != nil:
 			log.Warn("-history-retention not checked against ingest's", "err", err)
 		}
 	}
@@ -202,11 +206,11 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	}
 	var preloadEnd atomic.Int64 // the last event time of the preload files, 0 without any
 	var loading sync.Mutex
-	load := func(files []string, chunk int) (events int, err error) {
+	load := func(store history.Store, files []string, chunk int) (events int, err error) {
 		loading.Lock()
 		defer loading.Unlock()
 		for _, path := range files {
-			n, last, err := preloadHistory(store, feed, path, chunk)
+			n, last, err := preloadHistory(context.Background(), store, feed, path, chunk)
 			if err != nil {
 				return events, err
 			}
@@ -216,10 +220,16 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		}
 		return events, nil
 	}
+	var files []string
 	if preload != "" {
-		if _, err := load(strings.Split(preload, ","), 100_000); err != nil {
-			return err
-		}
+		files = strings.Split(preload, ",")
+	}
+	started := store
+	if late != nil {
+		started = nil
+	}
+	if _, err := load(started, files, startChunk); err != nil {
+		return err
 	}
 	var tail *events.Tail
 	if feed != nil && kafkaBrokers != "" {
@@ -284,7 +294,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	srv.Behind = lacking
 	// In the chunks /v1/events takes, so that a request waits for the state
 	// no longer than for one of those.
-	srv.Preload = func(files []string) (int, error) { return load(files, api.MaxEvents) }
+	srv.Preload = func(files []string) (int, error) { return load(store, files, api.MaxEvents) }
 	srv.Prepare, srv.Events, srv.EventsTimeout, srv.Experiment, srv.Limits, srv.Token = prepare, producer, eventsTimeout, exp, limits, token
 	if exposureLog {
 		srv.Exposures = api.NewExposures(os.Stdout)
@@ -302,7 +312,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	errc := make(chan error, len(servers))
+	errc := make(chan error, len(servers)+1)
 	for i, hs := range servers {
 		ln, err := net.Listen("tcp", hs.Addr)
 		if err != nil {
@@ -312,6 +322,19 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 			log.Warn("the admin API listens beyond this host and has no authentication", "addr", ln.Addr().String())
 		}
 		go func() { errc <- hs.Serve(ln) }()
+	}
+	if late != nil {
+		caughtUp := make(chan struct{})
+		go func() {
+			defer close(caughtUp)
+			if err := late.catchUp(ctx, log, kafkaBrokers != "", files); err != nil {
+				errc <- err
+			}
+		}()
+		defer func() {
+			stop()
+			<-caughtUp
+		}()
 	}
 	srv.SetReady(true)
 	log.Info("serving", "addr", addr, "admin_addr", adminAddr, "model_version", p.Bundle.ModelVersion, "items", p.Bundle.ItemCount,
@@ -352,12 +375,13 @@ func shutdown(log *slog.Logger, srv *api.Server, servers []*http.Server, live *r
 
 // openStore returns the history store on the Valkey server at addr, or an
 // in-process one if addr is empty, keeping events for retention, and the
-// function that closes it.
+// function that closes it. A server that cannot be reached is no error: the
+// store's calls then fail until it can.
 func openStore(addr string, retention time.Duration) (history.Store, func(), error) {
 	if addr == "" {
 		return history.NewMemory(retention), func() {}, nil
 	}
-	c, err := valkeyclient.New(addr)
+	c, err := valkeyclient.Open(addr)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -374,7 +398,7 @@ func openCache(addr string, size int, ttl time.Duration) (recommend.Cache, func(
 	case addr == "":
 		return cache.New[recommend.Response](size, ttl), func() {}, nil
 	}
-	c, err := valkeyclient.New(addr) // a client of its own, as the history store has (D036)
+	c, err := valkeyclient.Open(addr) // a client of its own, as the history store has (D036)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -674,10 +698,15 @@ func behind(built, taken int64) string {
 	return fmt.Sprintf("the bundle was built from events up to %s, and %s: customers can be recommended what they have just bought; load the files the bundle was built from with POST /v1/admin/preload, and name them in -preload", at(built), have)
 }
 
-// preloadHistory appends the events of a split file to store and, if
-// there is one, feed, chunk at a time, so that with a retention they
-// drop old events as they go. It returns their number and the last time.
-func preloadHistory(store history.Store, feed *fresh.Feed, path string, chunk int) (n int, last int64, err error) {
+// startChunk is how many events of a -preload file are added at a time while
+// the gateway does not serve.
+const startChunk = 100_000
+
+// preloadHistory appends the events of a split file to store and feed, or
+// to one of them if the other is nil, chunk at a time, so that with a
+// retention they drop old events as they go. It returns their number and the
+// last time.
+func preloadHistory(ctx context.Context, store history.Store, feed *fresh.Feed, path string, chunk int) (n int, last int64, err error) {
 	rows, err := dataset.Read(path)
 	if err != nil {
 		return 0, 0, err
@@ -688,11 +717,13 @@ func preloadHistory(store history.Store, feed *fresh.Feed, path string, chunk in
 		last = max(last, r.TS)
 	}
 	for evs := range slices.Chunk(evs, chunk) {
+		if store != nil {
+			if err := store.Append(ctx, evs); err != nil {
+				return 0, 0, err
+			}
+		}
 		if feed != nil {
 			feed.Add(evs...)
-		}
-		if err := store.Append(context.Background(), evs); err != nil {
-			return 0, 0, err
 		}
 	}
 	return len(rows), last, nil
