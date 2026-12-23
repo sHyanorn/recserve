@@ -174,7 +174,7 @@ From the input's rows to the last answer, on 4 CPUs beside other work, so they g
 
 ## Checks: the order of an order's lines, and the item IDs
 
-Section 7 of the registration. Each chosen setting ran once more with the file's own order of lines and the shop's own IDs, and recserve also with a second draw of both. They change no choice. The differences are to the first draw, over the same customers.
+Section 7 of the registration. Each chosen setting ran once more with the file's own order of lines and the shop's own IDs, and the two sides of the primary contrast also with a second draw of both. The sequence model was trained anew for each. They change no choice. The differences are to the first draw, over the same customers.
 
 | | system | setting | lines and IDs | several orders | less the first draw, 95% | one order | less the first draw, 95% |
 |---|---|---:|---|---:|---|---:|---|
@@ -187,6 +187,9 @@ Section 7 of the registration. Each chosen setting ran once more with the file's
 | `uci` | recserve 0.3.0 with ALS | 1 | first draw | 0.6265 |  | 0.4298 |  |
 | `uci` | recserve 0.3.0 with ALS | 1 | the file's | 0.6211 | -0.0053 (-0.0235 to 0.0117) | 0.4380 | +0.0083 (-0.0248 to 0.0413) |
 | `uci` | recserve 0.3.0 with ALS | 1 | second draw | 0.6275 | +0.0011 (-0.0181 to 0.0203) | 0.4298 | +0.0000 (-0.0579 to 0.0579) |
+| `uci` | recserve 0.3.0 with the sequence model | 3 | first draw | 0.5859 |  | 0.3884 |  |
+| `uci` | recserve 0.3.0 with the sequence model | 3 | the file's | 0.5806 | -0.0053 (-0.0213 to 0.0107) | 0.4132 | +0.0248 (-0.0248 to 0.0826) |
+| `uci` | recserve 0.3.0 with the sequence model | 3 | second draw | 0.5848 | -0.0011 (-0.0192 to 0.0171) | 0.4050 | +0.0165 (-0.0413 to 0.0744) |
 | `uci` | Gorse 0.5.11 | 6 | first draw | 0.4504 |  | 0.6446 |  |
 | `uci` | Gorse 0.5.11 | 6 | the file's | 0.4226 | -0.0277 (-0.0566 to 0.0000) | 0.5207 | -0.1240 (-0.2149 to -0.0413) |
 | `cosmetics` | best sellers | 1 | first draw | 0.2963 |  | 0.2974 |  |
@@ -198,6 +201,9 @@ Section 7 of the registration. Each chosen setting ran once more with the file's
 | `cosmetics` | recserve 0.3.0 with ALS | 6 | first draw | 0.3269 |  | 0.3126 |  |
 | `cosmetics` | recserve 0.3.0 with ALS | 6 | the file's | 0.3300 | +0.0030 (-0.0078 to 0.0142) | 0.3100 | -0.0025 (-0.0126 to 0.0076) |
 | `cosmetics` | recserve 0.3.0 with ALS | 6 | second draw | 0.3290 | +0.0020 (-0.0088 to 0.0126) | 0.3159 | +0.0034 (-0.0065 to 0.0132) |
+| `cosmetics` | recserve 0.3.0 with the sequence model | 1 | first draw | 0.2938 |  | 0.3050 |  |
+| `cosmetics` | recserve 0.3.0 with the sequence model | 1 | the file's | 0.2918 | -0.0020 (-0.0149 to 0.0106) | 0.2991 | -0.0059 (-0.0188 to 0.0067) |
+| `cosmetics` | recserve 0.3.0 with the sequence model | 1 | second draw | 0.2915 | -0.0023 (-0.0147 to 0.0101) | 0.3070 | +0.0020 (-0.0115 to 0.0154) |
 | `cosmetics` | Gorse 0.5.11 | 5 | first draw | 0.2958 |  | 0.3061 |  |
 | `cosmetics` | Gorse 0.5.11 | 5 | the file's | 0.2971 | +0.0013 (-0.0028 to 0.0053) | 0.3078 | +0.0017 (-0.0028 to 0.0062) |
 | `electronics` | best sellers | 1 | first draw | 0.0588 |  | 0.0614 |  |
@@ -209,8 +215,25 @@ Section 7 of the registration. Each chosen setting ran once more with the file's
 | `electronics` | recserve 0.3.0 with ALS | 1 | first draw | 0.0643 |  | 0.0670 |  |
 | `electronics` | recserve 0.3.0 with ALS | 1 | the file's | 0.0647 | +0.0004 (-0.0025 to 0.0033) | 0.0661 | -0.0009 (-0.0041 to 0.0022) |
 | `electronics` | recserve 0.3.0 with ALS | 1 | second draw | 0.0655 | +0.0012 (-0.0012 to 0.0037) | 0.0652 | -0.0019 (-0.0047 to 0.0012) |
+| `electronics` | recserve 0.3.0 with the sequence model | 3 | first draw | 0.0664 |  | 0.0677 |  |
+| `electronics` | recserve 0.3.0 with the sequence model | 3 | the file's | 0.0662 | -0.0002 (-0.0043 to 0.0039) | 0.0661 | -0.0016 (-0.0065 to 0.0034) |
+| `electronics` | recserve 0.3.0 with the sequence model | 3 | second draw | 0.0637 | -0.0027 (-0.0063 to 0.0010) | 0.0642 | -0.0034 (-0.0078 to 0.0009) |
 | `electronics` | Gorse 0.5.11 | 1 | first draw | 0.0582 |  | 0.0380 |  |
 | `electronics` | Gorse 0.5.11 | 1 | the file's | 0.0567 | -0.0014 (-0.0031 to 0.0002) | 0.0374 | -0.0006 (-0.0019 to 0.0006) |
+
+R, the right items with the sequence model over those with ALS, each with its chosen setting, by the draw:
+
+| | lines and IDs | sequence model's setting | ALS's setting | several orders, 95% | one order, 95% |
+|---|---|---:|---:|---|---|
+| `uci` | first draw | 3 | 1 | 0.935 (0.895 to 0.978) | 0.904 (0.739 to 1.070) |
+| `uci` | second draw | 3 | 1 | 0.932 (0.892 to 0.974) | 0.942 (0.769 to 1.128) |
+| `uci` | the file's | 3 | 1 | 0.935 (0.892 to 0.978) | 0.943 (0.762 to 1.143) |
+| `cosmetics` | first draw | 1 | 6 | 0.899 (0.857 to 0.942) | 0.976 (0.930 to 1.025) |
+| `cosmetics` | second draw | 1 | 6 | 0.886 (0.846 to 0.929) | 0.972 (0.926 to 1.020) |
+| `cosmetics` | the file's | 1 | 6 | 0.884 (0.846 to 0.924) | 0.965 (0.920 to 1.012) |
+| `electronics` | first draw | 3 | 1 | 1.032 (0.950 to 1.122) | 1.009 (0.916 to 1.115) |
+| `electronics` | second draw | 3 | 1 | 0.972 (0.895 to 1.058) | 0.986 (0.892 to 1.092) |
+| `electronics` | the file's | 3 | 1 | 1.022 (0.946 to 1.110) | 1.000 (0.909 to 1.106) |
 
 The one difference with an interval that leaves out 0 is Gorse's on `uci`, among customers with one order. It cannot be laid to the order, since Gorse also differs from itself there. Its settings 5 and 6 ran again on `uci` with the same input as the first draw, after the settings were chosen:
 
