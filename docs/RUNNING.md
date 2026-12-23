@@ -253,11 +253,10 @@ With the version you had as `TAG` in `.env`, the new `compose.yaml` runs the ima
 
 ```bash
 docker compose up -d valkey
-until docker compose exec -T valkey valkey-cli -e save < /dev/null; do sleep 1; done
-docker compose stop
+until docker compose exec -T valkey valkey-cli -e save < /dev/null; do sleep 1; done && docker compose stop
 ```
 
-That file reads only Valkey's snapshot. The commands wait until Valkey has read its data, which it reports as `LOADING`, and write a snapshot with all of it. Without them, after a kill of Valkey, the histories and the items out of stock lack what came since its last clean stop, and once the new file runs again the rest is deleted (D128).
+That file reads only Valkey's snapshot. The commands wait until Valkey has read its data, which it reports as `LOADING`, and write a snapshot with all of it. If they still repeat an error after a few minutes, stop them with Ctrl-C, which leaves the services as they are, and look at what the first command said and at `docker compose logs valkey`: with a damaged file, a full disk or a port in use they never end. Without them, after a kill of Valkey, the histories and the items out of stock lack what came since its last clean stop, and once the new file runs again the rest is deleted (D128).
 
 The `compose.yaml` of 0.2.0 has no volumes, so Kafka and Valkey start empty with it. Keep the new one and set `TAG=0.2.0`.
 
