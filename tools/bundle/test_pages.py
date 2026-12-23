@@ -1,5 +1,6 @@
 import datetime
 import json
+import pickle
 
 import numpy as np
 
@@ -29,6 +30,12 @@ def test_after():
     evs = [(at(0), "o"), (at(1), "p"), (at(40), "x"), (at(40), "y"), (at(41), "x"), (at(42), "z"), (at(42), "w"), (at(43), "v")]
     assert pages.after(evs, at(1), at(45)) == (at(40), [("x", {"z", "w"})])
     assert pages.after(evs, at(1), at(40)) is None
+
+
+def test_each_data_set_keeps_its_question():
+    """A period reaches the process that runs it as a copy of its data set."""
+    assert pickle.loads(pickle.dumps(pages.SHOP)).asks is pages.together
+    assert pickle.loads(pickle.dumps(pages.AMAZON)).asks is pages.after
 
 
 def test_corrected():
