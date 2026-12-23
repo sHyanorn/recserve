@@ -635,10 +635,16 @@ func TestValkeyKilledAndReplayed(t *testing.T) {
 	snapshotted := send(1)
 	var snapshot int64
 	if err := infratest.ValkeyClient(t, infratest.ValkeyAddr(t)).Do(ctx, func(c valkey.Client) error {
+		save, err := c.Do(ctx, c.B().ConfigGet().Parameter("save").Build()).AsStrMap()
+		if err != nil {
+			return err
+		}
+		if save["save"] != "60 1" {
+			t.Errorf("compose's Valkey takes snapshots at %q, want 60 1, one a minute after a change (D109)", save["save"])
+		}
 		if err := c.Do(ctx, c.B().Save().Build()).Error(); err != nil {
 			return err
 		}
-		var err error
 		snapshot, err = c.Do(ctx, c.B().Lastsave().Build()).AsInt64()
 		return err
 	}); err != nil {

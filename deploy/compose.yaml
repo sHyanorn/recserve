@@ -81,8 +81,12 @@ services:
     # -history-retention set, the histories nearest theirs; 10 samples, where
     # the default 5 let histories go while cache entries remained. Without a
     # retention the histories have none, so once they fill the memory,
-    # writes fail and reads go on (D033, D081).
-    command: ["valkey-server", "--maxmemory", "${VALKEY_MEMORY:-1gb}", "--maxmemory-policy", "volatile-ttl", "--maxmemory-samples", "10"]
+    # writes fail and reads go on (D033, D081). A snapshot after a minute if
+    # anything changed, where the default waits up to an hour: an unclean stop
+    # loses the histories written since the last one (D109). The append-only
+    # file stays off: a server that turns it on at its start on a volume with a
+    # snapshot alone begins empty.
+    command: ["valkey-server", "--save", "60", "1", "--maxmemory", "${VALKEY_MEMORY:-1gb}", "--maxmemory-policy", "volatile-ttl", "--maxmemory-samples", "10"]
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
