@@ -740,7 +740,8 @@ func TestGoingBackAfterAKill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	block := regexp.MustCompile("(?s)```bash\n( *docker compose up -d valkey\n.*?)```").FindSubmatch(text)
+	// The stop is on the loop's line, so that Ctrl-C in the loop leaves it out: the snapshot is then the old one.
+	block := regexp.MustCompile("```bash\n(docker compose up -d valkey\nuntil .+; done && docker compose stop\n)```").FindSubmatch(text)
 	file, err := os.ReadFile(composeFile)
 	if block == nil || err != nil {
 		t.Fatal("docs/RUNNING.md has no commands to go back with, or ", err)
