@@ -537,7 +537,7 @@ def test_bundle(tmp_path):
     and an export that holds ALS's vectors and its encoder gives a bundle
     with the same vectors, counts and ranker; an export that has seen the
     ranker's labels is refused."""
-    test_build.write_own(tmp_path, 25, 30)
+    test_build.write_own(tmp_path, 25, 20)  # customers share items, so the vectors tell them apart by more than rounding
 
     def built(out, *args):
         done = subprocess.run([sys.executable, HERE / "shops_bundle.py", tmp_path, tmp_path / out, *map(str, args)], stdout=subprocess.PIPE,
@@ -565,9 +565,8 @@ def test_bundle(tmp_path):
         assert (got / name).read_bytes() == (own / name).read_bytes(), name
     a, b = ([json.loads(line)["user_emb"] for line in (d / "golden.jsonl").read_text().splitlines()] for d in (own, got))
     assert a == b
-    # The weight of vector_score is left out: on these few events the score is rounding alone.
-    a, b = (json.loads((d / "manifest.json").read_text())["build"]["ranker"]["weights"][1:] for d in (own, got))
-    assert np.allclose(a, b, rtol=0.01)
+    a, b = (json.loads((d / "manifest.json").read_text())["build"]["ranker"]["weights"] for d in (own, got))
+    assert np.allclose(a, b, rtol=0.001)
 
     (slot / "manifest.json").write_text(json.dumps({"train_cutoff_ts": min(ts for _, _, ts in build.read_split(tmp_path, "valid", "Shop"))}))
     with pytest.raises(AssertionError, match="the oldest file ends at"):
