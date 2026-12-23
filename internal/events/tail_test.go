@@ -16,6 +16,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+
+	"github.com/sHyanorn/recserve/internal/infratest"
 )
 
 func fakeCluster(t *testing.T, topic string, partitions int32) []string {
@@ -150,8 +152,44 @@ func TestTailReadsFromATime(t *testing.T) {
 	}
 }
 
+// NewTail returns ErrNoBroker when no broker answers for AnswerLimit, whether
+// connections are refused or stay without an answer, and one that begins to
+// answer in time is read. An address that cannot be read is no broker that is
+// down.
+func TestTailWithoutABroker(t *testing.T) {
+	defer func(l time.Duration) { AnswerLimit = l }(AnswerLimit)
+	AnswerLimit = time.Second
+	brokers := fakeCluster(t, "t", 1)
+	proxy := infratest.NewProxy(t, brokers[0])
+	open := func(addr string) error {
+		start := time.Now()
+		tail, err := NewTail(context.Background(), []string{addr}, "t", time.Now(), slog.New(slog.DiscardHandler))
+		if err == nil {
+			tail.Close()
+		}
+		if took := time.Since(start); took > 4*AnswerLimit {
+			t.Errorf("%s: %v after %v, want an answer or an error after about %v", addr, err, took, AnswerLimit)
+		}
+		return err
+	}
+	for name, away := range map[string]func(){"refused": proxy.Refuse, "silent": proxy.Blackhole} {
+		away()
+		if err := open(proxy.Addr()); !errors.Is(err, ErrNoBroker) {
+			t.Errorf("%s: %v, want ErrNoBroker", name, err)
+		}
+	}
+	proxy.Refuse()
+	time.AfterFunc(AnswerLimit/3, proxy.Pass)
+	if err := open(proxy.Addr()); err != nil {
+		t.Errorf("a broker back within the wait: %v", err)
+	}
+	if err := open("localhost:kafka"); err == nil || errors.Is(err, ErrNoBroker) {
+		t.Errorf("an address without a port number: %v, want an error of the setting", err)
+	}
+}
+
 // NewTail waits for a topic that does not exist yet, until its context
-// ends.
+// ends. That is a broker's answer, and no broker that is down.
 func TestTailWaitsForTheTopic(t *testing.T) {
 	cluster, err := kfake.NewCluster(kfake.NumBrokers(1))
 	if err != nil {
@@ -161,8 +199,8 @@ func TestTailWaitsForTheTopic(t *testing.T) {
 	brokers := cluster.ListenAddrs()
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	if _, err := NewTail(ctx, brokers, "missing", time.Now(), slog.New(slog.DiscardHandler)); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("NewTail on a missing topic: %v, want the context's end", err)
+	if _, err := NewTail(ctx, brokers, "missing", time.Now(), slog.New(slog.DiscardHandler)); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrNoBroker) {
+		t.Fatalf("NewTail on a missing topic: %v, want the context's end and no ErrNoBroker", err)
 	}
 	created := make(chan error, 1)
 	go func() {
@@ -395,7 +433,7 @@ func TestCatchUpPastATransactionMarker(t *testing.T) {
 }
 
 // With the brokers gone during the catch-up, CatchUp returns an error once
-// catchUpLimit has passed without an answer. The cluster answers no fetch,
+// AnswerLimit has passed without an answer. The cluster answers no fetch,
 // so the Tail has read no record when the brokers go.
 func TestCatchUpWithoutBrokers(t *testing.T) {
 	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, "t"))
@@ -414,12 +452,12 @@ func TestCatchUpWithoutBrokers(t *testing.T) {
 	}
 	defer tail.Close()
 	cluster.Close()
-	defer func(l time.Duration) { catchUpLimit = l }(catchUpLimit)
-	catchUpLimit = 2 * time.Second
+	defer func(l time.Duration) { AnswerLimit = l }(AnswerLimit)
+	AnswerLimit = 2 * time.Second
 	start := time.Now()
 	n, _, err := catchUpWithin(tail, 15*time.Second)
-	if err == nil || time.Since(start) > 10*time.Second {
-		t.Fatalf("CatchUp without brokers: %v after %d events and %v, want an error within 10 s", err, n, time.Since(start).Round(time.Second))
+	if !errors.Is(err, ErrNoBroker) || time.Since(start) > 10*time.Second {
+		t.Fatalf("CatchUp without brokers: %v after %d events and %v, want ErrNoBroker within 10 s", err, n, time.Since(start).Round(time.Second))
 	}
 	t.Logf("after %v: %v", time.Since(start).Round(100*time.Millisecond), err)
 }

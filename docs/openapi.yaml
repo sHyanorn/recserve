@@ -446,6 +446,7 @@ components:
         - popular_timeout
         - popular_error
         - stream_window_empty
+        - stream_incomplete
         - ranker_timeout
         - ranker_error
     SimilarRequest:

@@ -104,6 +104,7 @@ func (p *Pipeline) fill(ctx context.Context, req SimilarRequest, item int32, pic
 		}
 	}
 	if !pick.full() {
+		p.reportBehind(&d)
 		best, err := p.popular(rctx, req.TS)
 		if err != nil {
 			if err := ended(ctx, stagePopular); err != nil {

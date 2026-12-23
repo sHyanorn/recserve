@@ -4,6 +4,8 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ## [Unreleased]
 
+- **A start without Kafka.** A gateway that is restarted while no Kafka broker answers serves after 10 seconds from its bundle, its `-preload` files and Valkey, where it exited at once. Its answers report `stream_incomplete`, the metric `recserve_stream_caught_up` is 0 and the alert `AnswersDegraded` fires. Once a broker answers it reads the events it missed. A topic that the brokers do not hold for a minute still ends the start; a wrong address no longer does and shows in a warning (D103).
+
 ## [0.2.0] - 2026-12-23
 
 - **From a CSV to an answer with Docker alone.** A fourth image, `recserve-bundle`, splits an export and builds and verifies a bundle, without a network and as the owner of the mounted directory. The gateway's image finds its ONNX Runtime without `-ort-lib` and reads relative paths from `/data`. The 0.1.0 image read them from `/home/nonroot`: if your flags hold relative paths, make them absolute or mount the directory at `/data`. [README.md](https://github.com/sHyanorn/recserve#your-own-data) goes this way first; the way from source is in docs/RUNNING.md.

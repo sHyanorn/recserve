@@ -189,8 +189,8 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	// that the state needs, the window or, with a retention R, the 2R the
 	// feed keeps, or without one since the preload's last event if that is
 	// earlier. After the preload it reads them up to the ends it lists
-	// then, before it reports ready; an event also in the preload is taken
-	// once.
+	// then, before it reports ready, or once a broker answers; an event also
+	// in the preload is taken once.
 	first, err := bundle.ReadManifest(dir)
 	if err != nil {
 		return fmt.Errorf("bundle %s: %w", dir, err)
@@ -229,25 +229,35 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	if _, err := load(started, files, startChunk); err != nil {
 		return err
 	}
-	var tail *events.Tail
+	var topic *topicReader
 	if feed != nil && kafkaBrokers != "" {
 		since := catchUpSince(time.Now(), time.Duration(first.Stream.PopularWindowMS)*time.Millisecond, retention, preloadEnd.Load())
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		tail, err = events.NewTail(ctx, strings.Split(kafkaBrokers, ","), events.Topic, since, log)
-		cancel()
-		if err != nil {
+		topic = &topicReader{open: func(ctx context.Context) (*events.Tail, error) {
+			return events.NewTail(ctx, strings.Split(kafkaBrokers, ","), events.Topic, since, log)
+		}}
+		defer topic.close() // after the servers have shut down, as follow's stop
+		n, err := catchUp(topic, feed)
+		switch {
+		case errors.Is(err, events.ErrNoBroker):
+			log.Warn("no Kafka broker answers: the stream state lacks the events of the topic, and answers report stream_incomplete until it can be read", "brokers", kafkaBrokers, "err", err)
+		case err != nil:
 			return fmt.Errorf("stream state: %w", err)
+		default:
+			log.Info("stream events read from the topic", "events", n, "since", since)
 		}
-		defer tail.Close()
-		n, err := catchUp(tail, feed)
-		if err != nil {
-			return fmt.Errorf("stream state: %w", err)
-		}
-		log.Info("stream events read from the topic", "events", n, "since", since)
 	}
 	prepare := preparer(opt, store, index, budgets, c, feed, retention)
-	if tail != nil {
-		prepare = warnItemAges(prepare, log, tail, preloadEnd.Load)
+	warnAges := func(b *bundle.Bundle) { warnItemAges(b, log, topic, preloadEnd.Load()) }
+	if topic != nil {
+		load := prepare
+		prepare = func(dir string) (*recommend.Pipeline, error) {
+			p, err := load(dir)
+			if err == nil {
+				p.FreshBehind = topic.behind
+				warnAges(p.Bundle)
+			}
+			return p, err
+		}
 	}
 	p, err := prepare(dir)
 	if err != nil {
@@ -288,7 +298,12 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	if feed != nil {
 		log.Info("stream events kept", "events", feed.Len())
 		var stop func()
-		producer, stop = follow(feed, tail, producer, srv)
+		producer, stop = follow(feed, topic, producer, srv, log, func() {
+			if p, release, err := live.Acquire(); err == nil {
+				warnAges(p.Bundle)
+				release()
+			}
+		})
 		defer stop() // after the servers have shut down
 	}
 	srv.Behind = lacking
@@ -528,7 +543,8 @@ type topicRead interface {
 	Complete() time.Time
 }
 
-// warnItemAges wraps prepare for a gateway that reads the events topic.
+// warnItemAges warns of the item ages of a bundle that a gateway which reads
+// the events topic serves.
 // An item_age counts from the earlier of an item's first event in the
 // bundle's data, which first_ts.npy gives up to train_cutoff_ts, and in the
 // stream state, which holds the events of the preload files, up to
@@ -537,32 +553,29 @@ type topicRead interface {
 // lacks records stamped before its Complete time, whose events are at most
 // api.MaxEventLead later than that; an item first seen in one of them after
 // the bundle's data and the preload files gets its age from a later event.
-// So a bundle whose ranker takes item_age is prepared with a warning when
+// So a bundle whose ranker takes item_age is served with a warning when
 // the two end before the latest of those event times.
-func warnItemAges(prepare func(string) (*recommend.Pipeline, error), log *slog.Logger, read topicRead, preloadEnd func() int64) func(string) (*recommend.Pipeline, error) {
-	return func(dir string) (*recommend.Pipeline, error) {
-		p, err := prepare(dir)
-		if err != nil || !p.Bundle.Recency() || read.Whole() {
-			return p, err
-		}
-		end := preloadEnd()
-		if p.Bundle.FirstTS != nil {
-			end = max(end, p.Bundle.TrainCutoffTS)
-		}
-		from := read.Complete()
-		if latest := from.UnixMilli() - 1 + api.MaxEventLead.Milliseconds(); end < latest {
-			log.Warn("the stream state lacks records of the events topic stamped before complete_from, whose events may be as late as latest_event, after the bundle's data and the preload files: an item first seen in them gets an item_age from a later event",
-				"model_version", p.Bundle.ModelVersion, "data_end", time.UnixMilli(end), "latest_event", time.UnixMilli(latest), "complete_from", from)
-		}
-		return p, nil
+func warnItemAges(b *bundle.Bundle, log *slog.Logger, read topicRead, preloadEnd int64) {
+	if !b.Recency() || read.Whole() {
+		return
+	}
+	end := preloadEnd
+	if b.FirstTS != nil {
+		end = max(end, b.TrainCutoffTS)
+	}
+	from := read.Complete()
+	if latest := from.UnixMilli() - 1 + api.MaxEventLead.Milliseconds(); end < latest {
+		log.Warn("the stream state lacks records of the events topic stamped before complete_from, whose events may be as late as latest_event, after the bundle's data and the preload files: an item first seen in them gets an item_age from a later event",
+			"model_version", b.ModelVersion, "data_end", time.UnixMilli(end), "latest_event", time.UnixMilli(latest), "complete_from", from)
 	}
 }
 
 // follow feeds feed every event served from now on, with its metrics on
 // srv, and returns the producer for /v1/events and the function that stops
-// it (D062). With a tail of the events topic it reads every partition;
-// without, the producer adds to feed the events that next has stored.
-func follow(feed *fresh.Feed, tail *events.Tail, next events.Producer, srv *api.Server) (events.Producer, func()) {
+// it (D062). With a topic it reads every partition, and calls late once it
+// has caught up if the start could not (topicReader.run); without, the
+// producer adds to feed the events that next has stored.
+func follow(feed *fresh.Feed, topic *topicReader, next events.Producer, srv *api.Server, log *slog.Logger, late func()) (events.Producer, func()) {
 	taken := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "recserve_stream_events_total",
 		Help: "Events the stream state took while serving, by result: applied (kept and added to the states), duplicate (taken before) or poison (a record of the events topic that holds no valid event, skipped).",
@@ -577,32 +590,47 @@ func follow(feed *fresh.Feed, tail *events.Tail, next events.Producer, srv *api.
 	})
 	srv.Register(taken, freshness)
 	take := func(evs []events.Event, poison int) {
-		added, skipped := feed.Add(events.History(evs)...)
-		for _, e := range evs {
-			if !e.Accepted.IsZero() {
-				freshness.Observe(time.Since(e.Accepted).Seconds())
+		// In the chunks /v1/events takes, so that a request waits for the
+		// state no longer than for one of those, also after an outage.
+		for evs := range slices.Chunk(evs, api.MaxEvents) {
+			added, skipped := feed.Add(events.History(evs)...)
+			for _, e := range evs {
+				if !e.Accepted.IsZero() {
+					freshness.Observe(time.Since(e.Accepted).Seconds())
+				}
 			}
+			taken.WithLabelValues("applied").Add(float64(added))
+			taken.WithLabelValues("duplicate").Add(float64(skipped))
 		}
-		taken.WithLabelValues("applied").Add(float64(added))
-		taken.WithLabelValues("duplicate").Add(float64(skipped))
 		taken.WithLabelValues("poison").Add(float64(poison))
 	}
-	if tail == nil {
+	if topic == nil {
 		return feeding{next, take}, func() {}
 	}
 	srv.Register(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "recserve_stream_lag_records",
-		Help: "Records of the events topic produced but not yet read and applied to the stream state, as of each partition's last fetch.",
-	}, func() float64 { return float64(tail.Lag()) }))
+		Help: "Records of the events topic produced but not yet read and applied to the stream state, as of each partition's last fetch; NaN before a broker has answered.",
+	}, func() float64 { return topic.read(func(t *events.Tail) float64 { return float64(t.Lag()) }) }))
 	srv.Register(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "recserve_stream_complete_from_timestamp_seconds",
-		Help: "Unix time from which the stream state holds every event of the events topic: the time the gateway read the topic from at start, or a later one where Kafka may have deleted records stamped since then, which a warning names (D062).",
-	}, func() float64 { return float64(tail.Complete().UnixMilli()) / 1000 }))
+		Help: "Unix time from which the stream state holds every event of the events topic: the time the gateway read the topic from at start, or a later one where Kafka may have deleted records stamped since then, which a warning names (D062); NaN before a broker has answered.",
+	}, func() float64 {
+		return topic.read(func(t *events.Tail) float64 { return float64(t.Complete().UnixMilli()) / 1000 })
+	}))
+	srv.Register(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "recserve_stream_caught_up",
+		Help: "1 once the stream state holds the records that the events topic held at the start, 0 before, as while no broker has answered since the start; the answers then report stream_incomplete (D103).",
+	}, func() float64 {
+		if topic.behind() {
+			return 0
+		}
+		return 1
+	}))
 	runCtx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = tail.Run(runCtx, take) //nolint:errcheck // the context's error
+		topic.run(runCtx, log, take, late)
 	}()
 	return next, func() {
 		stop()
@@ -669,12 +697,12 @@ func catchUpSince(now time.Time, window, retention time.Duration, preloadEnd int
 	return since
 }
 
-// catchUp gives feed the topic's records up to the end offsets the tail
-// listed, of which it skips the preloaded rows, and returns the number of
-// events they held.
-func catchUp(tail *events.Tail, feed *fresh.Feed) (int, error) {
+// catchUp gives feed the topic's records up to the end offsets it has now,
+// of which it skips the preloaded rows, and returns the number of events they
+// held.
+func catchUp(topic *topicReader, feed *fresh.Feed) (int, error) {
 	n := 0
-	err := tail.CatchUp(context.Background(), func(evs []events.Event, _ int) {
+	err := topic.catchUp(context.Background(), func(evs []events.Event, _ int) {
 		feed.Add(events.History(evs)...)
 		n += len(evs)
 	})
