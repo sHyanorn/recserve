@@ -178,11 +178,12 @@ func TestFreshStreamBundle(t *testing.T) {
 	const n, day = 4, 86_400_000
 	m := bundle.Manifest{ModelVersion: "s", ItemCount: n, Dim: 1, MaxSeqLen: 5, Stream: &bundle.Stream{PopularWindowMS: 2 * day},
 		RankerFeatures: slices.Concat(bundle.RankerFeatures, bundle.RecencyFeatures)}
-	b := bundle.New(m, []string{"", "i1", "i2", "i3", "i4"}, matrix(t, 1, []float32{0, 1, 1, 1, 1}), nil, []int32{1})
+	b := bundle.New(m, []string{"", "i1", "i2", "i3", "i4"}, matrix(t, 1, []float32{0, 0, 1, 1, 1}), nil, []int32{1})
 	s := fresh.New(n)
 	s.Add(fresh.Event{Item: 2, TS: day}, fresh.Event{Item: 3, TS: 5 * day}, fresh.Event{Item: 3, TS: 9 * day}, fresh.Event{Item: 4, TS: 10 * day})
 	var got []float32
-	p := New(b, history.NewMemory(0), nil)
+	// The user's one item has no vector, so no shard is searched.
+	p := New(b, storeWith(t, history.Event{ID: 1, User: "u", Item: "i1", TS: day}), nil)
 	p.Fresh, p.FreshWindow = s, 100*day
 	p.rankWith = rankFunc(func(_ context.Context, x []float32) ([]float32, error) {
 		got = slices.Clone(x)

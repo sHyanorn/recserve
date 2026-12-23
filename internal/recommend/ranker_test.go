@@ -27,6 +27,17 @@ func (f rankFunc) Rank(ctx context.Context, features []float32) ([]float32, erro
 
 var nf = len(bundle.RankerFeatures)
 
+// isStranger reports whether the request's user has no history before its
+// time that the bundle knows, so that no ranker runs (D101).
+func isStranger(t *testing.T, p *Pipeline, req Request) bool {
+	t.Helper()
+	hist, err := p.History.Before(context.Background(), req.User, req.TS, MaxRecent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(internalIDs(p.Bundle, hist)) == 0
+}
+
 // linearRanker scores as linear_ranker.onnx does, in Go.
 var linearRanker = rankFunc(func(_ context.Context, x []float32) ([]float32, error) {
 	return onnxtest.Linear(x), nil
@@ -97,7 +108,11 @@ func TestRankerScoresDecide(t *testing.T) {
 			top = slices.Max(s)
 			return s, nil
 		})
-		resp, err := p.Recommend(context.Background(), Request{User: fmt.Sprint("u", r.IntN(3)), K: 1, TS: int64(r.IntN(110))})
+		req := Request{User: fmt.Sprint("u", r.IntN(3)), K: 1, TS: int64(r.IntN(110))}
+		if isStranger(t, p, req) {
+			continue
+		}
+		resp, err := p.Recommend(context.Background(), req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +139,11 @@ func TestRankerScoresStayWithTheirRows(t *testing.T) {
 			}
 			return out, nil
 		})
-		resp, err := p.Recommend(context.Background(), Request{User: fmt.Sprint("u", r.IntN(3)), K: 1 + r.IntN(MaxK), TS: int64(r.IntN(110))})
+		req := Request{User: fmt.Sprint("u", r.IntN(3)), K: 1 + r.IntN(MaxK), TS: int64(r.IntN(110))}
+		if isStranger(t, p, req) {
+			continue
+		}
+		resp, err := p.Recommend(context.Background(), req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,6 +168,9 @@ func TestRankerScaleDoesNotChangeOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 		req := Request{User: fmt.Sprint("u", r.IntN(3)), K: 1 + r.IntN(MaxK), TS: int64(r.IntN(110))}
+		if isStranger(t, p, req) {
+			continue
+		}
 		p.rankWith = positionRanker(1, 0)
 		want, err := p.Recommend(ctx, req)
 		if err != nil {
@@ -181,6 +203,9 @@ func TestRankerFailureKeepsRetrievalOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 		req := Request{User: fmt.Sprint("u", r.IntN(3)), K: 1 + r.IntN(MaxK), TS: int64(r.IntN(110))}
+		if isStranger(t, p, req) {
+			continue
+		}
 		want, err := p.Recommend(ctx, req)
 		if err != nil {
 			t.Fatal(err)

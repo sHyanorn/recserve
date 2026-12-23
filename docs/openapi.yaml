@@ -40,7 +40,8 @@ paths:
         Runs retrieval, features, ranking and rerank, each stage within its
         budget. A stage that runs out of time or fails is skipped or falls
         back, and the response is still 200: `degraded` lists why (SPEC §5,
-        D029).
+        D029). A user without a history gets the best sellers in plain
+        order, in every arm (D101).
       requestBody:
         required: true
         content:
@@ -395,7 +396,7 @@ components:
           description: |
             What ordered the items that are not `own`: `ranker` only if the ranker scored them;
             `retrieval` when the arm does not rank, the bundle has no ranker,
-            or the ranker timed out or failed.
+            the user has no history, or the ranker timed out or failed.
         model_version:
           type: string
           description: The version of the bundle that answered, the digest of its files.

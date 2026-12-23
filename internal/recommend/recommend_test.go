@@ -216,7 +216,11 @@ func TestMMREqualScores(t *testing.T) {
 			t.Fatal(err)
 		}
 		p.rankWith = positionRanker(0, 7)
-		resp, err := p.Recommend(context.Background(), Request{User: fmt.Sprint("u", r.IntN(3)), K: 1 + r.IntN(MaxK), TS: int64(r.IntN(110))})
+		req := Request{User: fmt.Sprint("u", r.IntN(3)), K: 1 + r.IntN(MaxK), TS: int64(r.IntN(110))}
+		if isStranger(t, p, req) {
+			continue
+		}
+		resp, err := p.Recommend(context.Background(), req)
 		if err != nil {
 			t.Fatal(err)
 		}
