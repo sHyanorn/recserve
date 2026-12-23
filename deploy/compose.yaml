@@ -1,6 +1,6 @@
 # recserve with Kafka and Valkey in Docker, one gateway in production, from this
 # file alone. Put it beside your files, write a .env there and run
-# docker compose up -d (docs/RUNNING.md, Compose):
+# docker compose up -d (docs/RUNNING.md, Kafka and Valkey in Docker):
 #
 #   COMPOSE_PROFILES=app
 #   BUNDLE=day1/bundle/<version>
