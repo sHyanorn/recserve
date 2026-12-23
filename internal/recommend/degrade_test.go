@@ -177,7 +177,15 @@ func want(t *testing.T, p *Pipeline, f *fault, req Request) Response {
 				t.Fatal(err)
 			}
 		}
-		picked = mmr(b.Vectors, b.InvNorms, scored, req.K, MMRLambda)
+		for len(picked) < req.K && len(scored) > 0 { // the best score first, ties to the lower ID
+			best := 0
+			for i, h := range scored {
+				if h.Score > scored[best].Score || h.Score == scored[best].Score && h.ID < scored[best].ID {
+					best = i
+				}
+			}
+			picked, scored = append(picked, scored[best]), slices.Delete(scored, best, best+1)
+		}
 	}
 	if !f.fails(stagePopular, -1) { // the places left (D105)
 		picked = q.fillUp(picked, req.K, 0, seen)

@@ -223,9 +223,9 @@ def fold_in_matrix(vecs, reg):
 
 
 def fold_in(m, vecs, history, max_len=MAX_SEQ_LEN):
-    """The fold-in user vector of the last max_len items of history, at length 1."""
-    u = m @ vecs[history[-max_len:]].astype(np.float64).sum(axis=0)
-    return (u / (np.linalg.norm(u) or 1)).astype(np.float32)
+    """The fold-in user vector of the last max_len items of history."""
+    h = history[-max_len:]
+    return (m @ vecs[h].astype(np.float64).sum(axis=0)).astype(np.float32)
 
 
 def model(graph):
@@ -269,16 +269,12 @@ def fold_in_encoder(vecs, m):
     nodes = [
         helper.make_node("Gather", ["items", "item_seq"], ["emb"], axis=0),
         helper.make_node("ReduceSum", ["emb", "axis1"], ["sum"], keepdims=0),
-        helper.make_node("MatMul", ["sum", "m"], ["user"]),
-        helper.make_node("ReduceL2", ["user"], ["length"], axes=[1], keepdims=1),
-        helper.make_node("Max", ["length", "tiny"], ["divisor"]),
-        helper.make_node("Div", ["user", "divisor"], ["user_emb"]),
+        helper.make_node("MatMul", ["sum", "m"], ["user_emb"]),
     ]
     init = [
         numpy_helper.from_array(vecs, "items"),
         numpy_helper.from_array(np.array([1], dtype=np.int64), "axis1"),
         numpy_helper.from_array(m.astype(np.float32), "m"),
-        numpy_helper.from_array(np.array(1e-30, dtype=np.float32), "tiny"),
     ]
     return model(helper.make_graph(
         nodes, "fold_in_encoder",

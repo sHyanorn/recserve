@@ -1,9 +1,8 @@
 // Package recommend runs the request path: history lookup, retrieval from
-// several sources in parallel, scoring, ranking with the bundle's ranker,
-// and re-ranking with the seen-item filter, deduplication and MMR, and puts
-// the user's own items first when the request asks for them. A user without
-// a history gets the best sellers in order. Similar answers for an item in
-// place of a user.
+// several sources in parallel, the seen-item filter and deduplication,
+// scoring and ranking with the bundle's ranker, and puts the user's own items
+// first when the request asks for them. A user without a history gets the
+// best sellers in order. Similar answers for an item in place of a user.
 package recommend
 
 import (
@@ -584,7 +583,7 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, out *
 	scored := p.retrievalScores(results, uv, seen)
 	// Without a history the best sellers stay in plain order: nothing here
 	// tells one user from another, and the ranker, which learned from users
-	// with a history, and MMR put them in a worse one (D101).
+	// with a history, puts them in a worse one (D101).
 	stranger := len(hist) == 0
 	if rk := p.ranker(); rk != nil && len(scored) > 0 && req.Arm.Mode != experiment.Retrieval && !stranger {
 		kctx, cancel := within(ctx, p.Budgets.Ranker)

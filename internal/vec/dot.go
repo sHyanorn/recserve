@@ -44,7 +44,7 @@ func dotGo(a, b []float32) float64 {
 	return s
 }
 
-// Dot32 is the inner product in float32, for the HNSW index and MMR, where
+// Dot32 is the inner product in float32, for the HNSW index, where
 // float32 rounding is enough. len(b) must be at least len(a). Each product
 // is rounded to float32 and the additions follow one fixed order (D055): 32
 // partial sums over the full blocks of 32 elements, the first 8 of them also
