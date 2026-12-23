@@ -42,10 +42,11 @@ func strangerCases(t *testing.T, visit func(p *Pipeline, r *rand.Rand, sold []fr
 
 // The answers to users with a history, one event or many, are byte for byte
 // those of commit 8e3ec63, before a user without one got the best sellers in
-// plain order.
+// plain order, but for places it left empty, which the next best sellers now
+// fill (D105).
 func TestKnownUsersAnswerAsBefore(t *testing.T) {
 	h := sha256.New()
-	var few, answers int
+	var few, answers, filled int
 	strangerCases(t, func(p *Pipeline, r *rand.Rand, _ []fresh.Event) {
 		ctx := context.Background()
 		for u := range 5 {
@@ -68,9 +69,17 @@ func TestKnownUsersAnswerAsBefore(t *testing.T) {
 				if known <= 2 {
 					few++
 				}
-				resp, err := p.Recommend(ctx, Request{User: user, K: 1 + r.IntN(20), Own: 0, TS: ts, Exclude: []string{"i3"}})
+				req := Request{User: user, K: 1 + r.IntN(20), Own: 0, TS: ts, Exclude: []string{"i3"}}
+				p.noNextBest = true
+				resp, err := p.Recommend(ctx, req)
 				if err != nil {
 					t.Fatal(err)
+				}
+				p.noNextBest = false
+				if full, err := p.Recommend(ctx, req); err != nil || !slices.Equal(full.Items[:min(len(resp.Items), len(full.Items))], resp.Items) {
+					t.Fatalf("%+v: %v, %v; want the items of before first, %v", req, full.Items, err, resp.Items)
+				} else if len(full.Items) > len(resp.Items) {
+					filled++
 				}
 				body, err := json.Marshal(resp)
 				if err != nil {
@@ -82,16 +91,16 @@ func TestKnownUsersAnswerAsBefore(t *testing.T) {
 		}
 	})
 	const recorded = "46c66dab04331cae402538ed3381c66197b37e8a56ac35c680b46690cae17e1d"
-	if got := hex.EncodeToString(h.Sum(nil)); got != recorded || few < 100 {
-		t.Errorf("%d answers, %d of them to users with one or two events: SHA-256 %s, want %s", answers, few, got, recorded)
+	if got := hex.EncodeToString(h.Sum(nil)); got != recorded || few < 100 || filled == 0 {
+		t.Errorf("%d answers, %d of them to users with one or two events, %d with places left filled: SHA-256 %s, want %s", answers, few, filled, got, recorded)
 	}
 }
 
 // A user without a history gets the best sellers in plain order, as a plain
-// count of the window's events gives them, or the bundle's list without a
-// stream state or an event in the window: no ranker and no MMR orders them,
-// in no arm, and the answer says so. The same holds for one whose items the
-// bundle does not know.
+// count of the window's events gives them, and then the bundle's list, or that
+// alone without a stream state or an event in the window: no ranker and no MMR
+// orders them, in no arm, and the answer says so. The same holds for one whose
+// items the bundle does not know.
 func TestStrangerGetsTheBestSellers(t *testing.T) {
 	var reordered int
 	strangerCases(t, func(p *Pipeline, r *rand.Rand, sold []fresh.Event) {
@@ -117,14 +126,15 @@ func TestStrangerGetsTheBestSellers(t *testing.T) {
 				}
 			}
 			empty := p.Fresh != nil && len(best) == 0
-			if len(best) == 0 {
-				best = b.Popular
-			}
+			best = append(best, b.Popular...)
 			exclude := []string{b.IDs[1+r.IntN(b.ItemCount)], "nothing"}
+			for _, id := range best[:r.IntN(len(best)+1)] { // the first of them, all at times
+				exclude = append(exclude, b.IDs[id])
+			}
 			k := 1 + r.IntN(20)
 			want := []Item{}
 			for rank, id := range best {
-				if len(want) < k && b.IDs[id] != exclude[0] && !slices.ContainsFunc(want, func(it Item) bool { return it.ID == b.IDs[id] }) {
+				if len(want) < k && !slices.Contains(exclude, b.IDs[id]) && !slices.ContainsFunc(want, func(it Item) bool { return it.ID == b.IDs[id] }) {
 					want = append(want, Item{ID: b.IDs[id], Score: 1 / float64(rank+1)})
 				}
 			}
@@ -136,12 +146,68 @@ func TestStrangerGetsTheBestSellers(t *testing.T) {
 			if !slices.Equal(resp.Items, want) || resp.Ranking != RankedByRetrieval || resp.Coverage != nil || slices.Contains(resp.Degraded, StreamWindowEmpty) != empty {
 				t.Fatalf("%+v: %+v, want %v by retrieval, the window empty %v", req, resp, want, empty)
 			}
-			if hits := mmr(b.Vectors, b.InvNorms, p.retrievalScores([][]vec.Hit{bundle.PopularHitsOf(best)}, nil, nil), k, MMRLambda); len(hits) > 1 && b.IDs[hits[1].ID] != want[min(1, len(want)-1)].ID {
+			if hits := mmr(b.Vectors, b.InvNorms, p.retrievalScores([][]vec.Hit{bundle.PopularHitsOf(best, bundle.PopularTop)}, nil, nil), k, MMRLambda); len(hits) > 1 && len(want) > 1 && b.IDs[hits[1].ID] != want[1].ID {
 				reordered++
 			}
 		}
 	})
 	if reordered < 50 {
 		t.Errorf("MMR orders %d of the lists another way, want enough to show it did not run", reordered)
+	}
+}
+
+// With the best sellers out of stock, an answer is filled with the next best
+// ones, however many are named in exclude: a stranger's, one to a user whose
+// only item has neither partners nor a vector, and an item page of such an
+// item. The next of the window come first, then the bundle's list (D105).
+func TestNextBestSellersFillAnAnswer(t *testing.T) {
+	const items, inWindow = 300, 200
+	ids, popular := []string{""}, []int32{}
+	for i := 1; i <= items; i++ {
+		ids, popular = append(ids, fmt.Sprint("i", i)), append(popular, int32(i))
+	}
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: items, Dim: 2, MaxSeqLen: 5}, ids, matrix(t, 2, make([]float32, 2*(items+1))), make([]int32, (items+1)*bundle.CoocWidth), popular)
+	last := ids[items]
+	p := newPipeline(t, b, storeWith(t, history.Event{ID: 1, User: "u", Item: last, TS: 5}))
+	p.Fresh, p.FreshWindow = fresh.New(items), 1000
+	for i := 1; i <= inWindow; i++ { // item inWindow sold most, item 1 least
+		for range i {
+			p.Fresh.Add(fresh.Event{Item: int32(i), TS: 50})
+		}
+	}
+	var best []string // of the window, then the rest of the bundle's list
+	for i := inWindow; i > 0; i-- {
+		best = append(best, ids[i])
+	}
+	best = append(best, ids[inWindow+1:items]...) // but for last, which u has
+	for _, c := range []struct{ excluded, k, want int }{{0, 10, 10}, {100, 10, 10}, {95, 10, 10}, {60, 50, 50}, {195, 10, 10}, {250, 100, 49}, {299, 10, 0}} {
+		want := best[c.excluded : c.excluded+c.want]
+		for _, user := range []string{"stranger", "u"} {
+			resp, err := p.Recommend(context.Background(), Request{User: user, K: c.k, TS: 100, Exclude: append([]string{last}, best[:c.excluded]...)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for i, it := range resp.Items {
+				got = append(got, it.ID)
+				if i > 0 && it.Score > resp.Items[i-1].Score {
+					t.Errorf("%s, %d of %d excluded: %v scores more than the item before it, %v", user, c.excluded, c.k, it, resp.Items[i-1])
+				}
+			}
+			if !slices.Equal(got, want) || len(resp.Degraded) > 0 {
+				t.Errorf("%s, k %d with the %d best excluded: %v, degraded %v; want %v", user, c.k, c.excluded, got, resp.Degraded, want)
+			}
+		}
+		resp, err := p.Similar(context.Background(), SimilarRequest{Item: last, K: c.k, TS: 100, Exclude: best[:c.excluded]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, it := range resp.Items {
+			got = append(got, it.ID)
+		}
+		if !slices.Equal(got, want) || c.want > 0 && resp.Items[0].Source != SourcePopular {
+			t.Errorf("similar, k %d with the %d best excluded: %v, want %v from %s", c.k, c.excluded, resp.Items, want, SourcePopular)
+		}
 	}
 }

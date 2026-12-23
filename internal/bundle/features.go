@@ -37,13 +37,13 @@ func CoocHitsOf(hist []int32, row func(id int32) []int32) []vec.Hit {
 // PopularHits returns the PopularTop most popular items of the bundle's
 // list (PopularHitsOf).
 func (b *Bundle) PopularHits() []vec.Hit {
-	return PopularHitsOf(b.Popular)
+	return PopularHitsOf(b.Popular, PopularTop)
 }
 
-// PopularHitsOf returns the first PopularTop items of popular, best first,
-// the one at rank r scoring 1 / (r + 1).
-func PopularHitsOf(popular []int32) []vec.Hit {
-	pop := popular[:min(PopularTop, len(popular))]
+// PopularHitsOf returns the first n items of popular, best first, the one at
+// rank r scoring 1 / (r + 1).
+func PopularHitsOf(popular []int32, n int) []vec.Hit {
+	pop := popular[:min(n, len(popular))]
 	out := make([]vec.Hit, len(pop))
 	for r, id := range pop {
 		out[r] = vec.Hit{ID: id, Score: 1 / float64(r+1)}
