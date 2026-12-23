@@ -8,6 +8,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 | What | Result | Section |
 |---|---|---|
+| Right items among ten with a user vector of length 1, no rerank and a bundle of every order, against before; Baby_Products and Industrial_and_Scientific, registered, 146,012 requests | built anew every 28 days +28.9%, 95% interval +26.1% to +31.7%; one bundle kept for 14 months +4.9%, +2.9% to +6.8%, and -11.0% on items first sold since its oldest file | [A bundle of every order](#a-bundle-of-every-order-2026-12-23) |
 | p@10 of the items that go with one item (`/v1/similar`), by the bundle's co-occurrence table, against the best sellers of 14 days | UCI Online Retail II, the rest of the day's order, 15 weeks of 2010, 2,514 customers: 0.1250 against 0.0975, 95% interval of the difference 0.0237 to 0.0315; the next purchase, post hoc, 979 customers: 0.0503 against 0.0765. Musical_Instruments, the next item, four spans of 2020, 3,595 customers: 0.0033 against 0.0031, no gain shown | [item page](#an-item-page-and-a-first-visit-2026-12-23) |
 | p@10 of the answer to a customer without a history, the best sellers of 14 days in plain order against the ranker's and MMR's order of the same | the shop's 816 strangers: 0.0888 against 0.0576, 95% interval of the difference 0.0239 to 0.0387; Musical_Instruments' 1,223: 0.0089 against 0.0081, -0.0003 to 0.0020. The plain order is now the answer | [first visit](#an-item-page-and-a-first-visit-2026-12-23) |
 | p@10 with 5 of 10 places for own items (`own`) against none, UCI Online Retail II, four registered weeks of 2010, 1,285 customer weeks | 0.1714 against 0.0626, 2.74 times, 95% interval over customers 2.51 to 3.00; the hits on new items 0.57 of those without | [`own`](#own-places-on-a-wholesale-shop-2026-12-22) |
@@ -29,6 +30,28 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 ## Results
 
+### A bundle of every order (2026-12-23)
+
+What D140 and D145 do together: a user vector of length 1, no rerank for diversity, and a bundle made of the whole export once its ranker has learned. Checked once on two Amazon categories that this project had not read, by a rule registered before they were downloaded (D146), with the builder and the gateway of a0093b9 for before. `bundle_age.py confirm` gives the gateway every event of 14 months in time order and asks it for ten items just before each event of a customer with one in the 365 days before. An answer is right if it holds the event's item. 146,012 requests of 30,384 customers, a mean over three seeds, 95% intervals over the customers (`bench-results/bundle-age/confirm.md`):
+
+| Bundle | Requests | Before | After | Change | 95% |
+|---|---|---:|---:|---:|---|
+| built anew every 28 days | all | 0.0241 | 0.0311 | +28.9% | +26.1% to +31.7% |
+| | Baby_Products | 0.0189 | 0.0254 | +34.4% | +30.0% to +38.9% |
+| | Industrial_and_Scientific | 0.0316 | 0.0392 | +24.3% | +20.8% to +27.8% |
+| | items first sold since the oldest file | 0.0353 | 0.0500 | +41.7% | +37.4% to +46.1% |
+| kept from the first day on | all | 0.0175 | 0.0183 | +4.9% | +2.9% to +6.8% |
+| | the first 168 days | 0.0183 | 0.0193 | +6.0% | +3.4% to +8.6% |
+| | after them | 0.0164 | 0.0170 | +3.2% | +0.4% to +6.0% |
+| | items first sold since the oldest file | 0.0317 | 0.0282 | -11.0% | -15.9% to -6.3% |
+
+- **The rule holds in every part.** The last row is in no part of it: a bundle that is kept finds the items that were new when it was built less often than before, and the others more often.
+- **The gain is uneven.** With bundles built anew, customers with one line in the past year got 4.5% more (-0.6% to +9.7%), with two to five 11.4%, and with more than twenty 92.8%. The last are 1,077 customers with 21,210 of the requests.
+- **Building anew matters more than the change.** The same requests found their item in 3.1% of the answers of bundles built every 28 days and in 1.8% of those of the kept one. By then 71,069 of them were for an item that the kept bundle does not hold.
+- On the five data sets that chose the change it gave 2.7% to 21.7% more with bundles built anew and 3.6% to 20.6% with bundles kept (`bench-results/bundle-age/table.md`). There and in D145 stand the halves by themselves, the ages of a bundle, and what else was tried.
+- The item page of `/v1/similar` gets more from it as well, on the periods that chose its list: p@10 0.1382 for 0.1268 at UCI Online Retail II and 0.0041 for 0.0035 on Musical_Instruments (`bench-results/pages/choice-d145.md`).
+- Offline, on reviews taken as purchases, with customers and items of five reviews or more. Only an A/B test shows what it is for your users.
+
 ### Customers with one order (2026-12-23)
 
 What a user vector of length 1 and the end of the rerank for diversity (D140) do to the lists, on earlier periods of 28 days of three shops: every customer who buys in a period is asked for at its start, `k` 10, and an item is right if the customer buys it in the period and never had it before. The change was tried on the periods T, and F was read once after it. Right items a customer, T and F of UCI Online Retail II together, nine periods, with 95% intervals over 10,000 draws of the customers (`bench-results/short-histories/periods.md`):
@@ -41,7 +64,7 @@ What a user vector of length 1 and the end of the rerank for diversity (D140) do
 - On the shops for electronics and for cosmetics the difference is 0.002 (-0.000 to 0.005) and 0.003 (-0.004 to 0.010) for customers with one order, and 0.004 (0.002 to 0.007) and 0.003 (-0.006 to 0.012) for the others, over their three and two periods, those that found the cause included. There the best sellers are as good as any list.
 - The items of a list are more alike, and all lists together hold more different items. Whether customers miss the variety, offline counts do not say.
 - D140 has the cause, what would have refuted it, each part's figures by group of periods and how many things were tried. Not in 0.4.0.
-- **The check on two Amazon categories failed** (D141, `bench-results/short-histories/amazon.md`), with one bundle served for 14 months: Video_Games +3.4% (0.7% to 6.0%) and Musical_Instruments -7.2% (-11.0% to -3.6%) right items, both together -2.0% (-4.3% to 0.3%), where the rule allowed no interval below -3% and no category below 0. Asked afterwards, the loss is all on items that were first sold after the vectors were made.
+- **The check on two Amazon categories failed** (D141, `bench-results/short-histories/amazon.md`), with one bundle served for 14 months: Video_Games +3.4% (0.7% to 6.0%) and Musical_Instruments -7.2% (-11.0% to -3.6%) right items, both together -2.0% (-4.3% to 0.3%), where the rule allowed no interval below -3% and no category below 0. Asked afterwards, the loss is all on items that were first sold after the vectors were made. With the vectors of every order the next check passed: [A bundle of every order](#a-bundle-of-every-order-2026-12-23).
 
 ### Places for items without a sale, explored (2026-12-23)
 
