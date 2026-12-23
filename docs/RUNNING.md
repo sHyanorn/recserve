@@ -198,7 +198,7 @@ A bundle that names a stream window (`make bundle ... RANKER=1 STREAM=DAYS`) is 
 
 ### A start without Kafka
 
-A gateway whose bundle names a stream window and whose brokers do not answer for 10 seconds at the start logs `no Kafka broker answers` with the reason and serves what it has: the bundle, the `-preload` files, and the histories in Valkey. Its best sellers and co-occurrence rows then lack the events of the topic. Each answer that reads them reports `stream_incomplete`, `recserve_stream_caught_up` is 0, and `AnswersDegraded` fires after 10 minutes; `/v1/events` answers 503. The gateway goes on asking. Once a broker answers it reads the events it missed, logs `the events topic is read`, and the answers are whole again (D103). A million events took about 10 s on a 4-vCPU cloud VM, about as long as a start with Kafka up takes for them. Until then the answers report `stream_incomplete`, and at 50 requests a second their p99 was 12 to 27 ms, against 4 ms before. `recserve_stream_lag_records` counts down the records that are left.
+A gateway whose bundle names a stream window and whose brokers do not answer for 10 seconds at the start logs `no Kafka broker answers` with the reason and serves what it has: the bundle, the `-preload` files, and the histories in Valkey. Its best sellers and co-occurrence rows then lack the events of the topic. Each answer that reads them reports `stream_incomplete`, `recserve_stream_caught_up` is 0, and `AnswersDegraded` fires after 10 minutes; `/v1/events` answers 503. The gateway goes on asking. Once a broker answers it reads the events it missed, logs `the events topic is read`, and the answers are whole again (D103). On 4-vCPU cloud VMs a million events took about 10 s for two made-up shops, about as long as a start with Kafka up takes for them, and about 40 s for the orders of UCI Online Retail II. Until then the answers report `stream_incomplete`, and at 50 requests a second their p99 was 12 to 37 ms, against 4 ms before. `recserve_stream_lag_records` counts down the records that are left.
 
 A wrong address looks like a broker that is down, so it shows in the same places: the log line names `-kafka-brokers` as given and what became of the connection. Two mistakes end the start: an address that cannot be read, as one whose port is no number, and a topic that a broker says it does not hold for a minute. In a gateway that serves already, the second is logged and does not stop it.
 
@@ -221,7 +221,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":1}'    # 
 The gateway answers once `docker compose logs gateway` says `serving`. The other variables of `.env` have defaults, and the head of the file lists them: `RETENTION`, 8760h, for the gateway and ingest alike, which the build's `--retention` must match in days; `KAFKA_RETENTION_HOURS`, two of those spans; and `VALKEY_MEMORY`, 1gb, for 87 bytes per event of one span. All ports are open to this host only.
 
 - **The next export:** load its files and swap as README.md says, then write `day2` for `day1` into `.env` and run `docker compose up -d`, which starts the gateway again on what `.env` names. Until then a restart goes back to `day1`.
-- **A new version:** take its `compose.yaml` and run `docker compose up -d`. To go back, write `TAG=0.2.0`, the version you had, into `.env` and run it again. From 0.2.0's file, move the data first ([below](#from-the-compose-file-of-020)).
+- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml` and run `docker compose up -d`. To go back, write `TAG=0.2.0`, the version you had, into `.env` and run it again.
 - Kafka and Valkey keep their data in two volumes. `docker compose down` leaves them, `docker compose down -v` deletes them.
 - The [alerts](#alerts) need Prometheus: with the repository's `deploy` directory in place of the one file, `COMPOSE_PROFILES=app,monitoring` starts it, with Grafana.
 - It is one host, with one Kafka broker and one Valkey: when it is down, all of it is.
@@ -249,29 +249,35 @@ RETENTION=0
 The old file set no retention, so its bundle was built for none. Leave `RETENTION` out for a bundle built with `--retention 365`. Then fill the new volumes and start:
 
 ```bash
-docker compose create kafka valkey
-docker compose cp dump.rdb valkey:/data/
-docker compose cp -a kafka-logs/. kafka:/var/lib/kafka/data
-docker compose up -d
+if docker volume inspect recserve_kafka > /dev/null 2>&1; then
+  echo 'The new volumes exist, and these commands would write the old data over them.'
+else
+  docker compose create kafka valkey &&
+    docker compose cp dump.rdb valkey:/data/ &&
+    docker compose cp -a kafka-logs/. kafka:/var/lib/kafka/data &&
+    docker compose up -d
+fi
 ```
+
+These commands run once: a second copy would delete every event taken since the first. If a copy fails, nothing has started. `docker compose down -v` then deletes the new volumes, and the commands can run again.
 
 The gateway's log then counts the old events in `stream events read from the topic`, if its bundle has a stream window, and `docker compose exec valkey valkey-cli dbsize` the histories. `docker compose --profile shards rm` removes the four replicas of the old file, which the new one does not need.
 
 ## Replaying the histories after Valkey loses writes
 
-Valkey persists with snapshots only: after an unclean stop it starts from its last snapshot, and the histories lack the events applied since, those of about a minute with compose's `--save 60 1` (D109). Nothing in the answers shows it, so do this after each such stop. Kafka still holds those events for its retention, 7 days by default, and ingest applies an event with `ZADD NX`, which leaves an event already stored as it is, so they can be replayed from a time before the snapshot (D020, D080). Events older than the retention, and those of a gateway that writes the histories itself without `-kafka-brokers`, cannot be replayed. In compose:
+Valkey persists with snapshots only: after an unclean stop it starts from its last snapshot, and the histories lack the events applied since, those of about a minute with compose's `--save 60 1` (D109). Nothing in the answers shows it, so do this after each such stop. Kafka still holds those events for its retention, 7 days by default, and ingest applies an event with `ZADD NX`, which leaves an event already stored as it is, so they can be replayed from a time before the snapshot (D020, D080). Events older than the retention, and those of a gateway that writes the histories itself without `-kafka-brokers`, cannot be replayed. In compose, in the directory of `compose.yaml`:
 
-1. Find the snapshot's time. Valkey logs its age as it loads it at start: `docker compose -f deploy/compose.yaml logs valkey | grep 'RDB age'` prints a line such as `18 Dec 2026 20:05:14.693 * RDB age 6 seconds`, so this snapshot was taken at 20:05:08 UTC. Take a time T a minute before it, more if ingest was further behind then (`recserve_ingest_freshness_seconds`): an event produced before the snapshot but applied after it comes back only if T is before its record's time.
-2. Stop every ingest instance; Kafka resets a group's offsets only while it has no member: `docker compose -f deploy/compose.yaml stop ingest`.
+1. Find the snapshot's time. Valkey logs its age as it loads it at start: `docker compose logs valkey | grep 'RDB age'` prints a line such as `18 Dec 2026 20:05:14.693 * RDB age 6 seconds`, so this snapshot was taken at 20:05:08 UTC. Take a time T a minute before it, more if ingest was further behind then (`recserve_ingest_freshness_seconds`): an event produced before the snapshot but applied after it comes back only if T is before its record's time.
+2. Stop every ingest instance; Kafka resets a group's offsets only while it has no member: `docker compose stop ingest`.
 3. Move the group `ingest` back to T on the topic `events`. `--dry-run` in place of `--execute` lists the new offsets without moving them.
 
    ```bash
-   docker compose -f deploy/compose.yaml exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+   docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
      --bootstrap-server localhost:9092 --group ingest --topic events \
      --reset-offsets --to-datetime 2026-12-18T20:04:08.000Z --execute
    ```
 
-4. Start ingest: `docker compose -f deploy/compose.yaml start ingest`. The histories are whole again once the same tool with `--describe --group ingest` in place of the reset options shows a lag of 0 on every partition.
+4. Start ingest: `docker compose start ingest`. The histories are whole again once the same tool with `--describe --group ingest` in place of the reset options shows a lag of 0 on every partition.
 
 The gateways need no restart: their stream state is in their own memory, and result cache entries lost with Valkey are computed again. A gateway that started after the snapshot wrote its `-preload` files to Valkey outside Kafka; a restart writes them again. `TestValkeyKilledAndReplayed` runs these steps on the compose services.
 
