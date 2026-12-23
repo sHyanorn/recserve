@@ -29,6 +29,22 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 ## Results
 
+### Places for items without a sale, explored (2026-12-23)
+
+An exploration and no confirmed result: it was not registered, covers two months of one shop, and ran without a gateway. `make bench-new-items` (`bench-results/new-items/explore.md`) asks at the start of each week for every customer of UCI Online Retail II with a purchase in the week and one in the year before. An item-to-item list by the cosine of the items' buyers, with the best sellers of 14 days behind it, stands for the gateway's ten items. Then the last one or two places go to items without a sale so far: those whose descriptions are nearest to the customer's own items'. The new items offered are those that will sell for the first time in the rest of the month, which no shop can know, so the figures flatter them. Right is what the customer buys in the week and did not have.
+
+| | April 2010, 738 requests | June 2010, 889 requests |
+|---|---:|---:|
+| New items among the purchases new to their customer | 1.2% | 0.6% |
+| Right at the tenth place | 4.3% | 5.2% |
+| Right with a new item there, by description | 2.6% | 0.6% |
+| by the known items nearest to it by description | 0.4% | 0.2% |
+| any new item, on average | 0.7% | 0.2% |
+| Hits of the ten places lost, 1 place given by description | 2.6% | 6.9% |
+| 2 places given | 7.9% | 13.2% |
+
+New items are about 1% of the first purchases, and each place given to one costs hits. That a new item sells because it is shown, the reason to show it, does not appear in such a count: it takes an A/B test. None was built (D114).
+
 ### Best sellers by events and by customers (2026-12-23)
 
 By D107, registered at 91043ea before its one run, `make bench-sellers` at cdd9266 (`bench-results/sellers/result.md`; a first run had stopped on a fault of the script before any figure). Each customer whose first event of all lies in a week is asked for at that event's time, and what they have events on in the seven days from it on is right. One list holds the ten items with the most events of the 14 days before, the other the ten that the most customers have events on.
@@ -576,5 +592,6 @@ Most targets take DATA, the data directory, and VERSION, the baseline bundle; th
 - `synth`, `bench-scale` (needs uv and `RECSERVE_ORT_LIB`): `r1/`; Scale (G19 R1, D073) and its amendment of 2026-12-12. A machine runs `MACHINE=<name> WHERE=<what it is> make bench-scale STEP=all`; its tables, `benchsum scaletable -dir <machine>/grid,<machine>/bol`, and the three machines', `benchsum scalepods -dir pod-1,pod-2,pod-3` (`r1/pods.md`).
 - `bench-own` (needs uv): `own/result.md`; D093.
 - `bench-pages` (needs uv, and `make data CATEGORY=Musical_Instruments`): `pages/choice.md` and `pages/confirm.md`; D099. The answers called today's are those of a gateway before D101, as at 3e63352: at a later commit the three columns for strangers are equal, since the gateway answers them with the best sellers in plain order in every arm. `bench-pages-posthoc`: `pages/posthoc.md`, from the bundles that STEP=confirm left.
+- `bench-new-items` (needs uv): `new-items/explore.md`; D114.
 - `report` (needs uv): the charts in `m6/figures`.
 - `bench-quality`, `bench-bundles` and `bench-read` compute quality on a test split: once a category's registered reads are logged in `m8/test-reads.log`, another is refused.

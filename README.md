@@ -121,6 +121,7 @@ Rows 1, 2, 3 and 6 ran on 4-vCPU cloud VMs that also held the load generator and
 
 - **Quality** was measured offline: on two Amazon categories, and for `own`, the item page and a stranger's answer on one wholesale shop, whose customers may have bought those items anyway. Only an A/B test shows what it is for your users; the gateway can run one, [of `own` too](docs/RUNNING.md#items-to-buy-again), but not of the item page or a stranger's answer, which are the same in every arm.
 - **Load figures** hold for the machine they were measured on.
+- **An item without a purchase** is never recommended, so give new arrivals [a shelf of their own](docs/RUNNING.md#new-items).
 - **An item** that a user had only before their latest 500 events, or before the retention, can come back.
 - **Through Kafka**, a request may miss an event sent just before it.
 - **Valkey** persists with snapshots only. After a crash, replay the missing events from Kafka ([how](docs/RUNNING.md#replaying-the-histories-after-valkey-loses-writes)).
