@@ -14,6 +14,7 @@ in Gorse (logics.Recommender) whichever its ranker.recommenders names.
 import contextlib
 import hashlib
 import http.client
+import itertools
 import json
 import os
 import pathlib
@@ -123,10 +124,15 @@ def served(state):
         process.wait()
 
 
-def wait(log, phrase, after=0):
+def wait(log, phrase, database, after=0):
     """The place in the log behind the first line that holds the phrase after
-    the place given."""
-    while True:
+    the place given. Meanwhile Postgres counts Gorse's lists every 20
+    seconds: they come faster than it does so by itself, and with old counts
+    it reads all lists of a kind for one customer's, which took Gorse twenty
+    times as long on 73,000 customers. No list depends on it."""
+    for n in itertools.count(1):
+        if n % 10 == 0:
+            psql(database, "ANALYZE documents")
         text = log.read_text(errors="replace")
         at = text.find(phrase, after)
         if at >= 0:
@@ -187,15 +193,15 @@ def pipeline(x, template, ttl, settings, state, k, again):
     psql(database, "TRUNCATE documents")
     with served(state) as (c, log):
         # Gorse goes on to every customer's list when those by common customers are there.
-        at = wait(log, "n_working_users" if alone else "complete ranking recommendation")
+        at = wait(log, "n_working_users" if alone else "complete ranking recommendation", database)
         marks["first lists"] = time.time()
         if not alone:
             call(c, "PUT", "/api/feedback", [last])
-            at = wait(log, "optimize collaborative filtering model completed", at)
+            at = wait(log, "optimize collaborative filtering model completed", database, at)
             marks["searched"] = time.time()
             # The first run's lists would stand for days: only customers with a new purchase get new ones.
             psql(database, "TRUNCATE documents")
-            wait(log, "complete ranking recommendation", at)
+            wait(log, "complete ranking recommendation", database, at)
             marks["lists"] = time.time()
         answers = asked(c, x, settings, k)
         marks["asked"] = time.time()

@@ -119,7 +119,22 @@ def fill(slot, data):
         made["graph"], made["session"] = graph, build.session(graph.SerializeToString())
         vecs = exported[table]
         vecs[table == 0] = 0  # an item that the model does not know is found by the counts alone, as one without orders in ALS's
+        made["known"] = table != 0
         return vecs
+
+    def histories(rows, item_ix, retention):
+        """build.main asks twice: for the ranker's requests, and for the
+        golden cases, which need a user vector and so a customer with an item
+        that has one, among the events that the encoder reads."""
+        history = retained(rows, item_ix, retention)
+        if not made.setdefault("asked", False):
+            made["asked"] = True
+            return history
+
+        def golden(user, ts):
+            h = history(user, ts)
+            return h if made["known"][h[-build.MAX_SEQ_LEN:]].any() else []
+        return golden
 
     build.als_vectors = vectors
     build.fold_in_matrix = lambda vecs, reg: None
@@ -127,7 +142,7 @@ def fill(slot, data):
     build.fold_in = lambda m, vecs, history: build.encode(made["session"], history, build.MAX_SEQ_LEN)
     encode = build.encode
     build.encode = lambda sess, history, max_len=None: encode(sess, history, build.MAX_SEQ_LEN)
-    build.retained = retained
+    build.retained = histories
 
 
 if __name__ == "__main__":
