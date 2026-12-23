@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -160,25 +161,28 @@ func want(t *testing.T, p *Pipeline, f *fault, req Request) Response {
 		t.Fatal(err)
 	}
 	scored := q.retrievalScores(results, uv, seen)
+	var picked []vec.Hit
 	if len(hist) == 0 { // the best sellers as they come (D101)
+		once := maps.Clone(seen)
 		for _, h := range results[srcPopular] {
-			it := Item{ID: b.IDs[h.ID], Score: h.Score}
-			if len(resp.Items) < req.K && !seen[h.ID] {
-				resp.Items = append(resp.Items, it)
-				seen[h.ID] = true
+			if len(picked) < req.K && !once[h.ID] {
+				picked, once[h.ID] = append(picked, h), true
 			}
 		}
-		resp.Degraded = d.list()
-		return resp
-	}
-	if rk := q.ranker(); rk != nil && len(scored) > 0 {
-		if f.fails(stageRanker, -1) {
-			d.add(f.reason, nil)
-		} else if scored, _, err = q.rank(ctx, rk, scored, results, 0, hist, uv); err != nil {
-			t.Fatal(err)
+	} else {
+		if rk := q.ranker(); rk != nil && len(scored) > 0 {
+			if f.fails(stageRanker, -1) {
+				d.add(f.reason, nil)
+			} else if scored, _, err = q.rank(ctx, rk, scored, results, 0, hist, uv); err != nil {
+				t.Fatal(err)
+			}
 		}
+		picked = mmr(b.Vectors, b.InvNorms, scored, req.K, MMRLambda)
 	}
-	for _, h := range mmr(b.Vectors, b.InvNorms, scored, req.K, MMRLambda) {
+	if !f.fails(stagePopular, -1) { // the places left (D105)
+		picked = q.fillUp(picked, req.K, 0, seen)
+	}
+	for _, h := range picked {
 		resp.Items = append(resp.Items, Item{ID: b.IDs[h.ID], Score: h.Score})
 	}
 	resp.Degraded = d.list()
