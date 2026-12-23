@@ -435,7 +435,8 @@ func TestIngestStartedAgainAfterAKill(t *testing.T) {
 // command with LOADING, serves without the histories, and reads them once
 // they are all there, those of its -preload file too; with ingest's
 // -history-retention in the snapshot and another of its own it stops then,
-// as at a start on a whole Valkey (D097).
+// as at a start on a whole Valkey. One that refuses writes for want of a
+// snapshot is read from the start (D097).
 func TestGatewayStartsWhileValkeyLoads(t *testing.T) {
 	need(t)
 	// Each key takes 1.5 ms to load, so 4,000 take 6 s.
@@ -491,6 +492,22 @@ func TestGatewayStartsWhileValkeyLoads(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("the gateway with another retention still runs")
+	}
+
+	// A Valkey that cannot save a snapshot, as with a full disk, refuses
+	// writes and PING and goes on answering reads, which are all this start needs.
+	docker("exec", "-u", "root", name, "sh", "-c", "chown root /data && chmod 755 /data")
+	docker("exec", name, "valkey-cli", "config", "set", "save", "1 1")
+	eventually(t, 20*time.Second, "Valkey takes writes without a snapshot", func() bool {
+		out, _ := exec.Command("docker", "exec", name, "valkey-cli", "set", "k1", "2").CombinedOutput() //nolint:errcheck // the output tells
+		return strings.Contains(string(out), "MISCONF")
+	})
+	gwAddr = freeAddr(t)
+	start(t, "gateway", "-addr", gwAddr, "-admin-addr", "", "-bundle", dir, "-valkey-addr", addr, "-budget-history", "100ms")
+	gw = "http://" + gwAddr
+	eventually(t, 20*time.Second, "the gateway is not ready", func() bool { return up(gw + "/readyz") })
+	if code, resp := recommend(t, gw, user); code != http.StatusOK || len(resp.Degraded) > 0 || resp.has("item3") {
+		t.Fatalf("while Valkey refuses writes: %d %+v; want a whole answer without item3", code, resp)
 	}
 }
 

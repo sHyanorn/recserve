@@ -77,14 +77,16 @@ func (s *lateStore) catchUp(ctx context.Context, log *slog.Logger, kafka bool, f
 	}
 }
 
-// checkValkey checks what a start needs of Valkey: that it can be reached
+// checkValkey checks what a start needs of Valkey: that it can be read
 // and, with Kafka, where ingest writes the histories that the gateway reads,
 // that both keep them for one span (D082).
 func checkValkey(ctx context.Context, v *history.Valkey, kafka bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if !kafka {
-		return v.Ping(ctx)
+		// A read, since PING fails with writes when Valkey cannot save a snapshot.
+		_, err := v.Before(ctx, "", 0, 1)
+		return err
 	}
 	return v.CheckRetention(ctx)
 }
