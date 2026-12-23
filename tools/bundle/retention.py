@@ -44,7 +44,7 @@ def compare(data, category, encoder, stream_days, recency, retention_days):
         m = build.fold_in_matrix(vecs, als["regularization"])
 
         def user_vector(h):
-            return build.fold_in(m, vecs, h)
+            return build.unit(build.fold_in(m, vecs, h))
     else:
         def user_vector(h):
             return build.mean_vector(vecs, h)

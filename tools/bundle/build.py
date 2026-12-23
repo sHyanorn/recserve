@@ -12,8 +12,8 @@ with the category's settings in ALS or, with --baseline or for a category
 not there, BASELINE_ALS; a co-occurrence table, a popularity list, golden
 cases and manifest.json, and prints the version. With --encoder onnx the bundle
 carries user_encoder.onnx, which gives the last MAX_SEQ_LEN history items
-the user vector ALS would fit for them (fold_in, D058), and the golden user
-vectors come from running it with ONNX Runtime. With --encoder mean (the
+the user vector ALS would fit for them, at length 1 (fold_in, unit, D058,
+D140), and the golden user vectors come from running it with ONNX Runtime. With --encoder mean (the
 default) it has no encoder, and the service takes the mean of those items'
 vectors. With --ranker the bundle also carries ranker.onnx, a logistic
 regression over the six features of SPEC §8 trained on the valid split
@@ -228,6 +228,14 @@ def fold_in(m, vecs, history, max_len=MAX_SEQ_LEN):
     return (m @ vecs[h].astype(np.float64).sum(axis=0)).astype(np.float32)
 
 
+def unit(u):
+    """The user vector u at length 1, or zeros as they are. The fold-in of a
+    short history is short, and the ranker weighs u · v by one weight for
+    all: without this a customer's first order counts for little (D140)."""
+    u = np.asarray(u, dtype=np.float64)
+    return (u / (np.linalg.norm(u) or 1)).astype(np.float32)
+
+
 def model(graph):
     """A checked model of graph; the same graph always serializes to the same bytes."""
     m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", OPSET)], producer_name="recserve-bundle")
@@ -281,6 +289,22 @@ def fold_in_encoder(vecs, m):
         [helper.make_tensor_value_info("item_seq", TensorProto.INT64, ["B", "L"])],
         [helper.make_tensor_value_info("user_emb", TensorProto.FLOAT, ["B", vecs.shape[1]])],
         init))
+
+
+def unit_encoder(encoder):
+    """The user encoder with its user vector at length 1, as unit gives it."""
+    graph = encoder.graph
+    for node in graph.node:
+        node.input[:] = ["any_emb" if name == "user_emb" else name for name in node.input]
+        node.output[:] = ["any_emb" if name == "user_emb" else name for name in node.output]
+    graph.node.extend([
+        helper.make_node("ReduceL2", ["any_emb"], ["length"], axes=[1], keepdims=1),
+        helper.make_node("Max", ["length", "tiny"], ["divisor"]),
+        helper.make_node("Div", ["any_emb", "divisor"], ["user_emb"]),
+    ])
+    graph.initializer.append(numpy_helper.from_array(np.array(np.finfo(np.float32).tiny), "tiny"))
+    onnx.checker.check_model(encoder, full_check=True)
+    return encoder
 
 
 # The ranker's input features, in column order (SPEC §8, Ranker features).
@@ -529,7 +553,8 @@ def als_model(train, item_ix, als, encoder):
     reg = als["regularization"]
     m = fold_in_matrix(vecs, reg)
     about["user_encoder"] = {"graph": "als_fold_in", "regularization": reg, "opset": OPSET, "onnx": onnx.__version__, "onnxruntime": ort.__version__}
-    return vecs, fold_in_encoder(vecs, m).SerializeToString(), lambda h: fold_in(m, vecs, h), MAX_SEQ_LEN, about
+    about["user_vector_length"] = 1
+    return vecs, unit_encoder(fold_in_encoder(vecs, m)).SerializeToString(), lambda h: unit(fold_in(m, vecs, h)), MAX_SEQ_LEN, about
 
 
 def read_export(d):
@@ -586,8 +611,7 @@ def translated(encoder, table):
         node.input[:] = ["export_seq" if name == "item_seq" else name for name in node.input]
     encoder.graph.node.insert(0, helper.make_node("Gather", ["export_ids", "item_seq"], ["export_seq"], axis=0))
     encoder.graph.initializer.append(numpy_helper.from_array(table, "export_ids"))
-    onnx.checker.check_model(encoder, full_check=True)
-    return encoder.SerializeToString()
+    return encoder
 
 
 def exported_model(d, events, item_ix, train_file, train_end, labels_from):
@@ -615,20 +639,21 @@ def exported_model(d, events, item_ix, train_file, train_end, labels_from):
     table = np.array([0, *(place.get(item, len(ids) + 1) for item in item_ix)])
     vecs = np.load(f"{d}/items.npy")
     vecs = np.vstack([vecs, np.zeros_like(vecs[:1])])[table]
-    enc, max_len = translated(onnx.load(f"{d}/user_encoder.onnx"), table), m["max_seq_len"]
+    enc, max_len = unit_encoder(translated(onnx.load(f"{d}/user_encoder.onnx"), table)).SerializeToString(), m["max_seq_len"]
     sess = session(enc)
 
     def user_vector(h):
         return encode(sess, h, max_len)
     for raw, want in golden:
-        if all(i in item_ix for i in raw) and not (diff := np.abs(user_vector([item_ix[i] for i in raw]) - want).max()) <= PARITY:
+        if all(i in item_ix for i in raw) and not (diff := np.abs(user_vector([item_ix[i] for i in raw]) - unit(want)).max()) <= PARITY:
             sys.exit(f"{d}: the encoder's user vector differs from that of golden.jsonl by {diff}")
     without = int((table > len(ids)).sum())
     days = (train_end - cutoff) / fresh.DAY
     step(f"the model {m['model_version']} has seen orders up to {day(cutoff)}"
          + (f", {days:.1f} days less than {train_file}" if days > 0 else "")
          + f"; {without} of the {len(item_ix)} items have no vector and are found by the counts")
-    return vecs, enc, user_vector, max_len, {"vectors": {"from": m["model_version"], "train_cutoff_ts": cutoff, "items_without": without}}
+    return vecs, enc, user_vector, max_len, {
+        "vectors": {"from": m["model_version"], "train_cutoff_ts": cutoff, "items_without": without}, "user_vector_length": 1}
 
 
 def top_k(vecs, user_vec, exclude, k):
@@ -716,6 +741,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             sys.exit(f"{ranker_from} has no ranker over {RANKER_FEATURES}, or those and {RECENCY_FEATURES} with a stream window, that matches its manifest")
         if (theirs := src.get("build", {}).get("vectors", {}).get("from")) != (ours := about.get("vectors", {}).get("from")):
             sys.exit(f"the ranker of {ranker_from} learned on the vectors of {theirs or 'ALS'}, and these are of {ours or 'ALS'}; train one with --ranker")
+        if src.get("build", {}).get("user_vector_length") != about.get("user_vector_length"):
+            sys.exit(f"the ranker of {ranker_from} learned on user vectors of another length, as those of recserve 0.3.0 and before; train one with --ranker")
         retention = stream and stream.get("history_retention_ms")
         with open(f"{ranker_from}/ranker.onnx", "rb") as f:
             rank = f.read()
