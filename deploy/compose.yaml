@@ -85,9 +85,9 @@ services:
     # append-only file before it is answered, so a server that is killed keeps
     # it, and a power cut costs the last second or two (D124). A server that
     # turns the file on at its start on a volume with a snapshot alone begins
-    # empty, so a dump.rdb newer than the file, as every version before this one
-    # wrote it, first becomes the file's base. A clean stop writes one too, for
-    # a way back to those versions.
+    # empty, so a dump.rdb newer than the file, as this file's 0.3.0 wrote it,
+    # first becomes the file's base. A clean stop writes one too, for the way
+    # back (docs/RUNNING.md, Going back to an older version).
     command:
       - sh
       - -c

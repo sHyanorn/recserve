@@ -241,10 +241,25 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":1}'    # 
 The gateway answers once `docker compose logs gateway` says `serving`. The other variables of `.env` have defaults, and the head of the file lists them: `RETENTION`, 8760h, for the gateway and ingest alike, which the build's `--retention` must match in days; `KAFKA_RETENTION_HOURS`, two of those spans; and `VALKEY_MEMORY`, 1gb, for 87 bytes per event of one span. All ports are open to this host only.
 
 - **The next export:** load its files and swap as README.md says, then write `day2` for `day1` into `.env` and run `docker compose up -d`, which starts the gateway again on what `.env` names. Until then a restart goes back to `day1`.
-- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml` and run `docker compose up -d`. To go back, write `TAG=0.2.0`, the version you had, into `.env` and run it again.
+- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml` and run `docker compose up -d`.
+- **To go back,** keep the new `compose.yaml`, write `TAG=0.3.0`, the version you had, into `.env` and run `docker compose up -d` again ([more](#going-back-to-an-older-version)).
 - Kafka and Valkey keep their data in two volumes. `docker compose down` leaves them, `docker compose down -v` deletes them.
 - The [alerts](#alerts) need Prometheus: with the repository's `deploy` directory in place of the one file, `COMPOSE_PROFILES=app,monitoring` starts it, with Grafana.
 - It is one host, with one Kafka broker and one Valkey: when it is down, all of it is.
+
+## Going back to an older version
+
+With the version you had as `TAG` in `.env`, the new `compose.yaml` runs the images of 0.3.0 and of 0.2.0, and Kafka and Valkey keep what they hold. If you want the `compose.yaml` of 0.3.0 back as well, run this before you put it there, whether Valkey runs or not:
+
+```bash
+docker compose up -d valkey
+until docker compose exec -T valkey valkey-cli -e save < /dev/null; do sleep 1; done
+docker compose stop
+```
+
+That file reads only Valkey's snapshot. The commands wait until Valkey has read its data, which it reports as `LOADING`, and write a snapshot with all of it. Without them, after a kill of Valkey, the histories and the items out of stock lack what came since its last clean stop, and once the new file runs again the rest is deleted (D128).
+
+The `compose.yaml` of 0.2.0 has no volumes, so Kafka and Valkey start empty with it. Keep the new one and set `TAG=0.2.0`.
 
 ## From the compose file of 0.2.0
 
