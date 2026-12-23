@@ -13,7 +13,7 @@ recserve is a recommendation server in Go. You build a **bundle**, the model fil
 ```mermaid
 flowchart LR
     client(["client"])
-    gw["gateway<br>retrieval, features, ranking, rerank"]
+    gw["gateway<br>retrieval, features, ranking"]
     ann["annshard replicas<br>vector shards over gRPC"]
     valkey[("Valkey<br>user histories, result cache")]
     kafka[["Kafka events"]]

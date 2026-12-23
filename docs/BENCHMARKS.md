@@ -1,6 +1,6 @@
 # Benchmarks
 
-recserve is a recommendation serving system in Go: retrieval, ranking and rerank behind one HTTP API, with sharded vector search, caching and degradation. This file holds its measured results, newest first. The headline is 550 requests/s on a 4-vCPU cloud VM: the highest rate with p99 ≤ 50 ms and at most 1% of the responses degraded, replaying the test split with the cache off, with p99 4.6 to 5.1 ms. Every service shares that VM's CPUs, so a figure is that machine's and that topology's, and figures from different VMs are not compared (Limits).
+recserve is a recommendation serving system in Go: retrieval and ranking behind one HTTP API, with sharded vector search, caching and degradation. This file holds its measured results, newest first. The headline is 550 requests/s on a 4-vCPU cloud VM: the highest rate with p99 ≤ 50 ms and at most 1% of the responses degraded, replaying the test split with the cache off, with p99 4.6 to 5.1 ms. Every service shares that VM's CPUs, so a figure is that machine's and that topology's, and figures from different VMs are not compared (Limits).
 
 How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md), written before the runs; amendments made after some results, such as D054's, are dated in place with their reasons. Code comments and decisions that cite `docs/BENCHMARKS.md` with a protocol section such as Load tests or Noise baseline mean that file. Defects found after the runs are in [BENCHMARK_ERRATA.md](BENCHMARK_ERRATA.md). D-numbers are entries of [DECISIONS.md](DECISIONS.md); F1 to F6 are the faults of the fault runs; M0 to M8 are the milestones.
 
@@ -28,6 +28,19 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### Customers with one order (2026-12-23)
+
+What a user vector of length 1 and the end of the rerank for diversity (D140) do to the lists, on earlier periods of 28 days of three shops: every customer who buys in a period is asked for at its start, `k` 10, and an item is right if the customer buys it in the period and never had it before. The change was tried on the periods T, and F was read once after it. Right items a customer, T and F of UCI Online Retail II together, nine periods, with 95% intervals over 4,000 draws of the customers:
+
+| Customers with | Requests | Before | Length 1 alone | Both | Difference, both less before | Best sellers | implicit's ALS |
+|---|---:|---:|---:|---:|---|---:|---:|
+| one order | 998 | 0.644 | 0.730 | 0.873 | 0.229 (0.177 to 0.280) | 0.601 | 0.851 |
+| several orders | 6,038 | 0.649 | 0.660 | 0.706 | 0.057 (0.041 to 0.073) | 0.492 | 0.533 |
+
+- On the shops for electronics and for cosmetics the difference is 0.002 (-0.000 to 0.005) and 0.003 (-0.004 to 0.010) for customers with one order, and 0.004 (0.002 to 0.007) and 0.003 (-0.006 to 0.012) for the others, over their three and two periods, those that found the cause included. There the best sellers are as good as any list.
+- The items of a list are more alike, and all lists together hold more different items. Whether customers miss the variety, offline counts do not say.
+- D140 has the cause, what would have refuted it, each part's figures by group of periods and how many things were tried. These are the figures of the run that led to the decision. A check on two Amazon categories is registered as D141.
 
 ### Places for items without a sale, explored (2026-12-23)
 
