@@ -309,6 +309,7 @@ func TestCallsByReplicaAndResult(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		c.WaitReady()
 		for range n {
 			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			s.Search(ctx, 0, []float32{1, 1}, 5, nil) //nolint:errcheck // the calls' counts are the test
