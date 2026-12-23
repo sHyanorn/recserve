@@ -556,10 +556,11 @@ def find_histories(golden, events, item_ix, known):
     item IDs, are a customer's of the rows events, and how many there are.
     The cases name no customer, so runs of a history, item after item
     without a gap, are looked for in each customer's items of known, those of
-    the export. A run is enough with a third of the history's events, at
-    least four, or with ten different items: the shop's own export has them
-    after orders were deleted, weeks lost and items taken from the catalog,
-    and two customers have not (D125)."""
+    the export. A run is enough with ten different items, or with a third of
+    the history's events, at least four, on three different items, or on
+    all if the history has fewer: the shop's own export has them after
+    orders were deleted, weeks lost and items taken from the catalog, and
+    two customers have not (D125)."""
     history = retained([r for r in events if r[1] in known], item_ix, latest=math.inf)
     theirs = np.array([i for u in {u for u, _, _ in events} for i in (0, *history(u, math.inf))])
 
@@ -569,7 +570,8 @@ def find_histories(golden, events, item_ix, known):
         # A run of n items ends at h[at] and at theirs[to], for each pair.
         at, to, n = np.repeat(np.arange(len(h)), [len(p) for p in places]), np.concatenate([*places, np.array([], int)]), 1
         while len(at):
-            if n >= max(4, len(raw) / 3) or n >= 10 and any(len(set(h[e - n + 1 : e + 1])) >= 10 for e in np.unique(at)):
+            different = n >= 4 and max(len(set(h[e - n + 1 : e + 1])) for e in np.unique(at))
+            if different >= 10 or different >= min(3, len(set(raw))) and n >= len(raw) / 3:
                 return True
             more = (at >= n) & (theirs[to - n] == h[at - n])
             at, to, n = at[more], to[more], n + 1
