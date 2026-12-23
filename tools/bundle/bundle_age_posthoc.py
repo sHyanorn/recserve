@@ -73,15 +73,39 @@ def replayed(run, work):
     return {s: np.mean([d["right"][:, systems.index(s)].sum(1) for d in of], 0) for s in SHOWN}, of[0]["user"]
 
 
-def lengths(run):
-    """The median length of the vectors that the kept bundle has, and the median number of their buyers, of the items of its oldest file and of those first sold since."""
+def wanted(run):
+    """Of the items that the requests want, those of the kept bundle's oldest file and those first sold since, each as often as it is
+    wanted: the medians of the vector's length, of the buyers at the build and of those after it."""
     rows = [r for s in ("train", "valid", "test") for r in build.read_split(run.files[0], s, "Shop")]
     ix = {i: n for n, i in enumerate(sorted(run.held[0]), 1)}
     build.SEED = SEEDS[0]
     norm = np.linalg.norm(build.als_vectors(rows, ix, build.BASELINE_ALS), axis=1)
-    buyers = np.bincount([ix[i] for _, i in {(u, i) for u, i, _ in rows}], minlength=len(norm))
-    new = np.array([False] + [i not in run.oldest[0] for i in sorted(run.held[0])])
-    return [(int(k.sum()), np.median(norm[k]), np.median(buyers[k])) for k in (~new & (np.arange(len(new)) > 0), new)]
+    then, after = (np.bincount([ix[i] for _, i in {(u, i) for u, i, _ in some if i in ix}], minlength=len(norm)) for some in (rows, run.events))
+    kind = run.kind(False)
+    items = [np.array([ix[i] for (_, i, _), k in zip(run.asked, kind) if k == j]) for j in (0, 1)]
+    return [[np.median(x[at]) for x in (norm, then, after)] for at in items]
+
+
+def worth(run, work, seed):
+    """What the vector of a wanted item that was first sold since the oldest file does in the ranker of D140, where the item is a candidate
+    without it and with it: the mean change of its score, that of the tenth score of the same requests, and the ranker's weights
+    of vector_score, item_norm and last_item_cosine."""
+    build.SEED = seed
+    without, with_ = (np.load(work / "replay" / run.c / str(seed) / f"0.{which}.npz") for which in ("80", "100"))
+    ends = np.concatenate([[0], np.cumsum(without["tn"])])
+    x, y = without["tx"], without["ty"]
+    w, _ = b.fitted([(x[i:j], y[i:j], n) for i, j, n in zip(ends, ends[1:], without["tlength"])], b.unit)
+    scores = []
+    for d in (without, with_):
+        n, of = d["n"], {}
+        score = b.unit(d["x"].astype(np.float64), np.repeat(d["length"], n)) @ w
+        for q, (i, j) in enumerate(zip(np.cumsum(n) - n, np.cumsum(n))):
+            if (right := d["right"][i:j]).any() and j - i >= sh.K:
+                of[q] = score[i:j][right][0], np.partition(score[i:j], -sh.K)[-sh.K]
+        scores.append(of)
+    both = sorted(set(scores[0]) & set(scores[1]))
+    own_, tenth = (np.array([scores[1][q] for q in both]) - np.array([scores[0][q] for q in both])).mean(0)
+    return own_, tenth, w[b.V], w[b.N], w[b.L]
 
 
 def in_the_old_gateway(runs, work, old):
@@ -131,9 +155,14 @@ def main(data, work, out, old):
             sys.exit(f"{run.c}: the replay's requests are not the gateways'")
         text.append(f"| {run.c} | {len(users):,} | " + " | ".join(f"{r.mean() * 100:.2f}" for r in right.values())
                     + f" | {run.mean('old', False)[same].mean() * 100:.2f} | {run.mean('new', False)[same].mean() * 100:.2f} |")
-    text += ["", "## The vectors of the kept bundle, seed 1", "", "| | items | median length | median number of buyers |", "|---|---:|---:|---:|"]
+    text += ["", "## The items that the requests want, with the kept bundle of seed 1", "", "Medians over the requests.", "", "| | length of the vector | buyers up to the build | after it |", "|---|---:|---:|---:|"]
     for run in runs:
-        text += [f"| {run.c}, {what} | {n:,} | {length:.3f} | {buyers:.0f} |" for what, (n, length, buyers) in zip(KINDS, lengths(run))]
+        text += [f"| {run.c}, items {what} | {length:.3f} | {then:.0f} | {after:.0f} |" for what, (length, then, after) in zip(KINDS, wanted(run))]
+    text += ["", "## What its vector is worth to a wanted item first sold since the oldest file", "",
+             "In the ranker's score, with a kept bundle, by D145's vectors against none, a mean over the requests that have the item among their candidates both ways. It rises in the list where its score rises by more than the tenth.", "",
+             "| | seed | its score | the tenth score | weight of vector_score | of item_norm | of last_item_cosine |", "|---|---:|---:|---:|---:|---:|---:|"]
+    for run in runs:
+        text += [f"| {run.c} | {seed} | " + " | ".join(f"{v:+.2f}" for v in worth(run, work, seed)) + " |" for seed in SEEDS]
     in_the_old_gateway(runs, work, old)
     text += ["", f"## A new bundle in the gateway of {sh.head(old)}, seed 1", "", "Before is that gateway with its own builder's bundles, after the same gateway with this tree's.", "", *head]
     for anew in (False, True):
