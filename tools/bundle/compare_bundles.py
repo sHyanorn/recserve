@@ -32,7 +32,8 @@ from hits import contrast, hits
 K = 10
 WAIT = 300  # seconds in which both gateways must have loaded their files
 NOTE = ("A right item is one that the customer buys in this file and never bought before; buying again does not count. They bought these items "
-        "without having been shown them, so only an A/B test tells what a bundle sells. Judge a bundle that you chose by this file on the next one.")
+        "without having been shown them, so only an A/B test tells what a bundle sells. Judge a bundle that you chose by this file on the next one. "
+        "If you built the one you keep with --cutoff, build it again without and serve that.")
 
 
 def ready(address, until):
