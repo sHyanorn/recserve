@@ -13,11 +13,11 @@ START = 1_704_067_200_000  # 2024-01-01
 END = START + 100 * DAY
 
 
-def rows():
-    """(customer, item, time), by time. 240 customers place orders of one to five items at one time, over 100 days, and
+def rows(seed=16):
+    """(customer, item, time), by time; the export is of the seed 16. 240 customers place orders of one to five items at one time, over 100 days, and
     buy again. Customers strange-0 to strange-9 buy only items that nobody else buys, and customer c000 has 200 events
     more on three items, more events than the encoder takes."""
-    rng = random.Random(16)
+    rng = random.Random(seed)
     out = []
     for c in range(240):
         for _ in range(rng.randint(4, 9)):
