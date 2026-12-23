@@ -1420,13 +1420,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-23
 - Decision: Adds to D123.
   1. It asks `/readyz` of both every second and goes on once both answer 200, for five minutes at most. Then it names the gateway that is not ready and gives no verdict
-  2. It asks both for the items that up to 100 of the customers had before, `own` in a request, spread over the file's. Those come with the number of purchases and do not depend on the bundle. If they differ there is no verdict
+  2. It asks both for the 100 items that a customer had bought most just after the last event of the files, `own` in a request, for up to 100 customers. Those come with the number of purchases and do not depend on the bundle. If they differ there is no verdict. Events after that time do not count
   3. An answer with `stream_window_empty` counts if the shop sold nothing in the day before it. It is what the customer saw, at both gateways
   4. The commands of tools/bundle/README.md remove the two gateways only after a verdict, so that their logs are there otherwise
 - Rationale: Pasted whole, the commands asked a gateway that was still loading and ended in `ConnectionResetError`, then removed both. A gateway started without the oldest file knows most customers from the next one, and no answer says what it lacks. A shop that was closed got no verdict for the sake of its first customers after it
-- Measured on UCI Online Retail II's rows before 2011-09-30, 638,555, one bundle on both: pasted whole on two containers, a verdict after 12 s. With A started without the train file, 0.6522 right items against 0.7364 and "Serve B" before; now no verdict. With the newest file's orders three weeks later, a verdict, 0.7013 at both. Two gateways with five times the rows, 3,192,775, were ready after 23 s
+- Measured on UCI Online Retail II's rows before 2011-09-30, 638,555, one bundle on both: pasted whole on two containers, a verdict after 12 s. With A started without the train file, 0.6522 right items against 0.7364 and "Serve B" before; now no verdict. With the newest file cut to seven days and A started without it, 0.5891 against 0.6073 for 275 customers before; now no verdict. With the newest file's orders three weeks later, a verdict, 0.7013 at both. Two gateways with five times the rows, 3,192,775, were ready after 23 s
 - Tests: `test_compare_bundles.py` has each of them, and `scripts/readme-images.sh` runs the commands of tools/bundle/README.md on the images, on an ALS bundle and one with the model of `fixtures/export`
-- Limits: Two gateways that lack the same file agree with each other. A container that has stopped looks like one that is loading, so it is waited for
+- Limits: Two gateways that lack the same file agree with each other. One that also takes live events, as the one that serves, may hold some from before the end of the files that the other lacks, and then there is no verdict: start two of their own, as the commands do. A container that has stopped looks like one that is loading, so it is waited for
 - Alternatives: a loop of curl in the text (longer to paste); a number of events in `/metrics` to compare (new in the gateway, and it would not say whose events differ)
 
 ## D128 The way back to 0.3.0

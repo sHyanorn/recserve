@@ -39,12 +39,13 @@ def shop(d, closed=0):
         with gzip.open(d / f"Shop.{name}.csv.gz", "wt") as f:
             f.write("user_id,parent_asin,rating,timestamp\n")
             f.writelines(f"{u},{i},1,{t}\n" for u, i, t in events)
+    return rows
 
 
 @contextlib.contextmanager
-def gateway(answer, version="v", own=("old", "mid"), loading=()):
+def gateway(answer, version="v", held=(), loading=()):
     """The address of a server that answers /v1/recommend with answer(customer), a list of items or what to change of an
-    answer, and the requests it got. The items that a customer has bought are own. The first calls of /readyz end as those in
+    answer, and the requests it got. It holds the events held, for the places of own items. The first calls of /readyz end as those in
     loading: "cut" without an answer, as docker's proxy does while the gateway does not listen, or with a status."""
     got, first = [], list(loading)
 
@@ -66,7 +67,7 @@ def gateway(answer, version="v", own=("old", "mid"), loading=()):
             got.append(q)
             a = answer(q["user_id"])
             if q.get("own"):
-                a = {"items": [], "own": own}
+                a = {"own": [i for u, i, t in held if u == q["user_id"] and t < q["ts"]]}
             a = {"items": a} if isinstance(a, list) else a
             items = [{"id": i, "score": 1, "own": True} for i in a.pop("own", ())] + [{"id": i, "score": 1} for i in a.pop("items", [])]
             body = json.dumps({"items": items, "degraded": [], "coverage": {"shards": 2, "answered": 2}, "model_version": version} | a).encode()
@@ -96,9 +97,11 @@ def few_draws(request, monkeypatch):
         monkeypatch.setattr(compare_bundles.time, "sleep", lambda _: None)
 
 
-def run(d, a, b, closed=0, **b_only):
-    shop(d, closed)
-    with gateway(a, "one") as (at_a, got), gateway(b, "two", **b_only) as (at_b, _):
+def run(d, a, b, closed=0, lacks=None, later=(), **b_only):
+    """Gateway B lacks the file named and has taken the events later besides."""
+    rows = shop(d, closed)
+    held, less = ([e for name, events in rows.items() if name != gone for e in events] for gone in (None, lacks))
+    with gateway(a, "one", held) as (at_a, got), gateway(b, "two", [*less, *later], **b_only) as (at_b, _):
         compare_bundles.main(str(d), at_a, at_b, "Shop")
     return [q for q in got if "own" not in q]
 
@@ -137,10 +140,17 @@ def test_waits_until_both_gateways_have_loaded_their_files(tmp_path, capsys, mon
         run(tmp_path, lambda _: FILL + ["old"], lambda _: FILL + ["new"], loading=(503,) * 9)
 
 
-def test_no_verdict_if_a_gateway_lacks_a_file(tmp_path):
-    """Without the oldest file a gateway knows the customers from the next one, and nothing in its answers says so."""
+@pytest.mark.parametrize("lacks", ["train", "valid", "test"])
+def test_no_verdict_if_a_gateway_lacks_a_file(tmp_path, lacks):
+    """Nothing in the answers says so: the customers are known from another file, and each is asked for before their first
+    order of the newest."""
     with pytest.raises(SystemExit, match="no verdict: the gateways hold different events of customer c0. Start both with -preload of the three"):
-        run(tmp_path, lambda _: FILL + ["old"], lambda _: FILL + ["new"], own=("mid",))
+        run(tmp_path, lambda _: FILL + ["old"], lambda _: FILL + ["new"], lacks=lacks)
+
+
+def test_events_after_the_files_do_not_matter(tmp_path, capsys):
+    run(tmp_path, lambda _: FILL + ["old"], lambda _: FILL + ["new"], later=[("c0", "next", T + 10)])
+    assert "Serve B." in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("closed, words", [(21, "Serve B."), (0, None)])
