@@ -1439,6 +1439,36 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Limits: The compose file of 0.2.0 has no volumes, so Kafka and Valkey start empty with it. The new file stays right for 0.2.0's images
 - Alternatives: a start command that keeps the append-only file it replaces (a third copy on the disk, which nobody would read); timed snapshots beside the file (a minute of loss, and the disk's work of D109)
 
+## D140 A user vector of length 1, and no rerank for diversity
+- Date: 2026-12-23
+- Found: The comparison registered on three shops' orders (docs/registration/shop-comparison.md, on pm-rs-c1) gave, on its validation period of `uci` (Online Retail II), 0.43 right items among ten to 121 customers with one order, where implicit's ALS gave 0.83 and the best sellers 0.49. It was seen after the fact and in a group that no rule asked about, so it was looked for again on earlier weeks alone. The rows from that period on were never opened here
+- Decision:
+  1. `build.py` gives the user vector of every encoder it writes the length 1: `unit_encoder` appends the division by the length to the graph, ALS's fold-in or an export's (D142), and `unit` does the same for the ranker's requests. Zeros stay zeros. `--encoder mean` stays as it is, since the service computes that mean itself
+  2. The gateway answers with the candidates of the highest scores. The rerank by maximal marginal relevance (MMR), its weight, its heap and its tests are gone, without a flag
+  3. `build.user_vector_length` in the manifest says 1, and `--ranker-from` refuses a ranker that learned on vectors of another length
+- Cause: The ranker is linear and weighs u · v by one weight for all customers. ALS's fold-in is a sum over the lines of a history, so its vector is short for a short history: the median length was 0.87 for customers with one order and 1.63 for the others. What a customer had bought therefore counted for about half as much with one order, and `window_count`, the same for everyone, decided. The rerank then took off more, since the items nearest to a customer's taste are like each other
+- What would have refuted it, on six periods of `uci`, the ones called D: with the same ranker and nothing changed but the length of u, customers with one order had to get better lists with a longer u, and the others worse ones with a shorter. They did: 0.622 right items as it was, 0.664 at the length 1.63 and 0.740 at 2.5; the others 0.725 and, at 0.87, 0.705. Of the 577 items that implicit's ALS got right for customers with one order, 573 were candidates of recserve, at the median place 6 by u · v and 34 by the ranker, so nothing was missing from the sources. The gain is gone where the one order has 50 lines or more, whose vector is as long as anyone's. Teaching the ranker on customers with several orders alone changed nothing, and weighing the requests with one order three times gave 0.024 more, so whom it learns from is not the cause
+- Measured, right items among the ten, in the run that led to the decision; `short_histories.py periods` and `cause` make the tables again, and their files follow in `bench-results/short-histories/`. D found the cause. T, five other periods, tried the change, and nothing was changed after it. F, four more, was read once:
+
+| `uci`, customers with | requests | before | length 1 alone | no rerank alone | both | best sellers | implicit's ALS |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| one order, D | 743 | 0.622 | 0.705 | 0.693 | 0.810 | 0.625 | 0.812 |
+| one order, T | 601 | 0.542 | 0.652 | 0.597 | 0.782 | 0.569 | 0.825 |
+| one order, F | 397 | 0.798 | 0.846 | 0.882 | 1.010 | 0.650 | 0.889 |
+| several, D | 4,733 | 0.725 | 0.724 | 0.743 | 0.727 | 0.588 | 0.473 |
+| several, T | 3,585 | 0.660 | 0.680 | 0.692 | 0.720 | 0.517 | 0.517 |
+| several, F | 2,453 | 0.633 | 0.632 | 0.688 | 0.684 | 0.456 | 0.556 |
+
+  On T and F together both halves give customers with one order 0.229 more (95% interval 0.177 to 0.280) and the others 0.057 more (0.041 to 0.073). On F alone it is 0.212 (0.121 to 0.300) and 0.052 (0.027 to 0.077). The length alone gave 0.048 on F for one order (-0.005 to 0.101), which F does not confirm by itself. On `electronics` and `cosmetics` no difference lies below 0 with its interval
+
+- How many things were tried on D: 28 orders, rankers and weights of the rerank, of which two went on to T and F. No rerank with the user vector as it was is the one row of F that was computed after F had been read, to tell what each half does
+- At what cost: the items of a list are more alike. On T the mean cosine of two items of a list went from 0.004 to 0.09 for customers with one order and 0.06 for the others. The lists of all customers together hold more different items: 48 before and 181 after for those with one order, 204 and 286 for the others. Whether customers miss the variety no offline count says. A shop that finds its lists too alike can test it only against a gateway of 0.3.0
+- Time: the encoder takes about 2 µs more. A full sort of 400 candidates takes 27 µs where the rerank took 13
+- Bundles built before serve as they are and lose the rerank alone, which gave more right items on T and F than before. Build again for the rest. A new bundle in a gateway of 0.3.0 has the first half alone
+- Tests: `test_a_user_vector_has_length_1`, which fails if the encoder or the ranker's requests read a vector that grows with the lines; `test_refuses_a_ranker_of_user_vectors_of_another_length`; `TestEqualScoresGoToTheLowerID`; `TestDegradation`'s reference picks by score. `TestKnownUsersAnswerAsBefore` has a new digest, the one that the old code gives with a weight of 0 for diversity
+- Limits: one seed of ALS and k 10. `uci`'s customers are mostly traders who order many lines. On the other two shops customers with one order got as good lists as the best sellers before, and they do now
+- Alternatives: a second ranker or a rule for customers with one order (a branch in the gateway for what one division mends); more weight for their requests (above); the products of the features with the length (0.023 more on D); a lighter rerank, weight 0.8 or 0.9 of relevance (less than none on D for customers with one order, as good for the others)
+
 ## D141 D140 confirmed on two Amazon categories, registered before its run
 - Date: 2026-12-23
 - Question: Does D140 cost customers with a history anything on data that had no part in it?
@@ -1450,3 +1480,8 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What the rule can tell: M8's interval between two rankers over the same candidates (S3 less S3a) had a half-width of 5 to 6% of the value in each category, which is about 4% for both together, and less with three seeds and more alike lists. If D140 changes nothing here, the rule may fail by its width alone, about as often as not. So a failure says that a loss of 3% is not excluded and no more, and it passes with some certainty only if D140 helps here too
 - Beside it, described and in no rule: each category, and the requests by the lines of the history, 1, 2 to 5, 6 to 20 and more
 - One run of `short_histories.py amazon`, its table committed as it comes out. A run that stops before it writes its table is run again, and that is reported
+
+## D142 An exported model's user vector has the length 1 too
+- Date: 2026-12-23
+- Decision: `--vectors-from` takes the encoder of an export through the same `unit_encoder` as ALS's, so there is one way for both. It changes no order of the vector search, since a request's scores are all divided by one number, and only the ranker reads the difference. The export's golden user vectors are compared at length 1
+- Open: this holds until it is measured. A default model of seqrec-lab is being trained on the oldest file of `uci`'s period from 2010-10-29, and `short_histories.py sequence` serves it both ways. If the length 1 is clearly worse, exports keep their vectors as they are
