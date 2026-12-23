@@ -2,6 +2,7 @@ package events
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -94,6 +95,9 @@ func TestTailReadsFromATime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tail.Close()
+	if lag := tail.Lag(); lag != 10 {
+		t.Errorf("Lag() = %d before the first fetch, want the 10 records to catch up", lag)
+	}
 	var mu sync.Mutex
 	var got []string
 	invalid := 0
@@ -239,6 +243,35 @@ func catchUpWithin(tail *Tail, limit time.Duration) (n, poison int, err error) {
 	return n, poison, err
 }
 
+// The events of a fetch come in the order of their times, whichever
+// partitions hold them, so that the stream state takes most of them at the end
+// of its lists: a topic read in partition order took it five times as long
+// (D103).
+func TestTailGivesAFetchInTimeOrder(t *testing.T) {
+	brokers := fakeCluster(t, "t", 3)
+	for p := range int32(3) {
+		var values []string
+		for i := range int64(100) {
+			values = append(values, eventValue("u", 1+3*i+int64(p)))
+		}
+		produceAt(t, brokers, "t", p, time.Now(), values...)
+	}
+	tail, err := NewTail(context.Background(), brokers, "t", time.Now().Add(-time.Hour), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tail.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := tail.CatchUp(ctx, func(evs []Event, _ int) {
+		if !slices.IsSortedFunc(evs, func(a, b Event) int { return cmp.Compare(a.TS, b.TS) }) {
+			t.Errorf("a fetch of %d events is not in the order of their times", len(evs))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A partition whose records up to the end NewTail listed are deleted before
 // CatchUp reads them, as Kafka's retention deletes them, counts as read:
 // CatchUp returns and logs the partition. The cluster holds every fetch
@@ -326,6 +359,9 @@ func TestCatchUpAllRecordsDeletedAfterTheListing(t *testing.T) {
 	release()
 	if n, _, err := catchUpWithin(tail, 10*time.Second); err != nil || n != 0 {
 		t.Fatalf("CatchUp: %v after %d events, want none", err, n)
+	}
+	if lag := tail.Lag(); lag != 0 {
+		t.Errorf("Lag() = %d with every record deleted, want 0", lag)
 	}
 	if !tail.Complete().After(at) {
 		t.Errorf("records stamped %v deleted unread: Complete() = %v, want a later time", at, tail.Complete())

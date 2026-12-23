@@ -609,7 +609,7 @@ func follow(feed *fresh.Feed, topic *topicReader, next events.Producer, srv *api
 	}
 	srv.Register(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "recserve_stream_lag_records",
-		Help: "Records of the events topic produced but not yet read and applied to the stream state, as of each partition's last fetch; NaN before a broker has answered.",
+		Help: "Records of the events topic produced but not yet read and applied to the stream state, as of each partition's last fetch, or of the listing of the topic's ends before its first; NaN before a broker has answered.",
 	}, func() float64 { return topic.read(func(t *events.Tail) float64 { return float64(t.Lag()) }) }))
 	srv.Register(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "recserve_stream_complete_from_timestamp_seconds",
