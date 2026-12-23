@@ -1441,7 +1441,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D140 A user vector of length 1, and no rerank for diversity
 - Date: 2026-12-23
-- State: open, and not in 0.4.0. The check registered as D141 failed: on Musical_Instruments it loses 7.2% of the right items. It stands on the branch pm-rs-a1 until a new check, of a frozen bundle and of one built every 28 days, says for which shops it is right
+- State: confirmed together with D145 by a new check, of a kept bundle and of one built every 28 days (D146, D147), and for 0.5.0. By itself it had failed the check registered as D141: on Musical_Instruments it lost 7.2% of the right items
 - Found: The comparison registered on three shops' orders (docs/registration/shop-comparison.md, on pm-rs-c1) gave, on its validation period of `uci` (Online Retail II), 0.43 right items among ten to 121 customers with one order, where implicit's ALS gave 0.83 and the best sellers 0.49. It was seen after the fact and in a group that no rule asked about, so it was looked for again on earlier weeks alone. The rows from that period on were never opened here
 - Decision:
   1. `build.py` gives the user vector of every encoder it writes the length 1: `unit_encoder` appends the division by the length to the graph, ALS's fold-in or an export's (D142), and `unit` does the same for the ranker's requests. Zeros stay zeros. `--encoder mean` stays as it is, since the service computes that mean itself
@@ -1488,7 +1488,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D142 An exported model's user vector has the length 1 too
 - Date: 2026-12-23
 - Decision: `--vectors-from` takes the encoder of an export through the same `unit_encoder` as ALS's, so there is one way for both. It changes no order of the vector search, since a request's scores are all divided by one number, and only the ranker reads the difference. The export's golden user vectors are compared at length 1
-- State: measured, and it stands or falls with D140, which is open
+- State: measured, and it stands with D140 (D147)
 - Rule, written down before any answer of the model was there: if the 95% interval of the difference lies wholly below 0 for customers with one order or for those with several, exports keep their vectors as they are and the length 1 is ALS's alone
 - Measured by `short_histories.py sequence` (`bench-results/short-histories/sequence.md`), without the rerank in any row: a model that seqrec-lab's README gives as the first look, SASRec with full cross-entropy and Video_Games' settings, trained with seed 1 by `seqrec compare` and `seqrec export-model` at 0225691 on the oldest file of `uci`'s period from 2010-10-29. Right items among ten for 250 customers with one order: 0.592 with the vectors as they are and 0.584 at length 1, 0.008 fewer (-0.024 to +0.008). For 969 with several: 0.630 and 0.633, 0.003 more (-0.003 to +0.009). So one way for both
 - Why it matters so little: this model's user vectors are as long for a short history as for a long one, 21.9 and 21.8 at the median, and 80% of them lie between 21.6 and 22.2. The length 1 does for ALS's what the network does by itself
@@ -1496,7 +1496,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D145 The bundle is made of every order, once its ranker has learned
 - Date: 2026-12-23
-- State: the candidate that D146 checks, together with D140. Neither is in 0.4.0
+- State: confirmed together with D140 (D146, D147), for 0.5.0. Neither is in 0.4.0
 - Question: which half of D140 lost in D141's check, how that depends on the age of the bundle, and whether an item without a vector can be kept from losing
 - Decision: `build.py --ranker` first teaches the ranker on vectors of the oldest file, as before, since its labels come from the middle one. Then it makes the bundle of every event of the three files: the vectors, the pairs, the best sellers and the golden cases. An item that has sold once by the day of the build so has a vector. `--cutoff T`, which was there, leaves out the events from T on where a check must not see them, and `split.py` prints the T of its newest file. An export's vectors (D120) stay as they are. The gateway does not change
 - Cause: `split.py` gives the oldest 80% of the events to the vectors, and the vectors stopped there. With an export of three years they were 221 days old at the median on the day of the build at Video_Games and 243 at Musical_Instruments, however often the shop builds. An item first sold since then had u · v 0, which the ranker reads as a low score and not as an unknown one, and a customer who had bought such items had them missing from the user vector. D140 gives u · v more weight, so such items lost more
@@ -1534,3 +1534,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Beside it, described and in no rule: each category of the kept bundle, the requests by the lines of the history (1, 2 to 5, 6 to 20, more), by the days, and by whether the item was first sold before the middle file, since then, or is not in the bundle
 - One run of `bundle_age.py confirm`, its table committed as it comes out. One candidate; no other row is computed on these categories and no second rule follows the result. A run that stops before it counts goes on where it was, and that is reported. The program has run whole on Musical_Instruments, which had a part in the choice and so confirms nothing (`bench-results/bundle-age/musical-instruments.md`)
 - If it passes, the change goes on top of a0093b9 for 0.5.0. If it fails, recserve stays as it is
+
+## D147 D140 with D145 passes its check and goes in for 0.5.0
+- Date: 2026-12-23
+- Result: **confirmed.** The one run of D146, at a1236ca, gave `bench-results/bundle-age/confirm.md`. It did not stop on the way. 146,012 requests of 30,384 customers. Built anew every 28 days, right items per request went from 0.0241 to 0.0311, +28.9% (+26.1% to +31.7%): Baby_Products +34.4% (+30.0% to +38.9%), Industrial_and_Scientific +24.3% (+20.8% to +27.8%), items first sold since the oldest file +41.7% (+37.4% to +46.1%). Kept, +6.0% over the first 168 days (+3.4% to +8.6%) and +3.2% after them (+0.4% to +6.0%). Each part of the rule holds
+- What loses, in no part of the rule: in a kept bundle the items first sold since its oldest file are right less often than before, 0.0282 for 0.0317, -11.0% (-15.9% to -6.3%). So the answer to D145's question is yes for a shop that builds each month and no for one that keeps its bundle. The kept bundle as a whole still gains, +4.9%, on items sold for longer. Why it loses there and not when built anew was not looked for
+- What it does not show: Industrial_and_Scientific gains nothing certain with a kept bundle, +1.6% (-0.9% to +4.1%), nor do customers with one line in the past year with bundles built anew, +4.5% (-0.6% to +9.7%). The size leans on a few: 1,077 customers with more than twenty lines have 21,210 of the requests and gain 92.8%. Two to five lines gain 11.4%
+- Found beside it: the same requests found their item 0.0311 times with bundles built every 28 days and 0.0183 with the kept one, so README.md now says to build each month at least
+- Widths: the half-width was expected at 1.8% for both categories built anew and is 2.8%, since the gain itself differs between customers. The others came out as expected
+- An older bundle in the new gateway has the end of the rerank alone, which lost 4.4% on Musical_Instruments built anew (`bench-results/bundle-age/table.md`). CHANGELOG.md says to build first and to start the new gateway on the new bundle. A new bundle in an older gateway was not measured
+- Time, by `build_time.py` (`bench-results/bundle-age/build-time.md`): the second fit adds 3 to 11 seconds, 30 s for 27 s and 55 s for 50 s on two shops of 380,000 rows, and 82 s for 71 s on one of 950,000, with as much memory
+- Limits: reviews taken as purchases, of customers and items with five or more; ALS with README.md's settings, `k` 10; no A/B test. The lists are more alike (D140)
