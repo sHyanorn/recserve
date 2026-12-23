@@ -1,6 +1,6 @@
 # Validation period of the shop comparison
 
-The settings of [the registration](../../docs/registration/shop-comparison.md), each run once with seed 1 on the 28 days from the validation cut. A figure is the number of right items among the ten shown, a mean over the customers of the group, with its 95% interval over customers. Right is an item that the customer bought in the period and never before. The setting with the highest mean among customers with several orders is taken for the test period and stands in `chosen.json`. The test period is closed, and the sequence model has not been run.
+The settings of [the registration](../../docs/registration/shop-comparison.md), each run once with seed 1 on the 28 days from the validation cut. A figure is the number of right items among the ten shown, a mean over the customers of the group, with its 95% interval over customers. Right is an item that the customer bought in the period and never before. The setting with the highest mean among customers with several orders is taken for the test period and stands in `chosen.json`. The test period is closed. In the tables `recserve` is 0.3.0 with ALS and `sequence` the same with seqrec-lab's model (0299953) in the place of ALS's vectors.
 
 These figures chose the settings, so those of the chosen ones are too high on average. The comparison is the one on the test period.
 
@@ -14,11 +14,11 @@ Sources, with their terms as read on 2026-12-23:
 
 ## Chosen
 
-| | best sellers | implicit BM25 | implicit ALS | recserve 0.3.0 with ALS | Gorse 0.5.11 |
-|---|---:|---:|---:|---:|---:|
-| `uci` | 1 | 1 | 2 | 1 | 6 |
-| `cosmetics` | 1 | 6 | 3 | 6 | 5 |
-| `electronics` | 1 | 6 | 3 | 1 | 1 |
+| | best sellers | implicit BM25 | implicit ALS | recserve 0.3.0 with ALS | recserve 0.3.0 with the sequence model | Gorse 0.5.11 |
+|---|---:|---:|---:|---:|---:|---:|
+| `uci` | 1 | 1 | 2 | 1 | 3 | 6 |
+| `cosmetics` | 1 | 6 | 3 | 6 | 1 | 5 |
+| `electronics` | 1 | 6 | 3 | 1 | 3 | 1 |
 
 ## `uci`
 
@@ -49,6 +49,12 @@ Sources, with their terms as read on 2026-12-23:
 | recserve | 4 | 0.6211 (0.5624 to 0.6798) | 0.4050 (0.2893 to 0.5289) | 0.7067 (0.5673 to 0.8558) | 1: 0.6211 |
 | recserve | 5 | 0.6030 (0.5443 to 0.6628) | 0.3967 (0.2810 to 0.5124) | 0.7067 (0.5673 to 0.8558) | 1: 0.6030 |
 | recserve | 6 | 0.6019 (0.5432 to 0.6606) | 0.3802 (0.2727 to 0.4959) | 0.7067 (0.5673 to 0.8558) | 1: 0.6019 |
+| sequence | 1 | 0.5838 (0.5251 to 0.6435) | 0.3967 (0.2810 to 0.5207) | 0.7067 (0.5673 to 0.8558) | 1: 0.5838 |
+| sequence | 2 | 0.5763 (0.5176 to 0.6350) | 0.3884 (0.2810 to 0.5041) | 0.7067 (0.5673 to 0.8558) | 1: 0.5763 |
+| sequence | 3 | 0.5859 (0.5272 to 0.6457) | 0.3884 (0.2810 to 0.5041) | 0.7067 (0.5673 to 0.8558) | 1: 0.5859 |
+| sequence | 4 | 0.5827 (0.5240 to 0.6414) | 0.4050 (0.2893 to 0.5207) | 0.7067 (0.5673 to 0.8558) | 1: 0.5827 |
+| sequence | 5 | 0.5742 (0.5165 to 0.6329) | 0.3802 (0.2727 to 0.4876) | 0.7067 (0.5673 to 0.8558) | 1: 0.5742 |
+| sequence | 6 | 0.5816 (0.5229 to 0.6414) | 0.3884 (0.2810 to 0.5041) | 0.7067 (0.5673 to 0.8558) | 1: 0.5816 |
 
 ## `cosmetics`
 
@@ -79,6 +85,12 @@ Sources, with their terms as read on 2026-12-23:
 | recserve | 4 | 0.2996 (0.2829 to 0.3173) | 0.2896 (0.2713 to 0.3075) | 0.2579 (0.2495 to 0.2665) | 1: 0.2996 |
 | recserve | 5 | 0.3145 (0.2968 to 0.3325) | 0.2983 (0.2792 to 0.3171) | 0.2579 (0.2495 to 0.2665) | 1: 0.3145 |
 | recserve | 6 | 0.3269 (0.3082 to 0.3459) | 0.3126 (0.2929 to 0.3322) | 0.2579 (0.2495 to 0.2665) | 1: 0.3269 |
+| sequence | 1 | 0.2938 (0.2769 to 0.3110) | 0.3050 (0.2862 to 0.3238) | 0.2579 (0.2495 to 0.2665) | 1: 0.2938 |
+| sequence | 2 | 0.2903 (0.2733 to 0.3080) | 0.2907 (0.2722 to 0.3092) | 0.2579 (0.2495 to 0.2665) | 1: 0.2903 |
+| sequence | 3 | 0.2925 (0.2756 to 0.3097) | 0.3103 (0.2912 to 0.3300) | 0.2579 (0.2495 to 0.2665) | 1: 0.2925 |
+| sequence | 4 | 0.2877 (0.2710 to 0.3047) | 0.3030 (0.2840 to 0.3218) | 0.2579 (0.2495 to 0.2665) | 1: 0.2877 |
+| sequence | 5 | 0.2885 (0.2721 to 0.3057) | 0.3058 (0.2865 to 0.3249) | 0.2579 (0.2495 to 0.2665) | 1: 0.2885 |
+| sequence | 6 | 0.2809 (0.2642 to 0.2984) | 0.2957 (0.2767 to 0.3145) | 0.2579 (0.2495 to 0.2665) | 1: 0.2809 |
 
 ## `electronics`
 
@@ -109,6 +121,46 @@ Sources, with their terms as read on 2026-12-23:
 | recserve | 4 | 0.0623 (0.0551 to 0.0696) | 0.0649 (0.0561 to 0.0739) | 0.0613 (0.0588 to 0.0637) | 1: 0.0623 |
 | recserve | 5 | 0.0631 (0.0559 to 0.0707) | 0.0627 (0.0539 to 0.0717) | 0.0613 (0.0588 to 0.0637) | 1: 0.0631 |
 | recserve | 6 | 0.0625 (0.0553 to 0.0698) | 0.0627 (0.0539 to 0.0717) | 0.0613 (0.0588 to 0.0637) | 1: 0.0625 |
+| sequence | 1 | 0.0639 (0.0567 to 0.0717) | 0.0636 (0.0549 to 0.0727) | 0.0613 (0.0588 to 0.0637) | 1: 0.0639 |
+| sequence | 2 | 0.0627 (0.0553 to 0.0703) | 0.0661 (0.0568 to 0.0755) | 0.0613 (0.0588 to 0.0637) | 1: 0.0627 |
+| sequence | 3 | 0.0664 (0.0588 to 0.0741) | 0.0677 (0.0583 to 0.0770) | 0.0613 (0.0588 to 0.0637) | 1: 0.0664 |
+| sequence | 4 | 0.0653 (0.0580 to 0.0731) | 0.0661 (0.0568 to 0.0755) | 0.0613 (0.0588 to 0.0637) | 1: 0.0653 |
+| sequence | 5 | 0.0629 (0.0555 to 0.0707) | 0.0645 (0.0555 to 0.0739) | 0.0613 (0.0588 to 0.0637) | 1: 0.0629 |
+| sequence | 6 | 0.0658 (0.0584 to 0.0737) | 0.0661 (0.0571 to 0.0755) | 0.0613 (0.0588 to 0.0637) | 1: 0.0658 |
+
+## The sequence model's six settings beside each other
+
+Right items per customer with the 95% interval, seed 1. Settings 1 and 2 are full cross-entropy with Video_Games' settings, on the 5-core and on the 2-core. 3 and 4 are the same with sampled softmax. 5 and 6 are full cross-entropy on the 2-core with MovieLens-1M's and with Steam's settings ([the amendments](../../docs/registration/shop-comparison-amendments.md)). A customer without an order gets the same ten in all six.
+
+| | customers with | customers | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `uci` | one order or several | 1,058 | 0.5624 (0.5095 to 0.6163) | 0.5548 (0.5028 to 0.6087) | 0.5633 (0.5104 to 0.6172) | 0.5624 (0.5095 to 0.6163) | 0.5520 (0.5000 to 0.6059) | 0.5595 (0.5066 to 0.6134) |
+| `uci` | several orders | 937 | 0.5838 (0.5251 to 0.6435) | 0.5763 (0.5176 to 0.6350) | 0.5859 (0.5272 to 0.6457) | 0.5827 (0.5240 to 0.6414) | 0.5742 (0.5165 to 0.6329) | 0.5816 (0.5229 to 0.6414) |
+| `cosmetics` | one order or several | 7,519 | 0.2991 (0.2869 to 0.3117) | 0.2905 (0.2780 to 0.3032) | 0.3010 (0.2881 to 0.3139) | 0.2950 (0.2828 to 0.3078) | 0.2967 (0.2842 to 0.3096) | 0.2879 (0.2754 to 0.3007) |
+| `cosmetics` | several orders | 3,955 | 0.2938 (0.2769 to 0.3110) | 0.2903 (0.2733 to 0.3080) | 0.2925 (0.2756 to 0.3097) | 0.2877 (0.2710 to 0.3047) | 0.2885 (0.2721 to 0.3057) | 0.2809 (0.2642 to 0.2984) |
+| `electronics` | one order or several | 8,089 | 0.0638 (0.0582 to 0.0697) | 0.0640 (0.0584 to 0.0700) | 0.0669 (0.0611 to 0.0728) | 0.0656 (0.0600 to 0.0717) | 0.0635 (0.0579 to 0.0696) | 0.0659 (0.0602 to 0.0721) |
+| `electronics` | several orders | 4,882 | 0.0639 (0.0567 to 0.0717) | 0.0627 (0.0553 to 0.0703) | 0.0664 (0.0588 to 0.0741) | 0.0653 (0.0580 to 0.0731) | 0.0629 (0.0555 to 0.0707) | 0.0658 (0.0584 to 0.0737) |
+
+The ratio of right items over the same customers, with its 95% interval:
+
+| | customers with | setting 2 over 1 | best of 2, 5 and 6 | setting 2 over it |
+|---|---|---|---:|---|
+| `uci` | one order or several | 0.987 (0.970 to 1.003) | 6 | 0.992 (0.973 to 1.010) |
+| `uci` | several orders | 0.987 (0.970 to 1.004) | 6 | 0.991 (0.972 to 1.011) |
+| `cosmetics` | one order or several | 0.971 (0.944 to 0.999) | 5 | 0.979 (0.954 to 1.004) |
+| `cosmetics` | several orders | 0.988 (0.948 to 1.028) | 2 | it is the best |
+| `electronics` | one order or several | 1.004 (0.942 to 1.071) | 6 | 0.972 (0.919 to 1.027) |
+| `electronics` | several orders | 0.981 (0.902 to 1.066) | 6 | 0.953 (0.885 to 1.026) |
+
+The setting of each set was chosen by the tables above, among customers with several orders.
+
+Minutes of each training on an RTX 4090, `seqrec compare` and `seqrec export-model` together:
+
+| | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|
+| `uci` | 2.6 | 2.6 | 3.0 | 2.8 | 5.3 | 2.8 |
+| `cosmetics` | 7.1 | 9.0 | 9.1 | 11.2 | 12.4 | 10.0 |
+| `electronics` | 2.6 | 5.8 | 3.0 | 7.3 | 6.4 | 7.2 |
 
 ## Seconds of a run
 
