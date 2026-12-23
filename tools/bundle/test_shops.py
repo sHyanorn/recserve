@@ -1,12 +1,15 @@
 import contextlib
 import gzip
 import hashlib
+import http.client
+import http.server
 import json
 import pathlib
 import subprocess
 import sys
 import tarfile
 import threading
+import time
 import zipfile
 
 import build
@@ -636,83 +639,236 @@ def test_gorse_configuration():
 
 def test_trainings():
     """Six settings for the choice, each once, and what follows it: two
-    other orders of lines and three seeds of the test period."""
-    assert tuple(shops.SHOPS) == shops_train.SHOPS
+    other orders of lines and three seeds of the test period, where shops.py
+    looks for them."""
+    assert sorted(shops.SHOPS) == sorted(shops_train.SHOPS) and shops_train.CHOSEN == shops.CHOSEN.relative_to(shops.ROOT).as_posix()
     assert sorted(shops_train.SETTINGS) == [1, 2, 3, 4, 5, 6] and len(set(shops_train.SETTINGS.values())) == 6
     assert len(shops_train.SETTINGS) == shops_systems.SETTINGS["sequence"]
-    assert shops_train.trainings("uci", "valid", None) == [("valid", 1, n, 1) for n in range(1, 7)]
-    assert shops_train.trainings("uci", "rest", {"uci": {"sequence": 4}}) == [
-        ("valid", 2, 4, 1), ("valid", 0, 4, 1), ("test", 1, 4, 1), ("test", 1, 4, 2), ("test", 1, 4, 3)]
+    assert shops_train.trainings("valid", None) == [("valid", 1, n, 1) for n in range(1, 7)]
+    assert [shops_train.place("uci", *job) for job in shops_train.trainings("rest", 4)] == [
+        "uci/valid-2/4.1", "uci/valid-0/4.1", "uci/test/4.1", "uci/test/4.2", "uci/test/4.3"]
 
 
-def test_run_goes_on_after_a_stop(tmp_path, monkeypatch, capsys):
-    """A training that failed is tried again by the same command, one whose
-    export is there is not, and the tar holds them all where the slots are
-    looked for."""
-    seqrec = tmp_path / "seqrec.py"
-    seqrec.write_text("""
+@pytest.fixture
+def served(tmp_path):
+    """A directory and the URL of its files as the machine serves them."""
+    public = tmp_path / "public"
+    public.mkdir()
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), shops_train.handler(public))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield public, f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+def put(public, name, data):
+    (public / name).write_bytes(data)
+    (public / f"{name}.sha256").write_text(hashlib.sha256(data).hexdigest() + "\n")
+
+
+def test_the_machine_serves_its_results_and_nothing_else(served):
+    public, url = served
+    put(public, "uci-valid.tar", bytes(range(100)))
+    (public / "log.txt").write_text("a line\n")
+    (public / "other").write_text("no")
+    (public.parent / "log.txt").write_text("outside")
+    assert shops_train.fetch(f"{url}/uci-valid.tar") == bytes(range(100)) and shops_train.fetch(f"{url}/log.txt", 2) == b"line\n"
+    assert shops_train.fetch(f"{url}/uci-valid.tar", 90, 200) == bytes(range(90, 100))
+
+    def status(path, method="GET"):
+        c = http.client.HTTPConnection(url.removeprefix("http://"))
+        c.request(method, path, b"x" if method in ("POST", "PUT") else None)
+        return c.getresponse().status
+    assert [status(p) for p in ("/", "/other", "/../log.txt", "/public/log.txt", "/uci-test.tar", "/log.txt?x")] == [404] * 6
+    assert [status("/uci-valid.tar", m) for m in ("HEAD", "POST", "PUT", "DELETE")] == [200, 501, 501, 501]
+
+
+def test_download_goes_on_in_pieces(served, tmp_path, monkeypatch):
+    """A connection that breaks costs its piece alone, and a tar that is not
+    what its SHA-256 says is not kept."""
+    public, url = served
+    data = np.random.default_rng(1).bytes(1000)
+    put(public, "uci-rest.tar", data)
+    monkeypatch.setattr(shops_train, "PIECE", 64)
+    monkeypatch.setattr(shops_train.time, "sleep", lambda s: None)
+    fetch, asked = shops_train.fetch, []
+
+    def broken(url, start=None, end=None):
+        asked.append(start)
+        if len(asked) % 3 == 0:
+            raise ConnectionResetError
+        return fetch(url, start, end)
+    monkeypatch.setattr(shops_train, "fetch", broken)
+    out = tmp_path / "uci-rest.tar"
+    shops_train.download(f"{url}/uci-rest.tar", out)
+    assert out.read_bytes() == data and len(asked) < 30
+    asked.clear()
+    shops_train.download(f"{url}/uci-rest.tar", out)
+    assert asked == [None]  # its SHA-256 alone
+    (public / "uci-rest.tar.sha256").write_text("0" * 64)
+    monkeypatch.setattr(shops_train, "fetch", fetch)
+    with pytest.raises(SystemExit, match="fetches it again"):
+        shops_train.download(f"{url}/uci-rest.tar", tmp_path / "again.tar")
+    assert not (tmp_path / "again.tar").exists() and not (tmp_path / "again.part").exists()
+
+
+def repository(at):
+    """A bare repository and a function that commits chosen.json to its
+    branch."""
+    subprocess.run(["git", "init", "-q", "--bare", at / "origin"], check=True)
+    subprocess.run(["git", "clone", "-q", at / "origin", at / "clone"], check=True, stderr=subprocess.DEVNULL)
+
+    def commit(text):
+        path = at / "clone" / shops_train.CHOSEN
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        for args in (["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"], ["push", "-q", "origin", "HEAD:refs/heads/b"]):
+            subprocess.run(["git", "-C", at / "clone", *args], check=True)
+    return at / "origin", commit
+
+
+def test_the_machine_trains_each_choice_once_it_is_on_the_branch(tmp_path, monkeypatch):
+    """All shops' settings come first, then what follows from the choices in
+    the order in which they arrive. A file that is no choice is not used, and
+    a choice that has been taken stays, after a stop too."""
+    origin, commit = repository(tmp_path)
+    trained, naps = [], []
+    commits = iter(['{"uci": {"recserve": 1}}', "no JSON", '{"cosmetics": {"sequence": 7}}', '{"cosmetics": {"sequence": 4}}',
+                    '{"cosmetics": {"sequence": 5}, "uci": {"sequence": 2}, "electronics": {"sequence": 6}}'])
+
+    def nap(seconds):
+        naps.append(seconds)
+        commit(next(commits))
+    monkeypatch.setattr(shops_train.time, "sleep", nap)
+    monkeypatch.setattr(shops_train.Machine, "ready", lambda self: None)
+
+    def train(self, *job):
+        out = self.at / "exports" / shops_train.place(*job)
+        if not out.exists():
+            trained.append(shops_train.place(*job))
+            out.mkdir(parents=True)
+            (out / "manifest.json").write_text("{}")
+            if len(trained) == stop:
+                raise KeyboardInterrupt
+    monkeypatch.setattr(shops_train.Machine, "train", train)
+
+    def go_on():
+        m = shops_train.Machine(tmp_path / "m", 10, shops_train.SHOPS, None, (origin, "b"))
+        m.everything()
+        return m
+    for stop in (8, 21, 0):  # among the settings of the second shop, after the first choice, and not again
+        if stop:
+            with pytest.raises(KeyboardInterrupt):
+                go_on()
+    m = go_on()
+    assert len(trained) == len(set(trained)) == 33
+    assert [t.split("/")[0] for t in trained[:18]] == ["uci"] * 6 + ["electronics"] * 6 + ["cosmetics"] * 6
+    assert trained[18:23] == [shops_train.place("cosmetics", *job) for job in shops_train.trainings("rest", 4)]
+    assert {t.split("/")[2].split(".")[0] for t in trained[23:28]} == {"2"} and trained[28].startswith("electronics/valid-2/6")
+    log = (m.public / "log.txt").read_text()
+    assert log.count("is no choice") == 2 and set(naps) == {shops_train.POLL}
+    with tarfile.open(m.public / "cosmetics-rest.tar") as tar:
+        assert "cosmetics/test/4.3/manifest.json" in tar.getnames()
+
+
+FAKE = """
 import pathlib, sys
-calls, own = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[sys.argv.index("--dir") + 1])
+command, own = sys.argv[1], pathlib.Path(sys.argv[sys.argv.index("--dir") + 1])
+calls = own.parent.parent / "calls"
 with open(calls, "a") as f:
-    f.write(f"{sys.argv[2]} {own.name}\\n")
-if sys.argv[2] == "export-model":
-    if own.name == "toy-test-3.2" and calls.read_text().count("export-model toy-test-3.2") == 1:
+    f.write(f"{command} {' '.join(sys.argv[3:])}\\n")
+if command == "export-model":
+    if calls.read_text().count("export-model") <= FAIL:
         sys.exit("out of memory")
     (own / "export/abc").mkdir(parents=True)
     (own / "export/abc/manifest.json").write_text("{}")
-""")
-    jobs = [{"data": "data/toy.csv", "arm": "sasrec-ce", "settings": "steam", "core": 2, "seed": seed, "max_epochs": None, "export": f"toy/test/3.{seed}"}
-            for seed in (1, 2)]
-    (tmp_path / "jobs.json").write_text(json.dumps(jobs))
-    with tarfile.open(tmp_path / "p.tar", "w:gz") as tar:
-        tar.add(tmp_path / "jobs.json", "jobs.json")
-
-    def ready(at):
-        (at / "seqrec-lab").mkdir(exist_ok=True)
-        return [sys.executable, str(seqrec), str(tmp_path / "calls")]
-    monkeypatch.setattr(shops_train, "ready", ready)
-    with pytest.raises(SystemExit, match="1 of 2 trainings failed"):
-        shops_train.run(tmp_path / "p.tar", 1)
-    assert not (tmp_path / "p.exports.tar").exists()
-    shops_train.run(tmp_path / "p.tar", 1)
-    assert capsys.readouterr().out.splitlines()[-1] == "all 2 trainings done"
-    assert (tmp_path / "calls").read_text().splitlines() == [
-        f"{c} toy-test-3.{seed}" for seed in (1, 2, 2) for c in ("compare", "export-model")]
-    shops_train.unpack(tmp_path / "p.exports.tar", tmp_path / "slots")
-    assert sorted(p.relative_to(tmp_path / "slots").as_posix() for p in tmp_path.glob("slots/*/*/*/*")) == [
-        f"toy/test/3.{seed}/{name}" for seed in (1, 2) for name in ("manifest.json", "training.json")]
+"""
 
 
-def test_the_machine_trains_while_the_last_shop_is_scored(tmp_path, monkeypatch):
-    """A shop's second pack comes after its choice, and the machine goes on
-    with the next shop's first meanwhile."""
-    happened, trained = [], threading.Event()
-    monkeypatch.setattr(shops_train, "pack", lambda work, out, what, names, max_epochs: happened.append(f"pack {out.name}"))
+@pytest.mark.parametrize("fail", [1, 2])
+def test_a_training_that_fails_is_tried_once_more(tmp_path, monkeypatch, fail):
+    m = shops_train.Machine(tmp_path, 10, ["uci"], 3, None)
+    (tmp_path / "seqrec-lab").mkdir()
+    m.seqrec = tmp_path / "seqrec"
+    m.seqrec.write_text(f"#!{sys.executable}" + FAKE.replace("FAIL", str(fail)))
+    m.seqrec.chmod(0o755)
+    data = tmp_path / "train.csv"
+    data.write_text("x")
+    monkeypatch.setattr(m, "data", lambda *a: data)
+    monkeypatch.setattr(shops_train, "trainings", lambda part, setting: [("valid", 1, 6, 1)])
+    if fail == 2:
+        with pytest.raises(subprocess.CalledProcessError):
+            m.part("uci", "valid")
+        assert "out of memory" in (m.public / "log.txt").read_text() and not (m.public / "uci-valid.tar.sha256").exists()
+        return
+    m.part("uci", "valid")
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert [c.split()[0] for c in calls] == ["compare", "export-model"] * 2
+    assert "--arms sasrec-ce mostpop --settings steam --core 2 --seeds 1 --validation-only" in calls[0] and calls[0].endswith("--max-epochs 3")
+    made = json.loads((tmp_path / "exports/uci/valid-1/6.1/training.json").read_text())
+    assert (made["core"], made["data"], made["seqrec_lab"]) == (2, hashlib.sha256(b"x").hexdigest(), shops_train.COMMIT)
 
-    def scored(work, slots, shop, at_once):
-        if shop == "electronics":
-            assert trained.wait(10)  # by the training of cosmetics, so the two go on at once
-        happened.append(f"chosen {shop}")
 
-    def train(pack):
-        happened.append(f"trained {pack.name}")
-        if pack.name == "cosmetics-valid.tar":
-            trained.set()
-    monkeypatch.setattr(shops_train, "scored", scored)
-    shops_train.everything(tmp_path, tmp_path, train, None, 1)
-    assert [h for h in happened if h.startswith("trained")] == [
-        f"trained {shop}-{what}.tar" for what in ("valid", "rest") for shop in ("electronics", "cosmetics", "uci")]
-    for shop in shops_train.SHOPS:
-        assert happened.index(f"trained {shop}-valid.tar") < happened.index(f"chosen {shop}") < happened.index(f"pack {shop}-rest.tar")
+def test_the_machine_ends_when_its_time_is_up(tmp_path):
+    """With all it started, whatever it is at; and a start after that ends
+    at once, since a container is started again when its command ends."""
+    code = f"""
+import pathlib, subprocess, sys
+sys.path.insert(0, {str(HERE)!r})
+import shops_train
+def ready(self):
+    self.call("sleep", "sleep", "61.5")
+shops_train.Machine.ready = ready
+shops_train.machine(pathlib.Path({str(tmp_path)!r}), 1.5 / 3600, 0, ["uci"], None, None)
+"""
+    started = time.time()
+    first = subprocess.run([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, start_new_session=True, timeout=30)
+    assert first.returncode == 3 and "over: the time is up" in first.stdout and time.time() - started < 10 and "failed" not in first.stdout
+    assert subprocess.run(["pgrep", "-f", "^sleep 61.5$"], stdout=subprocess.PIPE).returncode
+    again = subprocess.run([sys.executable, "-c", code], stderr=subprocess.PIPE, text=True, timeout=30)
+    assert again.returncode == 1 and "over" in again.stderr
 
 
-def test_a_shop_s_choice_leaves_the_others(work, monkeypatch):
-    monkeypatch.setattr(shops, "CHOSEN", work / "chosen/chosen.json")
-    monkeypatch.setattr(shops, "SHOPS", {"toy": None, "other": None})
-    ran = []
-    monkeypatch.setattr(shops, "run", lambda at, system, n, seed, slots: ran.append((at.name, system, n, seed, slots.name)))
-    monkeypatch.setattr(shops, "choose", lambda work, names: {n: {"sequence": len(ran)} for n in names})
-    shops_train.scored(work, work, "toy", 2)
-    shops_train.scored(work, work, "other", 2)
-    assert json.loads(shops.CHOSEN.read_text()) == {"toy": {"sequence": 6}, "other": {"sequence": 12}}
-    assert sorted(ran[:6]) == [("valid-1", "sequence", n, 1, "valid-1") for n in range(1, 7)]
+def test_follow(work, served, tmp_path, monkeypatch):
+    """The settings of each shop are served and scored as soon as they are
+    here, and the choice is pushed beside the other systems'; what the
+    machine puts out late is waited for, and nothing is fetched twice."""
+    public, url = served
+    monkeypatch.setattr(shops_train, "POLL", 0)
+    monkeypatch.setattr(shops, "CHOSEN", tmp_path / "chosen.json")
+    shops.CHOSEN.write_text('{"toy": {"recserve": 3}}')
+    ran, pushed = [], []
+    monkeypatch.setattr(shops, "run", lambda at, system, n, seed, slots: ran.append((at.name, system, n, slots.relative_to(tmp_path).as_posix())))
+    monkeypatch.setattr(shops, "choose", lambda work, but, names: {n: {"sequence": 5} for n in names if "recserve" in but and "sequence" not in but})
+    monkeypatch.setattr(shops, "publish", lambda path, message: pushed.append((json.loads(path.read_text()), message)))
+    monkeypatch.setattr(shops_train, "unpacked", lambda work, slots, tar, shop: [tar.name])
+    put(public, "toy-valid.tar", b"1")
+    (public / "log.txt").write_text("started\n")
+
+    def late(seconds):
+        put(public, "toy-rest.tar", b"2")
+    monkeypatch.setattr(shops_train.time, "sleep", late)
+    shops_train.follow(work, tmp_path / "slots", url, ["toy"])
+    assert sorted(ran) == [("valid-1", "sequence", n, "slots/toy/valid-1") for n in range(1, 7)]
+    assert pushed == [({"toy": {"recserve": 3, "sequence": 5}}, "Choose the sequence model's setting for toy")]
+
+
+def test_exports_of_another_train_file_are_not_taken(work, tmp_path, monkeypatch):
+    monkeypatch.setattr(shops, "split_files", lambda at: at)
+    at = shops.prepare(work, "toy", "valid")
+    with gzip.open(at / "Shop.train.csv.gz", "wt") as f:
+        f.write("user_id,parent_asin,rating,timestamp\na,shirt,1,5\n")
+    suited = []
+    monkeypatch.setattr(shops_bundle, "suits", lambda slot, data: suited.append(slot.name))
+    export = tmp_path / "toy/valid-1/3.1"
+    for data in (hashlib.sha256(b"user_id,item_id,timestamp\r\na,shirt,5\r\n").hexdigest(), "0"):
+        export.mkdir(parents=True, exist_ok=True)
+        (export / "manifest.json").write_text("{}")
+        (export / "training.json").write_text(json.dumps({"data": data}))
+        with tarfile.open(tmp_path / "t.tar", "w") as tar:
+            tar.add(export, "toy/valid-1/3.1")
+        if data == "0":
+            with pytest.raises(SystemExit, match="another train file"):
+                shops_train.unpacked(work, tmp_path / "slots", tmp_path / "t.tar", "toy")
+        else:
+            assert [p.as_posix() for p in shops_train.unpacked(work, tmp_path / "slots", tmp_path / "t.tar", "toy")] == ["toy/valid-1/3.1"]
+    assert suited == ["3.1"]
