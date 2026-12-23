@@ -4,7 +4,8 @@
   "best": 1,
   "bm25": 1,
   "gorse": 6,
-  "recserve": 1
+  "recserve": 1,
+  "sequence": 3
  },
  "cosmetics": {
   "als": 3,
