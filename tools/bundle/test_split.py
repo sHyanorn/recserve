@@ -520,15 +520,17 @@ def test_rows_without_a_user(tmp_path, capsys, clock, user):
 @pytest.mark.parametrize("name", ["Quantity", "qty", "Order Quantity"])
 def test_quantities_below_0(tmp_path, capsys, clock, name):
     """A row whose quantity is below 0 is no purchase, even one without an item or a time; any other text is one."""
-    out = [("u1", "x1", T, "-1"), ("u1", "x2", T, " -2.50 "), ("u1", "x3", T, "-1,000"), ("u1", "", "", "- 3")]
-    kept = [("u1", "y1", T, "0"), ("u1", "y2", T, "-0.0"), ("u1", "y3", T, ""), ("u1", "y4", T, "2-pack"), ("u1", "y5", T, "-"), ("u1", "y6", T, "1")]
+    below = ["-1", " -2.50 ", "-1,000", "\u22121", "\u2212 1.5", "1-", "1,000.00 -", "(1)", " ( 2.50 ) "]
+    others = ["0", "-0.0", "-0", "\u22120", "0-", "(0)", "", "2-pack", "-", "()", "(1", "1-2", "1,000", "1"]
+    out = [("u1", "", "", "- 3")] + [("u1", f"x{k}", T, text) for k, text in enumerate(below)]
+    kept = [(f"u{k}", f"y{k}", T, text) for k, text in enumerate(others)]
     export(tmp_path / "e.csv", ("user_id", "item_id", "timestamp"))
     with open(tmp_path / "e.csv", newline="") as f:
         head, *rows = csv.reader(f)
     with open(tmp_path / "e.csv", "w", newline="") as f:
         csv.writer(f).writerows([[*head, name], *([*r, 1] for r in rows), *out, *kept])
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
-    assert f"left out: 4 rows with a quantity below 0 in {name!r}, as cancellations and returns have\n" in capsys.readouterr().out
+    assert f"left out: {len(out)} rows with a quantity below 0 in {name!r}, as cancellations and returns have\n" in capsys.readouterr().out
     got = {i for part in splits(tmp_path / "d") for _, i, _ in part}
     assert {i for i in got if i[0] in "xy"} == {i for _, i, _, _ in kept}
 
@@ -537,7 +539,30 @@ def test_no_quantities(tmp_path, capsys, clock):
     """Without a column of quantities nothing is said of it, and nor is one that names the item."""
     export(tmp_path / "e.csv", ("user_id", "units", "timestamp"))
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--item-column", "units"])
-    assert "quantity below 0" not in capsys.readouterr().out
+    assert "quantity" not in capsys.readouterr().out
+
+
+def test_two_columns_of_quantities(tmp_path, capsys, clock):
+    """Two columns with a usual name stop it until one is named, and a column without a number is not used."""
+    export(tmp_path / "e.csv")
+    with open(tmp_path / "e.csv", newline="") as f:
+        head, *rows = csv.reader(f)
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([[*head, "Units", "Quantity"], *([*r, "pcs", 1] for r in rows), ("u1", "x1", T, "", "-1")])
+
+    def run(out, *options):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / out), *options])
+        return {i for part in splits(tmp_path / out) for _, i, _ in part}, capsys.readouterr().out
+    with pytest.raises(SystemExit, match="line 1: 'Units' and 'Quantity' could both be the quantity; name one with --quantity-column, "
+                                         "QUANTITY_COLUMN of make split$"):
+        run("none")
+    with pytest.raises(SystemExit, match="line 1: no column 'Stock' in "):
+        run("none", "--quantity-column", "Stock")
+    assert not (tmp_path / "none").exists()
+    items, out = run("quantity", "--quantity-column", "Quantity")
+    assert "x1" not in items and "left out: 1 rows with a quantity below 0 in 'Quantity'" in out
+    items, out = run("units", "--quantity-column", "Units")
+    assert "x1" in items and "note: 'Units' holds no number, so it was not read as the quantity" in out and "below 0" not in out
 
 
 def test_bought_again(tmp_path, capsys, clock):

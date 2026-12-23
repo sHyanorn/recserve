@@ -2,7 +2,7 @@
 
 usage: split.py CSV DATA [--category C] [--for-sale FILE]
                 [--user-column NAME] [--item-column NAME] [--time-column NAME]
-                [--time-format FORMAT] [--timezone ZONE]
+                [--quantity-column NAME] [--time-format FORMAT] [--timezone ZONE]
 
 CSV has a header and a row per event with a user, an item and a time, in any
 columns: the usual names (NAMES) are found, others are named. Times are ISO
@@ -51,10 +51,12 @@ NAMES = {
     "item": ["item", "item_id", "product", "product_id", "sku", "stock_code", "article", "article_id", "parent_asin", "asin"],
     "time": ["time", "timestamp", "ts", "date", "datetime", "event_time", "created_at", "order_date", "invoice_date",
              "purchase_date"],
+    # Which a file may lack: a row with a quantity below 0 is a cancellation or a return.
+    "quantity": ["quantity", "qty", "order_quantity", "quantity_ordered", "item_quantity", "units"],
 }
-# A column of quantities, found in the same way if there is one: a row below 0 is a cancellation or a return.
-QUANTITY = ["quantity", "qty", "order_quantity", "quantity_ordered", "item_quantity", "units"]
-BELOW_0 = re.compile(r"-\s*[0-9.,]*[1-9][0-9.,]*")
+# A quantity, and one with a minus before it, U+2212 too, or after it, as SAP writes it, or in brackets, as accountants do.
+NUMBER = r"[0-9.,]*[0-9][0-9.,]*"
+MINUS = re.compile(rf"[-\u2212]\s*{NUMBER}|{NUMBER}\s*[-\u2212]|\(\s*{NUMBER}\s*\)")
 # What databases and data frames write for a missing value: no user, and no item.
 NO_ID = {"", "null", "nan", "none", "na", r"\n"}
 # A long number as a spreadsheet shows it, and saves it, in a column that is no text.
@@ -119,7 +121,8 @@ def rounded(what, column, value):
 
 
 def find_columns(path, head, named):
-    """The index in head of each column of named, a dict from user, item or time to the name given or None."""
+    """The index in head of each column of named, a dict from a key of NAMES to the name given or None: that of the
+    quantity only if head has one."""
     found, missing = {}, []
     for what, name in named.items():
         if name is not None:
@@ -128,13 +131,13 @@ def find_columns(path, head, named):
             found[what] = head.index(name)
             continue
         usual = {plain(n) for n in NAMES[what]}
-        at = [i for i, n in enumerate(head) if plain(n) in usual]
+        at = [i for i, n in enumerate(head) if plain(n) in usual and i not in found.values()]
         if len(at) > 1:
             sys.exit(f"{path} line 1: {' and '.join(repr(head[i]) for i in at)} could {'both' if len(at) == 2 else 'all'} "
                      f"be the {what}; name one with --{what}-column, {what.upper()}_COLUMN of make split")
         if at:
             found[what] = at[0]
-        else:
+        elif what != "quantity":
             missing.append(what)
     if missing:
         what = [f"the {w}" for w in missing]
@@ -303,8 +306,8 @@ def main(argv):
     now = now_ms()
     lines = rows_of(a.csv)
     _, head = next(lines)
-    col = find_columns(a.csv, head, {"user": a.user_column, "item": a.item_column, "time": a.time_column})
-    quantity = next((i for i, n in enumerate(head) if plain(n) in map(plain, QUANTITY) and i not in col.values()), None)
+    col = find_columns(a.csv, head, {"user": a.user_column, "item": a.item_column, "time": a.time_column, "quantity": a.quantity_column})
+    quantity, numbers = col.get("quantity"), False
     total = no_user = returned = repeats = blanks = last_day = 0
     gone, form, kept = [], None, set()
     for n, row in lines:
@@ -318,9 +321,12 @@ def main(argv):
         if user.strip().lower() in NO_ID:
             no_user += 1
             continue
-        if quantity is not None and BELOW_0.fullmatch(row[quantity].strip()):
-            returned += 1
-            continue
+        if quantity is not None:
+            minus = MINUS.fullmatch(count := row[quantity].strip())
+            numbers = numbers or bool(minus or re.fullmatch(NUMBER, count))
+            if minus and re.search("[1-9]", count):
+                returned += 1
+                continue
         if item.strip().lower() in NO_ID:
             refuse(f"the item, {head[col['item']]!r}, is {item!r}; want an item ID, under another name if this is one")
         if wrong := rounded("user", head[col["user"]], user) or rounded("item", head[col["item"]], item):
@@ -382,14 +388,17 @@ def main(argv):
         sys.exit(f"{a.csv}: {leave} of the {len(has)} returning users leave {RANKED} of the {items} items for the build to rank; "
                  f"it needs {GOLDEN_CASES} of them, so {need} items or more")
 
-    print(f"{a.csv}: {total} rows; " + ", ".join(f"{what} in {head[col[what]]!r}" for what in NAMES))
+    print(f"{a.csv}: {total} rows; " + ", ".join(f"{what} in {head[at]!r}" for what, at in col.items() if what != "quantity"))
     print(f"times read as {form}")
     if TAKEN in form and a.timezone is None:
         print("note: --timezone, TIMEZONE of make split, names the shop's zone if it is another")
     if blanks or for_sale_blanks:
         print(f"blanks around IDs dropped: in {blanks} rows" + (f", and in {for_sale_blanks} rows of {a.for_sale}" if for_sale_blanks else ""))
     print(f"left out: {no_user} rows without a user")
-    if quantity is not None:
+    if quantity is not None and not numbers:
+        print(f"note: {head[quantity]!r} holds no number, so it was not read as the quantity and no row is left out by it; "
+              "--quantity-column, QUANTITY_COLUMN of make split, names another column")
+    elif quantity is not None:
         print(f"left out: {returned} rows with a quantity below 0 in {head[quantity]!r}, as cancellations and returns have")
     if for_sale is None:
         print("left out: no rows by item: without --for-sale, FOR_SALE of make split, every item in the file can be recommended")

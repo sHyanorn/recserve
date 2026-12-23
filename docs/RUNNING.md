@@ -25,7 +25,7 @@ bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a returning customer
 ```
 
-`make split` takes the split's options as `USER_COLUMN`, `ITEM_COLUMN`, `TIME_COLUMN`, `TIME_FORMAT` and `TIMEZONE`.
+`make split` takes the split's options as `USER_COLUMN`, `ITEM_COLUMN`, `TIME_COLUMN`, `QUANTITY_COLUMN`, `TIME_FORMAT` and `TIMEZONE`.
 
 ## Production settings
 
