@@ -37,6 +37,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/onnx"
 	"github.com/sHyanorn/recserve/internal/recommend"
 	"github.com/sHyanorn/recserve/internal/shard"
+	"github.com/sHyanorn/recserve/internal/stock"
 	"github.com/sHyanorn/recserve/internal/tracing"
 	"github.com/sHyanorn/recserve/internal/valkeyclient"
 )
@@ -158,6 +159,11 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		return err
 	}
 	defer closeCache()
+	outOfStock, closeStock, err := openStock(valkeyAddr, log)
+	if err != nil {
+		return err
+	}
+	defer closeStock()
 	var breakerMetrics []prometheus.Collector
 	if valkeyAddr != "" {
 		store, c, breakerMetrics = guard(store, c, log)
@@ -246,18 +252,19 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 			log.Info("stream events read from the topic", "events", n, "since", since)
 		}
 	}
-	prepare := preparer(opt, store, index, budgets, c, feed, retention)
+	fromBundle := preparer(opt, store, index, budgets, c, feed, retention)
 	warnAges := func(b *bundle.Bundle) { warnItemAges(b, log, topic, preloadEnd.Load()) }
-	if topic != nil {
-		load := prepare
-		prepare = func(dir string) (*recommend.Pipeline, error) {
-			p, err := load(dir)
-			if err == nil {
-				p.FreshBehind = topic.behind
-				warnAges(p.Bundle)
-			}
-			return p, err
+	prepare := func(dir string) (*recommend.Pipeline, error) {
+		p, err := fromBundle(dir)
+		if err != nil {
+			return nil, err
 		}
+		p.Stock = outOfStock
+		if topic != nil {
+			p.FreshBehind = topic.behind
+			warnAges(p.Bundle)
+		}
+		return p, nil
 	}
 	p, err := prepare(dir)
 	if err != nil {
@@ -295,6 +302,8 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	srv := api.New(live, store, log)
 	srv.Register(shardMetrics...)
 	srv.Register(breakerMetrics...)
+	srv.Register(outOfStock)
+	srv.Stock = outOfStock
 	if feed != nil {
 		log.Info("stream events kept", "events", feed.Len())
 		var stop func()
@@ -423,6 +432,36 @@ func openCache(addr string, size int, ttl time.Duration) (recommend.Cache, func(
 		return nil, nil, err
 	}
 	return v, c.Close, nil
+}
+
+// openStock returns the list of the items out of stock, on the Valkey server
+// at addr or, without an address, in this process, and the function that
+// closes it. The list is followed from now on, since the rest of a start can
+// take longer than a list read counts as current. If the server cannot be read,
+// the answers say so until it can.
+func openStock(addr string, log *slog.Logger) (*stock.Stock, func(), error) {
+	if addr == "" {
+		return stock.New(nil), func() {}, nil
+	}
+	c, err := valkeyclient.Open(addr) // a client of its own: a long list must not hold up the histories
+	if err != nil {
+		return nil, nil, err
+	}
+	s := stock.New(c)
+	if err := s.Read(context.Background()); err != nil {
+		log.Warn("the list of items out of stock cannot be read yet: answers report stock_unavailable until it can", "err", err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.Follow(ctx, log)
+	}()
+	return s, func() {
+		stop()
+		<-done
+		c.Close()
+	}, nil
 }
 
 // guard returns store with its reads, and c with its reads and writes,

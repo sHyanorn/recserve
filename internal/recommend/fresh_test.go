@@ -156,16 +156,16 @@ func TestFreshCacheKey(t *testing.T) {
 	}
 	hist := []int32{1, 2}
 	at := func(ts int64) Request { return Request{User: "u0", K: 5, TS: ts} }
-	if p.cacheKey(at(5), hist) != p.cacheKey(at(6), hist) {
+	if p.cacheKey(at(5), hist, none) != p.cacheKey(at(6), hist, none) {
 		t.Error("without the state, the key depends on the request time")
 	}
 	p.Fresh, p.FreshWindow = fresh.New(10), 7
-	k := p.cacheKey(at(5), hist)
-	if k == p.cacheKey(at(6), hist) {
+	k := p.cacheKey(at(5), hist, none)
+	if k == p.cacheKey(at(6), hist, none) {
 		t.Error("with the state, two request times give one key")
 	}
 	p.FreshWindow = 8
-	if k == p.cacheKey(at(5), hist) {
+	if k == p.cacheKey(at(5), hist, none) {
 		t.Error("with the state, two windows give one key")
 	}
 }

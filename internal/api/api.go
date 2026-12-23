@@ -27,6 +27,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/profiling"
 	"github.com/sHyanorn/recserve/internal/recommend"
+	"github.com/sHyanorn/recserve/internal/stock"
 )
 
 // MaxBody bounds a request body.
@@ -70,6 +71,9 @@ type Server struct {
 	// Preload adds the events of split files to the histories and returns
 	// their number, for POST /v1/admin/preload; nil refuses it.
 	Preload func(files []string) (int, error)
+	// Stock is the list of the items out of stock that the pipelines read,
+	// for POST /v1/admin/out-of-stock; nil refuses it.
+	Stock *stock.Stock
 	// Experiment assigns each recommend request's arm; New sets one
 	// without an experiment.
 	Experiment *experiment.Experiment
@@ -256,6 +260,7 @@ func (s *Server) AdminHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/admin/swap", s.instrument("admin_swap", s.swap))
 	mux.Handle("POST /v1/admin/preload", s.instrument("admin_preload", s.preload))
+	mux.Handle("POST /v1/admin/out-of-stock", s.instrument(routeOutOfStock, s.outOfStock))
 	profiling.Handle(mux)
 	return mux
 }
@@ -274,7 +279,11 @@ func (s *Server) instrument(route string, h func(http.ResponseWriter, *http.Requ
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
-		r.Body = http.MaxBytesReader(w, r.Body, MaxBody)
+		most := int64(MaxBody)
+		if route == routeOutOfStock {
+			most = maxStockBody
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, most)
 		if err := h(sw, r); err != nil {
 			code := http.StatusInternalServerError
 			var he httpError

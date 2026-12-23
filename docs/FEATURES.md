@@ -19,6 +19,7 @@ Every component in place, with the decisions that define it. The README gives th
 - Result cache keyed by bundle version, A/B arm and the user's history (D030)
 - `own` places in a request for the items the user has the most events on, marked in the answer; an A/B arm can bound them (D092)
 - `/v1/similar` for an item page: the items customers had close to one item, then the nearest by vectors, then the best sellers, each marked with its source (D100)
+- A list of the items out of stock, changed on the admin API and kept in Valkey, which every answer leaves out (D112)
 - The best sellers in plain order for a user without a history (D101)
 - Two-phase bundle swap: prepare and verify in the background, atomic activation, previous bundle closed once no request holds it (D031); the answer counts the items the new bundle lacks, and metrics name the version served and count the history items it does not know (D090)
 - Events through Kafka to an ingest consumer that applies them idempotently and commits after applying (D034, D035)

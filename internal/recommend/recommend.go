@@ -13,6 +13,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -29,6 +30,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/shard"
+	"github.com/sHyanorn/recserve/internal/stock"
 	"github.com/sHyanorn/recserve/internal/vec"
 )
 
@@ -46,6 +48,7 @@ const (
 // Degradation reasons reported in a response (docs/SPEC.md §5).
 const (
 	HistoryUnavailable = "history_unavailable"
+	StockUnavailable   = "stock_unavailable"
 	EncoderTimeout     = "encoder_timeout"
 	EncoderError       = "encoder_error"
 	VectorTimeout      = "vector_timeout"
@@ -63,12 +66,12 @@ const (
 
 // Reasons lists the degradation reasons in the order a response reports them.
 var Reasons = []string{
-	HistoryUnavailable, EncoderTimeout, EncoderError, VectorTimeout, VectorError, ShardsPartial,
+	HistoryUnavailable, StockUnavailable, EncoderTimeout, EncoderError, VectorTimeout, VectorError, ShardsPartial,
 	CoocTimeout, CoocError, PopularTimeout, PopularError, StreamWindowEmpty, StreamIncomplete, RankerTimeout, RankerError,
 }
 
 // SimilarReasons lists those that an answer of Similar can report.
-var SimilarReasons = []string{VectorTimeout, VectorError, ShardsPartial, PopularTimeout, PopularError, StreamWindowEmpty, StreamIncomplete}
+var SimilarReasons = []string{StockUnavailable, VectorTimeout, VectorError, ShardsPartial, PopularTimeout, PopularError, StreamWindowEmpty, StreamIncomplete}
 
 // Stages of a request, as the test hook names them.
 const (
@@ -291,6 +294,9 @@ type Pipeline struct {
 	// FreshBehind, if not nil, says that Fresh lacks events of the events
 	// topic, which each answer that reads it then reports (D103).
 	FreshBehind func() bool
+	// Stock, if not nil, is the list of the items out of stock, which no
+	// answer holds, as if each request named them in Exclude (D112).
+	Stock *stock.Stock
 	// Release, if not nil, is called once the pipeline is closed, as
 	// whatever lent it Fresh asks.
 	Release func()
@@ -305,11 +311,14 @@ type Pipeline struct {
 	// flight lets the requests that miss the cache on one key at the same
 	// time compute the response once (once). New sets it.
 	flight *singleflight.Group
+	// unsold is Stock's list as the last request read it. New sets it.
+	unsold *atomic.Pointer[unsold]
 
 	rankWith          Ranker // test only: replaces the bundle's ranker
 	bundleCooc        bool   // test only: with Fresh, co-occurrence still from the bundle's table (condition S1)
 	skipSeenFilter    bool   // test only: the broken variant of property 2
 	keyWithoutVersion bool   // test only: the broken variant of property 5
+	keyWithoutStock   bool   // test only: the broken variant that finds the answers of another list
 	shardShare        bool   // test only: the broken variant of property 6, ceil(VectorTop/n) items per shard
 	// scoreBundle, test only, is the broken variant of property 4: it
 	// returns the bundle whose vectors score the candidates, read again
@@ -342,7 +351,7 @@ func (p *Pipeline) stalled(ctx context.Context, stage string, shard int) error {
 
 // New returns a pipeline over b and h that searches b's vectors in s.
 func New(b *bundle.Bundle, h history.Store, s Shards) *Pipeline {
-	return &Pipeline{Bundle: b, Shards: s, History: h, flight: new(singleflight.Group)}
+	return &Pipeline{Bundle: b, Shards: s, History: h, flight: new(singleflight.Group), unsold: new(atomic.Pointer[unsold])}
 }
 
 // Close closes the bundle, then calls Release.
@@ -375,7 +384,7 @@ type candidate struct {
 // ctx.Err(). A request that fails after its cache lookup returns a response
 // that holds Cached, CacheErr and the history's counts only, so the lookup
 // can still be counted.
-func (p *Pipeline) Recommend(ctx context.Context, req Request) (out Response, err error) {
+func (p *Pipeline) Recommend(ctx context.Context, req Request) (resp Response, err error) {
 	if req.K <= 0 || req.K > MaxK {
 		return Response{}, fmt.Errorf("k must be in 1..%d", MaxK)
 	}
@@ -390,6 +399,7 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (out Response, er
 	}
 	var d degradation
 	p.reportBehind(&d)
+	out := p.outOfStock(&d)
 	// The history read and the cache read share one budget.
 	hctx, cancel := within(ctx, p.Budgets.History)
 	defer cancel()
@@ -400,11 +410,52 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (out Response, er
 		return Response{}, err
 	}
 	// Of this request, also when its response is another's or the cache's.
-	defer func() { out.HistoryItems, out.HistoryUnknown = read, read-len(hist) }()
+	defer func() { resp.HistoryItems, resp.HistoryUnknown = read, read-len(hist) }()
 	if p.Cache == nil || len(d.reasons) > 0 && !p.cacheDegraded {
-		return p.compute(ctx, req, hist, &d)
+		return p.compute(ctx, req, hist, out, &d)
 	}
-	return p.cached(ctx, hctx, cancel, p.cacheKey(req, hist), func() (Response, error) { return p.compute(ctx, req, hist, &d) })
+	return p.cached(ctx, hctx, cancel, p.cacheKey(req, hist, out), func() (Response, error) { return p.compute(ctx, req, hist, out, &d) })
+}
+
+// unsold is a list of items out of stock in a bundle's internal IDs, those it
+// does not know left out.
+type unsold struct {
+	list *stock.List
+	ids  map[int32]bool
+}
+
+// outOfStock returns the list of the items out of stock now, and records in d
+// if it may have changed unseen.
+func (p *Pipeline) outOfStock(d *degradation) *unsold {
+	if p.Stock == nil {
+		return &unsold{list: &stock.List{}}
+	}
+	list, current := p.Stock.List()
+	if !current {
+		d.add(StockUnavailable, nil)
+	}
+	out := p.unsold.Load()
+	if out == nil || out.list != list {
+		out = &unsold{list, map[int32]bool{}}
+		for _, id := range internalIDs(p.Bundle, list.Items) {
+			out.ids[id] = true
+		}
+		p.unsold.Store(out)
+	}
+	return out
+}
+
+// excluding returns the internal IDs that an answer must not hold: those of
+// out and of the raw IDs that the request names.
+func (p *Pipeline) excluding(out *unsold, raws []string) map[int32]bool {
+	ids := maps.Clone(out.ids)
+	if ids == nil {
+		ids = map[int32]bool{}
+	}
+	for _, id := range internalIDs(p.Bundle, raws) {
+		ids[id] = true
+	}
+	return ids
 }
 
 // cached returns the response stored under key or, on a miss, compute's,
@@ -509,16 +560,11 @@ func (p *Pipeline) once(ctx context.Context, key cache.Key, compute func() (Resp
 	}
 }
 
-// compute answers a request from its history, without the cache. The
-// response holds neither Cached nor CacheErr.
-func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, d *degradation) (Response, error) {
+// compute answers a request from its history, without the items of out and
+// without the cache. The response holds neither Cached nor CacheErr.
+func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, out *unsold, d *degradation) (Response, error) {
 	b := p.Bundle
-	seen := make(map[int32]bool, len(hist)+len(req.Exclude))
-	for _, raw := range req.Exclude {
-		if id, ok := b.Lookup(raw); ok {
-			seen[id] = true
-		}
-	}
+	seen := p.excluding(out, req.Exclude)
 	own := ownItems(hist, seen, req.Own)
 	for _, id := range hist {
 		seen[id] = true
@@ -627,13 +673,13 @@ func ownItems(hist []int32, excluded map[int32]bool, n int) []vec.Hit {
 }
 
 // cacheKey returns the digest of what a response depends on, given the
-// history: the bundle version, the shard settings, the arm, the user, k,
-// own, the exclusions as a set and the history items in order, and with the
-// stream's state the request time and the window. Otherwise the request
+// history: the bundle version, the shard settings, the list of the items out
+// of stock, the arm, the user, k, own, the exclusions as a set and the history
+// items in order, and with the stream's state the request time and the window. Otherwise the request
 // time only selects the history. The recent items are used only when the
 // history cannot be read, which is never cached.
-func (p *Pipeline) cacheKey(req Request, hist []int32) cache.Key {
-	b := p.bundleKey()
+func (p *Pipeline) cacheKey(req Request, hist []int32, out *unsold) cache.Key {
+	b := p.bundleKey(out)
 	// Gateways that share a cache may run other experiments.
 	b = appendStr(appendStr(b, req.Arm.Name), string(req.Arm.Mode))
 	b = binary.AppendUvarint(appendStr(b, req.User), uint64(req.K))
@@ -649,14 +695,19 @@ func (p *Pipeline) cacheKey(req Request, hist []int32) cache.Key {
 	return sha256.Sum256(b)
 }
 
-// bundleKey starts a cache key with the bundle's version and the shards'
-// settings, since gateways that share a cache may search with others.
-func (p *Pipeline) bundleKey() []byte {
+// bundleKey starts a cache key with the bundle's version, the shards'
+// settings, since gateways that share a cache may search with others, and the
+// list of the items out of stock, if it holds any.
+func (p *Pipeline) bundleKey(out *unsold) []byte {
 	var b []byte
 	if !p.keyWithoutVersion {
 		b = appendStr(b, p.Bundle.ModelVersion)
 	}
-	return appendStr(b, fmt.Sprintf("%+v", p.Shards.Config()))
+	b = appendStr(b, fmt.Sprintf("%+v", p.Shards.Config()))
+	if out.list.Digest != "" && !p.keyWithoutStock {
+		b = appendStr(b, out.list.Digest)
+	}
+	return b
 }
 
 // appendStr appends s to a cache key, its length first.

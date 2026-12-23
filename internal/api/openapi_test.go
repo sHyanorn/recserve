@@ -19,6 +19,8 @@ import (
 	"github.com/sHyanorn/recserve/internal/bundle"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/recommend"
+	"github.com/sHyanorn/recserve/internal/stock"
+	"github.com/sHyanorn/recserve/internal/valkeyclient"
 	"github.com/sHyanorn/recserve/internal/vec"
 )
 
@@ -120,6 +122,7 @@ func TestOpenAPIContract(t *testing.T) {
 		evs = "/v1/events"
 		swp = "/v1/admin/swap"
 		pre = "/v1/admin/preload"
+		oos = "/v1/admin/out-of-stock"
 	)
 	big := `{"user_id":"` + strings.Repeat("x", MaxBody) + `","k":1}`
 
@@ -197,6 +200,25 @@ func TestOpenAPIContract(t *testing.T) {
 	c.do(admin, http.MethodPost, pre, `{"files":["none"]}`, http.StatusUnprocessableEntity)
 	c.do(admin, http.MethodPost, pre, `{"files":[]}`, http.StatusBadRequest)
 	c.do(admin, http.MethodPost, pre, `{"files":["`+strings.Repeat("x", MaxBody)+`"]}`, http.StatusRequestEntityTooLarge)
+
+	c.do(admin, http.MethodPost, oos, `{"items":["a"]}`, http.StatusNotImplemented)
+	s.Stock = stock.New(nil)
+	c.do(admin, http.MethodPost, oos, `{"items":["a","zz"]}`, http.StatusOK)
+	c.do(admin, http.MethodPost, oos, `{"add":["b"],"remove":["zz"]}`, http.StatusOK)
+	c.do(admin, http.MethodPost, oos, `{"items":[]}`, http.StatusOK)
+	for _, body := range []string{`{}`, `{"items":null}`, `{"items":[""]}`, `{"items":[1]}`, `{"items":["a"],"extra":1}`} {
+		c.do(admin, http.MethodPost, oos, body, http.StatusBadRequest)
+	}
+	c.beyondSchema(admin, http.MethodPost, oos, `{"items":["a"],"add":["b"]}`)
+	c.beyondSchema(admin, http.MethodPost, oos, `{"add":["a","b"],"remove":["b"]}`)
+	c.do(admin, http.MethodPost, oos, `{"add":["`+strings.Repeat("x", maxStockBody)+`"]}`, http.StatusRequestEntityTooLarge)
+	down, err := valkeyclient.Open("127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer down.Close()
+	s.Stock = stock.New(down)
+	c.do(admin, http.MethodPost, oos, `{"items":["a"]}`, http.StatusServiceUnavailable)
 
 	// With a token: 401 with WWW-Authenticate unless the request has it.
 	s.Token = testToken

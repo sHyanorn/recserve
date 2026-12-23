@@ -3,7 +3,7 @@
 # under the names README.md gives, on two exports of a made-up shop
 # (tools/bundle/sample_orders.py). Customer 1042, whose one order is the first
 # export's newest, must be known and not get the items they had, a stranger
-# must not be known, and the excluded items must stay out. The next export
+# must not be known, and the items out of stock must stay out. The next export
 # holds a week more: loading its 604 events and the swap give no warning, and
 # customer 1043, who is new in it, must be known. Then docs/RUNNING.md's Kafka
 # and Valkey in Docker, from deploy/compose.yaml alone: what customer 1042 buys
@@ -35,10 +35,10 @@ cd "$dir"
   '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12" and (startswith("old-") | not))' \
   '200 .coverage == null and .degraded == [] and (.items | length > 0)' \
   '202 .accepted == 1' \
-  '200 .coverage != null and (.items | length > 0) and all(.items[].id; . != "sku-12" and . != "sku-31")' \
+  '200 .items == 2 and .unknown_items == 0' \
   '200 .events == 604' \
   '200 .warning == null and .missing_items == 0' \
-  '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-21")'
+  '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-21" and . != "sku-03" and . != "sku-24")'
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Kafka and Valkey in Docker' \
   '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12")' \
   '202 .accepted == 1' \

@@ -58,7 +58,7 @@ docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a returning customer
 curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'     # a stranger
 curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku-07","ts":'$(date +%s000)',"kind":"purchase"}]}'
-curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku-12","sku-31"]}'    # without two items out of stock
+curl -s localhost:8081/v1/admin/out-of-stock -d '{"items":["sku-03","sku-24"]}'    # no answer holds these two from now on
 ```
 
 The build took 17 to 36 seconds and 0.6 GB of memory for 400,000 rows, and 45 to 82 seconds and 1.3 to 1.8 GB for 1,000,000, depending on the made-up shop, on a 4-vCPU cloud VM of which it uses one. Its last line is the `<version>`. The gateway answers once `docker logs recserve` says `serving`. The same [from source](docs/RUNNING.md#from-source) takes Go, uv and make.
@@ -69,7 +69,7 @@ The build took 17 to 36 seconds and 0.6 GB of memory for 400,000 rows, and 45 to
 
 **To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers of the last 14 days, by the number of customers who bought them. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the oldest file, and for one whose last event is older than the retention.
 
-**Items out of stock** go into each request's `exclude`, as in the last command.
+**Items out of stock** go on a list, as in the last command: `items` replaces it, `add` and `remove` change it, and the next best items take their places. Valkey, if you run it, keeps the list for every gateway. Without it send the list again after each start ([more](docs/RUNNING.md#items-out-of-stock)).
 
 ### The next export
 
