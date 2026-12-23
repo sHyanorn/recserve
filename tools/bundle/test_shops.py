@@ -6,6 +6,7 @@ import sys
 import zipfile
 
 import build
+import fresh
 import numpy as np
 import onnx
 import pytest
@@ -322,6 +323,31 @@ def test_translated():
     for history in ([1, 2, 3], [2, 5], [6, 5, 4, 2, 1, 3], [3], [4, 4, 5, 1]):
         known = [int(table[i]) for i in history if table[i]]
         assert np.array_equal(build.encode(sess, history, length), build.encode(own, known, length))
+
+
+def test_retained():
+    """A history holds the events of one time by event ID, as the gateway
+    reads them, and is build.retained's otherwise."""
+    rows = [("u", i, CUT) for i in "abcdef"] + [("u", "a", CUT - 5), ("u", "b", CUT - 9), ("v", "c", CUT)]
+    ix = {i: n for n, i in enumerate("abcdef", 1)}
+    history, by_item = shops_bundle.retained(rows, ix, 8), build.retained(rows, ix, 8)
+    want = [ix[i] for i in sorted("abcdef", key=lambda i: fresh.event_id("u", i, CUT))]
+    assert history("u", CUT + 1) == [1, *want] != by_item("u", CUT + 1)
+    assert history("u", CUT) == by_item("u", CUT) == [1] and history("u", CUT + 9) == [] == history("w", CUT)
+
+
+def test_a_golden_top_10_names_no_item_without_a_vector(tmp_path, monkeypatch):
+    """The replicas do not hold them, so the bundle would be refused."""
+    for name in ("als_vectors", "fold_in_matrix", "fold_in_encoder", "fold_in", "encode", "retained", "top_k"):
+        monkeypatch.setattr(build, name, getattr(build, name))
+    monkeypatch.setattr(build, "read_split", lambda data, name, category: [("u", "a", 2)])
+    (tmp_path / "manifest.json").write_text('{"train_cutoff_ts": 1}')
+    (tmp_path / "items.ids").write_text("a\n")
+    np.save(tmp_path / "items.npy", np.zeros((2, 2)))
+    onnx.save(position_encoder(np.zeros((2, 2), np.float32), 3), tmp_path / "user_encoder.onnx")
+    shops_bundle.fill(tmp_path, None)
+    vecs = np.array([[0, 0], [-1, 0], [0, 0], [-3, 0], [-2, 0]], np.float32)
+    assert build.top_k(vecs, np.array([1.0, 0.0]), {1}, 2) == [4, 3]
 
 
 def test_bundle(tmp_path):

@@ -17,3 +17,11 @@ Written before any figure of any system had been read, on either period. No rule
 | `electronics`, 193,493 customers, 19,551 items | 22 to 55 hours or more, with twice the customers | about 80 minutes, taking twice the time for twice the customers |
 
 The figures for the graphics card leave out setting up the machine and copying the data and the exports, which have not been timed. `uci` can be trained on CPUs. The other two need the graphics card, about two hours of training on it.
+
+## 2026-12-23: what is taken from the export, now that its first version is there
+
+Written before any figure of any system had been read. The contract is docs/EXPORT.md of seqrec-lab at 8b550fc. No rule, measure, set or setting changes.
+
+- **History.** For the sequence model `shops_bundle.py` trains the ranker on histories with the events of one time by event ID, in place of `build.py`'s order by item ID, so that the ranker learns from the user vectors that the gateway will compute. This takes back what the amendment above says of a difference that falls on the sequence model. ALS's user vector is a sum over the last 50 events, so there the order decides only which lines of one order are among the 50, and its bundles stay as 0.3.0 builds them.
+- **Items the model does not know**, those outside its 5-core, have no vector and are found by the counts and the best sellers alone. They are taken out of a history before the encoder reads it, which its contract does as well.
+- **A dry run** of the whole path: a model trained for one epoch on the train file of `uci`'s validation period, exported, built into a bundle and served answered all 1,058 customers and the stranger in full, the stranger with the same ten items as recserve with ALS. Its answers are kept apart and were not scored.
