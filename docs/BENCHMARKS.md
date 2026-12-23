@@ -42,6 +42,7 @@ By D107, registered at 2da5a53 before its one run, `make bench-sellers` at fee05
 - One visitor's part: at the start of the weeks, 24 of the site's 140 places went to an item that would not be there without its most active visitor, and 2 do now. Of the shop's 860 it was 148 and is 78, where one customer less moves an item behind the next.
 - Returning customers, on bundles without a stream window, whose ranker is trained on `popular.npy`: over 4,009 customer weeks of the shop p@10 is 0.0582 with the list by customers and 0.0578 with that by events, 0.0004 more (-0.0002 to 0.0009). With a stream window their candidates and the ranker's features count events as before.
 - A new visitor of the site mostly looks at one item, so the p@10 of any list is low there.
+- The gateway answers with these lists: `make bench-pages STEP=check`, whose reference now counts customers and goes on beyond the first 100 (D105), sent it D099's 2,039 new customers and 116,364 item pages, and each answer was the same.
 
 ### An item page and a first visit (2026-12-23)
 
