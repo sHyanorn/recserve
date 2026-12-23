@@ -191,7 +191,7 @@ A replica has no settings of its own: the gateway tells it which shard of which 
 
 ## Large catalogs
 
-A bundle takes longer to build with more items: 9 minutes and 2.1 GB of memory for 1,000,000 rows on 304,185 items, where 5,000 items took 45 to 82 seconds (D096).
+A bundle takes longer to build with more items: 9 minutes and 2.1 GB of memory for 1,000,000 rows on 304,185 items, where 5,000 items took 45 to 82 seconds (D096). That was before a build fitted the vectors twice (D145), which adds 3 to 11 seconds with 5,000 items or fewer and was not measured with more ([record](../bench-results/bundle-age/build-time.md)).
 
 Each shard is searched exactly by default. The measurements give two sizes. With 25,612 items exact search answers within its deadline: 22,976 item vectors take a median of 1.784 ms on one core ([BENCHMARKS](BENCHMARKS.md#exact-search-over-the-catalog-served)). With 1,000,000 items in two shards at 1,000 requests/s it ran past the vector stage's budget on each of three 8-vCPU machines, and a mean of 99.43% to 99.98% of the answers reported `vector_timeout`; with `-shard-mode hnsw` the same catalog passed ([BENCHMARKS, R1](BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc)). No size between them was measured, so between them watch `vector_timeout` in `recserve_degraded_total`, and use HNSW once it shows at your rate.
 
