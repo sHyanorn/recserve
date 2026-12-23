@@ -13,6 +13,10 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 - **A start without Valkey.** A gateway that is restarted while Valkey is down or loads its snapshot serves degraded answers, as a running one does, where it exited before. When Valkey is back it checks the retention, loads its `-preload` files and reads the histories again. Another retention than ingest's and a server that asks for a password still stop it; a wrong address no longer does and shows in a warning.
 - **A date in the future is refused.** A row of a split file with a time more than a day after the clock stops the build, a start with the file in `-preload` and a preload, with the file and the line. With `-history-retention` one such row made a gateway drop every customer's history.
 - **Ingest after a crash.** An ingest that was killed and started again takes events after about 10 seconds, where it took 46: `-session-timeout` is 10 s by default. `make up` returns once the gateway answers `/readyz`.
+- **Item pages.** `POST /v1/similar` takes an item and answers with the items that go with it: those customers had close to it, then the nearest by vectors, then the best sellers, each marked with its `source`. It has the token, limits, deadlines, cache and metrics of `/v1/recommend` (D100).
+- `recserve_similar_items_total` counts the items it answered by source.
+- **A customer without a history** gets the best sellers of the bundle's stream window in plain order, where the ranker and the rerank for diversity used to order them. Offline, on a wholesale shop, new customers bought 8.9% of the items so answered, against 5.8% before. `ranking` is `retrieval` in such an answer, in every arm. Answers to customers with a history are the same (D101).
+- `recserve_degraded_total` has a second label, `route`, and the alert `AnswersDegraded` takes each route's own share. A query that names the metric without a sum over `route` now gets a series per route.
 
 ## [0.1.0] - 2026-12-23
 

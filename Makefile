@@ -187,7 +187,7 @@ bench-own: build ## p@10 and recall@10 of the gateway's answers with 0, 3, 5, 7 
 bench-own-posthoc: ## What was asked of D093's run after its result into bench-results/own/posthoc.md, a new file, from the answers make bench-own left in DATA/own
 	cd tools/bundle && uv run --locked --with openpyxl==3.1.5 python own_posthoc.py $(abspath $(DATA))/own $(abspath bench-results/own/posthoc.md) --sheet "Year 2009-2010" --weeks 2010-06-25 2010-08-13 2010-10-01 2010-11-19
 
-bench-pages: build ## p@10 of what an item page and a customer without a history are shown, beside the best sellers' (D099), for STEP choice or confirm into bench-results/pages/STEP.md, a new file: tools/bundle/pages.py on UCI Online Retail II, which it downloads into DATA/own, and on Musical_Instruments in DATA (make data CATEGORY=Musical_Instruments)
+bench-pages: build ## p@10 of what an item page and a customer without a history are shown, beside the best sellers' (D099), for STEP choice or confirm into bench-results/pages/STEP.md, a new file; STEP=check compares the gateway's answers with those measured by confirm, whose bundles it left in DATA/own: tools/bundle/pages.py on UCI Online Retail II, which it downloads into DATA/own, and on Musical_Instruments in DATA (make data CATEGORY=Musical_Instruments)
 	@test -n "$(STEP)" || { echo "set STEP"; exit 1; }
 	cd tools/bundle && uv run --locked --with openpyxl==3.1.5 python pages.py $(abspath $(DATA)) $(abspath $(DATA))/own $(abspath bench-results/pages)/$(STEP).md --step $(STEP)
 

@@ -67,7 +67,7 @@ The build took 17 to 36 seconds and 0.6 GB of memory for 400,000 rows, and 45 to
 
 **The bundle** has a ranker, trained on the middle file, and follows what sold in the last 14 days, events that arrive while it serves included. That costs speed (row 2 of [Results](#results)).
 
-**To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds what sells now. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the oldest file, and for one whose last event is older than the retention.
+**To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers of the last 14 days, those that sold most first. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the oldest file, and for one whose last event is older than the retention.
 
 **Items out of stock** go into each request's `exclude`, as in the last command.
 
@@ -84,6 +84,14 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a cus
 ```
 
 **The swap leaves the histories as they are,** so the first `curl` loads the new files into them. Without it customers are offered what they have just bought, and the swap's answer has a `warning`. To go back, swap to `day1/bundle/<version>`. A restarted container serves what its command names: keep a new bundle by `docker rm -f recserve` and the `docker run` above with `day2` for `day1`.
+
+## An item page
+
+```bash
+curl -s localhost:8080/v1/similar -d '{"item_id":"sku-07","k":10}'    # ten items that go with sku-07
+```
+
+First come the items your customers had close to it, then the nearest by the bundle's vectors, then best sellers for the places left, each marked with its `source`. It is good for a shop whose orders hold several items: offline, a wholesale shop's customers bought 12.5% of the items so answered on the day they bought the asked one, against 9.7% of the best sellers, while for buyers of Amazon's Musical_Instruments, who take one item at a time, it showed no gain on their next item ([record](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23)). [docs/RUNNING.md](docs/RUNNING.md#item-pages) says what to do for an item the bundle does not hold.
 
 ## In production
 
@@ -112,7 +120,7 @@ Rows 1, 2, 3 and 6 ran on 4-vCPU cloud VMs that also held the load generator and
 
 ## Limits
 
-- **Quality** was measured offline: on two Amazon categories, and for `own` on one wholesale shop, whose customers may have bought those items anyway. Only an A/B test shows what it is for your users; the gateway can run one, [of `own` too](docs/RUNNING.md#items-to-buy-again).
+- **Quality** was measured offline: on two Amazon categories, and for `own`, the item page and a stranger's answer on one wholesale shop, whose customers may have bought those items anyway. Only an A/B test shows what it is for your users; the gateway can run one, [of `own` too](docs/RUNNING.md#items-to-buy-again).
 - **Load figures** hold for the machine they were measured on.
 - **An item** that a user had only before their latest 500 events, or before the retention, can come back.
 - **Through Kafka**, a request may miss an event sent just before it.
