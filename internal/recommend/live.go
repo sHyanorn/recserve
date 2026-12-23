@@ -100,6 +100,16 @@ func (l *Live) Recommend(ctx context.Context, req Request) (Response, error) {
 	return p.Recommend(ctx, req)
 }
 
+// Similar answers req from the pipeline active when it starts.
+func (l *Live) Similar(ctx context.Context, req SimilarRequest) (Response, error) {
+	p, release, err := l.Acquire()
+	if err != nil {
+		return Response{}, err
+	}
+	defer release()
+	return p.Similar(ctx, req)
+}
+
 // Version returns the active bundle's version, or "" after Close.
 func (l *Live) Version() string {
 	if v := l.cur.Load(); v != nil {

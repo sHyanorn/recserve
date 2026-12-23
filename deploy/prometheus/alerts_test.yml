@@ -78,9 +78,9 @@ tests:
     input_series:
       - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="recommend",code="200"}
         values: 0+1000x40
-      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",reason="shards_partial"}
+      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",route="recommend",reason="shards_partial"}
         values: 0+5x40
-      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",reason="encoder_timeout"}
+      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",route="recommend",reason="encoder_timeout"}
         values: 0+20x40
     alert_rule_test:
       - eval_time: 40m
@@ -88,9 +88,33 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              route: recommend
               reason: encoder_timeout
             exp_annotations:
-              summary: 2% of the recommendations are degraded by encoder_timeout
+              summary: 2% of the answers of /v1/recommend are degraded by encoder_timeout
+
+  # 100 answers for item pages a minute, 2 of them degraded, beside 1,000
+  # recommendations with none: the alert is on the route of the 2%.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="recommend",code="200"}
+        values: 0+1000x40
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="similar",code="200"}
+        values: 0+100x40
+      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",route="recommend",reason="vector_timeout"}
+        values: 0+0x40
+      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",route="similar",reason="vector_timeout"}
+        values: 0+2x40
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: AnswersDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              route: similar
+              reason: vector_timeout
+            exp_annotations:
+              summary: 2% of the answers of /v1/similar are degraded by vector_timeout
 
   # Two gateways without Valkey from minute 5 on: one alert, which names the
   # reason, once it has lasted; the reason under 1% has none.
@@ -100,11 +124,11 @@ tests:
         values: 0+500x40
       - series: recserve_http_requests_total{job="gateway",instance="gateway-b:8080",route="recommend",code="200"}
         values: 0+500x40
-      - series: recserve_degraded_total{job="gateway",instance="gateway-a:8080",reason="history_unavailable"}
+      - series: recserve_degraded_total{job="gateway",instance="gateway-a:8080",route="recommend",reason="history_unavailable"}
         values: 0x5 500+500x34
-      - series: recserve_degraded_total{job="gateway",instance="gateway-b:8080",reason="history_unavailable"}
+      - series: recserve_degraded_total{job="gateway",instance="gateway-b:8080",route="recommend",reason="history_unavailable"}
         values: 0x5 500+500x34
-      - series: recserve_degraded_total{job="gateway",instance="gateway-a:8080",reason="shards_partial"}
+      - series: recserve_degraded_total{job="gateway",instance="gateway-a:8080",route="recommend",reason="shards_partial"}
         values: 0+4x40
     alert_rule_test:
       - eval_time: 15m
@@ -115,9 +139,10 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              route: recommend
               reason: history_unavailable
             exp_annotations:
-              summary: 100% of the recommendations are degraded by history_unavailable
+              summary: 100% of the answers of /v1/recommend are degraded by history_unavailable
 
   # Every answer degraded for 4 minutes, as while a replica or Valkey is
   # restarted: no alert at any time.
@@ -125,7 +150,7 @@ tests:
     input_series:
       - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="recommend",code="200"}
         values: 0+1000x40
-      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",reason="history_unavailable"}
+      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",route="recommend",reason="history_unavailable"}
         values: 0x5 1000 2000 3000 4000x31
     alert_rule_test:
       - eval_time: 12m
@@ -140,7 +165,7 @@ tests:
     input_series:
       - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="recommend",code="200"}
         values: 0+1x40
-      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",reason="ranker_timeout"}
+      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",route="recommend",reason="ranker_timeout"}
         values: 0x5 1x34
     alert_rule_test:
       - eval_time: 10m

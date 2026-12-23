@@ -9,8 +9,8 @@ info:
     1 MiB, and a body with an unknown field or trailing data is refused
     with 400. While the gateway is not ready, as when it is stopping, every
     response closes its connection (D045). A gateway started with
-    `-api-token-file` takes `/v1/recommend` and `/v1/events` only with its
-    token (D086).
+    `-api-token-file` takes `/v1/recommend`, `/v1/similar` and `/v1/events`
+    only with its token (D086).
 
     `/metrics` (Prometheus text format) and `/debug/pprof/*` (Go's runtime
     profiles, admin listener only) are not described here.
@@ -70,6 +70,62 @@ paths:
             Turned away by `-max-rate` or `-max-inflight`, with
             `Retry-After: 1` and before the pipeline runs (D050), or the
             gateway is shutting down and has closed its bundle.
+          headers:
+            Retry-After:
+              description: Seconds to wait; set only when the admission limits turned the request away.
+              schema: {type: string, const: "1"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /v1/similar:
+    post:
+      tags: [serving]
+      operationId: similar
+      summary: List the items that go with one item.
+      description: |
+        For an item page. First come the items customers had close to the
+        asked one, from the bundle's co-occurrence table. Places left go to
+        the items whose vectors are nearest to it, then to the best sellers,
+        those of the bundle's stream window if it names one. `source` marks
+        each item. The answer is the same for every customer: name in
+        `exclude` what this one already has (D100).
+
+        The deadlines and `degraded` are those of `/v1/recommend`, and
+        `-max-rate` and `-max-inflight` count both. An item the bundle does
+        not hold, as one first sold after it was built, is a 404: show the
+        best sellers, the answer of `/v1/recommend` to a user without a
+        history.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SimilarRequest"}
+            example: {item_id: B00004SVZ6, k: 10}
+      security: [{bearer: []}, {}]
+      responses:
+        "200":
+          description: The items, degraded or not.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SimilarResponse"}
+              example:
+                items: [{id: B0000A1MLE, score: 1, source: cooc}, {id: B00005BZCF, score: 0.71, source: vector}]
+                model_version: b7ff0634dd7b
+                degraded: []
+                coverage: {shards: 2, answered: 2}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404":
+          description: The bundle does not hold the item. The error names both.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503":
+          description: |
+            As for `/v1/recommend`: turned away by the admission limits,
+            with `Retry-After: 1`, or the gateway is shutting down.
           headers:
             Retry-After:
               description: Seconds to wait; set only when the admission limits turned the request away.
@@ -391,6 +447,73 @@ components:
         - stream_window_empty
         - ranker_timeout
         - ranker_error
+    SimilarRequest:
+      type: object
+      additionalProperties: false
+      required: [item_id, k]
+      properties:
+        item_id: {type: string, minLength: 1}
+        k:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: The number of items wanted; fewer come back when the sources hold fewer.
+        ts:
+          type: integer
+          format: int64
+          minimum: 100000000000
+          description: |
+            Milliseconds since the Unix epoch, the server's clock when
+            absent. It decides only which best sellers fill the last places:
+            with a stream window, those of the window before it.
+        exclude:
+          type: array
+          items: {type: string}
+          description: Item IDs never to return, as those out of stock or those the customer already has.
+    SimilarResponse:
+      type: object
+      additionalProperties: false
+      required: [items, model_version, degraded, coverage]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: {$ref: "#/components/schemas/SimilarItem"}
+        model_version:
+          type: string
+          description: The version of the bundle that answered, the digest of its files.
+        degraded:
+          type: array
+          uniqueItems: true
+          items: {$ref: "#/components/schemas/DegradationReason"}
+          description: What was skipped or fell back, in the order of SPEC §5; empty if nothing.
+        coverage:
+          description: The shards searched for the nearest vectors and those that answered in time; null when none was searched, since the co-occurrence table filled the answer or the item has no vector.
+          type: [object, "null"]
+          additionalProperties: false
+          required: [shards, answered]
+          properties:
+            shards: {type: integer, minimum: 1}
+            answered: {type: integer, minimum: 0}
+    SimilarItem:
+      type: object
+      additionalProperties: false
+      required: [id, score, source]
+      properties:
+        id: {type: string}
+        score:
+          type: number
+          description: |
+            What ordered the item within its source, so scores compare only
+            there: 1 over its place in the co-occurrence table's row or the
+            list of best sellers, or the cosine of the two items' vectors.
+        source:
+          type: string
+          enum: [cooc, vector, popular]
+          description: |
+            `cooc`: customers had it close to the asked item. `vector`: its
+            vector is near the asked item's. `popular`: a best seller, which
+            says nothing of the asked item.
     EventsRequest:
       type: object
       additionalProperties: false

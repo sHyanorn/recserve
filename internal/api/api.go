@@ -74,11 +74,12 @@ type Server struct {
 	Experiment *experiment.Experiment
 	// Exposures, if not nil, logs every answered recommend request.
 	Exposures *Exposures
-	// Token, if not empty, is the bearer token that POST /v1/recommend and
-	// POST /v1/events require, as Handler finds it (D086).
+	// Token, if not empty, is the bearer token that POST /v1/recommend,
+	// POST /v1/similar and POST /v1/events require, as Handler finds it
+	// (D086).
 	Token string
-	// Limits turns recommend requests away with 503 beyond a rate or a
-	// number in flight, as Handler finds it.
+	// Limits turns recommend and similar requests, counted together, away
+	// with 503 beyond a rate or a number in flight, as Handler finds it.
 	Limits Limits
 	gate   *gate
 	Now    func() time.Time
@@ -96,6 +97,7 @@ type Server struct {
 	swaps           *prometheus.CounterVec
 	historyItems    *prometheus.CounterVec
 	ownPlaces       *prometheus.CounterVec
+	similarItems    *prometheus.CounterVec
 	reg             *prometheus.Registry
 }
 
@@ -113,7 +115,7 @@ func New(l *recommend.Live, h history.Store, log *slog.Logger) *Server {
 		Buckets: prometheus.ExponentialBuckets(0.0005, 2, 14),
 	}, []string{"route"})
 	s.shed = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "recserve_shed_total", Help: "Recommend requests turned away with 503 by the admission limits: over the rate, or with too many in flight.",
+		Name: "recserve_shed_total", Help: "Recommend and similar requests turned away with 503 by the admission limits: over the rate, or with too many in flight.",
 	}, []string{"reason"})
 	for _, r := range []string{shedRate, shedInFlight} {
 		s.shed.WithLabelValues(r)
@@ -125,10 +127,13 @@ func New(l *recommend.Live, h history.Store, log *slog.Logger) *Server {
 		Name: "recserve_ranker_candidates_dropped_total", Help: "Candidates left out of ranking for want of ranker rows.",
 	})
 	s.degraded = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "recserve_degraded_total", Help: "Recommend responses that report each degradation reason.",
-	}, []string{"reason"})
+		Name: "recserve_degraded_total", Help: "Responses that report each degradation reason, by route: recommend or similar.",
+	}, []string{"route", "reason"})
 	for _, r := range recommend.Reasons {
-		s.degraded.WithLabelValues(r)
+		s.degraded.WithLabelValues(routeRecommend, r)
+	}
+	for _, r := range recommend.SimilarReasons {
+		s.degraded.WithLabelValues(routeSimilar, r)
 	}
 	s.cacheLookups = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "recserve_cache_lookups_total", Help: "Result cache lookups by result: hit, miss, or error (the cache could not be read or written; answered as a miss).",
@@ -151,10 +156,22 @@ func New(l *recommend.Live, h history.Store, log *slog.Logger) *Server {
 	for _, r := range []string{ownFilled, ownUnfilled} {
 		s.ownPlaces.WithLabelValues(r)
 	}
-	s.reg.MustRegister(s.historyItems, s.ownPlaces, bundleInfo{s}, s.requests, s.armRequests, s.shed, s.latency, s.rankerTruncated, s.rankerDropped, s.degraded, s.cacheLookups, s.swaps,
+	s.similarItems = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "recserve_similar_items_total", Help: "Items that /v1/similar answered, by source: cooc, bought with the asked item; vector, near it; popular, the best sellers that fill the places left (D100).",
+	}, []string{"source"})
+	for _, r := range []string{recommend.SourceCooc, recommend.SourceVector, recommend.SourcePopular} {
+		s.similarItems.WithLabelValues(r)
+	}
+	s.reg.MustRegister(s.historyItems, s.ownPlaces, s.similarItems, bundleInfo{s}, s.requests, s.armRequests, s.shed, s.latency, s.rankerTruncated, s.rankerDropped, s.degraded, s.cacheLookups, s.swaps,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return s
 }
+
+// The routes whose responses can be degraded, as the metrics name them.
+const (
+	routeRecommend = "recommend"
+	routeSimilar   = "similar"
+)
 
 // The results recserve_history_items_total counts.
 const (
@@ -200,7 +217,8 @@ func (s *Server) SetReady(v bool) { s.ready.Store(v) }
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.gate = newGate(s.Limits)
-	mux.Handle("POST /v1/recommend", s.instrument("recommend", s.authorized(s.recommend)))
+	mux.Handle("POST /v1/recommend", s.instrument(routeRecommend, s.authorized(s.recommend)))
+	mux.Handle("POST /v1/similar", s.instrument(routeSimilar, s.authorized(s.similar)))
 	mux.Handle("POST /v1/events", s.instrument("events", s.authorized(s.events)))
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
@@ -339,16 +357,24 @@ func ParseRecommend(r io.Reader, now int64) (recommend.Request, error) {
 	if len(in.Recent) > recommend.MaxRecent {
 		return recommend.Request{}, badRequest(fmt.Errorf("recent must hold at most %d items", recommend.MaxRecent))
 	}
-	ts := now
-	if in.TS != nil {
-		// A time in seconds reads no event (D085), and near the smallest
-		// int64 the popular read's ts - w would wrap (D071).
-		if *in.TS < dataset.MinTS {
-			return recommend.Request{}, badRequest(tooEarly(*in.TS))
-		}
-		ts = *in.TS
+	ts, err := requestTime(in.TS, now)
+	if err != nil {
+		return recommend.Request{}, err
 	}
 	return recommend.Request{User: in.UserID, K: in.K, Own: in.Own, TS: ts, Exclude: in.Exclude, Recent: in.Recent}, nil
+}
+
+// requestTime returns a request's ts, or now if it is absent.
+func requestTime(ts *int64, now int64) (int64, error) {
+	if ts == nil {
+		return now, nil
+	}
+	// A time in seconds reads no event (D085), and near the smallest
+	// int64 the popular read's ts - w would wrap (D071).
+	if *ts < dataset.MinTS {
+		return 0, badRequest(tooEarly(*ts))
+	}
+	return *ts, nil
 }
 
 func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
@@ -371,19 +397,7 @@ func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
 	resp, err := s.Live.Recommend(r.Context(), req)
 	s.historyItems.WithLabelValues(historyKnown).Add(float64(resp.HistoryItems - resp.HistoryUnknown))
 	s.historyItems.WithLabelValues(historyUnknown).Add(float64(resp.HistoryUnknown))
-	if resp.Cached != nil { // also set when the request failed after the lookup
-		result := "miss"
-		switch {
-		case resp.CacheErr != nil:
-			result = "error"
-			if !errors.Is(resp.CacheErr, context.DeadlineExceeded) {
-				s.Log.Warn("result cache failed; answered as a miss", "err", resp.CacheErr)
-			}
-		case *resp.Cached:
-			result = "hit"
-		}
-		s.cacheLookups.WithLabelValues(result).Inc()
-	}
+	s.countLookup(resp)
 	if err != nil {
 		return err
 	}
@@ -391,12 +405,7 @@ func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
 		s.rankerTruncated.Inc()
 		s.rankerDropped.Add(float64(resp.Dropped))
 	}
-	for _, r := range resp.Degraded {
-		s.degraded.WithLabelValues(r).Inc()
-	}
-	for _, f := range resp.Failures {
-		s.Log.Warn("request degraded", "reason", f.Reason, "err", f.Err)
-	}
+	s.countDegraded(routeRecommend, resp)
 	s.armRequests.WithLabelValues(resp.Arm, resp.Ranking).Inc()
 	var own int // the own items come first
 	for own < len(resp.Items) && resp.Items[own].Own {
@@ -420,6 +429,104 @@ func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
 		})
 	}
 	return writeJSON(w, http.StatusOK, resp)
+}
+
+// countLookup counts a response's cache lookup, if it made one.
+func (s *Server) countLookup(resp recommend.Response) {
+	if resp.Cached == nil { // set also when the request failed after the lookup
+		return
+	}
+	result := "miss"
+	switch {
+	case resp.CacheErr != nil:
+		result = "error"
+		if !errors.Is(resp.CacheErr, context.DeadlineExceeded) {
+			s.Log.Warn("result cache failed; answered as a miss", "err", resp.CacheErr)
+		}
+	case *resp.Cached:
+		result = "hit"
+	}
+	s.cacheLookups.WithLabelValues(result).Inc()
+}
+
+// countDegraded counts what a response reports as degraded and logs the
+// errors behind it.
+func (s *Server) countDegraded(route string, resp recommend.Response) {
+	for _, r := range resp.Degraded {
+		s.degraded.WithLabelValues(route, r).Inc()
+	}
+	for _, f := range resp.Failures {
+		s.Log.Warn("request degraded", "route", route, "reason", f.Reason, "err", f.Err)
+	}
+}
+
+// SimilarRequest is the body of POST /v1/similar.
+type SimilarRequest struct {
+	ItemID  string   `json:"item_id"`
+	K       int      `json:"k"`
+	TS      *int64   `json:"ts,omitempty"`
+	Exclude []string `json:"exclude,omitempty"`
+}
+
+// SimilarResponse holds the items that go with one item.
+type SimilarResponse struct {
+	Items        []recommend.Item    `json:"items"`
+	ModelVersion string              `json:"model_version"`
+	Degraded     []string            `json:"degraded"`
+	Coverage     *recommend.Coverage `json:"coverage"`
+}
+
+// ParseSimilar decodes and validates a similar request; now is used when ts is absent.
+func ParseSimilar(r io.Reader, now int64) (recommend.SimilarRequest, error) {
+	var in SimilarRequest
+	if err := decode(r, &in); err != nil {
+		return recommend.SimilarRequest{}, err
+	}
+	if in.ItemID == "" {
+		return recommend.SimilarRequest{}, badRequest(errors.New("item_id is required"))
+	}
+	if in.K < 1 || in.K > recommend.MaxK {
+		return recommend.SimilarRequest{}, badRequest(fmt.Errorf("k must be in 1..%d", recommend.MaxK))
+	}
+	ts, err := requestTime(in.TS, now)
+	if err != nil {
+		return recommend.SimilarRequest{}, err
+	}
+	return recommend.SimilarRequest{Item: in.ItemID, K: in.K, TS: ts, Exclude: in.Exclude}, nil
+}
+
+// similar answers with the items that go with one item (D100), under the
+// limits of the recommend requests: 404 if the bundle does not know it.
+func (s *Server) similar(w http.ResponseWriter, r *http.Request) error {
+	now := s.Now()
+	if !s.gate.allow(now) {
+		return s.turnAway(w, shedRate)
+	}
+	req, err := ParseSimilar(r.Body, now.UnixMilli())
+	if err != nil {
+		return err
+	}
+	if !s.gate.enter() {
+		return s.turnAway(w, shedInFlight)
+	}
+	defer s.gate.leave()
+	resp, err := s.Live.Similar(r.Context(), req)
+	s.countLookup(resp)
+	if errors.Is(err, recommend.ErrUnknownItem) {
+		return httpError{http.StatusNotFound, err}
+	}
+	if err != nil {
+		return err
+	}
+	s.countDegraded(routeSimilar, resp)
+	for _, it := range resp.Items {
+		s.similarItems.WithLabelValues(it.Source).Inc()
+	}
+	if span := trace.SpanFromContext(r.Context()); span.IsRecording() {
+		span.SetAttributes(attribute.String("recserve.model_version", resp.ModelVersion),
+			attribute.Bool("recserve.cached", resp.Cached != nil && *resp.Cached), attribute.StringSlice("recserve.degraded", resp.Degraded))
+	}
+	return writeJSON(w, http.StatusOK, SimilarResponse{Items: resp.Items, ModelVersion: resp.ModelVersion, Degraded: resp.Degraded, Coverage: resp.Coverage})
 }
 
 // EventsRequest is the body of POST /v1/events.
