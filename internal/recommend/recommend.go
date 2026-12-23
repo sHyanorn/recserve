@@ -315,6 +315,7 @@ type Pipeline struct {
 	// returns the bundle whose vectors score the candidates, read again
 	// instead of the one the request started on.
 	scoreBundle   func() *bundle.Bundle
+	noNextBest    bool // test only: leaves the places empty for which the sources name no item
 	cacheDegraded bool // test only: the broken variant of property 10
 	noFlight      bool // test only: the broken variant of property 11
 	// join, test only, runs when a request has joined the requests on its
@@ -567,6 +568,9 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, d *de
 	} else {
 		picked = mmr(b.Vectors, b.InvNorms, scored, req.K-len(own), MMRLambda)
 	}
+	if results[srcPopular] != nil { // nor would another read answer in time
+		picked = p.fillUp(picked, req.K-len(own), req.TS, seen)
+	}
 	resp.Items = make([]Item, 0, len(own)+len(picked))
 	for _, h := range own {
 		resp.Items = append(resp.Items, Item{ID: b.IDs[h.ID], Score: h.Score, Own: true})
@@ -576,6 +580,29 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, d *de
 	}
 	resp.Degraded, resp.Failures = d.list(), d.failures
 	return resp, nil
+}
+
+// fillUp returns picked, or if it holds fewer than k items, picked and
+// behind them the next best sellers at ts that are not in out, up to k: the
+// sources name PopularTop best sellers, all of which can be out (D105). An
+// item added scores as a best seller does, or as the last of those before it
+// if that is less.
+func (p *Pipeline) fillUp(picked []vec.Hit, k int, ts int64, out map[int32]bool) []vec.Hit {
+	if len(picked) >= k || p.noNextBest {
+		return picked
+	}
+	lowest := math.Inf(1)
+	for _, h := range picked {
+		out[h.ID] = true
+		lowest = min(lowest, h.Score)
+	}
+	for _, h := range p.nextBest(ts, len(out)+k) {
+		if len(picked) < k && !out[h.ID] {
+			out[h.ID] = true
+			picked = append(picked, vec.Hit{ID: h.ID, Score: min(h.Score, lowest)})
+		}
+	}
+	return picked
 }
 
 // ownItems returns the n items with the most events in hist, the latest
@@ -891,7 +918,18 @@ func (p *Pipeline) popular(ctx context.Context, ts int64) ([]vec.Hit, error) {
 	if p.Fresh == nil {
 		return p.Bundle.PopularHits(), nil
 	}
-	return bundle.PopularHitsOf(p.Fresh.Popular(ts, p.window(), bundle.PopularTop)), nil
+	return bundle.PopularHitsOf(p.Fresh.Popular(ts, p.window(), bundle.PopularTop), bundle.PopularTop), nil
+}
+
+// nextBest returns the best sellers at ts, as popular scores them, beyond
+// its PopularTop: the n first of the stream state's window, if there is one,
+// then the bundle's whole list, whose items may be among them.
+func (p *Pipeline) nextBest(ts int64, n int) []vec.Hit {
+	ids := p.Bundle.Popular
+	if p.Fresh != nil {
+		ids = slices.Concat(p.Fresh.Popular(ts, p.window(), n), ids)
+	}
+	return bundle.PopularHitsOf(ids, len(ids))
 }
 
 // reportBehind records in d that the stream state lacks events, if it does.

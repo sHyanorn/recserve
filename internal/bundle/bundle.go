@@ -668,7 +668,7 @@ func (b *Bundle) streamInputs(c goldenCase) (cooc, popular map[int32]float64, re
 		rows[c.History[len(c.History)-1-s]] = row
 	}
 	cooc = BestScores(CoocHitsOf(c.History, func(id int32) []int32 { return rows[id] }))
-	popular = BestScores(PopularHitsOf(c.Popular))
+	popular = BestScores(PopularHitsOf(c.Popular, PopularTop))
 	if len(c.WindowCounts) != len(c.Candidates) || len(c.FirstTS) != len(c.Candidates) {
 		return nil, nil, nil, errors.New("a bundle with a stream window needs window_counts and first_ts for each candidate")
 	}

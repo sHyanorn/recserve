@@ -118,6 +118,11 @@ func (p *Pipeline) fill(ctx context.Context, req SimilarRequest, item int32, pic
 		for _, h := range best {
 			pick.add(h, SourcePopular)
 		}
+		if err == nil && !pick.full() && !p.noNextBest {
+			for _, h := range p.nextBest(req.TS, len(pick.out)+len(pick.taken)+pick.k) {
+				pick.add(h, SourcePopular)
+			}
+		}
 		resp.timed = p.Fresh != nil
 	}
 	resp.Items, resp.Degraded, resp.Failures = pick.items, d.list(), d.failures

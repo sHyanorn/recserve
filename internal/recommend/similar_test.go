@@ -69,7 +69,7 @@ func naiveSimilar(b *bundle.Bundle, req SimilarRequest, best []string) []Item {
 
 // checkSimilar returns the first answer to a random request that is not
 // naiveSimilar's, over random bundles, half of them with a stream state,
-// whose window's best sellers are counted plainly here. It fails unless
+// whose window's best sellers, counted plainly here, come before the bundle's. It fails unless
 // answers hold items of every source.
 func checkSimilar(seed uint64, cases int, broken bool) error {
 	r := rand.New(rand.NewPCG(seed, 0))
@@ -114,10 +114,8 @@ func checkSimilar(seed uint64, cases int, broken bool) error {
 				}
 			}
 			empty := p.Fresh != nil && len(best) == 0
-			if len(best) == 0 {
-				for _, id := range b.Popular[:min(bundle.PopularTop, len(b.Popular))] {
-					best = append(best, b.IDs[id])
-				}
+			for _, id := range b.Popular {
+				best = append(best, b.IDs[id])
 			}
 			want := naiveSimilar(b, req, best)
 			got, err := p.Similar(context.Background(), req)
