@@ -687,6 +687,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         "model_version": version,
         "dataset": dataset or category,
         "train_cutoff_ts": cutoff,
+        # For a gateway to compare with the newest event it has taken (D095): with --cutoff, the events before it.
+        "newest_event_ts": max(ts for _, _, ts in (events if cutoff_at is None else train)),
         "item_count": len(items),
         "dim": vecs.shape[1],
         "metric": "dot",

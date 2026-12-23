@@ -4,6 +4,10 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.0] - Unreleased
+
+- **The next export.** `POST /v1/admin/preload` on the admin API loads the files of a new export into the histories while the gateway serves. A swap leaves the histories as they are, so without it customers were recommended what they had bought since the export before. The answer to a swap and the log at start now warn when the bundle was built from events newer than any the gateway has taken, for bundles built with this version.
+
 ## [0.1.0] - 2026-12-23
 
 The first release of recserve, a recommendation server in Go. You build a bundle, the model files, from your users' past events. The gateway serves it over HTTP: send a user ID and get items back, ranked from that user's latest events. [README.md](https://github.com/sHyanorn/recserve#your-own-data) takes a shop from one CSV of its events to recommendations.

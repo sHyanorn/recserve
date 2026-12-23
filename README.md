@@ -70,7 +70,19 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku
 
 **Items out of stock** go into each request's `exclude`, as in the last command.
 
-An item in none of the files is never recommended: when your catalog changes, build again from a fresh export in a new directory, and [swap](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing) to the new bundle.
+### The next export
+
+An item in none of the files is never recommended, so build again from a fresh export as your catalog changes, while the gateway serves:
+
+```bash
+make split CSV=data/new-orders.csv FOR_SALE=data/for-sale.csv DATA=data/shop-2 CATEGORY=Shop
+make bundle DATA=data/shop-2 CATEGORY=Shop ENCODER=onnx RANKER=1 STREAM=14 RECENCY=1 RETENTION=365
+curl -s localhost:8081/v1/admin/preload -d '{"files":["data/shop-2/Shop.train.csv.gz","data/shop-2/Shop.valid.csv.gz","data/shop-2/Shop.test.csv.gz"]}'
+curl -s localhost:8081/v1/admin/swap -d '{"bundle":"data/shop-2/bundle/<version>"}'
+curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
+```
+
+**The swap leaves the histories as they are,** so the first `curl` loads the new files into them. Without it customers are offered what they have just bought and new ones are strangers, unless you send every event to `/v1/events` as it happens; the swap's answer then has a `warning`. Afterwards write the new directory into the start command, in `-bundle` and in `-preload`: a restart serves what stands there. To go back, [swap to the old bundle](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing).
 
 ## In production
 
@@ -83,7 +95,7 @@ An item in none of the files is never recommended: when your catalog changes, bu
 - **Access:** `-api-token-file` if clients outside your network reach the gateway.
 - **A large catalog:** `-shard-mode hnsw` ([large catalogs](docs/RUNNING.md#large-catalogs)).
 - **Alerts:** the rules of [deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml), without `IngestNotApplying` if you run no Kafka.
-- **After a swap:** the new bundle in the start command, since a restart serves the bundle named there.
+- **After a swap:** the new bundle and its files in the start command, since a restart serves what is named there.
 
 ## Results
 

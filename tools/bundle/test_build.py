@@ -52,6 +52,7 @@ def test_rebuild_with_another_bundle_s_ranker(tmp_path, capsys):
     r, mr = built(tmp_path / "r")
     assert m1["train_cutoff_ts"] < T0 + 12_000  # the valid split, the ranker's labels
     assert mr["build"]["cutoff"] == CUTOFF and T0 + 12_500 <= mr["train_cutoff_ts"] < CUTOFF
+    assert mr["newest_event_ts"] < CUTOFF < m1["newest_event_ts"]
     assert mr["build"]["ranker"]["from"] == m1["model_version"] and mr["ranker_features"] == m1["ranker_features"]
     assert (r / "ranker.onnx").read_bytes() == (b1 / "ranker.onnx").read_bytes()
     ids = (r / "items.ids").read_text().split()
@@ -84,6 +85,7 @@ def test_own_data(tmp_path, capsys):
     d, m = built(tmp_path / "out")
     assert m["dataset"] == "shop-2024" and m["item_count"] == 30
     assert m["train_cutoff_ts"] == 1_706_745_600_000 + 24 * 86_400_000 + 3_600_000  # the valid split's last event
+    assert m["newest_event_ts"] == 1_709_251_200_000 + 24 * 86_400_000 + 3_600_000  # the test split's
     for line in (d / "golden.jsonl").read_text().splitlines():
         c = json.loads(line)
         assert len(c["top10"]) == 10 and min(c["top10"]) >= 1 and not set(c["top10"]) & set(c["history"])

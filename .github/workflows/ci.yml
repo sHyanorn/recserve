@@ -110,20 +110,24 @@ jobs:
           mkdir data
           (cd tools/bundle && uv run --locked python -c 'import pathlib, test_build; test_build.write_own(pathlib.Path("../../data"), 25, 30)')
           for s in train valid test; do mv "data/Shop.$s.csv.gz" "data/Video_Games.$s.csv.gz"; done
-          scripts/readme-check.sh 'Run it' data \
+          scripts/readme-check.sh 'Run it' \
             '200 .items | length > 0' \
             '202 .accepted == 1'
       # Your own data: from test_split.py's export of a shop, a CSV of orders and one of the items for sale. Customer
       # 1042, whose one order is the newest, must be known and not get the items they had, a stranger must not be
-      # known, and the excluded items must stay out.
+      # known, and the excluded items must stay out. The next export holds a week more: loading its 604 events and
+      # the swap give no warning, and customer 1043, who is new in it, must be known.
       - name: README.md's Your own data
         run: |
-          (cd tools/bundle && uv run --locked python -c 'import pathlib, test_split; test_split.write_orders(pathlib.Path("../../data"))')
-          scripts/readme-check.sh 'Your own data' data/shop \
+          (cd tools/bundle && uv run --locked python -c 'import pathlib, test_split; test_split.write_two_exports(pathlib.Path("../../data"))')
+          scripts/readme-check.sh 'Your own data' \
             '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12" and (startswith("old-") | not))' \
             '200 .coverage == null and .degraded == [] and (.items | length > 0)' \
             '202 .accepted == 1' \
-            '200 .coverage != null and (.items | length > 0) and all(.items[].id; . != "sku-12" and . != "sku-31")'
+            '200 .coverage != null and (.items | length > 0) and all(.items[].id; . != "sku-12" and . != "sku-31")' \
+            '200 .events == 604' \
+            '200 .warning == null and .missing_items == 0' \
+            '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-21")'
 
   deploy:
     runs-on: ubuntu-latest

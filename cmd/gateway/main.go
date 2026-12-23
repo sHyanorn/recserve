@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -137,6 +138,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		return err
 	}
 	defer closeStore()
+	memory, _ := store.(*history.Memory) // nil with Valkey
 	// Ingest writes the histories that a gateway with Kafka reads (D082).
 	if v, ok := store.(*history.Valkey); ok && kafkaBrokers != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -198,20 +200,30 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 			feed = fresh.NewScanFeed(retention)
 		}
 	}
-	var preloadEnd int64 // the last event time of the preload files, 0 without any
-	if preload != "" {
-		for _, path := range strings.Split(preload, ",") {
-			n, last, err := preloadHistory(store, feed, path)
+	var preloadEnd atomic.Int64 // the last event time of the preload files, 0 without any
+	var loading sync.Mutex
+	load := func(files []string, chunk int) (events int, err error) {
+		loading.Lock()
+		defer loading.Unlock()
+		for _, path := range files {
+			n, last, err := preloadHistory(store, feed, path, chunk)
 			if err != nil {
-				return err
+				return events, err
 			}
-			preloadEnd = max(preloadEnd, last)
+			events += n
+			preloadEnd.Store(max(preloadEnd.Load(), last))
 			log.Info("history preloaded", "file", path, "events", n)
+		}
+		return events, nil
+	}
+	if preload != "" {
+		if _, err := load(strings.Split(preload, ","), 100_000); err != nil {
+			return err
 		}
 	}
 	var tail *events.Tail
 	if feed != nil && kafkaBrokers != "" {
-		since := catchUpSince(time.Now(), time.Duration(first.Stream.PopularWindowMS)*time.Millisecond, retention, preloadEnd)
+		since := catchUpSince(time.Now(), time.Duration(first.Stream.PopularWindowMS)*time.Millisecond, retention, preloadEnd.Load())
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		tail, err = events.NewTail(ctx, strings.Split(kafkaBrokers, ","), events.Topic, since, log)
 		cancel()
@@ -227,11 +239,25 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	}
 	prepare := preparer(opt, store, index, budgets, c, feed, retention)
 	if tail != nil {
-		prepare = warnItemAges(prepare, log, tail, preloadEnd)
+		prepare = warnItemAges(prepare, log, tail, preloadEnd.Load)
 	}
 	p, err := prepare(dir)
 	if err != nil {
 		return err
+	}
+	lacking := func(b *bundle.Bundle) string {
+		switch {
+		case testSplit != "": // its events, which the bundle's files hold, come as requests
+			return ""
+		case feed != nil:
+			return behind(b.NewestEventTS, feed.Newest())
+		case memory != nil:
+			return behind(b.NewestEventTS, memory.Newest())
+		}
+		return "" // what Valkey holds is not known here
+	}
+	if msg := lacking(p.Bundle); msg != "" {
+		log.Warn(msg, "model_version", p.Bundle.ModelVersion)
 	}
 	live := recommend.NewLive(p, log)
 	active.Store(live)
@@ -255,6 +281,10 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		producer, stop = follow(feed, tail, producer, srv)
 		defer stop() // after the servers have shut down
 	}
+	srv.Behind = lacking
+	// In the chunks /v1/events takes, so that a request waits for the state
+	// no longer than for one of those.
+	srv.Preload = func(files []string) (int, error) { return load(files, api.MaxEvents) }
 	srv.Prepare, srv.Events, srv.EventsTimeout, srv.Experiment, srv.Limits, srv.Token = prepare, producer, eventsTimeout, exp, limits, token
 	if exposureLog {
 		srv.Exposures = api.NewExposures(os.Stdout)
@@ -485,13 +515,13 @@ type topicRead interface {
 // the bundle's data and the preload files gets its age from a later event.
 // So a bundle whose ranker takes item_age is prepared with a warning when
 // the two end before the latest of those event times.
-func warnItemAges(prepare func(string) (*recommend.Pipeline, error), log *slog.Logger, read topicRead, preloadEnd int64) func(string) (*recommend.Pipeline, error) {
+func warnItemAges(prepare func(string) (*recommend.Pipeline, error), log *slog.Logger, read topicRead, preloadEnd func() int64) func(string) (*recommend.Pipeline, error) {
 	return func(dir string) (*recommend.Pipeline, error) {
 		p, err := prepare(dir)
 		if err != nil || !p.Bundle.Recency() || read.Whole() {
 			return p, err
 		}
-		end := preloadEnd
+		end := preloadEnd()
 		if p.Bundle.FirstTS != nil {
 			end = max(end, p.Bundle.TrainCutoffTS)
 		}
@@ -627,10 +657,27 @@ func catchUp(tail *events.Tail, feed *fresh.Feed) (int, error) {
 	return n, err
 }
 
+// behind says by how much the newest event a bundle was built from, 0 if it
+// does not say, is later than the newest one this gateway has taken, 0
+// without any, or returns "" if it is not. The histories then lack events of
+// the export the bundle comes from, and customers are recommended what they
+// bought in them (D095).
+func behind(built, taken int64) string {
+	if built <= taken {
+		return ""
+	}
+	at := func(ts int64) string { return time.UnixMilli(ts).UTC().Format(time.RFC3339) }
+	have := "this gateway has taken no event"
+	if taken > 0 {
+		have = fmt.Sprintf("the newest event this gateway has taken is of %s, %v earlier", at(taken), time.Duration(built-taken)*time.Millisecond)
+	}
+	return fmt.Sprintf("the bundle was built from events up to %s, and %s: customers can be recommended what they have just bought; load the files the bundle was built from with POST /v1/admin/preload, and name them in -preload", at(built), have)
+}
+
 // preloadHistory appends the events of a split file to store and, if
-// there is one, feed, 100,000 at a time, so that with a retention they
+// there is one, feed, chunk at a time, so that with a retention they
 // drop old events as they go. It returns their number and the last time.
-func preloadHistory(store history.Store, feed *fresh.Feed, path string) (n int, last int64, err error) {
+func preloadHistory(store history.Store, feed *fresh.Feed, path string, chunk int) (n int, last int64, err error) {
 	rows, err := dataset.Read(path)
 	if err != nil {
 		return 0, 0, err
@@ -640,11 +687,11 @@ func preloadHistory(store history.Store, feed *fresh.Feed, path string) (n int, 
 		evs[i] = history.Event{ID: history.EventID(r.User, r.Item, r.TS), User: r.User, Item: r.Item, TS: r.TS}
 		last = max(last, r.TS)
 	}
-	for chunk := range slices.Chunk(evs, 100_000) {
+	for evs := range slices.Chunk(evs, chunk) {
 		if feed != nil {
-			feed.Add(chunk...)
+			feed.Add(evs...)
 		}
-		if err := store.Append(context.Background(), chunk); err != nil {
+		if err := store.Append(context.Background(), evs); err != nil {
 			return 0, 0, err
 		}
 	}

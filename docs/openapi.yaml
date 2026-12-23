@@ -188,6 +188,46 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+  /v1/admin/preload:
+    servers:
+      - url: http://127.0.0.1:8081
+        description: The admin listener (`-admin-addr`).
+    post:
+      tags: [admin]
+      operationId: preload
+      summary: Add the events of split files to the histories.
+      description: |
+        Reads files as `-preload` does at start, from the gateway's file
+        system, while the gateway serves. Do it before a swap to a bundle
+        built from a newer export: the swap changes no history (D095). An
+        event the histories hold is left as it is, so loading a file again
+        is safe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PreloadRequest"}
+            example: {files: [/data/shop/Shop.train.csv.gz, /data/shop/Shop.valid.csv.gz, /data/shop/Shop.test.csv.gz]}
+      responses:
+        "200":
+          description: The histories hold the files' events.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PreloadResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "422":
+          description: |
+            A file cannot be read, or Valkey refused its events. The files
+            before it are loaded; send the request again.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "501":
+          description: The gateway was started without preloads.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
 components:
   securitySchemes:
     bearer:
@@ -420,3 +460,25 @@ components:
             The swap is made whatever the number (D090).
         prepare_ms: {type: number, minimum: 0, description: "Loading, verifying and indexing the bundle."}
         drain_ms: {type: number, minimum: 0, description: From activation until the previous bundle was closed.}
+        warning:
+          type: string
+          description: |
+            Present if the bundle was built from events newer than any this
+            gateway has taken, with both times: load the files it was built
+            from with `/v1/admin/preload` (D095).
+    PreloadRequest:
+      type: object
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          items: {type: string}
+          description: Split files on the gateway's file system, as `-preload` names them.
+    PreloadResponse:
+      type: object
+      additionalProperties: false
+      required: [events]
+      properties:
+        events: {type: integer, minimum: 0, description: "The files' events, those the histories held already among them."}

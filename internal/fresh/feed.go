@@ -312,6 +312,13 @@ func (f *Feed) Holds(user string, ts int64, id uint64) bool {
 	return found
 }
 
+// Newest returns the time of the newest event taken, 0 without any.
+func (f *Feed) Newest() int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.newest
+}
+
 // Len returns the number of events kept.
 func (f *Feed) Len() int {
 	f.mu.Lock()

@@ -38,6 +38,10 @@ type Manifest struct {
 	ModelVersion  string `json:"model_version"`
 	Dataset       string `json:"dataset"`
 	TrainCutoffTS int64  `json:"train_cutoff_ts"`
+	// NewestEventTS is the time of the newest event in the files the bundle
+	// was built from, those after TrainCutoffTS included, whose items it
+	// holds; 0 in a bundle that does not say (D095).
+	NewestEventTS int64  `json:"newest_event_ts,omitempty"`
 	ItemCount     int    `json:"item_count"`
 	Dim           int    `json:"dim"`
 	Metric        string `json:"metric"`
