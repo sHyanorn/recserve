@@ -25,7 +25,8 @@ groups:
           summary: Valkey {{ $labels.instance }} is evicting keys; once the result cache's entries are gone it evicts users' histories
 
       # An answer whose stage failed or ran out of time is still a 200 and says
-      # so only in its degraded field (SPEC §5). 1% is the share the load tests'
+      # so only in its degraded field (SPEC §5). The share is taken of each of
+      # /v1/recommend's and /v1/similar's answers. 1% is the share the load tests'
       # headline allows; the healthy phases of M7's second set of fault runs had
       # at most 0.22% (docs/BENCHMARKS.md). The 5-minute window lets an outage of a few
       # minutes, as a restart of Valkey or of a replica, stand above 1% for up
@@ -33,13 +34,13 @@ groups:
       # 10; with a wait of 5 minutes one of a single minute would fire.
       - alert: AnswersDegraded
         expr: |
-          sum by (reason) (rate(recserve_degraded_total[5m]))
-            / on () group_left () sum(rate(recserve_http_requests_total{route="recommend",code="200"}[5m])) > 0.01
+          sum by (route, reason) (rate(recserve_degraded_total[5m]))
+            / on (route) group_left () sum by (route) (rate(recserve_http_requests_total{code="200"}[5m])) > 0.01
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: "{{ $value | humanizePercentage }} of the recommendations are degraded by {{ $labels.reason }}"
+          summary: "{{ $value | humanizePercentage }} of the answers of /v1/{{ $labels.route }} are degraded by {{ $labels.reason }}"
 
       # /v1/events answers 202 once Kafka has the event, so with ingest stopped,
       # or refused by Valkey, the histories stand still and no answer says so

@@ -115,6 +115,7 @@ func TestOpenAPIContract(t *testing.T) {
 	c := loadContract(t)
 	const (
 		rec = "/v1/recommend"
+		sim = "/v1/similar"
 		evs = "/v1/events"
 		swp = "/v1/admin/swap"
 	)
@@ -147,6 +148,20 @@ func TestOpenAPIContract(t *testing.T) {
 	}
 	c.beyondSchema(h, http.MethodPost, rec, `{"user_id":"u","k":5,"own":6}`) // own above k
 	c.do(h, http.MethodPost, rec, big, http.StatusRequestEntityTooLarge)
+	c.do(h, http.MethodPost, sim, `{"item_id":"a","k":4,"ts":1700000001000,"exclude":["b"]}`, http.StatusOK)
+	c.do(h, http.MethodPost, sim, `{"item_id":"zz","k":4}`, http.StatusNotFound)
+	for _, body := range []string{
+		`{"item_id":"","k":5}`,
+		`{"k":5}`,
+		`{"item_id":"a","k":0}`,
+		`{"item_id":"a","k":101}`,
+		`{"item_id":"a","k":5,"ts":1700000000}`, // seconds
+		`{"item_id":"a","k":5,"own":1}`,
+		`not json`,
+	} {
+		c.do(h, http.MethodPost, sim, body, http.StatusBadRequest)
+	}
+	c.do(h, http.MethodPost, sim, `{"item_id":"`+strings.Repeat("x", MaxBody)+`","k":1}`, http.StatusRequestEntityTooLarge)
 	for _, body := range []string{
 		`{"events":[]}`,
 		`{"events":[{"user_id":"u","ts":1700000000005}]}`,
@@ -172,6 +187,7 @@ func TestOpenAPIContract(t *testing.T) {
 	s.Token = testToken
 	h = s.Handler()
 	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":1}`, http.StatusUnauthorized)
+	c.do(h, http.MethodPost, sim, `{"item_id":"a","k":1}`, http.StatusUnauthorized)
 	c.do(h, http.MethodPost, evs, eventsBody, http.StatusUnauthorized)
 	c.auth = "Bearer " + testToken
 	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":1}`, http.StatusOK)
@@ -185,6 +201,7 @@ func TestOpenAPIContract(t *testing.T) {
 	if got := c.do(h, http.MethodPost, rec, `{"user_id":"u","k":1}`, http.StatusServiceUnavailable).Header().Get("Retry-After"); got != "1" {
 		t.Errorf("Retry-After %q", got)
 	}
+	c.do(h, http.MethodPost, sim, `{"item_id":"a","k":1}`, http.StatusServiceUnavailable)
 
 	// Shutting down: the bundle is closed.
 	if err := s.Live.Close(); err != nil {
@@ -212,7 +229,9 @@ func TestOpenAPIContract(t *testing.T) {
 	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50, Stream: &bundle.Stream{PopularWindowMS: 1}},
 		[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
 	store := history.NewMemory(0)
-	c.do(New(live(t, b, store), store, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler(), http.MethodPost, rec, `{"user_id":"u","k":1}`, http.StatusInternalServerError)
+	h = New(live(t, b, store), store, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler()
+	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":1}`, http.StatusInternalServerError)
+	c.do(h, http.MethodPost, sim, `{"item_id":"a","k":1}`, http.StatusInternalServerError)
 
 	var missing []string
 	for path, item := range c.doc.Paths.Map() {

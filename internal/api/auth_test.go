@@ -54,7 +54,7 @@ func serve(h http.Handler, path, body, auth string) (*httptest.ResponseRecorder,
 	return w, b.read
 }
 
-// With a token, /v1/recommend and /v1/events answer a request without
+// With a token, /v1/recommend, /v1/similar and /v1/events answer a request without
 // "Authorization: Bearer <token>" 401, with WWW-Authenticate and the API's
 // JSON error, without reading its body, and count it under its route; the
 // scheme is matched in any case. The probes and /metrics answer without
@@ -71,6 +71,7 @@ func TestBearerToken(t *testing.T) {
 		ok                int
 	}{
 		{"recommend", "/v1/recommend", recommendBody, http.StatusOK},
+		{"similar", "/v1/similar", `{"item_id":"a","k":1}`, http.StatusOK},
 		{"events", "/v1/events", eventsBody, http.StatusAccepted},
 	} {
 		for _, u := range unauthorized {

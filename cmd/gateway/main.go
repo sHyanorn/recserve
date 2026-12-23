@@ -45,7 +45,7 @@ const defaultAdminAddr = "127.0.0.1:8081"
 
 func main() {
 	addr := flag.String("addr", ":8080", "listen address")
-	tokenFile := flag.String("api-token-file", "", "file holding the bearer token that POST /v1/recommend and /v1/events then require, read at start without one trailing newline; empty for none, which leaves them open to anyone who reaches -addr")
+	tokenFile := flag.String("api-token-file", "", "file holding the bearer token that POST /v1/recommend, /v1/similar and /v1/events then require, read at start without one trailing newline; empty for none, which leaves them open to anyone who reaches -addr")
 	adminAddr := flag.String("admin-addr", defaultAdminAddr, "admin API listen address (POST /v1/admin/swap), without authentication; empty for none")
 	dir := flag.String("bundle", "", "bundle directory")
 	testSplit := flag.String("test-split", "", "test split file; its first event bounds the bundle's train cutoff")
@@ -74,8 +74,8 @@ func main() {
 	expName := flag.String("experiment", "", "A/B experiment name, which also salts the users' assignment; empty for none, with every request ranked")
 	arms := flag.String("arms", "", "the experiment's arms as name=mode:weight,..., mode ranker or retrieval, weights in percent summing to 100, e.g. control=retrieval:50,treatment=ranker:50; name=mode:weight:own gives the arm's requests at most own places for own items, whatever their own field asks")
 	var limits api.Limits
-	flag.Float64Var(&limits.Rate, "max-rate", 0, "recommend requests per second this gateway takes, with a burst of one second's worth; beyond it 503. 0 for no limit")
-	flag.IntVar(&limits.InFlight, "max-inflight", 0, "recommend requests this gateway serves at a time; beyond it 503. 0 for no limit")
+	flag.Float64Var(&limits.Rate, "max-rate", 0, "recommend and similar requests per second this gateway takes, with a burst of one second's worth; beyond it 503. 0 for no limit")
+	flag.IntVar(&limits.InFlight, "max-inflight", 0, "recommend and similar requests this gateway serves at a time; beyond it 503. 0 for no limit")
 	exposureLog := flag.Bool("exposure-log", false, "write a JSON line to stdout for every answered recommend request: user, arm, ranking, version, items")
 	retention := flag.Duration("history-retention", 0, "how long a user's events count, by event time: a request reads its user's latest 500 events in the span before its time, and older events leave the histories and the stream state; set the same on ingest. 0 keeps every event")
 	streamScan := flag.Bool("stream-scan", false, "keep the stream state as before D070: each popular list and co-occurrence row read counts and sorts the events, where by default ranked counts are kept as events arrive")
@@ -263,7 +263,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	}
 	handler := srv.Handler()
 	if tracing.Enabled() {
-		handler = tracing.Handler(handler, "/v1/recommend", "/v1/events")
+		handler = tracing.Handler(handler, "/v1/recommend", "/v1/similar", "/v1/events")
 	}
 	servers := []*http.Server{{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}}
 	if adminAddr != "" {

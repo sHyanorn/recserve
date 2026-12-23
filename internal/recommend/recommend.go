@@ -1,7 +1,8 @@
 // Package recommend runs the request path: history lookup, retrieval from
 // several sources in parallel, scoring, ranking with the bundle's ranker,
 // and re-ranking with the seen-item filter, deduplication and MMR, and puts
-// the user's own items first when the request asks for them.
+// the user's own items first when the request asks for them. Similar
+// answers for an item in place of a user.
 package recommend
 
 import (
@@ -63,6 +64,9 @@ var Reasons = []string{
 	HistoryUnavailable, EncoderTimeout, EncoderError, VectorTimeout, VectorError, ShardsPartial,
 	CoocTimeout, CoocError, PopularTimeout, PopularError, StreamWindowEmpty, RankerTimeout, RankerError,
 }
+
+// SimilarReasons lists those that an answer of Similar can report.
+var SimilarReasons = []string{VectorTimeout, VectorError, ShardsPartial, PopularTimeout, PopularError, StreamWindowEmpty}
 
 // Stages of a request, as the test hook names them.
 const (
@@ -138,6 +142,9 @@ type Item struct {
 	Score float64 `json:"score"`
 	// Own is true for an item of the user's history (Request.Own).
 	Own bool `json:"own,omitempty"`
+	// Source is what named an item of Similar: SourceCooc, SourceVector or
+	// SourcePopular; empty in a recommendation.
+	Source string `json:"source,omitempty"`
 }
 
 // Response is the result of a request.
@@ -167,6 +174,10 @@ type Response struct {
 	// CacheErr is the first error of reading or writing the cache. The
 	// request went on as a miss and is not degraded by it.
 	CacheErr error `json:"-"`
+
+	// timed is true for an answer that depends on the request's time though
+	// its cache key does not hold it: it is not stored (Similar).
+	timed bool
 }
 
 // Cache holds responses under the key of what they depend on. An error of
@@ -386,11 +397,18 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (out Response, er
 	if p.Cache == nil || len(d.reasons) > 0 && !p.cacheDegraded {
 		return p.compute(ctx, req, hist, &d)
 	}
-	key := p.cacheKey(req, hist)
-	_, span = tracer.Start(ctx, stageCache)
-	resp, ok, cacheErr := p.Cache.Get(hctx, key)
+	return p.cached(ctx, hctx, cancel, p.cacheKey(req, hist), func() (Response, error) { return p.compute(ctx, req, hist, &d) })
+}
+
+// cached returns the response stored under key or, on a miss, compute's,
+// which it stores unless it was degraded or is timed. The cache is read
+// within rctx, ctx bounded by a budget, which done releases. Requests that
+// miss on one key at the same time compute the response once.
+func (p *Pipeline) cached(ctx, rctx context.Context, done func(), key cache.Key, compute func() (Response, error)) (Response, error) {
+	_, span := tracer.Start(ctx, stageCache)
+	resp, ok, cacheErr := p.Cache.Get(rctx, key)
 	span.End()
-	cancel()
+	done()
 	if cacheErr != nil {
 		if err := ended(ctx, stageCache); err != nil {
 			return Response{}, err
@@ -400,9 +418,9 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (out Response, er
 		return resp, nil
 	}
 	resp, led, err := p.once(ctx, key, func() (Response, error) {
-		resp, err := p.compute(ctx, req, hist, &d)
+		resp, err := compute()
 		// A cache that could not be read is not written either.
-		if err != nil || (cacheErr != nil || len(resp.Degraded) > 0) && !p.cacheDegraded {
+		if err != nil || resp.timed || (cacheErr != nil || len(resp.Degraded) > 0) && !p.cacheDegraded {
 			return resp, err
 		}
 		cctx, cancel := within(ctx, p.Budgets.History)
@@ -415,6 +433,10 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (out Response, er
 		}
 		return resp, nil
 	})
+	if err == nil && !led && resp.timed { // the answer of another request's time
+		led = true
+		resp, err = compute()
+	}
 	if err != nil {
 		return Response{Cached: new(bool), CacheErr: cacheErr}, err
 	}
@@ -568,22 +590,12 @@ func ownItems(hist []int32, excluded map[int32]bool, n int) []vec.Hit {
 // time only selects the history. The recent items are used only when the
 // history cannot be read, which is never cached.
 func (p *Pipeline) cacheKey(req Request, hist []int32) cache.Key {
-	str := func(b []byte, s string) []byte { return append(binary.AppendUvarint(b, uint64(len(s))), s...) }
-	var b []byte
-	if !p.keyWithoutVersion {
-		b = str(b, p.Bundle.ModelVersion)
-	}
-	// Gateways that share a cache may search with other settings, and run
-	// other experiments.
-	b = str(b, fmt.Sprintf("%+v", p.Shards.Config()))
-	b = str(str(b, req.Arm.Name), string(req.Arm.Mode))
-	b = binary.AppendUvarint(str(b, req.User), uint64(req.K))
+	b := p.bundleKey()
+	// Gateways that share a cache may run other experiments.
+	b = appendStr(appendStr(b, req.Arm.Name), string(req.Arm.Mode))
+	b = binary.AppendUvarint(appendStr(b, req.User), uint64(req.K))
 	b = binary.AppendUvarint(b, uint64(req.Own))
-	exclude := slices.Compact(slices.Sorted(slices.Values(req.Exclude)))
-	b = binary.AppendUvarint(b, uint64(len(exclude)))
-	for _, raw := range exclude {
-		b = str(b, raw)
-	}
+	b = appendSet(b, req.Exclude)
 	b = binary.AppendUvarint(b, uint64(len(hist)))
 	for _, id := range hist {
 		b = binary.LittleEndian.AppendUint32(b, uint32(id))
@@ -592,6 +604,31 @@ func (p *Pipeline) cacheKey(req Request, hist []int32) cache.Key {
 		b = binary.AppendVarint(binary.AppendVarint(b, req.TS), p.window())
 	}
 	return sha256.Sum256(b)
+}
+
+// bundleKey starts a cache key with the bundle's version and the shards'
+// settings, since gateways that share a cache may search with others.
+func (p *Pipeline) bundleKey() []byte {
+	var b []byte
+	if !p.keyWithoutVersion {
+		b = appendStr(b, p.Bundle.ModelVersion)
+	}
+	return appendStr(b, fmt.Sprintf("%+v", p.Shards.Config()))
+}
+
+// appendStr appends s to a cache key, its length first.
+func appendStr(b []byte, s string) []byte {
+	return append(binary.AppendUvarint(b, uint64(len(s))), s...)
+}
+
+// appendSet appends raw item IDs to a cache key as a set.
+func appendSet(b []byte, raws []string) []byte {
+	set := slices.Compact(slices.Sorted(slices.Values(raws)))
+	b = binary.AppendUvarint(b, uint64(len(set)))
+	for _, raw := range set {
+		b = appendStr(b, raw)
+	}
+	return b
 }
 
 // history returns the user's latest MaxRecent stored events before req.TS
@@ -685,6 +722,14 @@ func (p *Pipeline) retrieve(ctx context.Context, ts int64, hist []int32, uv []fl
 	if uv == nil {
 		return results, nil, nil
 	}
+	hits, cov := gathered(shardHits, shardErrs, d)
+	results[srcVector] = hits
+	return results, cov, nil
+}
+
+// gathered merges the hits of the shards that answered and counts them, and
+// records why the others did not; the hits are nil if none did.
+func gathered(shardHits [][]vec.Hit, shardErrs []error, d *degradation) ([]vec.Hit, *Coverage) {
 	cov := &Coverage{Shards: len(shardErrs)}
 	var answered [][]vec.Hit
 	var failed []error
@@ -708,10 +753,10 @@ func (p *Pipeline) retrieve(ctx context.Context, ts int64, hist []int32, uv []fl
 	for _, err := range failed {
 		d.add(reason, err)
 	}
-	if cov.Answered > 0 {
-		results[srcVector] = shard.Merge(answered, VectorTop)
+	if cov.Answered == 0 {
+		return nil, cov
 	}
-	return results, cov, nil
+	return shard.Merge(answered, VectorTop), cov
 }
 
 // searchShards searches every shard in parallel, each within the shard
@@ -765,9 +810,7 @@ func (p *Pipeline) retrievalScores(results [][]vec.Hit, uv []float32, seen map[i
 // rest are dropped, and their number returned.
 func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, results [][]vec.Hit, ts int64, hist []int32, uv []float32) ([]vec.Hit, int, error) {
 	cands := slices.Clone(scored)
-	slices.SortFunc(cands, func(a, b vec.Hit) int { // vec.Better first
-		return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(a.ID, b.ID))
-	})
+	slices.SortFunc(cands, better)
 	dropped := max(0, len(cands)-bundle.RankerRows)
 	cands = cands[:len(cands)-dropped]
 	ids := make([]int32, len(cands))
@@ -803,6 +846,12 @@ func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, result
 		cands[i].Score = float64(s)
 	}
 	return cands, dropped, nil
+}
+
+// better orders hits as vec.Better does: the highest score first, ties to
+// the lower ID.
+func better(a, b vec.Hit) int {
+	return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(a.ID, b.ID))
 }
 
 // cooc returns the co-occurrence candidates of hist at time ts

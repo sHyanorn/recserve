@@ -13,7 +13,7 @@ From source on Linux, Go 1.27.4 needs a C compiler, as the gateway links ONNX Ru
 - `RETENTION=365`, the same span in days, on `make bundle ... STREAM=14` for a bundle with a ranker, so that the ranker learns from the histories and co-occurrence rows such a gateway reads. A gateway refuses, at start and at a swap, a bundle built for another span and one whose ranker has no stream window, trained on whole histories; a bundle built without `RETENTION` is built for none.
 - Valkey's `maxmemory`: one span of events at 87 bytes each, besides the result cache, with `maxmemory-policy volatile-ttl` and `maxmemory-samples 10` (D081).
 - The events topic's `retention.ms`: at least what a restarted gateway reads back, two spans. Ingest creates the topic with the brokers' default, 7 days; the compose broker keeps every record. Without `-history-retention` a gateway reads back the bundle's stream window, or to the last event of its `-preload` files if that is earlier, and the topic must then keep every record since that event.
-- `-api-token-file` on a gateway that clients outside your own network can reach: without it `/v1/recommend` and `/v1/events` answer anyone ([A token on the API](#a-token-on-the-api), D086).
+- `-api-token-file` on a gateway that clients outside your own network can reach: without it `/v1/recommend`, `/v1/similar` and `/v1/events` answer anyone ([A token on the API](#a-token-on-the-api), D086).
 - `-shard-mode hnsw` for a large catalog ([Large catalogs](#large-catalogs)).
 - The [alerts](#alerts), and one of your own on the warning a gateway logs when records of the span it reads back, or records it has not read yet, may be deleted: it names the partition and the time from which its state holds every event, which `recserve_stream_complete_from_timestamp_seconds` gives (D062).
 - After a swap or a rollback, the bundle now served in every gateway's start command (next section).
@@ -49,7 +49,7 @@ A swap ends with the process: a gateway started again, by hand, by a supervisor 
 
 In kind `make kind-swap` changes the Deployment itself, so a restarted pod serves the version swapped to.
 
-An A/B experiment splits users between arms by a hash of the experiment's name and the user ID; an arm ranks with the bundle's ranker or keeps retrieval order, and the response names the arm and what ordered its items. `-exposure-log` writes one JSON line per answered request to stdout. `-max-rate` and `-max-inflight` turn requests beyond them away with 503; both are off by default. Tracing is on when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the gateway and the replicas:
+An A/B experiment splits users between arms by a hash of the experiment's name and the user ID; an arm ranks with the bundle's ranker or keeps retrieval order, and the response names the arm and what ordered its items. `-exposure-log` writes one JSON line per answered request to stdout. `-max-rate` and `-max-inflight` turn requests beyond them away with 503, those of `/v1/recommend` and `/v1/similar` counted together; both are off by default. Tracing is on when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the gateway and the replicas:
 
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 bin/gateway -bundle data/bundle/<version> \
@@ -79,6 +79,26 @@ bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \
 
 A page that sends no `own` gets the same answers in both arms. The exposure log gives as `own` how many of `items`, from the first, are own items. `recserve_own_places_total`, by `result`, counts the places the answers were asked for and that the arm allows: `filled`, or `unfilled` for want of own items (D092).
 
+## Item pages
+
+`/v1/similar` lists what goes with one item:
+
+```bash
+curl -s localhost:8080/v1/similar -d '{"item_id":"sku-07","k":10}'
+```
+
+```json
+{"items":[{"id":"sku-31","score":1,"source":"cooc"},{"id":"sku-12","score":0.93,"source":"vector"}],"model_version":"ae595ab7a10a","degraded":[],"coverage":{"shards":2,"answered":2}}
+```
+
+Three sources fill the places in turn, and `source` marks each item. `cooc` is what customers had close to the item in their histories, those of one order included, from the table in the bundle: up to 50 items, the most frequent first. `vector` is what lies nearest to it by the bundle's item vectors. `popular` is the best sellers, which say nothing of the item: they fill what is left, and for an item with neither partners nor a vector they are the whole answer. Scores compare only within a source. A page that should show related items alone leaves out those marked `popular`.
+
+The table and the vectors are those of the bundle, so events that arrive while the gateway serves change only the best sellers. An item the bundle does not hold, as one first sold after it was built, is answered 404: show the answer of `/v1/recommend` to a user without a history there, and build again soon.
+
+The answer is the same for every customer. Name in `exclude` what this customer already has, or what is out of stock. An A/B arm does not change it and the exposure log does not hold it. `recserve_similar_items_total`, by `source`, counts the items answered: a growing share of `popular` means that the bundle is short of the items your pages show.
+
+On a wholesale shop's orders, offline, 12.5% of the items so answered were bought the same day as the asked one, against 9.7% of the best sellers. Where people buy one item at a time it showed no gain: for Amazon's Musical_Instruments the next item was among the 10 for 3.3% of the customers, and for 3.1% with the best sellers ([BENCHMARKS](BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23)).
+
 ## Items out of stock
 
 Name the items you cannot sell now in the request's `exclude`: the answer holds none of them and is filled with the next best items. The list applies to that one request, so send the current one with each; an item gone for good stays in the bundle until you build one without its rows, which `make split` leaves out with `FOR_SALE` ([tools/bundle/README.md](../tools/bundle/README.md#from-one-csv)).
@@ -89,7 +109,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ
 
 ## A token on the API
 
-By default anyone who reaches the gateway's port can ask for recommendations and write events. With `-api-token-file`, `POST /v1/recommend` and `POST /v1/events` need the header `Authorization: Bearer <token>`, and answer 401 without it before `-max-rate` and `-max-inflight` count the request; `/livez`, `/readyz` and `/metrics` stay open for probes and scrapes, and the admin API still has no authentication (D086). The file holds the token alone. The gateway reads it once at start, drops one trailing newline, and does not start if the token is then empty or holds whitespace or a control character. To make a token, start the gateway with it and send it, here with curl reading the header from a file so that the token stays out of its command line:
+By default anyone who reaches the gateway's port can ask for recommendations and write events. With `-api-token-file`, `POST /v1/recommend`, `POST /v1/similar` and `POST /v1/events` need the header `Authorization: Bearer <token>`, and answer 401 without it before `-max-rate` and `-max-inflight` count the request; `/livez`, `/readyz` and `/metrics` stay open for probes and scrapes, and the admin API still has no authentication (D086). The file holds the token alone. The gateway reads it once at start, drops one trailing newline, and does not start if the token is then empty or holds whitespace or a control character. To make a token, start the gateway with it and send it, here with curl reading the header from a file so that the token stays out of its command line:
 
 ```bash
 (umask 077 && openssl rand -hex 32 > token)
@@ -169,7 +189,7 @@ make kind-down
 
 | Alert | Fires when | Look at |
 |---|---|---|
-| `AnswersDegraded` | for 10 minutes, more than 1% of the recommendations of the last 5 minutes report the reason it names | the reason: `history_unavailable` is Valkey, `shards_partial` and `vector_*` the replicas, another `*_timeout` a stage over its budget, `stream_window_empty` a stream window that holds no event ([SPEC §5](SPEC.md#5-request-path-and-latency-budget)) |
+| `AnswersDegraded` | for 10 minutes, more than 1% of the answers of `/v1/recommend` or of `/v1/similar` in the last 5 minutes report the reason it names; its label `route` says which | the reason: `history_unavailable` is Valkey, `shards_partial` and `vector_*` the replicas, another `*_timeout` a stage over its budget, `stream_window_empty` a stream window that holds no event ([SPEC §5](SPEC.md#5-request-path-and-latency-budget)) |
 | `IngestNotApplying` | for 5 minutes, the gateways have accepted events in the last 10 minutes and ingest has applied none in them; in a busy shop, 15 minutes after the last event applied | whether ingest runs, its log, and whether Valkey has room |
 | `ShardReplicaFailing` | for 10 minutes, a replica fails searches that another one answers | that replica's log |
 | `ValkeyEvictingKeys` | Valkey evicts a key | Valkey's `maxmemory` ([Kafka and Valkey](#kafka-and-valkey)) |

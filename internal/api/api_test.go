@@ -598,7 +598,7 @@ func TestHistoryUnavailableUsesRecent(t *testing.T) {
 	if d, _ := out["degraded"].([]any); len(d) != 1 || d[0] != recommend.HistoryUnavailable {
 		t.Fatalf("degraded %v", out["degraded"])
 	}
-	if got := testutil.ToFloat64(s.degraded.WithLabelValues(recommend.HistoryUnavailable)); got != 1 {
+	if got := testutil.ToFloat64(s.degraded.WithLabelValues(routeRecommend, recommend.HistoryUnavailable)); got != 1 {
 		t.Fatalf("counted %v", got)
 	}
 	if !strings.Contains(log.String(), "store down") || !strings.Contains(log.String(), "level=WARN") {
@@ -632,7 +632,7 @@ func TestEndedRequestStatus(t *testing.T) {
 			t.Fatalf("deadline %v: status %d, want %d: %s", c.deadline, rec.Code, c.want, rec.Body.String())
 		}
 		for _, r := range recommend.Reasons {
-			if got := testutil.ToFloat64(s.degraded.WithLabelValues(r)); got != 0 {
+			if got := testutil.ToFloat64(s.degraded.WithLabelValues(routeRecommend, r)); got != 0 {
 				t.Fatalf("%s counted %v", r, got)
 			}
 		}
@@ -680,7 +680,7 @@ func TestEncoderErrorDegrades(t *testing.T) {
 	if d, _ := out["degraded"].([]any); len(d) != 1 || d[0] != recommend.EncoderError {
 		t.Fatalf("degraded %v", out["degraded"])
 	}
-	if got := testutil.ToFloat64(s.degraded.WithLabelValues(recommend.EncoderError)); got != 1 {
+	if got := testutil.ToFloat64(s.degraded.WithLabelValues(routeRecommend, recommend.EncoderError)); got != 1 {
 		t.Fatalf("counted %v", got)
 	}
 	if !strings.Contains(log.String(), onnx.ErrClosed.Error()) {
