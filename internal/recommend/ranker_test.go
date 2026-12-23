@@ -93,8 +93,7 @@ func TestRankerFeatures(t *testing.T) {
 	}
 }
 
-// With k = 1, MMR picks the highest relevance, so the ranker's best
-// candidate wins, with the ranker's score.
+// The ranker's best candidate is the first item, with the ranker's score.
 func TestRankerScoresDecide(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 3))
 	for c := range 100 {
@@ -157,8 +156,8 @@ func TestRankerScoresStayWithTheirRows(t *testing.T) {
 	}
 }
 
-// MMR scales relevance to [0, 1] over the candidates, so a positive affine
-// change of the ranker's scores changes no pick.
+// Only the order of the ranker's scores counts: a positive affine change of
+// them changes no pick.
 func TestRankerScaleDoesNotChangeOrder(t *testing.T) {
 	r := rand.New(rand.NewPCG(4, 4))
 	ctx := context.Background()

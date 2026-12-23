@@ -163,52 +163,9 @@ func TestProperty2CatchesBrokenVariant(t *testing.T) {
 	}
 }
 
-// TestCosineOfTinyRow: a row whose norm is too small for 1/norm to be a
-// float32 counts as a zero row, so its cosine similarity is 0, not NaN or
-// an infinity.
-func TestCosineOfTinyRow(t *testing.T) {
-	m, err := vec.NewMatrix(2, []float32{1e-45, 0, 1e-39, 1e-39, 1, 0})
-	if err != nil {
-		t.Fatal(err)
-	}
-	inv := m.InvNorms()
-	for _, p := range [][2]int32{{0, 0}, {0, 2}, {1, 1}, {1, 2}} {
-		if c := cosine(m, inv, p[0], p[1]); c != 0 {
-			t.Errorf("cosine of rows %d and %d: %g, want 0", p[0], p[1], c)
-		}
-	}
-}
-
-func TestMMRPrefersDiversity(t *testing.T) {
-	// Items 1 and 2 point the same way; 3 is orthogonal and a little less
-	// relevant; 4 sets the bottom of the relevance range.
-	m := matrix(t, 2, []float32{0, 0, 1, 0, 1, 0, 0, 1, -1, 0})
-	hits := []vec.Hit{{ID: 1, Score: 1}, {ID: 2, Score: 0.99}, {ID: 3, Score: 0.9}, {ID: 4, Score: 0}}
-	got := mmr(m, m.InvNorms(), hits, 2, 0.7)
-	if got[0].ID != 1 || got[1].ID != 3 {
-		t.Fatalf("got %v, want items 1 then 3", got)
-	}
-	if got := mmr(m, m.InvNorms(), hits, 2, 1); got[1].ID != 2 {
-		t.Fatalf("lambda 1 should rank by relevance only, got %v", got)
-	}
-}
-
-// When every candidate has the same score (one candidate, or a ranker that
-// scores all alike), relevance is 1 for each and similarity alone decides;
-// nothing is NaN. Items 1 and 2 point the same way, 3 is orthogonal, 4 is
-// zero, so after 1 the order is 3, 4 (ties to the lower ID), then 2.
-func TestMMREqualScores(t *testing.T) {
-	m := matrix(t, 2, []float32{0, 0, 1, 0, 1, 0, 0, 1, 0, 0})
-	hits := []vec.Hit{{ID: 1, Score: 5}, {ID: 2, Score: 5}, {ID: 3, Score: 5}, {ID: 4, Score: 5}}
-	got := mmr(m, m.InvNorms(), hits, 4, MMRLambda)
-	if want := []vec.Hit{{ID: 1, Score: 5}, {ID: 3, Score: 5}, {ID: 4, Score: 5}, {ID: 2, Score: 5}}; !slices.Equal(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
-	}
-	if got := mmr(m, m.InvNorms(), []vec.Hit{{ID: 2, Score: -3}}, 5, MMRLambda); !slices.Equal(got, []vec.Hit{{ID: 2, Score: -3}}) {
-		t.Fatalf("one candidate: %v", got)
-	}
-
-	// Through the pipeline, with a ranker that gives every candidate 7.
+// A ranker that gives every candidate the same score leaves them in the order
+// of their IDs, each with that score.
+func TestEqualScoresGoToTheLowerID(t *testing.T) {
 	r := rand.New(rand.NewPCG(9, 9))
 	for c := range 50 {
 		p, err := randomPipeline(r, 2+r.IntN(40), 3)
@@ -224,79 +181,13 @@ func TestMMREqualScores(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var last int32
 		for _, it := range resp.Items {
-			if it.Score != 7 {
-				t.Fatalf("case %d: score %v, want 7", c, it.Score)
+			id, _ := p.Bundle.Lookup(it.ID)
+			if it.Score != 7 || id <= last {
+				t.Fatalf("case %d: %v, want scores of 7 and rising IDs", c, resp.Items)
 			}
-		}
-	}
-}
-
-// mmrEager is MMR as defined: every round recomputes every remaining
-// candidate's value and picks the highest, ties to the lower ID.
-func mmrEager(m vec.Matrix, inv []float32, hits []vec.Hit, k int, lambda float64) []vec.Hit {
-	if len(hits) == 0 {
-		return nil
-	}
-	lo, hi := math.Inf(1), math.Inf(-1)
-	for _, h := range hits {
-		lo, hi = min(lo, h.Score), max(hi, h.Score)
-	}
-	rel := func(s float64) float64 {
-		if hi == lo {
-			return 1
-		}
-		return (s - lo) / (hi - lo)
-	}
-	redundancy := make([]float64, len(hits))
-	used := make([]bool, len(hits))
-	out := make([]vec.Hit, 0, min(k, len(hits)))
-	for len(out) < k && len(out) < len(hits) {
-		bi, bv := -1, math.Inf(-1)
-		for i, h := range hits {
-			if used[i] {
-				continue
-			}
-			v := lambda*rel(h.Score) - (1-lambda)*redundancy[i]
-			if v > bv || (v == bv && h.ID < hits[bi].ID) {
-				bi, bv = i, v
-			}
-		}
-		used[bi] = true
-		out = append(out, hits[bi])
-		for i, h := range hits {
-			if !used[i] {
-				redundancy[i] = max(redundancy[i], cosine(m, inv, h.ID, hits[bi].ID))
-			}
-		}
-	}
-	return out
-}
-
-// The lazy MMR picks exactly what the eager definition picks, in the same
-// order, including when values tie. Small integer vectors and scores make
-// ties and zero vectors common.
-func TestMMRMatchesEager(t *testing.T) {
-	r := rand.New(rand.NewPCG(3, 4))
-	for trial := range 2000 {
-		n, dim := 1+r.IntN(60), 1+r.IntN(4)
-		data := make([]float32, (n+1)*dim)
-		for i := dim; i < len(data); i++ {
-			data[i] = float32(r.IntN(5) - 2)
-		}
-		m := matrix(t, dim, data)
-		var hits []vec.Hit
-		for _, id := range r.Perm(n) {
-			if r.IntN(4) > 0 {
-				hits = append(hits, vec.Hit{ID: int32(id + 1), Score: float64(r.IntN(6))})
-			}
-		}
-		k := r.IntN(n + 2)
-		lambda := []float64{0, 0.3, 0.7, 1}[r.IntN(4)]
-		inv := m.InvNorms()
-		got, want := mmr(m, inv, hits, k, lambda), mmrEager(m, inv, hits, k, lambda)
-		if !slices.Equal(got, want) {
-			t.Fatalf("trial %d k=%d lambda=%g: got %v, want %v", trial, k, lambda, got, want)
+			last = id
 		}
 	}
 }

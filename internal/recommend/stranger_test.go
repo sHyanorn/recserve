@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -14,7 +15,6 @@ import (
 	"github.com/sHyanorn/recserve/internal/experiment"
 	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
-	"github.com/sHyanorn/recserve/internal/vec"
 )
 
 // strangerCases calls visit with random pipelines over a ranker, half of
@@ -42,9 +42,10 @@ func strangerCases(t *testing.T, visit func(p *Pipeline, r *rand.Rand, sold []fr
 }
 
 // The answers to users with a history, one event or many, are byte for byte
-// those of commit 8e3ec63, before a user without one got the best sellers in
-// plain order, but for places it left empty, which the next best sellers now
-// fill (D105).
+// those recorded, but for places left empty, which the next best sellers fill
+// (D105). The digest was 46c66dab… from commit 8e3ec63, before a user without a
+// history got the best sellers in plain order, until the rerank for diversity
+// was taken out (D140): that code with a weight of 0 for diversity gives this one.
 func TestKnownUsersAnswerAsBefore(t *testing.T) {
 	h := sha256.New()
 	var few, answers, filled int
@@ -91,7 +92,7 @@ func TestKnownUsersAnswerAsBefore(t *testing.T) {
 			}
 		}
 	})
-	const recorded = "46c66dab04331cae402538ed3381c66197b37e8a56ac35c680b46690cae17e1d"
+	const recorded = "9b2e6bf05952161c96d00575e3d32845de7c83913d0ab2f815f548ad08fac92e"
 	if got := hex.EncodeToString(h.Sum(nil)); got != recorded || few < 100 || filled == 0 {
 		t.Errorf("%d answers, %d of them to users with one or two events, %d with places left filled: SHA-256 %s, want %s", answers, few, filled, got, recorded)
 	}
@@ -99,12 +100,15 @@ func TestKnownUsersAnswerAsBefore(t *testing.T) {
 
 // A user without a history gets the best sellers in plain order, as a plain
 // count of the customers with an event in the window gives them, and then the bundle's list, or that
-// alone without a stream state or an event in the window: no ranker and no MMR
-// orders them, in no arm, and the answer says so. The same holds for one whose
-// items the bundle does not know.
+// alone without a stream state or an event in the window: the ranker runs in no
+// arm, and the answer says so. The same holds for one whose items the bundle
+// does not know.
 func TestStrangerGetsTheBestSellers(t *testing.T) {
-	var reordered int
 	strangerCases(t, func(p *Pipeline, r *rand.Rand, sold []fresh.Event) {
+		p.rankWith = rankFunc(func(context.Context, []float32) ([]float32, error) {
+			t.Error("the ranker ran")
+			return nil, errors.New("no ranker for a stranger")
+		})
 		ctx := context.Background()
 		b := p.Bundle
 		if err := p.History.Append(ctx, []history.Event{{ID: 1, User: "elsewhere", Item: "unknown", TS: 5}}); err != nil {
@@ -142,14 +146,8 @@ func TestStrangerGetsTheBestSellers(t *testing.T) {
 			if !slices.Equal(resp.Items, want) || resp.Ranking != RankedByRetrieval || resp.Coverage != nil || slices.Contains(resp.Degraded, StreamWindowEmpty) != empty {
 				t.Fatalf("%+v: %+v, want %v by retrieval, the window empty %v", req, resp, want, empty)
 			}
-			if hits := mmr(b.Vectors, b.InvNorms, p.retrievalScores([][]vec.Hit{bundle.PopularHitsOf(best, bundle.PopularTop)}, nil, nil), k, MMRLambda); len(hits) > 1 && len(want) > 1 && b.IDs[hits[1].ID] != want[1].ID {
-				reordered++
-			}
 		}
 	})
-	if reordered < 50 {
-		t.Errorf("MMR orders %d of the lists another way, want enough to show it did not run", reordered)
-	}
 }
 
 // With the best sellers out of stock, an answer is filled with the next best

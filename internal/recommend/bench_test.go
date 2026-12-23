@@ -4,10 +4,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"fmt"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
@@ -44,26 +44,22 @@ func newRankCase(b *testing.B, p *Pipeline, hist []int32) rankCase {
 }
 
 func benchRank(b *testing.B, p *Pipeline, cases []rankCase) {
-	for _, k := range []int{20, 100} {
-		b.Run(fmt.Sprint("k=", k), func(b *testing.B) {
-			b.ReportAllocs()
-			i := 0
-			for b.Loop() {
-				c := cases[i%len(cases)]
-				mmr(p.Bundle.Vectors, p.Bundle.InvNorms, p.retrievalScores(c.results, c.uv, c.seen), k, MMRLambda)
-				i++
-			}
-			var cands int
-			for _, c := range cases {
-				cands += len(merge(c.results))
-			}
-			b.ReportMetric(float64(cands)/float64(len(cases)), "candidates")
-		})
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		c := cases[i%len(cases)]
+		slices.SortFunc(p.retrievalScores(c.results, c.uv, c.seen), better)
+		i++
 	}
+	var cands int
+	for _, c := range cases {
+		cands += len(merge(c.results))
+	}
+	b.ReportMetric(float64(cands)/float64(len(cases)), "candidates")
 }
 
-// BenchmarkRank times the stages after retrieval (merge, scoring, seen
-// filter, MMR) on synthetic data shaped like the Video_Games bundle:
+// BenchmarkRank times the stages after retrieval but the ranker (merge,
+// scoring, seen filter, order) on synthetic data shaped like the Video_Games bundle:
 // 25,600 items of 64 dimensions, 50 co-occurring items per item, a
 // history of 50 items.
 func BenchmarkRank(b *testing.B) {
