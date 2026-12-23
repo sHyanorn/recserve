@@ -56,7 +56,7 @@ FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a9070
 # implicit needs GCC's OpenMP runtime, which the slim image lacks.
 COPY --from=golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9 /usr/lib/x86_64-linux-gnu/libgomp.so.1 /usr/lib/x86_64-linux-gnu/
 COPY --from=bundle-packages /packages /packages
-COPY tools/bundle/split.py tools/bundle/build.py tools/bundle/verify.py tools/bundle/fresh.py tools/bundle/image.sh /opt/recserve/
+COPY tools/bundle/split.py tools/bundle/build.py tools/bundle/verify.py tools/bundle/fresh.py tools/bundle/compare_bundles.py tools/bundle/hits.py tools/bundle/image.sh /opt/recserve/
 # The images split.py names in the commands it prints, * standing for each.
 ARG IMAGES=recserve/*:dev
 ENV PYTHONPATH=/packages PYTHONDONTWRITEBYTECODE=1 RECSERVE_IMAGES=$IMAGES

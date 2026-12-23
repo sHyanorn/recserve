@@ -1356,3 +1356,16 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - With 5 ms the largest model timed out in about 87% of the answers at 50 requests a second, and they went out without vector retrieval, `encoder_timeout` in `degraded`. With 30 ms none did at 100 requests a second, p99 26 ms, and 0.3% at 150, p99 34 ms. With 20 ms two did at 100. The target of 50 ms and 1% degraded holds up to 150 requests a second on this machine
 - Rationale: A shop that swaps from ALS to its model should not have to know a flag. An ALS bundle answers as before, since its encoder never comes near either limit
 - Alternatives: a flag in the commands of the docs (missed by the gateway that already runs); no budget (a stage without a limit); more threads for one call (D015: the machine has no more cores under load)
+
+## D123 `compare-bundles`: which of two bundles a shop should serve
+- Date: 2026-12-23
+- Decision:
+  1. `compare_bundles.py DATA A B`, `compare-bundles` in the image and in make, asks two gateways for ten items for each customer of the newest file, at the time of their first order in it. A is the bundle that serves today
+  2. An item is right if the customer buys it in the file and never bought it before. The figure is the mean number of right items over the customers, and the interval of the difference the 2.5th and 97.5th percentiles over 10,000 draws of as many customers. A second row holds the customers with orders at two times or more before, whom the vectors can help
+  3. The verdict follows the interval over all customers: B or A if it leaves out 0, otherwise that the file cannot tell and A stays. A failed request, a degraded answer or a swap in between leaves no verdict and exit status 1
+  4. Both gateways hold the events of all three files. A request reads only those before its time, and without the newest file's the stream window is empty two weeks on. `-test-split` refuses a bundle that has learned from the file
+  5. `hits.py` holds the counting and the interval, for other programs to share
+- Rationale: A shop that has trained a model has two bundles and, before this, no figure to choose by. `make bench-bundles` compares ranks by the vectors alone, without a stream state, and an arm of the gateway's A/B test is a way to rank one bundle. Over HTTP the program needs no model and sees what a customer would
+- Tried on UCI Online Retail II's rows before 2011-09-30, 1,734 customers, in 12 s. One ALS bundle on both gateways: 0.7370 right items each, a difference of 0. Its vectors in random order under the same ranker: 0.6782, 0.92 times as many (0.88 to 0.96), so A stays. Its vectors one row off: 0.7226, 0.98 times (0.95 to 1.01), which the file cannot tell. There a stock code's neighbour is often of the same range, with a mean cosine of 0.42 between their vectors against 0.07 for two items at random, and the counts, the best sellers and the ranker are the same
+- Limits: Offline, as D093. The counts of one file, two months here. A bundle chosen by a file is judged too well by that file
+- Alternatives: the program on the bundles' files (a second pipeline in Python that has to follow the gateway's); hits per item shown or per order (large customers would decide); buying again counted (`own` answers that, D092)
