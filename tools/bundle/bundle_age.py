@@ -199,7 +199,7 @@ def built(a):
         train, valid, test = known[:first], known[first:second], known[second:]
     ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in train + valid + test}), 1)}
     reader = Reader(build.als_vectors({"80": train, "90": train + valid, "100": train + valid + test}[which], ix, c.als), c.als["regularization"])
-    arrays = {"has": reader.some, "about": np.array([T, train[-1][2], valid[-1][2], len(train), len(train + valid + test), len(ix)])}
+    arrays = {"has": reader.some, "about": np.array([T, max(t for _, _, t in train)])}
     if which == "80":
         asked = taught(reader, fresh.State(train + valid, ix, c.retention), train, valid, ix, c.retention)
         arrays |= {"tx": np.concatenate([x for x, _, _ in asked]), "ty": np.concatenate([y for _, y, _ in asked]), "tn": np.array([len(y) for _, y, _ in asked]), "tlength": np.array([l for *_, l in asked])}
@@ -372,7 +372,7 @@ def table(work, out, data, shops_dir):
             groups |= {f"{what}, {how}": k & (orders == 1 if what == "one order" else orders > 1) for what in ("one order", "several orders")
                        for how, k in (("anew", d["age"] == 0), ("kept from day 28", kept & (d["age"] > 0)))}
         groups = {what: k for what, k in groups.items() if k.any()}
-        behind = [(T - end) / DAY for T, end, *_ in (np.load(p)["about"].tolist() for p in (work / name / "1").glob("*.80.npz"))]
+        behind = [(T - end) / DAY for T, end in (np.load(p)["about"][:2].tolist() for p in (work / name / "1").glob("*.80.npz"))]
         text += ["", f"## {name}, {seeds} seed{'s' if seeds > 1 else ''}", "",
                  f"The oldest file ends {np.median(behind):.0f} days before the build at the median of {len(behind)} bundle{'s' if len(behind) > 1 else ''}, {min(behind):.0f} to {max(behind):.0f}.", "", "| | " + " | ".join(groups) + " |", "|---|" + "---:|" * len(groups),
                  "| requests | " + " | ".join(f"{k.sum():,}" for k in groups.values()) + " |",
