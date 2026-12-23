@@ -32,6 +32,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/experiment"
 	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
+	"github.com/sHyanorn/recserve/internal/infratest"
 	"github.com/sHyanorn/recserve/internal/npy"
 	"github.com/sHyanorn/recserve/internal/onnx"
 	"github.com/sHyanorn/recserve/internal/onnx/onnxtest"
@@ -228,7 +229,7 @@ type topicReadAt struct {
 func (r topicReadAt) Whole() bool         { return r.whole }
 func (r topicReadAt) Complete() time.Time { return r.complete }
 
-// A gateway that reads the events topic warns when it prepares a bundle
+// A gateway that reads the events topic warns when it serves a bundle
 // whose ranker takes item_age and whose data and preload files end before
 // the latest event of a record its state lacks: the bundle's data ends at
 // train_cutoff_ts if first_ts.npy gives its first event times, and before
@@ -266,16 +267,19 @@ func TestWarnItemAges(t *testing.T) {
 				b.FirstTS = []int64{math.MaxInt64}
 			}
 			var logged bytes.Buffer
-			prepare := warnItemAges(func(string) (*recommend.Pipeline, error) { return recommend.New(b, nil, nil), nil },
-				slog.New(slog.NewTextHandler(&logged, nil)), topicReadAt{c.whole, complete}, func() int64 { return c.preloadEnd })
-			if _, err := prepare(""); err != nil {
-				t.Fatal(err)
-			}
+			warnItemAges(b, slog.New(slog.NewTextHandler(&logged, nil)), topicReadAt{c.whole, complete}, c.preloadEnd)
 			if got := strings.Contains(logged.String(), "item_age from a later event"); got != c.warn {
 				t.Errorf("warned %v, want %v; logged:\n%s", got, c.warn, logged.String())
 			}
 		})
 	}
+}
+
+// reading returns the reader of an open topic.
+func reading(tail *events.Tail) *topicReader {
+	r := &topicReader{}
+	r.tail.Store(tail)
+	return r
 }
 
 // metric returns the value of the sample named by series, "name{labels}"
@@ -302,7 +306,7 @@ func metric(t *testing.T, srv *api.Server, series string) (float64, bool) {
 func TestFollowDirect(t *testing.T) {
 	store, feed := history.NewMemory(0), fresh.NewFeed(0)
 	srv := api.New(nil, store, slog.New(slog.DiscardHandler))
-	producer, stop := follow(feed, nil, events.Direct{Store: store}, srv)
+	producer, stop := follow(feed, nil, events.Direct{Store: store}, srv, nil, nil)
 	defer stop()
 	e := events.Event{UserID: "u", ItemID: "item1", TS: 5, Kind: "rating"}
 	for range 2 {
@@ -366,7 +370,7 @@ func TestFollowTopic(t *testing.T) {
 	defer tail.Close()
 	feed := fresh.NewFeed(0)
 	srv := api.New(nil, history.NewMemory(0), slog.New(slog.DiscardHandler))
-	_, stop := follow(feed, tail, nil, srv)
+	_, stop := follow(feed, reading(tail), nil, srv, slog.New(slog.DiscardHandler), func() {})
 	defer stop()
 	var after []string
 	for i := range 20 {
@@ -451,7 +455,7 @@ func TestFollowReportsDeletedRecords(t *testing.T) {
 		t.Errorf("want a warning naming partition 0 and %v, and none naming partition 1; logged:\n%s", complete, line)
 	}
 	srv := api.New(nil, history.NewMemory(0), slog.New(slog.DiscardHandler))
-	_, stop := follow(fresh.NewFeed(0), tail, nil, srv)
+	_, stop := follow(fresh.NewFeed(0), reading(tail), nil, srv, slog.New(slog.DiscardHandler), func() {})
 	defer stop()
 	if got, ok := metric(t, srv, "recserve_stream_complete_from_timestamp_seconds"); !ok || got != float64(complete.UnixMilli())/1000 {
 		t.Errorf("recserve_stream_complete_from_timestamp_seconds = %v (present %v), want %v, past the time of the first record left", got, ok, float64(complete.UnixMilli())/1000)
@@ -526,7 +530,7 @@ func TestCatchUpTakesAPreloadedEventOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tail.Close()
-	n, err := catchUp(tail, feed)
+	n, err := catchUp(reading(tail), feed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,11 +556,11 @@ func TestFollowTakesAnEventOnceWhateverItsKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tail.Close()
-	if _, err := catchUp(tail, running); err != nil {
+	if _, err := catchUp(reading(tail), running); err != nil {
 		t.Fatal(err)
 	}
 	srv := api.New(nil, history.NewMemory(0), slog.New(slog.DiscardHandler))
-	_, stop := follow(running, tail, nil, srv)
+	_, stop := follow(running, reading(tail), nil, srv, slog.New(slog.DiscardHandler), func() {})
 	produceEvents(t, brokers, `{"user_id":"u","item_id":"item1","ts":1700000000010,"kind":"view"}`,
 		`{"user_id":"u","item_id":"item2","ts":1700000000020,"kind":"rating"}`, `{"user_id":"u","item_id":"item2","ts":1700000000020,"kind":"view"}`)
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
@@ -573,7 +577,7 @@ func TestFollowTakesAnEventOnceWhateverItsKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tail2.Close()
-	if _, err := catchUp(tail2, restarted); err != nil {
+	if _, err := catchUp(reading(tail2), restarted); err != nil {
 		t.Fatal(err)
 	}
 	if running.Len() != 2 || restarted.Len() != 2 {
@@ -690,8 +694,8 @@ func TestRunStreamState(t *testing.T) {
 	preload := writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_010}, history.Event{User: "u", Item: "item5", TS: 1_700_000_000_020})
 	addr, stop := runGateway(t, dir, preload, "")
 	defer stop()
-	items := func() []string {
-		code, out := post(t, "http://"+addr+"/v1/recommend", `{"user_id":"w","k":10,"ts":1700000000100}`)
+	items := func(k int) []string {
+		code, out := post(t, "http://"+addr+"/v1/recommend", fmt.Sprintf(`{"user_id":"w","k":%d,"ts":1700000000100}`, k))
 		if code != http.StatusOK {
 			t.Fatalf("recommend: %d %v", code, out)
 		}
@@ -702,13 +706,13 @@ func TestRunStreamState(t *testing.T) {
 		slices.Sort(ids)
 		return ids
 	}
-	if got := items(); !slices.Equal(got, []string{"item2", "item5"}) {
+	if got := items(2); !slices.Equal(got, []string{"item2", "item5"}) {
 		t.Fatalf("before the event: %v, want the preload's items", got)
 	}
 	if code, out := post(t, "http://"+addr+"/v1/events", `{"events":[{"user_id":"v","item_id":"item9","ts":1700000000050,"kind":"rating"}]}`); code != http.StatusAccepted {
 		t.Fatalf("events: %d %v", code, out)
 	}
-	if got := items(); !slices.Equal(got, []string{"item2", "item5", "item9"}) {
+	if got := items(3); !slices.Equal(got, []string{"item2", "item5", "item9"}) {
 		t.Fatalf("after the event: %v, want item9 too", got)
 	}
 }
@@ -787,7 +791,7 @@ func TestRunEmptyWindow(t *testing.T) {
 		{1_700_000_010_000, []string{"item1", "item3"}, []any{"stream_window_empty"}},
 		{1_700_000_000_100, []string{"item2", "item5"}, []any{}},
 	} {
-		code, out := post(t, "http://"+addr+"/v1/recommend", fmt.Sprintf(`{"user_id":"w","k":10,"ts":%d}`, c.ts))
+		code, out := post(t, "http://"+addr+"/v1/recommend", fmt.Sprintf(`{"user_id":"w","k":2,"ts":%d}`, c.ts))
 		if code != http.StatusOK {
 			t.Fatalf("recommend at %d: %d %v", c.ts, code, out)
 		}
@@ -821,7 +825,8 @@ func withRecency(t *testing.T) func(map[string][]byte, map[string]any) {
 // stamped before the span it reads back, and not when it reads every
 // record of the topic, as after dated events, here from before and after
 // the bundle's data end, were replayed into it since the span's start
-// (D081, amended).
+// (D081, amended). One that started while no broker answered warns once it
+// has read the topic (D103).
 func TestRunWarnsOfItemAges(t *testing.T) {
 	if err := onnx.Init(onnxtest.Lib(t)); err != nil {
 		t.Fatal(err)
@@ -830,10 +835,13 @@ func TestRunWarnsOfItemAges(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		stamp time.Duration // of the topic's records, from now
+		late  bool          // the brokers do not answer at the start
 		warn  bool
 	}{
-		{"records stamped before the span", -30 * 24 * time.Hour, true},
-		{"every record read", -time.Hour, false},
+		{"records stamped before the span", -30 * 24 * time.Hour, false, true},
+		{"every record read", -time.Hour, false, false},
+		{"records stamped before the span, read late", -30 * 24 * time.Hour, true, true},
+		{"every record read late", -time.Hour, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, events.Topic))
@@ -852,8 +860,17 @@ func TestRunWarnsOfItemAges(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			brokers := cluster.ListenAddrs()[0]
+			proxy := infratest.NewProxy(t, brokers)
+			if c.late {
+				proxy.Refuse()
+				brokers = proxy.Addr()
+				shortWait(t)
+			}
 			var logged bytes.Buffer
-			_, stop := runGatewayLog(t, slog.New(slog.NewTextHandler(&logged, nil)), dir, "", strings.Join(cluster.ListenAddrs(), ","))
+			addr, stop := runGatewayLog(t, slog.New(slog.NewTextHandler(&logged, nil)), dir, "", brokers)
+			proxy.Pass()
+			caughtUp(t, addr)
 			stop()
 			if got := strings.Contains(logged.String(), "item_age from a later event"); got != c.warn {
 				t.Errorf("warned %v, want %v; logged:\n%s", got, c.warn, logged.String())

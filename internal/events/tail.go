@@ -18,16 +18,25 @@ import (
 const tailErrorWait = time.Second
 
 // topicWait is the wait before NewTail asks again for a topic that does not
-// exist yet.
-const topicWait = time.Second
+// exist yet, and brokerWait the one before it asks brokers that did not
+// answer.
+const (
+	topicWait  = time.Second
+	brokerWait = 200 * time.Millisecond
+)
 
 // catchUpCheck is how often CatchUp lists the first offsets of the
 // partitions it waits for, which also tells whether the brokers answer.
 const catchUpCheck = time.Second
 
-// catchUpLimit is how long CatchUp goes on while the brokers do not
-// answer: the minute the gateway gives NewTail.
-var catchUpLimit = time.Minute
+// ErrNoBroker is the error of NewTail and CatchUp when no broker answered,
+// or one answered that it cannot serve yet, as while it starts. A wrong
+// address looks the same (D103).
+var ErrNoBroker = errors.New("no answer from the brokers")
+
+// AnswerLimit is how long NewTail and CatchUp wait for an answer of the
+// brokers before they return ErrNoBroker; tests shorten it.
+var AnswerLimit = 10 * time.Second
 
 // Tail reads every partition of a topic from its first record stamped at
 // or after a time, outside any consumer group and committing nothing, so
@@ -52,22 +61,25 @@ type Tail struct {
 // record left, at an offset above 0, or that has no record left before its
 // end at an offset above 0: a warning names the partition and the time from
 // which on the Tail reads every record, which Complete gives. It waits for
-// the topic to exist until ctx ends.
+// the topic to exist until ctx ends, and AnswerLimit for a broker to answer.
 func NewTail(ctx context.Context, brokers []string, topic string, since time.Time, log *slog.Logger) (*Tail, error) {
+	if err := reach(ctx, brokers); err != nil {
+		return nil, err
+	}
 	// The ends first: a record produced after this listing is at or past
 	// its partition's end, so it is read whatever the next one gives.
 	ends, err := EndOffsets(ctx, brokers, topic)
 	if err != nil {
-		return nil, err
+		return nil, noBroker(err)
 	}
 	listed := time.Now().UnixMilli() + 1
 	starts, stamps, err := listOffsets(ctx, brokers, topic, since.UnixMilli())
 	if err != nil {
-		return nil, err
+		return nil, noBroker(err)
 	}
 	firsts, _, err := listOffsets(ctx, brokers, topic, -2)
 	if err != nil {
-		return nil, err
+		return nil, noBroker(err)
 	}
 	t := &Tail{topic: topic, log: log, behind: map[int32]int64{}, until: map[int32]int64{}, next: map[int32]int64{}, listed: listed}
 	t.complete.Store(since.UnixMilli())
@@ -104,6 +116,39 @@ func NewTail(ctx context.Context, brokers []string, topic string, since time.Tim
 	}
 	t.cl = cl
 	return t, nil
+}
+
+// reach returns once a broker answers, or ErrNoBroker after AnswerLimit.
+func reach(ctx context.Context, brokers []string) error {
+	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
+	if err != nil {
+		return err // an address that cannot be read
+	}
+	defer cl.Close()
+	ctx, cancel := context.WithTimeout(ctx, AnswerLimit)
+	defer cancel()
+	for {
+		err := cl.Ping(ctx)
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%w: %w", ErrNoBroker, err)
+		case <-time.After(brokerWait):
+		}
+	}
+}
+
+// noBroker returns err, of a request to the brokers, as an ErrNoBroker
+// unless it is a broker's answer that no waiting mends: that the topic does
+// not exist, once NewTail has waited for it, or that it is refused.
+func noBroker(err error) error {
+	var answer *kerr.Error
+	if errors.As(err, &answer) && (!answer.Retriable || answer == kerr.UnknownTopicOrPartition) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrNoBroker, err)
 }
 
 // EndOffsets returns the offset after the last record of each of the
@@ -206,8 +251,9 @@ func (t *Tail) Run(ctx context.Context, apply func(events []Event, poison int)) 
 // before the end offsets NewTail listed, and returns ctx's error if it
 // ends first. A partition whose first record is at or past its end, as
 // once the records before it are deleted, counts as read, with a line
-// naming it, and Complete moves past the listing of the ends. CatchUp returns an error once the brokers have not answered
-// for catchUpLimit.
+// naming it, and Complete moves past the listing of the ends. CatchUp returns
+// ErrNoBroker once the brokers have not answered for AnswerLimit; called
+// again, it goes on from there.
 func (t *Tail) CatchUp(ctx context.Context, apply func(events []Event, poison int)) error {
 	answered := time.Now()
 	var checked time.Time
@@ -226,8 +272,8 @@ func (t *Tail) CatchUp(ctx context.Context, apply func(events []Event, poison in
 		firsts, _, err := offsets(lctx, t.cl, t.topic, -2)
 		cancel()
 		if err != nil {
-			if time.Since(answered) >= catchUpLimit {
-				return fmt.Errorf("no answer from the brokers for %v: %w", catchUpLimit, err)
+			if time.Since(answered) >= AnswerLimit {
+				return fmt.Errorf("%w: %w", ErrNoBroker, err)
 			}
 			continue
 		}

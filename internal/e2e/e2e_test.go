@@ -1,6 +1,6 @@
 // Package e2e runs the gateway, ingest and annshard binaries, most tests
-// against the compose Kafka and Valkey (make e2e). Three of its tests pause
-// Valkey, kill it and stop Kafka, which would fail every other test that
+// against the compose Kafka and Valkey (make e2e). Some of its tests pause
+// Valkey, kill it or stop Kafka, which would fail every other test that
 // uses them, so the package runs only with RECSERVE_E2E=1, on its own. With
 // RECSERVE_E2E_TAG set, each process runs in its image of make images,
 // recserve/<name>:<tag>, instead of a binary built here.
@@ -691,26 +691,75 @@ func writeSplit(t *testing.T, evs []events.Event) string {
 	return path
 }
 
-// A gateway that keeps the stream state, restarted after events went
-// through the topic, answers as the pipeline in process does over the same
-// bundle, histories and state: its state holds the events produced before
-// its start that its -preload file lacks (D062 point 3). The bundle's items
-// are this test's own, so the other tests' events on the topic, which it
-// also reads, are left out of the state.
-func TestGatewayRestartedKeepsStreamState(t *testing.T) {
-	need(t)
-	ingest(t, id("e2e"))
+// streamBundle writes the test bundle with a stream window of an hour and
+// items of the test's own, so that the other tests' events on the topic,
+// which a gateway on it also reads, are left out of its state. It returns the
+// directory and the names of the items, from 1, and of users.
+func streamBundle(t *testing.T) (dir string, item, user func(n int) string) {
+	t.Helper()
 	prefix := id("s")
-	item := func(n int) string { return fmt.Sprint(prefix, "-item", n) }
-	user := func(n int) string { return fmt.Sprint(prefix, "-u", n) }
-	dir := bundletest.Write(t, func(f map[string][]byte, m map[string]any) {
+	item = func(n int) string { return fmt.Sprint(prefix, "-item", n) }
+	user = func(n int) string { return fmt.Sprint(prefix, "-u", n) }
+	return bundletest.Write(t, func(f map[string][]byte, m map[string]any) {
 		var ids strings.Builder
 		for i := 1; i <= bundletest.Items; i++ {
 			fmt.Fprintln(&ids, item(i))
 		}
 		f["items.ids"] = []byte(ids.String())
 		m["stream"] = map[string]any{"popular_window_ms": time.Hour.Milliseconds()}
+	}), item, user
+}
+
+// A gateway that keeps the stream state, started again while Kafka is down,
+// answers: what its -preload file and Valkey hold, with stream_incomplete.
+// Once Kafka is back it reads the event it lacks, and the answers are whole
+// (D103).
+func TestGatewayStartsWithoutKafka(t *testing.T) {
+	need(t)
+	ingest(t, id("e2e"))
+	dir, item, user := streamBundle(t)
+	args := []string{"-bundle", dir, "-preload", writeSplit(t, []events.Event{{UserID: user(0), ItemID: item(1), TS: t0 + 100}})}
+	gw, cmd := startGateway(t, args...)
+	answer := func() response {
+		code, resp := post(t, gw+"/v1/recommend", map[string]any{"user_id": id("new"), "k": 2, "ts": t0 + 1000})
+		if code != http.StatusOK || !resp.has(item(1)) {
+			t.Fatalf("%d %+v, want %s, which the -preload file holds", code, resp, item(1))
+		}
+		return resp
+	}
+	event := events.Event{UserID: user(1), ItemID: item(5), TS: t0 + 200, Kind: "view"}
+	if code, resp := post(t, gw+"/v1/events", map[string]any{"events": []events.Event{event}}); code != http.StatusAccepted {
+		t.Fatalf("/v1/events: %d %+v", code, resp)
+	}
+	eventually(t, 10*time.Second, "the event did not reach the state", func() bool { return answer().has(item(5)) })
+	terminate(t, cmd, 20*time.Second)
+
+	compose(t, "stop", "kafka")
+	t.Cleanup(func() { compose(t, "up", "-d", "--wait", "kafka") })
+	gw, _ = startGateway(t, args...)
+	for range 20 {
+		if resp := answer(); resp.has(item(5)) || !slices.Equal(resp.Degraded, []string{rec.StreamIncomplete}) {
+			t.Fatalf("with Kafka stopped: %+v, want %s and no %s", resp, rec.StreamIncomplete, item(5))
+		}
+	}
+	compose(t, "up", "-d", "--wait", "kafka")
+	eventually(t, 30*time.Second, "the answers do not hold the event after Kafka is back", func() bool {
+		resp := answer()
+		if len(resp.Degraded) == 0 && !resp.has(item(5)) {
+			t.Fatalf("an answer without a degradation lacks the event: %+v, want %s", resp, item(5))
+		}
+		return len(resp.Degraded) == 0
 	})
+}
+
+// A gateway that keeps the stream state, restarted after events went
+// through the topic, answers as the pipeline in process does over the same
+// bundle, histories and state: its state holds the events produced before
+// its start that its -preload file lacks (D062 point 3).
+func TestGatewayRestartedKeepsStreamState(t *testing.T) {
+	need(t)
+	ingest(t, id("e2e"))
+	dir, item, user := streamBundle(t)
 	preload := []events.Event{{UserID: user(0), ItemID: item(1), TS: t0 + 100}, {UserID: user(0), ItemID: item(2), TS: t0 + 200}}
 	sent := []events.Event{
 		{UserID: user(1), ItemID: item(5), TS: t0 + 1000}, {UserID: user(1), ItemID: item(6), TS: t0 + 1010}, {UserID: user(1), ItemID: item(7), TS: t0 + 1020},

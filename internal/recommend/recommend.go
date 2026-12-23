@@ -56,6 +56,7 @@ const (
 	PopularTimeout     = "popular_timeout"
 	PopularError       = "popular_error"
 	StreamWindowEmpty  = "stream_window_empty"
+	StreamIncomplete   = "stream_incomplete"
 	RankerTimeout      = "ranker_timeout"
 	RankerError        = "ranker_error"
 )
@@ -63,11 +64,11 @@ const (
 // Reasons lists the degradation reasons in the order a response reports them.
 var Reasons = []string{
 	HistoryUnavailable, EncoderTimeout, EncoderError, VectorTimeout, VectorError, ShardsPartial,
-	CoocTimeout, CoocError, PopularTimeout, PopularError, StreamWindowEmpty, RankerTimeout, RankerError,
+	CoocTimeout, CoocError, PopularTimeout, PopularError, StreamWindowEmpty, StreamIncomplete, RankerTimeout, RankerError,
 }
 
 // SimilarReasons lists those that an answer of Similar can report.
-var SimilarReasons = []string{VectorTimeout, VectorError, ShardsPartial, PopularTimeout, PopularError, StreamWindowEmpty}
+var SimilarReasons = []string{VectorTimeout, VectorError, ShardsPartial, PopularTimeout, PopularError, StreamWindowEmpty, StreamIncomplete}
 
 // Stages of a request, as the test hook names them.
 const (
@@ -287,6 +288,9 @@ type Pipeline struct {
 	// in milliseconds, is the window for a bundle that names none.
 	Fresh       *fresh.State
 	FreshWindow int64
+	// FreshBehind, if not nil, says that Fresh lacks events of the events
+	// topic, which each answer that reads it then reports (D103).
+	FreshBehind func() bool
 	// Release, if not nil, is called once the pipeline is closed, as
 	// whatever lent it Fresh asks.
 	Release func()
@@ -384,6 +388,7 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (out Response, er
 		return Response{}, fmt.Errorf("bundle %s reads the stream state, which the pipeline does not have", p.Bundle.ModelVersion)
 	}
 	var d degradation
+	p.reportBehind(&d)
 	// The history read and the cache read share one budget.
 	hctx, cancel := within(ctx, p.Budgets.History)
 	defer cancel()
@@ -887,6 +892,13 @@ func (p *Pipeline) popular(ctx context.Context, ts int64) ([]vec.Hit, error) {
 		return p.Bundle.PopularHits(), nil
 	}
 	return bundle.PopularHitsOf(p.Fresh.Popular(ts, p.window(), bundle.PopularTop)), nil
+}
+
+// reportBehind records in d that the stream state lacks events, if it does.
+func (p *Pipeline) reportBehind(d *degradation) {
+	if p.Fresh != nil && p.FreshBehind != nil && p.FreshBehind() {
+		d.add(StreamIncomplete, nil)
+	}
 }
 
 // window returns the stream state's window: the bundle's, if it names one,

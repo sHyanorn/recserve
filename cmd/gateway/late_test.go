@@ -5,21 +5,27 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kfake"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/sHyanorn/recserve/internal/api"
 	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
+	"github.com/sHyanorn/recserve/internal/events"
 	"github.com/sHyanorn/recserve/internal/experiment"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/infratest"
@@ -163,5 +169,143 @@ func TestStartWithoutValkeyChecksTheRetention(t *testing.T) {
 	}
 	if strings.Contains(logged.String(), "read from now on") {
 		t.Fatalf("the histories were read: %s", logged.String())
+	}
+}
+
+// shortWait makes a gateway started while no broker answers serve soon.
+func shortWait(t *testing.T) {
+	t.Helper()
+	limit := events.AnswerLimit
+	events.AnswerLimit = 300 * time.Millisecond
+	t.Cleanup(func() { events.AnswerLimit = limit })
+}
+
+// gauge returns the value of a metric without labels on the gateway at addr,
+// as its /metrics writes it.
+func gauge(t *testing.T, addr, name string) string {
+	t.Helper()
+	resp, err := http.Get("http://" + addr + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // read to its end below
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(body)) {
+		if v, ok := strings.CutPrefix(line, name+" "); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// caughtUp waits until the gateway at addr holds the events topic.
+func caughtUp(t *testing.T, addr string) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); gauge(t, addr, "recserve_stream_caught_up") != "1"; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the events topic is not read 20 s after a broker answers")
+		}
+	}
+}
+
+// A gateway that keeps the stream state, started while no broker answers,
+// serves the state of its -preload files after a short wait. Its answers
+// report stream_incomplete and its metrics that the topic is not read. Once a
+// broker answers it goes on without the topic, which does not exist yet, and
+// once that does it reads what it missed: the first answer that is not
+// degraded has it, and later events follow (D103).
+func TestStartWithoutKafka(t *testing.T) {
+	shortWait(t)
+	proxy := infratest.NewProxy(t, "")
+	proxy.Refuse()
+	dir := bundletest.Write(t, withWindow)
+	preload := writeSplit(t, ev("u", "item2", 1_700_000_000_010), ev("v", "item5", 1_700_000_000_020))
+	var logged bytes.Buffer
+	addr, stop := runGatewayLog(t, slog.New(slog.NewTextHandler(&logged, nil)), dir, preload, proxy.Addr())
+	ask := func(route, body string) (items, degraded string) {
+		t.Helper()
+		code, out := post(t, "http://"+addr+route, body)
+		if code != http.StatusOK {
+			t.Fatalf("%s: %d %v", route, code, out)
+		}
+		var ids []string
+		for _, it := range out["items"].([]any) {
+			ids = append(ids, it.(map[string]any)["id"].(string))
+		}
+		slices.Sort(ids)
+		return strings.Join(ids, " "), fmt.Sprint(out["degraded"])
+	}
+	stranger := func(k int) (string, string) { // the k first items of the state's window
+		return ask("/v1/recommend", fmt.Sprintf(`{"user_id":"w","k":%d,"ts":1700000000100}`, k))
+	}
+	missed := func(when string) {
+		t.Helper()
+		if items, degraded := stranger(2); items != "item2 item5" || degraded != "[stream_incomplete]" {
+			t.Fatalf("%s: %s, degraded %s; want the preload's items and stream_incomplete", when, items, degraded)
+		}
+		if up, lag := gauge(t, addr, "recserve_stream_caught_up"), gauge(t, addr, "recserve_stream_lag_records"); up != "0" || lag != "NaN" {
+			t.Fatalf("%s: recserve_stream_caught_up %s, recserve_stream_lag_records %s; want 0 and NaN", when, up, lag)
+		}
+	}
+	missed("without a broker")
+	if _, degraded := ask("/v1/similar", `{"item_id":"item2","k":12,"ts":1700000000100}`); degraded != "[stream_incomplete]" {
+		t.Fatalf("an item page with best sellers of the state: degraded %s", degraded)
+	}
+
+	_, port, err := net.SplitHostPort(proxy.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.Ports(n), kfake.AllowAutoTopicCreation(), kfake.DefaultNumPartitions(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cluster.Close()
+	time.Sleep(time.Second)
+	missed("without the topic")
+
+	cl, err := kgo.NewClient(kgo.SeedBrokers(cluster.ListenAddrs()...), kgo.DefaultProduceTopic(events.Topic), kgo.AllowAutoTopicCreation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	produce := func(item string, ts int64) {
+		t.Helper()
+		v := fmt.Sprintf(`{"user_id":"v","item_id":%q,"ts":%d,"kind":"view"}`, item, ts)
+		if err := cl.ProduceSync(context.Background(), &kgo.Record{Value: []byte(v)}).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	until := func(want string) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			items, degraded := stranger(len(strings.Fields(want)))
+			if items == want && degraded == "[]" {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s, degraded %s 20 s after the event; want %s", items, degraded, want)
+			}
+		}
+	}
+	produce("item9", 1_700_000_000_050)
+	until("item2 item5 item9")
+	if up := gauge(t, addr, "recserve_stream_caught_up"); up != "1" {
+		t.Errorf("recserve_stream_caught_up %s after the topic is read", up)
+	}
+	produce("item7", 1_700_000_000_060)
+	until("item2 item5 item7 item9")
+	stop()
+	for _, want := range []string{"no Kafka broker answers", "connection refused", "the events topic is read"} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("the log does not say %q:\n%s", want, logged.String())
+		}
 	}
 }
