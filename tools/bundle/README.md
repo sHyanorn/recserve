@@ -15,6 +15,7 @@ uv run python als_grid.py DATA ITEMS_IDS OUT  # the ALS grid on the valid split 
 uv run python fresh.py DATA ITEMS_IDS OUT  # the popularity reference on the valid split for each window (6.2)
 uv run --with openpyxl==3.1.5 python own.py WORK OUT --sheet NAME --weeks DATE...  # what a request's own does on weeks of a real shop, by a gateway's answers (D093, make bench-own); own_posthoc.py reads them again
 uv run --with openpyxl==3.1.5 python pages.py DATA WORK OUT --step choice  # what an item page and a customer without a history are best shown, on that shop and on Musical_Instruments (D099, make bench-pages); pages_posthoc.py reads its bundles again
+uv run --with openpyxl==3.1.5 python sellers.py WORK OUT  # best sellers counted by events and by customers, on that shop and on a site's clicks (D107, make bench-sellers)
 uv run python verify.py OUT/<version>  # checksums, shapes, the ranker check, golden cases
 uv run pytest                          # verify.py on hand-written bundles; split.py, build.py, the grid and the stream state on small data; testdata.py against the committed files
 uv run python histories.py DATA ZERO_CORE  # test events' histories in recserve's data and in seqrec-lab's; ZERO_CORE is the 0-core Video_Games.csv.gz

@@ -11,7 +11,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 
 .DEFAULT_GOAL := help
 BENCH   := DATA=$(abspath $(DATA)) VERSION=$(VERSION) REF_FILE=$(REF_FILE)
-.PHONY: synth bench-scale bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream bench-r3 bench-retention bench-own bench-own-posthoc bench-pages bench-pages-posthoc report seqrec-bundle
+.PHONY: synth bench-scale bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream bench-r3 bench-retention bench-own bench-own-posthoc bench-pages bench-pages-posthoc bench-sellers report seqrec-bundle
 .PHONY: help build test test-real e2e lint fmt proto data split bundle images infra-up infra-down up down test-alerts kind-up kind-swap kind-check kind-netpol kind-down
 
 help: ## Show available targets
@@ -193,6 +193,9 @@ bench-pages: build ## p@10 of what an item page and a customer without a history
 
 bench-pages-posthoc: ## What was asked of D099's confirming run after its result into bench-results/pages/posthoc.md, a new file, from the bundles that make bench-pages STEP=confirm left in DATA/own
 	cd tools/bundle && uv run --locked --with openpyxl==3.1.5 python pages_posthoc.py $(abspath $(DATA)) $(abspath $(DATA))/own $(abspath bench-results/pages/posthoc.md)
+
+bench-sellers: build ## p@10 of the best sellers counted by events and by customers (D107), for customers without a history on UCI Online Retail II and RetailRocket's clicks, which it downloads into DATA/own, and of returning customers with bundles whose popular.npy counts either, into bench-results/sellers/result.md, a new file: tools/bundle/sellers.py
+	cd tools/bundle && uv run --locked --with openpyxl==3.1.5 python sellers.py $(abspath $(DATA))/own $(abspath bench-results/sellers/result.md)
 
 bench-exact: ## Exact search of every item of the bundle DATA/bundle/VERSION on CPU 1 into bench-results/m8/exact-search.txt (README, Scale)
 	mkdir -p bench-results/m8
