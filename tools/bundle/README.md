@@ -83,9 +83,11 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'
 From source, give `make bundle` `VECTORS_FROM=DIR`, DIR from the repository's root, in place of `ENCODER=onnx`.
 
 - **Train on `Shop.train.csv.gz` alone.** The ranker learns from the next file, and a model that has seen it is refused.
+- **If `export-model` stops** because the best sellers scored highest, `compare` found no model to serve. Build the bundle as README.md does.
 - **Each week,** split the new export and build with the same `--vectors-from`, then load the files and swap as in [The next export](../../README.md#the-next-export). The build says how many days the model is behind the new train file and how many items have no vector. Those are found by the counts and the best sellers.
-- **Each month,** or when many items have no vector, run `seqrec export-model` on the new `Shop.train.csv.gz`, without `compare`: it takes the loss, the settings and the number of epochs that the comparison chose.
-- **Refused besides:** a directory with a file missing or changed, and a model of other orders. The build looks for the ten longest histories in the model's `golden.jsonl` among your customers', and wants at least half of each for five of them.
+- **Each month,** or when many items have no vector, run `seqrec export-model` on the new `Shop.train.csv.gz`, without `compare`: it takes the loss, the settings and the number of epochs that the comparison chose. To compare again, give both commands another `--dir`.
+- **Refused besides:** a directory with a file missing or changed, and a model of other orders. The build looks for the ten longest histories of the model's `golden.jsonl` among your customers' and must find five, whole or in good part.
+- **What it costs:** on a 4-vCPU cloud VM, `compare` expected 0.9 to 1.7 hours for a train file of 479,144 rows and 4,880 customers, and `export-model` takes one of its three trainings. The gateway spends 2 ms on a customer's vector where ALS's takes 0.01 ms, and 12 ms with the largest model that `compare --settings all` can choose, which answered 150 requests a second within 50 ms (D122).
 - **A customer whose items all have no vector** is answered from the counts and the best sellers, in full, with `"coverage":null`.
 
 `make seqrec-bundle` and `export_seqrec.py` are for something else: they repeat the export of one run of seqrec-lab's published study on Video_Games (D056, D064), and take no orders of yours.

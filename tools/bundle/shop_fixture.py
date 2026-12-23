@@ -10,6 +10,7 @@ import sys
 
 HOUR, DAY = 3_600_000, 86_400_000
 START = 1_704_067_200_000  # 2024-01-01
+END = START + 100 * DAY
 
 
 def rows():

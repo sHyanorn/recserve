@@ -550,13 +550,27 @@ def read_export(d):
         sys.exit(f"{d} is no whole export ({type(e).__name__}: {e}): {whole}")
 
 
-def longest_run(events, history):
-    """How many items of the end of history stand in events in the same order, one after the other."""
-    n, at = 0, np.flatnonzero(events == history[-1])
-    while len(at):
-        n += 1
-        at = at[events[at - n] == history[-1 - n]] if n < len(history) else at[:0]
-    return n
+def find_histories(golden, events, item_ix, known):
+    """How many of the ten longest of golden, histories of an export in raw
+    item IDs, are a customer's of the rows events, and how many there are.
+    The cases name no customer, so the end of a history is looked for in
+    each customer's items of known, those of the export, one after the
+    other. An export of a shop's latest years loses its first weeks with
+    every new one, so half of a history is enough, or a quarter, at least
+    three items, if the customer's events begin there."""
+    history = retained([r for r in events if r[1] in known], item_ix)
+    runs = np.array([i for u in {u for u, _, _ in events} for i in (0, *history(u, math.inf))])
+
+    def found(h):
+        n, at = 1, np.flatnonzero(runs == h[-1])
+        while len(at):
+            if 2 * n >= len(h) or n >= max(3, len(h) / 4) and not runs[at - n].all():
+                return True
+            at = at[runs[at - n] == h[-1 - n]]
+            n += 1
+        return False
+    longest = sorted(([item_ix[i] for i in h if i in item_ix] for h in golden), key=len)[-GOLDEN_CASES // 2 :]
+    return sum(found(h) for h in longest if h), len(longest)
 
 
 def translated(encoder, table):
@@ -585,15 +599,10 @@ def exported_model(d, events, item_ix, train_file, train_end, labels_from):
     if labels_from is not None and cutoff >= labels_from:
         sys.exit(f"{d} has seen orders up to {day(cutoff)}, and the ranker learns from those after {day(labels_from)}, "
                  f"where the model's scores would be better than they are for new orders: {again}")
-    # The cases name no customer. An export of a shop's latest years loses the earliest events of some, so half of a
-    # history is enough, and a customer or two may be gone.
     place = {raw: i for i, raw in enumerate(ids, 1)}
-    history = retained([r for r in events if r[1] in place], item_ix)
-    runs = np.array([i for u in {u for u, _, _ in events} for i in (0, *history(u, math.inf))])
-    longest = sorted(([item_ix[i] for i in raw if i in item_ix] for raw, _ in golden), key=len)[-GOLDEN_CASES // 2 :]
-    found = sum(len(h) > 0 and 2 * longest_run(runs, h) >= len(h) for h in longest)
-    if 2 * found < len(longest):
-        sys.exit(f"{d} was trained on other orders: of the {len(longest)} longest histories in its golden.jsonl, {found} are a customer's "
+    found, of = find_histories([raw for raw, _ in golden], events, item_ix, place)
+    if 2 * found < of:
+        sys.exit(f"{d} was trained on other orders: of the {of} longest histories in its golden.jsonl, {found} are a customer's "
                  f"in these files. Name this shop's export, or {again}")
 
     table = np.array([0, *(place.get(item, len(ids) + 1) for item in item_ix)])
