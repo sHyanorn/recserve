@@ -53,7 +53,7 @@ import urllib.error
 import urllib.request
 
 SEQREC = "https://github.com/sHyanorn/seqrec-lab"
-COMMIT = "64daceb04505f9c0948a6542980aaa30dc506d7d"
+COMMIT = "02999530247b9be83b301520d573a097d9071be3"
 RECSERVE = "https://github.com/sHyanorn/recserve"
 CHOSEN = "bench-results/shops/chosen.json"
 SHOPS = ("uci", "electronics", "cosmetics")  # the fastest first, since it tells how long the others take
@@ -197,6 +197,8 @@ class Machine:
         self.call("seqrec-lab", "git", "-C", code, "checkout", "-q", COMMIT)
         card = shutil.which("nvidia-smi") and not subprocess.run(["nvidia-smi"], stdout=subprocess.DEVNULL).returncode
         self.call("seqrec-lab", self.uv, "sync", "-q", "--locked", "--extra", "cu132" if card else "cpu", cwd=code)
+        if card:  # seqrec would train on the CPU, without a word, if its PyTorch cannot use the card
+            self.call("card", code / ".venv/bin/python", "-c", "import torch; torch.ones(1, device='cuda'); print(torch.cuda.get_device_name())")
         self.say(f"ready, {'with' if card else 'without'} a graphics card")
         self.seqrec = code / ".venv/bin/seqrec"
 

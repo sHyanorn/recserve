@@ -8,8 +8,10 @@ answers by setting, each {customer: items}, best first, with the stranger's
 under STRANGER.
 """
 
+import importlib.util
 import json
 import pathlib
+import shutil
 import socket
 import subprocess
 import sys
@@ -117,17 +119,20 @@ def free():
         return s.getsockname()[1]
 
 
-def served(x, als, seed, slot, again):
+def served(x, als, seed, slot, again, here=HERE):
     """What the gateway answers on the bundle that README.md's Your own data
     makes of the orders, at the cut. With again half of the places go to
-    items the customer had."""
-    import own
+    items the customer had. here is tools/bundle of the checkout whose
+    programs and gateway do it."""
+    spec = importlib.util.spec_from_file_location("own_of_a_checkout", here / "own.py")
+    own = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(own)
 
     with tempfile.TemporaryDirectory(dir=x.at, prefix="bundle-") as d:
         work, out = pathlib.Path(d), ""
         for args in (["split.py", x.at / "orders.csv", work, "--category", "Shop"],
                      ["shops_bundle.py", work, work / "bundle", "--als", json.dumps(als), "--seed", seed, *(["--slot", slot] if slot else [])]):
-            done = subprocess.run([sys.executable, *map(str, args)], cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            done = subprocess.run([sys.executable, *map(str, args)], cwd=here, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             if done.returncode:
                 sys.exit(f"{args}: {done.stderr}")
             out = done.stdout
@@ -149,9 +154,25 @@ def sequence(x, setting, seed, slots, again):
     return {setting: served(x, {"export": f"{setting}.{seed}", "regularization": 0.0}, seed, slots / f"{setting}.{seed}", again)}
 
 
+NEXT = "a0093b9526e58a206baa19c9f986a43379a1d9f0"  # recserve 0.4.0, whose release has the same files under another commit
+
+
+def recserve_next(x, setting, seed, slots, again):
+    """recserve 0.4.0 as its README.md sets it up, built and served in a
+    checkout of its own beside the inputs."""
+    there = x.at.parent.parent / "recserve-0.4.0"
+    if not there.exists():
+        subprocess.run(["git", "worktree", "prune"], cwd=HERE, check=True)
+        subprocess.run(["git", "worktree", "add", "--detach", there, NEXT], cwd=HERE, check=True)
+    subprocess.run(["git", "diff", "--quiet", NEXT], cwd=there, check=True)
+    subprocess.run(["go", "build", "-o", "bin/", "./cmd/gateway"], cwd=there, check=True)
+    shutil.copy(HERE / "shops_bundle.py", there / "tools/bundle")  # it sets the seed and calls that checkout's build.py
+    return {setting: served(x, RECSERVE[1], seed, None, again, there / "tools/bundle")}
+
+
 def gorse_at(x, setting, seed, slots, again):
     return gorse(x, setting, seed, K, again)
 
 
 SETTINGS = {"best": 1, "bm25": len(BM25), "als": len(ALS), "recserve": len(RECSERVE), "sequence": 6, "gorse": 6}
-SYSTEMS = {"best": best, "bm25": bm25, "als": als, "recserve": recserve, "sequence": sequence, "gorse": gorse_at}
+SYSTEMS = {"best": best, "bm25": bm25, "als": als, "recserve": recserve, "recserve-0.4.0": recserve_next, "sequence": sequence, "gorse": gorse_at}
