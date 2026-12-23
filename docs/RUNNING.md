@@ -250,18 +250,21 @@ The old file set no retention, so its bundle was built for none. Leave `RETENTIO
 
 ```bash
 if docker volume inspect recserve_kafka > /dev/null 2>&1; then
-  echo 'Nothing copied: the new volumes exist. If the gateway runs, the move is done.'
+  echo 'If the new gateway runs, the move is done and nothing is left to do. If it is stopped, docker compose up -d starts it.'
+  echo 'Nothing was copied, since the new volumes exist.'
 elif ! [ -f dump.rdb ] || ! [ -d kafka-logs ]; then
-  echo 'Nothing copied: dump.rdb or kafka-logs is not in this directory.'
+  echo 'Nothing was copied: dump.rdb or kafka-logs is not in this directory.'
+elif docker compose create kafka valkey &&
+  docker compose cp dump.rdb valkey:/data/ &&
+  docker compose cp -a kafka-logs/. kafka:/var/lib/kafka/data; then
+  docker compose up -d
 else
-  docker compose create kafka valkey &&
-    docker compose cp dump.rdb valkey:/data/ &&
-    docker compose cp -a kafka-logs/. kafka:/var/lib/kafka/data &&
-    docker compose up -d
+  docker compose down -v
+  echo 'The copy failed, and the new volumes are deleted again. Once the error above is mended, run these commands again.'
 fi
 ```
 
-These commands copy once, since a second copy would delete every event taken since the first. When a copy fails, nothing starts: only then, `docker compose down -v` deletes the new volumes, so that the commands can run again. After a start it would delete the events.
+Once the gateway runs, the move is done. Pasted again, these commands copy nothing, since a second copy would delete every event taken since the first. In two cases the new volumes exist and lack the old events: you broke off the copy with Ctrl-C, or you started the new file before it. Then stop with `docker compose down`, delete the volumes with `docker volume rm recserve_kafka recserve_valkey`, which loses the events taken since that start, and run the commands again.
 
 The gateway's log then counts the old events in `stream events read from the topic`, if its bundle has a stream window, and `docker compose exec valkey valkey-cli dbsize` the histories. `docker compose --profile shards rm` removes the four replicas of the old file, which the new one does not need.
 
