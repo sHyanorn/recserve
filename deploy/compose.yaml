@@ -81,12 +81,40 @@ services:
     # -history-retention set, the histories nearest theirs; 10 samples, where
     # the default 5 let histories go while cache entries remained. Without a
     # retention the histories have none, so once they fill the memory,
-    # writes fail and reads go on (D033, D081). A snapshot after a minute if
-    # anything changed, where the default waits up to an hour: an unclean stop
-    # loses the histories written since the last one (D109). The append-only
-    # file stays off: a server that turns it on at its start on a volume with a
-    # snapshot alone begins empty.
-    command: ["valkey-server", "--save", "60", "1", "--maxmemory", "${VALKEY_MEMORY:-1gb}", "--maxmemory-policy", "volatile-ttl", "--maxmemory-samples", "10"]
+    # writes fail and reads go on (D033, D081). Every write is in the
+    # append-only file before it is answered, so a server that is killed keeps
+    # it, and a power cut costs the last second or two (D124). A server that
+    # turns the file on at its start on a volume with a snapshot alone begins
+    # empty, so a dump.rdb newer than the file, as every version before this one
+    # wrote it, first becomes the file's base. A clean stop writes one too, for
+    # a way back to those versions.
+    command:
+      - sh
+      - -c
+      - |
+        if [ "$$(ls -t dump.rdb appendonlydir/* 2>/dev/null | head -n 1)" = dump.rdb ]; then
+          rm -rf aof.new && mkdir aof.new &&
+            ln dump.rdb aof.new/appendonly.aof.1.base.rdb &&
+            echo 'file appendonly.aof.1.base.rdb seq 1 type b' > aof.new/appendonly.aof.manifest &&
+            sync aof.new/* && rm -rf appendonlydir && mv aof.new appendonlydir || exit 1
+        fi
+        exec docker-entrypoint.sh valkey-server "$$@"
+      - valkey
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --save
+      - ""
+      - --shutdown-on-sigterm
+      - save
+      - --maxmemory
+      - ${VALKEY_MEMORY:-1gb}
+      - --maxmemory-policy
+      - volatile-ttl
+      - --maxmemory-samples
+      - "10"
+    stop_grace_period: 1m
     ports:
       - "127.0.0.1:6379:6379"
     volumes:

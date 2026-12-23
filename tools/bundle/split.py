@@ -402,7 +402,8 @@ def main(argv):
     print(f"left out: {no_user} rows without a user")
     if quantity is not None and not numbers:
         print(f"note: {head[quantity]!r} holds no number, so it was not read as the quantity and no row is left out by it; "
-              "--quantity-column, QUANTITY_COLUMN of make split, names another column")
+              "--quantity-column, QUANTITY_COLUMN of make split, names another column; if it is the quantity, as '-2 pcs', write its returns as -1 "
+              "and split again")
     elif quantity is not None:
         print(f"left out: {returned} rows with a quantity below 0 in {head[quantity]!r}, as cancellations and returns have")
         if unread:

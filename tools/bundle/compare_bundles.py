@@ -8,9 +8,10 @@ and a request reads only those before its time. Neither bundle may have
 learned from C.test.csv.gz, which the gateway's -test-split checks. Each
 customer of that file is asked for once at both, ten items at the time of
 their first order in it. An item is right if the customer buys it in the
-file and never bought it before. The output gives the right items a customer, the difference with its 95%
-interval over the customers, and what it says of the two bundles, or no
-verdict and exit status 1 if a request failed or an answer was degraded.
+file and never bought it before. The output gives the right items a
+customer, the difference with its 95% interval over the customers, and what
+it says of the two bundles, or no verdict and exit status 1 if a request
+failed or an answer was degraded.
 """
 
 import argparse
