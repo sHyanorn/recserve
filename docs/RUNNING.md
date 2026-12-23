@@ -137,7 +137,9 @@ On a wholesale shop's orders, offline, 12.5% of the items so answered were bough
 
 ## Items out of stock
 
-Name the items you cannot sell now in the request's `exclude`: the answer holds none of them and is filled with the next best items, whatever their number. Where nothing else is left for a customer, those are the best sellers, the items that most customers have events on, that follow in the stream window and then in the bundle's list (D105). The list applies to that one request, so send the current one with each; an item gone for good stays in the bundle until you build one without its rows, which `make split` leaves out with `FOR_SALE` ([tools/bundle/README.md](../tools/bundle/README.md#from-one-csv)).
+Name the items you cannot sell now in the request's `exclude`: the answer holds none of them, and the next best items take their places. Where a customer's own candidates run out, and for a customer without a history, those are the best sellers that follow: every item with an event in the stream window, then the bundle's list, which ends at 500 items (D105). Once both are used up, the answer is shorter than `k`, with nothing in `degraded`: from a bundle without a stream window a customer without a history gets 5 items of 10 with 495 of its list of 500 excluded, and none with all of them. If hundreds of your best sellers can be out at once, build with a stream window (`--stream 14`), build again without the items that stay out, so that the list holds 500 others, or fill the places left on the page yourself.
+
+The list you send applies to that one request, so send the current one with each; an item gone for good stays in the bundle until you build one without its rows, which `make split` leaves out with `FOR_SALE` ([tools/bundle/README.md](../tools/bundle/README.md#from-one-csv)).
 
 ```bash
 curl -s localhost:8080/v1/recommend -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10,"exclude":["B09QZZPVCY","B00004SVZ6"]}'
