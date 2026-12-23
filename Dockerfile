@@ -49,7 +49,8 @@ WORKDIR /src
 COPY tools/bundle/pyproject.toml tools/bundle/uv.lock ./
 RUN uv export --quiet --frozen --no-dev --prune tokenizers -o requirements.txt && \
     uv pip install --system --no-cache --require-hashes --only-binary :all: --target /packages -r requirements.txt && \
-    find /packages -type d \( -name tests -o -path '*/onnx/backend/test' \) -prune -exec rm -r {} +
+    find /packages -type d \( -name tests -o -path '*/onnx/backend/test' \) -prune -exec rm -r {} + && \
+    python -m compileall -q /packages
 
 FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS bundle
 # implicit needs GCC's OpenMP runtime, which the slim image lacks.

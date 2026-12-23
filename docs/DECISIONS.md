@@ -1092,15 +1092,24 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D096 A shop's path with the images alone, and an image for the bundle tools
 - Date: 2026-12-23
 - Decision:
-  1. A fourth image, `recserve-bundle`, holds `split.py`, `build.py`, `verify.py` and the packages of `uv.lock` that they import, without their tests and without `tokenizers`, which only `content.py` reads: 134 MB to pull, 405 MB unpacked. `split`, `build` or `verify` is its first argument
+  1. A fourth image, `recserve-bundle`, holds `split.py`, `build.py`, `verify.py` and the packages of `uv.lock` that they import, without their tests and without `tokenizers`, which only `content.py` reads: 147 MB to pull, 447 MB unpacked, compiled bytecode included. `split`, `build` or `verify` is its first argument
   2. Its entry point starts as root and runs the tool as the owner of `/data`, the directory mounted there, so the files belong to whoever ran docker and `docker run` needs no `--user`. With `--user` it runs as that user. It uses no network
   3. In both images `/data` is the working directory, so the paths that `split.py` prints and README.md gives are the same on the host, for the tools and for the gateway, in its flags and in the admin requests. `split.py` prints the commands of the images when `RECSERVE_IMAGES` names them, which the image sets, and otherwise those of the repository; after both it prints the two requests for a gateway that already serves
   4. The gateway's image names its ONNX Runtime in the entry point, where a flag given again still wins
   5. The admin listener stays on 127.0.0.1 by default. README.md's command opens it inside the container with `-admin-addr :8081` and publishes it on the host's 127.0.0.1 alone
   6. README.md's Your own data uses the images, and the commands from source are in docs/RUNNING.md. `scripts/readme-images.sh` runs README.md's as they stand, two exports, on the images built in CI's job deploy and, before a release page is made, on the pushed ones. `TestReadmeImages` holds README.md to the version of CHANGELOG.md's newest section
   7. The official builds of ONNX Runtime send telemetry to Microsoft by default. `onnx.Init` and the Python tools that load the library set `ORT_DISABLE_TELEMETRY=1` before they do, in the images and from source, unless the user has set the variable. Checked once from source under `strace`, in a network namespace with a resolver and a listener of its own that answered every name with 127.0.0.1. Before, a gateway asked for `mobile.events.data.microsoft.com` 9.5 s after its start and connected to it on port 443 four times in 70 s, and a build of 370,000 rows did so twice in its half minute; both left an identifier for the device under `~/.cache/Microsoft`. After, neither made any connection. The gateway before with the variable set made none either. What the messages hold was not read
+  8. The build's time, on 4 vCPUs of an Intel Xeon at 2.10 GHz (`nproc` 4, one used), with the command of README.md on made-up shops of two years:
+
+     | Rows, customers, items, share of the top item | Source before | Image before | Source | Image | Memory |
+     |---|---|---|---|---|---|
+     | 400,000, 7,730, 4,000, 0.7% | 29.4 s | 38.5 s | 19.5 s | 17.3 s | 0.6 GB |
+     | 1,000,000, 17,206, 5,000, 0.6% | 105.4 s | 108.9 s | 47.5 s | 45.3 s | 1.3 GB |
+     | 400,000, 31,572, 4,000, 3.6% | | | | 36 s | |
+
+     The two runs before on 1,000,000 rows shared the machine, the others had it alone. Most of the time went to the ranker's training, which counted the pairs of each item in Python at each request; `fresh.State.row` now counts them with NumPy, and every bundle kept its version. The image also compiled the packages at each run, 3 s, and now holds their bytecode. The build names its steps on stderr
 - Rationale: The images were published and no document could be followed with them: the path of ONNX Runtime stood in the Dockerfile, a swap could not reach the admin port, and a bundle needed a clone, uv and a C compiler. A shop now needs Docker, its CSV and three commands
-- Limits: linux/amd64 only. README.md on main names the version in CHANGELOG.md before its images are published. Docker makes a missing directory to mount as root, and the tools then run as root
+- Limits: linux/amd64 only. README.md on main names the version in CHANGELOG.md before its images are published. The build slows with the share of the best-selling item, since each request of the ranker's training counts that item's pairs: with one item in a third of 360,000 rows it was stopped after a minute, unfinished. Docker makes a missing directory to mount as root, and the tools then run as root
 - Alternatives: a fixed user with `--user "$(id -u):$(id -g)"` in every command (left out once, it ends in a permission error); the tools in the gateway's image (Python and 300 MB in what serves); `tokenizers` in a dependency group of its own (changes the lock file that the recorded runs name, for the same image)
 
 ## D097 A gateway starts while Valkey cannot be reached

@@ -27,7 +27,7 @@ import gzip
 import hashlib
 import os
 import struct
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 import numpy as np
 
@@ -117,8 +117,9 @@ class State:
         if p is None:
             return []
         lo = 0 if self.retention is None else np.searchsorted(p[0], ts - self.retention)
-        c = Counter(p[1][lo : np.searchsorted(p[0], ts)].tolist())
-        return sorted(c, key=lambda j: (-c[j], j))[:n]
+        c = np.bincount(p[1][lo : np.searchsorted(p[0], ts)])
+        ids = np.flatnonzero(c)
+        return ids[np.lexsort((ids, -c[ids]))[:n]].tolist()
 
 
 def popularity_rank(state, item, ts, w, history):

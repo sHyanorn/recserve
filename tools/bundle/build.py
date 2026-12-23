@@ -530,8 +530,14 @@ def version_of(sums):
     return hashlib.sha256("".join(f"{name}{sums[name]}" for name in sorted(sums)).encode()).hexdigest()[:12]
 
 
+def step(what):
+    """Says on stderr what the build does next: a step takes up to half a minute on a million rows."""
+    print(f"build: {what}", file=sys.stderr, flush=True)
+
+
 def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cutoff_at=None, ranker_from=None,
          stream_days=None, recency=False, dataset=None, retention_days=None):
+    step("reading the three files")
     train = read_split(data, "train", category)
     test = read_split(data, "test", category)
     valid = read_split(data, "valid", category)
@@ -543,9 +549,11 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         # Every event before cutoff_at, of any split, takes the train split's place.
         train = [r for r in events if r[2] < cutoff_at]
 
+    step(f"fitting the vectors of {len(items)} items to {len(train)} events")
     als = BASELINE_ALS if baseline else ALS.get(category, BASELINE_ALS)
     vecs = als_vectors(train, item_ix, als)
 
+    step("counting what is bought together")
     seqs = sequences(train, item_ix)
     cooc_ids, cooc_counts = cooc_table(seqs, n)
 
@@ -588,6 +596,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         cutoff = max(cutoff, src["train_cutoff_ts"])
         ranker_stats = {"from": src["model_version"]}
     elif ranker:
+        step("training the ranker")
         # The labels must come after every event the features are built from.
         if not cutoff < min(ts for _, _, ts in valid):
             sys.exit("the valid split must start after the train split")
@@ -606,6 +615,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
         cutoff = max(ts for _, _, ts in valid)  # the labels' events were used in training too
+    step("computing the cases that check the bundle where it is loaded, and writing it")
     if rank and stream:
         # The golden cases read the stream state of the events the bundle used, just after the last of them.
         golden_ts, w = cutoff + 1, stream["popular_window_ms"]

@@ -61,7 +61,7 @@ curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku-12","sku-31"]}'    # without two items out of stock
 ```
 
-The build's last line is the `<version>`. The gateway answers once `docker logs recserve` says `serving`. The same [from source](docs/RUNNING.md#from-source) takes Go, uv and make.
+The build took 17 to 36 seconds and 0.6 GB of memory for 400,000 rows of made-up shops, and 45 seconds and 1.3 GB for 1,000,000, on a 4-vCPU cloud VM of which it uses one. Its last line is the `<version>`. The gateway answers once `docker logs recserve` says `serving`. The same [from source](docs/RUNNING.md#from-source) takes Go, uv and make.
 
 **The split** leaves out rows without a customer, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. [Its options](tools/bundle/README.md#your-own-data) name columns it does not find, your time zone, and the format of times such as 12/1/2010 8:26.
 
