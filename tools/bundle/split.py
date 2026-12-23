@@ -10,7 +10,8 @@ columns: the usual names (NAMES) are found, others are named. Times are ISO
 it, all rows in one form; one without a zone is taken in ZONE, UTC by default. Left out, and counted, are rows without a
 user, rows with a quantity below 0, if there is a column of quantities, rows of
 items that FILE, a CSV with the item column, does not list, and
-rows that repeat another's user, item and time. Blanks around IDs are dropped. The others go, by time, the
+rows that repeat another's user, item and time. A row whose quantity is no
+number is kept, counted and named (D110). Blanks around IDs are dropped. The others go, by time, the
 oldest 80% to DATA/C.train.csv.gz, the next 10% to C.valid.csv.gz and the
 newest 10% to C.test.csv.gz, rows of one time to one file (D091). It prints
 the commands that build a bundle from them and serve it, those of the images
@@ -309,6 +310,7 @@ def main(argv):
     col = find_columns(a.csv, head, {"user": a.user_column, "item": a.item_column, "time": a.time_column, "quantity": a.quantity_column})
     quantity, numbers = col.get("quantity"), False
     total = no_user = returned = repeats = blanks = last_day = 0
+    unread = []  # the lines kept whose quantity is no number, each with what it holds
     gone, form, kept = [], None, set()
     for n, row in lines:
         def refuse(msg):
@@ -323,7 +325,8 @@ def main(argv):
             continue
         if quantity is not None:
             minus = MINUS.fullmatch(count := row[quantity].strip())
-            numbers = numbers or bool(minus or re.fullmatch(NUMBER, count))
+            number = bool(minus or re.fullmatch(NUMBER, count))
+            numbers = numbers or number
             if minus and re.search("[1-9]", count):
                 returned += 1
                 continue
@@ -354,6 +357,8 @@ def main(argv):
         form = this
         if (ts, user, item) in kept:
             repeats += 1
+        elif quantity is not None and not number:
+            unread.append((n, count))
         kept.add((ts, user, item))
 
     if not kept:
@@ -400,6 +405,10 @@ def main(argv):
               "--quantity-column, QUANTITY_COLUMN of make split, names another column")
     elif quantity is not None:
         print(f"left out: {returned} rows with a quantity below 0 in {head[quantity]!r}, as cancellations and returns have")
+        if unread:
+            print(f"note: {len(unread)} rows kept hold no number in {head[quantity]!r}, as {', '.join(f'line {n} {text!r}' for n, text in unread[:3])}: "
+                  "each counts as a purchase, since the customer of one left out would be offered it again; if they are returns, write them as -1 and "
+                  f"split again; if {head[quantity]!r} is not the quantity, name its column with --quantity-column, QUANTITY_COLUMN of make split")
     if for_sale is None:
         print("left out: no rows by item: without --for-sale, FOR_SALE of make split, every item in the file can be recommended")
     else:

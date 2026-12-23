@@ -2,6 +2,10 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **Quantities that are no numbers are named.** A row with `-1 pcs`, `n/a` or nothing in the column of quantities counted as a purchase without a word. It still counts, since a purchase left out would be offered to its customer again, and the split now says how many there are and names the first three with their lines (D110).
+
 ## [0.3.0] - 2026-12-23
 
 - **Returns are no purchases.** The split leaves out rows with a quantity below 0, as cancellations and returns have, and counts them, where they counted as purchases. It reads `-1`, `1-` and `(1)`, and with two columns that could be the quantity it stops and asks for one with `--quantity-column`. Its output also says how many of the items for sale have no row and so cannot be recommended, and how often customers buy an item again, with the share from which `own` is worth trying (D106).
