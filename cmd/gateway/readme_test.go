@@ -1,9 +1,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -109,6 +113,47 @@ func TestReadmeImages(t *testing.T) {
 			if string(m[1]) != string(newest[1]) {
 				t.Errorf("%s names %s, and CHANGELOG.md's newest version is %s", path, m[0], newest[1])
 			}
+		}
+	}
+}
+
+// The commands that docs/RUNNING.md gives for the move from the compose file
+// of 0.2.0, on a docker whose second copy fails: they delete the two volumes
+// they were filling and leave every other one of the project (D111).
+func TestAFailedMoveDeletesItsTwoVolumes(t *testing.T) {
+	text, err := os.ReadFile("../../docs/RUNNING.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := regexp.MustCompile("(?s)```bash\n(if docker volume inspect recserve_kafka.*?)```").FindSubmatch(text)
+	if block == nil {
+		t.Fatal("docs/RUNNING.md has no block that fills the new volumes")
+	}
+	for _, c := range []struct {
+		fails string
+		want  []string // the calls after the copies
+	}{
+		{"kafka-logs", []string{"compose rm -sf kafka valkey", "volume rm recserve_kafka recserve_valkey"}},
+		{"nothing", []string{"compose up -d"}},
+	} {
+		dir := t.TempDir()
+		docker := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> calls\ncase \"$*\" in \"volume inspect\"* | *%s*) exit 1 ;; esac\n", c.fails)
+		if err := errors.Join(os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0o755), //nolint:gosec // a command
+			os.WriteFile(filepath.Join(dir, "dump.rdb"), nil, 0o600), os.Mkdir(filepath.Join(dir, "kafka-logs"), 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("bash", "-c", string(block[1]))
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		calls, err := os.ReadFile(filepath.Join(dir, "calls"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Split(strings.TrimSpace(string(calls)), "\n")
+		if last := slices.IndexFunc(got, func(s string) bool { return strings.Contains(s, "kafka-logs") }); last < 0 || !slices.Equal(got[last+1:], c.want) {
+			t.Errorf("with %s failing the commands are %q, want them to end in %q", c.fails, got, c.want)
 		}
 	}
 }

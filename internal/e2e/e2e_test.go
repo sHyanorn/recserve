@@ -557,12 +557,10 @@ func TestValkeyPaused(t *testing.T) {
 	eventually(t, 20*time.Second, "the stored history is not used again", stored)
 }
 
-// The items out of stock are named once, to one gateway: every gateway leaves
-// them out, one started again from its first answer on, and so does the next
-// bundle. While Valkey is paused the answers still do, and say that the list
-// may have changed; a change is then refused (D112).
-func TestOutOfStock(t *testing.T) {
-	need(t)
+// stockGateways returns a function that starts a gateway on the bundle, on an
+// empty list of items out of stock, which it deletes after the test.
+func stockGateways(t *testing.T, bundle string) func() (gw, admin string, cmd *exec.Cmd) {
+	t.Helper()
 	forget := func() {
 		client, ctx := infratest.ValkeyClient(t, infratest.ValkeyAddr(t)), context.Background()
 		if err := client.Do(ctx, func(c valkey.Client) error { return c.Do(ctx, c.B().Del().Key("out-of-stock").Build()).Error() }); err != nil {
@@ -572,36 +570,55 @@ func TestOutOfStock(t *testing.T) {
 	forget()
 	t.Cleanup(forget) // after the gateways have ended, which give the list back
 	clearRetention(t)
-	first, next := bundletest.Write(t), bundletest.Write(t, bundletest.Variant(t, 1))
-	run := func() (gw, admin string, cmd *exec.Cmd) {
+	return func() (gw, admin string, cmd *exec.Cmd) {
 		addr := freeAddr(t)
-		gw, cmd = startGateway(t, "-bundle", first, "-admin-addr", addr)
+		gw, cmd = startGateway(t, "-bundle", bundle, "-admin-addr", addr)
 		return gw, "http://" + addr + "/v1/admin/", cmd
 	}
+}
+
+// leavesOut asks for a stranger and beside an item, both to the end of the
+// catalog: neither whole answer holds an item of out, and one of them holds
+// each other.
+func leavesOut(t *testing.T, gw string, out ...string) bool {
+	t.Helper()
+	_, best := post(t, gw+"/v1/recommend", map[string]any{"user_id": "nobody", "k": bundletest.Items})
+	_, page := post(t, gw+"/v1/similar", map[string]any{"item_id": "item1", "k": bundletest.Items})
+	for n := 2; n <= bundletest.Items; n++ {
+		item := fmt.Sprint("item", n)
+		if gone := slices.Contains(out, item); gone && best.has(item) || gone == page.has(item) {
+			return false
+		}
+	}
+	return len(best.Degraded) == 0 && len(page.Degraded) == 0
+}
+
+// admin posts body to an endpoint of the admin API and returns the status.
+func admin(t *testing.T, url, body string) int {
+	t.Helper()
+	resp, err := http.Post(url, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // only the status is used
+	return resp.StatusCode
+}
+
+// The items out of stock are named once, to one gateway: every gateway leaves
+// them out, one started again from its first answer on, and so does the next
+// bundle. While Valkey is paused the answers still do, and say that the list
+// may have changed; a change is then refused (D112).
+func TestOutOfStock(t *testing.T) {
+	need(t)
+	first, next := bundletest.Write(t), bundletest.Write(t, bundletest.Variant(t, 1))
+	run := stockGateways(t, first)
 	a, adminA, _ := run()
 	b, adminB, process := run()
-	// The answers for a stranger and beside an item, both to the end of the
-	// catalog: neither holds one of out, and one of them holds each other.
-	leaves := func(gw string, out ...string) bool {
-		_, best := post(t, gw+"/v1/recommend", map[string]any{"user_id": "nobody", "k": bundletest.Items})
-		_, page := post(t, gw+"/v1/similar", map[string]any{"item_id": "item1", "k": bundletest.Items})
-		for n := 2; n <= bundletest.Items; n++ {
-			item := fmt.Sprint("item", n)
-			if gone := slices.Contains(out, item); gone && best.has(item) || gone == page.has(item) {
-				return false
-			}
-		}
-		return len(best.Degraded) == 0 && len(page.Degraded) == 0
-	}
+	leaves := func(gw string, out ...string) bool { return leavesOut(t, gw, out...) }
 	call := func(url string, want int, body string) {
 		t.Helper()
-		resp, err := http.Post(url, "application/json", strings.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close() //nolint:errcheck // only the status is used
-		if resp.StatusCode != want {
-			t.Fatalf("%s %s: %d, want %d", url, body, resp.StatusCode, want)
+		if code := admin(t, url, body); code != want {
+			t.Fatalf("%s %s: %d, want %d", url, body, code, want)
 		}
 	}
 	if !leaves(a) || !leaves(b) {
@@ -643,6 +660,75 @@ func TestOutOfStock(t *testing.T) {
 	eventually(t, 20*time.Second, "the answers do not recover", func() bool { return leaves(a, "item3", "item4") || leaves(a, "item3", "item4", "item5") })
 }
 
+// Valkey is killed right after one gateway has answered a change, and the
+// other, which has not read it, makes the next one: both items stay out. With
+// snapshots alone Valkey comes back without the first change, and the second,
+// which is later, wins over the first gateway's list (D124).
+func TestStockSurvivesAKill(t *testing.T) {
+	need(t)
+	run := stockGateways(t, bundletest.Write(t))
+	a, adminA, _ := run()
+	b, adminB, _ := run()
+	t.Cleanup(func() { compose(t, "up", "-d", "--wait", "valkey") })
+	for round := range 3 {
+		if code := admin(t, adminA+"out-of-stock", `{"items":[]}`); code != http.StatusOK {
+			t.Fatalf("round %d: the list is not cleared: %d", round, code)
+		}
+		eventually(t, 10*time.Second, "the other gateway does not follow the cleared list", func() bool { return leavesOut(t, b) })
+		if code := admin(t, adminA+"out-of-stock", `{"add":["item3"]}`); code != http.StatusOK {
+			t.Fatalf("round %d: the first change: %d", round, code)
+		}
+		compose(t, "kill", "valkey")
+		compose(t, "up", "-d", "--wait", "valkey")
+		eventually(t, 20*time.Second, "the other gateway takes no change", func() bool {
+			return admin(t, adminB+"out-of-stock", `{"add":["item4"]}`) == http.StatusOK
+		})
+		for _, gw := range []string{a, b} {
+			eventually(t, 10*time.Second, fmt.Sprintf("round %d: an answered change is lost", round), func() bool { return leavesOut(t, gw, "item3", "item4") })
+		}
+	}
+}
+
+// A volume on which the compose file of 0.3.0 ran holds a snapshot alone, and
+// Valkey begins empty where it turns the append-only file on beside one.
+// Compose's command takes the snapshot over, loses nothing in a kill, and
+// leaves a snapshot after a clean stop, with which 0.3.0's goes on; what that
+// writes is taken over again (D124).
+func TestValkeyTakesOverAnOlderVolume(t *testing.T) {
+	need(t)
+	volume, port := id("e2e-valkey"), freeAddr(t)
+	docker := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("docker", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	older := []string{"valkey-server", "--save", "60", "1", "--maxmemory", "1gb", "--maxmemory-policy", "volatile-ttl", "--maxmemory-samples", "10"}
+	t.Cleanup(func() {
+		exec.Command("docker", "rm", "-f", volume).Run()     //nolint:errcheck // nothing is left to use it
+		exec.Command("docker", "volume", "rm", volume).Run() //nolint:errcheck // likewise
+	})
+	// Each server finds the keys of all before it and adds one of its own.
+	for n, server := range []struct {
+		command []string // nil for compose's
+		end     string
+	}{{older, "stop"}, {nil, "kill"}, {nil, "stop"}, {older, "stop"}, {nil, "kill"}, {nil, "kill"}} {
+		compose(t, append([]string{"run", "-d", "--no-deps", "--name", volume, "-v", volume + ":/data", "-p", port + ":6379", "valkey"}, server.command...)...)
+		eventually(t, 20*time.Second, "Valkey does not start", func() bool {
+			out, _ := exec.Command("docker", "exec", volume, "valkey-cli", "ping").CombinedOutput() //nolint:errcheck // the output tells
+			return strings.TrimSpace(string(out)) == "PONG"
+		})
+		if got := docker("exec", volume, "valkey-cli", "dbsize"); got != fmt.Sprint(n) {
+			t.Fatalf("server %d finds %s keys, want %d", n, got, n)
+		}
+		docker("exec", volume, "valkey-cli", "set", fmt.Sprint("k", n), "v")
+		docker(server.end, volume)
+		docker("rm", volume)
+	}
+}
+
 // With Kafka stopped, /v1/events answers 503 and /v1/recommend goes on as
 // before.
 func TestKafkaStopped(t *testing.T) {
@@ -668,10 +754,11 @@ func TestKafkaStopped(t *testing.T) {
 	}
 }
 
-// Valkey is killed, so it loses the events applied after its last
-// snapshot, and started again. Once ingest's group is reset to the
-// snapshot's time with kafka-consumer-groups, as docs/RUNNING.md tells,
-// every user's history is the one before the kill (D080).
+// Valkey is killed and started again, and every user's history is as before
+// (D124). Then the histories are deleted, as a loss of the host's disk writes
+// would, and ingest's group is reset to a time before their events with
+// kafka-consumer-groups, as docs/RUNNING.md tells: they are whole again
+// (D080).
 func TestValkeyKilledAndReplayed(t *testing.T) {
 	need(t)
 	const users = 4
@@ -680,63 +767,33 @@ func TestValkeyKilledAndReplayed(t *testing.T) {
 	consumer := ingest(t, group)
 	store := valkeyStore(t)
 	ctx := context.Background()
-	want := history.NewMemory(0)
-	histories := func(s history.Store) ([][]string, error) {
+	start := time.Now()
+	var batch []events.Event
+	want := make([][]string, users)
+	for u := range users {
+		for i := range int64(6) {
+			e := events.Event{UserID: fmt.Sprint(prefix, "-", u), ItemID: fmt.Sprint("item", i+1), TS: t0 + i, Kind: "view"}
+			batch, want[u] = append(batch, e), append(want[u], e.ItemID)
+		}
+	}
+	if code, resp := post(t, gw+"/v1/events", map[string]any{"events": batch}); code != http.StatusAccepted {
+		t.Fatalf("/v1/events: %d %+v", code, resp)
+	}
+	histories := func() ([][]string, error) {
 		out := make([][]string, users)
 		for u := range out {
 			var err error
-			if out[u], err = s.Before(ctx, fmt.Sprint(prefix, "-", u), history.MaxTS, 0); err != nil {
+			if out[u], err = store.Before(ctx, fmt.Sprint(prefix, "-", u), history.MaxTS, 0); err != nil {
 				return nil, err
 			}
 		}
 		return out, nil
 	}
-	// send posts three events a user, from ts on, and returns the histories
-	// once Valkey holds them.
-	send := func(ts int64) [][]string {
-		var batch []events.Event
-		for u := range users {
-			for i := range int64(3) {
-				batch = append(batch, events.Event{UserID: fmt.Sprint(prefix, "-", u), ItemID: fmt.Sprint("item", ts+i), TS: t0 + ts + i, Kind: "view"})
-			}
-		}
-		if code, resp := post(t, gw+"/v1/events", map[string]any{"events": batch}); code != http.StatusAccepted {
-			t.Fatalf("/v1/events: %d %+v", code, resp)
-		}
-		for _, e := range batch {
-			if err := want.Append(ctx, []history.Event{e.History()}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		h, err := histories(want)
-		if err != nil {
-			t.Fatal(err)
-		}
-		eventually(t, 30*time.Second, "the events did not reach Valkey", func() bool {
-			got, err := histories(store)
-			return err == nil && slices.EqualFunc(got, h, slices.Equal)
-		})
-		return h
+	whole := func() bool {
+		got, err := histories()
+		return err == nil && slices.EqualFunc(got, want, slices.Equal)
 	}
-	snapshotted := send(1)
-	var snapshot int64
-	if err := infratest.ValkeyClient(t, infratest.ValkeyAddr(t)).Do(ctx, func(c valkey.Client) error {
-		save, err := c.Do(ctx, c.B().ConfigGet().Parameter("save").Build()).AsStrMap()
-		if err != nil {
-			return err
-		}
-		if save["save"] != "60 1" {
-			t.Errorf("compose's Valkey takes snapshots at %q, want 60 1, one a minute after a change (D109)", save["save"])
-		}
-		if err := c.Do(ctx, c.B().Save().Build()).Error(); err != nil {
-			return err
-		}
-		snapshot, err = c.Do(ctx, c.B().Lastsave().Build()).AsInt64()
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	before := send(4)
+	eventually(t, 30*time.Second, "the events did not reach Valkey", whole)
 
 	compose(t, "kill", "valkey")
 	t.Cleanup(func() { compose(t, "up", "-d", "--wait", "valkey") })
@@ -744,22 +801,31 @@ func TestValkeyKilledAndReplayed(t *testing.T) {
 	var got [][]string
 	eventually(t, 20*time.Second, "Valkey does not answer after its start", func() bool {
 		var err error
-		got, err = histories(store)
+		got, err = histories()
 		return err == nil
 	})
-	if !slices.EqualFunc(got, snapshotted, slices.Equal) {
-		t.Fatalf("after the kill the histories are %v, not the snapshot's %v", got, snapshotted)
+	if !slices.EqualFunc(got, want, slices.Equal) {
+		t.Fatalf("after the kill the histories are %v, not those before it, %v", got, want)
 	}
 
+	if err := infratest.ValkeyClient(t, infratest.ValkeyAddr(t)).Do(ctx, func(c valkey.Client) error {
+		keys, err := c.Do(ctx, c.B().Keys().Pattern("*"+prefix+"-*").Build()).AsStrSlice()
+		if err != nil {
+			return err
+		}
+		if len(keys) != users {
+			return fmt.Errorf("%d histories to delete, want %d", len(keys), users)
+		}
+		return c.Do(ctx, c.B().Del().Key(keys...).Build()).Error()
+	}); err != nil {
+		t.Fatal(err)
+	}
 	// The group can be reset only while it has no member.
 	terminate(t, consumer, 10*time.Second)
 	compose(t, "exec", "-T", "kafka", "/opt/kafka/bin/kafka-consumer-groups.sh", "--bootstrap-server", "localhost:9092",
-		"--group", group, "--topic", events.Topic, "--reset-offsets", "--to-datetime", time.Unix(snapshot, 0).UTC().Format("2006-01-02T15:04:05.000Z"), "--execute")
+		"--group", group, "--topic", events.Topic, "--reset-offsets", "--to-datetime", start.Add(-time.Second).UTC().Format("2006-01-02T15:04:05.000Z"), "--execute")
 	ingest(t, group)
-	eventually(t, 30*time.Second, "a history differs from the one before the kill", func() bool {
-		got, err := histories(store)
-		return err == nil && slices.EqualFunc(got, before, slices.Equal)
-	})
+	eventually(t, 30*time.Second, "the replay does not bring the histories back", whole)
 }
 
 // writeSplit writes events as a split file, which -preload reads, in a new

@@ -569,6 +569,7 @@ def test_two_columns_of_quantities(tmp_path, capsys, clock):
     assert "hold no number" not in out
     items, out = run("units", "--quantity-column", "Units")
     assert "x1" in items and "note: 'Units' holds no number, so it was not read as the quantity" in out and "below 0" not in out
+    assert "if it is the quantity, as '-2 pcs', write its returns as -1 and split again" in out
 
 
 def test_bought_again(tmp_path, capsys, clock):
