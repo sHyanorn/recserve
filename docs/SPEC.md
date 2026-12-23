@@ -141,7 +141,7 @@ Each property is an executable test; those marked * also run against a deliberat
 12. * With one replica of every shard lost (it refuses connections, does not answer, or answers with errors), every response equals the one with all replicas healthy: every shard answered, nothing degraded; for the replica that does not answer, within the hedge budget. The broken variant knows only the lost replicas
 13. * With every replica slower than the hedge delay, n searches of a shard send at most 10 + n/10 hedges, and each hedge that loses is cancelled; the broken variant hedges every slow search
 14. * An answer of `/v1/similar` equals a plain reading of §6: the row, then the nearest vectors, then the best sellers counted over the window's events, each item once, without the asked and the excluded items. While bundles swap, it is wholly that of the version it names
-15. A user without a history gets the best sellers in the order of a plain count over the window's events, whatever the ranker and the arm, and the answers to users with a history are byte for byte those from before that rule
+15. A user without a history gets the best sellers in the order of a plain count over the window's events, whatever the ranker and the arm, and the answers to requests that read a history are byte for byte those from before that rule
 
 ## 8. Model bundle contract with seqrec-lab
 

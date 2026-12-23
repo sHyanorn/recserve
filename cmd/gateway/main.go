@@ -71,7 +71,7 @@ func main() {
 	flag.DurationVar(&budgets.Ranker, "budget-ranker", budgets.Ranker, "ranker budget; 0 for none")
 	cacheSize := flag.Int("cache-size", 13000, "result cache entries; 0 for no cache. With -valkey-addr the cache is on Valkey, bounded by the server's memory, and this only turns it on or off")
 	cacheTTL := flag.Duration("cache-ttl", 5*time.Minute, "result cache time to live, changed by up to 10% either way")
-	expName := flag.String("experiment", "", "A/B experiment name, which also salts the users' assignment; empty for none, with every request ranked")
+	expName := flag.String("experiment", "", "A/B experiment name, which also salts the users' assignment; empty for none, with every request of a user with a history ranked")
 	arms := flag.String("arms", "", "the experiment's arms as name=mode:weight,..., mode ranker or retrieval, weights in percent summing to 100, e.g. control=retrieval:50,treatment=ranker:50; name=mode:weight:own gives the arm's requests at most own places for own items, whatever their own field asks")
 	var limits api.Limits
 	flag.Float64Var(&limits.Rate, "max-rate", 0, "recommend and similar requests per second this gateway takes, with a burst of one second's worth; beyond it 503. 0 for no limit")

@@ -11,8 +11,8 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ### Changed
 
-- **A customer without a history** gets the best sellers of the bundle's stream window in plain order, where the ranker and the rerank for diversity used to order them. Offline, on a wholesale shop, new customers bought 8.9% of the items so answered, against 5.8% before. `ranking` is `retrieval` in such an answer, in every arm. Answers to customers with a history are the same (D101).
-- `recserve_degraded_total` has a second label, `route`, and the alert `AnswersDegraded` takes each route's own share. A query that names the metric without a sum over `route` now gets a series per route.
+- **A customer without a history** gets the best sellers of the bundle's stream window in plain order, where the ranker and the rerank for diversity used to order them. Offline, on a wholesale shop, new customers bought 8.9% of the items so answered, against 5.8% before. `ranking` is `retrieval` in such an answer, in every arm. Answers to customers with a history are the same while it can be read. With Valkey down, a known customer whose request sends no `recent` counts as one without a history and gets the best sellers too, in the new order (D101).
+- `recserve_degraded_total` has a second label, `route`, and the alert `AnswersDegraded` takes each route's own share. A query that names the metric without a sum over `route` now gets a series per route. Take the new `alerts.yml` with the new gateway: the old rules still work with it, but count an item page's degradation as a recommendation's, and the new ones stay silent with a 0.1.0 gateway.
 
 ## [0.1.0] - 2026-12-23
 
