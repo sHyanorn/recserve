@@ -5,13 +5,15 @@ usage: compare_bundles.py DATA A B [--category C]
 A and B are the host:port of two gateways, one on each bundle, A on the one
 that serves today. It waits until both have loaded their files. Both hold the
 events of DATA's three files, by -preload, and a request reads only those
-before its time. Neither bundle may have learned from C.test.csv.gz, which the
-gateway's -test-split checks. Each customer of that file is asked for once at
+before its time. Neither bundle may have learned from C.test.csv.gz: each
+must be in DATA/bundle, where the build writes it, and its manifest says up to
+when it has learned. Each customer of that file is asked for once at
 both, ten items at the time of their first order in it. An item is right if the customer buys it in the
 file and never bought it before. The output gives the right items a
 customer, the difference with its 95% interval over the customers, and what
 it says of the two bundles, or no verdict and exit status 1 if a request
-failed, an answer was degraded or the two hold other events of a customer.
+failed, an answer was degraded, the two hold other events of a customer, or a
+bundle has learned from the file or is not in DATA/bundle.
 """
 
 import argparse
@@ -83,6 +85,21 @@ def ask(address, asked, quiet=(), **more):
     return answers, failed, version
 
 
+def unseen(data, category, name, version, first):
+    """Ends without a verdict unless the bundle has learned from no event from first on, the first time of the newest file: it
+    would know what it is asked."""
+    path = f"{data}/bundle/{version}/manifest.json"
+    try:
+        with open(path) as f:
+            cutoff = json.load(f)["train_cutoff_ts"]
+    except (OSError, ValueError, KeyError) as e:
+        sys.exit(f"no verdict: {path} does not say up to when {name}'s bundle has learned ({type(e).__name__}). Build both bundles into {data}/bundle")
+    if cutoff >= first:
+        sys.exit(f"no verdict: {name}'s bundle {version} has learned from orders of {category}.test.csv.gz, the file it is asked about, so it knows the "
+                 f"answers. Build both bundles again with --cutoff {first}, or CUTOFF={first} for make bundle, and start each gateway with "
+                 f"-test-split {data}/{category}.test.csv.gz, which refuses such a bundle")
+
+
 def verdict(low, high):
     """What the interval of B - A says."""
     if low > 0:
@@ -112,6 +129,11 @@ def main(data, a, b, category):
     times.sort()
     quiet = {ts for ts in asked.values() if bisect.bisect_left(times, ts) == bisect.bisect_left(times, ts - fresh.DAY)}
     known = [u for u in asked if u in before]
+    # Asked once for its bundle's version, before all the others, which take minutes.
+    probe = dict([min(asked.items(), key=lambda a: a[1])])
+    for name, address in (("A", a), ("B", b)):
+        if version := ask(address, probe)[2]:  # without one the requests below fail and say why
+            unseen(data, category, name, version, min(asked.values()))
     # What a customer has bought most and how often, up to the end of the files, which no bundle has a say in.
     probes = dict.fromkeys(known[:: len(known) // 100 + 1], times[-1] + 1)
     with ThreadPoolExecutor() as ex:
