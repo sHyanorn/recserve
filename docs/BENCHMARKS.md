@@ -40,7 +40,8 @@ What a user vector of length 1 and the end of the rerank for diversity (D140) do
 
 - On the shops for electronics and for cosmetics the difference is 0.002 (-0.000 to 0.005) and 0.003 (-0.004 to 0.010) for customers with one order, and 0.004 (0.002 to 0.007) and 0.003 (-0.006 to 0.012) for the others, over their three and two periods, those that found the cause included. There the best sellers are as good as any list.
 - The items of a list are more alike, and all lists together hold more different items. Whether customers miss the variety, offline counts do not say.
-- D140 has the cause, what would have refuted it, each part's figures by group of periods and how many things were tried. These are the figures of the run that led to the decision. A check on two Amazon categories is registered as D141.
+- D140 has the cause, what would have refuted it, each part's figures by group of periods and how many things were tried. These are the figures of the run that led to the decision.
+- **The check on two Amazon categories failed** (D141, `bench-results/short-histories/amazon.md`), with one bundle served for 14 months: Video_Games +3.4% (0.7% to 6.0%) and Musical_Instruments -7.2% (-11.0% to -3.6%) right items, both together -2.0% (-4.3% to 0.3%), where the rule allowed no interval below -3% and no category below 0. Asked afterwards, the loss is all on items that were first sold after the vectors were made.
 
 ### Places for items without a sale, explored (2026-12-23)
 
