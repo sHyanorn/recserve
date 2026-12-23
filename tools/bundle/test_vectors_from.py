@@ -193,6 +193,28 @@ def test_five_of_the_ten_histories_must_be_there(tmp_path, left, ok):
         make(tmp_path, rows)
 
 
+@pytest.mark.parametrize("length, run, found", [
+    (24, "abcdefg", 0), (24, "abcdefgh", 1),  # a third of the history
+    (9, "abc", 0), (9, "abcd", 1),  # at least four events
+    (60, "abcabcabcabcabc", 0), (60, "abcdefghi", 0), (60, "abcdefghij", 1),  # or ten different items
+    (24, "abababababab", 0), (24, "aabaacaabaac", 1),  # three different items in the third, as an item in every order is no sign
+])
+def test_how_much_of_a_history_is_enough(length, run, found):
+    """The history has the run in its middle and items besides that the customer never bought."""
+    rest = [f"h{n}" for n in range(length - len(run))]
+    history = [*rest[::2], *run, *rest[1::2]]
+    ix = {i: n for n, i in enumerate(sorted({*history, "other"}), 1)}
+    rows = [("c", i, shop_fixture.START + n) for n, i in enumerate(["other", *run, "other"])]
+    assert build.find_histories([history], rows, ix, ix) == (found, 1)
+
+
+def test_a_history_of_two_items():
+    """A customer who never bought another item is known by a third on the two."""
+    ix, history = {"a": 1, "b": 2}, list("abaabbab")
+    rows = [("c", i, shop_fixture.START + n) for n, i in enumerate(history[2:])]
+    assert build.find_histories([history], rows, ix, ix) == (1, 1)
+
+
 def sample_rows(d):
     """The purchases of sample_orders.py's shop: 40 customers, 30 items, 60 days."""
     sample_orders.write_orders(d, shop_fixture.END)
