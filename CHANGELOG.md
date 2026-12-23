@@ -5,6 +5,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 ## [Unreleased]
 
 - **Quantities that are no numbers are named.** A row with `-1 pcs`, `n/a` or nothing in the column of quantities counted as a purchase without a word. It still counts, since a purchase left out would be offered to its customer again, and the split now says how many there are and names the first three with their lines (D110).
+- **The move from 0.2.0 can be pasted twice.** Run again after the move, the commands of [docs/RUNNING.md](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-the-compose-file-of-020) say first that nothing is left to do, and a copy that fails deletes its own volumes, where the text sent the reader to `docker compose down -v` (D111).
 
 ## [0.3.0] - 2026-12-23
 
