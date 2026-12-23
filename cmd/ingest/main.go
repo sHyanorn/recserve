@@ -32,7 +32,7 @@ func main() {
 	valkeyAddr := flag.String("valkey-addr", "", "Valkey address of the user histories")
 	group := flag.String("group", "ingest", "consumer group")
 	addr := flag.String("addr", ":8082", "listen address of /metrics and /livez")
-	sessionTimeout := flag.Duration("session-timeout", 45*time.Second, "time after which the group gives the partitions of a member that stopped without leaving to the others; the broker allows 6s to 5m by default")
+	sessionTimeout := flag.Duration("session-timeout", 10*time.Second, "time after which the group gives the partitions of a member that stopped without leaving to the others; the broker allows 6s to 5m by default")
 	retention := flag.Duration("history-retention", 0, "how long a user's events are kept, by event time: each write deletes the user's events older than that before their newest and sets the history to expire that long after; the gateways' value. 0 keeps every event")
 	flag.Parse()
 	if *retention < 0 {
