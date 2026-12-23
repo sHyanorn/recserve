@@ -1,6 +1,6 @@
 # Baseline bundle
 
-Builds the baseline bundle of docs/SPEC.md §8 from the files of `make data`, or of your own (below): item vectors from implicit-feedback ALS on the train split, with the settings recorded for the category once chosen on its valid split (D058), and b7ff0634dd7b's for a category with none recorded or with `--baseline`; a co-occurrence table and a popularity list. Dependencies are locked in `uv.lock`; the seed and all parameters are constants at the top of `build.py`. The same inputs, Python version and CPU type give the same version; the version is a hash of every file in the bundle.
+Builds the baseline bundle of docs/SPEC.md §8 from the files of `make data`, or of your own (below): item vectors from implicit-feedback ALS on the train split, or with a ranker on all three (D145), with the settings recorded for the category once chosen on its valid split (D058), and b7ff0634dd7b's for a category with none recorded or with `--baseline`; a co-occurrence table and a popularity list. Dependencies are locked in `uv.lock`; the seed and all parameters are constants at the top of `build.py`. The same inputs, Python version and CPU type give the same version; the version is a hash of every file in the bundle.
 
 ```bash
 uv run python split.py CSV DATA        # the three split files from one CSV of your own events (below)

@@ -61,19 +61,19 @@ curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku
 curl -s localhost:8081/v1/admin/out-of-stock -d '{"items":["sku-03","sku-24"]}'    # no answer holds these two from now on
 ```
 
-The build took 17 to 36 seconds and 0.6 GB of memory for 400,000 rows, and 45 to 82 seconds and 1.3 to 1.8 GB for 1,000,000, depending on the made-up shop, on a 4-vCPU cloud VM of which it uses one. Its last line is the `<version>`. The gateway answers once `docker logs recserve` says `serving`. The same [from source](docs/RUNNING.md#from-source) takes Go, uv and make.
+The build took 30 and 55 seconds and 0.8 and 1.3 GB of memory for 380,000 rows of two made-up shops, and 82 seconds and 1.7 GB for 950,000 of a third, on a 4-vCPU cloud VM of which it uses one ([record](bench-results/bundle-age/build-time.md)). Its last line is the `<version>`. The gateway answers once `docker logs recserve` says `serving`. The same [from source](docs/RUNNING.md#from-source) takes Go, uv and make.
 
 **The split** leaves out rows without a customer or with a quantity below 0, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. [Its options](tools/bundle/README.md#your-own-data) name columns it does not find, your time zone, and the format of times such as 12/1/2010 8:26.
 
-**The bundle** has a ranker, trained on the middle file, and follows what sold in the last 14 days, events that arrive while it serves included. That costs speed (row 2 of [Results](#results)). It can also hold a sequence model that you train on your own orders ([how](tools/bundle/README.md#a-model-trained-on-your-own-orders)).
+**The bundle** is made of all three files. Its ranker learns from the middle one, and it follows what sold in the last 14 days, events that arrive while it serves included. That costs speed (row 2 of [Results](#results)). It can also hold a sequence model that you train on your own orders ([how](tools/bundle/README.md#a-model-trained-on-your-own-orders)).
 
-**To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers of the last 14 days, by the number of customers who bought them. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the oldest file, and for one whose last event is older than the retention.
+**To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers of the last 14 days, by the number of customers who bought them. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the bundle was built, and for one whose last event is older than the retention.
 
 **Items out of stock** go on a list, as in the last command: `items` replaces it, `add` and `remove` change it, and the next best items take their places. Valkey, if you run it, keeps the list for every gateway. Without it send the list again after each start ([more](docs/RUNNING.md#items-out-of-stock)).
 
 ### The next export
 
-An item in none of the files is never recommended, so build again from a fresh export as your catalog changes. The gateway goes on serving:
+An item in none of the files is never recommended, so build again from a fresh export as your catalog changes, each month at least: offline, on two Amazon categories, bundles built every 28 days held the item that a customer took next in 3.1% of the answers, and one kept for 14 months in 1.8% ([record](docs/BENCHMARKS.md#a-bundle-of-every-order-2026-12-23)). The gateway goes on serving:
 
 ```bash
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 split new-orders.csv day2 --for-sale for-sale.csv
@@ -119,7 +119,7 @@ Rows 1, 2, 3 and 6 ran on 4-vCPU cloud VMs that also held the load generator and
 
 ## Limits
 
-- **Quality** was measured offline: on two Amazon categories, and for `own`, the item page and a stranger's answer on one wholesale shop, whose customers may have bought those items anyway. Only an A/B test shows what it is for your users; the gateway can run one, [of `own` too](docs/RUNNING.md#items-to-buy-again), but not of the item page or a stranger's answer, which are the same in every arm.
+- **Quality** was measured offline: on four Amazon categories, and for `own`, the item page and a stranger's answer on one wholesale shop, whose customers may have bought those items anyway. Only an A/B test shows what it is for your users; the gateway can run one, [of `own` too](docs/RUNNING.md#items-to-buy-again), but not of the item page or a stranger's answer, which are the same in every arm.
 - **Load figures** hold for the machine they were measured on.
 - **An item without a purchase** is never recommended, so give new arrivals [a shelf of their own](docs/RUNNING.md#new-items).
 - **An item** that a user had only before their latest 500 events, or before the retention, can come back.
