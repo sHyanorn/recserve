@@ -133,7 +133,8 @@ def train(at, seqrec, job):
     with open(at / "logs" / name, "a") as log:
         shutil.rmtree(own / "export", ignore_errors=True)  # what a stop may have left
         for command in (compare, export):
-            subprocess.run([str(a) for a in command], cwd=at / "seqrec-lab", stdout=log, stderr=log, check=True)
+            subprocess.run([str(a) for a in command], cwd=at / "seqrec-lab", stdout=log, stderr=log, check=True,
+                           env=os.environ | {"PYTHONUNBUFFERED": "1"})
     [made] = (own / "export").iterdir()
     (made / "training.json").write_text(json.dumps(job | {"commit": COMMIT, "seconds": round(time.time() - started), "threads": threads}))
     done.parent.mkdir(parents=True, exist_ok=True)
