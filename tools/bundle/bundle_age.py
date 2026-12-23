@@ -526,7 +526,7 @@ def judged(work, out, old, categories, about):
         groups = {"both categories": np.ones(len(a), bool), **{c: category == c for c in categories}}
         if what == "kept":
             groups |= {"both, the first 168 days": day < EARLY, "both, after them": day >= EARLY}
-        groups |= {"items first sold before the middle file": kind == 0, "items first sold since the oldest file": kind == 1, "items first sold since the build": kind == 2,
+        groups |= {"items first sold before the middle file": kind == 0, "items first sold since the oldest file": kind == 1, "items that the bundle does not hold": kind == 2,
                    **{f"{lo} line in the history" if lo == hi else f"{lo} to {hi} lines" if hi < 500 else f"{lo} lines or more": (seen >= lo) & (seen <= hi) for lo, hi in ((1, 1), (2, 5), (6, 20), (21, 10**9))},
                    **{f"day {lo} to {hi}": (day >= lo) & (day < hi) for lo, hi in ((0, 28), (28, 84), (84, 168), (168, 336), (336, 500))}}
         text += ["", f"## A bundle {what}" + (" every 28 days" if what == "built anew" else " from the first day on"), "", "| requests | number | customers | before | after | change | 95% |", "|---|---:|---:|---:|---:|---:|---|"]
