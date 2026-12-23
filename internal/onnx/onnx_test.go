@@ -36,8 +36,10 @@ func TestInitTwice(t *testing.T) {
 	}
 }
 
-// Init turns ONNX Runtime's telemetry off before the library loads, and leaves
-// a value that the user has set.
+// After Init the variable that turns ONNX Runtime's telemetry off is set, to
+// the user's value if there was one. That Init sets it before the library
+// loads, and that the library then connects nowhere, is not tested here: it was
+// checked once under strace (D096).
 func TestInitTurnsTelemetryOff(t *testing.T) {
 	initORT(t)
 	want := "1"
