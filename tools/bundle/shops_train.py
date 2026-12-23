@@ -174,7 +174,9 @@ class Machine:
         path = self.at / "logs" / name
         path.parent.mkdir(exist_ok=True)
         with open(path, "a") as log:
-            done = subprocess.run([str(a) for a in command], cwd=cwd, stdout=log, stderr=log, env=os.environ | {"PYTHONUNBUFFERED": "1"})
+            # PASSIVE: threads that spin while they wait slow the export's check threefold, which goes customer by customer.
+            done = subprocess.run([str(a) for a in command], cwd=cwd, stdout=log, stderr=log,
+                                  env=os.environ | {"PYTHONUNBUFFERED": "1", "OMP_WAIT_POLICY": "PASSIVE"})
         if self.ending:
             time.sleep(60)  # end, in another thread, has stopped the command and stops this process next
         if done.returncode:
