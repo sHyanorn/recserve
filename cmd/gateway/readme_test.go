@@ -96,7 +96,7 @@ func TestReadmeImages(t *testing.T) {
 			t.Errorf("deploy/compose.yaml names %s, and CHANGELOG.md's newest version is %s", m[0], newest[1])
 		}
 	}
-	for _, path := range []string{"../../README.md", "../../docs/RUNNING.md"} {
+	for _, path := range []string{"../../README.md", "../../docs/RUNNING.md", "../../tools/bundle/README.md"} {
 		text, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

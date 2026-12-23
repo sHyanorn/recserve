@@ -47,8 +47,8 @@ split: ## Split CSV, one file of your events, by time into CATEGORY's three spli
 	@test -n "$(CSV)" || { echo "set CSV"; exit 1; }
 	@uv run --locked --project tools/bundle python tools/bundle/split.py '$(CSV)' '$(DATA)' --category '$(CATEGORY)' $(if $(filter undefined,$(origin FOR_SALE)),,--for-sale '$(FOR_SALE)') $(if $(USER_COLUMN),--user-column '$(USER_COLUMN)') $(if $(ITEM_COLUMN),--item-column '$(ITEM_COLUMN)') $(if $(TIME_COLUMN),--time-column '$(TIME_COLUMN)') $(if $(QUANTITY_COLUMN),--quantity-column '$(QUANTITY_COLUMN)') $(if $(TIME_FORMAT),--time-format '$(TIME_FORMAT)') $(if $(TIMEZONE),--timezone '$(TIMEZONE)')
 
-bundle: ## Build CATEGORY's bundle into DATA/bundle (needs uv); ENCODER=onnx adds user_encoder.onnx, RANKER=1 a trained ranker.onnx, STREAM=DAYS with RANKER=1 a stream window and a ranker trained on the stream state (RECENCY=1: with the recency features; RETENTION=DAYS: for gateways with that -history-retention), BASELINE=1 b7ff0634dd7b's ALS settings
-	cd tools/bundle && uv run --locked python build.py $(abspath $(DATA)) $(abspath $(DATA))/bundle --category $(CATEGORY) --encoder $(ENCODER) $(if $(RANKER),--ranker) $(if $(STREAM),--stream $(STREAM)) $(if $(RECENCY),--recency) $(if $(RETENTION),--retention $(RETENTION)) $(if $(BASELINE),--baseline)
+bundle: ## Build CATEGORY's bundle into DATA/bundle (needs uv); ENCODER=onnx adds user_encoder.onnx, RANKER=1 a trained ranker.onnx, STREAM=DAYS with RANKER=1 a stream window and a ranker trained on the stream state (RECENCY=1: with the recency features; RETENTION=DAYS: for gateways with that -history-retention), BASELINE=1 b7ff0634dd7b's ALS settings; VECTORS_FROM=DIR, what seqrec-lab's seqrec export-model wrote from CATEGORY's train file, in place of ALS and ENCODER
+	cd tools/bundle && uv run --locked python build.py $(abspath $(DATA)) $(abspath $(DATA))/bundle --category $(CATEGORY) --encoder $(ENCODER) $(if $(RANKER),--ranker) $(if $(STREAM),--stream $(STREAM)) $(if $(RECENCY),--recency) $(if $(RETENTION),--retention $(RETENTION)) $(if $(BASELINE),--baseline) $(if $(VECTORS_FROM),--vectors-from '$(abspath $(VECTORS_FROM))')
 
 synth: ## The scale stage's synthetic catalogues (D072) into DATA/synth from SEED: s26k, 25,612 items with a ranker; s1m, 1,000,000 items, and s1m-v2, its vectors from seed 2, both with s26k's ranker; checks each with verify.py and prints its version (needs uv)
 	@test -n "$(SEED)" || { echo "set SEED"; exit 1; }
@@ -64,7 +64,7 @@ bench-scale: ## The scale stage (docs/BENCHMARK_PROTOCOL.md, Scale (G19 R1, D073
 	$(GO) test -c -o bin/recommend.test ./internal/recommend/
 	DATA=$(abspath $(DATA)) DRY_OUT=$(if $(DRY_OUT),$(abspath $(DRY_OUT))) scripts/bench-scale.sh $(STEP)
 
-seqrec-bundle: ## Export seqrec-lab's run RUN, a directory with its best.pt, config.json, manifest.json and summary.json, as a bundle into DATA/bundle and verify it (D064): tools/bundle/export_seqrec.py in SEQREC, a copy of seqrec-lab at the run's commit, on ZERO_CORE, the 0-core Video_Games.csv.gz
+seqrec-bundle: ## For the published study alone, not for a model of your own orders, which make bundle takes as VECTORS_FROM: export seqrec-lab's run RUN, a directory with its best.pt, config.json, manifest.json and summary.json, as a bundle into DATA/bundle and verify it (D064): tools/bundle/export_seqrec.py in SEQREC, a copy of seqrec-lab at the run's commit, on ZERO_CORE, the 0-core Video_Games.csv.gz
 	@test -n "$(RUN)" -a -n "$(SEQREC)" -a -n "$(ZERO_CORE)" || { echo "set RUN, SEQREC and ZERO_CORE"; exit 1; }
 	v=$$(cd $(SEQREC) && uv run --frozen --extra cpu --with onnx==1.23.2 --with onnxruntime==1.31.1 python $(abspath tools/bundle/export_seqrec.py) $(abspath $(RUN)) $(abspath $(ZERO_CORE)) $(abspath $(DATA))/bundle) && 		cd tools/bundle && uv run --frozen python verify.py $(abspath $(DATA))/bundle/$$v
 

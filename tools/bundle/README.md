@@ -10,6 +10,7 @@ uv run python build.py DATA OUT --encoder onnx --ranker  # also a logistic-regre
 uv run python build.py DATA OUT --category Musical_Instruments  # another category's split; --baseline for b7ff0634dd7b's ALS settings
 uv run python build.py DATA OUT --encoder onnx --cutoff T --ranker-from B  # from every event before T, with the ranker of the bundle B
 uv run python build.py DATA OUT --encoder onnx --ranker --stream 14 --recency --retention 365  # for gateways with -history-retention 8760h (D081)
+uv run python build.py DATA OUT --vectors-from DIR --ranker --stream 14 --recency --retention 365  # with the model of seqrec export-model in DIR in place of ALS's vectors (below, D120)
 uv run python retention.py DATA --recency  # that ranker trained without and with --retention 365, scored on one seeded share of the users, held out of both
 uv run python als_grid.py DATA ITEMS_IDS OUT  # the ALS grid on the valid split (docs/registration/m8-freshness.md, 6.1)
 uv run python fresh.py DATA ITEMS_IDS OUT  # the popularity reference on the valid split for each window (6.2)
@@ -60,4 +61,31 @@ uv run python build.py ~/shop out --category Shop --dataset shop-2024 --encoder 
 uv run python verify.py out/<version>
 ```
 
-`export_seqrec.py` exports a seqrec-lab run as a bundle (D056, D064). It runs in seqrec-lab's environment, not this one, so from the repository root `make seqrec-bundle RUN=DIR SEQREC=DIR ZERO_CORE=FILE` runs it and then `verify.py`.
+## A model trained on your own orders
+
+[seqrec-lab](https://github.com/sHyanorn/seqrec-lab) trains models that read a customer's purchases in their order, on the oldest of the three files, compares them and writes the one that scored highest as a directory. The build takes it with `--vectors-from` in place of the ALS vectors that it makes itself. The counts, the best sellers and the ranker are made as for every bundle. It takes git and [uv](https://docs.astral.sh/uv/) besides Docker. In the directory of [README.md](../../README.md#your-own-data) with `orders.csv` and `for-sale.csv`, on linux/amd64:
+
+```bash
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 split orders.csv day1 --for-sale for-sale.csv
+git clone https://github.com/sHyanorn/seqrec-lab
+cd seqrec-lab
+uv sync --locked --extra cpu                             # --extra cu132 with an NVIDIA graphics card
+uv run seqrec compare ../day1/Shop.train.csv.gz          # says first how long it may take
+uv run seqrec export-model ../day1/Shop.train.csv.gz     # its last line names own/Shop.train/export/<model>
+cd ..
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 build day1 day1/bundle --category Shop --vectors-from seqrec-lab/own/Shop.train/export/<model> --ranker --stream 14 --recency --retention 365
+docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.3.0 \
+  -admin-addr :8081 -bundle day1/bundle/<version> -history-retention 8760h \
+  -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz
+curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'
+```
+
+From source, give `make bundle` `VECTORS_FROM=DIR`, DIR from the repository's root, in place of `ENCODER=onnx`.
+
+- **Train on `Shop.train.csv.gz` alone.** The ranker learns from the next file, and a model that has seen it is refused.
+- **Each week,** split the new export and build with the same `--vectors-from`, then load the files and swap as in [The next export](../../README.md#the-next-export). The build says how many days the model is behind the new train file and how many items have no vector. Those are found by the counts and the best sellers.
+- **Each month,** or when many items have no vector, run `seqrec export-model` on the new `Shop.train.csv.gz`, without `compare`: it takes the loss, the settings and the number of epochs that the comparison chose.
+- **Refused besides:** a directory with a file missing or changed, and a model of other orders. The build looks for the ten longest histories in the model's `golden.jsonl` among your customers', and wants at least half of each for five of them.
+- **A customer whose items all have no vector** is answered from the counts and the best sellers, in full, with `"coverage":null`.
+
+`make seqrec-bundle` and `export_seqrec.py` are for something else: they repeat the export of one run of seqrec-lab's published study on Video_Games (D056, D064), and take no orders of yours.

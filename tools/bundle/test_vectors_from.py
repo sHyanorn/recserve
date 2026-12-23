@@ -1,0 +1,181 @@
+"""build.py --vectors-from on the export in fixtures/export, which seqrec-lab made from the shop of shop_fixture.py:
+the bundle, what a gateway answers with it, and the exports it refuses."""
+
+import csv
+import gzip
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+from collections import defaultdict
+
+import build  # first: it limits BLAS to one thread before numpy loads
+import own
+import shop_fixture
+import verify
+
+import numpy as np
+import pytest
+
+EXPORT = pathlib.Path(__file__).parent / "fixtures/export"
+KNOWN = (EXPORT / "items.ids").read_text().split()
+MANIFEST = json.loads((EXPORT / "manifest.json").read_text())
+END = shop_fixture.START + 100 * shop_fixture.DAY
+SPLITS = ("train", "valid", "test")
+
+
+def make(d, rows=None, days=(80, 90), export=EXPORT, ranker=True):
+    """The bundle that the documents' command builds in d from the shop's rows and the export, verified."""
+    shop_fixture.write(d, rows or shop_fixture.rows(), days)
+    build.main(str(d), str(d / "bundle"), "mean", ranker, "Shop", vectors_from=export and str(export),
+               **(dict(stream_days=14, recency=True, retention_days=365) if ranker else {}))
+    (b,) = (d / "bundle").iterdir()
+    verify.main(str(b))
+    return b
+
+
+@pytest.fixture(scope="module")
+def bundle(tmp_path_factory):
+    return make(tmp_path_factory.mktemp("shop"))
+
+
+def contract(d, splits=SPLITS):
+    """What docs/EXPORT.md of seqrec-lab asks of a server in its points 1 to 5, from the export and the shop's files alone:
+    by customer, the raw items of the history, and the list with its scores, None without a user vector."""
+    place = {item: n for n, item in enumerate(KNOWN, 1)}
+    vectors, encoder = np.load(EXPORT / "items.npy").astype(np.float64), build.ort.InferenceSession(EXPORT / "user_encoder.onnx")
+    events = defaultdict(set)
+    for split in splits:
+        with gzip.open(d / f"Shop.{split}.csv.gz", "rt", newline="") as f:
+            for r in csv.DictReader(f):
+                parts = [x.encode() for x in (r["user_id"], r["parent_asin"], r["timestamp"], "rating")]
+                digest = hashlib.sha256(b"".join(len(p).to_bytes(4, "little") + p for p in parts)).digest()
+                events[r["user_id"]].add((int(r["timestamp"]), int.from_bytes(digest[:8], "little"), r["parent_asin"]))
+    out = {}
+    for user, theirs in events.items():
+        raw = [item for _, _, item in sorted(theirs)]
+        history = [place.get(item, len(KNOWN) + 1) for item in raw]
+        window = np.zeros((1, MANIFEST["max_seq_len"]), np.int64)
+        latest = history[-MANIFEST["max_seq_len"] :]
+        window[0, -len(latest) :] = latest
+        uv = encoder.run(["user_emb"], {"item_seq": window})[0][0].astype(np.float64)
+        score = vectors @ uv
+        rest = sorted(set(place.values()) - set(history), key=lambda n: (-score[n], n))
+        out[user] = raw, [(KNOWN[n - 1], score[n]) for n in rest] if uv.any() else None
+    return out
+
+
+def test_bundle(bundle, tmp_path):
+    """The counts are those of the ALS bundle of the same files, an item has the export's vector or none, the golden histories
+    are in the contract's order, and the manifest names the export."""
+    als = make(tmp_path, export=None)
+    for name in ("items.ids", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy"):
+        assert (bundle / name).read_bytes() == (als / name).read_bytes(), name
+    ids, vecs = (bundle / "items.ids").read_text().split(), np.load(bundle / "items.npy")
+    theirs = dict(zip(KNOWN, np.load(EXPORT / "items.npy")[1:]))
+    without = [i for i in ids if i not in theirs]
+    assert without and all(np.array_equal(vecs[n], theirs.get(i, np.zeros(MANIFEST["dim"]))) for n, i in enumerate(ids, 1))
+    m = json.loads((bundle / "manifest.json").read_text())
+    assert m["build"]["vectors"] == {"from": MANIFEST["model_version"], "train_cutoff_ts": MANIFEST["train_cutoff_ts"], "items_without": len(without)}
+    assert (m["max_seq_len"], m["dim"], m["user_encoder"]) == (MANIFEST["max_seq_len"], MANIFEST["dim"], "onnx")
+    histories = {tuple(raw) for raw, _ in contract(bundle.parent.parent, ("train",)).values()}
+    for line in (bundle / "golden.jsonl").read_text().splitlines():
+        assert tuple(ids[n - 1] for n in json.loads(line)["history"]) in histories
+
+
+@pytest.mark.skipif(not (own.HERE / "../../bin/gateway").exists() and not os.environ.get("RECSERVE_REQUIRE_GATEWAY"), reason="needs make build")
+def test_served(bundle):
+    """The gateway's vector candidates are the contract's list, for every customer with an item that has a vector. An answer in
+    retrieval order gives each candidate with its score, the product of the vectors, and 100 places hold them all. The
+    others' answers are full too, and nothing is degraded, which own.ask requires."""
+    work, version = bundle.parent.parent, bundle.name
+    want = contract(work)
+    with own.gateway(work, version, own.preloads(work), flags=("-experiment", "e", "-arms", "all=retrieval:100")) as c:
+        got = {u: own.ask(c, version, "/v1/recommend", user_id=u, k=100, ts=END) for u in want}
+    compared = 0
+    for user, (raw, best) in want.items():
+        items = sorted(((i["id"], i["score"]) for i in got[user] if i["id"] in KNOWN), key=lambda i: (-i[1], i[0]))
+        if best is not None:
+            assert [i for i, _ in items] == [i for i, _ in best], user
+            assert np.allclose([s for _, s in items], [s for _, s in best], rtol=0, atol=1e-5), user
+            compared += 1
+    assert compared >= 200 and max(len(raw) for raw, _ in want.values()) > MANIFEST["max_seq_len"]
+    with own.gateway(work, version, own.preloads(work)) as c:
+        for user in (u for u, (_, best) in want.items() if best is None):
+            assert len(own.ask(c, version, "/v1/recommend", user_id=user, k=10, ts=END)) == 10, user
+
+
+def test_an_older_export(tmp_path, capsys):
+    """The shop goes on: the train file ends eight days later, the export of the orders has lost its first 25 days, the customer
+    with the most orders is gone, and an item is not for sale any more."""
+    rows = [r for r in shop_fixture.rows() if r[2] >= shop_fixture.START + 25 * shop_fixture.DAY and r[0] != "c000" and r[1] != "sku-07"]
+    b = make(tmp_path, rows, days=(88, 94))
+    ids = (b / "items.ids").read_text().split()
+    assert "sku-07" not in ids
+    without = len(set(ids) - set(KNOWN))
+    assert f"8.0 days less than {tmp_path}/Shop.train.csv.gz; {without} of the {len(ids)} items have no vector" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("later, ok", [(-1, True), (0, False)])
+def test_refuses_an_export_that_has_seen_the_ranker_s_labels(tmp_path, later, ok):
+    """An export's last order must come before the first of the valid file, from which the ranker learns."""
+    first = min(t for _, _, t in shop_fixture.rows() if t >= shop_fixture.START + 80 * shop_fixture.DAY)
+    shutil.copytree(EXPORT, tmp_path / "export")
+    (tmp_path / "export/manifest.json").write_text(json.dumps(MANIFEST | {"train_cutoff_ts": first + later}))
+    if ok:
+        make(tmp_path, export=tmp_path / "export")
+        return
+    with pytest.raises(SystemExit, match=r"has seen orders up to 2024-03-21T\S+, and the ranker learns from .*: train it on .*Shop.train.csv.gz alone"):
+        make(tmp_path, export=tmp_path / "export")
+    b = make(tmp_path, export=tmp_path / "export", ranker=False)  # no ranker, no labels
+    assert json.loads((b / "manifest.json").read_text())["train_cutoff_ts"] == first
+
+
+def another_shop(rows):
+    return [(u, f"sku-{(int(i[4:]) * 7 + 3) % 60:02d}" if i in KNOWN else i, t) for u, i, t in rows]
+
+
+def an_hour_later(rows):
+    """The same shop's export in another time zone: other event IDs put the lines of an order in another order."""
+    return [(u, i, t + shop_fixture.HOUR) for u, i, t in rows]
+
+
+def other_ids(rows):
+    return [(u, "x" + i, t) for u, i, t in rows]
+
+
+@pytest.mark.parametrize("other", [another_shop, an_hour_later, other_ids])
+def test_refuses_an_export_of_other_orders(tmp_path, other):
+    with pytest.raises(SystemExit, match=r"was trained on other orders: of the 10 longest histories in its golden.jsonl, [0-4] are .* train it on"):
+        make(tmp_path, other(shop_fixture.rows()))
+
+
+@pytest.mark.parametrize("name", ["manifest.json", *MANIFEST["sha256"]])
+def test_refuses_an_export_that_is_not_whole(tmp_path, name):
+    export = tmp_path / "export"
+    shutil.copytree(EXPORT, export)
+    if name != "manifest.json":
+        with open(export / name, "ab") as f:
+            f.write(b"\n")
+        with pytest.raises(SystemExit, match=f"{name} has changed since the export was written: name the directory <version>"):
+            make(tmp_path, export=export)
+    (export / name).unlink()
+    with pytest.raises(SystemExit, match=f"export is no whole export .*{name}.*: name the directory <version>"):
+        make(tmp_path, export=export)
+
+
+def test_refuses_another_encoder(tmp_path, monkeypatch):
+    """An encoder that reads the bundle's IDs as the export's gives other user vectors than golden.jsonl."""
+    monkeypatch.setattr(build, "translated", lambda encoder, table: encoder.SerializeToString())
+    with pytest.raises(SystemExit, match="user vector differs from that of golden.jsonl by"):
+        make(tmp_path)
+
+
+def test_refuses_a_ranker_that_learned_on_other_vectors(bundle, tmp_path):
+    als, d, out = make(tmp_path, export=None), str(bundle.parent.parent), str(tmp_path / "out")
+    with pytest.raises(SystemExit, match="learned on the vectors of ALS, and these are of 230ef81d47fc"):
+        build.main(d, out, "onnx", False, "Shop", ranker_from=str(als), vectors_from=str(EXPORT))
+    with pytest.raises(SystemExit, match="learned on the vectors of 230ef81d47fc, and these are of ALS"):
+        build.main(d, out, "onnx", False, "Shop", ranker_from=str(bundle))
+    build.main(d, out, "onnx", False, "Shop", ranker_from=str(bundle), vectors_from=str(EXPORT))

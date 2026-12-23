@@ -11,6 +11,7 @@ Every component in place, with the decisions that define it. The README gives th
 - A bundle's version is the digest of its files, checked by the gateway and by every replica (D046)
 - `make split`: one CSV of a shop's events into the three files a bundle is built from, cut by time, without rows of no user, repeats and items no longer for sale (D091)
 - User encoder and ranker through ONNX Runtime (D026, D027); a logistic-regression ranker over six features, trained on the valid split in `tools/bundle`, whose bundle carries golden features that the gateway recomputes at load, within 1e-6 (D027)
+- `make bundle VECTORS_FROM=DIR`: a sequence model that seqrec-lab trained on the shop's own orders, in place of the ALS vectors (D120)
 - A/B arms by a hash of the experiment and the user, ranked or in retrieval order, in the response, the cache key and an exposure log (D049)
 - Rate and in-flight limits answering 503 at once, without touching readiness; kind's values come from M6's capacity estimate (D050)
 - An optional bearer token on `/v1/recommend`, `/v1/similar` and `/v1/events`, read from `-api-token-file` and checked before the limits, compared in constant time (D086)
