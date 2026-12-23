@@ -12,7 +12,8 @@
   "best": 1,
   "bm25": 6,
   "gorse": 5,
-  "recserve": 6
+  "recserve": 6,
+  "sequence": 1
  },
  "electronics": {
   "als": 3,
