@@ -8,7 +8,7 @@ Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests 
 
 - The gateway and the bundle tools read relative paths from `/data`, where [README.md](../README.md#your-own-data) mounts the directory with your files. The gateway runs as user 65532, so that directory must be readable for other users. The bundle tools run as its owner, to whom their files then belong, and use no network.
 - The gateway's image sets `-ort-lib` itself, and it needs `-admin-addr :8081` for a swap from outside the container. Publish that port on 127.0.0.1 alone, as README.md does: it has no authentication.
-- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.2.0 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
+- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
 - ONNX Runtime's official builds send telemetry to Microsoft by default. The gateway and the bundle tools turn it off by setting `ORT_DISABLE_TELEMETRY=1` before they load it, unless you have set that variable. In the image of 0.1.0 it is on, and `-e ORT_DISABLE_TELEMETRY=1` turns it off.
 
 ### From source
@@ -221,10 +221,41 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":1}'    # 
 The gateway answers once `docker compose logs gateway` says `serving`. The other variables of `.env` have defaults, and the head of the file lists them: `RETENTION`, 8760h, for the gateway and ingest alike, which the build's `--retention` must match in days; `KAFKA_RETENTION_HOURS`, two of those spans; and `VALKEY_MEMORY`, 1gb, for 87 bytes per event of one span. All ports are open to this host only.
 
 - **The next export:** load its files and swap as README.md says, then write `day2` for `day1` into `.env` and run `docker compose up -d`, which starts the gateway again on what `.env` names. Until then a restart goes back to `day1`.
-- **A new version:** take its `compose.yaml` and run `docker compose up -d`.
+- **A new version:** take its `compose.yaml` and run `docker compose up -d`. To go back, write `TAG=0.2.0`, the version you had, into `.env` and run it again. From 0.2.0's file, move the data first ([below](#from-the-compose-file-of-020)).
 - Kafka and Valkey keep their data in two volumes. `docker compose down` leaves them, `docker compose down -v` deletes them.
 - The [alerts](#alerts) need Prometheus: with the repository's `deploy` directory in place of the one file, `COMPOSE_PROFILES=app,monitoring` starts it, with Grafana.
 - It is one host, with one Kafka broker and one Valkey: when it is down, all of it is.
+
+## From the compose file of 0.2.0
+
+0.2.0's `deploy/compose.yaml` kept Kafka's records and Valkey's histories inside the containers, which the new file replaces: `docker compose up -d` alone starts with neither, and without an error. Copy both out first, in the directory of the old file:
+
+```bash
+docker compose --profile app stop
+docker compose cp valkey:/data/dump.rdb .
+docker compose cp -a kafka:/tmp/kafka-logs .
+```
+
+Go on once both copies are there, since the next command deletes the old containers. Put the new `compose.yaml` in the place of the old one, with this `.env` beside it for the paths that the old file named:
+
+```
+COMPOSE_PROFILES=app
+DATA=../data
+BUNDLE=bundle/<version>
+PRELOAD=Video_Games.train.csv.gz,Video_Games.valid.csv.gz
+RETENTION=0
+```
+
+The old file set no retention, so its bundle was built for none. Leave `RETENTION` out for a bundle built with `--retention 365`. Then fill the new volumes and start:
+
+```bash
+docker compose create kafka valkey
+docker compose cp dump.rdb valkey:/data/
+docker compose cp -a kafka-logs/. kafka:/var/lib/kafka/data
+docker compose up -d
+```
+
+The gateway's log then counts the old events in `stream events read from the topic`, if its bundle has a stream window, and `docker compose exec valkey valkey-cli dbsize` the histories. `docker compose --profile shards rm` removes the four replicas of the old file, which the new one does not need.
 
 ## Replaying the histories after Valkey loses writes
 

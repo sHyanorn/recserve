@@ -50,9 +50,9 @@ Export your events of the last two or three years as one CSV with a header and a
 In a directory with the two files that other users can read (`chmod 755 .`, as the gateway runs as a user of its own), on linux/amd64 with Docker:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.2.0 split orders.csv day1 --for-sale for-sale.csv
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.2.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
-docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.2.0 \
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 split orders.csv day1 --for-sale for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.3.0 \
   -admin-addr :8081 -bundle day1/bundle/<version> -history-retention 8760h \
   -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a returning customer
@@ -76,8 +76,8 @@ The build took 17 to 36 seconds and 0.6 GB of memory for 400,000 rows, and 45 to
 An item in none of the files is never recommended, so build again from a fresh export as your catalog changes. The gateway goes on serving:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.2.0 split new-orders.csv day2 --for-sale for-sale.csv
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.2.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 split new-orders.csv day2 --for-sale for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
 curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
