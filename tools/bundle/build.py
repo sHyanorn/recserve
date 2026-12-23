@@ -30,8 +30,8 @@ ranker takes item_age also carries first_ts.npy, each item's first event
 time up to the cutoff, which the service's item_age reads with the stream
 state's. With --retention DAYS the ranker's requests and the golden cases
 read as a gateway with -history-retention of DAYS days does, whose value
-the manifest records: a request's history holds the events from its time
-less DAYS days, and the stream state pairs and reads as fresh.State with
+the manifest records: a request's history holds the latest HISTORY events
+from its time less DAYS days, and the stream state pairs and reads as fresh.State with
 that retention does (D081).
 """
 
@@ -81,6 +81,7 @@ COOC_TOP = 50
 POPULAR_DAYS = 30
 POPULAR_TOP = 500
 MAX_SEQ_LEN = 50
+HISTORY = 500  # a customer's latest events that a gateway reads for a request (recommend.MaxRecent)
 GOLDEN_CASES = 20
 RANKED = 10  # the items a golden case ranks, none of them in its history
 OPSET, IR_VERSION = 17, 8  # IR version 8 is the one that goes with opset 17
@@ -170,11 +171,11 @@ def sequences(rows, item_ix):
     return {u: [i for _, i in sorted(v)] for u, v in by_user.items()}
 
 
-def retained(rows, item_ix, retention=None):
-    """history(user, ts): the user's events of rows before ts, and with a
-    retention from ts - retention on, as internal item IDs in the order in
-    which a gateway reads a history, by time and then event ID, each event
-    once (SPEC §8)."""
+def retained(rows, item_ix, retention=None, latest=HISTORY):
+    """history(user, ts): the user's latest events of rows before ts, and
+    with a retention from ts - retention on, as internal item IDs in the
+    order in which a gateway reads a history, by time and then event ID,
+    each event once (SPEC §8)."""
     by_user = defaultdict(set)
     for user, item, ts in rows:
         by_user[user].add((ts, fresh.event_id(user, item, ts), item_ix[item]))
@@ -182,8 +183,8 @@ def retained(rows, item_ix, retention=None):
 
     def history(user, ts):
         v = by_user.get(user, [])
-        start = bisect.bisect_left(v, (ts - retention,)) if retention else 0
-        return [i for _, _, i in v[start : bisect.bisect_left(v, (ts,))]]
+        start, end = bisect.bisect_left(v, (ts - retention,)) if retention else 0, bisect.bisect_left(v, (ts,))
+        return [i for _, _, i in v[max(start, end - latest) : end]]
     return history
 
 
@@ -558,7 +559,7 @@ def find_histories(golden, events, item_ix, known):
     other. An export of a shop's latest years loses its first weeks with
     every new one, so half of a history is enough, or a quarter, at least
     three items, if the customer's events begin there."""
-    history = retained([r for r in events if r[1] in known], item_ix)
+    history = retained([r for r in events if r[1] in known], item_ix, latest=math.inf)
     runs = np.array([i for u in {u for u, _, _ in events} for i in (0, *history(u, math.inf))])
 
     def found(h):

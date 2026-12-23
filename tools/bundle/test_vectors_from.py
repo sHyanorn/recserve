@@ -45,7 +45,7 @@ def bundle(tmp_path_factory):
 
 def contract(d, splits=SPLITS):
     """What docs/EXPORT.md of seqrec-lab asks of a server in its points 1 to 5, from the export and the shop's files alone:
-    by customer, the raw items of the history, and the list with its scores, None without a user vector."""
+    by customer, the raw items of the history, the list with its scores, None without a user vector, and that vector."""
     place = {item: n for n, item in enumerate(KNOWN, 1)}
     vectors, encoder = np.load(EXPORT / "items.npy").astype(np.float64), build.ort.InferenceSession(EXPORT / "user_encoder.onnx")
     events = defaultdict(set)
@@ -65,7 +65,7 @@ def contract(d, splits=SPLITS):
         uv = encoder.run(["user_emb"], {"item_seq": window})[0][0].astype(np.float64)
         score = vectors @ uv
         rest = sorted(set(place.values()) - set(history), key=lambda n: (-score[n], n))
-        out[user] = raw, [(KNOWN[n - 1], score[n]) for n in rest] if uv.any() else None
+        out[user] = raw, [(KNOWN[n - 1], score[n]) for n in rest] if uv.any() else None, uv
     return out
 
 
@@ -82,7 +82,7 @@ def test_bundle(bundle, tmp_path):
     m = json.loads((bundle / "manifest.json").read_text())
     assert m["build"]["vectors"] == {"from": MANIFEST["model_version"], "train_cutoff_ts": MANIFEST["train_cutoff_ts"], "items_without": len(without)}
     assert (m["max_seq_len"], m["dim"], m["user_encoder"]) == (MANIFEST["max_seq_len"], MANIFEST["dim"], "onnx")
-    histories = {tuple(raw) for raw, _ in contract(bundle.parent.parent, ("train",)).values()}
+    histories = {tuple(raw) for raw, _, _ in contract(bundle.parent.parent, ("train",)).values()}
     for line in (bundle / "golden.jsonl").read_text().splitlines():
         assert tuple(ids[n - 1] for n in json.loads(line)["history"]) in histories
 
@@ -97,16 +97,36 @@ def test_served(bundle):
     with own.gateway(work, version, own.preloads(work), flags=("-experiment", "e", "-arms", "all=retrieval:100")) as c:
         got = {u: own.ask(c, version, "/v1/recommend", user_id=u, k=100, ts=END) for u in want}
     compared = 0
-    for user, (raw, best) in want.items():
+    for user, (raw, best, _) in want.items():
         items = sorted(((i["id"], i["score"]) for i in got[user] if i["id"] in KNOWN), key=lambda i: (-i[1], i[0]))
         if best is not None:
             assert [i for i, _ in items] == [i for i, _ in best], user
             assert np.allclose([s for _, s in items], [s for _, s in best], rtol=0, atol=1e-5), user
             compared += 1
-    assert compared >= 200 and max(len(raw) for raw, _ in want.values()) > MANIFEST["max_seq_len"]
+    assert compared >= 200 and max(len(raw) for raw, _, _ in want.values()) > MANIFEST["max_seq_len"]
     with own.gateway(work, version, own.preloads(work)) as c:
-        for user in (u for u, (_, best) in want.items() if best is None):
+        for user in (u for u, (_, best, _) in want.items() if best is None):
             assert len(own.ask(c, version, "/v1/recommend", user_id=user, k=10, ts=END)) == 10, user
+
+
+def test_the_ranker_learns_from_what_is_served(tmp_path, monkeypatch):
+    """The ranker's requests carry the contract's user vectors: the score of each candidate, its cosine with the customer's last
+    item and the length of the history are those of the customer's train events in the order of docs/EXPORT.md. Of a customer
+    with more than 500 events only the latest 500 count, as at a gateway (D126)."""
+    got, queries = {}, build.ranker_queries
+    monkeypatch.setattr(build, "ranker_queries", lambda *a, **k: got.setdefault("queries", queries(*a, **k)))
+    many = [("c000", f"sku-{k % 7 + 20:02d}", shop_fixture.START + 20 * shop_fixture.DAY + k * shop_fixture.HOUR) for k in range(400)]
+    b = make(tmp_path, sorted({*shop_fixture.rows(), *many}, key=lambda r: r[2]))
+    ids, vectors = (b / "items.ids").read_text().split(), np.load(b / "items.npy").astype(np.float64)
+    want = contract(tmp_path, ("train",))
+    assert len(want["c000"][0]) > 600 and "c000" in got["queries"] and len(got["queries"]) > 100
+    for user, (x, _, candidates, _, _) in got["queries"].items():
+        raw, uv = want[user][0][-500:], want[user][2]
+        last, v = vectors[ids.index(raw[-1]) + 1], vectors[candidates]
+        norms = np.linalg.norm(v, axis=1) * np.linalg.norm(last)
+        assert np.allclose(x[:, 0], v @ uv, atol=1e-4), user
+        assert np.allclose(x[:, 4], np.divide(v @ last, norms, out=np.zeros(len(v)), where=norms > 0), atol=1e-5), user
+        assert np.allclose(x[:, 5], np.log1p(len(raw))) and not {ids[n - 1] for n in candidates} & set(raw), user
 
 
 def test_an_older_export(tmp_path, capsys):
