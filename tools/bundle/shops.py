@@ -251,16 +251,20 @@ def answer_file(at, system, setting, seed, again):
     return at / "answers" / f"{system}{'-again' if again else ''}.{setting}.{seed}.json"
 
 
+# Later versions of recserve, each a row of the test period with README.md's settings that describes and decides nothing.
+NEXT = {"recserve-0.4.0": "a0093b9526e58a206baa19c9f986a43379a1d9f0",  # its release has the same files under another commit
+        "recserve-0.5.0-candidate": "e1d94c56e49fe0fa0c75b4bb96fd4b9451c43534"}
 # The files that decide a system's answers, besides its input.
 BUNDLE = ("shops_systems.py", "shops_bundle.py", "build.py", "fresh.py", "split.py", "own.py")
-PROGRAM = {"best": BUNDLE[:1], "bm25": BUNDLE[:1], "als": BUNDLE[:1], "recserve": BUNDLE, "recserve-0.4.0": BUNDLE[:2], "sequence": BUNDLE, "gorse": ("shops_gorse.py",)}
+PROGRAM = {"best": BUNDLE[:1], "bm25": BUNDLE[:1], "als": BUNDLE[:1], "recserve": BUNDLE, **dict.fromkeys(NEXT, BUNDLE[:2]),
+           "sequence": BUNDLE, "gorse": ("shops_gorse.py",)}
 
 
 def made_by(at, system, export):
     """What the answers depend on, as one hash: the orders, the system's
     program and, of the sequence model, the export."""
     files = [at / "orders.csv", *(HERE / f for f in PROGRAM[system]), *([export / "manifest.json"] if system == "sequence" else [])]
-    return hashlib.sha256("".join(map(sha256, files)).encode()).hexdigest()
+    return hashlib.sha256("".join([*map(sha256, files), NEXT.get(system, "")]).encode()).hexdigest()
 
 
 def run(at, system, setting=1, seed=1, slots=None, again=False):
@@ -351,8 +355,8 @@ def interval(values):
 
 def registered(chosen):
     """The rows of the test period: the chosen settings, and README.md's of
-    recserve 0.3.0 and of 0.4.0, which describes and decides nothing."""
-    return {*chosen.items(), ("recserve", 1), ("recserve-0.4.0", 1)}
+    recserve 0.3.0 and of the versions after it."""
+    return {*chosen.items(), ("recserve", 1), *((version, 1) for version in NEXT)}
 
 
 def table(at, again=False, only=None):
@@ -390,14 +394,15 @@ def verdict(shops):
 
 def contrasts(at, chosen):
     """The lines of the sequence model and of recserve, each with its chosen
-    setting, against every other row, those of recserve 0.4.0 against 0.3.0,
-    both as README.md sets them up, and the registered contrasts by group."""
+    setting, against every other row, those of each version after 0.3.0
+    against 0.3.0, both as README.md sets them up, and the registered
+    contrasts by group."""
     o = outcome(at)
     rows = scored(at, o, only=registered(chosen))
     model, default = ("sequence", chosen["sequence"]), ("recserve", chosen["recserve"])
     out = ["| | over | customers with | difference | 95% | ratio | 95% |", "|---|---|---|---:|---|---:|---|"]
     primary = {}
-    for base in (model, default, ("recserve-0.4.0", 1)):
+    for base in (model, default, *((version, 1) for version in NEXT)):
         for row in rows if base in (model, default) else [("recserve", 1)]:
             if row == base or (base == default and row == model):
                 continue
@@ -523,8 +528,8 @@ def test(work, out, commit, slots):
                     for seed in SEEDS if system in ("als", "recserve", "sequence") or system == "gorse" and not again else (1,):
                         run(at, system, setting, seed, slots / name / "test", again)
             for seed in SEEDS:  # README.md's commands as they are
-                run(at, "recserve", 1, seed)
-                run(at, "recserve-0.4.0", 1, seed)
+                for version in ("recserve", *NEXT):
+                    run(at, version, 1, seed)
         ready.write_text(report(places, chosen, commit))
         log("scored", commit)
     publish()

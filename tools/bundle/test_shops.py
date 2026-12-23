@@ -267,7 +267,7 @@ def one_read(work, monkeypatch):
                     for n in ((1, 2, 3, 4) if name == "gorse" else (setting,))}
         return answers
     names = ("sequence", "recserve", "gorse")
-    monkeypatch.setattr(shops_systems, "SYSTEMS", {n: system(n) for n in (*names, "recserve-0.4.0")})
+    monkeypatch.setattr(shops_systems, "SYSTEMS", {n: system(n) for n in (*names, *shops.NEXT)})
     monkeypatch.setattr(shops_systems, "SETTINGS", dict.fromkeys(names, 6))
     monkeypatch.setattr(shops, "made_by", lambda at, system, export: "x")
     return lambda: shops.test(work, work / "out.md", "abc", work / "slots"), ran, pushed
@@ -276,18 +276,18 @@ def one_read(work, monkeypatch):
 def test_test(work, one_read):
     """It opens every shop, runs each system on its chosen setting, the
     drawn ones with every seed, Gorse as often but once with bought items,
-    and recserve as README.md has it, 0.3.0 and 0.4.0, and scores these rows
+    and recserve as README.md has it, 0.3.0 and later, and scores these rows
     alone. The rule reads the sequence model over 0.3.0's chosen setting."""
     read, ran, pushed = one_read
     read()
-    assert sorted(ran) == sorted([("gorse", 2, s, False) for s in shops.SEEDS] + [("gorse", 2, 1, True)] + [(n, 1, s, False) for n in ("recserve", "recserve-0.4.0") for s in shops.SEEDS]
+    assert sorted(ran) == sorted([("gorse", 2, s, False) for s in shops.SEEDS] + [("gorse", 2, 1, True)] + [(n, 1, s, False) for n in ("recserve", "recserve-0.4.0", "recserve-0.5.0-candidate") for s in shops.SEEDS]
                                  + [(n, k, s, a) for n, k in (("sequence", 5), ("recserve", 3)) for s in shops.SEEDS for a in (False, True)])
     assert [line.split(maxsplit=1)[1] for line in shops.LOG.read_text().splitlines()] == ["abc opened toy", "abc scored"]
     assert pushed == [0, 1]
     text = (work / "out.md").read_text()
     assert "| sequence 5 | recserve 3 | several orders |" in text and "The registered rule says: undecided." in text
-    assert "sequence 5 over recserve 3 by seed" in text and text.count("| recserve-0.4.0 1 | recserve 1 | several orders |") == 1
-    assert "| gorse | 2 |" in text and "| recserve | 1 |" in text and "| recserve-0.4.0 | 1 |" in text
+    assert "sequence 5 over recserve 3 by seed" in text and all(text.count(f"| {n} 1 | recserve 1 | several orders |") == 1 for n in shops.NEXT)
+    assert "| gorse | 2 |" in text and "| recserve | 1 |" in text and all(f"| {n} | 1 |" in text for n in shops.NEXT)
     assert not any(f"gorse {n} |" in text or f"| gorse | {n} |" in text for n in (1, 3, 4))
 
 
@@ -495,9 +495,10 @@ def test_retained():
     assert history("u", CUT) == by_item("u", CUT) == [1] and history("u", CUT + 9) == [] == history("w", CUT)
 
 
-def test_recserve_next(tmp_path, monkeypatch):
-    """0.4.0 is built and served by its own files in a checkout of its
-    commit, and a file changed there ends the run."""
+@pytest.mark.parametrize("version", shops.NEXT)
+def test_a_later_version(tmp_path, monkeypatch, version):
+    """It is built and served by its own files in a checkout of its commit,
+    and a file changed there ends the run."""
     at = tmp_path / "toy" / "test-1"
     x = shops.Input(at, 0, [], [])
     called, served = [], []
@@ -510,13 +511,13 @@ def test_recserve_next(tmp_path, monkeypatch):
             raise subprocess.CalledProcessError(1, args)
     monkeypatch.setattr(shops_systems.subprocess, "run", ran)
     monkeypatch.setattr(shops_systems, "served", lambda x, als, seed, slot, again, here: served.append((als, seed, slot, here)) or "answers")
-    changed, there = False, tmp_path / "recserve-0.4.0"
-    assert shops_systems.recserve_next(x, 1, 3, None, False) == {1: "answers"}
-    assert ["git", "worktree", "add", "--detach", str(there), shops_systems.NEXT] in called and ["go", "build", "-o", "bin/", "./cmd/gateway"] in called
+    changed, there = False, tmp_path / version
+    assert shops_systems.SYSTEMS[version](x, 1, 3, None, False) == {1: "answers"}
+    assert ["git", "worktree", "add", "--detach", str(there), shops.NEXT[version]] in called and ["go", "build", "-o", "bin/", "./cmd/gateway"] in called
     assert served == [(shops_systems.RECSERVE[1], 3, None, there / "tools/bundle")] and (there / "tools/bundle/shops_bundle.py").exists()
     changed = True
     with pytest.raises(subprocess.CalledProcessError):
-        shops_systems.recserve_next(x, 1, 3, None, False)
+        shops_systems.SYSTEMS[version](x, 1, 3, None, False)
     assert len(served) == 1
 
 

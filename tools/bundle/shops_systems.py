@@ -8,6 +8,7 @@ answers by setting, each {customer: items}, best first, with the stranger's
 under STRANGER.
 """
 
+import functools
 import importlib.util
 import json
 import pathlib
@@ -21,7 +22,7 @@ from collections import Counter
 import numpy as np
 import scipy.sparse as sp
 
-from shops import DAY, K, STRANGER, WINDOW
+from shops import DAY, K, NEXT, STRANGER, WINDOW
 from shops_gorse import gorse
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -154,17 +155,14 @@ def sequence(x, setting, seed, slots, again):
     return {setting: served(x, {"export": f"{setting}.{seed}", "regularization": 0.0}, seed, slots / f"{setting}.{seed}", again)}
 
 
-NEXT = "a0093b9526e58a206baa19c9f986a43379a1d9f0"  # recserve 0.4.0, whose release has the same files under another commit
-
-
-def recserve_next(x, setting, seed, slots, again):
-    """recserve 0.4.0 as its README.md sets it up, built and served in a
-    checkout of its own beside the inputs."""
-    there = x.at.parent.parent / "recserve-0.4.0"
+def later(version, x, setting, seed, slots, again):
+    """A later version of recserve as its README.md sets it up, built and
+    served in a checkout of its own beside the inputs."""
+    there, commit = x.at.parent.parent / version, NEXT[version]
     if not there.exists():
         subprocess.run(["git", "worktree", "prune"], cwd=HERE, check=True)
-        subprocess.run(["git", "worktree", "add", "--detach", there, NEXT], cwd=HERE, check=True)
-    subprocess.run(["git", "diff", "--quiet", NEXT], cwd=there, check=True)
+        subprocess.run(["git", "worktree", "add", "--detach", there, commit], cwd=HERE, check=True)
+    subprocess.run(["git", "diff", "--quiet", commit], cwd=there, check=True)
     subprocess.run(["go", "build", "-o", "bin/", "./cmd/gateway"], cwd=there, check=True)
     shutil.copy(HERE / "shops_bundle.py", there / "tools/bundle")  # it sets the seed and calls that checkout's build.py
     return {setting: served(x, RECSERVE[1], seed, None, again, there / "tools/bundle")}
@@ -175,4 +173,5 @@ def gorse_at(x, setting, seed, slots, again):
 
 
 SETTINGS = {"best": 1, "bm25": len(BM25), "als": len(ALS), "recserve": len(RECSERVE), "sequence": 6, "gorse": 6}
-SYSTEMS = {"best": best, "bm25": bm25, "als": als, "recserve": recserve, "recserve-0.4.0": recserve_next, "sequence": sequence, "gorse": gorse_at}
+SYSTEMS = {"best": best, "bm25": bm25, "als": als, "recserve": recserve,
+           **{version: functools.partial(later, version) for version in NEXT}, "sequence": sequence, "gorse": gorse_at}
