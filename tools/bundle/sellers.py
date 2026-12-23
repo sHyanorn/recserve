@@ -87,8 +87,8 @@ class Best:
 
 
 def week(args):
-    """For a week of a data set: a (hits by events, hits by customers) for each customer whose first event of all lies in
-    it, the places in which the two lists differ at its start, and those of each list that go to an item which would not
+    """For a week of a data set and the customers whose first event of all lies in it, with its time: a (hits by events,
+    hits by customers) for each of them, the places in which the two lists differ at its start, and those of each list that go to an item which would not
     be there without the events of one customer."""
     name, start, first = args
     rows = DATA[name]
@@ -102,7 +102,7 @@ def week(args):
     differ = K - len(set(at_start[0]) & set(at_start[1]))
     owed = [sum(one_customer(rows[lo:hi], best, i) for i in top) for best, top in zip(lists, at_start)]
     # What each new customer has events on in the seven days from their first one on.
-    new = {u: set() for _, u, _ in rows[hi:end] if start <= first[u] < start + WEEK}
+    new = {u: set() for u in first}
     for t, u, i in rows[hi:bisect_left(rows, (start + 2 * WEEK,))]:
         if u in new and t < first[u] + WEEK:
             new[u].add(i)

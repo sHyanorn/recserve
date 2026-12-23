@@ -27,14 +27,14 @@ def test_a_week_against_a_plain_count(monkeypatch):
         for t, u, _ in rows:
             first.setdefault(u, t)
         monkeypatch.setitem(sellers.DATA, "random", rows)
-        hits, differ, owed = sellers.week(("random", start, first))
+        new = {u: t for u, t in first.items() if start <= t < start + WEEK}
+        hits, differ, owed = sellers.week(("random", start, new))
         known = {i for t, _, i in rows if t < start}
         want = []
-        for u, t in sorted(first.items(), key=lambda e: e[1]):
-            if start <= t < start + WEEK:
-                after = {i for s, v, i in rows if v == u and s < t + WEEK}
-                window = [r for r in rows if t - WINDOW <= r[0] < t and r[2] in known]
-                want.append(tuple(len(after & set(plain(window, by))) for by in (EVENTS, CUSTOMERS)))
+        for u, t in new.items():
+            after = {i for s, v, i in rows if v == u and s < t + WEEK}
+            window = [r for r in rows if t - WINDOW <= r[0] < t and r[2] in known]
+            want.append(tuple(len(after & set(plain(window, by))) for by in (EVENTS, CUSTOMERS)))
         assert sorted(hits) == sorted(want)
         window = [r for r in rows if start - WINDOW <= r[0] < start]
         assert differ == K - len(set(plain(window, EVENTS)) & set(plain(window, CUSTOMERS)))
