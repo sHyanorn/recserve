@@ -380,9 +380,10 @@ def main(argv):
                  f"up to {iso(last)}; the build needs {GOLDEN_CASES}"
                  + (f". The rows between them span {between} days: export fewer years" if between > RETENTION_DAYS // 2 else ""))
 
-    # The build ranks items for GOLDEN_CASES of them, each with RANKED items or more that the user does not have.
+    # The build ranks items for GOLDEN_CASES of them, each with RANKED items or more that the user has in none of the files,
+    # or with --cutoff in neither of the first two.
     has = {}
-    for ts, user, item in files[0]:
+    for ts, user, item in rows:
         if ts > last - RETENTION_DAYS * DAY and user in known:
             has.setdefault(user, set()).add(item)
     sold = {item for _, _, item in rows}
@@ -448,6 +449,7 @@ def main(argv):
     print()
     for path, part, which in zip(paths, files, ("oldest", "next", "newest")):
         print(f"{path}: {len(part)} rows, the {which} {len(part) / len(rows):.1%}, to {iso(part[-1][0])}")
+    print(f"To compare two bundles on the newest file, build both with --cutoff {files[2][0][0]}, so that neither has seen it.")
     images = os.environ.get("RECSERVE_IMAGES")
     print(f"\nBuild the bundle, serve it with <version>, the last line that {'the build' if images else 'make bundle'} prints, and ask for a "
           "returning customer:\n")

@@ -51,8 +51,9 @@ again=$(docker run --rm --network none -v "$PWD:/data" "recserve/bundle:$tag" bu
 mkdir -p model/day1
 python3 "$root/tools/bundle/shop_fixture.py" model/day1
 cp -r "$root/tools/bundle/fixtures/export" model/
+newest=$(zcat model/day1/Shop.test.csv.gz | tail -n +2 | cut -d, -f4 | sort -n | sed -n 1p)
 for vectors in "--encoder onnx" "--vectors-from export"; do
   # shellcheck disable=SC2086 # an option and its value
-  docker run --rm --network none -v "$PWD/model:/data" "recserve/bundle:$tag" build day1 day1/bundle --category Shop $vectors --ranker --stream 14 --recency --retention 365
+  docker run --rm --network none -v "$PWD/model:/data" "recserve/bundle:$tag" build day1 day1/bundle --category Shop $vectors --ranker --stream 14 --recency --retention 365 --cutoff "$newest"
 done
 (cd model && "$root/scripts/readme-check.sh" "$root/tools/bundle/README.md" 'Which bundle to serve')

@@ -18,10 +18,14 @@ default) it has no encoder, and the service takes the mean of those items'
 vectors. With --ranker the bundle also carries ranker.onnx, a logistic
 regression over the six features of SPEC §8 trained on the valid split
 (D027), and each golden case carries its candidates and their features,
-which the service recomputes; with --ranker-from DIR it carries the ranker
+which the service recomputes. The ranker learns first, on vectors of the train
+split, and the bundle is then made of the events of all three splits, so that
+an item first sold after the train split has a vector too (D145). With
+--ranker-from DIR it carries the ranker
 of the bundle in DIR instead, and its stream window if it names one. With
 --cutoff T every event before T, of any split, takes the train split's
-place: a bundle rebuilt at T. With --stream DAYS and --ranker the bundle
+place: a bundle rebuilt at T; with --ranker the bundle is made of those, and T
+must come after the valid split. With --stream DAYS and --ranker the bundle
 names a stream window of DAYS days (D060): the ranker is trained on
 candidates and features from the stream state (fresh.State) at each
 request's time, and with --recency also on window_count and item_age; each
@@ -699,31 +703,32 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     items = sorted({i for rows in (train, valid, test) for _, i, _ in rows})
     item_ix = {item: n + 1 for n, item in enumerate(items)}  # 0 is padding
     n = len(items) + 1
-    if cutoff_at is not None:
-        # Every event before cutoff_at, of any split, takes the train split's place.
-        train = [r for r in events if r[2] < cutoff_at]
+    used = events if cutoff_at is None else [r for r in events if r[2] < cutoff_at]
+
+    def model_of(rows):
+        if vectors_from:
+            step(f"taking the vectors of {vectors_from}")
+            return exported_model(vectors_from, events, item_ix, f"{data}/{category}.train.csv.gz", max(ts for _, _, ts in train),
+                                  min(ts for _, _, ts in valid) if ranker else None)
+        step(f"fitting the vectors of {len(items)} items to {len(rows)} events")
+        return als_model(rows, item_ix, BASELINE_ALS if baseline else ALS.get(category, BASELINE_ALS), encoder)
+
+    def tables_of(rows):
+        step("counting what is bought together")
+        seqs, last = sequences(rows, item_ix), max(ts for _, _, ts in rows)
+        recent = Counter(item_ix[i] for i in sold((u, i) for u, i, ts in rows if ts > last - POPULAR_DAYS * 86_400_000))
+        popular = np.array([i for i, _ in sorted(recent.items(), key=lambda kv: (-kv[1], kv[0]))[:POPULAR_TOP]], dtype=np.int64)
+        return seqs, *cooc_table(seqs, n), popular
 
     if vectors_from:
-        step(f"taking the vectors of {vectors_from}")
         encoder = "onnx"
-        vecs, enc, user_vector, max_len, about = exported_model(
-            vectors_from, events, item_ix, f"{data}/{category}.train.csv.gz", max(ts for _, _, ts in train),
-            min(ts for _, _, ts in valid) if ranker else None)
-    else:
-        step(f"fitting the vectors of {len(items)} items to {len(train)} events")
-        als = BASELINE_ALS if baseline else ALS.get(category, BASELINE_ALS)
-        vecs, enc, user_vector, max_len, about = als_model(train, item_ix, als, encoder)
-
-    step("counting what is bought together")
-    seqs = sequences(train, item_ix)
-    cooc_ids, cooc_counts = cooc_table(seqs, n)
-
+    if cutoff_at is not None and not ranker:
+        train = used
+    model = model_of(train)
+    seqs, cooc_ids, cooc_counts, popular = tables_of(train)
     cutoff = max(ts for _, _, ts in train)
-    recent = Counter(item_ix[i] for i in sold((u, i) for u, i, ts in train if ts > cutoff - POPULAR_DAYS * 86_400_000))
-    popular = np.array([i for i, _ in sorted(recent.items(), key=lambda kv: (-kv[1], kv[0]))[:POPULAR_TOP]], dtype=np.int64)
-
     if vectors_from:
-        cutoff = max(cutoff, about["vectors"]["train_cutoff_ts"])
+        cutoff = max(cutoff, model[-1]["vectors"]["train_cutoff_ts"])
 
     rank = None
     stream = {"popular_window_ms": stream_days * fresh.DAY} if stream_days else None
@@ -739,9 +744,9 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         if (names not in (RANKER_FEATURES, RANKER_FEATURES + RECENCY_FEATURES) or (names != RANKER_FEATURES and not stream)
                 or sha256(f"{ranker_from}/ranker.onnx") != src["sha256"].get("ranker.onnx")):
             sys.exit(f"{ranker_from} has no ranker over {RANKER_FEATURES}, or those and {RECENCY_FEATURES} with a stream window, that matches its manifest")
-        if (theirs := src.get("build", {}).get("vectors", {}).get("from")) != (ours := about.get("vectors", {}).get("from")):
+        if (theirs := src.get("build", {}).get("vectors", {}).get("from")) != (ours := model[-1].get("vectors", {}).get("from")):
             sys.exit(f"the ranker of {ranker_from} learned on the vectors of {theirs or 'ALS'}, and these are of {ours or 'ALS'}; train one with --ranker")
-        if src.get("build", {}).get("user_vector_length") != about.get("user_vector_length"):
+        if src.get("build", {}).get("user_vector_length") != model[-1].get("user_vector_length"):
             sys.exit(f"the ranker of {ranker_from} learned on user vectors of another length, as those of recserve 0.3.0 and before; train one with --ranker")
         retention = stream and stream.get("history_retention_ms")
         with open(f"{ranker_from}/ranker.onnx", "rb") as f:
@@ -758,6 +763,9 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         # The labels must come after every event the features are built from.
         if not cutoff < min(ts for _, _, ts in valid):
             sys.exit("the valid split must start after the train split")
+        labelled = max(ts for _, _, ts in valid)
+        if cutoff_at is not None and cutoff_at <= labelled:
+            sys.exit(f"the ranker learns from events up to {labelled}, and --cutoff {cutoff_at} is not after them")
         if stream:
             state = fresh.State(train + valid, item_ix, retention)
 
@@ -766,11 +774,18 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         else:
             def sources(ts):
                 return tables(cooc_ids, popular)
-        w, b, ranker_stats = train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history)
+        w, b, ranker_stats = train_ranker(model[0], sources, seqs, valid, item_ix, model[2], history)
         rank = linear_ranker(w, b).SerializeToString()
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
-        cutoff = max(ts for _, _, ts in valid)  # the labels' events were used in training too
+        # The ranker had to learn on vectors that had not seen its labels. The bundle is made of every event, so that an item
+        # first sold since the oldest file has a vector too, but for an export's, which stay as they are (D145).
+        train, cutoff = used, max(ts for _, _, ts in used)
+        if not vectors_from:
+            model = model_of(train)
+        seqs, cooc_ids, cooc_counts, popular = tables_of(train)
+        history = retained(train, item_ix, retention)
+    vecs, enc, user_vector, max_len, about = model
     step("computing the cases that check the bundle where it is loaded, and writing it")
     golden_ts = cutoff + 1  # the golden cases read what the bundle used, just after the last event of it
     if rank and stream:
@@ -781,7 +796,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     elif rank:
         golden_src = tables(cooc_ids, popular)
 
-    # The golden histories: each user's train events that a request at the cases' time reads, if they give a user vector.
+    # The golden histories: each user's events of train that a request at the cases' time reads, if they give a user vector.
     hists = {u: h for u in seqs if (h := history(u, golden_ts)) and vecs[h[-max_len:]].any()}
     rng = np.random.default_rng(SEED)
     test_users = sorted({u for u, _, _ in test if u in hists})
@@ -841,7 +856,6 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     sums = {name: sha256(f"{d}/{name}") for name in files}
     # A change of any setting changes a file, and so the version.
     version = version_of(sums)
-    used = events if cutoff_at is None else train
     newest = max(ts for _, _, ts in used)
     build = {"seed": SEED, **about, "cooc_window": COOC_WINDOW, "popular_days": POPULAR_DAYS}
     if rank:
@@ -891,7 +905,7 @@ if __name__ == "__main__":
     r = p.add_mutually_exclusive_group()
     r.add_argument("--ranker", action="store_true", help="train and add a logistic-regression ranker")
     r.add_argument("--ranker-from", metavar="DIR", help="add the ranker of the bundle in DIR")
-    p.add_argument("--cutoff", type=int, metavar="T", help="build from every event before T (ms), of any split, in place of the train split")
+    p.add_argument("--cutoff", type=int, metavar="T", help="build from every event before T (ms), of any split; with --ranker, which otherwise builds from all of them, after the valid split")
     p.add_argument("--stream", type=int, metavar="DAYS", help="with --ranker: a stream window of DAYS days, the ranker trained on the stream state")
     p.add_argument("--recency", action="store_true", help="with --stream: the ranker also takes window_count and item_age")
     p.add_argument("--retention", type=int, metavar="DAYS", help="with --stream: the -history-retention, in days, of the gateways that serve the bundle")
