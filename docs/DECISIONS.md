@@ -1553,3 +1553,27 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Tests: `test_a_power_cut_costs_no_bundle_that_env_names` has the order. On an ext4 file system cut 2 s after the build the bundle was gone, and after 10 and 20 s its ten files were empty; cut right after the two calls, every file and `.env` were whole
 - Limits: A bundle built by hand is on the disk after half a minute, or after `sync`
 - Alternatives: `fsync` of each file in the build (four places in two tools, and the split files as well)
+
+## D130 recserve beside Gorse, implicit and a sequence model on three shops' orders, registered before its test period
+- Date: 2026-12-23
+- Question: Does a sequence model of seqrec-lab, served with recserve's counts and ranker in place of its ALS vectors, show customers more of what they buy next, and by enough to tell a shop owner to train one?
+- Decision:
+  1. The protocol is [registration/shop-comparison.md](registration/shop-comparison.md): three sets of real orders, one cut in time each, 28 days of outcomes, five systems with six settings each chosen on the 28 days before, three training seeds, one read of the test period by `shops.py test`
+  2. The sets are UCI Online Retail II, and the purchases of a cosmetics and of an electronics shop published by REES46. The latter two have no named licence, and their pages allow use for free with the source named; only sums are published
+  3. The measure is the number of the ten items shown that the customer buys in the period and never bought before, a mean over customers with several orders. The contrast is the sequence model's over ALS's in recserve, each with its chosen setting
+  4. The lines of one order are shuffled and the items get drawn IDs, one file for every system
+- Rationale: M7 compared the recall step alone, on reviews (D056). An owner sees ten items of the whole pipeline, and their customers place orders. Both sides are tuned alike because README.md's ALS settings were chosen for no shop: a tuned model against untuned ALS would not tell the model's gain from the tuning's. README.md's own setting is a row beside it. New items are the measure because every system here leaves bought ones out by default, and `own` (D092) serves the others whichever model is used
+- Limits: those of section 11 of the protocol
+- Alternatives: Ta-Feng's groceries and Dunnhumby's Complete Journey (the copies that need no account carry terms set by whoever uploaded them, and the owners' were not found; Ta-Feng has days without times); T-ECD (its events are partly made up, by its own description); RetailRocket (views for the most part); Amazon's reviews (no orders); leaving out each customer's last item (other customers' later orders enter the training); asking for a hundred items and dropping the bought ones (other lists than the owner sees)
+
+## D131 When recserve recommends the sequence model, set before any result
+- Date: 2026-12-23
+- Decision: Recommended if on two of the three sets the ratio of right items has an interval above 1 and is at least 1.10, and on no set the interval lies below 1, neither for customers with several orders nor for those with one. Not recommended if on two sets the interval lies below 1.10. Undecided otherwise, with ALS as before. README.md gives every system's figures in each case, a loss to Gorse, implicit or the best sellers included. `verdict` in `tools/bundle/shops.py` holds the rule and `test_verdict` its cases
+- Rationale: The model asks for a second system to install, a training of hours or a rented graphics card and an export for each bundle, so a gain that is only above zero does not pay for it. Two of three sets, since one shop's four weeks may be odd in a way that no interval over its customers shows. The tenth is a judgement and does not move once results are there
+- Alternatives: the pooled customers of all sets (the largest shop would decide alone); a gain above zero (recommends work that no customer would notice)
+
+## D132 Gorse from its own template, asked when its lists are made
+- Date: 2026-12-23
+- Decision: `tools/bundle/shops_gorse.py` runs Gorse 0.5.11 with its `config.toml` and the changes that orders without texts and views need, named one by one in the protocol, section 6. The template with its ranker is the first of six settings; the others read one of Gorse's lists without a ranker, two of them from the last 90 days. One run of its pipeline serves every setting that reads lists of the same data
+- Rationale: What a hand-written configuration loses would be counted against Gorse. Its ranker learns from views without a purchase, which orders do not hold, so the settings without it give Gorse a fair chance on this data. In 0.5.11 the settings that its search finds are used once a later run finds new purchases, and customers without one keep their lists for days, so the last purchase is loaded after the first run and the first lists are deleted before the second
+- Alternatives: every bought item's shop page as a view (made-up data); Gorse's dashboard to edit the lists by hand (not repeatable)
