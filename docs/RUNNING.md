@@ -42,7 +42,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a ret
 
 ## Encoder, ranker, swaps, A/B arms and tracing
 
-`make bundle DATA=data ENCODER=onnx` adds an ONNX user encoder, which gives a history the user vector ALS would fit for it (D058), and `RANKER=1 CUTOFF=1658003248622` adds a logistic-regression ranker trained on the valid split. `CUTOFF` is the time of the first event in Video_Games' test file. A build with a ranker otherwise takes in all three files (D145), which is right for your own shop, and a gateway with `-test-split` refuses such a bundle at its start and in a swap, as `trained on events from the test period`. With either the gateway needs `-ort-lib` pointing to ONNX Runtime 1.31.x (`libonnxruntime.so`), which `make bundle` installs on Linux as `tools/bundle/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1`. To swap the served bundle while the gateway runs (the new bundle may hold other items):
+`make bundle DATA=data ENCODER=onnx` adds an ONNX user encoder, which gives a history the user vector ALS would fit for it (D058), and `RANKER=1 CUTOFF=1658003248622` adds a logistic-regression ranker trained on the valid split. `CUTOFF` is the time of the first event in Video_Games' test file. A build with a ranker otherwise takes in all three files (D145), which is right for your own shop, and a gateway with `-test-split` refuses such a bundle at its start and in a swap, as `trained on events from the test period`. The swap below then has a `warning`, since README.md's first bundle names the last event of the test file as its newest. With either the gateway needs `-ort-lib` pointing to ONNX Runtime 1.31.x (`libonnxruntime.so`), which `make bundle` installs on Linux as `tools/bundle/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1`. To swap the served bundle while the gateway runs (the new bundle may hold other items):
 
 ```bash
 curl -X POST localhost:8081/v1/admin/swap -d '{"bundle":"data/bundle/<version>"}'
@@ -249,7 +249,7 @@ The gateway answers once `docker compose logs gateway` says `serving`. The other
 
 ## Going back to an older version
 
-With the version you had as `TAG` in `.env`, the new `compose.yaml` runs the images of 0.3.0 and of 0.2.0, and Kafka and Valkey keep what they hold. If you want the `compose.yaml` of 0.3.0 back as well, run this before you put it there, whether Valkey runs or not:
+If your bundle was built with 0.5.0 or later, set `BUNDLE` back to an older one too: an older gateway takes the new one without a word and gives worse lists with it (D147). With the version you had as `TAG` in `.env`, the new `compose.yaml` runs the images of 0.3.0 and of 0.2.0, and Kafka and Valkey keep what they hold. If you want the `compose.yaml` of 0.3.0 back as well, run this before you put it there, whether Valkey runs or not:
 
 ```bash
 docker compose up -d valkey
