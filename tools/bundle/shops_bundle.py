@@ -9,14 +9,15 @@ DIR is what seqrec export-model writes (docs/EXPORT.md of seqrec-lab): of it
 items.ids, items.npy, user_encoder.onnx and train_cutoff_ts are read. The
 counts and the best sellers are build.py's, and so is the ranker, trained on
 the vectors it will serve and on histories in the order in which the gateway
-gives them to the encoder. Its labels are the middle file's, so a model that
-has seen an event of that file is refused: its scores would be right there
-and nowhere else.
+gives them to the encoder. Its labels are the middle file's, and items have
+other IDs in each period, so an export of anything but the oldest file is
+refused (suits).
 """
 
 import argparse
 import bisect
 import json
+import pathlib
 from collections import defaultdict
 
 import build  # first: it sets one BLAS thread and turns off ONNX Runtime's telemetry before they load
@@ -26,6 +27,7 @@ import onnx
 from onnx import TensorProto, helper, numpy_helper
 
 OWN = "slot/"  # before the names of the exported graph
+HISTORY = 500  # events of a customer that the gateway reads (D081), and an export's golden cases with it
 
 
 def translated(encoder, table):
@@ -73,15 +75,36 @@ def retained(rows, item_ix, retention):
     return history
 
 
+def item_ids(slot):
+    with open(f"{slot}/items.ids") as f:
+        return f.read().split("\n")[:-1]
+
+
+def suits(slot, data):
+    """Ends the run unless the export was trained on DATA's oldest file: its
+    cut-off is that file's last event, and each of its golden histories is
+    what a customer of the file has, by the same IDs. A later cut-off has
+    seen the ranker's labels, and an export of another period or order of
+    lines names other items by these IDs."""
+    slot = pathlib.Path(slot)
+    if missing := [f for f in ("items.ids", "items.npy", "user_encoder.onnx", "golden.jsonl", "manifest.json") if not (slot / f).exists()]:
+        raise SystemExit(f"no export in {slot}: {', '.join(missing)}")
+    manifest, rows = json.loads((slot / "manifest.json").read_text()), build.read_split(data, "train", "Shop")
+    if manifest["train_cutoff_ts"] != (last := max(ts for _, _, ts in rows)):
+        raise SystemExit(f"{slot} is trained on events up to {manifest['train_cutoff_ts']}, and the oldest file ends at {last}")
+    known, by_user = set(item_ids(slot)), defaultdict(list)
+    for user, item, ts in rows:
+        by_user[user].append((ts, fresh.event_id(user, item, ts), item))
+    there = {tuple(i for _, _, i in sorted(v)[-HISTORY:] if i in known) for v in by_user.values()}
+    golden = [tuple(json.loads(line)["history_raw"]) for line in (slot / "golden.jsonl").read_text().splitlines()]
+    if not golden or (strange := sum(h not in there for h in golden)):
+        raise SystemExit(f"{slot} is trained on other data: {strange if golden else 'all'} of its {len(golden)} golden histories are no customer's of the oldest file")
+
+
 def fill(slot, data):
     """Puts the export's vectors and encoder where build.py makes its own."""
-    with open(f"{slot}/manifest.json") as f:
-        cutoff = json.load(f)["train_cutoff_ts"]
-    first = min(ts for _, _, ts in build.read_split(data, "valid", "Shop"))
-    if not cutoff < first:
-        raise SystemExit(f"{slot} has seen events up to {cutoff}, and the ranker learns from those after {first}")
-    with open(f"{slot}/items.ids") as f:
-        ids = f.read().split("\n")[:-1]
+    suits(slot, data)
+    ids = item_ids(slot)
     exported = np.load(f"{slot}/items.npy").astype(np.float32)
     encoder = onnx.load(f"{slot}/user_encoder.onnx")
     made = {}

@@ -86,10 +86,7 @@ def pack(work, out, what, shops_named, max_epochs):
         for data, at in inputs.items():
             made = at / "train.csv"
             if not made.exists():
-                split = at / "split"
-                shutil.rmtree(split, ignore_errors=True)
-                subprocess.run([sys.executable, shops.HERE / "split.py", at / "orders.csv", split, "--category", "Shop"], check=True, stdout=subprocess.PIPE)
-                with gzip.open(split / "Shop.train.csv.gz", "rt", newline="") as f, open(made.with_suffix(".new"), "w", newline="") as g:
+                with gzip.open(shops.split_files(at) / "Shop.train.csv.gz", "rt", newline="") as f, open(made.with_suffix(".new"), "w", newline="") as g:
                     w = csv.writer(g)
                     w.writerow(["user_id", "item_id", "timestamp"])
                     w.writerows((r["user_id"], r["parent_asin"], r["timestamp"]) for r in csv.DictReader(f))

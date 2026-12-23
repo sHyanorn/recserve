@@ -52,3 +52,25 @@ For each, `seqrec compare --validation-only` with that loss, those settings and 
 The rest of the items have no vector, and a customer who bought only such items has none either: the counts and the best sellers answer. ALS learns from every customer and item. On `electronics` most of what the sequence model could add is therefore out of its reach, and a small difference there is to be expected. This belongs to the method as an owner would get it, and stays.
 
 **Time**, in place of the table of the first amendment, which took all customers. A set needs 22 trainings: two for each of six settings and two checks, and six on the test period. At the times of seqrec-lab's README, taken for its nearest dataset of at least the set's size, that is at most 1 hour of an RTX 4090 for `uci`, 2.1 for `cosmetics` and 1 for `electronics`. On 4 CPUs, at its 40 minutes a training on one thread for 4,800 customers, it is about 3.5 hours for `uci` and 6.5 for `electronics`, and more than a day for `cosmetics`, whose catalog is larger too. Setting up a rented machine and copying have not been timed.
+
+## 2026-12-23: what a second reader found in the program and the text
+
+Written after a second reader had gone through the protocol and the program at 0bf4b26, and before any figure of any system had been read, on either period. No set, split, measure, setting or rule changes. Every answer made until then is deleted and made again.
+
+**In the program**, each with a test that fails without it:
+
+1. An export is refused unless it was trained on the train file it is used with: its `train_cutoff_ts` must be that file's last event, and each of its golden histories must be the history of a customer in the file. Until now an export of the validation period passed in the test period's place, where the item IDs are drawn anew and look the same. The command `test` checks all exports, and that every system has a chosen setting, before it opens the period.
+2. Gorse's lists are deleted between loading and the start that is asked, for every setting. Gorse runs its pipeline every minute while the data go in, and lists of neighbours made from a part of them would have stood for settings 5 and 6, since Gorse makes a list anew only after 72 hours (`master/tasks.go` of 0.5.11). On `uci` loading takes 18 seconds, too short for it. The larger sets may take longer.
+3. implicit's ALS with settings 1 and 6 weights a matrix of items by customers, as the library's tutorial does and section 6 says. The program had weighted customers by items.
+4. The tables of the test period hold the chosen settings and recserve's setting 1 alone. One run of Gorse writes the lists of up to four settings, and the others would have been scored on the test period.
+5. The one read. The log says `scored` once every figure is computed and before any is shown. A stop before that leaves the period unread, and the same command goes on. The program commits and pushes the log when it opens a set and before it shows a table, and refuses if the log on any branch of origin says `scored`. `choose` ends if an answer file is missing for one of a system's settings.
+
+An answer file also names the program, the orders and the export it came from, as a hash, and the run ends if one that is there came from others.
+
+**In the text:**
+
+- Section 6, Gorse's settings 5 and 6: the 90 days decide who and what are neighbours. The lists then add up all purchases of a customer's neighbours (`user-to-user`), or the neighbours of the customer's latest 100 purchases of any age (`item-to-item`).
+- Section 4, recserve: after its ranker, recserve picks the ten one by one with a weight of 0.7 on the ranker's order and 0.3 against likeness to those already picked. Likeness is the cosine of the item vectors, the ones that the sequence model replaces, and an item without a vector is like none. So the model changes the answer in three places: which items its vectors find, the ranker's features from them, and this step.
+- The amendment above on what is taken from the export said that for ALS the order of one time's events decides only which are among the last 50. It also decides the ranker's `last_item_cosine`, which reads the latest item, and `cooc_score`, which weighs the latest ten by their place. There the ranker of an ALS bundle learns with the items of an order by ID, as 0.3.0 builds it, and is served with them by event ID. Both orders are drawn at random, so this adds noise to ALS's side and says nothing of the basket.
+- Section 8, "Not recommended" and "Undecided": if the interval of R lies above 1 with R at least 1.10 on one set, README.md names that set and what kind of shop it is beside the sentence, whichever of the two it is.
+- Section 8, the table: README.md says beside it that Gorse had orders alone, and that its ranker learns from views without a purchase, which orders do not hold.
