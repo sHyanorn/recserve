@@ -4,6 +4,7 @@ CATEGORY ?= Video_Games
 ENCODER ?= mean
 BUNDLE  ?=
 TAG     ?= dev
+IMAGES  ?= recserve/*:$(TAG)
 VERSION ?=
 REF_FILE ?= bench-results/m7/noise-reference.json
 COMPOSE := docker compose -f deploy/compose.yaml
@@ -67,8 +68,8 @@ seqrec-bundle: ## Export seqrec-lab's run RUN, a directory with its best.pt, con
 	@test -n "$(RUN)" -a -n "$(SEQREC)" -a -n "$(ZERO_CORE)" || { echo "set RUN, SEQREC and ZERO_CORE"; exit 1; }
 	v=$$(cd $(SEQREC) && uv run --frozen --extra cpu --with onnx==1.23.2 --with onnxruntime==1.31.1 python $(abspath tools/bundle/export_seqrec.py) $(abspath $(RUN)) $(abspath $(ZERO_CORE)) $(abspath $(DATA))/bundle) && 		cd tools/bundle && uv run --frozen python verify.py $(abspath $(DATA))/bundle/$$v
 
-images: ## Build the gateway, annshard and ingest images as recserve/<name>:TAG; DOCKER_BUILD_FLAGS adds docker build flags
-	for t in gateway annshard ingest; do docker build $(DOCKER_BUILD_FLAGS) --target $$t -t recserve/$$t:$(TAG) . || exit 1; done
+images: ## Build the gateway, annshard, ingest and bundle images as recserve/<name>:TAG; IMAGES, the names the bundle tools print, * for each; DOCKER_BUILD_FLAGS adds docker build flags
+	for t in gateway annshard ingest bundle; do docker build $(DOCKER_BUILD_FLAGS) --build-arg 'IMAGES=$(IMAGES)' --target $$t -t recserve/$$t:$(TAG) . || exit 1; done
 
 infra-up: ## Start Kafka and Valkey (deploy/compose.yaml) and wait until they are healthy
 	$(COMPOSE) up -d --wait

@@ -6,6 +6,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ## [0.2.0] - Unreleased
 
+- **From a CSV to an answer with Docker alone.** A fourth image, `recserve-bundle`, splits an export and builds and verifies a bundle, without a network and as the owner of the mounted directory. The gateway's image finds its ONNX Runtime without `-ort-lib`, reads relative paths from `/data` and sends no ONNX Runtime telemetry. [README.md](https://github.com/sHyanorn/recserve#your-own-data) goes this way first; the way from source is in docs/RUNNING.md.
 - **The next export.** `POST /v1/admin/preload` on the admin API loads the files of a new export into the histories while the gateway serves. A swap leaves the histories as they are, so without it customers were recommended what they had bought since the export before. The answer to a swap and the log at start now warn when the bundle was built from events newer than any the gateway has taken, for bundles built with this version.
 
 ## [0.1.0] - 2026-12-23

@@ -102,7 +102,7 @@ jobs:
         with:
           version: 0.11.32
           python-version: "3.13"
-      # README.md's commands, each read from the file and run in order on small splits (scripts/readme-check.sh).
+      # The documents' commands, each read from the file and run in order on small splits (scripts/readme-check.sh).
       # Run it: test_build.py's Shop splits under the names make data downloads; the recommend request must answer
       # 200 with items, the event 202.
       - name: README.md's quick start
@@ -110,24 +110,16 @@ jobs:
           mkdir data
           (cd tools/bundle && uv run --locked python -c 'import pathlib, test_build; test_build.write_own(pathlib.Path("../../data"), 25, 30)')
           for s in train valid test; do mv "data/Shop.$s.csv.gz" "data/Video_Games.$s.csv.gz"; done
-          scripts/readme-check.sh 'Run it' \
+          scripts/readme-check.sh README.md 'Run it' \
             '200 .items | length > 0' \
             '202 .accepted == 1'
-      # Your own data: from test_split.py's export of a shop, a CSV of orders and one of the items for sale. Customer
-      # 1042, whose one order is the newest, must be known and not get the items they had, a stranger must not be
-      # known, and the excluded items must stay out. The next export holds a week more: loading its 604 events and
-      # the swap give no warning, and customer 1043, who is new in it, must be known.
-      - name: README.md's Your own data
+      # README.md's Your own data from source: customer 1042 must be known and not get the items they had. The job
+      # deploy runs it with the images.
+      - name: RUNNING.md's From source
         run: |
-          (cd tools/bundle && uv run --locked python -c 'import pathlib, test_split; test_split.write_two_exports(pathlib.Path("../../data"))')
-          scripts/readme-check.sh 'Your own data' \
-            '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12" and (startswith("old-") | not))' \
-            '200 .coverage == null and .degraded == [] and (.items | length > 0)' \
-            '202 .accepted == 1' \
-            '200 .coverage != null and (.items | length > 0) and all(.items[].id; . != "sku-12" and . != "sku-31")' \
-            '200 .events == 604' \
-            '200 .warning == null and .missing_items == 0' \
-            '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-21")'
+          python3 tools/bundle/sample_orders.py data
+          scripts/readme-check.sh docs/RUNNING.md 'From source' \
+            '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12" and (startswith("old-") | not))'
 
   deploy:
     runs-on: ubuntu-latest
@@ -137,6 +129,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make images
+      - name: README.md's Your own data on the images
+        run: scripts/readme-images.sh dev
       # The end-to-end tests with each process in its image, as release.yml runs them on the pushed images.
       - name: End to end on the images
         run: |

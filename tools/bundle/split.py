@@ -12,7 +12,8 @@ user, rows of items that FILE, a CSV with the item column, does not list, and
 rows that repeat another's user, item and time. Blanks around IDs are dropped. The others go, by time, the
 oldest 80% to DATA/C.train.csv.gz, the next 10% to C.valid.csv.gz and the
 newest 10% to C.test.csv.gz, rows of one time to one file (D091). It prints
-the commands that build a bundle from them and serve it.
+the commands that build a bundle from them and serve it, those of the images
+if RECSERVE_IMAGES names them, as in the image of the bundle tools (D096).
 
 What it cannot read ends it with the file, the line, what was found and what
 is expected, before it writes anything, and it never overwrites a file.
@@ -188,16 +189,38 @@ def cuts(times):
     return first, min((k for k in ends if k > first), key=lambda k: abs(k - 0.9 * len(times)))
 
 
-def commands(data, category):
-    """The commands that build a bundle from the files and serve it with all three in the histories."""
+def split_files(data, category):
+    return [f"{data}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
+
+
+def commands(data, category, images=None):
+    """The commands that build a bundle from the files and serve it with all three in the histories: those of the
+    repository, or of the images that images names, * standing for each."""
     q = shlex.quote
-    preload = ",".join(f"{data}/{category}.{name}.csv.gz" for name in ("train", "valid", "test"))
+    preload = ",".join(split_files(data, category))
+    if images:
+        return f"""\
+docker run --rm -v "$PWD:/data" {images.replace("*", "bundle")} build {q(data)} {q(data)}/bundle --category {q(category)} --encoder onnx --ranker --stream {STREAM_DAYS} --recency --retention {RETENTION_DAYS}
+docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 {images.replace("*", "gateway")} \\
+  -admin-addr :8081 -bundle {q(data)}/bundle/<version> -history-retention {RETENTION_DAYS * 24}h \\
+  -preload {q(preload)}
+"""
     return f"""\
 make bundle DATA={q(data)} CATEGORY={q(category)} ENCODER=onnx RANKER=1 STREAM={STREAM_DAYS} RECENCY=1 RETENTION={RETENTION_DAYS}
 make build
 bin/gateway -bundle {q(data)}/bundle/<version> -history-retention {RETENTION_DAYS * 24}h \\
   -ort-lib tools/bundle/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1 \\
   -preload {q(preload)}
+"""
+
+
+def next_export(data, category):
+    """The requests with which a gateway that serves an earlier export takes this one."""
+    def q(body):
+        return shlex.quote(json.dumps(body, separators=(",", ":")))
+    return f"""\
+curl -s localhost:8081/v1/admin/preload -d {q({"files": split_files(data, category)})}
+curl -s localhost:8081/v1/admin/swap -d {q({"bundle": f"{data}/bundle/<version>"})}
 """
 
 
@@ -249,8 +272,7 @@ def main(argv):
         if not re.fullmatch(rf"[\w.+@{also}-]+", value):
             sys.exit(f"{name} {value!r}: want letters, digits and . _ + @ - {also}".rstrip() + ", as the commands printed hold it")
 
-    names = ["train", "valid", "test"]
-    paths = [f"{a.data}/{a.category}.{name}.csv.gz" for name in names]
+    paths = split_files(a.data, a.category)
     for path in paths:
         if os.path.lexists(path):
             sys.exit(f"{path} exists; want a DATA without it, as nothing is overwritten")
@@ -382,9 +404,14 @@ def main(argv):
     print()
     for path, part, which in zip(paths, files, ("oldest", "next", "newest")):
         print(f"{path}: {len(part)} rows, the {which} {len(part) / len(rows):.1%}, to {iso(part[-1][0])}")
-    print("\nBuild the bundle, serve it with <version>, the last line that make bundle prints, and ask for a returning customer:\n")
-    print(commands(a.data, a.category), end="")
+    images = os.environ.get("RECSERVE_IMAGES")
+    print(f"\nBuild the bundle, serve it with <version>, the last line that {'the build' if images else 'make bundle'} prints, and ask for a "
+          "returning customer:\n")
+    print(commands(a.data, a.category, images), end="")
     print("curl -s localhost:8080/v1/recommend -d " + shlex.quote(json.dumps(request, separators=(",", ":"))))
+    print("\nIf a gateway already serves an earlier export, leave it running: build the bundle, load the files into its histories and "
+          "swap to the bundle:\n")
+    print(next_export(a.data, a.category), end="")
 
 
 if __name__ == "__main__":

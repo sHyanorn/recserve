@@ -47,3 +47,32 @@ func TestReadmeRetention(t *testing.T) {
 		}
 	}
 }
+
+// README.md and docs/RUNNING.md name the images by the version of
+// CHANGELOG.md's newest section with one, the last that was or the next that
+// will be released.
+func TestReadmeImages(t *testing.T) {
+	log, err := os.ReadFile("../../CHANGELOG.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newest := regexp.MustCompile(`(?m)^## \[([0-9.]+)\]`).FindSubmatch(log)
+	if newest == nil {
+		t.Fatal("CHANGELOG.md has no section with a version")
+	}
+	for _, path := range []string{"../../README.md", "../../docs/RUNNING.md"} {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		images := regexp.MustCompile(`ghcr\.io/shyanorn/recserve-[a-z]+:([^ `+"`"+`]+)`).FindAllSubmatch(text, -1)
+		if len(images) == 0 {
+			t.Errorf("%s names no image with a version", path)
+		}
+		for _, m := range images {
+			if string(m[1]) != string(newest[1]) {
+				t.Errorf("%s names %s, and CHANGELOG.md's newest version is %s", path, m[0], newest[1])
+			}
+		}
+	}
+}
