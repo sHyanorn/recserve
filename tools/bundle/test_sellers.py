@@ -63,5 +63,5 @@ def test_resampled():
 
 def test_the_two_counts_of_popular_npy():
     pairs = [("u", "a"), ("u", "a"), ("u", "a"), ("v", "b"), ("w", "b")]
-    assert Counter(sellers.sold_by[EVENTS](pairs)) == {"a": 3, "b": 2} == Counter(build.sold(pairs))
-    assert Counter(sellers.sold_by[CUSTOMERS](pairs)) == {"a": 1, "b": 2}
+    assert Counter(sellers.sold_by[EVENTS](pairs)) == {"a": 3, "b": 2}
+    assert Counter(sellers.sold_by[CUSTOMERS](pairs)) == {"a": 1, "b": 2} == Counter(build.sold(pairs))

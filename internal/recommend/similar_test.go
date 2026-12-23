@@ -67,6 +67,19 @@ func naiveSimilar(b *bundle.Bundle, req SimilarRequest, best []string) []Item {
 	return out
 }
 
+// customers returns the number of users with an event of sold in [from, to) on
+// each of n items, by a plain count.
+func customers(sold []fresh.Event, n int, from, to int64) []int {
+	count, seen := make([]int, n), map[string]bool{}
+	for _, e := range sold {
+		if k := fmt.Sprint(e.User, e.Item); from <= e.TS && e.TS < to && !seen[k] {
+			seen[k] = true
+			count[e.Item]++
+		}
+	}
+	return count
+}
+
 // checkSimilar returns the first answer to a random request that is not
 // naiveSimilar's, over random bundles, half of them with a stream state,
 // whose window's best sellers, counted plainly here, come before the bundle's. It fails unless
@@ -89,7 +102,7 @@ func checkSimilar(seed uint64, cases int, broken bool) error {
 		var sold []fresh.Event
 		if c%2 == 0 {
 			for range 60 {
-				sold = append(sold, fresh.Event{Item: int32(1 + r.IntN(b.ItemCount)), TS: int64(r.IntN(100))})
+				sold = append(sold, fresh.Event{Item: int32(1 + r.IntN(b.ItemCount)), User: uint32(r.IntN(5)), TS: int64(r.IntN(100))})
 			}
 			p.Fresh, p.FreshWindow = fresh.New(b.ItemCount), w
 			p.Fresh.Add(sold...)
@@ -99,12 +112,7 @@ func checkSimilar(seed uint64, cases int, broken bool) error {
 				Exclude: []string{b.IDs[1+r.IntN(b.ItemCount)], b.IDs[1+r.IntN(b.ItemCount)], "unknown"}}
 			var best []string
 			if p.Fresh != nil {
-				count := make([]int, len(b.IDs))
-				for _, e := range sold {
-					if req.TS-w <= e.TS && e.TS < req.TS {
-						count[e.Item]++
-					}
-				}
+				count := customers(sold, len(b.IDs), req.TS-w, req.TS)
 				for most := slices.Max(count); most > 0; most-- {
 					for id, k := range count {
 						if k == most {

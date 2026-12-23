@@ -537,8 +537,9 @@ def version_of(sums):
 
 
 def sold(pairs):
-    """The items to count for popular.npy, given the (user, item) of each event."""
-    return (i for _, i in pairs)
+    """The items to count for popular.npy, given the (user, item) of each event: each once for a user, so that no one
+    customer makes the list (D107)."""
+    return (i for _, i in set(pairs))
 
 
 def step(what):

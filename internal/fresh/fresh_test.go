@@ -19,6 +19,7 @@ type reader interface {
 	Count(item int32, from, to int64) int
 	First(item int32, ts int64) (int64, bool)
 	Popular(ts, w int64, n int) []int32
+	BestSellers(ts, w int64, n int) []int32
 	Row(item int32, ts int64, n int) []int32
 }
 
@@ -29,7 +30,10 @@ type inclusive struct{ *State }
 func (s inclusive) Count(item int32, from, to int64) int     { return s.State.Count(item, from, to+1) }
 func (s inclusive) First(item int32, ts int64) (int64, bool) { return s.State.First(item, ts+1) }
 func (s inclusive) Popular(ts, w int64, n int) []int32       { return s.State.Popular(ts+1, w+1, n) }
-func (s inclusive) Row(item int32, ts int64, n int) []int32  { return s.State.Row(item, ts+1, n) }
+func (s inclusive) BestSellers(ts, w int64, n int) []int32 {
+	return s.State.BestSellers(ts+1, w+1, n)
+}
+func (s inclusive) Row(item int32, ts int64, n int) []int32 { return s.State.Row(item, ts+1, n) }
 
 // unbounded is a broken variant of the history that previous items are
 // read from: it returns the user's latest events, whatever their time, so
@@ -84,6 +88,23 @@ func (v naive) Popular(ts, w int64, n int) []int32 {
 		if id, ok := lookup(e.Item); ok && ts-w <= e.TS && e.TS < ts {
 			counts[id]++
 		}
+	}
+	return ranked(counts, n)
+}
+
+func (v naive) BestSellers(ts, w int64, n int) []int32 {
+	users := map[int32]map[string]bool{}
+	for _, e := range v.events {
+		if id, ok := lookup(e.Item); ok && ts-w <= e.TS && e.TS < ts {
+			if users[id] == nil {
+				users[id] = map[string]bool{}
+			}
+			users[id][e.User] = true
+		}
+	}
+	counts := map[int32]int{}
+	for id, u := range users {
+		counts[id] = len(u)
 	}
 	return ranked(counts, n)
 }
@@ -147,6 +168,9 @@ func ranked(counts map[int32]int, n int) []int32 {
 func compare(got, want reader, ts, w int64) error {
 	if g, x := got.Popular(ts, w, 5), want.Popular(ts, w, 5); !slices.Equal(g, x) {
 		return fmt.Errorf("Popular(ts=%d, w=%d) = %v, want %v", ts, w, g, x)
+	}
+	if g, x := got.BestSellers(ts, w, 5), want.BestSellers(ts, w, 5); !slices.Equal(g, x) {
+		return fmt.Errorf("BestSellers(ts=%d, w=%d) = %v, want %v", ts, w, g, x)
 	}
 	for item := int32(1); item <= testItems; item++ {
 		if g, x := got.Count(item, ts-w, ts), want.Count(item, ts-w, ts); g != x {

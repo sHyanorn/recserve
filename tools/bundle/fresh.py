@@ -60,7 +60,7 @@ class State:
         for u, raw, ts in rows:
             by_user[u].add((ts, event_id(u, raw, ts), raw))
         times, pairs, events = defaultdict(list), defaultdict(list), []
-        for evs in by_user.values():
+        for user, evs in enumerate(by_user.values()):
             evs = sorted(evs)
             ts_of = [e[0] for e in evs]
             for ts, _, raw in evs:
@@ -68,7 +68,7 @@ class State:
                 if i is None:
                     continue
                 times[i].append(ts)
-                events.append((ts, i))
+                events.append((ts, i, user))
                 j = bisect.bisect_left(ts_of, ts)
                 lo = max(0, j - PAIR_SPAN) if retention is None else max(bisect.bisect_left(ts_of, ts - retention), j - PAIR_SPAN)
                 for _, _, p in evs[lo:j]:
@@ -83,6 +83,7 @@ class State:
         events.sort()
         self.ev_ts = np.array([e[0] for e in events], dtype=np.int64)
         self.ev_item = np.array([e[1] for e in events], dtype=np.int64)
+        self.ev_user = np.array([e[2] for e in events], dtype=np.int64)
         self.pairs = {}  # by item: the pairs' times, the distinct partners, and each pair's place among those
         for i, ps in pairs.items():
             ps.sort()
@@ -110,6 +111,14 @@ class State:
         c = self.counts(ts, w)
         ids = np.flatnonzero(c)
         return ids[np.lexsort((ids, -c[ids]))[:n]].tolist()
+
+    def best_sellers(self, ts, w, n=100):
+        """The at most n items on which the most users have events in
+        [ts - w, ts), ties to the lower ID."""
+        a, b = np.searchsorted(self.ev_ts, ts - w), np.searchsorted(self.ev_ts, ts)
+        once = np.unique(np.stack([self.ev_item[a:b], self.ev_user[a:b]]), axis=1)[0]
+        ids, c = np.unique(once, return_counts=True)
+        return ids[np.lexsort((ids, -c))[:n]].tolist()
 
     def row(self, item, ts, n=50):
         """The at most n items paired with item most often before ts, and

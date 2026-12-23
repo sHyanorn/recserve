@@ -136,7 +136,7 @@ On a wholesale shop's orders, offline, 12.5% of the items so answered were bough
 
 ## Items out of stock
 
-Name the items you cannot sell now in the request's `exclude`: the answer holds none of them and is filled with the next best items, whatever their number. Where nothing else is left for a customer, those are the best sellers that follow in the stream window and then in the bundle's list (D105). The list applies to that one request, so send the current one with each; an item gone for good stays in the bundle until you build one without its rows, which `make split` leaves out with `FOR_SALE` ([tools/bundle/README.md](../tools/bundle/README.md#from-one-csv)).
+Name the items you cannot sell now in the request's `exclude`: the answer holds none of them and is filled with the next best items, whatever their number. Where nothing else is left for a customer, those are the best sellers, the items that most customers have events on, that follow in the stream window and then in the bundle's list (D105). The list applies to that one request, so send the current one with each; an item gone for good stays in the bundle until you build one without its rows, which `make split` leaves out with `FOR_SALE` ([tools/bundle/README.md](../tools/bundle/README.md#from-one-csv)).
 
 ```bash
 curl -s localhost:8080/v1/recommend -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10,"exclude":["B09QZZPVCY","B00004SVZ6"]}'
