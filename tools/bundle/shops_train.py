@@ -45,7 +45,9 @@ COMMIT = "8b550fcb84fb08279f32c2a84fa65b51708b0e62"
 STUDIED = ("ml-1m", "steam", "video-games")  # the datasets whose tuned settings seqrec compare knows
 # The one nearest to each shop in different items per customer, as seqrec compare picks it.
 NEAREST = {"uci": "ml-1m", "cosmetics": "steam", "electronics": "video-games"}
-LOW = None  # the flags of the lower threshold for customers and items, once seqrec-lab has them
+# The flags of the lower threshold, once seqrec-lab has them: customers with at least 2 different items, items with at
+# least 2 such customers.
+LOW = None
 
 
 def settings(shop):
@@ -54,7 +56,7 @@ def settings(shop):
     near = NEAREST[shop]
     others = [d for d in STUDIED if d != near]
     return {1: ("sasrec-ce", near, ()), 2: ("sasrec-ss", near, ()), 3: ("sasrec-ce", near, LOW), 4: ("sasrec-ss", near, LOW),
-            5: ("sasrec-ce", others[0], ()), 6: ("sasrec-ce", others[1], ())}
+            5: ("sasrec-ce", others[0], LOW), 6: ("sasrec-ce", others[1], LOW)}
 
 
 def trainings(shop, what, chosen):
