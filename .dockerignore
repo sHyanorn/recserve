@@ -4,3 +4,10 @@
 !cmd/
 !internal/
 !proto/
+!tools/bundle/pyproject.toml
+!tools/bundle/uv.lock
+!tools/bundle/image.sh
+!tools/bundle/split.py
+!tools/bundle/build.py
+!tools/bundle/verify.py
+!tools/bundle/fresh.py

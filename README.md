@@ -45,26 +45,27 @@ This smallest bundle, without a ranker, is for trying the service and measuring 
 
 ## Your own data
 
-Export your events of the last two or three years as one CSV with a header and a row per event: the customer, the item and the time. Take out cancellations, postage, manual entries and guests under a shared ID first, since every row counts as a customer's purchase. List the items you still sell in a second CSV, or leave out `FOR_SALE` if you sell them all: the bundle recommends any item in its files.
+Export your events of the last two or three years as one CSV with a header and a row per event: the customer, the item and the time. Take out cancellations, postage, manual entries and guests under a shared ID first, since every row counts as a customer's purchase. List the items you still sell in a second CSV, or leave out `--for-sale` if you sell them all: the bundle recommends any item in its files.
+
+In a directory with the two files, on linux/amd64 with Docker:
 
 ```bash
-make split CSV=data/orders.csv FOR_SALE=data/for-sale.csv DATA=data/shop CATEGORY=Shop
-make bundle DATA=data/shop CATEGORY=Shop ENCODER=onnx RANKER=1 STREAM=14 RECENCY=1 RETENTION=365
-make build
-bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \
-  -ort-lib tools/bundle/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1 \
-  -preload data/shop/Shop.train.csv.gz,data/shop/Shop.valid.csv.gz,data/shop/Shop.test.csv.gz
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.2.0 split orders.csv day1 --for-sale for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.2.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.2.0 \
+  -admin-addr :8081 -bundle day1/bundle/<version> -history-retention 8760h \
+  -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a returning customer
 curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'     # a stranger
 curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku-07","ts":'$(date +%s000)',"kind":"purchase"}]}'
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku-12","sku-31"]}'    # without two items out of stock
 ```
 
-**The split.** `make split` finds the usual column names, or takes `USER_COLUMN`, `ITEM_COLUMN` and `TIME_COLUMN`. Times are ISO 8601, or epoch seconds or milliseconds. For times as 12/1/2010 8:26, name their format, as `TIME_FORMAT='%m/%d/%Y %H:%M'`. `TIMEZONE=Europe/London` names your zone, which is UTC otherwise. It leaves out rows without a customer, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. The [bundle tools' README](tools/bundle/README.md#your-own-data) gives its rules and the files' format.
+The build's last line is the `<version>`. The gateway answers once `docker logs recserve` says `serving`. The same [from source](docs/RUNNING.md#from-source) takes Go, uv and make.
+
+**The split** leaves out rows without a customer, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. [Its options](tools/bundle/README.md#your-own-data) name columns it does not find, your time zone, and the format of times such as 12/1/2010 8:26.
 
 **The bundle** has a ranker, trained on the middle file, and follows what sold in the last 14 days, events that arrive while it serves included. That costs speed (row 2 of [Results](#results)).
-
-**All three files go into `-preload`,** or a customer whose events are only in the newest one is a stranger.
 
 **To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds what sells now. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the oldest file, and for one whose last event is older than the retention.
 
@@ -72,30 +73,29 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"exclude":["sku
 
 ### The next export
 
-An item in none of the files is never recommended, so build again from a fresh export as your catalog changes, while the gateway serves:
+An item in none of the files is never recommended, so build again from a fresh export as your catalog changes. The gateway goes on serving:
 
 ```bash
-make split CSV=data/new-orders.csv FOR_SALE=data/for-sale.csv DATA=data/shop-2 CATEGORY=Shop
-make bundle DATA=data/shop-2 CATEGORY=Shop ENCODER=onnx RANKER=1 STREAM=14 RECENCY=1 RETENTION=365
-curl -s localhost:8081/v1/admin/preload -d '{"files":["data/shop-2/Shop.train.csv.gz","data/shop-2/Shop.valid.csv.gz","data/shop-2/Shop.test.csv.gz"]}'
-curl -s localhost:8081/v1/admin/swap -d '{"bundle":"data/shop-2/bundle/<version>"}'
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.2.0 split new-orders.csv day2 --for-sale for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.2.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
+curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
 ```
 
-**The swap leaves the histories as they are,** so the first `curl` loads the new files into them. Without it customers are offered what they have just bought and new ones are strangers, unless you send every event to `/v1/events` as it happens; the swap's answer then has a `warning`. Afterwards write the new directory into the start command, in `-bundle` and in `-preload`: a restart serves what stands there. To go back, [swap to the old bundle](docs/RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing).
+**The swap leaves the histories as they are,** so the first `curl` loads the new files into them. Without it customers are offered what they have just bought, and the swap's answer has a `warning`. To go back, swap to `day1/bundle/<version>`. A restarted container serves what its command names: keep a new bundle by `docker rm -f recserve` and the `docker run` above with `day2` for `day1`.
 
 ## In production
 
 [docs/RUNNING.md](docs/RUNNING.md#production-settings) explains each setting.
 
-- **Histories:** `-valkey-addr` and `-kafka-brokers` on the gateway, with `bin/ingest`. Without them a gateway keeps the events in its own memory and loses them at a restart, all but its preload files.
-- **Retention:** `-history-retention 8760h`, or the span you keep, on every gateway and on ingest, and the same span in days as the bundle's `RETENTION`. Without it memory grows with every event.
+- **Histories:** `-valkey-addr` and `-kafka-brokers` on the gateway, with the `recserve-ingest` image. Without them a gateway keeps the events in its own memory and loses them at a restart, all but its preload files.
+- **Retention:** `-history-retention 8760h`, or the span you keep, on every gateway and on ingest, and the same span in days as the build's `--retention`. Without it memory grows with every event.
 - **Valkey:** `maxmemory` for one span of events at 87 bytes each, besides the result cache.
 - **Kafka:** the events topic's `retention.ms` at two spans or more.
-- **Access:** `-api-token-file` if clients outside your network reach the gateway.
+- **Access:** the commands above open both ports to this host only. Leave 8081, the admin port, so; `-api-token-file` if clients outside your network reach 8080.
 - **A large catalog:** `-shard-mode hnsw` ([large catalogs](docs/RUNNING.md#large-catalogs)).
 - **Alerts:** the rules of [deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml), without `IngestNotApplying` if you run no Kafka.
-- **After a swap:** the new bundle and its files in the start command, since a restart serves what is named there.
 
 ## Results
 
@@ -124,7 +124,7 @@ Rows 1, 2, 3 and 6 ran on 4-vCPU cloud VMs that also held the load generator and
 
 ## More
 
-- [docs/RUNNING.md](docs/RUNNING.md): replicas, Kafka and Valkey, swaps, alerts, compose, kind
+- [docs/RUNNING.md](docs/RUNNING.md): images and source, replicas, Kafka and Valkey, swaps, alerts, compose, kind
 - [docs/openapi.yaml](docs/openapi.yaml): the HTTP API
 - [docs/FEATURES.md](docs/FEATURES.md), [docs/SPEC.md](docs/SPEC.md), [docs/DECISIONS.md](docs/DECISIONS.md): the components, the design and its reasons
 - [Releases](https://github.com/sHyanorn/recserve/releases) and [CHANGELOG.md](CHANGELOG.md)

@@ -4,7 +4,28 @@ The README has the quick start and the path from your own events to a bundle. Th
 
 ## Building and images
 
-From source on Linux, Go 1.27.4 needs a C compiler, as the gateway links ONNX Runtime's Go binding through cgo. [uv](https://docs.astral.sh/uv/) installs the bundle tools' packages, and Python 3.12 or later if there is none. Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests of its images, `ghcr.io/shyanorn/recserve-gateway`, `recserve-annshard` and `recserve-ingest`, tagged with its version.
+Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests of its images for linux/amd64, tagged with its version: `ghcr.io/shyanorn/recserve-gateway`, `recserve-annshard`, `recserve-ingest` and `recserve-bundle`. The commands in this file that start `bin/gateway`, `bin/annshard` or `bin/ingest` take the same flags after `docker run ... IMAGE`.
+
+- The gateway and the bundle tools read relative paths from `/data`, where [README.md](../README.md#your-own-data) mounts the directory with your files. The gateway runs as user 65532, so that directory must be readable for other users. The bundle tools run as its owner, to whom their files then belong, and use no network.
+- The gateway's image sets `-ort-lib` itself, and it needs `-admin-addr :8081` for a swap from outside the container. Publish that port on 127.0.0.1 alone, as README.md does: it has no authentication.
+- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.2.0 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
+- ONNX Runtime's official builds send telemetry to Microsoft by default. The images turn it off with `ORT_DISABLE_TELEMETRY=1`; set it yourself where you run from source.
+
+### From source
+
+On Linux, Go 1.27.4 needs a C compiler, as the gateway links ONNX Runtime's Go binding through cgo. [uv](https://docs.astral.sh/uv/) installs the bundle tools' packages, and Python 3.12 or later if there is none. README.md's path from your own events to an answer is then:
+
+```bash
+make split CSV=data/orders.csv FOR_SALE=data/for-sale.csv DATA=data/shop CATEGORY=Shop
+make bundle DATA=data/shop CATEGORY=Shop ENCODER=onnx RANKER=1 STREAM=14 RECENCY=1 RETENTION=365
+make build
+bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \
+  -ort-lib tools/bundle/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1 \
+  -preload data/shop/Shop.train.csv.gz,data/shop/Shop.valid.csv.gz,data/shop/Shop.test.csv.gz
+curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a returning customer
+```
+
+`make split` takes the split's options as `USER_COLUMN`, `ITEM_COLUMN`, `TIME_COLUMN`, `TIME_FORMAT` and `TIMEZONE`.
 
 ## Production settings
 
@@ -164,7 +185,7 @@ The gateways need no restart: their stream state is in their own memory, and res
 
 ## Compose and kind
 
-To run it in containers, `make images` builds the gateway, annshard and ingest images, and `RECSERVE_E2E_TAG=dev make e2e` runs the end-to-end tests with each process in its image. `make up DATA=data VERSION=<version>` starts them in compose on Kafka and Valkey, with four replicas, Prometheus (localhost:9090, with the [alerts](#alerts), and Valkey's statistics through redis_exporter), Grafana (localhost:3000) and Jaeger (localhost:16686), to which the gateway and the replicas send every request's trace; `make down` stops them. The gateway's command in `deploy/compose.yaml` names the Video_Games files as the benchmark uses them: for your own data, name your three files in `-preload` and leave out `-test-split`, and set `-history-retention` there and on ingest. In kind (v0.33, with kubectl):
+To run it in containers, `make images` builds the four images, and `RECSERVE_E2E_TAG=dev make e2e` runs the end-to-end tests with each process in its image. `make up DATA=data VERSION=<version>` starts them in compose on Kafka and Valkey, with four replicas, Prometheus (localhost:9090, with the [alerts](#alerts), and Valkey's statistics through redis_exporter), Grafana (localhost:3000) and Jaeger (localhost:16686), to which the gateway and the replicas send every request's trace; `make down` stops them. The gateway's command in `deploy/compose.yaml` names the Video_Games files as the benchmark uses them: for your own data, name your three files in `-preload` and leave out `-test-split`, and set `-history-retention` there and on ingest. In kind (v0.33, with kubectl):
 
 ```bash
 make kind-up DATA=data                        # the cluster, the images, deploy/kind; prints how long it took to be ready

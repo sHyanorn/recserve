@@ -1,7 +1,11 @@
-# Images of the gateway, the annshard replica and the ingest consumer:
+# Images of the gateway, the annshard replica, the ingest consumer and the
+# bundle tools:
 #   docker build --target gateway -t recserve/gateway .
-# All three run as the distroless nonroot user (65532). The gateway image holds
-# ONNX Runtime at /usr/local/lib/libonnxruntime.so.1.31.1, for -ort-lib.
+# The first three run as the distroless nonroot user (65532), the bundle tools
+# as the owner of the directory mounted at /data. The gateway image holds ONNX
+# Runtime and names it in its entry point. Paths given to the gateway and to
+# the bundle tools are relative to /data (D096). In both ONNX Runtime sends no
+# telemetry, which its official builds do by default.
 
 FROM golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9 AS build
 WORKDIR /src
@@ -26,7 +30,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends unzip && \
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cc66d222f0a7ec996b78a99fe76a969bc80b539a5016ad866c14d1949bc6d0ab AS gateway
 COPY --from=ort /usr/local/lib/libonnxruntime.so.1.31.1 /usr/local/lib/
 COPY --from=build /out/gateway /usr/local/bin/
-ENTRYPOINT ["/usr/local/bin/gateway"]
+ENV ORT_DISABLE_TELEMETRY=1
+WORKDIR /data
+ENTRYPOINT ["/usr/local/bin/gateway", "-ort-lib=/usr/local/lib/libonnxruntime.so.1.31.1"]
 
 # glibc only: annshard links the binding but never loads ONNX Runtime.
 FROM gcr.io/distroless/base-debian13:nonroot@sha256:7fe4df6a4413adf5889960d345a28b4574aea0872ea47684c7244c8d88027dca AS annshard
@@ -36,6 +42,27 @@ ENTRYPOINT ["/usr/local/bin/annshard"]
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329 AS ingest
 COPY --from=build /out/ingest /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/ingest"]
+
+# The packages of uv.lock that split.py, build.py and verify.py import, without
+# their tests; tokenizers is content.py's.
+FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS bundle-packages
+COPY --from=ghcr.io/astral-sh/uv:0.11.32@sha256:df4cae8f3a96d175e2e5f992e597550000edbe78fdc2594d5cd8de1a217f504c /uv /usr/local/bin/
+WORKDIR /src
+COPY tools/bundle/pyproject.toml tools/bundle/uv.lock ./
+RUN uv export --quiet --frozen --no-dev --prune tokenizers -o requirements.txt && \
+    uv pip install --system --no-cache --require-hashes --only-binary :all: --target /packages -r requirements.txt && \
+    find /packages -type d \( -name tests -o -path '*/onnx/backend/test' \) -prune -exec rm -r {} +
+
+FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS bundle
+# implicit needs GCC's OpenMP runtime, which the slim image lacks.
+COPY --from=golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9 /usr/lib/x86_64-linux-gnu/libgomp.so.1 /usr/lib/x86_64-linux-gnu/
+COPY --from=bundle-packages /packages /packages
+COPY tools/bundle/split.py tools/bundle/build.py tools/bundle/verify.py tools/bundle/fresh.py tools/bundle/image.sh /opt/recserve/
+# The images split.py names in the commands it prints, * standing for each.
+ARG IMAGES=recserve/*:dev
+ENV PYTHONPATH=/packages PYTHONDONTWRITEBYTECODE=1 ORT_DISABLE_TELEMETRY=1 RECSERVE_IMAGES=$IMAGES
+WORKDIR /data
+ENTRYPOINT ["/opt/recserve/image.sh"]
 
 # The faulty replica of the fault runs (docs/BENCHMARK_PROTOCOL.md, F6), built only
 # when this target is named; make images does not.

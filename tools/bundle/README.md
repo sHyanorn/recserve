@@ -22,7 +22,7 @@ uv run python testdata.py ../../internal/onnx/onnxtest/testdata  # the Go tests'
 
 ## Your own data
 
-[README.md](../../README.md#your-own-data) gives the steps from an export to a served bundle. This section gives the rules of `split.py`, which `make split` runs, and the format of the three files it writes and `build.py` reads.
+[README.md](../../README.md#your-own-data) gives the steps from an export to a served bundle. This section gives the rules of `split.py`, which `make split` runs, and the format of the three files it writes and `build.py` reads. In the image `recserve-bundle`, `split`, `build` and `verify` stand for `uv run python split.py` and so on.
 
 ### From one CSV
 
