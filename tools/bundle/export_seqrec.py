@@ -28,6 +28,8 @@ import sys
 import tempfile
 from unittest import mock
 
+os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")  # before onnxruntime loads (D096)
+
 import numpy as np
 import onnx
 import onnxruntime as ort

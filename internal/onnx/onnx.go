@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"strings"
 	"sync"
 
@@ -26,8 +27,12 @@ var (
 	initLib string
 )
 
+// noTelemetry is the environment variable that turns ONNX Runtime's telemetry
+// off.
+const noTelemetry = "ORT_DISABLE_TELEMETRY"
+
 // Init loads the ONNX Runtime shared library at lib and creates the
-// process-wide environment. Calling it again with the same library does
+// process-wide environment, with its telemetry off. Calling it again with the same library does
 // nothing; another library is an error.
 func Init(lib string) error {
 	initMu.Lock()
@@ -37,6 +42,13 @@ func Init(lib string) error {
 			return fmt.Errorf("onnx: initialized with %s, not %s", initLib, lib)
 		}
 		return nil
+	}
+	// The library sends telemetry to Microsoft unless this is set when it
+	// loads (D096). A value the user has set stays.
+	if _, set := os.LookupEnv(noTelemetry); !set {
+		if err := os.Setenv(noTelemetry, "1"); err != nil {
+			return fmt.Errorf("onnx: %w", err)
+		}
 	}
 	ort.SetSharedLibraryPath(lib)
 	if err := ort.InitializeEnvironment(); err != nil {

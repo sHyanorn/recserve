@@ -11,7 +11,10 @@ import argparse
 import gzip
 import hashlib
 import json
+import os
 import sys
+
+os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")  # before onnxruntime loads (D096)
 
 import numpy as np
 import onnxruntime as ort

@@ -48,6 +48,8 @@ import tempfile
 
 # One BLAS thread, as implicit recommends; set before numpy loads.
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
+# ONNX Runtime sends telemetry to Microsoft unless this is set when it loads (D096).
+os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
 from collections import Counter, defaultdict
 from typing import Callable, NamedTuple
 

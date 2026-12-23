@@ -9,7 +9,7 @@ Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests 
 - The gateway and the bundle tools read relative paths from `/data`, where [README.md](../README.md#your-own-data) mounts the directory with your files. The gateway runs as user 65532, so that directory must be readable for other users. The bundle tools run as its owner, to whom their files then belong, and use no network.
 - The gateway's image sets `-ort-lib` itself, and it needs `-admin-addr :8081` for a swap from outside the container. Publish that port on 127.0.0.1 alone, as README.md does: it has no authentication.
 - `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.2.0 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
-- ONNX Runtime's official builds send telemetry to Microsoft by default. The images turn it off with `ORT_DISABLE_TELEMETRY=1`; set it yourself where you run from source.
+- ONNX Runtime's official builds send telemetry to Microsoft by default. The gateway and the bundle tools turn it off by setting `ORT_DISABLE_TELEMETRY=1` before they load it, unless you have set that variable. In the image of 0.1.0 it is on, and `-e ORT_DISABLE_TELEMETRY=1` turns it off.
 
 ### From source
 
