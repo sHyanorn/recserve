@@ -7,6 +7,8 @@ golden cases read as a gateway with that retention does, and so do the requests 
 
 import gzip
 import json
+import os
+import pathlib
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import fresh
@@ -74,6 +76,14 @@ def write_own(d, customers, skus, unit=1):
             f.write("user_id,parent_asin,rating,timestamp\n")
             f.writelines(f"customer{c},sku-{(3 * c + first + k) % skus:02d},4.0,{(start + c * day + k * hour) // unit}\n"
                          for c in range(customers) for k in range(2))
+
+
+def test_onnx_runtime_s_telemetry_is_off():
+    """Every tool that loads ONNX Runtime turns its telemetry off before it does (D096)."""
+    assert os.environ["ORT_DISABLE_TELEMETRY"]
+    files = [p.read_text() for p in pathlib.Path(__file__).parent.glob("*.py") if p.name != pathlib.Path(__file__).name]
+    loading = [f for f in files if "import onnxruntime" in f]
+    assert loading and all('setdefault("ORT_DISABLE_TELEMETRY", "1")' in f.split("import onnxruntime")[0] for f in loading)
 
 
 def test_own_data(tmp_path, capsys):

@@ -36,6 +36,27 @@ func TestInitTwice(t *testing.T) {
 	}
 }
 
+// Init turns ONNX Runtime's telemetry off before the library loads, and leaves
+// a value that the user has set.
+func TestInitTurnsTelemetryOff(t *testing.T) {
+	initORT(t)
+	want := "1"
+	if v, set := os.LookupEnv("RECSERVE_TEST_TELEMETRY"); set {
+		want = v
+	}
+	if got, set := os.LookupEnv(noTelemetry); !set || got != want {
+		t.Fatalf("%s is %q, set %v; want %q", noTelemetry, got, set, want)
+	}
+	if want != "1" {
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestInitTurnsTelemetryOff$")
+	cmd.Env = append(os.Environ(), noTelemetry+"=0", "RECSERVE_TEST_TELEMETRY=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("with a value the user has set: %v\n%s", err, out)
+	}
+}
+
 // Without Init, loading a model fails with ErrNotInitialized. The check
 // runs in a child process, where no other test has initialized ONNX Runtime.
 func TestNotInitialized(t *testing.T) {

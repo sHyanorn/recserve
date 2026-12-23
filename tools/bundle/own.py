@@ -92,6 +92,7 @@ def build(work, events, start):
 
 def answers(work, version, ts, users):
     """The answers of a gateway on the bundle, by user and mixture."""
+    os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")  # before onnxruntime loads (D096)
     import onnxruntime
 
     lib = pathlib.Path(onnxruntime.__file__).parent / "capi" / f"libonnxruntime.so.{onnxruntime.__version__}"

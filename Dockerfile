@@ -4,8 +4,7 @@
 # The first three run as the distroless nonroot user (65532), the bundle tools
 # as the owner of the directory mounted at /data. The gateway image holds ONNX
 # Runtime and names it in its entry point. Paths given to the gateway and to
-# the bundle tools are relative to /data (D096). In both ONNX Runtime sends no
-# telemetry, which its official builds do by default.
+# the bundle tools are relative to /data (D096).
 
 FROM golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9 AS build
 WORKDIR /src
@@ -30,7 +29,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends unzip && \
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cc66d222f0a7ec996b78a99fe76a969bc80b539a5016ad866c14d1949bc6d0ab AS gateway
 COPY --from=ort /usr/local/lib/libonnxruntime.so.1.31.1 /usr/local/lib/
 COPY --from=build /out/gateway /usr/local/bin/
-ENV ORT_DISABLE_TELEMETRY=1
 WORKDIR /data
 ENTRYPOINT ["/usr/local/bin/gateway", "-ort-lib=/usr/local/lib/libonnxruntime.so.1.31.1"]
 
@@ -60,7 +58,7 @@ COPY --from=bundle-packages /packages /packages
 COPY tools/bundle/split.py tools/bundle/build.py tools/bundle/verify.py tools/bundle/fresh.py tools/bundle/image.sh /opt/recserve/
 # The images split.py names in the commands it prints, * standing for each.
 ARG IMAGES=recserve/*:dev
-ENV PYTHONPATH=/packages PYTHONDONTWRITEBYTECODE=1 ORT_DISABLE_TELEMETRY=1 RECSERVE_IMAGES=$IMAGES
+ENV PYTHONPATH=/packages PYTHONDONTWRITEBYTECODE=1 RECSERVE_IMAGES=$IMAGES
 WORKDIR /data
 ENTRYPOINT ["/opt/recserve/image.sh"]
 
