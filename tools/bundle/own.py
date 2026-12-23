@@ -14,6 +14,7 @@ tables to OUT, which must not exist, and the answers to WORK.
 """
 
 import argparse
+import contextlib
 import csv
 import datetime
 import hashlib
@@ -74,9 +75,9 @@ def sheet(work, name):
         return list(rows)
 
 
-def build(work, events, start):
+def build(work, events, start, days=14):
     """The version of the bundle built in work from the events before start,
-    as README.md says."""
+    as README.md says, with a stream window of days."""
     work.mkdir()
     with open(work / "orders.csv", "w", newline="") as f:
         w = csv.writer(f)
@@ -84,26 +85,27 @@ def build(work, events, start):
         w.writerows((u, i, t.isoformat()) for u, i, t in events if t < start)
     out = ""
     for args in (["split.py", work / "orders.csv", work, "--category", "Shop"],
-                 ["build.py", work, work / "bundle", "--category", "Shop", "--encoder", "onnx", "--ranker", "--stream", "14",
+                 ["build.py", work, work / "bundle", "--category", "Shop", "--encoder", "onnx", "--ranker", "--stream", days,
                   "--recency", "--retention", "365"]):
         out = subprocess.run([sys.executable, *map(str, args)], cwd=HERE, check=True, stdout=subprocess.PIPE, text=True).stdout
     return out.split()[-1]
 
 
-def answers(work, version, ts, users):
-    """The answers of a gateway on the bundle, by user and mixture."""
+@contextlib.contextmanager
+def gateway(work, version, files, ports=PORTS, flags=()):
+    """A connection to a gateway on the bundle, ready, with the files
+    preloaded and the stages' budgets off."""
     os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")  # before onnxruntime loads (D096)
     import onnxruntime
 
     lib = pathlib.Path(onnxruntime.__file__).parent / "capi" / f"libonnxruntime.so.{onnxruntime.__version__}"
-    files = ",".join(str(work / f"Shop.{s}.csv.gz") for s in ("train", "valid", "test"))
     budgets = [a for b in ("history", "encoder", "retrieval", "shard", "ranker") for a in (f"-budget-{b}", "0")]
     with open(work / "gateway.log", "w") as log:
-        gateway = subprocess.Popen([HERE / "../../bin/gateway", "-addr", f"127.0.0.1:{PORTS[0]}", "-admin-addr", f"127.0.0.1:{PORTS[1]}",
+        process = subprocess.Popen([HERE / "../../bin/gateway", "-addr", f"127.0.0.1:{ports[0]}", "-admin-addr", f"127.0.0.1:{ports[1]}",
                                     "-bundle", work / "bundle" / version, "-history-retention", "8760h", "-ort-lib", lib,
-                                    "-preload", files, *budgets], stdout=log, stderr=log)
+                                    "-preload", ",".join(map(str, files)), *budgets, *flags], stdout=log, stderr=log)
     try:
-        c = http.client.HTTPConnection("127.0.0.1", PORTS[0])
+        c = http.client.HTTPConnection("127.0.0.1", ports[0])
         while True:
             try:
                 c.request("GET", "/readyz")
@@ -113,22 +115,35 @@ def answers(work, version, ts, users):
                     break
             except ConnectionRefusedError:
                 c.close()
-            if gateway.poll() is not None:
+            if process.poll() is not None:
                 sys.exit(f"the gateway stopped: {work / 'gateway.log'}")
             time.sleep(0.2)
-        got = {}
-        for user in users:
-            for own in MIXTURES:
-                c.request("POST", "/v1/recommend", json.dumps({"user_id": user, "k": K, "own": own, "ts": ts}))
-                r = c.getresponse()
-                a = json.loads(r.read())
-                if r.status != 200 or a["degraded"] or a["model_version"] != version:
-                    sys.exit(f"{user}, own {own}: {r.status} {a}")
-                got[user, own] = a["items"]
-        return got
+        yield c
     finally:
-        gateway.terminate()
-        gateway.wait()
+        process.terminate()
+        process.wait()
+
+
+def ask(c, version, path, **body):
+    """The items the gateway answers, which must be in full and from the
+    bundle."""
+    c.request("POST", path, json.dumps(body))
+    r = c.getresponse()
+    a = json.loads(r.read())
+    if r.status != 200 or a["degraded"] or a["model_version"] != version:
+        sys.exit(f"{path} {body}: {r.status} {a}")
+    return a["items"]
+
+
+def preloads(work):
+    """The three files of the bundle built in work."""
+    return [work / f"Shop.{s}.csv.gz" for s in ("train", "valid", "test")]
+
+
+def answers(work, version, ts, users):
+    """The answers of a gateway on the bundle, by user and mixture."""
+    with gateway(work, version, preloads(work)) as c:
+        return {(user, own): ask(c, version, "/v1/recommend", user_id=user, k=K, own=own, ts=ts) for user in users for own in MIXTURES}
 
 
 def week(work, version, events, start):
