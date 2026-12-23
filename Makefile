@@ -77,8 +77,9 @@ infra-up: ## Start Kafka and Valkey (deploy/compose.yaml) and wait until they ar
 infra-down: ## Stop Kafka and Valkey and delete their data
 	$(COMPOSE) down -v
 
-up: ## Start the service in Docker on the images of make images: DATA, and VERSION, the bundle version to serve
+up: ## Start the service in Docker on the images of make images and wait until the gateway answers: DATA, and VERSION, the bundle version to serve
 	DATA=$(abspath $(DATA)) VERSION=$(VERSION) TAG=$(TAG) $(COMPOSE) --profile app up -d --wait
+	@curl -fs --retry 120 --retry-delay 1 --retry-all-errors localhost:8080/readyz || { echo "the gateway is not ready after 2 minutes; its log: $(COMPOSE) logs gateway"; exit 1; }
 
 down: ## Stop what make up started and delete its data
 	$(COMPOSE) --profile app down -v

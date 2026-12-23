@@ -403,6 +403,34 @@ func TestIngestKilledAndRestarted(t *testing.T) {
 	})
 }
 
+// An ingest killed with SIGKILL and started again without -session-timeout
+// applies events within 25 s: the group waits for the killed one no longer
+// than the default of 10 s (D098).
+func TestIngestStartedAgainAfterAKill(t *testing.T) {
+	need(t)
+	gw := gateway(t)
+	store, group, user := valkeyStore(t), id("e2e"), id("u")
+	run := func() *exec.Cmd {
+		return start(t, "ingest", "-addr", freeAddr(t), "-group", group,
+			"-valkey-addr", infratest.ValkeyAddr(t), "-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ","))
+	}
+	applied := func(n int, limit time.Duration) {
+		t.Helper()
+		if code, resp := post(t, gw+"/v1/events", map[string]any{"events": []events.Event{{UserID: user, ItemID: "item3", TS: t0 + int64(n)}}}); code != http.StatusAccepted {
+			t.Fatalf("/v1/events: %d %+v", code, resp)
+		}
+		eventually(t, limit, fmt.Sprintf("event %d is not in the history", n), func() bool {
+			got, err := store.Before(context.Background(), user, history.MaxTS, 0)
+			return err == nil && len(got) == n
+		})
+	}
+	cmd := run()
+	applied(1, 30*time.Second)
+	kill(cmd)
+	run()
+	applied(2, 25*time.Second)
+}
+
 // While Valkey is paused, the gateway answers every request with 200 from
 // the request's recent items, reports history_unavailable, and does not
 // wait for Valkey; after it, requests use the stored history again
