@@ -5,17 +5,22 @@ exported sequence model in place of ALS's
 
 usage: shops_bundle.py DATA OUT --als JSON [--seed N] [--slot DIR]
 
-DIR is the export: items.ids, items.npy and user_encoder.onnx as SPEC §8 has
-them, and manifest.json with train_cutoff_ts. The counts, the best sellers
-and the ranker are build.py's, the ranker trained on the vectors it will
-serve. Its labels are the middle file's, so a model that has seen an event
-of that file is refused: its scores would be right there and nowhere else.
+DIR is what seqrec export-model writes (docs/EXPORT.md of seqrec-lab): of it
+items.ids, items.npy, user_encoder.onnx and train_cutoff_ts are read. The
+counts and the best sellers are build.py's, and so is the ranker, trained on
+the vectors it will serve and on histories in the order in which the gateway
+gives them to the encoder. Its labels are the middle file's, so a model that
+has seen an event of that file is refused: its scores would be right there
+and nowhere else.
 """
 
 import argparse
+import bisect
 import json
+from collections import defaultdict
 
 import build  # first: it sets one BLAS thread and turns off ONNX Runtime's telemetry before they load
+import fresh
 import numpy as np
 import onnx
 from onnx import TensorProto, helper, numpy_helper
@@ -52,6 +57,22 @@ def translated(encoder, table):
     return length, helper.make_model(graph, opset_imports=enc.opset_import, ir_version=enc.ir_version, producer_name="recserve-bundle")
 
 
+def retained(rows, item_ix, retention):
+    """build.retained with the events of one time by event ID, as the gateway
+    reads a history. ALS's user vector is a sum and a sequence model's reads
+    the order."""
+    by_user = defaultdict(list)
+    for user, item, ts in rows:
+        by_user[user].append((ts, fresh.event_id(user, item, ts), item_ix[item]))
+    for v in by_user.values():
+        v.sort()
+
+    def history(user, ts):
+        v = by_user.get(user, [])
+        return [i for _, _, i in v[bisect.bisect_left(v, (ts - retention,)) : bisect.bisect_left(v, (ts,))]]
+    return history
+
+
 def fill(slot, data):
     """Puts the export's vectors and encoder where build.py makes its own."""
     with open(f"{slot}/manifest.json") as f:
@@ -81,8 +102,11 @@ def fill(slot, data):
     build.fold_in_matrix = lambda vecs, reg: None
     build.fold_in_encoder = lambda vecs, m: made["graph"]
     build.fold_in = lambda m, vecs, history: build.encode(made["session"], history, build.MAX_SEQ_LEN)
-    encode = build.encode
+    encode, top_k = build.encode, build.top_k
     build.encode = lambda sess, history, max_len=None: encode(sess, history, build.MAX_SEQ_LEN)
+    # The replicas hold no zero vector, so a golden top 10 must not name one, though its score, 0, is above a negative one.
+    build.top_k = lambda vecs, uv, exclude, k: top_k(vecs, uv, set(exclude) | set(np.flatnonzero(~vecs.any(axis=1)).tolist()), k)
+    build.retained = retained
 
 
 if __name__ == "__main__":
