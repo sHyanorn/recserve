@@ -132,13 +132,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DIGESTS: ${{ toJSON(needs.images.outputs) }}
+      - name: README.md's Your own data and RUNNING.md's compose file on the images
+        run: scripts/readme-images.sh release
       - name: Kafka and Valkey
         run: docker compose -f deploy/compose.yaml up -d --wait --wait-timeout 180
       - run: make e2e
         env:
           RECSERVE_E2E_TAG: release
-      - name: README.md's Your own data on the images
-        run: scripts/readme-images.sh release
       - name: Service logs
         if: failure()
         run: docker compose -f deploy/compose.yaml logs --no-color --tail 200

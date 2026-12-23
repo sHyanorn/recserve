@@ -74,7 +74,7 @@ fresh() {
 	cgroups
 }
 
-down() { "${COMPOSE[@]}" --profile app --profile faults down -v >/dev/null 2>&1 || true; }
+down() { "${COMPOSE[@]}" --profile '*' down -v >/dev/null 2>&1 || true; }
 
 # samples PREFIX: the run's raw samples, written by loadgen -samples.
 samples() { echo "$OUT/raw/$(basename "$1").csv.gz"; }
