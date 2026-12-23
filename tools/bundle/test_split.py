@@ -519,7 +519,8 @@ def test_rows_without_a_user(tmp_path, capsys, clock, user):
 
 @pytest.mark.parametrize("name", ["Quantity", "qty", "Order Quantity"])
 def test_quantities_below_0(tmp_path, capsys, clock, name):
-    """A row whose quantity is below 0 is no purchase, even one without an item or a time; any other text is one."""
+    """A row whose quantity is below 0 is no purchase, even one without an item or a time; any other text is one, and
+    the output counts the rows without a number and names the first three."""
     below = ["-1", " -2.50 ", "-1,000", "\u22121", "\u2212 1.5", "1-", "1,000.00 -", "(1)", " ( 2.50 ) "]
     others = ["0", "-0.0", "-0", "\u22120", "0-", "(0)", "", "2-pack", "-", "()", "(1", "1-2", "1,000", "1"]
     out = [("u1", "", "", "- 3")] + [("u1", f"x{k}", T, text) for k, text in enumerate(below)]
@@ -530,7 +531,11 @@ def test_quantities_below_0(tmp_path, capsys, clock, name):
     with open(tmp_path / "e.csv", "w", newline="") as f:
         csv.writer(f).writerows([[*head, name], *([*r, 1] for r in rows), *out, *kept])
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
-    assert f"left out: {len(out)} rows with a quantity below 0 in {name!r}, as cancellations and returns have\n" in capsys.readouterr().out
+    text = 302 + len(out) + others.index("")  # the line of the first of them, after the head and 300 rows
+    assert f"left out: {len(out)} rows with a quantity below 0 in {name!r}, as cancellations and returns have\n" + (
+        f"note: 6 rows kept hold no number in {name!r}, as line {text} '', line {text + 1} '2-pack', line {text + 2} '-': each counts as a purchase, "
+        "since the customer of one left out would be offered it again; if they are returns, write them as -1 and split again; if "
+        f"{name!r} is not the quantity, name its column with --quantity-column, QUANTITY_COLUMN of make split\n") in capsys.readouterr().out
     got = {i for part in splits(tmp_path / "d") for _, i, _ in part}
     assert {i for i in got if i[0] in "xy"} == {i for _, i, _, _ in kept}
 
@@ -561,6 +566,7 @@ def test_two_columns_of_quantities(tmp_path, capsys, clock):
     assert not (tmp_path / "none").exists()
     items, out = run("quantity", "--quantity-column", "Quantity")
     assert "x1" not in items and "left out: 1 rows with a quantity below 0 in 'Quantity'" in out
+    assert "hold no number" not in out
     items, out = run("units", "--quantity-column", "Units")
     assert "x1" in items and "note: 'Units' holds no number, so it was not read as the quantity" in out and "below 0" not in out
 
