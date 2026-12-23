@@ -159,6 +159,11 @@ def another_shop(rows):
     return [(u, f"sku-{(int(i[4:]) * 7 + 3) % 60:02d}" if i in KNOWN else i, t) for u, i, t in rows]
 
 
+def two_shared_ids(rows):
+    """A shop with other customers, items and times, but for the IDs of two items."""
+    return [("n" + u, i if i in ("sku-05", "sku-17") else "x" + i, t) for u, i, t in shop_fixture.rows(seed=17)]
+
+
 def an_hour_later(rows):
     """The same shop's export in another time zone: other event IDs put the lines of an order in another order."""
     return [(u, i, t + shop_fixture.HOUR) for u, i, t in rows]
@@ -168,10 +173,24 @@ def other_ids(rows):
     return [(u, "x" + i, t) for u, i, t in rows]
 
 
-@pytest.mark.parametrize("other", [another_shop, an_hour_later, other_ids])
+@pytest.mark.parametrize("other", [another_shop, two_shared_ids, an_hour_later, other_ids])
 def test_refuses_an_export_of_other_orders(tmp_path, other):
     with pytest.raises(SystemExit, match=r"was trained on other orders: of the 10 longest histories in its golden.jsonl, [0-4] are .* train it on"):
         make(tmp_path, other(shop_fixture.rows()))
+
+
+@pytest.mark.parametrize("left, ok", [(5, True), (4, False)])
+def test_five_of_the_ten_histories_must_be_there(tmp_path, left, ok):
+    """The other customers of the ten longest histories asked to be deleted."""
+    rows = shop_fixture.rows()
+    orders = Counter(u for u, _, t in rows if t <= MANIFEST["train_cutoff_ts"])
+    ten = sorted(orders, key=lambda u: (-orders[u], u))[:10]
+    rows = [r for r in rows if r[0] not in ten[left:]]
+    if ok:
+        make(tmp_path, rows)
+        return
+    with pytest.raises(SystemExit, match="of the 10 longest histories in its golden.jsonl, 4 are a customer's"):
+        make(tmp_path, rows)
 
 
 def sample_rows(d):
@@ -182,30 +201,47 @@ def sample_rows(d):
     return [(r["Customer ID"], r["StockCode"], int(datetime.datetime.fromisoformat(r["InvoiceDate"] + "Z").timestamp() * 1000)) for r in rows]
 
 
-@pytest.mark.parametrize("shop", [sample_rows, lambda d: shop_fixture.rows()])
-def test_which_orders_an_export_is_of(tmp_path, shop):
-    """Of twenty shops whose item IDs are those of this one shuffled none is taken for it, though in a small shop two histories
-    can agree by chance. And twenty times its own export is known again once the orders have lost their first four weeks
-    and a tenth of the items."""
+def wholesale_rows(_):
+    """20 customers with 50 orders each of 8 of 200 items in 100 days: histories of 320 events in the train file."""
+    rng = random.Random(1)
+    return [(f"w{c}", f"sku-{i}", shop_fixture.START + t * shop_fixture.HOUR) for c in range(20) for t in rng.sample(range(2400), 50)
+            for i in rng.sample(range(200), 8)]
+
+
+@pytest.mark.parametrize("shop, draws", [(sample_rows, 20), (lambda _: shop_fixture.rows(), 20), (wholesale_rows, 4)], ids=["small", "fixture", "wholesale"])
+def test_which_orders_an_export_is_of(tmp_path, shop, draws):
+    """An export is taken for that of no other shop, in each draw one with the same customers whose items are numbered
+    anew, and one with the other half of the customers, whose items share one, two, five or ten IDs with it, half of them or
+    all. And its own shop knows it again without the first four weeks, without a tenth of the items, and without 0.5% or 5%
+    of the rows."""
     rows = sorted(shop(tmp_path), key=lambda r: r[2])
-    train = rows[: len(rows) * 8 // 10]
     items = sorted({i for _, i, _ in rows})
     ix = {i: n for n, i in enumerate(items, 1)}
-    orders = Counter(u for u, _, _ in train)
-    ten = sorted(orders, key=lambda u: (-orders[u], u))[:10]
 
-    def histories(rows):
-        history = build.retained(rows, ix)
-        return [[items[n - 1] for n in history(u, shop_fixture.END)] for u in ten]
-    assert build.find_histories(histories(train), rows, ix, ix) == (10, 10)
-    kept = [r for r in rows if r[2] >= rows[0][2] + 28 * shop_fixture.DAY]
-    for seed in range(20):
+    def export(rows):
+        train = rows[: len(rows) * 8 // 10]
+        orders, history = Counter(u for u, _, _ in train), build.retained(train, ix)
+        return [[items[n - 1] for n in history(u, shop_fixture.END)] for u in sorted(orders, key=lambda u: (-orders[u], u))[:10]]
+
+    def found(golden, rows):
+        known = {i: n for n, i in enumerate(sorted({i for _, i, _ in rows}), 1)}
+        return build.find_histories(golden, rows, known, ix)[0]
+    own = export(rows)
+    assert found(own, rows) == 10
+    users = sorted({u for u, _, _ in rows})
+    for seed in range(draws):
         rng = random.Random(seed)
         other = dict(zip(items, rng.sample(items, len(items))))
-        assert build.find_histories(histories([(u, other[i], t) for u, i, t in train]), rows, ix, ix)[0] < 5, seed
+        assert found(own, [(u, other[i], t) for u, i, t in rows]) < 5, seed
+        half = set(rng.sample(users, len(users) // 2))
+        theirs = export([r for r in rows if r[0] in half])
+        for shared in (1, 2, 5, 10, len(items) // 2, len(items)):
+            same = set(rng.sample(items, shared))
+            assert found(theirs, [(u, i if i in same else "x" + i, t) for u, i, t in rows if u not in half]) < 5, (seed, shared)
         gone = set(rng.sample(items, len(items) // 10))
-        left = {i: ix[i] for i in items if i not in gone}
-        assert build.find_histories(histories(train), [r for r in kept if r[1] in left], left, left)[0] >= 5, seed
+        for name, kept in (("weeks", [r for r in rows if r[2] >= rows[0][2] + 28 * shop_fixture.DAY]), ("items", [r for r in rows if r[1] not in gone]),
+                           ("0.5%", [r for r in rows if rng.random() >= 0.005]), ("5%", [r for r in rows if rng.random() >= 0.05])):
+            assert found(own, kept) >= 5, (seed, name)
 
 
 @pytest.mark.parametrize("name", ["manifest.json", *MANIFEST["sha256"]])

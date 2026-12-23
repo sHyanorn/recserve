@@ -31,8 +31,8 @@ time up to the cutoff, which the service's item_age reads with the stream
 state's. With --retention DAYS the ranker's requests and the golden cases
 read as a gateway with -history-retention of DAYS days does, whose value
 the manifest records: a request's history holds the latest HISTORY events
-from its time less DAYS days, and the stream state pairs and reads as fresh.State with
-that retention does (D081).
+from its time less DAYS days, and the stream state pairs and reads as
+fresh.State with that retention does (D081).
 """
 
 import argparse
@@ -554,24 +554,28 @@ def read_export(d):
 def find_histories(golden, events, item_ix, known):
     """How many of the ten longest of golden, histories of an export in raw
     item IDs, are a customer's of the rows events, and how many there are.
-    The cases name no customer, so the end of a history is looked for in
-    each customer's items of known, those of the export, one after the
-    other. An export of a shop's latest years loses its first weeks with
-    every new one, so half of a history is enough, or a quarter, at least
-    three items, if the customer's events begin there."""
+    The cases name no customer, so runs of a history, item after item
+    without a gap, are looked for in each customer's items of known, those of
+    the export. A run is enough with a third of the history's events, at
+    least four, or with ten different items: the shop's own export has them
+    after orders were deleted, weeks lost and items taken from the catalog,
+    and two customers have not (D125)."""
     history = retained([r for r in events if r[1] in known], item_ix, latest=math.inf)
-    runs = np.array([i for u in {u for u, _, _ in events} for i in (0, *history(u, math.inf))])
+    theirs = np.array([i for u in {u for u, _, _ in events} for i in (0, *history(u, math.inf))])
 
-    def found(h):
-        n, at = 1, np.flatnonzero(runs == h[-1])
+    def found(raw):
+        h = np.array([item_ix[i] for i in raw if i in item_ix])
+        places = [np.flatnonzero(theirs == i) for i in h]
+        # A run of n items ends at h[at] and at theirs[to], for each pair.
+        at, to, n = np.repeat(np.arange(len(h)), [len(p) for p in places]), np.concatenate([*places, np.array([], int)]), 1
         while len(at):
-            if 2 * n >= len(h) or n >= max(3, len(h) / 4) and not runs[at - n].all():
+            if n >= max(4, len(raw) / 3) or n >= 10 and any(len(set(h[e - n + 1 : e + 1])) >= 10 for e in np.unique(at)):
                 return True
-            at = at[runs[at - n] == h[-1 - n]]
-            n += 1
+            more = (at >= n) & (theirs[to - n] == h[at - n])
+            at, to, n = at[more], to[more], n + 1
         return False
-    longest = sorted(([item_ix[i] for i in h if i in item_ix] for h in golden), key=len)[-GOLDEN_CASES // 2 :]
-    return sum(found(h) for h in longest if h), len(longest)
+    longest = sorted(golden, key=len)[-GOLDEN_CASES // 2 :]
+    return sum(map(found, longest)), len(longest)
 
 
 def translated(encoder, table):
