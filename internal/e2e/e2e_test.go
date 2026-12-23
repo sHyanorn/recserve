@@ -473,7 +473,7 @@ func TestGatewayStartsWhileValkeyLoads(t *testing.T) {
 	start(t, "gateway", "-addr", gwAddr, "-admin-addr", "", "-bundle", dir, "-valkey-addr", addr, "-preload", file, "-budget-history", "100ms")
 	gw := "http://" + gwAddr
 	eventually(t, 20*time.Second, "the gateway is not ready", func() bool { return up(gw + "/readyz") })
-	if code, resp := recommend(t, gw, user); code != http.StatusOK || !slices.Equal(resp.Degraded, []string{"history_unavailable"}) {
+	if code, resp := recommend(t, gw, user); code != http.StatusOK || !slices.Equal(resp.Degraded, []string{"history_unavailable", "stock_unavailable"}) {
 		t.Fatalf("while Valkey loads: %d %+v", code, resp)
 	}
 	eventually(t, 30*time.Second, "the histories are not read once Valkey has loaded", func() bool {
@@ -545,7 +545,7 @@ func TestValkeyPaused(t *testing.T) {
 		begin := time.Now()
 		code, resp := recommend(t, gw, user, "item5")
 		took := time.Since(begin)
-		if code != http.StatusOK || !slices.Equal(resp.Degraded, []string{"history_unavailable"}) || resp.has("item5") || !resp.has("item3") {
+		if code != http.StatusOK || !slices.Contains(resp.Degraded, "history_unavailable") || resp.has("item5") || !resp.has("item3") {
 			t.Fatalf("request %d while paused: %d %+v", i, code, resp)
 		}
 		if took > time.Second {
@@ -555,6 +555,92 @@ func TestValkeyPaused(t *testing.T) {
 	compose(t, "unpause", "valkey")
 	paused = false
 	eventually(t, 20*time.Second, "the stored history is not used again", stored)
+}
+
+// The items out of stock are named once, to one gateway: every gateway leaves
+// them out, one started again from its first answer on, and so does the next
+// bundle. While Valkey is paused the answers still do, and say that the list
+// may have changed; a change is then refused (D112).
+func TestOutOfStock(t *testing.T) {
+	need(t)
+	forget := func() {
+		client, ctx := infratest.ValkeyClient(t, infratest.ValkeyAddr(t)), context.Background()
+		if err := client.Do(ctx, func(c valkey.Client) error { return c.Do(ctx, c.B().Del().Key("out-of-stock").Build()).Error() }); err != nil {
+			t.Error(err)
+		}
+	}
+	forget()
+	t.Cleanup(forget) // after the gateways have ended, which give the list back
+	clearRetention(t)
+	first, next := bundletest.Write(t), bundletest.Write(t, bundletest.Variant(t, 1))
+	run := func() (gw, admin string, cmd *exec.Cmd) {
+		addr := freeAddr(t)
+		gw, cmd = startGateway(t, "-bundle", first, "-admin-addr", addr)
+		return gw, "http://" + addr + "/v1/admin/", cmd
+	}
+	a, adminA, _ := run()
+	b, adminB, process := run()
+	// The answers for a stranger and beside an item, both to the end of the
+	// catalog: neither holds one of out, and one of them holds each other.
+	leaves := func(gw string, out ...string) bool {
+		_, best := post(t, gw+"/v1/recommend", map[string]any{"user_id": "nobody", "k": bundletest.Items})
+		_, page := post(t, gw+"/v1/similar", map[string]any{"item_id": "item1", "k": bundletest.Items})
+		for n := 2; n <= bundletest.Items; n++ {
+			item := fmt.Sprint("item", n)
+			if gone := slices.Contains(out, item); gone && best.has(item) || gone == page.has(item) {
+				return false
+			}
+		}
+		return len(best.Degraded) == 0 && len(page.Degraded) == 0
+	}
+	call := func(url string, want int, body string) {
+		t.Helper()
+		resp, err := http.Post(url, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close() //nolint:errcheck // only the status is used
+		if resp.StatusCode != want {
+			t.Fatalf("%s %s: %d, want %d", url, body, resp.StatusCode, want)
+		}
+	}
+	if !leaves(a) || !leaves(b) {
+		t.Fatal("without a list an answer lacks an item")
+	}
+	call(adminA+"out-of-stock", http.StatusOK, `{"items":["item3","item5"]}`)
+	if !leaves(a, "item3", "item5") {
+		t.Fatal("the gateway that took the list does not follow it")
+	}
+	eventually(t, 3*time.Second, "the other gateway does not follow the list", func() bool { return leaves(b, "item3", "item5") })
+	call(adminB+"out-of-stock", http.StatusOK, `{"add":["item4"],"remove":["item5"]}`)
+	eventually(t, 3*time.Second, "the first gateway does not follow the change", func() bool { return leaves(a, "item3", "item4") })
+	terminate(t, process, 15*time.Second)
+	if b, _, _ = run(); !leaves(b, "item3", "item4") {
+		t.Fatal("a gateway started again does not follow the list")
+	}
+	call(adminA+"swap", http.StatusOK, fmt.Sprintf(`{"bundle":%q}`, next))
+	if !leaves(a, "item3", "item4") {
+		t.Fatal("the next bundle does not follow the list")
+	}
+	compose(t, "pause", "valkey")
+	paused := true
+	t.Cleanup(func() {
+		if paused {
+			compose(t, "unpause", "valkey")
+		}
+	})
+	eventually(t, 15*time.Second, "no answer says that the list may have changed", func() bool {
+		_, best := recommend(t, a, "nobody")
+		_, page := post(t, a+"/v1/similar", map[string]any{"item_id": "item1", "k": bundletest.Items})
+		if best.has("item3") || page.has("item3") {
+			t.Fatalf("an item out of stock while Valkey is paused: %+v, %+v", best, page)
+		}
+		return slices.Contains(best.Degraded, "stock_unavailable") && slices.Contains(page.Degraded, "stock_unavailable")
+	})
+	call(adminA+"out-of-stock", http.StatusServiceUnavailable, `{"add":["item5"]}`)
+	compose(t, "unpause", "valkey")
+	paused = false
+	eventually(t, 20*time.Second, "the answers do not recover", func() bool { return leaves(a, "item3", "item4") || leaves(a, "item3", "item4", "item5") })
 }
 
 // With Kafka stopped, /v1/events answers 503 and /v1/recommend goes on as

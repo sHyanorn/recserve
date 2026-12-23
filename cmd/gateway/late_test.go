@@ -69,8 +69,8 @@ func runOnValkey(t *testing.T, log *slog.Logger, addr, brokers, preload string) 
 }
 
 // A gateway started while Valkey cannot be reached serves: its answers report
-// history_unavailable, and /v1/events, which writes to Valkey, answers 503.
-// Once Valkey is back, and not before the -preload file is in it, answers
+// history_unavailable and stock_unavailable, and /v1/events, which writes to
+// Valkey, answers 503. Once Valkey is back, and not before the -preload file is in it, answers
 // come from the histories (D097).
 func TestStartWithoutValkey(t *testing.T) {
 	proxy := infratest.NewProxy(t, infratest.ValkeyAddr(t))
@@ -95,7 +95,7 @@ func TestStartWithoutValkey(t *testing.T) {
 	}
 	event := fmt.Sprintf(`{"events":[{"user_id":%q,"item_id":"item5","ts":1700000000020}]}`, user)
 	for range 3 {
-		if items, degraded := ask(); !slices.Contains(items, "item3") || !slices.Equal(degraded, []any{"history_unavailable"}) {
+		if items, degraded := ask(); !slices.Contains(items, "item3") || !slices.Equal(degraded, []any{"history_unavailable", "stock_unavailable"}) {
 			t.Fatalf("without Valkey: %v, degraded %v", items, degraded)
 		}
 	}

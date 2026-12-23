@@ -285,6 +285,50 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+  /v1/admin/out-of-stock:
+    servers:
+      - url: http://127.0.0.1:8081
+        description: The admin listener (`-admin-addr`).
+    post:
+      tags: [admin]
+      operationId: outOfStock
+      summary: Change the list of the items out of stock.
+      description: |
+        No answer of `/v1/recommend` and `/v1/similar` holds an item of the
+        list, as if each request named it in `exclude`, and the next best
+        items take the places. `items` replaces the list, an empty one
+        clears it; `add` and `remove` change it. With `-valkey-addr` Valkey
+        keeps it, and every other gateway on it follows within a second;
+        without, it is in this gateway's memory (D112). A body of 16 MiB is
+        taken here. Sending a change again is safe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/OutOfStockRequest"}
+            examples:
+              replace: {value: {items: [sku-12, sku-31]}}
+              change: {value: {add: [sku-07], remove: [sku-12]}}
+      responses:
+        "200":
+          description: This gateway's next answer follows the list.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/OutOfStockResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "501":
+          description: The gateway was started without a list.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503":
+          description: |
+            Valkey did not take the change, or the gateway is shutting down.
+            The list may not have changed: send the request again.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
 components:
   securitySchemes:
     bearer:
@@ -436,6 +480,7 @@ components:
       type: string
       enum:
         - history_unavailable
+        - stock_unavailable
         - encoder_timeout
         - encoder_error
         - vector_timeout
@@ -616,3 +661,48 @@ components:
       required: [events]
       properties:
         events: {type: integer, minimum: 0, description: "The files' events, those the histories held already among them."}
+    OutOfStockRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: |
+        Either `items` or one or both of `add` and `remove`, which name no
+        item in common. The list can hold 100,000 items.
+      properties:
+        items:
+          type: array
+          maxItems: 100000
+          items: {type: string, minLength: 1}
+          description: The whole list, in place of the one before.
+        add:
+          type: array
+          items: {type: string, minLength: 1}
+          description: Items to add to the list.
+        remove:
+          type: array
+          items: {type: string, minLength: 1}
+          description: Items to take from the list, as they are back in stock.
+    OutOfStockResponse:
+      type: object
+      additionalProperties: false
+      required: [items, previous_items, unknown_items]
+      properties:
+        items: {type: integer, minimum: 0, maximum: 100000, description: The number of items on the list now.}
+        previous_items: {type: integer, minimum: 0, maximum: 100000, description: The number before the change.}
+        unknown_items:
+          type: integer
+          minimum: 0
+          description: |
+            How many items of the request the bundle does not hold: never
+            sold, or written another way. They stay on the list, since a
+            later bundle may hold them.
+        unknown:
+          type: array
+          maxItems: 10
+          items: {type: string}
+          description: The first of them, absent without any.
+        warning:
+          type: string
+          description: |
+            Present on a gateway without `-valkey-addr`: the list is in its
+            memory alone, so send it to every gateway and after each start.

@@ -83,6 +83,7 @@ All load tests run on one 4-vCPU VM. Kafka, Valkey, the shards and their replica
 |---|---|---|
 | Rate limit, A/B | 1 ms | over `-max-rate` or `-max-inflight`: 503 with `Retry-After: 1`, at once |
 | Feature lookup (Valkey), then cache lookup | 5 ms | history from the request's `recent` only: `history_unavailable` |
+| List of the items out of stock, in memory | — | the last one read, once Valkey has not answered for 5 s or since the start: `stock_unavailable` (D112) |
 | User encoder | 5 ms | vector retrieval skipped: `encoder_timeout`, `encoder_error` |
 | Retrieval (parallel; shard deadline 15 ms, replicas included) | 15 ms | shards that did not answer skipped: `vector_timeout` (every shard timed out), `vector_error` (none answered, one failed) or `shards_partial` (some answered); source skipped: `cooc_timeout`, `cooc_error`, `popular_timeout`, `popular_error`; a stream window that holds no event before the request's time: the bundle's popular list, `stream_window_empty`; a stream state that lacks the events topic, since no broker has answered since the start: what it holds, `stream_incomplete` (D103) |
 | Ranking (at most 512 candidates) | 15 ms | retrieval order kept: `ranker_timeout`, `ranker_error` |
@@ -107,6 +108,7 @@ With the shards on replicas, a shard search is one call to one replica, within t
 | POST | `/v1/events` | Append user events, `{"events": [...]}`, each with `user_id`, `item_id`, `ts`, `kind`; 202 once the broker has acknowledged them, or, without `-kafka-brokers`, once they are stored; 503 if that fails or takes longer than `-events-timeout` |
 | POST | `/v1/admin/swap` | `{"bundle": dir}`: prepare and activate the bundle in a directory → version, previous version, the items of both and how many of the previous one's the new one lacks (D090), the date at which the new one's data ends (D104), prepare and drain times; 409 while another swap runs or if the version is active, 422 if the bundle fails to load or verify. A `warning` in the answer says that the bundle's data ends before that of the one it replaces (D104), or that the gateway holds fewer events of the last week of the bundle's export than the bundle was built from (D095). Served on its own listener (`-admin-addr`, 127.0.0.1:8081 by default), without authentication |
 | POST | `/v1/admin/preload` | `{"files": [...]}`: add the events of split files to the histories, as `-preload` does at start → their number; 422 if a file cannot be read or Valkey refuses its events (D095). On the same listener |
+| POST | `/v1/admin/out-of-stock` | `{"items": [...]}` replaces the list of the items that no answer holds, `{"add"?, "remove"?}` changes it → its length, the one before, and how many items of the request the bundle does not hold, the first 10 named; 400 beyond 100,000 items, 503 if Valkey does not take it (D112). On the same listener |
 | GET | `/debug/pprof/*` | Go runtime profiles, on the admin listener only, without authentication (D052) |
 | GET | `/livez`, `/readyz`, `/metrics` | Liveness (the process serves), readiness (a bundle is active and the instance is not stopping: 503 from SIGTERM on, D045), Prometheus metrics |
 

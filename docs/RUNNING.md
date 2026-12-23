@@ -100,7 +100,7 @@ By default no answer holds an item of the user's latest 500 events within the re
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":5}'
 ```
 
-They come first, each with `"own": true`, and the others follow as they do without `own`, so a page can show one answer as two shelves, buy again and new for you. An item's `score` is the number of its events for an own item and the ranker's or the retrieval score for another, so scores compare only within each of the two. The own items take places from the others: to keep all ten of `"k":10`, ask for `"k":15,"own":5`. A user with fewer own items than places gets the other items in their stead, and a stranger only those. `exclude` keeps items out of stock from both. When the stored history cannot be read, the own items are those of the request's `recent`.
+They come first, each with `"own": true`, and the others follow as they do without `own`, so a page can show one answer as two shelves, buy again and new for you. An item's `score` is the number of its events for an own item and the ranker's or the retrieval score for another, so scores compare only within each of the two. The own items take places from the others: to keep all ten of `"k":10`, ask for `"k":15,"own":5`. A user with fewer own items than places gets the other items in their stead, and a stranger only those. [Items out of stock](#items-out-of-stock) and those in `exclude` are in neither. When the stored history cannot be read, the own items are those of the request's `recent`.
 
 Events of every kind count, since a stored history does not hold the kind. If you send views to `/v1/events`, the own items are the ones a customer viewed most: send purchases alone, or leave `own` out. Send each with the time your export will give it: the event and the export's row are then one purchase, and two if the times differ by a millisecond (D094).
 
@@ -131,19 +131,33 @@ Three sources fill the places in turn, and `source` marks each item. `cooc` is w
 
 The table and the vectors are those of the bundle, so events that arrive while the gateway serves change only the best sellers. An item the bundle does not hold, as one first sold after it was built, is answered 404: show the answer of `/v1/recommend` to a user without a history there, and build again soon.
 
-The answer is the same for every customer. Name in `exclude` what this customer already has, or what is out of stock. An A/B arm does not change it and the exposure log does not hold it. A growing count of `recserve_http_requests_total{route="similar",code="404"}` is the sign of an old bundle: your pages show items it does not hold. `recserve_similar_items_total`, by `source`, counts the items of the answers given, without those 404s: its share of `popular` is the share of places for which the bundle knew nothing that goes with the item.
+The answer is the same for every customer. Name in `exclude` what this customer already has. An A/B arm does not change it and the exposure log does not hold it. A growing count of `recserve_http_requests_total{route="similar",code="404"}` is the sign of an old bundle: your pages show items it does not hold. `recserve_similar_items_total`, by `source`, counts the items of the answers given, without those 404s: its share of `popular` is the share of places for which the bundle knew nothing that goes with the item.
 
 On a wholesale shop's orders, offline, 12.5% of the items so answered were bought the same day as the asked one, against 9.7% of the best sellers. That is what is bought together: for what the shop's customers bought next, after that order, the best sellers did better. Where people buy one item at a time it showed no gain: for Amazon's Musical_Instruments the next item was among the 10 for 3.3% of the customers, and for 3.1% with the best sellers ([BENCHMARKS](BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23)).
 
 ## Items out of stock
 
-Name the items you cannot sell now in the request's `exclude`: the answer holds none of them, and the next best items take their places. Where a customer's own candidates run out, and for a customer without a history, those are the best sellers that follow: every item with an event in the stream window, then the bundle's list, which ends at 500 items (D105). Once both are used up, the answer is shorter than `k`, with nothing in `degraded`: from a bundle without a stream window a customer without a history gets 5 items of 10 with 495 of its list of 500 excluded, and none with all of them. If hundreds of your best sellers can be out at once, build with a stream window (`--stream 14`), build again without the items that stay out, so that the list holds 500 others, or fill the places left on the page yourself.
-
-The list you send applies to that one request, so send the current one with each; an item gone for good stays in the bundle until you build one without its rows, which `make split` leaves out with `FOR_SALE` ([tools/bundle/README.md](../tools/bundle/README.md#from-one-csv)).
+Tell the gateway on its admin port what you cannot sell now, and no answer holds it, those of `/v1/similar` and the `own` places included:
 
 ```bash
-curl -s localhost:8080/v1/recommend -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10,"exclude":["B09QZZPVCY","B00004SVZ6"]}'
+curl -s localhost:8081/v1/admin/out-of-stock -d '{"items":["sku-03","sku-24"]}'              # the whole list in place of the one before; [] clears it
+curl -s localhost:8081/v1/admin/out-of-stock -d '{"add":["sku-07"],"remove":["sku-24"]}'    # one item sold out, one back
 ```
+
+```json
+{"items":2,"previous_items":2,"unknown_items":0}
+```
+
+- **`unknown_items`** counts the items of your call that the bundle does not hold, and `unknown` names the first 10: they never sold, or the call writes their IDs another way than the export. They stay on the list, since a later bundle may hold them.
+- **Kept in Valkey** with `-valkey-addr`, so one call to one gateway does: the others follow within a second, a gateway started again has the list before its first answer, and a swap leaves it as it is. Without `-valkey-addr` it is in that gateway's memory, as the answer's `warning` says: send it to each gateway and again after each start.
+- **While Valkey does not answer** a gateway goes on with the last list it read, and from 5 seconds on every answer reports `stock_unavailable`, since the list may have changed. A gateway started meanwhile knows no list and reports it at once. A change is answered 503: send it again. If Valkey comes back without the latest change, as after an unclean stop, a gateway that ran on gives it back; if none did, up to a minute of changes is lost, so send the whole list again.
+- **Up to 100,000 items.** Every answer reads the list: on a 4-vCPU cloud VM 1,000 items added under 1 ms to an answer, 10,000 1 to 2 ms, and 100,000 5 ms, or 9 ms with the shards on replicas. Build again without the items that stay out ([tools/bundle/README.md](../tools/bundle/README.md#from-one-csv)).
+- **The result cache** finds an answer only under the list it was made with, so a list that changes every few seconds leaves it little to do. The same list sent again changes nothing there.
+- **A list that nobody sends any more** shows in `recserve_out_of_stock_updated_timestamp_seconds`, the time of the last call, one that changed nothing included. Write an alert with your own span, as `time() - recserve_out_of_stock_updated_timestamp_seconds > 3600`. `recserve_out_of_stock_items` is the length of the list (D112).
+
+`exclude` in a request adds to the list for that one answer, as for the items the page shows already.
+
+The next best items take the places. Where a customer's own candidates run out, and for a customer without a history, those are the best sellers that follow: every item with an event in the stream window, then the bundle's list, which ends at 500 items (D105). Once both are used up, the answer is shorter than `k`, with nothing in `degraded`: from a bundle without a stream window a customer without a history gets 5 items of 10 with 495 of its list of 500 out, and none with all of them. If hundreds of your best sellers can be out at once, build with a stream window (`--stream 14`), build again without the items that stay out, so that the list holds 500 others, or fill the places left on the page yourself.
 
 ## A token on the API
 
@@ -303,7 +317,7 @@ make kind-down
 
 | Alert | Fires when | Look at |
 |---|---|---|
-| `AnswersDegraded` | for 10 minutes, more than 1% of the answers of `/v1/recommend` or of `/v1/similar` in the last 5 minutes report the reason it names; its label `route` says which | the reason: `history_unavailable` is Valkey, `shards_partial` and `vector_*` the replicas, another `*_timeout` a stage over its budget, `stream_window_empty` a stream window that holds no event, `stream_incomplete` a gateway [started without Kafka](#a-start-without-kafka) ([SPEC §5](SPEC.md#5-request-path-and-latency-budget)) |
+| `AnswersDegraded` | for 10 minutes, more than 1% of the answers of `/v1/recommend` or of `/v1/similar` in the last 5 minutes report the reason it names; its label `route` says which | the reason: `history_unavailable` and `stock_unavailable` are Valkey, `shards_partial` and `vector_*` the replicas, another `*_timeout` a stage over its budget, `stream_window_empty` a stream window that holds no event, `stream_incomplete` a gateway [started without Kafka](#a-start-without-kafka) ([SPEC §5](SPEC.md#5-request-path-and-latency-budget)) |
 | `IngestNotApplying` | for 5 minutes, the gateways have accepted events in the last 10 minutes and ingest has applied none in them; in a busy shop, 15 minutes after the last event applied | whether ingest runs, its log, and whether Valkey has room |
 | `BundleDataOld` | a gateway serves a bundle whose newest event is more than 14 days old; write your own number of days into the rule, about twice the time between your exports | whether the last build and swap were made, on every gateway, and whether the start command names that bundle |
 | `ShardReplicaFailing` | for 10 minutes, a replica fails searches that another one answers | that replica's log |
