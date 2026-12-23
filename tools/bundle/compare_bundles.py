@@ -3,40 +3,64 @@
 usage: compare_bundles.py DATA A B [--category C]
 
 A and B are the host:port of two gateways, one on each bundle, A on the one
-that serves today. Both hold the events of DATA's three files, by -preload,
-and a request reads only those before its time. Neither bundle may have
-learned from C.test.csv.gz, which the gateway's -test-split checks. Each
-customer of that file is asked for once at both, ten items at the time of
-their first order in it. An item is right if the customer buys it in the
+that serves today. It waits until both have loaded their files. Both hold the
+events of DATA's three files, by -preload, and a request reads only those
+before its time. Neither bundle may have learned from C.test.csv.gz, which the
+gateway's -test-split checks. Each customer of that file is asked for once at
+both, ten items at the time of their first order in it. An item is right if the customer buys it in the
 file and never bought it before. The output gives the right items a
 customer, the difference with its 95% interval over the customers, and what
 it says of the two bundles, or no verdict and exit status 1 if a request
-failed or an answer was degraded.
+failed, an answer was degraded or the two hold other events of a customer.
 """
 
 import argparse
+import bisect
 import http.client
 import json
 import sys
+import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
 import build
+import fresh
 from hits import contrast, hits
 
 K = 10
+WAIT = 300  # seconds in which both gateways must have loaded their files
 NOTE = ("A right item is one that the customer buys in this file and never bought before; buying again does not count. They bought these items "
         "without having been shown them, so only an A/B test tells what a bundle sells. Judge a bundle that you chose by this file on the next one.")
 
 
-def ask(address, asked):
+def ready(address, until):
+    """Whether the gateway at address has loaded its files before the time
+    until: only then does it listen, and answer /readyz."""
+    while True:
+        c = http.client.HTTPConnection(address, timeout=5)
+        try:
+            c.request("GET", "/readyz")
+            if c.getresponse().status == 200:
+                return True
+        except (OSError, http.client.HTTPException):
+            pass
+        finally:
+            c.close()
+        if time.monotonic() > until:
+            return False
+        time.sleep(1)
+
+
+def ask(address, asked, quiet=(), **more):
     """The answers of the gateway at address for asked, {customer: time}, a
     customer without one if the request failed, why each failed, and the
-    bundle."""
+    bundle. At a time in quiet the shop had sold nothing for a day, so an
+    empty stream window is no fault: the answer is what customers saw.
+    more goes into every request."""
     c, answers, failed, version = http.client.HTTPConnection(address, timeout=30), {}, Counter(), None
     for user, ts in asked.items():
         try:
-            c.request("POST", "/v1/recommend", json.dumps({"user_id": user, "k": K, "ts": ts}))
+            c.request("POST", "/v1/recommend", json.dumps({"user_id": user, "k": K, "ts": ts, **more}))
             r = c.getresponse()
             body = r.read()
             if r.status != 200:
@@ -50,8 +74,8 @@ def ask(address, asked):
                 break  # there is no gateway
             continue
         version = version or a["model_version"]
-        if a["degraded"]:
-            failed["degraded: " + ", ".join(a["degraded"])] += 1
+        if faults := [d for d in a["degraded"] if d != "stream_window_empty" or ts not in quiet]:
+            failed["degraded: " + ", ".join(faults)] += 1
         elif a["model_version"] != version:
             failed["another bundle, after a swap"] += 1
         else:
@@ -69,28 +93,44 @@ def verdict(low, high):
 
 
 def main(data, a, b, category):
-    before, orders = defaultdict(set), defaultdict(set)
+    print(f"waiting up to {WAIT // 60} minutes until both gateways have loaded their files", file=sys.stderr, flush=True)
+    until = time.monotonic() + WAIT
+    for name, address in (("A", a), ("B", b)):
+        if not ready(address, until):
+            sys.exit(f"no verdict: {name}, {address}, is not ready after {WAIT // 60} minutes. docker logs says why")
+    before, orders, times = defaultdict(set), defaultdict(set), []
     for split in ("train", "valid"):
         for user, item, ts in build.read_split(data, split, category):
             before[user].add(item)
             orders[user].add(ts)
+            times.append(ts)
     asked, bought = {}, defaultdict(set)
     for user, item, ts in build.read_split(data, "test", category):
         asked[user] = min(ts, asked.get(user, ts))
         bought[user].add(item)
+        times.append(ts)
+    times.sort()
+    quiet = {ts for ts in asked.values() if bisect.bisect_left(times, ts) == bisect.bisect_left(times, ts - fresh.DAY)}
+    known = [u for u in asked if u in before]
+    probes = {u: asked[u] for u in known[:: len(known) // 100 + 1]}
     with ThreadPoolExecutor() as ex:
-        results = list(ex.map(ask, (a, b), (asked, asked)))
+        results = list(ex.map(lambda address: ask(address, asked, quiet), (a, b)))
+        probed = list(ex.map(lambda address: ask(address, probes, quiet, own=K), (a, b)))
     for name, address, (answers, failed, version) in zip("AB", (a, b), results):
         short = sum(len(x["items"]) < K for x in answers.values())
         print(f"{name}: {address}, bundle {version}: {len(answers)} of {len(asked)} customers answered, {short} with fewer than {K} items"
               + "".join(f"; {n} failed, {why}" for why, n in failed.items()))
-    if any(failed for _, failed, _ in results):
+    if any(failed for _, failed, _ in results + probed):
         sys.exit("no verdict: every customer needs both answers. Start both gateways with -preload of the three files and every -budget- flag "
                  "at 0, and ask again")
-    if known := [u for u in asked if u in before]:
-        for name, (answers, _, _) in zip("AB", results):
-            if not any(answers[u]["coverage"] for u in known):
-                sys.exit(f"no verdict: {name} knows none of the customers. Start it with -preload of the three files")
+    for name, (answers, _, _) in zip("AB", results):
+        if known and not any(answers[u]["coverage"] for u in known):
+            sys.exit(f"no verdict: {name} knows none of the customers. Start it with -preload of the three files")
+    for u in probes:
+        # What a customer has bought most and how often, which no bundle has a say in.
+        x, y = ([(i["id"], i["score"]) for i in answers[u]["items"] if i.get("own")] for answers, _, _ in probed)
+        if x != y:
+            sys.exit(f"no verdict: the gateways hold different events of customer {u}. Start both with -preload of the three files")
 
     print(f"\n| customers of {category}.test.csv.gz | number | right of {K}: A | B | B - A, 95% interval | B / A, 95% interval |\n|---|---:|---:|---:|---:|---:|")
     out = None
