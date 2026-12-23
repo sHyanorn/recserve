@@ -250,7 +250,9 @@ The old file set no retention, so its bundle was built for none. Leave `RETENTIO
 
 ```bash
 if docker volume inspect recserve_kafka > /dev/null 2>&1; then
-  echo 'The new volumes exist, and these commands would write the old data over them.'
+  echo 'Nothing copied: the new volumes exist. If the gateway runs, the move is done.'
+elif ! [ -f dump.rdb ] || ! [ -d kafka-logs ]; then
+  echo 'Nothing copied: dump.rdb or kafka-logs is not in this directory.'
 else
   docker compose create kafka valkey &&
     docker compose cp dump.rdb valkey:/data/ &&
@@ -259,7 +261,7 @@ else
 fi
 ```
 
-These commands run once: a second copy would delete every event taken since the first. If a copy fails, nothing has started. `docker compose down -v` then deletes the new volumes, and the commands can run again.
+These commands copy once, since a second copy would delete every event taken since the first. When a copy fails, nothing starts: only then, `docker compose down -v` deletes the new volumes, so that the commands can run again. After a start it would delete the events.
 
 The gateway's log then counts the old events in `stream events read from the topic`, if its bundle has a stream window, and `docker compose exec valkey valkey-cli dbsize` the histories. `docker compose --profile shards rm` removes the four replicas of the old file, which the new one does not need.
 
