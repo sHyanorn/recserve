@@ -119,3 +119,54 @@ From the input's rows to the last answer, on 4 CPUs beside other work, so they g
 | `uci` | under 1 | 1 to 5 | 5 to 11 | 44 to 54 | 5,033 | 236 |
 | `cosmetics` | 12 | 27 to 51 | 39 to 81 | 121 to 287 | 6,253 | 1,047 |
 | `electronics` | 7 | 14 to 27 | 33 to 71 | 67 to 176 | 3,855 | 637 |
+
+## Checks: the order of an order's lines, and the item IDs
+
+Section 7 of the registration. Each chosen setting ran once more with the file's own order of lines and the shop's own IDs, and recserve also with a second draw of both. They change no choice. The differences are to the first draw, over the same customers.
+
+| | system | setting | lines and IDs | several orders | less the first draw, 95% | one order | less the first draw, 95% |
+|---|---|---:|---|---:|---|---:|---|
+| `uci` | best sellers | 1 | first draw | 0.4717 |  | 0.4876 |  |
+| `uci` | best sellers | 1 | the file's | 0.4685 | -0.0032 (-0.0085 to 0.0011) | 0.4876 | +0.0000 (0.0000 to 0.0000) |
+| `uci` | implicit BM25 | 1 | first draw | 0.4803 |  | 0.8182 |  |
+| `uci` | implicit BM25 | 1 | the file's | 0.4803 | +0.0000 (0.0000 to 0.0000) | 0.8182 | +0.0000 (0.0000 to 0.0000) |
+| `uci` | implicit ALS | 2 | first draw | 0.4482 |  | 0.8347 |  |
+| `uci` | implicit ALS | 2 | the file's | 0.4333 | -0.0149 (-0.0427 to 0.0128) | 0.9174 | +0.0826 (0.0000 to 0.1736) |
+| `uci` | recserve 0.3.0 with ALS | 1 | first draw | 0.6265 |  | 0.4298 |  |
+| `uci` | recserve 0.3.0 with ALS | 1 | the file's | 0.6211 | -0.0053 (-0.0235 to 0.0117) | 0.4380 | +0.0083 (-0.0248 to 0.0413) |
+| `uci` | recserve 0.3.0 with ALS | 1 | second draw | 0.6275 | +0.0011 (-0.0181 to 0.0203) | 0.4298 | +0.0000 (-0.0579 to 0.0579) |
+| `uci` | Gorse 0.5.11 | 6 | first draw | 0.4504 |  | 0.6446 |  |
+| `uci` | Gorse 0.5.11 | 6 | the file's | 0.4226 | -0.0277 (-0.0566 to 0.0000) | 0.5207 | -0.1240 (-0.2149 to -0.0413) |
+| `cosmetics` | best sellers | 1 | first draw | 0.2963 |  | 0.2974 |  |
+| `cosmetics` | best sellers | 1 | the file's | 0.2963 | +0.0000 (0.0000 to 0.0000) | 0.2974 | +0.0000 (0.0000 to 0.0000) |
+| `cosmetics` | implicit BM25 | 6 | first draw | 0.2212 |  | 0.2214 |  |
+| `cosmetics` | implicit BM25 | 6 | the file's | 0.2212 | +0.0000 (0.0000 to 0.0000) | 0.2214 | +0.0000 (0.0000 to 0.0000) |
+| `cosmetics` | implicit ALS | 3 | first draw | 0.2448 |  | 0.2427 |  |
+| `cosmetics` | implicit ALS | 3 | the file's | 0.2445 | -0.0003 (-0.0121 to 0.0111) | 0.2346 | -0.0081 (-0.0182 to 0.0020) |
+| `cosmetics` | recserve 0.3.0 with ALS | 6 | first draw | 0.3269 |  | 0.3126 |  |
+| `cosmetics` | recserve 0.3.0 with ALS | 6 | the file's | 0.3300 | +0.0030 (-0.0078 to 0.0142) | 0.3100 | -0.0025 (-0.0126 to 0.0076) |
+| `cosmetics` | recserve 0.3.0 with ALS | 6 | second draw | 0.3290 | +0.0020 (-0.0088 to 0.0126) | 0.3159 | +0.0034 (-0.0065 to 0.0132) |
+| `cosmetics` | Gorse 0.5.11 | 5 | first draw | 0.2958 |  | 0.3061 |  |
+| `cosmetics` | Gorse 0.5.11 | 5 | the file's | 0.2971 | +0.0013 (-0.0028 to 0.0053) | 0.3078 | +0.0017 (-0.0028 to 0.0062) |
+| `electronics` | best sellers | 1 | first draw | 0.0588 |  | 0.0614 |  |
+| `electronics` | best sellers | 1 | the file's | 0.0588 | +0.0000 (0.0000 to 0.0000) | 0.0614 | +0.0000 (0.0000 to 0.0000) |
+| `electronics` | implicit BM25 | 6 | first draw | 0.0473 |  | 0.0380 |  |
+| `electronics` | implicit BM25 | 6 | the file's | 0.0473 | +0.0000 (0.0000 to 0.0000) | 0.0380 | +0.0000 (0.0000 to 0.0000) |
+| `electronics` | implicit ALS | 3 | first draw | 0.0533 |  | 0.0536 |  |
+| `electronics` | implicit ALS | 3 | the file's | 0.0496 | -0.0037 (-0.0090 to 0.0014) | 0.0511 | -0.0025 (-0.0081 to 0.0031) |
+| `electronics` | recserve 0.3.0 with ALS | 1 | first draw | 0.0643 |  | 0.0670 |  |
+| `electronics` | recserve 0.3.0 with ALS | 1 | the file's | 0.0647 | +0.0004 (-0.0025 to 0.0033) | 0.0661 | -0.0009 (-0.0041 to 0.0022) |
+| `electronics` | recserve 0.3.0 with ALS | 1 | second draw | 0.0655 | +0.0012 (-0.0012 to 0.0037) | 0.0652 | -0.0019 (-0.0047 to 0.0012) |
+| `electronics` | Gorse 0.5.11 | 1 | first draw | 0.0582 |  | 0.0380 |  |
+| `electronics` | Gorse 0.5.11 | 1 | the file's | 0.0567 | -0.0014 (-0.0031 to 0.0002) | 0.0374 | -0.0006 (-0.0019 to 0.0006) |
+
+The one difference with an interval that leaves out 0 is Gorse's on `uci`, among customers with one order. It cannot be laid to the order, since Gorse also differs from itself there. Its settings 5 and 6 ran again on `uci` with the same input as the first draw, after the settings were chosen:
+
+| setting | run | several orders | less the first run, 95% | one order | less the first run, 95% | customers with other items |
+|---:|---|---:|---|---:|---|---:|
+| 5 | first | 0.4184 | | 0.4959 | | |
+| 5 | second | 0.4184 | +0.0000 (-0.0043 to 0.0043) | 0.5041 | +0.0083 (-0.0248 to 0.0413) | 82 of 1,058 |
+| 6 | first | 0.4504 | | 0.6446 | | |
+| 6 | second | 0.4194 | -0.0309 (-0.0555 to -0.0053) | 0.5620 | -0.0826 (-0.1653 to 0.0000) | 714 of 1,058 |
+
+Gorse 0.5.11 looks for neighbours in a graph that it draws at random at each start (`common/ann/hnsw.go`), without a seed to set, so two runs find other neighbours. The choice by the first run stands, as registered. The 95% intervals of the tables above hold the luck of which customers came and not this one.
