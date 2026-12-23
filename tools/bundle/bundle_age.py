@@ -544,10 +544,11 @@ def judged(work, out, old, categories, about):
                      *((f"built anew, {g}: the interval does not lie wholly below 0", ends[g][1] >= 0) for g in (*categories, "items first sold since the oldest file"))]
         else:
             rule += [(f"{m}: the interval lies above {MARGINS[m]:.0%}", ends[g][0] > MARGINS[m]) for g, m in (("both, the first 168 days", "kept, the first 168 days"), ("both, after them", "kept, after them"))]
-    sh.write(out, ["# The change on two categories that the project had not read", "",
-                   f"The confirmation of D146, `bundle_age.py confirm` at {sh.head()} against {sh.head(old)}. A request for each event from the first of the test file on whose customer had one in the 365 days before, "
+    new = tuple(categories) == CATEGORIES
+    sh.write(out, [f"# The change of D146 on {' and '.join(categories)}", "", *([] if new else ["A rehearsal of the program on data that had a part in the choice of the change, so it confirms nothing.", ""]),
+                   f"`bundle_age.py confirm` at {sh.head()} against {sh.head(old)}. A request for each event from the first of the test file on whose customer had one in the 365 days before, "
                    f"k = {sh.K}, at its time; then the gateway gets the event. Right if its item is among the ten. A mean over ALS's seeds {', '.join(map(str, SEEDS))}, 95% intervals over {sh.RESAMPLES:,} draws of the customers, seed {sh.SEED}.",
-                   *text, "", "## The rule", "", *(f"- {'holds' if ok else '**does not hold**'}: {what}" for what, ok in rule), "", f"The change is {'confirmed' if all(ok for _, ok in rule) else 'not confirmed'}."])
+                   *text, "", "## The rule", "", *(f"- {'holds' if ok else '**does not hold**'}: {what}" for what, ok in rule), *(["", f"The change is {'confirmed' if all(ok for _, ok in rule) else 'not confirmed'}."] if new else [])])
 
 
 def make(a):
