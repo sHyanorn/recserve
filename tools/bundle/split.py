@@ -449,8 +449,9 @@ def main(argv):
     print()
     for path, part, which in zip(paths, files, ("oldest", "next", "newest")):
         print(f"{path}: {len(part)} rows, the {which} {len(part) / len(rows):.1%}, to {iso(part[-1][0])}")
-    print(f"To compare two bundles on the newest file, build both with --cutoff {files[2][0][0]}, so that neither has seen it.")
-    images = os.environ.get("RECSERVE_IMAGES")
+    images, newest = os.environ.get("RECSERVE_IMAGES"), files[2][0][0]
+    print(f"To compare two bundles on the newest file, build both with --cutoff {newest}{'' if images else f', which is CUTOFF={newest} for make bundle'}, "
+          "so that neither has seen it.")
     print(f"\nBuild the bundle, serve it with <version>, the last line that {'the build' if images else 'make bundle'} prints, and ask for a "
           "returning customer:\n")
     print(commands(a.data, a.category, images), end="")
