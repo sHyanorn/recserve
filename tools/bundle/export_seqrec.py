@@ -1,4 +1,7 @@
-"""Export a seqrec-lab run as a bundle (docs/SPEC.md §8, D056, D064).
+"""Export the run of seqrec-lab's published study on Video_Games as a bundle (docs/SPEC.md §8, D056, D064).
+
+A model that seqrec-lab trained on a shop's own orders does not come this
+way: seqrec export-model writes it and build.py --vectors-from takes it (D120).
 
 usage: export_seqrec.py RUN_DIR ZERO_CORE OUT [--random-weights]
 

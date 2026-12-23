@@ -41,6 +41,7 @@ import csv
 import gzip
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -169,19 +170,20 @@ def sequences(rows, item_ix):
     return {u: [i for _, i in sorted(v)] for u, v in by_user.items()}
 
 
-def retained(rows, item_ix, retention):
-    """history(user, ts): the user's events of rows in [ts - retention, ts),
-    internal item IDs in the order of sequences, the history a gateway with
-    -history-retention reads (SPEC §8)."""
-    by_user = defaultdict(list)
+def retained(rows, item_ix, retention=None):
+    """history(user, ts): the user's events of rows before ts, and with a
+    retention from ts - retention on, as internal item IDs in the order in
+    which a gateway reads a history, by time and then event ID, each event
+    once (SPEC §8)."""
+    by_user = defaultdict(set)
     for user, item, ts in rows:
-        by_user[user].append((ts, item_ix[item]))
-    for v in by_user.values():
-        v.sort()
+        by_user[user].add((ts, fresh.event_id(user, item, ts), item_ix[item]))
+    by_user = {u: sorted(v) for u, v in by_user.items()}
 
     def history(user, ts):
         v = by_user.get(user, [])
-        return [i for _, i in v[bisect.bisect_left(v, (ts - retention,)) : bisect.bisect_left(v, (ts,))]]
+        start = bisect.bisect_left(v, (ts - retention,)) if retention else 0
+        return [i for _, _, i in v[start : bisect.bisect_left(v, (ts,))]]
     return history
 
 
@@ -514,6 +516,105 @@ def encode(sess, history, max_len=MAX_SEQ_LEN):
     return sess.run(["user_emb"], {"item_seq": seq})[0][0]
 
 
+def als_model(train, item_ix, als, encoder):
+    """The model that ALS with the settings als makes of the train rows: the
+    item vectors, a row per internal ID; the user encoder, None for encoder
+    mean; the user vector of a history; how many of its latest events that
+    reads; and what the manifest's build says of the model."""
+    vecs = als_vectors(train, item_ix, als)
+    about = {"als": als, "implicit": implicit.__version__}
+    if encoder == "mean":
+        return vecs, None, lambda h: mean_vector(vecs, h), MAX_SEQ_LEN, about
+    reg = als["regularization"]
+    m = fold_in_matrix(vecs, reg)
+    about["user_encoder"] = {"graph": "als_fold_in", "regularization": reg, "opset": OPSET, "onnx": onnx.__version__, "onnxruntime": ort.__version__}
+    return vecs, fold_in_encoder(vecs, m).SerializeToString(), lambda h: fold_in(m, vecs, h), MAX_SEQ_LEN, about
+
+
+def read_export(d):
+    """The manifest, the raw item IDs and the golden cases of the directory d
+    that seqrec export-model wrote, every file as it wrote it."""
+    whole = "name the directory <version> that seqrec export-model wrote, with all five files as it wrote them"
+    try:
+        with open(f"{d}/manifest.json") as f:
+            m = json.load(f)
+        for name in ("golden.jsonl", "items.ids", "items.npy", "user_encoder.onnx"):
+            if sha256(f"{d}/{name}") != m["sha256"][name]:
+                sys.exit(f"{d}/{name} has changed since the export was written: {whole}")
+        with open(f"{d}/items.ids", newline="\n") as f:
+            ids = f.read().removesuffix("\n").split("\n")
+        with open(f"{d}/golden.jsonl") as f:
+            golden = [(c["history_raw"], c["user_emb"]) for c in map(json.loads, f)]
+        return m, ids, golden
+    except (OSError, ValueError, KeyError) as e:
+        sys.exit(f"{d} is no whole export ({type(e).__name__}: {e}): {whole}")
+
+
+def longest_run(events, history):
+    """How many items of the end of history stand in events in the same order, one after the other."""
+    n, at = 0, np.flatnonzero(events == history[-1])
+    while len(at):
+        n += 1
+        at = at[events[at - n] == history[-1 - n]] if n < len(history) else at[:0]
+    return n
+
+
+def translated(encoder, table):
+    """The exported encoder for the bundle's internal IDs, each looked up in table first."""
+    for node in encoder.graph.node:
+        node.input[:] = ["export_seq" if name == "item_seq" else name for name in node.input]
+    encoder.graph.node.insert(0, helper.make_node("Gather", ["export_ids", "item_seq"], ["export_seq"], axis=0))
+    encoder.graph.initializer.append(numpy_helper.from_array(table, "export_ids"))
+    onnx.checker.check_model(encoder, full_check=True)
+    return encoder.SerializeToString()
+
+
+def exported_model(d, events, item_ix, train_file, train_end, labels_from):
+    """The model in the directory d that seqrec export-model wrote
+    (docs/EXPORT.md of seqrec-lab), as als_model gives one. An item that it
+    does not hold has a zero vector, and the encoder passes over it. It must
+    come from the shop of the rows events and must not have seen an event
+    from labels_from on, the ranker's first label, None for no ranker.
+    train_end is the last time in train_file."""
+    def day(ts):
+        return np.datetime64(ts, "ms").astype("datetime64[s]")
+
+    m, ids, golden = read_export(d)
+    cutoff = m["train_cutoff_ts"]
+    again = f"train it on {train_file} alone, with seqrec compare and seqrec export-model"
+    if labels_from is not None and cutoff >= labels_from:
+        sys.exit(f"{d} has seen orders up to {day(cutoff)}, and the ranker learns from those after {day(labels_from)}, "
+                 f"where the model's scores would be better than they are for new orders: {again}")
+    # The cases name no customer. An export of a shop's latest years loses the earliest events of some, so half of a
+    # history is enough, and a customer or two may be gone.
+    place = {raw: i for i, raw in enumerate(ids, 1)}
+    history = retained([r for r in events if r[1] in place], item_ix)
+    runs = np.array([i for u in {u for u, _, _ in events} for i in (0, *history(u, math.inf))])
+    longest = sorted(([item_ix[i] for i in raw if i in item_ix] for raw, _ in golden), key=len)[-GOLDEN_CASES // 2 :]
+    found = sum(len(h) > 0 and 2 * longest_run(runs, h) >= len(h) for h in longest)
+    if 2 * found < len(longest):
+        sys.exit(f"{d} was trained on other orders: of the {len(longest)} longest histories in its golden.jsonl, {found} are a customer's "
+                 f"in these files. Name this shop's export, or {again}")
+
+    table = np.array([0, *(place.get(item, len(ids) + 1) for item in item_ix)])
+    vecs = np.load(f"{d}/items.npy")
+    vecs = np.vstack([vecs, np.zeros_like(vecs[:1])])[table]
+    enc, max_len = translated(onnx.load(f"{d}/user_encoder.onnx"), table), m["max_seq_len"]
+    sess = session(enc)
+
+    def user_vector(h):
+        return encode(sess, h, max_len)
+    for raw, want in golden:
+        if all(i in item_ix for i in raw) and not (diff := np.abs(user_vector([item_ix[i] for i in raw]) - want).max()) <= PARITY:
+            sys.exit(f"{d}: the encoder's user vector differs from that of golden.jsonl by {diff}")
+    without = int((table > len(ids)).sum())
+    days = (train_end - cutoff) / fresh.DAY
+    step(f"the model {m['model_version']} has seen orders up to {day(cutoff)}"
+         + (f", {days:.1f} days less than {train_file}" if days > 0 else "")
+         + f"; {without} of the {len(item_ix)} items have no vector and are found by the counts")
+    return vecs, enc, user_vector, max_len, {"vectors": {"from": m["model_version"], "train_cutoff_ts": cutoff, "items_without": without}}
+
+
 def top_k(vecs, user_vec, exclude, k):
     """Exact dot-product top-k over internal IDs >= 1, excluding `exclude`; ties by ID."""
     scores = vecs.astype(np.float64) @ user_vec.astype(np.float64)
@@ -548,7 +649,7 @@ def step(what):
 
 
 def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cutoff_at=None, ranker_from=None,
-         stream_days=None, recency=False, dataset=None, retention_days=None):
+         stream_days=None, recency=False, dataset=None, retention_days=None, vectors_from=None):
     step("reading the three files")
     train = read_split(data, "train", category)
     test = read_split(data, "test", category)
@@ -561,9 +662,16 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         # Every event before cutoff_at, of any split, takes the train split's place.
         train = [r for r in events if r[2] < cutoff_at]
 
-    step(f"fitting the vectors of {len(items)} items to {len(train)} events")
-    als = BASELINE_ALS if baseline else ALS.get(category, BASELINE_ALS)
-    vecs = als_vectors(train, item_ix, als)
+    if vectors_from:
+        step(f"taking the vectors of {vectors_from}")
+        encoder = "onnx"
+        vecs, enc, user_vector, max_len, about = exported_model(
+            vectors_from, events, item_ix, f"{data}/{category}.train.csv.gz", max(ts for _, _, ts in train),
+            min(ts for _, _, ts in valid) if ranker else None)
+    else:
+        step(f"fitting the vectors of {len(items)} items to {len(train)} events")
+        als = BASELINE_ALS if baseline else ALS.get(category, BASELINE_ALS)
+        vecs, enc, user_vector, max_len, about = als_model(train, item_ix, als, encoder)
 
     step("counting what is bought together")
     seqs = sequences(train, item_ix)
@@ -573,18 +681,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     recent = Counter(item_ix[i] for i in sold((u, i) for u, i, ts in train if ts > cutoff - POPULAR_DAYS * 86_400_000))
     popular = np.array([i for i, _ in sorted(recent.items(), key=lambda kv: (-kv[1], kv[0]))[:POPULAR_TOP]], dtype=np.int64)
 
-    if encoder == "onnx":
-        m = fold_in_matrix(vecs, als["regularization"])
-        enc = fold_in_encoder(vecs, m).SerializeToString()
-        sess = session(enc)
-
-        def user_vector(h):
-            return fold_in(m, vecs, h)
-    else:
-        enc, sess = None, None
-
-        def user_vector(h):
-            return mean_vector(vecs, h)
+    if vectors_from:
+        cutoff = max(cutoff, about["vectors"]["train_cutoff_ts"])
 
     rank = None
     stream = {"popular_window_ms": stream_days * fresh.DAY} if stream_days else None
@@ -600,6 +698,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         if (names not in (RANKER_FEATURES, RANKER_FEATURES + RECENCY_FEATURES) or (names != RANKER_FEATURES and not stream)
                 or sha256(f"{ranker_from}/ranker.onnx") != src["sha256"].get("ranker.onnx")):
             sys.exit(f"{ranker_from} has no ranker over {RANKER_FEATURES}, or those and {RECENCY_FEATURES} with a stream window, that matches its manifest")
+        if (theirs := src.get("build", {}).get("vectors", {}).get("from")) != (ours := about.get("vectors", {}).get("from")):
+            sys.exit(f"the ranker of {ranker_from} learned on the vectors of {theirs or 'ALS'}, and these are of {ours or 'ALS'}; train one with --ranker")
         retention = stream and stream.get("history_retention_ms")
         with open(f"{ranker_from}/ranker.onnx", "rb") as f:
             rank = f.read()
@@ -607,13 +707,15 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             sys.exit(f"ranker: {msg}")
         cutoff = max(cutoff, src["train_cutoff_ts"])
         ranker_stats = {"from": src["model_version"]}
-    elif ranker:
+    elif stream:
+        retention = stream.get("history_retention_ms")
+    history = retained(train, item_ix, retention)
+    if ranker:
         step("training the ranker")
         # The labels must come after every event the features are built from.
         if not cutoff < min(ts for _, _, ts in valid):
             sys.exit("the valid split must start after the train split")
         if stream:
-            retention = stream.get("history_retention_ms")
             state = fresh.State(train + valid, item_ix, retention)
 
             def sources(ts):
@@ -621,31 +723,28 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         else:
             def sources(ts):
                 return tables(cooc_ids, popular)
-        history = retained(train, item_ix, retention) if retention else None
         w, b, ranker_stats = train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history)
         rank = linear_ranker(w, b).SerializeToString()
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
         cutoff = max(ts for _, _, ts in valid)  # the labels' events were used in training too
     step("computing the cases that check the bundle where it is loaded, and writing it")
+    golden_ts = cutoff + 1  # the golden cases read what the bundle used, just after the last event of it
     if rank and stream:
-        # The golden cases read the stream state of the events the bundle used, just after the last of them.
-        golden_ts, w = cutoff + 1, stream["popular_window_ms"]
+        w = stream["popular_window_ms"]
         golden_state = fresh.State([r for r in events if r[2] <= cutoff], item_ix, retention)
         golden_src = streamed(golden_state, golden_ts, w, len(names) > len(RANKER_FEATURES))
         golden_counts = golden_state.counts(golden_ts, w)
     elif rank:
         golden_src = tables(cooc_ids, popular)
 
-    # The golden histories: each user's train events, with a retention those a request at the cases' time reads.
-    hists = seqs
-    if retention:
-        history = retained(train, item_ix, retention)
-        hists = {u: h for u in seqs if (h := history(u, golden_ts))}
+    # The golden histories: each user's train events that a request at the cases' time reads, if they give a user vector.
+    hists = {u: h for u in seqs if (h := history(u, golden_ts)) and vecs[h[-max_len:]].any()}
     rng = np.random.default_rng(SEED)
     test_users = sorted({u for u, _, _ in test if u in hists})
     if len(test_users) < GOLDEN_CASES:
-        sys.exit(f"{len(test_users)} test users have train events{' in the retention' if retention else ''}; the {GOLDEN_CASES} golden cases need as many")
+        sys.exit(f"{len(test_users)} test users have train events{' in the retention' if retention else ''}"
+                 f"{' on items with a vector' if vectors_from else ''}; the {GOLDEN_CASES} golden cases need as many")
     # A user who has nearly every item leaves none to rank, and is no golden case.
     left = {u: len(items) - len(set(hists[u])) for u in test_users}
     test_users = [u for u in test_users if left[u] >= RANKED]
@@ -653,15 +752,15 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         need = len(items) + RANKED - sorted(left.values(), reverse=True)[GOLDEN_CASES - 1]
         sys.exit(f"{len(test_users)} test users leave {RANKED} of the {len(items)} items or more for a golden case to rank; "
                  f"the {GOLDEN_CASES} golden cases need as many, so {need} items or more")
-    golden = []
-    # Half the cases from users with the longest histories, so the window of the last MAX_SEQ_LEN items is exercised.
+    golden, sess = [], session(enc) if enc else None
+    # Half the cases from users with the longest histories, so the window of the last max_len items is exercised.
     longest = sorted(test_users, key=lambda u: (-len(hists[u]), u))[: GOLDEN_CASES // 2]
     rest = sorted(set(test_users) - set(longest))
     for u in longest + list(rng.choice(rest, size=GOLDEN_CASES - len(longest), replace=False)):
         hist = hists[str(u)]
         uv = user_vector(hist)
         if sess:
-            got = encode(sess, hist)
+            got = encode(sess, hist, max_len)
             diff = float(np.abs(got - uv).max())
             if not np.isfinite(got).all() or not diff <= PARITY:
                 sys.exit(f"user encoder differs from the fold-in by {diff} for user {u}")
@@ -701,9 +800,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     version = version_of(sums)
     used = events if cutoff_at is None else train
     newest = max(ts for _, _, ts in used)
-    build = {"seed": SEED, "als": als, "implicit": implicit.__version__, "cooc_window": COOC_WINDOW, "popular_days": POPULAR_DAYS}
-    if enc:
-        build["user_encoder"] = {"graph": "als_fold_in", "regularization": als["regularization"], "opset": OPSET, "onnx": onnx.__version__, "onnxruntime": ort.__version__}
+    build = {"seed": SEED, **about, "cooc_window": COOC_WINDOW, "popular_days": POPULAR_DAYS}
     if rank:
         build["ranker"] = {"model": "logistic_regression", "scikit_learn": sklearn.__version__, **RANKER, **ranker_stats}
     if cutoff_at is not None:
@@ -720,7 +817,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         "dim": vecs.shape[1],
         "metric": "dot",
         "normalized": False,
-        "max_seq_len": MAX_SEQ_LEN,
+        "max_seq_len": max_len,
         "pad_id": 0,
         "user_encoder": encoder,
         **({"stream": stream} if rank and stream else {}),
@@ -746,6 +843,8 @@ if __name__ == "__main__":
     p.add_argument("--category", default="Video_Games", help="the name the three split files in DATA start with")
     p.add_argument("--dataset", metavar="NAME", help="the dataset the manifest names; the category by default")
     p.add_argument("--baseline", action="store_true", help="the baseline's ALS settings, BASELINE_ALS, whatever the category")
+    p.add_argument("--vectors-from", metavar="DIR", help="the item vectors and the user encoder of the directory DIR that seqrec export-model "
+                   "of seqrec-lab wrote, in place of ALS's; --encoder and --baseline then have no say")
     r = p.add_mutually_exclusive_group()
     r.add_argument("--ranker", action="store_true", help="train and add a logistic-regression ranker")
     r.add_argument("--ranker-from", metavar="DIR", help="add the ranker of the bundle in DIR")
@@ -761,4 +860,4 @@ if __name__ == "__main__":
     if a.retention is not None and (not a.stream or a.retention < a.stream):
         p.error("--retention takes a number of days at least --stream's, which it needs")
     main(a.data, a.out, a.encoder, a.ranker, a.category, a.baseline, a.cutoff, a.ranker_from, a.stream, a.recency, a.dataset,
-         a.retention)
+         a.retention, a.vectors_from)

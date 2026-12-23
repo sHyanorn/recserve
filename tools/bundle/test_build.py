@@ -152,7 +152,7 @@ def test_the_held_out_users_teach_nothing(monkeypatch):
 def test_encoder_off_the_fold_in(tmp_path, monkeypatch, off, ok):
     """The build takes the encoder's vector within 1e-4 of the fold-in's in each place, and no further."""
     write_own(tmp_path, 25, 30)
-    monkeypatch.setattr(build, "encode", lambda sess, history: build.fold_in(m[0], m[1], history) + np.float32(off))
+    monkeypatch.setattr(build, "encode", lambda sess, history, max_len: build.fold_in(m[0], m[1], history) + np.float32(off))
     m, matrix = [], build.fold_in_matrix
 
     def kept(vecs, reg):

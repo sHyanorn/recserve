@@ -1,0 +1,52 @@
+{
+ "format_version": 1,
+ "model_version": "230ef81d47fc",
+ "dataset": "Shop.train",
+ "train_cutoff_ts": 1710972000000,
+ "item_count": 60,
+ "dim": 8,
+ "metric": "dot",
+ "normalized": false,
+ "max_seq_len": 92,
+ "pad_id": 0,
+ "user_encoder": "onnx",
+ "build": {
+  "seqrec_lab": "7a47ce995fac113901b3e630929e3c7303480857",
+  "arm": "sasrec-ce",
+  "settings": "video-games",
+  "params": {
+   "blocks": 1,
+   "dim": 8,
+   "dropout": 0.533493484283522,
+   "heads": 1,
+   "lr": 0.0001488832627394584,
+   "shared_output": true,
+   "weight_decay": 0.0
+  },
+  "seed": 1,
+  "epochs": 6,
+  "items_read": 23,
+  "customers": 236,
+  "rows": 3101,
+  "newest_ts": 1710972000000,
+  "comparison_newest_ts": 1710972000000,
+  "opset": 17,
+  "torch": "2.15.0+cpu",
+  "onnx": "1.23.2",
+  "onnxruntime": "1.31.1",
+  "check": {
+   "seed": 1,
+   "customers": 250,
+   "lists": 240,
+   "largest_user_emb_difference": 4.76837158203125e-07,
+   "lists_that_differ": 0,
+   "lists_with_a_swap": 0
+  }
+ },
+ "sha256": {
+  "golden.jsonl": "a36accdf6cddaf868a398e062023be93db2aaec60c3bad37dec895db9e224142",
+  "items.ids": "d36dd1b5b4f0fea3c046a7c9ea43e6ca22fe4da4bd8ac46419e9985a82ebcb36",
+  "items.npy": "c89d38cb900951a19bada94fe52033f9977695883ece7b05ea2683813e3b355d",
+  "user_encoder.onnx": "2aac5de4173ed37a29dd2d3367d7669229c2adc6717d8952f429ee5d6d003296"
+ }
+}
