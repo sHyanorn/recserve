@@ -58,6 +58,7 @@ os.environ["OPENBLAS_NUM_THREADS"] = "1"
 # ONNX Runtime sends telemetry to Microsoft unless this is set when it loads (D096).
 os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, NamedTuple
 
 import implicit
@@ -102,6 +103,7 @@ TREES = {"objective": "rank_xendcg", "num_leaves": 7, "learning_rate": 0.05, "mi
 ROUNDS, OTHERS = 300, 100
 # The linear ranker's: the mean of the weights that seven data sets teach (bench-results/rankers/small.md), and how strongly a shop's are drawn to them.
 GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3], 10
+FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
 
 
@@ -615,10 +617,13 @@ def unseen_scores(lessons, n_features):
     half of them."""
     teach = [y.any() and not y.all() for _, y, *_ in lessons]
     scores = [None] * len(lessons)
-    for half in (0, 1):
-        graph, _ = train_ranker([q for q, t in zip(lessons[half::2], teach[half::2]) if t], n_features, sum(teach) >= LEAST)
+
+    def by_the_other(half):
+        graph, _ = train_ranker([q for q, t in zip(lessons[1 - half :: 2], teach[1 - half :: 2]) if t], n_features, sum(teach) >= LEAST)
         sess = session(graph.SerializeToString())
-        scores[1 - half :: 2] = [sess.run(["score"], {"features": x})[0] for x, *_ in lessons[1 - half :: 2]]
+        return [sess.run(["score"], {"features": x})[0] for x, *_ in lessons[half::2]]
+    with ThreadPoolExecutor() as ex:
+        scores[::2], scores[1::2] = ex.map(by_the_other, (0, 1))
     return scores
 
 
@@ -643,22 +648,31 @@ def level(scores, labels):
     return brentq(lambda a: expit(scores + a).sum() - min(labels.sum() + .5, len(labels) - .5), -99, 99)
 
 
+def line(scores, labels):
+    """The slope and the bias of a line through scores that gives the logits
+    of labels, by a logistic regression, but no slope below FLATTEST."""
+    slope = max(fit_logistic(scores[:, None], labels)[0][0], FLATTEST)
+    return slope, level(slope * scores, labels)
+
+
 def own_weights(lessons, scores):
     """own.npy: the weights and, last, the bias that score a customer's own
-    items on the scale of the ranker, whose scores of the lessons' candidates
-    are scores, so that of two items the one with the higher score is the
+    items on the scale of the ranker, which gives the lessons' candidates the
+    scores scores, so that of two items the one with the higher score is the
     likelier to be bought, or None if nobody in the lessons bought an item
-    again. A logistic regression gives them. The ranker learned from the
-    requests that end in the purchase of a candidate alone and so expects too
-    many: its scores are leveled on the RANKED best candidates of every
-    request, those that own items compete with (D191)."""
+    again. A logistic regression says how likely an own item is, as a logit.
+    The ranker's scores order the candidates of one request and are no
+    logits, so a line through them says how likely the RANKED best of every
+    request are, those that own items compete with, and the own items' logits
+    are taken back along it (D191)."""
     x, y = (np.concatenate([q[k] for q in lessons]) if lessons else np.zeros(0, bool) for k in (-2, -1))
     if not y.any() or y.all():
         return None
     w, b = fit_logistic(x, y)
     best = [np.argsort(-s, kind="stable")[:RANKED] for s in scores]
     s, y = (np.concatenate([v[k] for v, k in zip(some, best)]) for some in (scores, [q[1] for q in lessons]))
-    return np.append(w, b - level(s, y)).astype(np.float32)
+    slope, bias = line(s, y)
+    return (np.append(w, b - bias) / slope).astype(np.float32)
 
 
 def session(model_bytes):
@@ -926,9 +940,11 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
                 return tables(cooc_ids, cooc_counts, popular)
         lessons = {}
         queries = ranker_queries(model[0], sources, seqs, labels, item_ix, model[2], history, MOST, lessons)
-        graph, ranker_stats = train_ranker(list(queries.values()), len(names))
-        rank, lessons = graph.SerializeToString(), list(lessons.values())
-        scores = unseen_scores(lessons, len(names))
+        lessons = list(lessons.values())
+        with ThreadPoolExecutor() as ex:
+            scores = ex.submit(unseen_scores, lessons, len(names))
+            graph, ranker_stats = train_ranker(list(queries.values()), len(names))
+        rank, scores = graph.SerializeToString(), scores.result()
         ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores)
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
