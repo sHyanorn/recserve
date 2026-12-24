@@ -9,7 +9,8 @@
 # be known. The same by hand, from docs/RUNNING.md, on a gateway that serves the
 # first export: loading the 605 events and the swap give no warning. Then its Kafka
 # and Valkey in Docker, from deploy/compose.yaml alone: what customer 1042 buys
-# reaches their history through Kafka, and is there after a restart. Built again
+# reaches their history through Kafka, and is there after a restart. There
+# weekly.sh starts the gateway again, and a restart serves its bundle. Built again
 # without a network, the first bundle must come out the same. Last,
 # tools/bundle/README.md's Which bundle to serve, on two bundles of the shop of
 # tools/bundle/fixtures: ALS's, and that of the model trained on its orders.
@@ -55,6 +56,11 @@ docker rm -f "$by_hand"
   '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12")' \
   '202 .accepted == 1' \
   '200 .degraded == [] and .items[0].id == "sku-25" and .items[0].own'
+bash weekly.sh new-orders.csv --for-sale new-for-sale.csv # it checks itself what the gateway serves after the restart
+docker compose restart gateway
+curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
+served=$(curl -fs localhost:8080/metrics)
+[[ $served = *"model_version=\"$(sed -n 's/^BUNDLE=week-.*\///p' .env)\""* ]] || { echo "a restart does not serve what weekly.sh left in .env" >&2; exit 1; }
 again=$(docker run --rm --network none -v "$PWD:/data" "recserve/bundle:$tag" build day1 again --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365)
 [ "$again" = "$(ls day1/bundle)" ] || { echo "without a network the build gives $again" >&2; exit 1; }
 mkdir -p model/day1

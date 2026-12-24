@@ -32,9 +32,9 @@ from hits import contrast, hits
 K = 10
 OFTEN = "with orders at two times or more before"
 WAIT = 300  # seconds in which the gateways must have loaded their files
-TODAY = ("What you can do today: show the best sellers. Ask the gateway for a user ID that has no events, with what the customer has bought in "
-         "exclude. Give places to what customers buy again, with own, if the split says that is worth trying: this count leaves those out. "
-         "On an item's page, /v1/similar shows what goes with it. Compare again on the next export.")
+TODAY = ("What you can do today: {} show the best sellers, which the gateway gives for a user ID without events, with what the customer has "
+         "bought in exclude. An item's page is another matter: /v1/similar shows what goes with the item. If the split says that customers buy "
+         "again, own gives places to those items, which this count leaves out. Compare again when you have more orders.")
 NOTE = ("A right item is one that the customer buys in this file and never bought before; buying again does not count. They bought these items "
         "without having been shown them, so only an A/B test tells what a bundle sells. Judge a bundle that you chose by this file on the next one.")
 
@@ -154,6 +154,9 @@ def main(data, a, b, category):
         short = sum(len(x["items"]) < K for x in answers.values())
         print(f"{name}: {address}, bundle {version}: {len(answers)} of {len(asked)} customers answered, {short} with fewer than {K} items"
               + "".join(f"; {n} failed, {why}" for why, n in failed.items()))
+    for name, (lists, _, _) in zip("AB", best):
+        if short := sum(len(x["items"]) < K for x in lists.values()):
+            print(f"{name}: {short} of the {len(lists)} lists of best sellers hold fewer than {K} items")
     if faults := sum((failed for _, failed, _ in results + probed + best), Counter()):
         sys.exit(f"no verdict: every customer needs {'both answers' if b else 'an answer'}, and {'; '.join(faults)}. Start {'both gateways' if b else 'the gateway'} with -preload of the three files and every -budget- flag "
                  "at 0, and ask again")
@@ -178,16 +181,19 @@ def main(data, a, b, category):
             said = said or [verdict(*interval)]
             print(f"| {group} | {len(users)} | {ha.mean():.4f} | {hb.mean():.4f} | {difference} | {ratio} |")
     print(f"\n| against the best sellers, {category}.test.csv.gz | number | right of {K}: the bundle | the best sellers | difference, 95% interval |\n|---|---:|---:|---:|---:|")
-    beaten = False
+    lows, highs = [], []
     for name, (ours, _, _), (theirs, _, _) in zip(("A", "B") if b else ("the bundle",), results, best):
         for group, users in groups:
             hb, ho = right(theirs, users), right(ours, users)
             interval, difference, _ = figures(hb, ho)
             if group == "all":
                 said.append(against_the_best(name, *interval))
-                beaten = beaten or interval[0] > 0
+                lows.append(interval[0])
+                highs.append(interval[1])
             print(f"| {name}, {group} | {len(users)} | {ho.mean():.4f} | {hb.mean():.4f} | {difference} |")
-    print("", *said, NOTE, *([] if beaten else [TODAY]), sep="\n")
+    # Where the file cannot tell, the best sellers are as good on a home page and no better.
+    today = TODAY.format("the home page should" if max(highs) < 0 else "the home page can as well")
+    print("", *said, NOTE, *([] if max(lows) > 0 else [today]), sep="\n")
 
 
 if __name__ == "__main__":
