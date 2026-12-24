@@ -222,6 +222,12 @@ def test_hits(work):
     assert shops.hits(o, answers, again=True).tolist() == [2, 1, 1]
 
 
+def test_an_order_of_many_lines_is_one(work):
+    at = prepared(work)
+    shops.write(at / "orders.csv", [("a", "belt", 1), ("a", "hat", 1), ("a", "tie", 1), ("b", "tie", 1), ("b", "tie", 2)])
+    assert shops.outcome(at).group.tolist() == [1, 2, 0]
+
+
 def test_scored_and_contrast(work):
     """The hits are averaged over the seeds before the customers are drawn."""
     at = prepared(work)
@@ -235,6 +241,24 @@ def test_scored_and_contrast(work):
     c = shops.contrast(a, b)
     assert c["difference"] == 0.5 and c["ratio"] == 2 and 1.7 < c["ratio_95"][0] < 2 < c["ratio_95"][1] < 2.5
     assert 0.4 < c["difference_95"][0] < 0.5 < c["difference_95"][1] < 0.6
+
+
+def test_the_rule_gets_each_group_under_its_own_number(work, monkeypatch):
+    """Of customers with several orders the sequence model has twice the
+    right items here, and of those with one half."""
+    monkeypatch.setattr(shops, "RESAMPLES", 100)
+    at = prepared(work)
+    shops.write(at / "orders.csv", [("a", "belt", 1), ("a", "belt", 2), ("b", "belt", 1)])
+    shops.write(at / "bought.csv", [(u, i, CUT) for u in "ab" for i in ("hat", "tie")])
+    one, both = ["hat"], ["hat", "tie"]
+    for system, setting in (("sequence", 5), ("recserve", 3), ("recserve", 1), *((n, 1) for n in shops.NEXT)):
+        a, b = (both, one) if system == "sequence" else (one, both)
+        for seed in shops.SEEDS:
+            shops.answer_file(at, system, setting, seed, False).write_text(json.dumps(
+                {"system": system, "setting": setting, "seed": seed, "again": False, "answers": {"a": a, "b": b, shops.STRANGER: []}}))
+    text, primary = shops.contrasts(at, {"sequence": 5, "recserve": 3})
+    assert primary[2]["ratio"] == 2 and primary[1]["ratio"] == 0.5
+    assert "| sequence 5 | recserve 3 | several orders | +1.0000 |" in text and "| sequence 5 | recserve 3 | one order | -1.0000 |" in text
 
 
 def test_best_setting():
@@ -512,6 +536,23 @@ def test_retained():
     want = [ix[i] for i in sorted("abcdef", key=lambda i: fresh.event_id("u", i, CUT))]
     assert history("u", CUT + 1) == [1, *want] != by_item("u", CUT + 1)
     assert history("u", CUT) == by_item("u", CUT) == [1] and history("u", CUT + 9) == [] == history("w", CUT)
+
+
+@pytest.mark.parametrize("system", ["recserve", "sequence"])
+def test_each_seed_trains_anew_and_takes_its_own_export(x, monkeypatch, system):
+    """Three runs of one seed, or of one export, would look like three."""
+    built = []
+
+    def ran(args, **_):
+        built.append(args)
+        return subprocess.CompletedProcess(args, len(built) % 2 == 0, stdout="", stderr="stopped after the bundle")
+    monkeypatch.setattr(shops_systems.subprocess, "run", ran)
+    for seed in shops.SEEDS:
+        with pytest.raises(SystemExit, match="stopped after the bundle"):
+            shops_systems.SYSTEMS[system](x, 3, seed, pathlib.Path("slots"), False)
+    given = [dict(zip(args, args[1:])) for args in built[1::2]]
+    assert [g["--seed"] for g in given] == ["1", "2", "3"]
+    assert [g.get("--slot") for g in given] == (["slots/3.1", "slots/3.2", "slots/3.3"] if system == "sequence" else [None] * 3)
 
 
 @pytest.mark.parametrize("version", shops.NEXT)
