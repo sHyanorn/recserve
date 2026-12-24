@@ -764,8 +764,9 @@ if __name__ == "__main__":
     a.shops = a.shops.resolve()
     if a.step != "read":
         sys.exit(a.run(a))
-    spans = {name: a.at or range(len(case(name, a.shops, a.work).starts)) for name in a.case}
+    size = {name: len(case(name, a.shops, a.work).starts) for name in a.case}
+    spans = {name: a.at or range(size[name]) for name in a.case}
     todo = [(rival, (name, at, a.shops, a.work)) for name in a.case for at in spans[name]]
-    todo += [(read, (name, at, seed, a.shops, a.work, a.late)) for seed in a.seed for name in a.case for at in spans[name] if not a.late or at + 1 < len(case(name, a.shops, a.work).starts)]
+    todo += [(read, (name, at, seed, a.shops, a.work, a.late)) for seed in a.seed for name in a.case for at in spans[name] if at + a.late < size[name]]
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         list(ex.map(job, todo))
