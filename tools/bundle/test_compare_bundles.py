@@ -306,3 +306,14 @@ def test_an_item_that_one_bundle_does_not_know_is_no_lost_event(tmp_path, capsys
             else:
                 compare_bundles.main(str(tmp_path), *order, "Shop")
                 assert "more of what they buy next" in capsys.readouterr().out
+
+
+def test_a_list_that_is_the_start_of_the_other_lacks_events(tmp_path):
+    """One gateway lacks the two items that a customer bought least and longest ago, and both bundles know them: the shorter list agrees
+    as far as it goes, and it is short of an answer's most items, so it is whole and the events differ."""
+    held = [e for events in shop(tmp_path).values() for e in events]
+    more = [("c0", "tail1", T - 5), ("c0", "tail2", T - 6)]
+    with gateway(lambda _: FILL + ["x"], "one", held + more) as (at_a, _), gateway(lambda _: FILL + ["new"], "two", held) as (at_b, _):
+        for order in ((at_a, at_b), (at_b, at_a)):
+            with pytest.raises(SystemExit, match="no verdict: the gateways hold different events of customer c0"):
+                compare_bundles.main(str(tmp_path), *order, "Shop")
