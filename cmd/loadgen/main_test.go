@@ -204,12 +204,14 @@ func TestWorkloadSpreadsWrites(t *testing.T) {
 	}
 }
 
-// With own above 0 every recommendation asks for that many own places.
+// With own every recommendation asks for that many own places, or "auto".
 func TestWorkloadOwn(t *testing.T) {
 	w := newDatasetWorkload([]row{{"u", "i", 7}}, 3, 0, 0, 1, 1)
-	w.own = 2
-	if _, body := w.request(0, nil); string(body) != `{"user_id":"u","k":3,"own":2,"ts":7}` {
-		t.Fatalf("recommend body %s", body)
+	for _, own := range []string{"2", `"auto"`} {
+		w.own = own
+		if _, body := w.request(0, nil); string(body) != `{"user_id":"u","k":3,"own":`+own+`,"ts":7}` {
+			t.Fatalf("recommend body %s", body)
+		}
 	}
 }
 

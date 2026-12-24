@@ -386,17 +386,28 @@ components:
           maximum: 100
           description: The number of items wanted; fewer come back when fewer are left after the filters.
         own:
-          type: integer
-          minimum: 0
-          maximum: 100
+          oneOf:
+            - {type: integer, minimum: 0, maximum: 100}
+            - {type: string, enum: [auto]}
           default: 0
           description: |
             How many of the `k` places go to items the user already has
-            events on; above `k` is refused with 400. They are the items
-            with the most events in the history the request reads, the
-            latest first among equals, without the excluded ones, and come
-            first in the answer, each with `own: true`. Places the history
-            cannot fill go to the other items. An A/B arm may bound them.
+            events on, `auto` or a number; a number above `k` is refused with
+            400. They come first in the answer, each with `own: true`, without
+            the excluded ones, and the other items follow. An A/B arm may
+            bound them.
+
+            `auto` gives a user as many as are likelier to be bought than the
+            other items that would stand there, none included, the likeliest
+            first. The bundle's weights decide it (D191). A bundle with a
+            ranker whose export held no item bought again has none, and then
+            no item is the user's own; otherwise, when the ranker did not
+            order the answer, half of the places go to own items as a number
+            gives them.
+
+            A number gives that many to the items with the most events in the
+            history the request reads, the latest first among equals. Places
+            the history cannot fill go to the other items.
 
             Events of every kind count, since the stored history does not
             hold the kind: with views in it, the first items are those the
@@ -470,7 +481,10 @@ components:
             What ordered the item, higher first: for an `own` item the number
             of the user's events on it in the history read, for another the
             ranker's or the retrieval score. Scores compare among the `own`
-            items and among the others, and not between the two.
+            items and among the others, and between the two only with `own`
+            `auto` and `ranking` `ranker`: an own item's is then on the
+            ranker's scale, and an answer sorted by score is one list, the
+            likeliest first.
         own:
           type: boolean
           description: |

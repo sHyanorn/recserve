@@ -120,9 +120,12 @@ type Request struct {
 	User string
 	K    int
 	// Own is how many of the K places go to items of the user's own history,
-	// 0 to K (D092).
-	Own int
-	TS  int64 // only events strictly before TS are used
+	// 0 to K (D092), or with OwnAuto at most how many: as many as are
+	// likelier to be bought than the other items that would stand there
+	// (D191).
+	Own     int
+	OwnAuto bool
+	TS      int64 // only events strictly before TS are used
 	// Now marks a request for the present, whose history has no end: an event
 	// with a time after TS comes from a shop whose clock is ahead of this one,
 	// and what the customer bought is bought (D183).
@@ -146,6 +149,7 @@ type Item struct {
 	ID string `json:"id"`
 	// Score is what ordered the item among those with the same Own: the
 	// ranker's or the retrieval score, or the item's events in the history.
+	// With OwnAuto it is the ranker's, or one on its scale, for both.
 	Score float64 `json:"score"`
 	// Own is true for an item of the user's history (Request.Own).
 	Own bool `json:"own,omitempty"`
@@ -566,8 +570,8 @@ func (p *Pipeline) once(ctx context.Context, key cache.Key, compute func() (Resp
 // without the cache. The response holds neither Cached nor CacheErr.
 func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, out *unsold, d *degradation) (Response, error) {
 	b := p.Bundle
-	seen := p.excluding(out, req.Exclude)
-	own := ownItems(hist, seen, req.Own)
+	excluded := p.excluding(out, req.Exclude)
+	seen := maps.Clone(excluded)
 	for _, id := range hist {
 		seen[id] = true
 	}
@@ -610,6 +614,16 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, out *
 		}
 	}
 	slices.SortFunc(scored, better)
+	var own []vec.Hit
+	switch {
+	case !req.OwnAuto:
+		own = ownItems(hist, excluded, req.Own)
+	case b.Own == nil && p.ranker() != nil: // nobody bought an item again
+	case resp.Ranking == RankedByRanker:
+		own = p.likelyOwn(req, hist, excluded, uv, results, scored)
+	default: // retrieval scores say nothing of how likely an item is
+		own = ownItems(hist, excluded, min(req.Own, req.K/2))
+	}
 	picked := scored[:min(req.K-len(own), len(scored))]
 	if results[srcPopular] != nil { // nor would another read answer in time
 		picked = p.fillUp(picked, req.K-len(own), req.TS, seen)
@@ -669,6 +683,20 @@ func ownItems(hist []int32, excluded map[int32]bool, n int) []vec.Hit {
 	return own[:min(n, len(own))]
 }
 
+// likelyOwn returns the items of hist, without those in excluded, that are
+// among the req.K likeliest of them and of ranked, the ranker's candidates,
+// best first, and at most req.Own of them (D191).
+func (p *Pipeline) likelyOwn(req Request, hist []int32, excluded map[int32]bool, uv []float32, results [][]vec.Hit, ranked []vec.Hit) []vec.Hit {
+	own := p.Bundle.OwnHits(hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(req.TS))
+	own = slices.DeleteFunc(own, func(h vec.Hit) bool { return excluded[h.ID] })
+	slices.SortFunc(own, better)
+	n := 0
+	for n < min(req.Own, len(own)) && (req.K-n > len(ranked) || own[n].Score > ranked[req.K-n-1].Score) {
+		n++
+	}
+	return own[:n]
+}
+
 // cacheKey returns the digest of what a response depends on, given the
 // history: the bundle version, the shard settings, the list of the items out
 // of stock, the arm, the user, k, own, the exclusions as a set and the history
@@ -680,7 +708,11 @@ func (p *Pipeline) cacheKey(req Request, hist []int32, out *unsold) cache.Key {
 	// Gateways that share a cache may run other experiments.
 	b = appendStr(appendStr(b, req.Arm.Name), string(req.Arm.Mode))
 	b = binary.AppendUvarint(appendStr(b, req.User), uint64(req.K))
-	b = binary.AppendUvarint(b, uint64(req.Own))
+	own := uint64(req.Own)
+	if req.OwnAuto {
+		own += MaxK + 1
+	}
+	b = binary.AppendUvarint(b, own)
 	b = appendSet(b, req.Exclude)
 	b = binary.AppendUvarint(b, uint64(len(hist)))
 	for _, id := range hist {
@@ -912,24 +944,7 @@ func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, result
 	for i, c := range cands {
 		ids[i] = c.ID
 	}
-	var rec *bundle.Recency
-	if p.Bundle.Recency() {
-		w := p.window()
-		// An item's first event is the earlier of its first in the bundle's
-		// data and in the state (D081, amended).
-		rec = &bundle.Recency{TS: ts, Count: func(id int32) int { return p.Fresh.Count(id, ts-w, ts) },
-			First: func(id int32) (int64, bool) {
-				first := int64(math.MaxInt64)
-				if p.Bundle.FirstTS != nil {
-					first = p.Bundle.FirstTS[id]
-				}
-				if t, ok := p.Fresh.First(id, ts); ok {
-					first = min(first, t)
-				}
-				return first, first < ts
-			}}
-	}
-	features := p.Bundle.Features(ids, hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), rec)
+	features := p.Bundle.Features(ids, hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(ts))
 	scores, err := rk.Rank(ctx, features)
 	if err != nil {
 		return nil, 0, err
@@ -941,6 +956,28 @@ func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, result
 		cands[i].Score = float64(s)
 	}
 	return cands, dropped, nil
+}
+
+// recency returns what the bundle's RecencyFeatures read at ts, nil if its
+// ranker takes none.
+func (p *Pipeline) recency(ts int64) *bundle.Recency {
+	if !p.Bundle.Recency() {
+		return nil
+	}
+	w := p.window()
+	// An item's first event is the earlier of its first in the bundle's data
+	// and in the state (D081, amended).
+	return &bundle.Recency{TS: ts, Count: func(id int32) int { return p.Fresh.Count(id, ts-w, ts) },
+		First: func(id int32) (int64, bool) {
+			first := int64(math.MaxInt64)
+			if p.Bundle.FirstTS != nil {
+				first = p.Bundle.FirstTS[id]
+			}
+			if t, ok := p.Fresh.First(id, ts); ok {
+				first = min(first, t)
+			}
+			return first, first < ts
+		}}
 }
 
 // better orders hits as vec.Better does: the highest score first, ties to
