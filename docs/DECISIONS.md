@@ -1704,6 +1704,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D158 If memory runs out, the weekly round's containers end first
 - Date: 2026-12-24
 - Since D154, for 0.5.0, the round starts one container at a time, the split's and then the build's, each with the option, and no gateway of its own
+- The builds below are of 0.4.0. Since D195 the larger one ends, in 5.2 GiB
 - Decision: `deploy/weekly.sh` starts each of its containers with `--oom-score-adj 1000`, so that Linux, when it has to end a process for memory, takes one of them before the gateway that serves
 - Rationale: Linux takes the process that holds the most memory. On a made-up shop of 10,000,000 rows and 290,000 items, with all containers held to 15 GiB, the gateway that serves held 6.8 GB and the two that the round compares 4.2 GB each: Linux ended the one that serves, and the shop had no answers. With the option on the two, it ended one of them, and the gateway answered 72 of 72 requests
 - What was measured, on a cloud VM with 4 vCPUs and 16 GB, on made-up orders:
