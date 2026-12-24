@@ -2,9 +2,10 @@
 and which order of a customer's own items and new ones shows the most of them
 (docs/DECISIONS.md, D190 to D194).
 
-usage: again.py read WORK --shops DIR [--case NAME...] [--at N...] [--seed N...]
+usage: again.py read WORK --shops DIR [--case NAME...] [--at N...] [--seed N...] [--late]
        again.py loss WORK OUT
        again.py order WORK OUT
+       again.py late WORK OUT
        again.py gateway WORK OUT --old TREE --shops DIR [--case NAME...] [--at N...] [--seed N...] [--stop]
        again.py time WORK OUT --old TREE --shops DIR
 
@@ -20,9 +21,11 @@ replays what the builder and the gateway do and keeps, for each request and for
 each one that teaches the ranker, the best new items with the ranker's scores,
 the history with its times and the features of the customer's own items; and
 the lists of implicit's BM25 without its filter, as the comparison of the shops
-runs it. loss counts from these where today's own places miss what is bought
+runs it. With --late the bundle of a period is asked for the next one, 28 days
+old, by a gateway that has the events since. loss counts from these where today's own places miss what is bought
 again, and order how many right items other orders of the own items show, in
-fixed places and in one list with the new ones. OUT must not exist.
+fixed places and in one list with the new ones. late counts what read --late
+kept. OUT must not exist.
 
 gateway builds with the builder of this commit and asks its gateway without
 own, with own 5 and with own "auto", and counts the same. TREE is a worktree at
@@ -140,8 +143,8 @@ class Kept:
 
 def read(a):
     """The requests of one period with the bundle that the builder makes at its start, as the gateway reads them, and those that teach the ranker."""
-    name, at, seed, shops_dir, work = a
-    out = work / "read" / name / f"{seed}-{at}.npz"
+    name, at, seed, shops_dir, work, late = a
+    out = work / ("late" if late else "read") / name / f"{seed}-{at + late}.npz"  # by the period asked for
     if out.exists():
         return
     began, build.SEED = time.time(), seed
@@ -170,8 +173,10 @@ def read(a):
     for u, ts, h, t, (ids, x, mine, mine_x) in asked:
         lessons.add(u, 0, ts, wanted[u], ids, x.astype(np.float64) @ w + b, mine, mine_x, h, t, about)
 
-    # The period's requests, on the bundle of every event before it.
-    shown, history = Shown(build.als_vectors(known, ix, c.als), reg, fresh.State(known, ix, c.retention)), together.timed(known, ix)
+    # The period's requests, on the bundle of every event before it, or before the period that precedes it.
+    vecs, T = build.als_vectors(known, ix, c.als), T + late * ba.SPAN
+    seen = [r for r in c.rows if c.starts[at] - ba.EXPORT <= r[2] < T]
+    shown, history = Shown(vecs, reg, fresh.State(seen, ix, c.retention)), together.timed(seen, ix)
     orders, bought = defaultdict(set), defaultdict(set)
     for u, i, t in c.rows:
         if t < T:
@@ -266,12 +271,12 @@ class Requests:
 GROUPS = {"several orders": 2, "one order": 1}
 
 
-def files(work, name):
+def files(work, name, step="read"):
     """The files of read by period, one for each seed."""
     by = defaultdict(list)
-    for f in sorted((work / "read" / name).glob("*.npz")):
+    for f in sorted((work / step / name).glob("*.npz")):
         by[int(f.stem.split("-")[1])].append(f)
-    return [by[at] for at in sorted(by)]
+    return dict(sorted(by.items()))
 
 
 def bm25(work, name, at, users, setting=None):
@@ -315,9 +320,9 @@ def loss_of(a):
     return right, about, cuts
 
 
-def by_shop(run, work):
+def by_shop(run, work, step="read"):
     """{shop: what run gives for each of its periods}."""
-    jobs = [(work, name, at, paths) for name in SHOPS for at, paths in enumerate(files(work, name))]
+    jobs = [(work, name, at, paths) for name in SHOPS for at, paths in files(work, name, step).items()]
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         done = list(ex.map(run, jobs))
     return {name: [d for j, d in zip(jobs, done) if j[1] == name] for name in SHOPS}
@@ -529,6 +534,42 @@ def order(work, out):
     sh.write(out, text)
 
 
+def auto_of(lesson, r):
+    """The lists of `own` "auto", as build.own_weights and the gateway make them."""
+    w, c = regression(np.column_stack([lesson.d["own_x"], np.log1p(lesson.n)]), lesson.y)
+    rivals = np.arange(len(lesson.new_of)) - np.searchsorted(lesson.new_of, lesson.new_of) < sh.K
+    return r.shown(np.column_stack([r.d["own_x"], np.log1p(r.n)]) @ w + c, r.d["score"] + build.level(lesson.d["score"][rivals], lesson.new_y[rivals]))[0]
+
+
+def late_of(a):
+    """Of a period asked of the bundle of the one before: the right items of `own` 5, of "auto" and of BM25 fitted on the day."""
+    work, name, at, paths = a
+    got = []
+    for path in paths:
+        r = Requests(path)
+        got.append({"`own` 5": r.first(r.today(), 5)[0], "`own` \"auto\"": auto_of(Requests(path, True), r)})
+    return {k: np.mean([g[k] for g in got], 0) for k in got[0]} | {"BM25 without its filter, fitted anew": bm25(work, name, at, r.d["user"])}, r.d["user"], r.d["group"], len(paths)
+
+
+def late(work, out):
+    text = ["# With a bundle 28 days old", "", f"`again.py late` at {sh.head()}, from what `again.py read --late` computed: each period asked, at its start, of the bundle that was built at the start of the period before, by a gateway that has the events since. "
+            f"Right items among the ten, own + new, and the mean number of own items shown. Differences with their 95% interval over {sh.RESAMPLES:,} draws of the customers.", ""]
+    for name, some in by_shop(late_of, work, "late").items():
+        ways, users, group = joined([p[0] for p in some]), np.concatenate([p[1] for p in some]), np.concatenate([p[2] for p in some])
+        if name == SHOPS[0]:
+            text += [f"| shop, {some[0][3]} seed{'s' if some[0][3] > 1 else ''} | customers with | requests | " + " | ".join(ways) + " | \"auto\" less `own` 5 | \"auto\" less BM25 |", "|---|---|---:|" + "---|" * (len(ways) + 2)]
+        five, auto, rival_ = ways
+        for what, g in GROUPS.items():
+            k = group == g
+            cells = [f"{x[k, :2].sum(1).mean():.4f} ({x[k, 0].mean():.3f} + {x[k, 1].mean():.3f}, {x[k, 2].mean():.1f})" for x in ways.values()]
+            for other in (five, rival_):
+                x, y = ways[auto][k, :2].sum(1), ways[other][k, :2].sum(1)
+                drawn = sh.resampled([x, y], users[k])
+                cells.append("{:+.4f} ({:+.4f} to {:+.4f}), {:.2f} times".format((x - y).mean(), *np.percentile(drawn[:, 0] - drawn[:, 1], [2.5, 97.5]), x.sum() / y.sum()))
+            text.append(f"| `{name}` | {what} | {k.sum():,} | " + " | ".join(cells) + " |")
+    sh.write(out, text)
+
+
 # Through the gateway
 
 
@@ -595,9 +636,7 @@ def answered(a):
             continue
         r, lesson = (Requests(work / "read" / name / f"{seed}-{at}.npz", which) for which in (False, True))
         assert r.d["user"].tolist() == users
-        w, c = regression(np.column_stack([lesson.d["own_x"], np.log1p(lesson.n)]), lesson.y)
-        rivals = np.arange(len(lesson.new_of)) - np.searchsorted(lesson.new_of, lesson.new_of) < sh.K
-        x, _ = r.shown(np.column_stack([r.d["own_x"], np.log1p(r.n)]) @ w + c, r.d["score"] + build.level(lesson.d["score"][rivals], lesson.new_y[rivals]))
+        x = auto_of(lesson, r)
         got = np.array([[sum(i in bought[u] & had[u] for i, _, _ in items), sum(i in bought[u] - had[u] for i, _, _ in items), sum(m for *_, m in items)] for u, items in zip(users, d["new, own auto"])])
         replayed[0] += len(users)
         replayed[1] += int((x == got).all(1).sum())
@@ -698,7 +737,8 @@ if __name__ == "__main__":
     s.add_argument("--case", nargs="+", choices=SHOPS, default=SHOPS)
     s.add_argument("--at", nargs="+", type=int)
     s.add_argument("--seed", nargs="+", type=int, default=[1, 2, 3])
-    for step, run in (("loss", loss), ("order", order)):
+    s.add_argument("--late", action="store_true", help="ask each bundle for the period after its own")
+    for step, run in (("loss", loss), ("order", order), ("late", late)):
         s = sub.add_parser(step)
         s.set_defaults(run=run)
         s.add_argument("work", type=pathlib.Path)
@@ -719,13 +759,13 @@ if __name__ == "__main__":
     a.work = a.work.resolve()
     if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
-    if a.step in ("loss", "order"):
+    if a.step in ("loss", "order", "late"):
         sys.exit(a.run(a.work, a.out))
     a.shops = a.shops.resolve()
     if a.step != "read":
         sys.exit(a.run(a))
     spans = {name: a.at or range(len(case(name, a.shops, a.work).starts)) for name in a.case}
     todo = [(rival, (name, at, a.shops, a.work)) for name in a.case for at in spans[name]]
-    todo += [(read, (name, at, seed, a.shops, a.work)) for seed in a.seed for name in a.case for at in spans[name]]
+    todo += [(read, (name, at, seed, a.shops, a.work, a.late)) for seed in a.seed for name in a.case for at in spans[name] if not a.late or at + 1 < len(case(name, a.shops, a.work).starts)]
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         list(ex.map(job, todo))
