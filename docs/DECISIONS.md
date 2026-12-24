@@ -1997,6 +1997,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What a request takes (bench-results/again/time.md), at 200 a second, `own` 5 before and `own` "auto" now, in milliseconds: p99 3.30 and 3.43 on `uci`, 3.79 and 3.84 on `electronics`, 4.51 and 4.47 on `cosmetics`; p50 2.19 and 2.29, 1.38 and 1.41, 1.44 and 1.43
 - What a build takes (bench-results/again/build-time.md): 4% to 22% longer than before on four made-up shops of 370,000 to 950,000 rows, 117 s for 96 s with the most customers, since the own items of every customer who teaches the ranker are read too. The memory is 0.1 GB more at most, and the bundle 0.4 MB. Built twice from the same files a bundle has the same version, which names every byte of it
 - Limits: three shops, offline, asked at one moment of a period. A customer may have bought these items without being shown them, which only an A/B test tells. The histories hold the latest 500 lines of a year, where BM25 has all
+- Amended by D188: the share of repeat purchases at `electronics`, 18.9%, is higher than at two of the shops that gain, Ta-Feng with 16.1% and `cosmetics` with 5.5% (bench-results/again/repeats.md). So that its customers seldom buy again does not explain its small gain, and what does is not known
 
 ## D194 `own` "auto" on a supermarket and on a grocery, registered before its run
 - Date: 2026-12-24
@@ -2043,3 +2044,72 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. The split recommends it from a share of repeat purchases on, which replaces D106's 33%, set for a number of places on one wholesale shop. Rule, set before the shares were counted: the least share among the shops where customers with several orders got at least 1.10 times as many right items with `"auto"` as with `own` 5, down to a whole percent. By D193 and D194 these are `uci` 1.51, `cosmetics` 1.22, X5 1.30 and Ta-Feng 1.20; `electronics`, 1.04, is not. If its share lies above the line, the share does not tell the shops apart, and the line stays as the rule gives it. Counted by `repeats.py` with the split's own count, on the three shops before their validation cuts and on X5 and Ta-Feng whole. Result, 2026-12-24 (bench-results/again/repeats.md): `uci` 45.0%, X5 43.7%, `electronics` 18.9%, Ta-Feng 16.1%, `cosmetics` 5.5%, so the line is 5%. **`electronics` lies above it, and above two of the shops that gain: the share does not tell the shops that should use `"auto"` from those that need not.** The split therefore names the shop that did not gain too, beside the range of the four, of which `uci` and `cosmetics` chose the change (D193), and what tells them apart is not known
   4. Every step of `again.py` refuses a WORK that was made by another commit or of other files, or that does not say, as `confirm` did (D194). `gateway` and `time` refuse the answers of another `--old` too
 - Alternatives: `"auto"` as the default (it changes the answers of every shop that upgrades, and hides new items); D106's 33% (it would keep from `"auto"` two of the four shops that gain)
+## D160 The ranker is trees that learn from the newest orders to order each request's candidates
+- Date: 2026-12-24
+- State: in for 0.5.0 if D164 confirms it
+- Question: what the customers go on to buy is among the candidates far more often than among the ten that are shown: a perfect ranker of the same candidates would show 5.5 to 8.3 times as many right items (`bench-results/rankers/lost.md`). How much of that does another ranker get?
+- Decision:
+  1. `ranker.onnx` holds 300 trees of LightGBM with 7 leaves each, taught by `rank_xendcg` to put the candidates that a customer bought before others of the same request. Before, a logistic regression scored each candidate by itself, whatever stood beside it
+  2. The newest of the three files teaches it, on vectors of the two older ones, where the middle one did, on vectors of the oldest. Then the bundle is made of all three (D145). With `--cutoff` it learns from the newest file that has events before the cutoff
+  3. At most 5,000 requests teach, drawn at random, each with the candidates that were bought and 100 others, so that a large shop's build ends in time
+  4. A score never falls where one of eight features rises: `vector_score`, `cooc_count`, `popular_score`, `last_item_cosine`, `window_count` and D161's three. A leaf holds 500 rows at least
+  5. With under 500 requests the ranker is a linear score (D162)
+- What it gives (`bench-results/rankers/path.md`), right items among ten against the ranker before, with bundles built every 28 days and with the first one kept to the end, three seeds of ALS. **These seven sets chose the features and the ranker, so the figures flatter it**:
+
+  | | built every 28 days | kept |
+  |---|---|---|
+  | Video_Games | +16.2% (+13.0% to +19.3%) | +7.0% (+3.7% to +10.5%) |
+  | Musical_Instruments | +15.1% (+11.3% to +19.0%) | +24.1% (+18.7% to +29.7%) |
+  | Baby_Products | +21.2% (+18.0% to +24.2%) | +22.8% (+18.5% to +27.1%) |
+  | Industrial_and_Scientific | +19.7% (+17.3% to +22.2%) | +24.4% (+20.5% to +28.3%) |
+  | `uci` | +3.3% (+2.0% to +4.5%) | -0.5% (-2.0% to +0.9%) |
+  | `electronics` | +12.5% (+9.3% to +15.8%) | -2.7% (-5.0% to -0.4%) |
+  | `cosmetics` | +10.7% (+8.5% to +12.9%) | +8.5% (+6.6% to +10.4%) |
+
+- Through the gateways themselves the three shops have +2.6%, +11.5% and +10.6% (`bench-results/rankers/shops.md`)
+- Who loses: a shop as `electronics` that keeps its first bundle for five months, and items first sold since the oldest file at `uci`, -4.4% (-6.2% to -2.7%), and at `electronics`, of which hardly any is shown before or after. Ten places hold no more, and at the four categories these items gain 6.8% to 38.2%
+- Where the gain comes from, step by step on the same table: the newest file in place of the middle one gives +0.3% to +6.3%; the features of D161 with a linear score that learns request by request +1.9% to +11.4%; the trees the rest. The lists are less alike too: the ten commonest items hold 26% to 52% of all places where they held 40% to 60%, and 1.4 to 7.4 times as many items are shown
+- Tried and left (`bench-results/rankers/`): trees that learn whether a candidate is bought, one by one; LambdaMART (`lambdarank`), which loses up to 70% with so few requests; a logistic regression whose errors the trees learn; more leaves, more and fewer rows in a leaf, 60 to 600 trees; the two newest tenths in place of the newest, which find from 1.9 points less to 5.6 more of the ranker before's right items and need a third set of vectors, and older ones beside them, which gain nothing; a fifth of the requests held out, which makes no difference that shows
+- Tests: `test_trees_from_enough_requests_on` holds the graph against LightGBM's own scores, on the thresholds too, and the rising features; the same requests give the same bytes. `test_the_replay_gives_the_gateway_s_lists` holds the replay against the gateway
+- Limits: offline, on data that were read. No A/B test
+
+## D161 Three more features: the share of the pairs, the nearest of the latest items, the sales of three days
+- Date: 2026-12-24
+- State: with D160
+- Decision: behind a stream window the ranker reads three features beside the eight of D060 and D150 (SPEC §8, 9 to 11)
+  1. `pair_share`: how large a part of what is bought with the latest items the candidate is. `cooc_count` counts the pairs, so a best seller's partners outweigh a slow item's; the share sets every seed on one footing
+  2. `nearest_cosine`: how near the candidate is to the nearest of the ten latest items, where `last_item_cosine` knows the last one alone
+  3. `recent_count`: the candidate's sales of the last three days, beside those of the 14 of `window_count`: what sells now
+- What each is worth, on the trees of D160 and the same candidates (`bench-results/rankers/features-trees.md`), right items against the ranker before:
+
+  | | Video_Games | Musical_Instruments | Baby_Products | Industrial_and_Scientific | uci | electronics | cosmetics |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | the eight | +11.9% | +15.1% | +14.3% | +12.8% | +2.8% | +7.5% | +8.5% |
+  | and `pair_share` | +16.7% | +16.1% | +15.9% | +18.9% | +2.8% | +9.9% | +9.0% |
+  | and `nearest_cosine` | +16.0% | +18.8% | +16.9% | +19.5% | +2.9% | +10.5% | +13.4% |
+  | and `recent_count` | +17.9% | +19.6% | +20.0% | +21.1% | +3.6% | +14.4% | +13.7% |
+
+- Tried and left, each beside these or beside the eight (`features-small.md`, `features-after-regression.md`, `features-trees.md`): the place in the vector's list, how many of the latest items name the candidate, the pairs with the last order and with the last entry alone, the sales of 90 days and of a year, sales that count half after 30 days, their trend, their share of the best seller's, how much the customer's latest items sell, the days since the last order, and these over the customer's usual days between orders. The days since the last order and the decayed sales are as good on some of the seven and worse on others
+- The gateway works them out from what it reads for a request anyway: the counts of the ten latest items' pairs, the vectors and the stream state. `build.py` computes the same in Python, every golden case holds them, and a gateway whose code gives others refuses the bundle, as for the eight (D027, D060)
+- Test: `test_no_feature_looks_ahead` has another customer buy half an hour after a request; no feature of the request changes, and five of them do if the state is read an hour late
+- A bundle whose ranker takes eight features is refused; no release has built one
+
+## D162 A shop with few customers gets a ranker drawn to general weights
+- Date: 2026-12-24
+- State: with D160
+- Question: from how many requests on is a ranker that a shop teaches better than none, and better than what other shops teach?
+- Decision: with under 500 requests that teach, the ranker is a linear score over the same features. It is the one under which the bought candidates are the likeliest draws of their requests (conditional logit), and its weights are drawn to the mean of those that the seven data sets teach, by an L2 penalty of 10. A shop on whose newest orders nothing teaches gets the general weights as they are. Such a shop's build ended with an error before, and it could take a bundle without a ranker alone
+- What it gives (`bench-results/rankers/small.md`): shops of 50 to 12,800 customers, drawn from the seven data sets with all of their orders, each judged by customers of other shops, the general weights being those of the six other data sets. The rule was written before the run. Right items against the order in which the candidates were found:
+
+  | requests that teach | shops | the ranker before | learned from the shop alone | drawn to general weights | best sellers |
+  |---|---:|---:|---:|---:|---:|
+  | none | 116 | -14.1% | +0.0% | +13.8% | -33.6% |
+  | 1 to 9 | 302 | +9.5% | +5.2% | +26.0% | -10.4% |
+  | 10 to 29 | 157 | +39.2% | +48.4% | +64.4% | -8.0% |
+  | 30 to 99 | 169 | +47.2% | +60.3% | +63.2% | -6.8% |
+  | 100 to 299 | 131 | +56.3% | +68.4% | +70.1% | +5.4% |
+  | 300 to 499 | 71 | +67.2% | +81.6% | +82.2% | +4.2% |
+
+  With 1 to 9 requests it is worse than no ranker in 27% of the shops, and certainly so, by the 95% interval, in 2%; from 300 on in 4% and none
+- Why 500 (`bench-results/rankers/threshold.md`), by the gain over the ranker before of trees and of the linear score that the same requests taught, drawn from each data set: with 200 requests the trees are behind on five of the seven, by 1.1 to 5.7 points. With 300 they are ahead on five, by 0.6 to 4.1, with 500 on five too, by 1.4 to 8.4, and behind on the others by 1.3 at most, and with 1,000 on six, by 0.7 to 10.3
+- Limits: the seven data sets are three shops and four categories of one shop. A shop unlike all of them starts from weights that may not suit it, and its own requests move them little until it has about a hundred

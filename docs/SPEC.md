@@ -158,12 +158,12 @@ A bundle is a directory `bundle/<version>/`:
 | `items.ids` | One raw item ID per line; line i is internal ID i, starting at 1 |
 | `items.npy` | float32, (item_count + 1) × D, little-endian; row i is internal ID i, row 0 is padding and all zeros |
 | `user_encoder.onnx` | With `user_encoder: onnx`: input `item_seq` int64 [B, L], left-padded with 0; output `user_emb` float32 [B, D]. The service passes B = 1 and L = `max_seq_len`: the last `max_seq_len` history items. With `mean`, absent: the user vector is the mean of the last `max_seq_len` history items' vectors. A user vector of zeros counts as none; from an encoder given items whose vectors are not zero, it is an error. Score = dot product |
-| `ranker.onnx` | Optional. Input `features` float32 [C, F], one row per candidate, the columns named by `ranker_features` in the manifest; output `score` float32 [C], higher is better, any finite range. Each row's score must depend on that row only: the service passes C = 512 rows, those past the candidates set to zero. `ranker_features` must equal the list below, in order, and is absent without a ranker |
+| `ranker.onnx` | Optional. Input `features` float32 [C, F], one row per candidate, the columns named by `ranker_features` in the manifest; output `score` float32 [C], higher is better, any finite range. Each row's score must depend on that row only: the service passes C = 512 rows, those past the candidates set to zero. `ranker_features` must equal the first six of the list below, in order, or with a stream window those or all eleven, and is absent without a ranker |
 | `cooc_ids.npy`, `cooc_counts.npy` | Optional, both or neither. int64 and float32, (item_count + 1) × 50: each item's most frequent co-occurring items, best first, and their counts, 0-padded |
 | `popular.npy` | Optional. int64: the most popular internal IDs, best first; `build.py` counts the users with an event on an item (D107) |
 | `first_ts.npy` | Optional, with a ranker whose `ranker_features` include `item_age` (D060). int64, item_count + 1: each item's first event time in the data the bundle was built on, at or before `train_cutoff_ts`, 2^63 − 1 for none; `item_age` counts from the earlier of it and the stream state's first event (D081, amended) |
 | `own.npy` | Optional, with a ranker (D191). float32, F + 2 values: a weight for each of the ranker's features, one for ln(1 + the item's events in H), and the bias; they score an item of the history on the scale of the ranker's scores. `build.py` leaves it out when no customer of the requests that teach the ranker bought an item again |
-| `golden.jsonl` | Sample histories with the expected user vector (from the encoder, if the bundle has one) and top-10 IDs (history excluded, ties by internal ID); with a ranker, also each case's candidates and their features, in the order of `ranker_features`; with a stream window too, what the features read from the stream state: the request's time, each seed's co-occurring items and their counts (`cooc_rows`, `cooc_counts`), the popular items, and each candidate's window count and first event time; with `own.npy` the candidates end with the history's items, and `own_scores` gives the score of each, by ID |
+| `golden.jsonl` | Sample histories with the expected user vector (from the encoder, if the bundle has one) and top-10 IDs (history excluded, ties by internal ID); with a ranker, also each case's candidates and their features, in the order of `ranker_features`; with a stream window too, what the features read from the stream state: the request's time, each seed's co-occurring items and their counts (`cooc_rows`, `cooc_counts`), the popular items, and each candidate's window count, count of the last three days (`recent_counts`) and first event time; with `own.npy` the candidates end with the history's items, and `own_scores` gives the score of each, by ID |
 
 ### Ranker features
 
@@ -175,6 +175,14 @@ H is the request's history: of the user's latest 500 stored events strictly befo
 4. `item_norm`: ‖v_i‖ = √(v_i · v_i)
 5. `last_item_cosine`: v_i · v_l / (‖v_i‖ ‖v_l‖), l being the last entry of H; 0 if H is empty or either norm is 0
 6. `log_history_len`: ln(1 + |H|)
+
+With a stream window five more may follow, read from the stream state before the request's time t (D060, D160):
+
+7. `window_count`: ln(1 + the events of i in the window before t)
+8. `item_age`: ln(1 + the days from i's first event to t); 0 for an item with none before t
+9. `pair_share`: ln(1 + 100 · Σ p_s(i) / √(s + 1)) over the seeds of `cooc_count`, p_s(i) being c_s(i) as a share of the counts of all the items that co-occur with seed s
+10. `nearest_cosine`: the highest cosine of v_i with the vector of a seed, as `last_item_cosine` has it for the latest
+11. `recent_count`: ln(1 + the events of i in the three days before t)
 
 When the co-occurrence or popularity source is skipped (§5), `cooc_count` or `popular_score` is 0 for every candidate. `vector_score` depends only on the user vector, so it stays when shards are skipped.
 
@@ -193,6 +201,7 @@ The service verifies the checksums and that `model_version` is the one they give
 - Amended 2026-12-23: the encoder that `build.py` writes gives a user vector of length 1, ALS's and an export's (D140, D142), so that `vector_score` does not grow with the lines of H. `build.user_vector_length` is 1 in such a bundle, and `--ranker-from` refuses the ranker of one without it. The service takes a user vector of any length, so a bundle built before serves as it did, but for the rerank for diversity, which is gone from the service
 - Amended 2026-12-23: `build.py --ranker` computes the vectors, the co-occurrence table, the popularity list and the golden cases from every event of the three files, or with `--cutoff T` from those before T, after its ranker has learned on vectors of the train split (D145). `train_cutoff_ts` is then the last of those events, so a gateway given the test split refuses a bundle built without `--cutoff`. Without a ranker nothing changes
 - Amended 2026-12-24: `cooc_count` takes the place of `cooc_score`, the largest 1 / ((s + 1)(r + 1)) over the seeds and the places r of i in their rows, and golden cases carry `cooc_counts` (D150). The service refuses a bundle whose `ranker_features` name `cooc_score`, and one of a version before refuses `cooc_count`. In the stream state an event pairs with its user's 5 latest events before it by time, then event ID, those of its own time included, as `build.py`'s table does with items in place of event IDs
+- Amended 2026-12-24: three features follow `item_age`, `pair_share`, `nearest_cosine` and `recent_count`, and golden cases carry `recent_counts` (D160, D161). A bundle whose ranker takes eight features is refused. `build.py`'s `ranker.onnx` holds trees, one `TreeEnsembleRegressor` of the domain `ai.onnx.ml`, or a linear score (D160, D162); the service asks nothing of the graph but its input, its output and that each row's score depends on that row only. The ranker's scores order the candidates of one request and are no logits, and `own.npy` is on their scale (D191, amended). `build.py --ranker` teaches the ranker from the newest of the three files that has events before `--cutoff`, on vectors of those before it
 
 ## 9. Data
 
