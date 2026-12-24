@@ -215,6 +215,15 @@ def test_a_difference_within_the_interval_decides_nothing(tmp_path, capsys, firs
     assert f"| {-0.025 if first else 0.025:+.4f} (" in out and "This file cannot tell the two apart. Keep A, unless" in out
 
 
+@pytest.mark.parametrize("n, words", [(5, "This file cannot tell the two apart. Keep A, unless"), (6, "Serve B.")])
+def test_five_customers_decide_nothing(tmp_path, capsys, n, words):
+    """Nearly every draw of 40 customers holds one of five, so the interval leaves out 0 for five as for six (D187)."""
+    run(tmp_path, lambda _: FILL + ["other"], lambda u: FILL + ["new" if int(u[1:]) < n else "other"])
+    out = capsys.readouterr().out
+    assert f"| all | 40 | 0.0000 | {n / 40:.4f} | +{n / 40:.4f} (+0.0" in out and "(+0.0000" not in out.split("| all |")[1].split("\n")[0]
+    assert words in out
+
+
 @pytest.mark.parametrize("bad, why", [
     ({"items": FILL + ["new"], "degraded": ["encoder_timeout"]}, "degraded: encoder_timeout"),
     ({"status": 503}, "status 503"),

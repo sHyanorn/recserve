@@ -37,7 +37,7 @@ old=$(setting BUNDLE)
 [ -d "$old" ] || fail ".env gives BUNDLE=$old, which is no directory here; want that of the bundle served, as day1/bundle/<version>"
 serves "$old" || fail "the gateway at localhost:8080 does not serve $old, which .env names"
 prefix=$(setting IMAGE_PREFIX) tag=$(setting TAG) retention=$(setting RETENTION)
-prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.3.0} retention=${retention:-8760h}
+prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.4.0} retention=${retention:-8760h}
 week=week-$(date +%Y%m%d-%H%M%S)
 last=$(setting PRELOAD) # the files of the last export, beside its bundle if .env names none
 last=${last:-${old%/bundle/*}/} last=${last%%,*} last=${last%/*}
@@ -72,7 +72,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 admin() { curl -sS --fail-with-body "localhost:8081/v1/admin/$1" -d "$2"; }
-tools() { exec docker run --rm --name weekly-tool -v "$PWD:/data" "${prefix}bundle:$tag" "$@"; }
+# If memory runs out, Linux ends this container before the gateway that serves.
+tools() { exec docker run --oom-score-adj 1000 --rm --name weekly-tool -v "$PWD:/data" "${prefix}bundle:$tag" "$@"; }
 
 csv=$1
 shift
@@ -103,8 +104,10 @@ if [[ $answer = *'"warning":'* ]]; then
   $(swap_to "$new")
   cp -p .env .env.before && mv .env.new .env${again:+ && $again}"
 fi
+sync # .env names no bundle that a power cut could still take (D186)
 cp -p .env .env.before
 cat "$out" > .env
+sync .env
 if [ "$again" ]; then
   back="mv .env.before .env && $again"
   whole $again || fail "docker compose could not start the gateway again. To go back: $back"

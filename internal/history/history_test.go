@@ -449,6 +449,20 @@ func TestRetention(t *testing.T) {
 				}
 			}
 		}
+		// Open: the events at and after ts too, and none before ts - R.
+		for ts := 20 * int64(second); ts <= 32*second; ts += second / 2 {
+			var window []Event
+			for _, e := range events {
+				if e.TS >= ts-r.Milliseconds() {
+					window = append(window, e)
+				}
+			}
+			for _, n := range []int{0, 3} {
+				if got, err := s.Before(ctx, "u", Open(ts), n); err != nil || !slices.Equal(got, naiveBefore(window, MaxTS, n)) {
+					t.Fatalf("Before(Open(%d), n=%d) = %v, %v, want %v", ts, n, got, err, naiveBefore(window, MaxTS, n))
+				}
+			}
+		}
 		// In time order: older events go as newer ones arrive.
 		s = retained(newStore(), r)
 		if err := s.Append(ctx, []Event{{ID: 1, User: "idle", Item: "a", TS: second}}); err != nil {

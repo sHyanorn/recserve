@@ -95,7 +95,7 @@ func counts(t *testing.T, c *annshard.Client, name string, labels ...string) map
 					values[i] = l.GetValue()
 				}
 			}
-			n[strings.Join(values, " ")] += m.GetCounter().GetValue()
+			n[strings.Join(values, " ")] += m.GetCounter().GetValue() + m.GetGauge().GetValue()
 		}
 	}
 	return n

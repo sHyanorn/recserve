@@ -255,6 +255,38 @@ func compose(t *testing.T, args ...string) {
 	}
 }
 
+// project returns a function that runs a command of bash in a directory with
+// deploy/compose.yaml and override beside it, as a project of its own, and one
+// that runs it and wants it to succeed. The project ends with the test.
+func project(t *testing.T, override string) (try func(string) (string, error), sh func(string) string) {
+	t.Helper()
+	file, err := os.ReadFile(composeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, name := t.TempDir(), id("e2e")
+	if err := errors.Join(os.WriteFile(filepath.Join(dir, "compose.yaml"), file, 0o600),
+		os.WriteFile(filepath.Join(dir, "compose.override.yaml"), []byte(override), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	try = func(command string) (string, error) {
+		cmd := exec.Command("bash", "-c", command)
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "COMPOSE_PROJECT_NAME="+name)
+		out, err := cmd.CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	sh = func(command string) string {
+		t.Helper()
+		out, err := try(command)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", command, err, out)
+		}
+		return out
+	}
+	t.Cleanup(func() { sh("docker compose down -v --remove-orphans") })
+	return try, sh
+}
+
 func id(prefix string) string { return fmt.Sprintf("%s-%016x", prefix, rand.Uint64()) }
 
 func valkeyStore(t *testing.T) *history.Valkey {
@@ -742,36 +774,19 @@ func TestGoingBackAfterAKill(t *testing.T) {
 	}
 	// The stop is on the loop's line, so that Ctrl-C in the loop leaves it out: the snapshot is then the old one.
 	block := regexp.MustCompile("```bash\n(docker compose up -d valkey\nuntil .+; done && docker compose stop\n)```").FindSubmatch(text)
-	file, err := os.ReadFile(composeFile)
-	if block == nil || err != nil {
-		t.Fatal("docs/RUNNING.md has no commands to go back with, or ", err)
+	if block == nil {
+		t.Fatal("docs/RUNNING.md has no commands to go back with")
 	}
-	dir, project := t.TempDir(), id("e2e-back")
-	const override = "services: {valkey: {ports: !override [], environment: {VALKEY_EXTRA_FLAGS: '--key-load-delay 500 --loading-process-events-interval-bytes 1024'}}}\n"
-	if err := errors.Join(os.WriteFile(filepath.Join(dir, "compose.yaml"), file, 0o600),
-		os.WriteFile(filepath.Join(dir, "compose.override.yaml"), []byte(override), 0o600)); err != nil {
-		t.Fatal(err)
-	}
-	sh := func(command string) string {
-		t.Helper()
-		cmd := exec.Command("bash", "-c", command)
-		cmd.Dir, cmd.Env = dir, append(os.Environ(), "COMPOSE_PROJECT_NAME="+project)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%s: %v\n%s", command, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	t.Cleanup(func() { sh("docker compose down -v --remove-orphans") })
+	try, sh := project(t, "services: {valkey: {ports: !override [], environment: {VALKEY_EXTRA_FLAGS: '--key-load-delay 500 --loading-process-events-interval-bytes 1024'}}}\n")
 	sh("docker compose up -d --wait valkey")
 	sh(`docker compose exec -T valkey valkey-cli eval "for i=1,4000 do server.call('set', 'k'..i, 1) end" 0`)
 	sh("docker compose kill valkey")
 	sh(string(block[1]))
-	sh("docker compose run -d --no-deps --name " + project + "-older -e VALKEY_EXTRA_FLAGS= valkey valkey-server --save 60 1")
+	older := sh("docker compose run -d --no-deps -e VALKEY_EXTRA_FLAGS= valkey valkey-server --save 60 1 2>/dev/null")
 	var got string
 	eventually(t, 10*time.Second, "the older server does not start", func() bool {
-		out, err := exec.Command("docker", "exec", project+"-older", "valkey-cli", "-e", "dbsize").Output()
-		got = strings.TrimSpace(string(out))
+		var err error
+		got, err = try("docker exec " + older + " valkey-cli -e dbsize")
 		return err == nil
 	})
 	if got != "4000" {
