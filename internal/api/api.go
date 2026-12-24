@@ -641,7 +641,7 @@ type SwapResponse struct {
 	PrepareMS    float64 `json:"prepare_ms"`             // loading, verifying and indexing the bundle
 	DrainMS      float64 `json:"drain_ms"`               // from activation until the previous bundle was closed
 	// Warning says that the new bundle's data ends before the previous
-	// one's or lacks events of it, or that the histories lack events it was
+	// one's or lacks events or most items of it, or that the histories lack events it was
 	// built from.
 	Warning string `json:"warning,omitempty"`
 }

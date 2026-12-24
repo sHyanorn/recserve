@@ -98,13 +98,17 @@ def ask(address, asked, quiet=(), stranger=None, had=None, **more):
 def lacks(address, items):
     """Those of items that the bundle of the gateway at address does not hold: an item page is answered 404 for them."""
     c, out = http.client.HTTPConnection(address, timeout=30), set()
-    for item in items:
-        c.request("POST", "/v1/similar", json.dumps({"item_id": item, "k": 1}))
-        r = c.getresponse()
-        r.read()
-        if r.status == 404:
-            out.add(item)
-    c.close()
+    try:
+        for item in items:
+            c.request("POST", "/v1/similar", json.dumps({"item_id": item, "k": 1}))
+            r = c.getresponse()
+            r.read()
+            if r.status == 404:
+                out.add(item)
+    except (OSError, http.client.HTTPException):
+        pass  # the requests of the customers say why the gateway fails
+    finally:
+        c.close()
     return out
 
 
@@ -167,6 +171,12 @@ def main(data, a, b, category):
     known = [u for u in asked if u in before]
     # What a customer has bought most and how often, up to the end of the files, which no bundle has a say in.
     probes = dict.fromkeys(known[:: len(known) // 100 + 1], times[-1] + 1) if b else {}
+    items = sorted(set().union(*before.values()))
+    some = items[:: len(items) // 20 + 1]
+    for name, address in zip("AB", addresses):
+        if 2 * len(gone := lacks(address, some)) > len(some):
+            sys.exit(f"no verdict: the bundle of {name}, {address}, does not hold {len(gone)} of {len(some)} items taken from the files. They write "
+                     f"the item IDs another way than the export that it was built from, as {min(gone)!r}")
     nobody = "nobody"
     while nobody in before or nobody in asked:
         nobody += "-"
