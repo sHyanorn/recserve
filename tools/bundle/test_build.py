@@ -552,6 +552,40 @@ def test_the_own_items_features_do_not_see_the_next_hour():
     assert {"cooc_count", "popular_score", "window_count", "item_age", "times"} <= moved
 
 
+def test_a_lesson_on_own_items_knows_nothing_of_the_purchase(tmp_path, monkeypatch):
+    """The rows from which own.npy learns are, to the last bit, those made of the events before a customer's first order in the middle
+    file alone. That order buys items again, several at one time, so a row that counted a line of it would differ."""
+    rng = np.random.default_rng(6)
+    orders = [(f"u{u}", t) for u in range(30) for t in [*rng.choice(np.arange(1, 1000), 4, replace=False), 1000 + 9 * u, 1500 + 9 * u, 2000 + 9 * u]]
+    rows = [(u, f"i{(int(u[1:]) + k) % 25}", T0 + int(t) * 60_000) for u, t in orders for k in rng.choice(6, 3, replace=False)]  # three of a customer's six items
+    files = {"train": (0, 1000), "valid": (1000, 2000), "test": (2000, 3000)}
+    for name, (lo, hi) in files.items():
+        with gzip.open(tmp_path / f"T.{name}.csv.gz", "wt") as f:
+            f.write("user_id,parent_asin,rating,timestamp\n")
+            f.writelines(f"{u},{i},5.0,{t}\n" for u, i, t in rows if lo <= (t - T0) // 60_000 < hi)
+    got, queries = {}, build.ranker_queries
+
+    def capture(vecs, sources, seqs, valid, item_ix, user_vector, history, lessons):
+        got.update(vecs=vecs, ix=item_ix, user_vector=user_vector, lessons=lessons)
+        return queries(vecs, sources, seqs, valid, item_ix, user_vector, history, lessons)
+
+    monkeypatch.setattr(build, "ranker_queries", capture)
+    build.main(str(tmp_path), str(tmp_path / "b"), "onnx", True, "T", stream_days=1, recency=True, retention_days=3)
+    assert len(got["lessons"]) == 30
+    ix, again = got["ix"], 0
+    for (_, _, x, y), user in zip(got["lessons"], sorted({u for u, _ in orders})):
+        first = min(t for u, _, t in rows if u == user and t >= T0 + 1000 * 60_000)
+        before = [r for r in rows if r[2] < first]
+        hist = build.retained(before, ix, 3 * fresh.DAY)(user, first)
+        src = build.streamed(fresh.State(before, ix, 3 * fresh.DAY), first, fresh.DAY, True)
+        ids, want = build.own_input(got["vecs"], src, hist, got["user_vector"](hist))
+        assert x.dtype == want.dtype and x.tobytes() == want.tobytes(), user
+        bought = {ix[i] for u, i, t in rows if u == user and T0 + 1000 * 60_000 <= t < T0 + 2000 * 60_000}
+        assert y.tolist() == [i in bought for i in ids.tolist()]
+        again += sum(ix[i] in hist for u, i, t in rows if u == user and t == first)
+    assert again > 60  # lines of those orders that buy again
+
+
 def test_a_bundle_scores_the_items_of_a_history(tmp_path, capsys):
     """own.npy goes with the ranker, and to a bundle that takes it over, and verify.py holds the golden cases' own_scores to it."""
     write_splits(tmp_path)
