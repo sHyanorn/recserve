@@ -132,7 +132,7 @@ def test_what_teaches_ends_before_what_is_counted(tmp_path, monkeypatch, reach):
 
 
 def test_items_that_the_history_has_dropped(world):
-    """The first 100 of 700 lines, 50 items, and a purchase of 390 days ago are in no own list, are said to be gone, and may be candidates."""
+    """The first 200 of 700 lines, 100 items, and a purchase of 390 days ago are in no own list, are said to be gone, and may be candidates."""
     r = world.requests()
     at = r.of["user"].index("long")
     own, new, had = split(r, "own", "n_own")[at], split(r, "new", "n_new")[at], split(r, "new_had", "n_new")[at]
