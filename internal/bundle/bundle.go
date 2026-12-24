@@ -4,6 +4,7 @@ package bundle
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -109,7 +110,7 @@ var RecencyFeatures = []string{"window_count", "item_age"}
 
 // optionalFiles are the files a bundle may have; each is read only if the
 // manifest lists it.
-var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy"}
+var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy"}
 
 // RankerRows is the number of rows every ranker call passes: at most this
 // many candidates are ranked, and the rest of the rows are zero.
@@ -131,6 +132,10 @@ type Bundle struct {
 	// built on, up to train_cutoff_ts, math.MaxInt64 for none
 	// (first_ts.npy); nil without the file (D081, amended).
 	FirstTS []int64
+	// Own weighs the ranker's features of an item of the user's history,
+	// then ln(1 + its events there), and ends with the bias, on the scale
+	// of the ranker's scores (own.npy); nil without the file (D191).
+	Own []float32
 
 	index map[string]int32
 }
@@ -381,6 +386,15 @@ func (b *Bundle) load(opt Options) error {
 		return err
 	}
 
+	if data, ok := files["own.npy"]; ok {
+		if b.Ranker == nil {
+			return errors.New("own.npy listed without a ranker")
+		}
+		if b.Own, err = m.ownWeights(data); err != nil {
+			return fmt.Errorf("own.npy: %w", err)
+		}
+	}
+
 	golden, err := need("golden.jsonl")
 	if err != nil {
 		return err
@@ -526,6 +540,24 @@ func countArray(data []byte, shape []int) ([]float32, error) {
 	return a.F32, nil
 }
 
+// ownWeights parses own.npy: a finite float32 for each of the ranker's
+// features, for an item's events and for the bias.
+func (m *Manifest) ownWeights(data []byte) ([]float32, error) {
+	a, err := npy.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if want := m.featureCount() + 2; a.F32 == nil || !slices.Equal(a.Shape, []int{want}) {
+		return nil, fmt.Errorf("shape %v, want [%d] float32", a.Shape, want)
+	}
+	for _, v := range a.F32 {
+		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+			return nil, errors.New("non-finite value")
+		}
+	}
+	return a.F32, nil
+}
+
 type goldenCase struct {
 	History []int32 `json:"history"`
 	// HistoryRaw, if present, is History in raw item IDs: items.ids must map
@@ -538,6 +570,9 @@ type goldenCase struct {
 	// each, as the bundle's trainer computed them.
 	Candidates []int32     `json:"candidates,omitempty"`
 	Features   [][]float32 `json:"features,omitempty"`
+	// With own.npy: the score of each item of the history, by ID; the
+	// candidates then end with those items.
+	OwnScores []float64 `json:"own_scores,omitempty"`
 	// With a ranker and a stream window: the request time and the stream
 	// inputs of the features as the trainer's stream state gave them at
 	// that time (D060): the co-occurrence row of each seed, the latest
@@ -644,7 +679,7 @@ func (b *Bundle) checkRaw(c goldenCase) error {
 func (b *Bundle) checkFeatures(c goldenCase) error {
 	streamInputs := c.TS != nil || c.CoocRows != nil || c.CoocCounts != nil || c.Popular != nil || c.WindowCounts != nil || c.FirstTS != nil
 	if b.Ranker == nil {
-		if c.Candidates != nil || c.Features != nil || streamInputs {
+		if c.Candidates != nil || c.Features != nil || c.OwnScores != nil || streamInputs {
 			return errors.New("candidates without a ranker")
 		}
 		return nil
@@ -679,6 +714,22 @@ func (b *Bundle) checkFeatures(c goldenCase) error {
 			if d := math.Abs(float64(got[i*nf+j]) - float64(want)); !(d <= FeatureTolerance) {
 				return fmt.Errorf("feature %s of candidate %d differs by %g", names[j], c.Candidates[i], d)
 			}
+		}
+	}
+	if b.Own == nil {
+		if c.OwnScores != nil {
+			return errors.New("own_scores without own.npy")
+		}
+		return nil
+	}
+	own := b.OwnHits(c.History, c.UserEmb, cooc, popular, rec)
+	if len(c.OwnScores) != len(own) {
+		return fmt.Errorf("own.npy needs own_scores, one for each of the %d items of the history", len(own))
+	}
+	slices.SortFunc(own, func(a, b vec.Hit) int { return cmp.Compare(a.ID, b.ID) })
+	for i, h := range own {
+		if d := math.Abs(h.Score - c.OwnScores[i]); !(d <= GoldenTolerance) {
+			return fmt.Errorf("own_scores: item %d's differs by %g", h.ID, d)
 		}
 	}
 	return nil

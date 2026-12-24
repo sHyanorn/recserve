@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -370,6 +371,60 @@ func TestLoadRanker(t *testing.T) {
 	}
 	if _, err := b.Ranker.Rank(context.Background(), x); !errors.Is(err, onnx.ErrClosed) {
 		t.Fatalf("after Close: %v", err)
+	}
+}
+
+// withOwn adds an own.npy that weighs an item's norm by 1 and ln(1 + its
+// events) by 2, with a bias of -3, and what it gives the items of each
+// golden case's history, worked out here.
+func withOwn(t testing.TB) editFunc {
+	return func(f map[string][]byte, _ map[string]any) {
+		f["own.npy"] = npy.Encode([]int{8}, []float32{0, 0, 0, 1, 0, 0, 2, -3}, nil)
+		editCases(t, func(c map[string]any) {
+			events := map[int]float64{}
+			for _, id := range c["history"].([]any) {
+				events[int(id.(float64))]++
+			}
+			var scores []float64
+			for _, id := range slices.Sorted(maps.Keys(events)) {
+				x, y := testVectors()[2*id], testVectors()[2*id+1]
+				scores = append(scores, math.Hypot(float64(x), float64(y))+2*math.Log1p(events[id])-3)
+			}
+			c["own_scores"] = scores
+		})(f, nil)
+	}
+}
+
+func TestLoadOwn(t *testing.T) {
+	initORT(t)
+	b := load(t, writeBundle(t, withRanker(t, "linear_ranker.onnx"), withOwn(t)), Options{})
+	got := b.OwnHits([]int32{2, 5, 2}, nil, nil, nil, nil)
+	for i, id := range []int32{2, 5} {
+		want := math.Hypot(float64(testVectors()[2*id]), float64(testVectors()[2*id+1])) + 2*math.Log(float64(3-i)) - 3
+		if len(got) != 2 || got[i].ID != id || math.Abs(got[i].Score-want) > 1e-6 {
+			t.Errorf("%v, want item %d with %g", got, id, want)
+		}
+	}
+
+	ranked := withRanker(t, "linear_ranker.onnx")
+	for name, tc := range map[string]struct {
+		edits []editFunc
+		want  string
+	}{
+		"without a ranker": {[]editFunc{withOwn(t), editCases(t, func(c map[string]any) { delete(c, "own_scores") })}, "own.npy listed without a ranker"},
+		"another shape": {[]editFunc{ranked, withOwn(t), func(f map[string][]byte, _ map[string]any) {
+			f["own.npy"] = npy.Encode([]int{9}, make([]float32, 9), nil)
+		}}, "own.npy: shape [9], want [8] float32"},
+		"not finite": {[]editFunc{ranked, withOwn(t), func(f map[string][]byte, _ map[string]any) {
+			f["own.npy"] = npy.Encode([]int{8}, append(make([]float32, 7), float32(math.NaN())), nil)
+		}}, "own.npy: non-finite value"},
+		"scores without weights": {[]editFunc{ranked, withOwn(t), func(f map[string][]byte, _ map[string]any) { delete(f, "own.npy") }}, "own_scores without own.npy"},
+		"weights without scores": {[]editFunc{ranked, withOwn(t), editCases(t, func(c map[string]any) { delete(c, "own_scores") })}, "own.npy needs own_scores"},
+		"a score off": {[]editFunc{ranked, withOwn(t), editCases(t, func(c map[string]any) {
+			c["own_scores"].([]any)[0] = c["own_scores"].([]any)[0].(float64) + 2e-4
+		})}, "own_scores: item 1's differs by"},
+	} {
+		t.Run(name, func(t *testing.T) { checkRejected(t, writeBundle(t, tc.edits...), Options{}, tc.want) })
 	}
 }
 
