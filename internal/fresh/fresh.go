@@ -105,21 +105,26 @@ func (s *State) Paths() (ranked, counted, moved, rebuilt uint64) {
 
 // Add adds events, in any order. An event pairs its item with each of its
 // previous items other than itself, in the rows of both, at the event's
-// time.
+// time. A read that comes meanwhile waits for one event and not for all, and
+// sees those added before it (D179).
 func (s *State) Add(events ...Event) {
+	for _, e := range events {
+		s.add(e)
+	}
+}
+
+func (s *State) add(e Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, e := range events {
-		i := before(s.times[e.Item], e.TS+1, itself)
-		s.times[e.Item] = slices.Insert(s.times[e.Item], i, e.TS)
-		s.first[e.Item] = min(s.first[e.Item], e.TS)
-		s.events = s.events.insert(stamped{e.TS, e.Item, e.User})
-		for _, p := range e.Prev {
-			s.pair(e.Item, p, e.TS, 1)
-		}
-		if s.live != nil {
-			s.live.add(e)
-		}
+	i := before(s.times[e.Item], e.TS+1, itself)
+	s.times[e.Item] = slices.Insert(s.times[e.Item], i, e.TS)
+	s.first[e.Item] = min(s.first[e.Item], e.TS)
+	s.events = s.events.insert(stamped{e.TS, e.Item, e.User})
+	for _, p := range e.Prev {
+		s.pair(e.Item, p, e.TS, 1)
+	}
+	if s.live != nil {
+		s.live.add(e)
 	}
 	s.popular.Store(nil)
 }
@@ -206,19 +211,35 @@ func (s *State) from(ts int64) int64 {
 	return math.MinInt64
 }
 
-// Count returns the number of item's events in [from, to).
-func (s *State) Count(item int32, from, to int64) int {
+// Recent is the number of an item's events in a span, and the time of its
+// first event, whatever the retention, math.MaxInt64 if it has none.
+type Recent struct {
+	Count int
+	First int64
+}
+
+// Recent returns each item's events in [from, to) and its first event, all
+// at one moment: a read for each item could wait for an event each time while
+// many are added (D179).
+func (s *State) Recent(items []int32, from, to int64) map[int32]Recent {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return max(0, before(s.times[item], to, itself)-before(s.times[item], from, itself))
+	out := make(map[int32]Recent, len(items))
+	for _, i := range items {
+		out[i] = Recent{max(0, before(s.times[i], to, itself)-before(s.times[i], from, itself)), s.first[i]}
+	}
+	return out
+}
+
+// Count returns the number of item's events in [from, to).
+func (s *State) Count(item int32, from, to int64) int {
+	return s.Recent([]int32{item}, from, to)[item].Count
 }
 
 // First returns the time of item's first event before ts, whatever the
 // retention, and false if it has none.
 func (s *State) First(item int32, ts int64) (int64, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if t := s.first[item]; t < ts {
+	if t := s.Recent([]int32{item}, ts, ts)[item].First; t < ts {
 		return t, true
 	}
 	return 0, false

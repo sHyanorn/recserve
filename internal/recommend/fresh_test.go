@@ -207,6 +207,54 @@ func TestFreshStreamBundle(t *testing.T) {
 	}
 }
 
+// The ranker gets the counts of one moment, however many events come while a
+// request reads them (D179): each item has one event a round, so at any moment
+// no item is more than one ahead of another.
+func TestFreshCountsOfOneMoment(t *testing.T) {
+	const day = 86_400_000
+	b := streamBundle(t)
+	s := fresh.NewLive(b.ItemCount)
+	r := rand.New(rand.NewPCG(1, 0))
+	var evs []fresh.Event
+	for range 2000 {
+		for _, i := range r.Perm(b.ItemCount) {
+			evs = append(evs, fresh.Event{Item: int32(i + 1), TS: day})
+		}
+	}
+	s.Add(evs[:b.ItemCount]...)
+	p := newPipeline(t, b, storeWith(t, history.Event{ID: 1, User: "u", Item: "item1", TS: day}))
+	p.Fresh = s
+	p.rankWith = rankFunc(func(_ context.Context, x []float32) ([]float32, error) {
+		var counts []float64
+		for row := range slices.Chunk(x, len(b.RankerFeatures)) {
+			counts = append(counts, math.Round(math.Expm1(float64(row[len(bundle.RankerFeatures)]))))
+		}
+		if len(counts) < 2 || slices.Max(counts)-slices.Min(counts) > 1 {
+			t.Errorf("events of the candidates %v, which no moment had", counts)
+		}
+		return make([]float32, len(counts)), nil
+	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.Add(evs[b.ItemCount:]...)
+	}()
+	for n := 0; !t.Failed(); n++ {
+		if _, err := p.Recommend(context.Background(), Request{User: "u", K: 5, TS: 2 * day}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-done:
+			if n == 0 {
+				t.Error("no request while the events were added")
+			}
+			return
+		default:
+		}
+	}
+	<-done
+}
+
 // A request's features from the stream state, window_count and item_age
 // among them, are those build.py gives stream_golden.jsonl's cases from the
 // same events, some at ts − w, ts − 1 and ts (D060). Those of a gateway

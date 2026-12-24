@@ -312,7 +312,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		defer stop() // after the servers have shut down
 	}
 	srv.Behind = lacking
-	// In the chunks /v1/events takes, so that a request waits for the state
+	// In the chunks /v1/events takes, so that an event waits for the state
 	// no longer than for one of those.
 	srv.Preload = func(files []string) (int, error) { return load(store, files, api.MaxEvents) }
 	srv.Prepare, srv.Events, srv.EventsTimeout, srv.Experiment, srv.Limits, srv.Token = prepare, producer, eventsTimeout, exp, limits, token
@@ -626,7 +626,7 @@ func follow(feed *fresh.Feed, topic *topicReader, next events.Producer, srv *api
 	})
 	srv.Register(taken, freshness)
 	take := func(evs []events.Event, poison int) {
-		// In the chunks /v1/events takes, so that a request waits for the
+		// In the chunks /v1/events takes, so that an event waits for the
 		// state no longer than for one of those, also after an outage.
 		for evs := range slices.Chunk(evs, api.MaxEvents) {
 			added, skipped := feed.Add(events.History(evs)...)
