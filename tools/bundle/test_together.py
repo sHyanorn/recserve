@@ -1,6 +1,8 @@
 """together.py: with the stream's counts it gives the candidates and features of bundle_age.Reader, which the gateway's lists hold,
 and each way of counting is worked out by hand or by a plain loop."""
 
+import zipfile
+
 import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
 import fresh
@@ -109,3 +111,33 @@ def test_ease_leaves_an_item_out_of_its_own_score():
     others = [1, 2, 3, 4, 5]
     assert np.allclose(np.linalg.solve(x[:, others].T @ x[:, others] + 10 * np.eye(5), x[:, others].T @ x[:, 0]), want[others, 0], atol=1e-5)
     assert np.allclose(t.ease_weights(x.T @ x, 10), want, atol=1e-4)
+
+
+def test_a_grocery_s_days(tmp_path):
+    lines = ["TRANSACTION_DT,CUSTOMER_ID,AGE_GROUP,PIN_CODE,PRODUCT_SUBCLASS,PRODUCT_ID,AMOUNT,ASSET,SALES_PRICE",
+             "11/1/2000,7,A,1,1,p1,2,1,1", "11/1/2000,7,A,1,1,p1,1,1,1",  # one line for a customer, product and day
+             "12/31/2000,7,A,1,1,p2,1,1,1", "1/1/2001,8,A,1,1,p2,3,1,1", "2/28/2001,7,A,1,1,p3,1,1,1", "1/2/2001,8,A,1,1,p4,0,1,1", "1/2/2001,8,A,1,1,p4,-1,1,1"]
+    with zipfile.ZipFile(tmp_path / "ta-feng.zip", "w") as z:
+        z.writestr("ta_feng.csv", "\n".join(lines) + "\n")
+    t.grocery(tmp_path)
+    rows, first, starts, had = ba.of_category(tmp_path, t.GROCERY)
+    day = 978_307_200_000  # 2001-01-01T00:00:00Z
+    assert rows == [("7", "p1", day - 61 * DAY), ("7", "p2", day - DAY), ("8", "p2", day), ("7", "p3", day + 58 * DAY)]
+    assert first == 2 and starts == [day, day + 28 * DAY, day + 56 * DAY] and had.tolist() == [False, True]
+
+
+@pytest.mark.parametrize("both, office, arts, kept, want", [
+    ((.001, .1), (-.1, .1), (.1, .2), (-.04, .1), [True] * 4), ((-.001, .1), (-.1, .1), (.1, .2), (-.04, .1), [False, True, True, True]),
+    ((.001, .1), (-.1, -.01), (.1, .2), (-.04, .1), [True, False, True, True]), ((.001, .1), (-.1, .1), (.1, .2), (-.051, .1), [True, True, True, False])])
+def test_the_rule(both, office, arts, kept, want):
+    judged, registered = t.rule(t.CATEGORIES)({"built anew": {"both categories": both, "Office_Products": office, "Arts_Crafts_and_Sewing": arts}, "kept": {"both categories": kept}})
+    assert registered and [ok for _, ok in judged] == want
+    assert not t.rule(["Musical_Instruments"])({"built anew": {"both categories": both, "Musical_Instruments": office}, "kept": {"both categories": kept}})[1]
+    judged, registered = t.rule([t.GROCERY])({"built anew": {t.GROCERY: office}, "kept": {}})
+    assert registered and [ok for _, ok in judged] == [office[1] >= 0]
+
+
+def test_how_alike_lists_are():
+    lists = [[f"i{k}" for k in range(10)], [f"i{k}" for k in range(5, 15)]]
+    share, items = t.alike(lists)
+    assert items == 15 and share == 15 / 20  # five items twice, and five of the rest once
