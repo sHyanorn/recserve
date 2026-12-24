@@ -1,5 +1,6 @@
 """hits.py on an example worked by hand, and compare_bundles.py on two gateways that answer from a script."""
 
+import collections
 import contextlib
 import gzip
 import http.server
@@ -43,9 +44,10 @@ def shop(d, closed=0):
 
 
 @contextlib.contextmanager
-def gateway(answer, version="v", held=(), loading=(), best=()):
+def gateway(answer, version="v", held=(), loading=(), best=(), unknown=()):
     """The address of a server that answers /v1/recommend with answer(customer), a list of items or what to change of an
-    answer, and the requests it got. A user it does not know gets the items best without those excluded, or a 503 for None. It holds the events held, for the places of own items. The first calls of /readyz end as those in
+    answer, and the requests it got. A user it does not know gets the items best without those excluded, or a 503 for None. It holds the events held, for the places of own items: those bought most first,
+    the latest of equals. Its bundle does not know the items unknown: they are in no answer, and /v1/similar answers 404. The first calls of /readyz end as those in
     loading: "cut" without an answer, as docker's proxy does while the gateway does not listen, or with a status."""
     got, first = [], list(loading)
 
@@ -64,6 +66,11 @@ def gateway(answer, version="v", held=(), loading=(), best=()):
         def do_POST(self):
             assert not first, "asked before the gateway was ready"
             q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/v1/similar":
+                self.send_response(404 if q["item_id"] in unknown else 200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             got.append(q)
             # A user of no file, as the best sellers are asked for.
             if q["user_id"] in CUSTOMERS:
@@ -73,9 +80,13 @@ def gateway(answer, version="v", held=(), loading=(), best=()):
             else:
                 a = {"items": [i for i in best if i not in q["exclude"]][: q["k"]], "coverage": None}
             if q.get("own"):
-                a = {"own": [i for u, i, t in held if u == q["user_id"] and t < q["ts"]]}
+                count = collections.Counter()
+                last = {}
+                for _, i, t in sorted((e for e in held if e[0] == q["user_id"] and e[2] < q["ts"] and e[1] not in unknown), key=lambda e: e[2]):
+                    count[i], last[i] = count[i] + 1, t
+                a = {"own": sorted(count, key=lambda i: (-count[i], -last[i], i))[: q["own"]]}
             a = {"items": a} if isinstance(a, list) else a
-            items = [{"id": i, "score": 1, "own": True} for i in a.pop("own", ())] + [{"id": i, "score": 1} for i in a.pop("items", [])]
+            items = [{"id": i, "score": count[i], "own": True} for i in a.pop("own", ())] + [{"id": i, "score": 1} for i in a.pop("items", [])]
             body = json.dumps({"items": items, "degraded": [], "coverage": {"shards": 2, "answered": 2}, "model_version": version} | a).encode()
             self.send_response(a.pop("status", 200))
             self.send_header("Content-Length", str(len(body)))
@@ -117,7 +128,7 @@ def run(d, a, b, closed=0, lacks=None, later=(), best=(), **b_only):
     (FILL + ["old"], FILL + ["new"], "Serve B."),
     (FILL + ["new"], FILL + ["old"], "Keep A."),
     (FILL + ["mid"], FILL + ["new"], "Serve B."),
-    (FILL + ["new"], FILL + ["late"], "This file cannot tell the two apart. Keep A, the bundle you serve now."),
+    (FILL + ["new"], FILL + ["late"], "This file cannot tell the two apart. Keep A, unless B has newer orders or items."),
 ])
 def test_verdict(tmp_path, capsys, a, b, words):
     """Each customer is asked for once, at the time of their first order in the file. What a customer bought before is not right
@@ -180,7 +191,7 @@ def test_a_difference_within_the_interval_decides_nothing(tmp_path, capsys, firs
     one, none = (lambda u: FILL + ["new" if u == "c7" else "other"]), (lambda _: FILL + ["other"])
     run(tmp_path, *((one, none) if first else (none, one)))
     out = capsys.readouterr().out
-    assert f"| {-0.025 if first else 0.025:+.4f} (" in out and "This file cannot tell the two apart. Keep A" in out
+    assert f"| {-0.025 if first else 0.025:+.4f} (" in out and "This file cannot tell the two apart. Keep A, unless" in out
 
 
 @pytest.mark.parametrize("bad, why", [
@@ -216,7 +227,7 @@ TODAY = "What you can do today: the home page "
 @pytest.mark.parametrize("a, b, words, beaten", [
     ("old", "new", ["Serve B.", "A does worse than the best sellers.", "B beats the best sellers."], True),
     ("late", "old", ["Keep A.", "A beats the best sellers.", "B does worse than the best sellers."], True),
-    ("mid", "old", ["Keep A, the bundle you serve now.", "A does worse than the best sellers.", "B does worse than the best sellers."], False),
+    ("mid", "old", ["Keep A, unless B has newer orders or items.", "A does worse than the best sellers.", "B does worse than the best sellers."], False),
 ])
 def test_against_the_best_sellers(tmp_path, capsys, a, b, words, beaten):
     """Both bundles against what a stranger is shown at the same times, ten items without those the customer had. The best
@@ -276,3 +287,22 @@ def test_no_verdict_if_the_best_sellers_fail(tmp_path):
     with gateway(lambda _: FILL + ["new"], best=None) as (at, _):
         with pytest.raises(SystemExit, match="no verdict: every customer needs an answer"):
             compare_bundles.main(str(tmp_path), at, None, "Shop")
+
+
+@pytest.mark.parametrize("many", [0, 120], ids=["", "with a customer of more items than an answer holds"])
+@pytest.mark.parametrize("lacks", [None, "train", "valid", "test"])
+def test_an_item_that_one_bundle_does_not_know_is_no_lost_event(tmp_path, capsys, lacks, many):
+    """Items first sold since the bundle that serves are in no answer of its gateway, while the other counts them. That is no
+    difference of the events held. A file that one gateway lacks is one still, though the others hold only items that both know."""
+    rows = shop(tmp_path)
+    held = {name: [*events, *(("c0", f"{name}{k}", T - 9999 + k) for k in range(many))] for name, events in rows.items()}
+    a, b = ([e for name, events in held.items() if name != gone for e in events] for gone in (None, lacks))
+    new = {"new", "late", "test3", "test119"}
+    with gateway(lambda _: FILL + ["x"], "one", a, unknown=new) as (at_a, _), gateway(lambda _: FILL + ["new"], "two", b) as (at_b, _):
+        for order in ((at_a, at_b), (at_b, at_a)):
+            if lacks:
+                with pytest.raises(SystemExit, match="no verdict: the gateways hold different events of customer c0"):
+                    compare_bundles.main(str(tmp_path), *order, "Shop")
+            else:
+                compare_bundles.main(str(tmp_path), *order, "Shop")
+                assert "more of what they buy next" in capsys.readouterr().out

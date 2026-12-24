@@ -46,12 +46,13 @@ def write_orders(d, now=None):
 
 def write_two_exports(d):
     """write_orders' files in d as they were a week ago, and the export of now in new-orders.csv: in the week customer
-    1042 bought sku-20, and 1043, who is new, sku-21 and sku-31, which is new too and in
+    1042 bought sku-20, and 1043, who is new, sku-21. Each of the 40 customers bought sku-31, which is new too and in
     new-for-sale.csv alone. CI runs README.md's Your own data on them (scripts/readme-check.sh)."""
     now = int(time.time() * 1000)
     write_orders(d, now - 7 * 24 * HOUR)
     when = iso(now - HOUR)
-    (d / "new-orders.csv").write_text((d / "orders.csv").read_text() + f"2,sku-20,,1,{when},1042\n2,sku-21,,1,{when},1043\n2,sku-31,,1,{when},1043\n")
+    (d / "new-orders.csv").write_text((d / "orders.csv").read_text() + f"2,sku-20,,1,{when},1042\n2,sku-21,,1,{when},1043\n2,sku-31,,1,{when},1043\n"
+                                    + "".join(f"3,sku-31,,1,{when},{2000 + n}\n" for n in range(40)))
     (d / "new-for-sale.csv").write_text((d / "for-sale.csv").read_text() + "sku-31,4.95\n")
 
 

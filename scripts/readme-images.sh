@@ -4,10 +4,11 @@
 # (tools/bundle/sample_orders.py). Customer 1042, whose one order is the first
 # export's newest, must be known and not get the items they had, a stranger
 # must not be known, and the items out of stock must stay out. The next export
-# holds a week more, with an item that the new list of items for sale has alone:
-# deploy/weekly.sh takes it into .env, and customer 1043, who is new in it, must
+# holds a week more, with an item that the new list of items for sale has alone
+# and that every customer bought, which the bundle served does not know:
+# deploy/weekly.sh takes the new bundle into .env, and customer 1043, who is new in it, must
 # be known. The same by hand, from docs/RUNNING.md, on a gateway that serves the
-# first export: loading the 605 events and the swap give no warning. Then its Kafka
+# first export: loading the 645 events and the swap give no warning. Then its Kafka
 # and Valkey in Docker, from deploy/compose.yaml alone: what customer 1042 buys
 # reaches their history through Kafka, and is there after a restart. There
 # weekly.sh starts the gateway again, and a restart serves its bundle. Built again
@@ -49,7 +50,7 @@ by_hand=$(docker run -d -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8
   -bundle "day1/bundle/$(ls day1/bundle)" -history-retention 8760h -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz)
 curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'The next export by hand' \
-  '200 .events == 605' \
+  '200 .events == 645' \
   '200 .warning == null and .missing_items == 0'
 docker rm -f "$by_hand"
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Kafka and Valkey in Docker' \

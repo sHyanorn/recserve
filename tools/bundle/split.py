@@ -312,6 +312,7 @@ def main(argv):
     total = no_user = returned = repeats = blanks = last_day = 0
     unread = []  # the lines kept whose quantity is no number, each with what it holds
     gone, form, kept = [], None, set()
+    sold_first, end = {}, 0  # of the items not for sale, and the time of the newest row
     for n, row in lines:
         def refuse(msg):
             sys.exit(f"{a.csv} line {n}: {msg}")
@@ -338,6 +339,8 @@ def main(argv):
         user, item = user.strip(), item.strip()
         if for_sale is not None and item not in for_sale:
             gone.append(item)
+            if got := read_time(when, now + DAY, a.time_format, zone):
+                sold_first[item], end = min(got[0], sold_first.get(item, got[0])), max(end, got[0])
             continue
         got = read_time(when, now + DAY, a.time_format, zone)
         if got is None:
@@ -417,6 +420,10 @@ def main(argv):
     print(f"left out: {repeats} rows that repeat another row's user, item and time")
     print(f"kept: {len(rows)} rows of {len({u for _, u, _ in rows})} users and {items} items, "
           f"{iso(times[0])} to {iso(times[-1])} UTC")
+    if new := sum(ts > max(end, times[-1]) - 7 * DAY for ts in sold_first.values()):
+        # A list left from the export before takes every new item out of the bundle. An item that has sold out since looks the same.
+        print(f"note: {new} items that first sold in the last 7 days of {a.csv} are not in {a.for_sale}, so the bundle will not hold them: "
+              "is that list as new as the export?")
     if for_sale is not None and (unsold := for_sale - sold - {""}):
         print(f"note: {len(unsold)} of the {len(for_sale - {''})} items that {a.for_sale} lists have no row here, so they cannot be "
               "recommended: they are new, or never sold, or the two files write their IDs differently")
