@@ -1,5 +1,9 @@
 """again.py: what it reads of a request is what the builder and the gateway read, and its lists are those that a plain loop makes."""
 
+import hashlib
+import json
+import zipfile
+
 import build  # first: it limits BLAS to one thread before numpy loads
 import again
 import bundle_age as ba
@@ -110,3 +114,59 @@ def test_the_validation_period_ends_before_the_test_period(tmp_path, monkeypatch
         assert [t // DAY for *_, t in c.rows] == [1, 27, 28, 55] and c.starts == [28 * DAY] and ba.SPAN == 28 * DAY
     with again.gzip.open(tmp_path / "uci-valid/lines.csv.gz", "rt") as f:
         assert "i56" not in f.read()
+
+
+def cards(path, rows):
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("data/clients.csv", b"\xff\xfe not read")
+        z.writestr("data/purchases.csv", "transaction_datetime,client_id,store_id,product_id,product_quantity\n" + "".join(",".join(r) + "\n" for r in rows))
+
+
+def test_x5_s_lines(tmp_path):
+    """One customer in PART by the hash of the ID, a line for each customer, product and moment, none of a quantity of 0 or less, and no other table read."""
+    kept = [u for u in (f"c{n}" for n in range(400)) if int(hashlib.sha256(u.encode()).hexdigest(), 16) % again.PART == 0]
+    assert 8 < len(kept) < 35 and "c0" not in kept
+    u, day = kept[0], 1_542_758_400_000  # 2018-11-21T00:00:00Z
+    cards(tmp_path / "x.zip", [("2018-11-21 00:00:01", u, "s", "p1", "1.0"), ("2018-11-21 00:00:01", u, "s", "p1", "2.0"), ("2018-11-21 00:00:01", u, "s", "p2", "0.5"),
+                               ("2018-11-22 00:00:00", u, "s", "p1", "1"), ("2018-11-22 00:00:00", u, "s", "p3", "-1.0"), ("2018-11-22 00:00:00", u, "s", "p4", "0"),
+                               ("2018-11-21 00:00:01", "c0", "s", "p1", "1.0")])
+    assert list(again.cards(tmp_path / "x.zip")) == [(u, "p1", day + 1000), (u, "p2", day + 1000), (u, "p1", day + DAY)]
+
+
+def test_the_two_periods_are_the_last_of_the_file(tmp_path, monkeypatch):
+    rows = [("u", "a", 3 * DAY), ("u", "b", 100 * DAY + 5)]  # the last line in the course of day 100
+    again.keep_lines(tmp_path / "X5/lines.csv.gz", rows)
+    seen = []
+
+    class Shops:
+        inputs = staticmethod(lambda rows, end, order: seen.append(end) or rows)
+    monkeypatch.setattr(sh, "load", lambda _: (Shops, None))
+    c = again.case("X5", None, tmp_path)
+    assert c.rows == rows and c.starts == [45 * DAY, 73 * DAY] and seen == [101 * DAY]
+
+
+@pytest.mark.parametrize("change, fails", [
+    ({}, []), ({("X5", "all"): (0., .2)}, [0]), ({("X5", "all"): (-.2, -.1)}, [0]), ({("X5", "one order"): (-.2, -.1)}, [4]), ({("X5", "one order"): (-.2, .0)}, []),
+    ({("Ta-Feng", "all"): (-.2, -.1)}, [2]), ({("Ta-Feng", "all"): (-.2, .1)}, []), ({("Ta-Feng", "several orders"): (-.2, -.1)}, [5]), ({"BM25": (-.031, .1)}, [1]), ({"BM25": (-.029, .1)}, [])])
+def test_the_rule(change, fails):
+    five = {n: {g: change.get((n, g), (.01, .1)) for g in ("all", *again.GROUPS)} for n in again.CONFIRM}
+    beside = {"X5": {"all": change.get("BM25", (.01, .1))}, "Ta-Feng": {"all": (-.5, -.4)}}  # Ta-Feng's stands in no rule
+    assert [n for n, (_, ok) in enumerate(again.rule(five, beside)) if not ok] == fails
+
+
+def test_bm25_s_setting_comes_from_the_period_before(tmp_path, monkeypatch):
+    """The setting with the most right items there, both kinds counted, of equals the lowest, whatever the last period says."""
+    monkeypatch.setattr(again, "written", lambda *a: (tmp_path, 9 * DAY, ["u", "v"], {"u": {"a"}, "v": {"b"}}, {"u": {"a", "n"}, "v": {"c"}}, None))
+    monkeypatch.setattr(again, "case", lambda *a: ba.Case([("u", "a", 1), ("u", "a", 2), ("v", "b", 1)], [], True, {}))
+    before = np.zeros((6, 1, 3), int)
+    before[2, 0], before[4, 0] = (3, 1, 9), (1, 3, 9)  # 4 right in both
+    last = np.stack([np.full((2, 3), n) for n in range(6)])
+    for at, right in enumerate((before, last)):
+        together.save(tmp_path / f"bm25/X5/{at}.npz", user=np.array(["u", "v"]), right=right)
+    for seed in again.SEEDS:
+        own = [["a", 1., True], ["x", .5, False]]
+        (tmp_path / f"{seed}.json").write_text(json.dumps({"users": ["u", "v"], "new, own 5": [own, own], "new, own auto": [[["n", 1., False]], [["b", 2., True], ["c", 1., False]]]}))
+    setting, ways, users, group, places, _ = again.of_set((tmp_path, None, "X5"))
+    assert setting == 3 and (ways["BM25"] == 2).all() and group.tolist() == [2, 1]
+    assert np.allclose(ways["own 5"], [[1, 0, 1], [0, 0, 1]]) and np.allclose(ways["own auto"], [[0, 1, 0], [0, 1, 1]])
+    assert np.allclose(places[:3], [1, 1, 0])
