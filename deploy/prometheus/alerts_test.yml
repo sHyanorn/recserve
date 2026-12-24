@@ -519,4 +519,4 @@ tests:
               reason: stream_window_empty
             exp_annotations:
               summary: 100% of the answers of /v1/recommend are degraded by stream_window_empty
-              description: The best sellers are those of the bundle and not of the last days. No event of the window is on an item of the bundle. The shop sends no events, or the bundle is another shop's or writes the item IDs in another way.
+              description: The best sellers are the bundle's own and do not follow the last days' sales. No event of the window is on an item of the bundle. The shop sends no events, or the bundle is another shop's or writes the item IDs in another way.
