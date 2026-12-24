@@ -8,6 +8,8 @@ usage: again.py read WORK --shops DIR [--case NAME...] [--at N...] [--seed N...]
        again.py late WORK OUT
        again.py gateway WORK OUT --old TREE --shops DIR [--case NAME...] [--at N...] [--seed N...] [--stop]
        again.py time WORK OUT --old TREE --shops DIR
+       again.py made-up DATA
+       again.py confirm DATA WORK OUT --registered COMMIT | --made-up [--stop]
 
 DIR is tools/bundle of a worktree at aeedcf5, whose shops.py downloads and cuts
 the orders of three shops; no line at or after a shop's validation cut is kept.
@@ -35,19 +37,32 @@ and their answers must be the same but for the version's name. With --stop it
 ends before it counts. A shop's name with -valid after it is its validation
 period, for one look once the change is fixed. time asks the two gateways for a shop's last period with
 bin/loadgen and gives the latencies.
+
+confirm applies the rule that D194 registers to two sets of orders that had no
+part in the change, which it downloads into DATA. It runs only if COMMIT is on
+origin and holds the program, the builder and the gateway as they stand here;
+the same command goes on after a stop, and with --stop it ends before it
+counts. made-up writes two files with the names and columns of those sets and
+orders that a program made up, on which confirm --made-up runs from end to end.
 """
 
 import argparse
 import contextlib
 import csv
+import datetime
 import gzip
+import hashlib
+import io
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
+import zipfile
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 
@@ -62,24 +77,36 @@ import numpy as np
 
 SHOPS = tuple(ba.SHOPS)
 VALID = "-valid"  # after a shop's name: its validation period in place of the ones before it
+CONFIRM = ("X5", together.GROCERY)  # D194's sets: the one that decides and the one that can only refuse
 KEEP = 50  # new items kept of a request, the ranker's best
 BM25 = {"uci": 1, "cosmetics": 6, "electronics": 6}  # the comparison's settings, chosen on new items (chosen.json)
 
 
+def keep_lines(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(path.with_suffix(".new"), "wt", newline="") as f:
+        csv.writer(f).writerows(rows)
+    path.with_suffix(".new").rename(path)
+
+
+def kept_lines(path):
+    with gzip.open(path, "rt", newline="") as f:
+        return [(u, i, int(t)) for u, i, t in csv.reader(f)]
+
+
 def case(name, shops_dir, work):
-    """bundle_age.py's periods of a shop, or its validation period, of whose file no line at or after the test cut is kept."""
+    """bundle_age.py's periods of a shop; its validation period, of whose file no line at or after the test cut is kept; or the last two periods of 28 days of one of D194's sets."""
+    shops, _ = sh.load(shops_dir)
+    if name in CONFIRM:
+        rows = kept_lines(work / name / "lines.csv.gz")
+        end = (max(t for *_, t in rows) // fresh.DAY + 1) * fresh.DAY  # the end of the file's last day
+        return ba.Case(shops.inputs(rows, end, 1), [end - 2 * ba.SPAN, end - ba.SPAN], True, build.BASELINE_ALS)
     if not name.endswith(VALID):
         return ba.case(name, None, shops_dir, work)
-    shops, _ = sh.load(shops_dir)
     shop, kept = shops.SHOPS[name.removesuffix(VALID)], work / name / "lines.csv.gz"
     if not kept.exists():
-        kept.parent.mkdir(parents=True, exist_ok=True)
-        with gzip.open(kept.with_suffix(".new"), "wt", newline="") as f:
-            csv.writer(f).writerows(dict.fromkeys(r for r in shop.lines(work / name.removesuffix(VALID) / shop.file) if r[2] < shops.ms(shop.test)))
-        kept.with_suffix(".new").rename(kept)
-    with gzip.open(kept, "rt", newline="") as f:
-        rows = [(u, i, int(t)) for u, i, t in csv.reader(f)]
-    return ba.Case(shops.inputs(rows, shops.ms(shop.test), 1), [shops.ms(shop.valid)], True, build.BASELINE_ALS)
+        keep_lines(kept, dict.fromkeys(r for r in shop.lines(work / name.removesuffix(VALID) / shop.file) if r[2] < shops.ms(shop.test)))
+    return ba.Case(shops.inputs(kept_lines(kept), shops.ms(shop.test), 1), [shops.ms(shop.valid)], True, build.BASELINE_ALS)
 
 
 class Shown:
@@ -592,8 +619,10 @@ def written(work, shops_dir, name, at):
         to.mkdir(parents=True, exist_ok=True)
         with open(to / "orders.csv", "w", newline="") as f:
             csv.writer(f).writerows([["customer_id", "item_id", "timestamp"], *(r for r in known if r[2] >= T - ba.EXPORT)])
+        shutil.rmtree(to / "split.new", ignore_errors=True)
         with open(os.devnull, "w") as f, contextlib.redirect_stdout(f):
-            ba.split.main([str(to / "orders.csv"), str(to / "split"), "--category", "Shop"])
+            ba.split.main([str(to / "orders.csv"), str(to / "split.new"), "--category", "Shop"])
+        (to / "split.new").rename(to / "split")
     return to, T, sorted(set(had) & set(bought)), had, bought, [r for r in c.rows if T <= r[2] < T + ba.SPAN]
 
 
@@ -606,7 +635,7 @@ def through(a):
     began = time.time()
     to, T, users, *_ = written(work, shops_dir, name, at)
     files, got = [to / f"split/Shop.{s}.csv.gz" for s in ("train", "valid", "test")], {}
-    for tag, tree in {"new": sh.ROOT, **({"old": old} if seed == 1 else {})}.items():
+    for tag, tree in {"new": sh.ROOT, **({"old": old} if old and seed == 1 else {})}.items():
         with tempfile.TemporaryDirectory(dir=to) as d:
             d = pathlib.Path(d)
             version = sh.bundle(tree, to / "split", d / "bundle", "Shop", seed, **sh.SHOP)
@@ -615,8 +644,14 @@ def through(a):
                     if tag == "new" or how != "own auto":
                         more = {} if places is None else {"own": places}
                         got[f"{tag}, {how}"] = [[(i["id"], i["score"], i.get("own", False)) for i in own.ask(c, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **more)] for u in users]
-    out.write_text(json.dumps({"users": users, **got}))
+    out.with_suffix(".new").write_text(json.dumps({"users": users, **got}))
+    out.with_suffix(".new").rename(out)
     print(name, at, seed, f"{len(users)} requests, {time.time() - began:.0f} s", flush=True)
+
+
+def right_of(lists, users, had, bought):
+    """The right own items, the right new ones and the own items shown of each customer's answer."""
+    return np.array([[sum(i in bought[u] & had[u] for i, _, _ in items), sum(i in bought[u] - had[u] for i, _, _ in items), sum(mine for *_, mine in items)] for u, items in zip(users, lists)], dtype=float)
 
 
 def answered(a):
@@ -627,8 +662,7 @@ def answered(a):
     for seed in seeds:
         d = json.loads((to / f"{seed}.json").read_text())
         for how in ASKED:
-            sums[how] = sums[how] + np.array([[sum(i in bought[u] & had[u] for i, _, _ in items), sum(i in bought[u] - had[u] for i, _, _ in items), sum(mine for *_, mine in items)]
-                                              for u, items in zip(users, d[f"new, {how}"])]) / len(seeds)
+            sums[how] = sums[how] + right_of(d[f"new, {how}"], users, had, bought) / len(seeds)
             if f"old, {how}" in d:
                 same[0] += len(users)
                 same[1] += sum(x != y for x, y in zip(d[f"new, {how}"], d[f"old, {how}"]))
@@ -637,7 +671,7 @@ def answered(a):
         r, lesson = (Requests(work / "read" / name / f"{seed}-{at}.npz", which) for which in (False, True))
         assert r.d["user"].tolist() == users
         x = auto_of(lesson, r)
-        got = np.array([[sum(i in bought[u] & had[u] for i, _, _ in items), sum(i in bought[u] - had[u] for i, _, _ in items), sum(m for *_, m in items)] for u, items in zip(users, d["new, own auto"])])
+        got = right_of(d["new, own auto"], users, had, bought)
         replayed[0] += len(users)
         replayed[1] += int((x == got).all(1).sum())
     orders = defaultdict(set)
@@ -679,6 +713,184 @@ def gateway(a):
     text += ["", f"Answers without own and with `own` 5, asked of the gateway before too, each on the bundle of its own builder, seed 1: {same[0]:,}, of which {same[1]:,} differ in an item, a score or a mark."]
     if replayed[0]:
         text += ["", f"Lists of \"auto\" with as many right own, right new and own items as `order.md`'s replay has: {replayed[1]:,} of {replayed[0]:,}."]
+    sh.write(a.out, text)
+
+
+# The confirmation
+
+
+X5_URL = "https://storage.yandexcloud.net/datasouls-ods/materials/9c6913e5/retailhero-uplift.zip"
+X5_FILE = "retailhero-uplift.zip"
+PART = 20  # one of X5's customers in so many is read
+MARGIN = -.03  # of BM25's right items, what the lower end of the interval may be at least
+SEEDS = (1, 2, 3)
+
+
+def cards(path):
+    """The lines of one customer in PART of the purchases in X5's file, (customer, item, time in ms), each customer, product and moment once, without those of a quantity of 0 or less. No other table of the file is read."""
+    rows = {}
+    with zipfile.ZipFile(path) as z:
+        name, = [n for n in z.namelist() if n.split("/")[-1] == "purchases.csv"]
+        with z.open(name) as f:
+            lines = csv.reader(io.TextIOWrapper(f, "utf-8", newline=""))
+            head = next(lines)
+            u, i, t, n = (head.index(c) for c in ("client_id", "product_id", "transaction_datetime", "product_quantity"))
+            taken = {}
+            for row in lines:
+                if (mine := taken.get(row[u])) is None:
+                    mine = taken[row[u]] = bool(row[u]) and int(hashlib.sha256(row[u].encode()).hexdigest(), 16) % PART == 0
+                if mine and row[i] and float(row[n]) > 0:
+                    rows[row[u], row[i], int(datetime.datetime.fromisoformat(row[t]).replace(tzinfo=datetime.UTC).timestamp() * 1000)] = None
+    return rows
+
+
+def orders_of_sets(data, work, made_up):
+    """Writes the lines of D194's two sets into WORK, from the files in DATA, which are downloaded if they are not there and not to be made up, and returns the files' SHA-256."""
+    sums = {}
+    for name, file, url in ((CONFIRM[0], X5_FILE, X5_URL), (CONFIRM[1], "ta-feng.zip", together.GROCERY_URL)):
+        path, kept = data / file, work / name / "lines.csv.gz"
+        if not path.exists():
+            if made_up:
+                sys.exit(f"{path} is not there: again.py made-up writes it")
+            data.mkdir(parents=True, exist_ok=True)
+            urllib.request.urlretrieve(url, path.with_suffix(".part"))
+            path.with_suffix(".part").rename(path)
+        sums[name] = build.sha256(path)
+        if kept.exists():
+            continue
+        if name == CONFIRM[0]:
+            rows = cards(path)
+        else:
+            together.grocery(data)
+            rows = [r for s in ("train", "test") for r in build.read_split(data, s, name)]
+        keep_lines(kept, rows)
+        print(name, f"{len(rows):,} lines of {len({u for u, *_ in rows}):,} customers", flush=True)
+    return sums
+
+
+def made_up(data):
+    """Two files with the names and columns of D194's sets. Each customer has favourites, bought often, and buys other things as they sell, more in their weeks."""
+    rng = np.random.default_rng(8)
+    data.mkdir(parents=True, exist_ok=True)
+
+    def baskets(customers, items, days, orders):
+        share = 1 / (np.arange(items) + 15)
+        share /= share.sum()
+        week = rng.integers(days, size=items)  # an item sells most about this day
+        for c in range(customers):
+            mine = rng.choice(items, 6, p=share)
+            for day in np.sort(rng.integers(days, size=rng.poisson(orders * rng.gamma(2, .5)) + 1)):
+                other = rng.choice(items, 12, p=share)
+                other = other[np.abs(week[other] - day) < days / 3][: rng.integers(1, 4)]
+                yield c, day, sorted({*mine[rng.random(6) < .35].tolist(), *other.tolist()}) or [int(mine[0])]
+    with zipfile.ZipFile(data / X5_FILE, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("data/clients.csv", "client_id,age\nnot read,not a number\n")
+        text = io.StringIO()
+        w = csv.writer(text)
+        w.writerow(["client_id", "transaction_id", "transaction_datetime", "purchase_sum", "store_id", "product_id", "product_quantity"])
+        start = datetime.datetime(2018, 11, 21)
+        for n, (c, day, items) in enumerate(baskets(30_000, 900, 118, 6)):
+            when = start + datetime.timedelta(days=int(day), seconds=int(rng.integers(8 * 3600, 22 * 3600)))
+            w.writerows([f"c{c:06d}", f"t{n}", f"{when:%Y-%m-%d %H:%M:%S}", 1, "s", f"p{i:05d}", q] for i in items for q in ([1.0, 1.0] if i % 50 == 1 else [-1.0] if i % 97 == 5 else [2.0]))
+        z.writestr("data/purchases.csv", text.getvalue())
+    with zipfile.ZipFile(data / "ta-feng.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        text = io.StringIO()
+        w = csv.writer(text)
+        w.writerow(["TRANSACTION_DT", "CUSTOMER_ID", "AGE_GROUP", "PIN_CODE", "PRODUCT_SUBCLASS", "PRODUCT_ID", "AMOUNT", "ASSET", "SALES_PRICE"])
+        for c, day, items in baskets(2_500, 700, 120, 5):
+            when = datetime.date(2000, 11, 1) + datetime.timedelta(days=int(day))
+            w.writerows([f"{when.month}/{when.day}/{when.year}", f"{c:08d}", "A", "1", "1", f"{i:013d}", 1, 1, 1] for i in items)
+        z.writestr("ta_feng_all_months_merged.csv", text.getvalue())
+    print(f"wrote {data / X5_FILE} and {data / 'ta-feng.zip'}")
+
+
+def registered(commit):
+    """Ends the run unless the commit is on a branch of origin and holds what decides the answers as it stands here."""
+    def git(*args):
+        return subprocess.run(["git", "-C", sh.ROOT, *args], check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
+    commit, parts = git("rev-parse", "--verify", commit + "^{commit}"), ["tools/bundle", "internal", "cmd", "go.mod", "go.sum"]
+    if changed := git("diff", "--name-only", commit, "--", *parts) + git("status", "--porcelain", "--", *parts):
+        sys.exit(f"not as in {commit}: {changed.split()}")
+    if not git("branch", "-r", "--contains", commit):
+        sys.exit(f"{commit} has not been pushed")
+    return commit
+
+
+def rule(five, rival_):
+    """The rule of D194. five and rival_ hold the 95% intervals by set and group: of the right items of "auto" less `own` 5, and less BM25 over BM25."""
+    decides, refuses = CONFIRM
+    return [(f"{decides}, all customers: \"auto\" less `own` 5 lies above 0", five[decides]["all"][0] > 0),
+            (f"{decides}, all customers: \"auto\" less BM25, over BM25, lies above {MARGIN:.0%}", rival_[decides]["all"][0] > MARGIN),
+            *((f"{name}, {'all customers' if group == 'all' else 'customers with ' + group}: \"auto\" less `own` 5 does not lie wholly below 0", five[name][group][1] >= 0)
+              for name, group in [(refuses, "all"), *((n, g) for n in CONFIRM for g in GROUPS)])]
+
+
+def of_set(a):
+    """One set's last period: BM25's setting, taken from the period before, and by way the right own, right new and own items of each request, a mean over the seeds; the customers, their groups and how often "auto" shows 0 to 10 own items."""
+    work, shops_dir, name = a
+    before = np.load(work / "bm25" / name / "0.npz")["right"][:, :, :2].sum((1, 2))
+    setting = int(before.argmax()) + 1  # of equals the lowest number
+    to, T, users, had, bought, _ = written(work, shops_dir, name, 1)
+    ways, places = defaultdict(float), np.zeros(sh.K + 1)
+    for seed in SEEDS:
+        d = json.loads((to / f"{seed}.json").read_text())
+        assert d["users"] == users
+        for how in ("own 5", "own auto"):
+            ways[how] = ways[how] + (got := right_of(d[f"new, {how}"], users, had, bought)) / len(SEEDS)
+        places += np.bincount(got[:, 2].astype(int), minlength=sh.K + 1) / len(SEEDS)
+    ways["BM25"] = bm25(work, name, 1, np.array(users), setting)
+    orders = defaultdict(set)
+    for u, _, t in case(name, shops_dir, work).rows:
+        if t < T:
+            orders[u].add(t)
+    return setting, dict(ways), np.array(users), np.array([min(len(orders[u]), 2) for u in users]), places, T
+
+
+def confirm(a):
+    commit = None if a.made_up else registered(a.registered)
+    a.data = a.data.resolve()
+    subprocess.run(["go", "build", "-o", "bin/", "./cmd/gateway"], cwd=sh.ROOT, check=True)
+    sums = orders_of_sets(a.data, a.work, a.made_up)
+    for name in CONFIRM:
+        written(a.work, a.shops, name, 1)  # before the processes read it
+    with ProcessPoolExecutor(a.jobs) as ex:
+        list(ex.map(job, [*((rival, (name, at, a.shops, a.work)) for name in CONFIRM[::-1] for at in (0, 1)), *((through, (name, 1, seed, None, a.shops, a.work)) for name in CONFIRM[::-1] for seed in SEEDS)]))
+    if a.stop:
+        return
+    five, rival_, judged = defaultdict(dict), defaultdict(dict), []
+    head = f"at {sh.head()}, on two made-up files. It shows that the program runs and says nothing of `own`" if a.made_up else f"as registered at {commit}"
+    text = ["# `own` \"auto\" on orders that had no part in it", "", f"`again.py confirm` {head}. The rule is D194's. Right items among the ten, bought before or not, for each customer who buys in the last 28 days of the file and had bought before them, asked for at their start. "
+            f"The mean over three seeds of ALS. 95% intervals over {sh.RESAMPLES:,} draws of the customers.", ""]
+    rows = ["| set | customers | requests | `own` 5 | `own` \"auto\" | BM25 | \"auto\" less `own` 5 | \"auto\" less BM25 | over BM25 |", "|---|---|---:|---:|---:|---:|---|---|---|"]
+    kinds = ["| set | customers | `own` 5: bought before + new | \"auto\": bought before + new | BM25: bought before + new | bought before, \"auto\" less `own` 5 | new, \"auto\" less `own` 5 |", "|---|---|---|---|---|---|---|"]
+    shown = ["| set | " + " | ".join(map(str, range(sh.K + 1))) + " |", "|---|" + "---:|" * (sh.K + 1)]
+    about = []
+    for name in CONFIRM:
+        setting, ways, users, group, places, T = of_set((a.work, a.shops, name))
+        about.append(f"- {name}: the period begins on {datetime.datetime.fromtimestamp(T / 1000, datetime.UTC):%Y-%m-%d}; BM25's setting is {setting}, the best on the 28 days before; the file has SHA-256 `{sums[name]}`")
+        shown.append(f"| {name} | " + " | ".join(f"{x:.1%}" for x in places / len(users)) + " |")
+        for what, k in [("all", np.ones(len(users), bool)), *((g, group == n) for g, n in GROUPS.items())]:
+            if not k.any():
+                five[name][what] = rival_[name][what] = (0., 0.)
+                continue
+            columns = [x for way in ("own auto", "own 5", "BM25") for x in ways[way][k, :2].T]  # own, new of each
+            x = np.stack([c for c in columns]).mean(1)
+            drawn = sh.resampled(columns, users[k])
+            total, by = x[::2] + x[1::2], drawn[:, ::2] + drawn[:, 1::2]
+
+            def ends(v):
+                return tuple(np.percentile(v, [2.5, 97.5]))
+            five[name][what], over = ends(by[:, 0] - by[:, 1]), by[:, 0] - by[:, 2]
+            rival_[name][what] = ends(over / total[2])
+            rows.append(f"| {name} | {what} | {k.sum():,} | " + " | ".join(f"{v:.4f}" for v in (total[1], total[0], total[2])) + " | {:+.4f} ({:+.4f} to {:+.4f}) | {:+.4f} ({:+.4f} to {:+.4f}) | {:+.1%} ({:+.1%} to {:+.1%}) |".format(
+                total[0] - total[1], *five[name][what], total[0] - total[2], *ends(over), total[0] / total[2] - 1, *rival_[name][what]))
+            kinds.append(f"| {name} | {what} | " + " | ".join("{:.4f} + {:.4f}".format(*x[2 * j : 2 * j + 2]) for j in (1, 0, 2)) + " | "
+                         + " | ".join("{:+.4f} ({:+.4f} to {:+.4f})".format(x[j] - x[j + 2], *ends(drawn[:, j] - drawn[:, j + 2])) for j in (0, 1)) + " |")
+    judged = rule(five, rival_)
+    text += rows + ["", "## The rule", "", *(f"- {what}: **{'holds' if ok else 'does not hold'}**" for what, ok in judged), "",
+                    ("On made-up files the rule decides nothing." if a.made_up else f"`\"auto\"` is **{'confirmed' if all(ok for _, ok in judged) else 'not confirmed'}**."), "", "## Described, in no rule", "",
+                    *(f"- {name}, all customers: the interval of \"auto\" less BM25 {'lies' if rival_[name]['all'][0] > 0 else 'does not lie'} wholly above 0" for name in CONFIRM), "",
+                    "What was bought before and what is new, of the right items:", "", *kinds, "", "How many own items \"auto\" shows, in percent of the requests:", "", *shown, "", "## The data", "", *about]
     sh.write(a.out, text)
 
 
@@ -755,7 +967,21 @@ if __name__ == "__main__":
             s.add_argument("--at", nargs="+", type=int)
             s.add_argument("--seed", nargs="+", type=int, default=[1, 2, 3])
             s.add_argument("--stop", action="store_true", help="ask for every answer and count nothing")
+    s = sub.add_parser("made-up")
+    s.add_argument("data", type=pathlib.Path)
+    s = sub.add_parser("confirm")
+    s.set_defaults(run=confirm, shops=pathlib.Path(__file__).resolve().parent)
+    s.add_argument("data", type=pathlib.Path)
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    which = s.add_mutually_exclusive_group(required=True)
+    which.add_argument("--registered", metavar="COMMIT", help="the commit that registers the rule and this program")
+    which.add_argument("--made-up", action="store_true", help="on the files of made-up, which DATA must hold")
+    s.add_argument("--stop", action="store_true", help="ask for every answer and count nothing")
+    s.add_argument("--jobs", type=int, default=2, help="how many bundles are built at a time")
     a = p.parse_args()
+    if a.step == "made-up":
+        sys.exit(made_up(a.data))
     a.work = a.work.resolve()
     if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
