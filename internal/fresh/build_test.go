@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -55,6 +56,7 @@ func checkBuild(seed uint64, cases int, spoil func(*change)) (meanwhile int, err
 		sent := randomEvents(r)
 		retention := []int64{0, 7, 20}[r.IntN(3)]
 		f := NewFeed(time.Duration(retention) * time.Millisecond)
+		f.piece = 1 + r.IntN(8)
 		held, _ := f.State("held", testItems, lookup)
 		_, releaseOld := f.State("old", testItems, lookup)
 
@@ -73,12 +75,9 @@ func checkBuild(seed uint64, cases int, spoil func(*change)) (meanwhile int, err
 		building := true
 		first, second := make(chan error, 1), make(chan *State, 1)
 		go func() {
-			defer close(first)
-			defer func() { // from a repair of a pair that a broken variant lost
-				if p := recover(); p != nil {
-					first <- fmt.Errorf("the build: %v", p)
-				}
-			}()
+			var err error
+			defer func() { first <- err; close(first) }()
+			defer recovered(&err)
 			_, release := f.State("new", testItems, slow)
 			release()
 		}()
@@ -102,7 +101,13 @@ func checkBuild(seed uint64, cases int, spoil func(*change)) (meanwhile int, err
 				building = false
 			}
 			if !building {
-				f.Add(e)
+				if err := func() (err error) {
+					defer recovered(&err)
+					f.Add(e)
+					return nil
+				}(); err != nil {
+					return meanwhile, fmt.Errorf("case %d: %w", c, err)
+				}
 				continue
 			}
 			meanwhile++
@@ -154,6 +159,14 @@ func checkBuild(seed uint64, cases int, spoil func(*change)) (meanwhile int, err
 		}
 	}
 	return meanwhile, nil
+}
+
+// recovered makes an error of the panic of a repair whose pair a broken variant
+// lost.
+func recovered(err *error) {
+	if p := recover(); p != nil {
+		*err = fmt.Errorf("panic: %v", p)
+	}
 }
 
 // content returns what s holds, each part as text, the elements of a list that
@@ -242,12 +255,133 @@ func TestLateEventCopiesAListOnce(t *testing.T) {
 	<-counted
 }
 
+// What came while a state was built is made in it a piece at a time, and an Add
+// in between makes as many changes as it brings, so that the pieces are as many
+// as they were when the state was built.
+func TestCatchUpInPieces(t *testing.T) {
+	f := NewFeed(0)
+	f.piece = 10
+	ts := int64(0)
+	send := func(n int) {
+		for range n {
+			ts++
+			f.Add(event("u", strconv.Itoa(1+int(ts)%testItems), ts), event("u", "1", ts-3)) // the second is late
+		}
+	}
+	h := &held{lookup: lookup, built: make(chan struct{})}
+	f.states["s"] = h
+	s := f.build(testItems, lookup, nil, nil, math.MinInt64)
+	send(20)
+	left := h.pending.size()
+	for left > 0 {
+		f.catchUp(h, s)
+		if left = max(0, left-10); h.pending.size() != left {
+			t.Fatalf("%d changes left after a piece of 10, want %d", h.pending.size(), left)
+		}
+		if h.done != (left == 0) {
+			t.Fatalf("done is %v with %d changes left", h.done, left)
+		}
+		send(7)
+		if h.pending.size() != left {
+			t.Fatalf("%d changes left after an Add, want the %d from before it", h.pending.size(), left)
+		}
+	}
+	end, _ := f.State("end", testItems, lookup)
+	if g, w := content(s), content(end); !slices.Equal(g, w) {
+		t.Errorf("the state holds %v, one built at the end %v", g, w)
+	}
+}
+
+// Events that come one after another without a pause do not keep a build from
+// ending, however many each call to Add brings.
+func TestStateReturnsUnderEndlessEvents(t *testing.T) {
+	for _, batch := range []int{10, 1000} {
+		f := NewFeed(0)
+		f.piece = 4 * batch // fewer than come between two of them
+		_, _ = f.State("held", testItems, lookup)
+		stop := make(chan struct{})
+		var senders sync.WaitGroup
+		for u := range 8 {
+			senders.Go(func() {
+				for ts := int64(0); ; {
+					evs := make([]history.Event, batch)
+					for i := range evs {
+						ts++
+						evs[i] = event(fmt.Sprint("u", u, "-", ts/100), strconv.Itoa(1+int(ts)%testItems), ts)
+					}
+					select {
+					case <-stop:
+						return
+					default:
+						f.Add(evs...)
+					}
+				}
+			})
+		}
+		time.Sleep(20 * time.Millisecond)
+		built := make(chan struct{})
+		go func() {
+			f.State("new", testItems, lookup)
+			close(built)
+		}()
+		select {
+		case <-built:
+		case <-time.After(4 * time.Second):
+			t.Errorf("no state after 4 s of events, %d at a time", batch)
+		}
+		close(stop)
+		senders.Wait()
+		<-built
+	}
+}
+
+// A build that panics, which the HTTP server survives, leaves no state behind:
+// who waited for it, and who asks again, gets one of their own.
+func TestStateAfterABuildThatPanics(t *testing.T) {
+	f := NewFeed(0)
+	f.Add(event("u", "1", 1), event("u", "2", 2))
+	still, goOn := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer func() { _ = recover() }() //nolint:errcheck // the panic is the test's own
+		var calls atomic.Int64
+		f.State("s", testItems, func(raw string) (int32, bool) {
+			if calls.Add(1) == 1 { // the build's; a later one may be Add's
+				close(still)
+				<-goOn
+				panic("a broken bundle")
+			}
+			return lookup(raw)
+		})
+	}()
+	<-still
+	states := make(chan *State, 2)
+	ask := func() {
+		s, _ := f.State("s", testItems, lookup)
+		states <- s
+	}
+	go ask()
+	time.Sleep(10 * time.Millisecond) // so that it waits for the build
+	close(goOn)
+	go ask()
+	f.Add(event("u", "3", 3))
+	for range 2 {
+		select {
+		case s := <-states:
+			if got := s.Row(3, 4, 5); !slices.Equal(got, row(1, 1, 2, 1)) {
+				t.Errorf("Row(3) = %v, want 1 and 2 once each", got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a state is still waited for after its build panicked")
+		}
+	}
+}
+
 func TestBuildCheckCatchesBrokenVariants(t *testing.T) {
 	for name, spoil := range map[string]func(*change){
 		"loses the events":     func(c *change) { c.events = nil },
 		"loses the repairs":    func(c *change) { c.repairs = nil },
 		"loses the drop":       func(c *change) { c.drop = false },
-		"takes an event twice": func(c *change) { c.events = append(c.events, c.events...) },
+		"takes an event twice": func(c *change) { c.events = append(c.events, c.events[max(0, len(c.events)-1):]...) },
 	} {
 		if _, err := checkBuild(1, 200, spoil); err == nil {
 			t.Errorf("the check passed a feed that %s while a state is built", name)

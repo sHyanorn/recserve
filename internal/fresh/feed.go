@@ -33,6 +33,7 @@ type Feed struct {
 	copies    uint32            // the calls to histories
 	newest    int64             // the newest event time taken
 	swept     int64             // the newest event time when events were last dropped
+	piece     int               // the most changes that catchUp makes under the lock
 
 	repeat   bool // test only: the broken variant that keeps an event taken again
 	noRepair bool // test only: the broken variant that leaves the pairs of the events after a late one
@@ -58,12 +59,13 @@ func order(a, b kept) int { return cmp.Or(cmp.Compare(a.ts, b.ts), cmp.Compare(a
 
 // held is a state and the number of its holders.
 type held struct {
-	state   *State
+	state   *State // nil until it is built
 	lookup  func(raw string) (int32, bool)
 	refs    int
 	pending change        // not made in the state yet
-	done    bool          // the state is built, and Add makes the changes
-	built   chan struct{} // closed when done is set
+	behind  int           // the changes that came while the state was built, and are left to State
+	done    bool          // the state holds every event kept
+	built   chan struct{} // closed when done is set, or the build has panicked
 }
 
 // change is what events taken change in a state: the events to add, the
@@ -77,24 +79,35 @@ type change struct {
 	oldest  int64
 }
 
-// apply makes c in the state.
-func (h *held) apply(c change) {
-	if len(c.events) > 0 {
-		h.state.Add(c.events...)
+func (c *change) size() int { return len(c.events) + len(c.repairs) }
+
+// apply makes the pending changes in the state until h.behind of them are left,
+// those that came first before the others.
+func (h *held) apply() {
+	p := &h.pending
+	n := min(p.size()-h.behind, len(p.events))
+	if n > 0 {
+		h.state.Add(p.events[:n]...)
+		p.events = p.events[n:]
 	}
-	// After the events: a repair can change the pairs of one of them.
-	for _, r := range c.repairs {
+	// After all the events: a repair can change the pairs of one of them.
+	n = p.size() - h.behind
+	for _, r := range p.repairs[:n] {
 		h.state.Repair(r.item, r.ts, r.gone, r.come)
 	}
-	if c.drop {
-		h.state.forget(c.oldest)
+	p.repairs = p.repairs[n:]
+	if p.size() == 0 {
+		if p.drop {
+			h.state.forget(p.oldest)
+		}
+		h.pending = change{}
 	}
 }
 
 // NewFeed returns a feed without events whose states are made by NewLive,
 // with a retention, 0 for none.
 func NewFeed(retention time.Duration) *Feed {
-	return &Feed{users: map[string]*user{}, items: map[string]string{}, first: map[string]int64{}, states: map[string]*held{}, retention: retention.Milliseconds()}
+	return &Feed{users: map[string]*user{}, items: map[string]string{}, first: map[string]int64{}, states: map[string]*held{}, retention: retention.Milliseconds(), piece: catchUpPiece}
 }
 
 // NewScanFeed returns a feed without events whose states are made by New,
@@ -164,9 +177,8 @@ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 		f.drop()
 	}
 	for _, h := range f.states {
-		if h.done {
-			h.apply(h.pending)
-			h.pending = change{}
+		if h.state != nil {
+			h.apply()
 		}
 	}
 	return added, skipped
@@ -284,22 +296,25 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
 		h.refs++
 		f.mu.Unlock()
 		<-h.built
+		if !h.done {
+			return f.State(key, items, lookup)
+		}
 	} else {
 		h = &held{lookup: lookup, refs: 1, built: make(chan struct{})}
 		f.states[key] = h
 		users, first, oldest := f.histories(), maps.Clone(f.first), f.forgotten()
 		f.mu.Unlock()
-		h.state = f.build(items, lookup, users, first, oldest)
-		for !h.done {
-			f.mu.Lock()
-			c := h.pending
-			h.pending = change{}
-			if len(c.events)+len(c.repairs) == 0 && !c.drop {
-				h.done = true
+		defer func() {
+			if !h.done { // the build panicked: the next to ask builds anew
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				delete(f.states, key)
 				close(h.built)
 			}
-			f.mu.Unlock()
-			h.apply(c)
+		}()
+		s := f.build(items, lookup, users, first, oldest)
+		for !h.done {
+			f.catchUp(h, s)
 		}
 	}
 	var once sync.Once
@@ -311,6 +326,28 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
 				delete(f.states, key)
 			}
 		})
+	}
+}
+
+// catchUpPiece is a feed's piece: the changes that 1,000 events make, the most a
+// request to /v1/events may hold, if each of them comes late, so that an event
+// waits no longer for a piece than for such a request.
+const catchUpPiece = 1000 * (1 + PairSpan)
+
+// catchUp makes the next piece of the changes that came while s, the state of
+// h, was built. From the first on, Add makes as many as it brings, so their
+// number only falls, however fast events come.
+func (f *Feed) catchUp(h *held, s *State) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if h.state == nil {
+		h.state, h.behind = s, h.pending.size()
+	}
+	h.behind = max(0, h.behind-f.piece)
+	h.apply()
+	if h.behind == 0 {
+		h.done = true
+		close(h.built)
 	}
 }
 
