@@ -357,6 +357,7 @@ KINDS = {
 }
 SMALL = {"num_leaves": 7, "rounds": 60, "min_data_in_leaf": 500}
 RISING = {"monotone_constraints": [1, 1, 1, 0, 1, 0, 1, 0]}  # no item gets worse by more sales, more pairs or a nearer vector
+FOUR = {"logistic": Ranker("logistic"), "softmax": Ranker("softmax"), **{f"trees, {o}, small and rising": Ranker(f"trees, {o}", more=SMALL | RISING) for o in ("binary", "lambdarank")}}
 SETS = {
     "objectives": {"today": Ranker("logistic"), **{k: Ranker(k) for k in KINDS if k != "logistic"}},
     "grid": {
@@ -364,6 +365,11 @@ SETS = {
         **{f"{kind}{what}": Ranker(kind, more=SMALL | more) for kind in ("trees, binary", "trees, lambdarank", "trees, rank_xendcg") for what, more in {
             ", small": {}, ", small and rising": RISING, ", small, 200 rounds": {"rounds": 200}, ", small, 4 leaves": {"num_leaves": 4}, ", small, 2000 in a leaf": {"min_data_in_leaf": 2000}}.items()},
     },
+    # Requests from more cuts of the same export, for each kind alike.
+    "cuts": {"today": Ranker("logistic"), **{k: r for k, r in FOUR.items() if k != "logistic"},
+             **{f"{k}, cuts {', '.join(map(str, cuts))}": r._replace(cuts=cuts) for cuts in ((.8, .9), (.6, .7, .8, .9), CUTS) for k, r in FOUR.items()}},
+    # From how many requests on a kind wins, of those of all cuts.
+    "requests": {"today": Ranker("logistic"), **{f"{k}, {n} requests": r._replace(cuts=CUTS, requests=n) for n in (50, 100, 300, 1000, 3000) for k, r in FOUR.items()}},
 }
 
 
@@ -388,13 +394,12 @@ def fit(a):
         return
     began, build.SEED = time.time(), int(stem.split("-")[0])
     d = dict(np.load(work / "read" / name / f"{stem}.npz"))
-    tx, x = d["tx"].astype(np.float64), d["x"].astype(np.float64)
     for system, r in todo.items():
         rows, n = taught_on(d, build.SEED, r.requests, r.cuts)
-        score = KINDS[r.kind](tx[rows][:, r.columns], d["ty"][rows], n, **r.more)
+        score = KINDS[r.kind](d["tx"][rows][:, r.columns].astype(np.float64), d["ty"][rows], n, **r.more)
         out = lists_of(work, system, name, stem)
         out.parent.mkdir(parents=True, exist_ok=True)
-        np.save(out.with_suffix(".new.npy"), ba.best(score(x[:, r.columns]), d["ids"], d["n"]))
+        np.save(out.with_suffix(".new.npy"), ba.best(score(d["x"][:, r.columns].astype(np.float64)), d["ids"], d["n"]))
         out.with_suffix(".new.npy").rename(out)
     print(name, stem, f"{len(todo)} rankers, {time.time() - began:.0f} s", flush=True)
 
