@@ -6,6 +6,8 @@
 # products: by handle and without the insurance, or by number and without the
 # draft. After the page's week.sh and a docker restart the gateway must serve the
 # bundle that .env names, and know customer 1043, who is new in the second export.
+# Then the shop deletes 11 of its 31 products: week.sh stops, and goes through with
+# --whole-list on its two lines.
 # Nothing else may use ports 8080 and 8081.
 # usage: scripts/shops-images.sh TAG
 set -euo pipefail
@@ -45,5 +47,11 @@ for shop in 'Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|ton
   bundle=$(sed -n 's/^BUNDLE=//p' .env)
   [[ $bundle = week-* && $(curl -fs localhost:8080/metrics) = *"model_version=\"${bundle##*/}\""* ]] || fail "after a restart the gateway does not serve $bundle"
   curl -fs localhost:8080/v1/recommend -d "{\"user_id\":\"$(printf jane1043@example.com | sha256sum | cut -c1-64)\",\"k\":10}" | jq -e '.coverage != null' || fail "customer 1043 is not known"
+  sed -i '/,thing-\(0[0-9]\|10\),/d; /^1\(0[0-9]\|10\),/d' products_export.csv wc-product-export.csv 2> /dev/null || true
+  if bash week.sh; then fail "a list without 11 of the 31 products went through"; fi
+  sed -i 's/ --without\| --for-sale/ --whole-list&/' week.sh
+  bash week.sh
+  gone=$(sed -n 's/^BUNDLE=//p' .env)
+  [ "$gone" != "$bundle" ] && ! grep -qxE '(thing-|1)(0[0-9]|10)' "$gone/items.ids" || fail "$gone is served, and want a new bundle without the products deleted"
   docker compose down
 done

@@ -175,7 +175,8 @@ func (l *Live) Swap(prepare func() (*Pipeline, error)) (SwapResult, error) {
 			res.Missing++
 		}
 	}
-	if 2*res.Missing > res.OldItems {
+	// Items that the list for sale has left out since are in the export as before (D174).
+	if delisted := max(0, nb.UnlistedItems-ob.UnlistedItems); 2*(res.Missing-delisted) > res.OldItems {
 		warnings = append(warnings, fmt.Sprintf("the bundle lacks %d of the %d items of the bundle it replaces: does its export write the item IDs another way? Unless you are going back or changed the items on purpose, swap back to version %s",
 			res.Missing, res.OldItems, ob.ModelVersion))
 	}
@@ -189,7 +190,7 @@ func (l *Live) Swap(prepare func() (*Pipeline, error)) (SwapResult, error) {
 	return res, nil
 }
 
-// lacking says that the bundle is was built from under 90% of the events of the
+// lacking says that the export of the bundle is has under 90% of the events of that of the
 // bundle was, which it replaces, or that its data begins later by more than a
 // day over what its end moved, as after an export that lost its older half; an
 // export of the last twelve months begins later by what its end moved. It
@@ -200,7 +201,7 @@ func lacking(was, is bundle.Manifest) string {
 	}
 	var found []string
 	if is.EventCount*10 < was.EventCount*9 {
-		found = append(found, fmt.Sprintf("the bundle was built from %d events, %d%% of the %d of the bundle it replaces",
+		found = append(found, fmt.Sprintf("the bundle was built from an export of %d events, %d%% of the %d of the bundle it replaces",
 			is.EventCount, is.EventCount*100/was.EventCount, was.EventCount))
 	}
 	if moved := max(0, is.NewestEventTS-was.NewestEventTS); is.OldestEventTS-was.OldestEventTS > moved+(24*time.Hour).Milliseconds() {

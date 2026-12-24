@@ -45,10 +45,13 @@ type Manifest struct {
 	// up to it; 0 in a bundle that does not say (D095).
 	NewestEventTS  int64 `json:"newest_event_ts,omitempty"`
 	LastWeekEvents int   `json:"last_week_events,omitempty"`
-	// EventCount is the number of events in those files and OldestEventTS the
-	// time of the oldest; 0 in a bundle that does not say (D155).
+	// EventCount is the number of events in the export of those files and
+	// OldestEventTS the time of the oldest, with those of the UnlistedItems, the
+	// number of items that its list for sale lacks and the files too; 0 in a
+	// bundle that does not say (D155, D174).
 	EventCount    int    `json:"event_count,omitempty"`
 	OldestEventTS int64  `json:"oldest_event_ts,omitempty"`
+	UnlistedItems int    `json:"unlisted_items,omitempty"`
 	ItemCount     int    `json:"item_count"`
 	Dim           int    `json:"dim"`
 	Metric        string `json:"metric"`

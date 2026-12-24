@@ -248,6 +248,13 @@ def test_a_stale_list_is_named_again_at_the_end(tmp_path):
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
 
 
+def test_a_list_that_lacks_items_is_named_when_the_round_fails(tmp_path):
+    """The split's last line, which stands after its commands, is shown at a swap back too."""
+    note = "warning: for-sale.csv lacks 40 of the 200 items, and 0 of them first sold in the last 7 days"
+    r, _ = weekly(tmp_path, "orders.csv", ANSWER=WARNING, NOTE=f"Build the bundle, serve it\n{note}")
+    assert r.returncode == 1 and r.stdout.splitlines()[-1] == note and r.stdout.count(note) == 1
+
+
 def test_what_it_needs(tmp_path):
     r, calls = weekly(tmp_path)
     assert r.returncode == 1 and "usage: weekly.sh CSV" in r.stderr and calls == []

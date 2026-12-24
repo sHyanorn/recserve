@@ -28,7 +28,7 @@ orders_export.csv: 813 rows of 301 orders
 left out: 32 rows of orders refunded, voided, expired or cancelled
 left out: 21 rows of orders without an e-mail address, as at a till
 left out: 3 rows of test orders
-day1/orders.csv: 752 rows of 41 customers
+day1/orders.csv: 757 rows of 41 customers
 day1/for-sale.csv: 32 of 32 products
 note: 32 rows are of 12 orders refunded in part; the export does not say which line went back, so all count
 
@@ -44,7 +44,7 @@ The products that most customers bought, by handle:
       17 thing-20  Thing 20
       17 thing-05  Thing 05
 Is one a fee, an insurance or a tip? Delete day1/orders.csv and day1/for-sale.csv and run this again with --without HANDLE, this time and each week.
-left out: 5 rows of 1 names that no product of products_export.csv has, or several have, as 'Gift Set' (5); if you still sell these, export all products
+not for sale: 5 rows of 1 names that no product of products_export.csv has, or several have, as 'Gift Set' (5); if you still sell these, export all products
 ```
 
 **Look at the ten.** Here Parcel Protection is an insurance, and it would be recommended to everybody. Take it out by its handle, the word before the name. Then split:
@@ -57,7 +57,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split day
 
 - **What counts as a purchase:** an order that its customer still wants, paid or not yet, as with cash on delivery. Orders that were refunded in full, voided, expired or cancelled do not count, nor do test orders, orders without an e-mail address and lines with a quantity of 0. The export does not say which line of a partly refunded order went back, so all its lines count.
 - **Test orders** made with Shopify's Test payment gateway are left out. Those made in the test mode of Shopify Payments look like real ones in the file: [delete them](https://help.shopify.com/en/manual/checkout-settings/test-orders/processing-test-order) before the export.
-- **The item is the product,** all its variants in one. A line belongs to the product that has its SKU today, or else to the only one with its name. The last line of the output counts the lines for which there is none, and names the most frequent. If more than a fifth of what sold in the last 30 days has none, products are missing from the file, and the command stops.
+- **The item is the product,** all its variants in one. A line belongs to the product that has its SKU today, or else to the only one with its name. The last line of the output counts the lines for which there is none, and names the most frequent. If more than a fifth of what sold in the last 30 days has none, products are missing from the file, and the command stops. If you deleted them from the shop, add `--whole-list` to it, to the split after it and to both lines of [each week](#each-week).
 - **The item's ID is the handle,** the last part of the address of the product's page. Your page has it as `{{ product.handle }}` and finds each recommended product by it. A new title leaves the handle [as it is](https://shopify.dev/docs/api/liquid/basics#creating-and-modifying-handles). If you change a handle, do [the week's round](#each-week) the same day: until then the answers hold the old one.
 - **The customer's ID** in your theme is `{{ customer.email | strip | downcase | sha256 }}` ([the filter](https://shopify.dev/docs/api/liquid/filters/sha256)). [More on this ID](#the-customers-id).
 
@@ -164,5 +164,7 @@ Each week export both files again, put them in the place of the old ones, and ru
 - **Give the same `--without` as on the first day.** If it is missing, the insurance is back and is recommended to everybody. Look at the ten in `week.log` each week.
 - **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer for the seconds in which it loads its files: let your page leave the shelf out then. Purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round.
 - **To go back to the bundle of the week before:** `mv .env.before .env && docker compose up -d`.
-- **If a file is missing, spoiled or only a part,** the round stops and says why, and the gateway goes on with the bundle it has. That is so too if orders of the last export are missing, or if a third of what sold in the last 30 days is not in the list for sale. If the first is on purpose, add `--last ''` at the end of the line with `weekly.sh` for one run. If the second is right, as in a shop whose items sell out in days, add `--whole-list` there.
+- **If a file is missing, spoiled or only a part,** the round stops and says why, and the gateway goes on with the bundle it has. That is so too if orders of the last export are missing, or if a third of what sold in the last 30 days is not in the list for sale.
+- **If orders are gone on purpose,** or many customers sent theirs back after a sale, add `--last ''` at the end of the line with `weekly.sh` for one run. If they are more than a tenth, that run ends with the old bundle and gives the commands that take the new one.
+- **If the list is right all the same,** as in a shop whose items sell out in days or that has deleted products, add `--whole-list` at the end of that line, and for Shopify to the line before it too.
 - **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not the two that `.env` and `.env.before` name.

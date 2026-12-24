@@ -187,8 +187,8 @@ func TestAnExportThatLostOlderOrders(t *testing.T) {
 	var logged bytes.Buffer
 	_, admin, stop := runWithAdmin(t, &logged, bundletest.Write(t, bundletest.Variant(t, 3)), writeSplit(t, history.Event{User: "u", Item: "item2", TS: end}))
 	const (
-		half   = "the bundle was built from 500 events, 50% of the 1000 of the bundle it replaces, and its data begins at 2022-01-15T12:26:40Z, that of the bundle it replaces at 2020-09-13T12:26:40Z: unless you are going back or left orders out on purpose, its export lacks some, so swap back to version "
-		fewer  = "the bundle was built from 899 events, 89% of the 1000 of the bundle it replaces: unless "
+		half   = "the bundle was built from an export of 500 events, 50% of the 1000 of the bundle it replaces, and its data begins at 2022-01-15T12:26:40Z, that of the bundle it replaces at 2020-09-13T12:26:40Z: unless you are going back or left orders out on purpose, its export lacks some, so swap back to version "
+		fewer  = "the bundle was built from an export of 899 events, 89% of the 1000 of the bundle it replaces: unless "
 		later  = "the bundle's data begins at 2020-09-21T12:26:41Z, that of the bundle it replaces at 2020-09-13T12:26:40Z: unless "
 		before = "the bundle's data ends at 2023-11-07T22:13:20Z, before that of the bundle it replaces"
 	)
@@ -238,11 +238,13 @@ func TestAnExportThatLostOlderOrders(t *testing.T) {
 
 // A bundle that lacks more than half of the items of the one it replaces, as
 // after an export that writes the item IDs another way, gives a warning with
-// both numbers, in the answer and in the log (D155).
+// both numbers, in the answer and in the log (D155). Those that its list for
+// sale has left out since the other was built do not count (D174).
 func TestASwapToOtherItemIDsWarns(t *testing.T) {
-	// The bundle holds item1 to item12, those from the item after kept on with a prefix.
-	written := func(kept int) string {
-		return bundletest.Write(t, func(files map[string][]byte, _ map[string]any) {
+	// The bundle holds item1 to item12, those from the item after kept on with a prefix. Its list for sale lacks unlisted items of its export.
+	written := func(kept, unlisted int) string {
+		return bundletest.Write(t, func(files map[string][]byte, m map[string]any) {
+			m["unlisted_items"] = unlisted
 			var ids strings.Builder
 			for i := 1; i <= bundletest.Items; i++ {
 				if i > kept {
@@ -254,27 +256,31 @@ func TestASwapToOtherItemIDsWarns(t *testing.T) {
 		})
 	}
 	var logged bytes.Buffer
-	whole := written(bundletest.Items)
+	whole := written(bundletest.Items, 100)
 	_, admin, stop := runWithAdmin(t, &logged, whole, writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_000}))
 	for _, c := range []struct {
-		kept int
-		want string
+		kept, unlisted int
+		want           string
 	}{
-		{6, ""},
-		{5, "the bundle lacks 7 of the 12 items of the bundle it replaces: does its export write the item IDs another way? Unless you are going back or changed the items on purpose, swap back to version "},
-		{0, "the bundle lacks 12 of the 12 items"},
+		{6, 100, ""},
+		{6, 50, ""},
+		{5, 101, ""},
+		{0, 111, ""},
+		{0, 105, "the bundle lacks 12 of the 12 items"},
+		{5, 100, "the bundle lacks 7 of the 12 items of the bundle it replaces: does its export write the item IDs another way? Unless you are going back or changed the items on purpose, swap back to version "},
+		{0, 100, "the bundle lacks 12 of the 12 items"},
 	} {
-		code, out := post(t, admin+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, written(c.kept)))
+		code, out := post(t, admin+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, written(c.kept, c.unlisted)))
 		got, _ := out["warning"].(string)
 		if code != http.StatusOK || !strings.HasPrefix(got, c.want) || c.want == "" && got != "" {
-			t.Errorf("with %d of 12 items kept: %d %v, want the warning %q", c.kept, code, out, c.want)
+			t.Errorf("with %d of 12 items kept and %d unlisted: %d %v, want the warning %q", c.kept, c.unlisted, code, out, c.want)
 		}
 		if code, out := post(t, admin+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, whole)); code != http.StatusOK {
 			t.Fatalf("swap back: %d %v", code, out)
 		}
 	}
 	stop()                                                                                                                                       // the gateway writes the log until then
-	for lacks, want := range map[string]int{"the bundle lacks 6 of": 0, "the bundle lacks 7 of the 12": 2, "the bundle lacks 12 of the 12": 2} { // there and back
+	for lacks, want := range map[string]int{"the bundle lacks 6 of": 0, "the bundle lacks 7 of the 12": 3, "the bundle lacks 12 of the 12": 5} { // there and back, or back alone
 		if n := strings.Count(logged.String(), lacks); n != want {
 			t.Errorf("the log has %q %d times, want %d:\n%s", lacks, n, want, logged.String())
 		}

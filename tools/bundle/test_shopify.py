@@ -87,8 +87,8 @@ def sha(address):
 ])
 def test_the_product_of_a_line(run, sku, item, handle):
     rows, _, out = run([line("#1"), line("#2", sku, item)])
-    assert [i for _, i, _ in rows] == ["bed"] + [handle] * (handle is not None)
-    assert (f"left out: 1 rows of 1 names that no product of products_export.csv has, or several have, as {item!r} (1)" in out) == (handle is None)
+    assert [i for _, i, _ in rows] == ["bed", handle or {"": "no product"}.get(sku, f"no product: {item.rpartition(' - ')[0] or item}")]
+    assert (f"not for sale: 1 rows of 1 names that no product of products_export.csv has, or several have, as {item!r} (1)" in out) == (handle is None)
 
 
 @pytest.mark.parametrize("cells, why", [
@@ -168,26 +168,29 @@ def test_a_list_of_products_that_is_only_a_part(run, tmp_path, lost, sku, day, r
     lines = [line(f"#{n}", f"T{n}", f"Thing {n}") for n in range(12 - lost * (lost < 12))]
     lines += [line(f"#{50 + n}", sku and f"{sku}{n}", f"Gone {n}", Created_at=f"{day} 08:26:00 -0500") for n in range(lost)]
     if refused:
-        with pytest.raises(SystemExit, match="^products_export.csv has no product for 3 of the 12 names with a SKU that sold in the last 30 days"):
+        with pytest.raises(SystemExit) as e:
             run(lines, products=products)
+        assert re.match("products_export.csv has no product for 3 of the 12 names with a SKU that sold in the last 30 days", str(e.value))
+        assert str(e.value).endswith("If the shop has deleted them, add --whole-list, here and to the split or weekly.sh")
         assert not (tmp_path / "out").exists()
-    else:
-        out = run(lines, products=products)[2]
-        assert out.splitlines()[-1].startswith(f"left out: {lost} rows of {lost} names that no product of products_export.csv has")
+    rows, for_sale, out = run(lines, *["--whole-list"] * refused, products=products)
+    assert out.splitlines()[-1].startswith(f"not for sale: {lost} rows of {lost} names that no product of products_export.csv has")
+    assert [i for _, i, _ in rows][-lost:] == [f"no product: Gone {n}" if sku else "no product" for n in range(lost)] and for_sale == [f"thing-{n}" for n in range(12)]
 
 
 def test_a_few_names_decide_nothing(run):
     """Nine names with a SKU, eight of them without a product, are too few to say that the list is only a part."""
     rows, *_ = run([line()] + [line(f"#{2 + n}", f"GONE{n}", f"Gone {n}") for n in range(8)])
-    assert [i for _, i, _ in rows] == ["bed"]
+    assert [i for _, i, _ in rows] == ["bed", *(f"no product: Gone {n}" for n in range(8))]
 
 
 def test_what_is_for_sale(run):
-    """An active product that the online store shows, and neither a draft, an archived one nor one of --without, whose rows go too."""
+    """An active product that the online store shows, and neither a draft, an archived one nor one of --without. Their rows stay, and are not among
+    the ten: a week without them would look as if it lacked orders."""
     lines = [line(), line("#2", "PARCEL", "Parcel Protection - 1.95"), line("#3", "TOY", "Old Toy")]
     rows, for_sale, out = run(lines, "--without", "parcel", "cup-red")
     assert for_sale == ["bed", "rope", "food", "food-beef", "food-beef-1", "cup-blue"]
-    assert [i for _, i, _ in rows] == ["bed", "toy"] and "left out: 1 rows of --without" in out
+    assert [i for _, i, _ in rows] == ["bed", "parcel", "toy"] and "left out" not in out and "Parcel" not in out
 
 
 def test_an_older_products_export(run):
@@ -224,6 +227,7 @@ def test_the_ten_products_most_customers_bought(run):
     (None, [HEAD, ("Dog Bed", "bed", "Active", "4,00638E+12", "S", "")], [], "products_export.csv line 2: the SKU, 'SKU', is '4,00638E+12', a number"),
     ([line()], None, ["--without", "parcels"], "--without parcels: products_export.csv has no such handle"),
     ([line(Financial_Status="voided")], None, [], "no purchase of a product in products_export.csv is left"),
+    ([line(item="Gone", sku="GONE")], None, [], "no purchase of a product in products_export.csv is left"),
 ])
 def test_refuses_and_writes_nothing(run, tmp_path, orders, products, args, msg):
     if orders == []:
