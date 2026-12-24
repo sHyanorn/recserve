@@ -7,7 +7,7 @@ uv run python shopify.py ORDERS PRODUCTS OUT  # the two CSV files split.py reads
 uv run python split.py CSV DATA        # the three split files from one CSV of your own events (below)
 uv run python build.py DATA OUT        # prints the version; writes OUT/<version>/
 uv run python build.py DATA OUT --encoder onnx  # with user_encoder.onnx, the ALS fold-in of the history at length 1 (D026, D058, D140)
-uv run python build.py DATA OUT --encoder onnx --ranker  # also a logistic-regression ranker.onnx trained on the valid split (D027), and the rest from all three files (D145)
+uv run python build.py DATA OUT --encoder onnx --ranker  # also a ranker.onnx, trees or in a small shop a linear score, that learns from the newest file (D160, D162), and the rest from all three (D145)
 uv run python build.py DATA OUT --category Musical_Instruments  # another category's split; --baseline for b7ff0634dd7b's ALS settings
 uv run python build.py DATA OUT --encoder onnx --cutoff T --ranker-from B  # from every event before T, with the ranker of the bundle B
 uv run python build.py DATA OUT --encoder onnx --ranker --stream 14 --recency --retention 365  # for gateways with -history-retention 8760h (D081)
@@ -21,6 +21,7 @@ uv run --with openpyxl==3.1.5 python pages.py DATA WORK OUT --step choice  # wha
 uv run --with openpyxl==3.1.5 python sellers.py WORK OUT  # best sellers counted by events and by customers, on that shop and on a site's clicks (D107, make bench-sellers)
 uv run --with openpyxl==3.1.5 python short_histories.py -h  # what the length of a user vector and the rerank for diversity cost customers with one order, on three shops, and the check on two Amazon categories (D140 to D142)
 uv run --with openpyxl==3.1.5 python bundle_age.py -h  # what a bundle's age costs, and the check of the bundle of every order (D145 to D147); bundle_age_posthoc.py asks its answers again
+uv run --with openpyxl==3.1.5 python rankers.py -h  # where the items that customers buy are lost, what other rankers make of the same candidates, and the check of the ranker of trees on new data (D160 to D164)
 uv run --with openpyxl==3.1.5 python again.py -h  # which order of a customer's own items and new ones shows a shop's customers most of what they buy, theirs from before included (D190 to D194)
 uv run python build_time.py WORK OUT --old TREE  # how long the build takes on made-up shops, beside the builder of another tree, and how long the gateways take to start and to answer (D147, D150)
 uv run python together.py -h  # what counts of what is bought together are worth, alone and through the ranker, and their check on new data (D150 to D153)
@@ -68,7 +69,7 @@ Beside them the split writes `Shop.left-out.json`, if the `--for-sale` file left
 
 `build.py` reads three files in DATA, `C.train.csv.gz`, `C.valid.csv.gz` and `C.test.csv.gz`, where C is the name given to `--category`, any name, Video_Games by default. Each is a gzip-compressed CSV whose first line is `user_id,parent_asin,rating,timestamp`, followed by a line per event: the user, the item, a rating that nothing reads, and the event's time as an integer count of milliseconds since the Unix epoch, the unit of `/v1/events` and of the popularity and stream windows. The gateway's `-preload` and `-test-split` read the same files. The build and the gateway refuse a file with other columns, a row without a user or an item, a time that is not an integer and a time before 1e11, in 1973, as one in seconds; each error names the file, the line, what was found and what is expected. Items of all three make up the catalog. `--dataset NAME` gives the name the manifest's `dataset` holds, C by default.
 
-The files split the events by time. Without a ranker the vectors, the co-occurrence table and the popularity list come from train. `--ranker` learns first, on vectors of train, with labels from valid, whose first event must come after train's last; then the bundle is made of all three files, so that an item first sold after train has a vector too (D145). `--cutoff T` leaves the events from T on out of that. The 20 golden cases are test users with events that the bundle was made of, who leave at least 10 items of the catalog without one, the 10 a case ranks, so at least 20 such users must be there. The manifest's `train_cutoff_ts` is the last event time that the bundle was made of, and the gateway refuses a bundle whose cutoff is not before the first event of its `-test-split`. `uv run pytest` builds and verifies a bundle from 50 events per file (`test_own_data`).
+The files split the events by time. Without a ranker the vectors, the co-occurrence table and the popularity list come from train. `--ranker` learns first, on vectors of train and valid, with labels from test, whose first event must come after valid's last (D160); then the bundle is made of all three files, so that an item first sold in test has a vector too (D145). `--cutoff T` leaves the events from T on out of both, and where that is all of test, the ranker learns from valid, on vectors of train. The 20 golden cases are test users with events that the bundle was made of, who leave at least 10 items of the catalog without one, the 10 a case ranks, so at least 20 such users must be there. The manifest's `train_cutoff_ts` is the last event time that the bundle was made of, and the gateway refuses a bundle whose cutoff is not before the first event of its `-test-split`. `uv run pytest` builds and verifies a bundle from 50 events per file (`test_own_data`).
 
 ```bash
 uv run python build.py ~/shop out --category Shop --dataset shop-2024 --encoder onnx --ranker --stream 14 --recency --retention 365
@@ -96,7 +97,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'
 
 From source, give `make bundle` `VECTORS_FROM=DIR`, DIR from the repository's root, in place of `ENCODER=onnx`.
 
-- **Train on `Shop.train.csv.gz` alone.** The ranker learns from the next file, and a model that has seen it is refused.
+- **Train on `Shop.train.csv.gz` alone.** The ranker learns from the newest file, or from the middle one with the `--cutoff` of [a comparison](#which-bundle-to-serve), and a model that has seen it is refused.
 - **If a simple method is best** in `compare`, as BM25 or the best sellers, no model that it trained is worth serving on these orders; `export-model` stops if it was the best sellers. Build the default bundle, as README.md does, and ask [whether it beats the best sellers](#which-bundle-to-serve).
 - **Before you serve it** in place of another bundle, [compare the two](#which-bundle-to-serve).
 - **Each week,** split the new export and build with the same `--vectors-from`, then load the files and swap as in [The next export by hand](../../docs/RUNNING.md#the-next-export-by-hand). The build says how many days the model is behind the new train file and how many items have no vector. Those are found by the counts and the best sellers.
