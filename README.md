@@ -14,7 +14,7 @@ recserve recommends items to your shop's customers from the shop's own orders. Y
 
 On Shopify or WooCommerce, start with [docs/SHOPS.md](docs/SHOPS.md): it leads from the admin's export button to the first answer.
 
-Three commands lead from an export to answers, on linux/amd64 with Docker. Run them in a directory that other users can read (`chmod 755 .`), with `orders.csv` and `for-sale.csv`. No export at hand? Python 3.11 or later writes the files of a made-up shop: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/main/tools/bundle/sample_orders.py && python3 sample_orders.py .`
+Three commands lead from an export to answers, on linux/amd64 with Docker. Run them in a directory that other users can read (`chmod 755 .`), with `orders.csv` and `for-sale.csv`. No export at hand? Python 3.11 or later writes the files of a made-up shop: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/tools/bundle/sample_orders.py && python3 sample_orders.py .`
 
 ```bash
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split orders.csv day1 --for-sale for-sale.csv
@@ -29,8 +29,8 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'     # a str
 `<version>` is the last line that the build prints. The gateway answers once `docker logs recserve` says `serving`. For customer 1042 of the made-up shop, cut here after three items:
 
 ```json
-{"items":[{"id":"sku-29","score":-1.6691656112670898},{"id":"sku-11","score":-1.6870508193969727},{"id":"sku-08","score":-1.70564603805542}, …],
- "arm":"default","ranking":"ranker","model_version":"c5f7591490d9","degraded":[],"coverage":{"shards":2,"answered":2}}
+{"items":[{"id":"sku-29","score":-1.3738528490066528},{"id":"sku-15","score":-1.6503826379776},{"id":"sku-03","score":-2.2378580570220947}, …],
+ "arm":"default","ranking":"ranker","model_version":"7c8e306a301f","degraded":[],"coverage":{"shards":2,"answered":2}}
 ```
 
 The best item comes first, and what the customer bought in the last year is left out. Add `"own":5` to the request to give half of the places to [items to buy again](docs/RUNNING.md#items-to-buy-again). A stranger gets the best sellers of the last 14 days, with `"coverage":null`.
@@ -62,7 +62,7 @@ Send the same time, at the same precision, as the export will hold. Otherwise th
 Build again each week, from a new export and a new list of the items for sale. An item missing from either is not recommended. Offline, on two Amazon categories, bundles built every 28 days held a customer's next item in 2.3% of the answers, and one kept for 14 months in 1.6%: it did not know 45% of those items ([record](docs/BENCHMARKS.md#how-often-items-are-bought-together-2026-12-24)).
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/main/deploy/weekly.sh
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/deploy/weekly.sh
 echo "BUNDLE=day1/bundle/<version>" > .env    # the bundle served; the .env of deploy/compose.yaml has it already
 bash weekly.sh new-orders.csv --for-sale new-for-sale.csv
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
