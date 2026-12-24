@@ -835,7 +835,7 @@ def table(work, out):
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="What counts of the items that customers buy together find (D150 to D154).")
+    p = argparse.ArgumentParser(description="What counts of the items that customers buy together find (D150 to D153).")
     sub = p.add_subparsers(dest="step", required=True)
     for step, run in (("alone", alone), ("ease", ease), ("path", path)):
         s = sub.add_parser(step)

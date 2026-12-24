@@ -23,7 +23,7 @@ build: ## Build all commands into bin/
 test: ## Run all tests with the race detector
 	$(GO) test -race ./...
 
-test-real: ## Run internal/recommend on the real data (make data) and BUNDLE, a directory made by make bundle, but TestRealDataQuality, a registered test read; with the race detector it runs past go test's 10 minutes
+test-real: ## Run internal/recommend on the real data (make data) and BUNDLE, a directory made by make bundle with its defaults, since some tests hold that bundle's figures and fail on one with ENCODER, RANKER or STREAM; not TestRealDataQuality, a registered test read; with the race detector it runs past go test's 10 minutes
 	@test -n "$(BUNDLE)" || { echo "set BUNDLE"; exit 1; }
 	RECSERVE_DATA=$(abspath $(DATA)) RECSERVE_BUNDLE=$(abspath $(BUNDLE)) $(GO) test -race -count=1 -timeout 50m -skip '^TestRealDataQuality$$' ./internal/recommend/
 
@@ -50,9 +50,9 @@ split: ## Split CSV, one file of your events, by time into CATEGORY's three spli
 bundle: ## Build CATEGORY's bundle into DATA/bundle (needs uv); ENCODER=onnx adds user_encoder.onnx, RANKER=1 a trained ranker.onnx, STREAM=DAYS with RANKER=1 a stream window and a ranker trained on the stream state (RECENCY=1: with the recency features; RETENTION=DAYS: for gateways with that -history-retention), BASELINE=1 b7ff0634dd7b's ALS settings; CUTOFF=T, with RANKER=1, leaves out the events from T on, in ms, as for a gateway with -test-split (D145); VECTORS_FROM=DIR, what seqrec-lab's seqrec export-model wrote from CATEGORY's train file, in place of ALS and ENCODER
 	cd tools/bundle && uv run --locked python build.py $(abspath $(DATA)) $(abspath $(DATA))/bundle --category $(CATEGORY) --encoder $(ENCODER) $(if $(RANKER),--ranker) $(if $(STREAM),--stream $(STREAM)) $(if $(RECENCY),--recency) $(if $(RETENTION),--retention $(RETENTION)) $(if $(BASELINE),--baseline) $(if $(CUTOFF),--cutoff $(CUTOFF)) $(if $(VECTORS_FROM),--vectors-from '$(abspath $(VECTORS_FROM))')
 
-compare-bundles: ## Which of the bundles of two gateways, A on the one that serves today and B, host:port each, shows customers more of what they buy in CATEGORY's newest file in DATA (D123, tools/bundle/README.md)
-	@test -n "$(A)" -a -n "$(B)" || { echo "set A and B"; exit 1; }
-	cd tools/bundle && uv run --locked python compare_bundles.py $(abspath $(DATA)) '$(A)' '$(B)' --category $(CATEGORY)
+compare-bundles: ## Whether the bundle of the gateway A, host:port, shows customers more of what they buy in CATEGORY's newest file in DATA than the best sellers do, and with B, another gateway, which of the two bundles does, A on the one that serves today (D123, D156, tools/bundle/README.md)
+	@test -n "$(A)" || { echo "set A, and B for a second bundle"; exit 1; }
+	cd tools/bundle && uv run --locked python compare_bundles.py $(abspath $(DATA)) '$(A)' $(if $(B),'$(B)') --category $(CATEGORY)
 
 synth: ## The scale stage's synthetic catalogues (D072) into DATA/synth from SEED: s26k, 25,612 items with a ranker; s1m, 1,000,000 items, and s1m-v2, its vectors from seed 2, both with s26k's ranker; checks each with verify.py and prints its version (needs uv)
 	@test -n "$(SEED)" || { echo "set SEED"; exit 1; }
@@ -94,8 +94,8 @@ down: ## Stop what make up started and delete its data
 test-alerts: ## Unit-test the Prometheus alert rules with promtool
 	$(COMPOSE) run --rm --no-deps --entrypoint promtool -w /etc/prometheus prometheus test rules alerts_test.yml
 
-kind-up: ## Create the kind cluster "recserve" and deploy deploy/kind on the images of make images and DATA's bundles (needs kind, kubectl)
-	scripts/kind-up.sh $(DATA)
+kind-up: ## Create the kind cluster "recserve" and deploy deploy/kind on the images of make images and the bundle VERSION of DATA, by default the newest in DATA/bundle (needs kind, kubectl)
+	scripts/kind-up.sh $(DATA) $(VERSION)
 
 kind-swap: ## Swap the gateways in kind to bundle VERSION, once the previous swap has ended
 	scripts/kind-swap.sh $(VERSION)

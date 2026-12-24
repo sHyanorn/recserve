@@ -11,6 +11,7 @@ uv run python build.py DATA OUT --category Musical_Instruments  # another catego
 uv run python build.py DATA OUT --encoder onnx --cutoff T --ranker-from B  # from every event before T, with the ranker of the bundle B
 uv run python build.py DATA OUT --encoder onnx --ranker --stream 14 --recency --retention 365  # for gateways with -history-retention 8760h (D081)
 uv run python build.py DATA OUT --vectors-from DIR --ranker --stream 14 --recency --retention 365  # with the model of seqrec export-model in DIR in place of ALS's vectors (below, D120)
+uv run python compare_bundles.py DATA A [B] --category Shop  # what the bundles of the gateways A and B show of what customers buy next, against the best sellers (below, D123, D156)
 uv run python retention.py DATA --recency  # that ranker trained without and with --retention 365, scored on one seeded share of the users, held out of both
 uv run python als_grid.py DATA ITEMS_IDS OUT  # the ALS grid on the valid split (docs/registration/m8-freshness.md, 6.1)
 uv run python fresh.py DATA ITEMS_IDS OUT  # the popularity reference on the valid split for each window (6.2)
@@ -19,7 +20,8 @@ uv run --with openpyxl==3.1.5 python pages.py DATA WORK OUT --step choice  # wha
 uv run --with openpyxl==3.1.5 python sellers.py WORK OUT  # best sellers counted by events and by customers, on that shop and on a site's clicks (D107, make bench-sellers)
 uv run --with openpyxl==3.1.5 python short_histories.py -h  # what the length of a user vector and the rerank for diversity cost customers with one order, on three shops, and the check on two Amazon categories (D140 to D142)
 uv run --with openpyxl==3.1.5 python bundle_age.py -h  # what a bundle's age costs, and the check of the bundle of every order (D145 to D147); bundle_age_posthoc.py asks its answers again
-uv run python build_time.py WORK OUT --old TREE  # how long the build takes on made-up shops, beside the builder of another tree (D147)
+uv run python build_time.py WORK OUT --old TREE  # how long the build takes on made-up shops, beside the builder of another tree, and how long the gateways take to start and to answer (D147, D150)
+uv run python together.py -h  # what counts of what is bought together are worth, alone and through the ranker, and their check on new data (D150 to D153)
 uv run python verify.py OUT/<version>  # checksums, shapes, the ranker check, golden cases
 uv run pytest                          # verify.py on hand-written bundles; split.py, build.py, the grid and the stream state on small data; testdata.py against the committed files
 uv run python histories.py DATA ZERO_CORE  # test events' histories in recserve's data and in seqrec-lab's; ZERO_CORE is the 0-core Video_Games.csv.gz
@@ -37,13 +39,17 @@ uv run python split.py orders.csv DATA --category Shop --for-sale for-sale.csv  
 uv run python split.py orders.csv DATA --time-format '%m/%d/%Y %H:%M' --timezone Europe/London  # times as a spreadsheet writes them, 12/1/2010 8:26
 ```
 
-- **Take out first** what is no customer's purchase: postage, fees, manual entries, cancellations that your shop marks by anything but a quantity below 0, and the orders of guests if it writes them under one ID, as WooCommerce's 0. Every row left counts as a purchase of its customer. `--for-sale` takes out postage, which is in no list of items, and leaves cancellations, which name the item. The output names a customer with more than 5% of the rows.
+- **Take out first** what is no customer's purchase. Every row left counts as a purchase of its customer, and its item can be recommended.
+  - **Refunded, cancelled and test orders:** filter them out in the shop's own admin before the export. Shopify writes an order's status on the first line of the order only, so deleting rows by status in a spreadsheet leaves the other lines of that order in. Rows with a quantity below 0 are left out for you.
+  - **Postage, fees and manual entries:** `--for-sale` takes out the rows of each item that its list does not hold, and no others. A fee that the shop sells as a product, such as shipping insurance, gift wrapping or a gift card, is in its list of items: take it out of the list, and its rows go with it. Without `--for-sale`, delete all these rows yourself.
+  - **Guests,** if the shop writes them under one ID, as WooCommerce's 0. The output names a customer with more than 5% of the rows.
 - **The CSV** is in UTF-8, which `iconv -f cp1252 -t utf-8` makes from most spreadsheets' CSV, separated by commas, with a header. The columns are found by their usual names, as `customer_id`, `Customer ID` or `user_id`, `StockCode`, `sku` or `product_id`, and `InvoiceDate`, `created_at` or `timestamp`; `NAMES` in `split.py` lists them. If two could be meant, for the quantity too, it asks for one by its option.
 - **Times** are ISO 8601, epoch seconds or epoch milliseconds, or in the format `--time-format` names in [strptime's codes](https://docs.python.org/3/library/datetime.html#format-codes). One without a zone is taken in `--timezone`, or else as UTC. The output says which form it read. All rows have one form, and lie between 1990 and a day from now. A date as 12/1/2010 without a format is refused, since the first number may be the month or the day: the message shows both dates and the format for each. If no day in the file is above 12, a format named may still have the two exchanged, and the output says so with the dates as read. A date in digits only, as 20251231, is refused too.
 - **Left out and counted**, a row under the first that applies: rows without a user, which are empty or hold `NULL`, `NaN`, `None`, `NA` or `\N` in any case; rows with a quantity below 0, as cancellations and returns have, if there is a column `Quantity`, `qty` or the like, written `-1`, `−1`, `1-` or `(1)` (the purchase that was cancelled stays; a column that holds no number is not used, and the output says so); rows of items that the `--for-sale` file does not list, a CSV with the item column; and rows that repeat another's user, item and time, which the gateway takes as one event.
 - **A quantity that is no number**, as `-1 pcs`, `n/a` or an empty one, keeps its row: it counts as a purchase, and the output counts such rows and names the first three with their lines. A purchase left out would be offered to its customer again, and a return that counts adds to a purchase of theirs that is there anyway (D110). Write those that are returns as `-1` and split again.
 - **IDs** lose the blanks around them, in both files, and the output says in how many rows. A request gives the ID without them. An item that is empty or one of the words above is refused, and so is an ID as 5.90123E+12, a long number that a spreadsheet has rounded: format its column as text and export again. A customer whose ID really is `NA` or `NULL` is left out with those who have none: give them another ID.
-- **Said besides:** how many items of the `--for-sale` file no row names, which the bundle cannot recommend; and the share of the newest rows that are an item their customer had bought before. From 33% on, `own` in a request is worth trying: that is the least of the shares, 33% to 40%, with which it was measured, and the answers then held 2.1 to 3.8 times as many of the next purchases (D106).
+- **The last export:** `--last DIR`, the directory that the last export was split into, stops the split if under 90% of its rows since this export's first are here again, a row of an item no longer for sale among them. It says which of customer, item and time is written another way, or that orders are missing, with a row of each export. `--last ''` compares with none (D154).
+- **Said besides:** how many items of the `--for-sale` file no row names, which the bundle cannot recommend; how many items first sold in the last 7 days of the export and are not in that file, as with a list left from the export before; and the share of the newest rows that are an item their customer had bought before. From 33% on, `own` in a request is worth trying: that is the least of the shares, 33% to 40%, with which it was measured, and the answers then held 2.1 to 3.8 times as many of the next purchases (D106).
 - **The cut** is by time: the oldest 80% to train, the next 10% to valid, the newest 10% to test, each moved to the nearest place where the time changes, so that rows of one time are in one file.
 - **Refused**, with the file, the line, what was found and what is expected, and nothing written: a row it cannot read, a file with no row left, one with fewer than three different times, one with fewer than 20 users of the newest file who also have events in the oldest within the 365 days before the newest begins, which the build with `RETENTION=365` needs, and one in which fewer than 20 of those lack 10 items or more for the build to rank, with the number of items that takes. An export of many years fails on the first count, as its middle 10% alone spans a year: export the last two or three. A file that exists is never overwritten. DATA and the category hold letters, digits and `. _ + @ -`, DATA also `/`, since make takes no blank in them and `-preload` no comma.
 
@@ -66,18 +72,18 @@ uv run python verify.py out/<version>
 
 ## A model trained on your own orders
 
-[seqrec-lab](https://github.com/sHyanorn/seqrec-lab) trains models that read a customer's purchases in their order, on the oldest of the three files, compares them and writes the one that scored highest as a directory. The build takes it with `--vectors-from` in place of the ALS vectors that it makes itself. The counts, the best sellers and the ranker are made as for every bundle. It takes git and [uv](https://docs.astral.sh/uv/) besides Docker. In the directory of [README.md](../../README.md#your-own-data) with `orders.csv` and `for-sale.csv`, on linux/amd64:
+[seqrec-lab](https://github.com/sHyanorn/seqrec-lab) trains models that read a customer's purchases in their order, on the oldest of the three files, compares them and writes the one that scored highest as a directory. Begin with the default bundle: on the orders of three shops such a model brought no more of what returning customers bought ([figures](../../README.md#do-you-need-to-train-a-model-of-your-own)). The build takes it with `--vectors-from` in place of the ALS vectors that it makes itself. The counts, the best sellers and the ranker are made as for every bundle. It takes git and [uv](https://docs.astral.sh/uv/) besides Docker. In the directory of [README.md](../../README.md#your-own-data) with `orders.csv` and `for-sale.csv`, on linux/amd64:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 split orders.csv day1 --for-sale for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split orders.csv day1 --for-sale for-sale.csv
 git clone https://github.com/sHyanorn/seqrec-lab
 cd seqrec-lab
 uv sync --locked --extra cpu                             # --extra cu132 with an NVIDIA graphics card
 uv run seqrec compare ../day1/Shop.train.csv.gz          # says first how long it may take
 uv run seqrec export-model ../day1/Shop.train.csv.gz     # its last line names own/Shop.train/export/<model>
 cd ..
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 build day1 day1/bundle --category Shop --vectors-from seqrec-lab/own/Shop.train/export/<model> --ranker --stream 14 --recency --retention 365
-docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.3.0 \
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 build day1 day1/bundle --category Shop --vectors-from seqrec-lab/own/Shop.train/export/<model> --ranker --stream 14 --recency --retention 365
+docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.4.0 \
   -admin-addr :8081 -bundle day1/bundle/<version> -history-retention 8760h \
   -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'
@@ -86,9 +92,9 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'
 From source, give `make bundle` `VECTORS_FROM=DIR`, DIR from the repository's root, in place of `ENCODER=onnx`.
 
 - **Train on `Shop.train.csv.gz` alone.** The ranker learns from the next file, and a model that has seen it is refused.
-- **If `export-model` stops** because the best sellers scored highest, `compare` found no model to serve. Build the bundle as README.md does.
+- **If a simple method is best** in `compare`, as BM25 or the best sellers, no model that it trained is worth serving on these orders; `export-model` stops if it was the best sellers. Build the default bundle, as README.md does, and ask [whether it beats the best sellers](#which-bundle-to-serve).
 - **Before you serve it** in place of another bundle, [compare the two](#which-bundle-to-serve).
-- **Each week,** split the new export and build with the same `--vectors-from`, then load the files and swap as in [The next export](../../README.md#the-next-export). The build says how many days the model is behind the new train file and how many items have no vector. Those are found by the counts and the best sellers.
+- **Each week,** split the new export and build with the same `--vectors-from`, then load the files and swap as in [The next export by hand](../../docs/RUNNING.md#the-next-export-by-hand). The build says how many days the model is behind the new train file and how many items have no vector. Those are found by the counts and the best sellers.
 - **Each month,** or when many items have no vector, run `seqrec export-model` on the new `Shop.train.csv.gz`, without `compare`: it takes the loss, the settings and the number of epochs that the comparison chose. To compare again, give both commands another `--dir`.
 - **Its item vectors end with the oldest file.** An item first sold in the newest fifth of your export has none and is found by the counts, where a bundle with ALS's vectors has one for it. What that costs a shop was not measured.
 - **Refused besides:** a directory with a file missing or changed, and a model of other orders. The build looks for the ten longest histories of the model's `golden.jsonl` in your orders and must find five: in each a run of ten different items, or of a third of the history with three different ones, that one customer bought in the same sequence. New weeks, lost weeks, items gone and 5% of the rows deleted leave enough of them (D125). If more is missing and your own model is refused, train it on the new train file.
@@ -97,20 +103,46 @@ From source, give `make bundle` `VECTORS_FROM=DIR`, DIR from the repository's ro
 
 ## Which bundle to serve
 
-Build two bundles from the same three files with `--cutoff T` added to both commands, where T is the time that the split printed for this. It leaves the newest file out, which a build with a ranker otherwise takes in, and a gateway given it as `-test-split` refuses a bundle that has seen it. Start a gateway on each beside the one that serves: `bundle-a` on the kind of bundle that you serve now, `bundle-b` on the other. The third command waits until both have loaded their files, five minutes at most, and asks both for every customer of the newest file, at the time of their first order in it:
+A bundle with a ranker has learned from all three files, so it knows what customers bought in the newest one. To ask about a bundle, build it once more with `--cutoff T` added to the command, where T is the time that the split printed for this. That leaves the newest file out, and a gateway given it as `-test-split` refuses a bundle that has seen it. Serve the one without `--cutoff`.
+
+**With one bundle,** ask whether it beats the best sellers. Start a gateway on the one built with `--cutoff`, and ask that gateway for every customer of the newest file, at the time of their first order in it, and for a stranger at the same time, without the items that the customer had. A stranger gets the best sellers:
 
 ```bash
-docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/shyanorn/recserve-gateway:0.3.0 -bundle day1/bundle/<version> \
+docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/shyanorn/recserve-gateway:0.4.0 -bundle day1/bundle/<version> \
   -history-retention 8760h -test-split day1/Shop.test.csv.gz -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz \
   -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
-docker run -d --name bundle-b -v "$PWD:/data:ro" -p 127.0.0.1:8091:8080 ghcr.io/shyanorn/recserve-gateway:0.3.0 -bundle day1/bundle/<other version> \
-  -history-retention 8760h -test-split day1/Shop.test.csv.gz -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz \
-  -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
-docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 compare-bundles day1 localhost:8090 localhost:8091 --category Shop && docker rm -f bundle-a bundle-b
+docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 compare-bundles day1 localhost:8090 --category Shop && docker rm -f bundle-a
 ```
 
-It counts, of the ten items each customer is shown, those that they buy in that file and never bought before, and gives the difference with its 95% interval over the customers. If the interval holds 0, the file cannot tell the bundles apart, and you keep A, the kind you serve. A small shop often gets that answer: with 1,734 customers a loss of 8% showed and one of 2% did not (D123). It understates ALS, whose vectors come from the oldest 90% of the orders here and from all of them in the bundle that you then serve, while those of an exported model end at 80% in both. It gives no verdict if a bundle was built without `--cutoff` or is not in `day1/bundle`, a gateway is not ready in time, a request fails, an answer is degraded, or the two hold different events of a customer, as when one was started without a file. The gateways then stay for you to look at: `docker logs bundle-a` says what became of it, and `docker rm -f bundle-a bundle-b` removes them before you start again. Build the kind you keep once more, without `--cutoff`, and serve that. From source it is `make compare-bundles DATA=data/shop CATEGORY=Shop A=localhost:8090 B=localhost:8091` (D127).
+It says that the bundle beats the best sellers, that it does worse, or that the file cannot tell, by the 95% interval of the difference and at least six customers for whom the two differ. If it does not beat them, the last line says what you can show today with what you have. The gateway that serves cannot be asked: its bundle has learned from the file (D156).
+
+**With two bundles** built from the same three files, both with `--cutoff`, start a gateway on each beside the one that serves: `bundle-a` on the kind of bundle that you serve now, `bundle-b` on the other. The third command waits until both have loaded their files, five minutes at most, and asks both:
+
+```bash
+docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/shyanorn/recserve-gateway:0.4.0 -bundle day1/bundle/<version> \
+  -history-retention 8760h -test-split day1/Shop.test.csv.gz -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz \
+  -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
+docker run -d --name bundle-b -v "$PWD:/data:ro" -p 127.0.0.1:8091:8080 ghcr.io/shyanorn/recserve-gateway:0.4.0 -bundle day1/bundle/<other version> \
+  -history-retention 8760h -test-split day1/Shop.test.csv.gz -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz \
+  -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
+docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 compare-bundles day1 localhost:8090 localhost:8091 --category Shop && docker rm -f bundle-a bundle-b
+```
+
+It counts, of the ten items each customer is shown, those that they buy in that file and never bought before, and gives the difference with its 95% interval over the customers. If the interval holds 0, or fewer than six customers got more or fewer right items from one than from the other, the file cannot tell the bundles apart, and you keep A, the kind you serve, unless B has newer orders or items. Each is set against the best sellers besides. A small shop often gets that answer: with 1,734 customers a loss of 8% showed and one of 2% did not (D123). It understates ALS, whose vectors come from the oldest 90% of the orders here and from all of them in the bundle that you then serve, while those of an exported model end at 80% in both. It gives no verdict if a bundle was built without `--cutoff` or is not in `day1/bundle`, a gateway is not ready in time, a request fails, an answer is degraded, or the two hold different events of a customer, as when one was started without a file. An item that one of the bundles does not know, as one first sold since it was built, is no such difference (D156). The gateways then stay for you to look at: `docker logs bundle-a` says what became of it, and `docker rm -f bundle-a bundle-b` removes them before you start again. Build the kind you keep once more, without `--cutoff`, and serve that. From source it is `make compare-bundles DATA=data/shop CATEGORY=Shop A=localhost:8090 B=localhost:8091` (D127), without `B` for one bundle. With one gateway nothing shows that it was started without one of the files.
+
+**With the ranker and without it:** if the build says that its ranker does worse than none, start both gateways on that bundle, and `bundle-b` with `-experiment no-ranker -arms all=retrieval:100` besides, which leaves the items in the order in which they were found. Leave the ranker out only if B does better, by giving the gateway that serves the same two flags. That the file cannot tell a bundle from the best sellers is no reason to: on UCI Online Retail II the answers without the ranker held 0.54 times as many right items (0.50 to 0.58), and did worse than the best sellers.
 
 It tells what customers buy anyway. What a bundle sells shows only in an A/B test, and the gateway's own compares ways to rank one bundle: for two bundles, run a gateway on each and split your customers between them yourself.
 
 `make seqrec-bundle` and `export_seqrec.py` are for something else: they repeat the export of one run of seqrec-lab's published study on Video_Games (D056, D064), and take no orders of yours.
+
+## Other ALS settings
+
+A shop's bundle is built with 64 factors, a regularization of 0.05 and an alpha of 1. On the orders of a cosmetics shop 256, 0.01 and 100 showed customers with two orders or more 1.125 times the items that they bought next (1.081 to 1.171). On two other shops the default was the best of six ([record](../../docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24)). The build takes the settings from the name that the three files start with, and `Video_Games` has these. So split the same export once more under that name, and build beside the bundle that you have:
+
+```bash
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split orders.csv day1-wide --for-sale for-sale.csv --category Video_Games
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 build day1-wide day1/bundle --category Video_Games --dataset Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+```
+
+Then [compare the two](#which-bundle-to-serve), with this one as `bundle-b`. The files of `day1` serve for both, since the split gives the same rows under either name. Serve it if the last lines say `Serve B`, and ask again with the next export, since this file has then made the choice. It takes many returning customers to get that answer: on the cosmetics shop's orders up to 2020-01-03, with 1,541 of them in the newest file, `compare-bundles` could not tell the two apart (1.08 times for these customers, 1.00 to 1.17). `deploy/weekly.sh` builds with the default settings, so make the weekly round [by hand](../../docs/RUNNING.md#the-next-export-by-hand), with `--category Video_Games` in its split, `--category Video_Games --dataset Shop` in its build, and `Video_Games` for `Shop` in the names of the files that it loads.
