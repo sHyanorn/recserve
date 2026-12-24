@@ -4,7 +4,7 @@
 
 recserve recommends items to your shop's customers from the shop's own orders. You build the model files, a **bundle**, from an export of the orders. The gateway, a server in Go, serves them over HTTP: send a customer's ID and get items back.
 
-**Returning customers of a British wholesaler bought 17 of every 100 items that recserve picked for them that week.** Half of the places went to items they had bought before. Without such places it was 6. Both come from [replaying the shop's orders of 2010](docs/BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22).
+**Returning customers of a British wholesaler bought 17 of every 100 items that recserve picked for them, within a week.** Half of the places were kept for items they had bought before. With none kept, they bought 6. Both come from [replaying the shop's orders of 2010](docs/BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22).
 
 **It is for** a team that has a log of orders and runs its own services. Answers follow each customer's latest purchases, and each week a new bundle takes the old one's place without a restart. When a replica, Valkey or Kafka fails, it still answers, and `degraded` in the answer names what is missing.
 
@@ -42,7 +42,7 @@ The best item comes first, and what the customer bought in the last year is left
 
 ### Is it better than your best sellers?
 
-On a small shop it may not be, so ask before you go live. The bundle has not learned from the newest tenth of your orders. This counts what customers bought there of its ten items, and of ten best sellers:
+On a small shop it may not be, so ask before you go live. On the newest tenth of your orders, from which the bundle has not learned, this counts how many of its ten items customers bought, and how many of ten best sellers:
 
 ```bash
 docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 compare-bundles day1 localhost:8080 --category Shop
