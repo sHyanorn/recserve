@@ -51,7 +51,7 @@ orders.csv: 632 rows; user in 'Customer ID', item in 'StockCode', time in 'Invoi
 times read as ISO 8601 without a zone, taken as UTC
 note: --timezone, TIMEZONE of make split, names the shop's zone if it is another
 left out: 12 rows without a user
-left out: 4 rows with a quantity below 0 in 'Quantity', as cancellations and returns have
+left out: 4 rows with a quantity of 0 or below in 'Quantity', as cancellations and returns have
 left out: 9 rows of 3 items that for-sale.csv does not list
 left out: 5 rows that repeat another row's user, item and time
 kept: 602 rows of 41 users and 30 items, {iso(train[0][2])} to {iso(test[-1][2])} UTC
@@ -470,7 +470,8 @@ def test_the_items_for_sale(tmp_path, capsys, clock):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
     # A list of nothing keeps no row, and neither it nor an empty name counts as no list.
     (tmp_path / "s.csv").write_text("price,sku\n")
-    with pytest.raises(SystemExit, match="no row is left of 300: 0 have no user, 0 a quantity below 0 and 300 an item that is not for sale"):
+    left = "no row is left of 300: 0 have no user, 0 a quantity of 0 or below and 300 an item that is not for sale. The first of these is 'i0', and .*s.csv lists "
+    with pytest.raises(SystemExit, match=left + "none; want the IDs written one way in both$"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
     with pytest.raises(SystemExit, match="^--for-sale names no file"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", ""])
@@ -479,8 +480,8 @@ def test_the_items_for_sale(tmp_path, capsys, clock):
     (tmp_path / "s.csv").write_text("sku,code\n" + "".join(f"x,i{k}\n" for k in range(30)))
     split.main([str(tmp_path / "named.csv"), str(tmp_path / "named"), "--item-column", "code", "--for-sale", str(tmp_path / "s.csv")])
     assert sum(map(len, splits(tmp_path / "named"))) == 300
-    (tmp_path / "s.csv").write_text("price,sku\n1,none of them\n")
-    with pytest.raises(SystemExit, match="no row is left of 300: 0 have no user, 0 a quantity below 0 and 300 an item that is not for sale"):
+    (tmp_path / "s.csv").write_text("price,sku\n1,\n1,I0\n1,I1\n")
+    with pytest.raises(SystemExit, match=left + "'I0'; want"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
 
 
@@ -491,6 +492,30 @@ def test_refuses_a_row_without_an_item(tmp_path, clock, item):
     with pytest.raises(SystemExit) as e:
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert str(e.value).endswith(f"line 302: the item, 'item_id', is {item!r}; want an item ID, under another name if this is one")
+
+
+def test_refuses_several_items_in_one_cell(tmp_path, clock):
+    """Each line of the bundle's list of items is one item, so a gateway did not start on a bundle with such an ID. It is refused
+    also if a list for sale lacks it; a line's end after an ID is a blank."""
+    (tmp_path / "s.csv").write_text("sku\n" + "".join(f"i{k}\n" for k in range(30)))
+    export(tmp_path / "e.csv", extra=[("u1", "i1\n", T), ("u1", "i1\ni2", T)])
+    for more in [], ["--for-sale", str(tmp_path / "s.csv")]:
+        with pytest.raises(SystemExit) as e:
+            split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), *more])
+        assert str(e.value).endswith("line 305: the item, 'item_id', is 'i1\\ni2', several lines in one cell; want a row for each item, as WooCommerce's "
+                                     "Advanced Order Export writes with 'Add products as' at 'rows'")
+    assert not (tmp_path / "d").exists()
+
+
+def test_users_that_differ_in_capitals(tmp_path, capsys, clock):
+    """They stay as they are, and the output counts the people and not their IDs."""
+    export(tmp_path / "e.csv", extra=[("U1", "i1", T), ("U2", "i1", T), ("x@Y.z", "i1", T), ("X@y.z", "i1", T), ("x@y.z", "i1", T), ("Only", "i1", T)])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert "note: 3 users are here under two IDs or more that differ in capital letters alone, " in capsys.readouterr().out
+    assert {"u1", "U1", "x@Y.z", "X@y.z", "x@y.z"} <= {u for part in splits(tmp_path / "d") for u, _, _ in part}
+    export(tmp_path / "e2.csv", extra=[("Only", "i1", T)])
+    split.main([str(tmp_path / "e2.csv"), str(tmp_path / "d2")])
+    assert "capital" not in capsys.readouterr().out
 
 
 def test_blanks_around_ids(tmp_path, capsys, clock):
@@ -519,11 +544,12 @@ def test_rows_without_a_user(tmp_path, capsys, clock, user):
 
 
 @pytest.mark.parametrize("name", ["Quantity", "qty", "Order Quantity"])
-def test_quantities_below_0(tmp_path, capsys, clock, name):
-    """A row whose quantity is below 0 is no purchase, even one without an item or a time; any other text is one, and
+def test_quantities_of_0_or_below(tmp_path, capsys, clock, name):
+    """A row whose quantity is 0 or below is no purchase, even one without an item or a time; any other text is one, and
     the output counts the rows without a number and names the first three."""
-    below = ["-1", " -2.50 ", "-1,000", "\u22121", "\u2212 1.5", "1-", "1,000.00 -", "(1)", " ( 2.50 ) "]
-    others = ["0", "-0.0", "-0", "\u22120", "0-", "(0)", "", "2-pack", "-", "()", "(1", "1-2", "1,000", "1"]
+    below = ["-1", " -2.50 ", "-1,000", "\u22121", "\u2212 1.5", "1-", "1,000.00 -", "(1)", " ( 2.50 ) ",
+             "0", " 0 ", "0.00", "0,00", "-0.0", "\u22120", "0-", "(0)"]
+    others = ["", "2-pack", "-", "()", "(1", "1-2", "0 pcs", "1,000", "1", "0.5", "10"]
     out = [("u1", "", "", "- 3")] + [("u1", f"x{k}", T, text) for k, text in enumerate(below)]
     kept = [(f"u{k}", f"y{k}", T, text) for k, text in enumerate(others)]
     export(tmp_path / "e.csv", ("user_id", "item_id", "timestamp"))
@@ -533,8 +559,8 @@ def test_quantities_below_0(tmp_path, capsys, clock, name):
         csv.writer(f).writerows([[*head, name], *([*r, 1] for r in rows), *out, *kept])
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     text = 302 + len(out) + others.index("")  # the line of the first of them, after the head and 300 rows
-    assert f"left out: {len(out)} rows with a quantity below 0 in {name!r}, as cancellations and returns have\n" + (
-        f"note: 6 rows kept hold no number in {name!r}, as line {text} '', line {text + 1} '2-pack', line {text + 2} '-': each counts as a purchase, "
+    assert f"left out: {len(out)} rows with a quantity of 0 or below in {name!r}, as cancellations and returns have\n" + (
+        f"note: 7 rows kept hold no number in {name!r}, as line {text} '', line {text + 1} '2-pack', line {text + 2} '-': each counts as a purchase, "
         "since the customer of one left out would be offered it again; if they are returns, write them as -1 and split again; if "
         f"{name!r} is not the quantity, name its column with --quantity-column, QUANTITY_COLUMN of make split\n") in capsys.readouterr().out
     got = {i for part in splits(tmp_path / "d") for _, i, _ in part}
@@ -566,7 +592,7 @@ def test_two_columns_of_quantities(tmp_path, capsys, clock):
         run("none", "--quantity-column", "Stock")
     assert not (tmp_path / "none").exists()
     items, out = run("quantity", "--quantity-column", "Quantity")
-    assert "x1" not in items and "left out: 1 rows with a quantity below 0 in 'Quantity'" in out
+    assert "x1" not in items and "left out: 1 rows with a quantity of 0 or below in 'Quantity'" in out
     assert "hold no number" not in out
     items, out = run("units", "--quantity-column", "Units")
     assert "x1" in items and "note: 'Units' holds no number, so it was not read as the quantity" in out and "below 0" not in out
