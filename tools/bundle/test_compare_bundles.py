@@ -160,7 +160,7 @@ def test_a_draw_of_many_customers(tmp_path, capsys, monkeypatch):
     for d in (tmp_path / "1", tmp_path / "2"):
         d.mkdir()
         b = []
-        a = [q["user_id"] for q in run(d, lambda _: FILL + ["old"], lambda u: b.append(u) or FILL + ["new"])]
+        a = [q["user_id"] for q in run(d, lambda _: FILL + ["other"], lambda u: b.append(u) or FILL + ["new"])]
         assert len(a) == len(set(a)) == 25 and b[1:26] == a
         asked.append(a)
         out = capsys.readouterr().out
