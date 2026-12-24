@@ -315,8 +315,8 @@ def left_of(paths):
         own, new = r.today_auto()
         got = r.right(own, new)
         mine, other = count(r.of, r.y, r.size), count(r.new_of, r.new_y, r.size)
-        ordered = np.stack([np.minimum(mine, k) + r.first(own, k)[0][:, 1] for k in range(sh.K + 1)], 1)
-        split = np.stack([r.first(own, k)[0][:, :2].sum(1) for k in range(sh.K + 1)], 1)
+        fixed = [r.first(own, k)[0] for k in range(sh.K + 1)]
+        ordered, split = (np.stack(x, 1) for x in ([np.minimum(mine, k) + x[:, 1] for k, x in enumerate(fixed)], [x[:, :2].sum(1) for x in fixed]))
         some.append({"right, bought before": got[:, 0], "right, new": got[:, 1], "own items shown": got[:, 2], "own items": r.d["n_own"], "bought again": mine, "new ones among the candidates": other,
                      "own items in a perfect order, in today's places": np.minimum(mine, got[:, 2]) + got[:, 1], "own items in a perfect order, in the best places": ordered.max(1),
                      "both as today, in the best places": split.max(1), "a perfect order of all": np.minimum(mine + other, sh.K), "a perfect order of all, bought before": np.minimum(mine, sh.K),
@@ -326,16 +326,17 @@ def left_of(paths):
 
 def left(work, out):
     text = ["# What is left to win", "", f"`own_rankers.py left` at {sh.head()}, from what `read` computed: today's trees for new items and own.npy for own ones, `own` \"auto\", ten places, a request for each customer who buys in the 28 days from a period's start and had bought before. "
-            f"Right is every item bought in them. A mean over {len(SEEDS)} seeds of ALS. X5 is the three samples together. Orders are those before the request.", ""]
+            f"Right is every item bought in them. A mean over the seeds of ALS that a set's title names. X5 is the three samples together. Orders are those before the request.", ""]
     rows = ["requests", "own items in the history, the median", "own items bought again", "today: bought before + new", "today, all", "own items shown", "own items in a perfect order, in today's places", "both as today, in the best places", "own items in a perfect order, in the best places",
             "a perfect order of all", "bought before, but dropped from the history"]
     for name, cases in SETS.items():
         jobs = [paths for n in cases for paths in files(work, n).values()]
+        seeds = set.intersection(*({f.stem.split("-")[0] for f in paths} for paths in jobs))
         with ProcessPoolExecutor(2) as ex:
-            some = list(ex.map(left_of, jobs))
+            some = list(ex.map(left_of, [[f for f in paths if f.stem.split("-")[0] in seeds] for paths in jobs]))
         d = {k: np.concatenate([x[k] for x in some]) for k in some[0]}
         parts = {"all": np.ones(len(d["orders"]), bool), **{g: (d["orders"] >= lo) & (d["orders"] <= hi) for g, (lo, hi) in GROUPS.items()}}
-        text += [f"## `{name}`, {len(jobs)} periods", "", "| | " + " | ".join(parts) + " |", "|---|" + "---:|" * len(parts)]
+        text += [f"## `{name}`, {len(jobs)} periods, {len(seeds)} seed{'s' if len(seeds) > 1 else ''}", "", "| | " + " | ".join(parts) + " |", "|---|" + "---:|" * len(parts)]
         d["today, all"] = d["right, bought before"] + d["right, new"]
         for row in rows:
             cells = []
