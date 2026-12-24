@@ -170,3 +170,17 @@ def test_bm25_s_setting_comes_from_the_period_before(tmp_path, monkeypatch):
     assert setting == 3 and (ways["BM25"] == 2).all() and group.tolist() == [2, 1]
     assert np.allclose(ways["own 5"], [[1, 0, 1], [0, 0, 1]]) and np.allclose(ways["own auto"], [[0, 1, 0], [0, 1, 1]])
     assert np.allclose(places[:3], [1, 1, 0])
+
+
+def test_a_run_goes_on_with_its_own_files_alone(tmp_path):
+    """Files of a rehearsal, of another commit or of nobody knows what are not taken for this run's."""
+    real = {"program": "abc", "files": {"X5": "1", "Ta-Feng": "2"}}
+    again.held_to(tmp_path / "new", real)
+    (tmp_path / "new/X5").mkdir()
+    again.held_to(tmp_path / "new", real)  # after a stop
+    for other in (real | {"program": "abd"}, real | {"files": {"X5": "3", "Ta-Feng": "2"}}, real | {"program": "abc, on made-up files"}):
+        with pytest.raises(SystemExit, match="give it another directory"):
+            again.held_to(tmp_path / "new", other)
+    (tmp_path / "old/X5").mkdir(parents=True)
+    with pytest.raises(SystemExit, match="do not say what they were made of"):
+        again.held_to(tmp_path / "old", real)
