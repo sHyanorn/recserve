@@ -1597,3 +1597,54 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Beside it, described and in no rule: each category of the kept bundle, Ta-Feng's kept bundle, the requests by the lines of the history (1, 2 to 5, 6 to 20, more), by the days, and by whether the item was first sold before the middle file, since then, or is not in the bundle
 - One run of `together.py confirm` for the two categories and one with `--category Ta-Feng`, their tables committed as they come out. One candidate; no other formula is computed on these data and no second rule follows the result. A run that stops before it counts goes on where it was, and that is reported. The program has run whole on Musical_Instruments, which had a part in the choice (`bench-results/together/musical-instruments.md`), and its reader of Ta-Feng on a made-up file of the same columns
 - If it passes, D150 to D152 go in for 0.5.0. If it fails, recserve stays as it is at c67e73d
+
+## D190 A list for customers who buy again: `own` "auto"
+- Date: 2026-12-24
+- State: a candidate, chosen on data that this project had read. No confirmation is registered. D194 proposes one
+- Question: with bought items allowed, implicit's BM25 between items without its filter showed the customers of two of three shops more of what they bought than `own` 5 did (bench-results/shops/result.md on pm-rs-c1). Where are the right items lost, and what gets them back?
+- Decision: a request may say `"own": "auto"`. The answer then holds the `k` items that are likeliest to be bought, the customer's own and new ones together, so the number of own places follows from the customer. A number goes on working, and a request without `own` is answered as before
+- The own items stand first all the same, each with `"own": true`, and the others are the first of the answer without `own`. So a page with two shelves, the exposure log, the counter of own places and an arm's bound work as they did. Both kinds have scores on one scale, so a page that wants one list sorts the answer by `score`
+- What own first costs a page that shows few: of the ten places the first five hold as many right items as with the likeliest first on `uci` and `electronics`, or up to 1.6% more, and 3.8% fewer (several orders) and 5.8% fewer (one order) on `cosmetics` (bench-results/again/order.md)
+- Where the right items were lost (bench-results/again/loss.md), in the periods of 28 days before the validation cuts of the three shops, 24 periods:
+  1. On `uci` for want of places. A customer with several orders has 76 own items at the median and buys 12.4 of them again in 28 days, of which `own` 5 shows 1.66. Ten places in today's order show 2.83
+  2. On `cosmetics` by the order. 1.31 are bought again and 0.45 shown, while 4.46 of the 4.91 places go to items that are not bought. On `electronics` 0.135 are bought again and 0.112 shown, so little is left to win
+  3. Items bought once are 49% of what `uci`'s customers buy again and 97% of them are not shown, since the count puts them last
+  4. The best number of places for each customer, known afterwards and with today's order, would give 3.23 right items on `uci`, 0.92 on `cosmetics` and 0.185 on `electronics` where `own` 5 gives 2.16, 0.66 and 0.156. A better order can give more than that, and on `uci` does
+- An event's kind: a stored history does not hold it, so a view counts as a purchase here too. If the export holds views, the weights learn what a customer will look at again. If only the live events hold them, a viewed item is taken for a bought one and gets a place that it does not deserve. As for a number: send purchases alone, or leave `own` out
+- Alternatives: a field of its own, as `"again": true` (two fields that can contradict each other); a better default number (10 of 10 is best on `uci` and 8 on `cosmetics`, and a shop cannot know); one list in the order of the scores (a page would have to split it to get its two shelves, and the exposure log would need the places of the own items)
+
+## D191 How likely an own item is: the ranker's features and the times bought, by weights of its own
+- Date: 2026-12-24
+- State: goes in with D190 or not at all
+- Decision:
+  1. An item of the history scores w · x + b, x being the eight features that the ranker reads of a candidate and ln(1 + how often the customer bought it). `build.py` fits the weights as the ranker's, by a logistic regression on the requests that teach the ranker, with the customer's own items as rows and a purchase in the middle file as the label
+  2. The ranker learned from the requests alone that end in the purchase of a candidate, so it expects too many of them. The builder shifts the bias of the own items by what the ranker's scores need for the ten best candidates of every request to be bought as often as they say. The ranker and its scores do not change. Without the shift `electronics` loses 5.3% (several orders) and `uci` 0.2%
+  3. `own.npy` holds the ten numbers. The gateway computes the features with the code it has for candidates and a sum, without ONNX Runtime. The stores, the histories and the ranker stay as they are
+  4. Without a customer who bought an item again there is nothing to learn: the file is left out, and `"auto"` shows no own item
+  5. When the ranker did not order the new items, there is no common scale: half of the places go to own items by their number of events, as `own` 5 of 10 does
+- What the weights say: how much an item sold in the last 14 days (`window_count`) is worth the most. Without it `uci` loses 6.4% and `cosmetics` 2.1%, for customers with several orders. What goes out of season or out of stock is not bought again however often it was. The count alone knows nothing of it, and neither does any published score that was tried
+- Tests: `test_the_own_items_features_do_not_see_the_next_hour` fails if a feature looks ahead by an hour; `TestOwnAutoIsAPlainSort` holds the answer against a plain sort of both kinds; the golden cases hold the features and the scores that the builder gave each item of a history, and the gateway and `verify.py` refuse a bundle that computes others
+- Limits: the weights come from the customers who bought in the middle file, asked at their first purchase in it, and serve every customer at any time. They are learned with vectors that had not seen the labels and used with those of every order (D145). A bundle with `own.npy` is refused by a gateway from before it, as an unknown field of the golden cases
+- Alternatives, each measured (bench-results/again/order.md): leaving some of the eight features out. The times bought and `window_count` alone keep 97% to 101% of the right items with three numbers, but save no code, since the features are there. How many lines of the history came after an item's last purchase, beside them: within 0.6% either way. The days since that purchase: from 2.2% less to 0.8% more, and they would need times in the history that a request reads. The share of an item's customers who bought it again (RCP): +5.6% on `cosmetics` for customers with several orders, within 0.6% on the other two; it needs a table of all items in the bundle, and is the first thing to try if this is not enough
+
+## D192 The published ways, on the same requests
+- Date: 2026-12-24
+- What was tried, from [Li et al.](https://arxiv.org/abs/2109.14233), whose finding is that the customer's most frequent items, filled up with best sellers (GP-TopFreq), hold their own beside neural models; [TIFU-KNN](https://arxiv.org/abs/2006.00556); and [Bhagat et al., KDD 2018](https://doi.org/10.1145/3219819.3219891), who fit a gamma distribution for each product: the times bought; the latest; the times bought with half the weight after 14, 28, 56 and 112 days; TIFU-KNN's vector of the customer, with Ta-Feng's published settings; and of Bhagat et al. RCP, ATD, PG and MPG, with one prior for the shop, since most items have few customers who bought them twice
+- Each in 5, 8 and 10 places, and in one list with the new items by a logistic regression on it alone. Right items among ten in one list, customers with several orders / with one:
+
+  | | uci | cosmetics | electronics |
+  |---|---:|---:|---:|
+  | times bought, the latest first among equals | 2.7968 / 1.4034 | 0.6855 / 0.5630 | 0.1611 / 0.1048 |
+  | TIFU-KNN's vector, without neighbours | 2.7994 / 1.4922 | 0.6718 / 0.5587 | 0.1599 / 0.1049 |
+  | RCP | 2.4685 / 1.9239 | 0.7906 / 0.6116 | 0.1597 / 0.1044 |
+  | RCP by the usual days between (ATD) | 2.6958 / 1.8860 | 0.7518 / 0.6173 | 0.1586 / 0.1024 |
+  | RCP by the customer's rate (PG) | 2.7571 / 1.9329 | 0.7522 / 0.6131 | 0.1593 / 0.1036 |
+  | MPG | 2.7147 / 1.9327 | 0.7303 / 0.6132 | 0.1590 / 0.1037 |
+  | **D191** | **3.2550 / 2.0492** | **0.8036 / 0.6093** | **0.1628 / 0.1046** |
+  | implicit's BM25 with the comparison's setting | 2.6043 / 1.6795 | 0.6528 / 0.5367 | 0.1540 / 0.0889 |
+  | the best of BM25's six settings, known afterwards | 2.6871 / 1.7954 | 0.6528 / 0.5367 | 0.1540 / 0.0889 |
+
+- D191 is the best of these for customers with several orders on every shop, and on `uci` for those with one. With one order ATD shows 1.3% more on `cosmetics` and the count 0.2% more on `electronics`
+- The usual time between purchases adds little: on `uci`, whose customers buy the same items most often, ATD, PG and MPG show customers with several orders fewer right items than the count does, and MPG, which adds the usual time to PG, shows none more than PG does on any shop
+- Not tried: TIFU-KNN's neighbours. They need every customer's vector at each request, which a gateway does not have
+
