@@ -41,8 +41,9 @@ bin/loadgen and gives the latencies.
 confirm applies the rule that D194 registers to two sets of orders that had no
 part in the change, which it downloads into DATA. It runs only if COMMIT is on
 origin and holds the program, the builder and the gateway as they stand here;
-the same command goes on after a stop, and with --stop it ends before it
-counts. made-up writes two files with the names and columns of those sets and
+the same command goes on after a stop, but not in a WORK that was made of other
+files or by another program, and with --stop it ends before it counts. made-up
+writes two files with the names and columns of those sets and
 orders that a program made up, on which confirm --made-up runs from end to end.
 """
 
@@ -744,11 +745,11 @@ def cards(path):
     return rows
 
 
-def orders_of_sets(data, work, made_up):
-    """Writes the lines of D194's two sets into WORK, from the files in DATA, which are downloaded if they are not there and not to be made up, and returns the files' SHA-256."""
+def fetched(data, made_up):
+    """The SHA-256 of the files of D194's two sets in DATA, which are downloaded if they are not there and not to be made up."""
     sums = {}
     for name, file, url in ((CONFIRM[0], X5_FILE, X5_URL), (CONFIRM[1], "ta-feng.zip", together.GROCERY_URL)):
-        path, kept = data / file, work / name / "lines.csv.gz"
+        path = data / file
         if not path.exists():
             if made_up:
                 sys.exit(f"{path} is not there: again.py made-up writes it")
@@ -756,16 +757,35 @@ def orders_of_sets(data, work, made_up):
             urllib.request.urlretrieve(url, path.with_suffix(".part"))
             path.with_suffix(".part").rename(path)
         sums[name] = build.sha256(path)
-        if kept.exists():
+    return sums
+
+
+def held_to(work, made_of):
+    """Ends the run if WORK holds anything that was made of other files or by another program, or that does not say, and writes what it is made of from now on."""
+    path = work / "made-of.json"
+    if path.exists():
+        if (there := json.loads(path.read_text())) != made_of:
+            sys.exit(f"{work} was made of {there}, and this run is of {made_of}: give it another directory")
+        return
+    if work.exists() and any(work.iterdir()):
+        sys.exit(f"{work} holds files that do not say what they were made of: give the run an empty directory")
+    work.mkdir(parents=True, exist_ok=True)
+    path.with_suffix(".new").write_text(json.dumps(made_of))
+    path.with_suffix(".new").rename(path)
+
+
+def orders_of_sets(data, work):
+    """Writes the lines of D194's two sets into WORK, from the files in DATA."""
+    for name in CONFIRM:
+        if (kept := work / name / "lines.csv.gz").exists():
             continue
         if name == CONFIRM[0]:
-            rows = cards(path)
+            rows = cards(data / X5_FILE)
         else:
             together.grocery(data)
             rows = [r for s in ("train", "test") for r in build.read_split(data, s, name)]
         keep_lines(kept, rows)
         print(name, f"{len(rows):,} lines of {len({u for u, *_ in rows}):,} customers", flush=True)
-    return sums
 
 
 def made_up(data):
@@ -850,7 +870,9 @@ def confirm(a):
     commit = None if a.made_up else registered(a.registered)
     a.data = a.data.resolve()
     subprocess.run(["go", "build", "-o", "bin/", "./cmd/gateway"], cwd=sh.ROOT, check=True)
-    sums = orders_of_sets(a.data, a.work, a.made_up)
+    sums = fetched(a.data, a.made_up)
+    held_to(a.work, {"program": commit or f"{sh.head()}, on made-up files", "files": sums})
+    orders_of_sets(a.data, a.work)
     for name in CONFIRM:
         written(a.work, a.shops, name, 1)  # before the processes read it
     with ProcessPoolExecutor(a.jobs) as ex:
