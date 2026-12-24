@@ -216,17 +216,11 @@ class Shop:
 class Built(Shop):
     """A Shop whose requests build.py reads, which gives each the features of LINEAR and TREES and not the rest of MORE."""
 
-    def model(self, rows):
-        """The item vectors of the events rows, and the user vector of a history."""
-        vecs = build.als_vectors(rows, self.ix, self.case.als)
-        m = build.fold_in_matrix(vecs, self.case.als["regularization"])
-        return vecs, lambda h: build.unit(build.fold_in(m, vecs, h))
-
     def sources(self, ts):
         return build.streamed(self.state, ts, sh.W, True)
 
     def teachers(self, train, valid):
-        vecs, user_vector = self.model(train)
+        vecs, _, user_vector, *_ = build.als_model(train, self.ix, self.case.als, "onnx")
         asked = build.ranker_queries(vecs, self.sources, build.sequences(train, self.ix), valid, self.ix, user_vector, build.retained(train, self.ix, together.YEAR))
         return [(placed(x), y) for x, y, *_ in asked.values()]
 
@@ -556,8 +550,9 @@ def path(a):
     shop = Built(name, at, data, shops_dir, work, sorted({cut for r in SETS["path"].values() for cut in r.cuts}))
     scores = {s: taught_ranker(r, shop.taught) for s, r in SETS["path"].items()}
     c, waiting, rec = shop.case, [], {k: [] for k in ("lists", "right", "user", "period", "orders", "lines", "wanted")}
-    (vecs, user_vector), then = shop.model(shop.export), None
-    vecs = vecs.astype(np.float64)
+    vecs, encoder, *_ = build.als_model(shop.export, shop.ix, c.als, "onnx")
+    # The gateway's encoder rounds otherwise than the vectors that teach, enough to put a candidate on the other side of a tree's threshold.
+    vecs, encoder, then = vecs.astype(np.float64), build.session(encoder), None
 
     def answer():
         x, ids, n = np.concatenate([w[0] for w in waiting]), np.concatenate([w[1] for w in waiting]), np.array([len(w[1]) for w in waiting])
@@ -574,7 +569,7 @@ def path(a):
                 continue
             if ts != then:  # a shop's requests are all of one time
                 src, then = shop.sources(ts), ts
-            uv = user_vector(h)
+            uv = build.encode(encoder, h.tolist())
             ids, _, x = build.ranker_input(vecs, src, h, uv if uv.any() else None)
             waiting.append((placed(x), ids, {shop.ix[i]: int(shop.first_sold[i] > shop.oldest) for i in right if i in shop.ix}))
             for k, v in (("user", u), ("period", j), ("orders", orders), ("lines", lines), ("wanted", len(waiting[-1][-1]))):
