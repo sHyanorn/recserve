@@ -607,8 +607,11 @@ CODE, GAIN, ALIKE, LOSS = 2, .02, .005, -.005  # today's place in the order of c
 MILLISECONDS = {"own auto, the median": 1., "own auto, the 99th percentile": 2., "without own, the median": .2}
 
 
+BM25, MOST, TEN = "implicit's BM25, the best of its settings for these requests", "the times bought, in the best number of places for these requests", "the times bought, in all ten places"
+
+
 class Found(NamedTuple):
-    """The requests of a set in some half, a mean over the seeds: the right items by system, own and new, those without own, the count's by its number of places, BM25's by setting."""
+    """The requests of a set in some half, a mean over the seeds: by system the right items, own and new, and how many own ones are shown, and the right ones without own; the same by the count's number of places and by BM25's setting."""
 
     user: np.ndarray
     orders: np.ndarray
@@ -620,10 +623,29 @@ class Found(NamedTuple):
     def part(self, what):
         return {"all": np.ones(len(self.user), bool), "one order": self.orders == 1, "several orders": self.orders > 1}[what]
 
-    def change(self, system, part="all", alone=False):
-        """The change of a system over today's in right items, with its 95% interval over the customers."""
-        of, k = self.alone if alone else self.right, self.part(part)
-        return ba.change_of(*((of[n][k] if alone else of[n][k][:, :2].sum(1)).astype(float) for n in ("today", system)), self.user[k])
+    def lists(self, part):
+        """By system, and by BM25 and the count, those three columns of the requests of a part, and which setting and how many places are best for them."""
+        k = self.part(part)
+        setting, places = (int(np.argmax(x[k][:, :, :2].sum((0, 2)))) for x in (self.bm25, self.counts))
+        return {s: x[k] for s, x in self.right.items()} | {BM25: self.bm25[k][:, setting], MOST: self.counts[k][:, places], TEN: self.counts[k][:, sh.K]}, {BM25: f", setting {setting + 1}", MOST: f", {places} places"}
+
+
+def changes_of(a):
+    """The change of each column over the first, today's, with its 95% interval: ba.change_of's, all on the same draws of the customers."""
+    columns, users = a
+    drawn, first = sh.resampled(list(columns.values()), users), next(iter(columns.values()))
+    return {s: (x.sum() / first.sum() - 1, *np.percentile((drawn[:, k] - drawn[:, 0]) / first.mean(), [2.5, 97.5]).tolist()) for k, (s, x) in enumerate(columns.items())}
+
+
+def changes(data):
+    """{(set, part, whether without own): {system: its change}}."""
+    todo = {}
+    for n, d in data.items():
+        for part in ("all", *PLACES):
+            todo[n, part, False] = {s: x[:, :2].sum(1) for s, x in d.lists(part)[0].items()}, d.user[d.part(part)]
+        todo[n, "all", True] = {s: d.alone[s].astype(float) for s in d.alone if SYSTEMS[s].fit in (None, one_ranker)}, d.user
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        return dict(zip(todo, ex.map(changes_of, todo.values())))
 
 
 def found(work, halves):
@@ -675,36 +697,23 @@ def rule(system, judged, both, alone, took):
     return out + [(f"a request takes at most {most} ms more, {what}", took[what] <= most) for what, most in MILLISECONDS.items()]
 
 
-def compared(data, part, alone=False):
-    """The rows of a table: today's right items, and each system's change over them."""
-    rows = ["| | " + " | ".join(f"`{n}`, {d.part(part).sum():,} requests" for n, d in data.items()) + " |", "|---|" + "---|" * len(data)]
-
-    def cell(d, x):
-        k = d.part(part)
-        return f"{x[k].mean():.4f}" if alone else "{:.4f} ({:.4f} + {:.4f}, {:.1f})".format(x[k, :2].sum(1).mean(), *x[k].mean(0))
-    systems = [s for s in SYSTEMS if all(s in d.right for d in data.values())]
-    rows.append("| today | " + " | ".join(cell(d, (d.alone if alone else d.right)["today"]) for d in data.values()) + " |")
-    for s in systems[1:]:
-        if alone and SYSTEMS[s].fit is not one_ranker:
-            continue
-        rows.append(f"| {s} | " + " | ".join(f"{cell(d, (d.alone if alone else d.right)[s])}, {span(d.change(s, part, alone))}" for d in data.values()) + " |")
-    if not alone:
-        def beside(d, x):
-            k = d.part(part)
-            return f"{cell(d, x)}, {span(ba.change_of(d.right['today'][k][:, :2].sum(1), x[k][:, :2].sum(1), d.user[k]))}"
-        best = {n: int(np.argmax(d.bm25[d.part(part)][:, :, :2].sum((0, 2)))) for n, d in data.items()}
-        most = {n: int(np.argmax(d.counts[d.part(part)][:, :, :2].sum((0, 2)))) for n, d in data.items()}
-        rows.append("| implicit's BM25, the best of its settings for these requests | " + " | ".join(f"{beside(d, d.bm25[:, best[n]])}, setting {best[n] + 1}" for n, d in data.items()) + " |")
-        rows.append("| the times bought, in the best number of places for these requests | " + " | ".join(f"{beside(d, d.counts[:, most[n]])}, {most[n]} places" for n, d in data.items()) + " |")
-        rows.append("| the times bought, in all ten places | " + " | ".join(beside(d, d.counts[:, sh.K]) for d in data.values()) + " |")
-    return rows
-
-
-def tables(data):
+def tables(data, change):
     text = ["Right items among the ten with `own` \"auto\": all (bought before + new, own items shown), and the change over today's with its 95% interval over the customers."]
+
+    def table(part, cells):
+        return ["| | " + " | ".join(f"`{n}`, {d.part(part).sum():,} requests" for n, d in data.items()) + " |", "|---|" + "---|" * len(data), *(f"| {s} | " + " | ".join(c) + " |" for s, c in cells.items())]
     for part in ("all", *PLACES):
-        text += ["", f"### {'All customers' if part == 'all' else 'Customers with ' + part}", "", *compared(data, part)]
-    return [*text, "", "### Without `own`", "", "The same for lists without the customer's own items. The systems for own items alone leave them as they are.", "", *compared(data, "all", True)]
+        cells = defaultdict(list)
+        for n, d in data.items():
+            lists, which = d.lists(part)
+            for s, x in lists.items():
+                cells[s].append("{:.4f} ({:.4f} + {:.4f}, {:.1f})".format(x[:, :2].sum(1).mean(), *x.mean(0)) + (f", {span(change[n, part, False][s])}{which.get(s, '')}" if s != "today" else ""))
+        text += ["", f"### {'All customers' if part == 'all' else 'Customers with ' + part}", "", *table(part, cells)]
+    cells = defaultdict(list)
+    for n, d in data.items():
+        for s, x in change[n, "all", True].items():
+            cells[s].append(f"{d.alone[s].mean():.4f}" + (f", {span(x)}" if s != "today" else ""))
+    return [*text, "", "### Without `own`", "", "Right items of lists without the customer's own items. The systems for own items alone leave them as they are.", "", *table("all", cells)]
 
 
 HALVES = ("The shops' even periods, from the first, and X5's sample 2: what the systems were chosen on.", "The shops' odd periods and X5's samples 3 and 4: no system was chosen on them.")
@@ -713,13 +722,14 @@ ASKED = f"A request for each customer who buys in the 28 days from a period's st
 
 def choose(work, out):
     data = found(work, (0,))
-    gains, alone = ({s: {n: d.change(s, alone=which)[0] for n, d in data.items()} for s in SYSTEMS} for which in (False, True))
-    took = json.loads((work / "cost.json").read_text())
+    change, took = changes(data), json.loads((work / "cost.json").read_text())
+    gains = {s: {n: change[n, "all", False][s][0] for n in data} for s in SYSTEMS}
+    alone = {s: {n: change[n, "all", True][s][0] if SYSTEMS[s].fit is one_ranker else 0. for n in data} for s in SYSTEMS}
     late = [s for s in SYSTEMS if any(took[s][k] > most for k, most in MILLISECONDS.items())]
     pick = chosen_of(gains, alone, late)
     sh.write(out, ["# Rankers for a customer's own items: the choice", "", f"`own_rankers.py choose` at {sh.head()}. {HALVES[0]} {ASKED}", "", f"By the registered way (docs/DECISIONS.md, D204) this one is judged: **{pick}**.", "",
                    "| | mean gain over the sets | without `own` | order of code | in time |", "|---|---:|---:|---:|---|",
-                   *(f"| {s} | {np.mean(list(gains[s].values())):+.2%} | {np.mean(list(alone[s].values())):+.2%} | {SYSTEMS[s].code} | {'no' if s in late else 'yes'} |" for s in SYSTEMS), "", *tables(data)])
+                   *(f"| {s} | {np.mean(list(gains[s].values())):+.2%} | {np.mean(list(alone[s].values())):+.2%} | {SYSTEMS[s].code} | {'no' if s in late else 'yes'} |" for s in SYSTEMS), "", *tables(data, change)])
     (work / "chosen.json").write_text(json.dumps(pick))
 
 
@@ -727,12 +737,14 @@ def judge(work, out):
     system = json.loads((work / "chosen.json").read_text())
     if system is None:
         sys.exit("no system passed the choice")
-    half, whole, took = found(work, (1,)), found(work, (0, 1)), json.loads((work / "cost.json").read_text())[system]
-    judged, both = ({(n, part): d.change(system, part) for n, d in data.items() for part in ("all", *PLACES)} for data in (half, whole))
-    held = rule(system, judged, both, {(n, "all"): d.change(system, alone=True) for n, d in half.items()}, took)
+    half, whole = found(work, (1,)), found(work, (0, 1))
+    whole = {n: d._replace(right={s: d.right[s] for s in ("today", system)}, alone={s: d.alone[s] for s in ("today", system)}) for n, d in whole.items()}
+    change, more = changes(half), changes(whole)
+    judged, both, alone = ({(n, part): c[n, part, without][system] for n in SETS for part in parts} for c, parts, without in ((change, ("all", *PLACES), False), (more, ("all", *PLACES), False), (change, ("all",) if SYSTEMS[system].fit is one_ranker else (), True)))
+    held = rule(system, judged, both, alone, json.loads((work / "cost.json").read_text())[system])
     sh.write(out, ["# Rankers for a customer's own items: the judgement", "", f"`own_rankers.py judge` at {sh.head()}. {HALVES[1]} {ASKED}", "", f"Judged: **{system}**. The rule is D204's in docs/DECISIONS.md.", "",
-                   *(f"- {what}: **{'holds' if ok else 'does not hold'}**" for what, ok in held), "", f"By the rule it {'may take' if all(ok for _, ok in held) else 'does **not** take'} the place of D191.", "", "## The half that judges", "", *tables(half), "",
-                   "## Both halves, for the judged one", "", "| | " + " | ".join(SETS) + " |", "|---|" + "---|" * len(SETS), *(f"| {part} | " + " | ".join(span(both[n, part]) for n in SETS) + " |" for part in ("all", *PLACES))])
+                   *(f"- {what}: **{'holds' if ok else 'does not hold'}**" for what, ok in held), "", f"By the rule it {'may take' if all(ok for _, ok in held) else 'does **not** take'} the place of D191.", "", "## The half that judges", "", *tables(half, change), "",
+                   "## Both halves", "", "The change over today's, all right items, for the judged one.", "", "| | " + " | ".join(f"`{n}`" for n in SETS) + " |", "|---|" + "---|" * len(SETS), *(f"| {part} | " + " | ".join(span(both[n, part]) for n in SETS) + " |" for part in ("all", *PLACES))])
 
 
 ROUNDS, TIMED_REQUESTS = 3, 1000

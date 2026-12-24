@@ -249,6 +249,14 @@ def test_every_setting_scores_every_item(asked, monkeypatch):
         assert np.isfinite(x).all() and np.isfinite(y).all() and (len(x), len(y), len(alone)) == (len(own), len(new), len(new)), name
 
 
+def test_the_changes_are_those_of_each_pair_alone():
+    rng = np.random.default_rng(3)
+    users, columns = np.array([f"u{k % 40}" for k in range(120)]), {s: rng.poisson(2, 120).astype(float) for s in ("today", "a", "b")}
+    got = o.changes_of((columns, users))
+    for s in ("a", "b"):
+        assert np.allclose(got[s], ba.change_of(columns["today"], columns[s], users))
+
+
 def ends(change, low, high):
     return {(n, part): (change, low, high) for n in o.SETS for part in ("all", *o.PLACES)}
 
