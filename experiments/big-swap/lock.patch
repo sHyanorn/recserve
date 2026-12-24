@@ -1,0 +1,310 @@
+diff --git a/internal/fresh/feed.go b/internal/fresh/feed.go
+index 7c759ed..26dc9e5 100644
+--- a/internal/fresh/feed.go
++++ b/internal/fresh/feed.go
+@@ -134,6 +134,8 @@ type repair struct {
+ // repairs them, so that it stays the state built from the events kept (D079). It returns the numbers of
+ // events added and skipped.
+ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
++	began := time.Now()
++	defer func() { Probe("batch", time.Since(began), len(events), added) }()
+ 	f.mu.Lock()
+ 	defer f.mu.Unlock()
+ 	for _, e := range events {
+diff --git a/internal/fresh/fresh.go b/internal/fresh/fresh.go
+index b8a7051..c90936e 100644
+--- a/internal/fresh/fresh.go
++++ b/internal/fresh/fresh.go
+@@ -17,6 +17,7 @@ import (
+ 	"slices"
+ 	"sync"
+ 	"sync/atomic"
++	"time"
+ 
+ 	"github.com/sHyanorn/recserve/internal/dataset"
+ 	"github.com/sHyanorn/recserve/internal/history"
+@@ -107,8 +108,23 @@ func (s *State) Paths() (ranked, counted, moved, rebuilt uint64) {
+ // previous items other than itself, in the rows of both, at the event's
+ // time.
+ func (s *State) Add(events ...Event) {
++	if Pieces && len(events) > 1 {
++		for _, e := range events {
++			s.Add(e)
++		}
++		return
++	}
++	asked := time.Now()
+ 	s.mu.Lock()
+-	defer s.mu.Unlock()
++	locked, pairs := time.Now(), 0
++	for _, e := range events {
++		pairs += len(e.Prev)
++	}
++	defer func() {
++		held := time.Since(locked)
++		s.mu.Unlock()
++		Probe("add", locked.Sub(asked), held, len(events), pairs)
++	}()
+ 	for _, e := range events {
+ 		i := before(s.times[e.Item], e.TS+1, itself)
+ 		s.times[e.Item] = slices.Insert(s.times[e.Item], i, e.TS)
+@@ -130,8 +146,14 @@ func (s *State) Add(events ...Event) {
+ // feed repairs a user's later events when one of theirs arrives late
+ // (D079).
+ func (s *State) Repair(item int32, ts int64, gone, come []int32) {
++	asked := time.Now()
+ 	s.mu.Lock()
+-	defer s.mu.Unlock()
++	locked := time.Now()
++	defer func() {
++		held := time.Since(locked)
++		s.mu.Unlock()
++		Probe("repair", locked.Sub(asked), held)
++	}()
+ 	for _, p := range gone {
+ 		s.pair(item, p, ts, -1)
+ 	}
+@@ -175,8 +197,14 @@ func before[T any](list []T, t int64, ts func(T) int64) int {
+ // forget drops the events and pairs before oldest, from the rankings too,
+ // and keeps each item's first event time.
+ func (s *State) forget(oldest int64) {
++	asked := time.Now()
+ 	s.mu.Lock()
+-	defer s.mu.Unlock()
++	locked := time.Now()
++	defer func() {
++		held := time.Since(locked)
++		s.mu.Unlock()
++		Probe("forget", locked.Sub(asked), held)
++	}()
+ 	for i, t := range s.times {
+ 		if k := before(t, oldest, itself); k > 0 {
+ 			s.times[i] = slices.Clone(t[k:])
+@@ -207,16 +235,20 @@ func (s *State) from(ts int64) int64 {
+ }
+ 
+ // Count returns the number of item's events in [from, to).
+-func (s *State) Count(item int32, from, to int64) int {
+-	s.mu.RLock()
++func (s *State) Count(item int32, from, to int64) int { return s.CountW(item, from, to, nil) }
++
++func (s *State) CountW(item int32, from, to int64, w *Wait) int {
++	w.lock(s)
+ 	defer s.mu.RUnlock()
+ 	return max(0, before(s.times[item], to, itself)-before(s.times[item], from, itself))
+ }
+ 
+ // First returns the time of item's first event before ts, whatever the
+ // retention, and false if it has none.
+-func (s *State) First(item int32, ts int64) (int64, bool) {
+-	s.mu.RLock()
++func (s *State) First(item int32, ts int64) (int64, bool) { return s.FirstW(item, ts, nil) }
++
++func (s *State) FirstW(item int32, ts int64, w *Wait) (int64, bool) {
++	w.lock(s)
+ 	defer s.mu.RUnlock()
+ 	if t := s.first[item]; t < ts {
+ 		return t, true
+@@ -224,6 +256,24 @@ func (s *State) First(item int32, ts int64) (int64, bool) {
+ 	return 0, false
+ }
+ 
++// Recent is an item's events in a window and the time of its first event,
++// math.MaxInt64 for none.
++type Recent struct {
++	Count int
++	First int64
++}
++
++// Recent reads items under one lock.
++func (s *State) Recent(items []int32, from, to int64, w *Wait) map[int32]Recent {
++	w.lock(s)
++	defer s.mu.RUnlock()
++	out := make(map[int32]Recent, len(items))
++	for _, item := range items {
++		out[item] = Recent{max(0, before(s.times[item], to, itself)-before(s.times[item], from, itself)), s.first[item]}
++	}
++	return out
++}
++
+ // Popular returns the at most n items with the most events in [ts - w, ts),
+ // at least one each, ties to the lower ID: what the ranker is trained on.
+ func (s *State) Popular(ts, w int64, n int) []int32 { return s.best(ts, w, n, false) }
+@@ -265,8 +315,10 @@ type purchase struct {
+ // Row returns the at most n items paired with item most often before ts,
+ // from ts less the retention, ties to the lower ID, each with the number of
+ // its pairs as its score.
+-func (s *State) Row(item int32, ts int64, n int) []vec.Hit {
+-	s.mu.RLock()
++func (s *State) Row(item int32, ts int64, n int) []vec.Hit { return s.RowW(item, ts, n, nil) }
++
++func (s *State) RowW(item int32, ts int64, n int, w *Wait) []vec.Hit {
++	w.lock(s)
+ 	defer s.mu.RUnlock()
+ 	pairs := s.pairs[item]
+ 	if s.live != nil {
+diff --git a/internal/fresh/probe.go b/internal/fresh/probe.go
+new file mode 100644
+index 0000000..544d15d
+--- /dev/null
++++ b/internal/fresh/probe.go
+@@ -0,0 +1,77 @@
++package fresh
++
++import (
++	"bufio"
++	"fmt"
++	"os"
++	"sync"
++	"time"
++)
++
++// Pieces makes Add take the lock for each event anew, and OneLock makes the
++// ranker's features take it once and not for each count and each first time.
++var Pieces, OneLock = os.Getenv("RECSERVE_PIECES") != "", os.Getenv("RECSERVE_ONE_LOCK") != ""
++
++// Wait is how long and how often a request's reads of a state waited for its lock.
++type Wait struct {
++	Total, Longest time.Duration
++	Waits, Reads   int
++}
++
++func (w *Wait) lock(s *State) {
++	if w == nil {
++		s.mu.RLock()
++		return
++	}
++	w.Reads++
++	if s.mu.TryRLock() {
++		return
++	}
++	t := time.Now()
++	s.mu.RLock()
++	took := time.Since(t)
++	w.Total, w.Longest, w.Waits = w.Total+took, max(w.Longest, took), w.Waits+1
++}
++
++func (w Wait) String() string {
++	return fmt.Sprintf("%d,%d,%d,%d", w.Total.Microseconds(), w.Longest.Microseconds(), w.Waits, w.Reads)
++}
++
++var probe = struct {
++	sync.Mutex
++	w *bufio.Writer
++}{}
++
++func init() {
++	if path := os.Getenv("RECSERVE_PROBE"); path != "" {
++		f, err := os.Create(path)
++		if err != nil {
++			panic(err)
++		}
++		probe.w = bufio.NewWriter(f)
++		go func() {
++			for range time.Tick(time.Second) {
++				probe.Lock()
++				probe.w.Flush()
++				probe.Unlock()
++			}
++		}()
++	}
++}
++
++// Probe writes a line: what, the time in ms, and args.
++func Probe(what string, args ...any) {
++	if probe.w == nil {
++		return
++	}
++	probe.Lock()
++	defer probe.Unlock()
++	fmt.Fprintf(probe.w, "%s,%d", what, time.Now().UnixMilli())
++	for _, a := range args {
++		if d, ok := a.(time.Duration); ok {
++			a = d.Microseconds()
++		}
++		fmt.Fprintf(probe.w, ",%v", a)
++	}
++	fmt.Fprintln(probe.w)
++}
+diff --git a/internal/recommend/recommend.go b/internal/recommend/recommend.go
+index 911ddc2..cb6b7ad 100644
+--- a/internal/recommend/recommend.go
++++ b/internal/recommend/recommend.go
+@@ -687,7 +687,7 @@ func ownItems(hist []int32, excluded map[int32]bool, n int) []vec.Hit {
+ // among the req.K likeliest of them and of ranked, the ranker's candidates,
+ // best first, and at most req.Own of them (D191).
+ func (p *Pipeline) likelyOwn(req Request, hist []int32, excluded map[int32]bool, uv []float32, results [][]vec.Hit, ranked []vec.Hit) []vec.Hit {
+-	own := p.Bundle.OwnHits(hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(req.TS))
++	own := p.Bundle.OwnHits(hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(req.TS, hist, nil))
+ 	own = slices.DeleteFunc(own, func(h vec.Hit) bool { return excluded[h.ID] })
+ 	slices.SortFunc(own, better)
+ 	n := 0
+@@ -936,6 +936,8 @@ func (p *Pipeline) retrievalScores(results [][]vec.Hit, uv []float32, seen map[i
+ // bundle.RankerRows best by retrieval score, whose scores become rk's; the
+ // rest are dropped, and their number returned.
+ func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, results [][]vec.Hit, ts int64, hist []int32, uv []float32) ([]vec.Hit, int, error) {
++	began := time.Now()
++	var wait fresh.Wait
+ 	cands := slices.Clone(scored)
+ 	slices.SortFunc(cands, better)
+ 	dropped := max(0, len(cands)-bundle.RankerRows)
+@@ -944,8 +946,10 @@ func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, result
+ 	for i, c := range cands {
+ 		ids[i] = c.ID
+ 	}
+-	features := p.Bundle.Features(ids, hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(ts))
++	features := p.Bundle.Features(ids, hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(ts, ids, &wait))
++	read := time.Now()
+ 	scores, err := rk.Rank(ctx, features)
++	fresh.Probe("rank", time.Since(began), read.Sub(began), wait, err == nil)
+ 	if err != nil {
+ 		return nil, 0, err
+ 	}
+@@ -960,20 +964,31 @@ func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, result
+ 
+ // recency returns what the bundle's RecencyFeatures read at ts, nil if its
+ // ranker takes none.
+-func (p *Pipeline) recency(ts int64) *bundle.Recency {
++func (p *Pipeline) recency(ts int64, ids []int32, wait *fresh.Wait) *bundle.Recency {
+ 	if !p.Bundle.Recency() {
+ 		return nil
+ 	}
+ 	w := p.window()
++	if fresh.OneLock {
++		recent := p.Fresh.Recent(ids, ts-w, ts, wait)
++		return &bundle.Recency{TS: ts, Count: func(id int32) int { return recent[id].Count },
++			First: func(id int32) (int64, bool) {
++				first := recent[id].First
++				if p.Bundle.FirstTS != nil {
++					first = min(first, p.Bundle.FirstTS[id])
++				}
++				return first, first < ts
++			}}
++	}
+ 	// An item's first event is the earlier of its first in the bundle's data
+ 	// and in the state (D081, amended).
+-	return &bundle.Recency{TS: ts, Count: func(id int32) int { return p.Fresh.Count(id, ts-w, ts) },
++	return &bundle.Recency{TS: ts, Count: func(id int32) int { return p.Fresh.CountW(id, ts-w, ts, wait) },
+ 		First: func(id int32) (int64, bool) {
+ 			first := int64(math.MaxInt64)
+ 			if p.Bundle.FirstTS != nil {
+ 				first = p.Bundle.FirstTS[id]
+ 			}
+-			if t, ok := p.Fresh.First(id, ts); ok {
++			if t, ok := p.Fresh.FirstW(id, ts, wait); ok {
+ 				first = min(first, t)
+ 			}
+ 			return first, first < ts
+@@ -995,7 +1010,11 @@ func (p *Pipeline) cooc(ctx context.Context, ts int64, hist []int32) ([]vec.Hit,
+ 	if p.Fresh == nil || p.bundleCooc {
+ 		return p.Bundle.CoocHits(hist), nil
+ 	}
+-	return bundle.CoocHitsOf(hist, func(id int32) []vec.Hit { return p.Fresh.Row(id, ts, bundle.CoocWidth) }), nil
++	began := time.Now()
++	var wait fresh.Wait
++	hits := bundle.CoocHitsOf(hist, func(id int32) []vec.Hit { return p.Fresh.RowW(id, ts, bundle.CoocWidth, &wait) })
++	fresh.Probe("cooc", time.Since(began), time.Since(began), wait, true)
++	return hits, nil
+ }
+ 
+ // popular returns the PopularTop most popular items at time ts

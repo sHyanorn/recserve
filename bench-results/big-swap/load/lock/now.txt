@@ -1,0 +1,15 @@
+the load: 6.1 s, 3097 batches, 202 of them with new events
+State.Add took the lock 202 times for 76682 events, 4.5 pairs each
+  held it for 77 batches of 900 events and more: mean 14.22, median 13.38, p99 21.99, longest 21.99 ms
+  held it, all: mean 5.46, median 0.01, p99 21.80, longest 21.99 ms; 1.10 s in all
+  waited for it: 0.00 s in all
+State.Repair: 51032, held mean 0.01, median 0.01, p99 0.02, longest 0.29 ms; 0.28 s in all
+State.forget: 0, held none
+the ranker's features: 551 requests in the load, 162 waited for the lock (29.4%)
+  those that waited: mean 11.31, median 6.36, p99 61.11, longest 76.65 ms in all their waits; in 569.6 of 958 reads, at most 1024
+  the stage, all requests: mean 4.13, median 0.79, p99 42.69, longest 77.56 ms
+  the model: mean 0.11, median 0.11, p99 0.24, longest 0.39 ms
+  over 15 ms: 42, of which 42 spent half of it or more waiting for the lock
+the rows of co-occurrence: 613 requests in the load, 151 waited for the lock (24.6%)
+  those that waited: mean 5.81, median 4.83, p99 21.77, longest 24.85 ms in all their waits; in 8.0 of 8 reads, at most 10
+  the stage, all requests: mean 1.58, median 0.17, p99 18.60, longest 24.89 ms

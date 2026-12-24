@@ -14,7 +14,8 @@ The rankers take features float32 [C, 6]. linear_ranker.onnx is build.py's
 linear ranker with LINEAR_W and LINEAR_B (onnxtest.LinearW, LinearB);
 cross_row_ranker.onnx subtracts the mean score of all rows from each, so a
 row's score depends on the others; next_row_ranker.onnx adds the next row's
-score to each, which a change of row 0 alone does not show; column_ranker.onnx outputs [C, 1];
+score to each, which a change of row 0 alone does not show; count_ranker.onnx adds the number of
+rows to each, which no change of rows shows; column_ranker.onnx outputs [C, 1];
 slow_ranker.onnx applies Sin 300 times to the features and sums each row.
 
 ranker_golden.jsonl is golden.jsonl for bundletest's bundle with a ranker:
@@ -115,6 +116,15 @@ def next_row_ranker():
                for n, v in (("one", [1]), ("end", [np.iinfo(np.int64).max]), ("pad", [0, 1]))])
 
 
+def count_ranker():
+    """Each row's score adds how many rows there are: only a check with fewer rows sees it."""
+    return with_nodes(linear_ranker(LINEAR_W, LINEAR_B), "count_ranker", [
+        helper.make_node("Shape", ["linear"], ["shape"]),
+        helper.make_node("Cast", ["shape"], ["count"], to=TensorProto.FLOAT),
+        helper.make_node("Add", ["linear", "count"], ["score"]),
+    ], ["C"])
+
+
 def column_ranker():
     return with_nodes(linear_ranker(LINEAR_W, LINEAR_B), "column_ranker", [
         helper.make_node("Unsqueeze", ["linear", "axis1"], ["score"]),
@@ -183,6 +193,7 @@ def main(d):
         "linear_ranker.onnx": linear_ranker(LINEAR_W, LINEAR_B),
         "cross_row_ranker.onnx": cross_row_ranker(),
         "next_row_ranker.onnx": next_row_ranker(),
+        "count_ranker.onnx": count_ranker(),
         "column_ranker.onnx": column_ranker(),
         "slow_ranker.onnx": slow_ranker(),
         "stream_ranker.onnx": tree_ranker(Stumps()),

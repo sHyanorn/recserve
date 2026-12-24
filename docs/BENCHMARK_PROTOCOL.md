@@ -566,3 +566,17 @@ The buckets start at 0.5 ms, each bound 1.25 times the last, 53 bounds up to 54.
 Reported for each run and not judged: the answers due in [150, 155 s) that name `history_unavailable`; and, of the 51 windows of 10 s that start at a whole second from 30 to 80 s and so lie in the healthy phase, those that fail the condition a recovery window must meet, judged against the healthy phase itself (`benchsum faults`). Predicted: about 180 such answers in each run at 78c9064, at most 30 at the fix.
 
 **Order.** `bundles`; both gates, passed on the commit the runs use; the grid, the bisections and the profiles, on one boot; F3 again, on any boot, before or after them. Each step resumes from what it has written.
+
+## The ranker of trees in serving (D160)
+
+Fixed on 2026-12-24, before its first run.
+
+**Question.** What README.md promises for one 4-vCPU machine, 550 recommend requests/s, and 50 with a stream window and an event after each, was measured with a linear ranker. What holds with the trees?
+
+**Sides.** Before: the services of 44d18aa with bundles of its builder. After: those of this branch with bundles of its own, at the commit that `env.txt` names. Both run on one boot of one 4-vCPU cloud VM, by the scripts of this branch, whose services differ by their images alone.
+
+**Bundles.** Video_Games, with every stage. For replay `ENCODER=onnx RANKER=1 CUTOFF=1658003248622`, whose ranker takes the six features that need no stream state. For the stream runs `STREAM=14 RECENCY=1` besides, whose ranker takes eight before and eleven after.
+
+**Runs.** `scripts/bench-sweep.sh` as in Load tests with its M6 additions, the cache off: the scenario replay, and a new one, stream, in which each recommend request is followed by a request that writes its event, as in R3. Three valid runs a rate of 10 s and 60 s, the grid 100, 200, 400, 800 and 1,200 requests/s and no further, then the bisection to 50. A rate counts recommend requests. The headline condition is that of 2026-11-11 (D054): p99 at most 50 ms and at most 1% of the responses degraded, in each run. The order is replay before and after, then stream before and after. Of a stream run the second noise baseline starts five seconds after its last request, since ingest and Kafka write the last events on the baseline's CPU. This was added after a trial of one run at 100 requests/s, whose second baseline was flagged in each of three attempts, and before any run that counts.
+
+**Read.** The headline of each of the four sweeps, and at each rate the p50, the p99, the degraded share and the gateway's CPU time per recommendation, before beside after. README.md gets the figures of after. Since another boot gives other figures, those of before are reported beside them and not those that README.md has now.

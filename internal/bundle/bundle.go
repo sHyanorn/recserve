@@ -127,8 +127,8 @@ var RecencyFeatures = []string{"window_count", "item_age", "pair_share", "neares
 // manifest lists it.
 var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy"}
 
-// RankerRows is the number of rows every ranker call passes: at most this
-// many candidates are ranked, and the rest of the rows are zero.
+// RankerRows is the most candidates of a request that are ranked, those with
+// the highest retrieval scores.
 const RankerRows = 512
 
 // Bundle is a loaded, verified bundle.
@@ -446,11 +446,12 @@ func checkCutoff(cutoff, firstTest int64) error {
 var checkRows = [][]int{{0}, {1, RankerRows / 2, RankerRows - 1}}
 
 // loadRanker loads ranker.onnx, if listed, and checks that it scores
-// RankerRows rows, finitely, each row independently of the others: the
-// service pads with zero rows, so a ranker that mixes rows would score a
-// candidate differently with different padding. The check scores all-zero
+// up to RankerRows rows, finitely, each row independently of the others: the
+// service passes a request's candidates alone, so a ranker that mixes rows
+// would score a candidate by those beside it. The check scores all-zero
 // rows, then the same with each set of checkRows given fixed values; the
-// other rows' scores must not change, bit for bit.
+// other rows' scores must not change, bit for bit, nor the first changed
+// row's, but for rounding, with half the rows.
 func (b *Bundle) loadRanker(model []byte) error {
 	if model == nil {
 		if len(b.RankerFeatures) != 0 {
@@ -495,6 +496,11 @@ func (b *Bundle) loadRanker(model []byte) error {
 			if !slices.Contains(rows, i) && math.Float32bits(zero[i]) != math.Float32bits(got[i]) {
 				return fmt.Errorf("ranker.onnx: the score of row %d changes with rows %v", i, rows)
 			}
+		}
+		if few, err := b.Ranker.Rank(context.Background(), x[:RankerRows/2*nf]); err != nil {
+			return fmt.Errorf("ranker.onnx, %d rows: %w", RankerRows/2, err)
+		} else if d := math.Abs(float64(few[rows[0]] - got[rows[0]])); d > 1e-5 {
+			return fmt.Errorf("ranker.onnx: the score of row %d changes by %g with half the rows", rows[0], d)
 		}
 	}
 	return nil

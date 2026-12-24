@@ -1,0 +1,420 @@
+# HELP go_gc_duration_seconds A summary of the wall-time pause (stop-the-world) duration in garbage collection cycles.
+# TYPE go_gc_duration_seconds summary
+go_gc_duration_seconds{quantile="0"} 6.0348e-05
+go_gc_duration_seconds{quantile="0.25"} 9.4519e-05
+go_gc_duration_seconds{quantile="0.5"} 0.000321967
+go_gc_duration_seconds{quantile="0.75"} 0.001657326
+go_gc_duration_seconds{quantile="1"} 0.004686631
+go_gc_duration_seconds_sum 0.031853159
+go_gc_duration_seconds_count 34
+# HELP go_gc_gogc_percent Heap size target percentage configured by the user, otherwise 100. This value is set by the GOGC environment variable, and the runtime/debug.SetGCPercent function. Sourced from /gc/gogc:percent.
+# TYPE go_gc_gogc_percent gauge
+go_gc_gogc_percent 100
+# HELP go_gc_gomemlimit_bytes Go runtime memory limit configured by the user, otherwise math.MaxInt64. This value is set by the GOMEMLIMIT environment variable, and the runtime/debug.SetMemoryLimit function. Sourced from /gc/gomemlimit:bytes.
+# TYPE go_gc_gomemlimit_bytes gauge
+go_gc_gomemlimit_bytes 9.223372036854776e+18
+# HELP go_goroutines Number of goroutines that currently exist.
+# TYPE go_goroutines gauge
+go_goroutines 66
+# HELP go_info Information about the Go environment.
+# TYPE go_info gauge
+go_info{version="go1.27.5"} 1
+# HELP go_memstats_alloc_bytes Number of bytes allocated in heap and currently in use. Equals to /memory/classes/heap/objects:bytes.
+# TYPE go_memstats_alloc_bytes gauge
+go_memstats_alloc_bytes 4.16044752e+08
+# HELP go_memstats_alloc_bytes_total Total number of bytes allocated in heap until now, even if released already. Equals to /gc/heap/allocs:bytes.
+# TYPE go_memstats_alloc_bytes_total counter
+go_memstats_alloc_bytes_total 5.235529464e+09
+# HELP go_memstats_buck_hash_sys_bytes Number of bytes used by the profiling bucket hash table. Equals to /memory/classes/profiling/buckets:bytes.
+# TYPE go_memstats_buck_hash_sys_bytes gauge
+go_memstats_buck_hash_sys_bytes 1.619786e+06
+# HELP go_memstats_frees_total Total number of heap objects frees. Equals to /gc/heap/frees:objects + /gc/heap/tiny/allocs:objects.
+# TYPE go_memstats_frees_total counter
+go_memstats_frees_total 2.9351501e+07
+# HELP go_memstats_gc_sys_bytes Number of bytes used for garbage collection system metadata. Equals to /memory/classes/metadata/other:bytes.
+# TYPE go_memstats_gc_sys_bytes gauge
+go_memstats_gc_sys_bytes 8.9512e+06
+# HELP go_memstats_heap_alloc_bytes Number of heap bytes allocated and currently in use, same as go_memstats_alloc_bytes. Equals to /memory/classes/heap/objects:bytes.
+# TYPE go_memstats_heap_alloc_bytes gauge
+go_memstats_heap_alloc_bytes 4.16044752e+08
+# HELP go_memstats_heap_idle_bytes Number of heap bytes waiting to be used. Equals to /memory/classes/heap/released:bytes + /memory/classes/heap/free:bytes.
+# TYPE go_memstats_heap_idle_bytes gauge
+go_memstats_heap_idle_bytes 1.73858816e+08
+# HELP go_memstats_heap_inuse_bytes Number of heap bytes that are in use. Equals to /memory/classes/heap/objects:bytes + /memory/classes/heap/unused:bytes
+# TYPE go_memstats_heap_inuse_bytes gauge
+go_memstats_heap_inuse_bytes 5.33504e+08
+# HELP go_memstats_heap_objects Number of currently allocated objects. Equals to /gc/heap/objects:objects.
+# TYPE go_memstats_heap_objects gauge
+go_memstats_heap_objects 1.203847e+06
+# HELP go_memstats_heap_released_bytes Number of heap bytes released to OS. Equals to /memory/classes/heap/released:bytes.
+# TYPE go_memstats_heap_released_bytes gauge
+go_memstats_heap_released_bytes 2.924544e+06
+# HELP go_memstats_heap_sys_bytes Number of heap bytes obtained from system. Equals to /memory/classes/heap/objects:bytes + /memory/classes/heap/unused:bytes + /memory/classes/heap/released:bytes + /memory/classes/heap/free:bytes.
+# TYPE go_memstats_heap_sys_bytes gauge
+go_memstats_heap_sys_bytes 7.07362816e+08
+# HELP go_memstats_last_gc_time_seconds Number of seconds since 1970 of last garbage collection.
+# TYPE go_memstats_last_gc_time_seconds gauge
+go_memstats_last_gc_time_seconds 1.7981411255344434e+09
+# HELP go_memstats_mallocs_total Total number of heap objects allocated, both live and gc-ed. Semantically a counter version for go_memstats_heap_objects gauge. Equals to /gc/heap/allocs:objects + /gc/heap/tiny/allocs:objects.
+# TYPE go_memstats_mallocs_total counter
+go_memstats_mallocs_total 3.0555348e+07
+# HELP go_memstats_mcache_inuse_bytes Number of bytes in use by mcache structures. Equals to /memory/classes/metadata/mcache/inuse:bytes.
+# TYPE go_memstats_mcache_inuse_bytes gauge
+go_memstats_mcache_inuse_bytes 6888
+# HELP go_memstats_mcache_sys_bytes Number of bytes used for mcache structures obtained from system. Equals to /memory/classes/metadata/mcache/inuse:bytes + /memory/classes/metadata/mcache/free:bytes.
+# TYPE go_memstats_mcache_sys_bytes gauge
+go_memstats_mcache_sys_bytes 16072
+# HELP go_memstats_mspan_inuse_bytes Number of bytes in use by mspan structures. Equals to /memory/classes/metadata/mspan/inuse:bytes.
+# TYPE go_memstats_mspan_inuse_bytes gauge
+go_memstats_mspan_inuse_bytes 7.57296e+06
+# HELP go_memstats_mspan_sys_bytes Number of bytes used for mspan structures obtained from system. Equals to /memory/classes/metadata/mspan/inuse:bytes + /memory/classes/metadata/mspan/free:bytes.
+# TYPE go_memstats_mspan_sys_bytes gauge
+go_memstats_mspan_sys_bytes 9.44928e+06
+# HELP go_memstats_next_gc_bytes Number of heap bytes when next garbage collection will take place. Equals to /gc/heap/goal:bytes.
+# TYPE go_memstats_next_gc_bytes gauge
+go_memstats_next_gc_bytes 6.3847665e+08
+# HELP go_memstats_other_sys_bytes Number of bytes used for other system allocations. Equals to /memory/classes/other:bytes.
+# TYPE go_memstats_other_sys_bytes gauge
+go_memstats_other_sys_bytes 1.386182e+06
+# HELP go_memstats_stack_inuse_bytes Number of bytes obtained from system for stack allocator in non-CGO environments. Equals to /memory/classes/heap/stacks:bytes.
+# TYPE go_memstats_stack_inuse_bytes gauge
+go_memstats_stack_inuse_bytes 1.47456e+06
+# HELP go_memstats_stack_sys_bytes Number of bytes obtained from system for stack allocator. Equals to /memory/classes/heap/stacks:bytes + /memory/classes/os-stacks:bytes.
+# TYPE go_memstats_stack_sys_bytes gauge
+go_memstats_stack_sys_bytes 1.47456e+06
+# HELP go_memstats_sys_bytes Number of bytes obtained from system. Equals to /memory/classes/total:byte.
+# TYPE go_memstats_sys_bytes gauge
+go_memstats_sys_bytes 7.30259896e+08
+# HELP go_sched_gomaxprocs_threads The current runtime.GOMAXPROCS setting, or the number of operating system threads that can execute user-level Go code simultaneously. Sourced from /sched/gomaxprocs:threads.
+# TYPE go_sched_gomaxprocs_threads gauge
+go_sched_gomaxprocs_threads 3
+# HELP go_threads Number of OS threads created.
+# TYPE go_threads gauge
+go_threads 14
+# HELP process_cpu_seconds_total Total user and system CPU time spent in seconds.
+# TYPE process_cpu_seconds_total counter
+process_cpu_seconds_total 53.19
+# HELP process_max_fds Maximum number of open file descriptors.
+# TYPE process_max_fds gauge
+process_max_fds 20000
+# HELP process_network_receive_bytes_total Number of bytes received by the process over the network.
+# TYPE process_network_receive_bytes_total counter
+process_network_receive_bytes_total 1.51821671e+08
+# HELP process_network_transmit_bytes_total Number of bytes sent by the process over the network.
+# TYPE process_network_transmit_bytes_total counter
+process_network_transmit_bytes_total 1.70556928e+08
+# HELP process_open_fds Number of open file descriptors.
+# TYPE process_open_fds gauge
+process_open_fds 24
+# HELP process_resident_memory_bytes Resident memory size in bytes.
+# TYPE process_resident_memory_bytes gauge
+process_resident_memory_bytes 8.01296384e+08
+# HELP process_start_time_seconds Start time of the process since unix epoch in seconds.
+# TYPE process_start_time_seconds gauge
+process_start_time_seconds 1.79814104677e+09
+# HELP process_virtual_memory_bytes Virtual memory size in bytes.
+# TYPE process_virtual_memory_bytes gauge
+process_virtual_memory_bytes 3.05262592e+09
+# HELP process_virtual_memory_max_bytes Maximum amount of virtual memory available in bytes.
+# TYPE process_virtual_memory_max_bytes gauge
+process_virtual_memory_max_bytes 1.8446744073709552e+19
+# HELP recserve_arm_requests_total Answered recommend requests by arm and by what ordered the items (ranker or retrieval).
+# TYPE recserve_arm_requests_total counter
+recserve_arm_requests_total{arm="default",ranking="ranker"} 25220
+recserve_arm_requests_total{arm="default",ranking="retrieval"} 2780
+# HELP recserve_bundle_info 1, with the version of the bundle being served as its label (D090).
+# TYPE recserve_bundle_info gauge
+recserve_bundle_info{model_version="a85c6faf4c3b"} 1
+# HELP recserve_bundle_newest_event_timestamp_seconds Unix time of the newest event the bundle being served was built from, with its version as the label; absent for a bundle built before 0.2.0, which does not say (D104).
+# TYPE recserve_bundle_newest_event_timestamp_seconds gauge
+recserve_bundle_newest_event_timestamp_seconds{model_version="a85c6faf4c3b"} 1.658002237581e+09
+# HELP recserve_degraded_total Responses that report each degradation reason, by route: recommend or similar.
+# TYPE recserve_degraded_total counter
+recserve_degraded_total{reason="cooc_error",route="recommend"} 0
+recserve_degraded_total{reason="cooc_timeout",route="recommend"} 0
+recserve_degraded_total{reason="encoder_error",route="recommend"} 0
+recserve_degraded_total{reason="encoder_timeout",route="recommend"} 0
+recserve_degraded_total{reason="history_unavailable",route="recommend"} 958
+recserve_degraded_total{reason="popular_error",route="recommend"} 0
+recserve_degraded_total{reason="popular_error",route="similar"} 0
+recserve_degraded_total{reason="popular_timeout",route="recommend"} 0
+recserve_degraded_total{reason="popular_timeout",route="similar"} 0
+recserve_degraded_total{reason="ranker_error",route="recommend"} 0
+recserve_degraded_total{reason="ranker_timeout",route="recommend"} 51
+recserve_degraded_total{reason="shards_partial",route="recommend"} 1922
+recserve_degraded_total{reason="shards_partial",route="similar"} 0
+recserve_degraded_total{reason="stock_unavailable",route="recommend"} 0
+recserve_degraded_total{reason="stock_unavailable",route="similar"} 0
+recserve_degraded_total{reason="stream_incomplete",route="recommend"} 0
+recserve_degraded_total{reason="stream_incomplete",route="similar"} 0
+recserve_degraded_total{reason="stream_window_empty",route="recommend"} 0
+recserve_degraded_total{reason="stream_window_empty",route="similar"} 0
+recserve_degraded_total{reason="vector_error",route="recommend"} 0
+recserve_degraded_total{reason="vector_error",route="similar"} 0
+recserve_degraded_total{reason="vector_timeout",route="recommend"} 414
+recserve_degraded_total{reason="vector_timeout",route="similar"} 0
+# HELP recserve_history_items_total Items of the histories that recommend requests read, by whether the bundle that served the request knows them: known, or unknown and left out (D090).
+# TYPE recserve_history_items_total counter
+recserve_history_items_total{result="known"} 223408
+recserve_history_items_total{result="unknown"} 0
+# HELP recserve_http_request_duration_seconds Server-side request duration by route.
+# TYPE recserve_http_request_duration_seconds histogram
+recserve_http_request_duration_seconds_bucket{route="events",le="0.0005"} 2244
+recserve_http_request_duration_seconds_bucket{route="events",le="0.001"} 5634
+recserve_http_request_duration_seconds_bucket{route="events",le="0.002"} 10190
+recserve_http_request_duration_seconds_bucket{route="events",le="0.004"} 15719
+recserve_http_request_duration_seconds_bucket{route="events",le="0.008"} 20859
+recserve_http_request_duration_seconds_bucket{route="events",le="0.016"} 24820
+recserve_http_request_duration_seconds_bucket{route="events",le="0.032"} 26930
+recserve_http_request_duration_seconds_bucket{route="events",le="0.064"} 27670
+recserve_http_request_duration_seconds_bucket{route="events",le="0.128"} 27936
+recserve_http_request_duration_seconds_bucket{route="events",le="0.256"} 27955
+recserve_http_request_duration_seconds_bucket{route="events",le="0.512"} 28000
+recserve_http_request_duration_seconds_bucket{route="events",le="1.024"} 28000
+recserve_http_request_duration_seconds_bucket{route="events",le="2.048"} 28000
+recserve_http_request_duration_seconds_bucket{route="events",le="4.096"} 28000
+recserve_http_request_duration_seconds_bucket{route="events",le="+Inf"} 28000
+recserve_http_request_duration_seconds_sum{route="events"} 219.37253430799876
+recserve_http_request_duration_seconds_count{route="events"} 28000
+recserve_http_request_duration_seconds_bucket{route="recommend",le="0.0005"} 822
+recserve_http_request_duration_seconds_bucket{route="recommend",le="0.001"} 1954
+recserve_http_request_duration_seconds_bucket{route="recommend",le="0.002"} 2764
+recserve_http_request_duration_seconds_bucket{route="recommend",le="0.004"} 5933
+recserve_http_request_duration_seconds_bucket{route="recommend",le="0.008"} 14426
+recserve_http_request_duration_seconds_bucket{route="recommend",le="0.016"} 22488
+recserve_http_request_duration_seconds_bucket{route="recommend",le="0.032"} 27613
+recserve_http_request_duration_seconds_bucket{route="recommend",le="0.064"} 27986
+recserve_http_request_duration_seconds_bucket{route="recommend",le="0.128"} 28000
+recserve_http_request_duration_seconds_bucket{route="recommend",le="0.256"} 28000
+recserve_http_request_duration_seconds_bucket{route="recommend",le="0.512"} 28000
+recserve_http_request_duration_seconds_bucket{route="recommend",le="1.024"} 28000
+recserve_http_request_duration_seconds_bucket{route="recommend",le="2.048"} 28000
+recserve_http_request_duration_seconds_bucket{route="recommend",le="4.096"} 28000
+recserve_http_request_duration_seconds_bucket{route="recommend",le="+Inf"} 28000
+recserve_http_request_duration_seconds_sum{route="recommend"} 275.84829994600034
+recserve_http_request_duration_seconds_count{route="recommend"} 28000
+# HELP recserve_http_requests_total HTTP requests by route and status code.
+# TYPE recserve_http_requests_total counter
+recserve_http_requests_total{code="200",route="recommend"} 28000
+recserve_http_requests_total{code="202",route="events"} 28000
+# HELP recserve_out_of_stock_items Items of the list of items out of stock, which every answer leaves out, as this gateway knows it (D112).
+# TYPE recserve_out_of_stock_items gauge
+recserve_out_of_stock_items 0
+# HELP recserve_own_places_total Places that answered recommend requests asked for with own, by whether the user's history had an item for them: filled, or unfilled and left to the other items (D092).
+# TYPE recserve_own_places_total counter
+recserve_own_places_total{result="filled"} 0
+recserve_own_places_total{result="unfilled"} 0
+# HELP recserve_ranker_candidates_dropped_total Candidates left out of ranking for want of ranker rows.
+# TYPE recserve_ranker_candidates_dropped_total counter
+recserve_ranker_candidates_dropped_total 386506
+# HELP recserve_ranker_truncated_requests_total Requests with more candidates than the ranker takes.
+# TYPE recserve_ranker_truncated_requests_total counter
+recserve_ranker_truncated_requests_total 6107
+# HELP recserve_shard_calls_total Calls to the replicas by shard, replica (its address in -shard-addrs) and result: answered, failed, deadline (the search's deadline ended it), or cancelled (another replica answered first, or the request was cancelled).
+# TYPE recserve_shard_calls_total counter
+recserve_shard_calls_total{replica="annshard-0:9090",result="answered",shard="0"} 11449
+recserve_shard_calls_total{replica="annshard-0:9090",result="cancelled",shard="0"} 910
+recserve_shard_calls_total{replica="annshard-0:9090",result="deadline",shard="0"} 831
+recserve_shard_calls_total{replica="annshard-0:9090",result="failed",shard="0"} 0
+recserve_shard_calls_total{replica="annshard-1:9090",result="answered",shard="0"} 10417
+recserve_shard_calls_total{replica="annshard-1:9090",result="cancelled",shard="0"} 908
+recserve_shard_calls_total{replica="annshard-1:9090",result="deadline",shard="0"} 829
+recserve_shard_calls_total{replica="annshard-1:9090",result="failed",shard="0"} 0
+recserve_shard_calls_total{replica="annshard-2:9090",result="answered",shard="1"} 12008
+recserve_shard_calls_total{replica="annshard-2:9090",result="cancelled",shard="1"} 953
+recserve_shard_calls_total{replica="annshard-2:9090",result="deadline",shard="1"} 782
+recserve_shard_calls_total{replica="annshard-2:9090",result="failed",shard="1"} 0
+recserve_shard_calls_total{replica="annshard-3:9090",result="answered",shard="1"} 10191
+recserve_shard_calls_total{replica="annshard-3:9090",result="cancelled",shard="1"} 957
+recserve_shard_calls_total{replica="annshard-3:9090",result="deadline",shard="1"} 504
+recserve_shard_calls_total{replica="annshard-3:9090",result="failed",shard="1"} 0
+# HELP recserve_shard_ejections_total Times a replica was taken out of its shard's selection because its calls kept ending at the search's deadline, by shard and replica (its address in -shard-addrs).
+# TYPE recserve_shard_ejections_total counter
+recserve_shard_ejections_total{replica="annshard-0:9090",shard="0"} 7
+recserve_shard_ejections_total{replica="annshard-1:9090",shard="0"} 10
+recserve_shard_ejections_total{replica="annshard-2:9090",shard="1"} 4
+recserve_shard_ejections_total{replica="annshard-3:9090",shard="1"} 6
+# HELP recserve_shard_failovers_total Shard searches sent to another replica because one failed, by shard and failed replica (its address in -shard-addrs).
+# TYPE recserve_shard_failovers_total counter
+recserve_shard_failovers_total{replica="annshard-0:9090",shard="0"} 0
+recserve_shard_failovers_total{replica="annshard-1:9090",shard="0"} 0
+recserve_shard_failovers_total{replica="annshard-2:9090",shard="1"} 0
+recserve_shard_failovers_total{replica="annshard-3:9090",shard="1"} 0
+# HELP recserve_shard_hedges_total Shard searches that were slow enough for a second replica to be asked, by shard and result: won (the second replica answered first), lost, or denied (not asked: the shard's hedge budget was spent).
+# TYPE recserve_shard_hedges_total counter
+recserve_shard_hedges_total{result="denied",shard="0"} 9591
+recserve_shard_hedges_total{result="denied",shard="1"} 10780
+recserve_shard_hedges_total{result="lost",shard="0"} 1655
+recserve_shard_hedges_total{result="lost",shard="1"} 1709
+recserve_shard_hedges_total{result="won",shard="0"} 450
+recserve_shard_hedges_total{result="won",shard="1"} 447
+# HELP recserve_shard_replica_ready 1 while the gateway is connected to the replica and the replica holds the bundle served, else 0, by shard and replica (its address in -shard-addrs).
+# TYPE recserve_shard_replica_ready gauge
+recserve_shard_replica_ready{replica="annshard-0:9090",shard="0"} 1
+recserve_shard_replica_ready{replica="annshard-1:9090",shard="0"} 1
+recserve_shard_replica_ready{replica="annshard-2:9090",shard="1"} 1
+recserve_shard_replica_ready{replica="annshard-3:9090",shard="1"} 1
+# HELP recserve_shard_search_seconds Calls to a shard's replicas, from the send until the call returned, whatever its result, by shard.
+# TYPE recserve_shard_search_seconds histogram
+recserve_shard_search_seconds_bucket{shard="0",le="0.00025"} 350
+recserve_shard_search_seconds_bucket{shard="0",le="0.0005"} 562
+recserve_shard_search_seconds_bucket{shard="0",le="0.00075"} 689
+recserve_shard_search_seconds_bucket{shard="0",le="0.001"} 784
+recserve_shard_search_seconds_bucket{shard="0",le="0.00125"} 1173
+recserve_shard_search_seconds_bucket{shard="0",le="0.0015"} 2542
+recserve_shard_search_seconds_bucket{shard="0",le="0.00175"} 4132
+recserve_shard_search_seconds_bucket{shard="0",le="0.002"} 5698
+recserve_shard_search_seconds_bucket{shard="0",le="0.0022500000000000003"} 7036
+recserve_shard_search_seconds_bucket{shard="0",le="0.0025000000000000005"} 8189
+recserve_shard_search_seconds_bucket{shard="0",le="0.0027500000000000007"} 9175
+recserve_shard_search_seconds_bucket{shard="0",le="0.003000000000000001"} 10095
+recserve_shard_search_seconds_bucket{shard="0",le="0.003250000000000001"} 10934
+recserve_shard_search_seconds_bucket{shard="0",le="0.0035000000000000014"} 11740
+recserve_shard_search_seconds_bucket{shard="0",le="0.0037500000000000016"} 12517
+recserve_shard_search_seconds_bucket{shard="0",le="0.004000000000000002"} 13192
+recserve_shard_search_seconds_bucket{shard="0",le="0.004250000000000002"} 13876
+recserve_shard_search_seconds_bucket{shard="0",le="0.004500000000000002"} 14452
+recserve_shard_search_seconds_bucket{shard="0",le="0.0047500000000000025"} 15030
+recserve_shard_search_seconds_bucket{shard="0",le="0.005000000000000003"} 15571
+recserve_shard_search_seconds_bucket{shard="0",le="0.006"} 17393
+recserve_shard_search_seconds_bucket{shard="0",le="0.008"} 19947
+recserve_shard_search_seconds_bucket{shard="0",le="0.01"} 21636
+recserve_shard_search_seconds_bucket{shard="0",le="0.015"} 24177
+recserve_shard_search_seconds_bucket{shard="0",le="0.02"} 25121
+recserve_shard_search_seconds_bucket{shard="0",le="0.03"} 25315
+recserve_shard_search_seconds_bucket{shard="0",le="0.05"} 25341
+recserve_shard_search_seconds_bucket{shard="0",le="0.1"} 25344
+recserve_shard_search_seconds_bucket{shard="0",le="+Inf"} 25344
+recserve_shard_search_seconds_sum{shard="0"} 135.7421671679993
+recserve_shard_search_seconds_count{shard="0"} 25344
+recserve_shard_search_seconds_bucket{shard="1",le="0.00025"} 375
+recserve_shard_search_seconds_bucket{shard="1",le="0.0005"} 581
+recserve_shard_search_seconds_bucket{shard="1",le="0.00075"} 694
+recserve_shard_search_seconds_bucket{shard="1",le="0.001"} 777
+recserve_shard_search_seconds_bucket{shard="1",le="0.00125"} 1026
+recserve_shard_search_seconds_bucket{shard="1",le="0.0015"} 2103
+recserve_shard_search_seconds_bucket{shard="1",le="0.00175"} 3589
+recserve_shard_search_seconds_bucket{shard="1",le="0.002"} 5124
+recserve_shard_search_seconds_bucket{shard="1",le="0.0022500000000000003"} 6546
+recserve_shard_search_seconds_bucket{shard="1",le="0.0025000000000000005"} 7750
+recserve_shard_search_seconds_bucket{shard="1",le="0.0027500000000000007"} 8797
+recserve_shard_search_seconds_bucket{shard="1",le="0.003000000000000001"} 9759
+recserve_shard_search_seconds_bucket{shard="1",le="0.003250000000000001"} 10656
+recserve_shard_search_seconds_bucket{shard="1",le="0.0035000000000000014"} 11442
+recserve_shard_search_seconds_bucket{shard="1",le="0.0037500000000000016"} 12189
+recserve_shard_search_seconds_bucket{shard="1",le="0.004000000000000002"} 12905
+recserve_shard_search_seconds_bucket{shard="1",le="0.004250000000000002"} 13532
+recserve_shard_search_seconds_bucket{shard="1",le="0.004500000000000002"} 14155
+recserve_shard_search_seconds_bucket{shard="1",le="0.0047500000000000025"} 14743
+recserve_shard_search_seconds_bucket{shard="1",le="0.005000000000000003"} 15320
+recserve_shard_search_seconds_bucket{shard="1",le="0.006"} 17240
+recserve_shard_search_seconds_bucket{shard="1",le="0.008"} 19907
+recserve_shard_search_seconds_bucket{shard="1",le="0.01"} 21660
+recserve_shard_search_seconds_bucket{shard="1",le="0.015"} 23975
+recserve_shard_search_seconds_bucket{shard="1",le="0.02"} 25119
+recserve_shard_search_seconds_bucket{shard="1",le="0.03"} 25362
+recserve_shard_search_seconds_bucket{shard="1",le="0.05"} 25393
+recserve_shard_search_seconds_bucket{shard="1",le="0.1"} 25395
+recserve_shard_search_seconds_bucket{shard="1",le="+Inf"} 25395
+recserve_shard_search_seconds_sum{shard="1"} 139.33657847599994
+recserve_shard_search_seconds_count{shard="1"} 25395
+# HELP recserve_shed_total Recommend and similar requests turned away with 503 by the admission limits: over the rate, or with too many in flight.
+# TYPE recserve_shed_total counter
+recserve_shed_total{reason="inflight"} 0
+recserve_shed_total{reason="rate"} 0
+# HELP recserve_similar_items_total Items that /v1/similar answered, by source: cooc, bought with the asked item; vector, near it; popular, the best sellers that fill the places left (D100).
+# TYPE recserve_similar_items_total counter
+recserve_similar_items_total{source="cooc"} 0
+recserve_similar_items_total{source="popular"} 0
+recserve_similar_items_total{source="vector"} 0
+# HELP recserve_stream_caught_up 1 once the stream state holds the records that the events topic held at the start, 0 before, as while no broker has answered since the start; the answers then report stream_incomplete (D103).
+# TYPE recserve_stream_caught_up gauge
+recserve_stream_caught_up 1
+# HELP recserve_stream_complete_from_timestamp_seconds Unix time from which the stream state holds every event of the events topic: the time the gateway read the topic from at start, or a later one where Kafka may have deleted records stamped since then, which a warning names (D062); NaN before a broker has answered.
+# TYPE recserve_stream_complete_from_timestamp_seconds gauge
+recserve_stream_complete_from_timestamp_seconds 1.658002237581e+09
+# HELP recserve_stream_events_total Events the stream state took while serving, by result: applied (kept and added to the states), duplicate (taken before) or poison (a record of the events topic that holds no valid event, skipped).
+# TYPE recserve_stream_events_total counter
+recserve_stream_events_total{result="applied"} 28000
+recserve_stream_events_total{result="duplicate"} 0
+recserve_stream_events_total{result="poison"} 0
+# HELP recserve_stream_freshness_seconds Seconds from a gateway's handing an event to the producer to the stream state's holding it, for each event read from the events topic whose record gives that time (D075). The start is the accepting gateway's clock.
+# TYPE recserve_stream_freshness_seconds histogram
+recserve_stream_freshness_seconds_bucket{le="0.0005"} 725
+recserve_stream_freshness_seconds_bucket{le="0.000625"} 1538
+recserve_stream_freshness_seconds_bucket{le="0.00078125"} 2542
+recserve_stream_freshness_seconds_bucket{le="0.0009765625"} 3683
+recserve_stream_freshness_seconds_bucket{le="0.001220703125"} 4806
+recserve_stream_freshness_seconds_bucket{le="0.00152587890625"} 5953
+recserve_stream_freshness_seconds_bucket{le="0.0019073486328125"} 7275
+recserve_stream_freshness_seconds_bucket{le="0.002384185791015625"} 8659
+recserve_stream_freshness_seconds_bucket{le="0.0029802322387695312"} 10177
+recserve_stream_freshness_seconds_bucket{le="0.003725290298461914"} 11770
+recserve_stream_freshness_seconds_bucket{le="0.004656612873077393"} 13501
+recserve_stream_freshness_seconds_bucket{le="0.005"} 14036
+recserve_stream_freshness_seconds_bucket{le="0.005820766091346741"} 15182
+recserve_stream_freshness_seconds_bucket{le="0.007275957614183426"} 16972
+recserve_stream_freshness_seconds_bucket{le="0.009094947017729282"} 18782
+recserve_stream_freshness_seconds_bucket{le="0.01"} 19531
+recserve_stream_freshness_seconds_bucket{le="0.011368683772161603"} 20596
+recserve_stream_freshness_seconds_bucket{le="0.014210854715202004"} 22229
+recserve_stream_freshness_seconds_bucket{le="0.017763568394002505"} 23763
+recserve_stream_freshness_seconds_bucket{le="0.02220446049250313"} 25047
+recserve_stream_freshness_seconds_bucket{le="0.025"} 25604
+recserve_stream_freshness_seconds_bucket{le="0.027755575615628914"} 26034
+recserve_stream_freshness_seconds_bucket{le="0.03469446951953614"} 26651
+recserve_stream_freshness_seconds_bucket{le="0.04336808689942018"} 27116
+recserve_stream_freshness_seconds_bucket{le="0.05"} 27329
+recserve_stream_freshness_seconds_bucket{le="0.05421010862427522"} 27437
+recserve_stream_freshness_seconds_bucket{le="0.06776263578034403"} 27653
+recserve_stream_freshness_seconds_bucket{le="0.08470329472543003"} 27789
+recserve_stream_freshness_seconds_bucket{le="0.10587911840678754"} 27908
+recserve_stream_freshness_seconds_bucket{le="0.13234889800848443"} 27936
+recserve_stream_freshness_seconds_bucket{le="0.16543612251060552"} 27936
+recserve_stream_freshness_seconds_bucket{le="0.20679515313825692"} 27936
+recserve_stream_freshness_seconds_bucket{le="0.2584939414228211"} 27951
+recserve_stream_freshness_seconds_bucket{le="0.3231174267785264"} 27977
+recserve_stream_freshness_seconds_bucket{le="0.403896783473158"} 28000
+recserve_stream_freshness_seconds_bucket{le="0.5048709793414475"} 28000
+recserve_stream_freshness_seconds_bucket{le="0.6310887241768094"} 28000
+recserve_stream_freshness_seconds_bucket{le="0.7888609052210117"} 28000
+recserve_stream_freshness_seconds_bucket{le="0.9860761315262646"} 28000
+recserve_stream_freshness_seconds_bucket{le="1"} 28000
+recserve_stream_freshness_seconds_bucket{le="1.2325951644078308"} 28000
+recserve_stream_freshness_seconds_bucket{le="1.5407439555097886"} 28000
+recserve_stream_freshness_seconds_bucket{le="1.9259299443872357"} 28000
+recserve_stream_freshness_seconds_bucket{le="2.4074124304840447"} 28000
+recserve_stream_freshness_seconds_bucket{le="3.0092655381050557"} 28000
+recserve_stream_freshness_seconds_bucket{le="3.7615819226313194"} 28000
+recserve_stream_freshness_seconds_bucket{le="4.701977403289149"} 28000
+recserve_stream_freshness_seconds_bucket{le="5.877471754111436"} 28000
+recserve_stream_freshness_seconds_bucket{le="7.346839692639295"} 28000
+recserve_stream_freshness_seconds_bucket{le="9.18354961579912"} 28000
+recserve_stream_freshness_seconds_bucket{le="11.4794370197489"} 28000
+recserve_stream_freshness_seconds_bucket{le="14.349296274686125"} 28000
+recserve_stream_freshness_seconds_bucket{le="17.936620343357657"} 28000
+recserve_stream_freshness_seconds_bucket{le="22.42077542919707"} 28000
+recserve_stream_freshness_seconds_bucket{le="28.02596928649634"} 28000
+recserve_stream_freshness_seconds_bucket{le="35.03246160812043"} 28000
+recserve_stream_freshness_seconds_bucket{le="43.790577010150535"} 28000
+recserve_stream_freshness_seconds_bucket{le="54.73822126268817"} 28000
+recserve_stream_freshness_seconds_bucket{le="+Inf"} 28000
+recserve_stream_freshness_seconds_sum 285.4620506030009
+recserve_stream_freshness_seconds_count 28000
+# HELP recserve_stream_lag_records Records of the events topic produced but not yet read and applied to the stream state, as of each partition's last fetch, or of the listing of the topic's ends before its first; NaN before a broker has answered.
+# TYPE recserve_stream_lag_records gauge
+recserve_stream_lag_records 0
+# HELP recserve_swaps_total Bundle swaps by result: ok, rejected (the bundle failed to prepare or is already active) or busy (another swap was running).
+# TYPE recserve_swaps_total counter
+recserve_swaps_total{result="busy"} 0
+recserve_swaps_total{result="ok"} 0
+recserve_swaps_total{result="rejected"} 0
+# HELP recserve_valkey_breaker_state State of the circuit breaker on Valkey: 1 for the state it is in (closed, half-open or open), 0 for the others.
+# TYPE recserve_valkey_breaker_state gauge
+recserve_valkey_breaker_state{state="closed"} 1
+recserve_valkey_breaker_state{state="half-open"} 0
+recserve_valkey_breaker_state{state="open"} 0
+# HELP recserve_valkey_calls_total Valkey calls through the circuit breaker, by call (history, cache_get, cache_put) and result: ok, timeout (the call's budget ended), error, cancelled, connecting (no connection within the budget), unreachable (no connection to the server, so the call did not reach it), or refused (the breaker was open).
+# TYPE recserve_valkey_calls_total counter
+recserve_valkey_calls_total{call="history",result="ok"} 27042
+recserve_valkey_calls_total{call="history",result="timeout"} 958

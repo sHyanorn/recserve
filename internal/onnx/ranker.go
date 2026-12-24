@@ -4,23 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 
 	ort "github.com/yalue/onnxruntime_go"
 )
 
-// Ranker runs a ranker (docs/SPEC.md §8): input features float32 [Rows,
-// Features], output score float32 [Rows]. Every call passes Rows rows, the
-// rows past the caller's candidates set to zero, so the tensors of a call
-// are allocated once and reused.
+// Ranker runs a ranker (docs/SPEC.md §8): input features float32 [C,
+// Features], output score float32 [C], C being the caller's candidates, at
+// most Rows. A run takes time by the row, so no rows are added to them.
 type Ranker struct {
 	Features, Rows int
 
 	mu     sync.RWMutex // read-held by every Rank, write-held by Close
 	closed bool
 	sess   *ort.DynamicAdvancedSession
-	free   *freeList[*call]
 }
 
 // NewRanker loads a ranker from the bytes of its ONNX model. As with
@@ -33,17 +30,15 @@ func NewRanker(model []byte, features, rows int) (*Ranker, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Ranker{Features: features, Rows: rows, sess: sess}
-	r.free = newFreeList(FreeCalls, r.newCall, (*call).destroy)
-	return r, nil
+	return &Ranker{Features: features, Rows: rows, sess: sess}, nil
 }
 
-func (r *Ranker) newCall() (*call, error) {
-	in, err := ort.NewEmptyTensor[float32](ort.NewShape(int64(r.Rows), int64(r.Features)))
+func (r *Ranker) newCall(features []float32, rows int) (*call, error) {
+	in, err := ort.NewTensor(ort.NewShape(int64(rows), int64(r.Features)), features)
 	if err != nil {
 		return nil, err
 	}
-	out, err := ort.NewEmptyTensor[float32](ort.NewShape(int64(r.Rows)))
+	out, err := ort.NewEmptyTensor[float32](ort.NewShape(int64(rows)))
 	if err != nil {
 		return nil, errors.Join(err, in.Destroy())
 	}
@@ -73,18 +68,13 @@ func (r *Ranker) Rank(ctx context.Context, features []float32) ([]float32, error
 	if r.closed {
 		return nil, ErrClosed
 	}
-	c, err := r.free.get()
+	c, err := r.newCall(features, n)
 	if err != nil {
 		return nil, err
 	}
-	in := c.in[0].(*ort.Tensor[float32]).GetData()
-	clear(in[copy(in, features):])
-	reusable, err := run(ctx, r.sess, c)
-	var out []float32
-	if err == nil {
-		out = slices.Clone(c.out[0].(*ort.Tensor[float32]).GetData()[:n])
-	}
-	if rerr := release(r.free, c, reusable, err); rerr != nil {
+	out := c.out[0].(*ort.Tensor[float32]).GetData()
+	_, err = run(ctx, r.sess, c)
+	if rerr := release(nil, c, false, err); rerr != nil {
 		return nil, fmt.Errorf("releasing a ranker call: %w", rerr)
 	}
 	if err != nil {
@@ -96,8 +86,8 @@ func (r *Ranker) Rank(ctx context.Context, features []float32) ([]float32, error
 	return out, nil
 }
 
-// Close waits for running Rank calls, then releases the session and the
-// idle calls; Rank returns ErrClosed afterwards.
+// Close waits for running Rank calls, then releases the session; Rank
+// returns ErrClosed afterwards.
 func (r *Ranker) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -105,5 +95,5 @@ func (r *Ranker) Close() error {
 		return nil
 	}
 	r.closed = true
-	return errors.Join(r.free.drain(), r.sess.Destroy())
+	return r.sess.Destroy()
 }

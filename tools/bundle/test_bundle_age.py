@@ -79,3 +79,21 @@ def test_the_change_and_its_interval():
     assert share == low == high == 0
     share, low, high = b.change_of(a, a * 1.1, users)
     assert abs(share - .1) < 1e-9 and low <= share <= high
+
+
+def test_an_export_is_there_whole_or_not_at_all(tmp_path, monkeypatch):
+    """A run that is killed while the split writes goes on when it is started again."""
+    start, whole = 1_600_000_000_000, b.split.main
+    rows = [(u, i, start + t) for u, i, t in shop(np.random.default_rng(4))]
+
+    def killed(argv):
+        whole(argv)
+        (tmp_path / "C/0/split.new/Shop.test.csv.gz").unlink()
+        raise KeyboardInterrupt
+    monkeypatch.setattr(b.split, "main", killed)
+    with pytest.raises(KeyboardInterrupt):
+        b.exports(tmp_path, "C", rows, [start + 350 * DAY])
+    assert not (tmp_path / "C/0/split").exists()
+    monkeypatch.setattr(b.split, "main", whole)
+    (files,) = b.exports(tmp_path, "C", rows, [start + 350 * DAY])
+    assert sorted(r for s in ("train", "valid", "test") for r in build.read_split(files, s, "Shop")) == sorted(r for r in rows if r[2] < start + 350 * DAY)
