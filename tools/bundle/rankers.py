@@ -355,8 +355,15 @@ KINDS = {
     "softmax, then trees, lambdarank": lambda *a, **more: trees(*a, "lambdarank", softmax, **more),
     "softmax, then trees, rank_xendcg": lambda *a, **more: trees(*a, "rank_xendcg", softmax, **more),
 }
+SMALL = {"num_leaves": 7, "rounds": 60, "min_data_in_leaf": 500}
+RISING = {"monotone_constraints": [1, 1, 1, 0, 1, 0, 1, 0]}  # no item gets worse by more sales, more pairs or a nearer vector
 SETS = {
     "objectives": {"today": Ranker("logistic"), **{k: Ranker(k) for k in KINDS if k != "logistic"}},
+    "grid": {
+        "today": Ranker("logistic"), "softmax": Ranker("softmax"),
+        **{f"{kind}{what}": Ranker(kind, more=SMALL | more) for kind in ("trees, binary", "trees, lambdarank", "trees, rank_xendcg") for what, more in {
+            ", small": {}, ", small and rising": RISING, ", small, 200 rounds": {"rounds": 200}, ", small, 4 leaves": {"num_leaves": 4}, ", small, 2000 in a leaf": {"min_data_in_leaf": 2000}}.items()},
+    },
 }
 
 
