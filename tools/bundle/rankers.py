@@ -388,6 +388,12 @@ SETS = {
                **{f"softmax, C {c:g}": Ranker("softmax", more={"c": c}) for c in (.01, .1, 10)},
                **{f"softmax{what}{f', cuts {CUTS}' if cuts != (.8,) else ''}": Ranker("softmax", cuts=cuts, more=more) for cuts in ((.8,), CUTS) for what, more in {
                    ", times the length": {"terms": by_length}, ", every product": {"terms": by_pairs}, ", every product, C 0.1": {"terms": by_pairs, "c": .1}}.items()}},
+    # Which of the newest events to teach from, and what else the trees and the ranking objectives could want.
+    "newest": {"today": Ranker("logistic"), **{f"{k}, cuts {', '.join(map(str, cuts))}": r._replace(cuts=cuts) for cuts in ((.9,), (.8, .9)) for k, r in FOUR.items() if "lambdarank" not in k},
+               **{f"trees, {o}, small and rising, {what}, cuts 0.8, 0.9": Ranker(f"trees, {o}", cuts=(.8, .9), more=SMALL | RISING | more) for o, what, more in (
+                   ("binary", "200 rounds", {"rounds": 200}), ("binary", "15 leaves, 200 rounds", {"num_leaves": 15, "rounds": 200}), ("rank_xendcg", "600 rounds", {"rounds": 600}),
+                   ("lambdarank", "600 rounds", {"rounds": 600}), ("lambdarank", "600 rounds, every pair", {"rounds": 600, "lambdarank_truncation_level": build.RANKER_ROWS}))},
+               "logistic, then trees, binary, small and rising, cuts 0.8, 0.9": Ranker("logistic, then trees, binary", cuts=(.8, .9), more=SMALL | RISING)},
     # From how many requests on a kind wins, of those of all cuts.
     "requests": {"today": Ranker("logistic"), **{f"{k}, {n} requests": r._replace(cuts=CUTS, requests=n) for n in (50, 100, 300, 1000, 3000) for k, r in FOUR.items()}},
 }
