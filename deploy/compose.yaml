@@ -60,7 +60,26 @@ services:
       # one, to its preload's last event (D062).
       KAFKA_LOG_RETENTION_HOURS: ${KAFKA_RETENTION_HOURS:-17520}
       KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # Every log is written to the disk within a second and a half, so that a
+      # power cut costs no more. Left to Linux it cost up to half a minute of
+      # events that Kafka had confirmed, and by default the first write waits
+      # 30 s after a start (D182).
+      KAFKA_LOG_FLUSH_INTERVAL_MS: 1000
+      KAFKA_LOG_FLUSH_SCHEDULER_INTERVAL_MS: 500
+      KAFKA_LOG_INITIAL_TASK_DELAY_MS: 500
       KAFKA_HEAP_OPTS: -Xms1g -Xmx1g
+    # Kafka 4.4.0 started on a full disk takes its failed writes for damage and
+    # empties the log that holds its list of topics: every event is then gone.
+    # So it waits for room (D181).
+    command:
+      - bash
+      - -c
+      - |
+        until free=$$(df -Pm /var/lib/kafka/data | awk 'NR == 2 { print $$4 }'); [ "$$free" -ge 500 ]; do
+          echo "Kafka waits for room: its disk has $$free MB free, and it starts by itself at 500"
+          sleep 5
+        done
+        exec /etc/kafka/docker/run
     volumes:
       - kafka:/var/lib/kafka/data
     restart: unless-stopped
@@ -83,7 +102,11 @@ services:
     # retention the histories have none, so once they fill the memory,
     # writes fail and reads go on (D033, D081). Every write is in the
     # append-only file before it is answered, so a server that is killed keeps
-    # it, and a power cut costs the last second or two (D124). A server that
+    # it, and a power cut costs the last second or two (D124). A cut can leave
+    # zeros at the end of the file, and during a rewrite at the end of the one
+    # before it, on which the server does not start: what cannot be read is
+    # cut off and kept, if it is at most 64 MiB, twice what Valkey was seen to
+    # write in 2 s (D180). A server that
     # turns the file on at its start on a volume with a snapshot alone begins
     # empty, so a dump.rdb newer than the file, as this file's 0.3.0 wrote it,
     # first becomes the file's base. A clean stop writes one too, for the way
@@ -98,6 +121,17 @@ services:
             echo 'file appendonly.aof.1.base.rdb seq 1 type b' > aof.new/appendonly.aof.manifest &&
             sync aof.new/* && rm -rf appendonlydir && mv aof.new appendonlydir || exit 1
         fi
+        for aof in $$(sed -n 's/^file \(.*\) seq [0-9]* type i.*/appendonlydir\/\1/p' appendonlydir/appendonly.aof.manifest 2>/dev/null); do
+          check=$$(valkey-check-aof "$$aof") && continue
+          size=$$(stat -c %s "$$aof") good=$$(echo "$$check" | sed -n 's/.* ok_up_to=\([0-9]*\),.*/\1/p')
+          if [ -z "$$good" ] || [ $$((size - good)) -gt 67108864 ]; then
+            echo "$$aof has $$size bytes and cannot be read from byte $${good:-0} on. A power cut damages less, so nothing was changed: see docs/RUNNING.md, When Valkey does not start"
+            exit 1
+          fi
+          cut=appendonly.cut-$$(date -u +%Y%m%dT%H%M%SZ)-$${aof##*/}
+          tail -c +$$((good + 1)) "$$aof" > "$$cut" && sync "$$cut" && truncate -s "$$good" "$$aof" || exit 1
+          echo "The last $$((size - good)) bytes of $$aof cannot be read, as after a power cut. They are now in $$cut, and Valkey starts without them: see docs/RUNNING.md, After a power cut"
+        done
         exec docker-entrypoint.sh valkey-server "$$@"
       - valkey
       - --appendonly
@@ -133,27 +167,29 @@ services:
     command: [--redis.addr=redis://valkey:6379]
     depends_on:
       valkey: {condition: service_healthy}
+    restart: unless-stopped
 
   # The gateway refuses to start with another retention than ingest's (D082).
   ingest:
     profiles: [app]
-    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}ingest:${TAG:-0.3.0}
+    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}ingest:${TAG:-0.4.0}
     command: [-kafka-brokers=kafka:9092, -valkey-addr=valkey:6379, "-history-retention=${RETENTION:-8760h}"]
     depends_on:
       kafka: {condition: service_healthy}
       valkey: {condition: service_healthy}
     restart: unless-stopped
 
+  # They look for the bundles where the gateway's is: beside it.
   annshard-0: &annshard
     profiles: [shards]
-    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}annshard:${TAG:-0.3.0}
-    command: [-bundles=/data/bundle]
+    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}annshard:${TAG:-0.4.0}
+    command: ["-bundles=/data/${BUNDLE:-}/.."]
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${TRACES:-}
       OTEL_SERVICE_NAME: annshard
     volumes:
       - ${DATA:-.}:/data:ro
-    restart: on-failure
+    restart: unless-stopped
   annshard-1: *annshard
   annshard-2: *annshard
   annshard-3: *annshard
@@ -162,7 +198,7 @@ services:
   # replays, the replicas of the profile shards, and Jaeger.
   gateway:
     profiles: [app]
-    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}gateway:${TAG:-0.3.0}
+    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}gateway:${TAG:-0.4.0}
     command:
       - -bundle=${BUNDLE:-}
       - -preload=${PRELOAD:-}
@@ -192,7 +228,7 @@ services:
   # docker compose run --rm bundle verify "$BUNDLE"
   bundle:
     profiles: [tools]
-    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}bundle:${TAG:-0.3.0}
+    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}bundle:${TAG:-0.4.0}
     network_mode: none
     volumes:
       - ${DATA:-.}:/data
@@ -204,6 +240,7 @@ services:
       - ./prometheus:/etc/prometheus:ro
     ports:
       - "127.0.0.1:9090:9090"
+    restart: unless-stopped
 
   grafana:
     profiles: [monitoring]
@@ -215,6 +252,7 @@ services:
       - ./grafana/dashboards:/etc/grafana/dashboards:ro
     ports:
       - "127.0.0.1:3000:3000"
+    restart: unless-stopped
 
   jaeger:
     profiles: [monitoring]
@@ -222,6 +260,7 @@ services:
     image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
     ports:
       - "127.0.0.1:16686:16686"
+    restart: unless-stopped
 
 volumes:
   kafka:

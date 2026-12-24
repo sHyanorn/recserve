@@ -1,0 +1,26 @@
+{
+ "uci": {
+  "als": 2,
+  "best": 1,
+  "bm25": 1,
+  "gorse": 6,
+  "recserve": 1,
+  "sequence": 3
+ },
+ "cosmetics": {
+  "als": 3,
+  "best": 1,
+  "bm25": 6,
+  "gorse": 5,
+  "recserve": 6,
+  "sequence": 1
+ },
+ "electronics": {
+  "als": 3,
+  "best": 1,
+  "bm25": 6,
+  "gorse": 1,
+  "recserve": 1,
+  "sequence": 3
+ }
+}
