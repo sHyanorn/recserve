@@ -645,7 +645,7 @@ def own_scores(own, x):
 def level(scores, labels):
     """What to add to scores, as logits, for them to expect half a positive
     more than labels has, or less where it has no other."""
-    return brentq(lambda a: expit(scores + a).sum() - min(labels.sum() + .5, len(labels) - .5), -99, 99)
+    return brentq(lambda a: expit(scores + a).sum() - min(labels.sum() + .5, len(labels) - .5), -99 - scores.max(), 99 - scores.min())
 
 
 def line(scores, labels):
