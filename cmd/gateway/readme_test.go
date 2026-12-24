@@ -70,7 +70,7 @@ func TestReadmeRetention(t *testing.T) {
 
 // README.md and docs/RUNNING.md name the images, and docs/openapi.yaml the API,
 // by the version of CHANGELOG.md's newest section with one, the last that was or the next that
-// will be released, and so does deploy/compose.yaml the images it runs.
+// will be released, and so do deploy/compose.yaml and deploy/weekly.sh the images they run.
 func TestReadmeImages(t *testing.T) {
 	log, err := os.ReadFile("../../CHANGELOG.md")
 	if err != nil {
@@ -99,6 +99,13 @@ func TestReadmeImages(t *testing.T) {
 		if string(m[1]) != string(newest[1]) {
 			t.Errorf("deploy/compose.yaml names %s, and CHANGELOG.md's newest version is %s", m[0], newest[1])
 		}
+	}
+	weekly, err := os.ReadFile("../../deploy/weekly.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "tag=${tag:-" + string(newest[1]) + "}"; !strings.Contains(string(weekly), want) {
+		t.Errorf("deploy/weekly.sh does not give %s, CHANGELOG.md's newest version", want)
 	}
 	for _, path := range []string{"../../README.md", "../../docs/RUNNING.md", "../../tools/bundle/README.md"} {
 		text, err := os.ReadFile(path)

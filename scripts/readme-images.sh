@@ -4,10 +4,14 @@
 # (tools/bundle/sample_orders.py). Customer 1042, whose one order is the first
 # export's newest, must be known and not get the items they had, a stranger
 # must not be known, and the items out of stock must stay out. The next export
-# holds a week more: loading its 604 events and the swap give no warning, and
-# customer 1043, who is new in it, must be known. Then docs/RUNNING.md's Kafka
+# holds a week more, with an item that the new list of items for sale has alone
+# and that every customer bought, which the bundle served does not know:
+# deploy/weekly.sh takes the new bundle into .env, and customer 1043, who is new in it, must
+# be known. The same by hand, from docs/RUNNING.md, on a gateway that serves the
+# first export: loading the 645 events and the swap give no warning. Then its Kafka
 # and Valkey in Docker, from deploy/compose.yaml alone: what customer 1042 buys
-# reaches their history through Kafka, and is there after a restart. Built again
+# reaches their history through Kafka, and is there after a restart. There
+# weekly.sh starts the gateway again, and a restart serves its bundle. Built again
 # without a network, the first bundle must come out the same. Last,
 # tools/bundle/README.md's Which bundle to serve, on two bundles of the shop of
 # tools/bundle/fixtures: ALS's, and that of the model trained on its orders.
@@ -27,7 +31,7 @@ cleanup() {
     [ $status = 0 ] || docker compose logs --no-color --tail 50
     docker compose down -v
   fi
-  [ $status = 0 ] || docker rm -f bundle-a bundle-b
+  [ $status = 0 ] || docker rm -f bundle-a bundle-b ${by_hand:+"$by_hand"}
   rm -r "$dir"
 }
 trap cleanup EXIT
@@ -37,15 +41,27 @@ cd "$dir"
 "$root/scripts/readme-check.sh" "$root/README.md" 'Your own data' \
   '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12" and (startswith("old-") | not))' \
   '200 .coverage == null and .degraded == [] and (.items | length > 0)' \
-  '202 .accepted == 1' \
+  '202 .accepted == 1 and .unknown_items == 0' \
   '200 .items == 2 and .unknown_items == 0' \
-  '200 .events == 604' \
-  '200 .warning == null and .missing_items == 0' \
-  '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-21" and . != "sku-03" and . != "sku-24")'
+  '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-21" and . != "sku-31" and . != "sku-03" and . != "sku-24")'
+bundle=$(sed -n 's/^BUNDLE=//p' .env)
+[[ $bundle = week-* ]] && grep -qx sku-31 "$bundle/items.ids" || { echo "weekly.sh leaves $bundle in .env" >&2; exit 1; }
+by_hand=$(docker run -d -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 "recserve/gateway:$tag" -admin-addr :8081 \
+  -bundle "day1/bundle/$(ls day1/bundle)" -history-retention 8760h -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz)
+curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
+"$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'The next export by hand' \
+  '200 .events == 645' \
+  '200 .warning == null and .missing_items == 0'
+docker rm -f "$by_hand"
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Kafka and Valkey in Docker' \
   '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12")' \
   '202 .accepted == 1' \
   '200 .degraded == [] and .items[0].id == "sku-25" and .items[0].own'
+bash weekly.sh new-orders.csv --for-sale new-for-sale.csv # it checks itself what the gateway serves after the restart
+docker compose restart gateway
+curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
+served=$(curl -fs localhost:8080/metrics)
+[[ $served = *"model_version=\"$(sed -n 's/^BUNDLE=week-.*\///p' .env)\""* ]] || { echo "a restart does not serve what weekly.sh left in .env" >&2; exit 1; }
 again=$(docker run --rm --network none -v "$PWD:/data" "recserve/bundle:$tag" build day1 again --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365)
 [ "$again" = "$(ls day1/bundle)" ] || { echo "without a network the build gives $again" >&2; exit 1; }
 mkdir -p model/day1

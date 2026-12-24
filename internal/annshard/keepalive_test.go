@@ -42,6 +42,13 @@ func checkSilentReplica(t *testing.T, opts []grpc.DialOption) error {
 	if _, err := annshardpb.NewAnnShardClient(conn).Search(ctx, &annshardpb.SearchRequest{}); status.Code(err) != codes.InvalidArgument {
 		return fmt.Errorf("before the replica went silent: %w", err)
 	}
+	// The answer can come a moment before the connection's state is ready, as
+	// gRPC lets requests through first.
+	for state := conn.GetState(); state != connectivity.Ready; state = conn.GetState() {
+		if !conn.WaitForStateChange(ctx, state) {
+			return fmt.Errorf("the connection answers and is %v", state)
+		}
+	}
 	proxy.Blackhole()
 	if conn.WaitForStateChange(ctx, connectivity.Ready) {
 		return nil
