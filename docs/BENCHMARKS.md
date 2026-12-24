@@ -51,7 +51,7 @@ By [the registration](registration/shop-comparison.md) and [its amendments](regi
 - On the cosmetics and the electronics alone the rule says undecided. It is given because sequence models and BM25 had been scored on a part of the gifts' test period before, by somebody who did not know this comparison. No version of recserve had been.
 - Against recserve with README.md's settings the model had 1.087 times the right items on the cosmetics among customers with one order (1.022 to 1.155), and 1.007 times among those with several (0.957 to 1.060).
 
-**Right items for each customer,** with several orders, then with one. README.md counts them for 100 items shown, which is ten times these:
+**Right items for each customer,** with several orders, then with one. README.md counts those with several orders for 100 items shown, which is ten times these:
 
 | | Gifts | Cosmetics | Electronics |
 |---|---:|---:|---:|
@@ -69,9 +69,9 @@ By [the registration](registration/shop-comparison.md) and [its amendments](regi
 
 - Gorse on the cosmetics, against the chosen setting: 0.0210 more with one order (0.0026 to 0.0387). Against README.md's setting: 0.0294 more with several (0.0149 to 0.0443) and 0.0362 with one (0.0160 to 0.0559).
 - The best sellers never. But no difference from recserve with README.md's settings is shown on the gifts with several orders, 1.038 times (0.962 to 1.123), and on the electronics with one, 1.000 (0.918 to 1.092). On the cosmetics it is 1.114 with several (1.071 to 1.162) and 1.107 with one (1.064 to 1.151), and on the electronics with several 1.183 (1.083 to 1.301).
-- With bought items allowed and counted, where recserve gives them 5 of the 10 places: implicit's BM25 on the gifts, 0.3041 more with several orders (0.2072 to 0.4019) and 0.4043 with one (0.1844 to 0.6383), and on the cosmetics, 0.0374 (0.0104 to 0.0648) and 0.0491 (0.0240 to 0.0746). implicit's ALS on the gifts, 0.1540 (0.0541 to 0.2563) and 0.4770 (0.2695 to 0.6897).
+- With bought items allowed and counted, where recserve gives them 5 of the 10 places (`own` 5): implicit's BM25 on the gifts, 0.3041 more with several orders (0.2072 to 0.4019) and 0.4043 with one (0.1844 to 0.6383), and on the cosmetics, 0.0374 (0.0104 to 0.0648) and 0.0491 (0.0240 to 0.0746). implicit's ALS on the gifts, 0.1540 (0.0541 to 0.2563) and 0.4770 (0.2695 to 0.6897).
 
-**With bought items allowed and counted,** with several orders, then with one; Gorse ran once here:
+**With bought items allowed and counted,** with several orders, then with one. recserve ran with `own` 5, as registered, which keeps five of the ten places for them. A shop can choose another number, and no other was measured. Gorse ran once:
 
 | | Gifts | Cosmetics | Electronics |
 |---|---:|---:|---:|
@@ -92,7 +92,22 @@ By [the registration](registration/shop-comparison.md) and [its amendments](regi
 | the candidate of 0.5.0 | one order | +0.1365 (0.0089 to 0.2713); 1.192 (1.012 to 1.412) | +0.0216 (0.0114 to 0.0317); 1.085 (1.044 to 1.128) | +0.0019 (-0.0010 to 0.0049); 1.047 (0.977 to 1.123) |
 
 - 0.4.0 shows no difference on any shop. It was measured at a0093b9, before its release. The code at c191bc8 names the same ten items in the same order for every customer of the period on which the settings were chosen, on all three shops.
-- The candidate, e1d94c5, was chosen with earlier days of these three shops, all before the 28 days on which the settings were chosen. That flatters it. Gorse had more than it on the cosmetics with several orders, by 0.0222 (0.0086 to 0.0364).
+- The candidate, the files of tree 760ea30 (e1d94c5), was chosen with earlier days of these three shops, all before the 28 days on which the settings were chosen. That flatters it. Gorse had more than it on the cosmetics with several orders, by 0.0222 (0.0086 to 0.0364).
+
+**Seconds from the orders to the last answer,** the longest of the main table's runs, on 4 CPUs. README.md gives the longest of the three shops.
+
+| | Gifts | Cosmetics | Electronics |
+|---|---:|---:|---:|
+| recserve 0.3.0, README.md's settings | 34 | 126 | 82 |
+| recserve 0.3.0, the best of six ALS settings | 34 | 297 | 82 |
+| that with a sequence model in place of ALS | 49 | 259 | 165 |
+| its training before, on an RTX 4090 | 222 | 606 | 216 |
+| Gorse 0.5.11 | 307 | 1,061 | 5,210 |
+| implicit 0.7.3, BM25 | 1 | 22 | 10 |
+| implicit 0.7.3, ALS | 3 | 31 | 22 |
+| best sellers of 14 days | under 1 | 6 | 3 |
+
+Gorse's seconds hold more than one round of its work. On the electronics its setting needs the pipeline twice: Gorse searches the settings of its matrix factorization at the end of a run and uses what it found in the next. Of the 5,210 seconds 1,762 went into the first lists, 226 into the search, 2,589 into the second lists and 594 into asking for the answers. This one run answers for settings 1 to 4. On the other two shops the pipeline ran once, for settings 5 and 6, and asking took most of the time: 721 seconds on the cosmetics and 275 on the gifts.
 
 **Beside the figures:**
 
@@ -100,8 +115,8 @@ By [the registration](registration/shop-comparison.md) and [its amendments](regi
 - A customer without an order gets the best sellers from every system, and the same right items. On the electronics Gorse's chosen setting falls back on what its template names and has 0.0040 where the others have 0.0598.
 - recserve leaves out a customer's latest 500 events within 365 days. On the gifts bought items took 3.3% of its places with ALS and 1.0% with the sequence model, and count as wrong. On the other two shops there were none.
 - On the cosmetics recserve's chosen setting, 256 factors with a regularization of 0.01 and an alpha of 100, had 1.125 times the right items of README.md's (1.081 to 1.171). On the other two README.md's was the chosen one. The registration asks for two shops before the default is changed.
-- Seconds from the orders to the last answer are in `result.md`. Of the main table's runs on the electronics the longest took Gorse 5,210, recserve 82, recserve with the sequence model 165 after 216 of training on an RTX 4090, and implicit 22 on 4 CPUs.
 - The program was started once and stopped at no fault. Gorse was started four times a shop and no start was repeated. A second script that shares no code with the program counted the right items again and came to the same.
+- **Commits.** 61afdf7, a0093b9, c191bc8 and e1d94c5 of recserve and 0299953 of seqrec-lab are their numbers on branches that are kept. On main the same changes have others.
 - **Limits.** Offline, four weeks of each shop: the customers may have bought these items without being shown them. The gifts' customers are often traders who order many lines.
 
 To repeat the period on which the settings were chosen, from `tools/bundle`, with WORK a directory outside the repository and after `make build`; `cosmetics` and `electronics` go in the place of `uci`, and Gorse's own commands are in [the registration](registration/shop-comparison.md#12-commands):

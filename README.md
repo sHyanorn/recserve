@@ -95,7 +95,7 @@ Places for items to buy again and following the events both improve the answers,
 
 ### Do you need to train a model of your own?
 
-**No. On the orders of three shops a sequence model trained besides brought no more items that returning customers bought, so use the default.** The model came from [seqrec-lab](https://github.com/sHyanorn/seqrec-lab) and took the place of recserve's own vectors. Of 100 items shown to customers with two orders or more, they bought this many within 28 days that were new to them:
+**No. On the orders of three shops, training a sequence model as well did not bring more of the items that returning customers bought. Use the default.** The model came from [seqrec-lab](https://github.com/sHyanorn/seqrec-lab) and took the place of recserve's own vectors. Of 100 items shown to customers with two orders or more, they bought this many within 28 days that were new to them:
 
 | | [Gifts, wholesale](https://archive.ics.uci.edu/dataset/502/online+retail+ii) | [Cosmetics](https://www.kaggle.com/datasets/mkechinov/ecommerce-events-history-in-cosmetics-shop), by [REES46](https://rees46.com) | [Electronics](https://www.kaggle.com/datasets/mkechinov/ecommerce-purchase-history-from-electronics-store), by REES46 | Longest run on 4 CPUs |
 |---|---:|---:|---:|---|
@@ -112,7 +112,7 @@ Places for items to buy again and following the events both improve the answers,
 - **If you keep places for items to buy again,** implicit's BM25 is worth a look. Where those count too, 22.2 of its 100 items were bought on the gifts, against 19.2 with `"own":5`, and 7.8 against 7.4 on the cosmetics, with recserve's best settings there.
 - **Other settings may show your customers more.** On the cosmetics one of the six had 1.125 times the bought items of the default (1.081 to 1.171). On the other two shops the default was the best. [Two commands build a bundle with it](tools/bundle/README.md#other-als-settings), and `compare-bundles` says whether to serve it, if your file has enough returning customers to tell.
 
-These are figures of 0.3.0. On the same orders 0.4.0 had 0.993, 1.004 and 1.004 times its bought items, and no difference is shown. Gorse was given orders alone, and its ranker learns from views too. Others had scored sequence models and BM25 on a part of the gifts' 28 days before. The rules were registered before the one run: [every figure](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24).
+These are figures of 0.3.0. On the same orders 0.4.0 had 0.993, 1.004 and 1.004 times its bought items, and no difference is shown. Gorse was given orders alone, and its ranker learns from views too. Its 87 minutes hold two runs of its pipeline, the second with the settings that it searched for after the first. Others had scored sequence models and BM25 on a part of the gifts' 28 days before. The rules were registered before the one run: [every figure](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24).
 
 ## Limits
 
