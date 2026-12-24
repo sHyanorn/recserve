@@ -320,7 +320,7 @@ def write_stream_bundle(d, edit=lambda c: None, first=None, **fields):
         edit(c)
     write_bundle(d, golden=cases, ids=[f"item{k}" for k in range(1, 13)], vectors=vecs)
     np.save(d / "popular.npy", np.array([3, 1], dtype=np.int64))
-    (d / "ranker.onnx").write_bytes(testdata.linear_ranker(testdata.STREAM_W, testdata.LINEAR_B).SerializeToString())
+    (d / "ranker.onnx").write_bytes(testdata.tree_ranker(testdata.Stumps()).SerializeToString())
     files = ("golden.jsonl", "items.ids", "items.npy", "popular.npy", "ranker.onnx")
     if first is not None:
         np.save(d / "first_ts.npy", first)
