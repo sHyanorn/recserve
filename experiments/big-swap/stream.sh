@@ -8,7 +8,7 @@ set -euo pipefail
 day=$(realpath "$1/day1") events=$(realpath "$2") out=$(realpath "$3") runs=$4
 shift 4
 loadgen=$(mktemp -d)/loadgen
-go build -o "$loadgen" "$(dirname "$0")/../../cmd/loadgen"
+(cd "$(dirname "$0")/../.." && go build -o "$loadgen" ./cmd/loadgen)
 for n in $(seq "$runs"); do
   for side in "$@"; do
     record=$out/${side%%=*}-$n.txt
