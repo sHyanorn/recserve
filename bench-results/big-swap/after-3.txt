@@ -1,0 +1,16 @@
+start took 18.7 s
+preload took 6.6 s
+swap took 11.2 s
+before  recommend requests  1000  p50     5.17  p99     7.34  max     9.81 ms  bad map[]  memory 2573 MiB
+before  similar   requests   200  p50     1.33  p99     4.26  max     5.68 ms  bad map[]  memory 2573 MiB
+before  events    requests   200  p50     1.28  p99     4.16  max     4.18 ms  bad map[]  memory 2573 MiB
+preload recommend requests   656  p50     5.45  p99    28.65  max    79.83 ms  bad map[]  memory 3301 MiB
+preload similar   requests   131  p50     1.31  p99     5.43  max     5.62 ms  bad map[]  memory 3301 MiB
+preload events    requests   131  p50     1.97  p99    55.49  max    60.27 ms  bad map[]  memory 3301 MiB
+swap    recommend requests  1120  p50     5.18  p99     9.02  max    15.08 ms  bad map[]  memory 3618 MiB
+swap    similar   requests   224  p50     1.37  p99     5.51  max     8.36 ms  bad map[]  memory 3618 MiB
+swap    events    requests   224  p50     1.29  p99     7.31  max    10.20 ms  bad map[]  memory 3618 MiB
+after   recommend requests  2000  p50     5.29  p99     7.45  max    10.96 ms  bad map[]  memory 3893 MiB
+after   similar   requests   400  p50     1.32  p99     5.44  max     9.08 ms  bad map[]  memory 3893 MiB
+after   events    requests   400  p50     1.27  p99     3.82  max     5.28 ms  bad map[]  memory 3893 MiB
+most memory 3894 MiB
