@@ -47,6 +47,8 @@ curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 - **To go back,** swap to `day1/bundle/<version>`.
 - **A restarted container serves what its command names.** Keep a new bundle by `docker rm -f recserve` and README.md's `docker run` with `day2` for `day1`, or with `deploy/compose.yaml` as [below](#kafka-and-valkey-in-docker).
 - **If a step fails after the files are loaded,** the histories hold the new orders and the old bundle goes on. That is right: the orders happened, customers are no longer offered what they bought in them, and an order loaded again counts once. Run the round again, `weekly.sh` too, once the cause is gone.
+- **If the swap has a warning,** `weekly.sh` swaps back, since nobody watches a job in cron, and ends with status 1 and the commands that take the new bundle all the same. By hand, look at the `warning` yourself.
+- **If the split counts items** that first sold in the last 7 days of the export and are not in the list of the items for sale, look whether the list is as new as the export. `weekly.sh` says it again at its end and goes on, since an item that has sold out looks the same.
 - **`weekly.sh`** starts two more gateways for the comparison, at ports 8090 and 8091, each with every event in memory, and removes them. It takes the split's options after the CSV, and `TAG`, `IMAGE_PREFIX` and `RETENTION` from `.env`. Each round leaves a directory `week-<time>`: delete the old ones, but keep those that `.env` and `.env.before` name (D157).
 
 ## Building and images
@@ -393,7 +395,7 @@ make kind-down
 | `ShardReplicaFailing` | for 10 minutes, a replica fails searches that another one answers | that replica's log |
 | `ValkeyEvictingKeys` | Valkey evicts a key | Valkey's `maxmemory` ([Kafka and Valkey](#kafka-and-valkey)) |
 
-With ingest stopped `/v1/events` still answers 202, since Kafka has the events, and no answer is degraded; the histories stand still until ingest runs again and applies what waited. Leave `IngestNotApplying` out if you run no Kafka. It counts over all partitions. It does not see one partition that stands still while others move: the customers whose events go to that partition then keep an old history. `kafka-consumer-groups.sh --describe --group ingest`, as in [Replaying the histories](#replaying-the-histories-after-valkey-loses-writes), shows each partition's lag. It also fires on a gateway without `-kafka-brokers`, which stores the events itself and has no ingest: leave the rule out there.
+With ingest stopped `/v1/events` still answers 202, since Kafka has the events, and no answer is degraded; the histories stand still until ingest runs again and applies what waited. `IngestNotApplying` counts over all partitions. It does not see one partition that stands still while others move: the customers whose events go to that partition then keep an old history. `kafka-consumer-groups.sh --describe --group ingest`, as in [Replaying the histories](#replaying-the-histories-after-valkey-loses-writes), shows each partition's lag. It also fires on a gateway without `-kafka-brokers`, which stores the events itself and has no ingest: leave the rule out there.
 
 ## Limits in detail
 

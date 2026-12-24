@@ -30,6 +30,7 @@ import fresh
 from hits import contrast, hits
 
 K = 10
+PROBE = 100  # the most items that an answer holds
 OFTEN = "with orders at two times or more before"
 WAIT = 300  # seconds in which the gateways must have loaded their files
 TODAY = ("What you can do today: {} show the best sellers, which the gateway gives for a user ID without events, with what the customer has "
@@ -94,13 +95,36 @@ def ask(address, asked, quiet=(), stranger=None, had=None, **more):
     return answers, failed, version
 
 
+def lacks(address, items):
+    """Those of items that the bundle of the gateway at address does not hold: an item page is answered 404 for them."""
+    c, out = http.client.HTTPConnection(address, timeout=30), set()
+    for item in items:
+        c.request("POST", "/v1/similar", json.dumps({"item_id": item, "k": 1}))
+        r = c.getresponse()
+        r.read()
+        if r.status == 404:
+            out.add(item)
+    c.close()
+    return out
+
+
+def same_events(x, y, unknown):
+    """Whether x and y, a customer's items at two gateways with how often each was bought, most first, come from the same events.
+    An answer leaves out the items that its bundle does not know, so those unknown to either count in neither. One with PROBE
+    items may go on, and is then compared as far as it goes; a shorter one is whole."""
+    ours, theirs = ([pair for pair in own if pair[0] not in unknown] for own in (x, y))
+    n = min(len(ours), len(theirs))
+    whole = [len(kept) for own, kept in ((x, ours), (y, theirs)) if len(own) < PROBE]
+    return ours[:n] == theirs[:n] and all(n_kept == max(len(ours), len(theirs)) for n_kept in whole)
+
+
 def verdict(low, high):
     """What the interval of B - A says."""
     if low > 0:
         return "B shows customers more of what they buy next. Serve B."
     if high < 0:
         return "A shows customers more of what they buy next. Keep A."
-    return "This file cannot tell the two apart. Keep A, the bundle you serve now."
+    return "This file cannot tell the two apart. Keep A, unless B has newer orders or items."
 
 
 def against_the_best(name, low, high):
@@ -148,7 +172,7 @@ def main(data, a, b, category):
         nobody += "-"
     with ThreadPoolExecutor() as ex:
         results = list(ex.map(lambda address: ask(address, asked, quiet), addresses))
-        probed = list(ex.map(lambda address: ask(address, probes, k=100, own=100), addresses))
+        probed = list(ex.map(lambda address: ask(address, probes, k=PROBE, own=PROBE), addresses))
         best = list(ex.map(lambda address: ask(address, asked, quiet, nobody, before), addresses))
     for name, address, (answers, failed, version) in zip("AB", addresses, results):
         short = sum(len(x["items"]) < K for x in answers.values())
@@ -163,9 +187,12 @@ def main(data, a, b, category):
     for name, (answers, _, _) in zip("AB", results):
         if known and not any(answers[u]["coverage"] for u in known):
             sys.exit(f"no verdict: {name} knows none of the customers. Start it with -preload of the three files")
+    own = [{u: [(i["id"], i["score"]) for i in answers[u]["items"] if i.get("own")] for u in probes} for answers, _, _ in probed]
+    # An item in the answers of one gateway alone is one that the bundle of the other may not know, as after a week with new items.
+    seen = [{i for items in o.values() for i, _ in items} for o in own]
+    unknown = lacks(a, seen[1] - seen[0]) | lacks(b, seen[0] - seen[1]) if b else set()
     for u in probes:
-        x, y = ([(i["id"], i["score"]) for i in answers[u]["items"] if i.get("own")] for answers, _, _ in probed)
-        if x != y:
+        if not same_events(own[0][u], own[1][u], unknown):
             sys.exit(f"no verdict: the gateways hold different events of customer {u}. Start both with -preload of the three files")
 
     groups = [(name, users) for name, users in (("all", list(asked)), (OFTEN, [u for u in asked if len(orders.get(u, ())) > 1])) if users]

@@ -586,6 +586,23 @@ def test_bought_again(tmp_path, capsys, clock):
 places to those, was measured on a shop with more: with 33% to 40%, the answers held""" in capsys.readouterr().out
 
 
+def test_a_stale_list_of_items_for_sale(tmp_path, capsys, clock):
+    """Items first sold in the export's last 7 days that the list lacks are counted, since the list may be the old one. Others that it
+    lacks are items no longer sold, and are not."""
+    rows = [("u1", "new", NOW - 6 * 24 * HOUR), ("u2", "new", NOW - 3 * HOUR), ("u3", "newer", NOW - 2 * HOUR), ("u4", "gone", NOW - 280 * HOUR),
+            ("u4", "gone", NOW - 2 * HOUR)]
+    export(tmp_path / "e.csv", extra=rows)
+
+    def said(out, *items):
+        with open(tmp_path / "sale.csv", "w", newline="") as f:
+            csv.writer(f).writerows([["item_id"], *([f"i{k}"] for k in range(30)), *([i] for i in items)])
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / out), "--for-sale", str(tmp_path / "sale.csv")])
+        return [line for line in capsys.readouterr().out.splitlines() if "first sold in the last 7 days" in line]
+    assert said("old") == [f"note: 2 items that first sold in the last 7 days of {tmp_path / 'e.csv'} are not in {tmp_path / 'sale.csv'}, so the "
+                           "bundle will not hold them: is that list as new as the export?"]
+    assert said("new", "new", "newer") == []
+
+
 def test_an_old_export_is_named(tmp_path, capsys, clock):
     """Served at today's time, events older than the bundle's window and the retention are not read: the output says so."""
     export(tmp_path / "e.csv")
