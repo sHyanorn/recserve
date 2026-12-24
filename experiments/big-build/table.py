@@ -14,7 +14,7 @@ out = pathlib.Path(sys.argv[1])
 
 
 def span(xs, digits=0):
-    xs = [f"{x:.{digits}f}" for x in sorted(xs)]
+    xs = [f"{x:.{digits}f}" for x in sorted(xs)] or [""]
     return xs[0] if xs[0] == xs[-1] else f"{xs[0]} to {xs[-1]}"
 
 
@@ -38,7 +38,7 @@ for shop in ("s3", "s10"):
     # Both name the same steps, but for the count before the ranker, which is gone.
     names = {"start": "start", "reading": "reading", "fitting": "vectors", "counting": "pairs", "training": "ranker", "computing": "cases and writing"}
     for key, name in names.items():
-        print(f"| {name} | " + " | ".join(span([sum(s for line, s, _ in p if key in line) for p in side]) if side else "" for side in parts.values()) + " |")
+        print(f"| {name} | " + " | ".join(span([sum(s for line, s, _ in p if key in line) for p in side if any(key in line for line, _, _ in p)]) for side in parts.values()) + " |")
     if gateways := [g for rs in runs.values() for r in rs for g in r.get("compare", {}).get("gateways_gib", ())]:
         print(f"\nEach gateway of the comparison: {span(gateways, 1)} GiB at most")
 
