@@ -33,7 +33,9 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'     # a str
  "arm":"default","ranking":"ranker","model_version":"7c8e306a301f","degraded":[],"coverage":{"shards":2,"answered":2}}
 ```
 
-The best item comes first, and what the customer bought in the last year is left out. Add `"own":5` to the request to give half of the places to [items to buy again](docs/RUNNING.md#items-to-buy-again). A stranger gets the best sellers of the last 14 days, with `"coverage":null`.
+The best item comes first, and what the customer bought in the last year is left out. A stranger gets the best sellers of the last 14 days, with `"coverage":null`.
+
+**If your customers buy again,** add `"own":"auto"` to the request, and the bundle picks each customer's [items to buy again](docs/RUNNING.md#items-to-buy-again). Offline, a supermarket's customers bought 1.30 times as many of the ten as with half of the places for those, and a grocery's 1.20 times. Most of the ten are then ones bought before: for a shelf "new for you", send a second request without `own`.
 
 - **`orders.csv`** holds the last two or three years, with a header and a row per item bought: the customer, the item and the time. Filter out refunded, cancelled and test orders in the shop's own admin before the export: Shopify writes an order's status on its first line only, so a spreadsheet filter leaves the other lines in. [Take out](tools/bundle/README.md#from-one-csv) postage, manual entries and guests under a shared ID too.
 - **`for-sale.csv`** lists the items you still sell, without fees sold as products, such as shipping insurance. Drop `--for-sale` if you sell every item in `orders.csv`.
@@ -78,11 +80,11 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives the items 
 
 ## Results
 
-Places for items to buy again and following the events both improve the answers, and a failed part does not stop them. [docs/BENCHMARKS.md](docs/BENCHMARKS.md#current-state) has every run, failed ones too.
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md#current-state) has every run, failed ones too.
 
 | Question | Result |
 |---|---|
-| Should customers see items to buy again? | On [the wholesale shop](docs/BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22), yes. Of 100 items, customers bought 17.1 that week with half of the places for those, and 6.3 without. Items new to them fell from 6.2 to 3.5 |
+| Show items to buy again? | At [a supermarket and a grocery](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24), yes. Of 100 items, customers bought 30.2 and 8.0 with `"own":"auto"`, 23.3 and 6.6 with half of the places. New ones fell from 4.1 to 1.3 and from 1.3 to 0.6 |
 | Does following the events improve the recommendations? | Yes: a customer's next item was among the ten in [3.2% of cases](docs/BENCHMARKS.md#m8-2026-11-14-and-15), and in 2.0% with the bundle alone, on Amazon's Musical_Instruments |
 | Is an item page better than best sellers? | For the rest of the same day's order, yes: customers bought 12.5 of 100 items, against 9.7, on [the wholesale shop](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23). For the next order, the best sellers do better |
 | How many requests a second can one 4-vCPU machine answer, with p99 within 50 ms? | [50](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) with `--stream` and an event after each request; [550](docs/BENCHMARKS.md#load-sweep-replay-with-the-cache-off-headline-550-requestss) without either |
@@ -105,10 +107,10 @@ Places for items to buy again and following the events both improve the answers,
 
 - **ALS, which makes recserve's own vectors, stays the default.** Against its best settings the sequence model had 0.955 times the bought items on the gifts (95% interval 0.912 to 0.998), 0.895 times on the cosmetics (0.856 to 0.935) and 1.031 times on the electronics (0.931 to 1.151). The line set before the run was 1.10 times on two shops. Among customers with one order one gain is shown, on the cosmetics and against the default settings alone: 1.087 times (1.022 to 1.155).
 - **Gorse did better on the cosmetics** than recserve set up as above, by 0.29 items of 100 (0.15 to 0.44). Against recserve's best settings there no difference is shown for these customers, and with one order Gorse is still ahead, by 0.21 (0.03 to 0.39).
-- **If you keep places for items to buy again,** implicit's BM25 is worth a look. Where those count too, 22.2 of its 100 items were bought on the gifts, against 19.2 with `"own":5`, and 7.8 against 7.4 on the cosmetics, with recserve's best settings there.
+- **Where customers buy again,** see BM25 too: `"own":"auto"` had 17.0% more bought items than it at [the supermarket and 2.0% fewer at the grocery](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24).
 - **Other settings may show your customers more.** On the cosmetics one of the six had 1.125 times the bought items of the default (1.081 to 1.171). On the other two shops the default was the best. [Two commands build a bundle with it](tools/bundle/README.md#other-als-settings), and `compare-bundles` says whether to serve it, if your file has enough returning customers to tell.
 
-These are figures of 0.3.0. On the same orders 0.4.0 had 0.993, 1.004 and 1.004 times its bought items, and no difference is shown. Gorse was given orders alone, and its ranker learns from views too. Its 87 minutes hold two runs of its pipeline, the second with the settings that it searched for after the first. Others had scored sequence models and BM25 on a part of the gifts' 28 days before. The rules were registered before the one run: [every figure](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24).
+The three shops' figures are of 0.3.0. On the same orders 0.4.0 had 0.993, 1.004 and 1.004 times its bought items, no difference shown. Gorse had orders alone, and its ranker learns from views too. Others had scored sequence models and BM25 on a part of the gifts' 28 days before. The rules were registered before the one run: [every figure](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24).
 
 ## Limits
 

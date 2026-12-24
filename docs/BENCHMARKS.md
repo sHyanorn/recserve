@@ -8,6 +8,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 | What | Result | Section |
 |---|---|---|
+| Right items among ten, bought before or not, with `own` "auto" against five places for own items (`own` 5) and implicit's BM25 with bought items allowed; registered: 28 days of the supermarket X5, 18,968 requests, and of the grocery Ta-Feng, 13,255 | X5 3.0175 against 2.3263 and 2.5786, Ta-Feng 0.7962 against 0.6623 and 0.8121. Over BM25 +17.0%, 95% interval +16.4% to +17.7%, and -2.0%, -3.3% to -0.7%. Right new items fall to 0.1323 from 0.4140 and to 0.0649 from 0.1307 | [Items to buy again](#items-to-buy-again-2026-12-24) |
 | Right items among ten with a ranker that reads how often items are bought together, against their place in a list; registered: Office_Products and Arts_Crafts_and_Sewing, 358,696 requests, and the grocery Ta-Feng, 343,893 | Amazon, built anew every 28 days +18.4%, 95% interval +16.5% to +20.3%; one bundle kept for 14 months +18.6%, +16.8% to +20.5%. Ta-Feng +0.6%, -0.1% to +1.3%, no gain shown, and kept +1.3%, +0.5% to +2.0% | [How often](#how-often-items-are-bought-together-2026-12-24) |
 | Right items among ten with a user vector of length 1, no rerank and a bundle of every order, against before; Baby_Products and Industrial_and_Scientific, registered, 146,012 requests | built anew every 28 days +28.9%, 95% interval +26.1% to +31.7%; one bundle kept for 14 months +4.9%, +2.9% to +6.8%, and -11.0% on items first sold since its oldest file | [A bundle of every order](#a-bundle-of-every-order-2026-12-23) |
 | Right items among ten in the 28 days after a cut, recserve 0.3.0 with a seqrec-lab sequence model over the same with ALS, customers with several orders on three shops | 0.955 times (0.912 to 0.998) on the gifts, 0.895 (0.856 to 0.935) on the cosmetics, 1.031 (0.931 to 1.151) on the electronics: not recommended by the registered rule. Gorse had more right items than recserve with README.md's settings on the cosmetics and fewer on the other two | [three shops](#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24) |
@@ -31,6 +32,20 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### Items to buy again (2026-12-24)
+
+What `own` "auto" does (D190, D191), checked once on two shops that had no part in the choice, by a rule registered before their data were read (D194): `again.py confirm` at 79c943b, `bench-results/again/confirm.md`. One request for each customer who buys in the file's last 28 days and had bought before them, at their start. Right is every item bought in them. The mean over three seeds, 95% intervals over the customers. X5 is one customer in 20 of a supermarket chain's loyalty card, Ta-Feng a grocery.
+
+| | Requests | `own` 5 | "auto" | BM25 | "auto" less `own` 5 | "auto" over BM25 | Right new items, `own` 5 and "auto" |
+|---|---:|---:|---:|---:|---|---|---|
+| X5 | 18,968 | 2.3263 | 3.0175 | 2.5786 | +0.6912 (+0.6740 to +0.7085) | +17.0% (+16.4% to +17.7%) | 0.4140, 0.1323 |
+| Ta-Feng | 13,255 | 0.6623 | 0.7962 | 0.8121 | +0.1339 (+0.1228 to +0.1454) | -2.0% (-3.3% to -0.7%) | 0.1307, 0.0649 |
+
+- **The rule holds in every part.** It asked for no more than 3% below BM25 on X5 and for nothing on Ta-Feng, where "auto" is below it.
+- **Most places go to items bought before:** 8 or more of the ten in 86.0% of the answers on X5 and in 45.5% on Ta-Feng.
+- On the three shops whose earlier periods chose the change it had 1.01 to 1.51 times the right items of `own` 5 (`gateway.md`, D193), and with a bundle 28 days old nothing over it on `electronics`, whose customers seldom buy again (`late.md`).
+- Offline. A customer may have bought these items without being shown them, which only an A/B test tells.
 
 ### How often items are bought together (2026-12-24)
 
