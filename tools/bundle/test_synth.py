@@ -1,5 +1,5 @@
 """synth.py on small catalogues (D072): the same seed gives the same bytes; the events follow the
-settings; the numpy co-occurrence table equals build.py's loop; the bundles pass verify.py and the splits
+settings; build.py's co-occurrence table equals a loop's; the bundles pass verify.py and the splits
 are in time order. Each check also runs against a deliberately broken variant, which it must catch."""
 
 import gzip
@@ -53,7 +53,7 @@ def test_distribution_without_home_clusters_fails(monkeypatch):
 
 
 def event_sets():
-    """20 sets of events over few items and times, so counts tie often."""
+    """20 sets of events over few items and times, so counts tie often, then one customer, one item, one time, repeated lines and none."""
     rng = np.random.default_rng(5)
     for _ in range(20):
         n = int(rng.integers(50, 400))
@@ -61,24 +61,15 @@ def event_sets():
         item = rng.integers(1, int(rng.integers(3, 25)), size=n)
         ts = rng.integers(0, int(rng.integers(5, 50)), size=n)
         yield user, item, ts
+    yield user * 0, item, ts
+    yield user, item * 0 + 3, ts
+    yield user, item, ts * 0
+    yield tuple(np.repeat(x, 3) for x in (user, item, ts))
+    yield tuple(x[:0] for x in (user, item, ts))
 
 
-def loop_table(user, item, ts, n):
-    rows = [(f"u{u}", f"i{i:03d}", int(t)) for u, i, t in zip(user, item, ts)]
-    item_ix = {f"i{i:03d}": i for i in range(1, n)}
-    return build.cooc_table(build.sequences(rows, item_ix), n)
-
-
-def test_cooc_equals_build_loop():
-    for user, item, ts in event_sets():
-        n = 26
-        want = loop_table(user, item, ts, n)
-        got = synth.cooc_table((user, item, ts), n)
-        assert np.array_equal(got[0], want[0]) and np.array_equal(got[1], want[1])
-
-
-def arrival_ties(train, n):
-    """A broken table: partners of equal count in the order their first pair arrived."""
+def loop_table(train, n, by=lambda pair: (-pair[1], pair[0])):
+    """The table counted pair by pair, as the build did before D196, and each item's partners sorted by by."""
     user, item, ts = train
     seqs = defaultdict(list)
     for k in np.lexsort((item, ts, user)):
@@ -90,15 +81,23 @@ def arrival_ties(train, n):
                 if seq[a] != seq[b]:
                     pair[seq[a]][seq[b]] += 1
                     pair[seq[b]][seq[a]] += 1
-    ids = np.zeros((n, build.COOC_TOP), dtype=np.int64)
+    ids, counts = np.zeros((n, build.COOC_TOP), dtype=np.int64), np.zeros((n, build.COOC_TOP), dtype=np.float32)
     for i, c in pair.items():
-        top = sorted(c.items(), key=lambda kv: -kv[1])[: build.COOC_TOP]
-        ids[i, : len(top)] = [j for j, _ in top]
-    return ids
+        top = sorted(c.items(), key=by)[: build.COOC_TOP]
+        ids[i, : len(top)], counts[i, : len(top)] = zip(*top)
+    return ids, counts
+
+
+def test_cooc_table_equals_the_loop(monkeypatch):
+    monkeypatch.setattr(build, "COOC_TOP", 7)  # below the partners that an item has here
+    for train in event_sets():
+        rows = [(f"u{u}", f"i{i:03d}", int(t)) for u, i, t in zip(*train)]
+        got, want = build.cooc_table(build.sequences(rows, {f"i{i:03d}": i for i in range(1, 26)}), 26), loop_table(train, 26)
+        assert all(np.array_equal(g, w) and g.dtype == w.dtype for g, w in zip(got, want))
 
 
 def test_cooc_check_catches_ties_by_arrival():
-    assert any(not np.array_equal(arrival_ties((u, i, t), 26), loop_table(u, i, t, 26)[0]) for u, i, t in event_sets())
+    assert any(not np.array_equal(loop_table(train, 26, lambda pair: -pair[1])[0], loop_table(train, 26)[0]) for train in event_sets())
 
 
 def test_bundles_verify(tmp_path, capsys):
