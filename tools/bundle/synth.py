@@ -271,7 +271,7 @@ def main(out, n_items, seed=1, vector_seed=1, ranker=False, ranker_from=None, n_
         def sources(ts):
             return build.tables(cooc_ids, cooc_counts, popular)
         graph, ranker_stats = build.train_ranker(list(build.ranker_queries(vecs, sources, seqs, rows_of(valid, users, items), item_ix,
-                                                                           lambda h: build.mean_vector(vecs, h)).values()))
+                                                                           lambda h: build.mean_vector(vecs, h)).values()), len(build.RANKER_FEATURES))
         rank = graph.SerializeToString()
         cutoff = int(valid[2].max())  # the labels' events were used in training too
     if rank and (msg := build.check_ranker(build.session(rank), len(build.RANKER_FEATURES))):

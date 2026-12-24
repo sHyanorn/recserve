@@ -101,14 +101,16 @@ def test_a_request_that_teaches_reads_nothing_from_its_time_on(world):
     assert checked > 10
 
 
-def test_the_builder_teaches_the_same():
-    """build.train_ranker scores as TREES from build.LEAST requests on, and as LINEAR below."""
+def test_the_builder_teaches_the_same(monkeypatch):
+    """build.train_ranker scores as TREES from build.LEAST requests on, and below, if it drew to 0, as LINEAR."""
+    monkeypatch.setattr(build, "GENERAL", [0] * 11)
+    monkeypatch.setattr(build, "PULL", 1)
     asked = list(requests(build.LEAST, 11))
     new = np.concatenate([x for x, _ in requests(9, 11)])
     for some, ranker in ((asked, r.TREES), (asked[1:], r.LINEAR)):
         d = {"tcut": np.full(len(some), .9), "tn": np.full(len(some), 60), "ty": np.concatenate([y for _, y in some]), "tx": np.zeros((60 * len(some), len(r.COLUMNS) + len(r.MORE)))}
         d["tx"][:, ranker.columns] = np.concatenate([x for x, _ in some])
-        graph, _ = build.train_ranker(some)
+        graph, _ = build.train_ranker(some, 11)
         assert np.allclose(build.session(graph.SerializeToString()).run(None, {"features": new})[0], r.taught_ranker(ranker, d)(new.astype(np.float64)), atol=1e-5)
 
 

@@ -419,7 +419,7 @@ def trees(x, y, n, objective, on=None, **more):
 def as_built(x, y, n):
     """The ranker that build.py puts into a bundle that is taught by these requests, run as the gateway runs it."""
     ends = np.cumsum(n)
-    graph, _ = build.train_ranker([(x[a:b], y[a:b]) for a, b in zip(ends - n, ends)])
+    graph, _ = build.train_ranker([(x[a:b], y[a:b]) for a, b in zip(ends - n, ends)], x.shape[1])
     sess = build.session(graph.SerializeToString())
     return lambda z: sess.run(None, {"features": z.astype(np.float32)})[0]
 
@@ -715,7 +715,6 @@ SIZES = (50, 100, 200, 400, 800, 1600, 3200, 6400, 12800)  # customers of a shop
 CLASSES = {"none": (0, 0), "1 to 9": (1, 9), "10 to 29": (10, 29), "30 to 99": (30, 99), "100 to 299": (100, 299), "300 to 499": (300, 499), "500 or more": (500, 10**9)}  # by the requests that teach
 SMALL_SYSTEMS = ("retrieval order", "today's ranker", "the ranker of here", "linear, drawn to general weights", "best sellers")
 JUDGES = 1000  # requests of customers who are not the shop's
-PULL = 10  # how strongly the last but one is drawn to them, where build.fit_linear draws to 0 with 1
 RULE = """Written before the run. Every shop is judged by customers who are not in it, asked at their own times with the bundle and the events of the shop, so that a shop of 50 customers has up to 1,000 requests to tell better from worse.
 By the requests that teach the ranker, a class of shops keeps the ranker of here if both hold: over the data sets, the mean change of its right items against the retrieval order's is above 0, and in at most one shop of ten is it certainly worse, the 95% interval of the difference wholly below 0.
 In a class that fails, the retrieval order takes its place, or the linear ranker that is drawn to general weights if that finds at least 2% more there, since it costs eleven numbers in the build. The general weights are those of the six other data sets, so no shop is judged on weights that its own data set gave."""
@@ -729,25 +728,8 @@ def weights_of(a):
         with np.load(f) as z:
             d = {k: z[k] for k in ("tcut", "tn", "tx", "ty")}
         rows, n = taught_on(d, 1, None, (.9,), None, False)
-        some.append(build.fit_linear(d["tx"][rows][:, TREES.columns].astype(np.float64), d["ty"][rows], n))
+        some.append(softmax(d["tx"][rows][:, TREES.columns].astype(np.float64), d["ty"][rows], n)(np.eye(len(TREES.columns))))
     return np.mean(some, 0)
-
-
-def drawn(x, y, n, w0):
-    """build.fit_linear with the weights drawn to w0 and not to 0, PULL times as strongly."""
-    std = x.std(0)
-    std[std == 0] = 1
-    base, z = x @ w0, x / std
-    at, of = np.cumsum(n) - n, np.repeat(np.arange(len(n)), n)
-    wanted = np.add.reduceat(y.astype(float), at)
-
-    def loss(w):
-        s = base + z @ w
-        s -= np.maximum.reduceat(s, at)[of]
-        e = np.exp(s)
-        total = np.add.reduceat(e, at)
-        return wanted @ np.log(total) - s[y].sum() + PULL * (w @ w) / 2, (e * (wanted / total)[of]) @ z - z[y].sum(0) + PULL * w
-    return w0 + scipy.optimize.minimize(loss, np.zeros(len(std)), jac=True, method="L-BFGS-B").x / std
 
 
 def small(job):
@@ -790,9 +772,9 @@ def small(job):
         scores["today's ranker"] = lambda x: x[:, : len(COLUMNS)] @ w
     general = w0
     if new and not all(q[1].all() for q in new):
-        sess = build.session(build.train_ranker(new)[0].SerializeToString())
-        scores["the ranker of here"] = lambda x: sess.run(None, {"features": x.astype(np.float32)})[0]
-        general = drawn(np.concatenate([q[0] for q in new]).astype(np.float64), np.concatenate([q[1] for q in new]), np.array([len(q[1]) for q in new]), w0)
+        x, y, sizes = np.concatenate([q[0] for q in new]).astype(np.float64), np.concatenate([q[1] for q in new]), np.array([len(q[1]) for q in new])
+        scores["the ranker of here"] = (softmax if len(new) < build.LEAST else as_built)(x, y, sizes)
+        general = build.fit_linear(x, y, sizes, w0)
     scores["linear, drawn to general weights"] = lambda x: x @ general
     vecs, user_vector = model(export)
     vecs, history, then, rec, had = vecs.astype(np.float64), together.timed(rows, ix), None, [], {u for u, *_ in rows}
@@ -817,11 +799,11 @@ def small(job):
     print(name, n, k, f"{len(new)} requests teach", flush=True)
 
 
-def small_table(work, out):
+def small_table(work, out, weights):
     """Where the ranker of here is worse than the order of retrieval, by the requests that teach it."""
     shops = [(name, int(f.stem.split("-")[0]), dict(np.load(f))) for name in together.CASES for f in sorted((work / "small" / name).glob("*.npz"))]
     text = ["# Rankers of small shops", "", f"`rankers.py small` at {sh.head()}: shops of {', '.join(map(str, SIZES))} customers, drawn from each data set's with all of their events, {len({f.stem.split('-')[1] for f in (work / 'small').glob('*/*.npz')})} of each size, their bundles as build.py makes them. "
-            f"A shop on whose newest events nothing teaches gets the retrieval order from the two rankers that learn there.", "", "## The rule", "", RULE, "", "## Right items by the requests that teach", "",
+            f"The ranker of here is that of c349200, which wrote the rule: it learns from the shop alone, from {build.LEAST} requests on by trees and below by a linear score. A shop on whose newest events nothing teaches gets the retrieval order from it and from today's.", "", "## The rule", "", RULE, "", "## Right items by the requests that teach", "",
             "Of other customers. The change against the retrieval order is of a data set's shops together, and its mean over the data sets that have at least three shops in the class.", "",
             "| requests that teach | shops; data sets | " + " | ".join(SMALL_SYSTEMS[1:]) + " |", "|---|---|" + "---:|" * (len(SMALL_SYSTEMS) - 1)]
     lines = []
@@ -852,6 +834,9 @@ def small_table(work, out):
             v, m = (np.sum([q[:, 2:].sum(0) for q in x], 0), sum(map(len, x))) if x else (None, 0)
             cells.append(f"{len(x)} shops: {v[0] / m * 100:.2f}, {v[2] / max(v[0], 1) - 1:+.0%}, {v[3] / max(v[0], 1) - 1:+.0%}" if m else "")
         text.append(f"| {title} | " + " | ".join(cells) + " |")
+    names = [*COLUMNS, *CHOSEN]
+    text += ["", "## The general weights", "", "What the linear ranker learns from each data set, a mean over the bundles that chose, and the mean of them, which build.py has as GENERAL.", "",
+             "| | " + " | ".join(names) + " |", "|---|" + "---:|" * len(names), *(f"| {name} | " + " | ".join(f"{x:.2f}" for x in w) + " |" for name, w in {**weights, "the mean": np.mean(list(weights.values()), 0)}.items())]
     sh.write(out, text)
 
 
@@ -919,7 +904,7 @@ if __name__ == "__main__":
             weights = dict(zip(together.CASES, ex.map(weights_of, [(a.work, name) for name in together.CASES])))
             general = {name: np.mean([w for other, w in weights.items() if other != name], 0) for name in weights}
             list(ex.map(small, [(name, n, k, a.data, a.shops.resolve(), a.work, general[name]) for k in range(a.of) for name in together.CASES for n in SIZES]))
-        small_table(a.work, a.out)
+        small_table(a.work, a.out, weights)
     if a.step == "cost":
         a.old, a.shops = a.old.resolve(), a.shops.resolve()
         cost(a)

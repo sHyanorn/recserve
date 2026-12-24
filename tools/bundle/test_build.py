@@ -144,27 +144,23 @@ def test_own_data_too_small(tmp_path, customers, skus, msg):
 
 
 def test_a_ranker_with_nothing_to_learn(tmp_path):
-    """The ranker needs bought and other candidates. A shop whose customers only buy again, or bought every candidate, is
-    told so, where numpy or LightGBM would answer with a traceback."""
+    """A shop whose customers only buy again teaches no ranker, and gets the general weights. One whose customers bought every
+    candidate gets past the ranker too, and is told that it has no golden cases."""
     write_own(tmp_path, 25, 30)
     with gzip.open(tmp_path / "Shop.train.csv.gz", "rt") as f:
-        train = f.read().splitlines()
-    months = 62 * 86_400_000
+        head, *train = f.read().splitlines()
+    months, first = 62 * 86_400_000, int(train[0].split(",")[3])
+    again = [",".join([*r.split(",")[:3], str(int(r.split(",")[3]) + months)]) for r in train]
+    everything = [f"customer{c},sku-{i:02d},4.0,{first + months + i}" for c in range(25) for i in range(30)]
 
-    def newest(rows):
+    def built_with(rows):
         with gzip.open(tmp_path / "Shop.test.csv.gz", "wt") as f:
-            f.writelines(line + "\n" for line in [train[0]] + rows)
-
-    again = [",".join([*r.split(",")[:3], str(int(r.split(",")[3]) + months)]) for r in train[1:]]
-    newest(again)
-    with pytest.raises(SystemExit, match="the ranker has nothing to learn: no user with earlier events has one of the newest on a "
-                                         "candidate, an item new to them; take a longer export or build without a ranker"):
-        build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop")
-    first = int(again[0].split(",")[3])
-    newest([f"customer{c},sku-{i:02d},4.0,{first + i}" for c in range(25) for i in range(30)])
-    with pytest.raises(SystemExit, match="the ranker has nothing to learn: its users have events on all of their candidates; it needs items they did not take"):
-        build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop")
-    assert not (tmp_path / "out").exists()
+            f.writelines(line + "\n" for line in [head, *rows])
+        build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop", stream_days=14, recency=True)
+        return built(tmp_path / "out")[1]["build"]["ranker"]
+    assert built_with(again) == {"model": "conditional_logit", "weights": build.GENERAL, "requests": 0, "wanted": 0}
+    with pytest.raises(SystemExit, match="0 test users leave 10 of the 30 items or more for a golden case to rank"):
+        built_with(everything)
 
 
 def requests(n, features):
@@ -186,8 +182,8 @@ def test_trees_from_enough_requests_on():
     trained, train = [], lightgbm.train
     with pytest.MonkeyPatch.context() as m:
         m.setattr(lightgbm, "train", lambda *a: trained.append(train(*a)) or trained[-1])
-        graph, stats = build.train_ranker(asked)
-        assert build.train_ranker(asked)[0].SerializeToString() == graph.SerializeToString()
+        graph, stats = build.train_ranker(asked, len(names))
+        assert build.train_ranker(asked, len(names))[0].SerializeToString() == graph.SerializeToString()
     assert stats["model"] == "lightgbm" and stats["requests"] == build.LEAST and trained[0].num_trees() == build.ROUNDS
     sess = build.session(graph.SerializeToString())
     assert build.check_ranker(sess, len(names)) is None
@@ -204,8 +200,10 @@ def test_trees_from_enough_requests_on():
     for k, name in enumerate(names):
         rises = score(new + np.float32(.5) * (np.arange(len(names)) == k)) - score(new)
         assert (rises >= -1e-6).all() if name in build.RISING else True, name
-    linear, stats = build.train_ranker(asked[1:])
+    linear, stats = build.train_ranker(asked[1:], len(names))
     assert stats["model"] == "conditional_logit" and stats["weights"][0] > 1 > 0 > stats["weights"][1]
+    few = build.train_ranker(asked[:1], len(names))[1]["weights"]  # one request moves them little
+    assert few != build.GENERAL and np.allclose(few, build.GENERAL, atol=.3) and few[0] > build.GENERAL[0] and few[1] < build.GENERAL[1]
     assert "TreeEnsembleRegressor" not in {n.op_type for n in linear.graph.node}
 
 
