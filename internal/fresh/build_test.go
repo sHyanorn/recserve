@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -179,6 +180,66 @@ func TestStateBuiltWhileEventsCome(t *testing.T) {
 	if meanwhile < 1000 {
 		t.Errorf("%d events were taken while a build stood still, want at least 1000", meanwhile)
 	}
+}
+
+// allocated returns the MiB that do allocates.
+func allocated(do func()) uint64 {
+	var from, to runtime.MemStats
+	runtime.ReadMemStats(&from)
+	do()
+	runtime.ReadMemStats(&to)
+	return (to.TotalAlloc - from.TotalAlloc) >> 20
+}
+
+// A late event moves its customer's later ones in their list, 3 MiB here, and
+// does not copy the list, but once if a build or a count may be reading it.
+func TestLateEventCopiesAListOnce(t *testing.T) {
+	const long = 100_000
+	f := NewFeed(0)
+	evs := make([]history.Event, long)
+	for i := range evs {
+		evs[i] = event("u", "1", int64(i)*1000)
+	}
+	f.Add(evs...)
+	late := int64(0)
+	send := func() {
+		for range 100 {
+			late++
+			f.Add(event("u", "2", (long/2)*1000+late))
+		}
+	}
+	const most = 16 // MiB: one copy, and one growth of the list
+	if n := allocated(send); n > most {
+		t.Errorf("100 late events allocated %d MiB with nothing reading the list, want at most %d", n, most)
+	}
+	still, goOn, built := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var calls atomic.Int64
+	go func() {
+		f.State("s", testItems, func(raw string) (int32, bool) {
+			if calls.Add(1) == 1 {
+				close(still)
+				<-goOn
+			}
+			return lookup(raw)
+		})
+		close(built)
+	}()
+	<-still
+	if n := allocated(send); n > most {
+		t.Errorf("100 late events allocated %d MiB while a state is built, want at most %d", n, most)
+	}
+	close(goOn)
+	<-built
+	// Between reads the lists without the lock too: -race sees it if one is changed in place.
+	counted := make(chan struct{})
+	go func() {
+		defer close(counted)
+		for range 200 {
+			f.Between(0, long*1000)
+		}
+	}()
+	send()
+	<-counted
 }
 
 func TestBuildCheckCatchesBrokenVariants(t *testing.T) {

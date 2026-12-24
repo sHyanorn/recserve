@@ -30,6 +30,7 @@ type Feed struct {
 	scan      bool              // states made by New, not NewLive
 	retention int64             // ms; 0 keeps every event
 	numbered  uint32            // the users numbered so far
+	copies    uint32            // the calls to histories
 	newest    int64             // the newest event time taken
 	swept     int64             // the newest event time when events were last dropped
 
@@ -41,8 +42,9 @@ type Feed struct {
 // user is a user's number in the states and their events, by time, then event
 // ID.
 type user struct {
-	n   uint32
-	evs []kept
+	n    uint32
+	made uint32 // Feed.copies when evs became a list that no copy of histories shares
+	evs  []kept
 }
 
 // kept is an event as a feed keeps it.
@@ -126,7 +128,7 @@ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 		if u == nil {
 			// A key of its own: the event's strings may share a larger one.
 			f.numbered++
-			u = &user{n: f.numbered}
+			u = &user{n: f.numbered, made: f.copies}
 			f.users[strings.Clone(e.User)] = u
 		}
 		k := kept{ts: e.TS, id: e.ID}
@@ -139,11 +141,11 @@ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 			k.item = strings.Clone(e.Item)
 			f.items[k.item] = k.item
 		}
-		if i == len(u.evs) {
-			u.evs = append(u.evs, k)
-		} else { // a list of its own, as a build may be reading this one
-			u.evs = slices.Concat(u.evs[:i], []kept{k}, u.evs[i:])
+		if i < len(u.evs) && u.made != f.copies {
+			// A build may be reading the list: without room in it, Insert makes a new one.
+			u.evs, u.made = slices.Clip(u.evs), f.copies
 		}
+		u.evs = slices.Insert(u.evs, i, k)
 		if t, ok := f.first[k.item]; !ok || k.ts < t {
 			f.first[k.item] = k.ts
 		}
@@ -313,9 +315,10 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
 }
 
 // histories returns the users as they are now. Their lists of events do not
-// change: Add puts a later event behind a list's end, and any other into a new
-// list.
+// change: Add puts a later event behind a list's end, and before any other it
+// copies the list, once a user until histories is called again.
 func (f *Feed) histories() []user {
+	f.copies++
 	users := make([]user, 0, len(f.users))
 	for _, u := range f.users {
 		users = append(users, *u)
