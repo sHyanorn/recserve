@@ -1438,3 +1438,31 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Tests: `TestGoingBackAfterAKill` runs the commands of docs/RUNNING.md after a kill, on a Valkey that takes 2 s to read its data, and starts 0.3.0's on the volume
 - Limits: The compose file of 0.2.0 has no volumes, so Kafka and Valkey start empty with it. The new file stays right for 0.2.0's images
 - Alternatives: a start command that keeps the append-only file it replaces (a third copy on the disk, which nobody would read); timed snapshots beside the file (a minute of loss, and the disk's work of D109)
+
+## D155 A bundle says how many events it has and where they begin, and a swap to one that lacks some warns
+- Date: 2026-12-24
+- Decision: Adds to D104. `build.py` writes `event_count`, the number of different events in the files a bundle is built from, and `oldest_event_ts`, the time of the oldest, into the manifest, which is no part of the version. A swap has a `warning`, which the log repeats, if the new bundle has under 90% of the previous one's events, with both numbers and the share, or if its data begins later by more than a day over what its end moved, with both dates. An end that moved back counts as one that stayed, so a swap back to the bundle of a week before gives D104's warning alone. The swap is made. If either bundle does not have the numbers there is no such warning
+- Rationale: An export with the newer half of a shop's orders ends as late as a whole one, so it went through split, build and swap without a word. An export of the last twelve months begins later each week by as much as it ends later, and has about as many events
+- Tests: `TestAnExportThatLostOlderOrders` holds both limits on both sides, the twelve months, the ways back and bundles without the numbers
+- Limits: Up to a tenth of the events can be lost without a warning if the oldest is still there. An export cut at the first of a month a year ago begins a month later once a month, and one of twelve months skips a closed week at its beginning in one step: both are warned then, with dates that show it. A shop that loses events by a tenth or more on purpose, as after taking guests out, is warned once
+- Alternatives: refusing the swap (the way back looks the same, D104); a comparison in the split (it does not know the export before); the number of events by month (more to write and to read for the same answer)
+
+## D156 `compare-bundles` sets each bundle against the best sellers, and takes one bundle alone
+- Date: 2026-12-24
+- Decision: Adds to D123.
+  1. For each customer it asks each gateway once more, at the same time and for as many items, for a user ID that no file holds, with what the customer had bought before in `exclude`. That is what a stranger is shown, the best sellers of the stream window
+  2. For each bundle a table gives the right items of both lists and the difference with its 95% interval over the customers, and a sentence says that it beats the best sellers, that it does worse, or that the file cannot tell, by the interval over all customers as in D123
+  3. The second gateway can be left out: a new shop has one bundle. The check that two gateways hold the same events (D127) then has nothing to compare
+  4. If no bundle beats the best sellers, the last line says what a shop can show today: the best sellers without what the customer has, places for `own` items, and `/v1/similar` on item pages
+- Rationale: A shop had no way to see whether its answers beat a list of best sellers. On 95,911 rows of a jewelry shop they did not: 0.0947 of the items that 570 returning customers bought against 0.0982, a difference of -0.0274 to +0.0203. Asked of the gateway, the list is the one the shop would show, with its window, its order and its items out of stock
+- Tests: `test_against_the_best_sellers` and `test_one_bundle`; `scripts/readme-images.sh` runs both forms on the images
+- Limits: Those of D123. `exclude` holds all that the customer bought in the files, where an answer leaves out their latest 500 events within the retention, so the list is a little stronger than the gateway's own. With one gateway nothing shows that it was started without one of the files. A gateway that serves keeps its deadlines, so an answer may be degraded, and then there is no verdict
+- Alternatives: best sellers counted from the files in Python (a second count that has to follow the gateway's window and order); one list for both bundles (a bundle without a stream window has another list of its own)
+
+## D157 `deploy/weekly.sh`: a shop's weekly round
+- Date: 2026-12-24
+- Decision: One script splits an export, builds, loads the files, compares the new bundle with the one served on two gateways of their own, swaps, and writes the new bundle into `.env`, which deploy/compose.yaml reads. It stops before the swap if a step fails, if there is no verdict, or if the new bundle does worse. If the file cannot tell the two apart it swaps, since the new bundle knows the items and the sales of the new weeks. If the swap has a warning, the new bundle is served, `.env` goes on naming the old one, and the script ends with status 1 and gives the way back
+- Rationale: The round was four commands and a version to copy, and each shop wrote its own script, in which a warning is easily missed. `.env` left as it was means that a restart, too, goes back after a warning that nobody reads
+- Tests: `test_weekly.py` with a docker and a curl that fail at each step, and `scripts/readme-images.sh` on the images
+- Limits: One host with Docker and one gateway at localhost. The comparison holds the events in memory twice more. It writes `.env` and does not start the gateway again, which would stop the answers for as long as it loads its files
+- Alternatives: comparing with the gateway that serves (its deadlines, its items out of stock and its live events would count for one side alone); going back by itself after a warning (a warning can be right to ignore, as when old orders were left out on purpose)

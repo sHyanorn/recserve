@@ -11,6 +11,7 @@ uv run python build.py DATA OUT --category Musical_Instruments  # another catego
 uv run python build.py DATA OUT --encoder onnx --cutoff T --ranker-from B  # from every event before T, with the ranker of the bundle B
 uv run python build.py DATA OUT --encoder onnx --ranker --stream 14 --recency --retention 365  # for gateways with -history-retention 8760h (D081)
 uv run python build.py DATA OUT --vectors-from DIR --ranker --stream 14 --recency --retention 365  # with the model of seqrec export-model in DIR in place of ALS's vectors (below, D120)
+uv run python compare_bundles.py DATA A [B] --category Shop  # what the bundles of the gateways A and B show of what customers buy next, against the best sellers (below, D123, D156)
 uv run python retention.py DATA --recency  # that ranker trained without and with --retention 365, scored on one seeded share of the users, held out of both
 uv run python als_grid.py DATA ITEMS_IDS OUT  # the ALS grid on the valid split (docs/registration/m8-freshness.md, 6.1)
 uv run python fresh.py DATA ITEMS_IDS OUT  # the popularity reference on the valid split for each window (6.2)
@@ -83,9 +84,9 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'
 From source, give `make bundle` `VECTORS_FROM=DIR`, DIR from the repository's root, in place of `ENCODER=onnx`.
 
 - **Train on `Shop.train.csv.gz` alone.** The ranker learns from the next file, and a model that has seen it is refused.
-- **If `export-model` stops** because the best sellers scored highest, `compare` found no model to serve. Build the bundle as README.md does.
+- **If a simple method is best** in `compare`, as BM25 or the best sellers, no model that it trained is worth serving on these orders; `export-model` stops if it was the best sellers. Build the default bundle, as README.md does, and ask [whether it beats the best sellers](#which-bundle-to-serve).
 - **Before you serve it** in place of another bundle, [compare the two](#which-bundle-to-serve).
-- **Each week,** split the new export and build with the same `--vectors-from`, then load the files and swap as in [The next export](../../README.md#the-next-export). The build says how many days the model is behind the new train file and how many items have no vector. Those are found by the counts and the best sellers.
+- **Each week,** split the new export and build with the same `--vectors-from`, then load the files and swap as in [The next export by hand](../../docs/RUNNING.md#the-next-export-by-hand). The build says how many days the model is behind the new train file and how many items have no vector. Those are found by the counts and the best sellers.
 - **Each month,** or when many items have no vector, run `seqrec export-model` on the new `Shop.train.csv.gz`, without `compare`: it takes the loss, the settings and the number of epochs that the comparison chose. To compare again, give both commands another `--dir`.
 - **Refused besides:** a directory with a file missing or changed, and a model of other orders. The build looks for the ten longest histories of the model's `golden.jsonl` in your orders and must find five: in each a run of ten different items, or of a third of the history with three different ones, that one customer bought in the same sequence. New weeks, lost weeks, items gone and 5% of the rows deleted leave enough of them (D125). If more is missing and your own model is refused, train it on the new train file.
 - **What it costs:** on a 4-vCPU cloud VM, `compare` expected 0.9 to 1.7 hours for a train file of 479,144 rows and 4,880 customers, and `export-model` takes one of its three trainings. The gateway spends 2 ms on a customer's vector where ALS's takes 0.01 ms, and 12 ms with the largest model that `compare --settings all` can choose, which answered 150 requests a second within 50 ms (D122).
@@ -93,7 +94,18 @@ From source, give `make bundle` `VECTORS_FROM=DIR`, DIR from the repository's ro
 
 ## Which bundle to serve
 
-With two bundles built from the same three files, start a gateway on each beside the one that serves: `bundle-a` on the bundle that you serve now, `bundle-b` on the other. The third command waits until both have loaded their files, five minutes at most, and asks both for every customer of the newest file, at the time of their first order in it:
+**With one bundle,** ask whether it beats the best sellers. Start a gateway on it, and ask that gateway for every customer of the newest file, at the time of their first order in it, and for a stranger at the same time, without the items that the customer had. A stranger gets the best sellers:
+
+```bash
+docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/shyanorn/recserve-gateway:0.3.0 -bundle day1/bundle/<version> \
+  -history-retention 8760h -test-split day1/Shop.test.csv.gz -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz \
+  -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
+docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 compare-bundles day1 localhost:8090 --category Shop && docker rm -f bundle-a
+```
+
+It says that the bundle beats the best sellers, that it does worse, or that the file cannot tell, by the 95% interval of the difference. If it does not beat them, the last line says what you can show today with what you have. The gateway that serves can be asked too, as README.md does. It answers within its deadlines, so it may miss one, and then there is no verdict (D156).
+
+**With two bundles** built from the same three files, start a gateway on each beside the one that serves: `bundle-a` on the bundle that you serve now, `bundle-b` on the other. The third command waits until both have loaded their files, five minutes at most, and asks both:
 
 ```bash
 docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/shyanorn/recserve-gateway:0.3.0 -bundle day1/bundle/<version> \
@@ -105,7 +117,9 @@ docker run -d --name bundle-b -v "$PWD:/data:ro" -p 127.0.0.1:8091:8080 ghcr.io/
 docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 compare-bundles day1 localhost:8090 localhost:8091 --category Shop && docker rm -f bundle-a bundle-b
 ```
 
-It counts, of the ten items each customer is shown, those that they buy in that file and never bought before, and gives the difference with its 95% interval over the customers. If the interval holds 0, the file cannot tell the bundles apart, and you keep A, the one you serve. A small shop often gets that answer: with 1,734 customers a loss of 8% showed and one of 2% did not (D123). It gives no verdict if a gateway is not ready in time, a request fails, an answer is degraded, or the two hold different events of a customer, as when one was started without a file. The gateways then stay for you to look at: `docker logs bundle-a` says what became of it, and `docker rm -f bundle-a bundle-b` removes them before you start again. From source it is `make compare-bundles DATA=data/shop CATEGORY=Shop A=localhost:8090 B=localhost:8091` (D127).
+It counts, of the ten items each customer is shown, those that they buy in that file and never bought before, and gives the difference with its 95% interval over the customers. If the interval holds 0, the file cannot tell the bundles apart, and you keep A, the one you serve. Each is set against the best sellers besides. A small shop often gets that answer: with 1,734 customers a loss of 8% showed and one of 2% did not (D123). It gives no verdict if a gateway is not ready in time, a request fails, an answer is degraded, or the two hold different events of a customer, as when one was started without a file. The gateways then stay for you to look at: `docker logs bundle-a` says what became of it, and `docker rm -f bundle-a bundle-b` removes them before you start again. From source it is `make compare-bundles DATA=data/shop CATEGORY=Shop A=localhost:8090 B=localhost:8091` (D127), without `B` for one bundle. With one gateway nothing shows that it was started without one of the files.
+
+**With the ranker and without it:** if the build says that its ranker does worse than none, start both gateways on that bundle, and `bundle-b` with `-experiment no-ranker -arms all=retrieval:100` besides, which leaves the items in the order in which they were found. If B does better, give the gateway that serves the same two flags.
 
 It tells what customers buy anyway. What a bundle sells shows only in an A/B test, and the gateway's own compares ways to rank one bundle: for two bundles, run a gateway on each and split your customers between them yourself.
 

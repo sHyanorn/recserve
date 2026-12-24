@@ -97,10 +97,10 @@ def test_the_files_build_a_bundle(tmp_path, capsys):
 
 
 def test_the_documents_commands(tmp_path, capsys, clock, monkeypatch):
-    """README.md gives the commands that split.py prints in the image, for the first export and for the next one, and
-    docs/RUNNING.md those that it prints from source."""
-    readme = (ROOT / "README.md").read_text()
-    first, after = readme.split("\n## Your own data\n")[1].split("\n## ")[0].split("\n### The next export\n")
+    """README.md gives the commands that split.py prints in the image for the first export, and docs/RUNNING.md those for the
+    next one and those that it prints from source."""
+    first = (ROOT / "README.md").read_text().split("\n## Your own data\n")[1].split("\n### ")[0]
+    after = (ROOT / "docs/RUNNING.md").read_text().split("\n## The next export by hand\n")[1].split("\n## ")[0]
     images = "ghcr.io/shyanorn/recserve-*:" + re.search(r"recserve-bundle:(\S+)", first)[1]
     assert split.commands("day1", "Shop", images) in first
     build_line = split.commands("day2", "Shop", images).split("\n")[0]

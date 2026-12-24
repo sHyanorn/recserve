@@ -559,6 +559,10 @@ type EventsRequest struct {
 // EventsResponse reports how many events were accepted.
 type EventsResponse struct {
 	Accepted int `json:"accepted"`
+	// Unknown counts the items of the events that the bundle does not hold.
+	// Their events are kept for a later one (D032). It is absent once
+	// the gateway stops and no bundle is active.
+	Unknown *int `json:"unknown_items,omitempty"`
 }
 
 // events hands the request's events to the producer and answers 202 once
@@ -599,7 +603,19 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 		s.Log.Warn("events not accepted", "err", err)
 		return httpError{http.StatusServiceUnavailable, fmt.Errorf("events not accepted: %w", err)}
 	}
-	return writeJSON(w, http.StatusAccepted, EventsResponse{Accepted: len(in.Events)})
+	out := EventsResponse{Accepted: len(in.Events)}
+	if p, release, err := s.Live.Acquire(); err == nil {
+		defer release()
+		unknown := map[string]bool{}
+		for _, e := range in.Events {
+			if _, ok := p.Bundle.Lookup(e.ItemID); !ok {
+				unknown[e.ItemID] = true
+			}
+		}
+		n := len(unknown)
+		out.Unknown = &n
+	}
+	return writeJSON(w, http.StatusAccepted, out)
 }
 
 // Results of a swap, as recserve_swaps_total counts them.
@@ -625,7 +641,8 @@ type SwapResponse struct {
 	PrepareMS    float64 `json:"prepare_ms"`             // loading, verifying and indexing the bundle
 	DrainMS      float64 `json:"drain_ms"`               // from activation until the previous bundle was closed
 	// Warning says that the new bundle's data ends before the previous
-	// one's, or that the histories lack events it was built from.
+	// one's or lacks events of it, or that the histories lack events it was
+	// built from.
 	Warning string `json:"warning,omitempty"`
 }
 

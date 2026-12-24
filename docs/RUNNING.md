@@ -1,6 +1,52 @@
 # Running recserve
 
-The README has the quick start and the path from your own events to a bundle. This file covers the rest of running it, then each limit in full.
+The README has the commands from your own orders to an answer and for each week after. This file says more of them, then covers the rest of running it and each limit in full.
+
+## From your orders to answers
+
+What [README.md](../README.md#your-own-data)'s commands do:
+
+- **The split** leaves out rows without a customer or with a quantity below 0, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. [Its options](../tools/bundle/README.md#your-own-data) name columns it does not find, your time zone, and the format of times such as 12/1/2010 8:26. Every row left counts as a customer's purchase, and the bundle recommends any item in its files.
+- **The bundle** has a ranker, trained on the middle file, and follows what sold in the last 14 days, events that arrive while it serves included. That costs speed: 50 requests a second where a bundle without `--stream` answers 250, when an event follows each ([record](BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18)). It can also hold a sequence model that you train on your own orders ([how](../tools/bundle/README.md#a-model-trained-on-your-own-orders)).
+- **The build** took 17 to 36 seconds and 0.6 GB of memory for 400,000 rows, and 45 to 82 seconds and 1.3 to 1.8 GB for 1,000,000, depending on the made-up shop, on a 4-vCPU cloud VM of which it uses one. Before the `<version>` it says how much of what customers bought next the first ten places hold with the ranker and without it, on the customers that the ranker did not learn from. If the ranker does worse, [try the bundle without it](../tools/bundle/README.md#which-bundle-to-serve).
+- **`coverage`** tells whether a returning customer is known: their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers of the last 14 days, by the number of customers who bought them. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the oldest file, and for one whose last event is older than the retention.
+- **`/v1/events`** answers with `accepted`, and with `unknown_items`, how many items of the events the bundle does not hold: they are new since its export, or the call writes their IDs another way. Their events are kept, and count once a bundle holds the items (D032).
+
+**An event must carry the time of its row in the export, to the unit.** An event is its user, item and time (D094): one sent at 08:26:41.512 whose row says 08:26:41 is a second purchase once the export is loaded, and one whose row says 08:26 must be sent as 08:26:00.000. Take the time from the order, in the time zone that the split is given.
+
+**A restart of README.md's container** serves the bundle that its command names, and loses the events sent to it and the items out of stock. A shop that goes live runs [deploy/compose.yaml](#kafka-and-valkey-in-docker), which keeps both.
+
+### On public data
+
+To try the service and measure its speed without orders of your own, on Linux with Go 1.27.4 and a C compiler, [uv](https://docs.astral.sh/uv/), make, curl, sha256sum and awk:
+
+```bash
+make data DATA=data      # Amazon Reviews 2023 Video_Games: three files, 13 MB
+make bundle DATA=data    # the last line printed is the bundle's <version>
+make build
+bin/gateway -bundle data/bundle/<version> -test-split data/Video_Games.test.csv.gz -preload data/Video_Games.train.csv.gz,data/Video_Games.valid.csv.gz
+curl -s localhost:8080/v1/recommend -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10}'    # ten items for a user of the test split
+curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","item_id":"B09QZZPVCY","ts":1661366739812,"kind":"rating"}]}'    # the user's first test event
+bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
+```
+
+This smallest bundle has no ranker. The test file stays out of `-preload` because `loadgen` replays it.
+
+## The next export by hand
+
+What `deploy/weekly.sh` does with a new export, without its comparison and its checks. The split takes the new list of the items for sale: with the old one it leaves out every item that is new since. The gateway goes on serving:
+
+```bash
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 split new-orders.csv day2 --for-sale new-for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
+curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
+```
+
+- **The swap leaves the histories as they are,** so the first `curl` loads the new files into them. Without it customers are offered what they have just bought, and the swap's answer has a `warning`, as for a bundle of older data or of fewer orders ([more](#encoder-ranker-swaps-ab-arms-and-tracing)).
+- **To go back,** swap to `day1/bundle/<version>`.
+- **A restarted container serves what its command names.** Keep a new bundle by `docker rm -f recserve` and README.md's `docker run` with `day2` for `day1`, or with `deploy/compose.yaml` as [below](#kafka-and-valkey-in-docker).
+- **`weekly.sh`** starts two more gateways for the comparison, at ports 8090 and 8091, each with every event in memory, and removes them. It takes the split's options after the CSV, and `TAG`, `IMAGE_PREFIX` and `RETENTION` from `.env`. Each round leaves a directory `week-<time>`: delete the old ones, but keep those that `.env` and `.env.before` name (D157).
 
 ## Building and images
 
@@ -67,6 +113,8 @@ The answer to a swap gives the items of the new bundle, those of the previous on
 ```json
 {"model_version":"ae595ab7a10a","previous":"c987896e1d74","items":3790,"previous_items":3760,"missing_items":12,"newest_event":"2026-12-20T17:41:09Z","prepare_ms":412.7,"drain_ms":3.1}
 ```
+
+The `warning` of a swap also says if the new bundle was built from under 90% of the events of the previous one, or if its data begins later by more than a day over what its end moved, as after an export that lost its older half. An export that always holds the last twelve months gives none. A bundle built before 0.4.0 does not say how many events it has (D155).
 
 `newest_event` is where the new bundle's data ends. If that is before the end of the previous bundle's data, as with an old export or one that was cut short, the answer has a `warning` with both dates, which the log repeats. The swap is made all the same, since the way back looks the same (D104). `recserve_bundle_newest_event_timestamp_seconds` gives the time while the bundle is served, and the alert `BundleDataOld` its age. A bundle built before 0.2.0 does not say where its data ends.
 
@@ -240,7 +288,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":1}'    # 
 
 The gateway answers once `docker compose logs gateway` says `serving`. The other variables of `.env` have defaults, and the head of the file lists them: `RETENTION`, 8760h, for the gateway and ingest alike, which the build's `--retention` must match in days; `KAFKA_RETENTION_HOURS`, two of those spans; and `VALKEY_MEMORY`, 1gb, for 87 bytes per event of one span. All ports are open to this host only.
 
-- **The next export:** load its files and swap as README.md says, then write `day2` for `day1` into `.env` and run `docker compose up -d`, which starts the gateway again on what `.env` names. Until then a restart goes back to `day1`.
+- **The next export:** run [`weekly.sh`](../README.md#the-next-export) in this directory. It writes the new bundle and its files into `.env`, and `docker compose up -d` starts the gateway again on what `.env` names. Until then a restart goes back to the bundle before.
 - **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml` and run `docker compose up -d`.
 - **To go back,** keep the new `compose.yaml`, write `TAG=0.3.0`, the version you had, into `.env` and run `docker compose up -d` again ([more](#going-back-to-an-older-version)).
 - Kafka and Valkey keep their data in two volumes. `docker compose down` leaves them, `docker compose down -v` deletes them.
@@ -344,7 +392,7 @@ make kind-down
 | `ShardReplicaFailing` | for 10 minutes, a replica fails searches that another one answers | that replica's log |
 | `ValkeyEvictingKeys` | Valkey evicts a key | Valkey's `maxmemory` ([Kafka and Valkey](#kafka-and-valkey)) |
 
-With ingest stopped `/v1/events` still answers 202, since Kafka has the events, and no answer is degraded; the histories stand still until ingest runs again and applies what waited. `IngestNotApplying` counts over all partitions. It does not see one partition that stands still while others move: the customers whose events go to that partition then keep an old history. `kafka-consumer-groups.sh --describe --group ingest`, as in [Replaying the histories](#replaying-the-histories-after-valkey-loses-writes), shows each partition's lag. It also fires on a gateway without `-kafka-brokers`, which stores the events itself and has no ingest: leave the rule out there.
+With ingest stopped `/v1/events` still answers 202, since Kafka has the events, and no answer is degraded; the histories stand still until ingest runs again and applies what waited. Leave `IngestNotApplying` out if you run no Kafka. It counts over all partitions. It does not see one partition that stands still while others move: the customers whose events go to that partition then keep an old history. `kafka-consumer-groups.sh --describe --group ingest`, as in [Replaying the histories](#replaying-the-histories-after-valkey-loses-writes), shows each partition's lag. It also fires on a gateway without `-kafka-brokers`, which stores the events itself and has no ingest: leave the rule out there.
 
 ## Limits in detail
 
