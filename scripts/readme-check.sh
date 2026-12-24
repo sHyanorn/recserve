@@ -57,7 +57,7 @@ for cmd in "${commands[@]}"; do
     eval "$cmd"
     ready
     ;;
-  "curl -fsSLO "*) cp "$root/${cmd#*/main/}" . ;;
+  "curl -fsSLO "*) cp "$root/${cmd#*/recserve/*/}" . ;;
   curl\ *)
     curls=$((curls + 1))
     [ $# -gt 0 ] || fail "more curls than checks"

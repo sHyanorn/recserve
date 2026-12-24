@@ -83,7 +83,12 @@ tools() { exec docker run --oom-score-adj 1000 --rm --name weekly-tool -v "$PWD:
 csv=$1
 shift
 remove
-long tools split "$csv" "$week" --last "$last" "$@" > "$out" || { cat "$out"; fail "the split of $csv failed"; }
+long tools split "$csv" "$week" --last "$last" "$@" > "$out" || {
+  cat "$out"
+  known=$(tools split -h 2> /dev/null) && [[ $known != *--last* ]] &&
+    fail "the bundle tools of $tag are older than this weekly.sh, which gives the split --last. Take the weekly.sh of $tag, or move to this one's version first (docs/RUNNING.md, From 0.4.0 to 0.5.0)"
+  fail "the split of $csv failed"
+}
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
 list=$(grep 'first sold in the last 7 days' "$out" || true)
 
