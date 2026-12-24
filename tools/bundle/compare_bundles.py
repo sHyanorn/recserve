@@ -1,17 +1,19 @@
-"""Which of two bundles shows customers more of what they buy next, on the shop's newest file.
+"""What a bundle shows customers of what they buy next, on the shop's newest file: against the best sellers, and against another bundle.
 
-usage: compare_bundles.py DATA A B [--category C]
+usage: compare_bundles.py DATA A [B] [--category C]
 
 A and B are the host:port of two gateways, one on each bundle, A on the one
-that serves today. It waits until both have loaded their files. Both hold the
-events of DATA's three files, by -preload, and a request reads only those
-before its time. Neither bundle may have learned from C.test.csv.gz, which the
-gateway's -test-split checks. Each customer of that file is asked for once at
-both, ten items at the time of their first order in it. An item is right if the customer buys it in the
-file and never bought it before. The output gives the right items a
-customer, the difference with its 95% interval over the customers, and what
-it says of the two bundles, or no verdict and exit status 1 if a request
-failed, an answer was degraded or the two hold other events of a customer.
+that serves today; a shop with one bundle leaves B out. It waits until they have
+loaded their files. Each holds the events of DATA's three files, by -preload,
+and a request reads only those before its time. No bundle may have learned from
+C.test.csv.gz, which the gateway's -test-split checks. Each customer of that
+file is asked for once at each, ten items at the time of their first order in
+it, and so is a stranger, without the items that the customer had: the best
+sellers of that time. An item is right if the customer buys it in the file and
+never bought it before. The output gives the right items a customer, each
+difference with its 95% interval over the customers, and what it says of the
+bundles, or no verdict and exit status 1 if a request failed, an answer was
+degraded or the two hold other events of a customer.
 """
 
 import argparse
@@ -28,7 +30,11 @@ import fresh
 from hits import contrast, hits
 
 K = 10
-WAIT = 300  # seconds in which both gateways must have loaded their files
+OFTEN = "with orders at two times or more before"
+WAIT = 300  # seconds in which the gateways must have loaded their files
+TODAY = ("What you can do today: show the best sellers. Ask the gateway for a user ID that has no events, with what the customer has bought in "
+         "exclude. Give places to what customers buy again, with own, if the split says that is worth trying: this count leaves those out. "
+         "On an item's page, /v1/similar shows what goes with it. Compare again on the next export.")
 NOTE = ("A right item is one that the customer buys in this file and never bought before; buying again does not count. They bought these items "
         "without having been shown them, so only an A/B test tells what a bundle sells. Judge a bundle that you chose by this file on the next one.")
 
@@ -51,16 +57,21 @@ def ready(address, until):
         time.sleep(1)
 
 
-def ask(address, asked, quiet=(), **more):
+def ask(address, asked, quiet=(), stranger=None, had=None, **more):
     """The answers of the gateway at address for asked, {customer: time}, a
     customer without one if the request failed, why each failed, and the
     bundle. At a time in quiet the shop had sold nothing for a day, so an
     empty stream window is no fault: the answer is what customers saw.
-    more goes into every request."""
+    With stranger, a user ID without events, it asks for that one in place of
+    each customer, without the items the customer had, had[customer]. more
+    goes into every request."""
     c, answers, failed, version = http.client.HTTPConnection(address, timeout=30), {}, Counter(), None
     for user, ts in asked.items():
+        q = {"user_id": user, "k": K, "ts": ts, **more}
+        if stranger:
+            q |= {"user_id": stranger, "exclude": sorted(had.get(user, ()))}
         try:
-            c.request("POST", "/v1/recommend", json.dumps({"user_id": user, "k": K, "ts": ts, **more}))
+            c.request("POST", "/v1/recommend", json.dumps(q))
             r = c.getresponse()
             body = r.read()
             if r.status != 200:
@@ -92,10 +103,28 @@ def verdict(low, high):
     return "This file cannot tell the two apart. Keep A, the bundle you serve now."
 
 
+def against_the_best(name, low, high):
+    """What the interval of a bundle - the best sellers says."""
+    if low > 0:
+        return f"{name[0].upper()}{name[1:]} beats the best sellers."
+    if high < 0:
+        return f"{name[0].upper()}{name[1:]} does worse than the best sellers."
+    return f"This file cannot tell {name} from the best sellers."
+
+
+def figures(theirs, ours):
+    """The cells of ours - theirs, two arrays of hits: both means, and the difference and the ratio with their intervals."""
+    c = contrast(ours, theirs)
+    ratio = "{:.2f} ({:.2f} to {:.2f})".format(c["ratio"], *c["ratio_95"]) if theirs.any() else "none right in A"
+    return c["difference_95"], "{:+.4f} ({:+.4f} to {:+.4f})".format(c["difference"], *c["difference_95"]), ratio
+
+
 def main(data, a, b, category):
-    print(f"waiting up to {WAIT // 60} minutes until both gateways have loaded their files", file=sys.stderr, flush=True)
+    addresses = [a, b] if b else [a]
+    print(f"waiting up to {WAIT // 60} minutes until {'both gateways have loaded their' if b else 'the gateway has loaded its'} files",
+          file=sys.stderr, flush=True)
     until = time.monotonic() + WAIT
-    for name, address in (("A", a), ("B", b)):
+    for name, address in zip("AB", addresses):
         if not ready(address, until):
             sys.exit(f"no verdict: {name}, {address}, is not ready after {WAIT // 60} minutes. docker logs says why")
     before, orders, times = defaultdict(set), defaultdict(set), []
@@ -113,16 +142,20 @@ def main(data, a, b, category):
     quiet = {ts for ts in asked.values() if bisect.bisect_left(times, ts) == bisect.bisect_left(times, ts - fresh.DAY)}
     known = [u for u in asked if u in before]
     # What a customer has bought most and how often, up to the end of the files, which no bundle has a say in.
-    probes = dict.fromkeys(known[:: len(known) // 100 + 1], times[-1] + 1)
+    probes = dict.fromkeys(known[:: len(known) // 100 + 1], times[-1] + 1) if b else {}
+    nobody = "nobody"
+    while nobody in before or nobody in asked:
+        nobody += "-"
     with ThreadPoolExecutor() as ex:
-        results = list(ex.map(lambda address: ask(address, asked, quiet), (a, b)))
-        probed = list(ex.map(lambda address: ask(address, probes, k=100, own=100), (a, b)))
-    for name, address, (answers, failed, version) in zip("AB", (a, b), results):
+        results = list(ex.map(lambda address: ask(address, asked, quiet), addresses))
+        probed = list(ex.map(lambda address: ask(address, probes, k=100, own=100), addresses))
+        best = list(ex.map(lambda address: ask(address, asked, quiet, nobody, before), addresses))
+    for name, address, (answers, failed, version) in zip("AB", addresses, results):
         short = sum(len(x["items"]) < K for x in answers.values())
         print(f"{name}: {address}, bundle {version}: {len(answers)} of {len(asked)} customers answered, {short} with fewer than {K} items"
               + "".join(f"; {n} failed, {why}" for why, n in failed.items()))
-    if any(failed for _, failed, _ in results + probed):
-        sys.exit("no verdict: every customer needs both answers. Start both gateways with -preload of the three files and every -budget- flag "
+    if faults := sum((failed for _, failed, _ in results + probed + best), Counter()):
+        sys.exit(f"no verdict: every customer needs {'both answers' if b else 'an answer'}, and {'; '.join(faults)}. Start {'both gateways' if b else 'the gateway'} with -preload of the three files and every -budget- flag "
                  "at 0, and ask again")
     for name, (answers, _, _) in zip("AB", results):
         if known and not any(answers[u]["coverage"] for u in known):
@@ -132,25 +165,36 @@ def main(data, a, b, category):
         if x != y:
             sys.exit(f"no verdict: the gateways hold different events of customer {u}. Start both with -preload of the three files")
 
-    print(f"\n| customers of {category}.test.csv.gz | number | right of {K}: A | B | B - A, 95% interval | B / A, 95% interval |\n|---|---:|---:|---:|---:|---:|")
-    out = None
-    for name, users in (("all", list(asked)), ("with orders at two times or more before", [u for u in asked if len(orders.get(u, ())) > 1])):
-        if not users:
-            continue
-        ha, hb = (hits([[i["id"] for i in answers[u]["items"]] for u in users], [bought[u] - before.get(u, set()) for u in users])
-                  for answers, _, _ in results)
-        c = contrast(hb, ha)
-        out = out or c["difference_95"]
-        ratio = "{:.2f} ({:.2f} to {:.2f})".format(c["ratio"], *c["ratio_95"]) if ha.any() else "none right in A"
-        print(f"| {name} | {len(users)} | {ha.mean():.4f} | {hb.mean():.4f} | "
-              + "{:+.4f} ({:+.4f} to {:+.4f})".format(c["difference"], *c["difference_95"]) + f" | {ratio} |")
-    print(f"\n{verdict(*out)}\n{NOTE}")
+    groups = [(name, users) for name, users in (("all", list(asked)), (OFTEN, [u for u in asked if len(orders.get(u, ())) > 1])) if users]
+
+    def right(answers, users):
+        return hits([[i["id"] for i in answers[u]["items"]] for u in users], [bought[u] - before.get(u, set()) for u in users])
+    said = []
+    if b:
+        print(f"\n| customers of {category}.test.csv.gz | number | right of {K}: A | B | B - A, 95% interval | B / A, 95% interval |\n|---|---:|---:|---:|---:|---:|")
+        for group, users in groups:
+            ha, hb = (right(answers, users) for answers, _, _ in results)
+            interval, difference, ratio = figures(ha, hb)
+            said = said or [verdict(*interval)]
+            print(f"| {group} | {len(users)} | {ha.mean():.4f} | {hb.mean():.4f} | {difference} | {ratio} |")
+    print(f"\n| against the best sellers, {category}.test.csv.gz | number | right of {K}: the bundle | the best sellers | difference, 95% interval |\n|---|---:|---:|---:|---:|")
+    beaten = False
+    for name, (ours, _, _), (theirs, _, _) in zip(("A", "B") if b else ("the bundle",), results, best):
+        for group, users in groups:
+            hb, ho = right(theirs, users), right(ours, users)
+            interval, difference, _ = figures(hb, ho)
+            if group == "all":
+                said.append(against_the_best(name, *interval))
+                beaten = beaten or interval[0] > 0
+            print(f"| {name}, {group} | {len(users)} | {ho.mean():.4f} | {hb.mean():.4f} | {difference} |")
+    print("", *said, NOTE, *([] if beaten else [TODAY]), sep="\n")
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="Which of two bundles shows customers more of what they buy next, on the newest of the three files.")
+    p = argparse.ArgumentParser(description="Whether a bundle shows customers more of what they buy next than the best sellers do, "
+                                "and which of two bundles does, on the newest of the three files.")
     p.add_argument("data", help="the directory of the three files, as the build takes it")
     p.add_argument("a", help="host:port of the gateway with the bundle that serves today")
-    p.add_argument("b", help="host:port of the gateway with the other")
+    p.add_argument("b", nargs="?", help="host:port of the gateway with the other, if there is one")
     p.add_argument("--category", default="Video_Games", help="the name the three files start with")
     main(**vars(p.parse_args()))

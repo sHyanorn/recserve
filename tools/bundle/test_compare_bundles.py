@@ -43,9 +43,9 @@ def shop(d, closed=0):
 
 
 @contextlib.contextmanager
-def gateway(answer, version="v", held=(), loading=()):
+def gateway(answer, version="v", held=(), loading=(), best=()):
     """The address of a server that answers /v1/recommend with answer(customer), a list of items or what to change of an
-    answer, and the requests it got. It holds the events held, for the places of own items. The first calls of /readyz end as those in
+    answer, and the requests it got. A user it does not know gets the items best without those excluded, or a 503 for None. It holds the events held, for the places of own items. The first calls of /readyz end as those in
     loading: "cut" without an answer, as docker's proxy does while the gateway does not listen, or with a status."""
     got, first = [], list(loading)
 
@@ -65,7 +65,13 @@ def gateway(answer, version="v", held=(), loading=()):
             assert not first, "asked before the gateway was ready"
             q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             got.append(q)
-            a = answer(q["user_id"])
+            # A user of no file, as the best sellers are asked for.
+            if q["user_id"] in CUSTOMERS:
+                a = answer(q["user_id"])
+            elif best is None:
+                a = {"status": 503}
+            else:
+                a = {"items": [i for i in best if i not in q["exclude"]][: q["k"]], "coverage": None}
             if q.get("own"):
                 a = {"own": [i for u, i, t in held if u == q["user_id"] and t < q["ts"]]}
             a = {"items": a} if isinstance(a, list) else a
@@ -88,6 +94,7 @@ def gateway(answer, version="v", held=(), loading=()):
 
 
 FILL = [f"f{n}" for n in range(9)]
+CUSTOMERS = {f"c{n}" for n in range(40)}
 
 
 @pytest.fixture(autouse=True)
@@ -97,13 +104,13 @@ def few_draws(request, monkeypatch):
         monkeypatch.setattr(compare_bundles.time, "sleep", lambda _: None)
 
 
-def run(d, a, b, closed=0, lacks=None, later=(), **b_only):
-    """Gateway B lacks the file named and has taken the events later besides."""
+def run(d, a, b, closed=0, lacks=None, later=(), best=(), **b_only):
+    """Gateway B lacks the file named and has taken the events later besides. The requests of customers at A are returned."""
     rows = shop(d, closed)
     held, less = ([e for name, events in rows.items() if name != gone for e in events] for gone in (None, lacks))
-    with gateway(a, "one", held) as (at_a, got), gateway(b, "two", [*less, *later], **b_only) as (at_b, _):
+    with gateway(a, "one", held, best=best) as (at_a, got), gateway(b, "two", [*less, *later], best=best, **b_only) as (at_b, _):
         compare_bundles.main(str(d), at_a, at_b, "Shop")
-    return [q for q in got if "own" not in q]
+    return [q for q in got if "own" not in q and q["user_id"] in CUSTOMERS]
 
 
 @pytest.mark.parametrize("a, b, words", [
@@ -201,3 +208,58 @@ def test_no_verdict_without_a_gateway_or_its_histories(tmp_path, monkeypatch):
 def test_short_answers_are_counted(tmp_path, capsys):
     run(tmp_path, lambda u: ["new"] if u in ("c1", "c2") else FILL + ["new"], lambda _: FILL + ["new"])
     assert "40 of 40 customers answered, 2 with fewer than 10 items\n" in capsys.readouterr().out
+
+
+TODAY = "What you can do today: show the best sellers"
+
+
+@pytest.mark.parametrize("a, b, words, beaten", [
+    ("old", "new", ["Serve B.", "A does worse than the best sellers.", "B beats the best sellers."], True),
+    ("late", "old", ["Keep A.", "A beats the best sellers.", "B does worse than the best sellers."], True),
+    ("mid", "old", ["Keep A, the bundle you serve now.", "A does worse than the best sellers.", "B does worse than the best sellers."], False),
+])
+def test_against_the_best_sellers(tmp_path, capsys, a, b, words, beaten):
+    """Both bundles against what a stranger is shown at the same times, ten items without those the customer had. The best
+    sellers' ten hold "new" alone for the thirty customers who had "old" and "mid", and all three for the ten new ones: 1.5 right
+    items on average."""
+    shown = {"old": FILL + ["old"], "mid": FILL + ["mid"], "new": [*FILL[:7], "new", "late", "mid"], "late": [*FILL[:6], "new", "late", "mid", "old"]}
+
+    def answer(name):
+        return lambda _: shown[name]
+    best = ["old", "mid", *(f"g{n}" for n in range(7)), "new", "g7", "g8", "g9", "late"]
+    rows = shop(tmp_path)
+    held = [e for events in rows.values() for e in events]
+    with gateway(answer(a), "one", held, best=best) as (at_a, got), gateway(answer(b), "two", held, best=best) as (at_b, _):
+        compare_bundles.main(str(tmp_path), at_a, at_b, "Shop")
+    out = capsys.readouterr().out
+    strangers = [q for q in got if "own" not in q and q["user_id"] not in CUSTOMERS]
+    assert len(strangers) == 40 and {q["ts"] for q in strangers} == {T + 5} and {q["k"] for q in strangers} == {10}
+    assert sorted(len(q["exclude"]) for q in strangers) == [0] * 10 + [2] * 30
+    right = {"old": 0.25, "mid": 0.25, "new": 2.25, "late": 2.5}
+    for name, item in (("A", a), ("B", b)):
+        assert f"| {name}, all | 40 | {right[item]:.4f} | 1.5000 | {right[item] - 1.5:+.4f} (" in out
+        assert f"| {name}, with orders at two times or more before | 30 |" in out
+    assert all(w in out for w in words)
+    assert (TODAY in out.splitlines()[-1]) is not beaten
+
+
+@pytest.mark.parametrize("item, tenth, words", [
+    ("new", "mid", "The bundle beats the best sellers."),
+    ("old", "late", "The bundle does worse than the best sellers."),
+    ("old", "mid", "This file cannot tell the bundle from the best sellers."),
+])
+def test_one_bundle(tmp_path, capsys, item, tenth, words):
+    """A shop's first bundle has no other to compare with: one address is enough."""
+    held = [e for events in shop(tmp_path).values() for e in events]
+    with gateway(lambda _: FILL + [item], "one", held, best=[*FILL, tenth]) as (at, _):
+        compare_bundles.main(str(tmp_path), at, None, "Shop")
+    out = capsys.readouterr().out
+    assert "A: 127.0.0.1" in out and "| the bundle, all | 40 |" in out and words in out and "Serve" not in out and "Keep" not in out
+    assert out.splitlines()[-1].startswith(TODAY) is (item != "new")
+
+
+def test_no_verdict_if_the_best_sellers_fail(tmp_path):
+    shop(tmp_path)
+    with gateway(lambda _: FILL + ["new"], best=None) as (at, _):
+        with pytest.raises(SystemExit, match="no verdict: every customer needs an answer"):
+            compare_bundles.main(str(tmp_path), at, None, "Shop")

@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/sHyanorn/recserve/internal/bundle"
 )
 
 // Errors of a swap that leave the active version in place.
@@ -126,7 +129,7 @@ type SwapResult struct {
 	OldItems int           // the previous bundle's items
 	Missing  int           // items of the previous bundle that the new one does not hold
 	Newest   string        // the date of the newest event the new bundle was built from, "" if it does not say
-	Warning  string        // that the new bundle's data ends before the previous one's, or ""
+	Warning  string        // that the new bundle's data ends before the previous one's or lacks events of it, or ""
 	Prepare  time.Duration // loading, verifying and indexing the new bundle
 	Drain    time.Duration // from activation until the previous bundle was closed
 }
@@ -159,10 +162,15 @@ func (l *Live) Swap(prepare func() (*Pipeline, error)) (SwapResult, error) {
 		return SwapResult{}, errors.Join(fmt.Errorf("%w: %s", ErrActive, nb.ModelVersion), p.Close())
 	}
 	res := SwapResult{Version: nb.ModelVersion, Previous: ob.ModelVersion, Items: nb.ItemCount, OldItems: ob.ItemCount, Newest: nb.NewestEvent(), Prepare: time.Since(start)}
+	var warnings []string
 	if nb.NewestEventTS > 0 && nb.NewestEventTS < ob.NewestEventTS {
-		res.Warning = fmt.Sprintf("the bundle's data ends at %s, before that of the bundle it replaces, which ends at %s: unless you are going back on purpose, its export is an old one or was cut short, so swap back to version %s",
-			nb.NewestEvent(), ob.NewestEvent(), ob.ModelVersion)
+		warnings = append(warnings, fmt.Sprintf("the bundle's data ends at %s, before that of the bundle it replaces, which ends at %s: unless you are going back on purpose, its export is an old one or was cut short, so swap back to version %s",
+			nb.NewestEvent(), ob.NewestEvent(), ob.ModelVersion))
 	}
+	if w := lacking(ob.Manifest, nb.Manifest); w != "" {
+		warnings = append(warnings, w)
+	}
+	res.Warning = strings.Join(warnings, "; ")
 	for _, raw := range ob.IDs[1:] { // 0 is padding
 		if _, ok := nb.Lookup(raw); !ok {
 			res.Missing++
@@ -175,6 +183,34 @@ func (l *Live) Swap(prepare func() (*Pipeline, error)) (SwapResult, error) {
 	}
 	res.Drain = time.Since(activated)
 	return res, nil
+}
+
+// lacking says that the bundle is was built from under 90% of the events of the
+// bundle was, which it replaces, or that its data begins later by more than a
+// day over what its end moved, as after an export that lost its older half; an
+// export of the last twelve months begins later by what its end moved. It
+// returns "" if neither holds or either bundle does not say (D155).
+func lacking(was, is bundle.Manifest) string {
+	if was.EventCount == 0 || is.EventCount == 0 {
+		return ""
+	}
+	var found []string
+	if is.EventCount*10 < was.EventCount*9 {
+		found = append(found, fmt.Sprintf("the bundle was built from %d events, %d%% of the %d of the bundle it replaces",
+			is.EventCount, is.EventCount*100/was.EventCount, was.EventCount))
+	}
+	if moved := max(0, is.NewestEventTS-was.NewestEventTS); is.OldestEventTS-was.OldestEventTS > moved+(24*time.Hour).Milliseconds() {
+		data := "the bundle's"
+		if found != nil {
+			data = "its"
+		}
+		found = append(found, fmt.Sprintf("%s data begins at %s, that of the bundle it replaces at %s", data, is.OldestEvent(), was.OldestEvent()))
+	}
+	if found == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s: unless you are going back or left orders out on purpose, its export lacks some, so swap back to version %s and export them all",
+		strings.Join(found, ", and "), was.ModelVersion)
 }
 
 // retire drops the active reference to v, which is no longer active, waits

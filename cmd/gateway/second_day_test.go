@@ -164,3 +164,74 @@ func runWithAdmin(t *testing.T, w io.Writer, dir, preload string) (url, admin st
 		}
 	}
 }
+
+// An export that lost its older half ends as late as a whole one. The
+// manifest gives the number of events a bundle was built from and the time of
+// the oldest, and the answer to a swap and the log have a warning with both
+// if the new bundle has under 90% of the events of the one it replaces, or if
+// its data begins later by more than a day over what its end moved. The swap
+// is made. An export of the last twelve months, a swap back and a bundle
+// without the two numbers give no such warning (D155).
+func TestAnExportThatLostOlderOrders(t *testing.T) {
+	const day, begin, end = 86_400_000, 1_600_000_000_000, 1_700_000_000_000
+	type data struct{ events, oldest, newest int }
+	was := data{1000, begin, end}
+	written := func(variant int32, d data) string {
+		return bundletest.Write(t, bundletest.Variant(t, variant), func(_ map[string][]byte, m map[string]any) {
+			m["newest_event_ts"], m["last_week_events"] = d.newest, 0
+			if d.events > 0 {
+				m["event_count"], m["oldest_event_ts"] = d.events, d.oldest
+			}
+		})
+	}
+	var logged bytes.Buffer
+	_, admin, stop := runWithAdmin(t, &logged, bundletest.Write(t, bundletest.Variant(t, 3)), writeSplit(t, history.Event{User: "u", Item: "item2", TS: end}))
+	const (
+		half   = "the bundle was built from 500 events, 50% of the 1000 of the bundle it replaces, and its data begins at 2022-01-15T12:26:40Z, that of the bundle it replaces at 2020-09-13T12:26:40Z: unless you are going back or left orders out on purpose, its export lacks some, so swap back to version "
+		fewer  = "the bundle was built from 899 events, 89% of the 1000 of the bundle it replaces: unless "
+		later  = "the bundle's data begins at 2020-09-21T12:26:41Z, that of the bundle it replaces at 2020-09-13T12:26:40Z: unless "
+		before = "the bundle's data ends at 2023-11-07T22:13:20Z, before that of the bundle it replaces"
+	)
+	for _, c := range []struct {
+		name     string
+		was, is  data
+		warnings []string
+	}{
+		{"the older half lost", was, data{500, begin + 489*day, end + 7*day}, []string{half}},
+		{"a week more", was, data{1010, begin, end + 7*day}, nil},
+		{"the last twelve months, a week on", was, data{990, begin + 7*day, end + 7*day}, nil},
+		{"90% of the events", was, data{900, begin, end + 7*day}, nil},
+		{"less than 90%", was, data{899, begin, end + 7*day}, []string{fewer}},
+		{"a day later than the end moved", was, data{980, begin + 8*day, end + 7*day}, nil},
+		{"a second more", was, data{980, begin + 8*day + 1000, end + 7*day}, []string{later}},
+		{"back to all orders of a week before", was, data{990, begin, end - 7*day}, []string{before}},
+		{"back to twelve months of a week before", was, data{990, begin - 7*day, end - 7*day}, []string{before}},
+		{"cut at both ends", was, data{899, begin, end - 7*day}, []string{before, fewer}},
+		{"a new bundle without the numbers", was, data{0, 0, end}, nil},
+		{"an old bundle without them", data{0, 0, end}, data{10, begin + 90*day, end}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if code, out := post(t, admin+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, written(4, c.was))); code != http.StatusOK {
+				t.Fatalf("swap: %d %v", code, out)
+			}
+			logged.Reset()
+			code, out := post(t, admin+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, written(5, c.is)))
+			if code != http.StatusOK {
+				t.Fatalf("swap: %d %v", code, out)
+			}
+			warning, _ := out["warning"].(string)
+			at := 0
+			for _, w := range c.warnings {
+				i := strings.Index(warning[at:], w)
+				if i < 0 || !strings.Contains(logged.String(), w) {
+					t.Errorf("the answer says %q and the log\n%swant %q in both", warning, logged.String(), w)
+				}
+				at += max(i, 0)
+			}
+			if got := strings.Count(warning, "the bundle's data ") + strings.Count(warning, "the bundle was built from "); got != len(c.warnings) {
+				t.Errorf("the answer says %q, want %d warnings", warning, len(c.warnings))
+			}
+		})
+	}
+	stop()
+}
