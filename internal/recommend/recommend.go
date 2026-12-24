@@ -614,7 +614,7 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, out *
 	switch {
 	case !req.OwnAuto:
 		own = ownItems(hist, excluded, req.Own)
-	case b.Own == nil: // nobody bought an item again
+	case b.Own == nil && p.ranker() != nil: // nobody bought an item again
 	case resp.Ranking == RankedByRanker:
 		own = p.likelyOwn(req, hist, excluded, uv, results, scored)
 	default: // retrieval scores say nothing of how likely an item is
