@@ -21,14 +21,14 @@ for n in $(seq "$runs"); do
     record=$out/${side%%=*}-$n.txt
     [ -e "$record" ] && continue
     started=$(date +%s.%N)
-    "${side#*=}" -ort-lib "$ORT_LIB" -addr 127.0.0.1:8080 -admin-addr 127.0.0.1:8081 -history-retention 8760h \
+    OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317 "${side#*=}" -ort-lib "$ORT_LIB" -addr 127.0.0.1:8080 -admin-addr 127.0.0.1:8081 -history-retention 8760h \
       -bundle "$(bundle day1)" -preload "$(files day1)" 2> "$load.log" &
     pid=$!
     trap 'kill $pid 2> /dev/null || true' EXIT
     until curl -fs localhost:8080/readyz > /dev/null; do kill -0 $pid; sleep 0.2; done
     {
       printf 'start took %.1f s\n' "$(echo "$(date +%s.%N) - $started" | bc)"
-      "$load" -pid $pid -files "$(files day2)" -bundle "$(bundle day2)" -during "$(files during)" ${LOAD:-}
+      "$load" -pid $pid -traces 127.0.0.1:4317 -files "$(files day2)" -bundle "$(bundle day2)" -during "$(files during)" ${LOAD:-}
       awk '/VmHWM/ {printf "most memory %d MiB\n", $2 / 1024}' /proc/$pid/status
     } > "$record.part"
     kill $pid
