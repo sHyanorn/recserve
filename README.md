@@ -64,7 +64,7 @@ The script splits, builds, loads the files into the gateway, compares the new bu
 
 ## In production
 
-[deploy/compose.yaml](deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host from the same images, and keeps events and the items out of stock over a restart ([six commands](docs/RUNNING.md#kafka-and-valkey-in-docker)). Keep the admin port, 8081, on this host. [docs/RUNNING.md](docs/RUNNING.md#production-settings) explains each setting: retention, memory, a token on the API, large catalogs and [alerts](docs/RUNNING.md#alerts).
+[deploy/compose.yaml](deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host from the same images, and keeps events and the items out of stock over a restart ([five commands](docs/RUNNING.md#kafka-and-valkey-in-docker)). Keep the admin port, 8081, on this host. [docs/RUNNING.md](docs/RUNNING.md#production-settings) explains each setting: retention, memory, a token on the API, large catalogs and [alerts](docs/RUNNING.md#alerts).
 
 For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives the items that go with it.
 
