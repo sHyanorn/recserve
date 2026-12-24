@@ -28,10 +28,17 @@ found. OUT must not exist.
 
 import argparse
 import bisect
+import csv
+import datetime
+import gzip
+import io
+import math
 import os
 import pathlib
 import sys
 import time
+import urllib.request
+import zipfile
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 import build  # first: it limits BLAS to one thread before numpy loads
@@ -614,10 +621,16 @@ def save(out, **arrays):
 # Through the gateway
 
 
+def alike(lists):
+    """The share of all places that the ten commonest items hold, and how many items there are."""
+    items, places = np.unique(np.concatenate([np.array(x) for x in lists]), return_counts=True)
+    return np.sort(places)[-10:].sum() / places.sum(), len(items)
+
+
 def gateway(a):
-    """What the gateways and builders of a.old and of here find for the customers of the shops' periods."""
-    shops, _ = sh.load(a.shops)
-    trees, text = {"old": a.old.resolve(), "new": sh.ROOT}, []
+    """What the gateways and builders of a.old and of here find for the customers of the shops' periods, beside the best sellers that a stranger gets, without what the customer has bought and filled to ten."""
+    shops, theirs = sh.load(a.shops)
+    trees, found, beside = {"old": a.old.resolve(), "new": sh.ROOT}, [], []
     for name in a.case:
         first, last = map(shops.ms, ba.SHOPS[name])
         dates = [str(np.datetime64(t, "ms").astype("datetime64[D]")) for t in range(first, last + 1, ba.SPAN)][:: a.every]
@@ -626,35 +639,75 @@ def gateway(a):
         for at in periods:
             sh.three_files(at)
         with ThreadPoolExecutor(os.cpu_count()) as ex:  # each builds a bundle in a process of its own and asks a gateway
-            got = list(ex.map(lambda job: sh.right(shops, job[0], {job[1]: sh.kept(*job[:2], lambda: sh.served(shops, job[0], job[2], job[2]))}),
-                              [(at, tag, tree) for at in periods for tag, tree in trees.items()]))
-        some = np.concatenate([g for _, g, _ in got[::2]]) > 0  # a customer without orders gets the best sellers from both
-        users = np.concatenate([u for u, *_ in got[::2]])[some]
-        old, new = (np.concatenate([r[tag] for *_, r in got[k::2]]).astype(float)[some] for k, tag in enumerate(trees))
-        text.append(f"| {name} | {', '.join(dates)} | {len(users):,} | {old.mean() * 100:.2f} | {new.mean() * 100:.2f} | " + "{:+.1%} | {:+.1%} to {:+.1%} |".format(*ba.change_of(old, new, users)))
+            list(ex.map(lambda job: sh.kept(*job[:2], lambda: sh.served(shops, job[0], job[2], job[2])), [(at, tag, tree) for at in periods for tag, tree in trees.items()]))
+        got, same = [], []
+        for at in periods:
+            answers = {tag: sh.kept(at, tag, None) for tag in trees} | {"best": sh.kept(at, "best", lambda: theirs.best(shops.given(at), 1, 1, None, False)[1])}
+            users, group, right = sh.right(shops, at, answers)
+            some = np.array(group) > 0  # a customer without orders gets the best sellers from both
+            got.append((np.array(users)[some], np.array([right[t] for t in ("old", "new", "best")], float)[:, some]))
+            same.append((some.sum(), *(x for t in ("old", "new", "best") for x in alike([answers[t][u] for u in got[-1][0]]))))
+        users, (old, new, best) = np.concatenate([u for u, _ in got]), np.concatenate([x for _, x in got], 1)
+        found.append(f"| {name} | {', '.join(dates)} | {len(users):,} | {old.mean() * 100:.2f} | {new.mean() * 100:.2f} | " + "{:+.1%} | {:+.1%} to {:+.1%} |".format(*ba.change_of(old, new, users)))
+        drawn, n = sh.resampled([old, new, best], users) * 100, np.array([x[0] for x in same])
+        less = ["{:+.2f} ({:+.2f} to {:+.2f})".format((x - best).mean() * 100, *np.percentile(drawn[:, j] - drawn[:, 2], [2.5, 97.5])) for j, x in enumerate((old, new))]
+        alikeness = [np.average([x[k] for x in same], weights=n) for k in range(1, 7)]
+        beside.append(f"| {name} | {best.mean() * 100:.2f} | {less[0]} | {less[1]} | " + " | ".join(f"{share:.0%}, {items:.0f}" for share, items in zip(alikeness[::2], alikeness[1::2])) + " |")
     sh.write(a.out, ["# Three shops through the gateways", "", f"`together.py gateway` at {sh.head()} against {sh.head(trees['old'])}, one seed of ALS. Right items of ten per 100 customers with orders, asked for at the start of 28 days in which they buy. "
-                     f"95% intervals over {sh.RESAMPLES:,} draws of the customers.", "", "| shop | periods from | requests | before | after | change | 95% |", "|---|---|---:|---:|---:|---:|---|", *text])
+                     f"95% intervals over {sh.RESAMPLES:,} draws of the customers.", "", "| shop | periods from | requests | before | after | change | 95% |", "|---|---|---:|---:|---:|---:|---|", *found, "",
+                     "## Beside the best sellers, and how alike the lists are", "",
+                     "The best sellers are those of the 14 days before, by customers, as a stranger gets them, without what the customer has bought and filled to ten. "
+                     "The last three columns are the share of all places that the ten commonest items hold and the number of items shown, a mean over the periods.", "",
+                     "| shop | best sellers | before less them | after less them | before | after | best sellers |", "|---|---:|---|---|---|---|---|", *beside])
 
 
 # The confirmation
 
 
-CATEGORIES = ()  # those that the registration names
+CATEGORIES = ("Office_Products", "Arts_Crafts_and_Sewing")
 KEPT = -0.05  # what a kept bundle may lose at most
+GROCERY = "Ta-Feng"
+GROCERY_URL = "https://www.kaggle.com/api/v1/datasets/download/chiranjivdas09/ta-feng-grocery-dataset"
+GROCERY_START = "2001-01-01"  # the first bundle, 61 days after the first order; the last order is of 2001-02-28
 
 
 def rule(categories):
-    """The rule of the registration: whether each part holds, and whether these are its categories."""
+    """The rule of D153: whether each part holds, and whether these are its data."""
     def judge(ends):
         anew, kept = ends["built anew"], ends["kept"]
+        if tuple(categories) == (GROCERY,):
+            return [("built anew: the interval does not lie wholly below 0", anew[GROCERY][1] >= 0)], True
         return [("built anew, both categories: the interval lies above 0", anew["both categories"][0] > 0),
                 *((f"built anew, {c}: the interval does not lie wholly below 0", anew[c][1] >= 0) for c in categories),
                 (f"kept, both categories: the interval lies above {KEPT:.0%}", kept["both categories"][0] > KEPT)], tuple(categories) == CATEGORIES
     return judge
 
 
+def grocery(data):
+    """Writes Ta-Feng as the three files of a category, whose test file begins with the first bundle: a line for each customer, product and day, the day's first millisecond in UTC as its time."""
+    path = data / "ta-feng.zip"
+    if not path.exists():
+        urllib.request.urlretrieve(GROCERY_URL, path.with_suffix(".part"))
+        path.with_suffix(".part").rename(path)
+    print(f"{path.name} has SHA-256 {build.sha256(path)}", flush=True)
+    rows = set()
+    with zipfile.ZipFile(path) as z:
+        name, = [n for n in z.namelist() if n.endswith(".csv")]
+        with z.open(name) as f:
+            for row in csv.DictReader(io.TextIOWrapper(f, "utf-8-sig")):
+                if row["CUSTOMER_ID"] and row["PRODUCT_ID"] and float(row["AMOUNT"]) > 0:
+                    day = datetime.datetime.strptime(row["TRANSACTION_DT"], "%m/%d/%Y").replace(tzinfo=datetime.UTC)
+                    rows.add((int(day.timestamp() * 1000), row["CUSTOMER_ID"], row["PRODUCT_ID"]))
+    start = int(np.datetime64(GROCERY_START, "ms").astype(int))
+    for split, some in (("train", [r for r in rows if r[0] < start]), ("valid", []), ("test", [r for r in rows if r[0] >= start])):
+        with gzip.open(data / f"{GROCERY}.{split}.csv.gz", "wt", newline="") as f:
+            csv.writer(f).writerows([build.COLUMNS, *((u, i, 1, t) for t, u, i in sorted(some))])
+
+
 def confirm(a):
     """D146's comparison of the builder and the gateway of a.old and of here, by this registration's rule."""
+    if a.category == [GROCERY] and not (a.data / f"{GROCERY}.test.csv.gz").exists():
+        grocery(a.data)
     about = ba.confirm(a.data.resolve(), a.work, a.category, a.old.resolve())
     if not a.stop:
         ba.compared(a.work, a.out, a.old.resolve(), a.category, about, "Counts in place of places", rule(a.category))
@@ -663,6 +716,7 @@ def confirm(a):
 # The tables
 
 
+EVENTS = 43.2 + 42.6 + 99.5 + 70.9, 218.8 + 210.8  # thousand events in the test files of the four categories read and of CATEGORIES, by the page that D153 names
 GROUPS = {"all": lambda d: np.ones(len(d["user"]), bool), "one order": lambda d: d["orders"] == 1, "several orders": lambda d: d["orders"] > 1, "more than 20 lines": lambda d: d["lines"] > 20}
 
 
@@ -684,6 +738,24 @@ def gathered(work, step, name):
     return len(by_seed), systems, right, {k: np.concatenate([one[at][k][rows(one[at], at)] for at in ats]) for k in ("user", "period", "orders", "lines", "wanted")}, ats
 
 
+def against_first(x, users):
+    """The change of each column against the first, and its 95% interval over the customers."""
+    drawn = sh.resampled(list(x.T), users)
+    return x.sum(0) / x[:, 0].sum() - 1, np.percentile((drawn - drawn[:, :1]) / x[:, 0].mean(), [2.5, 97.5], axis=0).T
+
+
+ITEMS = ("items sold by the end of the oldest file", "items first sold since")
+
+
+def pooled(a):
+    """The half-width of the change of CHOSEN over the four Amazon categories together, and the number of requests."""
+    work, step = a
+    some = [g for n in AMAZON if (g := gathered(work, step, n))]
+    x = np.concatenate([g[2].sum(2)[:, [0, g[1].index(CHOSEN)]] for g in some])
+    change, ends = against_first(x, np.concatenate([np.char.add(n, g[3]["user"]) for n, g in zip(AMAZON, some)]))
+    return len(x), change[1], (ends[1, 1] - ends[1, 0]) / 2
+
+
 def changes(a):
     """The change of every system against the first one, with its interval, for each group."""
     if (got := gathered(*a)) is None:
@@ -694,9 +766,10 @@ def changes(a):
         k = which(d)
         if not total[k, 0].any():
             continue
-        drawn = sh.resampled(list(total[k].T), d["user"][k])
-        ends = np.percentile(drawn / total[k, 0].mean() - drawn[:, :1] / total[k, 0].mean(), [2.5, 97.5], axis=0).T
-        out[group] = int(k.sum()), total[k].mean(0) * 100, total[k].sum(0) / total[k, 0].sum() - 1, ends, right[k].mean(0) * 100
+        out[group] = int(k.sum()), total[k].mean(0) * 100, *against_first(total[k], d["user"][k])
+    for item, x in zip(ITEMS, (right[:, :, 0], right[:, :, 1])):
+        if x[:, 0].any():
+            out[item] = len(x), x.mean(0) * 100, *against_first(x, d["user"])
     return a[2], seeds, systems, out, len(ats)
 
 
@@ -729,6 +802,7 @@ def table(work, out):
             cells.append(f"{alone_[n][2][k, alone_[n][1].index(system)].sum(1).mean() * 100:.2f}")
         text.append(f"| {system.replace(' | ', ', ')} | " + " | ".join(cells) + " |")
     with ProcessPoolExecutor(os.cpu_count()) as ex:
+        widths = list(ex.map(pooled, [(work, "few"), (work, "kept")]))
         done = list(ex.map(changes, [(work, step, n) for step in ("path", "few", "kept") for n in CASES]))
     size = len(CASES)
     for title, some in (("Through the ranker, bundles built every 28 days, every design", done[:size]), ("Through the ranker, bundles built every 28 days", done[size : 2 * size]),
@@ -744,12 +818,19 @@ def table(work, out):
             text.append(f"| {system} | " + " | ".join(cells) + " |")
         if CHOSEN not in some[0][2]:
             continue
-        text += ["", f"`{CHOSEN}` against `as today`, by customer and item:", "", "| | " + " | ".join(list(GROUPS)[1:]) + " | items sold by the end of the oldest file | first sold since |", "|---|" + "---|" * (len(GROUPS) + 1)]
+        text += ["", f"`{CHOSEN}` against `as today`, by customer and item, with the right items per 100 requests before and after:", "",
+                 "| | " + " | ".join([*list(GROUPS)[1:], *ITEMS]) + " |", "|---|" + "---|" * (len(GROUPS) + 1)]
         for n, _, systems, g, _ in some:
             j = systems.index(CHOSEN)
-            cells = ["{:+.1%} ({:+.1%} to {:+.1%}), {:,}".format(g[x][2][j], *g[x][3][j], g[x][0]) if x in g else "" for x in list(GROUPS)[1:]]
-            cells += ["{:.2f} to {:.2f}".format(g["all"][4][0][k], g["all"][4][j][k]) for k in (0, 1)]
+            cells = ["{:.2f} to {:.2f}, {:+.1%} ({:+.1%} to {:+.1%})".format(g[x][1][0], g[x][1][j], g[x][2][j], *g[x][3][j]) if x in g else "" for x in [*list(GROUPS)[1:], *ITEMS]]
             text.append(f"| {n} | " + " | ".join(cells) + " |")
+    scale = (EVENTS[0] / EVENTS[1]) ** .5
+    text += ["", "## How wide the intervals of D153 will be", "", f"The half-width of the change over the four Amazon categories together, and that times the root of {EVENTS[0]:.1f} / {EVENTS[1]:.1f}, the events of their test files and of D153's two in thousands. "
+             "Passes: how often a change that is worth nothing, or a gain of 5%, passes that part of the rule, if the estimate is normal with that width.", "",
+             "| bundles | requests | change | half-width | expected | the rule | worth nothing passes | a gain of 5% passes |", "|---|---:|---:|---:|---:|---|---:|---:|"]
+    for what, (n, change, half), margin in zip(("built every 28 days", "the first one kept"), widths, (0, KEPT)):
+        passes = [(1 + math.erf(1.96 * ((gain - margin) / (half * scale) - 1) / 2 ** .5)) / 2 for gain in (0, .05)]
+        text.append(f"| {what} | {n:,} | {change:+.1%} | {half:.1%} | {half * scale:.1%} | lower end above {margin:.0%} | {passes[0]:.0%} | {passes[1]:.0%} |")
     sh.write(out, text)
 
 
