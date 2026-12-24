@@ -65,7 +65,7 @@ The build took 30 and 55 seconds and 0.8 and 1.3 GB of memory for 380,000 rows o
 
 **The split** leaves out rows without a customer or with a quantity below 0, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. [Its options](tools/bundle/README.md#your-own-data) name columns it does not find, your time zone, and the format of times such as 12/1/2010 8:26.
 
-**The bundle** is made of all three files. Its ranker learns from the middle one, and it follows what sold in the last 14 days, events that arrive while it serves included. That costs speed (row 2 of [Results](#results)). It can also hold a sequence model that you train on your own orders ([how](tools/bundle/README.md#a-model-trained-on-your-own-orders)).
+**The bundle** is made of all three files. Its ranker learns from the middle one, and it follows what sold in the last 14 days, events that arrive while it serves included. That costs speed (row 2 of [Results](#results)). It can also hold a sequence model that you train on your own orders ([how](tools/bundle/README.md#a-model-trained-on-your-own-orders)), whose item vectors end with the oldest file.
 
 **To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers of the last 14 days, by the number of customers who bought them. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the bundle was built, and for one whose last event is older than the retention.
 

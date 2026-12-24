@@ -9,6 +9,7 @@ import gzip
 import json
 import os
 import pathlib
+from collections import Counter
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import fresh
@@ -65,6 +66,8 @@ def test_the_ranker_learns_before_the_bundle_is_made_of_every_event(tmp_path, mo
     for d, used in ((whole, sum(rows.values(), [])), (held, rows["train"] + rows["valid"])):
         assert np.array_equal(np.load(d / "items.npy"), build.als_vectors(used, ix, build.BASELINE_ALS))
         assert np.array_equal(np.load(d / "cooc_ids.npy"), build.cooc_table(build.sequences(used, ix), len(ids) + 1)[0])
+        buyers = Counter(ix[i] for _, i in {(u, i) for u, i, _ in used})  # all of the files' time lies within popular.npy's 30 days
+        assert np.load(d / "popular.npy").tolist() == sorted(buyers, key=lambda i: (-buyers[i], i))
     assert np.load(whole / "items.npy")[1:].any(axis=1).all() and not np.load(held / "items.npy")[new].any()
     assert m["train_cutoff_ts"] == m["newest_event_ts"] == max(t for _, _, t in rows["test"])
     labelled = max(t for _, _, t in rows["valid"])

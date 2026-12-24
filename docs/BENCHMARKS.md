@@ -32,7 +32,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 ### A bundle of every order (2026-12-23)
 
-What D140 and D145 do together: a user vector of length 1, no rerank for diversity, and a bundle made of the whole export once its ranker has learned. Checked once on two Amazon categories that this project had not read, by a rule registered before they were downloaded (D146), with the builder and the gateway of a0093b9 for before. `bundle_age.py confirm` gives the gateway every event of 14 months in time order and asks it for ten items just before each event of a customer with one in the 365 days before. An answer is right if it holds the event's item. 146,012 requests of 30,384 customers, a mean over three seeds, 95% intervals over the customers (`bench-results/bundle-age/confirm.md`):
+What D140 and D145 do together: a user vector of length 1, no rerank for diversity, and a bundle made of the whole export once its ranker has learned. Checked once on two Amazon categories that this project had not read, by a rule registered before they were downloaded (D146), with the builder and the gateway of a0093b9 for before. `bundle_age.py confirm` gives the gateway every event of 14 months in time order and asks it for ten items just before each event of a customer with one in the 365 days before. An answer is right if it holds the event's item. 146,012 requests of 30,384 customers, a mean over three seeds, 95% intervals over the customers, with ALS's vectors (`bench-results/bundle-age/confirm.md`):
 
 | Bundle | Requests | Before | After | Change | 95% |
 |---|---|---:|---:|---:|---|
@@ -45,7 +45,7 @@ What D140 and D145 do together: a user vector of length 1, no rerank for diversi
 | | after them | 0.0164 | 0.0170 | +3.2% | +0.4% to +6.0% |
 | | items first sold since the oldest file | 0.0317 | 0.0282 | -11.0% | -15.9% to -6.3% |
 
-- **The rule holds in every part.** The last row is in no part of it: a bundle that is kept finds the items that were new when it was built less often than before, and the others more often.
+- **The rule holds in every part.** The last row is in no part of it, and holds two opposite results. Looked at afterwards, a kept bundle finds the items that were new when it was built 20.0% less often than before at Industrial_and_Scientific (-24.8% to -15.2%) and 19.4% more often at Baby_Products (+7.4% to +31.9%). Built anew, both find them more often, by 23.2% and 81.4% (`bench-results/bundle-age/posthoc.md`). D147 has the cause.
 - **The gain is uneven.** With bundles built anew, customers with one line in the past year got 4.5% more (-0.6% to +9.7%), with two to five 11.4%, and with more than twenty 92.8%. The last are 1,077 customers with 21,210 of the requests.
 - **Building anew matters more than the change.** The same requests found their item in 3.1% of the answers of bundles built every 28 days and in 1.8% of those of the kept one. By then 71,069 of them were for an item that the kept bundle does not hold.
 - On the five data sets that chose the change it gave 2.7% to 21.7% more with bundles built anew and 3.6% to 20.6% with bundles kept (`bench-results/bundle-age/table.md`). There and in D145 stand the halves by themselves, the ages of a bundle, and what else was tried.

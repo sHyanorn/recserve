@@ -30,8 +30,8 @@ def test_hits_and_contrast(monkeypatch):
     assert hits.contrast(a, b)["difference_95"] == [1, 1] and hits.contrast(a, b)["ratio_95"] == [2, 2]
 
 
-def shop(d, closed=0):
-    """40 customers: c0 to c29 ordered "old" and then "mid" before the test file, c30 to c39 are new. In the file, which begins
+def shop(d, closed=0, **cutoffs):
+    """The bundles one and two have learned up to the test file, or to what cutoffs say. 40 customers: c0 to c29 ordered "old" and then "mid" before the test file, c30 to c39 are new. In the file, which begins
     after closed ms without a sale, each buys "new" at the time T + 5 and "old", "mid" and "late" at T + 9."""
     rows = {"train": [(f"c{n}", "old", T) for n in range(30)], "valid": [(f"c{n}", "mid", T + 1) for n in range(30)],
             "test": [(f"c{n}", i, t + closed) for n in range(40) for i, t in (("new", T + 5), ("old", T + 9), ("mid", T + 9), ("late", T + 9))]}
@@ -39,6 +39,9 @@ def shop(d, closed=0):
         with gzip.open(d / f"Shop.{name}.csv.gz", "wt") as f:
             f.write("user_id,parent_asin,rating,timestamp\n")
             f.writelines(f"{u},{i},1,{t}\n" for u, i, t in events)
+    for version, cutoff in (("one", T + 1), ("two", T + 1), *cutoffs.items()):
+        (d / "bundle" / version).mkdir(parents=True, exist_ok=True)
+        (d / "bundle" / version / "manifest.json").write_text(json.dumps({"train_cutoff_ts": cutoff}))
     return rows
 
 
@@ -97,13 +100,13 @@ def few_draws(request, monkeypatch):
         monkeypatch.setattr(compare_bundles.time, "sleep", lambda _: None)
 
 
-def run(d, a, b, closed=0, lacks=None, later=(), **b_only):
-    """Gateway B lacks the file named and has taken the events later besides."""
-    rows = shop(d, closed)
+def run(d, a, b, closed=0, lacks=None, later=(), cutoffs={}, **b_only):
+    """What A was asked but for the bundle's version. Gateway B lacks the file named and has taken the events later besides."""
+    rows = shop(d, closed, **cutoffs)
     held, less = ([e for name, events in rows.items() if name != gone for e in events] for gone in (None, lacks))
     with gateway(a, "one", held) as (at_a, got), gateway(b, "two", [*less, *later], **b_only) as (at_b, _):
         compare_bundles.main(str(d), at_a, at_b, "Shop")
-    return [q for q in got if "own" not in q]
+    return [q for q in got if "own" not in q][1:]
 
 
 @pytest.mark.parametrize("a, b, words", [
@@ -165,6 +168,24 @@ def test_a_shop_that_was_closed(tmp_path, capsys, closed, words):
         return
     with pytest.raises(SystemExit, match="no verdict: every customer needs both answers"):
         run(tmp_path, answer("old"), answer("new"))
+
+
+@pytest.mark.parametrize("cutoffs, name", [({"one": T + 5}, "A"), ({"two": T + 5}, "B"), ({"two": T + 9}, "B")])
+def test_no_verdict_on_a_bundle_that_has_seen_the_file(tmp_path, capsys, cutoffs, name):
+    """A build with a ranker and without --cutoff takes in the newest file: B would win here by what it has seen."""
+    with pytest.raises(SystemExit) as e:
+        run(tmp_path, lambda _: FILL + ["old"], lambda _: FILL + ["new"], cutoffs=cutoffs)
+    said = str(e.value)
+    assert said.startswith(f"no verdict: {name}'s bundle {next(iter(cutoffs))} has learned from orders of Shop.test.csv.gz")
+    assert f"--cutoff {T + 5}, or CUTOFF={T + 5} for make bundle" in said and f"-test-split {tmp_path}/Shop.test.csv.gz" in said
+    assert "Serve" not in capsys.readouterr().out
+
+
+def test_no_verdict_on_a_bundle_it_cannot_find(tmp_path):
+    with pytest.raises(SystemExit, match=r"no verdict: .*/bundle/three/manifest\.json does not say up to when B's bundle has learned \(FileNotFoundError\)"):
+        with gateway(lambda _: FILL, "one") as (at_a, _), gateway(lambda _: FILL, "three") as (at_b, _):
+            shop(tmp_path)
+            compare_bundles.main(str(tmp_path), at_a, at_b, "Shop")
 
 
 @pytest.mark.parametrize("first", [True, False])

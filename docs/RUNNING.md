@@ -42,7 +42,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a ret
 
 ## Encoder, ranker, swaps, A/B arms and tracing
 
-`make bundle DATA=data ENCODER=onnx` adds an ONNX user encoder, which gives a history the user vector ALS would fit for it (D058), and `RANKER=1` adds a logistic-regression ranker trained on the valid split; the gateway then needs `-ort-lib` pointing to ONNX Runtime 1.31.x (`libonnxruntime.so`), which `make bundle` installs on Linux as `tools/bundle/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1`. To swap the served bundle while the gateway runs (the new bundle may hold other items):
+`make bundle DATA=data ENCODER=onnx` adds an ONNX user encoder, which gives a history the user vector ALS would fit for it (D058), and `RANKER=1 CUTOFF=1658003248622` adds a logistic-regression ranker trained on the valid split. `CUTOFF` is the time of the first event in Video_Games' test file. A build with a ranker otherwise takes in all three files (D145), which is right for your own shop, and a gateway with `-test-split` refuses such a bundle at its start and in a swap, as `trained on events from the test period`. The swap below then has a `warning`, since README.md's first bundle names the last event of the test file as its newest. With either the gateway needs `-ort-lib` pointing to ONNX Runtime 1.31.x (`libonnxruntime.so`), which `make bundle` installs on Linux as `tools/bundle/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1`. To swap the served bundle while the gateway runs (the new bundle may hold other items):
 
 ```bash
 curl -X POST localhost:8081/v1/admin/swap -d '{"bundle":"data/bundle/<version>"}'
@@ -249,7 +249,7 @@ The gateway answers once `docker compose logs gateway` says `serving`. The other
 
 ## Going back to an older version
 
-With the version you had as `TAG` in `.env`, the new `compose.yaml` runs the images of 0.3.0 and of 0.2.0, and Kafka and Valkey keep what they hold. If you want the `compose.yaml` of 0.3.0 back as well, run this before you put it there, whether Valkey runs or not:
+If your bundle was built with 0.5.0 or later, set `BUNDLE` back to an older one too: an older gateway takes the new one without a word and gives worse lists with it (D147). With the version you had as `TAG` in `.env`, the new `compose.yaml` runs the images of 0.3.0 and of 0.2.0, and Kafka and Valkey keep what they hold. If you want the `compose.yaml` of 0.3.0 back as well, run this before you put it there, whether Valkey runs or not:
 
 ```bash
 docker compose up -d valkey
@@ -323,7 +323,7 @@ The gateways need no restart: their stream state is in their own memory, and res
 
 ## Compose and kind
 
-To run it from source in containers, `make images` builds the four images, and `RECSERVE_E2E_TAG=dev make e2e` runs the end-to-end tests with each process in its image. `make up DATA=data VERSION=<version>` starts them with the same `deploy/compose.yaml`, on the files of `make data` as the benchmarks use them: without a retention, with Kafka and Valkey, four replicas, Prometheus (localhost:9090, with the [alerts](#alerts), and Valkey's statistics through redis_exporter), Grafana (localhost:3000) and Jaeger (localhost:16686), to which the gateway and the replicas send every request's trace; `make down` stops them and deletes their data. Compose calls the gateway healthy once its process runs, which is before it has loaded its files; `make up` returns when `/readyz` answers 200, so wait for that too if you start it with `docker compose` yourself. In kind (v0.33, with kubectl):
+To run it from source in containers, `make images` builds the four images, and `RECSERVE_E2E_TAG=dev make e2e` runs the end-to-end tests with each process in its image. `make up DATA=data VERSION=<version>` starts them with the same `deploy/compose.yaml`, on the files of `make data` as the benchmarks use them, so a bundle with a ranker takes `CUTOFF` as [above](#encoder-ranker-swaps-ab-arms-and-tracing), in kind too: without a retention, with Kafka and Valkey, four replicas, Prometheus (localhost:9090, with the [alerts](#alerts), and Valkey's statistics through redis_exporter), Grafana (localhost:3000) and Jaeger (localhost:16686), to which the gateway and the replicas send every request's trace; `make down` stops them and deletes their data. Compose calls the gateway healthy once its process runs, which is before it has loaded its files; `make up` returns when `/readyz` answers 200, so wait for that too if you start it with `docker compose` yourself. In kind (v0.33, with kubectl):
 
 ```bash
 make kind-up DATA=data                        # the cluster, the images, deploy/kind; prints how long it took to be ready
