@@ -1,6 +1,6 @@
 """Write the three split files build.py reads from one CSV of a shop's events.
 
-usage: split.py CSV DATA [--category C] [--for-sale FILE]
+usage: split.py CSV DATA [--category C] [--for-sale FILE] [--last DIR]
                 [--user-column NAME] [--item-column NAME] [--time-column NAME]
                 [--quantity-column NAME] [--time-format FORMAT] [--timezone ZONE]
 
@@ -16,6 +16,10 @@ oldest 80% to DATA/C.train.csv.gz, the next 10% to C.valid.csv.gz and the
 newest 10% to C.test.csv.gz, rows of one time to one file (D091). It prints
 the commands that build a bundle from them and serve it, those of the images
 if RECSERVE_IMAGES names them, as in the image of the bundle tools (D096).
+With --last DIR, which holds the three files of the last export, it counts how
+many of their rows from this export's first on are here again, and ends if they
+are under LEAST: then this export lacks orders, or writes a customer, an item or
+a time another way (D154).
 
 What it cannot read ends it with the file, the line, what was found and what
 is expected, before it writes anything, and it never overwrites a file.
@@ -27,7 +31,9 @@ import csv
 import datetime
 import gzip
 import io
+import itertools
 import json
+import math
 import os
 import re
 import shlex
@@ -43,6 +49,7 @@ GUESTS = 0.05  # the share of the rows above which one user may stand for every 
 # on which half of the places for own items made 2.09 to 3.84 times as many answered items right (D106).
 REPEATS = 0.33
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
+LEAST = 0.9  # the share of the last export's rows that must be here again, that of a swap's warning (D155)
 DAY = 86_400_000
 
 # The names a column is found by, compared without case, spaces and punctuation.
@@ -253,12 +260,52 @@ def write(paths, files):
         raise
 
 
+def compare_with_last(d, category, here, since):
+    """Prints how many rows of the three files in d, from the time since on, are among here, the rows (time, user, item) of this
+    export with those of items not for sale. Under LEAST it ends the split, and says which of the three is written another way:
+    the one without which the rows are here again."""
+    paths = [f"{d}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
+    if missing := [p for p in paths if not os.path.exists(p)]:
+        print(f"note: not compared with the last export, since there is no {missing[0]}")
+        return
+    before = []
+    for path in paths:
+        with gzip.open(path, "rt", newline="") as f:
+            before += [(int(ts), user, item) for user, item, _, ts in itertools.islice(csv.reader(f), 1, None) if int(ts) >= since]
+    if not before:
+        print(f"note: not compared with the last export, since {d} has no row from {iso(since)} on")
+        return
+    lost = [row for row in before if row not in here]
+    share = 1 - len(lost) / len(before)
+    found = f"{len(before) - len(lost)} of the last export's {len(before)} rows from {iso(since)} on, {math.floor(1000 * share) / 10}%, are in this one"
+    if share >= LEAST:
+        print(f"{found} ({d})")
+        return
+
+    def without(k):
+        """The rows of here by what they hold but for their k-th field, and the share of before found so."""
+        rest = {row[:k] + row[k + 1:]: row for row in here}
+        return sum(row[:k] + row[k + 1:] in rest for row in before) / len(before), rest
+
+    def told(row):
+        return f"customer {row[1]!r}, item {row[2]!r}, {iso(row[0])}" + (f".{row[0] % 1000:03d}" if row[0] % 1000 else "")
+    (best, rest), k = max(((without(k), k) for k in range(3)), key=lambda x: x[0][0])
+    if best >= LEAST:
+        row = next(row for row in lost if row[:k] + row[k + 1:] in rest)
+        why = (f"this one writes {('the time', 'the customer', 'the item')[k]} another way. The last export had {told(row)}; "
+               f"this one has {told(rest[row[:k] + row[k + 1:]])}. Loaded, each such order would count twice or its customer be a stranger")
+    else:
+        why = f"this one lacks orders, as {told(lost[-1])}"
+    sys.exit(f"{found}, and want {LEAST:.0%} or more: {why}. If you left orders out or changed them on purpose, add --last '' to this one run ({d})")
+
+
 def main(argv):
     p = argparse.ArgumentParser(description="Write the three split files build.py reads from one CSV of a shop's events.")
     p.add_argument("csv", metavar="CSV")
     p.add_argument("data", metavar="DATA", help="the directory of the three files, made if it is not there")
     p.add_argument("--category", default="Shop", help="the name the three files start with, Shop by default")
     p.add_argument("--for-sale", metavar="FILE", help="a CSV with the item column: rows of items it does not list are left out")
+    p.add_argument("--last", metavar="DIR", help="the directory of the last export's three files: ends if under 90%% of their rows are here again; '' compares with none")
     for what in NAMES:
         p.add_argument(f"--{what}-column", metavar="NAME", help=f"the column of the {what}, if it has none of the usual names")
     p.add_argument("--time-format", metavar="FORMAT", help="the times' format as strptime reads it, such as '%%m/%%d/%%Y %%H:%%M'")
@@ -311,7 +358,8 @@ def main(argv):
     quantity, numbers = col.get("quantity"), False
     total = no_user = returned = repeats = blanks = last_day = 0
     unread = []  # the lines kept whose quantity is no number, each with what it holds
-    gone, form, kept = [], None, set()
+    gone, form, kept, unlisted = [], None, set(), set()  # unlisted: the rows of items not for sale
+    sold_first, end = {}, 0  # of the items not for sale, and the time of the newest row
     for n, row in lines:
         def refuse(msg):
             sys.exit(f"{a.csv} line {n}: {msg}")
@@ -338,6 +386,9 @@ def main(argv):
         user, item = user.strip(), item.strip()
         if for_sale is not None and item not in for_sale:
             gone.append(item)
+            if got := read_time(when, now + DAY, a.time_format, zone):
+                sold_first[item], end = min(got[0], sold_first.get(item, got[0])), max(end, got[0])
+                unlisted.add((got[0], user, item))
             continue
         got = read_time(when, now + DAY, a.time_format, zone)
         if got is None:
@@ -418,6 +469,12 @@ def main(argv):
     print(f"left out: {repeats} rows that repeat another row's user, item and time")
     print(f"kept: {len(rows)} rows of {len({u for _, u, _ in rows})} users and {items} items, "
           f"{iso(times[0])} to {iso(times[-1])} UTC")
+    if a.last:
+        compare_with_last(a.last, a.category, kept | unlisted, times[0])
+    if new := sum(ts > max(end, times[-1]) - 7 * DAY for ts in sold_first.values()):
+        # A list left from the export before takes every new item out of the bundle. An item that has sold out since looks the same.
+        print(f"note: {new} items that first sold in the last 7 days of {a.csv} are not in {a.for_sale}, so the bundle will not hold them: "
+              "is that list as new as the export?")
     if for_sale is not None and (unsold := for_sale - sold - {""}):
         print(f"note: {len(unsold)} of the {len(for_sale - {''})} items that {a.for_sale} lists have no row here, so they cannot be "
               "recommended: they are new, or never sold, or the two files write their IDs differently")
