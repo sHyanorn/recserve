@@ -643,7 +643,7 @@ def gateway(a):
     sh.write(a.out, text)
 
 
-RATE, WARMUP, SECONDS, ROUNDS = 200, "5s", "20s", 5
+RATE, WARMUP, SECONDS, ROUNDS = 200, "3s", "15s", 3
 
 
 def timed_of(a):
