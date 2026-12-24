@@ -1088,8 +1088,8 @@ def anew(job):
     with tempfile.TemporaryDirectory(dir=work) as d:
         at = pathlib.Path(d)
         version = sh.bundle(tree, files, at / "bundle", "Shop", again.SEEDS[k % len(again.SEEDS)], **sh.SHOP)
-        got = ba.replayed(tree, at, version, own.preloads(files), events, had)
-    path.with_suffix(".new").write_text(json.dumps(got))
+        ranker, got = again.ranker_of(at / "bundle" / version), ba.replayed(tree, at, version, own.preloads(files), events, had)
+    path.with_suffix(".new").write_text(json.dumps({"ranker": ranker, "lists": got}))
     path.with_suffix(".new").rename(path)
     print(c, tag, k, f"{len(got)} requests, {time.time() - began:.0f} s", flush=True)
 
@@ -1121,6 +1121,7 @@ class Asked(NamedTuple):
     users: np.ndarray
     orders: np.ndarray
     right: dict
+    rankers: dict  # {tree: of each bundle the model and the requests that taught it}
     seeds: int = 1
 
     def change(self, how, k):
@@ -1144,15 +1145,16 @@ def pairs(some):
 def of_category(work, c, some):
     """The requests of a category, whose one right item is their event's."""
     asked = [e for _, events, had in some for e, ask in zip(events, had) if ask]
-    right = {tag: pairs([(q, i) for q, ((_, i, _), top) in enumerate(zip(asked, [top for k in range(len(some)) for top in json.loads((work / c / f"{tag}-{k}.json").read_text())], strict=True)) if i in top]) for tag in TREES_ASKED}
-    return Asked(np.array([u for u, *_ in asked]), np.concatenate([orders_before(*p) for p in some]), {WITHOUT: right})
+    got = {tag: [json.loads((work / c / f"{tag}-{k}.json").read_text()) for k in range(len(some))] for tag in TREES_ASKED}
+    right = {tag: pairs([(q, i) for q, ((_, i, _), top) in enumerate(zip(asked, [top for d in ds for top in d["lists"]], strict=True)) if i in top]) for tag, ds in got.items()}
+    return Asked(np.array([u for u, *_ in asked]), np.concatenate([orders_before(*p) for p in some]), {WITHOUT: right}, {tag: [d["ranker"] for d in ds] for tag, ds in got.items()})
 
 
 def together_of(parts):
     """The requests of some categories, whose customers and items have nothing to do with one another."""
     starts = np.cumsum([0, *(len(a.users) for a in parts.values())])
     right = {tag: tuple(np.concatenate(x) for x in zip(*((a.right[WITHOUT][tag][0] + at, [f"{c} {i}" for i in a.right[WITHOUT][tag][1]]) for (c, a), at in zip(parts.items(), starts)))) for tag in TREES_ASKED}
-    return Asked(np.concatenate([[f"{c} {u}" for u in a.users] for c, a in parts.items()]), np.concatenate([a.orders for a in parts.values()]), {WITHOUT: right})
+    return Asked(np.concatenate([[f"{c} {u}" for u in a.users] for c, a in parts.items()]), np.concatenate([a.orders for a in parts.values()]), {WITHOUT: right}, {})
 
 
 def of_shop(work, name):
@@ -1164,7 +1166,7 @@ def of_shop(work, name):
     for u, _, t in again.case(name, HERE, work).rows:
         if t < T:
             orders.setdefault(u, set()).add(t)
-    return Asked(np.array(users), np.array([len(orders[u]) for u in users]), right, len(seeds))
+    return Asked(np.array(users), np.array([len(orders[u]) for u in users]), right, {tag: [d[f"{tag}, ranker"] for d in seeds] for tag in TREES_ASKED}, len(seeds))
 
 
 def small_shops(work):
@@ -1224,6 +1226,11 @@ def confirm(a):
                     continue
                 before, after, (share, *ends[c, how, g]), items = got
                 rows.append(f"| {c} | {how} | {'one order or more' if g == 'all' else g} | {k.sum():,} | {len(set(asked.users[k])):,} | {before.mean():.4f} | {after.mean():.4f} | {share:+.1%} | {span(*ends[c, how, g])} | {span(*items)} |")
+    kinds = ["| data | bundles | before: the ranker, and the requests that taught it | now |", "|---|---:|---|---|"]
+    for c, asked in found.items():
+        if asked.rankers:
+            cells = [", ".join(f"{sum(m == model for m, _ in some)} {model}" for model in dict.fromkeys(m for m, _ in some)) + f"; {min(n for _, n in some):,} to {max(n for _, n in some):,}" for some in asked.rankers.values()]
+            kinds.append(f"| {c} | {len(asked.rankers['new'])} | " + " | ".join(cells) + " |")
     shops = ["| requests that teach | shops | against the retrieval order: the shop alone | drawn to general weights | drawn against alone | 95%, over the shops |", "|---|---:|---:|---:|---:|---|"]
     for name, right in small_shops(a.work).items():
         if not len(right) or not right[:, 1].any():
@@ -1239,6 +1246,7 @@ def confirm(a):
                       if a.made_up else f"`rankers.py confirm` as registered at {commit}. The rule is D164's.")
                      + f" The builder and the gateway of here beside those of {OLD}. Right items among the ten a request, and the change over before with its 95% interval over {sh.RESAMPLES:,} draws of the customers. Of a category a request for each event of its test file, the bundles built every 28 days; "
                      f"of a shop one for each customer who buys in its last 28 days, a mean over {len(again.SEEDS)} seeds of ALS. Asked without `own` a list holds nothing that the customer had. The last column draws the items that were bought in place of the customers; it is wider where few items carry the change, and in no rule.", "", *rows, "",
+                     "## The rankers", "", "What each build says of its own (D160, D162).", "", *kinds, "",
                      "## Small shops", "", f"Shops of {', '.join(map(str, SMALL_SIZES))} customers drawn from {SHOPS[0]}'s with all of their orders, judged by other customers, as `rankers.py small` has it (D162).", "", *shops, "",
                      "## The rule", "", "Without `own`, but where it says `\"auto\"`.", "", *(f"- {what}: **{'holds' if ok else 'does not hold'}**" for what, ok in judged), "",
                      *([] if a.made_up else [f"The ranker is **{'confirmed' if all(ok for _, ok in judged) else 'not confirmed'}**.", ""]), f"By itself: {small_step}: **{'holds' if small_holds else 'does not hold'}**.", "", "## The data", "", *(f"- {name}: SHA-256 `{x}`" for name, x in sums.items())])
