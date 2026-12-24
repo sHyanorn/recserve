@@ -345,6 +345,11 @@ def by_length(x):
     return np.column_stack([x, x * x[:, [H]]])
 
 
+def by_customer(x):
+    """The features but the last, which is one of the customer, and it times the vector's, the pairs' and the sales'."""
+    return np.column_stack([x[:, :-1], x[:, [V, C, S]] * x[:, [-1]]])
+
+
 def by_pairs(x):
     """The features, and the product of every two of them."""
     a, b = np.triu_indices(x.shape[1])
@@ -374,6 +379,22 @@ KINDS = {
 SMALL = {"num_leaves": 7, "rounds": 60, "min_data_in_leaf": 500}
 RISING = {"monotone_constraints": [1, 1, 1, 0, 1, 0, 1, 0]}  # no item gets worse by more sales, more pairs or a nearer vector
 FOUR = {"logistic": Ranker("logistic"), "softmax": Ranker("softmax"), **{f"trees, {o}, small and rising": Ranker(f"trees, {o}", more=SMALL | RISING) for o in ("binary", "lambdarank")}}
+NEW = {"softmax": Ranker("softmax", cuts=(.8, .9)), "trees": Ranker("trees, binary", cuts=(.8, .9), more=SMALL | RISING)}
+CUSTOMER = ("taste", "days_since_last", "gap_ratio")  # the same for each candidate of a request
+FALLING, EITHER = ("vector_place",), ("sales_trend", *CUSTOMER)
+
+
+def beside(kind, *names):
+    """The ranker NEW[kind] with some of MORE beside the eight features."""
+    r = NEW[kind]
+    columns = (*r.columns, *(len(COLUMNS) + MORE.index(n) for n in names))
+    if kind == "trees":
+        return r._replace(columns=columns, more=r.more | {"monotone_constraints": r.more["monotone_constraints"] + [0 if n in EITHER else -1 if n in FALLING else 1 for n in names]})
+    if names[-1] in CUSTOMER:
+        return r._replace(columns=columns, more={"terms": by_customer})
+    return r._replace(columns=columns)
+
+
 SETS = {
     "objectives": {"today": Ranker("logistic"), **{k: Ranker(k) for k in KINDS if k != "logistic"}},
     "grid": {
@@ -386,7 +407,7 @@ SETS = {
              **{f"{k}, cuts {', '.join(map(str, cuts))}": r._replace(cuts=cuts) for cuts in ((.8, .9), (.6, .7, .8, .9), CUTS) for k, r in FOUR.items()}},
     "linear": {"today": Ranker("logistic"), "softmax": Ranker("softmax"), "softmax, each request as one": Ranker("softmax", more={"once": True}),
                **{f"softmax, C {c:g}": Ranker("softmax", more={"c": c}) for c in (.01, .1, 10)},
-               **{f"softmax{what}{f', cuts {CUTS}' if cuts != (.8,) else ''}": Ranker("softmax", cuts=cuts, more=more) for cuts in ((.8,), CUTS) for what, more in {
+               **{f"softmax{what}{", cuts 0.8, 0.9" if len(cuts) > 1 else ""}": Ranker("softmax", cuts=cuts, more=more) for cuts in ((.8,), (.8, .9)) for what, more in {
                    ", times the length": {"terms": by_length}, ", every product": {"terms": by_pairs}, ", every product, C 0.1": {"terms": by_pairs, "c": .1}}.items()}},
     # Which of the newest events to teach from, and what else the trees and the ranking objectives could want.
     "newest": {"today": Ranker("logistic"), **{f"{k}, cuts {', '.join(map(str, cuts))}": r._replace(cuts=cuts) for cuts in ((.9,), (.8, .9)) for k, r in FOUR.items() if "lambdarank" not in k},
@@ -394,6 +415,7 @@ SETS = {
                    ("binary", "200 rounds", {"rounds": 200}), ("binary", "15 leaves, 200 rounds", {"num_leaves": 15, "rounds": 200}), ("rank_xendcg", "600 rounds", {"rounds": 600}),
                    ("lambdarank", "600 rounds", {"rounds": 600}), ("lambdarank", "600 rounds, every pair", {"rounds": 600, "lambdarank_truncation_level": build.RANKER_ROWS}))},
                "logistic, then trees, binary, small and rising, cuts 0.8, 0.9": Ranker("logistic, then trees, binary", cuts=(.8, .9), more=SMALL | RISING)},
+    "features": {"today": Ranker("logistic"), **{k: NEW[k] for k in NEW}, **{f"{k}, {n}": beside(k, n) for k in NEW for n in MORE}},
     # From how many requests on a kind wins, of those of all cuts.
     "requests": {"today": Ranker("logistic"), **{f"{k}, {n} requests": r._replace(cuts=CUTS, requests=n) for n in (50, 100, 300, 1000, 3000) for k, r in FOUR.items()}},
 }
