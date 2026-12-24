@@ -1645,6 +1645,6 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | the best of BM25's six settings, known afterwards | 2.6871 / 1.7954 | 0.6528 / 0.5367 | 0.1540 / 0.0889 |
 
 - D191 is the best of these for customers with several orders on every shop, and on `uci` for those with one. With one order ATD shows 1.3% more on `cosmetics` and the count 0.2% more on `electronics`
-- The usual time between purchases adds little: on `uci`, whose customers buy the same items most often, ATD, PG and MPG show customers with several orders fewer right items than the count does, and MPG, which adds the usual time to PG, shows none more than PG does on any shop
+- The usual time between purchases adds little: on `uci`, whose customers buy the same items most often, ATD, PG and MPG show customers with several orders fewer right items than the count does, and MPG, which adds the usual time to PG, gains nothing over PG on any shop, 0.0001 at most
 - Not tried: TIFU-KNN's neighbours. They need every customer's vector at each request, which a gateway does not have
 
