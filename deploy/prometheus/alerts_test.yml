@@ -69,7 +69,7 @@ tests:
               instance: valkey-exporter:9121
             exp_annotations:
               summary: Valkey valkey-exporter:9121 has evicted 40 keys for want of memory since it was started
-              description: Once the result cache's entries are gone it evicts histories, and those customers are strangers who are offered what they have bought. Raise VALKEY_MEMORY and run docker compose up -d, then replay the histories from Kafka's first record and restart the gateways, which load their files again (docs/RUNNING.md, Replaying the histories).
+              description: Once the result cache's entries are gone it evicts histories, and those customers are strangers who are offered what they have bought. Raise VALKEY_MEMORY and run docker compose up -d. This alert then ends, and the histories are still missing, so replay them from Kafka's first record and restart the gateways, which load their files again (docs/RUNNING.md, Replaying the histories).
       - eval_time: 60m
         alertname: ValkeyEvictingKeys
         exp_alerts: *evicted
@@ -150,7 +150,7 @@ tests:
               reason: history_unavailable
             exp_annotations:
               summary: 100% of the answers of /v1/recommend are degraded by history_unavailable
-              description: Customers are treated as strangers and offered what they have bought. The gateway cannot read Valkey in time.
+              description: Customers are treated as strangers and offered what they have bought. The gateway cannot read Valkey in time. Look at docker compose ps and docker compose logs valkey.
 
   # Every answer degraded for 4 minutes, as while a replica or Valkey is
   # restarted: no alert at any time.
@@ -421,6 +421,80 @@ tests:
         values: 0+5x40
     alert_rule_test:
       - eval_time: 30m
+        alertname: EventsRefused
+        exp_alerts: []
+
+  # A small shop with a call every 6 minutes, each answered 503 from minute 30
+  # on: an alert that stays, also in the 5 minutes without a call.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="202"}
+        values: 1x5 2x5 3x5 4x5 5x5 5x120
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="503"}
+        values: _x29 1x5 2x5 3x5 4x5 5x5 6x5 7x5 8x5 9x5 10x5 11x5 12x5 13x5 14x5 15x5 16x5 17x5 18x5 19x5 20x5
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: EventsRefused
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: EventsRefused
+        exp_alerts: &all_refused
+          - exp_labels:
+              severity: critical
+              code: "503"
+            exp_annotations:
+              summary: 100% of the calls to /v1/events are answered 503
+              description: "Those events are not stored, so customers are offered what they have just bought. Send them again once this is mended. The gateways cannot write to Kafka: look whether it runs and has room on its disk (docker compose logs kafka)."
+      - eval_time: 76m
+        alertname: EventsRefused
+        exp_alerts: *all_refused
+      - eval_time: 77m
+        alertname: EventsRefused
+        exp_alerts: *all_refused
+      - eval_time: 78m
+        alertname: EventsRefused
+        exp_alerts: *all_refused
+      - eval_time: 79m
+        alertname: EventsRefused
+        exp_alerts: *all_refused
+      - eval_time: 80m
+        alertname: EventsRefused
+        exp_alerts: *all_refused
+      - eval_time: 81m
+        alertname: EventsRefused
+        exp_alerts: *all_refused
+      - eval_time: 100m
+        alertname: EventsRefused
+        exp_alerts: *all_refused
+      - eval_time: 120m
+        alertname: EventsRefused
+        exp_alerts: *all_refused
+      - eval_time: 149m
+        alertname: EventsRefused
+        exp_alerts: *all_refused
+
+  # A small shop with a call every 3 minutes, and a mistyped one among them: no
+  # alert.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="202"}
+        values: 1x2 2x2 3x2 4x2 5x2 6x2 7x2 8x2 9x2 10x2 11x2 12x2 13x2 14x2 15x2 16x2 17x2 18x2 19x2 20x2 21x2 22x2 23x2 24x2 25x2 26x2 27x2 28x2 29x2 30x2
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="400"}
+        values: 0x40 1x49
+    alert_rule_test:
+      - eval_time: 46m
+        alertname: EventsRefused
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: EventsRefused
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: EventsRefused
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: EventsRefused
+        exp_alerts: []
+      - eval_time: 80m
         alertname: EventsRefused
         exp_alerts: []
 

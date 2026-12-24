@@ -12,7 +12,7 @@ import (
 // A power cut leaves zeros at the end of Valkey's append-only file, with whole
 // records behind them if the disk wrote those first, and Valkey does not start
 // on such a file. Compose's command cuts it off there, keeps the piece and says
-// so. Zeros further from the end than a cut leaves them are damage of another
+// so, for each file that the manifest names. Zeros further from the end than a cut leaves them are damage of another
 // kind: it changes nothing and names docs/RUNNING.md, whose commands bring back
 // what came before them (D180).
 func TestValkeyStartsAfterAPowerCut(t *testing.T) {
@@ -78,5 +78,17 @@ func TestValkeyStartsAfterAPowerCut(t *testing.T) {
 	})
 	if got := dbsize(); got != fmt.Sprint(keys) {
 		t.Errorf("after the commands of docs/RUNNING.md Valkey finds %s keys of %d", got, keys)
+	}
+
+	// Valkey had begun a second file for a rewrite, and both end in zeros.
+	sh("docker compose kill valkey")
+	inVolume("cd appendonlydir && printf \"*3\\r\\n\\$3\\r\\nSET\\r\\n\\$4\\r\\nlast\\r\\n\\$1\\r\\n1\\r\\n\" > appendonly.aof.2.incr.aof && " +
+		"echo \"file appendonly.aof.2.incr.aof seq 2 type i\" >> appendonly.aof.manifest && head -c 2000 /dev/zero | tee -a appendonly.aof.1.incr.aof >> appendonly.aof.2.incr.aof")
+	sh("docker compose up -d --wait valkey")
+	if got := dbsize(); got != fmt.Sprint(keys+1) {
+		t.Errorf("with two damaged files Valkey finds %s keys of %d", got, keys+1)
+	}
+	if got := inVolume("ls appendonly.cut-* | wc -l"); got != "5" {
+		t.Errorf("%s pieces are kept, want 5", got)
 	}
 }

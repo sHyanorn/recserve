@@ -135,8 +135,8 @@ What an outage of the whole host costs the stack of `deploy/compose.yaml`, with 
 
 | | Before | After |
 |---|---|---|
-| Power cut: the stack came back by itself | 0 of 9 | 6 of 6, ready after 1 s |
-| Events that Kafka had confirmed and lacked | all of the 20 or 30 s of load, 9 of 9 | those of the last 0.03 to 1.41 s |
+| Power cut: the stack came back by itself | 0 of 9 | 8 of 8, ready after 1 s |
+| Events that Kafka had confirmed and lacked | all of the 20 or 30 s of load, 9 of 9 | those of the last 0.03 to 1.44 s |
 | Events that the histories lacked | those of the last 0.68 to 0.90 s, after a mend by hand | those of the last 0.48 to 0.96 s |
 | Changes of the items out of stock that were lost | those of the last 0.59 to 0.63 s | those of the last 0.33 to 0.39 s |
 | Full disk: the events topic was still there | 0 of 5 | 3 of 3, no event answered 202 missing |
@@ -149,7 +149,7 @@ What Kafka's writes to the disk each second cost `/v1/events` (`flush.txt`), thr
 | 6,000 | 6.9, 8.3, 9.3 ms | 10.0, 9.7, 10.1 ms |
 | the most the VM took | 12,715, 9,348, 9,596 a second | 11,753, 11,855, 8,849 a second |
 
-Valkey alone, beside a program that calls `fsync` (`valkey.txt`), did not start after 7 of 9 cuts before and started after 9 of 9 with D180. It is one VM and its virtual disk: a disk that takes longer for an `fsync` pays more for the writes each second.
+Valkey alone, beside a program that calls `fsync` (`valkey.txt`), did not start after 7 of 9 cuts before and started after 9 of 9 with D180. On a disk held to 1 MB a second, cut during a rewrite of the file, it started after 6 of 6, and lacked the last 8 s, by which that disk was behind. It is one VM and its virtual disk: a disk that takes longer for an `fsync` pays more for the writes each second.
 
 ### Places for items without a sale, explored (2026-12-23)
 
