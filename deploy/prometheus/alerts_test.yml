@@ -38,6 +38,7 @@ tests:
               replica: annshard-3:9090
             exp_annotations:
               summary: Replica annshard-3:9090 of shard 1 keeps failing searches that another replica answers
+              description: Customers see nothing of it as long as the other replica answers. If ShardReplicaDown fires too, the replica runs without the bundle served, which must be in its -bundles directory. Otherwise look at its log.
 
   # Valkey evicting no key: no alert.
   - interval: 1m
@@ -49,26 +50,30 @@ tests:
         alertname: ValkeyEvictingKeys
         exp_alerts: []
 
-  # Valkey evicting 40 keys at minute 5: an alert at once, which ends 5
-  # minutes after the last eviction.
+  # Valkey evicting 40 keys at minute 5: an alert at once, which stays while
+  # they are missing and ends when Valkey is started again.
   - interval: 1m
     input_series:
       - series: redis_evicted_keys_total{job="valkey",instance="valkey-exporter:9121"}
-        values: 0x4 40x15
+        values: 0x4 40x55 0x10
     alert_rule_test:
       - eval_time: 4m
         alertname: ValkeyEvictingKeys
         exp_alerts: []
       - eval_time: 6m
         alertname: ValkeyEvictingKeys
-        exp_alerts:
+        exp_alerts: &evicted
           - exp_labels:
               severity: warning
               job: valkey
               instance: valkey-exporter:9121
             exp_annotations:
-              summary: Valkey valkey-exporter:9121 is evicting keys; once the result cache's entries are gone it evicts users' histories
-      - eval_time: 12m
+              summary: Valkey valkey-exporter:9121 has evicted 40 keys for want of memory since it was started
+              description: Once the result cache's entries are gone it evicts histories, and those customers are strangers who are offered what they have bought. Raise VALKEY_MEMORY and run docker compose up -d, then replay the histories from Kafka's first record and restart the gateways, which load their files again (docs/RUNNING.md, Replaying the histories).
+      - eval_time: 60m
+        alertname: ValkeyEvictingKeys
+        exp_alerts: *evicted
+      - eval_time: 62m
         alertname: ValkeyEvictingKeys
         exp_alerts: []
 
@@ -92,6 +97,7 @@ tests:
               reason: encoder_timeout
             exp_annotations:
               summary: 2% of the answers of /v1/recommend are degraded by encoder_timeout
+              description: The answers have less to go by, and some may be short. If the stage ran out of its time, look whether the machine has CPU left, and if it failed, at the gateway's log.
 
   # 100 answers for item pages a minute, 2 of them degraded, beside 1,000
   # recommendations with none: the alert is on the route of the 2%.
@@ -115,6 +121,7 @@ tests:
               reason: vector_timeout
             exp_annotations:
               summary: 2% of the answers of /v1/similar are degraded by vector_timeout
+              description: The answers lack a part of the catalog. Look at the replicas and whether the machine has CPU left.
 
   # Two gateways without Valkey from minute 5 on: one alert, which names the
   # reason, once it has lasted; the reason under 1% has none.
@@ -143,6 +150,7 @@ tests:
               reason: history_unavailable
             exp_annotations:
               summary: 100% of the answers of /v1/recommend are degraded by history_unavailable
+              description: Customers are treated as strangers and offered what they have bought. The gateway cannot read Valkey in time.
 
   # Every answer degraded for 4 minutes, as while a replica or Valkey is
   # restarted: no alert at any time.
@@ -209,6 +217,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: The gateways accept events, and ingest has applied none to the users' histories for 10 minutes
+              description: Customers are offered what they have just bought. The events are safe in Kafka, and ingest applies them once it runs again. Look at docker compose logs ingest, and whether Valkey has room.
 
   # The same with ingest's process gone, whose series ends.
   - interval: 1m
@@ -307,6 +316,7 @@ tests:
               reason: stream_incomplete
             exp_annotations:
               summary: 50% of the answers of /v1/recommend are degraded by stream_incomplete
+              description: The best sellers lack the newest sales. The gateway started without Kafka and has not read all of its events yet.
 
   # A bundle whose data ended 13 days before the start of the series: an alert
   # once it is older than 14 days. The test's clock starts at 0.
@@ -328,3 +338,185 @@ tests:
               model_version: ae595ab7a10a
             exp_annotations:
               summary: Gateway gateway:8080 serves bundle ae595ab7a10a, whose data ended 14d 1h 0m 0s ago
+              description: Items that are new since then are not recommended. Look whether the last weekly round made its swap, on every gateway, and whether the start command names that bundle.
+
+  # A gateway that is started again within 4 minutes, and another that stays
+  # down from minute 5 on.
+  - interval: 1m
+    input_series:
+      - series: up{job="gateway",instance="gateway-a:8080"}
+        values: 1x5 0x3 1x30
+      - series: up{job="gateway",instance="gateway-b:8080"}
+        values: 1x4 0x30
+      - series: up{job="ingest",instance="ingest:8082"}
+        values: 0x40
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: GatewayDown
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: GatewayDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: gateway
+              instance: gateway-b:8080
+            exp_annotations:
+              summary: Gateway gateway-b:8080 has not answered for 5 minutes
+              description: Pages that ask it get no recommendations, and it takes no events. Look at docker compose ps and docker compose logs gateway. Once it answers, send again the events that it did not answer with 202.
+
+  # Kafka stopped from minute 5 on: every event is answered 503.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="202"}
+        values: 0+300x5 1500x35
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="503"}
+        values: 0x5 300+300x34
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: EventsRefused
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: EventsRefused
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              code: "503"
+            exp_annotations:
+              summary: 100% of the calls to /v1/events are answered 503
+              description: "Those events are not stored, so customers are offered what they have just bought. Send them again once this is mended. The gateways cannot write to Kafka: look whether it runs and has room on its disk (docker compose logs kafka)."
+
+  # Two gateways, 200 calls a minute. Kafka is restarted at minute 5 and 2
+  # minutes of calls get 503: no alert. A tenth of the calls has no token.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway-a:8080",route="events",code="202"}
+        values: 0+90x5 450x2 540+90x32
+      - series: recserve_http_requests_total{job="gateway",instance="gateway-b:8080",route="events",code="202"}
+        values: 0+90x5 450x2 540+90x32
+      - series: recserve_http_requests_total{job="gateway",instance="gateway-a:8080",route="events",code="503"}
+        values: 0x5 90 180x33
+      - series: recserve_http_requests_total{job="gateway",instance="gateway-b:8080",route="events",code="401"}
+        values: 0+20x40
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: EventsRefused
+        exp_alerts: &no_token
+          - exp_labels:
+              severity: critical
+              code: "401"
+            exp_annotations:
+              summary: 10% of the calls to /v1/events are answered 401
+              description: Those events are not stored, so customers are offered what they have just bought. Send them again once this is mended. The shop sends no token or another one than the gateway's.
+      - eval_time: 30m
+        alertname: EventsRefused
+        exp_alerts: *no_token
+
+  # A few mistyped events in 1,000: no alert.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="202"}
+        values: 0+1000x40
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="events",code="400"}
+        values: 0+5x40
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: EventsRefused
+        exp_alerts: []
+
+  # Two gateways, one swapped at minute 5 and the other 10 minutes later: no
+  # alert. From minute 30 on the first is on a third bundle alone.
+  - interval: 1m
+    input_series:
+      - series: recserve_bundle_info{job="gateway",instance="gateway-a:8080",model_version="ae595ab7a10a"}
+        values: 1x4 stale
+      - series: recserve_bundle_info{job="gateway",instance="gateway-a:8080",model_version="c987896e1d74"}
+        values: _x5 1x24 stale
+      - series: recserve_bundle_info{job="gateway",instance="gateway-a:8080",model_version="13193ea0b325"}
+        values: _x30 1x30
+      - series: recserve_bundle_info{job="gateway",instance="gateway-b:8080",model_version="ae595ab7a10a"}
+        values: 1x14 stale
+      - series: recserve_bundle_info{job="gateway",instance="gateway-b:8080",model_version="c987896e1d74"}
+        values: _x15 1x45
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GatewaysServeDifferentBundles
+        exp_alerts: []
+      - eval_time: 44m
+        alertname: GatewaysServeDifferentBundles
+        exp_alerts: []
+      - eval_time: 46m
+        alertname: GatewaysServeDifferentBundles
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The gateways have served 2 different bundles for 15 minutes
+              description: A customer gets other recommendations from one page to the next, and some gateways lack the newest items. recserve_bundle_info says which gateway serves which. Load the files and swap on each that is behind, since weekly.sh swaps only the one at localhost:8081.
+
+  # Item pages of another catalog, all answered 404, and the shop's own, where
+  # one in ten is a new arrival.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="similar",code="200"}
+        values: 0+90x20 1800x40
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="similar",code="404"}
+        values: 0+10x20 300+100x39
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ItemPagesUnknown
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: ItemPagesUnknown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: 100% of the calls to /v1/similar are for items that the bundle does not hold
+              description: Those item pages show nothing that goes with the item. The bundle is old or another shop's, or the pages write the item IDs in another way than the export. Swap to a bundle of the shop's newest export.
+
+  # Four replicas: one restarted within 3 minutes, one that no search fails on
+  # because it is down.
+  - interval: 1m
+    input_series:
+      - series: recserve_shard_replica_ready{job="gateway",instance="gateway:8080",shard="0",replica="annshard-0:9090"}
+        values: 1x40
+      - series: recserve_shard_replica_ready{job="gateway",instance="gateway:8080",shard="0",replica="annshard-1:9090"}
+        values: 1x4 0x2 1x33
+      - series: recserve_shard_replica_ready{job="gateway",instance="gateway:8080",shard="1",replica="annshard-2:9090"}
+        values: 1x40
+      - series: recserve_shard_replica_ready{job="gateway",instance="gateway:8080",shard="1",replica="annshard-3:9090"}
+        values: 1x9 0x30
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ShardReplicaDown
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ShardReplicaDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              shard: "1"
+              replica: annshard-3:9090
+            exp_annotations:
+              summary: Replica annshard-3:9090 of shard 1 is down or lacks the bundle served
+              description: Customers see nothing of it as long as the shard's other replica answers. If that one stops too, the answers lack this shard's part of the catalog. If the replica runs, its log or the gateway's says why it cannot load the bundle, which must be in its -bundles directory.
+
+  # The gateway has another shop's bundle, whose items no event is on.
+  - interval: 1m
+    input_series:
+      - series: recserve_http_requests_total{job="gateway",instance="gateway:8080",route="recommend",code="200"}
+        values: 0+100x40
+      - series: recserve_degraded_total{job="gateway",instance="gateway:8080",route="recommend",reason="stream_window_empty"}
+        values: 0+100x40
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: AnswersDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              route: recommend
+              reason: stream_window_empty
+            exp_annotations:
+              summary: 100% of the answers of /v1/recommend are degraded by stream_window_empty
+              description: The best sellers are those of the bundle and not of the last days. No event of the window is on an item of the bundle. The shop sends no events, or the bundle is another shop's or writes the item IDs in another way.
