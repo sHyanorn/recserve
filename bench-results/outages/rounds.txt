@@ -8,6 +8,9 @@ cut 3: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka
 cut 4: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 55 of 801, the first 1.36 s before; in the histories 37 of 801, the first 0.91 s before; of the items out of stock 2 of 67, the first 0.33 s before
 cut 5: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 30 of 801, the first 0.74 s before; in the histories 39 of 801, the first 0.96 s before; of the items out of stock 2 of 67, the first 0.35 s before
 cut 6: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 11 of 801, the first 0.26 s before; in the histories 36 of 801, the first 0.89 s before; of the items out of stock 2 of 67, the first 0.37 s before
+# and scripts/outage.py cut dev 2, with every incremental file of Valkey checked
+cut 1: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 58 of 801, the first 1.44 s before; in the histories 21 of 801, the first 0.51 s before; of the items out of stock 2 of 67, the first 0.38 s before
+cut 2: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 26 of 801, the first 0.63 s before; in the histories 35 of 801, the first 0.85 s before; of the items out of stock 2 of 67, the first 0.39 s before
 
 # scripts/outage.py cut dev --compose <the file before>, before: the gateway is not ready 60 s later, and Valkey, which does not start, answers nothing
 cut 1: FAILED, back after 60 s, restarts of Valkey 10 and of Kafka 0. Missing in Kafka 801 of 801, the first 19.67 s before; in the histories 801 of 801, the first 19.67 s before; of the items out of stock 67 of 67, the first 20.01 s before

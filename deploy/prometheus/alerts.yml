@@ -13,11 +13,19 @@ groups:
           description: Pages that ask it get no recommendations, and it takes no events. Look at docker compose ps and docker compose logs gateway. Once it answers, send again the events that it did not answer with 202.
 
       # An event is stored once it is answered 202. The share and the times are
-      # those of AnswersDegraded, so a restart of Kafka does not fire.
+      # those of AnswersDegraded, so a restart of Kafka does not fire. In a small
+      # shop 5 minutes may pass without a call, which would begin the 10 minutes
+      # anew each time, so half an hour in which calls got a 5xx and none a 202
+      # counts as well. Both have the label code alone, so the wait goes on from
+      # one to the other.
       - alert: EventsRefused
         expr: |
           sum by (code) (rate(recserve_http_requests_total{route="events",code!="202"}[5m]))
             / on () group_left () sum(rate(recserve_http_requests_total{route="events"}[5m])) > 0.01
+          or
+          sum by (code) (rate(recserve_http_requests_total{route="events",code=~"5.."}[30m]))
+            / on () group_left () sum(rate(recserve_http_requests_total{route="events"}[30m])) > 0
+            unless on () sum(rate(recserve_http_requests_total{route="events",code="202"}[30m])) > 0
         for: 10m
         labels:
           severity: critical
@@ -89,7 +97,7 @@ groups:
           severity: warning
         annotations:
           summary: Valkey {{ $labels.instance }} has evicted {{ $value }} keys for want of memory since it was started
-          description: Once the result cache's entries are gone it evicts histories, and those customers are strangers who are offered what they have bought. Raise VALKEY_MEMORY and run docker compose up -d, then replay the histories from Kafka's first record and restart the gateways, which load their files again (docs/RUNNING.md, Replaying the histories).
+          description: Once the result cache's entries are gone it evicts histories, and those customers are strangers who are offered what they have bought. Raise VALKEY_MEMORY and run docker compose up -d. This alert then ends, and the histories are still missing, so replay them from Kafka's first record and restart the gateways, which load their files again (docs/RUNNING.md, Replaying the histories).
 
       # An answer whose stage failed or ran out of time is still a 200 and says
       # so only in its degraded field (SPEC §5). The share is taken of each of
@@ -109,8 +117,8 @@ groups:
         annotations:
           summary: "{{ $value | humanizePercentage }} of the answers of /v1/{{ $labels.route }} are degraded by {{ $labels.reason }}"
           description: >-
-            {{ if eq $labels.reason "history_unavailable" }}Customers are treated as strangers and offered what they have bought. The gateway cannot read Valkey in time.
-            {{- else if eq $labels.reason "stock_unavailable" }}Items that have sold out since the last list may be offered. The gateway cannot read the list in Valkey.
+            {{ if eq $labels.reason "history_unavailable" }}Customers are treated as strangers and offered what they have bought. The gateway cannot read Valkey in time. Look at docker compose ps and docker compose logs valkey.
+            {{- else if eq $labels.reason "stock_unavailable" }}Items that have sold out since the last list may be offered. The gateway cannot read the list in Valkey. Look at docker compose ps and docker compose logs valkey.
             {{- else if eq $labels.reason "shards_partial" "vector_timeout" "vector_error" }}The answers lack a part of the catalog. Look at the replicas and whether the machine has CPU left.
             {{- else if eq $labels.reason "stream_window_empty" }}The best sellers are the bundle's own and do not follow the last days' sales. No event of the window is on an item of the bundle. The shop sends no events, or the bundle is another shop's or writes the item IDs in another way.
             {{- else if eq $labels.reason "stream_incomplete" }}The best sellers lack the newest sales. The gateway started without Kafka and has not read all of its events yet.
