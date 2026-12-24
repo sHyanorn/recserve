@@ -499,14 +499,16 @@ def fit_ranker(queries):
 
 def held_out_scores(queries, w, b):
     """The mean AUC and recall@10 over the requests queries of the ranker
-    w, b and of retrieval order, to four decimals."""
+    w, b and of retrieval order, to four decimals, without those of no
+    request."""
     report = {"ranker": {"auc": [], "recall_at_10": []}, "retrieval": {"auc": [], "recall_at_10": []}}
     for x, y, ids, retrieval, rel in queries:
         for name, scores in (("ranker", x.astype(np.float64) @ w + b), ("retrieval", retrieval)):
             if not y.all():
                 report[name]["auc"].append(roc_auc_score(y, scores))
             report[name]["recall_at_10"].append(recall_at_10(scores, ids, rel))
-    return {name: {k: round(float(np.mean(v)), 4) for k, v in r.items()} for name, r in report.items()}
+    # A figure of no request would be NaN, which is no JSON, and the gateway would refuse the manifest.
+    return {name: {k: round(float(np.mean(v)), 4) for k, v in r.items() if v} for name, r in report.items()}
 
 
 def train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
@@ -693,6 +695,19 @@ def step(what):
     print(f"build: {what}", file=sys.stderr, flush=True)
 
 
+def ranker_worth(stats):
+    """What the build says of the ranker with the figures stats of train_ranker, one line or two."""
+    if not stats["held_out_users"]:
+        return ["too few customers to hold any out, so what the ranker is worth is not known"]
+    a, b = (stats["held_out"][name]["recall_at_10"] for name in ("ranker", "retrieval"))
+    said = [f"of the items that {stats['held_out_users']} customers held out from the ranker bought next, the first ten places hold "
+            f"{a:.1%} with the ranker and {b:.1%} without it"]
+    if a < b:
+        said.append("the ranker does worse than none on these customers, by chance if they are few: before you serve this bundle, "
+                    "ask compare-bundles whether it beats the best sellers")
+    return said
+
+
 def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cutoff_at=None, ranker_from=None,
          stream_days=None, recency=False, dataset=None, retention_days=None, vectors_from=None):
     step("reading the three files")
@@ -870,6 +885,9 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         # For a gateway to compare with the events it holds (D095).
         "newest_event_ts": newest,
         "last_week_events": len({r for r in used if r[2] > newest - 7 * fresh.DAY}),
+        # For a gateway to compare with the bundle it replaces (D155).
+        "event_count": len(set(used)),
+        "oldest_event_ts": min(ts for _, _, ts in used),
         "item_count": len(items),
         "dim": vecs.shape[1],
         "metric": "dot",
@@ -889,6 +907,9 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         sys.exit(f"{final} exists")
     os.chmod(d, 0o755)  # mkdtemp makes it 0700; services read bundles as another user
     os.rename(d, final)
+    if ranker:
+        for line in ranker_worth(ranker_stats):
+            step(line)
     print(version)
 
 

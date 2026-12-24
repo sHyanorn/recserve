@@ -98,10 +98,10 @@ def test_the_files_build_a_bundle(tmp_path, capsys):
 
 
 def test_the_documents_commands(tmp_path, capsys, clock, monkeypatch):
-    """README.md gives the commands that split.py prints in the image, for the first export and for the next one, and
-    docs/RUNNING.md those that it prints from source."""
-    readme = (ROOT / "README.md").read_text()
-    first, after = readme.split("\n## Your own data\n")[1].split("\n## ")[0].split("\n### The next export\n")
+    """README.md gives the commands that split.py prints in the image for the first export, and docs/RUNNING.md those for the
+    next one and those that it prints from source."""
+    first = (ROOT / "README.md").read_text().split("\n## Your own data\n")[1].split("\n### ")[0]
+    after = (ROOT / "docs/RUNNING.md").read_text().split("\n## The next export by hand\n")[1].split("\n## ")[0]
     images = "ghcr.io/shyanorn/recserve-*:" + re.search(r"recserve-bundle:(\S+)", first)[1]
     assert split.commands("day1", "Shop", images) in first
     build_line = split.commands("day2", "Shop", images).split("\n")[0]
@@ -585,6 +585,23 @@ def test_bought_again(tmp_path, capsys, clock):
     assert len(splits(tmp_path / "d")[2]) == 30
     assert """bought again: 10% of the newest file's rows are an item that their customer had bought before; "own" in a request, which gives \
 places to those, was measured on a shop with more: with 33% to 40%, the answers held""" in capsys.readouterr().out
+
+
+def test_a_stale_list_of_items_for_sale(tmp_path, capsys, clock):
+    """Items first sold in the export's last 7 days that the list lacks are counted, since the list may be the old one. Others that it
+    lacks are items no longer sold, and are not."""
+    rows = [("u1", "new", NOW - 6 * 24 * HOUR), ("u2", "new", NOW - 3 * HOUR), ("u3", "newer", NOW - 2 * HOUR), ("u4", "gone", NOW - 280 * HOUR),
+            ("u4", "gone", NOW - 2 * HOUR)]
+    export(tmp_path / "e.csv", extra=rows)
+
+    def said(out, *items):
+        with open(tmp_path / "sale.csv", "w", newline="") as f:
+            csv.writer(f).writerows([["item_id"], *([f"i{k}"] for k in range(30)), *([i] for i in items)])
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / out), "--for-sale", str(tmp_path / "sale.csv")])
+        return [line for line in capsys.readouterr().out.splitlines() if "first sold in the last 7 days" in line]
+    assert said("old") == [f"note: 2 items that first sold in the last 7 days of {tmp_path / 'e.csv'} are not in {tmp_path / 'sale.csv'}, so the "
+                           "bundle will not hold them: is that list as new as the export?"]
+    assert said("new", "new", "newer") == []
 
 
 def test_an_old_export_is_named(tmp_path, capsys, clock):
