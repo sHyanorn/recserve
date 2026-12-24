@@ -250,6 +250,8 @@ SHARD_ADDRS=annshard-0:9090,annshard-1:9090;annshard-2:9090,annshard-3:9090
 
 `weekly.sh` puts each bundle into a directory of its own, where these replicas do not look, so its swap fails and the old bundle stays. With replicas, build [by hand](#the-next-export-by-hand), write the new `BUNDLE` and `PRELOAD` into `.env` and run `docker compose up -d` (D185).
 
+A replica that was down for some minutes in Docker can wait up to two minutes after its start before a gateway asks it again, since a stopped container has no name there and the gateway looks for the name less and less often. Until then its shard has only the other replica, so leave that one alone until `recserve_shard_replica_ready` is 1 for both.
+
 A replica has no settings of its own: the gateway tells it which shard of which version to load, at start and in a swap, so every replica needs each bundle under its `-bundles` directory, in a directory named by the version, before the gateway is given it. The replicas' port has no TLS and no authentication (see [Limits in detail](#limits-in-detail)).
 
 ## Large catalogs
@@ -385,7 +387,7 @@ A gateway that is up before Valkey knows neither the histories nor the items out
 
 ## When Valkey does not start
 
-If `docker compose logs valkey` names this section or says `Bad file format`, the append-only file cannot be read from some place on, and that place is further from its end than a power cut damages. A fault of the disk does that, so look at the disk first. Nothing has been changed yet. These commands keep a copy in the volume, for which the disk needs as much room again, and cut the file off at that place:
+If `docker compose logs valkey` names this section, or says `Bad file format` or `Internal error in RDB`, the append-only file cannot be read from some place on, and that place is further from its end than a power cut damages. A fault of the disk does that, so look at the disk first. Nothing has been changed yet. After `Internal error in RDB` go straight to [Begin empty](#begin-empty), since the damage is in the base file, which nothing mends. Otherwise these commands keep a copy in the volume, for which the disk needs as much room again, and cut the file off at that place:
 
 ```bash
 docker compose stop valkey
@@ -393,7 +395,9 @@ docker compose run --rm --no-deps -T valkey sh -c 'cp -r appendonlydir damaged &
 docker compose up -d
 ```
 
-If it still does not start, or the second command says `Failed to truncate`, move Valkey's data away and begin empty:
+### Begin empty
+
+If Valkey still does not start, or the second command above says `Failed to truncate`, move Valkey's data away and begin empty:
 
 ```bash
 docker compose stop valkey
@@ -406,6 +410,8 @@ After either, bring back what is missing: [replay](#replaying-the-histories-afte
 ## When the disk is full
 
 Kafka stops, and `/v1/events` answers 503 until there is room, which the alert `EventsRefused` tells. `/v1/recommend` goes on. `docker compose logs kafka` says `Kafka waits for room` with what is free, and it starts by itself at 500 MB. Then ingest and the gateways go on by themselves too. Make room outside the volumes, as with `docker image prune` or by deleting old directories `week-<time>`, and send the events again that were not answered 202.
+
+If the host was also restarted or lost power while the disk was full, the histories can lack a few events that Kafka holds. [Replay](#replaying-the-histories-after-valkey-loses-writes) them once there is room.
 
 Compose holds Kafka back because Kafka 4.4.0 takes a failed write during its start for damage. It then empties the log that holds its list of topics, and with it every event is gone. A broker of your own needs the same care: do not let it restart on a full disk (D181).
 
@@ -443,6 +449,12 @@ make kind-down
 ## Alerts
 
 `deploy/prometheus/alerts.yml` holds ten rules. Compose's Prometheus evaluates them and lists them at localhost:9090/alerts, each with what the shop loses and what to do; compose runs no Alertmanager, so nothing is sent. `make test-alerts` runs their unit tests.
+
+Prometheus asks only the gateways that `deploy/prometheus/prometheus.yml` names, and that is compose's one. Add each further gateway to `targets` of the job `gateway`, by an address that Prometheus reaches, and run `docker compose restart prometheus`. Without it no alert tells that the other gateway is dead or serves another bundle:
+
+```yaml
+      - targets: ["gateway:8080", "10.0.0.12:8080"]
+```
 
 | Alert | Fires when | Look at |
 |---|---|---|
