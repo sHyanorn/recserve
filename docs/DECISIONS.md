@@ -1547,3 +1547,33 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - An exported model (D120) gets the end of the rerank and the newer tables, and none of D145's vectors. Its user vectors are as good at length 1 as they were (D142). What the change does to its lists was not measured
 - Time, by `build_time.py` (`bench-results/bundle-age/build-time.md`): the second fit adds 3 to 11 seconds, 30 s for 27 s and 55 s for 50 s on two shops of 380,000 rows, and 82 s for 71 s on one of 950,000, with as much memory
 - Limits: reviews taken as purchases, of customers and items with five or more; ALS with README.md's settings, `k` 10; no A/B test. The lists are more alike (D140). While gateways of 0.4.0 and 0.5.0 share a Valkey and serve one bundle, each can answer from what the other cached, for about five minutes (`-cache-ttl`), since the key names the bundle and not the gateway
+
+## D150 The ranker reads how often items are bought together, and an order's lines count as bought together
+- Date: 2026-12-24
+- State: a candidate for the check of D153, chosen on data that this project had read
+- Question: recserve's co-occurrence source gave a candidate the largest 1 / ((s + 1)(r + 1)) over the ten latest entries, a place in a list of 50 without its count. How far is that below what the same orders allow, and does it matter in the list that a customer gets?
+- Decision:
+  1. A candidate's score is ln(1 + Σ c / √(s + 1)) over the ten latest entries of the history, c being how often it was bought close to the entry s places from the latest. The 50 partners of each entry are the ones as before. The feature is `cooc_count` in place of `cooc_score`
+  2. An event pairs with its customer's 5 latest events before it by time, then event ID, whatever their time. Events of one time had not paired in the gateway, so that the lines of an order went only with the last five of the orders before it
+  3. The same score in the gateway and in the build, from the event stream's counts where the bundle names a stream window and from `cooc_ids.npy` and `cooc_counts.npy` where it does not
+- Found, the source alone (`bench-results/together/table.md`, by `together.py`, seven data sets that this project had read): the sum of the counts over the history, the latest orders weighed more, finds more right items than the largest place on every one of them, 3.41 per 100 requests where today's has 2.46 on Musical_Instruments and 42.43 where it has 33.29 on `uci`. BM25 between items is the best of all on `uci`, 56.29, as good as ALS, and among the worst at Amazon, where most items have a few buyers and it takes most of the count from any that has more. A lift with ten customers added to both sides is near the best on each. The published ranges for item-kNN and EASE set the grids (Ferrari Dacrema et al., 2021: 5 to 1,000 partners, a shrinkage of 0 to 1,000; Steck, 2019)
+- Found, in the ranker's place of it: the counts need no such division there. The ranker has the item's sales of the last days, its place among the best sellers and the length of its vector beside them, and the plain counts are as good as the lift or better. What had been missing is the count itself and the logarithm: without it the change is less than half
+- `uci` gains nothing from any of the 15 ways, since ALS finds the same items there: without the source at all its lists have 0.4% fewer right items. At Amazon they have 18.5% to 26.6% fewer
+- Measured through the gateways against e1d94c5 (`musical-instruments.md`, `shops.md`): Musical_Instruments +26.5% with a bundle built every 28 days (95% interval 21.3% to 31.8%) and +12.2% with a kept one (8.7% to 15.8%), `uci` -0.0% (-0.6% to +0.6%), `electronics` +1.3% (-1.5% to +4.1%), `cosmetics` +5.9% (3.9% to 7.9%). These data chose the change, so their figures flatter it
+- Point 2 is for shops: an Amazon review is a line by itself. On `cosmetics` it adds 3.9% (1.9% to 5.8%), on the other two nothing certain, and it takes a rule out of the gateway
+- Tried and left: the table of a customer's items at any distance, by BM25 or lift; 200 partners in place of 50; the whole history in place of ten entries; the old score beside the new. 1 / (s + 1) in place of its root is 1.9% worse at Amazon (1.1% to 2.7%)
+
+## D151 A bundle of the version before is refused, and the other way round
+- Date: 2026-12-24
+- State: goes in with D150 or not at all
+- Decision: `ranker_features` names `cooc_count`, and a golden case holds `cooc_counts`, the count of each entry of its `cooc_rows`. A gateway refuses a bundle whose ranker learned on `cooc_score`, at its start and at a swap, and a gateway of the version before refuses a new one, each with the names it has and the names it wants. A bundle with `cooc_ids.npy` needs `cooc_counts.npy`, which the build has always written
+- Rationale: the two scores have one place in the ranker and different scales, so a weight learned on one is wrong for the other, and no error would show it. Reading both would keep the old formula in the gateway for one upgrade
+- What it asks of a shop: build with the new image while the old gateway serves, then change the image and the bundle together, one gateway after another. A bundle without a ranker works in both
+
+## D152 The gateway keeps its own counts
+- Date: 2026-12-24
+- State: goes in with D150 or not at all
+- Question: gateways count pairs from the event stream (D059, D070). With a better table in the bundle, should they stop?
+- Decision: they go on, by the formula of D150 and without a setting. Their counts serve the ranker where the bundle names a stream window, and the bundle's table serves `/v1/similar` and bundles without one
+- Why: the bundle's table under the same score gains 6.7% to 10.9% at Amazon with bundles built every 28 days where the stream's counts gain 13.3% to 26.8%, and 0.9% to 10.4% against 10.0% to 19.9% with a kept one. The stream has the events since the build and reads one year, the table reads all three
+- What got simpler: the feed's grouping of a customer's events by time is gone, from the pairs of an event and from the repair after a late one (D079)
