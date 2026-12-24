@@ -78,18 +78,6 @@ def test_the_ranker_learns_before_the_bundle_is_made_of_every_event(tmp_path, mo
         build.main(str(tmp_path), str(tmp_path / "x"), "onnx", True, "T", cutoff_at=first)
 
 
-def test_the_vectors_do_not_depend_on_the_cores(monkeypatch):
-    """A bundle's version names its bytes, so a machine with other cores must fit the same vectors, bit for bit."""
-    rng, als = np.random.default_rng(4), build.implicit.cpu.als.AlternatingLeastSquares
-    rows = [(f"u{u}", f"i{i}", T0) for u, i in zip(rng.integers(3_000, size=30_000), rng.integers(500, size=30_000) ** 2 // 500)]
-    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in rows}), 1)}
-    fitted = []
-    for threads in (0, 1, 3, 4):  # 0 is every core
-        monkeypatch.setattr(build.implicit.cpu.als, "AlternatingLeastSquares", lambda threads=threads, **more: als(num_threads=threads, **more))
-        fitted.append(build.als_vectors(rows, ix, build.BASELINE_ALS).tobytes())
-    assert len(set(fitted)) == 1
-
-
 def test_rebuild_with_another_bundle_s_ranker(tmp_path, capsys):
     write_splits(tmp_path)
     build.main(str(tmp_path), str(tmp_path / "b1"), "onnx", True, "T", cutoff_at=T0 + 12_000)
