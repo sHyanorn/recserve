@@ -158,24 +158,24 @@ def test_the_page_s_ways_to_a_customer_s_id():
 
 
 @pytest.mark.parametrize("lost, sku, day, refused", [
-    (3, "GONE", "2026-03-01", True), (2, "GONE", "2026-03-01", False),  # a fifth of twelve names is 2.4
+    (2, "GONE", "2026-03-01", True), (1, "GONE", "2026-03-01", False),  # a fifth of ten names is 2
     (30, "", "2026-03-01", False),  # items written into an order by hand
     (3, "GONE", "2026-01-02", False),  # sold more than 30 days before the last order
 ])
 def test_a_list_of_products_that_is_only_a_part(run, tmp_path, lost, sku, day, refused):
-    """Twelve names with a SKU sold in the last 30 days, or nine and older ones. A few that lack a product are named in the last line."""
-    products = [(f"Thing {n}", f"thing-{n}", "Active", f"T{n}", "Default Title", "") for n in range(12)]
-    lines = [line(f"#{n}", f"T{n}", f"Thing {n}") for n in range(12 - lost * (lost < 12))]
+    """Ten names with a SKU sold in the last 30 days, or seven and older ones. A few that lack a product are named in the last line."""
+    products = [(f"Thing {n}", f"thing-{n}", "Active", f"T{n}", "Default Title", "") for n in range(10)]
+    lines = [line(f"#{n}", f"T{n}", f"Thing {n}") for n in range(10 - lost * (lost < 10))]
     lines += [line(f"#{50 + n}", sku and f"{sku}{n}", f"Gone {n}", Created_at=f"{day} 08:26:00 -0500") for n in range(lost)]
     if refused:
         with pytest.raises(SystemExit) as e:
             run(lines, products=products)
-        assert re.match("products_export.csv has no product for 3 of the 12 names with a SKU that sold in the last 30 days", str(e.value))
+        assert re.match("products_export.csv has no product for 2 of the 10 names with a SKU that sold in the last 30 days", str(e.value))
         assert str(e.value).endswith("If the shop has deleted them, add --whole-list, here and to the split or weekly.sh")
         assert not (tmp_path / "out").exists()
     rows, for_sale, out = run(lines, *["--whole-list"] * refused, products=products)
     assert out.splitlines()[-1].startswith(f"not for sale: {lost} rows of {lost} names that no product of products_export.csv has")
-    assert [i for _, i, _ in rows][-lost:] == [f"no product: Gone {n}" if sku else "no product" for n in range(lost)] and for_sale == [f"thing-{n}" for n in range(12)]
+    assert [i for _, i, _ in rows][-lost:] == [f"no product: Gone {n}" if sku else "no product" for n in range(lost)] and for_sale == [f"thing-{n}" for n in range(10)]
 
 
 def test_a_few_names_decide_nothing(run):

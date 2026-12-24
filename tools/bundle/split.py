@@ -17,7 +17,7 @@ newest 10% to C.test.csv.gz, rows of one time to one file (D091). What FILE
 left out is counted in C.left-out.json, for the build (D174). It prints
 the commands that build a bundle from them and serve it, those of the images
 if RECSERVE_IMAGES names them, as in the image of the bundle tools (D096).
-It ends if FILE lacks a third of the items sold in the last 30 days, which is
+It ends if FILE lacks a fifth of the items sold in the last 30 days, which is
 right only with --whole-list, or if an item is several in one cell (D174).
 With --last DIR, which holds the three files of the last export, it counts how
 many of their rows from this export's first on are here again, and ends if they
@@ -55,7 +55,9 @@ REPEATS = 0.33
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
 LEAST = 0.9  # the share of the last export's rows that must be here again, that of a swap's warning (D155)
 CUSTOMERS = 20  # of a day in the last export, or of days together, from which on the loss of half of them ends the split (D174)
-SOLD = 10  # the least items sold in the last 30 days that can end it, if a third of them is not in the list for sale (D174)
+# The share of what sold in the last 30 days from which on a list for sale is taken for a part of one, here and in shopify.py: a whole one lacked 0% and
+# 1%, three quarters of one 23% to 25%. Under SOLD things sold it decides nothing (D173, D174).
+LACKS, SOLD = 0.2, 10
 DAY = 86_400_000
 
 # The names a column is found by, compared without case, spaces and punctuation.
@@ -382,7 +384,7 @@ def main(argv):
     p.add_argument("data", metavar="DATA", help="the directory of the three files, made if it is not there")
     p.add_argument("--category", default="Shop", help="the name the three files start with, Shop by default")
     p.add_argument("--for-sale", metavar="FILE", help="a CSV with the item column: rows of items it does not list are left out")
-    p.add_argument("--whole-list", action="store_true", help="the --for-sale file is right, though it lacks a third or more of the items sold in the last 30 days")
+    p.add_argument("--whole-list", action="store_true", help="the --for-sale file is right, though it lacks a fifth or more of the items sold in the last 30 days")
     p.add_argument("--last", metavar="DIR", help="the directory of the last export's three files: ends if under 90%% of their rows are here again, or if a day lost half of its customers; '' compares with none")
     for what in NAMES:
         p.add_argument(f"--{what}-column", metavar="NAME", help=f"the column of the {what}, if it has none of the usual names")
@@ -515,7 +517,7 @@ def main(argv):
     sells = len(lacks) + len({item for ts, _, item in rows if ts > end - 30 * DAY})
     short = (f"{a.for_sale} lacks {len(lacks)} of the {sells} items that sold in the last 30 days of {a.csv}, as "
              f"{', '.join(map(repr, sorted(lacks, key=lambda item: (-lacks[item], item))[:3]))}, {len(lacks) / sells:.0%}, and ")
-    if 3 * len(lacks) >= sells >= SOLD and not a.whole_list:
+    if sells >= SOLD and len(lacks) / sells >= LACKS and not a.whole_list:
         sys.exit(short + "the bundle would not hold them. The list may be only a part, as one page of an export, or write its IDs another way. If it is "
                  "whole, as in a shop whose items sell out in days, add --whole-list, WHOLE_LIST=1 of make split")
     if len(set(times)) < 3:
