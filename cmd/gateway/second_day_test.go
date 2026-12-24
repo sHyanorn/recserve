@@ -256,7 +256,6 @@ func TestASwapToOtherItemIDsWarns(t *testing.T) {
 	var logged bytes.Buffer
 	whole := written(bundletest.Items)
 	_, admin, stop := runWithAdmin(t, &logged, whole, writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_000}))
-	defer stop()
 	for _, c := range []struct {
 		kept int
 		want string
@@ -265,14 +264,19 @@ func TestASwapToOtherItemIDsWarns(t *testing.T) {
 		{5, "the bundle lacks 7 of the 12 items of the bundle it replaces: does its export write the item IDs another way? Unless you are going back or changed the items on purpose, swap back to version "},
 		{0, "the bundle lacks 12 of the 12 items"},
 	} {
-		logged.Reset()
 		code, out := post(t, admin+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, written(c.kept)))
 		got, _ := out["warning"].(string)
-		if code != http.StatusOK || !strings.HasPrefix(got, c.want) || c.want == "" && got != "" || !strings.Contains(logged.String(), c.want) {
-			t.Errorf("with %d of 12 items kept: %d %v, want the warning %q, in the log too:\n%s", c.kept, code, out, c.want, logged.String())
+		if code != http.StatusOK || !strings.HasPrefix(got, c.want) || c.want == "" && got != "" {
+			t.Errorf("with %d of 12 items kept: %d %v, want the warning %q", c.kept, code, out, c.want)
 		}
 		if code, out := post(t, admin+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, whole)); code != http.StatusOK {
 			t.Fatalf("swap back: %d %v", code, out)
+		}
+	}
+	stop()                                                                                                                                       // the gateway writes the log until then
+	for lacks, want := range map[string]int{"the bundle lacks 6 of": 0, "the bundle lacks 7 of the 12": 2, "the bundle lacks 12 of the 12": 2} { // there and back
+		if n := strings.Count(logged.String(), lacks); n != want {
+			t.Errorf("the log has %q %d times, want %d:\n%s", lacks, n, want, logged.String())
 		}
 	}
 }
