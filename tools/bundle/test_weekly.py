@@ -284,6 +284,10 @@ def test_compose_starts_the_gateway_again_on_the_new_bundle(tmp_path, then, stat
     ({"FAIL": "build"}, ["build failed", AGAIN]),
     ({"ANSWER": WARNING}, ["its export lacks some", "so it was taken back", "mv .env.new .env", AGAIN]),
     ({"NOTE": "note: 36 items that first sold in the last 7 days"}, ["The gateway serves week-", "To go back", "note: 36 items"]),
+    ({"ANSWER": WARNING, "NOTE": "note: 36 items that first sold in the last 7 days"}, ["its export lacks some", "so it was taken back", "mv .env.new .env", "note: 36 items", AGAIN]),
+    ({"FAIL": "build", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["build failed", "note: 36 items", AGAIN]),
+    ({"FAIL": "preload", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["note: 36 items", AGAIN]),
+    ({"FAIL": "swap", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["the swap to week-", "note: 36 items", AGAIN]),
 ])
 def test_the_last_lines_hold_the_outcome_and_the_reason(tmp_path, settings, says):
     """README.md's line for cron mails the last lines alone."""
