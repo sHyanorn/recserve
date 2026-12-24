@@ -2,7 +2,7 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.4.0] - 2026-12-30
+## [0.4.0] - 2026-12-24
 
 - **A model trained on your own orders.** The build takes the directory that `seqrec export-model` of [seqrec-lab](https://github.com/sHyanorn/seqrec-lab) writes, with `--vectors-from DIR`, in place of the ALS vectors, and the gateway serves it with the counts, the best sellers and the ranker of every bundle. It refuses a model that has seen the orders from which the ranker learns, one of another shop, and a directory that is not whole, and it says how old the model is and how many items have no vector. [tools/bundle/README.md](https://github.com/sHyanorn/recserve/blob/main/tools/bundle/README.md#a-model-trained-on-your-own-orders) has the commands (D120, D125). The default of `-budget-encoder` is 30 ms, where it was 5: the largest of these models takes 12 ms and more. An ALS bundle's encoder takes 0.01 ms, and its answers do not change (D122).
 - **Is such a model worth it?** On the orders of three shops it brought no more of what returning customers bought than the default, so ALS stays the default. [README.md](https://github.com/sHyanorn/recserve/blob/main/README.md#do-you-need-to-train-a-model-of-your-own) has the figures, beside Gorse, implicit and the best sellers, and says where recserve loses: to Gorse on a cosmetics shop, and to a simple method where bought items may come again.
