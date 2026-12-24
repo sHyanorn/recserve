@@ -22,6 +22,7 @@ case "$*" in
 "rm -f "*) shift 2; for name in "$@"; do rm -f "running/$name"; done; exit ;;
 *"--name weekly-"*) name=${all#*--name }; name=${name%% *}; touch "running/$name" ;;
 esac
+case "$*" in *" split -h") echo "$HELP"; rm "running/$name"; exit ;; esac
 case "$*" in *" $SLOW "*) while [ -e "running/$name" ]; do sleep 0.05; done; exit 137 ;; esac
 case "$*" in *" $FAIL "*) rm "running/$name"; echo "$FAIL failed" >&2; exit 1 ;; esac
 case "$*" in
@@ -68,7 +69,7 @@ def placed(d, **settings):
         (d / "bin" / name).parent.mkdir(exist_ok=True)
         (d / "bin" / name).write_text(text)
         (d / "bin" / name).chmod(0o755)
-    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "NOTE": "", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY),
+    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY),
            "ANSWER": '{"model_version":"new"}', "TMPDIR": str(d), **settings}
     return {"cwd": d, "env": env}
 
@@ -104,7 +105,7 @@ def weekly(d, *args, **settings):
 def steps(calls):
     """The calls by the step of the round each belongs to."""
     names = (" split ", " build ", "/preload", "/swap")
-    return [n.split()[-1] for c in calls for n in names if n in c and not c.startswith("docker rm")]
+    return [n.split()[-1] for c in calls for n in names if n in c and not c.startswith("docker rm") and not c.endswith(" split -h")]
 
 
 ALL = ["split", "build", "/preload", "/swap"]
@@ -187,6 +188,14 @@ def test_the_same_export_again(tmp_path):
     said, note = r.stdout.splitlines()[-2:]
     assert "orders.csv gives the bundle that is served, day1/bundle/old, so there is nothing to swap" in said and note.startswith("note: 3 items")
     assert (tmp_path / ".env").read_text() == ENV and not (tmp_path / ".env.before").exists()
+
+
+@pytest.mark.parametrize("knows", [False, True])
+def test_images_older_than_the_script(tmp_path, knows):
+    """The split of 0.4.0 refuses --last before it reads a row. TAG and weekly.sh belong together, and the message says so."""
+    r, calls = weekly(tmp_path, "orders.csv", FAIL="--last", HELP="[--last DIR]" if knows else "[--for-sale FILE]")
+    assert r.returncode == 1 and steps(calls)[0] == "split" and "build" not in steps(calls) and (tmp_path / ".env").read_text() == ENV
+    assert ("the bundle tools of 9.9.9 are older than this weekly.sh" in r.stderr) != knows and ("the split of orders.csv failed" in r.stderr) == knows
 
 
 def test_a_warning_of_the_swap_is_answered_by_a_swap_back(tmp_path):

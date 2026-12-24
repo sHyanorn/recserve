@@ -294,7 +294,7 @@ A wrong address looks like a broker that is down, so it shows in the same places
 [deploy/compose.yaml](../deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host from the released images, with the [production settings](#production-settings), and needs no other file of this repository. In the directory of [README.md](../README.md#your-own-data), with the `day1` that `split` and `build` made there and no other container on ports 8080 and 8081 (`docker rm -f recserve`):
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/main/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/deploy/compose.yaml
 echo "COMPOSE_PROFILES=app" > .env
 echo "BUNDLE=day1/bundle/<version>" >> .env
 echo "PRELOAD=day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz" >> .env
@@ -316,7 +316,11 @@ The gateway answers once `docker compose logs gateway` says `serving`. The other
 
 ## From 0.4.0 to 0.5.0
 
-A 0.5.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.5.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once. In the directory of `compose.yaml` and `.env`, with your next export, or with the same one again:
+A 0.5.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.5.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once. `weekly.sh` and `compose.yaml` change with the version too: take both from the new version's tag.
+
+### The new bundle and its gateway
+
+In the directory of `compose.yaml` and `.env`, with your next export, or with the same one again:
 
 ```bash
 TAG=0.5.0 docker compose run --rm bundle split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
@@ -327,11 +331,20 @@ printf '%s\n' TAG=0.5.0 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.c
 docker compose up -d
 ```
 
-`<version>` is the last line that the build prints. To go back: `mv .env.before .env && docker compose up -d`.
+`<version>` is the last line that the build prints.
 
 - **With several gateways,** give one after another its new image and its new bundle together, as one rollout does in Kubernetes. Until the last is done a customer can get a list from either.
-- **`weekly.sh` is for the weeks after:** take [the new one](https://raw.githubusercontent.com/sHyanorn/recserve/main/deploy/weekly.sh). If you change `TAG` alone and run it, the old gateway refuses the new bundle, the round ends with status 1, and the old bundle is still served. Set `TAG` back then: a restart would start the new gateway on the old bundle, which it refuses.
+- **`weekly.sh` is for the weeks after.** If you change `TAG` alone and run it, the old gateway refuses the new bundle, the round ends with status 1, and the old bundle is still served. Set `TAG` back then: a restart would start the new gateway on the old bundle, which it refuses.
 - **To compare the two first,** build both from one split as [Which bundle to serve](../tools/bundle/README.md#which-bundle-to-serve) says, the one of 0.4.0 with its own image and without `--cutoff`, and start `bundle-a` with the gateway of 0.4.0 and `bundle-b` with that of 0.5.0.
+
+### Back to 0.4.0
+
+The old `.env` names the old image, bundle and files. Take the `weekly.sh` of 0.4.0 back as well:
+
+```bash
+mv .env.before .env
+docker compose up -d
+```
 
 ## Going back to an older version
 

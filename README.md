@@ -12,7 +12,7 @@ recserve recommends items to your shop's customers from the shop's own orders. Y
 
 ## Your own data
 
-Three commands lead from an export to answers, on linux/amd64 with Docker. Run them in a directory that other users can read (`chmod 755 .`), with `orders.csv` and `for-sale.csv`. No export at hand? Python 3.11 or later writes the files of a made-up shop: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/main/tools/bundle/sample_orders.py && python3 sample_orders.py .`
+Three commands lead from an export to answers, on linux/amd64 with Docker. Run them in a directory that other users can read (`chmod 755 .`), with `orders.csv` and `for-sale.csv`. No export at hand? Python 3.11 or later writes the files of a made-up shop: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/tools/bundle/sample_orders.py && python3 sample_orders.py .`
 
 ```bash
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split orders.csv day1 --for-sale for-sale.csv
@@ -60,7 +60,7 @@ Send the same time, at the same precision, as the export will hold. Otherwise th
 Build again each week, from a new export and a new list of the items for sale. An item missing from either is not recommended. Offline, on two Amazon categories, bundles built every 28 days held a customer's next item in 2.3% of the answers, and one kept for 14 months in 1.6%: it did not know 45% of those items ([record](docs/BENCHMARKS.md#how-often-items-are-bought-together-2026-12-24)).
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/main/deploy/weekly.sh
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/deploy/weekly.sh
 echo "BUNDLE=day1/bundle/<version>" > .env    # the bundle served; the .env of deploy/compose.yaml has it already
 bash weekly.sh new-orders.csv --for-sale new-for-sale.csv
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export

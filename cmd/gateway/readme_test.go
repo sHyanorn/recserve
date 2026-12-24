@@ -70,7 +70,8 @@ func TestReadmeRetention(t *testing.T) {
 
 // README.md and docs/RUNNING.md name the images, and docs/openapi.yaml the API,
 // by the version of CHANGELOG.md's newest section with one, the last that was or the next that
-// will be released, and so do deploy/compose.yaml and deploy/weekly.sh the images they run.
+// will be released, and so do deploy/compose.yaml and deploy/weekly.sh the images they run. The
+// files that a document has a shop download come from that version's tag.
 func TestReadmeImages(t *testing.T) {
 	log, err := os.ReadFile("../../CHANGELOG.md")
 	if err != nil {
@@ -106,6 +107,27 @@ func TestReadmeImages(t *testing.T) {
 	}
 	if want := "tag=${tag:-" + string(newest[1]) + "}"; !strings.Contains(string(weekly), want) {
 		t.Errorf("deploy/weekly.sh does not give %s, CHANGELOG.md's newest version", want)
+	}
+	docs, err := filepath.Glob("../../docs/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A file for a shop comes from the tag of the images it is used with: main moves on before a release.
+	links := 0
+	for _, path := range append(docs, "../../README.md", "../../tools/bundle/README.md") {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile(`raw\.githubusercontent\.com/sHyanorn/recserve/([^/ ]+)/[^\s)`+"`"+`]*`).FindAllSubmatch(text, -1) {
+			links++
+			if string(m[1]) != "v"+string(newest[1]) {
+				t.Errorf("%s links to %s, and CHANGELOG.md's newest version is %s", path, m[0], newest[1])
+			}
+		}
+	}
+	if links == 0 {
+		t.Error("no document links to a file of a version")
 	}
 	for _, path := range []string{"../../README.md", "../../docs/RUNNING.md", "../../tools/bundle/README.md"} {
 		text, err := os.ReadFile(path)
