@@ -49,8 +49,9 @@ from zoneinfo import ZoneInfo
 COLUMNS = ["user_id", "parent_asin", "rating", "timestamp"]  # build.py's
 GOLDEN_CASES, RANKED = 20, 10  # build.py's: the users it ranks items for, and the items for each
 GUESTS = 0.05  # the share of the rows above which one user may stand for every guest; UCI Online Retail's largest has 2%
-# The least share of the newest file's rows that repeat an item of their customer among D093's four exports, 33.2% to 39.8%,
-# on which half of the places for own items made 2.09 to 3.84 times as many answered items right (D106).
+# The least share of the newest file's rows that repeat an item of their customer among D093's four exports of one wholesale shop, 33.2% to
+# 39.8%, on which half of the places for own items made 2.09 to 3.84 times as many answered items right as none (D106). It was set for a number of
+# places; nobody has counted the share of the shops on which "auto" was measured (D188).
 REPEATS = 0.33
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
 LEAST = 0.9  # the share of the last export's rows that must be here again, that of a swap's warning (D155)
@@ -592,9 +593,9 @@ def main(argv):
         first_bought.setdefault((user, item), ts)
     again = sum(first_bought[user, item] < ts for ts, user, item in files[2]) / len(files[2])
     print(f"bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "
-          + ('"own":5 in a request for 10 items gives half of the places to those, and is worth trying: ' if again >= REPEATS else
+          + ('"own":"auto" in a request gives places to those, and is worth trying: ' if again >= REPEATS else
              '"own" in a request, which gives places to those, was measured on a shop with more: ')
-          + "with 33% to 40%, the answers held 2.1 to 3.8 times as many of the next purchases")
+          + 'at a shop with 33% to 40%, the answers with "own":5 held 2.1 to 3.8 times as many of the next purchases as those without')
     most, count = Counter(user for _, user, _ in rows).most_common(1)[0]
     if count > GUESTS * len(rows):
         print(f"note: customer {most!r} has {count} of the {len(rows)} rows kept, {count / len(rows):.1%}; if that is what your shop writes "

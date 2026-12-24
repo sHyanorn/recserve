@@ -56,7 +56,7 @@ left out: 9 rows of 3 items that for-sale.csv does not list
 left out: 5 rows that repeat another row's user, item and time
 kept: 602 rows of 41 users and 30 items, {iso(train[0][2])} to {iso(test[-1][2])} UTC
 note: 1 of the 31 items that for-sale.csv lists have no row here, so they cannot be recommended: they are new, or never sold, or the two files write their IDs differently
-bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "own":5 in a request for 10 items gives half of the places to those, and is worth trying: with 33% to 40%, the answers held 2.1 to 3.8 times as many of the next purchases
+bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "own":"auto" in a request gives places to those, and is worth trying: at a shop with 33% to 40%, the answers with "own":5 held 2.1 to 3.8 times as many of the next purchases as those without
 
 data/shop/Shop.train.csv.gz: 482 rows, the oldest 80.1%, to {iso(train[-1][2])}
 data/shop/Shop.valid.csv.gz: 60 rows, the next 10.0%, to {iso(valid[-1][2])}
@@ -656,7 +656,7 @@ def test_bought_again(tmp_path, capsys, clock):
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert len(splits(tmp_path / "d")[2]) == 30
     assert """bought again: 10% of the newest file's rows are an item that their customer had bought before; "own" in a request, which gives \
-places to those, was measured on a shop with more: with 33% to 40%, the answers held""" in capsys.readouterr().out
+places to those, was measured on a shop with more: at a shop with 33% to 40%, the answers with "own":5 held""" in capsys.readouterr().out
 
 
 def test_a_stale_list_of_items_for_sale(tmp_path, capsys, clock):

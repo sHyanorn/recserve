@@ -41,7 +41,7 @@ FEWEST = 6  # customers with more or fewer right items from one than from the ot
 WAIT = 300  # seconds in which the gateways must have loaded their files
 TODAY = ("What you can do today: {} show the best sellers, which the gateway gives for a user ID without events, with what the customer has "
          "bought in exclude. An item's page is another matter: /v1/similar shows what goes with the item. If the split says that customers buy "
-         "again, own gives places to those items, which this count leaves out. Compare again when you have more orders.")
+         "again, \"own\":\"auto\" gives places to those items, which this count leaves out. Compare again when you have more orders.")
 NOTE = ("A right item is one that the customer buys in this file and never bought before; buying again does not count. They bought these items "
         "without having been shown them, so only an A/B test tells what a bundle sells. Judge a bundle that you chose by this file on the next one. "
         f"It takes {FEWEST} customers with another number of right items to say that one is better. "
