@@ -227,6 +227,18 @@ def test_few_requests_teach_a_row_of_weights(asked):
     assert graph is None and score(np.eye(len(o.COLUMNS))[[o.TIMES]])[0] > 0 and o.own_trees(t, o.NOW)[1] is None
 
 
+def test_each_one_ranker_starts_from_the_general_weights_of_its_own_numbers(asked, monkeypatch):
+    t, r = o.Taught(asked), o.Asked(asked)
+    own, new = o.matrices(r)
+    r.d["graph"] = np.zeros(0, np.uint8)
+    seen = []
+    monkeypatch.setattr(build, "fit_linear", lambda x, y, sizes, start: seen.append(start) or start)
+    rows = np.arange(3)[:, None] * 100. + np.arange(len(o.COLUMNS))
+    for k, columns in enumerate(o.GENERAL):
+        o.scored(o.System(o.one_ranker, columns), t, r, own, new, rows)
+        assert seen[-1].tolist() == rows[k, list(columns)].tolist()
+
+
 def test_every_setting_scores_every_item(asked, monkeypatch):
     monkeypatch.setattr(build, "LEAST", 20)
     t, r = o.Taught(asked), o.Asked(asked)

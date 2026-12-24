@@ -482,6 +482,7 @@ class System(NamedTuple):
 
 NOW = tuple(range(TIMES + 1))  # the numbers that own.npy reads today: the ranker's and the times bought
 ALL = tuple(range(len(COLUMNS)))
+GENERAL = NOW, WITH_MORE, ALL  # the rows of general.npz
 SYSTEMS = {
     "today": System(None),
     "one ranker": System(one_ranker, NOW, {}, 1),
@@ -541,7 +542,7 @@ def scored(system, t, r, own, new, general):
     if system.fit is None:
         return *r.today_auto(), today, r.d["graph"].tobytes()
     if system.fit is one_ranker:
-        score, graph = system.fit(t, system.columns, general=general, **system.more)
+        score, graph = system.fit(t, system.columns, general=None if general is None else general[GENERAL.index(system.columns)], **system.more)
         x, y = score(own), score(new)
         y[r.d["n_hist"][r.new_of] == 0] = today[r.d["n_hist"][r.new_of] == 0]  # a stranger gets the best sellers whatever the ranker
         return x, y, y, graph
@@ -574,9 +575,8 @@ def half_of(name, at):
     return int(name != X5[0]) if name in X5 else at % 2
 
 
-def general_of(a):
+def general_of(path):
     """The weights of a linear ranker for own and new items that the requests of one file teach, if they are enough for trees."""
-    path, columns = a, list(range(len(COLUMNS)))
     t = Taught(path)
     of, y, x = np.concatenate([t.r.of, t.r.new_of]), np.concatenate([t.r.y, t.r.new_y]), np.concatenate([t.own, t.new]).astype(np.float64)
     size, wanted = np.bincount(of, minlength=t.r.size), np.bincount(of, y, t.r.size)
@@ -585,7 +585,7 @@ def general_of(a):
         return None
     by = np.flatnonzero(np.isin(of, teach))
     by = by[np.argsort(of[by], kind="stable")]
-    return [build.fit_linear(x[by][:, some], y[by], np.bincount(of[by], minlength=t.r.size)[teach], np.zeros(len(some))) for some in (list(NOW), list(WITH_MORE), columns)]
+    return [build.fit_linear(x[by][:, some], y[by], np.bincount(of[by], minlength=t.r.size)[teach], np.zeros(len(some))) for some in map(list, GENERAL)]
 
 
 def general(work, jobs):
