@@ -462,8 +462,8 @@ def exports(work, c, rows, starts):
     return out
 
 
-def confirm(data, work, out, old, categories, stop):
-    """Bundle 0 of each tree and seed is kept to the end, and is the one built anew for the first 28 days; the others serve 28 days each."""
+def confirm(data, work, categories, old):
+    """Asks the gateways, and returns what compared needs beside their answers. Bundle 0 of each tree and seed is kept to the end, and is the one built anew for the first 28 days; the others serve 28 days each."""
     jobs, about = [], {}
     for c in categories:
         rows, first, starts, had = of_category(data, c)
@@ -488,11 +488,11 @@ def confirm(data, work, out, old, categories, stop):
         return path
     with ThreadPoolExecutor(os.cpu_count()) as ex:
         list(ex.map(run, jobs))
-    if not stop:
-        judged(work, out, old, categories, about)
+    return about
 
 
-def judged(work, out, old, categories, about):
+def compared(work, out, old, categories, about, title, rule):
+    """Writes the tables of the answers and what rule says of them, given {what: {group: the interval's ends}}: a line and whether it holds, for each of its parts, or None where the data confirm nothing."""
     parts = {what: [] for what in ("built anew", "kept")}
     for c in categories:
         events, starts, had, files, times = about[c]
@@ -520,7 +520,7 @@ def judged(work, out, old, categories, about):
             of = period if what == "built anew" else np.zeros_like(period)
             kind = np.array([0 if i in held[k][0] else 1 if i in held[k][1] or i in held[k][2] else 2 for (_, i, _), k in zip(asked, of)])
             parts[what].append((hits["old"], hits["new"], np.array([f"{c} {u}" for u, _, _ in asked]), np.full(len(asked), c), kind, seen, (t - starts[0]) / DAY))
-    text, rule = [], []
+    text, intervals = [], {}
     for what, some in parts.items():
         a, b, users, category, kind, seen, day = map(np.concatenate, zip(*some))
         groups = {"both categories": np.ones(len(a), bool), **{c: category == c for c in categories}}
@@ -539,16 +539,23 @@ def judged(work, out, old, categories, about):
             share, low, high = change_of(a[k], b[k], users[k])
             ends[g] = low, high
             text.append(f"| {g} | {k.sum():,} | {len(set(users[k])):,} | {a[k].mean():.4f} | {b[k].mean():.4f} | {share:+.1%} | {low:+.1%} to {high:+.1%} |")
-        if what == "built anew":
-            rule += [(f"built anew, both categories: the interval lies above {MARGINS[what]:.0%}", ends["both categories"][0] > MARGINS[what]),
-                     *((f"built anew, {g}: the interval does not lie wholly below 0", ends[g][1] >= 0) for g in (*categories, "items first sold since the oldest file"))]
-        else:
-            rule += [(f"{m}: the interval lies above {MARGINS[m]:.0%}", ends[g][0] > MARGINS[m]) for g, m in (("both, the first 168 days", "kept, the first 168 days"), ("both, after them", "kept, after them"))]
-    new = tuple(categories) == CATEGORIES
-    sh.write(out, [f"# The change of D146 on {' and '.join(categories)}", "", *([] if new else ["A rehearsal of the program on data that had a part in the choice of the change, so it confirms nothing.", ""]),
-                   f"`bundle_age.py confirm` at {sh.head()} against {sh.head(old)}. A request for each event from the first of the test file on whose customer had one in the 365 days before, "
+        intervals[what] = ends
+    judged, new = rule(intervals)
+    sh.write(out, [f"# {title} on {' and '.join(categories)}", "", *([] if new else ["A rehearsal of the program on data that had a part in the choice of the change, so it confirms nothing.", ""]),
+                   f"`{pathlib.Path(sys.argv[0]).name} confirm` at {sh.head()} against {sh.head(old)}. A request for each event from the first of the test file on whose customer had one in the 365 days before, "
                    f"k = {sh.K}, at its time; then the gateway gets the event. Right if its item is among the ten. A mean over ALS's seeds {', '.join(map(str, SEEDS))}, 95% intervals over {sh.RESAMPLES:,} draws of the customers, seed {sh.SEED}.",
-                   *text, "", "## The rule", "", *(f"- {'holds' if ok else '**does not hold**'}: {what}" for what, ok in rule), *(["", f"The change is {'confirmed' if all(ok for _, ok in rule) else 'not confirmed'}."] if new else [])])
+                   *text, "", "## The rule", "", *(f"- {'holds' if ok else '**does not hold**'}: {what}" for what, ok in judged), *(["", f"The change is {'confirmed' if all(ok for _, ok in judged) else 'not confirmed'}."] if new else [])])
+
+
+def d146(categories):
+    """The rule of D146: whether each part holds, and whether these are its categories."""
+    def rule(ends):
+        anew, kept = ends["built anew"], ends["kept"]
+        return [(f"built anew, both categories: the interval lies above {MARGINS['built anew']:.0%}", anew["both categories"][0] > MARGINS["built anew"]),
+                *((f"built anew, {g}: the interval does not lie wholly below 0", anew[g][1] >= 0) for g in (*categories, "items first sold since the oldest file")),
+                *((f"{m}: the interval lies above {MARGINS[m]:.0%}", kept[g][0] > MARGINS[m]) for g, m in (("both, the first 168 days", "kept, the first 168 days"), ("both, after them", "kept, after them")))
+                ], tuple(categories) == CATEGORIES
+    return rule
 
 
 def make(a):
@@ -589,4 +596,6 @@ if __name__ == "__main__":
         table(a.work, a.out, a.data, a.shops.resolve())
     else:
         a.work.mkdir(parents=True, exist_ok=True)
-        confirm(a.data.resolve(), a.work, a.out, a.old.resolve(), a.category, a.stop)
+        about = confirm(a.data.resolve(), a.work, a.category, a.old.resolve())
+        if not a.stop:
+            compared(a.work, a.out, a.old.resolve(), a.category, about, "The change of D146", d146(a.category))

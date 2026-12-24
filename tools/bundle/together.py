@@ -4,6 +4,7 @@ weighed and read (docs/DECISIONS.md, D150 to D154).
 usage: together.py alone|ease WORK --data DATA --shops DIR [--case NAME...] [--at N...]
        together.py path WORK --data DATA --shops DIR [--case NAME...] [--at N...] [--seed N...] [--kept] [--few]
        together.py gateway WORK OUT --old TREE --shops DIR [--case NAME...] [--every N]
+       together.py confirm DATA WORK OUT --old TREE [--category C...] [--stop]
        together.py table WORK OUT
 
 DATA holds the files of make data. DIR is tools/bundle of a worktree at
@@ -20,7 +21,8 @@ ones. ease does so for EASE (Steck, 2019), as an upper mark. path puts each of
 DESIGNS in the place of the ranker's co-occurrence source, teaches the ranker
 on it as build.py does and counts the right items of the lists that it makes.
 gateway runs the builder and the gateway of TREE, with bin/gateway built in it,
-and of here on the shops' periods. table writes what alone, ease and path
+and of here on the shops' periods, and confirm on two categories, with the
+rule that is registered for them. table writes what alone, ease and path
 found. OUT must not exist.
 """
 
@@ -634,6 +636,30 @@ def gateway(a):
                      f"95% intervals over {sh.RESAMPLES:,} draws of the customers.", "", "| shop | periods from | requests | before | after | change | 95% |", "|---|---|---:|---:|---:|---:|---|", *text])
 
 
+# The confirmation
+
+
+CATEGORIES = ()  # those that the registration names
+KEPT = -0.05  # what a kept bundle may lose at most
+
+
+def rule(categories):
+    """The rule of the registration: whether each part holds, and whether these are its categories."""
+    def judge(ends):
+        anew, kept = ends["built anew"], ends["kept"]
+        return [("built anew, both categories: the interval lies above 0", anew["both categories"][0] > 0),
+                *((f"built anew, {c}: the interval does not lie wholly below 0", anew[c][1] >= 0) for c in categories),
+                (f"kept, both categories: the interval lies above {KEPT:.0%}", kept["both categories"][0] > KEPT)], tuple(categories) == CATEGORIES
+    return judge
+
+
+def confirm(a):
+    """D146's comparison of the builder and the gateway of a.old and of here, by this registration's rule."""
+    about = ba.confirm(a.data.resolve(), a.work, a.category, a.old.resolve())
+    if not a.stop:
+        ba.compared(a.work, a.out, a.old.resolve(), a.category, about, "Counts in place of places", rule(a.category))
+
+
 # The tables
 
 
@@ -751,15 +777,25 @@ if __name__ == "__main__":
     s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
     s.add_argument("--case", nargs="+", choices=list(ba.SHOPS), default=list(ba.SHOPS))
     s.add_argument("--every", type=int, default=1, metavar="N", help="one period of N")
+    s = sub.add_parser("confirm")
+    s.set_defaults(run=confirm)
+    s.add_argument("data", type=pathlib.Path)
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--old", type=pathlib.Path, required=True, metavar="TREE")
+    s.add_argument("--category", nargs="+", default=list(CATEGORIES))
+    s.add_argument("--stop", action="store_true", help="ask for every answer and count nothing")
     s = sub.add_parser("table")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
     a = p.parse_args()
     a.work = a.work.resolve()
-    if a.step in ("gateway", "table") and a.out.exists():
+    if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
     if a.step == "table":
         sys.exit(table(a.work, a.out))
+    if a.step == "confirm":
+        sys.exit(confirm(a))
     a.shops = a.shops.resolve()
     if a.step == "gateway":
         sys.exit(gateway(a))

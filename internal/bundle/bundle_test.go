@@ -496,11 +496,12 @@ func TestLoadRejectsStream(t *testing.T) {
 		"no counts": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) { delete(c, "cooc_counts") })},
 			"needs ts, 1 cooc_rows, as many cooc_counts and popular"},
 		"a count short": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) {
-			row := c["cooc_counts"].([]any)
-			row[0] = row[0].([]any)[1:]
+			rows := c["cooc_counts"].([]any)
+			rows[len(rows)-1] = rows[len(rows)-1].([]any)[1:] // of both cases, the row that is not empty
 		})}, "cooc_rows and cooc_counts of seed 0 have"},
 		"count off": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) {
-			c["cooc_counts"].([]any)[0].([]any)[0] = 9
+			rows := c["cooc_counts"].([]any)
+			rows[len(rows)-1].([]any)[0] = 9
 		})}, "feature cooc_count of candidate"},
 		"window count off": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) {
 			c["window_counts"].([]any)[0] = 2
