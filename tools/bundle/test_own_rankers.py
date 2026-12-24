@@ -227,6 +227,16 @@ def test_few_requests_teach_a_row_of_weights(asked):
     assert graph is None and score(np.eye(len(o.COLUMNS))[[o.TIMES]])[0] > 0 and o.own_trees(t, o.NOW)[1] is None
 
 
+def test_every_setting_scores_every_item(asked, monkeypatch):
+    monkeypatch.setattr(build, "LEAST", 20)
+    t, r = o.Taught(asked), o.Asked(asked)
+    own, new = o.matrices(r)
+    r.d |= {"own_npy": np.zeros(len(o.NOW) + 1), "graph": np.zeros(0, np.uint8)}
+    for name, system in (o.SETTINGS | o.SYSTEMS).items():
+        x, y, alone, _ = o.scored(system, t, r, own, new, None)
+        assert np.isfinite(x).all() and np.isfinite(y).all() and (len(x), len(y), len(alone)) == (len(own), len(new), len(new)), name
+
+
 def ends(change, low, high):
     return {(n, part): (change, low, high) for n in o.SETS for part in ("all", *o.PLACES)}
 

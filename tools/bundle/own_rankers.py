@@ -4,8 +4,9 @@ today's row of weights, on the same requests (docs/DECISIONS.md, D204 to D208).
 usage: own_rankers.py lines WORK --shops DIR [--x5 ZIP] [--case NAME...]
        own_rankers.py read WORK --shops DIR [--case NAME...] [--at N...] [--seed N...] [--jobs N]
        own_rankers.py left WORK OUT
-       own_rankers.py fit WORK [--case NAME...] [--half 0|1] [--jobs N]
-       own_rankers.py choose|judge WORK OUT
+       own_rankers.py general WORK
+       own_rankers.py fit WORK --half 0|1 [--case NAME...] [--seed N...] [--jobs N]
+       own_rankers.py settings|choose|judge WORK OUT
        own_rankers.py cost WORK OUT
        own_rankers.py gateway WORK OUT --shops DIR
 
@@ -20,12 +21,13 @@ enters the repository, and the same command goes on after a stop.
 lines writes the orders of the cases. read replays what the builder and the
 gateway do, as again.py's does, and keeps of each request, and of each one
 that teaches, every candidate's features and those of the customer's own
-items. left counts what today's list misses. fit teaches the rankers of
-SYSTEMS and counts their right items. choose compares them on half the
-periods, and judge applies the registered rule to the other half, on which fit
-teaches the chosen one alone. cost times
-the rankers. gateway holds the replay against the gateway's own answers. OUT
-must not exist.
+items. left counts what today's list misses. general learns the weights that a
+shop with few requests starts from. fit teaches the rankers of SYSTEMS and
+counts their right items. settings tries others on a few periods of the half
+that chooses. choose compares them on that half, and judge applies the
+registered rule to the other one, on which fit teaches the chosen one alone.
+cost times the rankers: run it with nothing beside it. gateway holds the
+replay against the gateway's own answers and figures. OUT must not exist.
 """
 
 import pathlib
@@ -408,9 +410,9 @@ class Taught:
         return len(np.unique(self.r.of[self.r.y])) >= build.LEAST
 
 
-def as_graph(params, x, y, group, columns, rising, rounds=build.ROUNDS):
-    """The scorer that the gateway would run of trees over some of COLUMNS, and its graph."""
-    data = lightgbm.Dataset(x, y.astype(int), group=group)
+def as_graph(params, x, y, group, columns, rising, rounds=build.ROUNDS, start=None):
+    """The scorer that the gateway would run of trees over some of COLUMNS, and its graph. start holds a score of each row that they are added to."""
+    data = lightgbm.Dataset(x, y.astype(int), group=group, init_score=start)
     rises = [int(COLUMNS[c] in rising) for c in columns]
     fitted = lightgbm.train({**build.TREES, "monotone_constraints": rises, "seed": build.SEED, **params}, data, rounds)
     graph = build.tree_ranker(fitted).SerializeToString()
@@ -424,15 +426,31 @@ def own_weights(t, columns):
     return (lambda z: z[:, columns].astype(np.float64) @ w + b), None
 
 
-def own_trees(t, columns, **more):
+def own_trees(t, columns, rounds=build.ROUNDS, **more):
     """Trees that say how likely each own item is, as a logit; the row of weights where few requests teach."""
     if not t.enough():
         return own_weights(t, columns)
-    return as_graph({"objective": "binary", **more}, t.own[:, columns], t.r.y, None, columns, RISING)
+    return as_graph({"objective": "binary", **more}, t.own[:, columns], t.r.y, None, columns, RISING, rounds)
 
 
-def one_ranker(t, columns, each=False, general=None, **more):
-    """One ranker for own and new items: as build.train_ranker, on lists of both. With each, OTHERS of the own and of the new items that were not wanted, else OTHERS of all."""
+def trees_on_weights(t, columns, rounds):
+    """Trees that learn what the row of weights gets wrong, added to it."""
+    row, _ = own_weights(t, columns)
+    trees, graph = as_graph({"objective": "binary"}, t.own[:, columns], t.r.y, None, columns, RISING, rounds, row(t.own))
+    return (lambda z: row(z) + trees(z)), graph
+
+
+def own_lists(t, columns):
+    """Trees that order the own items of one customer against each other, and a line through their scores for how likely each is."""
+    size, right = np.bincount(t.r.of, minlength=t.r.size), np.bincount(t.r.of, t.r.y, t.r.size)
+    teach = ((right > 0) & (right < size))[t.r.of]
+    trees, graph = as_graph({}, t.own[teach][:, columns], t.r.y[teach], np.unique(t.r.of[teach], return_counts=True)[1], columns, RISING)
+    w, b = build.fit_logistic(trees(t.own)[:, None], t.r.y)
+    return (lambda z: trees(z) * w[0] + b), graph
+
+
+def one_ranker(t, columns, each=False, general=None, others=build.OTHERS, **more):
+    """One ranker for own and new items: as build.train_ranker, on lists of both. With each, others of the own and of the new items that were not wanted, else others of all."""
     r = t.r
     of, y, x = np.concatenate([r.of, r.new_of]), np.concatenate([r.y, r.new_y]), np.concatenate([t.own, t.new])[:, columns]
     size, wanted = np.bincount(of, minlength=r.size), np.bincount(of, y, r.size)
@@ -449,7 +467,7 @@ def one_ranker(t, columns, each=False, general=None, **more):
     start = np.flatnonzero(np.concatenate([[True], part[1:] != part[:-1]]))
     place = np.arange(len(by)) - np.repeat(start, np.diff([*start, len(by)]))
     right = np.bincount(of[y] * 2 + kind[y], minlength=2 * r.size)[part]
-    by = by[place < build.OTHERS + right]
+    by = by[place < others + right]
     by = by[np.argsort(of[by], kind="stable")]
     params = {**more}
     return as_graph(params, x[by], y[by], np.unique(of[by], return_counts=True)[1], columns, build.RISING, params.pop("rounds", build.ROUNDS))
@@ -476,6 +494,41 @@ SYSTEMS = {
     "one ranker, and the times of the history": System(one_ranker, ALL, {"each": True}, 7),
     "trees for own items, and the times of the history": System(own_trees, ALL, {}, 8),
 }
+
+
+# Other settings of the trees, looked at on the half that chooses alone, to see whether trees do no better than the row because they are set badly.
+SETTINGS = {
+    "today": System(None), "weights, three more numbers": SYSTEMS["weights, three more numbers"], "weights, and the times of the history": System(own_weights, ALL),
+    **{f"trees for own items{more}, {rounds} trees, {leaf:,} rows in a leaf, L2 {pull}": System(own_trees, columns, {"rounds": rounds, "min_data_in_leaf": leaf, "lambda_l2": pull})
+       for more, columns in (("", NOW), (", three more numbers", WITH_MORE)) for rounds, leaf, pull in ((100, 500, 1.), (300, 500, 1.), (300, 2000, 1.), (300, 100, 10.))},
+    "trees for own items, three more numbers, by request": System(own_lists, WITH_MORE),
+    "trees on top of the weights, three more numbers": System(trees_on_weights, WITH_MORE, {"rounds": 100}),
+    "one ranker, three more numbers, 600 trees": System(one_ranker, WITH_MORE, {"rounds": 600}),
+    "one ranker, three more numbers, 15 leaves": System(one_ranker, WITH_MORE, {"num_leaves": 15}),
+    "one ranker, three more numbers, 300 others": System(one_ranker, WITH_MORE, {"others": 300}),
+    "one ranker, and the times of the history, 100 others of all": System(one_ranker, ALL),
+}
+SET_ON = (("uci", 2), ("uci", 6), ("uci", 10), ("uci", 14), ("X5-2", 0))
+
+
+def set_of(a):
+    """The right items of each request of one period by the settings, with the first seed."""
+    work, name, at = a
+    assert half_of(name, at) == 0
+    build.SEED, path = SEEDS[0], work / "read" / name / f"{SEEDS[0]}-{at}.npz"
+    t, r = Taught(path), Asked(path)
+    own, new = matrices(r)
+    return {n: r.right(*scored(system, t, r, own, new, None)[:2])[:, :2].sum(1) for n, system in SETTINGS.items()}
+
+
+def settings(work, out):
+    with ProcessPoolExecutor(2) as ex:
+        got = list(ex.map(set_of, [(work, n, at) for n, at in SET_ON]))
+    names = list(dict.fromkeys(n for n, _ in SET_ON))
+    right = {n: {s: np.concatenate([g[s] for g, (m, _) in zip(got, SET_ON) if m == n]) for s in SETTINGS} for n in names}
+    sh.write(out, ["# Other settings of the trees for own items", "", f"`own_rankers.py settings` at {sh.head()}, on {', '.join(f'`{n}` {at}' for n, at in SET_ON)}, periods of the half that chooses, seed {SEEDS[0]} of ALS. Right items among ten with `own` \"auto\", and the change over today's.", "",
+                   "| | " + " | ".join(f"`{n}`, {len(right[n]['today']):,} requests" for n in names) + " |", "|---|" + "---:|" * len(names),
+                   *(f"| {s} | " + " | ".join(f"{right[n][s].mean():.4f}, {right[n][s].sum() / right[n]['today'].sum() - 1:+.1%}" for n in names) + " |" for s in SETTINGS)])
 
 
 def slug(system):
@@ -776,7 +829,7 @@ if __name__ == "__main__":
     s.add_argument("--jobs", type=int, default=2)
     s = sub.add_parser("general")
     s.add_argument("work", type=pathlib.Path)
-    for step in ("left", "choose", "judge", "cost", "gateway"):
+    for step in ("left", "settings", "choose", "judge", "cost", "gateway"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
@@ -799,7 +852,7 @@ if __name__ == "__main__":
             list(ex.map(job, todo))
     if a.step == "gateway":
         gateway(a.work, a.out, a.shops.resolve())
-    if a.step in ("left", "choose", "judge", "cost"):
+    if a.step in ("left", "settings", "choose", "judge", "cost"):
         globals()[a.step](a.work, a.out)
     if a.step == "general":
         general(a.work, 2)
