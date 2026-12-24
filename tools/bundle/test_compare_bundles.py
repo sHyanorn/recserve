@@ -153,6 +153,26 @@ def test_the_verdict_is_that_of_all_customers(tmp_path, capsys):
     assert "| all | 40 | 0.0000 | 0.2500 |" in out and "| 30 | 0.0000 | 0.0000 | +0.0000 (+0.0000 to +0.0000) |" in out and "Serve B." in out
 
 
+def test_a_draw_of_many_customers(tmp_path, capsys, monkeypatch):
+    """Both gateways are asked for the same ones, each time again, and a bundle that has seen the order of one left out is refused."""
+    monkeypatch.setattr(compare_bundles, "ASKED", 25)
+    asked = []
+    for d in (tmp_path / "1", tmp_path / "2"):
+        d.mkdir()
+        b = []
+        a = [q["user_id"] for q in run(d, lambda _: FILL + ["old"], lambda u: b.append(u) or FILL + ["new"])]
+        assert len(a) == len(set(a)) == 25 and b[1:26] == a
+        asked.append(a)
+        out = capsys.readouterr().out
+        assert "asked for 25 of the 40 customers" in out and "| all | 25 | 0.0000 | 1.0000 |" in out and "Serve B." in out
+    assert asked[0] == asked[1]
+    early = next(f"c{n}" for n in range(40) if f"c{n}" not in asked[0])
+    read = compare_bundles.build.read_split
+    monkeypatch.setattr(compare_bundles.build, "read_split", lambda data, split, c: read(data, split, c) + [(early, "x", T + 3)] * (split == "test"))
+    with pytest.raises(SystemExit, match=f"A's bundle one has learned .* --cutoff {T + 3},"):
+        run(tmp_path, lambda _: FILL, lambda _: FILL, cutoffs={"one": T + 4})
+
+
 def test_waits_until_both_gateways_have_loaded_their_files(tmp_path, capsys, monkeypatch):
     run(tmp_path, lambda _: FILL + ["old"], lambda _: FILL + ["new"], loading=("cut", "cut", 503))
     assert "Serve B." in capsys.readouterr().out
