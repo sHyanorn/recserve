@@ -35,6 +35,7 @@ before it counts.
 """
 
 import argparse
+import functools
 import json
 import os
 import pathlib
@@ -749,6 +750,12 @@ def weights_of(a):
     return np.mean(some, 0)
 
 
+@functools.lru_cache(1)
+def case_of(name, data, shops_dir, work):
+    """A case of together.py or one of D194's sets, kept for the next shop drawn from it."""
+    return again.case(name, shops_dir, work) if name in again.CONFIRM else together.case(name, data, shops_dir, work)
+
+
 def small(job):
     """What each of SMALL_SYSTEMS finds with the bundle of a shop of n customers of a case, for others' requests and for its own."""
     name, n, k, data, shops_dir, work, w0 = job
@@ -756,7 +763,7 @@ def small(job):
     if out.exists():
         return
     build.SEED = k + 1
-    c = together.case(name, data, shops_dir, work)
+    c = case_of(name, data, shops_dir, work)
     at = k % len(c.starts)
     T, end = c.starts[at], [*c.starts[1:], c.starts[-1] + ba.SPAN][at]
     rows = [r for r in c.rows if T - ba.EXPORT <= r[2] < end]
@@ -867,6 +874,11 @@ REST = 1  # X5's customers whose ID has a SHA-256 that leaves this when divided 
 OLD = "44d18aa"  # what stood before the ranker of trees
 TOGETHER = "the categories together"
 WITHOUT, AUTO = "without own", "own auto"
+TREES_ASKED = ("old", "new")
+SMALL_SIZES, SMALL_OF = SIZES[:6], 16  # customers of a small shop drawn from X5's, and how many shops of each size
+ALONE, DRAWN = "the ranker of here", "linear, drawn to general weights"  # of SMALL_SYSTEMS; the first learns from the shop alone where fewer than build.LEAST requests teach
+SMALL_ASKED = ("retrieval order", ALONE, DRAWN)
+SMALL_CLASSES = {"no request": (0, 0), "1 to 9": (1, 9), "10 to 99": (10, 99), f"100 to {build.LEAST - 1}": (100, build.LEAST - 1), "small shops": (1, build.LEAST - 1)}
 GROUPS = {"all": (1, 10**9), **{name: (n, n if n == 1 else 10**9) for name, n in again.GROUPS.items()}}  # orders of the customer before the request
 
 
@@ -907,35 +919,77 @@ def orders_before(files, events, had):
     return out
 
 
+class Asked(NamedTuple):
+    """The requests of a set of data: their customers, the orders of these before, and by way and tree the request and the item of each right place, over so many seeds."""
+
+    users: np.ndarray
+    orders: np.ndarray
+    right: dict
+    seeds: int = 1
+
+    def change(self, how, k):
+        """Of the requests k: the right items of each before and now, the change with its 95% interval over the customers, and that over the items bought, or None if there were none before."""
+        at, items = {}, {}
+        for tag in TREES_ASKED:
+            q, i = self.right[how][tag]
+            at[tag], items[tag] = np.bincount(q, minlength=len(k))[k] / self.seeds, i[k[q]]
+        if not at["old"].any():
+            return None
+        names, of = np.unique(np.concatenate(list(items.values())), return_inverse=True)
+        old, new = (np.bincount(some, minlength=len(names)).astype(float) for some in np.split(of, [len(items["old"])]))
+        return at["old"], at["new"], ba.change_of(at["old"], at["new"], self.users[k]), ba.change_of(old, new, names)[1:]
+
+
+def pairs(some):
+    """Two arrays of a list of requests and items."""
+    return np.array([q for q, _ in some], int), np.array([i for _, i in some], str)
+
+
 def of_category(work, c, some):
-    """The requests of a category: {tree: right items}, the customers and their orders before."""
-    right = {tag: np.concatenate([[i in top for (_, i, _), top in zip([e for e, ask in zip(events, had) if ask], json.loads((work / c / f"{tag}-{k}.json").read_text()), strict=True)]
-                                  for k, (_, events, had) in enumerate(some)]).astype(float) for tag in ("old", "new")}
-    return {WITHOUT: right}, np.array([u for _, events, had in some for (u, *_), ask in zip(events, had) if ask]), np.concatenate([orders_before(*p) for p in some])
+    """The requests of a category, whose one right item is their event's."""
+    asked = [e for _, events, had in some for e, ask in zip(events, had) if ask]
+    right = {tag: pairs([(q, i) for q, ((_, i, _), top) in enumerate(zip(asked, [top for k in range(len(some)) for top in json.loads((work / c / f"{tag}-{k}.json").read_text())], strict=True)) if i in top]) for tag in TREES_ASKED}
+    return Asked(np.array([u for u, *_ in asked]), np.concatenate([orders_before(*p) for p in some]), {WITHOUT: right})
+
+
+def together_of(parts):
+    """The requests of some categories, whose customers and items have nothing to do with one another."""
+    starts = np.cumsum([0, *(len(a.users) for a in parts.values())])
+    right = {tag: tuple(np.concatenate(x) for x in zip(*((a.right[WITHOUT][tag][0] + at, [f"{c} {i}" for i in a.right[WITHOUT][tag][1]]) for (c, a), at in zip(parts.items(), starts)))) for tag in TREES_ASKED}
+    return Asked(np.concatenate([[f"{c} {u}" for u in a.users] for c, a in parts.items()]), np.concatenate([a.orders for a in parts.values()]), {WITHOUT: right})
 
 
 def of_shop(work, name):
-    """The requests of X5 or Ta-Feng in its last 28 days: {way: {tree: right items}}, a mean over the seeds, the customers and their orders before."""
-    to, T, users, had, bought, _ = again.written(work, HERE, name, 1)
-    ways = {how: {tag: 0. for tag in ("old", "new")} for how in (WITHOUT, "own 5", AUTO)}
-    for seed in again.SEEDS:
-        d = json.loads((to / f"{seed}.json").read_text())
-        for how, by in ways.items():
-            for tag in by:
-                by[tag] = by[tag] + again.right_of(d[f"{tag}, {how}"], users, had, bought)[:, :2].sum(1) / len(again.SEEDS)
+    """The requests of X5 or Ta-Feng in its last 28 days, for which every item is right that the customer buys in them."""
+    to, T, users, _, bought, _ = again.written(work, HERE, name, 1)
+    seeds = [json.loads((to / f"{seed}.json").read_text()) for seed in again.SEEDS]
+    right = {how: {tag: pairs([(q, i) for d in seeds for q, (u, items) in enumerate(zip(users, d[f"{tag}, {how}"], strict=True)) for i, *_ in items if i in bought[u]]) for tag in TREES_ASKED} for how in again.ASKED}
     orders = {}
     for u, _, t in again.case(name, HERE, work).rows:
         if t < T:
             orders.setdefault(u, set()).add(t)
-    return ways, np.array(users), np.array([len(orders[u]) for u in users])
+    return Asked(np.array(users), np.array([len(orders[u]) for u in users]), right, len(seeds))
+
+
+def small_shops(work):
+    """Of the small shops drawn from X5's customers, by how many requests taught their rankers: the shops, and the right items of each for other customers by the retrieval order, by what the shop alone teaches and by that drawn to the general weights."""
+    of = {name: [] for name in SMALL_CLASSES}
+    for f in sorted((work / "small" / SHOPS[0]).glob("*.npz")):
+        with np.load(f) as d:
+            right = d["right"][d["right"][:, 0] == 0][:, 2:].sum(0).astype(float)
+            for name, (lo, hi) in SMALL_CLASSES.items():
+                if lo <= d["about"][0] <= hi:
+                    of[name].append(right[[SMALL_SYSTEMS.index(s) for s in SMALL_ASKED]])
+    return {name: np.array(x).reshape(-1, len(SMALL_ASKED)) for name, x in of.items()}
 
 
 def rule(ends):
-    """The rule of D164, given {(data, way, group): the 95% interval of the change over before}: a gain on the categories together and on X5, no loss of a part, and "auto" as good as before."""
+    """The rule of D164, given {(data, way, group): the 95% interval of the change over before}: a gain on the categories together and on X5, no loss of a part, and "auto" as good as before. The step for small shops, D162's, has a line of its own, the last, and stands or falls by itself."""
     gain = [(TOGETHER, WITHOUT, "all"), (SHOPS[0], WITHOUT, "all")]
     parts = [(f"{c}, all customers: the interval lies above 0", ends[c, how, g][0] > 0) for c, how, g in gain]
     parts += [(f"{c}, {'all customers' if g == 'all' else 'customers with ' + g}: the interval does not lie wholly below 0", high >= 0) for (c, how, g), (_, high) in ends.items() if how == WITHOUT and c != TOGETHER and (c, how, g) not in gain]
-    return parts + [(f"{c}, all customers, `own` \"auto\": the interval lies above {again.MARGIN:.0%}", ends[c, AUTO, "all"][0] > again.MARGIN) for c in SHOPS]
+    parts += [(f"{c}, all customers, `own` \"auto\": the interval lies above {again.MARGIN:.0%}", ends[c, AUTO, "all"][0] > again.MARGIN) for c in SHOPS]
+    return [*parts, (f"small shops drawn from {SHOPS[0]}, 1 to {build.LEAST - 1} requests teach: the interval of the ranker drawn to general weights against what the shop alone teaches does not lie wholly below 0", ends["small shops", DRAWN, "all"][1] >= 0)]
 
 
 def confirm(a):
@@ -955,31 +1009,43 @@ def confirm(a):
     with ProcessPoolExecutor(a.jobs) as ex:
         asked = [ex.submit(again.through, (name, 1, seed, old, HERE, a.work)) for seed in again.SEEDS for name in SHOPS]
         asked += [ex.submit(anew, (a.work, c, k, tag, tree, *p)) for c in categories for k, p in enumerate(some[c]) for tag, tree in (("old", old), ("new", sh.ROOT))]
+        asked += [ex.submit(small, (SHOPS[0], n, k, data, HERE, a.work, np.array(build.GENERAL))) for k in range(2 if a.made_up else SMALL_OF) for n in SMALL_SIZES]
         for f in asked:
             f.result()
     if a.stop:
         return
     found = {c: of_category(a.work, c, some[c]) for c in categories}
-    every = {tag: np.concatenate([ways[WITHOUT][tag] for ways, *_ in found.values()]) for tag in ("old", "new")}
-    found[TOGETHER] = {WITHOUT: every}, np.concatenate([[f"{c} {u}" for u in users] for c, (_, users, _) in found.items()]), np.concatenate([orders for *_, orders in found.values()])
-    found |= {name: of_shop(a.work, name) for name in SHOPS}
-    ends, rows = {}, ["| data | asked | customers with | requests | customers | before | after | change | 95% |", "|---|---|---|---:|---:|---:|---:|---:|---|"]
-    for c, (ways, users, orders) in found.items():
-        for how, by in ways.items():
+    found |= {TOGETHER: together_of(found)} | {name: of_shop(a.work, name) for name in SHOPS}
+    ends, rows = {}, ["| data | asked | customers with | requests | customers | before | after | change | 95%, over the customers | 95%, over the items |", "|---|---|---|---:|---:|---:|---:|---:|---|---|"]
+
+    def span(low, high):
+        return f"{low:+.1%} to {high:+.1%}"
+    for c, asked in found.items():
+        for how in asked.right:
             for g, (lo, hi) in GROUPS.items():
-                k = (orders >= lo) & (orders <= hi)
-                if not by["old"][k].any():
+                k = (asked.orders >= lo) & (asked.orders <= hi)
+                if (got := asked.change(how, k)) is None:
                     continue
-                share, *ends[c, how, g] = ba.change_of(by["old"][k], by["new"][k], users[k])
-                rows.append(f"| {c} | {how} | {'one order or more' if g == 'all' else g} | {k.sum():,} | {len(set(users[k])):,} | {by['old'][k].mean():.4f} | {by['new'][k].mean():.4f} | {share:+.1%} | " + "{:+.1%} to {:+.1%} |".format(*ends[c, how, g]))
-    judged = rule(ends)
+                before, after, (share, *ends[c, how, g]), items = got
+                rows.append(f"| {c} | {how} | {'one order or more' if g == 'all' else g} | {k.sum():,} | {len(set(asked.users[k])):,} | {before.mean():.4f} | {after.mean():.4f} | {share:+.1%} | {span(*ends[c, how, g])} | {span(*items)} |")
+    shops = ["| requests that teach | shops | against the retrieval order: the shop alone | drawn to general weights | drawn against alone | 95%, over the shops |", "|---|---:|---:|---:|---:|---|"]
+    for name, right in small_shops(a.work).items():
+        if not len(right) or not right[:, 1].any():
+            shops.append(f"| {name} | {len(right)} | | | | |")
+            ends[name, DRAWN, "all"] = 0., 0.
+            continue
+        plain, alone, drawn = right.sum(0)
+        share, *ends[name, DRAWN, "all"] = ba.change_of(right[:, 1], right[:, 2], np.arange(len(right)))
+        shops.append(f"| {name.replace('small shops', f'1 to {build.LEAST - 1}')} | {len(right)} | {alone / plain - 1:+.1%} | {drawn / plain - 1:+.1%} | {share:+.1%} | {span(*ends[name, DRAWN, 'all'])} |")
+    *judged, (small_step, small_holds) = rule(ends)
     sh.write(a.out, ["# The ranker of trees on data that had no part in it", "",
                      (f"`rankers.py confirm --made-up` at {sh.head()}: a rehearsal, on two shops that a program made up and on a category that had a part in the choice. It shows that the program runs and confirms nothing."
                       if a.made_up else f"`rankers.py confirm` as registered at {commit}. The rule is D164's.")
                      + f" The builder and the gateway of here beside those of {OLD}. Right items among the ten a request, and the change over before with its 95% interval over {sh.RESAMPLES:,} draws of the customers. Of a category a request for each event of its test file, the bundles built every 28 days; "
-                     f"of a shop one for each customer who buys in its last 28 days, a mean over {len(again.SEEDS)} seeds of ALS. Asked without `own` a list holds nothing that the customer had.", "", *rows, "",
+                     f"of a shop one for each customer who buys in its last 28 days, a mean over {len(again.SEEDS)} seeds of ALS. Asked without `own` a list holds nothing that the customer had. The last column draws the items that were bought in place of the customers; it is wider where few items carry the change, and in no rule.", "", *rows, "",
+                     "## Small shops", "", f"Shops of {', '.join(map(str, SMALL_SIZES))} customers drawn from {SHOPS[0]}'s with all of their orders, judged by other customers, as `rankers.py small` has it (D162).", "", *shops, "",
                      "## The rule", "", "Without `own`, but where it says `\"auto\"`.", "", *(f"- {what}: **{'holds' if ok else 'does not hold'}**" for what, ok in judged), "",
-                     *([] if a.made_up else [f"The ranker is **{'confirmed' if all(ok for _, ok in judged) else 'not confirmed'}**.", ""]), "## The data", "", *(f"- {name}: SHA-256 `{x}`" for name, x in sums.items())])
+                     *([] if a.made_up else [f"The ranker is **{'confirmed' if all(ok for _, ok in judged) else 'not confirmed'}**.", ""]), f"By itself: {small_step}: **{'holds' if small_holds else 'does not hold'}**.", "", "## The data", "", *(f"- {name}: SHA-256 `{x}`" for name, x in sums.items())])
 
 
 ROUNDS = 3
