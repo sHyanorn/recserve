@@ -1,6 +1,69 @@
 groups:
   - name: recserve
     rules:
+      # A start does not answer until the files are loaded, which takes a minute
+      # or two for a large shop.
+      - alert: GatewayDown
+        expr: up{job="gateway"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Gateway {{ $labels.instance }} has not answered for 5 minutes
+          description: Pages that ask it get no recommendations, and it takes no events. Look at docker compose ps and docker compose logs gateway. Once it answers, send again the events that it did not answer with 202.
+
+      # An event is stored once it is answered 202. The share and the times are
+      # those of AnswersDegraded, so a restart of Kafka does not fire.
+      - alert: EventsRefused
+        expr: |
+          sum by (code) (rate(recserve_http_requests_total{route="events",code!="202"}[5m]))
+            / on () group_left () sum(rate(recserve_http_requests_total{route="events"}[5m])) > 0.01
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the calls to /v1/events are answered {{ $labels.code }}"
+          description: >-
+            Those events are not stored, so customers are offered what they have just bought. Send them again once this is mended.
+            {{ if eq $labels.code "503" }}The gateways cannot write to Kafka: look whether it runs and has room on its disk (docker compose logs kafka).
+            {{- else if eq $labels.code "401" }}The shop sends no token or another one than the gateway's.
+            {{- else }}The answer to such a call says what is wrong with it.{{ end }}
+
+      # The gateways are swapped one after the other, so for a while they differ.
+      - alert: GatewaysServeDifferentBundles
+        expr: count(count by (model_version) (recserve_bundle_info)) > 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: The gateways have served {{ $value }} different bundles for 15 minutes
+          description: A customer gets other recommendations from one page to the next, and some gateways lack the newest items. recserve_bundle_info says which gateway serves which. Load the files and swap on each that is behind, since weekly.sh swaps only the one at localhost:8081.
+
+      # The gateway does not know an item that it answers with 404 (D100). A few
+      # are new arrivals; more than half of the pages are another catalog's.
+      - alert: ItemPagesUnknown
+        expr: |
+          sum(rate(recserve_http_requests_total{route="similar",code="404"}[5m]))
+            / sum(rate(recserve_http_requests_total{route="similar"}[5m])) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the calls to /v1/similar are for items that the bundle does not hold"
+          description: Those item pages show nothing that goes with the item. The bundle is old or another shop's, or the pages write the item IDs in another way than the export. Swap to a bundle of the shop's newest export.
+
+      # A shard is answered by its other replica, so nothing else shows that one
+      # is gone. A replica that restarts loads its shard again first, which takes
+      # up to three minutes for 500,000 items with -shard-mode hnsw.
+      - alert: ShardReplicaDown
+        expr: min by (shard, replica) (recserve_shard_replica_ready) == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Replica {{ $labels.replica }} of shard {{ $labels.shard }} is down or lacks the bundle served
+          description: Customers see nothing of it as long as the shard's other replica answers. If that one stops too, the answers lack this shard's part of the catalog. If the replica runs, its log or the gateway's says why it cannot load the bundle, which must be in its -bundles directory.
+
       # A search that fails on a replica and is answered by another is counted
       # under the failed replica and not logged (D041). A few around a rolling
       # restart are expected (D045); failures every few minutes for 10 minutes
@@ -12,17 +75,21 @@ groups:
           severity: warning
         annotations:
           summary: Replica {{ $labels.replica }} of shard {{ $labels.shard }} keeps failing searches that another replica answers
+          description: Customers see nothing of it as long as the other replica answers. If ShardReplicaDown fires too, the replica runs without the bundle served, which must be in its -bundles directory. Otherwise look at its log.
 
       # A full Valkey evicts by volatile-ttl the result cache's entries first,
       # then, with -history-retention set, whole histories nearest their
       # expiry, which no request reports (D081, D083). Any eviction means
-      # maxmemory is short of one span of histories and the cache.
+      # maxmemory is short of one span of histories and the cache. The count
+      # starts at 0 with Valkey, so the alert stays until it is started again,
+      # as with more memory: what was evicted is missing until then.
       - alert: ValkeyEvictingKeys
-        expr: increase(redis_evicted_keys_total[5m]) > 0
+        expr: redis_evicted_keys_total > 0
         labels:
           severity: warning
         annotations:
-          summary: Valkey {{ $labels.instance }} is evicting keys; once the result cache's entries are gone it evicts users' histories
+          summary: Valkey {{ $labels.instance }} has evicted {{ $value }} keys for want of memory since it was started
+          description: Once the result cache's entries are gone it evicts histories, and those customers are strangers who are offered what they have bought. Raise VALKEY_MEMORY and run docker compose up -d, then replay the histories from Kafka's first record and restart the gateways, which load their files again (docs/RUNNING.md, Replaying the histories).
 
       # An answer whose stage failed or ran out of time is still a 200 and says
       # so only in its degraded field (SPEC §5). The share is taken of each of
@@ -41,6 +108,13 @@ groups:
           severity: warning
         annotations:
           summary: "{{ $value | humanizePercentage }} of the answers of /v1/{{ $labels.route }} are degraded by {{ $labels.reason }}"
+          description: >-
+            {{ if eq $labels.reason "history_unavailable" }}Customers are treated as strangers and offered what they have bought. The gateway cannot read Valkey in time.
+            {{- else if eq $labels.reason "stock_unavailable" }}Items that have sold out since the last list may be offered. The gateway cannot read the list in Valkey.
+            {{- else if eq $labels.reason "shards_partial" "vector_timeout" "vector_error" }}The answers lack a part of the catalog. Look at the replicas and whether the machine has CPU left.
+            {{- else if eq $labels.reason "stream_window_empty" }}The best sellers are those of the bundle and not of the last days. No event of the window is on an item of the bundle. The shop sends no events, or the bundle is another shop's or writes the item IDs in another way.
+            {{- else if eq $labels.reason "stream_incomplete" }}The best sellers lack the newest sales. The gateway started without Kafka and has not read all of its events yet.
+            {{- else }}The answers have less to go by, and some may be short. If the stage ran out of its time, look whether the machine has CPU left, and if it failed, at the gateway's log.{{ end }}
 
       # /v1/events answers 202 once Kafka has the event, so with ingest stopped,
       # or refused by Valkey, the histories stand still and no answer says so
@@ -59,6 +133,7 @@ groups:
           severity: warning
         annotations:
           summary: The gateways accept events, and ingest has applied none to the users' histories for 10 minutes
+          description: Customers are offered what they have just bought. The events are safe in Kafka, and ingest applies them once it runs again. Look at docker compose logs ingest, and whether Valkey has room.
 
       # A gateway started again serves the bundle its command names, which may be
       # one that a swap had replaced, and a job that builds from an old or a cut
@@ -73,3 +148,4 @@ groups:
           severity: warning
         annotations:
           summary: "Gateway {{ $labels.instance }} serves bundle {{ $labels.model_version }}, whose data ended {{ $value | humanizeDuration }} ago"
+          description: Items that are new since then are not recommended. Look whether the last weekly round made its swap, on every gateway, and whether the start command names that bundle.

@@ -2,6 +2,7 @@ package annshard_test
 
 import (
 	"context"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -87,6 +88,33 @@ func TestReplicaCatchesUp(t *testing.T) {
 	}
 	annshardtest.WriteVectors(t, late, m)
 	searchUntil(t, s, m, func() bool { return holds(t, behind, v1) })
+}
+
+// recserve_shard_replica_ready is 1 for a replica that holds the version
+// served and 0 for one that lacks its bundle or is down, neither of which an
+// answer shows while the shard has another replica (D184).
+func TestReplicaReady(t *testing.T) {
+	full, late := t.TempDir(), t.TempDir()
+	m := shardtest.RandomMatrix(rand.New(rand.NewPCG(7, 7)), 100, 2)
+	v := annshardtest.WriteVectors(t, full, m)
+	good, stop := annshardtest.StartOn(t, "127.0.0.1:0", full)
+	lacks := annshardtest.Start(t, late)
+	c := annshardtest.Dial(t, [][]string{{good, lacks}}, annshard.Options{Config: shard.Config{Shards: 1, Mode: shard.Exact}, Serving: func() string { return v }})
+	becomes := func(what string, want map[string]float64) {
+		t.Helper()
+		var got map[string]float64
+		for deadline := time.Now().Add(20 * time.Second); !maps.Equal(got, want); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: ready %v, want %v", what, got, want)
+			}
+			got = counts(t, c, "recserve_shard_replica_ready", "replica")
+		}
+	}
+	becomes("one lacks the bundle", map[string]float64{good: 1, lacks: 0})
+	annshardtest.WriteVectors(t, late, m)
+	becomes("both hold it", map[string]float64{good: 1, lacks: 1})
+	stop()
+	becomes("one is down", map[string]float64{good: 0, lacks: 1})
 }
 
 // The client tells a replica which version the gateway serves, when it
