@@ -2,52 +2,19 @@
 
 [![CI](https://github.com/sHyanorn/recserve/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sHyanorn/recserve/actions/workflows/ci.yml?query=branch%3Amain)
 
-recserve is a recommendation server in Go. You build a **bundle**, the model files, from your users' past events. The gateway serves it over HTTP: send a user ID and get items back, ranked from that user's latest events.
+recserve recommends items from your shop's own orders. You build a **bundle**, the model files, from an export of the orders. The gateway, a server in Go, serves it over HTTP: send a customer's ID and get items back, ranked from their latest events. Each week a new bundle takes the old one's place without a restart.
 
-**It is for** a team that has a log of user events and runs its own services. It answers within deadlines, swaps to a new bundle without a restart, and keeps answering when a replica, Valkey or Kafka fails. Each answer names what was skipped.
+**It is for** a team that has a log of orders and runs its own services. It answers within deadlines and keeps answering when a replica, Valkey or Kafka fails. Each answer names what was skipped.
 
-**It leaves out what a customer already has,** the items of their latest 500 events within the retention, the time a history is kept, a year in the settings below. If your customers buy again (the split counts it), `own` is worth switching on: `"k":10,"own":5` gives half the places to the items they have most events on, marked, so one answer fills two shelves, buy again and new for you. Offline, a wholesale shop's customers who bought again within the week bought 17.1% of the items so answered, against 6.3% without `own`, with 43% of the hits on new items lost ([record](docs/BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)).
+**It leaves out what a customer already has.** If your customers buy again, [`own` in a request](docs/RUNNING.md#items-to-buy-again) gives some of the places to those items.
 
-**Take [Gorse](https://github.com/gorse-io/gorse) instead** if you want a system that trains itself, can use the texts and images of items, and has a dashboard. With recserve you build each bundle yourself, from events alone.
-
-```mermaid
-flowchart LR
-    client(["client"])
-    gw["gateway<br>retrieval, features, ranking"]
-    ann["annshard replicas<br>vector shards over gRPC"]
-    valkey[("Valkey<br>user histories, result cache")]
-    kafka[["Kafka events"]]
-    ingest["ingest consumer"]
-    client -- "HTTP" --> gw
-    gw -- "search, failover, hedge" --> ann
-    gw --> valkey
-    kafka --> ingest --> valkey
-    kafka -. "stream state" .-> gw
-```
-
-The gateway alone is enough to start.
-
-## Run it
-
-Linux needs Go 1.27.4 with a C compiler, [uv](https://docs.astral.sh/uv/), make, curl, sha256sum and awk.
-
-```bash
-make data DATA=data      # Amazon Reviews 2023 Video_Games: three files, 13 MB
-make bundle DATA=data    # the last line printed is the bundle's <version>
-make build
-bin/gateway -bundle data/bundle/<version> -test-split data/Video_Games.test.csv.gz -preload data/Video_Games.train.csv.gz,data/Video_Games.valid.csv.gz
-curl -s localhost:8080/v1/recommend -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10}'    # ten items for a user of the test split
-curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","item_id":"B09QZZPVCY","ts":1661366739812,"kind":"rating"}]}'    # the user's first test event
-bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s
-```
-
-This smallest bundle, without a ranker, is for trying the service and measuring its speed. The test file stays out of `-preload` because `loadgen` replays it. For your customers, use the next section.
+**Take [Gorse](https://github.com/gorse-io/gorse) instead** if you want a system that trains itself, can use the texts and images of items, and has a dashboard.
 
 ## Your own data
 
-Export your events of the last two or three years as one CSV with a header and a row per event: the customer, the item and the time. Take out postage, manual entries, guests under a shared ID and cancellations without a negative `Quantity` first, since every other row counts as a customer's purchase. List the items you still sell in a second CSV, or leave out `--for-sale` if you sell them all: the bundle recommends any item in its files.
+Export the orders of the last two or three years as one CSV with a header and a row per item bought: the customer, the item and the time. [Take out first](tools/bundle/README.md#from-one-csv) postage, manual entries, guests under a shared ID and cancellations without a negative `Quantity`. List the items you still sell in a second CSV, or leave out `--for-sale` if you sell them all.
 
-In a directory with the two files that other users can read (`chmod 755 .`, as the gateway runs as a user of its own), on linux/amd64 with Docker:
+In a directory with the two files that other users can read (`chmod 755 .`), on linux/amd64 with Docker:
 
 ```bash
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 split orders.csv day1 --for-sale for-sale.csv
@@ -57,82 +24,70 @@ docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0
   -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a returning customer
 curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'     # a stranger
+```
+
+The build's last line is the `<version>`. The gateway answers once `docker logs recserve` says `serving`. A returning customer's answer has a `coverage`; a stranger's has `"coverage":null` and holds the best sellers of the last 14 days. A restart of this container loses the events sent to it and the items out of stock: a shop that goes live runs [deploy/compose.yaml](#in-production).
+
+[docs/RUNNING.md](docs/RUNNING.md#from-your-orders-to-answers) has what the split leaves out, what a build costs, and the same from source or on public data.
+
+### Is it better than your best sellers?
+
+Ask before you go live. The bundle above has learned from all of your orders, so [three commands](tools/bundle/README.md#which-bundle-to-serve) build one that has not seen the newest tenth of them and count what customers then bought: of the ten items shown to each, and of ten best sellers. They say that the bundle beats the best sellers, that it does worse, or that the file cannot tell, and what you can do today if it does not beat them.
+
+### Events and items out of stock
+
+```bash
 curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku-07","ts":'$(date +%s000)',"kind":"purchase"}]}'
 curl -s localhost:8081/v1/admin/out-of-stock -d '{"items":["sku-03","sku-24"]}'    # no answer holds these two from now on
 ```
 
-The build took 30 and 55 seconds and 0.8 and 1.3 GB of memory for 380,000 rows of two made-up shops, and 82 seconds and 1.7 GB for 950,000 of a third, on a 4-vCPU cloud VM of which it uses one ([record](bench-results/bundle-age/build-time.md)). Its last line is the `<version>`. The gateway answers once `docker logs recserve` says `serving`. The same [from source](docs/RUNNING.md#from-source) takes Go, uv and make.
-
-**The split** leaves out rows without a customer or with a quantity below 0, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. [Its options](tools/bundle/README.md#your-own-data) name columns it does not find, your time zone, and the format of times such as 12/1/2010 8:26.
-
-**The bundle** is made of all three files. Its ranker learns from the middle one, and it follows what sold in the last 14 days, events that arrive while it serves included. That costs speed (row 2 of [Results](#results)). It can also hold a sequence model that you train on your own orders ([how](tools/bundle/README.md#a-model-trained-on-your-own-orders)), whose item vectors end with the oldest file.
-
-**To check that a returning customer is known,** look at `coverage`. Their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers of the last 14 days, by the number of customers who bought them. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the bundle was built, and for one whose last event is older than the retention.
-
-**Items out of stock** go on a list, as in the last command: `items` replaces it, `add` and `remove` change it, and the next best items take their places. Valkey, if you run it, keeps the list for every gateway. Without it send the list again after each start ([more](docs/RUNNING.md#items-out-of-stock)).
+An event counts from the next answer on. Give it the time that its row in the export will have, to the unit: if the export writes whole seconds, send whole seconds. With another time the purchase counts twice. `unknown_items` in both answers counts the items that the bundle does not hold: new ones, or mistyped ones.
 
 ### The next export
 
-An item in none of the files is never recommended, so build again from a fresh export as your catalog changes, each month at least: offline, on two Amazon categories, bundles built every 28 days held the item that a customer took next in 3.1% of the answers, and one kept for 14 months in 1.8% ([record](docs/BENCHMARKS.md#a-bundle-of-every-order-2026-12-23)). The gateway goes on serving:
+An item in none of the files is never recommended, so build again each week, with the new list of the items for sale as well: the split leaves out what the list does not name. Offline, on two Amazon categories, bundles built every 28 days held the item that a customer took next in 3.1% of the answers, and one kept for 14 months in 1.8% ([record](docs/BENCHMARKS.md#a-bundle-of-every-order-2026-12-23)).
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 split new-orders.csv day2 --for-sale for-sale.csv
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
-curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
-curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/main/deploy/weekly.sh
+echo "BUNDLE=day1/bundle/<version>" > .env    # the bundle served; the .env of deploy/compose.yaml has it already
+bash weekly.sh new-orders.csv --for-sale new-for-sale.csv
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
 ```
 
-**The swap leaves the histories as they are,** so the first `curl` loads the new files into them. Without it customers are offered what they have just bought, and the swap's answer has a `warning`, as for a bundle of older data. To go back, swap to `day1/bundle/<version>`. A restarted container serves what its command names: keep a new bundle by `docker rm -f recserve` and the `docker run` above with `day2` for `day1`.
-
-## An item page
-
-```bash
-curl -s localhost:8080/v1/similar -d '{"item_id":"sku-07","k":10}'    # ten items that go with sku-07
-```
-
-First come the items your customers had close to it, then the nearest by the bundle's vectors, then best sellers for the places left, each marked with its `source`. It is good for what is bought together on one day, in a shop whose orders hold several items: offline, a wholesale shop's customers bought 12.5% of the items so answered on the day they bought the asked one, against 9.7% of the best sellers, while for buyers of Amazon's Musical_Instruments, who take one item at a time, it showed no gain on their next item. For what the shop's customers bought next, after that order, the best sellers did better ([record](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23)). [docs/RUNNING.md](docs/RUNNING.md#item-pages) says what to do for an item the bundle does not hold.
+The script splits, checks that the orders of the last export are in the new one, builds, loads the files, swaps, and writes into `.env` what a restart must name. A gateway of `deploy/compose.yaml` is then started again to check it. It stops before the swap if a step fails, or if the export lacks a tenth of the last one's orders or writes customers, items or times another way, swaps back if the swap has a `warning`, and says which bundle is served. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv > weekly.log 2>&1; tail -n 6 weekly.log`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
 
 ## In production
 
-[deploy/compose.yaml](deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host with these settings, from the images above ([how](docs/RUNNING.md#kafka-and-valkey-in-docker)). [docs/RUNNING.md](docs/RUNNING.md#production-settings) explains each.
+[deploy/compose.yaml](deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host from the same images, and keeps events and the items out of stock over a restart ([five commands](docs/RUNNING.md#kafka-and-valkey-in-docker)). Keep the admin port, 8081, on this host. [docs/RUNNING.md](docs/RUNNING.md#production-settings) explains each setting: retention, memory, a token on the API, large catalogs and [alerts](docs/RUNNING.md#alerts).
 
-- **Histories:** `-valkey-addr` and `-kafka-brokers` on the gateway, with the `recserve-ingest` image. Without them a restart loses every event but those of the preload files.
-- **Retention:** `-history-retention 8760h`, or the span you keep, on every gateway and on ingest, and the same span in days as the build's `--retention`. Without it memory grows with every event.
-- **Valkey's memory:** one span of events at 87 bytes each, besides the cache. **Kafka's retention:** two spans or more.
-- **Access:** the commands above open both ports to this host only. Leave 8081, the admin port, so; `-api-token-file` if clients outside your network reach 8080.
-- **A large catalog:** `-shard-mode hnsw` ([large catalogs](docs/RUNNING.md#large-catalogs)).
-- **Alerts:** [deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml), with your own days in `BundleDataOld`, without `IngestNotApplying` if you run no Kafka.
+For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives the items that go with it.
 
 ## Results
 
-Rows 1, 2, 3 and 6 ran on 4-vCPU cloud VMs that also held the load generator and every other service; rows 1, 3 and 4 on bundles without `STREAM`. The faults were judged by criteria written before the runs. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has every run, failed ones too.
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md#current-state) has every run, failed ones too.
 
-| Question | Result | Record |
-|---|---|---|
-| 1. How many requests can one 4-vCPU machine answer, with p99 within 50 ms and at most 1% degraded? | 550 a second, with p99 of 4.6 to 5.1 ms | [load sweep](docs/BENCHMARKS.md#load-sweep-replay-with-the-cache-off-headline-550-requestss) |
-| 2. And when an event follows each request? | 50 a second with a bundle built with `STREAM`, as under Your own data; 250 with one built without it | [with events](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
-| 3. Does it stay within its limits when a part fails, at 275 requests a second? | Yes with a replica killed or paused, searches that hang, and 50 ms added to a shard; an earlier set missed on the last two, by one run each. Valkey down failed: one run took 7 s to recover where 5 were allowed. Since a fix it passes, in 0, 0 and 1 s. A paused ingest was not judged, for want of valid runs | [faults](docs/BENCHMARKS.md#m7-second-set-2026-11-12), [Valkey since the fix](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
-| 4. Does it serve 1,000,000 items at 1,000 requests a second? | Yes with `-shard-mode hnsw`, on each of three 8-vCPU machines and a synthetic catalog: p90 at most 2.51, 2.85 and 6.45 ms, with 50 allowed. With the default, exact search, nearly every answer was degraded | [large catalog](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) |
-| 5. Does following the events improve the recommendations? | recall@10 0.0317 with them, 0.0200 with the bundle alone; offline, on Amazon's Musical_Instruments, in a test registered before its one run | [quality](docs/BENCHMARKS.md#m8-2026-11-14-and-15) |
-| 6. How soon does an event count? | p99 at most 11.369 ms until the gateway's state holds it and 9.095 ms until the history in Valkey does, in the runs up to each setting's highest rate; 1 s was allowed | [freshness](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
+| Question | Result |
+|---|---|
+| Does following the events improve the recommendations? | recall@10 0.0317 with them, 0.0200 with the bundle alone; offline, on Amazon's Musical_Instruments, in a test registered before its [one run](docs/BENCHMARKS.md#m8-2026-11-14-and-15) |
+| Is an item page better than best sellers? | For what is bought the same day, yes: 12.5% of the items shown against 9.7%, offline, on [one wholesale shop](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23). For the next order, no |
+| How many requests a second can one 4-vCPU machine answer, with p99 within 50 ms? | 50 when [an event follows each](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18), with a bundle as above; [550](docs/BENCHMARKS.md#load-sweep-replay-with-the-cache-off-headline-550-requestss) without events and without `--stream` |
+| Does it keep answering when a part fails? | At 275 requests a second it stays within its limits with a replica killed or paused, with slow or hanging searches, and, since a fix, with [Valkey down](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18). [Earlier sets](docs/BENCHMARKS.md#m7-second-set-2026-11-12) missed three of these, and a paused ingest was not judged |
+| 1,000,000 items? | 1,000 requests a second with `-shard-mode hnsw`, p90 at most 6.45 ms on [three 8-vCPU machines](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) |
 
 ## Limits
 
-- **Quality** was measured offline: on four Amazon categories, and for `own`, the item page and a stranger's answer on one wholesale shop, whose customers may have bought those items anyway. Only an A/B test shows what it is for your users; the gateway can run one, [of `own` too](docs/RUNNING.md#items-to-buy-again), but not of the item page or a stranger's answer, which are the same in every arm.
-- **Load figures** hold for the machine they were measured on.
-- **An item without a purchase** is never recommended, so give new arrivals [a shelf of their own](docs/RUNNING.md#new-items).
-- **An item** that a user had only before their latest 500 events, or before the retention, can come back.
-- **Through Kafka**, a request may miss an event sent just before it.
-- **Valkey** can lose the last second or two in a power cut. Replay those events from Kafka ([how](docs/RUNNING.md#replaying-the-histories-after-valkey-loses-writes)).
-- **No TLS** anywhere, and no authentication on the admin API or the replicas. Keep those two inside your network, and put a proxy with TLS in front of the gateway.
+- **Quality** was measured offline, on four Amazon categories and one wholesale shop. On a small shop the answers may not beat a list of best sellers, so [ask](#is-it-better-than-your-best-sellers). Customers may have bought those items anyway: only an A/B test shows what a bundle sells.
+- **An item without a purchase** is never recommended: give new arrivals [a shelf of their own](docs/RUNNING.md#new-items).
+- **An item** that a customer had only before their latest 500 events, or before the retention, can come back.
+- **Through Kafka**, a request may miss an event sent just before it. **Valkey** can lose the last second or two in a power cut ([replay](docs/RUNNING.md#replaying-the-histories-after-valkey-loses-writes)).
+- **No TLS**, and no authentication on the admin API or the replicas: keep those inside your network, and a proxy with TLS in front of the gateway.
 - **Kubernetes:** the manifests, for kind, cover the gateways and the replicas only.
 
 [docs/RUNNING.md](docs/RUNNING.md#limits-in-detail) gives every limit in full.
 
 ## More
 
-- [docs/RUNNING.md](docs/RUNNING.md): images and source, replicas, Kafka and Valkey, swaps, alerts, compose, kind
+- [docs/RUNNING.md](docs/RUNNING.md) and [tools/bundle/README.md](tools/bundle/README.md): running it, and building bundles, with a model of your own too
 - [docs/openapi.yaml](docs/openapi.yaml): the HTTP API
 - [docs/FEATURES.md](docs/FEATURES.md), [docs/SPEC.md](docs/SPEC.md), [docs/DECISIONS.md](docs/DECISIONS.md): the components, the design and its reasons
 - [Releases](https://github.com/sHyanorn/recserve/releases) and [CHANGELOG.md](CHANGELOG.md)
