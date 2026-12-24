@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -49,7 +50,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	fs.IntVar(&cfg.conns, "conns", 64, "keep-alive connections")
 	split := fs.String("split", "", "split file whose events are replayed in time order (required)")
 	k := fs.Int("k", 20, "items per recommendation")
-	own := fs.Int("own", 0, "places of the -k that each recommendation asks for items of the user's own history")
+	own := fs.String("own", "0", "places of the -k that each recommendation asks for items of the user's own history: a number, or auto")
 	writeShare := fs.Float64("write-share", 0, "share of requests that write the event instead of asking for recommendations")
 	repeat := fs.Float64("repeat", 0, "share of requests that copy one of the 1,000 before them, as a client asking again")
 	seed := fs.Uint64("seed", 1, "seed of the repeats")
@@ -64,12 +65,16 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	if *stream {
 		cfg.rate, cfg.per = 2*cfg.rate, 2
 	}
+	places, err := strconv.Atoi(*own)
+	if *own == "auto" {
+		places, err = *k, nil
+	}
 	// The comparisons are written so that NaN fails them.
 	requests := cfg.rate * (cfg.warmup + cfg.duration).Seconds()
 	if !(cfg.rate > 0) || cfg.duration <= 0 || cfg.warmup < 0 || cfg.conns <= 0 || !(requests < math.MaxInt32) ||
-		!(*writeShare >= 0 && *writeShare <= 1) || !(*repeat >= 0 && *repeat <= 1) || *k < 1 || *own < 0 || *own > *k || *split == "" ||
+		!(*writeShare >= 0 && *writeShare <= 1) || !(*repeat >= 0 && *repeat <= 1) || *k < 1 || err != nil || places < 0 || places > *k || *split == "" ||
 		*stream && (*writeShare > 0 || *repeat > 0) {
-		return errors.New("loadgen: -split is required; -rate, -duration, -conns and -k must be positive, -warmup not negative, -own in [0, k], -write-share and -repeat in [0, 1] and 0 with -stream")
+		return errors.New("loadgen: -split is required; -rate, -duration, -conns and -k must be positive, -warmup not negative, -own auto or in [0, k], -write-share and -repeat in [0, 1] and 0 with -stream")
 	}
 	if *tokenFile != "" {
 		token, err := apitoken.Read(*tokenFile)
@@ -91,7 +96,12 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	slices.SortStableFunc(ordered, func(a, b row) int { return cmp.Compare(a.ts, b.ts) })
 	work := newDatasetWorkload(ordered, *k, *writeShare, *repeat, *seed, int(requests))
-	work.own, work.stream = *own, *stream
+	if *own == "auto" {
+		work.own = `"auto"`
+	} else if places > 0 {
+		work.own = strconv.Itoa(places)
+	}
+	work.stream = *stream
 	cfg.work = work
 	cfg.started = stdout
 	r, err := measure(ctx, cfg)
