@@ -823,7 +823,7 @@ func TestCheckRebuilds(t *testing.T) {
 }
 
 // B1s6 and B1s8 pass with B1's items, vectors and encoder, the window
-// chosen and six and eight features; another file of B1's, another window
+// chosen and the features without and with the recency features; another file of B1's, another window
 // or the rankers' features swapped do not.
 func TestCheckStreamBundles(t *testing.T) {
 	sums := map[string]string{"items.ids": "i", "items.npy": "v", "user_encoder.onnx": "e"}
@@ -834,16 +834,16 @@ func TestCheckStreamBundles(t *testing.T) {
 			[]string{""}, matrix(t, 1, []float32{0}), nil, nil, nil)
 	}
 	b1 := bundle.New(bundle.Manifest{ModelVersion: "b1", SHA256: sums}, []string{""}, matrix(t, 1, []float32{0}), nil, nil, nil)
-	six, eight := bundle.RankerFeatures, slices.Concat(bundle.RankerFeatures, bundle.RecencyFeatures)
+	plain, all := bundle.RankerFeatures, slices.Concat(bundle.RankerFeatures, bundle.RecencyFeatures)
 	same := func(map[string]string) {}
-	if err := checkStreamBundles(b1, stream("s6", six, 14*day, same), stream("s8", eight, 14*day, same), 14*day); err != nil {
+	if err := checkStreamBundles(b1, stream("s6", plain, 14*day, same), stream("s8", all, 14*day, same), 14*day); err != nil {
 		t.Fatal(err)
 	}
 	for name, c := range map[string][2]*bundle.Bundle{
-		"other vectors": {stream("s6", six, 14*day, same), stream("s8", eight, 14*day, func(s map[string]string) { s["items.npy"] = "w" })},
-		"other encoder": {stream("s6", six, 14*day, func(s map[string]string) { s["user_encoder.onnx"] = "m" }), stream("s8", eight, 14*day, same)},
-		"other window":  {stream("s6", six, 14*day, same), stream("s8", eight, 7*day, same)},
-		"swapped":       {stream("s8", eight, 14*day, same), stream("s6", six, 14*day, same)},
+		"other vectors": {stream("s6", plain, 14*day, same), stream("s8", all, 14*day, func(s map[string]string) { s["items.npy"] = "w" })},
+		"other encoder": {stream("s6", plain, 14*day, func(s map[string]string) { s["user_encoder.onnx"] = "m" }), stream("s8", all, 14*day, same)},
+		"other window":  {stream("s6", plain, 14*day, same), stream("s8", all, 7*day, same)},
+		"swapped":       {stream("s8", all, 14*day, same), stream("s6", plain, 14*day, same)},
 	} {
 		if err := checkStreamBundles(b1, c[0], c[1], 14*day); err == nil {
 			t.Errorf("%s: no error", name)
@@ -949,7 +949,7 @@ func freshnessFixture(t *testing.T) (freshness, []dataset.Row, [3][]*bundle.Bund
 			wt := onnxtest.LinearW
 			switch {
 			case b.Recency():
-				wt = []float32{1, 3, 2, 0.5, 0.25, -0.5, 4, -1}
+				wt = []float32{1, 3, 2, 0.5, 0.25, -0.5, 4, -1, 1, 0.5, 2}
 			case b.Stream != nil:
 				wt = []float32{1, 3, 2, 0.5, 0.25, -0.5}
 			}

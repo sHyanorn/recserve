@@ -633,7 +633,7 @@ def test_bundle(tmp_path):
     """With README.md's settings the bundle is build.py's own to the byte,
     and an export that holds ALS's vectors and its encoder gives a bundle
     with the same vectors and counts, and with the same ranker if they are
-    those of the oldest file; an export that has seen the ranker's labels is
+    those of the files before the newest; an export that has seen the ranker's labels is
     refused."""
     test_build.write_own(tmp_path, 25, 20)  # customers share items, so the vectors tell them apart by more than rounding
 
@@ -671,8 +671,9 @@ def test_bundle(tmp_path):
         assert (got / name).read_bytes() == (own / name).read_bytes(), name
     a, b = ([json.loads(line)["user_emb"] for line in (d / "golden.jsonl").read_text().splitlines()] for d in (own, got))
     assert a == b
-    # build.py's ranker learns on the vectors of the oldest file, which a build without a ranker serves (D145).
-    got = built("e", "--als", '{"export": "oldest", "regularization": 0}', "--slot", slot_of(readme("oldest"), "of-the-oldest"))
+    # build.py's ranker learns on the vectors of the files before the newest, which a build without a ranker serves with their end as its cutoff.
+    newest = min(ts for _, _, ts in build.read_split(tmp_path, "test", "Shop"))
+    got = built("e", "--als", '{"export": "older", "regularization": 0}', "--slot", slot_of(readme("older", "--cutoff", str(newest)), "of-the-older"))
     a, b = (json.loads((d / "manifest.json").read_text())["build"]["ranker"]["weights"] for d in (own, got))
     assert np.allclose(a, b, rtol=0.001)
 

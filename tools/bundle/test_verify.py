@@ -320,7 +320,7 @@ def write_stream_bundle(d, edit=lambda c: None, first=None, **fields):
         edit(c)
     write_bundle(d, golden=cases, ids=[f"item{k}" for k in range(1, 13)], vectors=vecs)
     np.save(d / "popular.npy", np.array([3, 1], dtype=np.int64))
-    (d / "ranker.onnx").write_bytes(testdata.linear_ranker(testdata.STREAM_W, testdata.LINEAR_B).SerializeToString())
+    (d / "ranker.onnx").write_bytes(testdata.tree_ranker(testdata.Stumps()).SerializeToString())
     files = ("golden.jsonl", "items.ids", "items.npy", "popular.npy", "ranker.onnx")
     if first is not None:
         np.save(d / "first_ts.npy", first)
@@ -373,7 +373,7 @@ def hours(c):
     (lambda c: c["cooc_counts"][-1].__setitem__(0, 9), {}, "features differ"),
     (lambda c: c.update(popular=[3, 1]), {}, "features differ"),  # the bundle's own list
     (hours, {}, "features differ"),
-    (lambda c: c.pop("first_ts"), {}, "needs window_counts and first_ts"),
+    (lambda c: c.pop("first_ts"), {}, "needs window_counts, recent_counts and first_ts"),
     (lambda c: None, {"stream": None}, "with a stream window"),
     (lambda c: None, {"stream": {"popular_window_ms": 0}}, "popular_window_ms must be a window above 0"),
     (lambda c: None, {"stream": {"popular_window_ms": 1, "history_retention_ms": "8760h"}}, "history_retention_ms a number"),

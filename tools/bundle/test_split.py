@@ -352,9 +352,9 @@ def test_a_few_customers_with_everything(tmp_path, clock):
 
 def test_items_before_the_retention_do_not_count(tmp_path, clock):
     """What a customer took more than the retention ago is in no history the build ranks for: every customer here took
-    each of the 24 items then and 5 since, and one other in the middle file, from which the ranker learns."""
+    each of the 24 items then and 5 since, and one other in the newest file, from which the ranker learns."""
     old = [[f"u{u:02d}", f"i{i:02d}", str(NOW - 700 * 24 * HOUR + (u * 24 + i) * 60_000)] for u in range(20) for i in range(24)]
-    new = [[f"u{u:02d}", f"i{5 + u % 8:02d}", str(NOW - 36 * 24 * HOUR + u)] for u in range(20)]
+    new = [[f"u{u:02d}", f"i{5 + u % 8:02d}", str(NOW - 12 * 24 * HOUR + u)] for u in range(20)]
     shop(tmp_path / "e.csv", 24, 0, more=old + new)
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     build.main(str(tmp_path / "d"), str(tmp_path / "out"), "onnx", True, "Shop", stream_days=14, recency=True, retention_days=365)

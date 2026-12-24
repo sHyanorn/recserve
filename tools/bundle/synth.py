@@ -270,9 +270,9 @@ def main(out, n_items, seed=1, vector_seed=1, ranker=False, ranker_from=None, n_
     elif ranker:
         def sources(ts):
             return build.tables(cooc_ids, cooc_counts, popular)
-        w, b, ranker_stats, _ = build.train_ranker(vecs, sources, seqs, rows_of(valid, users, items), item_ix,
-                                                   lambda h: build.mean_vector(vecs, h))
-        rank = build.linear_ranker(w, b).SerializeToString()
+        graph, ranker_stats = build.train_ranker(list(build.ranker_queries(vecs, sources, seqs, rows_of(valid, users, items), item_ix,
+                                                                           lambda h: build.mean_vector(vecs, h)).values()), len(build.RANKER_FEATURES))
+        rank = graph.SerializeToString()
         cutoff = int(valid[2].max())  # the labels' events were used in training too
     if rank and (msg := build.check_ranker(build.session(rank), len(build.RANKER_FEATURES))):
         sys.exit(f"ranker: {msg}")
@@ -315,7 +315,7 @@ def main(out, n_items, seed=1, vector_seed=1, ranker=False, ranker_from=None, n_
            "numpy": np.__version__, "scipy": scipy.__version__, "check": d}
     params = {"seed": build.SEED, "synthetic": gen, "cooc_window": build.COOC_WINDOW, "popular_days": build.POPULAR_DAYS}
     if rank:
-        params["ranker"] = {"model": "logistic_regression", "scikit_learn": build.sklearn.__version__, **build.RANKER, **ranker_stats}
+        params["ranker"] = ranker_stats
     manifest = {
         "format_version": 1,
         "model_version": version,

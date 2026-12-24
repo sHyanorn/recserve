@@ -22,12 +22,12 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
 
 import als_grid
 import build
 import fresh
 import itemlayer as il
+import logistic
 
 SPLITS = ("train", "valid")
 K = 20
@@ -244,9 +244,9 @@ def candidates(world, row, m32, m64, active, ts, hist, uv):
         src = build.streamed(world.stream(), ts, world.window, recency=True)
     else:
         src = world.frozen
-    cooc, pop = build.source_scores(src, hist)
-    seen = set(hist)
-    ids = set(cooc) | set(pop)
+    scores = build.source_scores(src, hist, len(m32))
+    best, seen = np.maximum(*scores[:2]), set(hist)
+    ids = set(np.flatnonzero(best).tolist())
     if uv is not None:
         dots = m64 @ uv.astype(np.float64)
         ids |= set(il.top_union(dots, active, seen, build.VECTOR_TOP).tolist())
@@ -254,14 +254,12 @@ def candidates(world, row, m32, m64, active, ts, hist, uv):
     if uv is not None:
         score = dots[ids]
     else:
-        score = np.array([max(cooc.get(i, 0.0), pop.get(i, 0.0)) for i in ids.tolist()])
+        score = best[ids]
     order = np.lexsort((ids, -score))[: build.RANKER_ROWS]
     ids, score = ids[order], score[order]
-    x = build.features(m32, cooc, pop, hist, uv, ids, src.recency)
+    x = build.features(m32, scores, hist, uv, ids, src.recency)
     if row.frozen:
-        fc, fp = build.source_scores(world.frozen, hist)
-        extra = np.array([[fc.get(i, 0.0), fp.get(i, 0.0)] for i in ids.tolist()], dtype=np.float64).reshape(len(ids), 2)
-        x = np.hstack([x.astype(np.float64), extra]).astype(np.float32)
+        x = np.column_stack([x, *(s[ids] for s in build.source_scores(world.frozen, hist, len(m32))[:2])]).astype(np.float32)
     return ids, score, x
 
 
@@ -307,7 +305,7 @@ def layer_for(world, row, chosen):
 
 def train_ranker(world, row, layer):
     """D065 point 5: a request at each P user's first P event, for users with
-    train events, labelled with the user's P items; fit as build.train_ranker."""
+    train events, labelled with the user's P items; fit as the logistic ranker."""
     labels, first = defaultdict(set), {}
     for user, raw, ts in world.p:
         labels[user].add(world.item_ix[raw])
@@ -325,13 +323,13 @@ def train_ranker(world, row, layer):
         if y.any():
             queries[user] = (x, y)
     q = [queries[u] for u in sorted(queries)]
-    held = set(np.random.default_rng(build.SEED).choice(len(q), size=int(len(q) * build.RANKER["held_out_share"]), replace=False).tolist())
+    held = set(np.random.default_rng(build.SEED).choice(len(q), size=int(len(q) * logistic.RANKER["held_out_share"]), replace=False).tolist())
     fit = [x for k, x in enumerate(q) if k not in held]
     x = np.concatenate([f[0] for f in fit]).astype(np.float64)
     y = np.concatenate([f[1] for f in fit])
     mean, std = x.mean(axis=0), x.std(axis=0)
     std[std == 0] = 1
-    lr = LogisticRegression(C=build.RANKER["C"], max_iter=1000).fit((x - mean) / std, y)
+    lr = logistic.LogisticRegression(C=logistic.RANKER["C"], max_iter=1000).fit((x - mean) / std, y)
     w = lr.coef_[0] / std
     b = float(lr.intercept_[0] - np.sum(lr.coef_[0] * mean / std))
     return Ranker(w, b), {"users": len(q), "held_out_users": len(held), "rows": len(y), "positives": int(y.sum()),

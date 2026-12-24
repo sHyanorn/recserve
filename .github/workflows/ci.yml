@@ -123,7 +123,7 @@ jobs:
       # tools/bundle/README.md's trained model, small and committed (tools/bundle/fixtures), on the gateway just built:
       # the vector candidates of every customer against those of seqrec-lab's docs/EXPORT.md.
       - name: A trained model, built and served
-        run: cd tools/bundle && uv run --locked pytest -q test_vectors_from.py test_bundle_age.py test_shopify.py
+        run: cd tools/bundle && uv run --locked pytest -q test_vectors_from.py test_rankers.py test_shopify.py
         env:
           RECSERVE_REQUIRE_GATEWAY: "1"
 

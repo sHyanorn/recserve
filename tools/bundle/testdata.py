@@ -23,8 +23,9 @@ co-occurring with 3 then 2 and the popular items 3 then 1, with their
 candidates and features as build.py computes them, for the service to
 recompute.
 
-stream_ranker.onnx is the linear ranker over features float32 [C, 8], the
-six and the recency features, with STREAM_W and LINEAR_B, and
+stream_ranker.onnx is build.py's trees over features float32 [C, 11], the
+six and the recency features, one tree for each with a leaf 0 and one of
+STREAM_W, and
 stream_golden.jsonl the same two cases for a bundle with a stream window
 of STREAM_DAYS days (D060): their sources, features and stream inputs come
 from fresh.State over STREAM_EVENTS at STREAM_TS, which differ from the
@@ -44,7 +45,7 @@ import numpy as np
 from onnx import TensorProto, helper, numpy_helper
 
 from build import (COOC_SEEDS, RANKER_FEATURES, fold_in_encoder, fold_in_matrix, linear_ranker, mean_encoder, mean_vector,
-                   model, ranker_input, retained, streamed, tables, top_k)
+                   model, ranker_input, retained, streamed, tables, top_k, tree_ranker)
 from fresh import DAY, State
 
 MEAN_ITEMS = 12
@@ -52,7 +53,7 @@ FOLD_IN_REG = 0.5
 SIN_NODES = 300
 LINEAR_W = [1, 2, -1, 0.5, 0.25, -0.5]
 LINEAR_B = 0.125
-STREAM_W = LINEAR_W + [0.75, -0.25]
+STREAM_W = LINEAR_W + [0.75, -0.25, 1.5, -0.75, 0.375]
 STREAM_DAYS = 7
 STREAM_TS = 10 * DAY
 # (user, item, ts): events at the first and the last time of the window [STREAM_TS - 7 days, STREAM_TS), and one at
@@ -132,6 +133,15 @@ def slow_ranker():
         [numpy_helper.from_array(np.array([1], dtype=np.int64), "axis1")]))
 
 
+class Stumps:
+    """A LightGBM model of a tree for each of STREAM_W, which adds it where the feature is above a half."""
+
+    def dump_model(self):
+        trees = [{"tree_index": k, "tree_structure": {"split_feature": k, "threshold": 0.5, "left_child": {"leaf_value": 0.0}, "right_child": {"leaf_value": w}}}
+                 for k, w in enumerate(STREAM_W)]
+        return {"max_feature_idx": len(STREAM_W) - 1, "tree_info": trees}
+
+
 def ranker_golden(stream=False, retention=None):
     """The cases of ranker_golden.jsonl, or of stream_golden.jsonl with
     stream, or with a retention in ms of stream_retention_golden.jsonl."""
@@ -156,10 +166,10 @@ def ranker_golden(stream=False, retention=None):
         case = {"history": hist, "user_emb": uv.tolist(), "top10": top_k(vecs, uv, set(hist), 10),
                 "candidates": ids.tolist(), "features": x.tolist()}
         if stream:
-            _, counts, first = src.recency
             rows = [src.row(i) for i in hist[::-1][:COOC_SEEDS]]
-            case |= {"ts": STREAM_TS, "cooc_rows": [list(r) for r in rows], "cooc_counts": [list(r.values()) for r in rows], "popular": src.popular,
-                     "window_counts": counts[ids].tolist(), "first_ts": [int(t) if t < STREAM_TS else None for t in first[ids]]}
+            case |= {"ts": STREAM_TS, "cooc_rows": [i.tolist() for i, _ in rows], "cooc_counts": [c.tolist() for _, c in rows], "popular": src.popular,
+                     "window_counts": src.recency.counts[ids].tolist(), "recent_counts": src.recency.recent[ids].tolist(),
+                     "first_ts": [int(t) if t < STREAM_TS else None for t in src.recency.first[ids]]}
         lines.append(json.dumps(case) + "\n")
     return "".join(lines).encode()
 
@@ -175,7 +185,7 @@ def main(d):
         "next_row_ranker.onnx": next_row_ranker(),
         "column_ranker.onnx": column_ranker(),
         "slow_ranker.onnx": slow_ranker(),
-        "stream_ranker.onnx": linear_ranker(STREAM_W, LINEAR_B),
+        "stream_ranker.onnx": tree_ranker(Stumps()),
     }
     files = {name: m.SerializeToString() for name, m in models.items()} | {
         "ranker_golden.jsonl": ranker_golden(), "stream_golden.jsonl": ranker_golden(stream=True),

@@ -3,6 +3,7 @@
 import re
 
 import build  # first: it limits BLAS to one thread before numpy loads
+import logistic
 import numpy as np
 import retention
 import test_build
@@ -14,14 +15,14 @@ def test_retention(tmp_path, capsys, monkeypatch):
     candidates hold, scores 0 without it. Each ranker trains on its setting's other users."""
     test_build.write_splits(tmp_path, unit=60_000)
     fits = []
-    fit = build.fit_ranker
-    monkeypatch.setattr(build, "fit_ranker", lambda queries: fits.append(queries) or fit(queries))
+    fit = logistic.fit_ranker
+    monkeypatch.setattr(logistic, "fit_ranker", lambda queries: fits.append(queries) or fit(queries))
     got = retention.main(str(tmp_path), "T", "onnx", 1, True, 3)
     out = capsys.readouterr().out.splitlines()
 
     train, valid = (build.read_split(str(tmp_path), split, "T") for split in ("train", "valid"))
     users = sorted({u for u, _, _ in valid} & {u for u, _, _ in train})
-    held = sorted(np.random.default_rng(build.SEED).choice(users, size=int(len(users) * build.RANKER["held_out_share"]), replace=False).tolist())
+    held = sorted(np.random.default_rng(build.SEED).choice(users, size=int(len(users) * logistic.RANKER["held_out_share"]), replace=False).tolist())
     assert (got["users"], got["held"]) == (users, held)
     assert out[1].startswith(f"users with train events and a valid item: {len(users)}; {len(held)} held out of both rankers")
     q = {name: got[name]["queries"] for name in ("without", "with")}

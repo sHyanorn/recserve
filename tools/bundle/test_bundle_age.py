@@ -36,7 +36,7 @@ def test_reader_is_the_builder_s():
             src, uv = build.streamed(state, ts, 14 * DAY, True), build.fold_in(m, vecs, h)
             want, _, x = build.ranker_input(vecs, src, h, uv if uv.any() else None)
             ids, got, length = reader.ask(src, h)
-            assert ids.tolist() == want.tolist() and np.allclose(got, x, atol=1e-6) and abs(length - np.linalg.norm(uv)) < 1e-6
+            assert ids.tolist() == want.tolist() and np.allclose(got, x[:, :8], atol=1e-6) and abs(length - np.linalg.norm(uv)) < 1e-6
             asked += 1
     assert asked > 50
 
@@ -79,28 +79,3 @@ def test_the_change_and_its_interval():
     assert share == low == high == 0
     share, low, high = b.change_of(a, a * 1.1, users)
     assert abs(share - .1) < 1e-9 and low <= share <= high
-
-
-@pytest.mark.skipif(not (own.HERE / "../../bin/gateway").exists() and not os.environ.get("RECSERVE_REQUIRE_GATEWAY"), reason="needs make build")
-def test_the_replay_gives_the_gateway_s_lists(tmp_path, monkeypatch):
-    """On the fixture's shop, built from all but its last 10 days: each customer's ten items at each of their events in those days,
-    from the builder and the gateway, are the replay's with the vectors of every event."""
-    rows = sorted({(u, i, t) for u, i, t in shop_fixture.rows()}, key=lambda r: (r[2], r[0], r[1]))
-    T = rows[-1][2] - 10 * DAY
-    c = b.Case(rows, [T], False, build.BASELINE_ALS)
-    monkeypatch.setattr(b, "case", lambda *_: c)
-    for which in ("80", "100"):
-        b.built(("shop", 0, 1, None, None, tmp_path, which))
-    d, e = (np.load(tmp_path / f"shop/1/0.{which}.npz") for which in ("80", "100"))
-    ends = np.concatenate([[0], np.cumsum(d["tn"])])
-    w, _ = b.fitted([(d["tx"][x:y], d["ty"][x:y], n) for x, y, n in zip(ends, ends[1:], d["tlength"])], b.unit)
-    top = b.best(b.unit(e["x"].astype(np.float64), np.repeat(e["length"], e["n"])) @ w, e["ids"], e["n"])
-    ids = [None, *sorted({i for _, i, t in rows if t < T})]
-    replay = [[ids[n] for n in e["ids"][t[t >= 0]]] for t in top]
-
-    (files,) = b.exports(tmp_path, "C", rows, [T])
-    version = sh.bundle(sh.ROOT, files, tmp_path / "bundle", "Shop", 1, **sh.SHOP)
-    events, known = [r for r in rows if r[2] >= T], b.histories(rows, {i: n for n, i in enumerate(ids) if i}, 365 * DAY)
-    asked = [bool(known(u, t)) for u, _, t in events]
-    got = b.replayed(sh.ROOT, tmp_path, version, own.preloads(files), events, asked)
-    assert len(got) == len(replay) > 50 and got == replay

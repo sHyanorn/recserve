@@ -23,10 +23,16 @@ import argparse
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import fresh
+import logistic
 
 import numpy as np
 
 BOOTSTRAP = 10_000
+
+
+def recall_at_10(scores, ids, relevant):
+    top = ids[np.lexsort((ids, -scores))[:10]]
+    return len(relevant & set(top.tolist())) / len(relevant)
 
 
 def compare(data, category, encoder, stream_days, recency, retention_days):
@@ -52,7 +58,7 @@ def compare(data, category, encoder, stream_days, recency, retention_days):
     for u, _, ts in valid:
         first[u] = min(ts, first.get(u, ts))
     users = sorted(u for u in first if u in seqs)
-    held = sorted(np.random.default_rng(build.SEED).choice(users, size=int(len(users) * build.RANKER["held_out_share"]), replace=False).tolist())
+    held = sorted(np.random.default_rng(build.SEED).choice(users, size=int(len(users) * logistic.RANKER["held_out_share"]), replace=False).tolist())
     out = set(held)
     window, retention = stream_days * fresh.DAY, retention_days * fresh.DAY
     kept = build.retained(train, item_ix, retention)
@@ -61,13 +67,13 @@ def compare(data, category, encoder, stream_days, recency, retention_days):
         state = fresh.State(train + valid, item_ix, r)
         history = build.retained(train, item_ix, r) if r else None
         q = build.ranker_queries(vecs, lambda ts: build.streamed(state, ts, window, recency), seqs, valid, item_ix, user_vector, history)
-        w, b = build.fit_ranker([q[u] for u in q if u not in out])
+        w, b = logistic.fit_ranker([q[u] for u in q if u not in out])
         recall = {"ranker": [], "retrieval": []}
         for u in held:
             if u in q:
                 x, _, ids, retrieval, rel = q[u]
-                recall["ranker"].append(build.recall_at_10(x.astype(np.float64) @ w + b, ids, rel))
-                recall["retrieval"].append(build.recall_at_10(retrieval, ids, rel))
+                recall["ranker"].append(recall_at_10(x.astype(np.float64) @ w + b, ids, rel))
+                recall["retrieval"].append(recall_at_10(retrieval, ids, rel))
             else:
                 recall["ranker"].append(0.0)
                 recall["retrieval"].append(0.0)
