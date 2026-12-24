@@ -42,6 +42,7 @@ fresh.State with that retention does (D081).
 import argparse
 import bisect
 import csv
+import functools
 import gzip
 import hashlib
 import json
@@ -488,6 +489,7 @@ def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=Non
         hist = seqs[user] if history is None else history(user, first[user])
         uv = user_vector(hist) if hist else None
         src, uv = sources(first[user]), uv if np.any(uv) else None
+        src = src._replace(row=functools.cache(src.row))  # read once for the candidates and once for the history's items
         ids, retrieval, x = ranker_input(vecs, src, hist, uv)
         y = np.isin(ids, list(relevant[user]))
         if hist and lessons is not None:
