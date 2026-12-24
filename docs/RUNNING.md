@@ -155,13 +155,29 @@ By default no answer holds an item of the user's latest 500 events within the re
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":5}'
 ```
 
-They come first, each with `"own": true`, and the others follow as they do without `own`, so a page can show one answer as two shelves, buy again and new for you. An item's `score` is the number of its events for an own item and the ranker's or the retrieval score for another, so scores compare only within each of the two. The own items take places from the others: to keep all ten of `"k":10`, ask for `"k":15,"own":5`. A user with fewer own items than places gets the other items in their stead, and a stranger only those. [Items out of stock](#items-out-of-stock) and those in `exclude` are in neither. When the stored history cannot be read, the own items are those of the request's `recent`.
+They come first, each with `"own": true`, and the others follow as they do without `own`. An item's `score` is the number of its events for an own item and the ranker's or the retrieval score for another, so scores compare only within each of the two. The own items take places from the others: to keep all ten of `"k":10`, ask for `"k":15,"own":5`. A user with fewer own items than places gets the other items in their stead, and a stranger only those. [Items out of stock](#items-out-of-stock) and those in `exclude` are in neither. When the stored history cannot be read, the own items are those of the request's `recent`.
 
-With `"own":"auto"` the bundle decides, for each customer, how many places go to such items and to which: those that are likelier to be bought than the other items that would stand there. It learns this from your export, so build a bundle with this release first. A customer with twenty favourites may get ten places and one who never buys twice none. The own items still come first, and since every `score` is then on one scale, a page that wants one list sorts the answer by `score`. It is for shops whose customers buy again often: offline, on three shops, they bought 1.0 to 1.5 times as many of the ten items as with `"own":5`, and where they seldom buy again there is no reason to change. With a bundle 28 days old the gain was smaller on two of the three, so build a new one each week (D193). Ask for as many items as the page shows, since a page that asks for ten and shows five shows the own ones and hides the new ones behind them. If the export has no item that a customer bought again, `"auto"` shows none (D190, D191).
+**If your customers buy again, send `"own":"auto"`.** The bundle then decides, for each customer, how many places go to such items and to which: those that are likelier to be bought than the other items that would stand there. It learns this from your export, so build a bundle with this release first. Some customers get ten, others none. Offline, of ten items, customers bought this many within 28 days (`bench-results/again/confirm.md`, D194):
+
+| | `"own":5` | `"own":"auto"` | of these new to them, `"own":5` | of these new to them, `"auto"` | answers with 8 or more own items, `"auto"` |
+|---|---:|---:|---:|---:|---:|
+| X5, a supermarket | 2.33 | 3.02 | 0.41 | 0.13 | 86.0% |
+| Ta-Feng, a grocery | 0.66 | 0.80 | 0.13 | 0.06 | 45.5% |
+
+So little is left for new items. A page with a second shelf for those sends two requests, at the same time if it likes, here for a customer of README.md's made-up shop:
+
+```bash
+curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10,"own":"auto"}'    # buy again: the items with "own": true
+curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10}'                 # new for you: all of them
+```
+
+No item is on both, since an answer without `own` holds none of the customer's own. If the first shelf shows the other items of its answer too, send the second request after it with their IDs in `exclude`. Leave the first shelf out for a customer without own items.
+
+The own items still come first with `"auto"`, and since every `score` is then on one scale, a page that wants one list sorts the answer by `score`. Ask for as many items as the shelf shows, or the new ones are hidden behind the own. Build a new bundle each week: at a shop whose customers seldom buy again, `"auto"` had nothing over `"own":5` with one 28 days old (D193). If the export has no item that a customer bought again, `"auto"` shows none (D190, D191).
 
 Events of every kind count, since a stored history does not hold the kind. If you send views to `/v1/events`, the own items are the ones a customer viewed most: send purchases alone, or leave `own` out. Send each with the time your export will give it: the event and the export's row are then one purchase, and two if the times differ by a millisecond (D094).
 
-On a wholesale shop, offline, 5 of 10 own places made the answered items that the customer bought within the week 2.74 times as many and kept 0.57 of the hits on new items ([BENCHMARKS](BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)). The customers may have bought them without being shown them, so test it on yours. Let every request of the page ask for `own` and hold it back in one arm, with a third number that bounds the arm's own places:
+On a wholesale shop, offline, 5 of 10 own places made the answered items that the customer bought within the week 2.74 times as many and kept 0.57 of the hits on new items ([BENCHMARKS](BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)). The customers may have bought them without being shown them, so test it on yours. Let every request of the shelf ask for `own` and hold it back in one arm, with a third number that bounds the arm's own places:
 
 ```bash
 bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \

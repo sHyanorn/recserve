@@ -1222,7 +1222,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D106 What the split says of cancellations, unsold items and repeat purchases
 - Date: 2026-12-23
-- Amended by D174: a row with a quantity of 0 is left out too
+- Amended by D174: a row with a quantity of 0 is left out too; and by D188: from 33% on the output names `"own":"auto"`
 - Decision:
   1. A row whose quantity is below 0 is left out and counted, after the rows without a customer. The minus may stand before the number, as `-` or U+2212, or after it, as in SAP's exports, and brackets around the number mean the same. The column is found by the usual names, as `Quantity` and `qty`; without one nothing is said. With two of them, as `Units` beside `Quantity`, the split stops and asks for one by `--quantity-column`, as it does for the user, the item and the time. A column that holds no number is not used, and the output says so
   2. The output counts the items of `--for-sale` that no row left names, since the bundle does not hold them
@@ -1921,7 +1921,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D190 A list for customers who buy again: `own` "auto"
 - Date: 2026-12-24
-- State: a candidate for the check of D194, chosen on data that this project had read. A request for a number of places and one without `own` stay as they are, whatever the check says
+- State: in 0.5.0, confirmed by D194 on a supermarket and a grocery. README.md names it for shops whose customers buy again (D188). A request for a number of places and one without `own` stay as they are
 - Question: with bought items allowed, implicit's BM25 between items without its filter showed the customers of two of three shops more of what they bought than `own` 5 did (bench-results/shops/result.md on pm-rs-c1). Where are the right items lost, and what gets them back?
 - Decision: a request may say `"own": "auto"`. The answer then holds the `k` items that are likeliest to be bought, the customer's own and new ones together, so the number of own places follows from the customer. A number goes on working, and a request without `own` is answered as before
 - The own items stand first all the same, each with `"own": true`, and the others are the first of the answer without `own`. So a page with two shelves, the exposure log, the counter of own places and an arm's bound work as they did. Both kinds have scores on one scale, so a page that wants one list sorts the answer by `score`
@@ -1936,7 +1936,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D191 How likely an own item is: the ranker's features and the times bought, by weights of its own
 - Date: 2026-12-24
-- State: goes in with D190 or not at all
+- State: in 0.5.0 with D190, confirmed by D194
 - Decision:
   1. An item of the history scores w · x + b, x being the eight features that the ranker reads of a candidate and ln(1 + how often the customer bought it). `build.py` fits the weights as the ranker's, by a logistic regression on the requests that teach the ranker, with the customer's own items as rows and a purchase in the middle file as the label
   2. The ranker learned from the requests alone that end in the purchase of a candidate, so it expects too many of them. The builder shifts the bias of the own items by what the ranker's scores need for the ten best candidates of every request to be bought as often as they say. The ranker and its scores do not change. Without the shift `electronics` loses 5.3% (several orders) and `uci` 0.2%
@@ -2034,3 +2034,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The run took 29 minutes, 12:32:07 to 13:01:08 UTC, two bundles at a time, and did not stop. X5's sample is 2,141,417 lines of 20,041 customers, Ta-Feng 817,741 lines of 32,266
 - Found while it ran, by a second reader: the program goes on with whatever files lie in WORK, without asking what they were made of, so files of a rehearsal would have passed for the real ones. This run was not touched by it: WORK was made by the run itself at 12:34:32, no file in it was older than the start, and the lines and customers are the real sets' and not the rehearsal's 41,197 and 59,886 lines
 - The two downloads, the lines, the bundles and the answers were deleted once the table was on origin
+
+## D188 What the documents and the tools say of `own` "auto"
+- Date: 2026-12-24
+- Decision:
+  1. README.md, docs/RUNNING.md, the split and `compare-bundles` name `"own":"auto"` where they named `"own":5`, for shops whose customers buy again, with the figures of D194 alone, what it costs in new items, and that BM25 is above it at the grocery
+  2. A page with a shelf of new items sends a second request without `own`. That answer holds none of the customer's own items, so nothing is on both shelves
+  3. The split still recommends it from a share of 33% repeat purchases on. That line was set by D106 for a number of places, on four exports of one wholesale shop with 33.2% to 39.8%, and compares `own` 5 with none. The shares of X5 and Ta-Feng by the same count are in no file, and their data were deleted, so nothing better is known
+  4. Every step of `again.py` refuses a WORK that was made by another commit or of other files, or that does not say, as `confirm` did (D194). `gateway` and `time` refuse the answers of another `--old` too
+- Alternatives: `"auto"` as the default (it changes the answers of every shop that upgrades, and hides new items); a lower line in the split (a guess)
