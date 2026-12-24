@@ -1,6 +1,6 @@
 # From a shop's exports to recommendations
 
-Two exports from the admin of Shopify or WooCommerce are enough. You need a machine with linux/amd64 and Docker. Put the files into a directory of their own there and run every command in it.
+Two exports from the admin of Shopify or WooCommerce are enough. You need a machine with linux/amd64 and Docker. Put the files into a directory of their own there and run every command in it. Somebody in the shop must be able to work in a terminal, and to change the code of the theme, which shows what the service answers.
 
 1. Export and prepare the files: [Shopify](#shopify) or [WooCommerce](#woocommerce).
 2. [Build, serve and ask](#build-serve-and-ask).
@@ -12,7 +12,9 @@ Two exports from the admin of Shopify or WooCommerce are enough. You need a mach
 
 **The products:** open Products, click Export, choose `All products` and `Plain CSV file`. Save the file as `products_export.csv`.
 
-Do not open and save the files in a spreadsheet, since it can change times and numbers. Then run:
+If Shopify cannot export all products at once, export them [in parts, each by a filter](https://help.shopify.com/en/manual/products/import-export/export-products), and join them: `awk 'FNR > 1 || NR == 1' part1.csv part2.csv > products_export.csv` keeps the line with the names of the columns once. Exports of orders join the same way.
+
+Do not save the files in a spreadsheet: it rounds long SKUs, and such a file is refused. Then run:
 
 ```bash
 chmod 755 . && chmod 600 orders_export.csv products_export.csv    # others may read what follows, and not the addresses
@@ -26,7 +28,6 @@ orders_export.csv: 813 rows of 301 orders
 left out: 32 rows of orders refunded, voided, expired or cancelled
 left out: 21 rows of orders without an e-mail address, as at a till
 left out: 3 rows of test orders
-left out: 5 rows of 1 names that no product of products_export.csv has, or several have, as 'Gift Set' (5); if you still sell these, export all products
 day1/orders.csv: 752 rows of 41 customers
 day1/for-sale.csv: 32 of 32 products
 note: 32 rows are of 12 orders refunded in part; the export does not say which line went back, so all count
@@ -43,6 +44,7 @@ The products that most customers bought, by handle:
       17 thing-20  Thing 20
       17 thing-05  Thing 05
 Is one a fee, an insurance or a tip? Delete day1/orders.csv and day1/for-sale.csv and run this again with --without HANDLE, this time and each week.
+left out: 5 rows of 1 names that no product of products_export.csv has, or several have, as 'Gift Set' (5); if you still sell these, export all products
 ```
 
 **Look at the ten.** Here Parcel Protection is an insurance, and it would be recommended to everybody. Take it out by its handle, the word before the name. Then split:
@@ -55,7 +57,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split day
 
 - **What counts as a purchase:** an order that its customer still wants, paid or not yet, as with cash on delivery. Orders that were refunded in full, voided, expired or cancelled do not count, nor do test orders, orders without an e-mail address and lines with a quantity of 0. The export does not say which line of a partly refunded order went back, so all its lines count.
 - **Test orders** made with Shopify's Test payment gateway are left out. Those made in the test mode of Shopify Payments look like real ones in the file: [delete them](https://help.shopify.com/en/manual/checkout-settings/test-orders/processing-test-order) before the export.
-- **The item is the product,** all its variants in one. A line belongs to the product that has its SKU today, or else to the only one with its name. The output counts the lines for which there is none, and names the most frequent.
+- **The item is the product,** all its variants in one. A line belongs to the product that has its SKU today, or else to the only one with its name. The last line of the output counts the lines for which there is none, and names the most frequent. If more than a fifth of what sold in the last 30 days has none, products are missing from the file, and the command stops.
 - **The item's ID is the handle,** the last part of the address of the product's page. Your page has it as `{{ product.handle }}` and finds each recommended product by it. A new title leaves the handle [as it is](https://shopify.dev/docs/api/liquid/basics#creating-and-modifying-handles). If you change a handle, do [the week's round](#each-week) the same day: until then the answers hold the old one.
 - **The customer's ID** in your theme is `{{ customer.email | strip | downcase | sha256 }}` ([the filter](https://shopify.dev/docs/api/liquid/filters/sha256)). [More on this ID](#the-customers-id).
 
@@ -64,7 +66,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split day
 **The orders:** install the free plugin [Advanced Order Export For WooCommerce](https://wordpress.org/plugins/woo-order-export-lite/), and open WooCommerce, Export Orders. These settings are those of its version 4.1.5:
 
 1. `Date range`: the last two or three years.
-2. `Format`: `CSV`.
+2. `Format`: `CSV`. For `Time` choose `custom` and write `H:i:s`, so that the file has the seconds.
 3. `Filter by order`, `Order statuses`: take out `Pending payment`, which [nobody has paid](https://woocommerce.com/document/managing-orders/order-statuses/). `Processing`, `On hold` and `Completed` stay.
 4. `Filter by product`: tick `Skip fully refunded items`.
 5. `Misc settings`: tick `Custom PHP code to modify output` and paste this line, which puts [an ID](#the-customers-id) in the place of each address:
@@ -76,7 +78,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split day
 
 The first line of the file has the three names, and each other line an ID of 64 characters, a number and a time.
 
-**The products:** open Products, All Products, click Export, choose the columns `ID` and `Published`, and click `Generate CSV`. Save the file as `wc-product-export.csv`. Then run this, with [your shop's time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones):
+**The products:** open Products, All Products, click Export, choose the columns `ID` and `Published` and all product types but `Product variations`, and click `Generate CSV`. Save the file as `wc-product-export.csv`. Then run this, with [your shop's time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones):
 
 ```bash
 chmod 755 .
@@ -108,7 +110,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10}'
 
 The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year.
 
-What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Send a purchase with the order's own time, so that the next export does not count it a second time.
+What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Send a purchase with the order's own time, to the second. The next export then has the same purchase and counts it once; with 11:08:00 for 11:08:36 it counts twice. For WooCommerce that time is `$order->get_date_created()->getTimestamp() * 1000`.
 
 ### The customer's ID
 
@@ -133,8 +135,8 @@ awk -F, 'BEGIN { print "item_id" } $2 + 0 == 1 { print $1 }' wc-product-export.c
 bash weekly.sh orders.csv --for-sale for-sale.csv --timezone Europe/Berlin
 ```
 
-Run it with `bash week.sh`, or in cron, after something has put the new exports there: `17 4 * * 1 bash /srv/shop/week.sh > /srv/shop/week.log 2>&1; tail -n 25 /srv/shop/week.log`.
+Run it with `bash week.sh`, or in cron, after something has put the new exports there: `17 4 * * 1 bash /srv/shop/week.sh 2>&1 | tee /srv/shop/week.log`. Cron then mails you all of it, too.
 
-- **Give the same `--without` as on the first day.** If it is missing, the insurance is back among the ten products, which the log shows each week.
-- **If a file is missing or is no export of Shopify's,** the converter ends the round before `weekly.sh` starts, and the gateway goes on with the bundle it has.
+- **Give the same `--without` as on the first day.** If it is missing, the insurance is back and is recommended to everybody. Look at the ten in `week.log` each week.
+- **If a file is missing, spoiled or only a part,** the converter ends the round before `weekly.sh` starts, and the gateway goes on with the bundle it has.
 - **Each round leaves a directory `in-<time>`.** Delete the old ones.

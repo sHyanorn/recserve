@@ -82,6 +82,7 @@ def sha(address):
     ("F9", "Food - Beef - 5 kg", None),  # the title of two products, whose first word is a third one's
     ("CUP", "Cup Blue", "cup-blue"),  # a SKU of two products
     ("CUP", "Cup Green", None),
+    ("CUP", "Rope - Long - Red", None),  # which the title of one product does not decide, as the products export has the SKU
     ("X", "Nobody Knows", None),
 ])
 def test_the_product_of_a_line(run, sku, item, handle):
@@ -156,6 +157,31 @@ def test_the_page_s_ways_to_a_customer_s_id():
         assert got == shopify.customer(address) == shopify.customer("jane2001@example.com"), way
 
 
+@pytest.mark.parametrize("lost, sku, day, refused", [
+    (3, "GONE", "2026-03-01", True), (2, "GONE", "2026-03-01", False),  # a fifth of twelve names is 2.4
+    (30, "", "2026-03-01", False),  # items written into an order by hand
+    (3, "GONE", "2026-01-02", False),  # sold more than 30 days before the last order
+])
+def test_a_list_of_products_that_is_only_a_part(run, tmp_path, lost, sku, day, refused):
+    """Twelve names with a SKU sold in the last 30 days, or nine and older ones. A few that lack a product are named in the last line."""
+    products = [(f"Thing {n}", f"thing-{n}", "Active", f"T{n}", "Default Title", "") for n in range(12)]
+    lines = [line(f"#{n}", f"T{n}", f"Thing {n}") for n in range(12 - lost * (lost < 12))]
+    lines += [line(f"#{50 + n}", sku and f"{sku}{n}", f"Gone {n}", Created_at=f"{day} 08:26:00 -0500") for n in range(lost)]
+    if refused:
+        with pytest.raises(SystemExit, match="^products_export.csv has no product for 3 of the 12 names with a SKU that sold in the last 30 days"):
+            run(lines, products=products)
+        assert not (tmp_path / "out").exists()
+    else:
+        out = run(lines, products=products)[2]
+        assert out.splitlines()[-1].startswith(f"left out: {lost} rows of {lost} names that no product of products_export.csv has")
+
+
+def test_a_few_names_decide_nothing(run):
+    """Nine names with a SKU, eight of them without a product, are too few to say that the list is only a part."""
+    rows, *_ = run([line()] + [line(f"#{2 + n}", f"GONE{n}", f"Gone {n}") for n in range(8)])
+    assert [i for _, i, _ in rows] == ["bed"]
+
+
 def test_what_is_for_sale(run):
     """An active product that the online store shows, and neither a draft, an archived one nor one of --without, whose rows go too."""
     lines = [line(), line("#2", "PARCEL", "Parcel Protection - 1.95"), line("#3", "TOY", "Old Toy")]
@@ -194,8 +220,10 @@ def test_the_ten_products_most_customers_bought(run):
     ([], None, [], "orders_export.csv is not what the page Orders of Shopify's admin exports: it has no column 'Email', 'Financial Status'"),
     (None, [["Name", "Amount"]], [], "products_export.csv is not what the page Products of Shopify's admin exports: it has no column 'URL handle', 'Title'"),
     ([line(Created_at="3/2/2026 8:26")], None, [], "orders_export.csv line 2: order #1 was created at '3/2/2026 8:26'; want a time as 2026-03-02 08:26:00 -0500"),
+    ([line(), line("#2", "4.00638E+12")], None, [], "orders_export.csv line 3: the SKU, 'Lineitem sku', is '4.00638E+12', a number that a spreadsheet has rounded"),
+    (None, [HEAD, ("Dog Bed", "bed", "Active", "4,00638E+12", "S", "")], [], "products_export.csv line 2: the SKU, 'SKU', is '4,00638E+12', a number"),
     ([line()], None, ["--without", "parcels"], "--without parcels: products_export.csv has no such handle"),
-    ([line(Financial_Status="voided")], None, [], "no purchase is left"),
+    ([line(Financial_Status="voided")], None, [], "no purchase of a product in products_export.csv is left"),
 ])
 def test_refuses_and_writes_nothing(run, tmp_path, orders, products, args, msg):
     if orders == []:
@@ -205,7 +233,7 @@ def test_refuses_and_writes_nothing(run, tmp_path, orders, products, args, msg):
             shopify.main(["orders_export.csv", "products_export.csv", "out"])
     else:
         with pytest.raises(SystemExit) as e:
-            run(orders or [line()], *args, head=products[0] if products else HEAD, products=[] if products else PRODUCTS)
+            run(orders or [line()], *args, head=products[0] if products else HEAD, products=products[1:] if products else PRODUCTS)
     assert msg in str(e.value) and not (tmp_path / "out").exists()
 
 

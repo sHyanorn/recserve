@@ -25,12 +25,15 @@ from collections import Counter, defaultdict
 
 import split
 
-# The columns read, and what an older form of the products export calls two of them.
+# The columns read, the SKU last, and what an older form of the products export calls two of them.
 ORDER = ["Name", "Email", "Financial Status", "Cancelled at", "Payment Method", "Created at", "Lineitem quantity", "Lineitem name", "Lineitem sku"]
-PRODUCT, OPTIONAL = ["URL handle", "Title", "Status", "SKU", "Option1 value"], ["Option2 value", "Option3 value", "Published on online store"]
+PRODUCT, OPTIONAL = ["URL handle", "Title", "Status", "Option1 value", "SKU"], ["Option2 value", "Option3 value", "Published on online store"]
 OLDER = {"handle": "urlhandle", "variantsku": "sku", "published": "publishedononlinestore"}
 # Each Financial Status of Shopify's API: those of an order that its customer still wants, and the others.
 BOUGHT, UNDONE = {"paid", "partially_paid", "partially_refunded", "authorized", "pending"}, {"refunded", "voided", "expired"}
+
+# The largest share of the names sold of late that a whole list of products may lack; a whole one lacked 1%, half of one 48% to 53% (D173).
+LOST = 0.2
 
 
 def customer(address):
@@ -49,7 +52,10 @@ def table(path, page, wanted, optional=()):
     for n, row in rows:
         if len(row) != len(head):
             sys.exit(f"{path} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
-        yield n, {name: "" if i is None else row[i].strip() for name, i in col.items()}
+        cells = {name: "" if i is None else row[i].strip() for name, i in col.items()}
+        if wrong := split.rounded("SKU", (sku := wanted[-1]), cells[sku]):
+            sys.exit(f"{path} line {n}: {wrong.split(';')[0]}; export again, and do not save the file in a spreadsheet")
+        yield n, cells
 
 
 def key(*parts):
@@ -82,7 +88,7 @@ def main(argv):
     if wrong := set(a.without) - set(titles):
         sys.exit(f"--without {' '.join(sorted(wrong))}: {a.products} has no such handle; want the last part of the address of a product's page")
 
-    first, left, gone, partly, bought, out = {}, Counter(), Counter(), [], defaultdict(set), []
+    first, left, gone, late, partly, bought, out = {}, Counter(), Counter(), {}, [], defaultdict(set), []
     for n, r in table(a.orders, "Orders", ORDER):
         order, sku, name = first.setdefault(r["Name"], r), r["Lineitem sku"], key(r["Lineitem name"])
         found = skus[sku] if len(skus.get(sku, ())) == 1 else names.get(name)
@@ -97,24 +103,30 @@ def main(argv):
                    "whose quantity is not above 0" if not re.fullmatch("[1-9][0-9]*", r["Lineitem quantity"]) else
                    "of --without" if handle in a.without else None):
             left[why] += 1
-        elif handle is None:
-            gone[r["Lineitem name"]] += 1
-        elif split.read_time(order["Created at"], split.now_ms() + split.DAY) is None:
+        elif (at := split.read_time(order["Created at"], float("inf"))) is None:
             sys.exit(f"{a.orders} line {n}: order {r['Name']} was created at {order['Created at']!r}; want a time as 2026-03-02 08:26:00 -0500, "
                      "as Shopify writes it and a spreadsheet may not")
         else:
+            if sku:  # which an item written into an order by hand does not have
+                late[r["Lineitem name"]] = max(at[0], late.get(r["Lineitem name"], (0,))[0]), handle
+            if handle is None:
+                gone[r["Lineitem name"]] += 1
+                continue
             out.append((customer(order["Email"]), handle, order["Created at"]))
             bought[handle].add(out[-1][0])
             partly += [r["Name"]] * (status == "partially_refunded")
 
+    lacking = f"as {', '.join(f'{name!r} ({rows})' for name, rows in gone.most_common(3))}"
+    newest = max((at for at, _ in late.values()), default=0)
+    recent = [handle for at, handle in late.values() if at > newest - 30 * split.DAY]
+    if len(recent) >= 10 and recent.count(None) > LOST * len(recent):
+        sys.exit(f"{a.products} has no product for {recent.count(None)} of the {len(recent)} names with a SKU that sold in the last 30 days of {a.orders}, "
+                 f"{lacking}; export all products, and if they come in several files, join them")
     print(f"{a.orders}: {left.total() + gone.total() + len(out)} rows of {len(first)} orders")
     for why, rows in left.items():
         print(f"left out: {rows} rows {why}")
-    if gone:
-        print(f"left out: {gone.total()} rows of {len(gone)} names that no product of {a.products} has, or several have, as "
-              f"{', '.join(f'{name!r} ({rows})' for name, rows in gone.most_common(3))}; if you still sell these, export all products")
     if not out:
-        sys.exit("no purchase is left, so nothing is written")
+        sys.exit(f"no purchase of a product in {a.products} is left, so nothing is written")
     os.makedirs(a.out, exist_ok=True)
     for path, rows in zip(paths, ([("customer_id", "item_id", "created_at"), *out], [("item_id",), *((handle,) for handle in for_sale)])):
         with open(path, "x", encoding="utf-8", newline="") as f:
@@ -126,6 +138,9 @@ def main(argv):
     for handle, who in sorted(bought.items(), key=lambda b: -len(b[1]))[:10]:
         print(f"{len(who):8} {handle}  {titles[handle]}")
     print(f"Is one a fee, an insurance or a tip? Delete {paths[0]} and {paths[1]} and run this again with --without HANDLE, this time and each week.")
+    if gone:
+        print(f"left out: {gone.total()} rows of {len(gone)} names that no product of {a.products} has, or several have, {lacking}; if you "
+              "still sell these, export all products")
 
 
 if __name__ == "__main__":

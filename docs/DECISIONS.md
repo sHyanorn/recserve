@@ -1580,7 +1580,26 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D172 WooCommerce needs settings and no converter
 - Date: 2026-12-24
 - Decision: docs/SHOPS.md gives the settings of the free plugin Advanced Order Export with which its file is what `split.py` reads. No code for WooCommerce
-- The settings: the states Processing, On hold and Completed, since nobody has paid for a Pending payment (https://woocommerce.com/document/managing-orders/order-statuses/); `Skip fully refunded items`; one row for each product; three fields renamed to the names that the split finds, since the plugin translates its own names; and a line of PHP, `woe_get_order_value_billing_email` (`classes/core/trait-woe-core-extractor.php:1027` of 4.1.5), that writes the ID of D170 in the place of the address. That also ends the customers who are two by a capital letter
-- The items for sale come from WooCommerce's own export of products, by a line of awk that keeps the published ones. `Product Id` in the orders is the product's number for a variation too, so all variations are one item
+- The settings: the states Processing, On hold and Completed, since nobody has paid for a Pending payment (https://woocommerce.com/document/managing-orders/order-statuses/); `Skip fully refunded items`; one row for each product; the time with its seconds, since an event counts once only if it has the time of the export, and whole minutes counted a purchase twice on a gateway; three fields renamed to the names that the split finds, since the plugin translates its own names; and a line of PHP, `woe_get_order_value_billing_email` (`classes/core/trait-woe-core-extractor.php:1027` of 4.1.5), that writes the ID of D170 in the place of the address. That also ends the customers who are two by a capital letter
+- The items for sale come from WooCommerce's own export of products, by a line of awk that keeps the published ones. `Product Id` in the orders is the product's number for a variation too, so all variations are one item, and the export of products leaves them out
 - Checked by hand on WordPress 7.2 with WooCommerce 11.4.1 and the plugin 4.1.5, through its page in a browser as docs/SHOPS.md says, on seven invented orders. Jane@Example.com and jane@example.com came out as one ID, an order without an address with none, and a returned line, a refunded, a cancelled and an unpaid order were not in the file
 - Limits: the plugin may change its names. The box for PHP needs the right `edit_themes`, and the page gives `tr` for those without it. Nothing in the file marks a test order
+
+## D173 A Shopify export that a spreadsheet has spoiled or that is only a part is refused
+- Date: 2026-12-24
+- Decision: two faults of a file end `shopify.py` before it writes anything, since both went through with status 0 in a trial
+  1. A SKU as 4.00638E+12, in either file: a spreadsheet writes a number of 13 digits so when it saves a CSV, and different products become one. `split.rounded` finds it. With the orders saved so, 1,283 rows went to a wrong product and 6,585 purchases were lost; with both files, 478 and 8,071
+  2. A list of products that is only a part, as one of the files into which Shopify's help tells an owner to split a large export (https://help.shopify.com/en/manual/products/import-export/export-products). Of the different names with a SKU that sold in the last 30 days of the orders, at most a fifth may lack a product. Fewer than ten such names decide nothing
+- Measured on the made-up shop of D170, two exports a week apart, by the share of those names without a product:
+
+  | List of products | First export | Second export |
+  |---|---|---|
+  | Whole | 1% of 539 | 1% of 526 |
+  | The first half | 52% | 53% |
+  | The second half | 48% | 48% |
+  | Three quarters | 24% to 25% | 23% to 25% |
+  | The first nine tenths | 9% | 10% |
+
+- Why so: the last 30 days, since older orders name products that are gone for good. Names and not rows, since one insurance that an app sells can stand in two orders of three. Only those with a SKU, since an item that the owner writes into an order by hand has a name, a price and a quantity (https://help.shopify.com/en/manual/fulfillment/managing-orders/create-orders/create-draft), and a shop that does this often must not be stopped
+- Limits: a shop without SKUs, and a list that lacks a tenth, are not stopped. The last line of the output counts the lines without a product and names three
+- The times of the export are not held against today's: `split.py` refuses one that lies ahead

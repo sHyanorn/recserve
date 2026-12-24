@@ -54,7 +54,7 @@ def write_shopify(d):
 def write_woocommerce(d):
     """orders.csv with the settings of docs/SHOPS.md in Advanced Order Export, and WooCommerce's list of products, one of them a draft."""
     write(d / "orders.csv", ["item_id", "customer_id", "created_at"],
-          [[100 + t, hashlib.sha256(who.encode()).hexdigest(), when[:16]] for (when, who), things in orders().items() for t in things])
+          [[100 + t, hashlib.sha256(who.encode()).hexdigest(), when] for (when, who), things in orders().items() for t in things])
     write(d / "wc-product-export.csv", ["ID", "Published"], [[100 + t, -1 if t == 5 else 1] for t in range(31)])
 
 
