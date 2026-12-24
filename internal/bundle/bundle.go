@@ -431,6 +431,14 @@ func (b *Bundle) loadRanker(model []byte) error {
 	}
 	recency := slices.Concat(RankerFeatures, RecencyFeatures)
 	six, eight := slices.Equal(b.RankerFeatures, RankerFeatures), b.Stream != nil && slices.Equal(b.RankerFeatures, recency)
+	if slices.Contains(b.RankerFeatures, "cooc_score") {
+		return errors.New("its ranker learned on cooc_score, so it was built by recserve 0.4.0 or before: build it again from the same export with the recserve-bundle image of this gateway's release (D151)")
+	}
+	for _, name := range b.RankerFeatures {
+		if !slices.Contains(recency, name) {
+			return fmt.Errorf("its ranker learned on %s, which this gateway does not know, so it was built by a later release: start the gateway image of that release, or build the bundle again with the recserve-bundle image of this one", name)
+		}
+	}
 	if !six && !eight {
 		return fmt.Errorf("ranker_features %q, the service computes %q, or %q with a stream window", b.RankerFeatures, RankerFeatures, recency)
 	}
