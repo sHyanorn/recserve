@@ -33,7 +33,6 @@ type Feed struct {
 	swept     int64             // the newest event time when events were last dropped
 
 	repeat   bool // test only: the broken variant that keeps an event taken again
-	sameTime bool // test only: the broken variant that pairs an event with those at its time
 	noRepair bool // test only: the broken variant that leaves the pairs of the events after a late one
 	allAges  bool // test only: the broken variant that pairs an event with those more than the retention before it
 }
@@ -85,11 +84,10 @@ type repair struct {
 
 // Add takes events. One taken before is skipped, as the history store
 // skips it. Each other one is kept and added to every state held, paired
-// with the items of its user's at most PairSpan latest events before its
-// time among those taken so far. One taken after later events of its user
-// changes the pairs of those whose at most PairSpan latest events before
-// their time it joins, and each state held repairs them, so that it stays
-// the state built from the events kept (D079). It returns the numbers of
+// with the items of its user's at most PairSpan latest events before it among
+// those taken so far, by time, then event ID. One taken after later events of
+// its user changes the pairs of the next PairSpan of them, and each state held
+// repairs them, so that it stays the state built from the events kept (D079). It returns the numbers of
 // events added and skipped.
 func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 	f.mu.Lock()
@@ -178,24 +176,13 @@ func (f *Feed) forgotten() int64 {
 	return math.MinInt64
 }
 
-// repaired appends to rs the repairs, in a state that lookup serves, of
-// the events after evs[i], which has just been inserted. Each event whose
-// time group starts at most PairSpan positions after i, and which is at
-// most the retention after evs[i], now has evs[i] among the PairSpan events
-// before its time, in place of the one before them if that one is within
-// the retention.
+// repaired appends to rs the repairs, in a state that lookup serves, of the
+// at most PairSpan events after evs[i], which has just been inserted, that are
+// at most the retention after it: each now has evs[i] among the PairSpan events
+// before it, in place of the earliest of them if that one is within the
+// retention.
 func (f *Feed) repaired(rs []repair, evs []kept, i int, lookup func(raw string) (int32, bool)) []repair {
-	start := i // where evs[q]'s time group starts, as paired finds it; i within evs[i]'s
-	for q := i + 1; q < len(evs); q++ {
-		if evs[q].ts != evs[q-1].ts || f.sameTime {
-			start = q
-		}
-		if start == i {
-			continue // at evs[i]'s time: its pairs are before evs[i]
-		}
-		if start > i+PairSpan {
-			break
-		}
+	for q := i + 1; q < len(evs) && q <= i+PairSpan; q++ {
 		if evs[q].ts < f.forgotten() {
 			continue // its pairs are dropped
 		}
@@ -208,7 +195,7 @@ func (f *Feed) repaired(rs []repair, evs []kept, i int, lookup func(raw string) 
 			continue
 		}
 		r := repair{item: item, ts: evs[q].ts}
-		if j := start - PairSpan - 1; j >= 0 && evs[j].ts >= from {
+		if j := q - PairSpan - 1; j >= 0 && evs[j].ts >= from {
 			if id, ok := lookup(evs[j].item); ok {
 				r.gone = []int32{id}
 			}
@@ -222,23 +209,18 @@ func (f *Feed) repaired(rs []repair, evs []kept, i int, lookup func(raw string) 
 }
 
 // paired returns u's event i as a state takes it, with the items of the at most
-// PairSpan events before its time, and at most the retention before it,
-// that precede it in evs: the event that history.Store.Before and Events
-// give for a history holding evs. It is false if lookup does not know the
-// event's item.
+// PairSpan events that precede it in evs, at most the retention before it: the
+// event that Events gives for a history holding evs. It is false if lookup does
+// not know the event's item.
 func (f *Feed) paired(u *user, i int, lookup func(raw string) (int32, bool)) (Event, bool) {
 	evs := u.evs
 	item, ok := lookup(evs[i].item)
 	if !ok {
 		return Event{}, false
 	}
-	j := i
-	for j > 0 && evs[j-1].ts == evs[i].ts && !f.sameTime {
-		j--
-	}
 	first, _ := slices.BinarySearchFunc(evs, kept{ts: f.from(evs[i].ts)}, order)
 	e := Event{Item: item, User: u.n, TS: evs[i].ts}
-	for _, p := range evs[max(first, j-PairSpan):j] {
+	for _, p := range evs[max(first, i-PairSpan):i] {
 		if id, ok := lookup(p.item); ok {
 			e.Prev = append(e.Prev, id)
 		}

@@ -732,7 +732,7 @@ func rebuiltAt(t *testing.T, b *bundle.Bundle, version string, at int64, als map
 	t.Helper()
 	m := b.Manifest
 	m.ModelVersion, m.TrainCutoffTS = version, at-1
-	r := bundle.New(m, b.IDs, b.Vectors, b.Cooc, b.Popular)
+	r := bundle.New(m, b.IDs, b.Vectors, b.Cooc, b.Counts, b.Popular)
 	r.Dir = t.TempDir()
 	raw, err := json.Marshal(map[string]any{"build": map[string]any{"cutoff": at, "als": als, "ranker": map[string]any{"from": from}}})
 	if err != nil {
@@ -751,7 +751,7 @@ func rebuiltAt(t *testing.T, b *bundle.Bundle, version string, at int64, als map
 func TestCheckRebuilds(t *testing.T) {
 	als := map[string]float64{"factors": 64, "alpha": 1}
 	b := bundle.New(bundle.Manifest{ModelVersion: "b1", ItemCount: 1, Dim: 1, MaxSeqLen: 5, UserEncoder: "onnx",
-		SHA256: map[string]string{"items.ids": "i"}}, []string{"", "i1"}, matrix(t, 1, []float32{0, 1}), nil, nil)
+		SHA256: map[string]string{"items.ids": "i"}}, []string{"", "i1"}, matrix(t, 1, []float32{0, 1}), nil, nil, nil)
 	b1 := rebuiltAt(t, b, "b1", testStart, als, "")
 	s8 := rebuiltAt(t, b, "s8", testStart, als, "")
 	s8.Stream = &bundle.Stream{PopularWindowMS: 14 * day}
@@ -831,9 +831,9 @@ func TestCheckStreamBundles(t *testing.T) {
 		s := maps.Clone(sums)
 		edit(s)
 		return bundle.New(bundle.Manifest{ModelVersion: version, Stream: &bundle.Stream{PopularWindowMS: window}, RankerFeatures: features, SHA256: s},
-			[]string{""}, matrix(t, 1, []float32{0}), nil, nil)
+			[]string{""}, matrix(t, 1, []float32{0}), nil, nil, nil)
 	}
-	b1 := bundle.New(bundle.Manifest{ModelVersion: "b1", SHA256: sums}, []string{""}, matrix(t, 1, []float32{0}), nil, nil)
+	b1 := bundle.New(bundle.Manifest{ModelVersion: "b1", SHA256: sums}, []string{""}, matrix(t, 1, []float32{0}), nil, nil, nil)
 	six, eight := bundle.RankerFeatures, slices.Concat(bundle.RankerFeatures, bundle.RecencyFeatures)
 	same := func(map[string]string) {}
 	if err := checkStreamBundles(b1, stream("s6", six, 14*day, same), stream("s8", eight, 14*day, same), 14*day); err != nil {
@@ -855,7 +855,7 @@ func TestCheckStreamBundles(t *testing.T) {
 // times among events at one time; a state that counts events at the
 // request's time, or misses those at the window's start, does not.
 func TestCheckWindowCounts(t *testing.T) {
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 3, Dim: 1, MaxSeqLen: 5}, []string{"", "a", "b", "c"}, matrix(t, 1, []float32{0, 1, 1, 1}), nil, nil)
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 3, Dim: 1, MaxSeqLen: 5}, []string{"", "a", "b", "c"}, matrix(t, 1, []float32{0, 1, 1, 1}), nil, nil, nil)
 	rows := []dataset.Row{{User: "u", Item: "a", TS: 10}, {User: "v", Item: "a", TS: 10}, {User: "u", Item: "b", TS: 15},
 		{User: "w", Item: "a", TS: 20}, {User: "v", Item: "c", TS: 25}, {User: "u", Item: "a", TS: 30}}
 	s := fresh.New(3)
@@ -902,16 +902,16 @@ func freshnessFixture(t *testing.T) (freshness, []dataset.Row, [3][]*bundle.Bund
 		m := p.Bundle.Manifest
 		m.ModelVersion = version
 		edit(&m)
-		return bundle.New(m, p.Bundle.IDs, p.Bundle.Vectors, p.Bundle.Cooc, p.Bundle.Popular)
+		return bundle.New(m, p.Bundle.IDs, p.Bundle.Vectors, p.Bundle.Cooc, p.Bundle.Counts, p.Bundle.Popular)
 	}
 	b1 := bundleOf("b1", func(*bundle.Manifest) {})
 	stream := func(features []string) func(*bundle.Manifest) {
 		return func(m *bundle.Manifest) { m.Stream, m.RankerFeatures = &bundle.Stream{PopularWindowMS: w}, features }
 	}
-	s6 := bundle.New(b1.Manifest, b1.IDs, b1.Vectors, b1.Cooc, b1.Popular)
+	s6 := bundle.New(b1.Manifest, b1.IDs, b1.Vectors, b1.Cooc, b1.Counts, b1.Popular)
 	stream(bundle.RankerFeatures)(&s6.Manifest)
 	s6.ModelVersion = "s6"
-	s8 := bundle.New(b1.Manifest, b1.IDs, b1.Vectors, b1.Cooc, b1.Popular)
+	s8 := bundle.New(b1.Manifest, b1.IDs, b1.Vectors, b1.Cooc, b1.Counts, b1.Popular)
 	stream(slices.Concat(bundle.RankerFeatures, bundle.RecencyFeatures))(&s8.Manifest)
 	s8.ModelVersion = "s8"
 	rebuilds := func(prefix string, edit func(*bundle.Manifest), ats ...int64) []*bundle.Bundle {

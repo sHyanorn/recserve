@@ -147,9 +147,6 @@ func TestFeedCatchesBrokenVariants(t *testing.T) {
 	if err := checkFeed(1, 300, func(f *Feed) { f.repeat = true }); err == nil {
 		t.Error("the check passed a feed that keeps an event taken twice")
 	}
-	if err := checkFeed(1, 300, func(f *Feed) { f.sameTime = true }); err == nil {
-		t.Error("the check passed a feed that pairs events at one time")
-	}
 	if err := checkFeed(1, 300, func(f *Feed) { f.noRepair = true }); err == nil {
 		t.Error("the check passed a feed that leaves the pairs of the events after a late one")
 	}
@@ -168,8 +165,8 @@ func TestFeedLateEvent(t *testing.T) {
 	if added, skipped := f.Add(event("u", "1", 10), event("u", "2", 5), event("u", "2", 5)); added != 2 || skipped != 1 {
 		t.Fatalf("Add = %d added, %d skipped; want 2 and 1", added, skipped)
 	}
-	if got := held.Row(1, 11, 5); !slices.Equal(got, []int32{2}) {
-		t.Errorf("held Row(1, 11) = %v, want [2]: the event at 5 is before the one at 10", got)
+	if got := held.Row(1, 11, 5); !slices.Equal(got, row(2, 1)) {
+		t.Errorf("held Row(1, 11) = %v, want 2 once: the event at 5 is before the one at 10", got)
 	}
 	f.Add(event("u", "3", 1), event("u", "4", 2), event("u", "5", 3), event("u", "6", 4))
 	f.Add(event("u", "7", 6))
@@ -178,11 +175,11 @@ func TestFeedLateEvent(t *testing.T) {
 		name  string
 		state *State
 	}{{"held", held}, {"built", built}} {
-		if got := s.state.Row(1, 11, 6); !slices.Equal(got, []int32{2, 4, 5, 6, 7}) {
-			t.Errorf("%s Row(1, 11) = %v, want [2 4 5 6 7]: the item at 1 is not among the five latest before 10", s.name, got)
+		if got := s.state.Row(1, 11, 6); !slices.Equal(got, row(2, 1, 4, 1, 5, 1, 6, 1, 7, 1)) {
+			t.Errorf("%s Row(1, 11) = %v, want 2, 4, 5, 6 and 7 once each: the item at 1 is not among the five latest before 10", s.name, got)
 		}
-		if got := s.state.Row(3, 11, 6); !slices.Equal(got, []int32{2, 4, 5, 6, 7}) {
-			t.Errorf("%s Row(3, 11) = %v, want [2 4 5 6 7]", s.name, got)
+		if got := s.state.Row(3, 11, 6); !slices.Equal(got, row(2, 1, 4, 1, 5, 1, 6, 1, 7, 1)) {
+			t.Errorf("%s Row(3, 11) = %v, want 2, 4, 5, 6 and 7 once each", s.name, got)
 		}
 	}
 	if got := built.Count(2, 0, 11); got != 1 {
@@ -212,7 +209,7 @@ func TestFeedStates(t *testing.T) {
 	if a.Count(3, 0, 4) != 1 || b.Count(testItems-2, 0, 4) != 1 {
 		t.Fatal("an event did not reach every state held")
 	}
-	if got := b.Row(testItems+1-3, 4, 5); !slices.Equal(got, []int32{testItems + 1 - 2, testItems + 1 - 1}) {
+	if got := b.Row(testItems+1-3, 4, 5); !slices.Equal(got, row(testItems+1-2, 1, testItems+1-1, 1)) {
 		t.Errorf("b Row(3) = %v, want items 2 and 1 in b's IDs", got)
 	}
 	releaseA2()

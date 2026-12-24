@@ -49,7 +49,7 @@ func swapServer(t *testing.T) (s *Server, api, admin *httptest.Server, logs *byt
 		if err != nil {
 			return nil, err
 		}
-		b := bundle.New(bundle.Manifest{ModelVersion: dir, NewestEventTS: newest, ItemCount: len(ids) - 1, Dim: 2, MaxSeqLen: 50}, ids, m, nil, []int32{1, 2})
+		b := bundle.New(bundle.Manifest{ModelVersion: dir, NewestEventTS: newest, ItemCount: len(ids) - 1, Dim: 2, MaxSeqLen: 50}, ids, m, nil, nil, []int32{1, 2})
 		return pipeline(t, b, s.History), nil
 	}
 	admin = httptest.NewServer(s.AdminHandler())

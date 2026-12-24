@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
+	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/cache"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/onnx"
@@ -64,7 +65,7 @@ func swapBundleOf(t testing.TB, version string, ranker []byte, items int) *bundl
 		popular[i] = int32(1 + r.IntN(items))
 	}
 	man := bundle.Manifest{ModelVersion: version, ItemCount: items, Dim: dim, MaxSeqLen: 5}
-	b := bundle.New(man, ids, matrix(t, dim, data), cooc, popular)
+	b := bundle.New(man, ids, matrix(t, dim, data), cooc, bundletest.Counts(cooc), popular)
 	if ranker != nil {
 		rk, err := onnx.NewRanker(ranker, len(bundle.RankerFeatures), bundle.RankerRows)
 		if err != nil {

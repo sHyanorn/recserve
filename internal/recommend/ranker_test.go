@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
+	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/cache"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/onnx"
@@ -61,18 +62,18 @@ func positionRanker(scale, shift float32) Ranker {
 }
 
 // The features of SPEC §8, computed by hand. Items 1 (1, 0), 2 (0, 2),
-// 3 (3, 4), 4 (0, 0); history 1 then 2; item 2's co-occurring items 3, 4,
-// item 1's 3; popular 4, 3. The user vector is (0.5, 1).
+// 3 (3, 4), 4 (0, 0); history 1 then 2; item 2's co-occurring items 3, 50
+// times, and 4, 49 times, item 1's 3, 50 times; popular 4, 3. The user vector is (0.5, 1).
 func TestRankerFeatures(t *testing.T) {
 	// features writes the columns in this order.
-	if want := []string{"vector_score", "cooc_score", "popular_score", "item_norm", "last_item_cosine", "log_history_len"}; !slices.Equal(bundle.RankerFeatures, want) {
+	if want := []string{"vector_score", "cooc_count", "popular_score", "item_norm", "last_item_cosine", "log_history_len"}; !slices.Equal(bundle.RankerFeatures, want) {
 		t.Fatalf("bundle.RankerFeatures %v, features computes %v", bundle.RankerFeatures, want)
 	}
 	m := matrix(t, 2, []float32{0, 0, 1, 0, 0, 2, 3, 4, 0, 0})
 	cooc := make([]int32, 5*bundle.CoocWidth)
 	cooc[2*bundle.CoocWidth], cooc[2*bundle.CoocWidth+1] = 3, 4
 	cooc[1*bundle.CoocWidth] = 3
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 4, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b", "c", "d"}, m, cooc, []int32{4, 3})
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 4, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b", "c", "d"}, m, cooc, bundletest.Counts(cooc), []int32{4, 3})
 	store := storeWith(t, history.Event{ID: 1, User: "u", Item: "a", TS: 1}, history.Event{ID: 2, User: "u", Item: "b", TS: 2})
 	var got []float32
 	p := newPipeline(t, b, store)
@@ -84,9 +85,10 @@ func TestRankerFeatures(t *testing.T) {
 		t.Fatal(err)
 	}
 	ln3 := float32(math.Log(3))
+	ln := func(count float64) float32 { return float32(math.Log1p(count)) }
 	want := []float32{
-		5.5, 1, 0.5, 5, 0.8, ln3, // item 3: retrieval score 5.5, first
-		0, 0.5, 1, 0, 0, ln3, // item 4
+		5.5, ln(50 + 50/math.Sqrt2), 0.5, 5, 0.8, ln3, // item 3: retrieval score 5.5, first
+		0, ln(49), 1, 0, 0, ln3, // item 4
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("features\n%v\nwant\n%v", got, want)
@@ -276,7 +278,7 @@ func TestRankerTruncates(t *testing.T) {
 	for i := range popular {
 		popular[i] = int32(n - i)
 	}
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: n, Dim: dim, MaxSeqLen: 50}, ids, matrix(t, dim, data), cooc, popular)
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: n, Dim: dim, MaxSeqLen: 50}, ids, matrix(t, dim, data), cooc, bundletest.Counts(cooc), popular)
 	var events []history.Event
 	for i := range bundle.CoocSeeds {
 		events = append(events, history.Event{ID: uint64(i), User: "u", Item: fmt.Sprint("i", 1+97*i), TS: int64(i)})
@@ -360,7 +362,7 @@ func TestONNXRankerMatchesGo(t *testing.T) {
 		}
 	}
 	man := bundle.Manifest{ModelVersion: "t", ItemCount: n, Dim: onnxtest.MeanDim, MaxSeqLen: 5}
-	b := bundle.New(man, ids, m, cooc, []int32{3, 7, 1})
+	b := bundle.New(man, ids, m, cooc, bundletest.Counts(cooc), []int32{3, 7, 1})
 	rk, err := onnx.NewRanker(onnxtest.Model(t, "linear_ranker.onnx"), nf, bundle.RankerRows)
 	if err != nil {
 		t.Fatal(err)

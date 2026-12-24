@@ -29,25 +29,26 @@ def test_best_sellers_count_users():
     assert s.best_sellers(100, 10, 2) == [2, 1] and s.best_sellers(90, 0) == []
 
 
-def test_pairs_with_the_latest_events_before_and_not_at_the_time():
+def test_pairs_with_the_latest_events_before():
     # u's events at 1 to 7 on i1, x (unknown), i2, i3, i4, i1, i2; and one on i3 at 7, the same time as i2.
     rows = [("u", r, t) for t, r in enumerate(["i1", "x", "i2", "i3", "i4", "i1", "i2"], start=1)] + [("u", "i3", 7)]
     s = State(rows, IX)
-    # i2 at 7 pairs with the 5 latest before 7, x among them, so not with i1 at 1: i3, i4, i1, not itself
-    # or i3 at 7; with the pairs i3 at 7 makes, i2's row before 8 holds i1 3 times, i3 3, i4 2.
-    assert s.row(2, 8) == [1, 3, 4]
-    assert s.row(2, 7) == [1, 3, 4]  # i1 at 3 and 6, i3 at 4, i4 at 5
-    assert s.row(3, 7) == [1, 2, 4]
-    assert s.row(1, 3) == []  # the pair of i1 and i2 is made at 3
+    # Of the two at 7, i3 has the lower event ID. It pairs with the 5 latest before it, x among them, so with i1 at 6 and not at 1.
+    # i2 at 7 has i3 at 7 before it and so i2 at 3 as its fifth, itself: it pairs with i3 twice, i4 and i1.
+    assert event_id("u", "i3", 7) < event_id("u", "i2", 7)
+    assert [*s.row(2, 8).items()] == [(3, 4), (1, 3), (4, 2)]
+    assert [*s.row(2, 7).items()] == [(1, 2), (3, 1), (4, 1)]  # i1 at 3 and 6, i3 at 4, i4 at 5
+    assert [*s.row(3, 7).items()] == [(1, 2), (2, 1), (4, 1)]
+    assert s.row(1, 3) == {}  # the pair of i1 and i2 is made at 3
 
 
 def test_pairs_and_rows_within_the_retention():
     # With a retention of 10, i2 at 20 pairs with i1 at 10 and not at 9, and a row at 30 reads the pairs from 20.
     rows = [("u", "i1", 9), ("u", "i1", 10), ("u", "i2", 20), ("v", "i3", 15), ("v", "i4", 19)]
     s, every = State(rows, IX, 10), State(rows, IX)
-    assert s.row(2, 21) == [1] and s.row(1, 30) == [2] and every.row(1, 30) == [2]
-    assert s.row(4, 29) == [3] and s.row(4, 30) == [] and every.row(4, 30) == [3]
-    assert State([("u", "i1", 9), ("u", "i2", 20)], IX, 10).row(2, 21) == [] and every.row(2, 21) == [1]
+    assert s.row(2, 21) == {1: 1} and s.row(1, 30) == {2: 1} and every.row(1, 30) == {2: 2}
+    assert s.row(4, 29) == {3: 1} and s.row(4, 30) == {} and every.row(4, 30) == {3: 1}
+    assert State([("u", "i1", 9), ("u", "i2", 20)], IX, 10).row(2, 21) == {} and every.row(2, 21) == {1: 2}
 
 
 def test_a_row_given_twice_is_one_event():

@@ -138,7 +138,9 @@ def ranker_golden(stream=False, retention=None):
     vecs = mean_vectors()
     cooc_ids = np.zeros((MEAN_ITEMS + 1, 50), dtype=np.int64)
     cooc_ids[1, :2] = [3, 2]
-    src = tables(cooc_ids, [3, 1])
+    cooc_counts = np.zeros(cooc_ids.shape, dtype=np.float32)
+    cooc_counts[1, :2] = [5, 2]
+    src = tables(cooc_ids, cooc_counts, [3, 1])
     hists = ([1], [2, 5])
     if stream:
         ix = {f"item{k}": k for k in range(1, MEAN_ITEMS + 1)}
@@ -155,7 +157,8 @@ def ranker_golden(stream=False, retention=None):
                 "candidates": ids.tolist(), "features": x.tolist()}
         if stream:
             _, counts, first = src.recency
-            case |= {"ts": STREAM_TS, "cooc_rows": [src.row(i) for i in hist[::-1][:COOC_SEEDS]], "popular": src.popular,
+            rows = [src.row(i) for i in hist[::-1][:COOC_SEEDS]]
+            case |= {"ts": STREAM_TS, "cooc_rows": [list(r) for r in rows], "cooc_counts": [list(r.values()) for r in rows], "popular": src.popular,
                      "window_counts": counts[ids].tolist(), "first_ts": [int(t) if t < STREAM_TS else None for t in first[ids]]}
         lines.append(json.dumps(case) + "\n")
     return "".join(lines).encode()

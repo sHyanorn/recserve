@@ -20,6 +20,7 @@ import (
 
 	"github.com/sHyanorn/recserve/internal/dataset"
 	"github.com/sHyanorn/recserve/internal/history"
+	"github.com/sHyanorn/recserve/internal/vec"
 )
 
 // PairSpan is the number of a user's latest events an event is paired with.
@@ -28,7 +29,7 @@ const PairSpan = 5
 // Event is an event as the state takes it, in internal item IDs: its item,
 // its user, by a number that is the same for all of the user's events and no
 // other user's, its time, and the items of the user's at most PairSpan latest
-// events before it.
+// events before it, those of its own time with a lower event ID included.
 type Event struct {
 	Item int32
 	User uint32
@@ -262,21 +263,26 @@ type purchase struct {
 }
 
 // Row returns the at most n items paired with item most often before ts,
-// from ts less the retention, ties to the lower ID.
-func (s *State) Row(item int32, ts int64, n int) []int32 {
+// from ts less the retention, ties to the lower ID, each with the number of
+// its pairs as its score.
+func (s *State) Row(item int32, ts int64, n int) []vec.Hit {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	pairs := s.pairs[item]
 	if s.live != nil {
-		if ids, ok := s.live.row(item, pairs, s.from(ts), ts, n); ok {
-			return ids
+		if row, ok := s.live.row(item, pairs, s.from(ts), ts, n); ok {
+			return row
 		}
 	}
 	counts := map[int32]int{}
 	for p := range pairs.between(s.from(ts), ts) {
 		counts[p.item]++
 	}
-	return top(counts, n)
+	row := make([]vec.Hit, 0, min(n, len(counts)))
+	for _, id := range top(counts, n) {
+		row = append(row, vec.Hit{ID: id, Score: float64(counts[id])})
+	}
+	return row
 }
 
 // top returns the at most n IDs with the highest counts, ties to the lower ID.
@@ -290,8 +296,8 @@ func top(counts map[int32]int, n int) []int32 {
 }
 
 // Events returns rows as the state takes them, each with the items of the
-// user's at most PairSpan latest events before it, as h reads them; h must
-// hold the rows. Rows and previous items that lookup does not know are
+// user's at most PairSpan latest events before it, by time, then event ID, as h
+// reads them; h must hold the rows. Rows and previous items that lookup does not know are
 // left out. A user's number is a hash of their ID, the same at each call; a
 // feed numbers its users in turn.
 func Events(ctx context.Context, h history.Store, lookup func(raw string) (int32, bool), rows []dataset.Row) ([]Event, error) {
@@ -301,14 +307,19 @@ func Events(ctx context.Context, h history.Store, lookup func(raw string) (int32
 		if !ok {
 			continue
 		}
-		raw, err := h.Before(ctx, r.User, r.TS, PairSpan)
+		earlier, err := h.Before(ctx, r.User, r.TS, 0)
 		if err != nil {
 			return nil, err
 		}
+		raw, err := h.Before(ctx, r.User, r.TS+1, 0) // and those at its time
+		if err != nil {
+			return nil, err
+		}
+		at := len(earlier) + max(0, slices.Index(raw[len(earlier):], r.Item))
 		user := fnv.New32a()
 		user.Write([]byte(r.User))
 		e := Event{Item: item, User: user.Sum32(), TS: r.TS}
-		for _, p := range raw {
+		for _, p := range raw[max(0, at-PairSpan):at] {
 			if id, ok := lookup(p); ok {
 				e.Prev = append(e.Prev, id)
 			}

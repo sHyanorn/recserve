@@ -83,6 +83,7 @@ def test_rebuild_with_another_bundle_s_ranker(tmp_path, capsys):
     r, mr = built(tmp_path / "r")
     assert m1["build"]["cutoff"] == T0 + 12_000 and m1["newest_event_ts"] == m1["train_cutoff_ts"] < T0 + 12_000  # no test event
     assert mr["build"]["cutoff"] == CUTOFF and T0 + 12_500 <= mr["train_cutoff_ts"] == mr["newest_event_ts"] < CUTOFF
+    assert mr["event_count"] > m1["event_count"]
     assert mr["build"]["ranker"]["from"] == m1["model_version"] and mr["ranker_features"] == m1["ranker_features"]
     assert (r / "ranker.onnx").read_bytes() == (b1 / "ranker.onnx").read_bytes()
     ids = (r / "items.ids").read_text().split()
@@ -124,10 +125,39 @@ def test_own_data(tmp_path, capsys):
     assert m["dataset"] == "shop-2024" and m["item_count"] == 30
     assert m["train_cutoff_ts"] == m["newest_event_ts"] == 1_709_251_200_000 + 24 * 86_400_000 + 3_600_000  # the test split's
     assert m["last_week_events"] == 14  # two a day for a customer
+    assert m["event_count"] == 150 and m["oldest_event_ts"] == 1_704_067_200_000  # of all three files (D155)
     for line in (d / "golden.jsonl").read_text().splitlines():
         c = json.loads(line)
         assert len(c["top10"]) == 10 and min(c["top10"]) >= 1 and not set(c["top10"]) & set(c["history"])
     assert "ranker yes" in capsys.readouterr().out
+
+
+def test_the_build_says_what_the_ranker_is_worth(tmp_path, capsys, monkeypatch):
+    """The last lines before the version give the manifest's two recalls and the number of customers, and one more line if the
+    ranker's is lower. A held-out share that rounds to no customer has none."""
+    write_own(tmp_path, 25, 30)
+
+    def said(name, **held_out):
+        with monkeypatch.context() as patch:
+            if held_out:
+                patch.setattr(build, "held_out_scores", lambda *_: {k: {"auc": 0.5, "recall_at_10": v} for k, v in held_out.items()})
+            build.main(str(tmp_path), str(tmp_path / name), "onnx", True, "Shop")
+        out, err = capsys.readouterr()
+        d, m = built(tmp_path / name)
+        capsys.readouterr()
+        assert out == d.name + "\n"
+        return m["build"]["ranker"], [line for line in err.splitlines() if "ranker" in line and "training" not in line]
+    stats, lines = said("as-it-is")
+    a, b = (stats["held_out"][name]["recall_at_10"] for name in ("ranker", "retrieval"))
+    assert lines[0] == (f"build: of the items that {stats['held_out_users']} customers held out from the ranker bought next, the first ten "
+                        f"places hold {a:.1%} with the ranker and {b:.1%} without it")
+    assert len(lines) == 1 + (a < b)
+    assert len(said("better", ranker=0.0972, retrieval=0.0416)[1]) == 1
+    _, lines = said("worse", ranker=0.0416, retrieval=0.0972)
+    assert "hold 4.2% with the ranker and 9.7% without it" in lines[0]
+    assert lines[1].startswith("build: the ranker does worse than none on these customers")
+    monkeypatch.setitem(build.RANKER, "held_out_share", 0.01)
+    assert said("nobody")[1] == ["build: too few customers to hold any out, so what the ranker is worth is not known"]
 
 
 @pytest.mark.parametrize("customers, skus, msg", [
@@ -363,7 +393,7 @@ def test_stream_rankers_and_a_rebuild_with_one(tmp_path, capsys):
     for line in (s8 / "golden.jsonl").read_text().splitlines():
         c = json.loads(line)
         assert c["ts"] == ts and c["popular"] == state.popular(ts, 86_400_000)
-        assert c["cooc_rows"] == [state.row(i, ts) for i in c["history"][::-1][: build.COOC_SEEDS]]
+        assert [[*zip(*row)] for row in zip(c["cooc_rows"], c["cooc_counts"])] == [[*state.row(i, ts).items()] for i in c["history"][::-1][: build.COOC_SEEDS]]
         assert c["window_counts"] == [state.count(i, ts - 86_400_000, ts) for i in c["candidates"]]
         assert c["first_ts"] == [state.first(i, ts) for i in c["candidates"]]
     assert all("window_counts" in json.loads(line) for line in (s6 / "golden.jsonl").read_text().splitlines())
@@ -409,7 +439,7 @@ def test_stream_ranker_with_a_retention(tmp_path, capsys):
         for line in (bundle_dir / "golden.jsonl").read_text().splitlines():
             c = json.loads(line)
             assert c["ts"] == ts and c["history"] in read and 0 < len(c["history"])
-            assert c["cooc_rows"] == [state.row(i, ts) for i in c["history"][::-1][: build.COOC_SEEDS]]
+            assert [[*zip(*row)] for row in zip(c["cooc_rows"], c["cooc_counts"])] == [[*state.row(i, ts).items()] for i in c["history"][::-1][: build.COOC_SEEDS]]
             assert c["popular"] == state.popular(ts, fresh.DAY)
 
     check(sr, ts)
