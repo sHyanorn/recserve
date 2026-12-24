@@ -39,7 +39,7 @@ COOC_WIDTH = 50
 # checked on its own); as in Go, a field that is missing or null reads as 0,
 # "" or false.
 MANIFEST_TYPES = {"format_version": int, "model_version": str, "dataset": str, "newest_event_ts": int,
-                  "last_week_events": int, "item_count": int, "dim": int,
+                  "last_week_events": int, "event_count": int, "oldest_event_ts": int, "item_count": int, "dim": int,
                   "metric": str, "normalized": bool, "max_seq_len": int, "pad_id": int, "user_encoder": str,
                   "stream": dict, "ranker_features": list, "sha256": dict}
 GOLDEN_FIELDS = {"history", "history_raw", "user_emb", "top10", "candidates", "features", "own_scores"}

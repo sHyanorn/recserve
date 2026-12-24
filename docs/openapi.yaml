@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: recserve
-  version: 0.3.0
+  version: 0.4.0
   summary: The gateway's HTTP API.
   description: |
     The gateway's HTTP API (docs/SPEC.md §6). Every body is JSON, and every
@@ -419,7 +419,8 @@ components:
           minimum: 100000000000
           description: |
             Milliseconds since the Unix epoch; only events strictly before it
-            are used. The server's clock when absent. A time before 1e11, in
+            are used. When absent, the server's clock, and the user's events
+            after it count too, as when that clock is slow (D183). A time before 1e11, in
             1973, as one in seconds, is refused with 400 (D071, D085).
         exclude:
           type: array
@@ -616,6 +617,15 @@ components:
       required: [accepted]
       properties:
         accepted: {type: integer, minimum: 1, maximum: 1000}
+        unknown_items:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: |
+            How many items of the events the bundle does not hold: they are
+            new since its export, or their IDs are written another way. The
+            events are kept, and count once a bundle holds the items (D032).
+            Absent while the gateway stops.
     SwapRequest:
       type: object
       additionalProperties: false
@@ -654,7 +664,12 @@ components:
           description: |
             Present if the new bundle's data ends before that of the bundle it
             replaces, with both dates, as after an export that was cut short
-            and on the way back (D104), and if this gateway holds fewer events
+            and on the way back (D104); if the new bundle was built from
+            under 90% of the events of the one it replaces, or its data begins
+            later by more than a day over what its end moved, as after an
+            export that lost older orders (D155); if it lacks more than half of
+            the items of the one it replaces, as after an export that writes
+            their IDs another way (D155); and if this gateway holds fewer events
             of the last 7 days of the bundle's export than the bundle was
             built from, with both numbers: load the files it was built from
             with `/v1/admin/preload` (D095).

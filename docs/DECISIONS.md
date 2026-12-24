@@ -1543,14 +1543,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What it does not show: Industrial_and_Scientific gains nothing certain with a kept bundle, +1.6% (-0.9% to +4.1%), nor do customers with one line in the past year with bundles built anew, +4.5% (-0.6% to +9.7%). The size leans on a few: 1,077 customers with more than twenty lines have 21,210 of the requests and gain 92.8%. Two to five lines gain 11.4%
 - Found beside it: the same requests found their item 0.0311 times with bundles built every 28 days and 0.0183 with the kept one, so README.md now says to build each month at least
 - Widths: built anew every half-width is larger than D146 expected: both categories 2.8% for 1.8%, Baby_Products 4.5% for 2.4% to 2.7%, Industrial_and_Scientific 3.5% for the same, the items first sold since the oldest file 4.4% for 2.8%. With a kept bundle they are 2.6% and 2.8% for 2.7% and 2.9%. The rule held all the same. Why they are wider was not looked for
-- An older bundle in the new gateway has the end of the rerank alone, which lost 4.4% on Musical_Instruments built anew (`bench-results/bundle-age/table.md`). A new bundle in the gateway of a0093b9 starts without a word and gives nothing of the gain (`posthoc.md`, seed 1): with a kept bundle 4.0% fewer right items than that gateway with its own (-6.3% to -1.8%), built anew 0.6% more (-2.0% to +3.2%), where both new gave 3.4% and 28.2% more. So CHANGELOG.md says to change the gateway first or both at once, and to go back with both
+- An older bundle in the new gateway has the end of the rerank alone, which lost 4.4% on Musical_Instruments built anew (`bench-results/bundle-age/table.md`). A new bundle in the gateway of a0093b9 starts without a word and gives nothing of the gain (`posthoc.md`, seed 1): with a kept bundle 4.0% fewer right items than that gateway with its own (-6.3% to -1.8%), built anew 0.6% more (-2.0% to +3.2%), where both new gave 3.4% and 28.2% more. So CHANGELOG.md says to change the gateway first or both at once, and to go back with both. Since D151 each refuses the other, so it is both at once
 - An exported model (D120) gets the end of the rerank and the newer tables, and none of D145's vectors. Its user vectors are as good at length 1 as they were (D142). What the change does to its lists was not measured
 - Time, by `build_time.py` (`bench-results/bundle-age/build-time.md`): the second fit adds 3 to 11 seconds, 30 s for 27 s and 55 s for 50 s on two shops of 380,000 rows, and 82 s for 71 s on one of 950,000, with as much memory
 - Limits: reviews taken as purchases, of customers and items with five or more; ALS with README.md's settings, `k` 10; no A/B test. The lists are more alike (D140). While gateways of 0.4.0 and 0.5.0 share a Valkey and serve one bundle, each can answer from what the other cached, for about five minutes (`-cache-ttl`), since the key names the bundle and not the gateway
 
 ## D150 The ranker reads how often items are bought together, and an order's lines count as bought together
 - Date: 2026-12-24
-- State: a candidate for the check of D153, chosen on data that this project had read
+- State: goes in for 0.5.0. Chosen on data that this project had read, confirmed by D153 on three that it had not
 - Question: recserve's co-occurrence source gave a candidate the largest 1 / ((s + 1)(r + 1)) over the ten latest entries, a place in a list of 50 without its count. How far is that below what the same orders allow, and does it matter in the list that a customer gets?
 - Decision:
   1. A candidate's score is ln(1 + Σ c / √(s + 1)) over the ten latest entries of the history, c being how often it was bought close to the entry s places from the latest. The 50 partners of each entry are the ones as before. The feature is `cooc_count` in place of `cooc_score`
@@ -1564,17 +1564,19 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Point 2 is for shops: an Amazon review is a line by itself. `cosmetics` gains 6.4% with it and 2.0% without, the other two show nothing certain, and it takes a rule out of the gateway
 - Beside the best sellers without what the customer has, filled to ten (`shops.md`): recserve's lists were 0.43 right items per 100 customers better on `cosmetics` (-0.26 to +1.14) and are 2.23 better (1.46 to 3.03), 0.33 and 0.41 on `electronics`, 27.70 and 27.69 on `uci`. The ten commonest items held 78% of all places on `electronics` and hold 61%, 71% and 65% on `cosmetics`, 47% and 46% on `uci`
 - Tried and left: the table of a customer's items at any distance, by BM25 or lift; 200 partners in place of 50; the whole history in place of ten entries; the old score beside the new. 1 / (s + 1) in place of its root, 10.4% to 24.6% at Amazon for 13.5% to 26.5%; no decay at all, which is as good
+- Cost, by two runs of `build_time.py` on made-up shops of 370,758 to 953,835 rows (`build-time.md`, `build-time-again.md`): an answer takes as long as before, 1.5 to 1.8 ms at the median and 2.1 to 3.0 ms at the 99th percentile, at most 0.11 ms apart. The bundle weighs 5.7 to 6.9 MB, as before to 0.1 MB. The gateway is ready 0.4 s sooner to 0.8 s later, after 2 to 11 s. Of eight builds one took 39 s for 46 and one 117 s for 107, and the others 1 s less to 5 s more, with as much memory to 0.1 GB
 
 ## D151 A bundle of the version before is refused, and the other way round
 - Date: 2026-12-24
-- State: goes in with D150 or not at all
+- State: goes in with D150, for 0.5.0
 - Decision: `ranker_features` names `cooc_count`, and a golden case holds `cooc_counts`, the count of each entry of its `cooc_rows`. A gateway refuses a bundle whose ranker learned on `cooc_score`, at its start and at a swap, and a gateway of the version before refuses a new one, each with the names it has and the names it wants. A bundle with `cooc_ids.npy` needs `cooc_counts.npy`, which the build has always written
 - Rationale: the two scores have one place in the ranker and different scales, so a weight learned on one is wrong for the other, and no error would show it. Reading both would keep the old formula in the gateway for one upgrade
-- What it asks of a shop: build with the new image while the old gateway serves, then change the image and the bundle together, one gateway after another. A bundle without a ranker works in both
+- What it asks of a shop: build with the new image while the old gateway serves, then change the image and the bundle together, one gateway after another. A bundle without a ranker works in both. The refusal says which image builds a bundle that fits, or for a bundle of a later release which gateway to start
+- Tests: `TestLoadRejectsRanker`, on the loading that a start and a swap share. On the images of 0dc76c4 and a79cc22, by hand, since no image of 0.4.0 is published yet: the commands of docs/RUNNING.md's From 0.4.0 to 0.5.0 and the way back, after each of which the gateway serves the bundle that `.env` names; `TAG` changed alone and then `weekly.sh`, which ends with status 1 at the swap and leaves the old bundle served; each gateway started on the other's bundle, which ends at once; and `compare-bundles` between a gateway of 0.4.0 on its bundle and a new one on its own
 
 ## D152 The gateway keeps its own counts
 - Date: 2026-12-24
-- State: goes in with D150 or not at all
+- State: goes in with D150, for 0.5.0
 - Question: gateways count pairs from the event stream (D059, D070). With a better table in the bundle, should they stop?
 - Decision: they go on, by the formula of D150 and without a setting. Their counts serve the ranker where the bundle names a stream window, and the bundle's table serves `/v1/similar` and bundles without one
 - Why: the bundle's table under the same score gains 5.4% to 12.6% at Amazon with bundles built every 28 days where the stream's counts gain 13.5% to 26.5%, and 0.7% to 10.8% against 8.5% to 17.6% with a kept one. The stream has the events since the build and reads one year, the table reads all three
@@ -1597,6 +1599,189 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Beside it, described and in no rule: each category of the kept bundle, Ta-Feng's kept bundle, the requests by the lines of the history (1, 2 to 5, 6 to 20, more), by the days, and by whether the item was first sold before the middle file, since then, or is not in the bundle
 - One run of `together.py confirm` for the two categories and one with `--category Ta-Feng`, their tables committed as they come out. One candidate; no other formula is computed on these data and no second rule follows the result. A run that stops before it counts goes on where it was, and that is reported. The program has run whole on Musical_Instruments, which had a part in the choice (`bench-results/together/musical-instruments.md`), and its reader of Ta-Feng on a made-up file of the same columns
 - If it passes, D150 to D152 go in for 0.5.0. If it fails, recserve stays as it is at c67e73d
+- Result, 2026-12-24: **confirmed**, each part of the rule holds. One run of each at 675ae91 against e1d94c5, `bench-results/together/confirm.md` and `confirm-ta-feng.md`
+  - Amazon, 358,696 requests of 86,475 customers. Built anew every 28 days, right items per request went from 0.0197 to 0.0233, +18.4% (+16.5% to +20.3%): Office_Products +13.3% (+10.6% to +16.0%), Arts_Crafts_and_Sewing +22.7% (+20.1% to +25.3%). Kept, from 0.0134 to 0.0159, +18.6% (+16.8% to +20.5%)
+  - Ta-Feng, 343,893 requests of 18,118 customers. Built anew, from 0.0298 to 0.0300, +0.6% (-0.1% to +1.3%): the rule asked for no loss, and a gain is not shown. Kept, +1.3% (+0.5% to +2.0%)
+- Who gains, in no part of the rule: at Amazon customers with one line in the past year the least, +7.6% (+3.8% to +11.4%) built anew and +5.0% (+1.4% to +8.5%) kept, and those with more than 20 lines the most, +26.6% and +39.6%. At Ta-Feng it is the other way round: those with more than 20 lines, two thirds of the requests, gain nothing, -0.2% (-1.2% to +0.7%), and with the bundles of the second and third month the whole shop does not either, -0.7% (-1.6% to +0.1%)
+- What it cannot help: an item that the bundle does not hold is in no list, before or after. At Amazon that is 17% of the requests with bundles built every 28 days and 45% with the one kept, so building anew finds 0.0233 where the kept bundle finds 0.0159. At Ta-Feng, over two months, it is 4% and 6%, and 0.0300 against 0.0273
+- Widths: the half-widths of the two categories together are 1.9% and 1.9% where 1.5% and 1.4% were expected
+- Stops: the environment ended the Amazon run three times at its limit of two hours for a background task, at 05:17, 07:17 and 09:18 UTC with 70, 116 and 175 of 180 parts done. Each time the same command at the same commit went on with the parts that were left, no part was computed twice, and no figure was read before the end. Ta-Feng ran without a stop
+- Limits: reviews taken as purchases at Amazon, one grocery of four months, `k` 10, offline: no A/B test
+
+## D154 The weekly round holds an export against the last one, and no longer compares the bundles
+- Date: 2026-12-24
+- Problem: D157's round compares the bundle served with the new one on the newest tenth of the new export. Since D145 a bundle learns from every order, so the one of last week has learned from most of that tenth: the round would stop each week, and a gateway given the file as `-test-split` refuses both bundles
+- What the comparison was for, tried on `uci`'s orders of a year, 361,411 rows, with a good export a week later and eight bad ones, by the commands of 0dc76c4. The last column is this decision's:
+
+| export | the comparison | the swap's warning | rows of the last export here again |
+|---|---|---|---:|
+| good | cannot tell | none | 100% |
+| the newer half lost | not reached | yes | 51% |
+| the older half lost | not asked which bundle is better | yes | 100% |
+| item IDs with a prefix | no verdict | yes | 0% |
+| customer IDs with a prefix | cannot tell | none | 0% |
+| times five hours later | cannot tell | none | 0% |
+| day and month exchanged where both are 12 or less | A better | none | 63% |
+
+  Times in epoch seconds or milliseconds are read as they are meant. So the comparison stopped one thing that nothing else did, and two passed every check: each customer of such an export has their orders twice, or is a stranger
+- Decision:
+  1. `split.py --last DIR` counts how many rows of the last export's three files, from the new export's first time on, are among its rows, by customer, item and time after the split's own cleaning. A row of an item that is no longer for sale counts as here. Under 90%, the line of D155's warning, the split ends before it writes a file. It drops each of the three columns in turn: if the rows are here again without one, that one is written another way, and it shows a row of each export. Otherwise orders are missing, and it shows one. `--last ''` compares with none, for one run. Without the files, or with no row from that time on, it says so and goes on
+  2. `weekly.sh` gives the split the directory of `.env`'s `PRELOAD`, or that of the bundle, starts no gateway of its own, and goes on from the split to the build, the files and the swap. It has 119 lines for 144
+  3. `compare-bundles` stays for two ways of building, both with `--cutoff`
+- The week of an upgrade: from 0.4.0 the round is done by hand, since the new bundle belongs in the new gateway (CHANGELOG.md)
+- Tests: `test_an_export_that_holds_the_last_one`, a shop that deletes every twentieth order of the last two weeks among them, `test_an_export_that_does_not`, six bad exports, `test_items_no_longer_for_sale_are_not_missing`, `test_nothing_to_compare_with`, `test_the_files_of_the_last_export`
+- Limits: No step of the round asks any more whether the new bundle is worse than the old one. An export that lost its older half passes, and the swap's warning takes it back. Up to a tenth of the orders can differ without a word
+- Alternatives: a second bundle with `--cutoff` at the end of the last one's data, compared on the orders since (another build and two gateways each week for one that seldom tells); the count in the answer to `/v1/admin/preload` (the orders would be in the histories by then); a warning in place of an end (nobody watches cron, D157)
+
+## D155 A bundle says how many events it has and where they begin, and a swap to one that lacks some warns
+- Date: 2026-12-24
+- Decision: Adds to D104. `build.py` writes `event_count`, the number of different events in the files a bundle is built from, and `oldest_event_ts`, the time of the oldest, into the manifest, which is no part of the version. A swap has a `warning`, which the log repeats, if the new bundle has under 90% of the previous one's events, with both numbers and the share, or if its data begins later by more than a day over what its end moved, with both dates. An end that moved back counts as one that stayed, so a swap back to the bundle of a week before gives D104's warning alone. The swap is made. If either bundle does not have the numbers there is no such warning. A swap also warns, for bundles of any version, if the new one lacks more than half of the previous one's items, with both numbers and the question whether the export writes the item IDs another way
+- Rationale: An export with the newer half of a shop's orders ends as late as a whole one, so it went through split, build and swap without a word. An export of the last twelve months begins later each week by as much as it ends later, and has about as many events. An export whose item IDs had got a prefix swapped in silence, with 4,752 `missing_items`, all that the bundle before held
+- Tests: `TestASwapToOtherItemIDsWarns`; `TestAnExportThatLostOlderOrders` holds both limits on both sides, the twelve months, the ways back and bundles without the numbers
+- Limits: Up to a tenth of the events can be lost without a warning if the oldest is still there. An export cut at the first of a month a year ago begins a month later once a month, and one of twelve months skips a closed week at its beginning in one step: both are warned then, with dates that show it. A shop that loses events by a tenth or more on purpose, as after taking guests out, is warned once
+- Alternatives: refusing the swap (the way back looks the same, D104); a comparison in the split (it does not know the export before); the number of events by month (more to write and to read for the same answer)
+
+## D156 `compare-bundles` sets each bundle against the best sellers, and takes one bundle alone
+- Date: 2026-12-24
+- Decision: Adds to D123.
+  1. For each customer it asks each gateway once more, at the same time and for as many items, for a user ID that no file holds, with what the customer had bought before in `exclude`. That is what a stranger is shown, the best sellers of the stream window
+  2. For each bundle a table gives the right items of both lists and the difference with its 95% interval over the customers, and a sentence says that it beats the best sellers, that it does worse, or that the file cannot tell, by the interval over all customers as in D123
+  3. The second gateway can be left out: a new shop has one bundle. The check that two gateways hold the same events (D127) then has nothing to compare. With two it leaves out the items that either bundle does not know, which are in no answer of its gateway: a bundle built with a week's new items could otherwise never be compared with the one before. The gateway's 404 for an item page tells which those are. An answer of 100 items may go on and is compared as far as it goes, and a shorter one is whole, so a file that one gateway lacks still shows, also if it holds only items that both know. Before it asks for any customer it asks each gateway for up to 20 items of the two older files: if a bundle holds under half of them, there is no verdict, and the message says that the files write the item IDs another way. Such a bundle otherwise looked like a gateway without its files
+  4. The gateway fills the places of the excluded items with the next best sellers (D105), so both lists have ten items. The output counts the lists that stay shorter
+  5. If no bundle beats the best sellers, the last line says what a shop can show today: the best sellers on the home page, which it should show if every bundle does worse and can as well show if the file cannot tell, `own` places, and `/v1/similar` on item pages. It does not say to leave the ranker out
+- Rationale: A shop had no way to see whether its answers beat a list of best sellers. On 95,911 rows of a jewelry shop they did not: 0.0947 of the items that 570 returning customers bought against 0.0982, a difference of -0.0274 to +0.0203. Asked of the gateway, the list is the one the shop would show, with its window, its order and its items out of stock
+- The ranker: on UCI Online Retail II, 1,881 customers, one bundle gave 0.9410 right items each with its ranker, 0.7852 as best sellers and 0.5061 in the order of retrieval
+- Tests: `test_against_the_best_sellers`, `test_the_best_sellers_fill_ten_places` and `test_one_bundle`; `scripts/readme-images.sh` runs both forms on the images
+- Limits: Those of D123. `exclude` holds all that the customer bought in the files, where an answer leaves out their latest 500 events within the retention, so the list is a little stronger than the gateway's own. With one gateway nothing shows that it was started without one of the files, nor with two if a file's events of the customers asked for are all of items that one bundle does not know. A gateway that serves keeps its deadlines, so an answer may be degraded, and then there is no verdict
+- Alternatives: best sellers counted from the files in Python (a second count that has to follow the gateway's window and order); one list for both bundles (a bundle without a stream window has another list of its own)
+
+## D157 `deploy/weekly.sh`: a shop's weekly round
+- Date: 2026-12-24
+- Amended by D154 for 0.5.0: it no longer compares the new bundle with the one served, and its split checks the export against the last one
+- Decision: One script splits an export, builds, compares the new bundle with the one served on two gateways of their own, loads the files, swaps, and writes the new bundle into `.env`, which deploy/compose.yaml reads. It stops before the swap if a step fails, if there is no verdict, or if the new bundle does worse, and nothing has then reached the gateway that serves. It stops before the build if the export ends before the served bundle's data or its newest tenth holds orders that this bundle has learned from, which the manifest tells. If the file cannot tell the two apart it swaps, since the new bundle knows the items and the sales of the new weeks. If the swap has a warning, it swaps back, leaves `.env` as it was, ends with status 1 and gives the commands that take the new bundle all the same. A signal ends a step at once, and a swap only once it is made. Every end but status 0 asks the gateway which bundle it serves, says so, and leaves no container. Without a warning, a gateway that docker compose runs is started again on `.env` and must serve the new bundle
+- Rationale: The round was four commands and a version to copy, and each shop wrote its own script, in which a warning is easily missed. The round runs in cron, where nobody watches: a bundle that lacks half of the orders would be served until somebody reads the mail, and the old one, a week older, does less harm
+- Tests: `test_weekly.py` with a docker and a curl that fail at each step, and `scripts/readme-images.sh` on the images
+- Limits: One host with Docker and one gateway at localhost. If two rounds run at once, the later one removes the containers that the earlier one compares with, and the earlier one stops before the swap. The comparison holds the events in memory twice more. With compose's one gateway the answers stop for as long as it loads its files again
+- Alternatives: no restart (the container keeps the command it was made with, so a crash weeks later would bring the old bundle back); comparing with the gateway that serves (its deadlines, its items out of stock and its live events would count for one side alone); leaving the new bundle in place after a warning (right only where orders were left out on purpose, and then the commands given take it)
+
+## D158 If memory runs out, the weekly round's containers end first
+- Date: 2026-12-24
+- Since D154, for 0.5.0, the round starts one container at a time, the split's and then the build's, each with the option, and no gateway of its own
+- Decision: `deploy/weekly.sh` starts each of its containers with `--oom-score-adj 1000`, so that Linux, when it has to end a process for memory, takes one of them before the gateway that serves
+- Rationale: Linux takes the process that holds the most memory. On a made-up shop of 10,000,000 rows and 290,000 items, with all containers held to 15 GiB, the gateway that serves held 6.8 GB and the two that the round compares 4.2 GB each: Linux ended the one that serves, and the shop had no answers. With the option on the two, it ended one of them, and the gateway answered 72 of 72 requests
+- What was measured, on a cloud VM with 4 vCPUs and 16 GB, on made-up orders:
+
+| Rows | Items | Build | Weekly round | Gateway, after a start and after a swap |
+|---|---|---|---|---|
+| 3,000,000 | 97,000 | 48 minutes, 7.4 GB | about 58 minutes, 10 GB | 2.1 and 3.9 GB |
+| 10,000,000 | 290,000 | out of memory | out of memory | 7.2 and 13.1 GB |
+
+- About these figures: the 58 minutes are a round of 22 with a faster build, with the time of this build put in its place. The round and the gateway at 10,000,000 rows took a bundle from a build changed to need less memory
+- Tests: `test_weekly.py` fails if a container is started without the option. The whole script ran at 3,000,000 rows with the limit lowered to 5 GB while both gateways compared: Linux ended the two, the gateway that serves answered 280 of 280 requests, and the script ended with status 1 and left `.env` as it was
+- Limits: The round itself still fails. Memory ran out in a limit set on the containers, and no whole machine was brought there. An out-of-memory end of the split, the build or the comparison was not brought about with the option
+- Alternatives: a memory limit for each container (it needs a number for each shop); the two gateways one after the other (it takes a change to the comparison)
+
+## D180 Valkey starts after a power cut
+- Date: 2026-12-24
+- Decision: Adds to D124. Before it starts the server, compose's command reads each incremental file that the append-only file's manifest names with `valkey-check-aof`, which changes nothing. If one cannot be read from some byte on and at most 64 MiB follow, what follows goes into `appendonly.cut-<time>-<file>` in the volume, and the file ends there. During a rewrite there are two such files, and Valkey reads the later one after the shortened one. The log says how many bytes went, where they are, and which section of docs/RUNNING.md says what to send again. If more than 64 MiB follow, nothing is changed and Valkey does not start; the log names the section with the commands
+- Rationale: ext4 writes the length of a file when it commits its journal, which any program's `fsync` on the same file system brings about, and the content later. After a cut the end of the file is a run of zeros, Valkey says `Bad file format` and is restarted for ever, and with it neither ingest nor the gateway starts. The disk may write the later blocks first, so whole records can follow the zeros. 9.1.3 has no setting for it: `aof-load-truncated` takes a short last record only
+- Why 64 MiB: all that a cut damages was written since the last `fsync` that ended, one second before with `everysec`, and longer if the disk falls behind. A gateway that loaded 1,500,000 rows made Valkey write at most 34.1 MB in 2 s, and 64 MiB is twice that. Damage further from the end has another cause, as a fault of the disk, and cutting there would throw away without a word all that came after it
+- Measured (bench-results/outages): Valkey alone beside a program that writes and calls `fsync`, 7 of 9 starts failed before and none of 9 after. The whole stack did not come back in any of 9 rounds before, and came back by itself in 14 of 14 after. With the writes to the disk held to 1 MB a second and a cut within 0.6 s after the start of a rewrite, the zeros were at the end of the file before the last, 0.7 to 1.0 MB of them: 5 of 6 starts failed with a command that read the last file alone and none of 6 with this one. Reading a file of 1.1 GB takes 5.8 s, at a start after an unclean stop only: a clean one leaves no incremental file (D124, point 2)
+- Tests: `TestValkeyStartsAfterAPowerCut` has zeros at the end, zeros with whole records behind them, half a record, zeros with 65 MiB behind them, for which it runs the commands of docs/RUNNING.md, and zeros at the end of two files; `scripts/outage.py cut` cuts the whole stack's disk
+- The items out of stock: a gateway that starts before Valkey reports `stock_unavailable` from its first answer (D112, point 3), which `TestGatewayStartsWhileValkeyLoads` holds, so nothing new was needed there
+- Limits: A run of zeros that lies whole inside one value is not found; the list of the items out of stock is the only value long enough, and a gateway that cannot read it says so. A disk that falls behind costs more than a second or two: held to 1 MB a second it was 8 s behind, and the cut took those. Damage in the base file has no such mend: the second commands of docs/RUNNING.md begin empty, and Kafka and the `-preload` files hold what Valkey had
+- Alternatives: `valkey-check-aof --fix` at each start (it cuts at the first byte that it cannot read, wherever that is, and keeps nothing); cutting zeros at the end alone (leaves a file with records behind the zeros); `appendfsync always` (D124)
+
+## D181 Kafka waits for room on its disk
+- Date: 2026-12-24
+- Decision: Compose's command starts the broker once its disk has 500 MB free, and until then says every 5 s what is free
+- Rationale: The disk fills, the broker ends, and Docker starts it again on the full disk. After an unclean stop Kafka reads its last segments again and writes a snapshot of each. In 4.4.0 `LogLoader.recoverLog` catches any `IOException` there, `No space left on device` among them, as it catches a wrong offset, and empties the segment. The first is that of `__cluster_metadata`, the list of topics, so every partition is a stranger to the broker, which renames its directory to `-stray` and deletes it later. The image's format step has no part in it. Kafka's branch 4.4 catches the wrong offset alone, and no release has that yet
+- 500 MB: more than the index files and snapshots that a start writes, so that there is time to make more room before the disk is full again
+- Measured (bench-results/outages): the disk full for 25 or 45 s, the topic gone in 5 of 5 rounds before and there in 6 of 6 after, in which no event answered 202 was missing and `/v1/events` answered 202 again without a hand
+- Tests: `scripts/outage.py full` fills the disk of the whole stack for 25 s. It needs ext4: on a tmpfs the broker already fails at reading an index file, and the topic stays
+- Limits: A disk that is filled again within the second or two that the broker reads its logs brings the fault back
+- Alternatives: a file kept in reserve and deleted when the disk is full (the broker then runs until that is full too); 4.3 (has the fault as well); no restart of Kafka after an exit (it stays down after any fault)
+- Could follow: once a release of Kafka has the narrower catch, take it. The broker then ends on a full disk and loses nothing, and the wait only keeps its log short
+
+## D182 Kafka writes its logs to the disk each second
+- Date: 2026-12-24
+- Decision: Compose sets `log.flush.interval.ms` to 1000, and `log.flush.scheduler.interval.ms` and `log.initial.task.delay.ms` to 500, so an event is on the disk at most a second and a half after Kafka confirmed it
+- Rationale: Kafka calls no `fsync` by default and relies on other brokers, and compose has one. Linux writes a page after up to 30 s, so a cut 30 s after the start of a stack took every one of 1,200 events that had been answered 202. Neither did a replay bring back what Valkey had lost, as docs/RUNNING.md said, since these were the newest events and gone from Kafka first
+- Measured (bench-results/outages): before, 9 cuts after 20 or 30 s of load each took every event of that time from Kafka. After, 8 cuts 20 s after the first event took at most the last 1.44 s from Kafka, 0.96 s from the histories and 0.39 s of the changes to the items out of stock
+- The third setting: Kafka begins to write its logs, and to look for old segments and checkpoints, 30 s after its start. With the first two alone a cut 20 s after the first event of a new stack took all 801 as before. Power that comes back often goes again
+- What it costs: three runs each in turns on a 4-vCPU cloud VM, one event a request. At 500 events a second the p99 of `/v1/events` was 2.5 to 3.2 ms with the three settings and 2.1 to 3.7 without, at 6,000 a second 9.7 to 10.1 ms against 6.9 to 9.3, and at the most that the VM took 8,849 to 11,855 events a second against 9,348 to 12,715 (bench-results/outages/flush.txt)
+- Limits: The last second and a half is still lost, mostly from Kafka and Valkey alike, and docs/RUNNING.md says to send the last minute again. Kafka holds a few events that Valkey lacks, and ingest has committed their offsets, so they come back with a replay only
+- Tests: `scripts/outage.py cut` fails if an event of more than 2 s before the cut is missing, and cuts 20 s after the first event
+- Alternatives: `log.flush.interval.messages=1` (every request waits for the disk); more brokers (one host has one power supply)
+
+## D183 A request for now reads the events after the gateway's clock
+- Date: 2026-12-24
+- Decision: Changes D071 for requests without `ts`: they read the customer's latest 500 events of any time within the retention, those after the gateway's clock too. A request with `ts` reads the events before it, as before. The best sellers and the rows of the stream state are read at the clock's time in both
+- Rationale: A gateway whose clock was 10 minutes slow offered 35 of 40 customers what they had just bought, with nothing in `degraded`, since it took the event for one that had not happened yet. The bound is there for requests that name a time, as a replay of a test split, in which later events must stay unseen. A request without one asks for now, and what is stored by then has happened, whatever the clocks say. `/v1/events` takes no event more than a day ahead
+- Tests: `TestAnEventAheadOfTheClock` has both requests, and `TestRetention` a read without an end on both stores
+- Limits: The best sellers of a slow gateway lack the sales since its clock's time. An event that a shop sends with a wrong time of up to a day ahead now counts at once, which is right for what the customer has
+- Alternatives: an alert on a negative `recserve_stream_freshness_seconds` (customers are offered the items until somebody sets the clock); a clock corrected by the newest event (one event with a wrong time would move it for all)
+
+## D184 Alerts for what nobody hears of
+- Date: 2026-12-24
+- Decision:
+  1. `GatewayDown`: Prometheus has not reached a gateway for 5 minutes. `EventsRefused`: over 10 minutes more than 1% of the calls to `/v1/events` have another answer than 202, which its label `code` names, or calls got a 5xx in the last half hour and none a 202. Without the half hour a small shop whose calls are 6 minutes apart was never told, since 5 minutes without a call begin the wait anew; with it the alert comes 33 minutes after the first call refused and stays. `GatewaysServeDifferentBundles`, for 15 minutes. `ItemPagesUnknown`: for 10 minutes more than half of the calls to `/v1/similar` are answered 404. `ShardReplicaDown`: for 5 minutes a gateway has not had the replica ready
+  2. One new metric, `recserve_shard_replica_ready`: 1 while the gateway is connected to the replica and the replica holds the bundle served. A replica that is not connected is asked nothing, so it counted no failover and no other metric showed it
+  3. `ValkeyEvictingKeys` fires while the count of evicted keys is above 0. The count begins with Valkey's process, so the alert ends when Valkey is started again, as it is with more memory. It ended 5 minutes after the last eviction, and the histories were still missing. They are after the restart too, so its text says to replay them all the same
+  4. Each alert has a `description`: what the shop loses, and what to do. That of `AnswersDegraded` depends on the reason: `stream_window_empty` also comes from a bundle of another shop, none of whose items the events are on
+- Rationale: A shop's stack ran for half a day with one fault after another. A dead gateway, 4,703 events refused, a dead replica and two gateways with other bundles, of whose 300 answers 259 differed, fired nothing
+- Tests: `deploy/prometheus/alerts_test.yml` has each rule with a case that fires and one that must not, as a restart of a gateway, of Kafka and of a replica and a swap of two gateways one after the other; `TestReplicaReady` holds the metric for a replica without the bundle, with it and down
+- Limits: Compose has no Alertmanager, so somebody has to look or add one, and with the host its Prometheus is down too. Two shops on one Prometheus would fire `GatewaysServeDifferentBundles`. A small shop whose calls all get a 4xx hears of it only if they come within 5 minutes of each other: a single mistyped call at night is no outage
+- Alternatives: `up` of ingest and of Valkey's exporter in `GatewayDown` too (`IngestNotApplying` tells of ingest, and without the exporter no customer loses anything)
+
+## D185 Everything starts again with the host, and replicas look beside the gateway's bundle
+- Date: 2026-12-24
+- Decision: Every service of compose that stays up has `restart: unless-stopped`, where Prometheus, the exporter, Grafana and Jaeger had none and the replicas `on-failure`. The replicas look for bundles in `/data/$BUNDLE/..`, the directory that holds the gateway's bundle
+- Rationale: A host that shuts down stops its containers, a replica ends with status 0, and `on-failure` leaves that one down. The gateway was then restarted for ever, as it could prepare no shard. The replicas looked in `/data/bundle`, and README.md's build writes to `day1/bundle`, so the profile `shards` never started with it. A second variable would have to be changed with `BUNDLE` each week
+- Checked by a stop and a start of Docker with all profiles running: before, the replicas and the monitoring stayed down with status 0 and the gateway was restarted again and again; after, all twelve containers ran 26 s later and the gateway had the four replicas ready. On README.md's directories the profile `shards` did not start before, and does now
+- Limits: A swap needs the new bundle in the same directory, since the replicas look in one. With replicas, take the next export by writing it into `.env` and `docker compose up -d`: `weekly.sh` makes a directory for each week, and its swap fails and leaves the old bundle
+- Alternatives: a variable `BUNDLES` (above)
+
+## D186 `weekly.sh` waits for the disk before `.env` names a bundle
+- Date: 2026-12-24
+- Decision: Adds to D157. `weekly.sh` calls `sync` before it writes `.env`, and once more for `.env` itself
+- Rationale: Linux writes files up to half a minute later. A power cut 2 s after a build left no bundle, and one after 10 and 20 s left its files with 0 bytes, while `.env` could name it already: the gateway then does not start
+- Tests: `test_a_power_cut_costs_no_bundle_that_env_names` has the order. On an ext4 file system cut 2 s after the build the bundle was gone, and after 10 and 20 s its ten files were empty; cut right after the two calls, every file and `.env` were whole
+- Limits: A bundle built by hand is on the disk after half a minute, or after `sync`
+- Alternatives: `fsync` of each file in the build (four places in two tools, and the split files as well)
+
+## D130 recserve beside Gorse, implicit and a sequence model on three shops' orders, registered before its test period
+- Date: 2026-12-23
+- Question: Does a sequence model of seqrec-lab, served with recserve's counts and ranker in place of its ALS vectors, show customers more of what they buy next, and by enough to tell a shop owner to train one?
+- Decision:
+  1. The protocol is [registration/shop-comparison.md](registration/shop-comparison.md): three sets of real orders, one cut in time each, 28 days of outcomes, five systems with six settings each chosen on the 28 days before, three training seeds, one read of the test period by `shops.py test`
+  2. The sets are UCI Online Retail II, and the purchases of a cosmetics and of an electronics shop published by REES46. The latter two have no named licence, and their pages allow use for free with the source named; only sums are published
+  3. The measure is the number of the ten items shown that the customer buys in the period and never bought before, a mean over customers with several orders. The contrast is the sequence model's over ALS's in recserve, each with its chosen setting
+  4. The lines of one order are shuffled and the items get drawn IDs, one file for every system
+- Rationale: M7 compared the recall step alone, on reviews (D056). An owner sees ten items of the whole pipeline, and their customers place orders. Both sides are tuned alike because README.md's ALS settings were chosen for no shop: a tuned model against untuned ALS would not tell the model's gain from the tuning's. README.md's own setting is a row beside it. New items are the measure because every system here leaves bought ones out by default, and `own` (D092) serves the others whichever model is used
+- Limits: those of section 11 of the protocol
+- Alternatives: Ta-Feng's groceries and Dunnhumby's Complete Journey (the copies that need no account carry terms set by whoever uploaded them, and the owners' were not found; Ta-Feng has days without times); T-ECD (its events are partly made up, by its own description); RetailRocket (views for the most part); Amazon's reviews (no orders); leaving out each customer's last item (other customers' later orders enter the training); asking for a hundred items and dropping the bought ones (other lists than the owner sees)
+
+## D131 When recserve recommends the sequence model, set before any result
+- Date: 2026-12-23
+- Decision: Recommended if on two of the three sets the ratio of right items has an interval above 1 and is at least 1.10, and on no set the interval lies below 1, neither for customers with several orders nor for those with one. Not recommended if on two sets the interval lies below 1.10. Undecided otherwise, with ALS as before. README.md gives every system's figures in each case, a loss to Gorse, implicit or the best sellers included. `verdict` in `tools/bundle/shops.py` holds the rule and `test_verdict` its cases
+- Rationale: The model asks for a second system to install, a training of hours or a rented graphics card and an export for each bundle, so a gain that is only above zero does not pay for it. Two of three sets, since one shop's four weeks may be odd in a way that no interval over its customers shows. The tenth is a judgement and does not move once results are there
+- Alternatives: the pooled customers of all sets (the largest shop would decide alone); a gain above zero (recommends work that no customer would notice)
+
+## D132 Gorse from its own template, asked when its lists are made
+- Date: 2026-12-23
+- Decision: `tools/bundle/shops_gorse.py` runs Gorse 0.5.11 with its `config.toml` and the changes that orders without texts and views need, named one by one in the protocol, section 6. The template with its ranker is the first of six settings; the others read one of Gorse's lists without a ranker, two of them from the last 90 days. One run of its pipeline serves every setting that reads lists of the same data
+- Rationale: What a hand-written configuration loses would be counted against Gorse. Its ranker learns from views without a purchase, which orders do not hold, so the settings without it give Gorse a fair chance on this data. In 0.5.11 the settings that its search finds are used once a later run finds new purchases, and customers without one keep their lists for days, so the last purchase is loaded after the first run and the first lists are deleted before the second
+- Alternatives: every bought item's shop page as a view (made-up data); Gorse's dashboard to edit the lists by hand (not repeatable)
+
+## D187 `compare-bundles` needs six customers for a verdict
+- Date: 2026-12-24
+- Decision: A bundle is called better or worse than the other, or than the best sellers, only if six customers or more got another number of right items from the two. With fewer the file cannot tell, whatever the interval. This adds to D123 and D156
+- Rationale: The rehearsal of 0.4.0 stopped because `weekly.sh` kept the old bundle of README.md's example shop. Of 42 customers four had one right item fewer with the new bundle and none had one more. Draws of 42 customers hold none of those four in 1.5% of cases, so the interval left out 0. But if chance alone decides which bundle has the right item more, four customers fall the same way in one of 8 files and five in one of 16. Six do in one of 32, which is what a 95% interval allows
+- Measured: that shop's two exports written at 240 times, 1.37 hours apart, which changes nothing but the order of the lines of one order (D121). By the interval alone 3 of the 240 rounds called the new bundle worse and 3 called it better, each on four customers. No round had more than five customers who differed, so with this rule none gives a verdict
+- Effect: `weekly.sh` no longer stops on such a file and takes the new bundle, which has the newer orders. A shop of a few dozen orders a week hears more often that its file cannot tell
+- Limits: As with any 95% interval, up to about one file in 20 gives a verdict where the bundles are as good as each other
+- Alternatives: an exact test of the signs in place of the interval (it drops how many right items a customer has more, and the table would show an interval that does not decide); more customers in the example (its numbers stand in README.md and docs/RUNNING.md, and a small shop would still get the false verdict)
 
 ## D190 A list for customers who buy again: `own` "auto"
 - Date: 2026-12-24

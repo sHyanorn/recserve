@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Creates the kind cluster (scripts/kind-cluster.sh DATA), deploys
-# metrics-server and deploy/kind, and reports how long the Pods took to be
-# ready and how often the gateways restarted on the way.
-# usage: scripts/kind-up.sh DATA
+# metrics-server and deploy/kind on the bundle VERSION of DATA/bundle, by
+# default the newest there, and reports how long the Pods took to be ready and
+# how often the gateways restarted on the way.
+# usage: scripts/kind-up.sh DATA [VERSION]
 set -euo pipefail
+data=$(cd "${1:?usage: scripts/kind-up.sh DATA [VERSION]}" && pwd)
+version=${2:-$(ls -t "$data/bundle" 2>/dev/null | head -n 1)}
+[ -n "$version" ] && [ -f "$data/bundle/$version/manifest.json" ] ||
+  { echo "no bundle ${version:+$version }in $data/bundle: make bundle builds one" >&2; exit 1; }
 cd "$(dirname "$0")/.."
-scripts/kind-cluster.sh "${1:?usage: scripts/kind-up.sh DATA}"
+scripts/kind-cluster.sh "$data"
 # Loaded rather than pulled by the node. The multi-platform image is saved for
 # linux/amd64 alone, the platform of the images here, so that its archive holds
 # every layer it names.
@@ -22,7 +27,7 @@ kind load image-archive --name recserve "$tmp/ms.tar"
 kubectl apply -k deploy/kind/metrics-server
 
 start=$(date +%s.%N)
-kubectl apply -k deploy/kind
+kubectl kustomize deploy/kind | sed "s/value: VERSION$/value: $version/" | kubectl apply -f -
 kubectl -n recserve rollout status deployment/gateway --timeout=10m
 ready() { [ "$(kubectl -n recserve get statefulset annshard -o jsonpath='{.status.readyReplicas}')" = 4 ]; }
 for _ in $(seq 3000); do ready && break; sleep 0.2; done

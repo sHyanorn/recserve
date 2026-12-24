@@ -145,6 +145,7 @@ type Client struct {
 	calls     *prometheus.HistogramVec
 	results   *prometheus.CounterVec
 	ejections *prometheus.CounterVec
+	ready     *prometheus.GaugeVec
 
 	// Replicas that are preparing an index a search found them to lack.
 	ctx      context.Context // ends at Close
@@ -184,6 +185,7 @@ type replica struct {
 	rpc      annshardpb.AnnShardClient
 	failover prometheus.Counter // searches that went on to the next replica after it failed
 	ejected  prometheus.Counter // times it was taken out of the selection
+	ready    prometheus.Gauge   // 1 while it is connected and holds the version served
 
 	// Calls to the replica by how they ended.
 	answered, failed, deadline, cancelled prometheus.Counter
@@ -253,6 +255,10 @@ func Dial(addrs [][]string, opt Options) (*Client, error) {
 			Name: "recserve_shard_ejections_total",
 			Help: "Times a replica was taken out of its shard's selection because its calls kept ending at the search's deadline, by shard and replica (its address in -shard-addrs).",
 		}, []string{"shard", "replica"}),
+		ready: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "recserve_shard_replica_ready",
+			Help: "1 while the gateway is connected to the replica and the replica holds the bundle served, else 0, by shard and replica (its address in -shard-addrs).",
+		}, []string{"shard", "replica"}),
 	}
 	for i, replicas := range addrs {
 		if len(replicas) == 0 {
@@ -273,7 +279,7 @@ func Dial(addrs [][]string, opt Options) (*Client, error) {
 			result := func(r string) prometheus.Counter { return c.results.WithLabelValues(shard, addr, r) }
 			g.replicas = append(g.replicas, &replica{
 				addr: addr, conn: conn, rpc: annshardpb.NewAnnShardClient(conn), failover: c.failovers.WithLabelValues(shard, addr),
-				ejected:  c.ejections.WithLabelValues(shard, addr),
+				ejected: c.ejections.WithLabelValues(shard, addr), ready: c.ready.WithLabelValues(shard, addr),
 				answered: result("answered"), failed: result("failed"), deadline: result("deadline"), cancelled: result("cancelled"),
 			})
 		}
@@ -309,6 +315,7 @@ func (c *Client) watch(r *replica, i int) {
 		st := r.conn.GetState()
 		if st != connectivity.Ready {
 			held = ""
+			r.ready.Set(0)
 		}
 		switch st {
 		case connectivity.Idle:
@@ -317,9 +324,11 @@ func (c *Client) watch(r *replica, i int) {
 			if v := c.opt.Serving(); v != "" && (v != held || time.Since(asked) >= claimEvery) && (v != failed || !time.Now().Before(retry)) {
 				if err := c.prepareOn(r, c.index(v, i)); err == nil {
 					held, asked = v, time.Now()
+					r.ready.Set(1)
 				} else if c.ctx.Err() == nil {
 					c.opt.Log.Warn("a replica could not prepare the version served", "replica", r.addr, "version", v, "shard", i, "err", err)
 					failed, retry = v, time.Now().Add(catchUpWait)
+					r.ready.Set(0)
 				}
 			}
 		}
@@ -344,7 +353,7 @@ func (c *Client) index(version string, i int) *annshardpb.Index {
 
 // Collectors returns the client's metrics.
 func (c *Client) Collectors() []prometheus.Collector {
-	return []prometheus.Collector{c.hedges, c.failovers, c.calls, c.results, c.ejections}
+	return []prometheus.Collector{c.hedges, c.failovers, c.calls, c.results, c.ejections, c.ready}
 }
 
 // Close closes the connections; calls in flight fail.
