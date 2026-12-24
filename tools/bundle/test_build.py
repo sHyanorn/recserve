@@ -53,22 +53,21 @@ def built(out):
 def test_the_ranker_learns_before_the_bundle_is_made_of_every_event(tmp_path, monkeypatch):
     """The ranker's requests read vectors of the files before the newest, whose events are their labels, or of those before the
     newest that has events before --cutoff. The bundle then holds vectors, pairs and best sellers of every event, or of those
-    before --cutoff (D145)."""
-    seen, queries = [], build.ranker_queries
-    monkeypatch.setattr(build, "ranker_queries", lambda vecs, *a: seen.append(vecs) or queries(vecs, *a))
+    before --cutoff (D145), with the ALS settings that its manifest names."""
+    seen, queries = [], build.queries_by_model
+    monkeypatch.setattr(build, "queries_by_model", lambda models, *a: seen.append([vecs for vecs, _ in models]) or queries(models, *a))
     write_splits(tmp_path)
     rows = {s: build.read_split(str(tmp_path), s, "T") for s in ("train", "valid", "test")}
     build.main(str(tmp_path), str(tmp_path / "all"), "onnx", True, "T")
     build.main(str(tmp_path), str(tmp_path / "held"), "onnx", True, "T", cutoff_at=T0 + 12_000)
-    (whole, m), (held, _) = built(tmp_path / "all"), built(tmp_path / "held")
+    (whole, m), (held, m_held) = built(tmp_path / "all"), built(tmp_path / "held")
     ids = (whole / "items.ids").read_text().split()
     ix = {raw: n for n, raw in enumerate(ids, 1)}
     new = [ix["early"], ix["late"]]  # first sold in the newest file
-    oldest = build.als_vectors(rows["train"], ix, build.BASELINE_ALS)
-    older = build.als_vectors(rows["train"] + rows["valid"], ix, build.BASELINE_ALS)
-    assert len(seen) == 2 and np.array_equal(seen[0], older) and np.array_equal(seen[1], oldest) and not older[new].any()
-    for d, used in ((whole, sum(rows.values(), [])), (held, rows["train"] + rows["valid"])):
-        assert np.array_equal(np.load(d / "items.npy"), build.als_vectors(used, ix, build.BASELINE_ALS))
+    oldest, older = ([build.als_vectors(used, ix, als) for als, _ in build.TRIED] for used in (rows["train"], rows["train"] + rows["valid"]))
+    assert len(seen) == 2 and np.array_equal(seen[0], older) and np.array_equal(seen[1], oldest) and not np.array(older)[:, new].any()
+    for d, about, used in ((whole, m, sum(rows.values(), [])), (held, m_held, rows["train"] + rows["valid"])):
+        assert np.array_equal(np.load(d / "items.npy"), build.als_vectors(used, ix, about["build"]["als"]))
         assert np.array_equal(np.load(d / "cooc_ids.npy"), build.cooc_table(build.sequences(used, ix), len(ids) + 1)[0])
         buyers = Counter(ix[i] for _, i in {(u, i) for u, i, _ in used})  # all of the files' time lies within popular.npy's 30 days
         assert np.load(d / "popular.npy").tolist() == sorted(buyers, key=lambda i: (-buyers[i], i))
@@ -193,7 +192,7 @@ def test_a_request_is_scored_by_a_ranker_that_did_not_learn_from_it(monkeypatch)
     scores = build.unseen_scores(asked, len(names))
     learned.sort(key=lambda a: -len(a[0]))  # the two learn side by side
     assert [[q[0] is asked[k][0] for q, k in zip(some, half)] for (some, _), half in zip(learned, [range(0, 40, 2), [k for k in range(1, 40, 2) if k != 5]])] == [[True] * 20, [True] * 19]
-    assert [a for _, a in learned] == [(len(names), True)] * 2
+    assert [a for _, a in learned] == [(len(names), True, None)] * 2
     by = build.session(train(learned[0][0], len(names), True)[0].SerializeToString()).run(["score"], {"features": asked[1][0]})[0]
     assert len(scores) == 40 and np.array_equal(scores[1], by)
     got = build.recalls(asked[:7], [np.where(y, 1., 0.) for _, y, *_ in asked[:7]])
@@ -229,7 +228,9 @@ def test_a_ranker_with_nothing_to_learn(tmp_path, capsys):
         return built(tmp_path / "out")[1]["build"]["ranker"]
     capsys.readouterr()
     got = built_with(again)
-    assert "build: the ranker has the general weights, since no customer of the newest orders bought a candidate" in capsys.readouterr().err
+    said = capsys.readouterr().err
+    assert "build: the ranker has the general weights, since no customer of the newest orders bought a candidate" in said
+    assert "show 0 with 64 factors, regularization 0.05 and alpha 1 and 0 with 64 factors, regularization 0.01 and alpha 40: the bundle takes 64 factors, regularization 0.05 and alpha 1" in said
     assert got == {"model": "conditional_logit", "weights": build.GENERAL, "requests": 0, "wanted": 0, "held_out": {"requests": 0, "ranker": None, "retrieval": None}}
     with pytest.raises(SystemExit, match="0 test users leave 10 of the 30 items or more for a golden case to rank"):
         built_with(everything)
@@ -482,17 +483,17 @@ def test_a_user_vector_has_length_1(tmp_path, monkeypatch):
     """ALS's vector of a history grows with its lines, and the ranker weighs u · v by one weight, so that a customer's first
     order counted for little (D140). The encoder that is served and the ranker's requests read a vector of length 1, whatever
     the lines, and zeros without any."""
-    lengths, queries = [], build.ranker_queries
+    lengths, queries = [], build.queries_by_model
 
-    def seen(vecs, sources, seqs, valid, item_ix, user_vector, *more):
-        lengths.extend(np.linalg.norm(user_vector(more[0](user, T0 + 12_000))) for user in seqs)
-        return queries(vecs, sources, seqs, valid, item_ix, user_vector, *more)
+    def seen(models, sources, seqs, valid, item_ix, history, *more):
+        lengths.extend(np.linalg.norm(user_vector(history(user, T0 + 12_000))) for user in seqs for _, user_vector in models)
+        return queries(models, sources, seqs, valid, item_ix, history, *more)
 
-    monkeypatch.setattr(build, "ranker_queries", seen)
+    monkeypatch.setattr(build, "queries_by_model", seen)
     write_splits(tmp_path)
     build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "T")
     b, _ = built(tmp_path / "out")
-    assert len(lengths) == 120 and all(abs(norm - 1) < 1e-6 for norm in lengths)
+    assert len(lengths) == 240 and all(abs(norm - 1) < 1e-6 for norm in lengths)
     sess, item = build.session(str(b / "user_encoder.onnx")), np.flatnonzero(np.load(b / "items.npy").any(axis=1)).tolist()
     for lines in (1, 2, 5, 20, 40):
         assert abs(np.linalg.norm(build.encode(sess, item[:lines])) - 1) < 1e-6, lines
@@ -513,9 +514,9 @@ def test_refuses_a_ranker_of_user_vectors_of_another_length(tmp_path):
 
 def test_stream_rankers_and_a_rebuild_with_one(tmp_path, capsys):
     write_splits(tmp_path)
-    build.main(str(tmp_path), str(tmp_path / "b1"), "onnx", True, "T")
-    build.main(str(tmp_path), str(tmp_path / "s6"), "onnx", True, "T", stream_days=1)
-    build.main(str(tmp_path), str(tmp_path / "s8"), "onnx", True, "T", stream_days=1, recency=True)
+    build.main(str(tmp_path), str(tmp_path / "b1"), "onnx", True, "T", baseline=True)
+    build.main(str(tmp_path), str(tmp_path / "s6"), "onnx", True, "T", stream_days=1, baseline=True)
+    build.main(str(tmp_path), str(tmp_path / "s8"), "onnx", True, "T", stream_days=1, recency=True, baseline=True)
     b1, m1 = built(tmp_path / "b1")
     s6, m6 = built(tmp_path / "s6")
     s8, m8 = built(tmp_path / "s8")
@@ -607,13 +608,13 @@ def test_stream_ranker_trained_on_what_a_gateway_with_the_retention_reads(tmp_pa
     write_splits(tmp_path, unit=60_000)
     retention = 3 * fresh.DAY
     got = {}
-    queries = build.ranker_queries
+    queries = build.queries_by_model
 
-    def capture(vecs, sources, seqs, labels, item_ix, user_vector, history, *more):
+    def capture(models, sources, seqs, labels, item_ix, history, *more):
         got.update(sources=sources, history=history, item_ix=item_ix)
-        return queries(vecs, sources, seqs, labels, item_ix, user_vector, history, *more)
+        return queries(models, sources, seqs, labels, item_ix, history, *more)
 
-    monkeypatch.setattr(build, "ranker_queries", capture)
+    monkeypatch.setattr(build, "queries_by_model", capture)
     build.main(str(tmp_path), str(tmp_path / "sr"), "onnx", True, "T", stream_days=1, recency=True, retention_days=3)
     train, valid, test = (build.read_split(str(tmp_path), split, "T") for split in ("train", "valid", "test"))
     ix = got["item_ix"]
@@ -712,13 +713,14 @@ def test_a_lesson_on_own_items_knows_nothing_of_the_purchase(tmp_path, monkeypat
         with gzip.open(tmp_path / f"T.{name}.csv.gz", "wt") as f:
             f.write("user_id,parent_asin,rating,timestamp\n")
             f.writelines(f"{u},{i},5.0,{t}\n" for u, i, t in rows if lo <= (t - T0) // 60_000 < hi)
-    got, queries = {}, build.ranker_queries
+    got, queries = {}, build.queries_by_model
 
-    def capture(vecs, sources, seqs, labels, item_ix, user_vector, history, most, lessons):
-        got.update(vecs=vecs, ix=item_ix, user_vector=user_vector, lessons=lessons)
-        return queries(vecs, sources, seqs, labels, item_ix, user_vector, history, most, lessons)
+    def capture(models, sources, seqs, labels, item_ix, *more):
+        asked = queries(models, sources, seqs, labels, item_ix, *more)
+        got.update(vecs=models[1][0], ix=item_ix, user_vector=models[1][1], lessons=asked[1][1])
+        return asked
 
-    monkeypatch.setattr(build, "ranker_queries", capture)
+    monkeypatch.setattr(build, "queries_by_model", capture)
     build.main(str(tmp_path), str(tmp_path / "b"), "onnx", True, "T", stream_days=1, recency=True, retention_days=3)
     assert len(got["lessons"]) == 30
     ix, again = got["ix"], 0

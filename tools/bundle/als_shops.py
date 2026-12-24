@@ -8,6 +8,7 @@ usage: als_shops.py lists WORK --data DATA --shops DIR --half 0|1 [--setting N..
        als_shops.py count WORK OUT --default N --tried N...
        als_shops.py smalls WORK OUT --default N --tried N...
        als_shops.py costs WORK OUT
+       als_shops.py weights WORK OUT
 
 DATA, DIR, WORK and the cases are those of rankers.py. lists runs the path of
 rankers.py, unchanged, once for each of SETTINGS: its bundles, its requests
@@ -20,8 +21,9 @@ chooses, and half 1, the others with the seeds 1 to 3, is counted once after
 that. choose and count write the tables of the halves and what D199's rule
 makes of them. small draws shops as rankers.py small does and asks each
 setting's bundle, smalls writes that down. cost times the build of a made-up
-shop of 30,000 customers. The same command goes on after a stop. OUT must not
-exist.
+shop of 30,000 customers. weights writes down the general weights of the linear
+ranker on each setting's vectors, which build.TRIED has. The same command goes on
+after a stop. OUT must not exist.
 """
 
 import argparse
@@ -84,9 +86,9 @@ class Fits:
     def __init__(self):
         self.fit, self.made = build.als_vectors, []
 
-    def __call__(self, rows, ix, als):
+    def __call__(self, rows, ix, als, matrix=None):
         self.made.append((als, max(t for *_, t in rows)))
-        return self.fit(rows, ix, als)
+        return self.fit(rows, ix, als, matrix)
 
 
 def lessons_of(train, valid, ix, als, sources, most=float("inf")):
@@ -133,6 +135,18 @@ def general(work, n, but=None):
     return (np.round(np.mean(means, 0), 2) + 0).tolist()
 
 
+def weights(work, out):
+    """general's numbers with each setting, and what each data set teaches with those that build.py tries."""
+    rows, every = [], {n: general(work, n) for n in SETTINGS}
+    for als, _ in build.TRIED:
+        n = next(n for n in SETTINGS if SETTINGS[n] == als)
+        rows += ["", f"## Setting {name_of(n)}, by data set", "", HEAD]
+        rows += [f"| {name} | " + " | ".join(f"{x:.2f}" for x in np.round(np.mean([np.load(work / str(n) / "weights" / name / f"1-{at}.npz")["weights"] for at in bundles(name, 0, STARTS[name])], 0), 2) + 0.) + " |" for name in together.CASES]
+    sh.write(out, ["# The general weights of the linear ranker by ALS's setting", "", f"`als_shops.py weights` at {sh.head()}: what a linear ranker learns from the newest tenth of the orders, on vectors of factors, regularization, alpha, a mean over the seven data sets of the mean over the bundles that chose. build.py draws the ranker of a small shop to them.", "",
+                   HEAD, *(f"| {name_of(n)} | " + " | ".join(f"{x:.2f}" for x in w) + " |" for n, w in every.items()), *rows])
+
+
+HEAD = "| | " + " | ".join(build.RANKER_FEATURES + build.RECENCY_FEATURES) + " |\n|---|" + "---:|" * FEATURES
 STARTS = {"Video_Games": 15, "Musical_Instruments": 15, "Baby_Products": 15, "Industrial_and_Scientific": 15, "uci": 16, "electronics": 6, "cosmetics": 2}  # bundles of a case
 
 
@@ -484,7 +498,7 @@ def timed(at, what, n):
     """In a process of its own: the whole build of the shop in at with a setting, or what trying one more setting adds to it."""
     began = time.time()
     if what == "build":
-        with tempfile.TemporaryDirectory(dir=at) as d, open(os.devnull, "w") as f, contextlib.redirect_stdout(f), mock.patch.object(build, "BASELINE_ALS", SETTINGS[n]):
+        with tempfile.TemporaryDirectory(dir=at) as d, open(os.devnull, "w") as f, contextlib.redirect_stdout(f), mock.patch.object(build, "TRIED", [(SETTINGS[n], None)]):
             build.main(str(at / "split"), d, "onnx", True, "Shop", stream_days=sh.SHOP["stream_days"], recency=True, retention_days=sh.SHOP["retention_days"])
             took, size = time.time() - began, sum(f.stat().st_size for f in pathlib.Path(d).glob("*/*"))
     else:
@@ -532,15 +546,15 @@ def costs(work, out):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Which ALS settings a shop's vectors should have (D199 to D203).")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("lists", "small", "cost", "timed", "choose", "count", "smalls", "costs"):
+    for step in ("lists", "small", "cost", "timed", "choose", "count", "smalls", "costs", "weights"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
-        if step in ("choose", "count", "smalls", "costs"):
+        if step in ("choose", "count", "smalls", "costs", "weights"):
             s.add_argument("out", type=pathlib.Path)
         if step in ("count", "smalls"):
             s.add_argument("--default", type=int, choices=SETTINGS, required=True, metavar="N")
             s.add_argument("--tried", type=int, nargs="+", choices=SETTINGS, required=True, metavar="N")
-        elif step != "costs":
+        elif step not in ("costs", "weights"):
             s.add_argument("--setting", type=int, nargs="+", choices=SETTINGS, default=list(SETTINGS), metavar="N")
         if step in ("lists", "small"):
             s.add_argument("--data", type=pathlib.Path, required=True)
@@ -573,8 +587,8 @@ if __name__ == "__main__":
         timed(a.work, a.what, *a.setting)
     if a.step == "cost":
         cost(a.work, a.setting, a.rounds)
-    if a.step == "costs":
-        costs(a.work, a.out)
+    if a.step in ("costs", "weights"):
+        globals()[a.step](a.work, a.out)
     if a.step == "choose":
         choose(a.work, a.out, a.setting)
     if a.step in ("count", "smalls"):

@@ -37,17 +37,17 @@ SHARE = .05  # of a data set's requests: fewer above the limit everywhere, and n
 RANKER_INPUT = build.ranker_input
 
 
-def everyone(vecs, src, hist, uv):
+def everyone(vecs, src, hist, uv, scores=None):
     """build.ranker_input without its limit."""
     with mock.patch.object(build, "RANKER_ROWS", len(vecs)):
-        return RANKER_INPUT(vecs, src, hist, uv)
+        return RANKER_INPUT(vecs, src, hist, uv, scores)
 
 
-def counts_first(vecs, src, hist, uv):
+def counts_first(vecs, src, hist, uv, scores=None):
     """build.ranker_input, but above the limit the co-occurring and the popular items stay before those that the vectors alone name, each kind by its retrieval score; the order of those that stay is as before."""
-    ids, score, x = everyone(vecs, src, hist, uv)
+    ids, score, x = everyone(vecs, src, hist, uv, scores)
     if len(ids) > build.RANKER_ROWS:
-        cooc, pop, _ = build.source_scores(src, hist, len(vecs))
+        cooc, pop, _ = scores or build.source_scores(src, hist, len(vecs))
         stay = np.sort(np.argsort(~(np.maximum(cooc, pop)[ids] > 0), kind="stable")[: build.RANKER_ROWS])
         ids, score, x = ids[stay], score[stay], x[stay]
     return ids, score, x
