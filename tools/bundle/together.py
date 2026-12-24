@@ -2,7 +2,9 @@
 weighed and read (docs/DECISIONS.md, D150 to D154).
 
 usage: together.py alone|ease WORK --data DATA --shops DIR [--case NAME...] [--at N...]
-       together.py path WORK --data DATA --shops DIR [--case NAME...] [--at N...] [--seed N...] [--kept]
+       together.py path WORK --data DATA --shops DIR [--case NAME...] [--at N...] [--seed N...] [--kept] [--few]
+       together.py gateway WORK OUT --old TREE --shops DIR [--case NAME...] [--every N]
+       together.py table WORK OUT
 
 DATA holds the files of make data. DIR is tools/bundle of a worktree at
 aeedcf5, whose shops.py downloads and cuts the orders of three shops; no line
@@ -17,6 +19,9 @@ counting for its own ten best items, without the ranker, and counts the right
 ones. ease does so for EASE (Steck, 2019), as an upper mark. path puts each of
 DESIGNS in the place of the ranker's co-occurrence source, teaches the ranker
 on it as build.py does and counts the right items of the lists that it makes.
+gateway runs the builder and the gateway of TREE, with bin/gateway built in it,
+and of here on the shops' periods. table writes what alone, ease and path
+found. OUT must not exist.
 """
 
 import argparse
@@ -25,7 +30,7 @@ import os
 import pathlib
 import sys
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
@@ -462,6 +467,9 @@ DESIGNS = {
 FEW = ("as today", "no pairs at all", "the table's counts", "the stream's counts", "the stream's counts, no decay", "the stream's counts, root decay", "the stream's counts, orders too")
 
 
+CHOSEN = "the stream's counts, orders too"
+
+
 class Request:
     """What a request's candidates and features are made of, for every design."""
 
@@ -511,20 +519,20 @@ class Request:
 
 def path(a):
     """The lists of the ranker for each design, taught as build.py teaches it on the two older files, on the bundle of every event."""
-    name, at, data, shops_dir, work, seed, kept = a
+    name, at, data, shops_dir, work, seed, kept, few = a
     out = work / ("kept" if kept else "path") / name / f"{seed}-{at}.npz"
     if out.exists():
         return
     began, build.SEED = time.time(), seed
     c = case(name, data, shops_dir, work)
     a = Asked(c, at, kept)
-    designs = {n: d for n, d in DESIGNS.items() if not kept or n in FEW}
+    designs = {n: d for n, d in DESIGNS.items() if not few or n in FEW}
 
     def reads(rows, seen):
         """The bundle of rows, asked where the gateway has the events seen."""
         state = fresh.State(seen, a.ix, YEAR)
         state.rows = seen
-        reader, sources = ba.Reader(build.als_vectors(rows, a.ix, c.als), c.als["regularization"]), Sources(rows, a.ix, state, kept)
+        reader, sources = ba.Reader(build.als_vectors(rows, a.ix, c.als), c.als["regularization"]), Sources(rows, a.ix, state, few)
         return lambda h, t, ts: Request(reader, sources, h, t, ts)
     first, second = ba.split.cuts([t for *_, t in a.known])
     train, valid = a.known[:first], a.known[first:second]
@@ -599,6 +607,127 @@ def save(out, **arrays):
     out.with_suffix(".new").rename(out)
 
 
+# Through the gateway
+
+
+def served(a):
+    """The answers of the gateway of tree with the bundle that its builder makes, at the start of a period of a shop, as short_histories.py asks for them."""
+    name, date, tree, tag, work, shops_dir = a
+    shops, _ = sh.load(shops_dir)
+    at = sh.period(shops, work / "gateway", name, date, sh.lines(shops, work, name))
+    return sh.right(shops, at, {tag: sh.kept(at, tag, lambda: sh.served(shops, at, tree, tree))})
+
+
+def gateway(a):
+    """What the gateways and builders of a.old and of here find for the customers of the shops' periods."""
+    shops, _ = sh.load(a.shops)
+    trees, text = {"old": a.old.resolve(), "new": sh.ROOT}, []
+    for name in a.case:
+        first, last = map(shops.ms, ba.SHOPS[name])
+        dates = [str(np.datetime64(t, "ms").astype("datetime64[D]")) for t in range(first, last + 1, ba.SPAN)][:: a.every]
+        with ThreadPoolExecutor(os.cpu_count()) as ex:
+            got = list(ex.map(served, [(name, d, tree, tag, a.work, a.shops) for d in dates for tag, tree in trees.items()]))
+        users = np.concatenate([u for u, *_ in got[::2]])
+        old, new = (np.concatenate([r[tag] for *_, r in got[k::2]]).astype(float) for k, tag in enumerate(trees))
+        text.append(f"| {name} | {', '.join(dates)} | {len(users):,} | {old.mean() * 100:.2f} | {new.mean() * 100:.2f} | " + "{:+.1%} | {:+.1%} to {:+.1%} |".format(*ba.change_of(old, new, users)))
+    sh.write(a.out, ["# Three shops through the gateways", "", f"`together.py gateway` at {sh.head()} against {sh.head(trees['old'])}, one seed of ALS. Right items of ten per 100 customers, asked for at the start of 28 days in which they buy. "
+                     f"95% intervals over {sh.RESAMPLES:,} draws of the customers.", "", "| shop | periods from | requests | before | after | change | 95% |", "|---|---|---:|---:|---:|---:|---|", *text])
+
+
+# The tables
+
+
+GROUPS = {"all": lambda d: np.ones(len(d["user"]), bool), "one order": lambda d: d["orders"] == 1, "several orders": lambda d: d["orders"] > 1, "more than 20 lines": lambda d: d["lines"] > 20}
+
+
+def gathered(work, step, name, few=False):
+    """The right items of every bundle built anew, or of the one kept, for the first seed, or with few the mean over the seeds for the designs of FEW:
+    (seeds, systems, [request, system, sold by the oldest file's end or since], about, the bundles)."""
+    by_seed = {}
+    for f in (work / step / name).glob("*.npz"):
+        seed, at = map(int, f.stem.split("-")) if "-" in f.stem else (0, int(f.stem))
+        by_seed.setdefault(seed, {})[at] = dict(np.load(f))
+    if not by_seed:
+        return None
+    if not few:
+        by_seed = {seed: by_seed[seed] for seed in [min(by_seed)]}
+    ats = sorted(set.intersection(*map(set, by_seed.values())))
+
+    def rows(d, at):
+        return slice(None) if step == "kept" else d["period"] == at  # alone asks the first bundle to the end too
+    one = by_seed[min(by_seed)]
+    systems = [n for n in one[ats[0]]["systems"].tolist() if n in FEW or not few]
+    right = np.mean([np.concatenate([d[at]["right"][rows(d[at], at)][:, [d[at]["systems"].tolist().index(n) for n in systems]] for at in ats]) for d in by_seed.values()], 0)
+    return len(by_seed), systems, right, {k: np.concatenate([one[at][k][rows(one[at], at)] for at in ats]) for k in ("user", "period", "orders", "lines", "wanted")}, ats
+
+
+def changes(a):
+    """The change of every system against the first one, with its interval, for each group."""
+    if (got := gathered(*a)) is None:
+        return None
+    seeds, systems, right, d, ats = got
+    out, total = {}, right.sum(2)
+    for group, which in GROUPS.items():
+        k = which(d)
+        if not total[k, 0].any():
+            continue
+        drawn = sh.resampled(list(total[k].T), d["user"][k])
+        ends = np.percentile(drawn / total[k, 0].mean() - drawn[:, :1] / total[k, 0].mean(), [2.5, 97.5], axis=0).T
+        out[group] = int(k.sum()), total[k].mean(0) * 100, total[k].sum(0) / total[k, 0].sum() - 1, ends, right[k].mean(0) * 100
+    return a[2], seeds, systems, out, len(ats)
+
+
+def table(work, out):
+    text = ["# What counts of the items bought together find", "",
+            f"`together.py table` at {sh.head()}, from what `alone`, `ease` and `path` computed. Right items of ten per 100 requests, with bundles built every 28 days unless a heading says otherwise. A request at Amazon is an event whose customer had one in the 365 days "
+            "before, right if its item is among the ten. At a shop it is a customer who buys in 28 days, asked for at their start, right for each item bought in them and never before."]
+    alone_, eased = ({n: g for n in CASES if (g := gathered(work, step, n))} for step in ("alone", "ease"))
+    names = list(alone_)
+    text += ["", "## The source alone, without the ranker", "", "A way of counting | its weights | the partners kept for an item | how a history reads them. The best of each column in bold.", "",
+             "| | " + " | ".join(names) + " |", "|---|" + "---:|" * len(names), "| requests | " + " | ".join(f"{len(g[2]):,}" for g in alone_.values()) + " |"]
+    figures = {n: dict(zip(g[1], g[2].sum(2).mean(0) * 100)) for n, g in alone_.items()}
+    best = {n: max(f.values()) for n, f in figures.items()}
+    for system in next(iter(figures.values())):
+        text.append(f"| {system.replace(' | ', ', ')} | " + " | ".join(f"**{v:.2f}**" if v == best[n] else f"{v:.2f}" for n in names for v in [figures[n][system]]) + " |")
+    text += ["", "### By customer and item", "", "Items sold by the end of the bundle's oldest file + first sold since.", ""]
+    some = ["the stream's pairs, as today", "the bundle's table, as today", "5 places | count | 50 | sum, latest more", "customer | lift, 10 added | 50 | sum, latest more", "customer | BM25 1.2, 0.75 | 50 | sum, latest more", "ALS, seed 1", "best sellers"]
+    for n, (_, systems, right, d, _) in alone_.items():
+        groups = {g: k for g, which in GROUPS.items() if (k := which(d)).any()}
+        text += [f"| {n} | " + " | ".join(groups) + " |", "|---|" + "---:|" * len(groups), "| requests | " + " | ".join(f"{k.sum():,}" for k in groups.values()) + " |"]
+        text += [f"| {system.replace(' | ', ', ')} | " + " | ".join("{:.2f} + {:.2f}".format(*(right[k, systems.index(system)].mean(0) * 100)) for k in groups.values()) + " |" for system in some] + [""]
+    text += ["### EASE, on some of the bundles", "", "| | " + " | ".join(eased) + " |", "|---|" + "---:|" * len(eased),
+             "| bundles | " + " | ".join(str(len(g[4])) for g in eased.values()) + " |", "| requests | " + " | ".join(f"{len(g[2]):,}" for g in eased.values()) + " |"]
+    for j, system in enumerate(next(iter(eased.values()))[1] if eased else ()):
+        text.append(f"| {system.replace(' | ', ', ')} | " + " | ".join(f"{g[2][:, j].sum(1).mean() * 100:.2f}" for g in eased.values()) + " |")
+    for system in some[:-1] if eased else ():
+        cells = []
+        for n, g in eased.items():
+            k = np.isin(alone_[n][3]["period"], g[4])
+            cells.append(f"{alone_[n][2][k, alone_[n][1].index(system)].sum(1).mean() * 100:.2f}")
+        text.append(f"| {system.replace(' | ', ', ')} | " + " | ".join(cells) + " |")
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        done = list(ex.map(changes, [(work, step, n, few) for step, few in (("path", False), ("path", True), ("kept", True)) for n in CASES]))
+    size = len(CASES)
+    for title, some in (("Through the ranker, bundles built every 28 days, every design, one seed of ALS", done[:size]), ("Through the ranker, bundles built every 28 days, every seed", done[size : 2 * size]),
+                        ("Through the ranker, the first bundle kept to the end, every seed", done[2 * size :])):
+        some = [x for x in some if x]
+        if not some:
+            continue
+        text += ["", f"## {title}", "", "What stands in the place of the ranker's co-occurrence source. The change against the first row, with its 95% interval over the customers.", "",
+                 "| | " + " | ".join(n for n, *_ in some) + " |", "|---|" + "---|" * len(some),
+                 "| requests, seeds | " + " | ".join(f"{g['all'][0]:,}, {seeds}" for _, seeds, _, g, _ in some) + " |"]
+        for j, system in enumerate(some[0][2]):
+            cells = [f"{g['all'][1][j]:.2f}" + ("" if j == 0 else ", {:+.1%} ({:+.1%} to {:+.1%})".format(g["all"][2][j], *g["all"][3][j])) for *_, g, _ in some]
+            text.append(f"| {system} | " + " | ".join(cells) + " |")
+        text += ["", f"`{CHOSEN}` against `as today`, by customer and item:", "", "| | " + " | ".join(list(GROUPS)[1:]) + " | items sold by the end of the oldest file | first sold since |", "|---|" + "---|" * (len(GROUPS) + 1)]
+        for n, _, systems, g, _ in some:
+            j = systems.index(CHOSEN)
+            cells = ["{:+.1%} ({:+.1%} to {:+.1%}), {:,}".format(g[x][2][j], *g[x][3][j], g[x][0]) if x in g else "" for x in list(GROUPS)[1:]]
+            cells += ["{:.2f} to {:.2f}".format(g["all"][4][0][k], g["all"][4][j][k]) for k in (0, 1)]
+            text.append(f"| {n} | " + " | ".join(cells) + " |")
+    sh.write(out, text)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="What counts of the items that customers buy together find (D150 to D154).")
     sub = p.add_subparsers(dest="step", required=True)
@@ -608,15 +737,34 @@ if __name__ == "__main__":
         if step == "path":
             s.add_argument("--seed", nargs="+", type=int, default=[1, 2, 3])
             s.add_argument("--kept", action="store_true", help="the first bundle of each case, asked to the end")
+            s.add_argument("--few", action="store_true", help="the designs of FEW alone")
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("--case", nargs="+", choices=CASES, default=CASES)
         s.add_argument("--data", type=pathlib.Path, required=True)
         s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
         s.add_argument("--at", nargs="+", type=int)
+    s = sub.add_parser("gateway")
+    s.set_defaults(run=gateway)
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--old", type=pathlib.Path, required=True, metavar="TREE")
+    s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
+    s.add_argument("--case", nargs="+", choices=list(ba.SHOPS), default=list(ba.SHOPS))
+    s.add_argument("--every", type=int, default=1, metavar="N", help="one period of N")
+    s = sub.add_parser("table")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
     a = p.parse_args()
     a.work = a.work.resolve()
-    todo = [(name, at, a.data, a.shops.resolve(), a.work) for name in a.case for at in (a.at or range(len(case(name, a.data, a.shops, a.work).starts)))]
+    if a.step in ("gateway", "table") and a.out.exists():
+        sys.exit(f"{a.out} exists")
+    if a.step == "table":
+        sys.exit(table(a.work, a.out))
+    a.shops = a.shops.resolve()
+    if a.step == "gateway":
+        sys.exit(gateway(a))
+    todo = [(name, at, a.data, a.shops, a.work) for name in a.case for at in (a.at or range(len(case(name, a.data, a.shops, a.work).starts)))]
     if a.step == "path":
-        todo = [(*job, seed, a.kept) for seed in a.seed for job in todo if job[1] == 0 or not a.kept]
+        todo = [(*job, seed, a.kept, a.few or a.kept) for seed in a.seed for job in todo if job[1] == 0 or not a.kept]
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         list(ex.map(a.run, todo))
