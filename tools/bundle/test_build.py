@@ -467,3 +467,10 @@ def test_rebuilds_through_the_test_period_and_resume(tmp_path, monkeypatch, caps
     assert cutoffs == list(range(T0 + 12_000, last + 1, 500)) and cutoffs[-1] + 500 > last
     rebuilds.main(str(tmp_path), str(out), 1, str(b1), "T", 2)  # nothing left to build
     assert len(list(out.iterdir())) == len(cutoffs)
+
+
+def test_level():
+    scores, labels = np.array([2., 0., -1., -3.]), np.array([True, False, False, False])
+    assert np.isclose((1 / (1 + np.exp(-(scores + build.level(scores, labels))))).sum(), 1.5)
+    for one in (np.zeros(4, bool), np.ones(4, bool)):
+        assert np.isfinite(build.level(scores, one))
