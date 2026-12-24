@@ -42,6 +42,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import build  # first: it limits BLAS to one thread before numpy loads
 import a0
 import fresh
+import logistic
 import own
 import split
 
@@ -323,21 +324,21 @@ def products(x, length):
 
 
 def ranker(asked, change=as_is, columns=None, among=lambda orders: True, weight=lambda y, orders: 1):
-    """build.train_ranker's fit on the requests asked among those with so many
+    """the logistic ranker's fit on the requests asked among those with so many
     orders, on some columns of the changed features, each request's rows with
     a weight: a scorer of (features, length)."""
     q = [(change(x, length), y, weight(y, orders)) for x, y, _, length, orders in asked if among(orders)]
     q = [(x if columns is None else x[:, columns], y, w) for x, y, w in q]
-    held = set(np.random.default_rng(build.SEED).choice(len(q), size=int(len(q) * build.RANKER["held_out_share"]), replace=False).tolist())
+    held = set(np.random.default_rng(build.SEED).choice(len(q), size=int(len(q) * logistic.RANKER["held_out_share"]), replace=False).tolist())
     q = [r for k, r in enumerate(q) if k not in held]
     if len({w for _, _, w in q}) == 1:
-        w, b = build.fit_ranker(q)
+        w, b = logistic.fit_ranker(q)
     else:
         x = np.concatenate([r[0] for r in q]).astype(np.float64)
         mean, std = x.mean(axis=0), x.std(axis=0)
         std[std == 0] = 1
         heavy = np.concatenate([np.full(len(y), g) for _, y, g in q])
-        w, b = build.LogisticRegression(C=build.RANKER["C"], max_iter=1000).fit(
+        w, b = logistic.LogisticRegression(C=logistic.RANKER["C"], max_iter=1000).fit(
             (x - mean) / std, np.concatenate([r[1] for r in q]), sample_weight=heavy / heavy.mean()).coef_[0] / std, 0
 
     def score(x, length):

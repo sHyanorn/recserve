@@ -2,12 +2,18 @@
 on, and its linear ranker by the order within a request is worked out by a plain loop."""
 
 import copy
+import json
+import os
 
 import build  # first: it limits BLAS to one thread before numpy loads
+import bundle_age as ba
 import fresh
+import own
 import rankers as r
+import shop_fixture
 import short_histories as sh
 import together
+from test_build import requests
 from test_bundle_age import shop
 
 import numpy as np
@@ -37,8 +43,10 @@ def test_the_candidates_and_features_are_the_builder_s(world):
         want, _, x = build.ranker_input(bundle.vecs, build.streamed(state, ts, sh.W, True), h, user if user.any() else None)
         every, place, has_user = bundle.ask(h, ts)
         ids, beyond = r.candidates(every, r.named(place), h, has_user)
-        by = np.argsort(want)
-        assert ids.tolist() == want[by].tolist() and not len(beyond)
+        # In one order, but for scores that are one in float32.
+        assert not len(beyond) and (not has_user or np.array_equal(every[ids, 0], x[:, 0]))
+        ids, by = np.sort(ids), np.argsort(want)
+        assert ids.tolist() == want[by].tolist()
         chosen = bundle.more(ids, h, times, ts, every, place)[:, [r.MORE.index(name) for name in r.CHOSEN]]  # in the order of build.RECENCY_FEATURES
         assert np.allclose(np.column_stack([every[ids], chosen]), x[by], atol=1e-6)
         asked += len(h) > 0
@@ -91,6 +99,38 @@ def test_a_request_that_teaches_reads_nothing_from_its_time_on(world):
             checked += len(alone)
             assert all(any(np.array_equal(x, z) and np.array_equal(y, w) for z, w in got) for x, y in alone)
     assert checked > 10
+
+
+def test_the_builder_teaches_the_same():
+    """build.train_ranker scores as TREES from build.LEAST requests on, and as LINEAR below."""
+    asked = list(requests(build.LEAST, 11))
+    new = np.concatenate([x for x, _ in requests(9, 11)])
+    for some, ranker in ((asked, r.TREES), (asked[1:], r.LINEAR)):
+        d = {"tcut": np.full(len(some), .9), "tn": np.full(len(some), 60), "ty": np.concatenate([y for _, y in some]), "tx": np.zeros((60 * len(some), len(r.COLUMNS) + len(r.MORE)))}
+        d["tx"][:, ranker.columns] = np.concatenate([x for x, _ in some])
+        graph, _ = build.train_ranker(some)
+        assert np.allclose(build.session(graph.SerializeToString()).run(None, {"features": new})[0], r.taught_ranker(ranker, d)(new.astype(np.float64)), atol=1e-5)
+
+
+@pytest.mark.skipif(not (own.HERE / "../../bin/gateway").exists() and not os.environ.get("RECSERVE_REQUIRE_GATEWAY"), reason="needs make build")
+@pytest.mark.parametrize("shops, system", [(1, "linear, by request"), (7, "trees, by request")])
+def test_the_replay_gives_the_gateway_s_lists(tmp_path, monkeypatch, shops, system):
+    """On so many of the fixture's shops as one, built from all but the last 10 days: each customer's ten items at each of their
+    events in those days, from the builder and the gateway, are the replay's."""
+    rows = sorted({(f"{n}-{u}", i, t) for n in range(shops) for u, i, t in shop_fixture.rows(16 + n)}, key=lambda e: (e[2], e[0], e[1]))
+    T = rows[-1][2] - 10 * fresh.DAY
+    monkeypatch.setattr(together, "case", lambda *_: ba.Case(rows, [T], False, build.BASELINE_ALS))
+    monkeypatch.setitem(r.SETS, "path", {system: r.SETS["path"][system]})
+    r.path(("shop", 0, None, None, tmp_path, 1, False))
+    d, ids = np.load(tmp_path / "path/shop/1-0.npz"), [None, *sorted({i for _, i, t in rows if t < T})]
+    replay = [[ids[n] for n in top if n] for top in d["lists"][:, 0].tolist()]
+
+    (files,) = ba.exports(tmp_path, "C", rows, [T])
+    version = sh.bundle(sh.ROOT, files, tmp_path / "bundle", "Shop", 1, **sh.SHOP)
+    assert (json.loads((tmp_path / "bundle" / version / "manifest.json").read_text())["build"]["ranker"]["model"] == "lightgbm") == system.startswith("trees")
+    events, history = [e for e in rows if e[2] >= T], together.timed(rows, {i: n for n, i in enumerate(ids) if i})
+    got = ba.replayed(sh.ROOT, tmp_path, version, own.preloads(files), events, [len(history(u, t)[0]) > 0 for u, _, t in events])
+    assert len(got) == len(replay) > 50 and got == replay
 
 
 def test_softmax_is_the_most_likely_linear_score():

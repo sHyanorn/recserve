@@ -40,6 +40,7 @@ from typing import NamedTuple
 import build  # first: it limits BLAS to one thread before numpy loads
 import a0
 import fresh
+import logistic
 import own
 import short_histories as sh
 import split
@@ -154,9 +155,9 @@ def stranger(reader, src):
 
 
 def fitted(asked, change):
-    """build.train_ranker's fit, on the features as change makes them."""
-    held = set(np.random.default_rng(build.SEED).choice(len(asked), size=int(len(asked) * build.RANKER["held_out_share"]), replace=False).tolist())
-    return build.fit_ranker([(change(x, length), y) for k, (x, y, length) in enumerate(asked) if k not in held])
+    """the logistic ranker's fit, on the features as change makes them."""
+    held = set(np.random.default_rng(build.SEED).choice(len(asked), size=int(len(asked) * logistic.RANKER["held_out_share"]), replace=False).tolist())
+    return logistic.fit_ranker([(change(x, length), y) for k, (x, y, length) in enumerate(asked) if k not in held])
 
 
 def unit(x, length):
