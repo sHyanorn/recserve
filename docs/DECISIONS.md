@@ -2133,3 +2133,16 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - If both hold, it is (b) only if that finds 2% more than (a) and the interval of the difference lies above 0. If neither does, it is (c)
 - Beside it, in no part of the rule: customers with one order and with several, the share of all places that the ten commonest items hold, the time of a build with 30,000 customers, and how often a build that tries several chooses worse than the default
 - A linear ranker, which has fewer than 500 requests to learn from, is drawn to general weights (D162). Those of `build.py` were learned on the vectors of `BASELINE_ALS`. For each other setting they are worked out anew on its own vectors in the same way, and in small shops from the six other data sets
+
+## D201 What the limit of 512 candidates leaves out: the rule, written before the count
+- Date: 2026-12-24
+- State: the rule. Nothing had been counted when it was pushed
+- Question: a request with more than 512 candidates keeps those with the highest u · v and drops the others. Fewer rows cost right items (`bench-results/rankers/lighter.md` on pm-rs-a4: 384 rows find 2.9% less, a mean over the seven data sets), so do 512 cost some too? `bench-results/rankers/lost.md` found nothing in more candidates, with the linear ranker of before
+- Program: `tools/bundle/cap.py`, on D199's bundles, halves, seeds and intervals, with `BASELINE_ALS`
+- First the count, over all bundles with seed 1: how many requests have more than 512 candidates, and how many of those left out the customer went on to buy. If under 5% of the requests do on each of the seven data sets, that is the answer and nothing more is measured
+- Otherwise two ways are set against the limit as it is:
+  1. 768 rows
+  2. 512 rows, but the items that the pairs and the best sellers name stay before those that the vectors alone name, each kind by u · v
+- Each way's ranker is taught anew on the candidates that this way gives to the requests that teach, and each is asked for its own. The same holds for the general weights of the linear ranker
+- The first half chooses: of the ways whose mean gain is above 0 and which have no data set whose interval lies wholly below 0, the one with the higher mean goes to the second half, or none. There it holds if the interval of its mean gain lies above 0 and no data set's interval lies wholly below 0
+- It measures and changes nothing in the product

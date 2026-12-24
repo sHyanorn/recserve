@@ -25,6 +25,7 @@ uv run --with openpyxl==3.1.5 python rankers.py -h  # where the items that custo
 uv run --with openpyxl==3.1.5 python again.py -h  # which order of a customer's own items and new ones shows a shop's customers most of what they buy, theirs from before included (D190 to D194)
 uv run python build_time.py WORK OUT --old TREE  # how long the build takes on made-up shops, beside the builder of another tree, and how long the gateways take to start and to answer (D147, D150)
 uv run --with openpyxl==3.1.5 python als_shops.py -h  # which ALS settings a shop's vectors should have with the ranker of trees, and what a build finds that tries several (D199 to D203)
+uv run --with openpyxl==3.1.5 python cap.py -h  # what the limit of 512 candidates for a request leaves out, and what other candidates give (D201)
 uv run python together.py -h  # what counts of what is bought together are worth, alone and through the ranker, and their check on new data (D150 to D153)
 uv run python verify.py OUT/<version>  # checksums, shapes, the ranker check, golden cases
 uv run pytest                          # verify.py on hand-written bundles; split.py, build.py, the grid and the stream state on small data; testdata.py against the committed files
