@@ -1550,7 +1550,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D150 The ranker reads how often items are bought together, and an order's lines count as bought together
 - Date: 2026-12-24
-- State: a candidate for the check of D153, chosen on data that this project had read
+- State: goes in for 0.5.0. Chosen on data that this project had read, confirmed by D153 on three that it had not
 - Question: recserve's co-occurrence source gave a candidate the largest 1 / ((s + 1)(r + 1)) over the ten latest entries, a place in a list of 50 without its count. How far is that below what the same orders allow, and does it matter in the list that a customer gets?
 - Decision:
   1. A candidate's score is ln(1 + Σ c / √(s + 1)) over the ten latest entries of the history, c being how often it was bought close to the entry s places from the latest. The 50 partners of each entry are the ones as before. The feature is `cooc_count` in place of `cooc_score`
@@ -1567,14 +1567,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D151 A bundle of the version before is refused, and the other way round
 - Date: 2026-12-24
-- State: goes in with D150 or not at all
+- State: goes in with D150, for 0.5.0
 - Decision: `ranker_features` names `cooc_count`, and a golden case holds `cooc_counts`, the count of each entry of its `cooc_rows`. A gateway refuses a bundle whose ranker learned on `cooc_score`, at its start and at a swap, and a gateway of the version before refuses a new one, each with the names it has and the names it wants. A bundle with `cooc_ids.npy` needs `cooc_counts.npy`, which the build has always written
 - Rationale: the two scores have one place in the ranker and different scales, so a weight learned on one is wrong for the other, and no error would show it. Reading both would keep the old formula in the gateway for one upgrade
 - What it asks of a shop: build with the new image while the old gateway serves, then change the image and the bundle together, one gateway after another. A bundle without a ranker works in both
 
 ## D152 The gateway keeps its own counts
 - Date: 2026-12-24
-- State: goes in with D150 or not at all
+- State: goes in with D150, for 0.5.0
 - Question: gateways count pairs from the event stream (D059, D070). With a better table in the bundle, should they stop?
 - Decision: they go on, by the formula of D150 and without a setting. Their counts serve the ranker where the bundle names a stream window, and the bundle's table serves `/v1/similar` and bundles without one
 - Why: the bundle's table under the same score gains 5.4% to 12.6% at Amazon with bundles built every 28 days where the stream's counts gain 13.5% to 26.5%, and 0.7% to 10.8% against 8.5% to 17.6% with a kept one. The stream has the events since the build and reads one year, the table reads all three
@@ -1597,3 +1597,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Beside it, described and in no rule: each category of the kept bundle, Ta-Feng's kept bundle, the requests by the lines of the history (1, 2 to 5, 6 to 20, more), by the days, and by whether the item was first sold before the middle file, since then, or is not in the bundle
 - One run of `together.py confirm` for the two categories and one with `--category Ta-Feng`, their tables committed as they come out. One candidate; no other formula is computed on these data and no second rule follows the result. A run that stops before it counts goes on where it was, and that is reported. The program has run whole on Musical_Instruments, which had a part in the choice (`bench-results/together/musical-instruments.md`), and its reader of Ta-Feng on a made-up file of the same columns
 - If it passes, D150 to D152 go in for 0.5.0. If it fails, recserve stays as it is at c67e73d
+- Result, 2026-12-24: **confirmed**, each part of the rule holds. One run of each at 675ae91 against e1d94c5, `bench-results/together/confirm.md` and `confirm-ta-feng.md`
+  - Amazon, 358,696 requests of 86,475 customers. Built anew every 28 days, right items per request went from 0.0197 to 0.0233, +18.4% (+16.5% to +20.3%): Office_Products +13.3% (+10.6% to +16.0%), Arts_Crafts_and_Sewing +22.7% (+20.1% to +25.3%). Kept, from 0.0134 to 0.0159, +18.6% (+16.8% to +20.5%)
+  - Ta-Feng, 343,893 requests of 18,118 customers. Built anew, from 0.0298 to 0.0300, +0.6% (-0.1% to +1.3%): the rule asked for no loss, and a gain is not shown. Kept, +1.3% (+0.5% to +2.0%)
+- Who gains, in no part of the rule: at Amazon customers with one line in the past year the least, +7.6% (+3.8% to +11.4%) built anew and +5.0% (+1.4% to +8.5%) kept, and those with more than 20 lines the most, +26.6% and +39.6%. At Ta-Feng it is the other way round: those with more than 20 lines, two thirds of the requests, gain nothing, -0.2% (-1.2% to +0.7%), and with the bundles of the second and third month the whole shop does not either, -0.7% (-1.6% to +0.1%)
+- What it cannot help: an item that the bundle does not hold is in no list, before or after. At Amazon that is 17% of the requests with bundles built every 28 days and 45% with the one kept, so building anew finds 0.0233 where the kept bundle finds 0.0159. At Ta-Feng, over two months, it is 4% and 6%, and 0.0300 against 0.0273
+- Widths: the half-widths of the two categories together are 1.9% and 1.9% where 1.5% and 1.4% were expected
+- Stops: the environment ended the Amazon run three times at its limit of two hours for a background task, at 05:17, 07:17 and 09:18 UTC with 70, 116 and 175 of 180 parts done. Each time the same command at the same commit went on with the parts that were left, no part was computed twice, and no figure was read before the end. Ta-Feng ran without a stop
+- Limits: reviews taken as purchases at Amazon, one grocery of four months, `k` 10, offline: no A/B test
