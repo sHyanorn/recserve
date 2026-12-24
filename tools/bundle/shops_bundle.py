@@ -9,7 +9,7 @@ DIR is what seqrec export-model writes (docs/EXPORT.md of seqrec-lab): of it
 items.ids, items.npy, user_encoder.onnx and train_cutoff_ts are read. The
 counts and the best sellers are build.py's, and so is the ranker, trained on
 the vectors it will serve and on histories in the order in which the gateway
-gives them to the encoder. Its labels are the middle file's, and items have
+gives them to the encoder. Its labels are the newest file's, and items have
 other IDs in each period, so an export of anything but the oldest file is
 refused (suits).
 """

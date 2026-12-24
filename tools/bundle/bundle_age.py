@@ -40,6 +40,7 @@ from typing import NamedTuple
 import build  # first: it limits BLAS to one thread before numpy loads
 import a0
 import fresh
+import logistic
 import own
 import short_histories as sh
 import split
@@ -93,8 +94,8 @@ class Reader:
     def ask(self, src, hist):
         """The candidates, their features with the user vector as long as ALS makes it, and its length."""
         uv = build.fold_in(self.m, self.vecs, hist)
-        cooc, pop = build.source_scores(src, hist)
-        ids, seen, dots = set(cooc) | set(pop), set(hist), None
+        cooc, pop, _ = build.source_scores(src, hist, len(self.vecs))
+        ids, seen, dots = set(np.flatnonzero(cooc + pop).tolist()), set(hist), None
         length = float(np.linalg.norm(uv.astype(np.float64)))
         if length:
             dots = self.v @ uv.astype(np.float64)
@@ -104,22 +105,21 @@ class Reader:
             top = top[np.isfinite(pool[top])]
             ids |= set(top[np.lexsort((top, -pool[top]))[: build.VECTOR_TOP]].tolist())
         ids = np.array(sorted(ids - seen - {0}), dtype=np.int64)
-        score = dots[ids] if length else np.array([max(cooc.get(i, 0.), pop.get(i, 0.)) for i in ids.tolist()])
+        score = dots[ids] if length else np.maximum(cooc, pop)[ids]
         ids = ids[np.lexsort((ids, -score))[: build.RANKER_ROWS]]
         x = np.zeros((len(ids), 8))
-        listed = ids.tolist()
         if length:
             x[:, V] = dots[ids]
-        x[:, C], x[:, P] = [cooc.get(i, 0.) for i in listed], [pop.get(i, 0.) for i in listed]
+        x[:, C], x[:, P] = cooc[ids], pop[ids]
         x[:, N] = self.norm[ids]
         last = hist[-1]
         if self.norm[last]:
             ok = self.norm[ids] > 0
             x[ok, L] = (self.v[ids[ok]] @ self.v[last]) / (self.norm[ids[ok]] * self.norm[last])
         x[:, H] = np.log1p(len(hist))
-        ts, counts, first = src.recency
-        f = np.minimum(first[ids], ts)
-        x[:, S], x[:, A] = np.log1p(counts[ids]), np.where(f < ts, np.log1p((ts - f) / DAY), 0)
+        now = src.recency
+        f = np.minimum(now.first[ids], now.ts)
+        x[:, S], x[:, A] = np.log1p(now.counts[ids]), np.where(f < now.ts, np.log1p((now.ts - f) / DAY), 0)
         return ids, x.astype(np.float32), length
 
 
@@ -155,9 +155,9 @@ def stranger(reader, src):
 
 
 def fitted(asked, change):
-    """build.train_ranker's fit, on the features as change makes them."""
-    held = set(np.random.default_rng(build.SEED).choice(len(asked), size=int(len(asked) * build.RANKER["held_out_share"]), replace=False).tolist())
-    return build.fit_ranker([(change(x, length), y) for k, (x, y, length) in enumerate(asked) if k not in held])
+    """the logistic ranker's fit, on the features as change makes them."""
+    held = set(np.random.default_rng(build.SEED).choice(len(asked), size=int(len(asked) * logistic.RANKER["held_out_share"]), replace=False).tolist())
+    return logistic.fit_ranker([(change(x, length), y) for k, (x, y, length) in enumerate(asked) if k not in held])
 
 
 def unit(x, length):

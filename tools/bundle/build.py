@@ -15,20 +15,20 @@ carries user_encoder.onnx, which gives the last MAX_SEQ_LEN history items
 the user vector ALS would fit for them, at length 1 (fold_in, unit, D058,
 D140), and the golden user vectors come from running it with ONNX Runtime. With --encoder mean (the
 default) it has no encoder, and the service takes the mean of those items'
-vectors. With --ranker the bundle also carries ranker.onnx, a logistic
-regression over the six features of SPEC §8 trained on the valid split
-(D027), and each golden case carries its candidates and their features,
-which the service recomputes. The ranker learns first, on vectors of the train
-split, and the bundle is then made of the events of all three splits, so that
-an item first sold after the train split has a vector too (D145). With
+vectors. With --ranker the bundle also carries ranker.onnx, trees over the
+features of SPEC §8 that learn from the newest split, or a linear score where
+that has few requests (D160), and each golden case carries its candidates and
+their features, which the service recomputes. The ranker learns first, on
+vectors of the splits before it, and the bundle is then made of the events of
+all three, so that an item first sold in the newest has a vector too (D145). With
 --ranker-from DIR it carries the ranker
 of the bundle in DIR instead, and its stream window if it names one. With
 --cutoff T every event before T, of any split, takes the train split's
-place: a bundle rebuilt at T; with --ranker the bundle is made of those, and T
-must come after the valid split. With --stream DAYS and --ranker the bundle
+place: a bundle rebuilt at T; with --ranker the bundle is made of those, and
+the newest split with events before T teaches the ranker. With --stream DAYS and --ranker the bundle
 names a stream window of DAYS days (D060): the ranker is trained on
 candidates and features from the stream state (fresh.State) at each
-request's time, and with --recency also on window_count and item_age; each
+request's time, and with --recency also on RECENCY_FEATURES; each
 golden case carries the stream inputs of its features. A bundle whose
 ranker takes item_age also carries first_ts.npy, each item's first event
 time up to the cutoff, which the service's item_age reads with the stream
@@ -61,16 +61,15 @@ from collections import Counter, defaultdict
 from typing import Callable, NamedTuple
 
 import implicit
+import lightgbm
 import numpy as np
 import onnx
 import onnxruntime as ort
+import scipy.optimize
 import scipy.sparse as sp
-import sklearn
 from onnx import TensorProto, helper, numpy_helper
 from scipy.optimize import brentq
 from scipy.special import expit
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import roc_auc_score
 
 import fresh
 
@@ -96,7 +95,14 @@ PARITY = 1e-4  # largest accepted difference between the ONNX encoder and the fl
 # Retrieval as the service runs it (recommend.VectorTop, bundle.CoocSeeds, bundle.PopularTop).
 VECTOR_TOP, COOC_SEEDS, POPULAR_CANDIDATES = 200, 10, 100
 FEATURE_TOL = 1e-6  # largest accepted difference between the service's features and the golden's
-RANKER = {"C": 1.0, "held_out_share": 0.2}  # inverse L2 strength, and the share of users held out
+# The ranker's trees (D160): ROUNDS of them, taught to order each request's wanted candidates before OTHERS more of it.
+# One thread and row-wise histograms give the same trees each time.
+TREES = {"objective": "rank_xendcg", "num_leaves": 7, "learning_rate": 0.05, "min_data_in_leaf": 500, "lambda_l2": 1.0,
+         "num_threads": 1, "deterministic": True, "force_row_wise": True, "verbose": -1}
+ROUNDS, OTHERS = 300, 100
+# The linear ranker's: the mean of the weights that seven data sets teach (bench-results/rankers/small.md), and how strongly a shop's are drawn to them.
+GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3], 10
+LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
 
 
 # The earliest time a split file may hold, 1e11 ms, in 1973. A time in seconds, 1.7e9 in 2023, is below it, and
@@ -245,7 +251,8 @@ def unit(u):
 
 def model(graph):
     """A checked model of graph; the same graph always serializes to the same bytes."""
-    m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", OPSET)], producer_name="recserve-bundle")
+    trees = [helper.make_opsetid("ai.onnx.ml", 3)] if any(node.domain for node in graph.node) else []
+    m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", OPSET), *trees], producer_name="recserve-bundle")
     m.ir_version = IR_VERSION
     onnx.checker.check_model(m, full_check=True)
     return m
@@ -316,8 +323,11 @@ def unit_encoder(encoder):
 
 # The ranker's input features, in column order (SPEC §8, Ranker features).
 RANKER_FEATURES = ["vector_score", "cooc_count", "popular_score", "item_norm", "last_item_cosine", "log_history_len"]
-# The features that may follow them with a stream window (D060).
-RECENCY_FEATURES = ["window_count", "item_age"]
+# The features that may follow them with a stream window (D060, D160).
+RECENCY_FEATURES = ["window_count", "item_age", "pair_share", "nearest_cosine", "recent_count"]
+RECENT = 3 * fresh.DAY  # the span before a request that recent_count counts (bundle.RecentSpan)
+# The features whose rise never lowers a score of the trees.
+RISING = {"vector_score", "cooc_count", "popular_score", "last_item_cosine", "window_count", "pair_share", "nearest_cosine", "recent_count"}
 # Rows the service passes to the ranker; rows past the candidates are zero.
 RANKER_ROWS = 512
 
@@ -336,6 +346,39 @@ def linear_ranker(w, b):
         [helper.make_tensor_value_info("features", TensorProto.FLOAT, ["C", len(w)])],
         [helper.make_tensor_value_info("score", TensorProto.FLOAT, ["C"])],
         init))
+
+
+def tree_ranker(trees):
+    """A ranker as a graph: the sum of the leaves that a row of features
+    float32 [C, F] falls into in each of a LightGBM model's trees, output
+    score float32 [C]."""
+    nodes, leaves = [], []
+
+    def walk(tree, node):
+        """Adds node and those below it, and returns its number."""
+        n = len(nodes)
+        if "leaf_value" in node:
+            nodes.append((tree, n, "LEAF", 0, 0.0, 0, 0))
+            leaves.append((tree, n, 0, node["leaf_value"]))
+        else:
+            nodes.append(None)
+            at = np.float32(node["threshold"])
+            if float(at) > node["threshold"]:  # rounded down, it parts all float32 as the float64 does
+                at = np.nextafter(at, np.float32(-np.inf))
+            nodes[n] = (tree, n, "BRANCH_LEQ", node["split_feature"], float(at), walk(tree, node["left_child"]), walk(tree, node["right_child"]))
+        return n
+    model_ = trees.dump_model()
+    for tree in model_["tree_info"]:
+        walk(tree["tree_index"], tree["tree_structure"])
+    attributes = dict(zip(("nodes_treeids", "nodes_nodeids", "nodes_modes", "nodes_featureids", "nodes_values", "nodes_truenodeids", "nodes_falsenodeids"), map(list, zip(*nodes))))
+    attributes |= zip(("target_treeids", "target_nodeids", "target_ids", "target_weights"), map(list, zip(*leaves)))
+    return model(helper.make_graph(
+        [helper.make_node("TreeEnsembleRegressor", ["features"], ["sums"], domain="ai.onnx.ml", n_targets=1, **attributes),
+         helper.make_node("Squeeze", ["sums", "axis1"], ["score"])],
+        "tree_ranker",
+        [helper.make_tensor_value_info("features", TensorProto.FLOAT, ["C", model_["max_feature_idx"] + 1])],
+        [helper.make_tensor_value_info("score", TensorProto.FLOAT, ["C"])],
+        [numpy_helper.from_array(np.array([1], dtype=np.int64), "axis1")]))
 
 
 # The rows the load check changes, one set at a time from all-zero rows;
@@ -367,68 +410,73 @@ def check_ranker(sess, n_features):
     return None
 
 
+class Recency(NamedTuple):
+    """What the recency features read of every item at the time ts: its count
+    in the window, that in RECENT and its first event time, fresh.NONE for none."""
+
+    ts: int
+    counts: np.ndarray
+    recent: np.ndarray
+    first: np.ndarray
+
+
 class Sources(NamedTuple):
     """What a request's candidates and features read: an item's co-occurring
-    items, best first, with their counts (row), the popular list, best first,
-    and, for the recency features, (ts, every item's window count, every item's
-    first event time, fresh.NONE for none)."""
+    items, best first, and their counts (row), the popular list, best first,
+    and what the recency features read, None without them."""
 
-    row: Callable[[int], dict]
+    row: Callable[[int], tuple]
     popular: list
-    recency: tuple | None = None
+    recency: Recency | None = None
 
 
 def tables(cooc_ids, cooc_counts, popular):
     """The sources of cooc_ids.npy and cooc_counts.npy, padded with 0, and popular.npy."""
     def row(i):
         n = np.count_nonzero(cooc_ids[i])
-        return dict(zip(cooc_ids[i, :n].tolist(), cooc_counts[i, :n].tolist()))
+        return cooc_ids[i, :n], cooc_counts[i, :n]
     return Sources(row, [int(i) for i in popular])
 
 
 def streamed(state, ts, w, recency=False):
     """The sources of the stream state at ts with window w (D059, D060)."""
-    rec = (ts, state.counts(ts, w), state.first_ts) if recency else None
-    return Sources(lambda i: state.row(i, ts, COOC_TOP), state.popular(ts, w, POPULAR_CANDIDATES), rec)
+    rec = Recency(ts, state.counts(ts, w), state.counts(ts, RECENT), state.first_ts) if recency else None
+    return Sources(lambda i: state.partners(i, ts, COOC_TOP), state.popular(ts, w, POPULAR_CANDIDATES), rec)
 
 
-def source_scores(src, hist):
-    """Each item's co-occurrence and popularity scores for hist, oldest first
-    (SPEC §8), as dicts by internal ID."""
-    sums = Counter()
-    for s in range(min(COOC_SEEDS, len(hist))):
-        for i, c in src.row(hist[-1 - s]).items():
-            sums[i] += c / math.sqrt(s + 1)
-    pop = {}
-    for r, i in enumerate(src.popular[:POPULAR_CANDIDATES]):
-        pop.setdefault(int(i), 1 / (r + 1))
-    return {i: math.log1p(c) for i, c in sums.items()}, pop
+def source_scores(src, hist, n):
+    """The co-occurrence and popularity scores for hist, oldest first, and the
+    pair_share of each of n internal IDs (SPEC §8)."""
+    cooc, share, pop = np.zeros((3, n))
+    for s, seed in enumerate(hist[::-1][:COOC_SEEDS]):
+        ids, counts = src.row(seed)
+        c = counts / math.sqrt(s + 1)
+        cooc[ids] += c
+        share[ids] += c / counts.sum()
+    for r, i in reversed(list(enumerate(src.popular[:POPULAR_CANDIDATES]))):
+        pop[i] = 1 / (r + 1)
+    return np.log1p(cooc), pop, np.log1p(100 * share)
 
 
-def features(vecs, cooc, pop, hist, uv, ids, recency=None):
+def features(vecs, scores, hist, uv, ids, recency=None):
     """The ranker's input for the candidates ids (SPEC §8, in the order of
     RANKER_FEATURES, then RECENCY_FEATURES given recency, a Sources'),
-    computed in float64 and rounded to float32; uv is the user vector or
-    None."""
-    v = vecs[ids].astype(np.float64)
+    computed in float64 and rounded to float32; scores are source_scores',
+    and uv is the user vector or None."""
+    v, (cooc, pop, share) = vecs[ids].astype(np.float64), scores
     norm = np.sqrt((v * v).sum(axis=1))
     out = np.zeros((len(ids), len(RANKER_FEATURES) + (len(RECENCY_FEATURES) if recency else 0)))
     if uv is not None:
         out[:, 0] = v @ uv.astype(np.float64)
-    out[:, 1] = [cooc.get(int(i), 0.0) for i in ids]
-    out[:, 2] = [pop.get(int(i), 0.0) for i in ids]
-    out[:, 3] = norm
-    if len(hist):
-        last = vecs[hist[-1]].astype(np.float64)
-        last_norm = np.sqrt(last @ last)
-        ok = (norm > 0) & (last_norm > 0)
-        out[ok, 4] = (v[ok] @ last) / (norm[ok] * last_norm)
-    out[:, 5] = np.log1p(len(hist))
+    out[:, 1], out[:, 2], out[:, 3], out[:, 5] = cooc[ids], pop[ids], norm, np.log1p(len(hist))
+    seeds = vecs[hist[::-1][:COOC_SEEDS]].astype(np.float64) if len(hist) else np.zeros((1, v.shape[1]))
+    lengths = norm[:, None] * np.sqrt((seeds * seeds).sum(axis=1))
+    cosines = np.divide(v @ seeds.T, lengths, out=np.zeros(lengths.shape), where=lengths > 0)
+    out[:, 4] = cosines[:, 0]
     if recency:
-        ts, counts, first = recency
-        f = np.minimum(first[ids], ts)
-        out[:, 6] = np.log1p(counts[ids])
-        out[:, 7] = np.where(f < ts, np.log1p((ts - f) / fresh.DAY), 0)
+        f = np.minimum(recency.first[ids], recency.ts)
+        out[:, 6], out[:, 7] = np.log1p(recency.counts[ids]), np.where(f < recency.ts, np.log1p((recency.ts - f) / fresh.DAY), 0)
+        out[:, 8], out[:, 9], out[:, 10] = share[ids], cosines.max(axis=1), np.log1p(recency.recent[ids])
     return out.astype(np.float32)
 
 
@@ -439,79 +487,149 @@ def ranker_input(vecs, src, hist, uv):
     and the popular items, without the history's items; the RANKER_ROWS
     best by u · v, or without a user vector by the best source score, ties
     to the lower ID."""
-    cooc, pop = source_scores(src, hist)
-    seen = set(hist)
-    ids = set(cooc) | set(pop)
+    scores = source_scores(src, hist, len(vecs))
+    score, seen = np.maximum(*scores[:2]), [0, *hist]
+    named = score > 0
     if uv is not None:
-        dots = vecs.astype(np.float64) @ uv.astype(np.float64)
-        pool = np.flatnonzero(np.any(vecs != 0, axis=1) & ~np.isin(np.arange(len(vecs)), list(seen)))
-        ids |= set(pool[np.lexsort((pool, -dots[pool]))[:VECTOR_TOP]].tolist())
-    ids = np.array(sorted(ids - seen - {0}), dtype=np.int64)
-    if uv is not None:
-        score = dots[ids]
-    else:
-        score = np.array([max(cooc.get(i, 0.0), pop.get(i, 0.0)) for i in ids.tolist()])
-    order = np.lexsort((ids, -score))[:RANKER_ROWS]
-    return ids[order], score[order], features(vecs, cooc, pop, hist, uv, ids[order], src.recency)
+        score = vecs.astype(np.float64, copy=False) @ uv.astype(np.float64)
+        pool = np.where(vecs.any(axis=1), score, -np.inf)
+        pool[seen] = -np.inf
+        near = np.flatnonzero(pool > -np.inf)
+        if len(near) > VECTOR_TOP:
+            near = np.flatnonzero(pool >= np.partition(pool, -VECTOR_TOP)[-VECTOR_TOP])
+            near = near[np.argsort(-pool[near], kind="stable")[:VECTOR_TOP]]
+        named[near] = True
+    named[seen] = False
+    ids = np.flatnonzero(named)
+    ids = ids[np.argsort(-score[ids], kind="stable")[:RANKER_ROWS]]
+    return ids, score[ids], features(vecs, scores, hist, uv, ids, src.recency)
 
 
 def own_input(vecs, src, hist, uv):
     """The items of hist, by ID, and what their weights read of each: the
     ranker's features, then ln(1 + its events in hist) (D191)."""
     ids, events = np.unique(hist, return_counts=True)
-    x = features(vecs, *source_scores(src, hist), hist, uv, ids, src.recency)
+    x = features(vecs, source_scores(src, hist, len(vecs)), hist, uv, ids, src.recency)
     return ids, np.column_stack([x, np.log1p(events).astype(np.float32)])
 
 
-def recall_at_10(scores, ids, relevant):
-    top = ids[np.lexsort((ids, -scores))[:10]]
-    return len(relevant & set(top.tolist())) / len(relevant)
-
-
-def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=None, lessons=None):
-    """The ranker's training requests on the valid split, by user: a request
+def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=None, most=math.inf, lessons=None):
+    """The ranker's training requests on the later split valid, by user: a request
     at each valid user's first valid event, whose history is the user's
     train events, or history(user, ts) if given, labels its candidates 1 if
     the user has a valid event on them. sources(ts) gives the sources of a
     request at ts: tables built from the train split, which ends before the
     valid split starts, or the stream state before ts. user_vector(history)
-    is the bundle's user vector. Users none of whose valid items are
-    candidates teach a ranker nothing and are left out. Each request is
-    (features, labels, candidates, retrieval scores, valid items). lessons, a
-    list, gets for every user with a history the features and labels of the
-    candidates and, by own_input, of the history's items."""
+    is the bundle's user vector. Users whose candidates are all wanted, or
+    none, teach a ranker nothing and are left out, and of more than most
+    others so many are drawn. Each request is (features, labels, candidates,
+    retrieval scores, valid items). lessons, a dict, gets the same of every
+    user with a history that was looked at, and by own_input the features and
+    the labels of the history's items."""
     relevant, first = defaultdict(set), {}
     for user, item, ts in valid:
         relevant[user].add(item_ix[item])
         first[user] = min(ts, first.get(user, ts))
-    queries = {}
-    for user in sorted(u for u in relevant if u in seqs):
+    queries, vecs = {}, vecs.astype(np.float64)
+    for user in np.random.default_rng(SEED).permutation(sorted(relevant.keys() & seqs.keys())).tolist():
+        if len(queries) == most:
+            break
         hist = seqs[user] if history is None else history(user, first[user])
         uv = user_vector(hist) if hist else None
         src, uv = sources(first[user]), uv if np.any(uv) else None
         src = src._replace(row=functools.cache(src.row))  # read once for the candidates and once for the history's items
         ids, retrieval, x = ranker_input(vecs, src, hist, uv)
         y = np.isin(ids, list(relevant[user]))
+        asked = x, y, ids, retrieval, relevant[user]
         if hist and lessons is not None:
             own, own_x = own_input(vecs, src, hist, uv)
-            lessons.append((x, y, own_x, np.isin(own, list(relevant[user]))))
-        if y.any():
-            queries[user] = (x, y, ids, retrieval, relevant[user])
-    return queries
+            lessons[user] = *asked, own_x, np.isin(own, list(relevant[user]))
+        if y.any() and not y.all():
+            queries[user] = asked
+    return dict(sorted(queries.items()))
 
 
-def fit_ranker(queries):
-    """The weights and bias of a logistic regression on the raw features of
-    the requests queries."""
-    X = np.concatenate([q[0] for q in queries]).astype(np.float64)
-    labels = np.concatenate([q[1] for q in queries])
-    # Standardized for the solver; the scaling is folded into the weights.
-    mean, std = X.mean(axis=0), X.std(axis=0)
+def fit_linear(x, y, sizes, general):
+    """The weights, for the raw features x, of the linear ranker under which
+    the wanted candidates y are the likeliest draws from those of their
+    requests, each of so many rows (conditional logit), drawn to the weights
+    general, on standardized features, by an L2 penalty of PULL."""
+    std = x.std(axis=0)
     std[std == 0] = 1
-    lr = LogisticRegression(C=RANKER["C"], max_iter=1000).fit((X - mean) / std, labels)
-    w = lr.coef_[0] / std
-    b = float(lr.intercept_[0] - np.sum(lr.coef_[0] * mean / std))
-    return w, b
+    base, z, start = x @ general, x / std, np.cumsum(sizes) - sizes
+    of, wanted = np.repeat(np.arange(len(sizes)), sizes), np.add.reduceat(y.astype(float), start)
+
+    def loss(w):
+        s = base + z @ w
+        s -= np.maximum.reduceat(s, start)[of]
+        e = np.exp(s)
+        total = np.add.reduceat(e, start)
+        return wanted @ np.log(total) - s[y].sum() + PULL * (w @ w) / 2, (e * (wanted / total)[of]) @ z - z[y].sum(axis=0) + PULL * w
+    return general + scipy.optimize.minimize(loss, np.zeros(x.shape[1]), jac=True, method="L-BFGS-B").x / std
+
+
+def fit_logistic(x, y):
+    """The weights, for the raw columns x, and the bias of a logistic
+    regression, on standardized columns, with an L2 penalty of 1."""
+    x, mean, std = x.astype(np.float64), x.mean(axis=0, dtype=np.float64), x.std(axis=0, dtype=np.float64)
+    std[std == 0] = 1
+    z = (x - mean) / std
+
+    def loss(w):
+        s = z @ w[1:] + w[0]
+        wrong = expit(s) - y
+        return np.logaddexp(0, s).sum() - s[y].sum() + w[1:] @ w[1:] / 2, np.append(wrong.sum(), wrong @ z + w[1:])
+    b, *w = scipy.optimize.minimize(loss, np.zeros(z.shape[1] + 1), jac=True, method="L-BFGS-B").x
+    return w / std, b - w @ (mean / std)
+
+
+def train_ranker(queries, n_features, trees=None):
+    """The ranker over n_features features that learns from the requests
+    queries (ranker_queries) to put a request's wanted candidates first, as a
+    graph, and what the manifest says of it: trees, or from fewer than LEAST
+    requests, on which trees do worse, a linear score, which with none at
+    all has the GENERAL weights (D160). trees, if given, says which."""
+    stats = {"requests": len(queries), "wanted": int(sum(q[1].sum() for q in queries))}
+    w = np.array(GENERAL[:n_features])
+    if queries:
+        x, y, sizes = np.concatenate([q[0] for q in queries]).astype(np.float64), np.concatenate([q[1] for q in queries]), np.array([len(q[1]) for q in queries])
+    if not (len(queries) >= LEAST if trees is None else trees):
+        if queries:
+            w = fit_linear(x, y, sizes, w)
+        return linear_ranker(w, 0), {"model": "conditional_logit", "weights": w.tolist(), **stats}
+    # The wanted candidates of each request and OTHERS of the rest, drawn at random.
+    of = np.repeat(np.arange(len(sizes)), sizes)
+    order = np.lexsort((np.where(y, -1, np.random.default_rng(SEED).random(len(y))), of))
+    place = np.empty(len(y), dtype=np.int64)
+    place[order] = np.arange(len(y)) - np.repeat(np.cumsum(sizes) - sizes, sizes)
+    rows = place < OTHERS + np.bincount(of, y)[of]
+    data = lightgbm.Dataset(x[rows], y[rows].astype(int), group=np.bincount(of[rows]))
+    rising = [int(name in RISING) for name in (RANKER_FEATURES + RECENCY_FEATURES)[:n_features]]
+    fitted = lightgbm.train({**TREES, "monotone_constraints": rising, "seed": SEED}, data, ROUNDS)
+    return tree_ranker(fitted), {"model": "lightgbm", "lightgbm": lightgbm.__version__, **TREES, "rounds": ROUNDS, "others": OTHERS, **stats}
+
+
+def unseen_scores(lessons, n_features):
+    """The score of each candidate of the requests lessons (ranker_queries) by
+    a ranker of the kind that all of them teach, which learned from the other
+    half of them."""
+    teach = [y.any() and not y.all() for _, y, *_ in lessons]
+    scores = [None] * len(lessons)
+    for half in (0, 1):
+        graph, _ = train_ranker([q for q, t in zip(lessons[half::2], teach[half::2]) if t], n_features, sum(teach) >= LEAST)
+        sess = session(graph.SerializeToString())
+        scores[1 - half :: 2] = [sess.run(["score"], {"features": x})[0] for x, *_ in lessons[1 - half :: 2]]
+    return scores
+
+
+def recalls(lessons, scores):
+    """Of the valid items of the requests that teach the ranker, the share
+    among the RANKED candidates with the highest scores, and with the highest
+    retrieval scores, and how many requests those are."""
+    found = [[y[np.lexsort((ids, -by))[:RANKED]].sum() / len(wanted) for by in (s, retrieval)]
+             for (_, y, ids, retrieval, wanted, *_), s in zip(lessons, scores) if y.any() and not y.all()]
+    ranker, retrieval = np.mean(found, axis=0).round(4).tolist() if found else (None, None)
+    return {"requests": len(found), "ranker": ranker, "retrieval": retrieval}
 
 
 def own_scores(own, x):
@@ -525,60 +643,22 @@ def level(scores, labels):
     return brentq(lambda a: expit(scores + a).sum() - min(labels.sum() + .5, len(labels) - .5), -99, 99)
 
 
-def own_weights(lessons, w, b):
+def own_weights(lessons, scores):
     """own.npy: the weights and, last, the bias that score a customer's own
-    items on the scale of the ranker w, b, so that of two items the one with
-    the higher score is the likelier to be bought, or None if nobody in the
-    lessons bought an item again. A logistic regression as the ranker's gives
-    them. The ranker learned from the requests that end in the purchase of a
-    candidate alone and so expects too many: its scores are leveled on the
-    RANKED best candidates of every request, those that own items compete
-    with (D191)."""
-    if not any(y.any() for *_, y in lessons) or all(y.all() for *_, y in lessons):
+    items on the scale of the ranker, whose scores of the lessons' candidates
+    are scores, so that of two items the one with the higher score is the
+    likelier to be bought, or None if nobody in the lessons bought an item
+    again. A logistic regression gives them. The ranker learned from the
+    requests that end in the purchase of a candidate alone and so expects too
+    many: its scores are leveled on the RANKED best candidates of every
+    request, those that own items compete with (D191)."""
+    x, y = (np.concatenate([q[k] for q in lessons]) if lessons else np.zeros(0, bool) for k in (-2, -1))
+    if not y.any() or y.all():
         return None
-    own_w, own_b = fit_ranker([(x, y) for _, _, x, y in lessons])
-    scores, labels = [], []
-    for x, y, _, _ in lessons:
-        s = x.astype(np.float64) @ w + b
-        top = np.argsort(-s, kind="stable")[:RANKED]
-        scores.append(s[top])
-        labels.append(y[top])
-    return np.append(own_w, own_b - level(np.concatenate(scores), np.concatenate(labels))).astype(np.float32)
-
-
-def held_out_scores(queries, w, b):
-    """The mean AUC and recall@10 over the requests queries of the ranker
-    w, b and of retrieval order, to four decimals, without those of no
-    request."""
-    report = {"ranker": {"auc": [], "recall_at_10": []}, "retrieval": {"auc": [], "recall_at_10": []}}
-    for x, y, ids, retrieval, rel in queries:
-        for name, scores in (("ranker", x.astype(np.float64) @ w + b), ("retrieval", retrieval)):
-            if not y.all():
-                report[name]["auc"].append(roc_auc_score(y, scores))
-            report[name]["recall_at_10"].append(recall_at_10(scores, ids, rel))
-    # A figure of no request would be NaN, which is no JSON, and the gateway would refuse the manifest.
-    return {name: {k: round(float(np.mean(v)), 4) for k, v in r.items() if v} for name, r in report.items()}
-
-
-def train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
-    """Fit the ranker on the requests of ranker_queries, a share of the
-    users held out. Returns the weights and bias of a logistic regression on
-    the raw features, what it scored on the users held out, and own_weights."""
-    lessons = []
-    queries = list(ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history, lessons).values())
-    if not queries:
-        sys.exit("the ranker has nothing to learn: no user of the train split has a valid event on a candidate, an item new to them; "
-                 "take a longer export or build without a ranker")
-    held = set(np.random.default_rng(SEED).choice(len(queries), size=int(len(queries) * RANKER["held_out_share"]), replace=False).tolist())
-    fit = [q for k, q in enumerate(queries) if k not in held]
-    if all(q[1].all() for q in fit):
-        sys.exit(f"the ranker has nothing to learn: its users have valid events on all of their candidates, with {len(vecs) - 1} items "
-                 "in the files; it needs items they did not take")
-    w, b = fit_ranker(fit)
-    labels = np.concatenate([q[1] for q in fit])
-    stats = {"users": len(queries), "held_out_users": len(held), "rows": len(labels), "positives": int(labels.sum()),
-             "weights": [float(v) for v in w], "bias": b, "held_out": held_out_scores([queries[k] for k in sorted(held)], w, b)}
-    return w, b, stats, own_weights(lessons, w, b)
+    w, b = fit_logistic(x, y)
+    best = [np.argsort(-s, kind="stable")[:RANKED] for s in scores]
+    s, y = (np.concatenate([v[k] for v, k in zip(some, best)]) for some in (scores, [q[1] for q in lessons]))
+    return np.append(w, b - level(s, y)).astype(np.float32)
 
 
 def session(model_bytes):
@@ -745,13 +825,12 @@ def step(what):
     print(f"build: {what}", file=sys.stderr, flush=True)
 
 
-def ranker_worth(stats):
-    """What the build says of the ranker with the figures stats of train_ranker, one line or two."""
-    if not stats["held_out_users"]:
-        return ["too few customers to hold any out, so what the ranker is worth is not known"]
-    a, b = (stats["held_out"][name]["recall_at_10"] for name in ("ranker", "retrieval"))
-    said = [f"of the items that {stats['held_out_users']} customers held out from the ranker bought next, the first ten places hold "
-            f"{a:.1%} with the ranker and {b:.1%} without it"]
+def ranker_worth(held_out):
+    """What the build says of the ranker with the figures of recalls, one line or two."""
+    n, a, b = held_out.values()
+    if not n:
+        return ["no customer bought a candidate that the ranker could learn from, so what it is worth is not known"]
+    said = [f"of the items that {n} customers bought next, the first ten places hold {a:.1%} with a ranker that learned from other customers and {b:.1%} without it"]
     if a < b:
         said.append("the ranker does worse than none on these customers, by chance if they are few: before you serve this bundle, "
                     "ask compare-bundles whether it beats the best sellers")
@@ -773,8 +852,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     def model_of(rows):
         if vectors_from:
             step(f"taking the vectors of {vectors_from}")
-            return exported_model(vectors_from, events, item_ix, f"{data}/{category}.train.csv.gz", max(ts for _, _, ts in train),
-                                  min(ts for _, _, ts in valid) if ranker else None)
+            return exported_model(vectors_from, events, item_ix, f"{data}/{category}.train.csv.gz", oldest_end, min(ts for _, _, ts in labels) if ranker else None)
         step(f"fitting the vectors of {len(items)} items to {len(rows)} events")
         return als_model(rows, item_ix, BASELINE_ALS if baseline else ALS.get(category, BASELINE_ALS), encoder)
 
@@ -787,7 +865,17 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
 
     if vectors_from:
         encoder = "onnx"
-    if cutoff_at is not None and not ranker:
+    oldest_end = max(ts for _, _, ts in train)
+    if ranker:
+        # The newest file teaches the ranker, on a model of the files before it: the newest with events before the cutoff.
+        end = math.inf if cutoff_at is None else cutoff_at
+        train, labels = (train + valid, test) if min(ts for _, _, ts in test) < end else (train, valid)
+        labels = [r for r in labels if r[2] < end]
+        if not labels:
+            sys.exit(f"the ranker learns from the events after {data}/{category}.train.csv.gz, and --cutoff {cutoff_at} leaves none")
+        if not max(ts for _, _, ts in train) < min(ts for _, _, ts in labels):
+            sys.exit("the ranker learns from the newest file, so each of its events must come after those of the other files")
+    elif cutoff_at is not None:
         train = used
     model = model_of(train)
     seqs, cooc_ids, cooc_counts, popular = tables_of(train)
@@ -828,22 +916,20 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     history = retained(train, item_ix, retention)
     if ranker:
         step("training the ranker")
-        # The labels must come after every event the features are built from.
-        if not cutoff < min(ts for _, _, ts in valid):
-            sys.exit("the valid split must start after the train split")
-        labelled = max(ts for _, _, ts in valid)
-        if cutoff_at is not None and cutoff_at <= labelled:
-            sys.exit(f"the ranker learns from events up to {labelled}, and --cutoff {cutoff_at} is not after them")
         if stream:
-            state = fresh.State(train + valid, item_ix, retention)
+            state = fresh.State(train + labels, item_ix, retention)
 
             def sources(ts):
                 return streamed(state, ts, stream["popular_window_ms"], recency)
         else:
             def sources(ts):
                 return tables(cooc_ids, cooc_counts, popular)
-        w, b, ranker_stats, own = train_ranker(model[0], sources, seqs, valid, item_ix, model[2], history)
-        rank = linear_ranker(w, b).SerializeToString()
+        lessons = {}
+        queries = ranker_queries(model[0], sources, seqs, labels, item_ix, model[2], history, MOST, lessons)
+        graph, ranker_stats = train_ranker(list(queries.values()), len(names))
+        rank, lessons = graph.SerializeToString(), list(lessons.values())
+        scores = unseen_scores(lessons, len(names))
+        ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores)
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
         # The ranker had to learn on vectors that had not seen its labels. The bundle is made of every event, so that an item
@@ -860,7 +946,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         w = stream["popular_window_ms"]
         golden_state = fresh.State([r for r in events if r[2] <= cutoff], item_ix, retention)
         golden_src = streamed(golden_state, golden_ts, w, len(names) > len(RANKER_FEATURES))
-        golden_counts = golden_state.counts(golden_ts, w)
+        golden_counts = {"window_counts": golden_state.counts(golden_ts, w), "recent_counts": golden_state.counts(golden_ts, RECENT)}
     elif rank:
         golden_src = tables(cooc_ids, cooc_counts, popular)
 
@@ -901,8 +987,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             case |= {"candidates": ids.tolist(), "features": x.tolist()}
             if stream:
                 rows = [golden_src.row(i) for i in hist[::-1][:COOC_SEEDS]]
-                case |= {"ts": golden_ts, "cooc_rows": [list(r) for r in rows], "cooc_counts": [list(r.values()) for r in rows],
-                         "popular": golden_src.popular, "window_counts": golden_counts[ids].tolist(),
+                case |= {"ts": golden_ts, "cooc_rows": [i.tolist() for i, _ in rows], "cooc_counts": [c.tolist() for _, c in rows],
+                         "popular": golden_src.popular, **{k: v[ids].tolist() for k, v in golden_counts.items()},
                          "first_ts": [int(t) if t < golden_ts else None for t in golden_state.first_ts[ids]]}
         golden.append(case)
 
@@ -938,7 +1024,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             left = json.load(f)
     build = {"seed": SEED, **about, "cooc_window": COOC_WINDOW, "popular_days": POPULAR_DAYS}
     if rank:
-        build["ranker"] = {"model": "logistic_regression", "scikit_learn": sklearn.__version__, **RANKER, **ranker_stats}
+        build["ranker"] = ranker_stats
     if cutoff_at is not None:
         build["cutoff"] = cutoff_at
     manifest = {
@@ -973,7 +1059,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     os.chmod(d, 0o755)  # mkdtemp makes it 0700; services read bundles as another user
     os.rename(d, final)
     if ranker:
-        for line in ranker_worth(ranker_stats):
+        for line in ranker_worth(ranker_stats["held_out"]):
             step(line)
     print(version)
 
@@ -989,11 +1075,11 @@ if __name__ == "__main__":
     p.add_argument("--vectors-from", metavar="DIR", help="the item vectors and the user encoder of the directory DIR that seqrec export-model "
                    "of seqrec-lab wrote, in place of ALS's; --encoder and --baseline then have no say")
     r = p.add_mutually_exclusive_group()
-    r.add_argument("--ranker", action="store_true", help="train and add a logistic-regression ranker")
+    r.add_argument("--ranker", action="store_true", help="train and add a ranker")
     r.add_argument("--ranker-from", metavar="DIR", help="add the ranker of the bundle in DIR")
-    p.add_argument("--cutoff", type=int, metavar="T", help="build from every event before T (ms), of any split; with --ranker, which otherwise builds from all of them, after the valid split")
+    p.add_argument("--cutoff", type=int, metavar="T", help="build from every event before T (ms), of any split; with --ranker, which otherwise builds from all of them, after the first of the valid split")
     p.add_argument("--stream", type=int, metavar="DAYS", help="with --ranker: a stream window of DAYS days, the ranker trained on the stream state")
-    p.add_argument("--recency", action="store_true", help="with --stream: the ranker also takes window_count and item_age")
+    p.add_argument("--recency", action="store_true", help="with --stream: the ranker also takes the features of RECENCY_FEATURES")
     p.add_argument("--retention", type=int, metavar="DAYS", help="with --stream: the -history-retention, in days, of the gateways that serve the bundle")
     a = p.parse_args()
     if a.stream is not None and (not a.ranker or a.stream <= 0):

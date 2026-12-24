@@ -173,7 +173,7 @@ func TestFreshCacheKey(t *testing.T) {
 
 // A bundle with a stream window reads the state over its own window, not
 // FreshWindow, and its ranker over the recency features gets each
-// candidate's window count and age in days at the request's time. Without
+// candidate's window count, age in days and count of the last three days at the request's time. Without
 // the state, the pipeline refuses the bundle.
 func TestFreshStreamBundle(t *testing.T) {
 	const n, day = 4, 86_400_000
@@ -194,12 +194,12 @@ func TestFreshStreamBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Over two days before day 10, item 3 alone, once; its first event is on day 5.
-	if len(resp.Items) != 1 || resp.Items[0].ID != "i3" || len(got) != 8 {
+	// Over two days before day 10, item 3 alone, once; its first event is on day 5. Nothing was bought with item 1, which has no vector.
+	if len(resp.Items) != 1 || resp.Items[0].ID != "i3" || len(got) != 11 {
 		t.Fatalf("items %v, ranker input %v; want item 3 alone", resp.Items, got)
 	}
-	if want := []float32{float32(math.Log1p(1)), float32(math.Log1p(5))}; !slices.Equal(got[6:], want) {
-		t.Errorf("window_count and item_age %v, want %v", got[6:], want)
+	if want := []float32{float32(math.Log1p(1)), float32(math.Log1p(5)), 0, 0, float32(math.Log1p(1))}; !slices.Equal(got[6:], want) {
+		t.Errorf("recency features %v, want %v", got[6:], want)
 	}
 	p.Fresh = nil
 	if _, err := p.Recommend(context.Background(), Request{User: "u", K: 5, TS: 10 * day}); err == nil || !strings.Contains(err.Error(), "stream state") {
@@ -269,7 +269,7 @@ func caseHistory(t *testing.T, b *bundle.Bundle) func(int, []int32) (history.Sto
 // at days 1 and 2. With each item's first event time in the data its bundle
 // was built on (first_ts.npy), the events before the cases or before day 5,
 // whose first events of items 4 and 8 are then only in the state, the
-// recency features are still build.py's (D081, amended).
+// features of an item's own events are still build.py's (D081, amended).
 func TestFreshItemAgeAfterRestart(t *testing.T) {
 	const day = 86_400_000
 	feed := fresh.NewFeed(8 * 24 * time.Hour)
@@ -289,7 +289,7 @@ func TestFreshItemAgeAfterRestart(t *testing.T) {
 			}
 			s, release := feed.State("s", b.ItemCount, b.Lookup)
 			defer release()
-			checkFeaturesMatchBuild(t, b, s, "stream_golden.jsonl", caseHistory(t, b), bundle.RecencyFeatures...)
+			checkFeaturesMatchBuild(t, b, s, "stream_golden.jsonl", caseHistory(t, b), "window_count", "item_age", "recent_count")
 		})
 	}
 }

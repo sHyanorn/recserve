@@ -80,6 +80,7 @@ SHOPS = tuple(ba.SHOPS)
 VALID = "-valid"  # after a shop's name: its validation period in place of the ones before it
 CONFIRM = ("X5", together.GROCERY)  # D194's sets: the one that decides and the one that can only refuse
 KEEP = 50  # new items kept of a request, the ranker's best
+FEATURES = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES]
 BM25 = {"uci": 1, "cosmetics": 6, "electronics": 6}  # the comparison's settings, chosen on new items (chosen.json)
 
 
@@ -111,29 +112,16 @@ def case(name, shops_dir, work):
 
 
 class Shown:
-    """What the ranker reads of a request's new items and of the customer's own."""
+    """What the builder and the gateway read of a request's new items and of the customer's own."""
 
     def __init__(self, vecs, reg, state):
-        self.reader, self.state = ba.Reader(vecs, reg), state
+        self.vecs, self.v, self.m, self.state = vecs, vecs.astype(np.float64), build.fold_in_matrix(vecs, reg), state
 
     def ask(self, hist, ts):
-        r, state = self.reader, self.state
-        user = build.unit(build.fold_in(r.m, r.vecs, hist))
-        src = build.streamed(state, ts, sh.W, True)
-        cooc, pop = build.source_scores(src, hist)
-        own, dots, pool = np.unique(hist), None, np.zeros(0, int)
-        if user.any():
-            dots = r.v @ user.astype(np.float64)
-            left = np.where(r.some, dots, -np.inf)
-            left[own] = -np.inf
-            pool = np.flatnonzero(left >= np.partition(left, -build.VECTOR_TOP)[-build.VECTOR_TOP]) if len(left) > build.VECTOR_TOP else np.arange(len(left))
-            pool = pool[np.isfinite(left[pool])]
-            pool = pool[np.lexsort((pool, -left[pool]))[: build.VECTOR_TOP]]
-        ids = np.array(sorted((set(cooc) | set(pop) | set(pool.tolist())) - set(own.tolist()) - {0}), dtype=np.int64)
-        score = dots[ids] if dots is not None else np.array([max(cooc.get(i, 0.), pop.get(i, 0.)) for i in ids.tolist()])
-        ids = ids[np.lexsort((ids, -score))[: build.RANKER_ROWS]]
-        x = build.features(r.vecs, cooc, pop, hist, user if user.any() else None, np.concatenate([ids, own]), src.recency)
-        return ids, x[: len(ids)], own, x[len(ids) :]
+        user = build.unit(build.fold_in(self.m, self.vecs, hist))
+        src, user = build.streamed(self.state, ts, sh.W, True), user if user.any() else None
+        ids, _, x = build.ranker_input(self.v, src, hist, user)
+        return ids, x, *build.own_input(self.v, src, hist, user)
 
 
 def bought_again(rows, ix):
@@ -170,7 +158,7 @@ class Kept:
 
 
 def read(a):
-    """The requests of one period with the bundle that the builder makes at its start, as the gateway reads them, and those that teach the ranker."""
+    """The requests of one period with the bundle that the builder makes at its start, as the gateway reads them, and the lessons on own items, with the new items' scores by a ranker that did not learn from them."""
     name, at, seed, shops_dir, work, late = a
     out = work / ("late" if late else "read") / name / f"{seed}-{at + late}.npz"  # by the period asked for
     if out.exists():
@@ -179,32 +167,27 @@ def read(a):
     c = case(name, shops_dir, work)
     T = c.starts[at]
     known = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
-    first, second = ba.split.cuts([t for *_, t in known])
-    train, valid = known[:first], known[first:second]
+    _, second = ba.split.cuts([t for *_, t in known])
+    train, labels = known[:second], known[second:]
     ix = {i: k for k, i in enumerate(sorted({i for _, i, _ in known}), 1)}
-    reg = c.als["regularization"]
 
-    # What teaches the ranker: each customer of the middle file with events in the oldest, at their first event in the middle one.
-    shown, history = Shown(build.als_vectors(train, ix, c.als), reg, fresh.State(train + valid, ix, c.retention)), together.timed(train, ix)
-    wanted, begin = defaultdict(set), {}
-    for u, i, t in valid:
-        wanted[u].add(ix[i])
+    # What teaches the ranker and the weights of the own items, as build.main has it.
+    state, history, lessons = fresh.State(known, ix, c.retention), together.timed(train, ix), {}
+    vecs, _, user_vector, *_ = build.als_model(train, ix, c.als, "onnx")
+    queries = build.ranker_queries(vecs, lambda ts: build.streamed(state, ts, sh.W, True), build.sequences(train, ix), labels, ix, user_vector, build.retained(train, ix, c.retention), build.MOST, lessons)
+    graph, stats = build.train_ranker(list(queries.values()), len(FEATURES))
+    ranker, scores, begin = build.session(graph.SerializeToString()), build.unseen_scores(list(lessons.values()), len(FEATURES)), {}
+    for u, _, t in labels:
         begin[u] = min(t, begin.get(u, t))
-    asked, before = [], {u for u, _, _ in train}
-    for u in sorted(before & set(wanted)):
+    taught, about = Kept(), bought_again(train, ix)
+    for (u, (_, _, ids, _, wanted, mine, _)), s in zip(lessons.items(), scores):
         h, t, *_ = history(u, begin[u])
-        if len(h):
-            asked.append((u, begin[u], h, t, shown.ask(h.tolist(), begin[u])))
-    teach = [(x, y) for u, _, _, _, (ids, x, *_) in asked if (y := np.isin(ids, list(wanted[u]))).any()]
-    w, b = ba.fitted([(x, y, 1) for x, y in teach], lambda x, _: x)
-    lessons, about = Kept(), bought_again(train, ix)
-    for u, ts, h, t, (ids, x, mine, mine_x) in asked:
-        lessons.add(u, 0, ts, wanted[u], ids, x.astype(np.float64) @ w + b, mine, mine_x, h, t, about)
+        taught.add(u, 0, begin[u], wanted, ids, s, np.unique(h), mine, h, t, about)
 
     # The period's requests, on the bundle of every event before it, or before the period that precedes it.
-    vecs, T = build.als_vectors(known, ix, c.als), T + late * ba.SPAN
+    T += late * ba.SPAN
     seen = [r for r in c.rows if c.starts[at] - ba.EXPORT <= r[2] < T]
-    shown, history = Shown(vecs, reg, fresh.State(seen, ix, c.retention)), together.timed(seen, ix)
+    shown, history = Shown(build.als_vectors(known, ix, c.als), c.als["regularization"], fresh.State(seen, ix, c.retention)), together.timed(seen, ix)
     orders, bought = defaultdict(set), defaultdict(set)
     for u, i, t in c.rows:
         if t < T:
@@ -216,12 +199,12 @@ def read(a):
         h, t, *_ = history(u, T)
         if len(h):
             ids, x, mine, mine_x = shown.ask(h.tolist(), T)
-            scores = x.astype(np.float64) @ w + b
+            scores = ranker.run(["score"], {"features": x})[0]
         else:  # nothing within the retention: the best sellers, as a stranger gets them
-            ids, scores, mine, mine_x = strange, -np.arange(len(strange), dtype=float), np.zeros(0, int), np.zeros((0, 8), np.float32)
+            ids, scores, mine, mine_x = strange, -np.arange(len(strange), dtype=float), np.zeros(0, int), np.zeros((0, len(FEATURES) + 1), np.float32)
         requests.add(u, min(len(orders[u]), 2), T, bought[u] - {0}, ids, scores, mine, mine_x, h, t, about)
-    together.save(out, weights=np.append(w, b), items=len(ix), customers=len({u for u, _, _ in known}), **lessons.arrays("l_"), **requests.arrays(""))
-    print(name, seed, at, f"{len(asked)} lessons, {len(requests.of['user'])} requests, {time.time() - began:.0f} s", flush=True)
+    together.save(out, teach=stats["requests"], **taught.arrays("l_"), **requests.arrays(""))
+    print(name, seed, at, f"{stats['model']} of {len(queries)} requests, {len(lessons)} lessons, {len(requests.of['user'])} requests, {time.time() - began:.0f} s", flush=True)
 
 
 def rival(a):
@@ -456,16 +439,13 @@ def rates(r):
     return x.mean() ** 2 / x.var(), x.mean() / x.var()
 
 
-FEATURES = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES]
-
-
 def back(r):
     """How many lines of the history came after the item's last."""
     return np.cumsum(r.d["n_hist"])[r.of] - 1 - r.last
 
 
 def columns(r, about):
-    return dict(zip(FEATURES, r.d["own_x"].astype(np.float64).T)) | {"times": np.log1p(r.n), "since": np.log1p(back(r)), "days": np.log1p(r.days),
+    return dict(zip([*FEATURES, "times"], r.d["own_x"].astype(np.float64).T)) | {"since": np.log1p(back(r)), "days": np.log1p(r.days),
                                                                      "rcp": np.log((about[:, 1] + .5) / (about[:, 0] + 5))}
 
 
@@ -481,8 +461,8 @@ FIRST = 5  # of the ten places, for a page that shows few
 
 
 def regression(x, y):
-    """build.fit_ranker's logistic regression on the rows x."""
-    return build.fit_ranker([(x, y)])
+    """The builder's logistic regression on the rows x."""
+    return build.fit_logistic(x, y)
 
 
 def orders_of(a):
@@ -564,9 +544,9 @@ def order(work, out):
 
 def auto_of(lesson, r):
     """The lists of `own` "auto", as build.own_weights and the gateway make them."""
-    w, c = regression(np.column_stack([lesson.d["own_x"], np.log1p(lesson.n)]), lesson.y)
+    w, c = regression(lesson.d["own_x"], lesson.y)
     rivals = np.arange(len(lesson.new_of)) - np.searchsorted(lesson.new_of, lesson.new_of) < sh.K
-    return r.shown(np.column_stack([r.d["own_x"], np.log1p(r.n)]) @ w + c, r.d["score"] + build.level(lesson.d["score"][rivals], lesson.new_y[rivals]))[0]
+    return r.shown(r.d["own_x"].astype(np.float64) @ w + c, r.d["score"] + build.level(lesson.d["score"][rivals], lesson.new_y[rivals]))[0]
 
 
 def late_of(a):

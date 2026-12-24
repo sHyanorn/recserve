@@ -27,7 +27,6 @@ import csv
 import gzip
 import hashlib
 import os
-import struct
 from collections import defaultdict
 
 import numpy as np
@@ -41,11 +40,8 @@ def event_id(user, item, ts):
     """history.EventID: the first 8 bytes, little-endian, of the SHA-256 of the
     three fields and the word "rating", each after its length as a
     little-endian uint32."""
-    h = hashlib.sha256()
-    for s in (user, item, str(ts), "rating"):
-        b = s.encode()
-        h.update(struct.pack("<I", len(b)) + b)
-    return struct.unpack("<Q", h.digest()[:8])[0]
+    fields = [s.encode() for s in (user, item, str(ts), "rating")]
+    return int.from_bytes(hashlib.sha256(b"".join(len(b).to_bytes(4, "little") + b for b in fields)).digest()[:8], "little")
 
 
 class State:
@@ -120,17 +116,21 @@ class State:
         ids, c = np.unique(once, return_counts=True)
         return ids[np.lexsort((ids, -c))[:n]].tolist()
 
-    def row(self, item, ts, n=50):
+    def partners(self, item, ts, n=50):
         """The at most n items paired with item most often before ts, and
-        from ts less the retention, ties to the lower ID, with how often."""
+        from ts less the retention, ties to the lower ID, and how often."""
         p = self.pairs.get(item)
         if p is None:
-            return {}
+            return np.zeros((2, 0), np.int64)
         lo = 0 if self.retention is None else np.searchsorted(p[0], ts - self.retention)
         c = np.bincount(p[2][lo : np.searchsorted(p[0], ts)])
         at = np.flatnonzero(c)  # in the order of the IDs, as the partners are
-        at = at[np.lexsort((at, -c[at]))[:n]]
-        return dict(zip(p[1][at].tolist(), c[at].tolist()))
+        at = at[np.argsort(-c[at], kind="stable")[:n]]
+        return p[1][at], c[at]
+
+    def row(self, item, ts, n=50):
+        """partners as a dict from each item to how often."""
+        return dict(zip(*(x.tolist() for x in self.partners(item, ts, n))))
 
 
 def popularity_rank(state, item, ts, w, history):

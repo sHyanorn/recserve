@@ -472,7 +472,7 @@ func TestLoadRejectsRanker(t *testing.T) {
 }
 
 // withStreamRanker adds a stream window of 7 days and the test ranker over
-// the eight features, with golden cases that carry their stream inputs
+// the eleven features, with golden cases that carry their stream inputs
 // (stream_golden.jsonl): the stream state they come from differs from the
 // bundle's co-occurrence table and popularity list. As build.py does, it
 // adds each item's first event time in the events before the cases, where
@@ -512,16 +512,16 @@ func sixFeatures(t testing.TB) editFunc {
 	}
 }
 
-// A bundle with a stream window loads with a ranker over the eight
+// A bundle with a stream window loads with a ranker over the eleven
 // features or the six, its golden features computed from the stream inputs
-// of each case; over the eight also without first_ts.npy, as built before
+// of each case; over the eleven also without first_ts.npy, as built before
 // it (D081, amended).
 func TestLoadStreamRanker(t *testing.T) {
 	initORT(t)
 	for name, edits := range map[string][]editFunc{
-		"eight":                  {withStreamRanker(t)},
-		"eight without first_ts": {withStreamRanker(t), func(f map[string][]byte, _ map[string]any) { delete(f, "first_ts.npy") }},
-		"six":                    {withStreamRanker(t), sixFeatures(t)},
+		"eleven":                  {withStreamRanker(t)},
+		"eleven without first_ts": {withStreamRanker(t), func(f map[string][]byte, _ map[string]any) { delete(f, "first_ts.npy") }},
+		"six":                     {withStreamRanker(t), sixFeatures(t)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, err := Load(writeBundle(t, edits...), Options{})
@@ -532,7 +532,7 @@ func TestLoadStreamRanker(t *testing.T) {
 			if b.Stream == nil || b.Stream.PopularWindowMS != 7*day || b.Ranker.Features != len(b.RankerFeatures) {
 				t.Errorf("stream %+v, ranker of %d features for %q", b.Stream, b.Ranker.Features, b.RankerFeatures)
 			}
-			if want := name == "eight"; (b.FirstTS != nil) != want || want && !slices.Equal(b.FirstTS, onnxtest.StreamFirstTS()) {
+			if want := name == "eleven"; (b.FirstTS != nil) != want || want && !slices.Equal(b.FirstTS, onnxtest.StreamFirstTS()) {
 				t.Errorf("first event times %v", b.FirstTS)
 			}
 		})
@@ -560,14 +560,20 @@ func TestLoadRejectsStream(t *testing.T) {
 		})}, "cooc_rows and cooc_counts of seed 0 have"},
 		"count off": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) {
 			rows := c["cooc_counts"].([]any)
-			rows[len(rows)-1].([]any)[0] = 9
+			rows[len(rows)-1].([]any)[1] = 9 // of item 2, the first candidate
 		})}, "feature cooc_count of candidate"},
 		"window count off": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) {
 			c["window_counts"].([]any)[0] = 2
 		})}, "feature window_count of candidate 2 differs"},
+		"recent count off": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) {
+			c["recent_counts"].([]any)[0] = 2
+		})}, "feature recent_count of candidate 2 differs"},
+		"no recent_counts": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) {
+			delete(c, "recent_counts")
+		})}, "needs window_counts, recent_counts and first_ts for each candidate"},
 		"no first_ts": {[]editFunc{withStreamRanker(t), sixFeatures(t), editCases(t, func(c map[string]any) {
 			delete(c, "first_ts")
-		})}, "needs window_counts and first_ts for each candidate"},
+		})}, "needs window_counts, recent_counts and first_ts for each candidate"},
 		"first_ts.npy without item_age": {[]editFunc{withStreamRanker(t), sixFeatures(t), withFirstTS(onnxtest.StreamFirstTS())},
 			"first_ts.npy listed for a ranker without item_age"},
 		"first_ts.npy of another shape": {[]editFunc{withStreamRanker(t), withFirstTS(onnxtest.StreamFirstTS()[1:])},

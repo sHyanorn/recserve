@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/sHyanorn/recserve/internal/vec"
@@ -10,8 +11,9 @@ import (
 // The sizes of the retrieval sources that the ranker features depend on
 // (docs/SPEC.md §8).
 const (
-	CoocSeeds  = 10  // latest history entries used as co-occurrence seeds
-	PopularTop = 100 // most popular items retrieved
+	CoocSeeds  = 10                                           // latest history entries used as co-occurrence seeds
+	PopularTop = 100                                          // most popular items retrieved
+	RecentSpan = int64(3 * 24 * time.Hour / time.Millisecond) // the span before a request that recent_count counts, in ms
 )
 
 // CoocHits returns the co-occurrence candidates of hist, oldest first, from
@@ -25,17 +27,41 @@ func (b *Bundle) CoocHits(hist []int32) []vec.Hit {
 // times beside the seed s entries from the latest adds c / √(s + 1) to its
 // sum over the seeds, and scores ln(1 + the sum) (D150).
 func CoocHitsOf(hist []int32, row func(id int32) []vec.Hit) []vec.Hit {
-	sums := map[int32]float64{}
-	for s := 0; s < CoocSeeds && s < len(hist); s++ {
-		for _, h := range row(hist[len(hist)-1-s]) {
-			sums[h.ID] += h.Score / math.Sqrt(float64(s+1))
-		}
-	}
+	sums := coocSums(hist, row, func([]vec.Hit) float64 { return 1 })
 	out := make([]vec.Hit, 0, len(sums))
 	for id, sum := range sums {
 		out = append(out, vec.Hit{ID: id, Score: math.Log1p(sum)})
 	}
 	return out
+}
+
+// coocSums returns each item's sum over the seeds of hist, s entries from the
+// latest, of its count in the seed's row / the row's unit / √(s + 1).
+func coocSums(hist []int32, row func(id int32) []vec.Hit, unit func([]vec.Hit) float64) map[int32]float64 {
+	sums := map[int32]float64{}
+	for s, id := range latest(hist) {
+		hits := row(id)
+		u := unit(hits)
+		for _, h := range hits {
+			sums[h.ID] += h.Score / u / math.Sqrt(float64(s+1))
+		}
+	}
+	return sums
+}
+
+// latest returns the CoocSeeds latest entries of hist, the latest first.
+func latest(hist []int32) []int32 {
+	out := slices.Clone(hist[max(0, len(hist)-CoocSeeds):])
+	slices.Reverse(out)
+	return out
+}
+
+// total is the sum of a co-occurrence row's counts.
+func total(row []vec.Hit) (sum float64) {
+	for _, h := range row {
+		sum += h.Score
+	}
+	return sum
 }
 
 // PopularHits returns the PopularTop most popular items of the bundle's
@@ -67,12 +93,15 @@ func BestScores(hits []vec.Hit) map[int32]float64 {
 }
 
 // Recency is what a request's RecencyFeatures read from the stream state at
-// its time TS (D060): an item's events in the window before TS, and the time
-// of its first event before TS, false if it has none.
+// its time TS (D060, D160): an item's co-occurrence row, its events in the
+// window before TS and in the RecentSpan before TS, and the time of its first
+// event before TS, false if it has none.
 type Recency struct {
-	TS    int64
-	Count func(id int32) int
-	First func(id int32) (int64, bool)
+	TS     int64
+	Row    func(id int32) []vec.Hit
+	Count  func(id int32) int
+	Recent func(id int32) int
+	First  func(id int32) (int64, bool)
 }
 
 // ageUnit is item_age's unit, a day in milliseconds; a test changes it to
@@ -87,34 +116,48 @@ var ageUnit = float64(24 * time.Hour / time.Millisecond)
 // sources (BestScores), empty for a source that was skipped. Each value is
 // computed in float64 and rounded to float32.
 func (b *Bundle) Features(cands, hist []int32, uv []float32, cooc, popular map[int32]float64, rec *Recency) []float32 {
-	var last []float32
-	var lastNorm float64
-	if len(hist) > 0 {
-		last = b.Vectors.Row(hist[len(hist)-1])
-		lastNorm = math.Sqrt(vec.Dot(last, last))
+	seeds := latest(hist)
+	norms := make([]float64, len(seeds))
+	for s, id := range seeds {
+		norms[s] = math.Sqrt(vec.Dot(b.Vectors.Row(id), b.Vectors.Row(id)))
 	}
 	histLen := math.Log1p(float64(len(hist)))
 	nf := b.featureCount()
+	recency := nf > len(RankerFeatures)
+	var shares map[int32]float64
+	if recency {
+		shares = coocSums(hist, rec.Row, total)
+	} else {
+		seeds = seeds[:min(1, len(seeds))]
+	}
 	out := make([]float32, len(cands)*nf)
 	for i, id := range cands {
 		row := b.Vectors.Row(id)
 		norm := math.Sqrt(vec.Dot(row, row))
-		var vs, cos float64
+		var vs, last, nearest float64
 		if uv != nil {
 			vs = vec.Dot(uv, row)
 		}
-		if norm > 0 && lastNorm > 0 {
-			cos = vec.Dot(row, last) / (norm * lastNorm)
+		for s, seed := range seeds {
+			var cos float64
+			if norm > 0 && norms[s] > 0 {
+				cos = vec.Dot(row, b.Vectors.Row(seed)) / (norm * norms[s])
+			}
+			if s == 0 {
+				last, nearest = cos, cos
+			}
+			nearest = max(nearest, cos)
 		}
 		f := out[i*nf : (i+1)*nf]
 		f[0], f[1], f[2] = float32(vs), float32(cooc[id]), float32(popular[id])
-		f[3], f[4], f[5] = float32(norm), float32(cos), float32(histLen)
-		if nf > len(RankerFeatures) {
+		f[3], f[4], f[5] = float32(norm), float32(last), float32(histLen)
+		if recency {
 			var age float64
 			if first, ok := rec.First(id); ok {
 				age = math.Log1p(float64(rec.TS-first) / ageUnit)
 			}
 			f[6], f[7] = float32(math.Log1p(float64(rec.Count(id)))), float32(age)
+			f[8], f[9], f[10] = float32(math.Log1p(100*shares[id])), float32(nearest), float32(math.Log1p(float64(rec.Recent(id))))
 		}
 	}
 	return out

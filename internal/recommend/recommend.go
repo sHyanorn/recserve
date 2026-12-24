@@ -967,7 +967,8 @@ func (p *Pipeline) recency(ts int64) *bundle.Recency {
 	w := p.window()
 	// An item's first event is the earlier of its first in the bundle's data
 	// and in the state (D081, amended).
-	return &bundle.Recency{TS: ts, Count: func(id int32) int { return p.Fresh.Count(id, ts-w, ts) },
+	return &bundle.Recency{TS: ts, Row: func(id int32) []vec.Hit { return p.Fresh.Row(id, ts, bundle.CoocWidth) },
+		Count: func(id int32) int { return p.Fresh.Count(id, ts-w, ts) }, Recent: func(id int32) int { return p.Fresh.Count(id, ts-bundle.RecentSpan, ts) },
 		First: func(id int32) (int64, bool) {
 			first := int64(math.MaxInt64)
 			if p.Bundle.FirstTS != nil {

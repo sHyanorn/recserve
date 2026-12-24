@@ -45,8 +45,11 @@ def kept(world, tmp_path_factory):
             requests.add(u, 2, T, bought[u], ids, x[:, 0].astype(float), own, own_x, h, t, again.bought_again(known, ix))
             asked.append((h.tolist(), t.tolist(), bought[u], ids, x, own, own_x))
             uv = build.unit(build.fold_in(m, vecs, h.tolist()))
-            want, _, y = build.ranker_input(vecs, build.streamed(plain, T, sh.W, True), h.tolist(), uv if uv.any() else None)  # from events before T alone
+            src, uv = build.streamed(plain, T, sh.W, True), uv if uv.any() else None  # from events before T alone
+            want, _, y = build.ranker_input(vecs, src, h.tolist(), uv)
             assert ids.tolist() == want.tolist() and np.allclose(x, y, atol=1e-6)
+            want, y = build.own_input(vecs, src, h.tolist(), uv)
+            assert own.tolist() == want.tolist() and np.allclose(own_x, y, atol=1e-6)
     assert len(asked) > 20
     path = tmp_path_factory.mktemp("again") / "1-0.npz"
     together.save(path, **requests.arrays("l_"), **requests.arrays(""))
