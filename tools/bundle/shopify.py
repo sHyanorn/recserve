@@ -36,9 +36,6 @@ OLDER = {"handle": "urlhandle", "variantsku": "sku", "published": "publishedonon
 # Each Financial Status of Shopify's API: those of an order that its customer still wants, and the others.
 BOUGHT, UNDONE = {"paid", "partially_paid", "partially_refunded", "authorized", "pending"}, {"refunded", "voided", "expired"}
 
-# The largest share of the names sold of late that a whole list of products may lack; a whole one lacked 1%, half of one 48% to 53% (D173).
-LOST = 0.2
-
 
 def customer(address):
     return hashlib.sha256(address.strip().lower().encode()).hexdigest()
@@ -125,7 +122,7 @@ def main(argv):
     lacking = f"as {', '.join(f'{name!r} ({rows})' for name, rows in gone.most_common(3))}"
     newest = max((at for at, _ in late.values()), default=0)
     recent = [handle for at, handle in late.values() if at > newest - 30 * split.DAY]
-    if len(recent) >= 10 and recent.count(None) > LOST * len(recent) and not a.whole_list:
+    if len(recent) >= split.SOLD and recent.count(None) / len(recent) >= split.LACKS and not a.whole_list:
         sys.exit(f"{a.products} has no product for {recent.count(None)} of the {len(recent)} names with a SKU that sold in the last 30 days of {a.orders}, "
                  f"{lacking}; export all products, and if they come in several files, join them. If the shop has deleted them, add --whole-list, here and to "
                  "the split or weekly.sh")

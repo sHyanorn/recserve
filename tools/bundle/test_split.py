@@ -678,7 +678,7 @@ def test_a_stale_list_of_items_for_sale(tmp_path, capsys, clock):
 
 def test_a_list_that_lacks_what_sells(tmp_path, capsys, clock):
     """From a tenth of the items of the last 30 days on, the last line says what the list lacks, in the words by which weekly.sh ends with it.
-    From a third on the split stops, unless told that the list is whole. Items that sold before the 30 days count for neither."""
+    From a fifth on the split stops, unless told that the list is whole. Items that sold before the 30 days count for neither."""
     before = [(f"u{k % 25}", f"old{k}", NOW - HOUR - 30 * split.DAY - k * HOUR) for k in range(40)]
     export(tmp_path / "e.csv", extra=[*before, ("u1", "i29", NOW - 3 * 24 * HOUR), ("u1", "i28", NOW - 10 * 24 * HOUR), ("u2", "i28", NOW - 10 * 24 * HOUR)])
     mark = re.search(r"list=\$\(grep '(.*?)'", (ROOT / "deploy/weekly.sh").read_text())[1]
@@ -695,14 +695,14 @@ def test_a_list_that_lacks_what_sells(tmp_path, capsys, clock):
     assert said("two", 28).startswith("curl ")
     assert said("three", 27) == "warning: " + lacks(3, "'i28', 'i29', 'i27'") + ("10%, and 0 of them first sold in the last 7 days. The bundle does not hold them, so nobody "
                                                                                "is shown them. Is the list whole, and as new as the export? If so, add --whole-list")
-    assert said("nine", 21).startswith("warning: " + lacks(9, "'i28', 'i29', 'i21'") + "30%, ")
+    assert said("five", 25).startswith("warning: " + lacks(5, "'i28', 'i29', 'i25'") + "17%, ")
     with pytest.raises(SystemExit) as stopped:
-        said("ten", 20)
-    assert str(stopped.value) == lacks(10, "'i28', 'i29', 'i20'") + ("33%, and the bundle would not hold them. The list may be only a part, as one page of an export, or write its "
+        said("six", 24)
+    assert str(stopped.value) == lacks(6, "'i28', 'i29', 'i24'") + ("20%, and the bundle would not hold them. The list may be only a part, as one page of an export, or write its "
                                                                      "IDs another way. If it is whole, as in a shop whose items sell out in days, add --whole-list, "
                                                                      "WHOLE_LIST=1 of make split")
-    assert not (tmp_path / "ten").exists()
-    assert said("whole", 20, "--whole-list") == "note: " + lacks(10, "'i28', 'i29', 'i20'") + ("33%, and 0 of them first sold in the last 7 days. The bundle does not hold "
+    assert not (tmp_path / "six").exists()
+    assert said("whole", 24, "--whole-list") == "note: " + lacks(6, "'i28', 'i29', 'i24'") + ("20%, and 0 of them first sold in the last 7 days. The bundle does not hold "
                                                                                               "them, so nobody is shown them")
     # Under ten items of the last 30 days decide nothing: the last line says it.
     with open(tmp_path / "few.csv", "w", newline="") as f:
