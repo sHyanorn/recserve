@@ -172,34 +172,6 @@ def check_distribution(d):
         sys.exit("distribution check: " + "; ".join(problems))
 
 
-def cooc_table(train, n):
-    """build.cooc_table over the train events, in numpy: the same pairs,
-    each item's sequence ordered by time then item ID, and the same top
-    COOC_TOP partners, ties to the lower ID."""
-    user, item, ts = train
-    order = np.lexsort((item, ts, user))
-    u, it = user[order], item[order].astype(np.int64)
-    xs, ys = [], []
-    for d in range(1, build.COOC_WINDOW + 1):
-        pair = (u[d:] == u[:-d]) & (it[d:] != it[:-d])
-        a, b = it[:-d][pair], it[d:][pair]
-        xs += [a, b]
-        ys += [b, a]
-    ids = np.zeros((n, build.COOC_TOP), dtype=np.int64)
-    counts = np.zeros((n, build.COOC_TOP), dtype=np.float32)
-    if not xs or sum(len(x) for x in xs) == 0:
-        return ids, counts
-    keys, count = np.unique(np.concatenate(xs) * n + np.concatenate(ys), return_counts=True)
-    x, y = keys // n, keys % n
-    order = np.lexsort((y, -count, x))
-    x, y, count = x[order], y[order], count[order]
-    rank = np.arange(len(x)) - np.searchsorted(x, x, side="left")
-    keep = rank < build.COOC_TOP
-    ids[x[keep], rank[keep]] = y[keep]
-    counts[x[keep], rank[keep]] = count[keep]
-    return ids, counts
-
-
 def popular_list(train):
     """build.py's popular.npy: the POPULAR_TOP items with the most train
     events in the POPULAR_DAYS before the last, ties to the lower ID."""
@@ -248,13 +220,13 @@ def main(out, n_items, seed=1, vector_seed=1, ranker=False, ranker_from=None, n_
 
     n = n_items + 1
     vecs = c.vecs
-    cooc_ids, cooc_counts = cooc_table(train, n)
     popular = popular_list(train)
     cutoff = int(train[2].max())
     item_ix = {name: k + 1 for k, name in enumerate(items)}
     train_rows = rows_of(train, users, items)
     seqs = build.sequences(train_rows, item_ix)
     del train_rows
+    cooc_ids, cooc_counts = build.cooc_table(seqs, n)
 
     rank, ranker_stats = None, None
     if ranker_from:
