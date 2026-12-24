@@ -17,9 +17,9 @@ Export the orders of the last two or three years as one CSV with a header and a 
 In a directory with the two files that other users can read (`chmod 755 .`), on linux/amd64 with Docker:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 split orders.csv day1 --for-sale for-sale.csv
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
-docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.3.0 \
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split orders.csv day1 --for-sale for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.4.0 \
   -admin-addr :8081 -bundle day1/bundle/<version> -history-retention 8760h \
   -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a returning customer
@@ -35,7 +35,7 @@ The build's last line is the `<version>`. The gateway answers once `docker logs 
 Ask before you go live. On the newest tenth of your orders, which the bundle has not learned from, this counts what customers then bought of the ten items shown to each, and of ten best sellers:
 
 ```bash
-docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 compare-bundles day1 localhost:8080 --category Shop
+docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 compare-bundles day1 localhost:8080 --category Shop
 ```
 
 It says that the bundle beats the best sellers, that it does worse, or that the file cannot tell, and what you can do today if it does not beat them. [More, and how to compare two bundles](tools/bundle/README.md#which-bundle-to-serve).

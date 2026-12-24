@@ -36,7 +36,7 @@ old=$(setting BUNDLE)
 [ -d "$old" ] || fail ".env gives BUNDLE=$old, which is no directory here; want that of the bundle served, as day1/bundle/<version>"
 serves "$old" || fail "the gateway at localhost:8080 does not serve $old, which .env names"
 prefix=$(setting IMAGE_PREFIX) tag=$(setting TAG) retention=$(setting RETENTION)
-prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.3.0} retention=${retention:-8760h}
+prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.4.0} retention=${retention:-8760h}
 week=week-$(date +%Y%m%d-%H%M%S)
 files=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.csv.gz
 new= loaded= child= out=$(mktemp)

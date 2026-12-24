@@ -37,8 +37,8 @@ This smallest bundle has no ranker. The test file stays out of `-preload` becaus
 What `deploy/weekly.sh` does with a new export, without its comparison and its checks. The split takes the new list of the items for sale: with the old one it leaves out every item that is new since. The gateway goes on serving:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 split new-orders.csv day2 --for-sale new-for-sale.csv
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split new-orders.csv day2 --for-sale new-for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
 curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 ```
@@ -57,7 +57,7 @@ Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests 
 
 - The gateway and the bundle tools read relative paths from `/data`, where [README.md](../README.md#your-own-data) mounts the directory with your files. The gateway runs as user 65532, so that directory must be readable for other users. The bundle tools run as its owner, to whom their files then belong, and use no network.
 - The gateway's image sets `-ort-lib` itself, and it needs `-admin-addr :8081` for a swap from outside the container. Publish that port on 127.0.0.1 alone, as README.md does: it has no authentication.
-- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
+- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
 - ONNX Runtime's official builds send telemetry to Microsoft by default. The gateway and the bundle tools turn it off by setting `ORT_DISABLE_TELEMETRY=1` before they load it, unless you have set that variable. In the image of 0.1.0 it is on, and `-e ORT_DISABLE_TELEMETRY=1` turns it off.
 
 ### From source
@@ -307,7 +307,7 @@ docker compose up -d valkey
 until docker compose exec -T valkey valkey-cli -e save < /dev/null; do sleep 1; done && docker compose stop
 ```
 
-That file reads only Valkey's snapshot. The commands wait until Valkey has read its data, which it reports as `LOADING`, and write a snapshot with all of it. If they still repeat an error after a few minutes, stop them with Ctrl-C, which leaves the services as they are, and look at what the first command said and at `docker compose logs valkey`: with a damaged file, a full disk or a port in use they never end. Without them, after a kill of Valkey, the histories and the items out of stock lack what came since its last clean stop, and once the new file runs again the rest is deleted (D128).
+That file reads only Valkey's snapshot. The commands wait until Valkey has read its data, which it reports as `LOADING`, and write a snapshot with all of it. Without them, after a kill of Valkey, the histories and the items out of stock lack what came since its last clean stop, and once the new file runs again the rest is deleted (D128). If the commands still repeat an error after a few minutes, stop them with Ctrl-C, which leaves the services as they are, and look at what the first command said and at `docker compose logs valkey`: with a damaged file, a full disk or a port in use they never end.
 
 The `compose.yaml` of 0.2.0 has no volumes, so Kafka and Valkey start empty with it. Keep the new one and set `TAG=0.2.0`.
 
