@@ -16,12 +16,14 @@ case "$*" in
 *" split "*) echo "kept: 9 rows"; echo "Build the bundle, serve it" ;;
 *" build "*) echo "build: a note" >&2; echo new ;;
 *" compare-bundles "*) echo "$FOUND" ;;
+"compose ps "*) echo 0123 ;;
+"compose up "*) touch restarted ;;
 esac
 """
 CURL = r"""#!/bin/bash
 echo "curl $*" >> "$LOG"
 case "$*" in
-*/metrics) echo "recserve_bundle_info{model_version=\"$SERVED\"} 1" ;;
+*/metrics) [ ! -f restarted ] || SERVED=$THEN; echo "recserve_bundle_info{model_version=\"$SERVED\"} 1" ;;
 */preload*) [ "$FAIL" != preload ] || exit 22; echo '{"events":9}' ;;
 */swap*) [ "$FAIL" != swap ] || { echo '{"error":"a file is missing"}'; exit 22; }; echo "$ANSWER" ;;
 esac
@@ -37,7 +39,7 @@ def weekly(d, *args, **settings):
         (d / "bin" / name).parent.mkdir(exist_ok=True)
         (d / "bin" / name).write_text(text)
         (d / "bin" / name).chmod(0o755)
-    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SERVED": "old",
+    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SERVED": "old", "THEN": "new",
            "FOUND": compare_bundles.verdict(-1, 1), "ANSWER": '{"model_version":"new"}', **settings}
     r = subprocess.run([SCRIPT, *args], cwd=d, env=env, capture_output=True, text=True)
     return r, (d / "log").read_text().splitlines() if (d / "log").exists() else []
@@ -104,3 +106,17 @@ def test_what_it_needs(tmp_path):
     (tmp_path / "day1/bundle/old").rmdir()
     r = subprocess.run([SCRIPT, "orders.csv"], cwd=tmp_path, capture_output=True, text=True)
     assert r.returncode == 1 and ".env gives BUNDLE=day1/bundle/old, which is no directory here" in r.stderr
+
+
+@pytest.mark.parametrize("then, status, says", [
+    ("new", 0, "Started again, the gateway serves week-"),
+    ("old", 1, "started again on .env, the gateway does not serve week-"),
+])
+def test_compose_starts_the_gateway_again_on_the_new_bundle(tmp_path, then, status, says):
+    """With deploy/compose.yaml's gateway the round ends with a restart that must serve what .env names."""
+    (tmp_path / "compose.yaml").write_text("")
+    r, calls = weekly(tmp_path, "orders.csv", THEN=then)
+    assert r.returncode == status and says in r.stdout + r.stderr
+    assert calls.index("docker compose up -d --no-deps gateway") > next(k for k, c in enumerate(calls) if "/swap" in c)
+    assert "BUNDLE=week-" in (tmp_path / ".env").read_text()
+    assert "To go back: mv .env.before .env && docker compose up -d --no-deps gateway" in r.stdout + r.stderr

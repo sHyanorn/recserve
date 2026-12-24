@@ -210,7 +210,7 @@ def test_short_answers_are_counted(tmp_path, capsys):
     assert "40 of 40 customers answered, 2 with fewer than 10 items\n" in capsys.readouterr().out
 
 
-TODAY = "What you can do today: show the best sellers"
+TODAY = "What you can do today: the home page "
 
 
 @pytest.mark.parametrize("a, b, words, beaten", [
@@ -255,7 +255,20 @@ def test_one_bundle(tmp_path, capsys, item, tenth, words):
         compare_bundles.main(str(tmp_path), at, None, "Shop")
     out = capsys.readouterr().out
     assert "A: 127.0.0.1" in out and "| the bundle, all | 40 |" in out and words in out and "Serve" not in out and "Keep" not in out
-    assert out.splitlines()[-1].startswith(TODAY) is (item != "new")
+    last = {"beats": None, "worse": "should show the best sellers", "tell": "can as well show the best sellers"}
+    assert out.splitlines()[-1].startswith(next(TODAY + v if v else "A right item is" for k, v in last.items() if k in words))
+
+
+def test_the_best_sellers_fill_ten_places(tmp_path, capsys):
+    """The two items that thirty customers had are replaced by the best sellers that follow, "new" the last of them and
+    twelfth in the list. The ten new customers see the first ten. A list that stays short is said to be."""
+    held = [e for events in shop(tmp_path).values() for e in events]
+    for best, right, short in ((["old", "mid", *FILL, "new"], "| 1.2500 |", False), (["old", "mid", *FILL[:7], "new"], "| 1.5000 |", True)):
+        with gateway(lambda _: FILL + ["x"], "one", held, best=best) as (at, _):
+            compare_bundles.main(str(tmp_path), at, None, "Shop")
+        out = capsys.readouterr().out
+        assert right in next(line for line in out.splitlines() if line.startswith("| the bundle, all"))
+        assert ("A: 30 of the 40 lists of best sellers hold fewer than 10 items" in out) is short
 
 
 def test_no_verdict_if_the_best_sellers_fail(tmp_path):
