@@ -1,18 +1,22 @@
 """Write the purchases and the items for sale, which split.py reads, from two exports of a Shopify shop.
 
-usage: shopify.py ORDERS PRODUCTS OUT [--without HANDLE ...]
+usage: shopify.py ORDERS PRODUCTS OUT [--whole-list] [--without HANDLE ...]
 
 ORDERS and PRODUCTS are what Export gives on the pages Orders and Products of
 Shopify's admin. Into OUT go orders.csv, a customer, an item and a time per
 row, and for-sale.csv. The customer is the SHA-256 of the e-mail address in
 small letters. The item is the product, by its handle: that of the line's SKU,
 else the only one with the line's whole name, else, if the products export
-lacks the SKU, the only one with its title. An order's address, time and
-status are those of its first line, as later lines may lack them (D170, D171).
+lacks the SKU, the only one with its title. A line without a product keeps its
+row, under an item that is not for sale, so that no later export seems to lack
+orders. An order's address, time and status are those of its first line, as
+later lines may lack them (D170, D171).
 
 It counts what it leaves out and names the ten products that most customers
-bought, so that a fee or an insurance goes with --without. What it cannot read
-ends it before it writes anything, and it never overwrites a file.
+bought, so that a fee or an insurance goes with --without. It ends if many of
+the names that sold of late have no product, which is right only with
+--whole-list (D173). What it cannot read ends it before it writes anything, and
+it never overwrites a file.
 """
 
 import argparse
@@ -67,6 +71,7 @@ def main(argv):
                                 "Products of Shopify's admin.")
     for name in ("orders", "products", "out"):
         p.add_argument(name, metavar=name.upper())
+    p.add_argument("--whole-list", action="store_true", help="PRODUCTS is right, though it lacks many products sold in the last 30 days, since the shop has deleted them")
     p.add_argument("--without", metavar="HANDLE", nargs="+", default=[], help="products to leave out, as a fee or a shipping insurance")
     a = p.parse_args(argv)
     paths = [f"{a.out}/orders.csv", f"{a.out}/for-sale.csv"]
@@ -100,8 +105,7 @@ def main(argv):
                    "of orders refunded, voided, expired or cancelled" if status in UNDONE or order["Cancelled at"] else
                    "of test orders" if re.search("bogus|test payment gateway", order["Payment Method"].lower()) else
                    "of orders without an e-mail address, as at a till" if not order["Email"] else
-                   "whose quantity is not above 0" if not re.fullmatch("[1-9][0-9]*", r["Lineitem quantity"]) else
-                   "of --without" if handle in a.without else None):
+                   "whose quantity is not above 0" if not re.fullmatch("[1-9][0-9]*", r["Lineitem quantity"]) else None):
             left[why] += 1
         elif (at := split.read_time(order["Created at"], float("inf"))) is None:
             sys.exit(f"{a.orders} line {n}: order {r['Name']} was created at {order['Created at']!r}; want a time as 2026-03-02 08:26:00 -0500, "
@@ -110,22 +114,25 @@ def main(argv):
             if sku:  # which an item written into an order by hand does not have
                 late[r["Lineitem name"]] = max(at[0], late.get(r["Lineitem name"], (0,))[0]), handle
             if handle is None:
-                gone[r["Lineitem name"]] += 1
-                continue
+                gone[title := r["Lineitem name"]] += 1
+                # The title without the options, as far as the name shows it. An item written into an order by hand has a name of its own each time.
+                handle = f"no product: {title.rpartition(' - ')[0] or title}" if sku else "no product"
+            elif handle not in a.without:
+                bought[handle].add(customer(order["Email"]))
             out.append((customer(order["Email"]), handle, order["Created at"]))
-            bought[handle].add(out[-1][0])
             partly += [r["Name"]] * (status == "partially_refunded")
 
     lacking = f"as {', '.join(f'{name!r} ({rows})' for name, rows in gone.most_common(3))}"
     newest = max((at for at, _ in late.values()), default=0)
     recent = [handle for at, handle in late.values() if at > newest - 30 * split.DAY]
-    if len(recent) >= 10 and recent.count(None) > LOST * len(recent):
+    if len(recent) >= 10 and recent.count(None) > LOST * len(recent) and not a.whole_list:
         sys.exit(f"{a.products} has no product for {recent.count(None)} of the {len(recent)} names with a SKU that sold in the last 30 days of {a.orders}, "
-                 f"{lacking}; export all products, and if they come in several files, join them")
-    print(f"{a.orders}: {left.total() + gone.total() + len(out)} rows of {len(first)} orders")
+                 f"{lacking}; export all products, and if they come in several files, join them. If the shop has deleted them, add --whole-list, here and to "
+                 "the split or weekly.sh")
+    print(f"{a.orders}: {left.total() + len(out)} rows of {len(first)} orders")
     for why, rows in left.items():
         print(f"left out: {rows} rows {why}")
-    if not out:
+    if not bought:
         sys.exit(f"no purchase of a product in {a.products} is left, so nothing is written")
     os.makedirs(a.out, exist_ok=True)
     for path, rows in zip(paths, ([("customer_id", "item_id", "created_at"), *out], [("item_id",), *((handle,) for handle in for_sale)])):
@@ -139,7 +146,7 @@ def main(argv):
         print(f"{len(who):8} {handle}  {titles[handle]}")
     print(f"Is one a fee, an insurance or a tip? Delete {paths[0]} and {paths[1]} and run this again with --without HANDLE, this time and each week.")
     if gone:
-        print(f"left out: {gone.total()} rows of {len(gone)} names that no product of {a.products} has, or several have, {lacking}; if you "
+        print(f"not for sale: {gone.total()} rows of {len(gone)} names that no product of {a.products} has, or several have, {lacking}; if you "
               "still sell these, export all products")
 
 

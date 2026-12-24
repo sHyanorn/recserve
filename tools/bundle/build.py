@@ -871,7 +871,11 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     sums = {name: sha256(f"{d}/{name}") for name in files}
     # A change of any setting changes a file, and so the version.
     version = version_of(sums)
-    newest = max(ts for _, _, ts in used)
+    newest, oldest = (which(ts for _, _, ts in used) for which in (max, min))
+    left = {"events": 0, "items": 0, "oldest": oldest}
+    if cutoff_at is None and os.path.exists(path := f"{data}/{category}.left-out.json"):
+        with open(path) as f:
+            left = json.load(f)
     build = {"seed": SEED, **about, "cooc_window": COOC_WINDOW, "popular_days": POPULAR_DAYS}
     if rank:
         build["ranker"] = {"model": "logistic_regression", "scikit_learn": sklearn.__version__, **RANKER, **ranker_stats}
@@ -885,9 +889,10 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         # For a gateway to compare with the events it holds (D095).
         "newest_event_ts": newest,
         "last_week_events": len({r for r in used if r[2] > newest - 7 * fresh.DAY}),
-        # For a gateway to compare with the bundle it replaces (D155).
-        "event_count": len(set(used)),
-        "oldest_event_ts": min(ts for _, _, ts in used),
+        # Of the whole export, for a gateway to compare with the bundle it replaces, and how many items its list for sale left out (D155, D174).
+        "event_count": len(set(used)) + left["events"],
+        "oldest_event_ts": min(oldest, left["oldest"]),
+        "unlisted_items": left["items"],
         "item_count": len(items),
         "dim": vecs.shape[1],
         "metric": "dot",

@@ -13,15 +13,17 @@ items that FILE, a CSV with the item column, does not list, and
 rows that repeat another's user, item and time. A row whose quantity is no
 number is kept, counted and named (D110). Blanks around IDs are dropped. The others go, by time, the
 oldest 80% to DATA/C.train.csv.gz, the next 10% to C.valid.csv.gz and the
-newest 10% to C.test.csv.gz, rows of one time to one file (D091). It prints
+newest 10% to C.test.csv.gz, rows of one time to one file (D091). What FILE
+left out is counted in C.left-out.json, for the build (D174). It prints
 the commands that build a bundle from them and serve it, those of the images
 if RECSERVE_IMAGES names them, as in the image of the bundle tools (D096).
 It ends if FILE lacks a third of the items sold in the last 30 days, which is
 right only with --whole-list, or if an item is several in one cell (D174).
 With --last DIR, which holds the three files of the last export, it counts how
 many of their rows from this export's first on are here again, and ends if they
-are under LEAST, or if a day lost half of its customers: then this export lacks
-orders, or writes a customer, an item or a time another way (D154, D174).
+are under LEAST, or if a day lost half of its customers, or days together that
+have too few: then this export lacks orders, or writes a customer, an item or a
+time another way (D154, D174).
 
 What it cannot read ends it with the file, the line, what was found and what
 is expected, before it writes anything, and it never overwrites a file.
@@ -52,7 +54,7 @@ GUESTS = 0.05  # the share of the rows above which one user may stand for every 
 REPEATS = 0.33
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
 LEAST = 0.9  # the share of the last export's rows that must be here again, that of a swap's warning (D155)
-CUSTOMERS = 20  # of a day in the last export from which on the loss of half of them ends the split (D174)
+CUSTOMERS = 20  # of a day in the last export, or of days together, from which on the loss of half of them ends the split (D174)
 SOLD = 10  # the least items sold in the last 30 days that can end it, if a third of them is not in the list for sale (D174)
 DAY = 86_400_000
 
@@ -135,6 +137,19 @@ def rounded(what, column, value):
 def bare(item):
     """An item without the number of pieces before it, as in '2x sku-07'."""
     return re.sub(r"^[0-9]+\s*[x×]\s+", "", item.strip(), flags=re.IGNORECASE)
+
+
+def several(item, alone):
+    """Whether item is two or more of alone, bare items, with nothing but marks and blanks between them. IDs hold -, _ and ., so one
+    of these without a blank beside it parts nothing."""
+    cuts = [m.span() for m in re.finditer(r"[\W_]+", item) if m[0].strip("-_.")]
+    starts, ends = [0, *(end for _, end in cuts)], [*(start for start, _ in cuts), len(item)]
+    most = {0: 0}  # the parts of item read so far, and the most items that they are
+    for i, start in enumerate(starts):
+        for j in range(i, len(ends)) if i in most else ():
+            if not (part := bare(item[start:ends[j]])) or part in alone:
+                most[j + 1] = max(most.get(j + 1, 0), most[i] + bool(part))
+    return most.get(len(ends), 0) > 1
 
 
 def find_columns(path, head, named):
@@ -251,8 +266,13 @@ curl -s localhost:8081/v1/admin/swap -d {q({"bundle": f"{data}/bundle/<version>"
 """
 
 
-def write(paths, files):
-    """Writes the rows of each file; if one fails, those written go too."""
+def left_out(data, category):
+    """Where the build finds the number of rows that the list for sale left out (D174)."""
+    return f"{data}/{category}.left-out.json"
+
+
+def write(paths, files, unlisted, left):
+    """Writes the rows of each file, and at left what the build reads of the rows unlisted, if there are any; if one fails, those written go too."""
     made = []
     try:
         for path, rows in zip(paths, files):
@@ -263,16 +283,22 @@ def write(paths, files):
                     w = csv.writer(f, lineterminator="\n")
                     w.writerow(COLUMNS)
                     w.writerows((user, item, 1, ts) for ts, user, item in rows)
+        if unlisted:
+            with open(left, "x") as f:
+                made.append(left)
+                json.dump({"events": len(unlisted), "items": len({item for _, _, item in unlisted}), "oldest": min(unlisted)[0]}, f)
     except BaseException:
         for path in made:
             os.remove(path)
         raise
 
 
-def compare_with_last(d, category, kept, unlisted, since):
+def compare_with_last(d, category, kept, unlisted, for_sale, since):
     """Prints how many rows of the three files in d, from the time since on, are among this export's rows (time, user, item), those kept
     and those of items not for sale, which are gone and which new. Under LEAST it ends the split, and says which of the three is written
-    another way: the one without which the rows are here again. It ends too if a day of CUSTOMERS or more lost half of them."""
+    another way: the one without which the rows are here again. It ends too if a day of CUSTOMERS or more lost half of them, or days that
+    have as many together. The row of an item no longer for sale is here if its order has such an item: an export may write a deleted one
+    another way."""
     paths = [f"{d}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
     if missing := [p for p in paths if not os.path.exists(p)]:
         print(f"note: not compared with the last export, since there is no {missing[0]}")
@@ -284,16 +310,25 @@ def compare_with_last(d, category, kept, unlisted, since):
     if not before:
         print(f"note: not compared with the last export, since {d} has no row from {iso(since)} on")
         return
-    here = kept | unlisted
-    lost = [row for row in before if row not in here]
+    here, deleted = kept | unlisted, {row[:2] for row in unlisted}
+    lost = [row for row in before if row not in here and (row[:2] not in deleted or row[2] in for_sale)]
     share = 1 - len(lost) / len(before)
     found = f"{len(before) - len(lost)} of the last export's {len(before)} rows from {iso(since)} on, {math.floor(1000 * share) / 10}%, are in this one"
     days = Counter(iso(ts)[:10] for ts, _, _ in lost).most_common()
     gone = f"{len(lost)} rows of the last export are gone: " + ", ".join(
         [f"{n} of {day}" for day, n in days[:3]] + [f"{sum(n for _, n in days[3:])} of other days"] * (len(days) > 3))
-    came = {(ts // DAY, user) for ts, user, _ in before}
-    then, now = (Counter(day for day, _ in which) for which in (came, came & {(ts // DAY, user) for ts, user, _ in here}))
-    thin = [day for day in sorted(then) if then[day] >= CUSTOMERS and 2 * now[day] <= then[day]]
+    came, still = {}, {}  # the customers of each day in the last export, and in this one
+    for rows, by_day in (before, came), (here, still):
+        for ts, user, _ in rows:
+            by_day.setdefault(ts // DAY, set()).add(user)
+    thin, few = [], []  # the days that lost half of their customers, and those that wait for the next ones to have enough
+    for day in sorted(came):
+        these = [day] if len(came[day]) >= CUSTOMERS else [*few, day]
+        then, now = (set().union(*(by_day.get(d, ()) for d in these)) for by_day in (came, still))
+        if these != [day] or len(then) < CUSTOMERS:
+            few = these if len(then) < CUSTOMERS else []
+        if len(then) >= CUSTOMERS and 2 * len(then & now) <= len(then):
+            thin.append((these, len(then & now), len(then)))
     if share >= LEAST and not thin:
         new = kept.difference(before)
         print(f"{found} ({d})", *[gone] * bool(lost), f"{len(new)} rows are new, the newest of {iso(max(new)[0])[:10]}" if new else
@@ -311,8 +346,10 @@ def compare_with_last(d, category, kept, unlisted, since):
     (best, rest), k = max(((without(k), k) for k in range(3)), key=lambda x: x[0][0])
     if share >= LEAST:
         want = ", but "
-        why = (f"half of the customers or more are gone from {len(thin)} of its days, as {iso(thin[0] * DAY)[:10]}, with {now[thin[0]]} of "
-               f"{then[thin[0]]} left. {gone}")
+        these, left, of = thin[0]
+        dates = [iso(day * DAY)[:10] for day in (these[0], these[-1])]
+        why = (f"half of the customers or more are gone from {sum(len(days) for days, _, _ in thin)} of its days, as {' to '.join(sorted(set(dates)))}, "
+               f"with {left} of {of} left. {gone}")
     elif best >= LEAST:
         row = next(row for row in lost if row[:k] + row[k + 1:] in rest)
         why = (f"this one writes {('the time', 'the customer', 'the item')[k]} another way. The last export had {told(row)}; "
@@ -355,7 +392,7 @@ def main(argv):
             sys.exit(f"{name} {value!r}: want letters, digits and . _ + @ - {also}".rstrip() + ", as the commands printed hold it")
 
     paths = split_files(a.data, a.category)
-    for path in paths:
+    for path in (*paths, left_out(a.data, a.category)):
         if os.path.lexists(path):
             sys.exit(f"{path} exists; want a DATA without it, as nothing is overwritten")
 
@@ -442,9 +479,11 @@ def main(argv):
         kept.add((ts, user, item))
 
     alone = set(map(bare, seen))
-    for item, n in seen.items():
-        parts = [bare(part) for part in re.split("[|,;]", item) if part.strip()]
-        if len(parts) > 1 and alone.issuperset(parts) and item not in (for_sale or ()):
+    if cells := {item: n for item, n in seen.items() if item not in (for_sale or ()) and several(item, alone)}:
+        # An export with a row for each item shows it by orders of several rows, and may hold a set that is no longer for sale.
+        orders = Counter((ts, user) for ts, user, _ in itertools.chain(kept, unlisted))
+        if sum(item in cells for _, _, item in itertools.chain(kept, unlisted)) > sum(rows > 1 for rows in orders.values()):
+            item, n = next(iter(cells.items()))
             sys.exit(f"{a.csv} line {n}: the item, {head[col['item']]!r}, is {item!r}, several items in one cell, since other rows have each of them alone; "
                      "want a row for each item, as WooCommerce's Advanced Order Export writes with 'Add products as' at 'rows'. If it is one item, as a "
                      "set, list it in the file of --for-sale")
@@ -520,7 +559,7 @@ def main(argv):
         print(f"note: {double} users are here under two IDs or more that differ in capital letters alone, and each ID counts as a user of its own; "
               "if each is one person, write the IDs in small letters, here and in the requests")
     if a.last:
-        compare_with_last(a.last, a.category, kept, unlisted, times[0])
+        compare_with_last(a.last, a.category, kept, unlisted, for_sale or (), times[0])
     new = sum(ts > end - 7 * DAY for ts in sold_first.values())
     if new and 10 * len(lacks) < sells:
         # A list left from the export before takes every new item out of the bundle. An item that has sold out since looks the same.
@@ -553,7 +592,7 @@ def main(argv):
               "every user's with the gateway alone, that event's user's with Valkey")
 
     os.makedirs(a.data, exist_ok=True)
-    write(paths, files)
+    write(paths, files, unlisted, left_out(a.data, a.category))
     print()
     for path, part, which in zip(paths, files, ("oldest", "next", "newest")):
         print(f"{path}: {len(part)} rows, the {which} {len(part) / len(rows):.1%}, to {iso(part[-1][0])}")
@@ -569,8 +608,8 @@ def main(argv):
     print(next_export(a.data, a.category), end="")
     if 10 * len(lacks) >= sells:
         # The last line, and with the words by which weekly.sh finds what it shows at its end.
-        print(f"\nwarning: {short}{new} of them first sold in the last 7 days. The bundle does not hold them, so nobody is shown them: is the list whole, "
-              "and as new as the export?")
+        print(f"\n{'note' if a.whole_list else 'warning'}: {short}{new} of them first sold in the last 7 days. The bundle does not hold them, so nobody "
+              "is shown them" + ("" if a.whole_list else ". Is the list whole, and as new as the export? If so, add --whole-list"))
 
 
 if __name__ == "__main__":

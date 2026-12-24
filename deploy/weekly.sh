@@ -47,7 +47,7 @@ week=week-$(date +%Y%m%d-%H%M%S)
 last=${held:-${old%/bundle/*}/} # the files of the last export, beside its bundle if .env names none
 last=${last%%,*} last=${last%/*}
 files=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.csv.gz
-new= loaded= child= out=$(mktemp)
+new= loaded= child= list= out=$(mktemp)
 
 # A signal ends a step of long at once, and waits for one of whole, which must
 # not stop half way. long runs its step in a process of its own.
@@ -64,6 +64,7 @@ finish() {
   fi
   remove
   rm -f "$out"
+  [ -z "$list" ] || echo "$list"
   [ $status = 0 ] && return
   case $(served 2> /dev/null) in
   "${old##*/}") say "the gateway serves $old, as before. ${loaded}See to what stopped the round, as said above, before you run it again" ;;
@@ -100,7 +101,6 @@ long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker 
 new=$week/bundle/$(tail -n 1 "$out")
 if [ "${new##*/}" = "${old##*/}" ]; then
   echo "$csv gives the bundle that is served, $old, so there is nothing to swap, as after the same export twice. The gateway and .env are as they were. You can delete $week."
-  [ -z "$list" ] || echo "$list"
   exit
 fi
 
@@ -134,4 +134,3 @@ else
   echo "The gateway serves $new, and .env names it. A restart must name it too: until then it goes back to $old."
 fi
 echo "To go back: $back"
-[ -z "$list" ] || echo "$list"

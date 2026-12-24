@@ -125,11 +125,24 @@ def test_own_data(tmp_path, capsys):
     assert m["dataset"] == "shop-2024" and m["item_count"] == 30
     assert m["train_cutoff_ts"] == m["newest_event_ts"] == 1_709_251_200_000 + 24 * 86_400_000 + 3_600_000  # the test split's
     assert m["last_week_events"] == 14  # two a day for a customer
-    assert m["event_count"] == 150 and m["oldest_event_ts"] == 1_704_067_200_000  # of all three files (D155)
+    assert m["event_count"] == 150 and m["oldest_event_ts"] == 1_704_067_200_000 and m["unlisted_items"] == 0  # of all three files (D155)
     for line in (d / "golden.jsonl").read_text().splitlines():
         c = json.loads(line)
         assert len(c["top10"]) == 10 and min(c["top10"]) >= 1 and not set(c["top10"]) & set(c["history"])
     assert "ranker yes" in capsys.readouterr().out
+
+
+def test_rows_that_the_list_for_sale_left_out(tmp_path):
+    """The manifest counts the events of the whole export, so that a gateway takes a shorter list for no lost orders. With --cutoff it
+    counts those that the bundle used."""
+    write_own(tmp_path, 25, 30)
+    (tmp_path / "Shop.left-out.json").write_text(json.dumps({"events": 40, "items": 7, "oldest": 1_704_067_100_000}))
+    build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop")
+    _, m = built(tmp_path / "out")
+    assert (m["event_count"], m["oldest_event_ts"], m["unlisted_items"]) == (190, 1_704_067_100_000, 7)
+    build.main(str(tmp_path), str(tmp_path / "held"), "onnx", True, "Shop", cutoff_at=1_709_251_200_000)
+    _, m = built(tmp_path / "held")
+    assert (m["event_count"], m["oldest_event_ts"], m["unlisted_items"]) == (100, 1_704_067_200_000, 0)
 
 
 def test_the_build_says_what_the_ranker_is_worth(tmp_path, capsys, monkeypatch):

@@ -650,12 +650,13 @@ components:
           description: |
             Present if the new bundle's data ends before that of the bundle it
             replaces, with both dates, as after an export that was cut short
-            and on the way back (D104); if the new bundle was built from
-            under 90% of the events of the one it replaces, or its data begins
+            and on the way back (D104); if the new bundle's export has under
+            90% of the events of that of the one it replaces, or begins
             later by more than a day over what its end moved, as after an
             export that lost older orders (D155); if it lacks more than half of
-            the items of the one it replaces, as after an export that writes
-            their IDs another way (D155); and if this gateway holds fewer events
+            the items of the one it replaces, but for those that its list for
+            sale left out since, as after an export that writes their IDs
+            another way (D155, D174); and if this gateway holds fewer events
             of the last 7 days of the bundle's export than the bundle was
             built from, with both numbers: load the files it was built from
             with `/v1/admin/preload` (D095).
