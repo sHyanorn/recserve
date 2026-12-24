@@ -9,7 +9,8 @@ them for an Amazon Reviews 2023 category, and README.md gives their format.
 The manifest names the dataset NAME, C by default. Writes OUT/<version>/
 with item vectors from implicit-feedback ALS trained on the train split,
 with the category's settings in ALS or, with --baseline or for a category
-not there, BASELINE_ALS; a co-occurrence table, a popularity list, golden
+not there, BASELINE_ALS, or with --ranker the one of TRIED that finds more on
+the newest split (D200); a co-occurrence table, a popularity list, golden
 cases and manifest.json, and prints the version. With --encoder onnx the bundle
 carries user_encoder.onnx, which gives the last MAX_SEQ_LEN history items
 the user vector ALS would fit for them, at length 1 (fold_in, unit, D058,
@@ -22,7 +23,8 @@ their features, which the service recomputes. The ranker learns first, on
 vectors of the splits before it, and the bundle is then made of the events of
 all three, so that an item first sold in the newest has a vector too (D145). With
 --ranker-from DIR it carries the ranker
-of the bundle in DIR instead, and its stream window if it names one. With
+of the bundle in DIR instead, with that bundle's ALS settings, on whose vectors
+the ranker learned, and its stream window if it names one. With
 --cutoff T every event before T, of any split, takes the train split's
 place: a bundle rebuilt at T; with --ranker the bundle is made of those, and
 the newest split with events before T teaches the ranker. With --stream DAYS and --ranker the bundle
@@ -104,6 +106,10 @@ TREES = {"objective": "rank_xendcg", "num_leaves": 7, "learning_rate": 0.05, "mi
 ROUNDS, OTHERS = 300, 100
 # The linear ranker's: the mean of the weights that seven data sets teach (bench-results/rankers/small.md), and how strongly a shop's are drawn to them.
 GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3], 10
+# The ALS settings that a build with a ranker tries where none are chosen, and the weights that take GENERAL's place on vectors of each
+# (bench-results/als/general.md). It keeps the one that shows the customers of the newest orders the most right items, of equals the first (D200).
+TRIED = [(BASELINE_ALS, GENERAL),
+         ({"factors": 64, "regularization": 0.01, "alpha": 40.0, "iterations": 15}, [22.76, 0.11, -0.01, 3.17, 0.13, 0.0, 0.53, -0.22, 0.27, 1.05, 0.31])]
 FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
 
@@ -158,11 +164,9 @@ def read_split(data, name, category="Video_Games"):
     return rows
 
 
-def als_vectors(train, item_ix, als):
-    """Item vectors, a row per internal ID of item_ix and 0, from
-    implicit-feedback ALS with the parameters als on the train rows. ALS sees
-    only train users and items, so the valid and test splits cannot change
-    the model; items without train events get zero vectors."""
+def bought(train, item_ix):
+    """What ALS reads of the train rows: who bought what, a row per user and
+    a column per item, and the internal IDs of the columns."""
     users = sorted({u for u, _, _ in train})
     user_ix = {u: n for n, u in enumerate(users)}
     train_items = sorted({item_ix[i] for _, i, _ in train})
@@ -172,6 +176,16 @@ def als_vectors(train, item_ix, als):
     ui = sp.csr_matrix((np.ones(len(train), dtype=np.float32), (rows, cols)), shape=(len(users), len(train_items)))
     ui.sum_duplicates()
     ui.data[:] = 1.0
+    return ui, train_items
+
+
+def als_vectors(train, item_ix, als, matrix=None):
+    """Item vectors, a row per internal ID of item_ix and 0, from
+    implicit-feedback ALS with the parameters als on the train rows, whose
+    bought is matrix, if given. ALS sees only train users and items, so the
+    valid and test splits cannot change the model; items without train events
+    get zero vectors."""
+    ui, train_items = matrix or bought(train, item_ix)
     model = implicit.cpu.als.AlternatingLeastSquares(**als, random_state=SEED, num_threads=1)  # on every core customers wait longer (D196)
     model.fit(ui, show_progress=False)
     vecs = np.zeros((len(item_ix) + 1, als["factors"]), dtype=np.float32)
@@ -493,14 +507,14 @@ def features(vecs, scores, hist, uv, ids, recency=None):
     return out.astype(np.float32)
 
 
-def ranker_input(vecs, src, hist, uv):
+def ranker_input(vecs, src, hist, uv, scores=None):
     """The service's ranker candidates for hist, best first, with their
     retrieval scores and features, given the sources src: the union of the
     vector top VECTOR_TOP (zero vectors left out, D028), the co-occurring
     and the popular items, without the history's items; the RANKER_ROWS
     best by u · v, or without a user vector by the best source score, ties
-    to the lower ID."""
-    scores = source_scores(src, hist, len(vecs))
+    to the lower ID. scores, if given, are source_scores'."""
+    scores = scores or source_scores(src, hist, len(vecs))
     score, seen = np.maximum(*scores[:2]), [0, *hist]
     named = score > 0
     if uv is not None:
@@ -519,11 +533,12 @@ def ranker_input(vecs, src, hist, uv):
     return ids, score[ids], features(vecs, scores, hist, uv, ids, src.recency)
 
 
-def own_input(vecs, src, hist, uv):
+def own_input(vecs, src, hist, uv, scores=None):
     """The items of hist, by ID, and what their weights read of each: the
-    ranker's features, then ln(1 + its events in hist) (D191)."""
+    ranker's features, then ln(1 + its events in hist) (D191). scores, if
+    given, are source_scores'."""
     ids, events = np.unique(hist, return_counts=True)
-    x = features(vecs, source_scores(src, hist, len(vecs)), hist, uv, ids, src.recency)
+    x = features(vecs, scores or source_scores(src, hist, len(vecs)), hist, uv, ids, src.recency)
     return ids, np.column_stack([x, np.log1p(events).astype(np.float32)])
 
 
@@ -540,27 +555,41 @@ def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=Non
     retrieval scores, valid items). lessons, a dict, gets the same of every
     user with a history that was looked at, and by own_input the features and
     the labels of the history's items."""
+    (queries, looked_at), = queries_by_model([(vecs, user_vector)], sources, seqs, valid, item_ix, history, most)
+    if lessons is not None:
+        lessons.update(looked_at)
+    return queries
+
+
+def queries_by_model(models, sources, seqs, valid, item_ix, history=None, most=math.inf):
+    """ranker_queries' requests, and the lessons, with each of models, which
+    are pairs of item vectors and a user_vector. What does not hang on the
+    vectors is read once for all. The users come in one order, so the lessons
+    of one model are the first of another's that needed more users for most
+    requests."""
     relevant, first = defaultdict(set), {}
     for user, item, ts in valid:
         relevant[user].add(item_ix[item])
         first[user] = min(ts, first.get(user, ts))
-    queries, vecs = {}, vecs.astype(np.float64)
+    models = [(vecs.astype(np.float64), user_vector, {}, {}) for vecs, user_vector in models]
     for user in np.random.default_rng(SEED).permutation(sorted(relevant.keys() & seqs.keys())).tolist():
-        if len(queries) == most:
+        if not (left := [m for m in models if len(m[2]) < most]):
             break
-        hist = seqs[user] if history is None else history(user, first[user])
-        uv = user_vector(hist) if hist else None
-        src, uv = sources(first[user]), uv if np.any(uv) else None
-        src = src._replace(row=functools.cache(src.row))  # read once for the candidates and once for the history's items
-        ids, retrieval, x = ranker_input(vecs, src, hist, uv)
-        y = np.isin(ids, list(relevant[user]))
-        asked = x, y, ids, retrieval, relevant[user]
-        if hist and lessons is not None:
-            own, own_x = own_input(vecs, src, hist, uv)
-            lessons[user] = *asked, own_x, np.isin(own, list(relevant[user]))
-        if y.any() and not y.all():
-            queries[user] = asked
-    return dict(sorted(queries.items()))
+        hist, src = seqs[user] if history is None else history(user, first[user]), sources(first[user])
+        src = src._replace(row=functools.cache(src.row))  # read once for all that follows
+        scores = source_scores(src, hist, len(models[0][0]))
+        for vecs, user_vector, queries, lessons in left:
+            uv = user_vector(hist) if hist else None
+            uv = uv if np.any(uv) else None
+            ids, retrieval, x = ranker_input(vecs, src, hist, uv, scores)
+            y = np.isin(ids, list(relevant[user]))
+            asked = x, y, ids, retrieval, relevant[user]
+            if hist:
+                own, own_x = own_input(vecs, src, hist, uv, scores)
+                lessons[user] = *asked, own_x, np.isin(own, list(relevant[user]))
+            if y.any() and not y.all():
+                queries[user] = asked
+    return [(dict(sorted(queries.items())), lessons) for *_, queries, lessons in models]
 
 
 def fit_linear(x, y, sizes, general):
@@ -597,14 +626,15 @@ def fit_logistic(x, y):
     return w / std, b - w @ (mean / std)
 
 
-def train_ranker(queries, n_features, trees=None):
+def train_ranker(queries, n_features, trees=None, general=None):
     """The ranker over n_features features that learns from the requests
     queries (ranker_queries) to put a request's wanted candidates first, as a
     graph, and what the manifest says of it: trees, or from fewer than LEAST
     requests, on which trees do worse, a linear score, which with none at
-    all has the GENERAL weights (D160). trees, if given, says which."""
+    all has the weights general, or GENERAL (D160). trees, if given, says
+    which."""
     stats = {"requests": len(queries), "wanted": int(sum(q[1].sum() for q in queries))}
-    w = np.array(GENERAL[:n_features])
+    w = np.array((general or GENERAL)[:n_features])
     if queries:
         x, y, sizes = np.concatenate([q[0] for q in queries]).astype(np.float64), np.concatenate([q[1] for q in queries]), np.array([len(q[1]) for q in queries])
     if not (len(queries) >= LEAST if trees is None else trees):
@@ -623,15 +653,15 @@ def train_ranker(queries, n_features, trees=None):
     return tree_ranker(fitted), {"model": "lightgbm", "lightgbm": lightgbm.__version__, **TREES, "rounds": ROUNDS, "others": OTHERS, **stats}
 
 
-def unseen_scores(lessons, n_features):
+def unseen_scores(lessons, n_features, general=None):
     """The score of each candidate of the requests lessons (ranker_queries) by
     a ranker of the kind that all of them teach, which learned from the other
-    half of them."""
+    half of them, with train_ranker's general."""
     teach = [y.any() and not y.all() for _, y, *_ in lessons]
     scores = [None] * len(lessons)
 
     def by_the_other(half):
-        graph, _ = train_ranker([q for q, t in zip(lessons[1 - half :: 2], teach[1 - half :: 2]) if t], n_features, sum(teach) >= LEAST)
+        graph, _ = train_ranker([q for q, t in zip(lessons[1 - half :: 2], teach[1 - half :: 2]) if t], n_features, sum(teach) >= LEAST, general)
         sess = session(graph.SerializeToString())
         return [sess.run(["score"], {"features": x})[0] for x, *_ in lessons[half::2]]
     with ThreadPoolExecutor() as ex:
@@ -647,6 +677,16 @@ def recalls(lessons, scores):
              for (_, y, ids, retrieval, wanted, *_), s in zip(lessons, scores) if y.any() and not y.all()]
     ranker, retrieval = np.mean(found, axis=0).round(4).tolist() if found else (None, None)
     return {"requests": len(found), "ranker": ranker, "retrieval": retrieval}
+
+
+def most_right(lessons, scores):
+    """Which of several settings shows the customers the most right items, of
+    equals the first: of how many customers, and how many items with each.
+    lessons are queries_by_model's of each setting and scores their
+    unseen_scores; the customers are those whom every setting looked at."""
+    n = min(map(len, lessons))
+    right = [sum(int(y[np.lexsort((ids, -s))[:RANKED]].sum()) for (_, y, ids, *_), s in zip(some[:n], by)) for some, by in zip(lessons, scores)]
+    return right.index(max(right)), n, right
 
 
 def own_scores(own, x):
@@ -703,12 +743,13 @@ def encode(sess, history, max_len=MAX_SEQ_LEN):
     return sess.run(["user_emb"], {"item_seq": seq})[0][0]
 
 
-def als_model(train, item_ix, als, encoder):
-    """The model that ALS with the settings als makes of the train rows: the
+def als_model(train, item_ix, als, encoder, matrix=None):
+    """The model that ALS with the settings als makes of the train rows, whose
+    bought is matrix, if given: the
     item vectors, a row per internal ID; the user encoder, None for encoder
     mean; the user vector of a history; how many of its latest events that
     reads; and what the manifest's build says of the model."""
-    vecs = als_vectors(train, item_ix, als)
+    vecs = als_vectors(train, item_ix, als, matrix)
     about = {"als": als, "implicit": implicit.__version__}
     if encoder == "mean":
         return vecs, None, lambda h: mean_vector(vecs, h), MAX_SEQ_LEN, about
@@ -846,6 +887,10 @@ def sold(pairs):
     return (i for _, i in set(pairs))
 
 
+def settings_text(als):
+    return "{factors} factors, regularization {regularization:g} and alpha {alpha:g}".format(**als)
+
+
 def step(what):
     """Says on stderr what the build does next: a step takes up to half a minute on a million rows."""
     print(f"build: {what}", file=sys.stderr, flush=True)
@@ -878,12 +923,23 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     n = len(items) + 1
     used = events if cutoff_at is None else [r for r in events if r[2] < cutoff_at]
 
-    def model_of(rows):
+    if ranker_from:
+        with open(f"{ranker_from}/manifest.json") as f:
+            src = json.load(f)
+    # The ALS settings to choose among, with their general weights. A ranker is of use only on vectors of the settings that taught it.
+    if ranker_from:
+        tried = [(src.get("build", {}).get("als", BASELINE_ALS), None)]
+    elif baseline or category in ALS or not ranker or vectors_from:
+        tried = [(BASELINE_ALS if baseline else ALS.get(category, BASELINE_ALS), None)]
+    else:
+        tried = TRIED
+
+    def model_of(rows, als, matrix=None):
         if vectors_from:
             step(f"taking the vectors of {vectors_from}")
             return exported_model(vectors_from, events, item_ix, f"{data}/{category}.train.csv.gz", oldest_end, min(ts for _, _, ts in labels) if ranker else None)
-        step(f"fitting the vectors of {len(items)} items to {len(rows)} events")
-        return als_model(rows, item_ix, BASELINE_ALS if baseline else ALS.get(category, BASELINE_ALS), encoder)
+        step(f"fitting the vectors of {len(items)} items to {len(rows)} events, with {settings_text(als)}")
+        return als_model(rows, item_ix, als, encoder, matrix)
 
     def tables_of(rows):
         step("counting what is bought together")
@@ -906,7 +962,9 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             sys.exit("the ranker learns from the newest file, so each of its events must come after those of the other files")
     elif cutoff_at is not None:
         train = used
-    model = model_of(train)
+    matrix = bought(train, item_ix) if len(tried) > 1 else None
+    models = [model_of(train, als, matrix) for als, _ in tried]
+    model = models[0]
     cutoff = max(ts for _, _, ts in train)
     if vectors_from:
         cutoff = max(cutoff, model[-1]["vectors"]["train_cutoff_ts"])
@@ -920,8 +978,6 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     retention = None  # that of a gateway serving the ranker, in ms (D081)
     if ranker_from:
         # Another bundle's ranker and stream window, checked against its manifest; its labels' events count as used.
-        with open(f"{ranker_from}/manifest.json") as f:
-            src = json.load(f)
         names, stream = src.get("ranker_features"), src.get("stream")
         if (names not in (RANKER_FEATURES, RANKER_FEATURES + RECENCY_FEATURES) or (names != RANKER_FEATURES and not stream)
                 or sha256(f"{ranker_from}/ranker.onnx") != src["sha256"].get("ranker.onnx")):
@@ -959,18 +1015,22 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
 
             def sources(ts):
                 return counted
-        lessons = {}
-        queries = ranker_queries(model[0], sources, dict.fromkeys(u for u, _, _ in older), labels, item_ix, model[2], history, MOST, lessons)
-        lessons = list(lessons.values())
-        with ThreadPoolExecutor() as ex:
-            scores = ex.submit(unseen_scores, lessons, len(names))
-            graph, ranker_stats = train_ranker(list(queries.values()), len(names))
+        asked = queries_by_model([(m[0], m[2]) for m in models], sources, dict.fromkeys(u for u, _, _ in older), labels, item_ix, history, MOST)
+        lessons, kept = [list(some.values()) for _, some in asked], 0
+        with ThreadPoolExecutor(1) as ex:
+            scores = [ex.submit(unseen_scores, some, len(names), general) for some, (_, general) in zip(lessons, tried)]
+            if len(tried) > 1:
+                kept, n_asked, right = most_right(lessons, [some.result() for some in scores])
+                step(f"of what {n_asked} customers of the newest orders bought, the first ten places show "
+                     + " and ".join(f"{found} with {settings_text(als)}" for found, (als, _) in zip(right, tried)) + f": the bundle takes {settings_text(tried[kept][0])}")
+            graph, ranker_stats = train_ranker(list(asked[kept][0].values()), len(names), None, tried[kept][1])
+        lessons, scores = lessons[kept], scores[kept]
         rank, scores = graph.SerializeToString(), scores.result()
         ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores)
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
         if not vectors_from:
-            model = model_of(train)
+            model = model_of(train, tried[kept][0])
     cooc_ids, cooc_counts, popular = tables_of(train)
     vecs, enc, user_vector, max_len, about = model
     step("computing the cases that check the bundle where it is loaded, and writing it")
@@ -1103,7 +1163,7 @@ if __name__ == "__main__":
     p.add_argument("--encoder", choices=["mean", "onnx"], default="mean")
     p.add_argument("--category", default="Video_Games", help="the name the three split files in DATA start with")
     p.add_argument("--dataset", metavar="NAME", help="the dataset the manifest names; the category by default")
-    p.add_argument("--baseline", action="store_true", help="the baseline's ALS settings, BASELINE_ALS, whatever the category")
+    p.add_argument("--baseline", action="store_true", help="the baseline's ALS settings, BASELINE_ALS, whatever the category and the newest orders say")
     p.add_argument("--vectors-from", metavar="DIR", help="the item vectors and the user encoder of the directory DIR that seqrec export-model "
                    "of seqrec-lab wrote, in place of ALS's; --encoder and --baseline then have no say")
     r = p.add_mutually_exclusive_group()
