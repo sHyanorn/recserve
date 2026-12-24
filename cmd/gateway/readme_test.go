@@ -70,7 +70,8 @@ func TestReadmeRetention(t *testing.T) {
 
 // README.md and docs/RUNNING.md name the images, and docs/openapi.yaml the API,
 // by the version of CHANGELOG.md's newest section with one, the last that was or the next that
-// will be released, and so do deploy/compose.yaml and deploy/weekly.sh the images they run.
+// will be released, and so do deploy/compose.yaml and deploy/weekly.sh the images they run. The
+// files that a document has a shop download come from that version's tag.
 func TestReadmeImages(t *testing.T) {
 	log, err := os.ReadFile("../../CHANGELOG.md")
 	if err != nil {
@@ -107,18 +108,46 @@ func TestReadmeImages(t *testing.T) {
 	if want := "tag=${tag:-" + string(newest[1]) + "}"; !strings.Contains(string(weekly), want) {
 		t.Errorf("deploy/weekly.sh does not give %s, CHANGELOG.md's newest version", want)
 	}
-	for _, path := range []string{"../../README.md", "../../docs/RUNNING.md", "../../tools/bundle/README.md"} {
+	docs, err := filepath.Glob("../../docs/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// docs/SHOPS.md begins with a command that the images of 0.4.0 do not have, so it names 0.5.0 ahead of its release.
+	version := func(path string) string {
+		if v := string(newest[1]); filepath.Base(path) != "SHOPS.md" || v != "0.4.0" {
+			return v
+		}
+		return "0.5.0"
+	}
+	// A file for a shop comes from the tag of the images it is used with: main moves on before a release.
+	links := 0
+	for _, path := range append(docs, "../../README.md", "../../tools/bundle/README.md") {
 		text, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		images := regexp.MustCompile(`ghcr\.io/shyanorn/recserve-[a-z]+:([^ `+"`"+`]+)`).FindAllSubmatch(text, -1)
+		for _, m := range regexp.MustCompile(`raw\.githubusercontent\.com/sHyanorn/recserve/([^/ ]+)/[^\s)`+"`"+`]*`).FindAllSubmatch(text, -1) {
+			links++
+			if string(m[1]) != "v"+version(path) {
+				t.Errorf("%s links to %s, want v%s", path, m[0], version(path))
+			}
+		}
+	}
+	if links == 0 {
+		t.Error("no document links to a file of a version")
+	}
+	for _, path := range []string{"../../README.md", "../../docs/RUNNING.md", "../../docs/SHOPS.md", "../../tools/bundle/README.md"} {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		images := regexp.MustCompile(`ghcr\.io/shyanorn/recserve-[a-z]+:([^$ `+"`"+`]+)`).FindAllSubmatch(text, -1)
 		if len(images) == 0 {
 			t.Errorf("%s names no image with a version", path)
 		}
 		for _, m := range images {
-			if string(m[1]) != string(newest[1]) {
-				t.Errorf("%s names %s, and CHANGELOG.md's newest version is %s", path, m[0], newest[1])
+			if string(m[1]) != version(path) {
+				t.Errorf("%s names %s, want %s", path, m[0], version(path))
 			}
 		}
 	}
