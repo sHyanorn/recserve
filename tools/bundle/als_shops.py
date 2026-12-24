@@ -50,9 +50,10 @@ import together
 
 import numpy as np
 
-# The registration's six (docs/registration/shop-comparison.md, section 6), the first being build.BASELINE_ALS.
+# The registration's six (docs/registration/shop-comparison.md, section 6), the first being build.BASELINE_ALS, and the six that D199 added after bench-results/als/first-six.md.
 SETTINGS = {n: {"factors": f, "regularization": r, "alpha": a, "iterations": 15} for n, (f, r, a) in {
-    1: (64, .05, 1.), 2: (64, .01, 10.), 3: (64, .01, 40.), 4: (128, .01, 10.), 5: (128, .01, 40.), 6: (256, .01, 100.)}.items()}
+    1: (64, .05, 1.), 2: (64, .01, 10.), 3: (64, .01, 40.), 4: (128, .01, 10.), 5: (128, .01, 40.), 6: (256, .01, 100.),
+    7: (64, .01, 2.), 8: (64, .01, 4.), 9: (128, .01, 4.), 10: (128, .01, 20.), 11: (32, .01, 40.), 12: (128, .01, 100.)}.items()}
 SEEDS = {0: (1,), 1: (1, 2, 3)}  # of ALS, by half
 WORTH = .02  # the least that a build has to find by trying several settings, over the default and over one better default
 THIRD = .01  # and by a third setting over two
