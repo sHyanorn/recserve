@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Load sweep of docs/BENCHMARK_PROTOCOL.md (Load tests and its M6 additions):
 #   scripts/bench-sweep.sh SCENARIO CACHE [RATE...]
-# SCENARIO is replay, writes or repeats, CACHE on or off. Each rate runs
+# SCENARIO is replay, writes, repeats or stream (each request followed by
+# its event), CACHE on or off. Each rate runs
 # three times on fresh services, each run bracketed by noise baselines and
 # rerun at most twice while one is flagged; the sweep stops at the first
 # rate with an invalid run or a median p99 over 100 ms. Without rates it
 # runs the grid 100, 200, 400, 800, then steps of 400, up to the first rate
 # that stops it, or to GRID_MAX (the headline sweep of M6: 4000, D054), and
-# for replay with the cache off then bisects to 50 requests/s above the
+# for replay and stream with the cache off then bisects to 50 requests/s above the
 # highest grid rate that meets the headline condition (benchsum next).
 # Results in OUT (bench-results/m6/sweep-...).
 cd "$(dirname "$0")/.."
@@ -19,6 +20,7 @@ case $SCENARIO in
 replay) ARGS=() ;;
 writes) ARGS=(-write-share 0.1) ;;
 repeats) ARGS=(-repeat 0.3 -seed 1) ;;
+stream) ARGS=(-stream) ;;
 *) echo "unknown scenario $SCENARIO" >&2; exit 2 ;;
 esac
 case $CACHE in
@@ -45,7 +47,7 @@ if (($# > 0)); then
 	done
 else
 	bisect=false
-	[[ $SCENARIO == replay && $CACHE == off ]] && bisect=true
+	[[ $SCENARIO == @(replay|stream) && $CACHE == off ]] && bisect=true
 	while :; do
 		next=$(bin/benchsum next -dir "$OUT" -bisect="$bisect" -grid-max "${GRID_MAX:-0}")
 		[[ $next != done* ]] || break

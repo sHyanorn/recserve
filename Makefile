@@ -112,7 +112,7 @@ kind-down: ## Delete the kind cluster
 bench-ref: build ## Take the session's noise reference on an idle machine (docs/BENCHMARK_PROTOCOL.md), before the bench- targets
 	mkdir -p $(dir $(REF_FILE)) && taskset -c 1 bin/noisebase -n 10 -cpu 1 -out $(REF_FILE)
 
-bench-sweep: build ## Load sweep in compose (docs/BENCHMARK_PROTOCOL.md): SCENARIO replay, writes or repeats, CACHE on or off, RATES (empty: the grid, to GRID_MAX if set); DATA, VERSION
+bench-sweep: build ## Load sweep in compose (docs/BENCHMARK_PROTOCOL.md): SCENARIO replay, writes, repeats or stream, CACHE on or off, RATES (empty: the grid, to GRID_MAX if set); DATA, VERSION
 	$(BENCH) GRID_MAX=$(GRID_MAX) scripts/bench-sweep.sh $(SCENARIO) $(CACHE) $(RATES)
 
 bench-fault: build ## Fault runs in compose (docs/BENCHMARK_PROTOCOL.md): FAULT F1 to F6 (cache off), or none for the breaker's runs (cache on), RATE half the headline rate; DATA, VERSION
