@@ -5,19 +5,22 @@
 // (docs/DECISIONS.md D175, D176). Requests are sent at fixed rates whether or
 // not earlier ones have been answered, and a wait counts from the time a request
 // was due. Every answer is checked: status 2xx, ten different items, none that
-// the customer has.
+// the customer has. With the gateway's traces at -traces it also prints how long
+// the ranker took (D179).
 package main
 
 import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"os"
 	"slices"
@@ -26,6 +29,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	otlp "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	"google.golang.org/grpc"
 )
 
 type sample struct {
@@ -33,6 +39,7 @@ type sample struct {
 	at    time.Duration // when it was due
 	wait  time.Duration
 	bad   string
+	less  []string // what the answer says that it lacks
 }
 
 type phase struct {
@@ -78,6 +85,23 @@ func rss(pid int) int {
 	return kib >> 10
 }
 
+// collector gives take every span that a gateway sends.
+type collector struct {
+	otlp.UnimplementedTraceServiceServer
+	take func(name string, from, to time.Time)
+}
+
+func (c collector) Export(_ context.Context, r *otlp.ExportTraceServiceRequest) (*otlp.ExportTraceServiceResponse, error) {
+	for _, rs := range r.ResourceSpans {
+		for _, ss := range rs.ScopeSpans {
+			for _, s := range ss.Spans {
+				c.take(s.Name, time.Unix(0, int64(s.StartTimeUnixNano)), time.Unix(0, int64(s.EndTimeUnixNano)))
+			}
+		}
+	}
+	return &otlp.ExportTraceServiceResponse{}, nil
+}
+
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "the gateway")
 	admin := flag.String("admin", "127.0.0.1:8081", "its admin API")
@@ -85,6 +109,7 @@ func main() {
 	bundle := flag.String("bundle", "", "the bundle to swap to; empty for none, which ends the run after the preload")
 	during := flag.String("during", "", "split files that are loaded from 5 s before the swap on, one event after another")
 	pid := flag.Int("pid", 0, "the gateway's process")
+	traces := flag.String("traces", "", "listen here for the gateway's traces, which its OTEL_EXPORTER_OTLP_ENDPOINT sends")
 	rec := flag.Float64("recommend", 100, "requests a second to /v1/recommend, one in ten for a stranger")
 	sim := flag.Float64("similar", 20, "requests a second to /v1/similar")
 	evs := flag.Float64("events", 20, "requests a second to /v1/events, each with one purchase of a new customer, now")
@@ -127,9 +152,13 @@ func main() {
 		if err != nil {
 			s.bad = "no answer"
 		} else {
-			var a struct{ Items []struct{ ID string } }
+			var a struct {
+				Items    []struct{ ID string }
+				Degraded []string
+			}
 			err := json.NewDecoder(resp.Body).Decode(&a)
 			resp.Body.Close()
+			s.less = a.Degraded
 			got := map[string]bool{}
 			for _, i := range a.Items {
 				got[i.ID] = true
@@ -149,6 +178,21 @@ func main() {
 		mu.Lock()
 		samples = append(samples, s)
 		mu.Unlock()
+	}
+	if *traces != "" {
+		listener, err := net.Listen("tcp", *traces)
+		if err != nil {
+			log.Fatal(err)
+		}
+		server := grpc.NewServer()
+		otlp.RegisterTraceServiceServer(server, collector{take: func(name string, from, to time.Time) {
+			if name == "ranker" {
+				mu.Lock()
+				defer mu.Unlock()
+				samples = append(samples, sample{route: name, at: from.Sub(start), wait: to.Sub(from)})
+			}
+		}})
+		go server.Serve(listener)
 	}
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -208,7 +252,7 @@ func main() {
 		if resp.StatusCode != http.StatusOK {
 			log.Fatalf("%s: %s: %s", path, resp.Status, answer)
 		}
-		fmt.Printf("%s took %.1f s\n", what, time.Since(t).Seconds())
+		fmt.Printf("%s took %.1f s, from %d to %d\n", what, time.Since(t).Seconds(), t.UnixMilli(), time.Now().UnixMilli())
 	}
 	var phases []phase
 	mark := func(name string, do func()) {
@@ -235,6 +279,11 @@ func main() {
 	close(stop)
 	wg.Wait()
 	<-sampled
+	if *traces != "" {
+		time.Sleep(6 * time.Second) // the gateway sends its spans every 5 s
+		mu.Lock()
+		defer mu.Unlock()
+	}
 
 	for _, p := range phases {
 		most := 0
@@ -243,14 +292,21 @@ func main() {
 				most = max(most, m)
 			}
 		}
-		for _, route := range []string{"recommend", "similar", "events"} {
+		for _, route := range []string{"recommend", "ranker", "similar", "events"} {
 			var ms []float64
-			bad := map[string]int{}
+			bad, less, sum, lack := map[string]int{}, map[string]int{}, 0.0, 0
 			for _, s := range samples {
 				if s.route == route && s.at >= p.from && s.at < p.to {
 					ms = append(ms, s.wait.Seconds()*1000)
+					sum += s.wait.Seconds() * 1000
 					if s.bad != "" {
 						bad[s.bad]++
+					}
+					if len(s.less) > 0 {
+						lack++
+					}
+					for _, reason := range s.less {
+						less[reason]++
 					}
 				}
 			}
@@ -258,8 +314,8 @@ func main() {
 			if len(ms) == 0 {
 				continue
 			}
-			fmt.Printf("%-7s %-9s requests %5d  p50 %8.2f  p99 %8.2f  max %8.2f ms  bad %v  memory %d MiB\n",
-				p.name, route, len(ms), ms[len(ms)/2], ms[len(ms)*99/100], ms[len(ms)-1], bad, most)
+			fmt.Printf("%-7s %-9s requests %5d  mean %8.2f  p50 %8.2f  p99 %8.2f  max %8.2f ms  bad %v  incomplete %.2f%% %v  memory %d MiB\n",
+				p.name, route, len(ms), sum/float64(len(ms)), ms[len(ms)/2], ms[len(ms)*99/100], ms[len(ms)-1], bad, 100*float64(lack)/float64(len(ms)), less, most)
 		}
 	}
 }

@@ -1,0 +1,20 @@
+start took 17.9 s
+preload took 6.1 s, from 1798124949785 to 1798124955877
+swap took 11.4 s, from 1798124960878 to 1798124972278
+before  recommend requests  1000  mean     5.16  p50     5.38  p99     8.40  max    10.52 ms  bad map[]  incomplete 0.00% map[]  memory 2655 MiB
+before  ranker    requests   905  mean     0.83  p50     0.82  p99     1.25  max     1.81 ms  bad map[]  incomplete 0.00% map[]  memory 2655 MiB
+before  similar   requests   200  mean     1.39  p50     1.36  p99     4.64  max     4.70 ms  bad map[]  incomplete 0.00% map[]  memory 2655 MiB
+before  events    requests   200  mean     1.33  p50     1.34  p99     2.58  max     4.46 ms  bad map[]  incomplete 0.00% map[]  memory 2655 MiB
+preload recommend requests   609  mean     5.20  p50     5.30  p99    10.94  max    16.51 ms  bad map[]  incomplete 0.00% map[]  memory 3378 MiB
+preload ranker    requests   545  mean     0.82  p50     0.82  p99     1.21  max     1.74 ms  bad map[]  incomplete 0.00% map[]  memory 3378 MiB
+preload similar   requests   121  mean     1.74  p50     1.37  p99     6.48  max     6.73 ms  bad map[]  incomplete 0.00% map[]  memory 3378 MiB
+preload events    requests   121  mean     5.60  p50     1.60  p99    31.11  max    45.09 ms  bad map[]  incomplete 0.00% map[]  memory 3378 MiB
+swap    recommend requests  1140  mean     5.42  p50     5.50  p99     9.87  max    12.85 ms  bad map[]  incomplete 0.00% map[]  memory 3690 MiB
+swap    ranker    requests  1035  mean     0.85  p50     0.84  p99     1.35  max     1.68 ms  bad map[]  incomplete 0.00% map[]  memory 3690 MiB
+swap    similar   requests   228  mean     1.71  p50     1.36  p99     6.11  max     6.68 ms  bad map[]  incomplete 0.00% map[]  memory 3690 MiB
+swap    events    requests   228  mean     1.69  p50     1.32  p99     6.43  max    13.43 ms  bad map[]  incomplete 0.00% map[]  memory 3690 MiB
+after   recommend requests  2000  mean     4.95  p50     5.15  p99     7.87  max    16.31 ms  bad map[]  incomplete 0.00% map[]  memory 4051 MiB
+after   ranker    requests  1806  mean     0.83  p50     0.82  p99     1.37  max     1.76 ms  bad map[]  incomplete 0.00% map[]  memory 4051 MiB
+after   similar   requests   400  mean     1.31  p50     1.30  p99     3.98  max     4.49 ms  bad map[]  incomplete 0.00% map[]  memory 4051 MiB
+after   events    requests   400  mean     1.25  p50     1.25  p99     2.40  max     4.02 ms  bad map[]  incomplete 0.00% map[]  memory 4051 MiB
+most memory 4052 MiB

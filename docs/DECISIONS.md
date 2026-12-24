@@ -1841,6 +1841,32 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: ports from 20,000 to 31,000, below that range, each once in a run and tried before it is given. `TestFreeAddrIsNotGivenAway` reads the range of the machine
 - Limit: another program that listens on a fixed port there can still take it in between
 
+## D179 A request waits for one event, and not for a batch in each of its reads
+- Date: 2026-12-24
+- Fault: while a gateway loaded the week's file of a shop with 3,000,000 order lines, 3.6 to 6.9% of the answers reported `ranker_timeout` in ten runs. 0.4.0 pairs no lines of one order (D150), so its batches take less time, and none of its answers did
+- Cause, measured ([`now`](../bench-results/big-swap/load/lock/now.txt)): `State.Add` held the state's lock for the whole batch, 14.2 ms on average and 22.0 ms at most for 900 events or more. After the batch each repair (D079) took the lock anew, 51,032 times for 76,682 events, since the lines of an order do not come in the order of their IDs. The ranker took the lock for the count and again for the first time of each candidate. So three requests in ten met a batch or its repairs, and those waited in 570 of their 958 reads, 11.3 ms in all on average and 76.7 ms at most, where the ranker has 15 ms. The model itself takes 0.1 ms
+- Decision:
+  1. `State.Add` takes the lock for each event anew, so a read waits for one event, 0.02 ms on average
+  2. The ranker reads the counts and the first times of all candidates under one lock (`State.Recent`)
+- Why both, one run each:
+
+  | | The ranker, mean ms | Answers with something missing |
+  |---|---|---|
+  | as it was | 4.15 | 6.85% |
+  | the first alone | 4.77 | 12.67% |
+  | the second alone | 1.72 | 3.15% |
+  | both | 0.97 | 0.00% |
+
+- What a request can see: the events of a batch before the one that is being written, as if the shop had sent each event alone, which it may. Until the batch's repairs are made, a row can still count a pair that a late event has put out of a customer's last five; so it was before, since each repair had its own lock. The ranker's counts are now of one moment. After the batch the state is the same
+- Measured ([record](../bench-results/big-swap/README.md#the-load-of-the-weeks-file)):
+  - The week's file, 77,509 new lines among 2,972,489, three runs each, in turn with 0.4.0: the ranker took 2.60 to 3.10 ms on average and takes 0.76 to 0.79, where 0.4.0's took 1.13 to 1.44. Of the answers 3.6 to 4.1% lacked something, and none does. The load took 6.0 to 6.1 s and takes 5.6 to 5.8, and the p99 of `/v1/recommend` in it was 25.6 to 47.3 ms and is 9.7 to 11.5
+  - 589,147 lines that all come an hour late: 23.4 s where it took 30.3, and no answer lacks anything where 5.6% did
+  - A swap took 9.0 to 12.1 s and takes 10.6 to 12.2, six runs each. With one event after each request and no load the p99 was 5.8 to 6.9 ms and is 5.7 to 6.6, three runs each
+  - After the load 4,000 of 4,000 answers are the same bytes
+- Test: `TestReadWhileManyAreAdded` lets a read in while 5,000 events are added and fails if it sees none or all of them, or counts of two moments. `TestFreshCountsOfOneMoment` holds the second for the ranker's input. Broken by hand, with one lock for a batch the first fails, and with a lock for each item both do
+- Cost: `Recent` makes a map of the candidates, and without a load the ranker takes 0.76 to 0.84 ms on average where it took 0.71 to 0.80, six runs each
+- Alternatives: a batch in pieces with pauses between them (a setting to choose, and a longer load); writing beside the lock what can be written there, or a lock for each item (more code, for waits of 0.03 ms on average that are left); sorting a batch, which would save repairs among its own events (all of them take 0.3 s of the load, and a request now waits for one at most in each read)
+
 ## D180 Valkey starts after a power cut
 - Date: 2026-12-24
 - Decision: Adds to D124. Before it starts the server, compose's command reads each incremental file that the append-only file's manifest names with `valkey-check-aof`, which changes nothing. If one cannot be read from some byte on and at most 64 MiB follow, what follows goes into `appendonly.cut-<time>-<file>` in the volume, and the file ends there. During a rewrite there are two such files, and Valkey reads the later one after the shortened one. The log says how many bytes went, where they are, and which section of docs/RUNNING.md says what to send again. If more than 64 MiB follow, nothing is changed and Valkey does not start; the log names the section with the commands
