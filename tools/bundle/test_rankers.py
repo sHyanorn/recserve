@@ -104,4 +104,6 @@ def test_softmax_is_the_most_likely_linear_score():
         return sum(np.log(np.exp(z[a:b] @ w).sum()) - (z[a:b] @ w)[y[a:b]].sum() for a, b in zip(ends - n, ends)) + w @ w / 2
     w = np.array([r.softmax(x, y, n)(e[None])[0] for e in np.eye(2)]) * x.std(0)
     assert w[0] > 0 > w[1]
+    once = np.array([r.softmax(x, y, n, once=True)(e[None])[0] for e in np.eye(2)]) * x.std(0)
+    assert np.allclose(once, w)  # one wanted item in each request
     assert all(loss(w) < loss(w + d) for d in (np.array([.02, 0]), np.array([-.02, 0]), np.array([0, .02]), np.array([0, -.02])))
