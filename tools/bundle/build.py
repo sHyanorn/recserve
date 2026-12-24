@@ -66,6 +66,8 @@ import onnxruntime as ort
 import scipy.sparse as sp
 import sklearn
 from onnx import TensorProto, helper, numpy_helper
+from scipy.optimize import brentq
+from scipy.special import expit
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 
@@ -494,6 +496,11 @@ def fit_ranker(queries):
     w = lr.coef_[0] / std
     b = float(lr.intercept_[0] - np.sum(lr.coef_[0] * mean / std))
     return w, b
+
+
+def level(scores, labels):
+    """What to add to scores, as logits, for them to give as many positives as labels has."""
+    return brentq(lambda a: expit(scores + a).sum() - min(labels.sum() + .5, len(labels) - .5), -99, 99)
 
 
 def held_out_scores(queries, w, b):
