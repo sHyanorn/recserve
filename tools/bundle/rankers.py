@@ -37,6 +37,8 @@ import scipy.optimize
 
 COLUMNS = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES]
 V, C, P, N, L, H, S, A = range(8)
+# The features that were tried beside them, in the order of Bundle.more.
+MORE = ["vector_place", "seeds", "pair_share", "last_order_count", "last_entry_count", "nearest_cosine", "sales_3_days", "sales_trend", "sales_year", "sales_below_top", "taste", "days_since_last", "gap_ratio"]
 SOURCES = ("vector", "bought together", "best sellers")
 # What becomes of a wanted item, and the places at which its row says so.
 FATES = ("not in the bundle", "bought before", "no candidate", "beyond 512", "place 51 and on", "place 21 to 50", "place 11 to 20", "shown")
@@ -83,6 +85,36 @@ class Bundle:
             x[:, L] = self.unit @ self.unit[hist[-1]]
         return x.astype(np.float32), place, user.any()
 
+    def more(self, ids, hist, times, ts, x, place):
+        """The features MORE of the candidates ids for a history and the times of its entries, given what ask says of them."""
+        def sales(days):
+            return np.log1p(self.state.counts(ts, days * fresh.DAY)[ids])
+        out = np.zeros((len(ids), len(MORE)))
+        out[:, 0] = np.log(np.where(place[ids, 0], place[ids, 0], NAMED + 1))
+        if len(hist):
+            pairs = np.zeros((4, len(self.v)))
+            for s, i in enumerate(hist[::-1][: build.COOC_SEEDS]):
+                some = self.state.row(i, ts, build.COOC_TOP)
+                if some:
+                    partners, c = list(some), np.array(list(some.values()))
+                    pairs[0, partners] += 1
+                    pairs[1, partners] += c / c.sum() / (s + 1) ** .5
+                    pairs[2, partners] += c * (times[-1 - s] == times[-1])
+                    pairs[3, partners] += c * (s == 0)
+            out[:, 1:5] = np.column_stack([pairs[0], np.log1p(100 * pairs[1]), np.log1p(pairs[2]), np.log1p(pairs[3])])[ids]
+            latest = hist[-build.COOC_SEEDS :]
+            out[:, 5] = (self.unit[ids] @ self.unit[latest].T).max(1)
+            orders = np.unique(times)
+            since = (ts - orders[-1]) / fresh.DAY
+            out[:, 10] = np.log1p(self.counts[latest]).mean()
+            out[:, 11] = np.log1p(since)
+            out[:, 12] = np.log((1 + since) / (1 + (orders[-1] - orders[0]) / fresh.DAY / (len(orders) - 1))) if len(orders) > 1 else 0
+        out[:, 6] = sales(3)
+        out[:, 7] = x[ids, S] - np.log1p(self.state.counts(ts - sh.W, 3 * sh.W)[ids] / 3)
+        out[:, 8] = sales(365)
+        out[:, 9] = x[ids, S] - np.log1p(self.counts.max())
+        return out.astype(np.float32)
+
 
 def places(score, ids):
     """The places from 1 of the items ids by score, ties to the lower ID, 0 for the others."""
@@ -118,21 +150,20 @@ def ten(score, ids):
 
 
 def teachers(bundle, train, valid, ix):
-    """The requests that teach the ranker, as build.ranker_queries makes them: (features, labels, how many sources name each candidate as bits)."""
-    history = build.retained(train, ix, together.YEAR)
+    """The requests that teach the ranker, as build.ranker_queries makes them: the features, with MORE, and the labels of each."""
+    history = together.timed(train, ix)
     known, wanted, first = {u for u, _, _ in train}, {}, {}
     for u, i, t in valid:
         wanted.setdefault(u, set()).add(ix[i])
         first[u] = min(t, first.get(u, t))
     out = []
     for u in sorted(known & set(wanted)):
-        h = history(u, first[u])
-        x, place, has_user = bundle.ask(h, first[u])
-        by = named(place)
-        ids, _ = candidates(x, by, h, has_user)
+        h, times, *_ = history(u, first[u])
+        x, place, has_user = bundle.ask(h.tolist(), first[u])
+        ids, _ = candidates(x, named(place), h, has_user)
         y = np.isin(ids, list(wanted[u]))
         if y.any():
-            out.append((x[ids], y))
+            out.append((np.column_stack([x[ids], bundle.more(ids, h, times, first[u], x, place)]), y))
     return out
 
 
@@ -150,18 +181,15 @@ def read(a):
     train, valid = export[:first], export[first:second]
     ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in export}), 1)}
     taught = teachers(Bundle(train, ix, fresh.State(train + valid, ix, together.YEAR), c.als), train, valid, ix)
-    weights, _ = ba.fitted([(x, y, 1) for x, y in taught], lambda x, _: x)
-    bundle, history = Bundle(export, ix, fresh.State(rows, ix, together.YEAR), c.als), ba.histories(rows, ix, together.YEAR)
+    weights, _ = ba.fitted([(x, y, 1) for x, y in taught], lambda x, _: x[:, : len(COLUMNS)])
+    bundle, history = Bundle(export, ix, fresh.State(rows, ix, together.YEAR), c.als), together.timed(rows, ix)
     first_sold = {i: t for _, i, t in reversed(c.rows)}
     rec, lost = {k: [] for k in ("n", "x", "ids", "right", "user", "lines", "orders", "ts", "wanted", "shown", "perfect", "every", "wide")}, []
-    times = {}
-    for u, _, t in rows:
-        times.setdefault(u, set()).add(t)
     for u, ts, right in ba.requests(c, T, end):
-        h = history(u, ts)
-        if not h:  # a stranger, who gets the best sellers
+        h, times, orders, _ = history(u, ts)
+        if not len(h):  # a stranger, who gets the best sellers
             continue
-        x, place, has_user = bundle.ask(h, ts)
+        x, place, has_user = bundle.ask(h.tolist(), ts)
         by, score = named(place), x.astype(np.float64) @ weights
         ids, beyond = candidates(x, by, h, has_user)
         want, order = {ix[i]: i for i in right if i in ix}, ids[np.lexsort((ids, -score[ids]))]
@@ -182,8 +210,8 @@ def read(a):
         mine = np.isin(np.arange(len(x)), [0, *h])
         everything = np.where(mine, -np.inf, score)
         some, _ = candidates(x, named(place, WIDE), h, has_user, len(x))
-        for k, v in (("n", len(ids)), ("x", x[ids]), ("ids", ids.astype(np.int32)), ("right", y), ("user", u), ("lines", len(h)), ("ts", ts), ("wanted", len(right)),
-                     ("orders", sum(ts - together.YEAR <= t < ts for t in times[u])), ("shown", len(want.keys() & set(order[: sh.K].tolist()))), ("perfect", min(sh.K, int(y.sum()))),
+        for k, v in (("n", len(ids)), ("x", np.column_stack([x[ids], bundle.more(ids, h, times, ts, x, place)])), ("ids", ids.astype(np.int32)), ("right", y), ("user", u), ("lines", len(h)), ("ts", ts), ("wanted", len(right)),
+                     ("orders", orders), ("shown", len(want.keys() & set(order[: sh.K].tolist()))), ("perfect", min(sh.K, int(y.sum()))),
                      ("every", len(want.keys() & set(ten(everything, np.arange(len(x))).tolist()))), ("wide", len(want.keys() & set(ten(score[some], some).tolist())))):
             rec[k].append(v)
     arrays = {k: np.concatenate(v) if k in ("x", "ids", "right") else np.array(v) for k, v in rec.items()}
@@ -205,7 +233,7 @@ def gathered(work, name, keep):
 
 def moves(d):
     """How far each feature moves a candidate's score within a request: its weight times its standard deviation there, the mean over the requests."""
-    n, x = d["n"], d["x"].astype(np.float64)
+    n, x = d["n"], d["x"][:, : len(COLUMNS)].astype(np.float64)
     of = np.repeat(np.arange(len(n)), n)
     mean = np.stack([np.bincount(of, c, len(n)) for c in x.T], 1) / n[:, None]
     square = np.stack([np.bincount(of, c, len(n)) for c in (x - mean[of]).T ** 2], 1) / n[:, None]
