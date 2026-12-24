@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -229,6 +230,34 @@ func TestLiveWindow(t *testing.T) {
 	read(13, 10)
 	if _, _, moved, rebuilt := s.Paths(); moved == 0 || rebuilt == 0 {
 		t.Errorf("windows moved %d and rebuilt %d, want both above 0", moved, rebuilt)
+	}
+}
+
+// A read that comes while many events are added waits for one of them and not
+// for all, and Recent reads every item at one moment (D179).
+func TestReadWhileManyAreAdded(t *testing.T) {
+	var evs []Event
+	for i := range 5000 { // item 2, item 1 and so on: item 1 is never ahead, and at most one behind
+		evs = append(evs, Event{Item: int32(2 - i%2), TS: int64(i)})
+	}
+	items := append(append([]int32{1}, slices.Repeat([]int32{3}, 50)...), 2)
+	s := NewLive(testItems)
+	s.mu.RLock()
+	var wg sync.WaitGroup
+	wg.Go(func() { s.Add(evs...) })
+	for s.mu.TryRLock() { // until Add waits for the lock
+		s.mu.RUnlock()
+		runtime.Gosched()
+	}
+	s.mu.RUnlock()
+	got := s.Recent(items, 0, math.MaxInt64)
+	wg.Wait()
+	one, two := got[1].Count, got[2].Count
+	if n := one + two; n == 0 || n == len(evs) {
+		t.Errorf("the read saw %d of %d events, want some", n, len(evs))
+	}
+	if two-one != 0 && two-one != 1 {
+		t.Errorf("the read saw %d events of item 1 and %d of item 2, which no moment had", one, two)
 	}
 }
 
