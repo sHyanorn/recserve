@@ -740,7 +740,7 @@ ROUNDS, TIMED_REQUESTS = 3, 1000
 
 def cost(work, out):
     """How long ONNX Runtime takes for the rows of a request, as the gateway runs it: to run with nothing beside it."""
-    text = ["# What the rankers take", "", f"`own_rankers.py cost` at {sh.head()}: milliseconds that ONNX Runtime takes on one thread for a request's rows, the median and the 99th percentile over {TIMED_REQUESTS:,} requests of one period, {ROUNDS} rounds, {os.cpu_count()} vCPUs with nothing else to do. "
+    text = ["# What the rankers take", "", f"`own_rankers.py cost` at {sh.head()}: milliseconds that ONNX Runtime takes on one thread for a request's rows, the median and the 99th percentile over {TIMED_REQUESTS:,} requests of one period, {ROUNDS} rounds, the systems in turn at each request, {os.cpu_count()} vCPUs with nothing else to do. "
             "The rows of own items are computed today too, so the run is what comes on top. One ranker takes both kinds in one run, trees for own items a run of their own.", "",
             "| | " + " | ".join(f"`{n}`, `own` \"auto\" | `{n}`, without `own`" for n, _ in COSTED) + " |", "|---|" + "---:|" * 2 * len(COSTED)]
     took, sizes = {s: {} for s in SYSTEMS}, []
@@ -752,24 +752,24 @@ def cost(work, out):
         ends = [np.cumsum(r.d[k]) for k in ("n_own", "n_new")]
         rows = [(own[a - n : a], new[b - m : b]) for q in some for a, n, b, m in [(ends[0][q], r.d["n_own"][q], ends[1][q], r.d["n_new"][q])]]
         sizes.append("{:.0f} own and {:.0f} new".format(*(np.median([len(x[k]) for x in rows]) for k in (0, 1))))
-        now = build.session(r.d["graph"].tobytes())
+        now, runs = build.session(r.d["graph"].tobytes()), {}
         for s, system in SYSTEMS.items():
-            graph = np.load(work / "fit" / slug(s) / name / path.name)["graph"].tobytes()
-            sess, cols = build.session(graph) if graph else None, list(system.columns or range(TIMES))
-            both, alone = [], []
-            for mine, others in rows * ROUNDS:
-                if system.fit is one_ranker:
-                    runs = [[(sess, np.concatenate([mine, others])[:, cols])], [(sess, others[:, cols])]]
-                else:
-                    runs = [[(now, others[:, :TIMES])] + ([(sess, mine[:, cols])] if system.fit is own_trees and len(mine) else []), None]
-                for part, into in zip(runs, (both, alone)):
-                    if part is None:
-                        into.append(both[-1] if system.fit is None else 0.)
-                        continue
+            graph, cols = np.load(work / "fit" / slug(s) / name / path.name)["graph"].tobytes(), list(system.columns or range(TIMES))
+            sess = build.session(graph) if graph else None
+            if system.fit is one_ranker:
+                runs[s] = [([(sess, np.concatenate([mine, others])[:, cols])], [(sess, others[:, cols])]) for mine, others in rows]
+            else:
+                runs[s] = [([(now, others[:, :TIMES])] + ([(sess, mine[:, cols])] if sess and len(mine) and system.fit else []),) for mine, others in rows]
+        spent = {s: ([], []) for s in SYSTEMS}
+        for turn in range(ROUNDS * len(rows)):  # the systems take turns at each request, each beginning as often as another
+            for s in np.roll(list(SYSTEMS), turn % len(SYSTEMS)).tolist():
+                for part, into in zip(runs[s][turn % len(rows)], spent[s]):
                     began = time.perf_counter()
                     for run, x in part:
                         run.run(["score"], {"features": x})
                     into.append((time.perf_counter() - began) * 1000)
+        for s, (both, alone) in spent.items():
+            alone = alone or both  # without own the trees for new items alone, which is all that today's run is
             took[s][name] = [*np.percentile(both, [50, 99]), *np.percentile(alone, [50, 99])]
     for s, system in SYSTEMS.items():
         cells = []
