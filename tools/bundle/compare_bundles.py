@@ -12,8 +12,9 @@ it, and so is a stranger, without the items that the customer had: the best
 sellers of that time. An item is right if the customer buys it in the file and
 never bought it before. The output gives the right items a customer, each
 difference with its 95% interval over the customers, and what it says of the
-bundles, or no verdict and exit status 1 if a request failed, an answer was
-degraded or the two hold other events of a customer.
+bundles, which takes six customers with more or fewer right items from one than
+from the other. It gives no verdict and exit status 1 if a request failed, an
+answer was degraded or the two hold other events of a customer.
 """
 
 import argparse
@@ -25,6 +26,8 @@ import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
+
 import build
 import fresh
 from hits import contrast, hits
@@ -32,12 +35,14 @@ from hits import contrast, hits
 K = 10
 PROBE = 100  # the most items that an answer holds
 OFTEN = "with orders at two times or more before"
+FEWEST = 6  # customers with more or fewer right items from one than from the other, for a verdict (D187)
 WAIT = 300  # seconds in which the gateways must have loaded their files
 TODAY = ("What you can do today: {} show the best sellers, which the gateway gives for a user ID without events, with what the customer has "
          "bought in exclude. An item's page is another matter: /v1/similar shows what goes with the item. If the split says that customers buy "
          "again, own gives places to those items, which this count leaves out. Compare again when you have more orders.")
 NOTE = ("A right item is one that the customer buys in this file and never bought before; buying again does not count. They bought these items "
-        "without having been shown them, so only an A/B test tells what a bundle sells. Judge a bundle that you chose by this file on the next one.")
+        "without having been shown them, so only an A/B test tells what a bundle sells. Judge a bundle that you chose by this file on the next one. "
+        f"It takes {FEWEST} customers with another number of right items to say that one is better.")
 
 
 def ready(address, until):
@@ -141,10 +146,12 @@ def against_the_best(name, low, high):
 
 
 def figures(theirs, ours):
-    """The cells of ours - theirs, two arrays of hits: both means, and the difference and the ratio with their intervals."""
+    """What decides on ours - theirs, two arrays of hits, and its cells: the interval, or 0 if fewer than FEWEST customers differ, and
+    the difference and the ratio with their intervals."""
     c = contrast(ours, theirs)
+    decides = c["difference_95"] if np.count_nonzero(ours != theirs) >= FEWEST else [0, 0]
     ratio = "{:.2f} ({:.2f} to {:.2f})".format(c["ratio"], *c["ratio_95"]) if theirs.any() else "none right in A"
-    return c["difference_95"], "{:+.4f} ({:+.4f} to {:+.4f})".format(c["difference"], *c["difference_95"]), ratio
+    return decides, "{:+.4f} ({:+.4f} to {:+.4f})".format(c["difference"], *c["difference_95"]), ratio
 
 
 def main(data, a, b, category):
