@@ -47,7 +47,6 @@ orders that a program made up, on which confirm --made-up runs from end to end.
 """
 
 import argparse
-import contextlib
 import csv
 import datetime
 import gzip
@@ -56,7 +55,6 @@ import io
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -595,21 +593,13 @@ def written(work, shops_dir, name, at):
     """The three files that split.py makes of what is known at the start of a shop's period, that start, the customers with an order before it who buy in it, and what each has bought before and buys."""
     c = case(name, shops_dir, work)
     T, to = c.starts[at], work / "gateway" / name / str(at)
-    known = [r for r in c.rows if r[2] < T]
     had, bought = defaultdict(set), defaultdict(set)
     for u, i, t in c.rows:
         if t < T:
             had[u].add(i)
         elif t < T + ba.SPAN:
             bought[u].add(i)
-    if not (to / "split/Shop.test.csv.gz").exists():
-        to.mkdir(parents=True, exist_ok=True)
-        with open(to / "orders.csv", "w", newline="") as f:
-            csv.writer(f).writerows([["customer_id", "item_id", "timestamp"], *(r for r in known if r[2] >= T - ba.EXPORT)])
-        shutil.rmtree(to / "split.new", ignore_errors=True)
-        with open(os.devnull, "w") as f, contextlib.redirect_stdout(f):
-            ba.split.main([str(to / "orders.csv"), str(to / "split.new"), "--category", "Shop"])
-        (to / "split.new").rename(to / "split")
+    ba.split_of(to, c.rows, T)
     return to, T, sorted(set(had) & set(bought)), had, bought, [r for r in c.rows if T <= r[2] < T + ba.SPAN]
 
 
