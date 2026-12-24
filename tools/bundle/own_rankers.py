@@ -260,6 +260,21 @@ def held_against(a):
     return name, at, r.size, out
 
 
+# `own` "auto" of the builder and the gateway over all of the shops' periods and three seeds, for customers with several orders and with one: bench-results/again/gateway-trees.md on pm-rs-rank at 0723018
+BASELINE = {"uci": (3.2689, 2.0480), "electronics": (.1691, .1092), "cosmetics": (.8033, .6223)}
+
+
+def baseline(work):
+    """The same of the replay."""
+    rows = []
+    for name, theirs in BASELINE.items():
+        some = [[(r.d["orders"], r.right(*r.today_auto())[:, :2].sum(1)) for r in map(Asked, paths)] for paths in files(work, name).values()]
+        orders, right = np.concatenate([x[0][0] for x in some]), np.concatenate([np.mean([y for _, y in x], 0) for x in some])
+        for what, k, their in (("several orders", orders > 1, theirs[0]), ("one order", orders == 1, theirs[1])):
+            rows.append(f"| `{name}` | {what} | {k.sum():,} | {their:.4f} | {right[k].mean():.4f} |")
+    return rows
+
+
 def gateway(work, out, shops_dir):
     """Holds the replay's lists against the answers of the builder and the gateway of here."""
     jobs = [(name, at, shops_dir, work) for name, at in GATEWAY]
@@ -268,7 +283,8 @@ def gateway(work, out, shops_dir):
         done = list(ex.map(held_against, jobs))
     sh.write(out, ["# The replay against the gateway", "", f"`own_rankers.py gateway` at {sh.head()}: the answers of the builder and the gateway themselves, seed {SEEDS[0]} of ALS, against the lists that the replay of `read` makes of today's trees and own.npy. An answer is the same if it holds the same items in the same places, each marked `own` or not.", "",
                    "| case | period | requests | without `own`, the same | the largest difference of a score | `own` \"auto\", the same | the largest difference of a score |", "|---|---:|---:|---:|---:|---:|---:|",
-                   *(f"| `{name}` | {at} | {n:,} | " + " | ".join(f"{same:,} | {apart:.1e}" for same, apart in some) + " |" for name, at, n, some in done)])
+                   *(f"| `{name}` | {at} | {n:,} | " + " | ".join(f"{same:,} | {apart:.1e}" for same, apart in some) + " |" for name, at, n, some in done), "",
+                   "## All periods of the three shops", "", "Right items of `own` \"auto\" by the gateway, from bench-results/again/gateway-trees.md on pm-rs-rank at 0723018, and by the replay, three seeds of ALS each.", "", "| shop | customers with | requests | the gateway | the replay |", "|---|---|---:|---:|---:|", *baseline(work)])
 
 
 # What today's list misses
