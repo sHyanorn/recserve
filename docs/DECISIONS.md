@@ -1468,3 +1468,19 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Tests: `test_weekly.py` with a docker and a curl that fail at each step, and `scripts/readme-images.sh` on the images
 - Limits: One host with Docker and one gateway at localhost. If two rounds run at once, the later one removes the containers that the earlier one compares with, and the earlier one stops before the swap. The comparison holds the events in memory twice more. With compose's one gateway the answers stop for as long as it loads its files again
 - Alternatives: no restart (the container keeps the command it was made with, so a crash weeks later would bring the old bundle back); comparing with the gateway that serves (its deadlines, its items out of stock and its live events would count for one side alone); leaving the new bundle in place after a warning (right only where orders were left out on purpose, and then the commands given take it)
+
+## D158 If memory runs out, the weekly round's containers end first
+- Date: 2026-12-24
+- Decision: `deploy/weekly.sh` starts each of its containers with `--oom-score-adj 1000`, so that Linux, when it has to end a process for memory, takes one of them before the gateway that serves
+- Rationale: Linux takes the process that holds the most memory. On a made-up shop of 10,000,000 rows and 290,000 items, with all containers held to 15 GiB, the gateway that serves held 6.8 GB and the two that the round compares 4.2 GB each: Linux ended the one that serves, and the shop had no answers. With the option on the two, it ended one of them, and the gateway answered 72 of 72 requests
+- What was measured, on a cloud VM with 4 vCPUs and 16 GB, on made-up orders:
+
+| Rows | Items | Build | Weekly round | Gateway, after a start and after a swap |
+|---|---|---|---|---|
+| 3,000,000 | 97,000 | 48 minutes, 7.4 GB | about 58 minutes, 10 GB | 2.1 and 3.9 GB |
+| 10,000,000 | 290,000 | out of memory | out of memory | 7.2 and 13.1 GB |
+
+- About these figures: the 58 minutes are a round of 22 with a faster build, with the time of this build put in its place. The round and the gateway at 10,000,000 rows took a bundle from a build changed to need less memory
+- Tests: `test_weekly.py` fails if a container is started without the option. The whole script ran at 3,000,000 rows with the limit lowered to 5 GB while both gateways compared: Linux ended the two, the gateway that serves answered 280 of 280 requests, and the script ended with status 1 and left `.env` as it was
+- Limits: The round itself still fails. Memory ran out in a limit set on the containers, and no whole machine was brought there. An out-of-memory end of the split, the build or the comparison was not brought about with the option
+- Alternatives: a memory limit for each container (it needs a number for each shop); the two gateways one after the other (it takes a change to the comparison)

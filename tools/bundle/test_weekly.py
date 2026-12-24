@@ -83,10 +83,11 @@ def start(d, *args, **settings):
 
 
 def end(d, p):
-    """How it ended, and the commands it ran. It leaves no container and no file of its own."""
+    """How it ended, and the commands it ran. It leaves no container and no file of its own, and its containers go first if memory runs out."""
     stdout, stderr = p.communicate(timeout=30)
     assert not list(d.glob("running/*")) and not list(d.glob("tmp.*"))
     calls = (d / "log").read_text().splitlines() if (d / "log").exists() else []
+    assert all(c.startswith("docker run --oom-score-adj 1000 ") for c in calls if c.startswith("docker run"))
     return subprocess.CompletedProcess(p.args, p.returncode, stdout, stderr), calls
 
 

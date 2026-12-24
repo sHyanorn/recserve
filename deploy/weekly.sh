@@ -68,10 +68,11 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+run=(docker run --oom-score-adj 1000) # if memory runs out, Linux ends these containers before the gateway that serves
 admin() { curl -sS --fail-with-body "localhost:8081/v1/admin/$1" -d "$2"; }
-tools() { exec docker run --rm --name weekly-tool -v "$PWD:/data" "${network[@]}" "${prefix}bundle:$tag" "$@"; }
+tools() { exec "${run[@]}" --rm --name weekly-tool -v "$PWD:/data" "${network[@]}" "${prefix}bundle:$tag" "$@"; }
 gateway() { # NAME PORT BUNDLE
-  docker run -d --name "$1" -v "$PWD:/data:ro" -p "127.0.0.1:$2:8080" "${prefix}gateway:$tag" -bundle "$3" \
+  "${run[@]}" -d --name "$1" -v "$PWD:/data:ro" -p "127.0.0.1:$2:8080" "${prefix}gateway:$tag" -bundle "$3" \
     -history-retention "$retention" -test-split "$week/Shop.test.csv.gz" -preload "$files" \
     -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0 > /dev/null
 }
