@@ -9,8 +9,6 @@ import time
 
 import pytest
 
-import compare_bundles
-
 SCRIPT = pathlib.Path(__file__).parents[2] / "deploy/weekly.sh"
 README = (SCRIPT.parents[1] / "README.md").read_text()
 DAY = 86_400_000
@@ -29,13 +27,10 @@ case "$*" in *" $FAIL "*) rm "running/$name"; echo "$FAIL failed" >&2; exit 1 ;;
 case "$*" in
 *" split "*)
   week=${all#* split * }; week=${week%% *}; mkdir -p "$week"; echo "kept: 9 rows"; echo "$NOTE"; echo "Build the bundle, serve it"
-  printf 'user_id,parent_asin,rating,timestamp\nu,"i,j",1,%s\nu,i,1,%s\n' $BEGINS $ENDS | gzip > "$week/Shop.test.csv.gz" ;;
+  printf 'user_id,parent_asin,rating,timestamp\nu,"i,j",1,5\nu,i,1,%s\n' $ENDS | gzip > "$week/Shop.test.csv.gz" ;;
 *" build "*) echo "build: a note" >&2; echo new ;;
-*" compare-bundles "*) echo "$FOUND" ;;
 "compose ps "*) echo 0123 ;;
 "compose up "*) echo "$THEN" > served ;;
-"inspect "*) [ "${*: -1}" = "$STOPS" ] && echo false || echo true ;;
-"logs "*) echo "why it stopped" >&2 ;;
 esac
 rm -f running/weekly-tool
 """
@@ -43,7 +38,7 @@ CURL = r"""#!/bin/bash
 echo "curl $*" >> "$LOG"
 case "$*" in
 */metrics) echo "recserve_bundle_info{model_version=\"$(cat served)\"} 1" ;;
-*/readyz) case $STOPS$* in weekly-a*8090* | weekly-b*8091*) exit 7 ;; esac ;;
+*/readyz) ;;
 */preload*) [ "$FAIL" != preload ] || exit 22; echo '{"events":9}' ;;
 */swap*)
   [ "$FAIL" != swap ] || { echo '{"error":"a file is missing"}'; exit 22; }
@@ -60,19 +55,17 @@ WARNING = '{"model_version":"new","warning":"its export lacks some"}'
 
 
 def placed(d, **settings):
-    """Where a process of weekly.sh runs, and its environment: d, where .env names the bundle day1/bundle/old, whose data ends at T and which has learned from
-    orders up to 40 days before."""
+    """Where a process of weekly.sh runs, and its environment: d, where .env names the bundle day1/bundle/old, whose data ends at T."""
     (d / "day1/bundle/old").mkdir(parents=True)
     (d / "day1/bundle/old/manifest.json").write_text(
-        json.dumps({"train_cutoff_ts": T - 40 * DAY, "newest_event_ts": T, "build": {"vectors": {"train_cutoff_ts": 5}}}, indent=2))
+        json.dumps({"train_cutoff_ts": T, "newest_event_ts": T, "build": {"vectors": {"newest_event_ts": 5}}}, indent=2))
     (d / ".env").write_text(ENV)
     (d / "served").write_text(settings.pop("SERVED", "old"))
     for name, text in (("docker", DOCKER), ("curl", CURL)):
         (d / "bin" / name).parent.mkdir(exist_ok=True)
         (d / "bin" / name).write_text(text)
         (d / "bin" / name).chmod(0o755)
-    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "STOPS": "-", "THEN": "new",
-           "NOTE": "", "SWAPPING": "", "BEGINS": str(T - 39 * DAY), "ENDS": str(T + 7 * DAY), "FOUND": compare_bundles.verdict(-1, 1),
+    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "NOTE": "", "SWAPPING": "", "ENDS": str(T + 7 * DAY),
            "ANSWER": '{"model_version":"new"}', "TMPDIR": str(d), **settings}
     return {"cwd": d, "env": env}
 
@@ -106,36 +99,37 @@ def weekly(d, *args, **settings):
 
 def steps(calls):
     """The calls by the step of the round each belongs to."""
-    names = (" split ", " build ", "--name weekly-a", "--name weekly-b", " compare-bundles ", "/preload", "/swap")
+    names = (" split ", " build ", "/preload", "/swap")
     return [n.split()[-1] for c in calls for n in names if n in c and not c.startswith("docker rm")]
 
 
-ALL = ["split", "build", "weekly-a", "weekly-b", "compare-bundles", "/preload", "/swap"]
+ALL = ["split", "build", "/preload", "/swap"]
 
 
-@pytest.mark.parametrize("found", [compare_bundles.verdict(1, 2), compare_bundles.verdict(-1, 1)])
-def test_a_round(tmp_path, found):
-    """Also where the file cannot tell: what the comparison says and what the script does are one."""
-    r, calls = weekly(tmp_path, "orders.csv", "--for-sale", "for-sale.csv", FOUND=found)
+def test_a_round(tmp_path):
+    r, calls = weekly(tmp_path, "orders.csv", "--for-sale", "for-sale.csv")
     assert r.returncode == 0, r.stderr
-    assert steps(calls) == ALL and found in r.stdout and "kept: 9 rows" in r.stdout and "a note" in r.stderr
-    split, build, preload, a, b, _, swap = (next(c for c in calls if n in c) for n in (
-        " split ", " build ", "/preload", "--name weekly-a", "--name weekly-b", " compare-bundles ", "/swap"))
+    assert steps(calls) == ALL and "kept: 9 rows" in r.stdout and "a note" in r.stderr
+    split, build, preload, swap = (next(c for c in calls if n in c) for n in (" split ", " build ", "/preload", "/swap"))
     week = next(p for p in split.split() if p.startswith("week-"))
-    assert split.endswith(f"ghcr.io/shyanorn/recserve-bundle:9.9.9 split orders.csv {week} --for-sale for-sale.csv")
+    assert split.endswith(f"ghcr.io/shyanorn/recserve-bundle:9.9.9 split orders.csv {week} --last day1 --for-sale for-sale.csv")
     files = [f"{week}/Shop.{s}.csv.gz" for s in ("train", "valid", "test")]
     assert build.endswith("--retention 365")
     assert preload.endswith('{"files":["%s"]}' % '","'.join(files))
-    assert "-bundle day1/bundle/old " in a and f"-bundle {week}/bundle/new " in b and all("-preload " + ",".join(files) in c for c in (a, b))
     assert swap.endswith('{"bundle":"%s/bundle/new"}' % week)
     assert (tmp_path / ".env").read_text() == f"COMPOSE_PROFILES=app\nTAG=9.9.9\nBUNDLE={week}/bundle/new\nPRELOAD={','.join(files)}\n"
     assert (tmp_path / ".env.before").read_text() == ENV
     assert """To go back: mv .env.before .env && curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day1/bundle/old"}'""" in r.stdout
 
 
-def test_only_a_bundle_that_does_worse_is_kept_out(tmp_path):
-    says = {v: compare_bundles.verdict(*v) for v in ((1, 2), (-1, 1), (-2, -1))}
-    assert ["Keep A." in s for s in says.values()] == [False, False, True] and "unless B has newer orders" in says[-1, 1]
+@pytest.mark.parametrize("env, last", [("PRELOAD=weeks/3/a,day1/b\n", "weeks/3"), ("", "day1")])
+def test_the_files_of_the_last_export(tmp_path, env, last):
+    """Those that .env has a restart load, or with BUNDLE alone, as README.md writes it, those beside the bundle. An option given to one run comes after."""
+    placed_ = placed(tmp_path)
+    (tmp_path / ".env").write_text("BUNDLE=day1/bundle/old\n" + env)
+    r = subprocess.run([SCRIPT, "orders.csv", "--last", ""], **placed_, capture_output=True, text=True)
+    split = next(c for c in (tmp_path / "log").read_text().splitlines() if " split " in c)
+    assert r.returncode == 0 and split.endswith(f" --last {last} --last ") and "last" not in (tmp_path / ".env").read_text()
 
 
 @pytest.mark.parametrize("last, settings, says", [
@@ -143,14 +137,8 @@ def test_only_a_bundle_that_does_worse_is_kept_out(tmp_path):
     ("split", {"FAIL": "split"}, "split failed"),
     ("split", {"ENDS": str(T - DAY)}, "this export is older than the bundle served: it ends at 2026-09-20 14:13:20 UTC, and the data of day1/bundle/old "
                                       "at 2026-09-21 14:13:20 UTC"),
-    ("split", {"BEGINS": str(T - 40 * DAY)}, "An export that reaches further back than the one before does this"),
     ("build", {"FAIL": "build"}, "build failed"),
     ("/preload", {"FAIL": "preload"}, ""),
-    ("weekly-b", {"FAIL": "weekly-b"}, "weekly-b failed"),
-    ("weekly-b", {"STOPS": "weekly-a"}, "why it stopped\nweekly.sh: a gateway for the comparison does not start on day1/bundle/old, which is served"),
-    ("weekly-b", {"STOPS": "weekly-b"}, "why it stopped\nweekly.sh: a gateway for the comparison does not start on week-"),
-    ("compare-bundles", {"FAIL": "compare-bundles"}, "could not be compared"),
-    ("compare-bundles", {"FOUND": compare_bundles.verdict(-2, -1)}, "does worse than A, day1/bundle/old"),
     ("/swap", {"FAIL": "swap"}, 'the swap to week-'),
 ])
 def test_a_step_that_fails_leaves_the_bundle(tmp_path, last, settings, says):
@@ -158,7 +146,7 @@ def test_a_step_that_fails_leaves_the_bundle(tmp_path, last, settings, says):
     assert r.returncode != 0 and steps(calls) == (ALL[: ALL.index(last) + 1] if last else []) and says in r.stderr
     assert (tmp_path / ".env").read_text() == ENV and not (tmp_path / ".env.before").exists()
     if last:
-        # Until the comparison has let the new bundle pass nothing reaches the gateway that serves.
+        # Until the new bundle is built nothing reaches the gateway that serves.
         assert r.stderr.splitlines()[-1] == "weekly.sh: the gateway serves day1/bundle/old, as before. " + (
             LOADED if last in ("/preload", "/swap") else "") + AGAIN
 
@@ -187,7 +175,7 @@ def test_a_swap_back_that_fails(tmp_path):
 
 
 @pytest.mark.parametrize("sent, whole_group", [(signal.SIGTERM, False), (signal.SIGINT, True), (signal.SIGHUP, False)])
-@pytest.mark.parametrize("step", ["split", "build", "compare-bundles"])
+@pytest.mark.parametrize("step", ["split", "build"])
 def test_a_signal_during_a_step(tmp_path, step, sent, whole_group):
     """From kill, or from Ctrl-C, which every process of the terminal gets: it ends at once, says what is served and leaves no container."""
     p = start(tmp_path, "orders.csv", SLOW=step)
@@ -239,9 +227,7 @@ def test_compose_starts_the_gateway_again_on_the_new_bundle(tmp_path, then, stat
 @pytest.mark.parametrize("settings, says", [
     ({"FAIL": "split"}, ["the split of orders.csv failed", AGAIN]),
     ({"ENDS": str(T - DAY)}, ["this export is older than the bundle served", AGAIN]),
-    ({"STOPS": "weekly-a"}, ["why it stopped", "does not start on day1/bundle/old", AGAIN]),
-    ({"FAIL": "compare-bundles"}, ["compare-bundles failed", "could not be compared", AGAIN]),
-    ({"FOUND": compare_bundles.verdict(-2, -1)}, ["does worse than A", AGAIN]),
+    ({"FAIL": "build"}, ["build failed", AGAIN]),
     ({"ANSWER": WARNING}, ["its export lacks some", "so it was taken back", "mv .env.new .env", AGAIN]),
     ({"NOTE": "note: 36 items that first sold in the last 7 days"}, ["The gateway serves week-", "To go back", "note: 36 items"]),
 ])

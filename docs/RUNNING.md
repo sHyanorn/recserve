@@ -34,10 +34,10 @@ This smallest bundle has no ranker. The test file stays out of `-preload` becaus
 
 ## The next export by hand
 
-What `deploy/weekly.sh` does with a new export, without its comparison and its checks. The split takes the new list of the items for sale: with the old one it leaves out every item that is new since. The gateway goes on serving:
+What `deploy/weekly.sh` does with a new export, without its checks but the split's. `--last` names the directory of the last export's files: if under 90% of their rows since the new export's first are here again, the split stops and says whether the new export lacks orders or writes the customer, the item or the time another way, with a row of each (D154). Loaded, such orders would count twice. The split takes the new list of the items for sale: with the old one it leaves out every item that is new since. The gateway goes on serving:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 split new-orders.csv day2 --for-sale new-for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.3.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
 curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
@@ -46,10 +46,10 @@ curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 - **The swap leaves the histories as they are,** so the first `curl` loads the new files into them. Without it customers are offered what they have just bought, and the swap's answer has a `warning`, as for a bundle of older data or of fewer orders ([more](#encoder-ranker-swaps-ab-arms-and-tracing)).
 - **To go back,** swap to `day1/bundle/<version>`.
 - **A restarted container serves what its command names.** Keep a new bundle by `docker rm -f recserve` and README.md's `docker run` with `day2` for `day1`, or with `deploy/compose.yaml` as [below](#kafka-and-valkey-in-docker).
-- **`weekly.sh` loads the files after the comparison,** so a round that stops before the swap leaves the gateway as it was. If you load them and do not swap, the histories hold the new orders and the old bundle goes on. That is right: the orders happened, customers are no longer offered what they bought in them, and an order loaded again counts once.
+- **`weekly.sh` loads the files once the bundle is built,** so a round that stops before the swap leaves the gateway as it was. If you load them and do not swap, the histories hold the new orders and the old bundle goes on. That is right: the orders happened, customers are no longer offered what they bought in them, and an order loaded again counts once.
 - **If the swap has a warning,** `weekly.sh` swaps back, since nobody watches a job in cron, and ends with status 1 and the commands that take the new bundle all the same. By hand, look at the `warning` yourself.
 - **If the split counts items** that first sold in the last 7 days of the export and are not in the list of the items for sale, look whether the list is as new as the export. `weekly.sh` says it again at its end and goes on, since an item that has sold out looks the same.
-- **`weekly.sh`** starts two more gateways for the comparison, at ports 8090 and 8091, each with every event in memory, and removes them. It takes the split's options after the CSV, and `TAG`, `IMAGE_PREFIX` and `RETENTION` from `.env`. Each round leaves a directory `week-<time>`: delete the old ones, but keep those that `.env` and `.env.before` name (D157).
+- **`weekly.sh`** takes the split's options after the CSV, and `TAG`, `IMAGE_PREFIX` and `RETENTION` from `.env`, and gives the split the directory of `.env`'s `PRELOAD`, or that of the bundle, as `--last`. If you left orders out on purpose, as after taking guests out, add `--last ''` to that one run. Each round leaves a directory `week-<time>`: delete the old ones, but keep those that `.env` and `.env.before` name (D157).
 
 ## Building and images
 
@@ -399,6 +399,7 @@ With ingest stopped `/v1/events` still answers 202, since Kafka has the events, 
 
 ## Limits in detail
 
+- No step of the weekly round asks whether the new bundle is worse than the one it replaces: a week of new orders seldom tells the two apart, and a bundle that has learned from every order cannot be asked about them. The build says in the log what its ranker finds of the customers held out, and [`compare-bundles`](../tools/bundle/README.md#which-bundle-to-serve) compares two ways of building (D154).
 - Without `-history-retention` user histories keep every event, with no expiry (D033). In Valkey they are then never evicted (`maxmemory` is 1 GB in compose; a long history takes about 87 bytes per event). Once they fill it, reads go on and writes fail until memory is added or histories are deleted: without Kafka `/v1/events` answers 503; with Kafka, as in compose, it answers 202 and ingest retries the events, their offsets uncommitted (D035). With it, compose's `volatile-ttl` evicts the result cache's entries, which expire within 5.5 minutes, before the histories, and then the histories nearest their expiry; Valkey picks among a sample of keys, 10 in compose (D033, amended). The alert `ValkeyEvictingKeys` fires on the first eviction (D083).
 - A request reads its user's latest 500 stored events: the seen filter misses an item a user saw only before those, and `log_history_len` stops at ln 501 (D023, D081). In Video_Games' workloads no request had more than 456 events before it.
 - After a power cut the events that compose's Valkey applied in the last second or two are missing from the histories until ingest replays them from Kafka (above), and with a Valkey that keeps snapshots only, after any unclean stop, those since its last snapshot (D124); events past Kafka's retention, 7 days by default, are lost.

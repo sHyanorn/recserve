@@ -1547,6 +1547,31 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - An exported model (D120) gets the end of the rerank and the newer tables, and none of D145's vectors. Its user vectors are as good at length 1 as they were (D142). What the change does to its lists was not measured
 - Time, by `build_time.py` (`bench-results/bundle-age/build-time.md`): the second fit adds 3 to 11 seconds, 30 s for 27 s and 55 s for 50 s on two shops of 380,000 rows, and 82 s for 71 s on one of 950,000, with as much memory
 - Limits: reviews taken as purchases, of customers and items with five or more; ALS with README.md's settings, `k` 10; no A/B test. The lists are more alike (D140). While gateways of 0.4.0 and 0.5.0 share a Valkey and serve one bundle, each can answer from what the other cached, for about five minutes (`-cache-ttl`), since the key names the bundle and not the gateway
+## D154 The weekly round holds an export against the last one, and no longer compares the bundles
+- Date: 2026-12-24
+- Problem: D157's round compares the bundle served with the new one on the newest tenth of the new export. Since D145 a bundle learns from every order, so the one of last week has learned from most of that tenth: the round would stop each week, and a gateway given the file as `-test-split` refuses both bundles
+- What the comparison was for, tried on `uci`'s orders of a year, 361,411 rows, with a good export a week later and eight bad ones, by the commands of 0dc76c4. The last column is this decision's:
+
+| export | the comparison | the swap's warning | rows of the last export here again |
+|---|---|---|---:|
+| good | cannot tell | none | 100% |
+| the newer half lost | not reached | yes | 51% |
+| the older half lost | not asked which bundle is better | yes | 100% |
+| item IDs with a prefix | no verdict | yes | 0% |
+| customer IDs with a prefix | cannot tell | none | 0% |
+| times five hours later | cannot tell | none | 0% |
+| day and month exchanged where both are 12 or less | A better | none | 63% |
+
+  Times in epoch seconds or milliseconds are read as they are meant. So the comparison stopped one thing that nothing else did, and two passed every check: each customer of such an export has their orders twice, or is a stranger
+- Decision:
+  1. `split.py --last DIR` counts how many rows of the last export's three files, from the new export's first time on, are among its rows, by customer, item and time after the split's own cleaning. A row of an item that is no longer for sale counts as here. Under 90%, the line of D155's warning, the split ends before it writes a file. It drops each of the three columns in turn: if the rows are here again without one, that one is written another way, and it shows a row of each export. Otherwise orders are missing, and it shows one. `--last ''` compares with none, for one run. Without the files, or with no row from that time on, it says so and goes on
+  2. `weekly.sh` gives the split the directory of `.env`'s `PRELOAD`, or that of the bundle, starts no gateway of its own, and goes on from the split to the build, the files and the swap. It has 119 lines for 144
+  3. `compare-bundles` stays for two ways of building, both with `--cutoff`
+- The week of an upgrade: from 0.4.0 the round is done by hand, since the new bundle belongs in the new gateway (CHANGELOG.md)
+- Tests: `test_an_export_that_holds_the_last_one`, a shop that deletes every twentieth order of the last two weeks among them, `test_an_export_that_does_not`, six bad exports, `test_items_no_longer_for_sale_are_not_missing`, `test_nothing_to_compare_with`, `test_the_files_of_the_last_export`
+- Limits: No step of the round asks any more whether the new bundle is worse than the old one. An export that lost its older half passes, and the swap's warning takes it back. Up to a tenth of the orders can differ without a word
+- Alternatives: a second bundle with `--cutoff` at the end of the last one's data, compared on the orders since (another build and two gateways each week for one that seldom tells); the count in the answer to `/v1/admin/preload` (the orders would be in the histories by then); a warning in place of an end (nobody watches cron, D157)
+
 ## D155 A bundle says how many events it has and where they begin, and a swap to one that lacks some warns
 - Date: 2026-12-24
 - Decision: Adds to D104. `build.py` writes `event_count`, the number of different events in the files a bundle is built from, and `oldest_event_ts`, the time of the oldest, into the manifest, which is no part of the version. A swap has a `warning`, which the log repeats, if the new bundle has under 90% of the previous one's events, with both numbers and the share, or if its data begins later by more than a day over what its end moved, with both dates. An end that moved back counts as one that stayed, so a swap back to the bundle of a week before gives D104's warning alone. The swap is made. If either bundle does not have the numbers there is no such warning. A swap also warns, for bundles of any version, if the new one lacks more than half of the previous one's items, with both numbers and the question whether the export writes the item IDs another way
@@ -1571,6 +1596,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D157 `deploy/weekly.sh`: a shop's weekly round
 - Date: 2026-12-24
+- Amended by D154 for 0.5.0: it no longer compares the new bundle with the one served, and its split checks the export against the last one
 - Decision: One script splits an export, builds, compares the new bundle with the one served on two gateways of their own, loads the files, swaps, and writes the new bundle into `.env`, which deploy/compose.yaml reads. It stops before the swap if a step fails, if there is no verdict, or if the new bundle does worse, and nothing has then reached the gateway that serves. It stops before the build if the export ends before the served bundle's data or its newest tenth holds orders that this bundle has learned from, which the manifest tells. If the file cannot tell the two apart it swaps, since the new bundle knows the items and the sales of the new weeks. If the swap has a warning, it swaps back, leaves `.env` as it was, ends with status 1 and gives the commands that take the new bundle all the same. A signal ends a step at once, and a swap only once it is made. Every end but status 0 asks the gateway which bundle it serves, says so, and leaves no container. Without a warning, a gateway that docker compose runs is started again on `.env` and must serve the new bundle
 - Rationale: The round was four commands and a version to copy, and each shop wrote its own script, in which a warning is easily missed. The round runs in cron, where nobody watches: a bundle that lacks half of the orders would be served until somebody reads the mail, and the old one, a week older, does less harm
 - Tests: `test_weekly.py` with a docker and a curl that fail at each step, and `scripts/readme-images.sh` on the images
