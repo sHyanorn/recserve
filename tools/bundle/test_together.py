@@ -33,7 +33,7 @@ def test_the_stream_s_counts_are_what_the_gateway_reads(world):
         h, times, orders, lines = history(u, ts)
         if not len(h):
             continue
-        ids, x = t.Request(reader, sources, h, times, ts).rows(t.DESIGNS["the stream's counts, orders too"])
+        ids, x = t.Request(reader, sources, h, times, ts).rows(t.DESIGNS[t.CHOSEN])
         want, y, length = reader.ask(build.streamed(plain, ts, sh.W, True), h.tolist())
         by = np.argsort(want)
         assert np.sort(ids).tolist() == want[by].tolist()

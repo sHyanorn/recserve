@@ -395,7 +395,7 @@ def source_scores(src, hist):
     sums = Counter()
     for s in range(min(COOC_SEEDS, len(hist))):
         for i, c in src.row(hist[-1 - s]).items():
-            sums[i] += c / (s + 1)
+            sums[i] += c / math.sqrt(s + 1)
     pop = {}
     for r, i in enumerate(src.popular[:POPULAR_CANDIDATES]):
         pop.setdefault(int(i), 1 / (r + 1))

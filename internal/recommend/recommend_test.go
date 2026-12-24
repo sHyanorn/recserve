@@ -333,7 +333,7 @@ func TestONNXEncoderMatchesMean(t *testing.T) {
 }
 
 // An item's co-occurrence score is ln(1 + the sum of its counts beside the
-// ten latest entries, those of the seed s from the latest over s + 1), as
+// ten latest entries, those of the seed s from the latest over √(s + 1)), as
 // docs/SPEC.md §8 writes it; a seed that comes twice counts twice.
 func TestCoocScore(t *testing.T) {
 	const n = 20
@@ -353,7 +353,7 @@ func TestCoocScore(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.SortFunc(hits, func(a, b vec.Hit) int { return cmp.Compare(a.ID, b.ID) })
-	third, tenth := 3.0, 10.0 // s + 1, as float64 values, not constants
+	third, tenth := math.Sqrt(3), math.Sqrt(10)
 	want := []vec.Hit{{ID: 15, Score: math.Log1p(7/third + 7/tenth)}, {ID: 16, Score: math.Log1p(5 + 2/third + 2/tenth)}}
 	if !slices.Equal(hits, want) {
 		t.Fatalf("hits %v, want %v", hits, want)

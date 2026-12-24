@@ -87,7 +87,7 @@ func TestRankerFeatures(t *testing.T) {
 	ln3 := float32(math.Log(3))
 	ln := func(count float64) float32 { return float32(math.Log1p(count)) }
 	want := []float32{
-		5.5, ln(50 + 50.0/2), 0.5, 5, 0.8, ln3, // item 3: retrieval score 5.5, first
+		5.5, ln(50 + 50/math.Sqrt2), 0.5, 5, 0.8, ln3, // item 3: retrieval score 5.5, first
 		0, ln(49), 1, 0, 0, ln3, // item 4
 	}
 	if !slices.Equal(got, want) {
