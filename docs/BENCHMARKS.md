@@ -44,7 +44,7 @@ What `own` "auto" does (D190, D191), checked once on two shops that had no part 
 
 - **The rule holds in every part.** It asked for no more than 3% below BM25 on X5 and for nothing on Ta-Feng, where "auto" is below it.
 - **Most places go to items bought before:** 8 or more of the ten in 86.0% of the answers on X5 and in 45.5% on Ta-Feng.
-- On the three shops whose earlier periods chose the change it had 1.01 to 1.51 times the right items of `own` 5 (`gateway.md`, D193), and with a bundle 28 days old nothing over it on `electronics`, whose customers seldom buy again (`late.md`).
+- On the three shops whose earlier periods chose the change it had 1.01 to 1.51 times the right items of `own` 5 (`gateway.md`, D193), and with a bundle 28 days old nothing over it on `electronics` (`late.md`).
 - Offline. A customer may have bought these items without being shown them, which only an A/B test tells.
 
 ### How often items are bought together (2026-12-24)

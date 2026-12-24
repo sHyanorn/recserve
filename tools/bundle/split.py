@@ -49,10 +49,9 @@ from zoneinfo import ZoneInfo
 COLUMNS = ["user_id", "parent_asin", "rating", "timestamp"]  # build.py's
 GOLDEN_CASES, RANKED = 20, 10  # build.py's: the users it ranks items for, and the items for each
 GUESTS = 0.05  # the share of the rows above which one user may stand for every guest; UCI Online Retail's largest has 2%
-# The least share of the newest file's rows that repeat an item of their customer among D093's four exports of one wholesale shop, 33.2% to
-# 39.8%, on which half of the places for own items made 2.09 to 3.84 times as many answered items right as none (D106). It was set for a number of
-# places; nobody has counted the share of the shops on which "auto" was measured (D188).
-REPEATS = 0.33
+# The least share of the newest file's rows that repeat an item of their customer among the shops where "auto" had 1.10 times the right items of five
+# places or more, down to a whole percent (D188, bench-results/again/repeats.md). One without that gain has 18.9%, so the share says little.
+REPEATS = 0.05
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
 LEAST = 0.9  # the share of the last export's rows that must be here again, that of a swap's warning (D155)
 CUSTOMERS = 20  # of a day in the last export, or of days together, from which on the loss of half of them ends the split (D174)
@@ -598,9 +597,10 @@ def main(argv):
               "recommended: they are new, or never sold, or the two files write their IDs differently")
     again = bought_again(rows, files[2])
     print(f"bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "
-          + ('"own":"auto" in a request gives places to those, and is worth trying: ' if again >= REPEATS else
-             '"own" in a request, which gives places to those, was measured on a shop with more: ')
-          + 'at a shop with 33% to 40%, the answers with "own":5 held 2.1 to 3.8 times as many of the next purchases as those without')
+          + ('"own":"auto" in a request gives places to such items, and is worth trying: offline, customers with several orders bought 1.2 to 1.5 times '
+             "as many of ten items with it as with five places for those, at a wholesaler, a supermarket, a grocery and a cosmetics shop with 5.5% to 45%, "
+             "and 1.04 times at an electronics shop with 19%" if again >= REPEATS else
+             '"own":"auto" in a request gives places to such items, and was measured only at shops with 5.5% or more'))
     most, count = Counter(user for _, user, _ in rows).most_common(1)[0]
     if count > GUESTS * len(rows):
         print(f"note: customer {most!r} has {count} of the {len(rows)} rows kept, {count / len(rows):.1%}; if that is what your shop writes "

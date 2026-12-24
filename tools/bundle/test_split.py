@@ -56,7 +56,7 @@ left out: 9 rows of 3 items that for-sale.csv does not list
 left out: 5 rows that repeat another row's user, item and time
 kept: 602 rows of 41 users and 30 items, {iso(train[0][2])} to {iso(test[-1][2])} UTC
 note: 1 of the 31 items that for-sale.csv lists have no row here, so they cannot be recommended: they are new, or never sold, or the two files write their IDs differently
-bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "own":"auto" in a request gives places to those, and is worth trying: at a shop with 33% to 40%, the answers with "own":5 held 2.1 to 3.8 times as many of the next purchases as those without
+bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "own":"auto" in a request gives places to such items, and is worth trying: offline, customers with several orders bought 1.2 to 1.5 times as many of ten items with it as with five places for those, at a wholesaler, a supermarket, a grocery and a cosmetics shop with 5.5% to 45%, and 1.04 times at an electronics shop with 19%
 
 data/shop/Shop.train.csv.gz: 482 rows, the oldest 80.1%, to {iso(train[-1][2])}
 data/shop/Shop.valid.csv.gz: 60 rows, the next 10.0%, to {iso(valid[-1][2])}
@@ -645,18 +645,20 @@ def test_two_columns_of_quantities(tmp_path, capsys, clock):
     assert "if it is the quantity, as '-2 pcs', write its returns as -1 and split again" in out
 
 
-def test_bought_again(tmp_path, capsys, clock):
-    """The share counts an item at an earlier time only, and one shop's record says from where on own is worth trying."""
-    # Of the 30 newest of 300 rows 3 repeat an item of their customer, and 2 one of another customer.
+@pytest.mark.parametrize("again, says", [
+    (("i1", "i2", "i1"), '10% of the newest file\'s rows are an item that their customer had bought before; "own":"auto" in a request gives places to such items, and is worth'),
+    (("i1", "o2", "o1"), '3% of the newest file\'s rows are an item that their customer had bought before; "own":"auto" in a request gives places to such items, and was measured only')])
+def test_bought_again(tmp_path, capsys, clock, again, says):
+    """The share counts an item at an earlier time only, and the shops' record says from where on own is worth trying."""
+    # Of the 30 newest of 300 rows 3, or 1, repeat an item of their customer, and 2 one of another customer.
     rows = [(f"u{k % 25}", f"i{k}", NOW - (400 - k) * HOUR) for k in range(270)]
-    rows += [("u1", "i1", NOW - 50 * HOUR), ("u2", "i2", NOW - 49 * HOUR), ("u1", "i1", NOW - 48 * HOUR)]
+    rows += [("u1", again[0], NOW - 50 * HOUR), ("u2", again[1], NOW - 49 * HOUR), ("u1", again[2], NOW - 48 * HOUR)]
     rows += [("u3", "j", NOW - 47 * HOUR), ("u4", "j", NOW - 46 * HOUR)] + [(f"u{k % 25}", f"n{k}", NOW - (40 - k) * HOUR) for k in range(25)]
     with open(tmp_path / "e.csv", "w", newline="") as f:
         csv.writer(f).writerows([("user_id", "item_id", "timestamp"), *rows])
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert len(splits(tmp_path / "d")[2]) == 30
-    assert """bought again: 10% of the newest file's rows are an item that their customer had bought before; "own" in a request, which gives \
-places to those, was measured on a shop with more: at a shop with 33% to 40%, the answers with "own":5 held""" in capsys.readouterr().out
+    assert "bought again: " + says in capsys.readouterr().out
 
 
 def test_a_stale_list_of_items_for_sale(tmp_path, capsys, clock):
