@@ -1974,6 +1974,23 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Tests: `test_the_own_items_features_do_not_see_the_next_hour` fails if a feature looks ahead by an hour; `TestOwnAutoIsAPlainSort` holds the answer against a plain sort of both kinds; the golden cases hold the features and the scores that the builder gave each item of a history, and the gateway and `verify.py` refuse a bundle that computes others
 - Limits: the weights come from the customers who bought in the middle file, asked at their first purchase in it, and serve every customer at any time. They are learned with vectors that had not seen the labels and used with those of every order (D145). A bundle with `own.npy` is refused by a gateway from before it, as an unknown field of the golden cases
 - Alternatives, each measured (bench-results/again/order.md): leaving some of the eight features out. The times bought and `window_count` alone keep 97% to 101% of the right items with three numbers, but save no code, since the features are there. How many lines of the history came after an item's last purchase, beside them: within 0.6% either way. The days since that purchase: from 2.2% less to 0.8% more, and they would need times in the history that a request reads. The share of an item's customers who bought it again (RCP): +5.6% on `cosmetics` for customers with several orders, within 0.6% on the other two; it needs a table of all items in the bundle, and is the first thing to try if this is not enough
+- Amended 2026-12-24, with the ranker of D160: `"auto"` holds, and the gateway is as it was. What changed is how `own.npy` gets to the ranker's scale:
+  1. The scores of the trees order the candidates of one request and are no logits. So a line through the scores takes the place of point 2's shift. A logistic regression on the ten best candidates of every request that was looked at gives its slope, 0.1 at least, and the bias is set as before, so that these are bought as often as the line says. `own.npy` holds the own items' logits taken back along the line. An item scores 11 features now, so the file has 13 numbers
+  2. The line needs scores of requests that did not teach the ranker. The requests are parted in two halves, each scored by a ranker that learned from the other. The ranker that is served learns from all of them, so an answer without `own`, or with a number, does not depend on any of this. The same scores tell the build's log what the ranker finds
+  3. The weights learn from the newest file, as the ranker does, where the middle one taught them
+- By the builder and the gateway themselves (bench-results/again/gateway-trees.md), the periods of D193, three seeds of ALS, right items among ten, customers with several orders / with one:
+
+  | | uci | cosmetics | electronics |
+  |---|---:|---:|---:|
+  | without `own`, 44d18aa | 0.8447 / 0.9146 | 0.3289 / 0.3265 | 0.0614 / 0.0516 |
+  | without `own`, now | 0.8658 / 0.9778 | 0.3622 / 0.3629 | 0.0705 / 0.0566 |
+  | `own` 5, now | 2.1670 / 1.3769 | 0.6798 / 0.5571 | 0.1629 / 0.1086 |
+  | `own` "auto", 44d18aa | 3.2549 / 2.0479 | 0.8036 / 0.6093 | 0.1628 / 0.1046 |
+  | `own` "auto", now | 3.2689 / 2.0480 | 0.8033 / 0.6223 | 0.1691 / 0.1092 |
+  | implicit's BM25 without its filter | 2.6043 / 1.6795 | 0.6528 / 0.5367 | 0.1540 / 0.0889 |
+
+  Of the six groups `"auto"` gains in four, 0.4% to 4.4%, each interval above 0, and is the same in two, +0.0% (-1.3% to +1.3%) and -0.0% (-1.7% to +1.6%). It gains less than the ranker does, +2.5% to +14.8% without `own`, since most of its ten places go to items bought before. Against `own` 5 and BM25 it stays above, but for `electronics`' customers with one order, who get as much as with `own` 5, +0.0006 (-0.0000 to +0.0014)
+- Beside the line (bench-results/again/order-trees.md), on the same requests: the shift alone finds as many right items within 1.1% either way, and the scores taken as logits next to no own item, 0.99 to 1.69 right items at `uci` for 2.05 to 3.27. The line shows as many new items as the shift or up to 0.3 a list more
 
 ## D192 The published ways, on the same requests
 - Date: 2026-12-24
