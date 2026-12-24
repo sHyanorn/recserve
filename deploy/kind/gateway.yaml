@@ -1,5 +1,6 @@
-# The gateways. A swap is a rollout of this Deployment to another
-# BUNDLE_VERSION (make kind-swap, D048).
+# The gateways. scripts/kind-up.sh writes the bundle's version in place of
+# VERSION. A swap is a rollout of this Deployment to another BUNDLE_VERSION
+# (make kind-swap, D048).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -29,7 +30,7 @@ spec:
           imagePullPolicy: IfNotPresent
           env:
             - name: BUNDLE_VERSION
-              value: 5de55036a382
+              value: VERSION
           args:
             - -bundle=/data/bundle/$(BUNDLE_VERSION)
             - -test-split=/data/Video_Games.test.csv.gz
@@ -78,7 +79,7 @@ spec:
               memory: 384Mi
             limits:
               cpu: "2"
-              memory: 512Mi
+              memory: 1Gi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

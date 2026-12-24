@@ -1,0 +1,48 @@
+# deploy/compose.yaml's Valkey alone on an ext4 file system of its own, on one 4-vCPU cloud VM, 2026-12-24. One connection writes events as ingest does, one at a time
+# every 2 ms (the rounds that end in 1) or 50 at a time every 5 ms, and another program beside it writes files and calls fsync after each. After 5 to 7 s the file system
+# is stopped with what it has not written (EXT4_IOC_SHUTDOWN), and Valkey is started on what is left. aof: the bytes of the last incremental file; acked and kept: the
+# last event answered before the cut and the last one there after the start; lost_s: from when the last one kept was answered to the cut.
+# Before: the start command of e94559e.
+1-1 start=no aof=315392 acked=2237 kept=none lost_s=- Bad file format
+1-2 start=no aof=6406144 acked=51900 kept=none lost_s=- Bad file format
+1-3 start=yes aof=7751672 acked=60550 kept=49800 lost_s=0.98 
+2-1 start=no aof=315392 acked=2247 kept=none lost_s=- Bad file format
+2-2 start=no aof=6389760 acked=51950 kept=none lost_s=- Bad file format
+2-3 start=no aof=7712768 acked=60450 kept=none lost_s=- Bad file format
+3-1 start=yes aof=319488 acked=2266 kept=1714 lost_s=0.96 
+3-2 start=no aof=6508544 acked=52700 kept=none lost_s=- Bad file format
+3-3 start=no aof=7790592 acked=61000 kept=none lost_s=- Bad file format
+# After: the start command of D180.
+1-1 start=yes aof=360448 acked=2073 kept=1926 lost_s=0.04 
+1-2 start=yes aof=7027853 acked=47600 kept=45150 lost_s=0.02 
+1-3 start=yes aof=7028736 acked=54550 kept=45150 lost_s=0.99 
+2-1 start=yes aof=262144 acked=1901 kept=1404 lost_s=1.01 
+2-2 start=yes aof=5378048 acked=43300 kept=34550 lost_s=0.99 
+2-3 start=yes aof=6693184 acked=46050 kept=43000 lost_s=0.04 
+3-1 start=yes aof=270336 acked=1915 kept=1445 lost_s=0.89 
+3-2 start=yes aof=5488640 acked=44450 kept=35250 lost_s=0.95 
+3-3 start=yes aof=6774784 acked=53050 kept=43500 lost_s=0.97 
+# Without the other program, before: 12 of 12 started, 0.48 to 1.49 s lost.
+# The most that a gateway made Valkey write into the file while it loaded 1,500,000 rows from -preload with -history-retention 8760h, its size read every 50 ms:
+# 18.1 MB in 1 s, 34.1 MB in 2 s.
+# valkey-check-aof on a file of 1,113,600,000 bytes with whole records, already in memory: 5.8 s.
+
+# A cut during a rewrite on a slow disk: the writes of Valkey's container to the disk held to 1 MB a second (docker run --device-write-bps), 60,000 keys filled in,
+# 1,500 writes a second for 4 to 6 s beside a program that calls fsync, BGREWRITEAOF, and the cut within 0.6 s after it. "lost" counts the writes after the 60,000 keys:
+# the disk was 8 s behind.
+# Before: the start command of 07edeab, which checks the last incremental file alone.
+1: started, 0.19 s after the rewrite began | appendonly.aof.1.incr.aof 8155136 bytes, 0 zeros at the end; appendonly.aof.2.incr.aof 0 bytes, 0 zeros at the end | :60097 keys, lost 7789 of 7837, the first 7.80 s before | []
+2: DID NOT START, 0.19 s after the rewrite began | appendonly.aof.1.incr.aof 9075617 bytes, 785313 zeros at the end; appendonly.aof.2.incr.aof 0 bytes, 0 zeros at the end | ['pendonly.aof.1.incr.aof: make a backup of your AOF file, then use ./valkey-check-aof --fix <filename.manifest>']
+3: DID NOT START, 0.25 s after the rewrite began | appendonly.aof.1.incr.aof 9257938 bytes, 1029074 zeros at the end; appendonly.aof.2.incr.aof 0 bytes, 0 zeros at the end | ['pendonly.aof.1.incr.aof: make a backup of your AOF file, then use ./valkey-check-aof --fix <filename.manifest>']
+4: DID NOT START, 0.37 s after the rewrite began | appendonly.aof.1.incr.aof 9025139 bytes, 829043 zeros at the end; appendonly.aof.2.incr.aof 0 bytes, 0 zeros at the end | ['pendonly.aof.1.incr.aof: make a backup of your AOF file, then use ./valkey-check-aof --fix <filename.manifest>']
+5: DID NOT START, 0.49 s after the rewrite began | appendonly.aof.1.incr.aof 9008827 bytes, 779963 zeros at the end; appendonly.aof.2.incr.aof 0 bytes, 0 zeros at the end | ['pendonly.aof.1.incr.aof: make a backup of your AOF file, then use ./valkey-check-aof --fix <filename.manifest>']
+6: DID NOT START, 0.13 s after the rewrite began | appendonly.aof.1.incr.aof 8974884 bytes, 733732 zeros at the end; appendonly.aof.2.incr.aof 0 bytes, 0 zeros at the end | ['pendonly.aof.1.incr.aof: make a backup of your AOF file, then use ./valkey-check-aof --fix <filename.manifest>']
+5 of 6 did not start
+# After: the command that checks each file of the manifest.
+1: started, 0.23 s after the rewrite began | appendonly.aof.1.incr.aof 9024451 bytes, 869315 zeros at the end; appendonly.aof.2.incr.aof 0 bytes, 0 zeros at the end | :60097 keys, lost 6760 of 6808, the first 7.81 s before | ['The last 869339 bytes of appendonlydir/appendonly.aof.1.incr.aof canno']
+2: started, 0.12 s after the rewrite began | appendonly.aof.1.incr.aof 8388608 bytes, 221184 zeros at the end; appendonly.aof.2.incr.aof 0 bytes, 0 zeros at the end | :60286 keys, lost 8500 of 8645, the first 7.83 s before | ['The last 221242 bytes of appendonlydir/appendonly.aof.1.incr.aof canno']
+3: started, 0.40 s after the rewrite began | appendonly.aof.1.incr.aof 9064771 bytes, 774467 zeros at the end; appendonly.aof.2.incr.aof 0 bytes, 0 zeros at the end | :62097 keys, lost 6015 of 7121, the first 7.92 s before | ['The last 774521 bytes of appendonlydir/appendonly.aof.1.incr.aof canno']
+4: started, 0.47 s after the rewrite began | appendonly.aof.1.incr.aof 9030746 bytes, 879706 zeros at the end; appendonly.aof.2.incr.aof 0 bytes, 0 zeros at the end | :60032 keys, lost 6841 of 6857, the first 7.80 s before | ['The last 879782 bytes of appendonlydir/appendonly.aof.1.incr.aof canno']
+5: started, 0.36 s after the rewrite began | appendonly.aof.1.incr.aof 9100452 bytes, 949412 zeros at the end; appendonly.aof.2.incr.aof 0 bytes, 0 zeros at the end | :60032 keys, lost 7382 of 7398, the first 7.80 s before | ['The last 949488 bytes of appendonlydir/appendonly.aof.1.incr.aof canno']
+6: started, 0.52 s after the rewrite began | appendonly.aof.1.incr.aof 9188210 bytes, 1037170 zeros at the end; appendonly.aof.2.incr.aof 0 bytes, 0 zeros at the end | :60032 keys, lost 8064 of 8080, the first 7.80 s before | ['The last 1037243 bytes of appendonlydir/appendonly.aof.1.incr.aof cann']
+0 of 6 did not start

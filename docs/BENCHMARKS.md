@@ -10,6 +10,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 |---|---|---|
 | Right items among ten with a ranker that reads how often items are bought together, against their place in a list; registered: Office_Products and Arts_Crafts_and_Sewing, 358,696 requests, and the grocery Ta-Feng, 343,893 | Amazon, built anew every 28 days +18.4%, 95% interval +16.5% to +20.3%; one bundle kept for 14 months +18.6%, +16.8% to +20.5%. Ta-Feng +0.6%, -0.1% to +1.3%, no gain shown, and kept +1.3%, +0.5% to +2.0% | [How often](#how-often-items-are-bought-together-2026-12-24) |
 | Right items among ten with a user vector of length 1, no rerank and a bundle of every order, against before; Baby_Products and Industrial_and_Scientific, registered, 146,012 requests | built anew every 28 days +28.9%, 95% interval +26.1% to +31.7%; one bundle kept for 14 months +4.9%, +2.9% to +6.8%, and -11.0% on items first sold since its oldest file | [A bundle of every order](#a-bundle-of-every-order-2026-12-23) |
+| Right items among ten in the 28 days after a cut, recserve 0.3.0 with a seqrec-lab sequence model over the same with ALS, customers with several orders on three shops | 0.955 times (0.912 to 0.998) on the gifts, 0.895 (0.856 to 0.935) on the cosmetics, 1.031 (0.931 to 1.151) on the electronics: not recommended by the registered rule. Gorse had more right items than recserve with README.md's settings on the cosmetics and fewer on the other two | [three shops](#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24) |
 | p@10 of the items that go with one item (`/v1/similar`), by the bundle's co-occurrence table, against the best sellers of 14 days | UCI Online Retail II, the rest of the day's order, 15 weeks of 2010, 2,514 customers: 0.1250 against 0.0975, 95% interval of the difference 0.0237 to 0.0315; the next purchase, post hoc, 979 customers: 0.0503 against 0.0765. Musical_Instruments, the next item, four spans of 2020, 3,595 customers: 0.0033 against 0.0031, no gain shown | [item page](#an-item-page-and-a-first-visit-2026-12-23) |
 | p@10 of the answer to a customer without a history, the best sellers of 14 days in plain order against the ranker's and MMR's order of the same | the shop's 816 strangers: 0.0888 against 0.0576, 95% interval of the difference 0.0239 to 0.0387; Musical_Instruments' 1,223: 0.0089 against 0.0081, -0.0003 to 0.0020. The plain order is now the answer | [first visit](#an-item-page-and-a-first-visit-2026-12-23) |
 | p@10 with 5 of 10 places for own items (`own`) against none, UCI Online Retail II, four registered weeks of 2010, 1,285 customer weeks | 0.1714 against 0.0626, 2.74 times, 95% interval over customers 2.51 to 3.00; the hits on new items 0.57 of those without | [`own`](#own-places-on-a-wholesale-shop-2026-12-22) |
@@ -33,7 +34,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 ### How often items are bought together (2026-12-24)
 
-What D150 does: the ranker reads how often a candidate was bought close to each of the customer's last ten items, where it read the best place that the candidate has in their lists, and the lines of one order count as bought together. Checked once on two Amazon categories and a grocery, Ta-Feng, that this project had not read, by a rule registered before they were downloaded (D153), with the builder and the gateway of e1d94c5 for before, which have the changes of the next section. `together.py confirm` asks as `bundle_age.py confirm` does there: 14 months of Amazon and two of Ta-Feng, a mean over three seeds, 95% intervals over the customers, with ALS's vectors (`bench-results/together/confirm.md` and `confirm-ta-feng.md`):
+What D150 does: the ranker reads how often a candidate was bought close to each of the customer's last ten items, where it read the best place that the candidate has in their lists, and the lines of one order count as bought together. Checked once on two Amazon categories and a grocery, Ta-Feng, that this project had not read, by a rule registered before they were downloaded (D153), with the builder and the gateway of e1d94c5 for before, which have the changes of [A bundle of every order](#a-bundle-of-every-order-2026-12-23) and are the candidate of 0.5.0 in [the comparison on three shops](#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24). `together.py confirm` asks as `bundle_age.py confirm` does for that section: 14 months of Amazon and two of Ta-Feng, a mean over three seeds, 95% intervals over the customers, with ALS's vectors (`bench-results/together/confirm.md` and `confirm-ta-feng.md`):
 
 | Bundle | Requests | Before | After | Change | 95% |
 |---|---|---:|---:|---:|---|
@@ -54,6 +55,127 @@ What D150 does: the ranker reads how often a candidate was bought close to each 
 - **An item that the bundle does not hold is in no list,** before or after. At Amazon that was 45% of the requests with the kept bundle and 17% with those built every 28 days, at Ta-Feng 6% and 4%. The same requests found their item in 2.3% and 1.6% of the answers at Amazon, built anew and kept, and in 3.0% and 2.7% at Ta-Feng.
 - On the seven data sets that chose the change, bundles built anew gave 13.5% to 26.5% more on four Amazon categories, 6.4% on `cosmetics`, and nothing certain on `electronics` and UCI Online Retail II (`bench-results/together/table.md`). Through the gateways themselves the figures of four of them are close to these (`musical-instruments.md`, `shops.md`). D150 has what else was tried.
 - Offline, on reviews taken as purchases at Amazon. Only an A/B test shows what it is for your users.
+
+### A sequence model, Gorse, implicit and the best sellers on three shops' orders (2026-12-24)
+
+By [the registration](registration/shop-comparison.md) and [its amendments](registration/shop-comparison-amendments.md), read once at 61afdf7 (`bench-results/shops/result.md`; the choice of settings in `validation.md`, the read in `test-reads.log`). Every system gets a shop's orders before a cut and names ten items for each customer who buys in the 28 days from it. Right is an item that the customer bought then and never before. Each system had six settings, the best sellers one, and the one with the most right items among customers with several orders in the 28 days before was taken, shop by shop. recserve, the sequence model, Gorse and implicit's ALS ran three times, and a customer's right items are the mean of the three. Intervals are 95% over customers, 10,000 draws.
+
+| Shop | Terms, read on 2026-12-23 | Cut | Customers with several orders, with one, with none |
+|---|---|---|---|
+| Gifts, [Online Retail II](https://archive.ics.uci.edu/dataset/502/online+retail+ii) (Chen, 2012, doi 10.24432/C5CG6D) | "This dataset is licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) license." | 2011-10-28 | 1,221; 188; 184 |
+| [Cosmetics](https://www.kaggle.com/datasets/mkechinov/ecommerce-events-history-in-cosmetics-shop), [REES46](https://rees46.com) | "You can use this dataset for free. Just mention the source of it" | 2020-02-01 | 4,345; 3,371; 17,347 |
+| [Electronics](https://www.kaggle.com/datasets/mkechinov/ecommerce-purchase-history-from-electronics-store), [REES46](https://rees46.com) | "You can use this dataset for free. Just mention the source of it" | 2020-10-24 | 4,568; 5,313; 39,941 |
+
+**The sequence model is not recommended and ALS stays the default.** seqrec-lab's SASRec, at 0299953, took the place of recserve 0.3.0's ALS vectors. The counts, the best sellers and the ranker stayed. Its right items over those with ALS, each with its chosen setting:
+
+| Customers with | Gifts | Cosmetics | Electronics |
+|---|---:|---:|---:|
+| several orders | 0.955 (0.912 to 0.998) | 0.895 (0.856 to 0.935) | 1.031 (0.931 to 1.151) |
+| one order | 0.948 (0.865 to 1.032) | 1.025 (0.973 to 1.080) | 0.971 (0.861 to 1.095) |
+
+- The rule: recommended if on two shops the ratio is at least 1.10 with its interval above 1, and on none the interval lies below 1; not recommended if on two shops the interval ends below 1.10; both by customers with several orders. The gifts and the cosmetics meet the second.
+- On the cosmetics and the electronics alone the rule says undecided. It is given because sequence models and BM25 had been scored on a part of the gifts' test period before, by somebody who did not know this comparison. No version of recserve had been.
+- Against recserve with README.md's settings the model had 1.087 times the right items on the cosmetics among customers with one order (1.022 to 1.155), and 1.007 times among those with several (0.957 to 1.060).
+
+**Right items for each customer,** with several orders, then with one. README.md counts those with several orders for 100 items shown, which is ten times these:
+
+| | Gifts | Cosmetics | Electronics |
+|---|---:|---:|---:|
+| recserve 0.3.0, README.md's settings | 0.6033, 0.7128 | 0.2572, 0.2522 | 0.0541, 0.0418 |
+| recserve 0.3.0, the best of six ALS settings | 0.6033, 0.7128 | 0.2895, 0.2674 | 0.0541, 0.0418 |
+| that with a sequence model in place of ALS | 0.5763, 0.6755 | 0.2589, 0.2740 | 0.0558, 0.0406 |
+| Gorse 0.5.11 | 0.4685, 0.7961 | 0.2866, 0.2883 | 0.0452, 0.0325 |
+| implicit 0.7.3, BM25 | 0.4259, 0.7340 | 0.2157, 0.2338 | 0.0431, 0.0318 |
+| implicit 0.7.3, ALS | 0.4917, 0.7926 | 0.2329, 0.2393 | 0.0459, 0.0354 |
+| best sellers of 14 days | 0.5815, 0.7447 | 0.2308, 0.2278 | 0.0458, 0.0418 |
+| recserve 0.4.0, README.md's settings | 0.5992, 0.7057 | 0.2582, 0.2518 | 0.0544, 0.0415 |
+| a candidate of recserve 0.5.0, README.md's settings | 0.7578, 0.8493 | 0.2644, 0.2737 | 0.0552, 0.0437 |
+
+**Where another system had more than recserve 0.3.0,** with an interval that excludes 0:
+
+- Gorse on the cosmetics, against the chosen setting: 0.0210 more with one order (0.0026 to 0.0387). Against README.md's setting: 0.0294 more with several (0.0149 to 0.0443) and 0.0362 with one (0.0160 to 0.0559).
+- The best sellers never. But no difference from recserve with README.md's settings is shown on the gifts with several orders, 1.038 times (0.962 to 1.123), and on the electronics with one, 1.000 (0.918 to 1.092). On the cosmetics it is 1.114 with several (1.071 to 1.162) and 1.107 with one (1.064 to 1.151), and on the electronics with several 1.183 (1.083 to 1.301).
+- With bought items allowed and counted, where recserve gives them 5 of the 10 places (`own` 5): implicit's BM25 on the gifts, 0.3041 more with several orders (0.2072 to 0.4019) and 0.4043 with one (0.1844 to 0.6383), and on the cosmetics, 0.0374 (0.0104 to 0.0648) and 0.0491 (0.0240 to 0.0746). implicit's ALS on the gifts, 0.1540 (0.0541 to 0.2563) and 0.4770 (0.2695 to 0.6897).
+
+**With bought items allowed and counted,** with several orders, then with one. recserve ran with `own` 5, as registered, which keeps five of the ten places for them. A shop can choose another number, and no other was measured. Gorse ran once:
+
+| | Gifts | Cosmetics | Electronics |
+|---|---:|---:|---:|
+| recserve 0.3.0, the best of six ALS settings | 1.9154, 1.1489 | 0.7435, 0.4970 | 0.1451, 0.0706 |
+| that with a sequence model in place of ALS | 1.8695, 1.1684 | 0.7272, 0.5119 | 0.1465, 0.0715 |
+| Gorse 0.5.11 | 1.5839, 1.0904 | 0.4357, 0.3563 | 0.0455, 0.0324 |
+| implicit 0.7.3, BM25 | 2.2195, 1.5532 | 0.7809, 0.5461 | 0.1432, 0.0631 |
+| implicit 0.7.3, ALS | 2.0693, 1.6259 | 0.5584, 0.3894 | 0.1033, 0.0568 |
+| best sellers of 14 days | 1.1106, 0.8883 | 0.3335, 0.2569 | 0.0528, 0.0446 |
+
+**Later versions against 0.3.0,** all with README.md's settings, the difference in right items and the ratio. They enter no rule.
+
+| Version | Customers with | Gifts | Cosmetics | Electronics |
+|---|---|---|---|---|
+| 0.4.0 | several orders | -0.0041 (-0.0123 to 0.0041); 0.993 (0.980 to 1.007) | +0.0009 (-0.0012 to 0.0030); 1.004 (0.996 to 1.012) | +0.0002 (-0.0004 to 0.0009); 1.004 (0.992 to 1.017) |
+| 0.4.0 | one order | -0.0071 (-0.0284 to 0.0142); 0.990 (0.959 to 1.020) | -0.0004 (-0.0027 to 0.0018); 0.998 (0.989 to 1.007) | -0.0003 (-0.0008 to 0.0003); 0.994 (0.981 to 1.006) |
+| the candidate of 0.5.0 | several orders | +0.1545 (0.1133 to 0.1966); 1.256 (1.184 to 1.337) | +0.0072 (-0.0007 to 0.0152); 1.028 (0.997 to 1.060) | +0.0011 (-0.0025 to 0.0046); 1.020 (0.956 to 1.089) |
+| the candidate of 0.5.0 | one order | +0.1365 (0.0089 to 0.2713); 1.192 (1.012 to 1.412) | +0.0216 (0.0114 to 0.0317); 1.085 (1.044 to 1.128) | +0.0019 (-0.0010 to 0.0049); 1.047 (0.977 to 1.123) |
+
+- 0.4.0 shows no difference on any shop. It was measured at a0093b9, before its release. The code at c191bc8 names the same ten items in the same order for every customer of the period on which the settings were chosen, on all three shops.
+- The candidate, the files of tree 760ea30 (e1d94c5), was chosen with earlier days of these three shops, all before the 28 days on which the settings were chosen. That flatters it. Gorse had more than it on the cosmetics with several orders, by 0.0222 (0.0086 to 0.0364).
+
+**Seconds from the orders to the last answer,** the longest of the main table's runs, on 4 CPUs. README.md gives the longest of the three shops.
+
+| | Gifts | Cosmetics | Electronics |
+|---|---:|---:|---:|
+| recserve 0.3.0, README.md's settings | 34 | 126 | 82 |
+| recserve 0.3.0, the best of six ALS settings | 34 | 297 | 82 |
+| that with a sequence model in place of ALS | 49 | 259 | 165 |
+| its training before, on an RTX 4090 | 222 | 606 | 216 |
+| Gorse 0.5.11 | 307 | 1,061 | 5,210 |
+| implicit 0.7.3, BM25 | 1 | 22 | 10 |
+| implicit 0.7.3, ALS | 3 | 31 | 22 |
+| best sellers of 14 days | under 1 | 6 | 3 |
+
+Gorse's seconds hold more than one round of its work. On the electronics its setting needs the pipeline twice: Gorse searches the settings of its matrix factorization at the end of a run and uses what it found in the next. Of the 5,210 seconds 1,762 went into the first lists, 226 into the search, 2,589 into the second lists and 594 into asking for the answers. This one run answers for settings 1 to 4. On the other two shops the pipeline ran once, for settings 5 and 6, and asking took most of the time: 721 seconds on the cosmetics and 275 on the gifts.
+
+**Beside the figures:**
+
+- Gorse and implicit had orders alone, as recserve had. Gorse's ranker learns from views without a purchase, which orders do not hold, so a shop that sends its views may get more from it.
+- A customer without an order gets the best sellers from every system, and the same right items. On the electronics Gorse's chosen setting falls back on what its template names and has 0.0040 where the others have 0.0598.
+- recserve leaves out a customer's latest 500 events within 365 days. On the gifts bought items took 3.3% of its places with ALS and 1.0% with the sequence model, and count as wrong. On the other two shops there were none.
+- On the cosmetics recserve's chosen setting, 256 factors with a regularization of 0.01 and an alpha of 100, had 1.125 times the right items of README.md's (1.081 to 1.171). On the other two README.md's was the chosen one. The registration asks for two shops before the default is changed.
+- The program was started once and stopped at no fault. Gorse was started four times a shop and no start was repeated. A second script that shares no code with the program counted the right items again and came to the same.
+- **Commits.** The numbers here, in the registration, in its amendments and in `bench-results/shops` are those of branches that are kept: `pm-rs-c1` for the comparison, `pm-rs-a2` for a0093b9 and e1d94c5, and seqrec-lab's `pm-sq-r10` for 0299953. On main the same changes have others.
+- **Limits.** Offline, four weeks of each shop: the customers may have bought these items without being shown them. The gifts' customers are often traders who order many lines.
+
+To repeat the period on which the settings were chosen, check out the branch `pm-rs-c1`, since `recserve` is the version of the checkout and that branch holds 0.3.0. Then from `tools/bundle`, with WORK a directory outside the repository and after `make build`; `cosmetics` and `electronics` go in the place of `uci`, and Gorse's own commands are in [the registration](registration/shop-comparison.md#12-commands):
+
+```bash
+uv run --locked --with openpyxl==3.1.5 python shops.py prepare WORK uci valid    # downloads the orders
+uv run --locked python shops.py run WORK uci valid recserve --setting 1          # one system with one setting; seed 1
+uv run --locked python shops.py table WORK uci valid OUT.md
+```
+
+The test period has been read, and `shops.py test` refuses to read it again. The sequence model's trainings are those of `shops_train.py`, and `bench-results/shops/exports.sha256` names what came of them.
+
+### A power cut and a full disk (2026-12-24)
+
+What an outage of the whole host costs the stack of `deploy/compose.yaml`, with Kafka and Valkey on an ext4 file system of their own on one 4-vCPU cloud VM (`bench-results/outages/rounds.txt`). `scripts/outage.py cut` stops that file system at once with all that it has not written, under 40 events a second and a change of the items out of stock every 0.3 s, and starts the stack on what is left. `scripts/outage.py full` fills it for 25 s, in which Kafka restarts, and makes room. Nobody helps after either. Before is the file of e94559e, in some rounds with an earlier script of the same steps and 30 s of load, and after the one with D180 to D182.
+
+| | Before | After |
+|---|---|---|
+| Power cut: the stack came back by itself | 0 of 9 | 8 of 8, ready after 1 s |
+| Events that Kafka had confirmed and lacked | all of the 20 or 30 s of load, 9 of 9 | those of the last 0.03 to 1.44 s |
+| Events that the histories lacked | those of the last 0.68 to 0.90 s, after a mend by hand | those of the last 0.48 to 0.96 s |
+| Changes of the items out of stock that were lost | those of the last 0.59 to 0.63 s | those of the last 0.33 to 0.39 s |
+| Full disk: the events topic was still there | 0 of 5 | 3 of 3, no event answered 202 missing |
+
+What Kafka's writes to the disk each second cost `/v1/events` (`flush.txt`), three runs each in turns, one event a request:
+
+| Requests a second | p99 without | p99 with |
+|---|---|---|
+| 500 | 2.1, 3.3, 3.7 ms | 2.6, 2.5, 3.2 ms |
+| 6,000 | 6.9, 8.3, 9.3 ms | 10.0, 9.7, 10.1 ms |
+| the most the VM took | 12,715, 9,348, 9,596 a second | 11,753, 11,855, 8,849 a second |
+
+Valkey alone, beside a program that calls `fsync` (`valkey.txt`), did not start after 7 of 9 cuts before and started after 9 of 9 with D180. On a disk held to 1 MB a second, cut during a rewrite of the file, it started after 6 of 6, and lacked the last 8 s, by which that disk was behind. It is one VM and its virtual disk: a disk that takes longer for an `fsync` pays more for the writes each second.
 
 ### A bundle of every order (2026-12-23)
 

@@ -183,6 +183,22 @@ func TestEventsThenRecommend(t *testing.T) {
 	}
 }
 
+// A purchase that is ten minutes ahead of the gateway's clock, as where that
+// clock is slow, is left out of an answer for now. A request that names a time,
+// as a replay does, reads nothing at or after it (D183).
+func TestAnEventAheadOfTheClock(t *testing.T) {
+	_, ts := testServer(t)
+	if code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"d","ts":1700000601000}]}`); code != http.StatusAccepted {
+		t.Fatalf("events: %d %v", code, out)
+	}
+	if _, out := post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":4}`); len(ids(out)) != 3 || slices.Contains(ids(out), "d") {
+		t.Errorf("items %v, want the three others than d, which was just bought", ids(out))
+	}
+	if _, out := post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":4,"ts":1700000001000}`); !slices.Contains(ids(out), "d") {
+		t.Errorf("items %v at a time before the event, want d among them", ids(out))
+	}
+}
+
 // A request's exclude keeps every item it names out of the answer, in any
 // place of the list and next to an ID the bundle does not know, for a user
 // with a history and one without; the items left fill the answer.

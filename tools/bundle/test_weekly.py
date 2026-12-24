@@ -48,6 +48,9 @@ case "$*" in
   [ $to = new ] && echo "$ANSWER" || echo '{"model_version":"old"}' ;;
 esac
 """
+SYNC = r"""#!/bin/bash
+echo "sync $* with $(grep ^BUNDLE= .env)" >> "$LOG"
+"""
 ENV = "COMPOSE_PROFILES=app\nBUNDLE=day1/bundle/old\nPRELOAD=day1/a,day1/b\nTAG=9.9.9\n"
 LOADED = "New orders that it has loaded are right to stay. "
 AGAIN = "See to what stopped the round, as said above, before you run it again"
@@ -61,7 +64,7 @@ def placed(d, **settings):
         json.dumps({"train_cutoff_ts": T, "newest_event_ts": T, "build": {"vectors": {"newest_event_ts": 5}}}, indent=2))
     (d / ".env").write_text(ENV)
     (d / "served").write_text(settings.pop("SERVED", "old"))
-    for name, text in (("docker", DOCKER), ("curl", CURL)):
+    for name, text in (("docker", DOCKER), ("curl", CURL), ("sync", SYNC)):
         (d / "bin" / name).parent.mkdir(exist_ok=True)
         (d / "bin" / name).write_text(text)
         (d / "bin" / name).chmod(0o755)
@@ -76,10 +79,11 @@ def start(d, *args, **settings):
 
 
 def end(d, p):
-    """How it ended, and the commands it ran. It leaves no container and no file of its own."""
+    """How it ended, and the commands it ran. It leaves no container and no file of its own, and its containers go first if memory runs out."""
     stdout, stderr = p.communicate(timeout=30)
     assert not list(d.glob("running/*")) and not list(d.glob("tmp.*"))
     calls = (d / "log").read_text().splitlines() if (d / "log").exists() else []
+    assert all(c.startswith("docker run --oom-score-adj 1000 ") for c in calls if c.startswith("docker run"))
     return subprocess.CompletedProcess(p.args, p.returncode, stdout, stderr), calls
 
 
@@ -130,6 +134,16 @@ def test_the_files_of_the_last_export(tmp_path, env, last):
     r = subprocess.run([SCRIPT, "orders.csv", "--last", ""], **placed_, capture_output=True, text=True)
     split = next(c for c in (tmp_path / "log").read_text().splitlines() if " split " in c)
     assert r.returncode == 0 and split.endswith(f" --last {last} --last ") and "last" not in (tmp_path / ".env").read_text()
+
+
+def test_a_power_cut_costs_no_bundle_that_env_names(tmp_path):
+    """Everything is on the disk before .env names the new bundle, and then .env is."""
+    r, calls = weekly(tmp_path, "orders.csv")
+    assert r.returncode == 0, r.stderr
+    named = next(line for line in (tmp_path / ".env").read_text().splitlines() if line.startswith("BUNDLE="))
+    synced = [c for c in calls if c.startswith("sync")]
+    assert synced == ["sync  with BUNDLE=day1/bundle/old", f"sync .env with {named}"] and "/bundle/new" in named
+    assert calls.index(synced[0]) > max(i for i, c in enumerate(calls) if "/swap" in c)
 
 
 @pytest.mark.parametrize("last, settings, says", [
