@@ -18,9 +18,9 @@ def span(xs, digits=0):
     return xs[0] if xs[0] == xs[-1] else f"{xs[0]} to {xs[-1]}"
 
 
-for shop in ("s3", "s10"):
+for shop, title in (("s3", "3,000,000"), ("s10", "10,000,000")):
     runs = {side: [json.loads(p.read_text()) for p in sorted((out / shop).glob(f"{side}-*.json"))] for side in ("before", "after")}
-    print(f"\n## {shop}\n\n| step | before, s | after, s | before, GiB | after, GiB |\n|---|---:|---:|---:|---:|")
+    print(f"\n## {title} lines\n\n| step | before, s | after, s | before, GiB | after, GiB |\n|---|---:|---:|---:|---:|")
     for step in ("split", "build", "compare", "all three"):
         cells = []
         for key, digits in (("seconds", 0), ("gib", 1)):

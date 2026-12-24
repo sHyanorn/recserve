@@ -1,0 +1,62 @@
+{
+ "split": {
+  "seconds": 78.7,
+  "gib": 1.26,
+  "cpu_seconds": 78.5,
+  "parts": [
+   [
+    "start",
+    78.7,
+    1.26
+   ]
+  ]
+ },
+ "build": {
+  "seconds": 258.5,
+  "gib": 2.62,
+  "cpu_seconds": 395.8,
+  "parts": [
+   [
+    "start",
+    1.4,
+    0.12
+   ],
+   [
+    "build: reading the three files",
+    16.3,
+    0.49
+   ],
+   [
+    "build: fitting the vectors of 97206 items to 2651166 events",
+    43.2,
+    1.09
+   ],
+   [
+    "build: training the ranker",
+    145.7,
+    2.09
+   ],
+   [
+    "build: fitting the vectors of 97206 items to 2945736 events",
+    26.3,
+    1.8
+   ],
+   [
+    "build: counting what is bought together",
+    13.1,
+    2.6
+   ],
+   [
+    "build: computing the cases that check the bundle where it is loaded, and writing it",
+    11.5,
+    2.04
+   ],
+   [
+    "build: of the items that 5000 customers bought next, the first ten places hold 32.8% with a ranker that learned from other customers and 7.4% without it",
+    1.0,
+    1.92
+   ]
+  ],
+  "bundle": "c6f027e10893"
+ }
+}
