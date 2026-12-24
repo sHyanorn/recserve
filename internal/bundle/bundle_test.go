@@ -385,10 +385,14 @@ func TestLoadRejectsRanker(t *testing.T) {
 	}{
 		"features missing":   {[]editFunc{withRanker(t, "linear_ranker.onnx"), features(nil)}, "ranker_features"},
 		"features reordered": {[]editFunc{withRanker(t, "linear_ranker.onnx"), features(reordered)}, "ranker_features"},
-		"feature extra":      {[]editFunc{withRanker(t, "linear_ranker.onnx"), features(append(RankerFeatures[:6:6], "x"))}, "ranker_features"},
-		"features alone":     {[]editFunc{features(RankerFeatures)}, "ranker_features without ranker.onnx"},
-		"rows mixed":         {[]editFunc{withRanker(t, "cross_row_ranker.onnx")}, "changes with rows [0]"},
-		"next row added":     {[]editFunc{withRanker(t, "next_row_ranker.onnx")}, "changes with rows [1 256 511]"},
+		"feature extra":      {[]editFunc{withRanker(t, "linear_ranker.onnx"), features(append(RankerFeatures[:6:6], "item_norm"))}, "ranker_features"},
+		"built before cooc_count": {[]editFunc{withRanker(t, "linear_ranker.onnx"), features([]string{"vector_score", "cooc_score", "popular_score", "item_norm", "last_item_cosine", "log_history_len"})},
+			"built by recserve 0.4.0 or before: build it again from the same export with the recserve-bundle image"},
+		"built by a later release": {[]editFunc{withRanker(t, "linear_ranker.onnx"), features(append(RankerFeatures[:6:6], "x"))},
+			"learned on x, which this gateway does not know, so it was built by a later release: start the gateway image of that release"},
+		"features alone": {[]editFunc{features(RankerFeatures)}, "ranker_features without ranker.onnx"},
+		"rows mixed":     {[]editFunc{withRanker(t, "cross_row_ranker.onnx")}, "changes with rows [0]"},
+		"next row added": {[]editFunc{withRanker(t, "next_row_ranker.onnx")}, "changes with rows [1 256 511]"},
 		// Python's features of a case, and the service's, may differ by
 		// rounding only.
 		"feature off": {[]editFunc{withRanker(t, "linear_ranker.onnx"), editCases(t, func(c map[string]any) {
