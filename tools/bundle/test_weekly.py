@@ -28,7 +28,7 @@ case "$*" in
 *" split "*)
   week=${all#* split * }; week=${week%% *}; mkdir -p "$week"; echo "kept: 9 rows"; echo "$NOTE"; echo "Build the bundle, serve it"
   printf 'user_id,parent_asin,rating,timestamp\nu,"i,j",1,5\nu,i,1,%s\n' $ENDS | gzip > "$week/Shop.test.csv.gz" ;;
-*" build "*) echo "build: a note" >&2; echo new ;;
+*" build "*) echo "build: a note" >&2; echo $BUILT ;;
 "compose ps "*) echo 0123 ;;
 "compose up "*) echo "$THEN" > served ;;
 esac
@@ -68,7 +68,7 @@ def placed(d, **settings):
         (d / "bin" / name).parent.mkdir(exist_ok=True)
         (d / "bin" / name).write_text(text)
         (d / "bin" / name).chmod(0o755)
-    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "NOTE": "", "SWAPPING": "", "ENDS": str(T + 7 * DAY),
+    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "NOTE": "", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY),
            "ANSWER": '{"model_version":"new"}', "TMPDIR": str(d), **settings}
     return {"cwd": d, "env": env}
 
@@ -163,6 +163,30 @@ def test_a_step_that_fails_leaves_the_bundle(tmp_path, last, settings, says):
         # Until the new bundle is built nothing reaches the gateway that serves.
         assert r.stderr.splitlines()[-1] == "weekly.sh: the gateway serves day1/bundle/old, as before. " + (
             LOADED if last in ("/preload", "/swap") else "") + AGAIN
+
+
+def test_a_gateway_started_again_on_its_first_bundle(tmp_path):
+    """docker restart brings back the bundle and the files of docker run, so .env names another bundle. The commands that the
+    message gives load the files that .env names and swap to its bundle, and then the round goes through."""
+    r, calls = weekly(tmp_path, "orders.csv", SERVED="first")
+    assert r.returncode == 1 and steps(calls) == [] and "does not serve day1/bundle/old, which .env names" in r.stderr
+    commands = [line.strip() for line in r.stderr.splitlines() if line.startswith("  ")]
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "LOG": str(tmp_path / "log"), "FAIL": "-", "SWAPPING": "", "ANSWER": ""}
+    subprocess.run(["bash", "-euc", "\n".join(commands)], cwd=tmp_path, env=env, check=True)
+    assert (tmp_path / "log").read_text().splitlines()[-2:] == [
+        'curl -s localhost:8081/v1/admin/preload -d {"files":["day1/a","day1/b"]}', 'curl -s localhost:8081/v1/admin/swap -d {"bundle":"day1/bundle/old"}']
+    r = subprocess.run([SCRIPT, "orders.csv"], cwd=tmp_path, env={**env, "SLOW": "-", "NOTE": "", "BUILT": "new", "ENDS": str(T + 7 * DAY), "TMPDIR": str(tmp_path)},
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def test_the_same_export_again(tmp_path):
+    """The build gives the bundle that is served, by its version, and the gateway would refuse to swap to it."""
+    r, calls = weekly(tmp_path, "orders.csv", BUILT="old", NOTE="note: 3 items that first sold in the last 7 days of orders.csv")
+    assert r.returncode == 0 and steps(calls) == ["split", "build"], r.stderr
+    said, note = r.stdout.splitlines()[-2:]
+    assert "orders.csv gives the bundle that is served, day1/bundle/old, so there is nothing to swap" in said and note.startswith("note: 3 items")
+    assert (tmp_path / ".env").read_text() == ENV and not (tmp_path / ".env.before").exists()
 
 
 def test_a_warning_of_the_swap_is_answered_by_a_swap_back(tmp_path):

@@ -14,13 +14,14 @@
 # on .env, and does not answer while it loads its files, so that a later restart
 # is known to serve the new bundle.
 #
-# Status 0 means that the new bundle is served. If a step fails, the export lacks
-# orders of the last one or writes them another way, or a signal comes, it stops
-# before anything reaches the gateway that serves. To take such an export on
-# purpose, add --last '' to that one run. If the swap has a warning, it swaps
-# back; the new orders stay loaded, which is right: they happened, and an order
-# loaded twice counts once. Every such end says which bundle is served. Each run
-# has a directory of its own (D154, D157).
+# Status 0 means that the new bundle is served, or that the export gives the one
+# that is served already, as the same export twice does. If a step fails, the
+# export lacks orders of the last one or writes them another way, or a signal
+# comes, it stops before anything reaches the gateway that serves. To take such
+# an export on purpose, add --last '' to that one run. If the swap has a warning,
+# it swaps back; the new orders stay loaded, which is right: they happened, and
+# an order loaded twice counts once. Every such end says which bundle is served.
+# Each run has a directory of its own (D154, D157).
 set -euo pipefail
 
 setting() { sed -n "s/^$1=//p" .env | tail -n 1; }
@@ -30,17 +31,21 @@ served() { curl -fsS localhost:8080/metrics | sed -n 's/^recserve_bundle_info{mo
 serves() { [ "$(served)" = "${1##*/}" ]; }
 number() { sed -n "s/^  \"$1\": \([0-9]*\),*$/\1/p" "$old/manifest.json"; }
 day() { date -u -d "@$(($1 / 1000))" '+%F %T UTC'; }
+these() { echo "{\"files\":[\"${1//,/\",\"}\"]}"; }
 swap_to() { echo "curl -s localhost:8081/v1/admin/swap -d '{\"bundle\":\"$1\"}'"; }
 
 [ $# -gt 0 ] && [ -f .env ] || fail 'usage: weekly.sh CSV [OPTION of split...], beside a .env with BUNDLE=<the directory of the bundle served>'
 old=$(setting BUNDLE)
 [ -d "$old" ] || fail ".env gives BUNDLE=$old, which is no directory here; want that of the bundle served, as day1/bundle/<version>"
-serves "$old" || fail "the gateway at localhost:8080 does not serve $old, which .env names"
+held=$(setting PRELOAD)
+serves "$old" || fail "the gateway at localhost:8080 does not serve $old, which .env names. A container started again begins with the bundle and the files that it was made with. Bring back those of .env, and run this again:${held:+
+  curl -s localhost:8081/v1/admin/preload -d '$(these "$held")'}
+  $(swap_to "$old")"
 prefix=$(setting IMAGE_PREFIX) tag=$(setting TAG) retention=$(setting RETENTION)
 prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.4.0} retention=${retention:-8760h}
 week=week-$(date +%Y%m%d-%H%M%S)
-last=$(setting PRELOAD) # the files of the last export, beside its bundle if .env names none
-last=${last:-${old%/bundle/*}/} last=${last%%,*} last=${last%/*}
+last=${held:-${old%/bundle/*}/} # the files of the last export, beside its bundle if .env names none
+last=${last%%,*} last=${last%/*}
 files=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.csv.gz
 new= loaded= child= out=$(mktemp)
 
@@ -88,11 +93,16 @@ ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newes
 long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker --stream 14 --recency --retention $((${retention%h} / 24)) > "$out" ||
   fail "the build failed"
 new=$week/bundle/$(tail -n 1 "$out")
+if [ "${new##*/}" = "${old##*/}" ]; then
+  echo "$csv gives the bundle that is served, $old, so there is nothing to swap, as after the same export twice. The gateway and .env are as they were. You can delete $week."
+  [ -z "$list" ] || echo "$list"
+  exit
+fi
 
 grep -Ev '^(BUNDLE|PRELOAD)=' .env > "$out" || true
 printf '%s\n' "BUNDLE=$new" "PRELOAD=$files" >> "$out"
 loaded="New orders that it has loaded are right to stay. "
-whole admin preload "{\"files\":[\"${files//,/\",\"}\"]}"
+whole admin preload "$(these "$files")"
 answer=$(whole admin swap "{\"bundle\":\"$new\"}") || fail "the swap to $new failed: $answer"
 echo "$answer"
 again=
