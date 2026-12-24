@@ -235,3 +235,44 @@ func TestAnExportThatLostOlderOrders(t *testing.T) {
 	}
 	stop()
 }
+
+// A bundle that lacks more than half of the items of the one it replaces, as
+// after an export that writes the item IDs another way, gives a warning with
+// both numbers, in the answer and in the log (D155).
+func TestASwapToOtherItemIDsWarns(t *testing.T) {
+	// The bundle holds item1 to item12, those from the item after kept on with a prefix.
+	written := func(kept int) string {
+		return bundletest.Write(t, func(files map[string][]byte, _ map[string]any) {
+			var ids strings.Builder
+			for i := 1; i <= bundletest.Items; i++ {
+				if i > kept {
+					ids.WriteString("SKU-")
+				}
+				fmt.Fprintf(&ids, "item%d\n", i)
+			}
+			files["items.ids"] = []byte(ids.String())
+		})
+	}
+	var logged bytes.Buffer
+	whole := written(bundletest.Items)
+	_, admin, stop := runWithAdmin(t, &logged, whole, writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_000}))
+	defer stop()
+	for _, c := range []struct {
+		kept int
+		want string
+	}{
+		{6, ""},
+		{5, "the bundle lacks 7 of the 12 items of the bundle it replaces: does its export write the item IDs another way? Unless you are going back or changed the items on purpose, swap back to version "},
+		{0, "the bundle lacks 12 of the 12 items"},
+	} {
+		logged.Reset()
+		code, out := post(t, admin+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, written(c.kept)))
+		got, _ := out["warning"].(string)
+		if code != http.StatusOK || !strings.HasPrefix(got, c.want) || c.want == "" && got != "" || !strings.Contains(logged.String(), c.want) {
+			t.Errorf("with %d of 12 items kept: %d %v, want the warning %q, in the log too:\n%s", c.kept, code, out, c.want, logged.String())
+		}
+		if code, out := post(t, admin+"/v1/admin/swap", fmt.Sprintf(`{"bundle":%q}`, whole)); code != http.StatusOK {
+			t.Fatalf("swap back: %d %v", code, out)
+		}
+	}
+}

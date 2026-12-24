@@ -7,19 +7,19 @@
 #
 #   weekly.sh CSV [OPTION...]    the options are split's, as --for-sale for-sale.csv
 #
-# It splits CSV into a new directory, builds, loads the files into the gateway at
-# localhost, compares the new bundle with the one served, on two gateways of
-# their own at ports 8090 and 8091, swaps, and writes what a restart must name
+# It splits CSV into a new directory, builds, compares the new bundle with the
+# one served, on two gateways of their own at ports 8090 and 8091, loads the
+# files into the gateway at localhost, swaps, and writes what a restart must name
 # into .env. The .env of before is in .env.before. If docker compose runs the
 # gateway here, it is then started again on .env, and does not answer while it
 # loads its files, so that a later restart is known to serve the new bundle.
 #
 # Status 0 means that the new bundle is served. If a step fails, the new bundle
-# shows customers less of what they buy, or a signal comes, it stops before the
-# swap. If the swap has a warning, it swaps back. Every such end says which bundle
-# is served. The new orders may then be in the histories already, which is right:
-# they happened, and an order loaded twice counts once. Run it again as it is;
-# each run has a directory of its own (D157).
+# shows customers less of what they buy, or a signal comes, it stops before
+# anything reaches the gateway that serves. If the swap has a warning, it swaps
+# back; the new orders stay loaded, which is right: they happened, and an order
+# loaded twice counts once. Every such end says which bundle is served. Each run
+# has a directory of its own (D157).
 set -euo pipefail
 
 setting() { sed -n "s/^$1=//p" .env | tail -n 1; }
@@ -39,7 +39,7 @@ prefix=$(setting IMAGE_PREFIX) tag=$(setting TAG) retention=$(setting RETENTION)
 prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.3.0} retention=${retention:-8760h}
 week=week-$(date +%Y%m%d-%H%M%S)
 files=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.csv.gz
-new= child= out=$(mktemp)
+new= loaded= child= out=$(mktemp)
 
 # A signal ends a step of long at once, and waits for one of whole, which must
 # not stop half way. long runs its step in a process of its own.
@@ -58,7 +58,7 @@ finish() {
   rm -f "$out"
   [ $status = 0 ] && return
   case $(served 2> /dev/null) in
-  "${old##*/}") say "the gateway serves $old, as before. New orders that it has loaded are right to stay, and the script can be run again" ;;
+  "${old##*/}") say "the gateway serves $old, as before. ${loaded}See to what stopped the round, as said above, before you run it again" ;;
   "${new##*/}") say "the gateway serves $new, the new bundle, and .env names $(setting BUNDLE). To go back to $old: $(swap_to "$old")" ;;
   *) say "the gateway does not say which bundle it serves; .env names $(setting BUNDLE)" ;;
   esac
@@ -102,7 +102,6 @@ learned=$(number train_cutoff_ts) newest=$(number newest_event_ts)
 long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker --stream 14 --recency --retention $((${retention%h} / 24)) > "$out" ||
   fail "the build failed"
 new=$week/bundle/$(tail -n 1 "$out")
-whole admin preload "{\"files\":[\"${files//,/\",\"}\"]}"
 
 whole gateway weekly-a 8090 "$old"
 whole gateway weekly-b 8091 "$new"
@@ -116,13 +115,15 @@ echo "B, $new, has newer orders and does no worse than A on this file, so it tak
 
 grep -Ev '^(BUNDLE|PRELOAD)=' .env > "$out" || true
 printf '%s\n' "BUNDLE=$new" "PRELOAD=$files" >> "$out"
+loaded="New orders that it has loaded are right to stay. "
+whole admin preload "{\"files\":[\"${files//,/\",\"}\"]}"
 answer=$(whole admin swap "{\"bundle\":\"$new\"}") || fail "the swap to $new failed: $answer"
 echo "$answer"
 again=
 if [ -f compose.yaml ] && [ "$(docker compose ps -q gateway)" ]; then again="docker compose up -d --no-deps gateway"; fi
 if [[ $answer = *'"warning":'* ]]; then
   cp -p .env .env.new && cat "$out" > .env.new
-  whole admin swap "{\"bundle\":\"$old\"}" || fail "the swap has the warning above, and the swap back failed"
+  taken=$(whole admin swap "{\"bundle\":\"$old\"}") || { echo "$taken"; fail "the swap has the warning above, and the swap back failed"; }
   fail "the swap has the warning above, so it was taken back. If you want the new bundle all the same:
   $(swap_to "$new")
   cp -p .env .env.before && mv .env.new .env${again:+ && $again}"

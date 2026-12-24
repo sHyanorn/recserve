@@ -653,7 +653,9 @@ components:
             and on the way back (D104); if the new bundle was built from
             under 90% of the events of the one it replaces, or its data begins
             later by more than a day over what its end moved, as after an
-            export that lost older orders (D155); and if this gateway holds fewer events
+            export that lost older orders (D155); if it lacks more than half of
+            the items of the one it replaces, as after an export that writes
+            their IDs another way (D155); and if this gateway holds fewer events
             of the last 7 days of the bundle's export than the bundle was
             built from, with both numbers: load the files it was built from
             with `/v1/admin/preload` (D095).

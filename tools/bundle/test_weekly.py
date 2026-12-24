@@ -12,6 +12,7 @@ import pytest
 import compare_bundles
 
 SCRIPT = pathlib.Path(__file__).parents[2] / "deploy/weekly.sh"
+README = (SCRIPT.parents[1] / "README.md").read_text()
 DAY = 86_400_000
 T = 1_790_000_000_000
 # The containers that run are files in running/.
@@ -46,18 +47,20 @@ case "$*" in
 */preload*) [ "$FAIL" != preload ] || exit 22; echo '{"events":9}' ;;
 */swap*)
   [ "$FAIL" != swap ] || { echo '{"error":"a file is missing"}'; exit 22; }
-  case "$*" in *'/new"}') to=new ;; *) to=old; [ "$FAIL" != back ] || exit 22 ;; esac
+  case "$*" in *'/new"}') to=new ;; *) to=old; [ "$FAIL" != back ] || { echo '{"error":"no such bundle"}'; exit 22; } ;; esac
   [ -z "$SWAPPING" ] || { touch swapping; sleep 0.5; }
   echo $to > served
   [ $to = new ] && echo "$ANSWER" || echo '{"model_version":"old"}' ;;
 esac
 """
 ENV = "COMPOSE_PROFILES=app\nBUNDLE=day1/bundle/old\nPRELOAD=day1/a,day1/b\nTAG=9.9.9\n"
+LOADED = "New orders that it has loaded are right to stay. "
+AGAIN = "See to what stopped the round, as said above, before you run it again"
 WARNING = '{"model_version":"new","warning":"its export lacks some"}'
 
 
-def start(d, *args, **settings):
-    """weekly.sh begun in d, where .env names the bundle day1/bundle/old, whose data ends at T and which has learned from
+def placed(d, **settings):
+    """Where a process of weekly.sh runs, and its environment: d, where .env names the bundle day1/bundle/old, whose data ends at T and which has learned from
     orders up to 40 days before."""
     (d / "day1/bundle/old").mkdir(parents=True)
     (d / "day1/bundle/old/manifest.json").write_text(
@@ -71,7 +74,12 @@ def start(d, *args, **settings):
     env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "STOPS": "-", "THEN": "new",
            "NOTE": "", "SWAPPING": "", "BEGINS": str(T - 39 * DAY), "ENDS": str(T + 7 * DAY), "FOUND": compare_bundles.verdict(-1, 1),
            "ANSWER": '{"model_version":"new"}', "TMPDIR": str(d), **settings}
-    return subprocess.Popen([SCRIPT, *args], cwd=d, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    return {"cwd": d, "env": env}
+
+
+def start(d, *args, **settings):
+    """weekly.sh begun in d."""
+    return subprocess.Popen([SCRIPT, *args], **placed(d, **settings), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
 
 
 def end(d, p):
@@ -98,11 +106,11 @@ def weekly(d, *args, **settings):
 
 def steps(calls):
     """The calls by the step of the round each belongs to."""
-    names = (" split ", " build ", "/preload", "--name weekly-a", "--name weekly-b", " compare-bundles ", "/swap")
+    names = (" split ", " build ", "--name weekly-a", "--name weekly-b", " compare-bundles ", "/preload", "/swap")
     return [n.split()[-1] for c in calls for n in names if n in c and not c.startswith("docker rm")]
 
 
-ALL = ["split", "build", "/preload", "weekly-a", "weekly-b", "compare-bundles", "/swap"]
+ALL = ["split", "build", "weekly-a", "weekly-b", "compare-bundles", "/preload", "/swap"]
 
 
 @pytest.mark.parametrize("found", [compare_bundles.verdict(1, 2), compare_bundles.verdict(-1, 1)])
@@ -150,13 +158,17 @@ def test_a_step_that_fails_leaves_the_bundle(tmp_path, last, settings, says):
     assert r.returncode != 0 and steps(calls) == (ALL[: ALL.index(last) + 1] if last else []) and says in r.stderr
     assert (tmp_path / ".env").read_text() == ENV and not (tmp_path / ".env.before").exists()
     if last:
-        assert "weekly.sh: the gateway serves day1/bundle/old, as before" in r.stderr
+        # Until the comparison has let the new bundle pass nothing reaches the gateway that serves.
+        assert r.stderr.splitlines()[-1] == "weekly.sh: the gateway serves day1/bundle/old, as before. " + (
+            LOADED if last in ("/preload", "/swap") else "") + AGAIN
 
 
 def test_a_warning_of_the_swap_is_answered_by_a_swap_back(tmp_path):
     """Nobody watches cron: a bundle whose orders lack some would go on serving. The output gives the commands that take it all the same."""
     r, calls = weekly(tmp_path, "orders.csv", ANSWER=WARNING)
     assert r.returncode == 1 and steps(calls) == [*ALL, "/swap"] and "its export lacks some" in r.stdout
+    assert "model_version\":\"old" not in r.stdout + r.stderr  # it warns too, of the bundle just taken back
+    assert r.stderr.splitlines()[-1] == f"weekly.sh: the gateway serves day1/bundle/old, as before. {LOADED}{AGAIN}"
     assert (tmp_path / "served").read_text() == "old\n" and (tmp_path / ".env").read_text() == ENV
     assert "the swap has the warning above, so it was taken back" in r.stderr and "the gateway serves day1/bundle/old, as before" in r.stderr
     commands = r.stderr.split("all the same:\n")[1].split("\nweekly.sh:")[0]
@@ -168,6 +180,7 @@ def test_a_warning_of_the_swap_is_answered_by_a_swap_back(tmp_path):
 
 def test_a_swap_back_that_fails(tmp_path):
     r, _ = weekly(tmp_path, "orders.csv", ANSWER=WARNING, FAIL="back")
+    assert "no such bundle" in r.stdout
     assert r.returncode == 1 and "the swap back failed" in r.stderr and (tmp_path / ".env").read_text() == ENV
     assert "/bundle/new, the new bundle, and .env names day1/bundle/old. To go back to day1/bundle/old: curl -s localhost:8081" in r.stderr
     assert "so it was taken back" not in r.stderr
@@ -221,3 +234,20 @@ def test_compose_starts_the_gateway_again_on_the_new_bundle(tmp_path, then, stat
     assert calls.index("docker compose up -d --no-deps gateway") > next(k for k, c in enumerate(calls) if "/swap" in c)
     assert "BUNDLE=week-" in (tmp_path / ".env").read_text()
     assert "To go back: mv .env.before .env && docker compose up -d --no-deps gateway" in r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("settings, says", [
+    ({"FAIL": "split"}, ["the split of orders.csv failed", AGAIN]),
+    ({"ENDS": str(T - DAY)}, ["this export is older than the bundle served", AGAIN]),
+    ({"STOPS": "weekly-a"}, ["why it stopped", "does not start on day1/bundle/old", AGAIN]),
+    ({"FAIL": "compare-bundles"}, ["compare-bundles failed", "could not be compared", AGAIN]),
+    ({"FOUND": compare_bundles.verdict(-2, -1)}, ["does worse than A", AGAIN]),
+    ({"ANSWER": WARNING}, ["its export lacks some", "so it was taken back", "mv .env.new .env", AGAIN]),
+    ({"NOTE": "note: 36 items that first sold in the last 7 days"}, ["The gateway serves week-", "To go back", "note: 36 items"]),
+])
+def test_the_last_lines_hold_the_outcome_and_the_reason(tmp_path, settings, says):
+    """README.md's line for cron mails the last lines alone."""
+    lines = int(README.split("tail -n ")[1].split()[0])
+    p = subprocess.run([SCRIPT, "orders.csv"], **placed(tmp_path, **settings), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    mailed = "\n".join(p.stdout.splitlines()[-lines:])
+    assert all(s in mailed for s in says), mailed

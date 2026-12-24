@@ -317,3 +317,19 @@ def test_a_list_that_is_the_start_of_the_other_lacks_events(tmp_path):
         for order in ((at_a, at_b), (at_b, at_a)):
             with pytest.raises(SystemExit, match="no verdict: the gateways hold different events of customer c0"):
                 compare_bundles.main(str(tmp_path), *order, "Shop")
+
+
+@pytest.mark.parametrize("gone, words", [
+    ({"old", "mid"}, "no verdict: the bundle of A, 127.0.0.1:\\d+, does not hold 2 of 2 items taken from the files. They write the item IDs another way"),
+    ({"old"}, None),
+])
+def test_items_written_another_way(tmp_path, gone, words):
+    """After a change of the item IDs the bundle that serves knows none of them, which looks like a gateway without its files: the
+    message names the reason. With half of the items known it is another matter."""
+    held = [e for events in shop(tmp_path).values() for e in events]
+
+    def empty(_):
+        return {"items": [], "degraded": ["stream_window_empty"], "coverage": None}
+    with gateway(empty, "one", held, unknown=gone) as (at_a, _), gateway(lambda _: FILL + ["new"], "two", held) as (at_b, _):
+        with pytest.raises(SystemExit, match=words or "no verdict: every customer needs both answers"):
+            compare_bundles.main(str(tmp_path), at_a, at_b, "Shop")

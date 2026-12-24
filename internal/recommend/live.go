@@ -129,7 +129,7 @@ type SwapResult struct {
 	OldItems int           // the previous bundle's items
 	Missing  int           // items of the previous bundle that the new one does not hold
 	Newest   string        // the date of the newest event the new bundle was built from, "" if it does not say
-	Warning  string        // that the new bundle's data ends before the previous one's or lacks events of it, or ""
+	Warning  string        // that the new bundle's data ends before the previous one's or lacks events or most items of it, or ""
 	Prepare  time.Duration // loading, verifying and indexing the new bundle
 	Drain    time.Duration // from activation until the previous bundle was closed
 }
@@ -170,12 +170,16 @@ func (l *Live) Swap(prepare func() (*Pipeline, error)) (SwapResult, error) {
 	if w := lacking(ob.Manifest, nb.Manifest); w != "" {
 		warnings = append(warnings, w)
 	}
-	res.Warning = strings.Join(warnings, "; ")
 	for _, raw := range ob.IDs[1:] { // 0 is padding
 		if _, ok := nb.Lookup(raw); !ok {
 			res.Missing++
 		}
 	}
+	if 2*res.Missing > res.OldItems {
+		warnings = append(warnings, fmt.Sprintf("the bundle lacks %d of the %d items of the bundle it replaces: does its export write the item IDs another way? Unless you are going back or changed the items on purpose, swap back to version %s",
+			res.Missing, res.OldItems, ob.ModelVersion))
+	}
+	res.Warning = strings.Join(warnings, "; ")
 	activated := time.Now()
 	l.cur.Store(newVersion(p))
 	if err := l.retire(old); err != nil {
