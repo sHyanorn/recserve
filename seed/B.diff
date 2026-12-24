@@ -1,0 +1,158 @@
+diff --git a/tools/bundle/build.py b/tools/bundle/build.py
+index 99a22a4..75ac12c 100644
+--- a/tools/bundle/build.py
++++ b/tools/bundle/build.py
+@@ -138,7 +138,7 @@ def read_split(data, name, category="Video_Games"):
+                        "timestamp counts milliseconds since the Unix epoch")
+             if int(ts) > last:
+                 refuse(f"timestamp {ts} is more than a day after this machine's clock; timestamp counts milliseconds since the Unix epoch")
+-            rows.append((user, item, int(ts)))
++            rows.append((sys.intern(user), sys.intern(item), int(ts)))
+     return rows
+ 
+ 
+@@ -192,19 +192,24 @@ def cooc_table(seqs, n):
+     """cooc_ids.npy and cooc_counts.npy of n rows from the sequences seqs:
+     each item's COOC_TOP partners by the number of times they lie within
+     COOC_WINDOW positions of it in a sequence, ties to the lower ID."""
+-    pair = defaultdict(Counter)
+-    for seq in seqs.values():
+-        for a in range(len(seq)):
+-            for b in range(a + 1, min(a + 1 + COOC_WINDOW, len(seq))):
+-                if seq[a] != seq[b]:
+-                    pair[seq[a]][seq[b]] += 1
+-                    pair[seq[b]][seq[a]] += 1
++    # As synth.cooc_table counts them: the pairs as numbers, sorted.
++    it = np.fromiter((i for s in seqs.values() for i in s), dtype=np.int64)
++    u = np.repeat(np.arange(len(seqs)), [len(s) for s in seqs.values()])
++    keys = []
++    for d in range(1, COOC_WINDOW + 1):
++        ok = (u[d:] == u[:-d]) & (it[d:] != it[:-d])
++        a, b = it[:-d][ok], it[d:][ok]
++        keys += [a * n + b, b * n + a]
++    keys, count = np.unique(np.concatenate(keys), return_counts=True)
++    x, y = keys // n, keys % n
++    order = np.lexsort((y, -count, x))
++    x, y, count = x[order], y[order], count[order]
++    rank = np.arange(len(x)) - np.searchsorted(x, x, side="left")
++    keep = rank < COOC_TOP
+     cooc_ids = np.zeros((n, COOC_TOP), dtype=np.int64)
+     cooc_counts = np.zeros((n, COOC_TOP), dtype=np.float32)
+-    for i, c in pair.items():
+-        top = sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))[:COOC_TOP]
+-        cooc_ids[i, : len(top)] = [j for j, _ in top]
+-        cooc_counts[i, : len(top)] = [v for _, v in top]
++    cooc_ids[x[keep], rank[keep]] = y[keep]
++    cooc_counts[x[keep], rank[keep]] = count[keep]
+     return cooc_ids, cooc_counts
+ 
+ 
+@@ -402,6 +407,16 @@ def features(vecs, cooc, pop, hist, uv, ids, recency=None):
+     return out.astype(np.float32)
+ 
+ 
++_scanned = [None, None]
++
++
++def scanned(vecs):
++    """vecs in float64 and which rows are not zero, kept for the next request."""
++    if _scanned[0] is not vecs:
++        _scanned[:] = vecs, (vecs.astype(np.float64), np.any(vecs != 0, axis=1))
++    return _scanned[1]
++
++
+ def ranker_input(vecs, src, hist, uv):
+     """The service's ranker candidates for hist, best first, with their
+     retrieval scores and features, given the sources src: the union of the
+@@ -413,8 +428,12 @@ def ranker_input(vecs, src, hist, uv):
+     seen = set(hist)
+     ids = set(cooc) | set(pop)
+     if uv is not None:
+-        dots = vecs.astype(np.float64) @ uv.astype(np.float64)
+-        pool = np.flatnonzero(np.any(vecs != 0, axis=1) & ~np.isin(np.arange(len(vecs)), list(seen)))
++        wide, some = scanned(vecs)
++        dots = wide @ uv.astype(np.float64)
++        left = np.where(some, dots, -np.inf)
++        left[list(seen)] = -np.inf
++        least = np.partition(left, -VECTOR_TOP)[-VECTOR_TOP] if len(left) > VECTOR_TOP else -np.inf
++        pool = np.flatnonzero((left >= least) & (left > -np.inf))
+         ids |= set(pool[np.lexsort((pool, -dots[pool]))[:VECTOR_TOP]].tolist())
+     ids = np.array(sorted(ids - seen - {0}), dtype=np.int64)
+     if uv is not None:
+@@ -445,7 +464,10 @@ def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=Non
+         relevant[user].add(item_ix[item])
+         first[user] = min(ts, first.get(user, ts))
+     queries = {}
+-    for user in sorted(u for u in relevant if u in seqs):
++    users = sorted(u for u in relevant if u in seqs)
++    if (most := int(os.environ.get("RANKER_USERS", 0))) and len(users) > most:
++        users = sorted(np.random.default_rng(SEED).choice(users, most, replace=False).tolist())
++    for user in users:
+         hist = seqs[user] if history is None else history(user, first[user])
+         uv = user_vector(hist) if hist else None
+         ids, retrieval, x = ranker_input(vecs, sources(first[user]), hist, uv if np.any(uv) else None)
+diff --git a/tools/bundle/fresh.py b/tools/bundle/fresh.py
+index 55b9a89..a233768 100644
+--- a/tools/bundle/fresh.py
++++ b/tools/bundle/fresh.py
+@@ -27,6 +27,7 @@ import gzip
+ import hashlib
+ import os
+ import struct
++from array import array
+ from collections import defaultdict
+ 
+ import numpy as np
+@@ -59,36 +60,37 @@ class State:
+         by_user = defaultdict(set)
+         for u, raw, ts in rows:
+             by_user[u].add((ts, event_id(u, raw, ts), raw))
+-        times, pairs, events = defaultdict(list), defaultdict(list), []
+-        for user, evs in enumerate(by_user.values()):
+-            evs = sorted(evs)
++        def none():
++            return array("q")
++        times, pairs, events = defaultdict(none), defaultdict(none), array("q")
++        for user, name in enumerate(list(by_user)):
++            evs = sorted(by_user.pop(name))
+             ts_of = [e[0] for e in evs]
+             for ts, _, raw in evs:
+                 i = item_ix.get(raw)
+                 if i is None:
+                     continue
+                 times[i].append(ts)
+-                events.append((ts, i, user))
++                events.extend((ts, i, user))
+                 j = bisect.bisect_left(ts_of, ts)
+                 lo = max(0, j - PAIR_SPAN) if retention is None else max(bisect.bisect_left(ts_of, ts - retention), j - PAIR_SPAN)
+                 for _, _, p in evs[lo:j]:
+                     q = item_ix.get(p)
+                     if q is not None and q != i:
+-                        pairs[i].append((ts, q))
+-                        pairs[q].append((ts, i))
+-        self.times = {i: np.sort(np.array(t, dtype=np.int64)) for i, t in times.items()}
++                        pairs[i].extend((ts, q))
++                        pairs[q].extend((ts, i))
++        self.times = {i: np.sort(np.frombuffer(t, dtype=np.int64)) for i, t in times.items()}
+         self.first_ts = np.full(self.n, NONE, dtype=np.int64)  # each item's first event time
+         for i, t in self.times.items():
+             self.first_ts[i] = t[0]
+-        events.sort()
+-        self.ev_ts = np.array([e[0] for e in events], dtype=np.int64)
+-        self.ev_item = np.array([e[1] for e in events], dtype=np.int64)
+-        self.ev_user = np.array([e[2] for e in events], dtype=np.int64)
++        e = np.frombuffer(events, dtype=np.int64).reshape(-1, 3)
++        e = e[np.lexsort((e[:, 2], e[:, 1], e[:, 0]))]
++        self.ev_ts, self.ev_item, self.ev_user = e[:, 0].copy(), e[:, 1].copy(), e[:, 2].copy()
+         self.pairs = {}  # by item: the pairs' times, the distinct partners, and each pair's place among those
+-        for i, ps in pairs.items():
+-            ps.sort()
+-            self.pairs[i] = (np.array([p[0] for p in ps], dtype=np.int64),
+-                             *np.unique(np.array([p[1] for p in ps], dtype=np.int64), return_inverse=True))
++        for i in list(pairs):
++            ps = np.frombuffer(pairs.pop(i), dtype=np.int64).reshape(-1, 2)
++            ps = ps[np.lexsort((ps[:, 1], ps[:, 0]))]
++            self.pairs[i] = (ps[:, 0].copy(), *np.unique(ps[:, 1], return_inverse=True))
+ 
+     def count(self, item, lo, hi):
+         """item's events in [lo, hi)."""

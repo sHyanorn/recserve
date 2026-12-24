@@ -1,0 +1,21 @@
+diff --git a/tools/bundle/split.py b/tools/bundle/split.py
+index 8779a30..ab40f8f 100644
+--- a/tools/bundle/split.py
++++ b/tools/bundle/split.py
+@@ -336,7 +336,7 @@ def main(argv):
+         if wrong := rounded("user", head[col["user"]], user) or rounded("item", head[col["item"]], item):
+             refuse(wrong)
+         blanks += (user, item) != (user.strip(), item.strip())
+-        user, item = user.strip(), item.strip()
++        user, item = sys.intern(user.strip()), sys.intern(item.strip())
+         if for_sale is not None and item not in for_sale:
+             gone.append(item)
+             if got := read_time(when, now + DAY, a.time_format, zone):
+@@ -367,6 +367,7 @@ def main(argv):
+     if not kept:
+         sys.exit(f"{a.csv}: no row is left of {total}: {no_user} have no user, {returned} a quantity below 0 and {len(gone)} an item that is not for sale")
+     rows = sorted(kept)
++    del kept
+     times = [ts for ts, _, _ in rows]
+     if len(set(times)) < 3:
+         sys.exit(f"{a.csv}: the rows left have {len(set(times))} different times; want 3 or more, one for each file")

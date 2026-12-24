@@ -1,0 +1,191 @@
+diff --git a/internal/fresh/feed.go b/internal/fresh/feed.go
+index b483a77..1015a41 100644
+--- a/internal/fresh/feed.go
++++ b/internal/fresh/feed.go
+@@ -59,6 +59,21 @@ type held struct {
+ 	state  *State
+ 	lookup func(raw string) (int32, bool)
+ 	refs   int
++	// built is closed once the state holds the events of before it was asked
++	// for; until then what comes waits, in order, so that the feed takes
++	// events while a swap prepares.
++	built   chan struct{}
++	waiting []func()
++	done    bool
++}
++
++// do changes the state by change, now or once it is built.
++func (h *held) do(change func()) {
++	if h.done {
++		change()
++		return
++	}
++	h.waiting = append(h.waiting, change)
+ }
+ 
+ // NewFeed returns a feed without events whose states are made by NewLive,
+@@ -130,13 +145,15 @@ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
+ 		}
+ 	}
+ 	for h, b := range batches {
+-		h.state.Add(b...)
++		h.do(func() { h.state.Add(b...) })
+ 	}
+ 	// After the events: a repair can change the pairs of one of them.
+ 	for h, rs := range repairs {
+-		for _, r := range rs {
+-			h.state.Repair(r.item, r.ts, r.gone, r.come)
+-		}
++		h.do(func() {
++			for _, r := range rs {
++				h.state.Repair(r.item, r.ts, r.gone, r.come)
++			}
++		})
+ 	}
+ 	if f.retention > 0 && f.newest-f.swept >= max(f.retention/8, 1) {
+ 		f.drop()
+@@ -165,7 +182,8 @@ func (f *Feed) drop() {
+ 		}
+ 	}
+ 	for _, h := range f.states {
+-		h.state.forget(f.forgotten())
++		oldest := f.forgotten()
++		h.do(func() { h.state.forget(oldest) })
+ 	}
+ }
+ 
+@@ -267,12 +285,19 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
+ 	f.mu.Lock()
+ 	defer f.mu.Unlock()
+ 	h := f.states[key]
++	if h != nil && !h.done {
++		h.refs++
++		f.mu.Unlock()
++		<-h.built
++		f.mu.Lock()
++		h.refs--
++	}
+ 	if h == nil {
+ 		newState := NewLive
+ 		if f.scan {
+ 			newState = New
+ 		}
+-		h = &held{state: newState(items), lookup: lookup}
++		h = &held{state: newState(items), lookup: lookup, refs: 1, built: make(chan struct{})}
+ 		h.state.retention = f.retention
+ 		var all []Event
+ 		for _, u := range f.users {
+@@ -282,16 +307,25 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
+ 				}
+ 			}
+ 		}
+-		// In time order every event goes to the end of the state's lists.
+-		slices.SortStableFunc(all, func(a, b Event) int { return cmp.Compare(a.TS, b.TS) })
+-		h.state.Add(all...)
+-		h.state.forget(f.forgotten()) // as the states held dropped them
++		oldest := f.forgotten()
+ 		for raw, t := range f.first {
+ 			if id, ok := lookup(raw); ok {
+ 				h.state.first[id] = min(h.state.first[id], t)
+ 			}
+ 		}
+ 		f.states[key] = h
++		f.mu.Unlock()
++		// In time order every event goes to the end of the state's lists.
++		slices.SortStableFunc(all, func(a, b Event) int { return cmp.Compare(a.TS, b.TS) })
++		h.state.fill(all)
++		h.state.forget(oldest) // as the states held dropped them
++		f.mu.Lock()
++		for _, change := range h.waiting {
++			change()
++		}
++		h.waiting, h.done = nil, true
++		h.refs--
++		close(h.built)
+ 	}
+ 	h.refs++
+ 	var once sync.Once
+diff --git a/internal/fresh/fresh.go b/internal/fresh/fresh.go
+index 68e1bb5..154a49d 100644
+--- a/internal/fresh/fresh.go
++++ b/internal/fresh/fresh.go
+@@ -14,6 +14,7 @@ import (
+ 	"context"
+ 	"hash/fnv"
+ 	"math"
++	"runtime"
+ 	"slices"
+ 	"sync"
+ 	"sync/atomic"
+@@ -317,3 +318,71 @@ func Events(ctx context.Context, h history.Store, lookup func(raw string) (int32
+ 	}
+ 	return out, nil
+ }
++
++// fill gives an empty state events in time order, as Add does one by one: the
++// rows of the items are shared out to workers, and a ranking is sorted once
++// from its counts.
++func (s *State) fill(events []Event) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	for _, e := range events {
++		s.times[e.Item] = append(s.times[e.Item], e.TS)
++		s.first[e.Item] = min(s.first[e.Item], e.TS)
++		s.events = s.events.insert(stamped{e.TS, e.Item, e.User})
++	}
++	workers := max(1, runtime.GOMAXPROCS(0)/2)
++	var wg sync.WaitGroup
++	for w := range workers {
++		wg.Go(func() {
++			mine := func(i int32) bool { return int(i)%workers == w }
++			put := func(a, b int32, ts int64) {
++				s.pairs[a] = s.pairs[a].insert(stamped{ts: ts, item: b})
++				if s.live != nil {
++					r := &s.live.rows[a]
++					if r.count == nil {
++						r.count = map[int32]int32{}
++					}
++					r.count[b]++
++				}
++			}
++			for _, e := range events {
++				for _, p := range e.Prev {
++					if p == e.Item {
++						continue
++					}
++					if mine(e.Item) {
++						put(e.Item, p, e.TS)
++					}
++					if mine(p) {
++						put(p, e.Item, e.TS)
++					}
++				}
++			}
++			if s.live != nil {
++				for i := w; i < len(s.live.rows); i += workers {
++					s.live.rows[i].rank()
++				}
++			}
++		})
++	}
++	wg.Wait()
++	s.popular.Store(nil)
++}
++
++// rank puts the IDs into blocks from their counts.
++func (r *ranking) rank() {
++	ids := make([]int32, 0, len(r.count))
++	for id := range r.count {
++		ids = append(ids, id)
++	}
++	slices.SortFunc(ids, func(a, b int32) int { return cmp.Or(cmp.Compare(r.count[b], r.count[a]), cmp.Compare(a, b)) })
++	r.blocks = nil
++	for lo := 0; lo < len(ids); {
++		n, hi := r.count[ids[lo]], lo+1
++		for hi < len(ids) && r.count[ids[hi]] == n {
++			hi++
++		}
++		r.blocks = append(r.blocks, block{n: n, ids: slices.Clone(ids[lo:hi])})
++		lo = hi
++	}
++}

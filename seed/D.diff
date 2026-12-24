@@ -1,0 +1,50 @@
+diff --git a/cmd/gateway/main.go b/cmd/gateway/main.go
+index 9f9d114..369ca9d 100644
+--- a/cmd/gateway/main.go
++++ b/cmd/gateway/main.go
+@@ -562,6 +562,7 @@ func preparer(opt bundle.Options, store history.Store, index func(*bundle.Bundle
+ 				return nil, errors.Join(fmt.Errorf("bundle %s was built for -history-retention %v (its stream history_retention_ms), and the gateway runs with -history-retention %v", b.ModelVersion, built, r), b.Close())
+ 			}
+ 			state, release = feed.State(b.SHA256["items.ids"], b.ItemCount, b.Lookup)
++			state.Popular(time.Now().UnixMilli(), b.Stream.PopularWindowMS, 1) // the window is counted here, not in the first requests
+ 		}
+ 		s, err := index(b)
+ 		if err != nil {
+diff --git a/internal/fresh/live.go b/internal/fresh/live.go
+index 288e5f6..fdb4738 100644
+--- a/internal/fresh/live.go
++++ b/internal/fresh/live.go
+@@ -169,8 +169,12 @@ func (l *live) best(events series, from, to int64, n int, users bool) []int32 {
+ 	if moves := max(a-lo, lo-a) + max(b-hi, hi-b); moves > hi-lo {
+ 		l.rebuilt.Add(1)
+ 		l.window = window{events: ranking{appendTies: l.window.events.appendTies}, everyEvent: l.window.everyEvent}
+-		for e := range events.between(from, to) {
+-			l.window.add(e, 1)
++		if l.window.everyEvent || l.window.events.appendTies {
++			for e := range events.between(from, to) {
++				l.window.add(e, 1)
++			}
++		} else {
++			l.window.fill(events.between(from, to))
+ 		}
+ 	} else {
+ 		l.moved.Add(1)
+@@ -258,3 +262,18 @@ func (l *live) row(item int32, pairs series, from, ts int64, n int) ([]int32, bo
+ 	}
+ 	return ids, true
+ }
++
++// fill gives an empty window events, as add does one by one, and sorts its
++// rankings once from their counts.
++func (w *window) fill(events iter.Seq[stamped]) {
++	w.events.count, w.users.count, w.bought = map[int32]int32{}, map[int32]int32{}, map[purchase]int32{}
++	for e := range events {
++		w.events.count[e.item]++
++		k := purchase{e.user, e.item}
++		if w.bought[k]++; w.bought[k] == 1 {
++			w.users.count[e.item]++
++		}
++	}
++	w.events.rank()
++	w.users.rank()
++}
