@@ -1,0 +1,132 @@
+"""Write the purchases and the items for sale, which split.py reads, from two exports of a Shopify shop.
+
+usage: shopify.py ORDERS PRODUCTS OUT [--without HANDLE ...]
+
+ORDERS and PRODUCTS are what Export gives on the pages Orders and Products of
+Shopify's admin. Into OUT go orders.csv, a customer, an item and a time per
+row, and for-sale.csv. The customer is the SHA-256 of the e-mail address in
+small letters. The item is the product, by its handle: that of the line's SKU,
+else the only one with the line's whole name, else, if the products export
+lacks the SKU, the only one with its title. An order's address, time and
+status are those of its first line, as later lines may lack them (D170, D171).
+
+It counts what it leaves out and names the ten products that most customers
+bought, so that a fee or an insurance goes with --without. What it cannot read
+ends it before it writes anything, and it never overwrites a file.
+"""
+
+import argparse
+import csv
+import hashlib
+import os
+import re
+import sys
+from collections import Counter, defaultdict
+
+import split
+
+# The columns read, and what an older form of the products export calls two of them.
+ORDER = ["Name", "Email", "Financial Status", "Cancelled at", "Payment Method", "Created at", "Lineitem quantity", "Lineitem name", "Lineitem sku"]
+PRODUCT, OPTIONAL = ["URL handle", "Title", "Status", "SKU", "Option1 value"], ["Option2 value", "Option3 value", "Published on online store"]
+OLDER = {"handle": "urlhandle", "variantsku": "sku", "published": "publishedononlinestore"}
+# Each Financial Status of Shopify's API: those of an order that its customer still wants, and the others.
+BOUGHT, UNDONE = {"paid", "partially_paid", "partially_refunded", "authorized", "pending"}, {"refunded", "voided", "expired"}
+
+
+def customer(address):
+    return hashlib.sha256(address.strip().lower().encode()).hexdigest()
+
+
+def table(path, page, wanted, optional=()):
+    """Each row of the export at path, with its line, as a dict by column."""
+    rows = split.rows_of(path)
+    _, head = next(rows)
+    at = {OLDER.get(split.plain(name), split.plain(name)): i for i, name in enumerate(head)}
+    col = {name: at.get(split.plain(name)) for name in [*wanted, *optional]}
+    if missing := [name for name in wanted if col[name] is None]:
+        sys.exit(f"{path} is not what the page {page} of Shopify's admin exports: it has no column {', '.join(map(repr, missing))}. "
+                 "Give the orders first, then the products, each as Shopify made it")
+    for n, row in rows:
+        if len(row) != len(head):
+            sys.exit(f"{path} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
+        yield n, {name: "" if i is None else row[i].strip() for name, i in col.items()}
+
+
+def key(*parts):
+    return " ".join(" - ".join(filter(None, parts)).lower().split())
+
+
+def main(argv):
+    p = argparse.ArgumentParser(description="Write orders.csv and for-sale.csv into OUT, for split, from the exports of the pages Orders and "
+                                "Products of Shopify's admin.")
+    for name in ("orders", "products", "out"):
+        p.add_argument(name, metavar=name.upper())
+    p.add_argument("--without", metavar="HANDLE", nargs="+", default=[], help="products to leave out, as a fee or a shipping insurance")
+    a = p.parse_args(argv)
+    paths = [f"{a.out}/orders.csv", f"{a.out}/for-sale.csv"]
+    if there := [path for path in paths if os.path.lexists(path)]:
+        sys.exit(f"{there[0]} exists, and nothing is overwritten; delete it or name another directory")
+
+    titles, for_sale, skus, names = {}, [], defaultdict(set), defaultdict(set)
+    for _, r in table(a.products, "Products", PRODUCT, OPTIONAL):
+        handle = r["URL handle"]
+        if handle not in titles:  # whose later lines lack title and status
+            titles[handle] = r["Title"]
+            if r["Status"].lower() == "active" and r["Published on online store"].lower() != "false" and handle not in a.without:
+                for_sale.append(handle)
+        options = " / ".join(filter(None, (r[f"Option{i} value"] for i in "123")))
+        for name in (key(titles[handle]), key(titles[handle], options)):
+            names[name].add(handle)
+        if r["SKU"]:
+            skus[r["SKU"]].add(handle)
+    if wrong := set(a.without) - set(titles):
+        sys.exit(f"--without {' '.join(sorted(wrong))}: {a.products} has no such handle; want the last part of the address of a product's page")
+
+    first, left, gone, partly, bought, out = {}, Counter(), Counter(), [], defaultdict(set), []
+    for n, r in table(a.orders, "Orders", ORDER):
+        order, sku, name = first.setdefault(r["Name"], r), r["Lineitem sku"], key(r["Lineitem name"])
+        found = skus[sku] if len(skus.get(sku, ())) == 1 else names.get(name)
+        while not found and name and sku and sku not in skus:
+            name = name.rpartition(" - ")[0]
+            found = names.get(name)
+        handle, status = min(found) if found and len(found) == 1 else None, order["Financial Status"].lower()
+        if why := (f"of orders whose Financial Status, {status!r}, this command does not know" if status not in BOUGHT | UNDONE else
+                   "of orders refunded, voided, expired or cancelled" if status in UNDONE or order["Cancelled at"] else
+                   "of test orders" if re.search("bogus|test payment gateway", order["Payment Method"].lower()) else
+                   "of orders without an e-mail address, as at a till" if not order["Email"] else
+                   "whose quantity is not above 0" if not re.fullmatch("[1-9][0-9]*", r["Lineitem quantity"]) else
+                   "of --without" if handle in a.without else None):
+            left[why] += 1
+        elif handle is None:
+            gone[r["Lineitem name"]] += 1
+        elif split.read_time(order["Created at"], split.now_ms() + split.DAY) is None:
+            sys.exit(f"{a.orders} line {n}: order {r['Name']} was created at {order['Created at']!r}; want a time as 2026-03-02 08:26:00 -0500, "
+                     "as Shopify writes it and a spreadsheet may not")
+        else:
+            out.append((customer(order["Email"]), handle, order["Created at"]))
+            bought[handle].add(out[-1][0])
+            partly += [r["Name"]] * (status == "partially_refunded")
+
+    print(f"{a.orders}: {left.total() + gone.total() + len(out)} rows of {len(first)} orders")
+    for why, rows in left.items():
+        print(f"left out: {rows} rows {why}")
+    if gone:
+        print(f"left out: {gone.total()} rows of {len(gone)} names that no product of {a.products} has, or several have, as "
+              f"{', '.join(f'{name!r} ({rows})' for name, rows in gone.most_common(3))}; if you still sell these, export all products")
+    if not out:
+        sys.exit("no purchase is left, so nothing is written")
+    os.makedirs(a.out, exist_ok=True)
+    for path, rows in zip(paths, ([("customer_id", "item_id", "created_at"), *out], [("item_id",), *((handle,) for handle in for_sale)])):
+        with open(path, "x", encoding="utf-8", newline="") as f:
+            csv.writer(f, lineterminator="\n").writerows(rows)
+    print(f"{paths[0]}: {len(out)} rows of {len({who for who, _, _ in out})} customers\n{paths[1]}: {len(for_sale)} of {len(titles)} products")
+    if partly:
+        print(f"note: {len(partly)} rows are of {len(set(partly))} orders refunded in part; the export does not say which line went back, so all count")
+    print("\nThe products that most customers bought, by handle:")
+    for handle, who in sorted(bought.items(), key=lambda b: -len(b[1]))[:10]:
+        print(f"{len(who):8} {handle}  {titles[handle]}")
+    print(f"Is one a fee, an insurance or a tip? Delete {paths[0]} and {paths[1]} and run this again with --without HANDLE, this time and each week.")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
