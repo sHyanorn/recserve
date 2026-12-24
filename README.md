@@ -2,19 +2,17 @@
 
 [![CI](https://github.com/sHyanorn/recserve/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sHyanorn/recserve/actions/workflows/ci.yml?query=branch%3Amain)
 
-recserve recommends items from your shop's own orders. You build a **bundle**, the model files, from an export of the orders. The gateway, a server in Go, serves it over HTTP: send a customer's ID and get items back, ranked from their latest events. Each week a new bundle takes the old one's place without a restart.
+recserve recommends items to your shop's customers from the shop's own orders. You build the model files, a **bundle**, from an export of the orders. The gateway, a server in Go, serves them over HTTP: send a customer's ID and get items back.
 
-**It is for** a team that has a log of orders and runs its own services. It answers within deadlines and keeps answering when a replica, Valkey or Kafka fails. Each answer names what was skipped.
+**Returning customers of a British wholesaler bought 17 of every 100 items that recserve picked for them that week.** Half of the places went to items they had bought before. Without such places it was 6. Both come from [replaying the shop's orders of 2010](docs/BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22).
 
-**It leaves out what a customer already has.** If your customers buy again, [`own` in a request](docs/RUNNING.md#items-to-buy-again) gives some of the places to those items.
+**It is for** a team that has a log of orders and runs its own services. Answers follow each customer's latest purchases, and each week a new bundle takes the old one's place without a restart. When a replica, Valkey or Kafka fails, it still answers, and `degraded` in the answer names what is missing.
 
 **Take [Gorse](https://github.com/gorse-io/gorse) instead** if you want a system that trains itself, can use the texts and images of items, and has a dashboard.
 
 ## Your own data
 
-Export the orders of the last two or three years as one CSV with a header and a row per item bought: the customer, the item and the time. [Take out first](tools/bundle/README.md#from-one-csv) postage, manual entries, guests under a shared ID and cancellations without a negative `Quantity`. List the items you still sell in a second CSV, or leave out `--for-sale` if you sell them all.
-
-In a directory with the two files that other users can read (`chmod 755 .`), on linux/amd64 with Docker:
+Three commands lead from an export to answers, on linux/amd64 with Docker. Run them in a directory that other users can read (`chmod 755 .`), with `orders.csv` and `for-sale.csv`. No export at hand? Python 3.11 or later writes the files of a made-up shop: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/main/tools/bundle/sample_orders.py && python3 sample_orders.py .`
 
 ```bash
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split orders.csv day1 --for-sale for-sale.csv
@@ -26,32 +24,46 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a ret
 curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'     # a stranger
 ```
 
-The build's last line is the `<version>`. The gateway answers once `docker logs recserve` says `serving`. A returning customer's answer has a `coverage`; a stranger's has `"coverage":null` and holds the best sellers of the last 14 days. A restart of this container loses the events sent to it and the items out of stock: a shop that goes live runs [deploy/compose.yaml](#in-production).
+`<version>` is the last line that the build prints. The gateway answers once `docker logs recserve` says `serving`. For customer 1042 of the made-up shop, cut here after three items:
+
+```json
+{"items":[{"id":"sku-29","score":-1.6691656112670898},{"id":"sku-11","score":-1.6870508193969727},{"id":"sku-08","score":-1.70564603805542}, …],
+ "arm":"default","ranking":"ranker","model_version":"c5f7591490d9","degraded":[],"coverage":{"shards":2,"answered":2}}
+```
+
+The best item comes first, and what the customer bought in the last year is left out. Add `"own":5` to the request to give half of the places to [items to buy again](docs/RUNNING.md#items-to-buy-again). A stranger gets the best sellers of the last 14 days, with `"coverage":null`.
+
+- **`orders.csv`** holds the last two or three years, with a header and a row per item bought: the customer, the item and the time. Filter out refunded, cancelled and test orders in the shop's own admin before the export: Shopify writes an order's status on its first line only, so a spreadsheet filter leaves the other lines in. [Take out](tools/bundle/README.md#from-one-csv) postage, manual entries and guests under a shared ID too.
+- **`for-sale.csv`** lists the items you still sell, without fees sold as products, such as shipping insurance. Drop `--for-sale` if you sell every item in `orders.csv`.
+- **The build's options:** `--encoder onnx --ranker` add the two models that read a customer's history and put the items in order. `--stream 14 --recency` follow what sold in the last 14 days and how new each item is. `--retention 365` reads a year of each history, the same span as the gateway's 8760 hours.
+- **This container forgets** events and items out of stock when it restarts. To go live, run [deploy/compose.yaml](#in-production).
 
 [docs/RUNNING.md](docs/RUNNING.md#from-your-orders-to-answers) has what the split leaves out, what a build costs, and the same from source or on public data.
 
 ### Is it better than your best sellers?
 
-Ask before you go live. On the newest tenth of your orders, which the bundle has not learned from, this counts what customers then bought of the ten items shown to each, and of ten best sellers:
+On a small shop it may not be, so ask before you go live. The bundle has not learned from the newest tenth of your orders. This counts what customers bought there of its ten items, and of ten best sellers:
 
 ```bash
 docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 compare-bundles day1 localhost:8080 --category Shop
 ```
 
-It says that the bundle beats the best sellers, that it does worse, or that the file cannot tell, and what you can do today if it does not beat them. [More, and how to compare two bundles](tools/bundle/README.md#which-bundle-to-serve).
+It says whether the bundle wins, loses, or the file cannot tell, and what to do today if it does not win. [More, and how to compare two bundles](tools/bundle/README.md#which-bundle-to-serve).
 
 ### Events and items out of stock
 
+Send each purchase and the items that ran out, and the next answer follows:
+
 ```bash
 curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku-07","ts":'$(date +%s000)',"kind":"purchase"}]}'
-curl -s localhost:8081/v1/admin/out-of-stock -d '{"items":["sku-03","sku-24"]}'    # no answer holds these two from now on
+curl -s localhost:8081/v1/admin/out-of-stock -d '{"items":["sku-03","sku-24"]}'    # the whole list, in place of the last one
 ```
 
-An event counts from the next answer on. Give it the time that its row in the export will have, to the unit: if the export writes whole seconds, send whole seconds. With another time the purchase counts twice. `unknown_items` in both answers counts the items that the bundle does not hold: new ones, or mistyped ones.
+Send the same time, at the same precision, as the export will hold. Otherwise the purchase counts twice. `unknown_items` in both answers counts items that the bundle does not hold: new or mistyped ones.
 
 ### The next export
 
-An item in none of the files is never recommended, so build again each week, with the new list of the items for sale as well: the split leaves out what the list does not name.
+Build again each week, from a new export and a new list of the items for sale. An item missing from either is not recommended.
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/main/deploy/weekly.sh
@@ -60,33 +72,33 @@ bash weekly.sh new-orders.csv --for-sale new-for-sale.csv
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
 ```
 
-The script splits, builds, compares the new bundle with the one served, loads the files, swaps, and writes into `.env` what a restart must name. A gateway of `deploy/compose.yaml` is then started again to check it. It stops before the swap if a step fails or the new bundle does worse, swaps back if the swap has a `warning`, as after an export that lost orders, and says which bundle is served. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv > weekly.log 2>&1; tail -n 6 weekly.log`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
+The script builds the new bundle, compares it with the old one, swaps, and prints which one is served. The old one stays if a step before the swap fails or the new one does worse. It comes back if the swap has a `warning`, as after an export that lost orders. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv > weekly.log 2>&1; tail -n 6 weekly.log`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
 
 ## In production
 
-[deploy/compose.yaml](deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host from the same images, and keeps events and the items out of stock over a restart ([five commands](docs/RUNNING.md#kafka-and-valkey-in-docker)). Keep the admin port, 8081, on this host. [docs/RUNNING.md](docs/RUNNING.md#production-settings) explains each setting: retention, memory, a token on the API, large catalogs and [alerts](docs/RUNNING.md#alerts).
+Run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, Kafka and Valkey on one host, from the same images. It keeps the events and the items out of stock over a restart ([five commands](docs/RUNNING.md#kafka-and-valkey-in-docker)). [docs/RUNNING.md](docs/RUNNING.md#production-settings) explains each setting: retention, memory, a token on the API, large catalogs and [alerts](docs/RUNNING.md#alerts).
 
 For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives the items that go with it.
 
 ## Results
 
-[docs/BENCHMARKS.md](docs/BENCHMARKS.md#current-state) has every run, failed ones too.
+Places for items to buy again and following the events both improve the answers, and a failed part does not stop them. [docs/BENCHMARKS.md](docs/BENCHMARKS.md#current-state) has every run, failed ones too.
 
 | Question | Result |
 |---|---|
-| Does following the events improve the recommendations? | recall@10 0.0317 with them, 0.0200 with the bundle alone; offline, on Amazon's Musical_Instruments, in a test registered before its [one run](docs/BENCHMARKS.md#m8-2026-11-14-and-15) |
-| Is an item page better than best sellers? | For what is bought the same day, yes: 12.5% of the items shown against 9.7%, offline, on [one wholesale shop](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23). For the next order, no |
-| How many requests a second can one 4-vCPU machine answer, with p99 within 50 ms? | 50 when [an event follows each](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18), with a bundle as above; [550](docs/BENCHMARKS.md#load-sweep-replay-with-the-cache-off-headline-550-requestss) without events and without `--stream` |
-| Does it keep answering when a part fails? | At 275 requests a second it stays within its limits with a replica killed or paused, with slow or hanging searches, and, since a fix, with [Valkey down](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18). [Earlier sets](docs/BENCHMARKS.md#m7-second-set-2026-11-12) missed three of these, and a paused ingest was not judged |
-| 1,000,000 items? | 1,000 requests a second with `-shard-mode hnsw`, p90 at most 6.45 ms on [three 8-vCPU machines](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) |
+| Should customers see items to buy again? | On [the wholesale shop](docs/BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22), yes. Of 100 items, customers bought 17.1 that week with half of the places for those, and 6.3 without. Items new to them fell from 6.2 to 3.5 |
+| Does following the events improve the recommendations? | Yes: a customer's next item was among the ten in [3.2% of cases](docs/BENCHMARKS.md#m8-2026-11-14-and-15), and in 2.0% with the bundle alone, on Amazon's Musical_Instruments |
+| Is an item page better than best sellers? | For the rest of the same day's order, yes: customers bought 12.5 of 100 items, against 9.7, on [the wholesale shop](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23). For the next order, the best sellers do better |
+| How many requests a second can one 4-vCPU machine answer, with p99 within 50 ms? | [50](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) with `--stream` and an event after each request; [550](docs/BENCHMARKS.md#load-sweep-replay-with-the-cache-off-headline-550-requestss) without either |
+| Does it keep answering when a part fails? | Yes, at 275 requests a second: with [a replica killed or paused, with slow or hanging searches](docs/BENCHMARKS.md#m7-second-set-2026-11-12), and with [Valkey down](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
+| 1,000,000 items? | 1,000 requests a second on [one 8-vCPU machine](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) with `-shard-mode hnsw`, p90 at most 6.45 ms, on a made-up catalog |
 
 ## Limits
 
-- **Quality** was measured offline, on two Amazon categories and one wholesale shop. On a small shop the answers may not beat a list of best sellers, so [ask](#is-it-better-than-your-best-sellers). Customers may have bought those items anyway: only an A/B test shows what a bundle sells.
+- **Sales are not measured.** The figures on quality are offline, and customers may have bought those items anyway. Only an A/B test shows what a bundle sells.
 - **An item without a purchase** is never recommended: give new arrivals [a shelf of their own](docs/RUNNING.md#new-items).
-- **An item** that a customer had only before their latest 500 events, or before the retention, can come back.
 - **Through Kafka**, a request may miss an event sent just before it. **Valkey** can lose the last second or two in a power cut ([replay](docs/RUNNING.md#replaying-the-histories-after-valkey-loses-writes)).
-- **No TLS**, and no authentication on the admin API or the replicas: keep those inside your network, and a proxy with TLS in front of the gateway.
+- **No TLS**, and no authentication on the admin port, 8081, or the replicas: keep those inside your network, and a proxy with TLS in front of the gateway.
 - **Kubernetes:** the manifests, for kind, cover the gateways and the replicas only.
 
 [docs/RUNNING.md](docs/RUNNING.md#limits-in-detail) gives every limit in full.
