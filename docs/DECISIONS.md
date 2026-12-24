@@ -2142,3 +2142,30 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **This is not what the rule said that was written before the run.** By it a class of shops keeps the ranker learned from the shop alone if that finds more than the retrieval order, over the data sets, and is certainly worse in one shop of ten at most. Only the shops where nothing teaches failed it, and those get the general weights. From 1 to 499 requests on the rule left the shop its own ranker. The one drawn to general weights was taken there too once the table was seen, because it is as good or better in every class, +26.0% for +5.2% with 1 to 9 requests. So D164 has a line for this choice, on shops drawn from customers that nobody had read; if it does not hold, the rule's result comes back
 - Why 500 (`bench-results/rankers/threshold.md`), by the gain over the ranker before of trees and of the linear score that the same requests taught, drawn from each data set: with 200 requests the trees are behind on five of the seven, by 1.1 to 5.7 points. With 300 they are ahead on five, by 0.6 to 4.1, with 500 on five too, by 1.4 to 8.4, and behind on the others by 1.3 at most, and with 1,000 on six, by 0.7 to 10.3
 - Limits: the seven data sets are three shops and four categories of one shop. A shop unlike all of them starts from weights that may not suit it, and its own requests move them little until it has about a hundred
+
+## D204 Another ranker for a customer's own items: the question and the rule, written before any comparison
+- Date: 2026-12-24
+- State: a study for the version after 0.5.0. Nothing of the product changes with it
+- Question: new items are ordered by 300 trees (D160), own ones by a row of weights over the ranker's eleven numbers and the times bought (D191), and a line brings both to one scale. At a shop whose customers buy again nearly every right item is an own one. Is another ranker for them so much better that it should take D191's place?
+- When this was written `own_rankers.py` had replayed some requests, 1,009 of `uci` had been held against the gateway, and none of the systems below had been scored on any order. Known were the tables of D190 to D194, of which `order.md` holds rows of weights with some of the numbers below on the same periods of the three shops
+- Data: the 24 periods of the three shops before their validation cuts (D193), and X5's customers whose ID has a SHA-256 that leaves 2, 3 or 4 when divided by 20, read and cleaned as in D194. Each remainder is a shop of its own of about 20,000 customers, with the last two periods of 28 days of its file
+- Two halves. **The one that chooses:** the shops' even periods from the first, and X5's remainder 2. It may be looked at as often as wanted. **The one that judges:** the odd periods, and the remainders 3 and 4. It is counted once, for one system
+- The systems, by how much there is to write and to keep, the least first:
+  1. One ranker for own and new items: `build.py`'s trees on lists of both, with the times bought as a twelfth number, 0 for a new item. `own.npy`, its weights and the line go away. Of a list all wanted items and 100 others teach, or 100 others of each kind
+  2. Today's, D191
+  3. D191's row with three more numbers: how many lines came after the item's last purchase, the share of the customer's lines that are repeats, and the share of the item's customers who bought it again, ten customers at the shop's mean added
+  4. The one ranker with these three
+  5. Trees for own items alone, with D191's twelve numbers, on whether each is bought; the line stays
+  6. These with the three more
+  7. The one ranker with these and with what the times of the history say: the days and the orders since the last purchase, and the days over the customer's usual ones between two purchases of the item
+  8. Trees for own items with all of these
+- The choice, on the half that chooses: a system is out if lists without own items lose more than 0.5% on average over the four sets, `uci`, `electronics`, `cosmetics` and X5, or if it takes longer than point 5 allows. Of the others the one with the best mean gain over the four sets is taken, or if one with less to keep comes within half a point of it, that one
+- Rule. The system may take D191's place if all of this holds, right items among ten with `own` "auto" against today's, a mean over three seeds of ALS, 95% intervals over 10,000 draws of the customers:
+  1. On X5 and on `uci`, all customers, the interval of the gain lies above 0
+  2. On both the gain is 2% or more, unless the system leaves less to keep than today's does
+  3. On none of the four sets the interval lies wholly below 0, neither for all customers nor for those with one order or with several, on the half that judges and on both halves together
+  4. Without `own`, for the one ranker, which serves these requests too: on none of the four sets the interval lies wholly below 0, and the mean change is -0.5% or more, as for the lighter trees (D160). The others leave these answers as they are
+  5. A request with `own` "auto" takes at most 1.0 ms more at the median and 2.0 ms more at the 99th percentile, and one without `own` at most 0.2 ms more at the median. Measured is the run of ONNX Runtime for the rows of a request on one thread, for the sets with the longest histories, since the numbers of the own items are worked out today too
+- Why so: 2% is what D162 asked of a choice that adds to the build. A request takes 3.7 to 5.1 ms at the median (`bench-results/rankers/cost-rows.md`), so point 5 lets it grow by a quarter. A system worth nothing passes point 1 on both sets in fewer than 1 of 1,000 draws. Each of the 24 intervals of point 3 lies wholly below 0 by chance in 2.5%
+- Beside it, in no rule: implicit's BM25 with the best of its six settings for these very requests, and the times bought (D092) in the best number of places for them
+- The answer is a clear no if no system passes, and that ends the study. If one passes, the PM decides, and it is confirmed on orders that nobody has read, by a registration of its own
