@@ -591,6 +591,6 @@ Fixed on 2026-12-24, before its first run.
 
 **Runs.** `scripts/bench-versions.sh` on one boot of one VM: replay, the cache off, 10 s and 60 s, by the compose files and the loadgen of this branch. Three rounds, in each every side once. First at 400 requests/s, then, if M6's services hold that, at 550. A flagged run is run again at most twice, as in Load tests.
 
-**Read.** If M6's services meet the headline condition at 550 here, the machine is not the cause. Then two crosses at 400 tell the bundle from the code: M6's services on the bundle of the first version that takes more CPU, and the services of 53c0df5 on a bundle with M6's ALS settings (`BASELINE=1`), which has vectors of 64 numbers. If they do not meet it, the CPU that they take a recommendation here over that of M6 is the machine's part.
+**Read.** If M6's services meet the headline condition at 550 here, the machine is not the cause. Three crosses in the same rounds at 400 tell the bundle from the code: M6's services on a8d9c526fb03, v0.4.0's on b7ff0634dd7b, and those of 53c0df5 on 7dcf267c378b, its own bundle but for M6's ALS settings (`BASELINE=1`), whose vectors have 64 numbers where the others since v0.1.0 have 256. If they do not meet it, the CPU that they take a recommendation here over that of M6 is the machine's part.
 
 **Profiles.** `SCENARIO=replay RATE=200 scripts/bench-profile.sh` and `SCENARIO=stream RATE=100`, of 53c0df5 on its two bundles. A part's milliseconds a recommendation are its share of the profile times the container's CPU a recommendation.
