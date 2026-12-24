@@ -4,7 +4,7 @@ make of the same candidates (docs/DECISIONS.md, D160 to D164).
 usage: rankers.py read WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--half 0|1]
        rankers.py path WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--half 0|1] [--kept] [--models path|lighter]
        rankers.py lost|paths WORK OUT
-       rankers.py periods WORK OUT --shops DIR
+       rankers.py periods|numbering WORK OUT --shops DIR
        rankers.py lighter WORK OUT [--half 0|1]
        rankers.py cost WORK OUT --old TREE --shops DIR
        rankers.py small WORK OUT --data DATA --shops DIR [--of N]
@@ -22,7 +22,8 @@ teaches the rankers of a set of SETS on what read wrote and keeps the ten rows
 that each puts first; table counts the right ones against the set's first.
 path does so for the rankers of the set path from the export to the lists, as
 the builder and the gateway would, and paths writes what they found; periods
-does so for each period of the shops. cost
+does so for each period of the shops, and numbering for one shop whose items
+have other IDs. cost
 times a request at the gateway of TREE and at the one of here, each on the
 bundle of its own builder. small makes N shops of each size of some of a case's
 customers and asks whether their rankers beat the order of retrieval, by RULE;
@@ -971,6 +972,44 @@ def small_table(work, out, weights):
     sh.write(out, text)
 
 
+# How much of a shop's gain hangs on how its items are numbered
+
+
+NUMBERED = "uci"  # its orders have the most lines
+DRAWS = {"2": "other IDs, draw 2", "3": "other IDs, draw 3", "4": "other IDs, draw 4", "a": "the lines of an order in another order, draw a", "b": "the lines of an order in another order, draw b"}
+
+
+def numbered(a):
+    """path of the shop with its items under other IDs, or with the same IDs and the lines of one moment, which stand by a hash of the item's, in another order."""
+    draw, at, shops_dir, work = a
+    shops, _ = sh.load(shops_dir)
+    inputs, event_id = shops.inputs, fresh.event_id
+    if draw.isdigit():
+        shops.inputs = lambda rows, cut, _: inputs(rows, cut, int(draw))
+    else:
+        fresh.event_id = lambda user, item, ts: event_id(user, draw + item, ts)
+    try:
+        path((NUMBERED, at, None, shops_dir, work / "numbering" / draw, 1, False, "path"))
+    finally:
+        shops.inputs, fresh.event_id = inputs, event_id
+
+
+def numbering_table(work, out):
+    rows = ["| | right before | now | change | 95% |", "|---|---:|---:|---:|---|"]
+    kinds = [(f"the comparison's IDs, ALS's seed {seed}", work, seed) for seed in (1, 2, 3)] + [(f"{what}, ALS's seed 1", work / "numbering" / draw, 1) for draw, what in DRAWS.items()]
+    for what, at, seed in kinds:
+        right, users = [], []
+        for f in sorted((at / "path" / NUMBERED).glob(f"{seed}-*.npz")):
+            with np.load(f) as d:
+                right.append(d["right"][:, [d["systems"].tolist().index(s) for s in ("today", "as built")]].sum(2).astype(float))
+                users.append(d["user"])
+        x = np.concatenate(right)
+        share, low, high = ba.change_of(x[:, 0], x[:, 1], np.concatenate(users))
+        rows.append(f"| {what} | {x[:, 0].sum():,.0f} | {x[:, 1].sum():,.0f} | {share:+.1%} | {low:+.1%} to {high:+.1%} |")
+    sh.write(out, [f"# `{NUMBERED}` with its items numbered otherwise", "", f"`rankers.py numbering` at {sh.head()}, from what `path` computed of the {len(right)} periods of 28 days: right items of ten by the ranker before and by the builder's. An item's ID enters at three places: the numbers from which ALS starts, the order of equals, and the order of the lines of one moment, "
+                   f"which says which ten lines of a large order count as the customer's latest. 95% intervals over {sh.RESAMPLES:,} draws of the customers, who are the same in every row.", "", *rows])
+
+
 # A customer's own items in a small shop
 
 
@@ -1276,10 +1315,11 @@ if __name__ == "__main__":
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
-    s = sub.add_parser("periods")
-    s.add_argument("work", type=pathlib.Path)
-    s.add_argument("out", type=pathlib.Path)
-    s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
+    for step in ("periods", "numbering"):
+        s = sub.add_parser(step)
+        s.add_argument("work", type=pathlib.Path)
+        s.add_argument("out", type=pathlib.Path)
+        s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
     s = sub.add_parser("small-auto")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
@@ -1346,6 +1386,11 @@ if __name__ == "__main__":
             general = {name: np.mean([w for other, w in weights.items() if other != name], 0) for name in weights}
             list(ex.map(small, [(name, n, k, a.data, a.shops.resolve(), a.work, general[name]) for k in range(a.of) for name in together.CASES for n in SIZES]))
         small_table(a.work, a.out, weights)
+    if a.step == "numbering":
+        starts = len(together.case(NUMBERED, None, a.shops.resolve(), a.work).starts)
+        with ProcessPoolExecutor(os.cpu_count()) as ex:
+            list(ex.map(numbered, [(draw, at, a.shops.resolve(), a.work) for draw in DRAWS for at in range(starts)]))
+        numbering_table(a.work, a.out)
     if a.step == "small-auto":
         with ProcessPoolExecutor(os.cpu_count()) as ex:
             list(ex.map(small_auto, [(name, n, k, a.shops.resolve(), a.work) for name in ba.SHOPS for k in range(a.of) for n in AUTO_SIZES]))
