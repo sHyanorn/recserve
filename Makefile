@@ -23,7 +23,7 @@ build: ## Build all commands into bin/
 test: ## Run all tests with the race detector
 	$(GO) test -race ./...
 
-test-real: ## Run internal/recommend on the real data (make data) and BUNDLE, a directory made by make bundle, but TestRealDataQuality, a registered test read; with the race detector it runs past go test's 10 minutes
+test-real: ## Run internal/recommend on the real data (make data) and BUNDLE, a directory made by make bundle with its defaults, since some tests hold that bundle's figures and fail on one with ENCODER, RANKER or STREAM; not TestRealDataQuality, a registered test read; with the race detector it runs past go test's 10 minutes
 	@test -n "$(BUNDLE)" || { echo "set BUNDLE"; exit 1; }
 	RECSERVE_DATA=$(abspath $(DATA)) RECSERVE_BUNDLE=$(abspath $(BUNDLE)) $(GO) test -race -count=1 -timeout 50m -skip '^TestRealDataQuality$$' ./internal/recommend/
 
@@ -94,8 +94,8 @@ down: ## Stop what make up started and delete its data
 test-alerts: ## Unit-test the Prometheus alert rules with promtool
 	$(COMPOSE) run --rm --no-deps --entrypoint promtool -w /etc/prometheus prometheus test rules alerts_test.yml
 
-kind-up: ## Create the kind cluster "recserve" and deploy deploy/kind on the images of make images and DATA's bundles (needs kind, kubectl)
-	scripts/kind-up.sh $(DATA)
+kind-up: ## Create the kind cluster "recserve" and deploy deploy/kind on the images of make images and the bundle VERSION of DATA, by default the newest in DATA/bundle (needs kind, kubectl)
+	scripts/kind-up.sh $(DATA) $(VERSION)
 
 kind-swap: ## Swap the gateways in kind to bundle VERSION, once the previous swap has ended
 	scripts/kind-swap.sh $(VERSION)
