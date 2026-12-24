@@ -14,6 +14,15 @@ def test_the_line_is_the_least_share_of_the_shops_that_gain():
     assert repeats.line_of({"a": .4, "b": .5, "c": .45}, gain) == .4
 
 
+def test_the_split_says_what_was_counted():
+    """Its line and the figures of its sentence are those of repeats.md."""
+    rows = [line.split("|")[1:5] for line in (repeats.RESULTS / "repeats.md").read_text().splitlines() if line.endswith(" times |")]
+    shares = {name.strip(): float(share.strip(" %")) / 100 for name, _, share, _ in rows}
+    assert len(shares) == 5 and split.REPEATS == repeats.line_of(shares, repeats.gains())
+    gained = [share for name, share in shares.items() if name != "electronics"]
+    assert [f"{share:.1%}" for share in (min(gained), max(gained), shares["electronics"])] == ["5.5%", "45.0%", "18.9%"]
+
+
 def test_the_share_is_that_of_a_plain_count():
     rows = sorted((t, f"u{t * 7 % 5}", f"i{t * 3 % 4 if t % 3 else t}") for t in [*range(60), *range(50, 60)])
     newest = rows[split.cuts([t for t, *_ in rows])[1]:]
