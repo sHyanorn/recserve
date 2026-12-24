@@ -1648,3 +1648,51 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The usual time between purchases adds little: on `uci`, whose customers buy the same items most often, ATD, PG and MPG show customers with several orders fewer right items than the count does, and MPG, which adds the usual time to PG, gains nothing over PG on any shop, 0.0001 at most
 - Not tried: TIFU-KNN's neighbours. They need every customer's vector at each request, which a gateway does not have
 
+## D193 `own` "auto" through the gateway, with an older bundle, on the validation periods, and what it costs
+- Date: 2026-12-24
+- Through the builder and the gateway themselves (bench-results/again/gateway.md), 24 periods before the validation cuts, three seeds of ALS. Right items among ten, customers with several orders / with one:
+
+  | | uci | cosmetics | electronics |
+  |---|---:|---:|---:|
+  | requests | 11,189 / 1,769 | 4,254 / 6,583 | 20,557 / 19,915 |
+  | `own` 5 | 2.1574 / 1.3648 | 0.6602 / 0.5406 | 0.1562 / 0.1038 |
+  | implicit's BM25 without its filter | 2.6043 / 1.6795 | 0.6528 / 0.5367 | 0.1540 / 0.0889 |
+  | `own` "auto" | 3.2549 / 2.0479 | 0.8036 / 0.6093 | 0.1628 / 0.1046 |
+
+  Each difference has its 95% interval above 0, against `own` 5 and against BM25. These data chose the change, so the figures flatter it. Against the best fixed `own` of each shop and group, known afterwards, it is better on `uci` and `cosmetics`, the same for `electronics`' customers with several orders and 0.0004 lower for those with one (0.0001 to 0.0007)
+- One look at the three validation periods, once the change was fixed and pushed at 5af6673 (bench-results/again/valid.md). Nothing was changed after it:
+
+  | | uci | cosmetics | electronics |
+  |---|---:|---:|---:|
+  | requests | 937 / 121 | 3,955 / 3,564 | 4,882 / 3,207 |
+  | `own` 5 | 1.8837 / 1.1791 | 0.7815 / 0.5492 | 0.1726 / 0.1200 |
+  | implicit's BM25 without its filter | 2.1793 / 1.5041 | 0.7707 / 0.5362 | 0.1555 / 0.0939 |
+  | `own` "auto" | 2.7332 / 1.5289 | 0.9724 / 0.6254 | 0.1750 / 0.1198 |
+
+  Every interval against BM25 lies above 0 but the one of `uci`'s 121 customers with one order, +0.0248 (-0.2067 to +0.2534). Against `own` 5 those of `uci` and `cosmetics` lie above 0, and `electronics` shows no difference, +0.0024 (-0.0017 to +0.0064) and -0.0002 (-0.0012 to +0.0007). BM25's settings were chosen on these same periods, for new items. The test periods stayed closed
+- With a bundle 28 days old, as on the last day before a monthly build (bench-results/again/late.md), the gain on `uci` and `cosmetics` stays: 1.55 and 1.18 times `own` 5 for customers with several orders. **On `electronics` it is gone:** 1.01 times (-0.0010 to +0.0034), and customers with one order get 0.1039 where `own` 5 gives them 0.1047, 0.0008 fewer (0.0002 to 0.0014). A shop whose customers seldom buy again gains little from `"auto"` with a new bundle and nothing with an old one
+- Requests without `own` and with `own` 5 are answered as before: of 161,866 answers of the gateway of 90d69e4 on its own bundles, 0 differ from this one's in an item, a score or a mark. The bundle's version is another, since it holds one more file
+- What a request takes (bench-results/again/time.md), at 200 a second, `own` 5 before and `own` "auto" now, in milliseconds: p99 3.30 and 3.43 on `uci`, 3.79 and 3.84 on `electronics`, 4.51 and 4.47 on `cosmetics`; p50 2.19 and 2.29, 1.38 and 1.41, 1.44 and 1.43
+- What a build takes (bench-results/again/build-time.md): 4% to 22% longer than before on four made-up shops of 370,000 to 950,000 rows, 117 s for 96 s with the most customers, since the own items of every customer who teaches the ranker are read too. The memory is 0.1 GB more at most, and the bundle 0.4 MB. Built twice from the same files a bundle has the same version, which names every byte of it
+- Limits: three shops, offline, asked at one moment of a period. A customer may have bought these items without being shown them, which only an A/B test tells. The histories hold the latest 500 lines of a year, where BM25 has all
+
+## D194 A proposal for the confirmation of `own` "auto", not registered
+- Date: 2026-12-24
+- State: a proposal. Nothing of the sets named here has been downloaded: only their descriptions, their metadata and the headers of their files were read, on 2026-12-24. It binds nobody until the project's manager has answered and it is registered
+- Question: do customers who buy again get more right items with `"auto"` than with `own` 5, and as many as with implicit's BM25 without its filter, at shops that had no part in the choice?
+- The set that decides: X5 RetailHero, the purchases of about 400,000 holders of a supermarket chain's loyalty card, published by X5 Retail Group for a contest in 2019, 45,786,568 lines by [scikit-uplift's description](https://scikit-uplift.readthedocs.io/en/latest/api/datasets/fetch_x5.html). `https://storage.yandexcloud.net/datasouls-ods/materials/9c6913e5/retailhero-uplift.zip`, 625,190,754 bytes, answered without an account; scikit-uplift's own copy answered 403. No licence was found, as for Ta-Feng (D153), so only figures would be kept
+- The set beside it, one of two:
+  1. The retail part of [T-ECD](https://huggingface.co/datasets/t-tech/T-ECD), small: a grocery delivery service, 227 daily files of 1.84 GB in all, CC BY-NC-SA 4.0, answered without an account. Its publishers took chains of events from real logs and then moved times, changed numbers, dropped a few events and added made-up ones. So it is no plain copy of orders, and could only refuse the change and not confirm it. They ask for 12 hours between the last event used and the first one predicted
+  2. [Open e-commerce 1.0](https://doi.org/10.7910/DVN/YGLYDY): five years of the Amazon orders of 5,027 customers, CC0, real orders as they were, by the day. Better for that, but Harvard's Dataverse answers this environment with a check for robots, so a person would have to fetch the file in a browser. The customers are a panel and not a shop's, so most items have one buyer
+- Left out: Dunnhumby's Complete Journey, which its publisher calls "a representation" of a shop's transactions; Instacart's orders, which have no dates; Amazon's reviews, which hold no second purchase
+- Data: one customer in 20 of X5, by the SHA-256 of the ID, about 20,000 customers and 2.3 million lines by the published counts, which a build takes in minutes. A line counts once for a customer, product and moment, and one without a quantity above 0 not at all. Of T-ECD the completed orders alone, of one customer in 2, 4, 8 and so on, the first that leaves at most 2 million lines
+- Periods: the last 28 days of the file, and the 28 days before them. On the earlier one BM25 gets the best of the comparison's six settings, with bought items allowed. `"auto"` has nothing to choose. The last one decides
+- Before: `own` 5 of 10. After: `own` "auto". Both by the builder and the gateway of the commit that the registration names, README.md's Your own data, three seeds of ALS, asked for each customer who buys in the period and had bought before, at its start
+- Measured: the right items among the ten, bought before or not, the mean over the seeds and the customers; differences with the 2.5th and 97.5th percentiles over 10,000 draws of the customers, seed 42
+- Rule: `"auto"` is confirmed if all of this holds
+  1. On X5, all customers together: the interval of `"auto"` less `own` 5 lies above 0
+  2. On X5: the interval of `"auto"` less BM25, over BM25, lies above -3%
+  3. On the other set the interval of `"auto"` less `own` 5 does not lie wholly below 0, and on neither set does it for customers with several orders or with one
+- Why so: point 1 is what a shop would switch for. Point 2 is the aim, level with a library function of one line; 3% is about the half-width that the smallest of the three shops had, so a smaller margin would refuse a list that is as good. Point 3 keeps a shop from losing by the word that it is told to use
+- What the rule can tell: on the periods that chose it the half-widths of points 1 and 2 were 2.1% and 1.5% of the other list for `uci`'s 11,189 requests with several orders, and 3.0% and 3.4% for `cosmetics`' 4,254. X5's sample should have more requests than either. A list as good as BM25's then passes point 2 in nearly all draws, and one worth nothing over `own` 5 passes point 1 in 2.5%
+- One run, its table committed as it comes out. One candidate, and no second rule after it. If it passes, D190 and D191 go in and README.md names `"auto"` for shops whose customers buy again. If it fails, `own` stays a number
