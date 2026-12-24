@@ -119,3 +119,28 @@ func (b *Bundle) Features(cands, hist []int32, uv []float32, cooc, popular map[i
 	}
 	return out
 }
+
+// OwnHits returns the items of hist, each once, scored by own.npy on the
+// scale of the ranker's scores, so that of two items, own or not, the one
+// with the higher score is the likelier to be bought (D191). The arguments
+// are those of Features.
+func (b *Bundle) OwnHits(hist []int32, uv []float32, cooc, popular map[int32]float64, rec *Recency) []vec.Hit {
+	events := map[int32]int{}
+	var ids []int32
+	for _, id := range hist {
+		if events[id]++; events[id] == 1 {
+			ids = append(ids, id)
+		}
+	}
+	nf := b.featureCount()
+	features := b.Features(ids, hist, uv, cooc, popular, rec)
+	out := make([]vec.Hit, len(ids))
+	for i, id := range ids {
+		score := float64(b.Own[nf])*math.Log1p(float64(events[id])) + float64(b.Own[nf+1])
+		for j, x := range features[i*nf : (i+1)*nf] {
+			score += float64(b.Own[j]) * float64(x)
+		}
+		out[i] = vec.Hit{ID: id, Score: score}
+	}
+	return out
+}

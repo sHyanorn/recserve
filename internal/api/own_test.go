@@ -11,6 +11,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/sHyanorn/recserve/internal/bundle"
 	"github.com/sHyanorn/recserve/internal/cache"
 	"github.com/sHyanorn/recserve/internal/experiment"
 	"github.com/sHyanorn/recserve/internal/history"
@@ -129,5 +130,45 @@ func TestArmBoundsOwn(t *testing.T) {
 	}
 	if n := testutil.ToFloat64(s.ownPlaces.WithLabelValues(ownUnfilled)); n != 0 {
 		t.Errorf("%v places the control arm withholds counted as unfilled", n)
+	}
+}
+
+// "auto" is a number of places that the bundle's own.npy decides; the test
+// server's bundle has none, so the answer is the one without own. No other
+// word is taken, and "auto" asks for no number that could stay unfilled.
+func TestOwnAuto(t *testing.T) {
+	s, ts := testServer(t)
+	post(t, ts.URL+"/v1/events", ownEvents)
+	if got := answer(t, ts.URL, `{"user_id":"u","k":4,"own":"auto"}`); got != recorded {
+		t.Errorf("got %swant %s", got, recorded)
+	}
+	p, release, err := s.Live.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	p.Bundle.Own = make([]float32, len(bundle.RankerFeatures)+2) // without a ranker half of the places are own ones
+	if got, want := answer(t, ts.URL, `{"user_id":"u","k":3,"own":"auto"}`), `{"items":[{"id":"a","score":2,"own":true},`+others+answerEnd; got != want {
+		t.Errorf("got %swant %s", got, want)
+	}
+	if s.Experiment, err = experiment.Parse("ranker-v1", "all=ranker:100:0"); err != nil {
+		t.Fatal(err)
+	}
+	if got := answer(t, ts.URL, `{"user_id":"u","k":3,"own":"auto"}`); strings.Contains(got, `"own"`) {
+		t.Errorf("an arm without own places answers %s", got)
+	}
+	for result, want := range map[string]float64{ownFilled: 1, ownUnfilled: 0} {
+		if got := testutil.ToFloat64(s.ownPlaces.WithLabelValues(result)); got != want {
+			t.Errorf("%s %v, want %v", result, got, want)
+		}
+	}
+	for _, own := range []string{`"many"`, `"5"`, `true`, `1.5`, `-1`, `4`} {
+		resp, err := http.Post(ts.URL+"/v1/recommend", "application/json", strings.NewReader(`{"user_id":"u","k":3,"own":`+own+`}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body := readBody(t, resp); resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "own") {
+			t.Errorf("own %s: %d %s", own, resp.StatusCode, body)
+		}
 	}
 }

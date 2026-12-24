@@ -353,12 +353,32 @@ func decode(r io.Reader, v any) error {
 
 // RecommendRequest is the body of POST /v1/recommend.
 type RecommendRequest struct {
-	UserID  string   `json:"user_id"`
-	K       int      `json:"k"`
-	Own     int      `json:"own,omitempty"` // places of the k for items of the user's history
-	TS      *int64   `json:"ts,omitempty"`
-	Exclude []string `json:"exclude,omitempty"`
-	Recent  []string `json:"recent,omitempty"` // the user's latest items, oldest first; the history when the stored one is unavailable
+	UserID  string    `json:"user_id"`
+	K       int       `json:"k"`
+	Own     OwnPlaces `json:"own,omitzero"`
+	TS      *int64    `json:"ts,omitempty"`
+	Exclude []string  `json:"exclude,omitempty"`
+	Recent  []string  `json:"recent,omitempty"` // the user's latest items, oldest first; the history when the stored one is unavailable
+}
+
+// OwnPlaces is how many of a request's k places go to items of the user's
+// history: a number, or "auto" for as many as are likelier to be bought than
+// the items that would stand there (D190).
+type OwnPlaces struct {
+	N    int
+	Auto bool
+}
+
+// UnmarshalJSON reads a number or "auto".
+func (o *OwnPlaces) UnmarshalJSON(data []byte) error {
+	if string(data) == `"auto"` {
+		o.Auto = true
+		return nil
+	}
+	if err := json.Unmarshal(data, &o.N); err != nil {
+		return fmt.Errorf(`own: want a number or "auto", got %s`, data)
+	}
+	return nil
 }
 
 // ParseRecommend decodes and validates a recommend request; now is used when ts is absent.
@@ -373,7 +393,10 @@ func ParseRecommend(r io.Reader, now int64) (recommend.Request, error) {
 	if in.K < 1 || in.K > recommend.MaxK {
 		return recommend.Request{}, badRequest(fmt.Errorf("k must be in 1..%d", recommend.MaxK))
 	}
-	if in.Own < 0 || in.Own > in.K {
+	if in.Own.Auto {
+		in.Own.N = in.K
+	}
+	if in.Own.N < 0 || in.Own.N > in.K {
 		return recommend.Request{}, badRequest(fmt.Errorf("own must be in 0..k, %d", in.K))
 	}
 	if len(in.Recent) > recommend.MaxRecent {
@@ -383,7 +406,7 @@ func ParseRecommend(r io.Reader, now int64) (recommend.Request, error) {
 	if err != nil {
 		return recommend.Request{}, err
 	}
-	return recommend.Request{User: in.UserID, K: in.K, Own: in.Own, TS: ts, Exclude: in.Exclude, Recent: in.Recent}, nil
+	return recommend.Request{User: in.UserID, K: in.K, Own: in.Own.N, OwnAuto: in.Own.Auto, TS: ts, Exclude: in.Exclude, Recent: in.Recent}, nil
 }
 
 // requestTime returns a request's ts, or now if it is absent.
@@ -434,7 +457,9 @@ func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
 		own++
 	}
 	s.ownPlaces.WithLabelValues(ownFilled).Add(float64(own))
-	s.ownPlaces.WithLabelValues(ownUnfilled).Add(float64(req.Own - own))
+	if !req.OwnAuto { // which asks for no number of places
+		s.ownPlaces.WithLabelValues(ownUnfilled).Add(float64(req.Own - own))
+	}
 	if span := trace.SpanFromContext(r.Context()); span.IsRecording() {
 		span.SetAttributes(attribute.String("recserve.arm", resp.Arm), attribute.String("recserve.ranking", resp.Ranking),
 			attribute.String("recserve.model_version", resp.ModelVersion), attribute.Bool("recserve.cached", resp.Cached != nil && *resp.Cached),

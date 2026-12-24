@@ -1,0 +1,176 @@
+package recommend
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/sHyanorn/recserve/internal/cache"
+)
+
+// ownRow gives b weights for own items that a test can work out by hand:
+// each item's norm less its events, by scale, with a bias.
+func ownRow(p *Pipeline, scale, bias float32) {
+	row := make([]float32, nf+2)
+	row[3], row[nf], row[nf+1] = scale, -scale, bias
+	p.Bundle.Own = row
+}
+
+// With OwnAuto the ten places hold the likeliest of the user's own items and
+// the others together: the own ones first, by their scores, as many as stand
+// among the k best of both kinds in a plain sort, at most Own, none of them
+// excluded; the others are the first of the answer without own, in order.
+func TestOwnAutoIsAPlainSort(t *testing.T) {
+	r := rand.New(rand.NewPCG(11, 0))
+	ctx := context.Background()
+	shown, filled := 0, 0
+	for c := range 300 {
+		p, err := randomPipeline(r, 2+r.IntN(40), 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.rankWith = positionRanker(1, 0) // 0 to 6
+		ownRow(p, r.Float32(), 6*r.Float32())
+		req := Request{User: fmt.Sprint("u", r.IntN(3)), K: MaxK, TS: int64(r.IntN(110)), Exclude: []string{fmt.Sprint("i", 1+r.IntN(p.Bundle.ItemCount))}}
+		if isStranger(t, p, req) {
+			continue
+		}
+		without, err := p.Recommend(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hist, err := p.History.Before(ctx, req.User, req.TS, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		type scored struct {
+			Item
+			row int32
+		}
+		var all []scored
+		for _, it := range naiveOwn(p.Bundle, hist, req.Exclude, len(hist)) { // its score is the number of events
+			id, _ := p.Bundle.Lookup(it.ID)
+			var square float64
+			for _, x := range p.Bundle.Vectors.Row(id) {
+				square += float64(x) * float64(x)
+			}
+			w := p.Bundle.Own // in the order of the service's sum, so that ties are ties
+			it.Score = float64(w[nf])*math.Log1p(it.Score) + float64(w[nf+1]) + float64(w[3])*float64(float32(math.Sqrt(square)))
+			all = append(all, scored{it, id})
+		}
+		for _, it := range without.Items {
+			id, _ := p.Bundle.Lookup(it.ID)
+			all = append(all, scored{it, id})
+		}
+		slices.SortStableFunc(all, func(a, b scored) int { // of equals the others first, then the lower row
+			switch c := cmp.Compare(b.Score, a.Score); {
+			case c != 0 || a.Own == b.Own:
+				return cmp.Or(c, cmp.Compare(a.row, b.row))
+			case a.Own:
+				return 1
+			default:
+				return -1
+			}
+		})
+		req.K, req.OwnAuto = 1+r.IntN(20), true
+		req.Own = r.IntN(req.K + 1)
+		if without.Ranking != RankedByRanker { // no candidate was left to rank
+			continue
+		}
+		resp, err := p.Recommend(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var own []scored
+		for _, s := range all[:min(req.K, len(all))] {
+			if s.Own && len(own) < req.Own {
+				own = append(own, s)
+			}
+		}
+		shown += len(own)
+		for i, s := range own {
+			if i >= len(resp.Items) || resp.Items[i].ID != s.ID || !resp.Items[i].Own || math.Abs(resp.Items[i].Score-s.Score) > 1e-6 {
+				t.Fatalf("case %d, own %d of %d: %v, want first %v", c, req.Own, req.K, resp.Items, own)
+			}
+		}
+		rest := resp.Items[len(own):]
+		if want := without.Items[:min(req.K-len(own), len(without.Items))]; !slices.Equal(rest, want) {
+			t.Fatalf("case %d, own %d of %d: after %d own items %v, want %v", c, req.Own, req.K, len(own), rest, want)
+		}
+		filled += len(rest)
+	}
+	if shown < 100 || filled < 100 {
+		t.Errorf("%d own items and %d others shown: the cases say little", shown, filled)
+	}
+}
+
+// Retrieval scores say nothing of how likely an item is, so without the
+// ranker's half of the places go to the items with the most events. Where
+// nobody bought an item again there is no own.npy, and no own item is shown.
+func TestOwnAutoWithoutAScale(t *testing.T) {
+	r := rand.New(rand.NewPCG(12, 0))
+	p, err := randomPipeline(r, 40, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(own int, auto bool) []Item {
+		t.Helper()
+		resp, err := p.Recommend(context.Background(), Request{User: "u0", K: 9, Own: own, OwnAuto: auto, TS: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.Items
+	}
+	for what, rk := range map[string]Ranker{"no ranker": nil, "a failing ranker": failingRanker(errors.New("down"))} {
+		p.rankWith = rk
+		ownRow(p, 1, 0)
+		if got, want := ask(9, true), ask(4, false); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", what, got, want)
+		}
+		if got, want := ask(2, true), ask(2, false); !slices.Equal(got, want) { // an arm's bound
+			t.Errorf("%s, at most 2: %v, want %v", what, got, want)
+		}
+		p.Bundle.Own = nil
+		if got, want := ask(9, true), ask(0, false); !slices.Equal(got, want) {
+			t.Errorf("%s and no own.npy: %v, want %v", what, got, want)
+		}
+	}
+	p.rankWith = linearRanker
+	if got, want := ask(9, true), ask(0, false); !slices.Equal(got, want) {
+		t.Errorf("no own.npy: %v, want %v", got, want)
+	}
+}
+
+// An answer to "auto" and one to a number of places are two entries of the
+// cache.
+func TestOwnAutoIsInTheCacheKey(t *testing.T) {
+	r := rand.New(rand.NewPCG(13, 0))
+	p, err := randomPipeline(r, 40, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.rankWith, p.Cache = linearRanker, cache.New[Response](10, time.Hour)
+	ownRow(p, 1, 0)
+	for _, auto := range []bool{false, true, false, true} {
+		req := Request{User: "u0", K: 5, Own: 5, OwnAuto: auto, TS: 100}
+		cached, err := p.Recommend(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := *p
+		q.Cache = nil
+		fresh, err := q.Recommend(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(cached.Items, fresh.Items) {
+			t.Errorf("auto %v: %v from the cache, %v without it", auto, cached.Items, fresh.Items)
+		}
+	}
+}
