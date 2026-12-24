@@ -2113,3 +2113,23 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   With 1 to 9 requests it is worse than no ranker in 27% of the shops, and certainly so, by the 95% interval, in 2%; from 300 on in 4% and none
 - Why 500 (`bench-results/rankers/threshold.md`), by the gain over the ranker before of trees and of the linear score that the same requests taught, drawn from each data set: with 200 requests the trees are behind on five of the seven, by 1.1 to 5.7 points. With 300 they are ahead on five, by 0.6 to 4.1, with 500 on five too, by 1.4 to 8.4, and behind on the others by 1.3 at most, and with 1,000 on six, by 0.7 to 10.3
 - Limits: the seven data sets are three shops and four categories of one shop. A shop unlike all of them starts from weights that may not suit it, and its own requests move them little until it has about a hundred
+
+## D199 Which ALS settings a shop's vectors should have: the rule, written before the first table
+- Date: 2026-12-24
+- State: the rule. No list with the ranker of trees and other settings than `BASELINE_ALS` had been counted when it was pushed
+- Question: a shop's bundle is built with 64 factors, regularization 0.05 and alpha 1, which nobody chose for shops. With the ranker of D160, is (a) another setting a better default for every shop, or (b) a build better that tries two or three settings and keeps the one that does best on its own newest orders, or (c) neither?
+- Program: `tools/bundle/als_shops.py`. It runs the path of `rankers.py` as it stands, once for each setting: the bundles that the builder makes every 28 days of the seven data sets, the ranker taught anew on the setting's vectors, the same requests for all
+- Two halves: every other bundle from the first, with seed 1 of ALS, chooses. The other bundles, a mean over the seeds 1 to 3, are counted once, after the choice is pushed. Nothing below changes after that
+- The gain of a setting is the change of the right items among ten against `BASELINE_ALS` on a data set, and its mean gives the seven sets the same weight. The 95% intervals are over 10,000 draws of the customers of each set
+- What chooses:
+  1. The six settings of `docs/registration/shop-comparison.md`, section 6. If one of the five others has a mean gain above 0, at most six more around it; if none has, at most six on the other side of the default, with fewer factors or another regularization at alpha 1. They are pushed before they are computed
+  2. The candidate for (a) is the setting with the highest mean gain, if that is above 0, among those with no data set whose interval lies wholly below 0
+  3. The candidate for (b) is the set of `BASELINE_ALS` and one or two other settings whose builds find the most. Each build keeps the setting with the most right items on its newest tenth of the orders: the vectors are fit to the nine tenths before it, and each customer of the tenth is shown ten items by a ranker that learned from the other half of them. Of equals the earlier setting stays. Three settings are taken only if they find 1% more than the best two
+- What is counted then. (a) holds if all of these do:
+  1. The interval of its mean gain lies above 0
+  2. No data set's interval lies wholly below 0
+  3. In small shops the interval of its mean gain does not lie wholly below 0. These are drawn as `rankers.py small` draws them, 16 of each of nine sizes from each data set at the bundles of the second half, and count if under 500 requests teach their ranker. Other customers' requests judge them, and the interval is over the shops
+- (b) holds if the same three do, its mean gain is 2% or more, since every build pays for it with a second fit and a second ranker, and it is certainly worse than `BASELINE_ALS` in at most one small shop of ten, the 95% interval of the difference wholly below 0
+- If both hold, it is (b) only if that finds 2% more than (a) and the interval of the difference lies above 0. If neither does, it is (c)
+- Beside it, in no part of the rule: customers with one order and with several, the share of all places that the ten commonest items hold, the time of a build with 30,000 customers, and how often a build that tries several chooses worse than the default
+- A linear ranker, which has fewer than 500 requests to learn from, is drawn to general weights (D162). Those of `build.py` were learned on the vectors of `BASELINE_ALS`. For each other setting they are worked out anew on its own vectors in the same way, and in small shops from the six other data sets
