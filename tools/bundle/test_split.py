@@ -809,6 +809,42 @@ def test_an_export_that_does_not(weeks, change, says):
     assert (d / "next/Shop.test.csv.gz").exists()
 
 
+def regulars(days=365):
+    """The rows of a shop whose 60 customers buy the same ten items over and over, 40 rows a day."""
+    rng = random.Random(4)
+    return [(user := f"c{rng.randrange(60)}", f"i{user}-{rng.randrange(10)}", day(ago) + rng.randrange(split.DAY // 1000) * 1000)
+            for ago in range(days, 0, -1) for _ in range(40)]
+
+
+def stopped_beside(d, rows, this):
+    """What the split says of the export this, beside that of rows a week before."""
+    split.main([written(d, "last", [r for r in rows if r[2] < day(7)]), str(d / "last")])
+    with pytest.raises(SystemExit) as stopped:
+        split.main([written(d, "next", this), str(d / "next"), "--last", str(d / "last")])
+    return str(stopped.value)
+
+
+@pytest.mark.parametrize("days, share", [(365, None), (365, 0.15), (60, 0.12)], ids=["four months", "15% of the orders", "12% of two months"])
+def test_orders_that_regular_customers_make_again(tmp_path, clock, days, share):
+    """A lost order has a twin, another of the same customer and item, and is lost all the same. So it is in a young shop, where the week that is new has
+    many such rows. Days one after another without a row are named by the first and the last."""
+    rows, rng = regulars(days), random.Random(1)
+    lost = {r for r in rows if r[2] < day(7) and (rng.random() < share if share else day(240) <= r[2] < day(120))}
+    said = stopped_beside(tmp_path, rows, [r for r in rows if r not in lost])
+    gone = r"\d+ of [\d-]+, \d+ of [\d-]+, \d+ of [\d-]+, \d+ of other days" if share else f"all 4800 of {iso(day(240))[:10]} to {iso(day(121))[:10]}"
+    assert re.search(rf"want 90% or more: this one lacks orders, as customer 'c\d+', item 'ic[\d-]+', [\d: -]+\. {len(lost)} rows of the last export are gone: {gone}\. If", said)
+
+
+@pytest.mark.parametrize("change, what", [
+    (lambda u, i, ts: (u, i, ts - HOUR), "time"), (lambda u, i, ts: (u, i, ts // 60_000 * 60_000), "time"), (lambda *r: day_and_month(r), "time"),
+    (lambda u, i, ts: ("C-" + u, i, ts), "customer"), (lambda u, i, ts: (u, "SKU-" + i, ts), "item"),
+], ids=["an hour", "no seconds", "day and month", "customer", "item"])
+def test_what_regular_customers_buy_written_another_way(tmp_path, clock, change, what):
+    rows = regulars()
+    said = stopped_beside(tmp_path, rows, [change(*r) for r in rows])
+    assert f"want 90% or more: this one writes the {what} another way. The last export had " in said
+
+
 def test_items_no_longer_for_sale_are_not_missing(weeks, capsys):
     """The split leaves out their rows, and the export still has them."""
     d, rows = weeks
