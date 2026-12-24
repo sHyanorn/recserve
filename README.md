@@ -84,7 +84,7 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives the items 
 
 | Question | Result |
 |---|---|
-| Show items to buy again? | At [a supermarket and a grocery](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24), yes. Of 100 items, customers bought 30.2 and 8.0 with `"own":"auto"`, 23.3 and 6.6 with half of the places. New ones fell from 4.1 to 1.3 and from 1.3 to 0.6 |
+| Show items to buy again? | At [a supermarket and a grocery](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24), yes. Of 100 items, customers bought 30.2 and 8.0 in 28 days with `"own":"auto"`, 23.3 and 6.6 with half of the places. New ones fell from 4.1 to 1.3 and from 1.3 to 0.6 |
 | Does following the events improve the recommendations? | Yes: a customer's next item was among the ten in [3.2% of cases](docs/BENCHMARKS.md#m8-2026-11-14-and-15), and in 2.0% with the bundle alone, on Amazon's Musical_Instruments |
 | Is an item page better than best sellers? | For the rest of the same day's order, yes: customers bought 12.5 of 100 items, against 9.7, on [the wholesale shop](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23). For the next order, the best sellers do better |
 | How many requests a second can one 4-vCPU machine answer, with p99 within 50 ms? | [50](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) with `--stream` and an event after each request; [550](docs/BENCHMARKS.md#load-sweep-replay-with-the-cache-off-headline-550-requestss) without either |
@@ -110,7 +110,7 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives the items 
 - **Where customers buy again,** see BM25 too: `"own":"auto"` had 17.0% more bought items than it at [the supermarket and 2.0% fewer at the grocery](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24).
 - **Other settings may show your customers more.** On the cosmetics one of the six had 1.125 times the bought items of the default (1.081 to 1.171). On the other two shops the default was the best. [Two commands build a bundle with it](tools/bundle/README.md#other-als-settings), and `compare-bundles` says whether to serve it, if your file has enough returning customers to tell.
 
-The three shops' figures are of 0.3.0. On the same orders 0.4.0 had 0.993, 1.004 and 1.004 times its bought items, no difference shown. Gorse had orders alone, and its ranker learns from views too. Others had scored sequence models and BM25 on a part of the gifts' 28 days before. The rules were registered before the one run: [every figure](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24).
+The three shops' figures are of 0.3.0. On the same orders 0.4.0 had 0.993, 1.004 and 1.004 times its bought items, no difference shown. Gorse had orders alone, and its ranker learns from views too. Its 87 minutes are two runs. Others had scored sequence models and BM25 on a part of the gifts' 28 days before. The rules were registered before the one run: [every figure](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24).
 
 ## Limits
 
