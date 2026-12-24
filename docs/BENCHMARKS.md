@@ -31,15 +31,15 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 ### A power cut and a full disk (2026-12-24)
 
-What an outage of the whole host costs the stack of `deploy/compose.yaml`, with Kafka and Valkey on an ext4 file system of their own on one 4-vCPU cloud VM (`bench-results/outages/rounds.txt`). `scripts/outage.py cut` stops that file system at once with all that it has not written, under 40 events a second and a change of the items out of stock every 0.3 s, and starts the stack on what is left. `scripts/outage.py full` fills it for 25 s, in which Kafka restarts, and makes room. Nobody helps after either. Before is the file of e94559e, with an earlier script of the same steps, and after the one with D180 to D182.
+What an outage of the whole host costs the stack of `deploy/compose.yaml`, with Kafka and Valkey on an ext4 file system of their own on one 4-vCPU cloud VM (`bench-results/outages/rounds.txt`). `scripts/outage.py cut` stops that file system at once with all that it has not written, under 40 events a second and a change of the items out of stock every 0.3 s, and starts the stack on what is left. `scripts/outage.py full` fills it for 25 s, in which Kafka restarts, and makes room. Nobody helps after either. Before is the file of e94559e, in some rounds with an earlier script of the same steps and 30 s of load, and after the one with D180 to D182.
 
 | | Before | After |
 |---|---|---|
-| Power cut: the stack came back by itself | 0 of 6 | 6 of 6, ready after 1 s |
-| Events that Kafka had confirmed and lacked | all of the 30 s of load, 6 of 6 | those of the last 0.03 to 1.41 s |
+| Power cut: the stack came back by itself | 0 of 9 | 6 of 6, ready after 1 s |
+| Events that Kafka had confirmed and lacked | all of the 20 or 30 s of load, 9 of 9 | those of the last 0.03 to 1.41 s |
 | Events that the histories lacked | those of the last 0.68 to 0.90 s, after a mend by hand | those of the last 0.48 to 0.96 s |
 | Changes of the items out of stock that were lost | those of the last 0.59 to 0.63 s | those of the last 0.33 to 0.39 s |
-| Full disk: the events topic was still there | 0 of 3 | 3 of 3, no event answered 202 missing |
+| Full disk: the events topic was still there | 0 of 5 | 3 of 3, no event answered 202 missing |
 
 What Kafka's writes to the disk each second cost `/v1/events` (`flush.txt`), three runs each in turns, one event a request:
 

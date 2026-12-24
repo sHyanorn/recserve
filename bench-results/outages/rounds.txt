@@ -1,5 +1,5 @@
 # deploy/compose.yaml's stack on one 4-vCPU cloud VM, 2026-12-24, on the sample shop of tools/bundle/sample_orders.py, Kafka and Valkey on an ext4 file system of their own.
-# After: the file with D180 to D182. Before: that of e94559e. The time in a line is how long before the cut the first missing event was answered.
+# After: the file with D180 to D182. Before: that of e94559e. The time in a line is how long before the cut, or for a full disk before the end of the load, the first missing event was answered.
 
 # scripts/outage.py cut dev 6, after: 20 s of load of 40 events a second, then the power goes
 cut 1: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 57 of 801, the first 1.41 s before; in the histories 20 of 801, the first 0.48 s before; of the items out of stock 2 of 67, the first 0.39 s before
@@ -9,8 +9,10 @@ cut 4: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka
 cut 5: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 30 of 801, the first 0.74 s before; in the histories 39 of 801, the first 0.96 s before; of the items out of stock 2 of 67, the first 0.35 s before
 cut 6: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 11 of 801, the first 0.26 s before; in the histories 36 of 801, the first 0.89 s before; of the items out of stock 2 of 67, the first 0.37 s before
 
-# scripts/outage.py cut dev --compose <the file before>, before: the gateway is not ready 60 s later, and nothing in Valkey can be read
+# scripts/outage.py cut dev --compose <the file before>, before: the gateway is not ready 60 s later, and Valkey, which does not start, answers nothing
 cut 1: FAILED, back after 60 s, restarts of Valkey 10 and of Kafka 0. Missing in Kafka 801 of 801, the first 19.67 s before; in the histories 801 of 801, the first 19.67 s before; of the items out of stock 67 of 67, the first 20.01 s before
+cut 1: FAILED, back after 60 s, restarts of Valkey 10 and of Kafka 0. Missing in Kafka 801 of 801, the first 19.73 s before; in the histories 801 of 801, the first 19.73 s before; of the items out of stock 67 of 67, the first 20.01 s before
+cut 1: FAILED, back after 60 s, restarts of Valkey 10 and of Kafka 0. Missing in Kafka 801 of 801, the first 19.68 s before; in the histories 801 of 801, the first 19.68 s before; of the items out of stock 67 of 67, the first 20.01 s before
 
 # scripts/outage.py full dev 3, after: the disk is full for 25 s
 full 1: ok, back after 15 s, restarts of Valkey 0 and of Kafka 1. Missing in Kafka 0 of 1800; in the histories 0 of 1800; of the items out of stock 0 of 122
@@ -18,6 +20,8 @@ full 2: ok, back after 15 s, restarts of Valkey 0 and of Kafka 2. Missing in Kaf
 full 3: ok, back after 20 s, restarts of Valkey 0 and of Kafka 3. Missing in Kafka 0 of 1666; in the histories 0 of 1666; of the items out of stock 0 of 120
 
 # scripts/outage.py full dev --compose <the file before>, before
+full 1: FAILED, back after 177 s, restarts of Valkey 0 and of Kafka 7. Missing in Kafka 843 of 843, the first 223.27 s before; in the histories 0 of 843; of the items out of stock 0 of 270
+full 1: FAILED, back after 176 s, restarts of Valkey 0 and of Kafka 7. Missing in Kafka 855 of 855, the first 221.92 s before; in the histories 0 of 855; of the items out of stock 0 of 273
 
 # An earlier script with the same steps, 30 s of load, before. Where Valkey did not start, valkey-check-aof --fix was run by hand to see what was left.
 gateway=000 after 45s valkey=restarting restarts=9 aof 270336 zero tail 2482
