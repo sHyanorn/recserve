@@ -361,7 +361,7 @@ def tree_ranker(trees):
         n = len(nodes)
         if "leaf_value" in node:
             nodes.append((tree, n, "LEAF", 0, 0.0, 0, 0))
-            leaves.append((tree, n, 0, node["leaf_value"]))
+            leaves.append((tree, n, 0, float(node["leaf_value"])))  # of a tree that did not split, an integer
         else:
             nodes.append(None)
             at = np.float32(node["threshold"])
@@ -839,15 +839,18 @@ def step(what):
     print(f"build: {what}", file=sys.stderr, flush=True)
 
 
-def ranker_worth(held_out):
-    """What the build says of the ranker with the figures of recalls, one line or two."""
-    n, a, b = held_out.values()
-    if not n:
-        return ["no customer bought a candidate that the ranker could learn from, so what it is worth is not known"]
-    said = [f"of the items that {n} customers bought next, the first ten places hold {a:.1%} with a ranker that learned from other customers and {b:.1%} without it"]
-    if a < b:
-        said.append("the ranker does worse than none on these customers, by chance if they are few: before you serve this bundle, "
-                    "ask compare-bundles whether it beats the best sellers")
+def ranker_worth(stats):
+    """What the build says of the ranker with the figures stats of train_ranker and recalls: what it is, who taught it, and what it finds."""
+    n, a, b = stats["held_out"].values()
+    if not stats["requests"]:
+        return ["the ranker has the general weights, since no customer of the newest orders bought a candidate that it could learn from, so what it is worth here is not known"]
+    what = f"{stats['rounds']} trees" if stats["model"] == "lightgbm" else f"a linear score, drawn to general weights since under {LEAST} requests teach it"
+    said = [f"the ranker is {what}; it learned from {stats['requests']} requests of the newest orders"]
+    if n:
+        said.append(f"of the items that {n} customers bought next, the first ten places hold {a:.1%} with a ranker that learned from other customers and {b:.1%} without it")
+        if a < b:
+            said.append("the ranker does worse than none on these customers, by chance if they are few: before you serve this bundle, "
+                        "ask compare-bundles whether it beats the best sellers")
     return said
 
 
@@ -1075,7 +1078,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     os.chmod(d, 0o755)  # mkdtemp makes it 0700; services read bundles as another user
     os.rename(d, final)
     if ranker:
-        for line in ranker_worth(ranker_stats["held_out"]):
+        for line in ranker_worth(ranker_stats):
             step(line)
     print(version)
 

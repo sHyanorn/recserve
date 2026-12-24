@@ -148,9 +148,9 @@ def test_rows_that_the_list_for_sale_left_out(tmp_path):
     assert (m["event_count"], m["oldest_event_ts"], m["unlisted_items"]) == (100, 1_704_067_200_000, 0)
 
 
-def test_the_build_says_what_the_ranker_is_worth(tmp_path, capsys, monkeypatch):
-    """The last lines before the version give the manifest's two shares and the number of customers, and one more line if the
-    ranker's is lower. Without a customer to learn from there are none."""
+def test_the_build_says_what_the_ranker_learned_and_is_worth(tmp_path, capsys, monkeypatch):
+    """The last lines before the version say what the ranker is and how many requests taught it, with the manifest's two shares, and
+    one more if the ranker's is lower. More than MOST requests do not teach."""
     write_own(tmp_path, 25, 30)
 
     def said(name, held_out=None):
@@ -165,14 +165,19 @@ def test_the_build_says_what_the_ranker_is_worth(tmp_path, capsys, monkeypatch):
         return m["build"]["ranker"], [line for line in err.splitlines() if "ranker" in line and "training" not in line]
     stats, lines = said("as-it-is")
     n, a, b = stats["held_out"].values()
-    assert n == stats["requests"] and lines[0] == (f"build: of the items that {n} customers bought next, the first ten places hold {a:.1%} with a ranker that learned "
-                                                   f"from other customers and {b:.1%} without it")
-    assert len(lines) == 1 + (a < b)
-    assert len(said("better", (9, 0.0972, 0.0416))[1]) == 1
+    assert n == stats["requests"] == 25 and lines[:2] == [
+        "build: the ranker is a linear score, drawn to general weights since under 500 requests teach it; it learned from 25 requests of the newest orders",
+        f"build: of the items that {n} customers bought next, the first ten places hold {a:.1%} with a ranker that learned from other customers and {b:.1%} without it"]
+    assert len(lines) == 2 + (a < b)
+    assert len(said("better", (9, 0.0972, 0.0416))[1]) == 2
     _, lines = said("worse", (9, 0.0416, 0.0972))
-    assert "hold 4.2% with a ranker that learned from other customers and 9.7% without it" in lines[0]
-    assert lines[1].startswith("build: the ranker does worse than none on these customers")
-    assert said("nobody", (0, None, None))[1] == ["build: no customer bought a candidate that the ranker could learn from, so what it is worth is not known"]
+    assert "hold 4.2% with a ranker that learned from other customers and 9.7% without it" in lines[1]
+    assert lines[2].startswith("build: the ranker does worse than none on these customers")
+    monkeypatch.setattr(build, "MOST", 12)
+    stats, lines = said("fewer")
+    assert stats["requests"] == stats["held_out"]["requests"] == 12 and "learned from 12 requests" in lines[0]
+    monkeypatch.setattr(build, "LEAST", 12)
+    assert said("trees")[1][0] == "build: the ranker is 300 trees; it learned from 12 requests of the newest orders"  # too few for any to split
 
 
 def test_a_request_is_scored_by_a_ranker_that_did_not_learn_from_it(monkeypatch):
@@ -206,7 +211,7 @@ def test_own_data_too_small(tmp_path, customers, skus, msg):
         build.main(str(tmp_path), str(tmp_path / "out"), "mean", False, "Shop")
 
 
-def test_a_ranker_with_nothing_to_learn(tmp_path):
+def test_a_ranker_with_nothing_to_learn(tmp_path, capsys):
     """A shop whose customers only buy again teaches no ranker, and gets the general weights. One whose customers bought every
     candidate gets past the ranker too, and is told that it has no golden cases."""
     write_own(tmp_path, 25, 30)
@@ -221,9 +226,46 @@ def test_a_ranker_with_nothing_to_learn(tmp_path):
             f.writelines(line + "\n" for line in [head, *rows])
         build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop", stream_days=14, recency=True)
         return built(tmp_path / "out")[1]["build"]["ranker"]
-    assert built_with(again) == {"model": "conditional_logit", "weights": build.GENERAL, "requests": 0, "wanted": 0, "held_out": {"requests": 0, "ranker": None, "retrieval": None}}
+    capsys.readouterr()
+    got = built_with(again)
+    assert "build: the ranker has the general weights, since no customer of the newest orders bought a candidate" in capsys.readouterr().err
+    assert got == {"model": "conditional_logit", "weights": build.GENERAL, "requests": 0, "wanted": 0, "held_out": {"requests": 0, "ranker": None, "retrieval": None}}
     with pytest.raises(SystemExit, match="0 test users leave 10 of the 30 items or more for a golden case to rank"):
         built_with(everything)
+
+
+def test_the_general_weights_are_those_of_the_record():
+    """Each weight stands at its feature's place: a candidate with one feature of 1 scores that feature's mean weight in
+    bench-results/rankers/small.md, whose columns have names of their own. A ranker that nobody teaches has these weights."""
+    rows = [[c.strip() for c in line.split("|")[1:-1]] for line in (pathlib.Path(__file__).parent / "../../bench-results/rankers/small.md").read_text().splitlines() if line.startswith("|")]
+    mean, names = next(r for r in rows if r[0] == "the mean"), next(r for r in rows if "vector_score" in r)
+    want = {{"sales_3_days": "recent_count"}.get(name, name): float(w) for name, w in zip(names[1:], mean[1:])}
+    features = build.RANKER_FEATURES + build.RECENCY_FEATURES
+    graph, _ = build.train_ranker([], len(features))
+    got = build.session(graph.SerializeToString()).run(["score"], {"features": np.eye(len(features), dtype=np.float32)})[0]
+    assert dict(zip(features, got.round(2).tolist())) == pytest.approx(want) and len(want) == 11
+    # Sold 4 times in the 14 days and 2 in the last three, 6 days old, like the latest item: 0.54 ln 5 - 0.15 ln 7 + 0.22 + 0.86 + 0.3 ln 3.
+    x = {"window_count": np.log(5), "item_age": np.log(7), "last_item_cosine": 1, "nearest_cosine": 1, "recent_count": np.log(3)}
+    x = np.array([[x.get(name, 0) for name in features]], np.float32)
+    assert build.session(graph.SerializeToString()).run(["score"], {"features": x})[0][0] == pytest.approx(1.9868, abs=1e-4)
+
+
+def test_the_requests_that_teach_are_drawn_by_the_seed(monkeypatch):
+    """Of more customers than may teach so many are drawn, the same ones each time and others with another seed, and not the first
+    by name."""
+    rng = np.random.default_rng(5)
+    vecs, users = np.vstack([np.zeros(4), rng.normal(size=(30, 4))]).astype(np.float32), [f"u{n:03d}" for n in range(200)]
+    ix, seqs = {f"i{n}": n for n in range(1, 31)}, {u: [int(rng.integers(1, 31))] for u in users}
+    rows = [(u, f"i{seqs[u][0] % 30 + 1}", 1) for u in users]
+    src = build.tables(np.zeros((31, 50), np.int64), np.zeros((31, 50), np.float32), np.arange(1, 31))
+
+    def drawn():
+        got = build.ranker_queries(vecs, lambda ts: src, seqs, rows, ix, lambda h: vecs[h[-1]], None, 20)
+        return list(got)
+    once = drawn()
+    assert once == drawn() == sorted(once) and len(once) == 20 and once != users[:20]
+    monkeypatch.setattr(build, "SEED", 2)
+    assert drawn() != once
 
 
 def requests(n, features):
