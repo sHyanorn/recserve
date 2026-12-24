@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
+	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/vec"
@@ -167,7 +168,7 @@ func similarBundle(t *testing.T) *bundle.Bundle {
 	cooc := make([]int32, 7*bundle.CoocWidth)
 	copy(cooc[bundle.CoocWidth:], []int32{2, 3})
 	return bundle.New(bundle.Manifest{ModelVersion: "s1", ItemCount: 6, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b", "c", "d", "e", "f"},
-		matrix(t, 2, []float32{0, 0, 1, 0, 0, 1, -1, 1, 1, 0.5, 4, 5, 0, 0}), cooc, []int32{5, 6})
+		matrix(t, 2, []float32{0, 0, 1, 0, 0, 1, -1, 1, 1, 0.5, 4, 5, 0, 0}), cooc, bundletest.Counts(cooc), []int32{5, 6})
 }
 
 func similarIDs(items []Item) string {

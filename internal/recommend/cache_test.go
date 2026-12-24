@@ -50,7 +50,7 @@ func checkProperty5(seed uint64, cases int, newCache func() Cache, broken bool) 
 		}
 		man := b1.Manifest
 		man.ModelVersion = "t2"
-		p2, err := newLocal(bundle.New(man, b1.IDs, m, b1.Cooc, b1.Popular), p1.History, shard.DefaultConfig)
+		p2, err := newLocal(bundle.New(man, b1.IDs, m, b1.Cooc, b1.Counts, b1.Popular), p1.History, shard.DefaultConfig)
 		if err != nil {
 			return err
 		}
@@ -165,7 +165,7 @@ func TestInstancesShareValkeyCache(t *testing.T) {
 		history.Event{ID: 3, User: "u", Item: "i21", TS: 7})
 	salt := rand.Uint64()
 	instance := func() *Pipeline {
-		b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: n, Dim: dim, MaxSeqLen: 5}, ids, matrix(t, dim, data), nil, popular)
+		b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: n, Dim: dim, MaxSeqLen: 5}, ids, matrix(t, dim, data), nil, nil, popular)
 		p := newPipeline(t, b, store)
 		p.Cache = salted{valkeyCache(t), salt}
 		return p
@@ -365,7 +365,7 @@ func TestOwnJoinsCacheKey(t *testing.T) {
 // reflect it.
 func TestCacheLateEvent(t *testing.T) {
 	m := matrix(t, 2, []float32{0, 0, 1, 0, 0, 1, 1, 1})
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 3, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b", "c"}, m, nil, []int32{1, 2, 3})
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 3, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b", "c"}, m, nil, nil, []int32{1, 2, 3})
 	store := storeWith(t, history.Event{ID: 1, User: "u", Item: "b", TS: 5})
 	p := newPipeline(t, b, store)
 	p.Cache = cache.New[Response](10, time.Hour)

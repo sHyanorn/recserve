@@ -20,6 +20,7 @@ on it as build.py does and counts the right items of the lists that it makes.
 """
 
 import argparse
+import bisect
 import os
 import pathlib
 import sys
@@ -317,11 +318,13 @@ def alone(a):
     whole, latest = histories(hists, n)
     right = {}
     # Today's: the pairs of the event stream, read at each request's time, and the bundle's table.
-    state = fresh.State(a.rows, a.ix, YEAR)
-    lists, stream = np.zeros((len(hists), sh.K), np.int32), []
-    for r, (u, ts, *_) in enumerate(a.requests):
-        h = hists[r][0].tolist()
-        cooc, _ = build.source_scores(build.Sources(lambda i: state.row(i, ts, build.COOC_TOP), []), h)
+    state = Apart(a.rows, a.ix, YEAR)
+    lists = np.zeros((len(hists), sh.K), np.int32)
+    for r, (_, ts, *_) in enumerate(a.requests):
+        h, cooc = hists[r][0].tolist(), {}
+        for s, i in enumerate(h[::-1][: build.COOC_SEEDS], 1):
+            for place, j in enumerate(state.row(i, ts, build.COOC_TOP), 1):
+                cooc[j] = max(cooc.get(j, 0), 1 / (s * place))
         mine = set(h)
         top = sorted((-s, i) for i, s in cooc.items() if i not in mine)[: sh.K]
         lists[r, : len(top)] = [i for _, i in top]
@@ -329,7 +332,7 @@ def alone(a):
     ids, _ = build.cooc_table(build.sequences(a.known, a.ix), n)
     row, col = np.nonzero(ids)
     right["the bundle's table, as today"] = a.score(ten(largest(hists, sp.csr_matrix((1 / (col + 1).astype(np.float32), (row, ids[row, col])), shape=(n, n)), n), whole))
-    best = state.popular
+    best = fresh.State(a.rows, a.ix, YEAR).popular
     lists[:] = 0
     for r, (u, ts, *_) in enumerate(a.requests):
         if not r or ts != a.requests[r - 1][1]:
@@ -357,8 +360,8 @@ def alone(a):
 # Through the ranker
 
 
-class Ordered(fresh.State):
-    """fresh.State's pairs, where an event also pairs with those of its own order that come before it by event ID: with its customer's PAIR_SPAN latest events, whatever their time."""
+class Apart(fresh.State):
+    """fresh.State's pairs as they were before D150: an event does not pair with the others of its own time, so an order's lines go with the last five of the orders before it alone."""
 
     def __init__(self, rows, ix, retention):
         self.retention, pairs, by_user = retention, {}, {}
@@ -366,7 +369,9 @@ class Ordered(fresh.State):
             by_user.setdefault(u, []).append((ts, fresh.event_id(u, raw, ts), ix.get(raw, 0)))
         for events in by_user.values():
             events.sort()
-            for j, (ts, _, i) in enumerate(events):
+            times = [t for t, *_ in events]
+            for ts, _, i in events:
+                j = bisect.bisect_left(times, ts)
                 for before, _, q in events[max(0, j - fresh.PAIR_SPAN) : j]:
                     if i and q and i != q and before >= ts - retention:
                         pairs.setdefault(i, []).append((ts, q))
@@ -389,7 +394,7 @@ class Sources:
 
     def __init__(self, rows, ix, state, few):
         self.n, self.state, self.few = len(ix) + 1, state, few
-        self.ordered = Ordered(state.rows, ix, YEAR)
+        self.apart = Apart(state.rows, ix, YEAR)
         self.table = build.cooc_table(build.sequences(rows, ix), self.n)
         if not few:
             o = Orders(rows, ix)
@@ -409,12 +414,12 @@ class Sources:
             np.add.at(out.setdefault(name, np.zeros(self.n)), items, scores)
         today, latest = out.setdefault("today", np.zeros(self.n)), h[::-1].tolist()
         for s, i in enumerate(latest[: build.COOC_SEEDS]):
-            some, c, of = counted(self.state, i, ts, build.COOC_TOP)
+            some, c, of = counted(self.apart, i, ts, build.COOC_TOP)
             today[some] = np.maximum(today[some], 1 / ((s + 1) * np.arange(1, len(some) + 1)))
             add("counts", some, c / (s + 1))
             add("counts, no decay", some, c)
             add("counts, root decay", some, c / (s + 1) ** .5)
-            some, c, _ = counted(self.ordered, i, ts, build.COOC_TOP)
+            some, c, _ = counted(self.state, i, ts, build.COOC_TOP)
             add("counts, orders too", some, c / (s + 1))
             row = self.table[0][i] > 0
             add("the table's counts", self.table[0][i][row], self.table[1][i][row] / (s + 1))
@@ -425,11 +430,11 @@ class Sources:
             if i in seen:
                 continue
             seen.add(i)
-            some, c, _ = counted(self.state, i, ts, build.COOC_TOP)
+            some, c, _ = counted(self.apart, i, ts, build.COOC_TOP)
             add("counts, whole history", some, c / (s + 1))
             if s >= build.COOC_SEEDS:
                 continue
-            some, c, of = counted(self.state, i, ts, 200)
+            some, c, of = counted(self.apart, i, ts, 200)
             add("counts, 200 partners", some, c / (s + 1))
             for name, w in (("lift", np.log((c + 10) / (of * self.events[some] / self.total + 10))), ("BM25", c * self.g[i] * self.g[some])):
                 best = np.lexsort((some, -w))[: build.COOC_TOP]

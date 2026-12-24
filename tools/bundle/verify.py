@@ -41,7 +41,7 @@ MANIFEST_TYPES = {"format_version": int, "model_version": str, "dataset": str, "
                   "metric": str, "normalized": bool, "max_seq_len": int, "pad_id": int, "user_encoder": str,
                   "stream": dict, "ranker_features": list, "sha256": dict}
 GOLDEN_FIELDS = {"history", "history_raw", "user_emb", "top10", "candidates", "features"}
-STREAM_FIELDS = {"ts", "cooc_rows", "popular", "window_counts", "first_ts"}
+STREAM_FIELDS = {"ts", "cooc_rows", "cooc_counts", "popular", "window_counts", "first_ts"}
 # The service reads golden.jsonl a line at a time with a buffer of this many
 # bytes, which must hold the line and its newline.
 MAX_LINE = 1 << 20
@@ -103,15 +103,15 @@ def read_manifest(d):
 def stream_sources(n, c, cands, recency, first_file=None):
     """The sources of golden case n of a bundle with a stream window, from the
     stream inputs it carries (D060): the co-occurrence row of each seed, the
-    latest history item first, the popular list and each candidate's window
+    latest history item first, with its counts, the popular list and each candidate's window
     count and first event time (None for none), which the recency features
     read if the ranker takes them, and which must be those of first_file,
     first_ts.npy, if given."""
-    h, ts, rows, popular = c["history"], c.get("ts"), c.get("cooc_rows"), c.get("popular")
-    if not (type(ts) is int and type(rows) is list and len(rows) == min(COOC_SEEDS, len(h)) and all(ints(r) for r in rows)
-            and ints(popular)):
-        sys.exit(f"golden {n}: a bundle with a stream window needs ts, a cooc_rows row for each seed and popular")
-    by_seed = dict(zip(h[::-1], rows))
+    h, ts, rows, times, popular = c["history"], c.get("ts"), c.get("cooc_rows"), c.get("cooc_counts"), c.get("popular")
+    if not (type(ts) is int and all(type(x) is list and len(x) == min(COOC_SEEDS, len(h)) and all(ints(r) for r in x) for x in (rows, times))
+            and [len(r) for r in rows] == [len(r) for r in times] and ints(popular)):
+        sys.exit(f"golden {n}: a bundle with a stream window needs ts, a cooc_rows row for each seed, its cooc_counts and popular")
+    by_seed = {i: dict(zip(r, t)) for i, r, t in zip(h[::-1], rows, times)}
     wc, first = c.get("window_counts"), c.get("first_ts")
     if not (ints(wc) and len(wc) == len(cands) and type(first) is list and len(first) == len(cands)
             and all(t is None or type(t) is int for t in first)):
@@ -163,11 +163,16 @@ def main(d):
         sys.exit("items.npy: non-finite value")
     if np.any(vecs[0] != 0):
         sys.exit("padding row 0 is not zero")
-    cooc_ids, popular = np.zeros((len(vecs), 1), np.int64), np.zeros(0, np.int64)
+    cooc_ids, cooc_counts, popular = np.zeros((len(vecs), 1), np.int64), np.zeros((len(vecs), 1), np.float32), np.zeros(0, np.int64)
     if "cooc_ids.npy" in m["sha256"]:
         cooc_ids = load_npy(d, "cooc_ids.npy", "<i8")
         if cooc_ids.shape != (m["item_count"] + 1, COOC_WIDTH) or cooc_ids.min() < 0 or cooc_ids.max() > m["item_count"]:
             sys.exit(f"cooc_ids.npy: shape {cooc_ids.shape}, want ({m['item_count'] + 1}, {COOC_WIDTH}), or ID range")
+        if "cooc_counts.npy" not in m["sha256"]:
+            sys.exit("cooc_ids.npy without cooc_counts.npy")
+        cooc_counts = load_npy(d, "cooc_counts.npy", "<f4")
+        if cooc_counts.shape != cooc_ids.shape or not (np.isfinite(cooc_counts) & (cooc_counts >= 0)).all():
+            sys.exit(f"cooc_counts.npy: shape {cooc_counts.shape}, want {cooc_ids.shape}, or a value that is no count")
     if "popular.npy" in m["sha256"]:
         popular = load_npy(d, "popular.npy", "<i8")
         if popular.ndim != 1 or popular.min(initial=1) < 1 or popular.max(initial=0) > m["item_count"]:
@@ -260,7 +265,7 @@ def main(d):
         if min(cands) < 1 or max(cands) > m["item_count"]:
             sys.exit(f"golden {n}: candidate IDs out of range")
         cands = np.array(cands, dtype=np.int64)
-        src = stream_sources(n, c, cands, len(names) > len(RANKER_FEATURES), first_file) if stream else tables(cooc_ids, popular)
+        src = stream_sources(n, c, cands, len(names) > len(RANKER_FEATURES), first_file) if stream else tables(cooc_ids, cooc_counts, popular)
         if not stream and set(c) & STREAM_FIELDS:
             sys.exit(f"golden {n}: stream inputs without a stream window")
         got = features(vecs, *source_scores(src, h), h, np.array(emb, dtype=np.float32), cands, src.recency)

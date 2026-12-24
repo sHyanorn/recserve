@@ -225,11 +225,13 @@ def test_rejects_npy_trailing_bytes(tmp_path):
     assert rejection(tmp_path) == "items.npy: 108 data bytes for shape (13, 2)"
 
 
-def write_sources(d, cooc, popular):
+def write_sources(d, cooc, popular, counts=np.zeros((13, 50), np.float32)):
     write_bundle(d)
     np.save(d / "cooc_ids.npy", cooc)
     np.save(d / "popular.npy", popular)
-    write_manifest(d, files=("golden.jsonl", "items.ids", "items.npy", "cooc_ids.npy", "popular.npy"))
+    if counts is not None:
+        np.save(d / "cooc_counts.npy", counts)
+    write_manifest(d, files=("golden.jsonl", "items.ids", "items.npy", "cooc_ids.npy", "popular.npy", *(["cooc_counts.npy"] if counts is not None else [])))
 
 
 COOC = np.zeros((13, 50), np.int64)
@@ -254,6 +256,18 @@ def test_accepts_sources(tmp_path, capsys):
 ])
 def test_rejects_sources(tmp_path, cooc, popular, message):
     write_sources(tmp_path, cooc, popular)
+    assert rejection(tmp_path) == message
+
+
+@pytest.mark.parametrize("counts, message", [
+    (None, "cooc_ids.npy without cooc_counts.npy"),
+    (COOC.astype(np.float32)[:12], "cooc_counts.npy: shape (12, 50), want (13, 50), or a value that is no count"),
+    (COOC.astype(np.float32) - 1, "cooc_counts.npy: shape (13, 50), want (13, 50), or a value that is no count"),
+    (COOC.astype(np.float32) / 0, "cooc_counts.npy: shape (13, 50), want (13, 50), or a value that is no count"),
+    (COOC, "cooc_counts.npy: dtype <i8, want <f4 in C order"),
+])
+def test_rejects_counts(tmp_path, counts, message):
+    write_sources(tmp_path, COOC, POPULAR, counts)
     assert rejection(tmp_path) == message
 
 
@@ -354,6 +368,9 @@ def hours(c):
 @pytest.mark.parametrize("edit,fields,message", [
     (lambda c: c.pop("ts"), {}, "needs ts"),
     (lambda c: c.update(cooc_rows=[]), {}, "needs ts, a cooc_rows row for each seed"),
+    (lambda c: c.pop("cooc_counts"), {}, "a cooc_rows row for each seed, its cooc_counts"),
+    (lambda c: c["cooc_counts"][-1].pop(), {}, "a cooc_rows row for each seed, its cooc_counts"),
+    (lambda c: c["cooc_counts"][-1].__setitem__(0, 9), {}, "features differ"),
     (lambda c: c.update(popular=[3, 1]), {}, "features differ"),  # the bundle's own list
     (hours, {}, "features differ"),
     (lambda c: c.pop("first_ts"), {}, "needs window_counts and first_ts"),

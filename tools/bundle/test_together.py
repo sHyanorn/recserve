@@ -1,5 +1,5 @@
-"""together.py: as today it gives the candidates and features of bundle_age.Reader, which the gateway's lists hold, and each way of
-counting is worked out by hand or by a plain loop."""
+"""together.py: with the stream's counts it gives the candidates and features of bundle_age.Reader, which the gateway's lists hold,
+and each way of counting is worked out by hand or by a plain loop."""
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
@@ -22,7 +22,7 @@ def world():
     return rows, {i: n for n, i in enumerate(sorted({i for _, i, _ in rows}), 1)}
 
 
-def test_as_today_is_what_the_gateway_reads(world):
+def test_the_stream_s_counts_are_what_the_gateway_reads(world):
     rows, ix = world
     old = [r for r in rows if r[2] < 300 * DAY]
     reader = ba.Reader(build.als_vectors(old, ix, build.BASELINE_ALS | {"factors": 8}), .05)
@@ -33,7 +33,7 @@ def test_as_today_is_what_the_gateway_reads(world):
         h, times, orders, lines = history(u, ts)
         if not len(h):
             continue
-        ids, x = t.Request(reader, sources, h, times, ts).rows(t.DESIGNS["as today"])
+        ids, x = t.Request(reader, sources, h, times, ts).rows(t.DESIGNS["the stream's counts, orders too"])
         want, y, length = reader.ask(build.streamed(plain, ts, sh.W, True), h.tolist())
         by = np.argsort(want)
         assert np.sort(ids).tolist() == want[by].tolist()
@@ -46,7 +46,7 @@ def test_as_today_is_what_the_gateway_reads(world):
 def test_an_order_s_lines_pair_with_those_before_them():
     rows = [("u", "a", 1), ("u", "b", 5), ("u", "c", 5), ("v", "b", 7)]
     ix = {"a": 1, "b": 2, "c": 3}
-    apart, together = fresh.State(rows, ix, 10), t.Ordered(rows, ix, 10)
+    apart, together = t.Apart(rows, ix, 10), fresh.State(rows, ix, 10)
     assert [t.counted(apart, i, 9, 5)[0].tolist() for i in (1, 2, 3)] == [[2, 3], [1], [1]]
     assert [t.counted(together, i, 9, 5)[0].tolist() for i in (1, 2, 3)] == [[2, 3], [1, 3], [1, 2]]
     assert t.counted(together, 2, 5, 5)[0].tolist() == []  # a pair is read after its time

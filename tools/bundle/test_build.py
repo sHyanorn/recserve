@@ -360,7 +360,7 @@ def test_stream_rankers_and_a_rebuild_with_one(tmp_path, capsys):
     for line in (s8 / "golden.jsonl").read_text().splitlines():
         c = json.loads(line)
         assert c["ts"] == ts and c["popular"] == state.popular(ts, 86_400_000)
-        assert c["cooc_rows"] == [state.row(i, ts) for i in c["history"][::-1][: build.COOC_SEEDS]]
+        assert [[*zip(*row)] for row in zip(c["cooc_rows"], c["cooc_counts"])] == [[*state.row(i, ts).items()] for i in c["history"][::-1][: build.COOC_SEEDS]]
         assert c["window_counts"] == [state.count(i, ts - 86_400_000, ts) for i in c["candidates"]]
         assert c["first_ts"] == [state.first(i, ts) for i in c["candidates"]]
     assert all("window_counts" in json.loads(line) for line in (s6 / "golden.jsonl").read_text().splitlines())
@@ -406,7 +406,7 @@ def test_stream_ranker_with_a_retention(tmp_path, capsys):
         for line in (bundle_dir / "golden.jsonl").read_text().splitlines():
             c = json.loads(line)
             assert c["ts"] == ts and c["history"] in read and 0 < len(c["history"])
-            assert c["cooc_rows"] == [state.row(i, ts) for i in c["history"][::-1][: build.COOC_SEEDS]]
+            assert [[*zip(*row)] for row in zip(c["cooc_rows"], c["cooc_counts"])] == [[*state.row(i, ts).items()] for i in c["history"][::-1][: build.COOC_SEEDS]]
             assert c["popular"] == state.popular(ts, fresh.DAY)
 
     check(sr, ts)

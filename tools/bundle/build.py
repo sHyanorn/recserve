@@ -312,7 +312,7 @@ def unit_encoder(encoder):
 
 
 # The ranker's input features, in column order (SPEC §8, Ranker features).
-RANKER_FEATURES = ["vector_score", "cooc_score", "popular_score", "item_norm", "last_item_cosine", "log_history_len"]
+RANKER_FEATURES = ["vector_score", "cooc_count", "popular_score", "item_norm", "last_item_cosine", "log_history_len"]
 # The features that may follow them with a stream window (D060).
 RECENCY_FEATURES = ["window_count", "item_age"]
 # Rows the service passes to the ranker; rows past the candidates are zero.
@@ -366,21 +366,20 @@ def check_ranker(sess, n_features):
 
 class Sources(NamedTuple):
     """What a request's candidates and features read: an item's co-occurring
-    items, best first (row), the popular list, best first, and, for the
-    recency features, (ts, every item's window count, every item's first
-    event time, fresh.NONE for none)."""
+    items, best first, with their counts (row), the popular list, best first,
+    and, for the recency features, (ts, every item's window count, every item's
+    first event time, fresh.NONE for none)."""
 
-    row: Callable[[int], list]
+    row: Callable[[int], dict]
     popular: list
     recency: tuple | None = None
 
 
-def tables(cooc_ids, popular):
-    """The sources of cooc_ids.npy, padded with 0, and popular.npy."""
+def tables(cooc_ids, cooc_counts, popular):
+    """The sources of cooc_ids.npy and cooc_counts.npy, padded with 0, and popular.npy."""
     def row(i):
-        r = cooc_ids[i]
-        end = np.flatnonzero(r == 0)
-        return r[: end[0] if len(end) else len(r)].tolist()
+        n = np.count_nonzero(cooc_ids[i])
+        return dict(zip(cooc_ids[i, :n].tolist(), cooc_counts[i, :n].tolist()))
     return Sources(row, [int(i) for i in popular])
 
 
@@ -391,16 +390,16 @@ def streamed(state, ts, w, recency=False):
 
 
 def source_scores(src, hist):
-    """Each item's best co-occurrence and popularity scores for hist, oldest
-    first (SPEC §8), as dicts by internal ID."""
-    cooc = {}
+    """Each item's co-occurrence and popularity scores for hist, oldest first
+    (SPEC §8), as dicts by internal ID."""
+    sums = Counter()
     for s in range(min(COOC_SEEDS, len(hist))):
-        for r, i in enumerate(src.row(hist[-1 - s])):
-            cooc[int(i)] = max(cooc.get(int(i), 0.0), 1 / ((s + 1) * (r + 1)))
+        for i, c in src.row(hist[-1 - s]).items():
+            sums[i] += c / (s + 1)
     pop = {}
     for r, i in enumerate(src.popular[:POPULAR_CANDIDATES]):
         pop.setdefault(int(i), 1 / (r + 1))
-    return cooc, pop
+    return {i: math.log1p(c) for i, c in sums.items()}, pop
 
 
 def features(vecs, cooc, pop, hist, uv, ids, recency=None):
@@ -773,7 +772,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
                 return streamed(state, ts, stream["popular_window_ms"], recency)
         else:
             def sources(ts):
-                return tables(cooc_ids, popular)
+                return tables(cooc_ids, cooc_counts, popular)
         w, b, ranker_stats = train_ranker(model[0], sources, seqs, valid, item_ix, model[2], history)
         rank = linear_ranker(w, b).SerializeToString()
         if msg := check_ranker(session(rank), len(names)):
@@ -794,7 +793,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         golden_src = streamed(golden_state, golden_ts, w, len(names) > len(RANKER_FEATURES))
         golden_counts = golden_state.counts(golden_ts, w)
     elif rank:
-        golden_src = tables(cooc_ids, popular)
+        golden_src = tables(cooc_ids, cooc_counts, popular)
 
     # The golden histories: each user's events of train that a request at the cases' time reads, if they give a user vector.
     hists = {u: h for u in seqs if (h := history(u, golden_ts)) and vecs[h[-max_len:]].any()}
@@ -828,7 +827,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             ids, _, x = ranker_input(vecs, golden_src, hist, uv if np.any(uv) else None)
             case |= {"candidates": ids.tolist(), "features": x.tolist()}
             if stream:
-                case |= {"ts": golden_ts, "cooc_rows": [golden_src.row(i) for i in hist[::-1][:COOC_SEEDS]],
+                rows = [golden_src.row(i) for i in hist[::-1][:COOC_SEEDS]]
+                case |= {"ts": golden_ts, "cooc_rows": [list(r) for r in rows], "cooc_counts": [list(r.values()) for r in rows],
                          "popular": golden_src.popular, "window_counts": golden_counts[ids].tolist(),
                          "first_ts": [int(t) if t < golden_ts else None for t in golden_state.first_ts[ids]]}
         golden.append(case)

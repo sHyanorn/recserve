@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
+	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/dataset"
 	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
@@ -29,7 +30,7 @@ func TestFreshSources(t *testing.T) {
 	ids := []string{"", "i1", "i2", "i3", "i4", "i5", "i6"}
 	cooc := make([]int32, (n+1)*bundle.CoocWidth)
 	cooc[1*bundle.CoocWidth] = 3
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: n, Dim: 1, MaxSeqLen: 5}, ids, matrix(t, 1, make([]float32, n+1)), cooc, []int32{2})
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: n, Dim: 1, MaxSeqLen: 5}, ids, matrix(t, 1, make([]float32, n+1)), cooc, bundletest.Counts(cooc), []int32{2})
 	s := fresh.New(n)
 	s.Add(fresh.Event{Item: 4, TS: 10}, fresh.Event{Item: 5, TS: 20}, fresh.Event{Item: 5, TS: 21},
 		fresh.Event{Item: 6, TS: 30, Prev: []int32{1}})
@@ -45,14 +46,14 @@ func TestFreshSources(t *testing.T) {
 	if got, want := hits(p.popular(ctx, 31, false)), []vec.Hit{{ID: 5, Score: 1}, {ID: 6, Score: 0.5}}; !slices.Equal(got, want) {
 		t.Errorf("popular at 31 over 15 = %v, want %v (item 4 at 10 is outside)", got, want)
 	}
-	if got, want := hits(p.cooc(ctx, 31, []int32{1})), []vec.Hit{{ID: 6, Score: 1}}; !slices.Equal(got, want) {
+	if got, want := hits(p.cooc(ctx, 31, []int32{1})), []vec.Hit{{ID: 6, Score: math.Log1p(1)}}; !slices.Equal(got, want) {
 		t.Errorf("co-occurrence of 1 at 31 = %v, want %v", got, want)
 	}
 	if got := hits(p.cooc(ctx, 30, []int32{1})); len(got) != 0 {
 		t.Errorf("co-occurrence of 1 at 30 = %v, want none: the pair is made at 30", got)
 	}
 	p.bundleCooc = true
-	if got, want := hits(p.cooc(ctx, 31, []int32{1})), []vec.Hit{{ID: 3, Score: 1}}; !slices.Equal(got, want) {
+	if got, want := hits(p.cooc(ctx, 31, []int32{1})), []vec.Hit{{ID: 3, Score: math.Log1p(bundle.CoocWidth)}}; !slices.Equal(got, want) {
 		t.Errorf("S1's co-occurrence of 1 = %v, want the bundle's %v", got, want)
 	}
 	p.Fresh = nil
@@ -65,7 +66,7 @@ func TestFreshSources(t *testing.T) {
 // failed, and the bundle's popular list does not stand in for it: that is
 // only for a window that holds no event (SPEC §5).
 func TestFreshPopularErrorIsNotAnEmptyWindow(t *testing.T) {
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 2, Dim: 1, MaxSeqLen: 5}, []string{"", "i1", "i2"}, matrix(t, 1, []float32{0, 1, 1}), make([]int32, 3*bundle.CoocWidth), []int32{2})
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 2, Dim: 1, MaxSeqLen: 5}, []string{"", "i1", "i2"}, matrix(t, 1, []float32{0, 1, 1}), make([]int32, 3*bundle.CoocWidth), bundletest.Counts(make([]int32, 3*bundle.CoocWidth)), []int32{2})
 	p := newPipeline(t, b, history.NewMemory(0))
 	p.Fresh, p.FreshWindow = fresh.New(2), 15
 	p.Fresh.Add(fresh.Event{Item: 1, TS: 10})
@@ -178,7 +179,7 @@ func TestFreshStreamBundle(t *testing.T) {
 	const n, day = 4, 86_400_000
 	m := bundle.Manifest{ModelVersion: "s", ItemCount: n, Dim: 1, MaxSeqLen: 5, Stream: &bundle.Stream{PopularWindowMS: 2 * day},
 		RankerFeatures: slices.Concat(bundle.RankerFeatures, bundle.RecencyFeatures)}
-	b := bundle.New(m, []string{"", "i1", "i2", "i3", "i4"}, matrix(t, 1, []float32{0, 0, 1, 1, 1}), nil, []int32{1})
+	b := bundle.New(m, []string{"", "i1", "i2", "i3", "i4"}, matrix(t, 1, []float32{0, 0, 1, 1, 1}), nil, nil, []int32{1})
 	s := fresh.New(n)
 	s.Add(fresh.Event{Item: 2, TS: day}, fresh.Event{Item: 3, TS: 5 * day}, fresh.Event{Item: 3, TS: 9 * day}, fresh.Event{Item: 4, TS: 10 * day})
 	var got []float32
@@ -303,7 +304,7 @@ func streamBundle(t *testing.T) *bundle.Bundle {
 	for i := 1; i <= onnxtest.MeanItems; i++ {
 		ids = append(ids, fmt.Sprint("item", i))
 	}
-	return bundle.New(m, ids, matrix(t, onnxtest.MeanDim, onnxtest.MeanVectors()), nil, nil)
+	return bundle.New(m, ids, matrix(t, onnxtest.MeanDim, onnxtest.MeanVectors()), nil, nil, nil)
 }
 
 // checkFeaturesMatchBuild requires the named features, or all of them if

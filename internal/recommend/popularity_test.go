@@ -18,6 +18,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/npy"
+	"github.com/sHyanorn/recserve/internal/vec"
 )
 
 const day = 86_400_000 // ms
@@ -207,7 +208,7 @@ func TestRealDataPopularityReference(t *testing.T) {
 // streamState keeps a row given twice once, as the history store does,
 // whatever the rows' order.
 func TestStreamStateDedupes(t *testing.T) {
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 3, Dim: 1, MaxSeqLen: 5}, []string{"", "a", "b", "c"}, matrix(t, 1, []float32{0, 1, 1, 1}), nil, nil)
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 3, Dim: 1, MaxSeqLen: 5}, []string{"", "a", "b", "c"}, matrix(t, 1, []float32{0, 1, 1, 1}), nil, nil, nil)
 	rows := []dataset.Row{{User: "u", Item: "a", TS: 3}, {User: "u", Item: "b", TS: 1}, {User: "u", Item: "c", TS: 2}, {User: "u", Item: "a", TS: 3}}
 	h := history.NewMemory(0)
 	for _, r := range rows {
@@ -222,7 +223,7 @@ func TestStreamStateDedupes(t *testing.T) {
 	if got := s.Count(1, 0, 10); got != 1 {
 		t.Errorf("a's events: %d, want 1", got)
 	}
-	if got := s.Row(2, 10, 5); !slices.Equal(got, []int32{1, 3}) {
+	if got := s.Row(2, 10, 5); !slices.Equal(got, []vec.Hit{{ID: 1, Score: 1}, {ID: 3, Score: 1}}) {
 		t.Errorf("b's row %v, want [1 3], a once and c once", got)
 	}
 }

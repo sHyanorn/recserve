@@ -99,7 +99,7 @@ const CoocWidth = 50
 
 // RankerFeatures are the ranker's input columns the service computes, in
 // order (docs/SPEC.md §8).
-var RankerFeatures = []string{"vector_score", "cooc_score", "popular_score", "item_norm", "last_item_cosine", "log_history_len"}
+var RankerFeatures = []string{"vector_score", "cooc_count", "popular_score", "item_norm", "last_item_cosine", "log_history_len"}
 
 // RecencyFeatures may follow RankerFeatures in the ranker's input of a
 // bundle with a stream window (D060): ln(1 + the item's events in the
@@ -123,6 +123,7 @@ type Bundle struct {
 	Vectors  vec.Matrix
 	InvNorms []float32     // 1 / the norm of each row of Vectors, 0 for a zero row (vec.Matrix.InvNorms)
 	Cooc     []int32       // row i holds item i's co-occurring IDs, CoocWidth per row, 0-padded
+	Counts   []float32     // and how often each does
 	Popular  []int32       // best first
 	Encoder  *onnx.Encoder // user_encoder.onnx; nil when the user vector is the mean
 	Ranker   *onnx.Ranker  // ranker.onnx; nil without one
@@ -334,6 +335,9 @@ func (b *Bundle) load(opt Options) error {
 		if b.Cooc, err = idArray(files["cooc_ids.npy"], m.ItemCount, []int{m.ItemCount + 1, CoocWidth}); err != nil {
 			return fmt.Errorf("cooc_ids.npy: %w", err)
 		}
+		if b.Counts, err = countArray(files["cooc_counts.npy"], []int{m.ItemCount + 1, CoocWidth}); err != nil {
+			return fmt.Errorf("cooc_counts.npy: %w", err)
+		}
 	}
 	if data, ok := files["popular.npy"]; ok {
 		if b.Popular, err = idArray(data, m.ItemCount, nil); err != nil {
@@ -497,6 +501,23 @@ func idArray(data []byte, itemCount int, shape []int) ([]int32, error) {
 	return out, nil
 }
 
+// countArray parses a float32 array of the given shape, each value a count.
+func countArray(data []byte, shape []int) ([]float32, error) {
+	a, err := npy.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if a.F32 == nil || !slices.Equal(a.Shape, shape) {
+		return nil, fmt.Errorf("shape %v, want float32 %v", a.Shape, shape)
+	}
+	for _, v := range a.F32 {
+		if !(v >= 0) || math.IsInf(float64(v), 0) {
+			return nil, fmt.Errorf("count %v", v)
+		}
+	}
+	return a.F32, nil
+}
+
 type goldenCase struct {
 	History []int32 `json:"history"`
 	// HistoryRaw, if present, is History in raw item IDs: items.ids must map
@@ -512,10 +533,11 @@ type goldenCase struct {
 	// With a ranker and a stream window: the request time and the stream
 	// inputs of the features as the trainer's stream state gave them at
 	// that time (D060): the co-occurrence row of each seed, the latest
-	// history item first, the popular list, and each candidate's window
-	// count and first event time, null for none.
+	// history item first, with its counts, the popular list, and each
+	// candidate's window count and first event time, null for none.
 	TS           *int64    `json:"ts,omitempty"`
 	CoocRows     [][]int32 `json:"cooc_rows,omitempty"`
+	CoocCounts   [][]int32 `json:"cooc_counts,omitempty"`
 	Popular      []int32   `json:"popular,omitempty"`
 	WindowCounts []int     `json:"window_counts,omitempty"`
 	FirstTS      []*int64  `json:"first_ts,omitempty"`
@@ -612,7 +634,7 @@ func (b *Bundle) checkRaw(c goldenCase) error {
 // its stream inputs: a ranker trained on features that the service
 // computes otherwise would rank by others.
 func (b *Bundle) checkFeatures(c goldenCase) error {
-	streamInputs := c.TS != nil || c.CoocRows != nil || c.Popular != nil || c.WindowCounts != nil || c.FirstTS != nil
+	streamInputs := c.TS != nil || c.CoocRows != nil || c.CoocCounts != nil || c.Popular != nil || c.WindowCounts != nil || c.FirstTS != nil
 	if b.Ranker == nil {
 		if c.Candidates != nil || c.Features != nil || streamInputs {
 			return errors.New("candidates without a ranker")
@@ -660,14 +682,18 @@ func (b *Bundle) checkFeatures(c goldenCase) error {
 // first_ts.npy's, if the bundle has it.
 func (b *Bundle) streamInputs(c goldenCase) (cooc, popular map[int32]float64, rec *Recency, err error) {
 	seeds := min(CoocSeeds, len(c.History))
-	if c.TS == nil || len(c.CoocRows) != seeds || c.Popular == nil {
-		return nil, nil, nil, fmt.Errorf("a bundle with a stream window needs ts, %d cooc_rows and popular", seeds)
+	if c.TS == nil || len(c.CoocRows) != seeds || len(c.CoocCounts) != seeds || c.Popular == nil {
+		return nil, nil, nil, fmt.Errorf("a bundle with a stream window needs ts, %d cooc_rows, as many cooc_counts and popular", seeds)
 	}
-	rows := make(map[int32][]int32, seeds)
-	for s, row := range c.CoocRows {
+	rows := make(map[int32][]vec.Hit, seeds)
+	for s := range seeds {
+		row, err := c.coocRow(s)
+		if err != nil {
+			return nil, nil, nil, err
+		}
 		rows[c.History[len(c.History)-1-s]] = row
 	}
-	cooc = BestScores(CoocHitsOf(c.History, func(id int32) []int32 { return rows[id] }))
+	cooc = BestScores(CoocHitsOf(c.History, func(id int32) []vec.Hit { return rows[id] }))
 	popular = BestScores(PopularHitsOf(c.Popular, PopularTop))
 	if len(c.WindowCounts) != len(c.Candidates) || len(c.FirstTS) != len(c.Candidates) {
 		return nil, nil, nil, errors.New("a bundle with a stream window needs window_counts and first_ts for each candidate")
@@ -696,9 +722,22 @@ func (b *Bundle) streamInputs(c goldenCase) (cooc, popular map[int32]float64, re
 	return cooc, popular, rec, nil
 }
 
+// coocRow returns the case's co-occurrence row of seed s with its counts.
+func (c *goldenCase) coocRow(s int) ([]vec.Hit, error) {
+	ids, counts := c.CoocRows[s], c.CoocCounts[s]
+	if len(ids) != len(counts) {
+		return nil, fmt.Errorf("cooc_rows and cooc_counts of seed %d have %d and %d entries", s, len(ids), len(counts))
+	}
+	row := make([]vec.Hit, len(ids))
+	for i, id := range ids {
+		row[i] = vec.Hit{ID: id, Score: float64(counts[i])}
+	}
+	return row, nil
+}
+
 // StreamState is what a stream state gives at a time ts (fresh.State, D059).
 type StreamState interface {
-	Row(item int32, ts int64, n int) []int32
+	Row(item int32, ts int64, n int) []vec.Hit
 	Popular(ts, w int64, n int) []int32
 	Count(item int32, from, to int64) int
 	First(item int32, ts int64) (int64, bool)
@@ -725,8 +764,12 @@ func (b *Bundle) CheckStreamGolden(s StreamState) error {
 			return fmt.Errorf("golden %d: %w", n, err)
 		}
 		ts := *c.TS // Load requires it
-		for k, row := range c.CoocRows {
+		for k := range c.CoocRows {
 			seed := c.History[len(c.History)-1-k]
+			row, err := c.coocRow(k)
+			if err != nil {
+				return fmt.Errorf("golden %d: %w", n, err)
+			}
 			if got := s.Row(seed, ts, CoocWidth); !slices.Equal(got, row) {
 				return fmt.Errorf("golden %d: item %d's co-occurrence row %v, the trainer's %v", n, seed, got, row)
 			}
@@ -756,8 +799,8 @@ func (b *Bundle) CheckStreamGolden(s StreamState) error {
 
 // New assembles a bundle from parts already in memory, without files or
 // checksums; ids[0] must be "" (padding). For tests and tools.
-func New(m Manifest, ids []string, vectors vec.Matrix, cooc, popular []int32) *Bundle {
-	b := &Bundle{Manifest: m, IDs: ids, Vectors: vectors, InvNorms: vectors.InvNorms(), Cooc: cooc, Popular: popular, index: make(map[string]int32, len(ids))}
+func New(m Manifest, ids []string, vectors vec.Matrix, cooc []int32, counts []float32, popular []int32) *Bundle {
+	b := &Bundle{Manifest: m, IDs: ids, Vectors: vectors, InvNorms: vectors.InvNorms(), Cooc: cooc, Counts: counts, Popular: popular, index: make(map[string]int32, len(ids))}
 	for i, id := range ids[1:] {
 		b.index[id] = int32(i + 1)
 	}
@@ -813,14 +856,15 @@ func (b *Bundle) Lookup(raw string) (int32, bool) {
 	return id, ok
 }
 
-// CoocRow returns item id's co-occurring items, best first, without padding.
-func (b *Bundle) CoocRow(id int32) []int32 {
+// CoocRow returns item id's co-occurring items, best first, without padding,
+// each with its count as its score.
+func (b *Bundle) CoocRow(id int32) []vec.Hit {
 	if b.Cooc == nil {
 		return nil
 	}
-	row := b.Cooc[int(id)*CoocWidth : (int(id)+1)*CoocWidth]
-	if n := slices.Index(row, 0); n >= 0 {
-		return row[:n]
+	var row []vec.Hit
+	for at := int(id) * CoocWidth; at < (int(id)+1)*CoocWidth && b.Cooc[at] != 0; at++ {
+		row = append(row, vec.Hit{ID: b.Cooc[at], Score: float64(b.Counts[at])})
 	}
 	return row
 }

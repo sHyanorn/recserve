@@ -265,7 +265,7 @@ func TestOpenAPIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50, Stream: &bundle.Stream{PopularWindowMS: 1}},
-		[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
+		[]string{"", "a", "b", "c", "d"}, m, nil, nil, []int32{4, 3})
 	store := history.NewMemory(0)
 	h = New(live(t, b, store), store, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler()
 	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":1}`, http.StatusInternalServerError)
