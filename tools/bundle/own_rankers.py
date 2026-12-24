@@ -22,7 +22,8 @@ gateway do, as again.py's does, and keeps of each request, and of each one
 that teaches, every candidate's features and those of the customer's own
 items. left counts what today's list misses. fit teaches the rankers of
 SYSTEMS and counts their right items. choose compares them on half the
-periods, and judge applies the registered rule to the other half. cost times
+periods, and judge applies the registered rule to the other half, on which fit
+teaches the chosen one alone. cost times
 the rankers. gateway holds the replay against the gateway's own answers. OUT
 must not exist.
 """
@@ -497,10 +498,10 @@ def scored(system, t, r, own, new, general):
 
 
 def fit(a):
-    """Teaches the systems on what read kept of one period and counts the right items of each request."""
-    work, name, path = a
+    """Teaches some systems on what read kept of one period and counts the right items of each request."""
+    work, name, path, systems = a
     seed, at = map(int, path.stem.split("-"))
-    todo = {n: out for n in SYSTEMS if not (out := work / "fit" / slug(n) / name / path.name).exists()}
+    todo = {n: out for n in systems if not (out := work / "fit" / slug(n) / name / path.name).exists()}
     if not todo:
         return
     began, build.SEED = time.time(), seed
@@ -802,6 +803,8 @@ if __name__ == "__main__":
     if a.step == "general":
         general(a.work, 2)
     if a.step == "fit":
-        todo = [(a.work, n, f) for n in a.case for at, some in files(a.work, n).items() if half_of(n, at) == a.half for f in some if int(f.stem.split("-")[0]) in a.seed]
+        # On the half that judges, the chosen one alone.
+        systems = list(SYSTEMS) if a.half == 0 else ["today", json.loads((a.work / "chosen.json").read_text())]
+        todo = [(a.work, n, f, systems) for n in a.case for at, some in files(a.work, n).items() if half_of(n, at) == a.half for f in some if int(f.stem.split("-")[0]) in a.seed]
         with ProcessPoolExecutor(a.jobs) as ex:
             list(ex.map(fit, todo))
