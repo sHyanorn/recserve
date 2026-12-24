@@ -451,8 +451,8 @@ def test_stream_ranker_trained_on_what_a_gateway_with_the_retention_reads(tmp_pa
         assert got["history"](u, ts) == history(u, ts), f"history of {u} at {ts}"
         src, want = got["sources"](ts), build.streamed(state, ts, fresh.DAY, True)
         assert src.popular == want.popular, f"popular list at {ts}"
-        assert [src.row(i) for i in ix.values()] == [want.row(i) for i in ix.values()], f"co-occurrence rows at {ts}"
-        assert src.recency.ts == ts and all(np.array_equal(a, b) for a, b in zip(src.recency[2:], want.recency[2:]))
+        assert all(np.array_equal(src.row(i), want.row(i)) for i in ix.values()), f"co-occurrence rows at {ts}"
+        assert src.recency.ts == ts and all(np.array_equal(a, b) for a, b in zip(src.recency[1:], want.recency[1:]))
 
 
 def test_rebuilds_through_the_test_period_and_resume(tmp_path, monkeypatch, capsys):

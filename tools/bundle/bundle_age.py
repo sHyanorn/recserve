@@ -93,8 +93,8 @@ class Reader:
     def ask(self, src, hist):
         """The candidates, their features with the user vector as long as ALS makes it, and its length."""
         uv = build.fold_in(self.m, self.vecs, hist)
-        cooc, pop = build.source_scores(src, hist)
-        ids, seen, dots = set(cooc) | set(pop), set(hist), None
+        cooc, pop, _ = build.source_scores(src, hist, len(self.vecs))
+        ids, seen, dots = set(np.flatnonzero(cooc + pop).tolist()), set(hist), None
         length = float(np.linalg.norm(uv.astype(np.float64)))
         if length:
             dots = self.v @ uv.astype(np.float64)
@@ -104,13 +104,12 @@ class Reader:
             top = top[np.isfinite(pool[top])]
             ids |= set(top[np.lexsort((top, -pool[top]))[: build.VECTOR_TOP]].tolist())
         ids = np.array(sorted(ids - seen - {0}), dtype=np.int64)
-        score = dots[ids] if length else np.array([max(cooc.get(i, 0.), pop.get(i, 0.)) for i in ids.tolist()])
+        score = dots[ids] if length else np.maximum(cooc, pop)[ids]
         ids = ids[np.lexsort((ids, -score))[: build.RANKER_ROWS]]
         x = np.zeros((len(ids), 8))
-        listed = ids.tolist()
         if length:
             x[:, V] = dots[ids]
-        x[:, C], x[:, P] = [cooc.get(i, 0.) for i in listed], [pop.get(i, 0.) for i in listed]
+        x[:, C], x[:, P] = cooc[ids], pop[ids]
         x[:, N] = self.norm[ids]
         last = hist[-1]
         if self.norm[last]:

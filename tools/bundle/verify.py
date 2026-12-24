@@ -111,7 +111,7 @@ def stream_sources(n, c, cands, recency, first_file=None):
     if not (type(ts) is int and all(type(x) is list and len(x) == min(COOC_SEEDS, len(h)) and all(ints(r) for r in x) for x in (rows, times))
             and [len(r) for r in rows] == [len(r) for r in times] and ints(popular)):
         sys.exit(f"golden {n}: a bundle with a stream window needs ts, a cooc_rows row for each seed, its cooc_counts and popular")
-    by_seed = {i: dict(zip(r, t)) for i, r, t in zip(h[::-1], rows, times)}
+    by_seed = {i: (np.array(r, np.int64), np.array(t)) for i, r, t in zip(h[::-1], rows, times)}
     counted, first = [c.get(k) for k in ("window_counts", "recent_counts")], c.get("first_ts")
     if not (all(ints(x) and len(x) == len(cands) for x in counted) and type(first) is list and len(first) == len(cands)
             and all(t is None or type(t) is int for t in first)):
@@ -125,7 +125,7 @@ def stream_sources(n, c, cands, recency, first_file=None):
     if first_file is not None and (differ := cands[first_file[cands] != first_ts[cands]]).size:
         i = differ[0]
         sys.exit(f"golden {n}: item {i}'s first event is {first_file[i]} in first_ts.npy, {first_ts[i]} in the trainer's state")
-    return Sources(lambda i: by_seed[i], popular, Recency(ts, lambda i: by_seed[i], counts, recent, first_ts))
+    return Sources(lambda i: by_seed[i], popular, Recency(ts, counts, recent, first_ts))
 
 
 def main(d):
@@ -268,7 +268,7 @@ def main(d):
         src = stream_sources(n, c, cands, len(names) > len(RANKER_FEATURES), first_file) if stream else tables(cooc_ids, cooc_counts, popular)
         if not stream and set(c) & STREAM_FIELDS:
             sys.exit(f"golden {n}: stream inputs without a stream window")
-        got = features(vecs, *source_scores(src, h), h, np.array(emb, dtype=np.float32), cands, src.recency)
+        got = features(vecs, source_scores(src, h, len(vecs)), h, np.array(emb, dtype=np.float32), cands, src.recency)
         diff = float(np.max(np.abs(got.astype(np.float64) - np.array(feats, dtype=np.float32))))
         if not diff <= FEATURE_TOL:
             sys.exit(f"golden {n}: features differ by {diff}")

@@ -157,7 +157,7 @@ def ranker_golden(stream=False, retention=None):
                 "candidates": ids.tolist(), "features": x.tolist()}
         if stream:
             rows = [src.row(i) for i in hist[::-1][:COOC_SEEDS]]
-            case |= {"ts": STREAM_TS, "cooc_rows": [list(r) for r in rows], "cooc_counts": [list(r.values()) for r in rows], "popular": src.popular,
+            case |= {"ts": STREAM_TS, "cooc_rows": [i.tolist() for i, _ in rows], "cooc_counts": [c.tolist() for _, c in rows], "popular": src.popular,
                      "window_counts": src.recency.counts[ids].tolist(), "recent_counts": src.recency.recent[ids].tolist(),
                      "first_ts": [int(t) if t < STREAM_TS else None for t in src.recency.first[ids]]}
         lines.append(json.dumps(case) + "\n")

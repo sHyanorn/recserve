@@ -244,9 +244,9 @@ def candidates(world, row, m32, m64, active, ts, hist, uv):
         src = build.streamed(world.stream(), ts, world.window, recency=True)
     else:
         src = world.frozen
-    cooc, pop = build.source_scores(src, hist)
-    seen = set(hist)
-    ids = set(cooc) | set(pop)
+    scores = build.source_scores(src, hist, len(m32))
+    best, seen = np.maximum(*scores[:2]), set(hist)
+    ids = set(np.flatnonzero(best).tolist())
     if uv is not None:
         dots = m64 @ uv.astype(np.float64)
         ids |= set(il.top_union(dots, active, seen, build.VECTOR_TOP).tolist())
@@ -254,14 +254,12 @@ def candidates(world, row, m32, m64, active, ts, hist, uv):
     if uv is not None:
         score = dots[ids]
     else:
-        score = np.array([max(cooc.get(i, 0.0), pop.get(i, 0.0)) for i in ids.tolist()])
+        score = best[ids]
     order = np.lexsort((ids, -score))[: build.RANKER_ROWS]
     ids, score = ids[order], score[order]
-    x = build.features(m32, cooc, pop, hist, uv, ids, src.recency)
+    x = build.features(m32, scores, hist, uv, ids, src.recency)
     if row.frozen:
-        fc, fp = build.source_scores(world.frozen, hist)
-        extra = np.array([[fc.get(i, 0.0), fp.get(i, 0.0)] for i in ids.tolist()], dtype=np.float64).reshape(len(ids), 2)
-        x = np.hstack([x.astype(np.float64), extra]).astype(np.float32)
+        x = np.column_stack([x, *(s[ids] for s in build.source_scores(world.frozen, hist, len(m32))[:2])]).astype(np.float32)
     return ids, score, x
 
 

@@ -366,12 +366,10 @@ def check_ranker(sess, n_features):
 
 
 class Recency(NamedTuple):
-    """What the recency features read at the time ts: an item's co-occurring
-    items with their counts, every item's count in the window and in RECENT,
-    and every item's first event time, fresh.NONE for none."""
+    """What the recency features read of every item at the time ts: its count
+    in the window, that in RECENT and its first event time, fresh.NONE for none."""
 
     ts: int
-    row: Callable[[int], dict]
     counts: np.ndarray
     recent: np.ndarray
     first: np.ndarray
@@ -379,10 +377,10 @@ class Recency(NamedTuple):
 
 class Sources(NamedTuple):
     """What a request's candidates and features read: an item's co-occurring
-    items, best first, with their counts (row), the popular list, best first,
+    items, best first, and their counts (row), the popular list, best first,
     and what the recency features read, None without them."""
 
-    row: Callable[[int], dict]
+    row: Callable[[int], tuple]
     popular: list
     recency: Recency | None = None
 
@@ -391,66 +389,49 @@ def tables(cooc_ids, cooc_counts, popular):
     """The sources of cooc_ids.npy and cooc_counts.npy, padded with 0, and popular.npy."""
     def row(i):
         n = np.count_nonzero(cooc_ids[i])
-        return dict(zip(cooc_ids[i, :n].tolist(), cooc_counts[i, :n].tolist()))
+        return cooc_ids[i, :n], cooc_counts[i, :n]
     return Sources(row, [int(i) for i in popular])
 
 
 def streamed(state, ts, w, recency=False):
     """The sources of the stream state at ts with window w (D059, D060)."""
-    def row(i):
-        return state.row(i, ts, COOC_TOP)
-    rec = Recency(ts, row, state.counts(ts, w), state.counts(ts, RECENT), state.first_ts) if recency else None
-    return Sources(row, state.popular(ts, w, POPULAR_CANDIDATES), rec)
+    rec = Recency(ts, state.counts(ts, w), state.counts(ts, RECENT), state.first_ts) if recency else None
+    return Sources(lambda i: state.partners(i, ts, COOC_TOP), state.popular(ts, w, POPULAR_CANDIDATES), rec)
 
 
-def cooc_sums(row, hist, unit):
-    """Each item's sum over the COOC_SEEDS latest entries of hist, s from the
-    latest, of its count in the entry's row / the row's unit / √(s + 1)."""
-    sums = Counter()
+def source_scores(src, hist, n):
+    """The co-occurrence and popularity scores for hist, oldest first, and the
+    pair_share of each of n internal IDs (SPEC §8)."""
+    cooc, share, pop = np.zeros((3, n))
     for s, seed in enumerate(hist[::-1][:COOC_SEEDS]):
-        counts = row(seed)
-        u = unit(counts.values())
-        for i, c in counts.items():
-            sums[i] += c / u / math.sqrt(s + 1)
-    return sums
+        ids, counts = src.row(seed)
+        c = counts / math.sqrt(s + 1)
+        cooc[ids] += c
+        share[ids] += c / counts.sum()
+    for r, i in reversed(list(enumerate(src.popular[:POPULAR_CANDIDATES]))):
+        pop[i] = 1 / (r + 1)
+    return np.log1p(cooc), pop, np.log1p(100 * share)
 
 
-def source_scores(src, hist):
-    """Each item's co-occurrence and popularity scores for hist, oldest first
-    (SPEC §8), as dicts by internal ID."""
-    sums, pop = cooc_sums(src.row, hist, lambda counts: 1), {}
-    for r, i in enumerate(src.popular[:POPULAR_CANDIDATES]):
-        pop.setdefault(int(i), 1 / (r + 1))
-    return {i: math.log1p(c) for i, c in sums.items()}, pop
-
-
-def features(vecs, cooc, pop, hist, uv, ids, recency=None):
+def features(vecs, scores, hist, uv, ids, recency=None):
     """The ranker's input for the candidates ids (SPEC §8, in the order of
     RANKER_FEATURES, then RECENCY_FEATURES given recency, a Sources'),
-    computed in float64 and rounded to float32; uv is the user vector or
-    None."""
-    v = vecs[ids].astype(np.float64)
+    computed in float64 and rounded to float32; scores are source_scores',
+    and uv is the user vector or None."""
+    v, (cooc, pop, share) = vecs[ids].astype(np.float64), scores
     norm = np.sqrt((v * v).sum(axis=1))
     out = np.zeros((len(ids), len(RANKER_FEATURES) + (len(RECENCY_FEATURES) if recency else 0)))
     if uv is not None:
         out[:, 0] = v @ uv.astype(np.float64)
-    out[:, 1] = [cooc.get(int(i), 0.0) for i in ids]
-    out[:, 2] = [pop.get(int(i), 0.0) for i in ids]
-    out[:, 3] = norm
-    if len(hist):
-        seeds = vecs[hist[::-1][:COOC_SEEDS]].astype(np.float64)
-        lengths = norm[:, None] * np.sqrt((seeds * seeds).sum(axis=1))
-        cosines = np.divide(v @ seeds.T, lengths, out=np.zeros(lengths.shape), where=lengths > 0)
-        out[:, 4] = cosines[:, 0]
-    out[:, 5] = np.log1p(len(hist))
+    out[:, 1], out[:, 2], out[:, 3], out[:, 5] = cooc[ids], pop[ids], norm, np.log1p(len(hist))
+    seeds = vecs[hist[::-1][:COOC_SEEDS]].astype(np.float64) if len(hist) else np.zeros((1, v.shape[1]))
+    lengths = norm[:, None] * np.sqrt((seeds * seeds).sum(axis=1))
+    cosines = np.divide(v @ seeds.T, lengths, out=np.zeros(lengths.shape), where=lengths > 0)
+    out[:, 4] = cosines[:, 0]
     if recency:
         f = np.minimum(recency.first[ids], recency.ts)
-        out[:, 6] = np.log1p(recency.counts[ids])
-        out[:, 7] = np.where(f < recency.ts, np.log1p((recency.ts - f) / fresh.DAY), 0)
-        shares = cooc_sums(recency.row, hist, sum)
-        out[:, 8] = [math.log1p(100 * shares[int(i)]) for i in ids]
-        out[:, 9] = cosines.max(axis=1) if len(hist) else 0
-        out[:, 10] = np.log1p(recency.recent[ids])
+        out[:, 6], out[:, 7] = np.log1p(recency.counts[ids]), np.where(f < recency.ts, np.log1p((recency.ts - f) / fresh.DAY), 0)
+        out[:, 8], out[:, 9], out[:, 10] = share[ids], cosines.max(axis=1), np.log1p(recency.recent[ids])
     return out.astype(np.float32)
 
 
@@ -461,20 +442,22 @@ def ranker_input(vecs, src, hist, uv):
     and the popular items, without the history's items; the RANKER_ROWS
     best by u · v, or without a user vector by the best source score, ties
     to the lower ID."""
-    cooc, pop = source_scores(src, hist)
-    seen = set(hist)
-    ids = set(cooc) | set(pop)
+    scores = source_scores(src, hist, len(vecs))
+    score, seen = np.maximum(*scores[:2]), [0, *hist]
+    named = score > 0
     if uv is not None:
-        dots = vecs.astype(np.float64) @ uv.astype(np.float64)
-        pool = np.flatnonzero(np.any(vecs != 0, axis=1) & ~np.isin(np.arange(len(vecs)), list(seen)))
-        ids |= set(pool[np.lexsort((pool, -dots[pool]))[:VECTOR_TOP]].tolist())
-    ids = np.array(sorted(ids - seen - {0}), dtype=np.int64)
-    if uv is not None:
-        score = dots[ids]
-    else:
-        score = np.array([max(cooc.get(i, 0.0), pop.get(i, 0.0)) for i in ids.tolist()])
-    order = np.lexsort((ids, -score))[:RANKER_ROWS]
-    return ids[order], score[order], features(vecs, cooc, pop, hist, uv, ids[order], src.recency)
+        score = vecs.astype(np.float64, copy=False) @ uv.astype(np.float64)
+        pool = np.where(vecs.any(axis=1), score, -np.inf)
+        pool[seen] = -np.inf
+        near = np.flatnonzero(pool > -np.inf)
+        if len(near) > VECTOR_TOP:
+            near = np.flatnonzero(pool >= np.partition(pool, -VECTOR_TOP)[-VECTOR_TOP])
+            near = near[np.argsort(-pool[near], kind="stable")[:VECTOR_TOP]]
+        named[near] = True
+    named[seen] = False
+    ids = np.flatnonzero(named)
+    ids = ids[np.argsort(-score[ids], kind="stable")[:RANKER_ROWS]]
+    return ids, score[ids], features(vecs, scores, hist, uv, ids, src.recency)
 
 
 def recall_at_10(scores, ids, relevant):
@@ -496,7 +479,7 @@ def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=Non
     for user, item, ts in valid:
         relevant[user].add(item_ix[item])
         first[user] = min(ts, first.get(user, ts))
-    queries = {}
+    queries, vecs = {}, vecs.astype(np.float64)
     for user in sorted(u for u in relevant if u in seqs):
         hist = seqs[user] if history is None else history(user, first[user])
         uv = user_vector(hist) if hist else None
@@ -853,7 +836,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             case |= {"candidates": ids.tolist(), "features": x.tolist()}
             if stream:
                 rows = [golden_src.row(i) for i in hist[::-1][:COOC_SEEDS]]
-                case |= {"ts": golden_ts, "cooc_rows": [list(r) for r in rows], "cooc_counts": [list(r.values()) for r in rows],
+                case |= {"ts": golden_ts, "cooc_rows": [i.tolist() for i, _ in rows], "cooc_counts": [c.tolist() for _, c in rows],
                          "popular": golden_src.popular, **{k: v[ids].tolist() for k, v in golden_counts.items()},
                          "first_ts": [int(t) if t < golden_ts else None for t in golden_state.first_ts[ids]]}
         golden.append(case)
