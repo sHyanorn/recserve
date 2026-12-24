@@ -306,6 +306,7 @@ class Ranker(NamedTuple):
     requests: int | None = None  # teach it on so many, drawn by the seed
     cuts: tuple = (.8,)  # of CUTS
     more: dict = {}  # than LIGHTGBM's
+    others: int | None = None  # so many of a request's candidates that were not wanted, drawn by the seed
 
 
 # Published rerankers of 300 to 4,000 requests take 7 to 31 leaves and hundreds of small steps; one thread and row-wise histograms give the same trees each time.
@@ -415,20 +416,35 @@ SETS = {
                    ("binary", "200 rounds", {"rounds": 200}), ("binary", "15 leaves, 200 rounds", {"num_leaves": 15, "rounds": 200}), ("rank_xendcg", "600 rounds", {"rounds": 600}),
                    ("lambdarank", "600 rounds", {"rounds": 600}), ("lambdarank", "600 rounds, every pair", {"rounds": 600, "lambdarank_truncation_level": build.RANKER_ROWS}))},
                "logistic, then trees, binary, small and rising, cuts 0.8, 0.9": Ranker("logistic, then trees, binary", cuts=(.8, .9), more=SMALL | RISING)},
+    # The two kinds that won there with more rounds, on fewer candidates, and one from the other.
+    "deeper": {"today": Ranker("logistic"), **{f"trees, {what}, cuts {', '.join(map(str, cuts))}{f', {others} others' if others else ''}": Ranker(kind, cuts=cuts, others=others, more=SMALL | RISING | more) for what, kind, cuts, others, more in (
+        ("rank_xendcg, small and rising, 600 rounds", "trees, rank_xendcg", (.8, .9), None, {"rounds": 600}), ("rank_xendcg, small and rising, 600 rounds", "trees, rank_xendcg", (.8, .9), 100, {"rounds": 600}),
+        ("rank_xendcg, small and rising, 600 rounds", "trees, rank_xendcg", (.9,), 100, {"rounds": 600}), ("binary, small and rising, 600 rounds", "trees, binary", (.8, .9), 100, {"rounds": 600}),
+        ("binary after logistic, 60 rounds", "logistic, then trees, binary", (.8, .9), 100, {}), ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 200}),
+        ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.9,), 100, {"rounds": 200}), ("binary after logistic, 600 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 600}),
+        ("rank_xendcg after softmax, 200 rounds, L2 100", "softmax, then trees, rank_xendcg", (.8, .9), 100, {"rounds": 200, "lambda_l2": 100.}))}},
     "features": {"today": Ranker("logistic"), **{k: NEW[k] for k in NEW}, **{f"{k}, {n}": beside(k, n) for k in NEW for n in MORE}},
     # From how many requests on a kind wins, of those of all cuts.
     "requests": {"today": Ranker("logistic"), **{f"{k}, {n} requests": r._replace(cuts=CUTS, requests=n) for n in (50, 100, 300, 1000, 3000) for k, r in FOUR.items()}},
 }
 
 
-def taught_on(d, seed, requests, cuts):
-    """The rows of the requests that teach: those of the cuts that build.train_ranker does not hold out, or requests of them."""
+def taught_on(d, seed, requests, cuts, others=None):
+    """The rows of the requests that teach: those of the cuts that build.train_ranker does not hold out, or requests of them; and how many of each."""
     k = np.flatnonzero(np.isin(d["tcut"], cuts))
     rng = np.random.default_rng(seed)
     some = np.delete(k, rng.choice(len(k), int(len(k) * build.RANKER["held_out_share"]), replace=False))
     if requests:
         some = np.sort(rng.choice(some, min(requests, len(some)), replace=False))
-    return np.isin(np.repeat(np.arange(len(d["tn"])), d["tn"]), some), d["tn"][some]
+    of = np.repeat(np.arange(len(d["tn"])), d["tn"])
+    rows = np.isin(of, some)
+    if others:
+        drawn = np.where(d["ty"], -1, rng.random(len(of)))  # the wanted ones first
+        order = np.lexsort((drawn, of))
+        place = np.empty(len(of), int)
+        place[order] = np.arange(len(of)) - np.repeat(np.cumsum(d["tn"]) - d["tn"], d["tn"])
+        rows &= place < others + np.bincount(of, d["ty"])[of]
+    return rows, np.bincount(of[rows], minlength=len(d["tn"]))[some]
 
 
 def lists_of(work, system, name, stem):
@@ -443,7 +459,7 @@ def fit(a):
     began, build.SEED = time.time(), int(stem.split("-")[0])
     d = dict(np.load(work / "read" / name / f"{stem}.npz"))
     for system, r in todo.items():
-        rows, n = taught_on(d, build.SEED, r.requests, r.cuts)
+        rows, n = taught_on(d, build.SEED, r.requests, r.cuts, r.others)
         score = KINDS[r.kind](d["tx"][rows][:, r.columns].astype(np.float64), d["ty"][rows], n, **r.more)
         out = lists_of(work, system, name, stem)
         out.parent.mkdir(parents=True, exist_ok=True)
