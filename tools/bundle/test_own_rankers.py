@@ -68,7 +68,7 @@ def check(w, kept, before, bought):
     at = {name: k for k, name in enumerate(o.NAMES)}
     for u, ts, own, x, right, hist in zip(kept.of["user"], kept.of["ts"], *(split(kept, k, n) for k, n in (("own", "n_own"), ("own_x", "n_own"), ("own_right", "n_own"), ("hist", "n_hist")))):
         mine = [(t, fresh.event_id(u, i, t), i) for v, i, t in before if v == u and ts - YEAR <= t < ts]
-        mine = [i for *_, i in sorted(mine)][-build.HISTORY :]
+        mine = [i for *_, i in sorted(mine)][-500:]  # recommend.MaxRecent
         assert [w.names[i] for i in hist] == mine, "the history"
         assert [w.names[i] for i in own] == sorted(set(mine)), "the own items"
         wanted = {i for v, i, _ in bought if v == u}
@@ -140,8 +140,15 @@ def test_items_that_the_history_has_dropped(world):
     assert len(names) == 250 and not names & {f"i{n}" for n in range(150, 250)} and r.of["n_hist"][at] == build.HISTORY
     assert (r.of["wanted"][at], r.of["again"][at], r.of["gone"][at]) == (2, 2, 1)  # i150 was dropped and i499 not
     assert not set(own) & set(new) and {world.names[i] for i in new[had]} <= {f"i{n}" for n in range(150, 250)}
+    check(world, r, world.known, [r for r in world.rows if r[2] >= T])
     old = r.of["user"].index("old")
     assert (r.of["n_own"][old], r.of["n_hist"][old]) == (0, 0) and set(split(r, "new", "n_new")[old]) == set(world.state.best_sellers(T, 14 * DAY, 10))
+
+
+def test_the_check_finds_items_that_the_history_should_have_dropped(world, monkeypatch):
+    monkeypatch.setattr(build, "HISTORY", 1000)
+    with pytest.raises(AssertionError, match="the history"):
+        check(world, world.requests(), world.known, [r for r in world.rows if r[2] >= T])
 
 
 @pytest.fixture(scope="module")
