@@ -87,6 +87,7 @@ class State:
         self.item = np.array([item_ix.get(i, 0) for i in items], np.int64)[raw]  # 0 for one that item_ix does not know
         self.by_item = np.argsort(self.item, kind="stable")
         self.start = np.searchsorted(self.item[self.by_item], np.arange(self.n + 1))
+        self.start[0] = self.start[1]
         self.first_ts = np.full(self.n, NONE, dtype=np.int64)  # each item's first event time
         np.minimum.at(self.first_ts, self.item, self.ts)
         self.first_ts[0] = NONE
