@@ -120,3 +120,11 @@ def test_which_rows_teach():
     assert not (some & ~rows).any() and (d["ty"] & rows).sum() == (d["ty"] & some).sum()  # every wanted candidate stays
     assert np.bincount(of[some & ~d["ty"]], minlength=50)[30:].max() == 5 and k.tolist() == [c for c in np.bincount(of[some], minlength=50) if c]
     assert len(r.taught_on(d, 1, 7, (.8, .9))[1]) == 7
+
+
+def test_a_ranker_s_name_is_its_own():
+    """The lists of a ranker are kept under its name, whatever set it is in."""
+    named = {}
+    for some in r.SETS.values():
+        for name, ranker in some.items():
+            assert repr(named.setdefault(name, ranker)) == repr(ranker)

@@ -409,7 +409,7 @@ SETS = {
     "linear": {"today": Ranker("logistic"), "softmax": Ranker("softmax"), "softmax, each request as one": Ranker("softmax", more={"once": True}),
                **{f"softmax, C {c:g}": Ranker("softmax", more={"c": c}) for c in (.01, .1, 10)},
                **{f"softmax{what}{", cuts 0.8, 0.9" if len(cuts) > 1 else ""}": Ranker("softmax", cuts=cuts, more=more) for cuts in ((.8,), (.8, .9)) for what, more in {
-                   ", times the length": {"terms": by_length}, ", every product": {"terms": by_pairs}, ", every product, C 0.1": {"terms": by_pairs, "c": .1}}.items()}},
+                   ", times the length": {"terms": by_length}, ", every product, C 0.1": {"terms": by_pairs, "c": .1}}.items()}},
     # Which of the newest events to teach from, and what else the trees and the ranking objectives could want.
     "newest": {"today": Ranker("logistic"), **{f"{k}, cuts {', '.join(map(str, cuts))}": r._replace(cuts=cuts) for cuts in ((.9,), (.8, .9)) for k, r in FOUR.items() if "lambdarank" not in k},
                **{f"trees, {o}, small and rising, {what}, cuts 0.8, 0.9": Ranker(f"trees, {o}", cuts=(.8, .9), more=SMALL | RISING | more) for o, what, more in (
@@ -423,7 +423,7 @@ SETS = {
         ("binary after logistic, 60 rounds", "logistic, then trees, binary", (.8, .9), 100, {}), ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 200}),
         ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.9,), 100, {"rounds": 200}), ("binary after logistic, 600 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 600}),
         ("rank_xendcg after softmax, 200 rounds, L2 100", "softmax, then trees, rank_xendcg", (.8, .9), 100, {"rounds": 200, "lambda_l2": 100.}))}},
-    "features": {"today": Ranker("logistic"), **{k: NEW[k] for k in NEW}, **{f"{k}, {n}": beside(k, n) for k in NEW for n in MORE}},
+    "features": {"today": Ranker("logistic"), "softmax, cuts 0.8, 0.9": NEW["softmax"], "trees, binary, small and rising, cuts 0.8, 0.9": NEW["trees"], **{f"{k}, {n}": beside(k, n) for k in NEW for n in MORE}},
     # From how many requests on a kind wins, of those of all cuts.
     "requests": {"today": Ranker("logistic"), **{f"{k}, {n} requests": r._replace(cuts=CUTS, requests=n) for n in (50, 100, 300, 1000, 3000) for k, r in FOUR.items()}},
 }
