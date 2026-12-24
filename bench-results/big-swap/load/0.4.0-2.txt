@@ -1,0 +1,11 @@
+start took 31.7 s
+preload took 5.4 s, from 1798122831424 to 1798122836813
+before  recommend requests  1000  mean     4.78  p50     5.04  p99     6.89  max    11.04 ms  bad map[]  incomplete 0.00% map[]  memory 2656 MiB
+before  ranker    requests   905  mean     0.71  p50     0.72  p99     1.01  max     1.44 ms  bad map[]  incomplete 0.00% map[]  memory 2656 MiB
+before  similar   requests   200  mean     1.31  p50     1.29  p99     3.53  max     4.12 ms  bad map[]  incomplete 0.00% map[]  memory 2656 MiB
+before  events    requests   200  mean     1.25  p50     1.26  p99     2.89  max     3.45 ms  bad map[]  incomplete 0.00% map[]  memory 2656 MiB
+preload recommend requests   538  mean     6.14  p50     5.46  p99    15.90  max    17.76 ms  bad map[]  incomplete 0.00% map[]  memory 3012 MiB
+preload ranker    requests   484  mean     1.17  p50     0.73  p99    11.55  max    12.64 ms  bad map[]  incomplete 0.00% map[]  memory 3012 MiB
+preload similar   requests   107  mean     1.52  p50     1.40  p99     3.77  max     3.89 ms  bad map[]  incomplete 0.00% map[]  memory 3012 MiB
+preload events    requests   107  mean     3.73  p50     1.75  p99    26.41  max    27.46 ms  bad map[]  incomplete 0.00% map[]  memory 3012 MiB
+most memory 3013 MiB

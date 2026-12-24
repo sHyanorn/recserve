@@ -687,7 +687,7 @@ func ownItems(hist []int32, excluded map[int32]bool, n int) []vec.Hit {
 // among the req.K likeliest of them and of ranked, the ranker's candidates,
 // best first, and at most req.Own of them (D191).
 func (p *Pipeline) likelyOwn(req Request, hist []int32, excluded map[int32]bool, uv []float32, results [][]vec.Hit, ranked []vec.Hit) []vec.Hit {
-	own := p.Bundle.OwnHits(hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(req.TS))
+	own := p.Bundle.OwnHits(hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(req.TS, hist))
 	own = slices.DeleteFunc(own, func(h vec.Hit) bool { return excluded[h.ID] })
 	slices.SortFunc(own, better)
 	n := 0
@@ -944,7 +944,7 @@ func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, result
 	for i, c := range cands {
 		ids[i] = c.ID
 	}
-	features := p.Bundle.Features(ids, hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(ts))
+	features := p.Bundle.Features(ids, hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(ts, ids))
 	scores, err := rk.Rank(ctx, features)
 	if err != nil {
 		return nil, 0, err
@@ -958,24 +958,21 @@ func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, result
 	return cands, dropped, nil
 }
 
-// recency returns what the bundle's RecencyFeatures read at ts, nil if its
-// ranker takes none.
-func (p *Pipeline) recency(ts int64) *bundle.Recency {
+// recency returns what the bundle's RecencyFeatures of ids read at ts, nil if
+// its ranker takes none.
+func (p *Pipeline) recency(ts int64, ids []int32) *bundle.Recency {
 	if !p.Bundle.Recency() {
 		return nil
 	}
-	w := p.window()
+	recent := p.Fresh.Recent(ids, [2]int64{ts - p.window(), ts - bundle.RecentSpan}, ts)
 	// An item's first event is the earlier of its first in the bundle's data
 	// and in the state (D081, amended).
 	return &bundle.Recency{TS: ts, Row: func(id int32) []vec.Hit { return p.Fresh.Row(id, ts, bundle.CoocWidth) },
-		Count: func(id int32) int { return p.Fresh.Count(id, ts-w, ts) }, Recent: func(id int32) int { return p.Fresh.Count(id, ts-bundle.RecentSpan, ts) },
+		Count: func(id int32) int { return recent[id].Counts[0] }, Recent: func(id int32) int { return recent[id].Counts[1] },
 		First: func(id int32) (int64, bool) {
-			first := int64(math.MaxInt64)
+			first := recent[id].First
 			if p.Bundle.FirstTS != nil {
-				first = p.Bundle.FirstTS[id]
-			}
-			if t, ok := p.Fresh.First(id, ts); ok {
-				first = min(first, t)
+				first = min(first, p.Bundle.FirstTS[id])
 			}
 			return first, first < ts
 		}}
