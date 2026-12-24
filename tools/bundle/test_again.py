@@ -2,12 +2,14 @@
 
 import hashlib
 import json
+import runpy
 import zipfile
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import again
 import bundle_age as ba
 import fresh
+import shops
 import short_histories as sh
 import together
 from test_bundle_age import shop
@@ -184,3 +186,31 @@ def test_a_run_goes_on_with_its_own_files_alone(tmp_path):
     (tmp_path / "old/X5").mkdir(parents=True)
     with pytest.raises(SystemExit, match="do not say what they were made of"):
         again.held_to(tmp_path / "old", real)
+
+
+@pytest.mark.parametrize("step", ["read WORK --shops .", "read WORK --shops . --late", "loss WORK OUT", "order WORK OUT", "late WORK OUT", "gateway WORK OUT --old OLD --shops .", "time WORK OUT --old OLD --shops ."])
+def test_every_step_looks_at_what_its_directory_was_made_of(tmp_path, monkeypatch, step):
+    """No step goes on in a directory made by another commit or by nobody knows what, and none writes a table from it."""
+    work, commit = tmp_path / "work", "abc"
+    monkeypatch.setattr(sh, "head", lambda tree=None: commit)
+    monkeypatch.setattr("sys.argv", ["again.py", *(str({"WORK": work, "OUT": tmp_path / "out.md", "OLD": tmp_path}.get(w, w)) for w in step.split())])
+    (work / "read").mkdir(parents=True)
+    with pytest.raises(SystemExit, match="do not say what they were made of"):
+        runpy.run_path(again.__file__, run_name="__main__")
+    (work / "read").rmdir()
+    again.held_to(work, {"program": "abd", "files": {}})
+    with pytest.raises(SystemExit, match="give it another directory"):
+        runpy.run_path(again.__file__, run_name="__main__")
+    assert not (tmp_path / "out.md").exists()
+
+
+@pytest.mark.parametrize("step", ["gateway", "time"])
+def test_the_answers_of_another_old_gateway_are_not_gone_on_with(tmp_path, monkeypatch, step):
+    old = "abc"
+    monkeypatch.setattr(sh, "head", lambda tree=None: "new" if tree is None else old)
+    work = tmp_path / "work"
+    again.held_to(work, {"program": "new", "files": {name: shop.sha256 for name, shop in shops.SHOPS.items()}})
+    again.held_to(work / "gateway", {"old": "abd"})
+    monkeypatch.setattr("sys.argv", ["again.py", step, str(work), str(tmp_path / "out.md"), "--old", str(tmp_path), "--shops", "."])
+    with pytest.raises(SystemExit, match="was made of {'old': 'abd'}"):
+        runpy.run_path(again.__file__, run_name="__main__")
