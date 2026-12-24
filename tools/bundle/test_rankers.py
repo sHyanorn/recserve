@@ -69,6 +69,28 @@ def test_nothing_is_read_from_the_time_of_a_request_on(world):
     assert looks_ahead(*world, HOUR) == {*r.COLUMNS, *r.MORE} - own
 
 
+def test_a_request_that_teaches_reads_nothing_from_its_time_on(world):
+    rows, ix = world
+    export = rows[: len(rows) // 2]
+    state, checked = fresh.State(rows, ix, together.YEAR), 0
+    assert [round(len(train) / len(export), 1) for train, _ in r.slices(export)] == list(r.CUTS)
+    for train, valid in r.slices(export):
+        assert train[-1][2] < valid[0][2]
+        bundle = r.Bundle(train, ix, state, ALS)
+        got = r.teachers(bundle, train, valid, ix)
+        first = {u: t for u, _, t in reversed(valid)}
+        asked = [u for u in sorted(first) if u in {u for u, _, _ in train}]
+        for u in asked[::9]:
+            # The same shop on the day of the request: nothing after it has happened, but for what this customer goes on to buy.
+            known = [e for e in rows if e[2] < first[u]]
+            bundle.state = fresh.State(known, ix, together.YEAR)
+            alone = r.teachers(bundle, train, [e for e in valid if e[0] == u], ix)
+            bundle.state = state
+            checked += len(alone)
+            assert all(any(np.array_equal(x, z) and np.array_equal(y, w) for z, w in got) for x, y in alone)
+    assert checked > 10
+
+
 def test_softmax_is_the_most_likely_linear_score():
     rng = np.random.default_rng(2)
     n = rng.integers(3, 9, 60)

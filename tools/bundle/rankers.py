@@ -1,7 +1,7 @@
 """Where the items that customers go on to buy are lost, and what other rankers
 make of the same candidates (docs/DECISIONS.md, D160 to D164).
 
-usage: rankers.py read WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...]
+usage: rankers.py read WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--half 0|1]
        rankers.py lost WORK OUT
        rankers.py fit WORK --models SET [--case NAME...] [--seed N...] [--half 0|1]
        rankers.py table WORK OUT --models SET [--half 0|1]
@@ -38,12 +38,15 @@ import scipy.optimize
 COLUMNS = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES]
 V, C, P, N, L, H, S, A = range(8)
 # The features that were tried beside them, in the order of Bundle.more.
-MORE = ["vector_place", "seeds", "pair_share", "last_order_count", "last_entry_count", "nearest_cosine", "sales_3_days", "sales_trend", "sales_year", "sales_below_top", "taste", "days_since_last", "gap_ratio"]
+MORE = ["vector_place", "seeds", "pair_share", "last_order_count", "last_entry_count", "nearest_cosine", "sales_3_days", "sales_90_days", "sales_year", "sales_decayed", "sales_trend", "sales_below_top", "taste", "days_since_last", "gap_ratio"]
 SOURCES = ("vector", "bought together", "best sellers")
 # What becomes of a wanted item, and the places at which its row says so.
 FATES = ("not in the bundle", "bought before", "no candidate", "beyond 512", "place 51 and on", "place 21 to 50", "place 11 to 20", "shown")
 WIDE = 5  # times the items that vectors and best sellers name
 NAMED = WIDE * build.VECTOR_TOP
+HALF = 30 * fresh.DAY  # sales_decayed counts a sale of so long ago as half of one
+# Where the events that teach a ranker are cut, in shares of the export: the vectors are of those before a cut, the labels of those up to the next. Today's is .8.
+CUTS = (.5, .6, .7, .8, .9)
 
 
 class Bundle:
@@ -106,13 +109,14 @@ class Bundle:
             out[:, 5] = (self.unit[ids] @ self.unit[latest].T).max(1)
             orders = np.unique(times)
             since = (ts - orders[-1]) / fresh.DAY
-            out[:, 10] = np.log1p(self.counts[latest]).mean()
-            out[:, 11] = np.log1p(since)
-            out[:, 12] = np.log((1 + since) / (1 + (orders[-1] - orders[0]) / fresh.DAY / (len(orders) - 1))) if len(orders) > 1 else 0
-        out[:, 6] = sales(3)
-        out[:, 7] = x[ids, S] - np.log1p(self.state.counts(ts - sh.W, 3 * sh.W)[ids] / 3)
-        out[:, 8] = sales(365)
-        out[:, 9] = x[ids, S] - np.log1p(self.counts.max())
+            out[:, 12] = np.log1p(self.counts[latest]).mean()
+            out[:, 13] = np.log1p(since)
+            out[:, 14] = np.log((1 + since) / (1 + (orders[-1] - orders[0]) / fresh.DAY / (len(orders) - 1))) if len(orders) > 1 else 0
+        out[:, 6], out[:, 7], out[:, 8] = sales(3), sales(90), sales(365)
+        a, b = np.searchsorted(self.state.ev_ts, [ts - together.YEAR, ts])
+        out[:, 9] = np.log1p(np.bincount(self.state.ev_item[a:b], .5 ** ((ts - self.state.ev_ts[a:b]) / HALF), len(self.v))[ids])
+        out[:, 10] = x[ids, S] - np.log1p(self.state.counts(ts - sh.W, 3 * sh.W)[ids] / 3)
+        out[:, 11] = x[ids, S] - np.log1p(self.counts.max())
         return out.astype(np.float32)
 
 
@@ -149,8 +153,16 @@ def ten(score, ids):
     return ids[np.lexsort((ids, -score))[: sh.K]]
 
 
+def slices(export):
+    """The events before each of CUTS and those from it to the next, cut where the time changes, as split.cuts does."""
+    times = [t for *_, t in export]
+    ends = [k for k in range(1, len(times)) if times[k - 1] < times[k]]
+    at = [min(ends, key=lambda k: abs(k - share * len(times))) for share in CUTS]
+    return [(export[:a], export[a:b]) for a, b in zip(at, [*at[1:], len(export)])]
+
+
 def teachers(bundle, train, valid, ix):
-    """The requests that teach the ranker, as build.ranker_queries makes them: the features, with MORE, and the labels of each."""
+    """The requests that teach the ranker, as build.ranker_queries makes them of the events before a cut and those after it: the features, with MORE, and the labels of each."""
     history = together.timed(train, ix)
     known, wanted, first = {u for u, _, _ in train}, {}, {}
     for u, i, t in valid:
@@ -177,12 +189,13 @@ def read(a):
     T, end = c.starts[at], [*c.starts[1:], c.starts[-1] + ba.SPAN][at]
     rows = [r for r in c.rows if r[2] >= T - ba.EXPORT]
     export = [r for r in rows if r[2] < T]
-    first, second = ba.split.cuts([t for *_, t in export])
-    train, valid = export[:first], export[first:second]
     ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in export}), 1)}
-    taught = teachers(Bundle(train, ix, fresh.State(train + valid, ix, together.YEAR), c.als), train, valid, ix)
-    weights, _ = ba.fitted([(x, y, 1) for x, y in taught], lambda x, _: x[:, : len(COLUMNS)])
-    bundle, history = Bundle(export, ix, fresh.State(rows, ix, together.YEAR), c.als), together.timed(rows, ix)
+    state, taught = fresh.State(rows, ix, together.YEAR), []  # a request reads what was before it
+    for train, valid in slices(export):
+        taught.append(teachers(Bundle(train, ix, state, c.als), train, valid, ix))
+    weights, _ = ba.fitted([(x, y, 1) for x, y in taught[CUTS.index(.8)]], lambda x, _: x[:, : len(COLUMNS)])
+    oldest = slices(export)[CUTS.index(.8)][0][-1][2]
+    bundle, history = Bundle(export, ix, state, c.als), together.timed(rows, ix)
     first_sold = {i: t for _, i, t in reversed(c.rows)}
     rec, lost = {k: [] for k in ("n", "x", "ids", "right", "user", "lines", "orders", "ts", "wanted", "shown", "perfect", "every", "wide")}, []
     for u, ts, right in ba.requests(c, T, end):
@@ -205,7 +218,7 @@ def read(a):
                 fate = 7 if r < 10 else 6 if r < 20 else 5 if r < 50 else 4
             else:
                 fate = 3 if k in beyond else 2
-            lost.append((q, fate, *place[k], bundle.counts[k] if k else 0, k and first_sold[i] > train[-1][2]))
+            lost.append((q, fate, *place[k], bundle.counts[k] if k else 0, k and first_sold[i] > oldest))
         y = np.isin(ids, list(want))
         mine = np.isin(np.arange(len(x)), [0, *h])
         everything = np.where(mine, -np.inf, score)
@@ -215,8 +228,9 @@ def read(a):
                      ("every", len(want.keys() & set(ten(everything, np.arange(len(x))).tolist()))), ("wide", len(want.keys() & set(ten(score[some], some).tolist())))):
             rec[k].append(v)
     arrays = {k: np.concatenate(v) if k in ("x", "ids", "right") else np.array(v) for k, v in rec.items()}
-    together.save(out, **arrays, lost=np.array(lost, np.int64), weights=weights, tx=np.concatenate([x for x, _ in taught]), ty=np.concatenate([y for _, y in taught]), tn=np.array([len(y) for _, y in taught]))
-    print(name, seed, at, f"{len(taught)} requests teach, {len(rec['n'])} asked, {time.time() - began:.0f} s", flush=True)
+    every = [q for some in taught for q in some]
+    together.save(out, **arrays, lost=np.array(lost, np.int64), weights=weights, tcut=np.repeat(CUTS, [len(some) for some in taught]), tx=np.concatenate([x for x, _ in every]), ty=np.concatenate([y for _, y in every]), tn=np.array([len(y) for _, y in every]))
+    print(name, seed, at, f"{', '.join(str(len(some)) for some in taught)} requests teach, {len(rec['n'])} asked, {time.time() - began:.0f} s", flush=True)
 
 
 # Where the wanted items are lost
@@ -290,6 +304,7 @@ class Ranker(NamedTuple):
     kind: str  # of KINDS
     columns: tuple = tuple(range(len(COLUMNS)))
     requests: int | None = None  # teach it on so many, drawn by the seed
+    cuts: tuple = (.8,)  # of CUTS
     more: dict = {}  # than LIGHTGBM's
 
 
@@ -345,14 +360,14 @@ SETS = {
 }
 
 
-def taught_on(d, seed, requests):
-    """The rows of the requests that teach: those that build.train_ranker does not hold out, or requests of them."""
-    k = len(d["tn"])
+def taught_on(d, seed, requests, cuts):
+    """The rows of the requests that teach: those of the cuts that build.train_ranker does not hold out, or requests of them."""
+    k = np.flatnonzero(np.isin(d["tcut"], cuts))
     rng = np.random.default_rng(seed)
-    some = np.setdiff1d(np.arange(k), rng.choice(k, int(k * build.RANKER["held_out_share"]), replace=False))
+    some = np.delete(k, rng.choice(len(k), int(len(k) * build.RANKER["held_out_share"]), replace=False))
     if requests:
         some = np.sort(rng.choice(some, min(requests, len(some)), replace=False))
-    return np.isin(np.repeat(np.arange(k), d["tn"]), some), d["tn"][some]
+    return np.isin(np.repeat(np.arange(len(d["tn"])), d["tn"]), some), d["tn"][some]
 
 
 def lists_of(work, system, name, stem):
@@ -368,7 +383,7 @@ def fit(a):
     d = dict(np.load(work / "read" / name / f"{stem}.npz"))
     tx, x = d["tx"].astype(np.float64), d["x"].astype(np.float64)
     for system, r in todo.items():
-        rows, n = taught_on(d, build.SEED, r.requests)
+        rows, n = taught_on(d, build.SEED, r.requests, r.cuts)
         score = KINDS[r.kind](tx[rows][:, r.columns], d["ty"][rows], n, **r.more)
         out = lists_of(work, system, name, stem)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -388,7 +403,7 @@ def counted(work, name, which, seeds, half):
                 with np.load(f) as d:
                     right = d["right"]
                     parts.append(np.stack([(right[t] & (t >= 0)).sum(1) for t in map(np.load, tops)], 1))
-                    about.setdefault(at, {k: d[k] for k in ("user", "lines", "orders")} | {"taught": len(d["tn"])})
+                    about.setdefault(at, {k: d[k] for k in ("user", "lines", "orders")} | {"taught": (d["tcut"] == .8).sum()})
         by_seed.append(np.concatenate(parts))
     return np.mean(by_seed, 0), {k: np.concatenate([d[k] for d in about.values()]) for k in ("user", "lines", "orders")}, [d["taught"] for d in about.values()]
 
@@ -420,6 +435,7 @@ if __name__ == "__main__":
     s.add_argument("--case", nargs="+", choices=together.CASES, default=together.CASES)
     s.add_argument("--seed", nargs="+", type=int, default=[1, 2, 3])
     s.add_argument("--at", nargs="+", type=int)
+    s.add_argument("--half", type=int, choices=(0, 1))
     s = sub.add_parser("lost")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
@@ -438,7 +454,7 @@ if __name__ == "__main__":
         sys.exit(f"{a.out} exists")
     if a.step == "read":
         a.shops = a.shops.resolve()
-        todo = [(name, at, a.data, a.shops, a.work, seed) for seed in a.seed for name in a.case for at in (a.at or range(len(together.case(name, a.data, a.shops, a.work).starts)))]
+        todo = [(name, at, a.data, a.shops, a.work, seed) for seed in a.seed for name in a.case for at in (a.at or range(len(together.case(name, a.data, a.shops, a.work).starts))) if a.half in (None, at % 2)]
         with ProcessPoolExecutor(os.cpu_count()) as ex:
             list(ex.map(read, todo))
     if a.step == "fit":
