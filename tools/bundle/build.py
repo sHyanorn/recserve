@@ -938,7 +938,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         if vectors_from:
             step(f"taking the vectors of {vectors_from}")
             return exported_model(vectors_from, events, item_ix, f"{data}/{category}.train.csv.gz", oldest_end, min(ts for _, _, ts in labels) if ranker else None)
-        step(f"fitting the vectors of {len(items)} items to {len(rows)} events, with {settings_text(als)}")
+        step(f"fitting the vectors of {len(items)} items to {len(rows)} events" + (f", with {settings_text(als)}" if len(tried) > 1 else ""))
         return als_model(rows, item_ix, als, encoder, matrix)
 
     def tables_of(rows):
