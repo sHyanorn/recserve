@@ -19,7 +19,7 @@ Every component in place, with the decisions that define it. The README gives th
 - OpenTelemetry traces from the gateway's API through each stage to the replicas' searches, exported over OTLP; Jaeger in compose (D051)
 - Seen-item filter and deduplication; per-stage deadlines with degradation reasons and shard coverage in every response (D029)
 - Result cache keyed by bundle version, A/B arm and the user's history (D030)
-- `own` places in a request for the items the user has the most events on, marked in the answer; an A/B arm can bound them (D092)
+- `own` places in a request for the items the user has the most events on, marked in the answer; an A/B arm can bound them (D092); with `"auto"` as many as are likelier to be bought than the others (D190)
 - `/v1/similar` for an item page: the items customers had close to one item, then the nearest by vectors, then the best sellers, each marked with its source (D100)
 - A list of the items out of stock, changed on the admin API and kept in Valkey, which every answer leaves out (D112)
 - The best sellers in plain order for a user without a history (D101)
