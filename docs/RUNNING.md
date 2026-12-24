@@ -14,6 +14,8 @@ What [README.md](../README.md#your-own-data)'s commands do:
 
 **An event must carry the time of its row in the export, to the unit.** An event is its user, item and time (D094): one sent at 08:26:41.512 whose row says 08:26:41 is a second purchase once the export is loaded, and one whose row says 08:26 must be sent as 08:26:00.000. Take the time from the order, in the time zone that the split is given.
 
+**A gateway's clock may be wrong by minutes** without a customer being offered what they have just bought: an answer to a request without `ts` leaves out all that the customer has bought, whatever the times say (D183). Best sellers go by the clock, and an event more than a day ahead of it is refused, so keep the hosts' clocks set.
+
 **A restart of README.md's container** serves the bundle that its command names, and loses the events sent to it and the items out of stock. A shop that goes live runs [deploy/compose.yaml](#kafka-and-valkey-in-docker), which keeps both.
 
 ### On public data
@@ -82,7 +84,9 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a ret
 - `-history-retention 8760h`, or the span you keep, on every gateway and on ingest, one value for all: a request reads its user's latest 500 events within that span before its time, and older events are deleted. A gateway whose value differs from the one ingest records in Valkey refuses to start. Without the flag every event is kept, and memory grows by about 280 bytes per event in a gateway that keeps the stream state and 87 bytes in Valkey.
 - `RETENTION=365`, the same span in days, on `make bundle ... STREAM=14` for a bundle with a ranker, so that the ranker learns from the histories and co-occurrence rows such a gateway reads. A gateway refuses, at start and at a swap, a bundle built for another span and one whose ranker has no stream window, trained on whole histories; a bundle built without `RETENTION` is built for none.
 - Valkey's `maxmemory`: one span of events at 87 bytes each, besides the result cache, with `maxmemory-policy volatile-ttl` and `maxmemory-samples 10` (D081).
-- Valkey's append-only file: `--appendonly yes --appendfsync everysec`, as `deploy/compose.yaml` has it. A Valkey that is killed then keeps what it has answered, unless the disk was too busy to take it, and a power cut costs the last second or two; with room on the disk for three times `maxmemory` it did not slow the writes (D124). Turn it on in a server of your own while it runs, `valkey-cli config set appendonly yes`, and then in its settings: turned on at a start beside a snapshot alone, it begins empty. A server with snapshots only starts from the last one after an unclean stop, by default up to an hour old. The histories and the [items out of stock](#items-out-of-stock) then lack what came after it, and no answer or alert says so: [replay the histories from Kafka](#replaying-the-histories-after-valkey-loses-writes), without which they are lost, and send the whole list again.
+- Valkey's append-only file: `--appendonly yes --appendfsync everysec`, as `deploy/compose.yaml` has it. A Valkey that is killed then keeps what it has answered, unless the disk was too busy to take it, and a [power cut](#after-a-power-cut) costs the last second or two; with room on the disk for three times `maxmemory` it did not slow the writes (D124). A cut can also leave zeros at the end of the file, on which Valkey does not start. Compose's start command cuts them off, so take it over for a server of your own (D180). Turn it on in a server of your own while it runs, `valkey-cli config set appendonly yes`, and then in its settings: turned on at a start beside a snapshot alone, it begins empty. A server with snapshots only starts from the last one after an unclean stop, by default up to an hour old. The histories and the [items out of stock](#items-out-of-stock) then lack what came after it, and no answer or alert says so: [replay the histories from Kafka](#replaying-the-histories-after-valkey-loses-writes), without which they are lost, and send the whole list again.
+- Kafka's `log.flush.interval.ms` of 1000 with `log.flush.scheduler.interval.ms` and `log.initial.task.delay.ms` of 500, as `deploy/compose.yaml` has them. Without the first two Kafka leaves it to Linux when an event reaches the disk, and a power cut costs up to half a minute of events that Kafka had confirmed. Without the third that holds for the first half minute after each start (D182). Several brokers that do not lose power together, with a replication factor of 3, need neither.
+- 500 MB free on Kafka's disk before it starts, which `deploy/compose.yaml` waits for: Kafka 4.4.0 started on a full disk loses the topic (D181).
 - The events topic's `retention.ms`: at least what a restarted gateway reads back, two spans. Ingest creates the topic with the brokers' default, 7 days; `deploy/compose.yaml` keeps two years, two spans of its 8760h. Without `-history-retention` a gateway reads back the bundle's stream window, or to the last event of its `-preload` files if that is earlier, and the topic must then keep every record since that event.
 - `-api-token-file` on a gateway that clients outside your own network can reach: without it `/v1/recommend`, `/v1/similar` and `/v1/events` answer anyone ([A token on the API](#a-token-on-the-api), D086).
 - `-shard-mode hnsw` for a large catalog ([Large catalogs](#large-catalogs)).
@@ -202,7 +206,7 @@ curl -s localhost:8081/v1/admin/out-of-stock -d '{"add":["sku-07"],"remove":["sk
 - **`unknown_items`** counts the items of your call that the bundle does not hold, and `unknown` names the first 10: they never sold, or the call writes their IDs another way than the export. They stay on the list, since a later bundle may hold them.
 - **Kept in Valkey** with `-valkey-addr`, so one call to one gateway does: the others follow within a second, or go on with their last list for up to 5 seconds without a word if Valkey stops answering just then. A gateway started again has the list before its first answer, and a swap leaves it as it is. Without `-valkey-addr` it is in that gateway's memory, as the answer's `warning` says: send it to each gateway and again after each start.
 - **While Valkey does not answer** a gateway goes on with the last list it read, and from 5 seconds on every answer reports `stock_unavailable`, since the list may have changed. A gateway started meanwhile knows no list and reports it at once. A change is answered 503: send it again.
-- **After an unclean stop of Valkey** the list is whole with `deploy/compose.yaml`, but for a change in the last second or two before a power cut. A Valkey of your own without the append-only file, or after a power cut, may have lost changes, also while the gateways ran on, and no answer says so: send the whole list again.
+- **After an unclean stop of Valkey** the list is whole with `deploy/compose.yaml`, but for a change in the last second or two before a [power cut](#after-a-power-cut). A Valkey of your own without the append-only file, or after a power cut, may have lost changes, also while the gateways ran on, and no answer says so: send the whole list again.
 - **A gateway of 0.3.0** does not read the list, and Valkey keeps it. If you go back to 0.3.0 and later forward again, that old list holds from the first answer on, so send the whole list then too.
 - **Up to 100,000 items.** Every answer reads the list: on a 4-vCPU cloud VM 1,000 items added under 1 ms to an answer, 10,000 1 to 2 ms, and 100,000 5 ms, or 9 ms with the shards on replicas. Build again without the items that stay out ([tools/bundle/README.md](../tools/bundle/README.md#from-one-csv)).
 - **The result cache** finds an answer only under the list it was made with, so a list that changes every few seconds leaves it little to do. The same list sent again changes nothing there.
@@ -237,6 +241,14 @@ By default the gateway holds the shards itself. To put them on replicas, here tw
 for port in 9101 9102 9103 9104; do bin/annshard -addr 127.0.0.1:$port -bundles data/bundle & done
 bin/gateway -bundle data/bundle/<version> -shard-addrs "127.0.0.1:9101,127.0.0.1:9102;127.0.0.1:9103,127.0.0.1:9104"
 ```
+
+With `deploy/compose.yaml`, add `shards` to `COMPOSE_PROFILES` and this line to `.env`, and run `docker compose up -d`. The replicas look for bundles in the directory that holds `BUNDLE`:
+
+```
+SHARD_ADDRS=annshard-0:9090,annshard-1:9090;annshard-2:9090,annshard-3:9090
+```
+
+`weekly.sh` puts each bundle into a directory of its own, where these replicas do not look, so its swap fails and the old bundle stays. With replicas, build [by hand](#the-next-export-by-hand), write the new `BUNDLE` and `PRELOAD` into `.env` and run `docker compose up -d` (D185).
 
 A replica has no settings of its own: the gateway tells it which shard of which version to load, at start and in a swap, so every replica needs each bundle under its `-bundles` directory, in a directory named by the version, before the gateway is given it. The replicas' port has no TLS and no authentication (see [Limits in detail](#limits-in-detail)).
 
@@ -358,9 +370,48 @@ Once the gateway runs, the move is done. Pasted again, these commands copy nothi
 
 The gateway's log then counts the old events in `stream events read from the topic`, if its bundle has a stream window, and `docker compose exec valkey valkey-cli dbsize` the histories. `docker compose --profile shards rm` removes the four replicas of the old file, which the new one does not need.
 
+## After a power cut
+
+With `deploy/compose.yaml` every container that ran before starts again with the host, and nobody has to help. What was sent in the last second or two is missing: in six cuts Kafka lacked the events of at most the last 1.41 s, the histories those of 0.96 s, and the list of the items out of stock the changes of 0.39 s ([rounds](BENCHMARKS.md#a-power-cut-and-a-full-disk-2026-12-24)). No answer and no alert says so, so do this:
+
+1. **Send the events of the last minute before the cut again,** if your shop's system has them. Most of the lost ones are in neither Kafka nor Valkey, and a replay does not bring those back. An event that is there already counts once. The next export brings them too.
+2. **If you cannot send them,** [replay the histories](#replaying-the-histories-after-valkey-loses-writes) from Kafka, which brings back those that Kafka still holds.
+3. **Send the whole list of the [items out of stock](#items-out-of-stock)** again.
+4. **If you built a bundle by hand in the minute before the cut,** its files can be missing or empty. `docker compose run --rm bundle verify day1/bundle/<version>` says so, and the build makes it again. `weekly.sh` names a bundle in `.env` only once it is on the disk (D186).
+
+A cut can leave zeros at the end of Valkey's append-only file, and Valkey does not start on such a file. Compose's command then cuts it off where it becomes unreadable, and `docker compose logs valkey` says how many bytes went and in which file, `appendonly.cut-<time>`, they are kept. They hold nothing that the steps above do not bring back, so you can delete them later (D180).
+
+A gateway that is up before Valkey knows neither the histories nor the items out of stock. Each of its answers says so in `degraded`, with `history_unavailable` and `stock_unavailable`, until Valkey is back. A page that must not show an item that is sold out has to look at its own stock while an answer has `stock_unavailable`.
+
+## When Valkey does not start
+
+If `docker compose logs valkey` names this section or says `Bad file format`, the append-only file cannot be read from some place on, and that place is further from its end than a power cut damages. A fault of the disk does that, so look at the disk first. Nothing has been changed yet. These commands keep a copy in the volume, for which the disk needs as much room again, and cut the file off at that place:
+
+```bash
+docker compose stop valkey
+docker compose run --rm --no-deps -T valkey sh -c 'cp -r appendonlydir damaged && cd appendonlydir && echo y | valkey-check-aof --fix appendonly.aof.manifest'
+docker compose up -d
+```
+
+If it still does not start, or the second command says `Failed to truncate`, move Valkey's data away and begin empty:
+
+```bash
+docker compose stop valkey
+docker compose run --rm --no-deps -T valkey sh -c 'mkdir -p damaged/all && mv appendonlydir dump.rdb damaged/all'
+docker compose up -d
+```
+
+After either, bring back what is missing: [replay](#replaying-the-histories-after-valkey-loses-writes) every event that Kafka has, with `--to-earliest` in place of `--to-datetime` and its time, restart the gateways, which write their `-preload` files again, and send the whole list of the [items out of stock](#items-out-of-stock).
+
+## When the disk is full
+
+Kafka stops, and `/v1/events` answers 503 until there is room, which the alert `EventsRefused` tells. `/v1/recommend` goes on. `docker compose logs kafka` says `Kafka waits for room` with what is free, and it starts by itself at 500 MB. Then ingest and the gateways go on by themselves too. Make room outside the volumes, as with `docker image prune` or by deleting old directories `week-<time>`, and send the events again that were not answered 202.
+
+Compose holds Kafka back because Kafka 4.4.0 takes a failed write during its start for damage. It then empties the log that holds its list of topics, and with it every event is gone. A broker of your own needs the same care: do not let it restart on a full disk (D181).
+
 ## Replaying the histories after Valkey loses writes
 
-With compose's append-only file a Valkey that was killed has lost nothing, and after a power cut the histories lack the events of the last second or two (D124). A Valkey with snapshots only starts from its last one after either, and the histories lack the events applied since. Nothing in the answers shows it, so do this after each such stop. Kafka still holds those events for its retention, 7 days by default, and ingest applies an event with `ZADD NX`, which leaves an event already stored as it is, so they can be replayed from a time before the loss (D020, D080). Events older than the retention, and those of a gateway that writes the histories itself without `-kafka-brokers`, cannot be replayed. In compose, in the directory of `compose.yaml`:
+With compose's append-only file a Valkey that was killed has lost nothing, and after a power cut the histories lack the events of the last second or two (D124). Kafka lacks most of these as well, so [send them again](#after-a-power-cut) if you can, and replay for the rest. A Valkey with snapshots only starts from its last one after either, and the histories lack the events applied since. Nothing in the answers shows it, so do this after each such stop. Kafka holds the events that it has written to its disk for its retention, 7 days by default, and ingest applies an event with `ZADD NX`, which leaves an event already stored as it is, so they can be replayed from a time before the loss (D020, D080). Events older than the retention, and those of a gateway that writes the histories itself without `-kafka-brokers`, cannot be replayed. In compose, in the directory of `compose.yaml`:
 
 1. Take a time T, in UTC, a few minutes before the power went, more if ingest was further behind then (`recserve_ingest_freshness_seconds`): an event produced earlier but applied after what the disk holds comes back only if T is before its record's time. For a Valkey with snapshots only, count from its snapshot, whose age it logs as it loads it at start: a line such as `18 Dec 2026 20:05:14.693 * RDB age 6 seconds` means 20:05:08 UTC.
 2. Stop every ingest instance; Kafka resets a group's offsets only while it has no member: `docker compose stop ingest`.
@@ -381,31 +432,36 @@ The gateways need no restart: their stream state is in their own memory, and res
 To run it from source in containers, `make images` builds the four images, and `RECSERVE_E2E_TAG=dev make e2e` runs the end-to-end tests with each process in its image. `make up DATA=data VERSION=<version>` starts them with the same `deploy/compose.yaml`, on the files of `make data` as the benchmarks use them: without a retention, with Kafka and Valkey, four replicas, Prometheus (localhost:9090, with the [alerts](#alerts), and Valkey's statistics through redis_exporter), Grafana (localhost:3000) and Jaeger (localhost:16686), to which the gateway and the replicas send every request's trace; `make down` stops them and deletes their data. Compose calls the gateway healthy once its process runs, which is before it has loaded its files; `make up` returns when `/readyz` answers 200, so wait for that too if you start it with `docker compose` yourself. In kind (v0.33, with kubectl):
 
 ```bash
-make kind-up DATA=data                        # the cluster, the images, deploy/kind; prints how long it took to be ready
-make kind-check DATA=data VERSION=<version>   # load through rolling restarts and a swap to VERSION: no error, nothing degraded
+make kind-up DATA=data                        # the cluster, the images, deploy/kind on the newest bundle of make bundle; prints how long it took to be ready
+make kind-check DATA=data VERSION=<version>   # load through rolling restarts and a swap to VERSION, another bundle: no error, nothing degraded
 make kind-swap VERSION=<version>              # a swap is a rollout of the gateways, one at a time
 make kind-down
 ```
 
 ## Alerts
 
-`deploy/prometheus/alerts.yml` holds five rules. Compose's Prometheus evaluates them and lists them at localhost:9090/alerts; compose runs no Alertmanager, so nothing is sent. `make test-alerts` runs their unit tests.
+`deploy/prometheus/alerts.yml` holds ten rules. Compose's Prometheus evaluates them and lists them at localhost:9090/alerts, each with what the shop loses and what to do; compose runs no Alertmanager, so nothing is sent. `make test-alerts` runs their unit tests.
 
 | Alert | Fires when | Look at |
 |---|---|---|
-| `AnswersDegraded` | for 10 minutes, more than 1% of the answers of `/v1/recommend` or of `/v1/similar` in the last 5 minutes report the reason it names; its label `route` says which | the reason: `history_unavailable` and `stock_unavailable` are Valkey, `shards_partial` and `vector_*` the replicas, another `*_timeout` a stage over its budget, `stream_window_empty` a stream window that holds no event, `stream_incomplete` a gateway [started without Kafka](#a-start-without-kafka) ([SPEC §5](SPEC.md#5-request-path-and-latency-budget)) |
+| `GatewayDown` | a gateway has not answered Prometheus for 5 minutes | `docker compose ps` and the gateway's log. Send again the events that it did not answer with 202 |
+| `EventsRefused` | for 10 minutes, more than 1% of the calls to `/v1/events` in the last 5 minutes have the answer other than 202 that its label `code` names. Those events are not stored | 503 is Kafka, which may be down or [out of room](#when-the-disk-is-full), 401 the token, and another code the calls themselves, whose answer says what is wrong |
+| `GatewaysServeDifferentBundles` | the gateways have served more than one bundle for 15 minutes, so a customer gets other answers from one page to the next | `recserve_bundle_info`, for the gateway that is behind. `weekly.sh` swaps only the one at localhost:8081: load the files and swap on [each of the others](#encoder-ranker-swaps-ab-arms-and-tracing) |
+| `ItemPagesUnknown` | for 10 minutes, more than half of the calls to `/v1/similar` ask for items that the bundle does not hold, and are answered 404 | whether the bundle is this shop's and new enough, and whether the pages write the item IDs as the export does |
+| `ShardReplicaDown` | for 5 minutes, a replica is down or lacks the bundle served. Customers see nothing of it until the shard's other replica stops too | the replica's log, and whether the bundle is in its `-bundles` directory |
+| `AnswersDegraded` | for 10 minutes, more than 1% of the answers of `/v1/recommend` or of `/v1/similar` in the last 5 minutes report the reason it names; its label `route` says which | the reason: `history_unavailable` and `stock_unavailable` are Valkey, `shards_partial` and `vector_*` the replicas, another `*_timeout` a stage over its budget, `stream_window_empty` a stream window without an event on an item of the bundle, as when the shop sends none or the bundle is another shop's, `stream_incomplete` a gateway [started without Kafka](#a-start-without-kafka) ([SPEC §5](SPEC.md#5-request-path-and-latency-budget)) |
 | `IngestNotApplying` | for 5 minutes, the gateways have accepted events in the last 10 minutes and ingest has applied none in them; in a busy shop, 15 minutes after the last event applied | whether ingest runs, its log, and whether Valkey has room |
 | `BundleDataOld` | a gateway serves a bundle whose newest event is more than 14 days old; write your own number of days into the rule, about twice the time between your exports | whether the last build and swap were made, on every gateway, and whether the start command names that bundle |
-| `ShardReplicaFailing` | for 10 minutes, a replica fails searches that another one answers | that replica's log |
-| `ValkeyEvictingKeys` | Valkey evicts a key | Valkey's `maxmemory` ([Kafka and Valkey](#kafka-and-valkey)) |
+| `ShardReplicaFailing` | for 10 minutes, a replica fails searches that another one answers | if `ShardReplicaDown` fires too, the replica runs and lacks the bundle; otherwise that replica's log |
+| `ValkeyEvictingKeys` | Valkey has evicted a key since it was started. Customers whose histories went are strangers and are offered what they have bought | Valkey's `maxmemory` ([Kafka and Valkey](#kafka-and-valkey)): raise `VALKEY_MEMORY` and run `docker compose up -d`, [replay](#replaying-the-histories-after-valkey-loses-writes) with `--to-earliest` in place of `--to-datetime` and its time, and restart the gateways, which write their `-preload` files again |
 
 With ingest stopped `/v1/events` still answers 202, since Kafka has the events, and no answer is degraded; the histories stand still until ingest runs again and applies what waited. `IngestNotApplying` counts over all partitions. It does not see one partition that stands still while others move: the customers whose events go to that partition then keep an old history. `kafka-consumer-groups.sh --describe --group ingest`, as in [Replaying the histories](#replaying-the-histories-after-valkey-loses-writes), shows each partition's lag. It also fires on a gateway without `-kafka-brokers`, which stores the events itself and has no ingest: leave the rule out there.
 
 ## Limits in detail
 
-- Without `-history-retention` user histories keep every event, with no expiry (D033). In Valkey they are then never evicted (`maxmemory` is 1 GB in compose; a long history takes about 87 bytes per event). Once they fill it, reads go on and writes fail until memory is added or histories are deleted: without Kafka `/v1/events` answers 503; with Kafka, as in compose, it answers 202 and ingest retries the events, their offsets uncommitted (D035). With it, compose's `volatile-ttl` evicts the result cache's entries, which expire within 5.5 minutes, before the histories, and then the histories nearest their expiry; Valkey picks among a sample of keys, 10 in compose (D033, amended). The alert `ValkeyEvictingKeys` fires on the first eviction (D083).
+- Without `-history-retention` user histories keep every event, with no expiry (D033). In Valkey they are then never evicted (`maxmemory` is 1 GB in compose; a long history takes about 87 bytes per event). Once they fill it, reads go on and writes fail until memory is added or histories are deleted: without Kafka `/v1/events` answers 503; with Kafka, as in compose, it answers 202 and ingest retries the events, their offsets uncommitted (D035). With it, compose's `volatile-ttl` evicts the result cache's entries, which expire within 5.5 minutes, before the histories, and then the histories nearest their expiry; Valkey picks among a sample of keys, 10 in compose (D033, amended). The alert `ValkeyEvictingKeys` fires on the first eviction and until Valkey is started again (D083, D184).
 - A request reads its user's latest 500 stored events: the seen filter misses an item a user saw only before those, or before the retention, and `log_history_len` stops at ln 501 (D023, D081). In Video_Games' workloads no request had more than 456 events before it.
-- After a power cut the events that compose's Valkey applied in the last second or two are missing from the histories until ingest replays them from Kafka (above), and with a Valkey that keeps snapshots only, after any unclean stop, those since its last snapshot (D124); events past Kafka's retention, 7 days by default, are lost.
+- After a power cut the events of the last second or two are gone from compose's Kafka and Valkey alike, unless the shop [sends them again](#after-a-power-cut) or the next export has them. The few that Kafka holds and the histories lack come back with a replay. With a Valkey that keeps snapshots only, the histories lack, after any unclean stop, the events since its last snapshot until they are replayed (D124); events past Kafka's retention, 7 days by default, are lost.
 - Once every connection to Valkey is lost, and while the server accepts new ones without answering, each request waits out its history budget (5 ms) for up to a second; after that its calls fail at once without reaching the server, and the circuit breaker does not count them. While Valkey refuses connections they fail at once from the start, and reads reach it again once the client has reconnected after it starts taking connections (D037, revised in R3). With the cache off at 275 requests/s, in the 5 s after Valkey's outage ended, 26, 27 and 39 answers reported `history_unavailable` with the revision and 182 and 175 without it, and with it the breaker did not open (BENCHMARKS, R3).
 - The history read and cache lookup budget is 5 ms: with the cache on, up to 1.74% of the requests at 400 requests/s ran past the earlier 3 ms, and at most 0.02% run past 5 ms at 550 requests/s (D039).
 - The circuit breaker on Valkey opens for a second once at least 100 calls have ended in its current window of 1 s and at least half of them failed, a call that runs out of its budget included; for that second every response reports `history_unavailable`. Below 100 calls a second, as on a gateway serving fewer than 100 requests a second without the cache, it never opens; there, while Valkey keeps its connections open without answering, every request waits out its 5 ms history budget. At 275 requests/s with no fault it did not open in five runs with the cache on, nor, with the cache off, in any fault run outside Valkey's outage. Under the earlier rule, five failed calls in a row, it opened 6 times in 9 such attempts on another VM, and its openings failed F2 in M7's first set and F4 and F5 in M6. Its state and calls are metrics (D037; BENCHMARKS, M6 and M7).

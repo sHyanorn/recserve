@@ -1484,3 +1484,72 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Tests: `test_weekly.py` fails if a container is started without the option. The whole script ran at 3,000,000 rows with the limit lowered to 5 GB while both gateways compared: Linux ended the two, the gateway that serves answered 280 of 280 requests, and the script ended with status 1 and left `.env` as it was
 - Limits: The round itself still fails. Memory ran out in a limit set on the containers, and no whole machine was brought there. An out-of-memory end of the split, the build or the comparison was not brought about with the option
 - Alternatives: a memory limit for each container (it needs a number for each shop); the two gateways one after the other (it takes a change to the comparison)
+
+## D180 Valkey starts after a power cut
+- Date: 2026-12-24
+- Decision: Adds to D124. Before it starts the server, compose's command reads the last incremental file of the append-only file with `valkey-check-aof`, which changes nothing. If the file cannot be read from some byte on and at most 64 MiB follow, what follows goes into `appendonly.cut-<time>` in the volume, and the file ends there. The log says how many bytes went, where they are, and which section of docs/RUNNING.md says what to send again. If more than 64 MiB follow, nothing is changed and Valkey does not start; the log names the section with the commands
+- Rationale: ext4 writes the length of a file when it commits its journal, which any program's `fsync` on the same file system brings about, and the content later. After a cut the end of the file is a run of zeros, Valkey says `Bad file format` and is restarted for ever, and with it neither ingest nor the gateway starts. The disk may write the later blocks first, so whole records can follow the zeros. 9.1.3 has no setting for it: `aof-load-truncated` takes a short last record only
+- Why 64 MiB: all that a cut damages was written since the last `fsync` that ended, one second before with `everysec`, or two if the disk is busy. A gateway that loaded 1,500,000 rows made Valkey write at most 34.1 MB in 2 s, and 64 MiB is twice that. Damage further from the end has another cause, as a fault of the disk, and cutting there would throw away without a word all that came after it
+- Measured (bench-results/outages): Valkey alone beside a program that writes and calls `fsync`, 7 of 9 starts failed before and none of 9 after. The whole stack did not come back in any of 6 rounds before, and came back by itself in 12 of 12 after. Reading a file of 1.1 GB takes 5.8 s, at a start after an unclean stop only: a clean one leaves no incremental file (D124, point 2)
+- Tests: `TestValkeyStartsAfterAPowerCut` has zeros at the end, zeros with whole records behind them, half a record, and zeros with 65 MiB behind them, for which it runs the commands of docs/RUNNING.md; `scripts/outage.py cut` cuts the whole stack's disk
+- The items out of stock: a gateway that starts before Valkey reports `stock_unavailable` from its first answer (D112, point 3), which `TestGatewayStartsWhileValkeyLoads` holds, so nothing new was needed there
+- Limits: A run of zeros that lies whole inside one value is not found; the list of the items out of stock is the only value long enough, and a gateway that cannot read it says so. If the cut falls into the second in which Valkey begins a new file for a rewrite, the damage can lie in the file before the last, and Valkey does not start. The second commands of docs/RUNNING.md are for that: Valkey begins empty, and Kafka and the `-preload` files hold what it had
+- Alternatives: `valkey-check-aof --fix` at each start (it cuts at the first byte that it cannot read, wherever that is, and keeps nothing); cutting zeros at the end alone (leaves a file with records behind the zeros); `appendfsync always` (D124)
+
+## D181 Kafka waits for room on its disk
+- Date: 2026-12-24
+- Decision: Compose's command starts the broker once its disk has 500 MB free, and until then says every 5 s what is free
+- Rationale: The disk fills, the broker ends, and Docker starts it again on the full disk. After an unclean stop Kafka reads its last segments again and writes a snapshot of each. In 4.4.0 `LogLoader.recoverLog` catches any `IOException` there, `No space left on device` among them, as it catches a wrong offset, and empties the segment. The first is that of `__cluster_metadata`, the list of topics, so every partition is a stranger to the broker, which renames its directory to `-stray` and deletes it later. The image's format step has no part in it. Kafka's branch 4.4 catches the wrong offset alone, and no release has that yet
+- 500 MB: a broker with seven logs needs a few MB for its start, and the rest is time for the one who makes room before the disk is full again
+- Measured (bench-results/outages): the disk full for 45 s, the topic gone in 3 of 3 rounds before; full for 25 or 45 s, there in 6 of 6 after, in which no event answered 202 was missing and `/v1/events` answered 202 again without a hand
+- Tests: `scripts/outage.py full` fills the disk of the whole stack for 25 s. It needs ext4: on a tmpfs the broker already fails at reading an index file, and the topic stays
+- Limits: A disk that is filled again within the second or two that the broker reads its logs brings the fault back
+- Alternatives: a file kept in reserve and deleted when the disk is full (the broker then runs until that is full too); 4.3 (has the fault as well); no restart of Kafka after an exit (it stays down after any fault)
+- Could follow: once a release of Kafka has the narrower catch, take it. The broker then ends on a full disk and loses nothing, and the wait only keeps its log short
+
+## D182 Kafka writes its logs to the disk each second
+- Date: 2026-12-24
+- Decision: Compose sets `log.flush.interval.ms` to 1000, and `log.flush.scheduler.interval.ms` and `log.initial.task.delay.ms` to 500, so an event is on the disk at most a second and a half after Kafka confirmed it
+- Rationale: Kafka calls no `fsync` by default and relies on other brokers, and compose has one. Linux writes a page after up to 30 s, so a cut 30 s after the start of a stack took every one of 1,200 events that had been answered 202. Neither did a replay bring back what Valkey had lost, as docs/RUNNING.md said, since these were the newest events and gone from Kafka first
+- Measured (bench-results/outages): before, 6 cuts after 30 s of load each took every event of these 30 s from Kafka. After, 6 cuts 20 s after the first event took at most the last 1.41 s from Kafka, 0.96 s from the histories and 0.39 s of the changes to the items out of stock
+- The third setting: Kafka begins to write its logs, and to look for old segments and checkpoints, 30 s after its start. With the first two alone a cut 20 s after the first event of a new stack took all 801 as before. Power that comes back often goes again
+- What it costs: three runs each in turns on a 4-vCPU cloud VM, one event a request. At 500 events a second the p99 of `/v1/events` was 2.5 to 3.2 ms with the three settings and 2.1 to 3.7 without, at 6,000 a second 9.7 to 10.1 ms against 6.9 to 9.3, and at the most that the VM took 8,849 to 11,855 events a second against 9,348 to 12,715 (bench-results/outages/flush.txt)
+- Limits: The last second and a half is still lost, mostly from Kafka and Valkey alike, and docs/RUNNING.md says to send the last minute again. Kafka holds a few events that Valkey lacks, and ingest has committed their offsets, so they come back with a replay only
+- Tests: `scripts/outage.py cut` fails if an event of more than 2 s before the cut is missing, and cuts 20 s after the first event
+- Alternatives: `log.flush.interval.messages=1` (every request waits for the disk); more brokers (one host has one power supply)
+
+## D183 A request for now reads the events after the gateway's clock
+- Date: 2026-12-24
+- Decision: Changes D071 for requests without `ts`: they read the customer's latest 500 events of any time within the retention, those after the gateway's clock too. A request with `ts` reads the events before it, as before. The best sellers and the rows of the stream state are read at the clock's time in both
+- Rationale: A gateway whose clock was 10 minutes slow offered 35 of 40 customers what they had just bought, with nothing in `degraded`, since it took the event for one that had not happened yet. The bound is there for requests that name a time, as a replay of a test split, in which later events must stay unseen. A request without one asks for now, and what is stored by then has happened, whatever the clocks say. `/v1/events` takes no event more than a day ahead
+- Tests: `TestAnEventAheadOfTheClock` has both requests, and `TestRetention` a read without an end on both stores
+- Limits: The best sellers of a slow gateway lack the sales since its clock's time. An event that a shop sends with a wrong time of up to a day ahead now counts at once, which is right for what the customer has
+- Alternatives: an alert on a negative `recserve_stream_freshness_seconds` (customers are offered the items until somebody sets the clock); a clock corrected by the newest event (one event with a wrong time would move it for all)
+
+## D184 Alerts for what nobody hears of
+- Date: 2026-12-24
+- Decision:
+  1. `GatewayDown`: Prometheus has not reached a gateway for 5 minutes. `EventsRefused`: over 10 minutes more than 1% of the calls to `/v1/events` have another answer than 202, which its label `code` names. `GatewaysServeDifferentBundles`, for 15 minutes. `ItemPagesUnknown`: for 10 minutes more than half of the calls to `/v1/similar` are answered 404. `ShardReplicaDown`: for 5 minutes a gateway has not had the replica ready
+  2. One new metric, `recserve_shard_replica_ready`: 1 while the gateway is connected to the replica and the replica holds the bundle served. A replica that is not connected is asked nothing, so it counted no failover and no other metric showed it
+  3. `ValkeyEvictingKeys` fires while the count of evicted keys is above 0. The count begins with Valkey's process, so the alert ends when Valkey is started again, as it is with more memory. It ended 5 minutes after the last eviction, and the histories were still missing
+  4. Each alert has a `description`: what the shop loses, and what to do. That of `AnswersDegraded` depends on the reason: `stream_window_empty` also comes from a bundle of another shop, none of whose items the events are on
+- Rationale: A shop's stack ran for half a day with one fault after another. A dead gateway, 4,703 events refused, a dead replica and two gateways with other bundles, of whose 300 answers 259 differed, fired nothing
+- Tests: `deploy/prometheus/alerts_test.yml` has each rule with a case that fires and one that must not, as a restart of a gateway, of Kafka and of a replica and a swap of two gateways one after the other; `TestReplicaReady` holds the metric for a replica without the bundle, with it and down
+- Limits: Compose has no Alertmanager, so somebody has to look or add one, and with the host its Prometheus is down too. Two shops on one Prometheus would fire `GatewaysServeDifferentBundles`
+- Alternatives: an alert on each gauge at 0 for the exporter and ingest too (`IngestNotApplying` has ingest)
+
+## D185 Everything starts again with the host, and replicas look beside the gateway's bundle
+- Date: 2026-12-24
+- Decision: Every service of compose has `restart: unless-stopped`, where Prometheus, the exporter, Grafana and Jaeger had none and the replicas `on-failure`. The replicas look for bundles in `/data/$BUNDLE/..`, the directory that holds the gateway's bundle
+- Rationale: A host that shuts down stops its containers, a replica ends with status 0, and `on-failure` leaves that one down. The gateway was then restarted for ever, as it could prepare no shard. The replicas looked in `/data/bundle`, and README.md's build writes to `day1/bundle`, so the profile `shards` never started with it. A second variable would have to be changed with `BUNDLE` each week
+- Checked by a stop and a start of Docker with all profiles running: before, the replicas and the monitoring stayed down with status 0 and the gateway was restarted again and again; after, all twelve containers ran 26 s later and the gateway had the four replicas ready. On README.md's directories the profile `shards` did not start before, and does now
+- Limits: A swap needs the new bundle in the same directory, since the replicas look in one. With replicas, take the next export by writing it into `.env` and `docker compose up -d`: `weekly.sh` makes a directory for each week, and its swap fails and leaves the old bundle
+- Alternatives: a variable `BUNDLES` (above)
+
+## D186 `weekly.sh` waits for the disk before `.env` names a bundle
+- Date: 2026-12-24
+- Decision: Adds to D157. `weekly.sh` calls `sync` before it writes `.env`, and once more for `.env` itself
+- Rationale: Linux writes files up to half a minute later. A power cut 2 s after a build left no bundle, and one after 10 and 20 s left its files with 0 bytes, while `.env` could name it already: the gateway then does not start
+- Tests: `test_a_power_cut_costs_no_bundle_that_env_names` has the order. On an ext4 file system cut 2 s after the build the bundle was gone, and after 10 and 20 s its ten files were empty; cut right after the two calls, every file and `.env` were whole
+- Limits: A bundle built by hand is on the disk after half a minute, or after `sync`
+- Alternatives: `fsync` of each file in the build (four places in two tools, and the split files as well)

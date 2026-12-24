@@ -97,7 +97,7 @@ Places for items to buy again and following the events both improve the answers,
 
 - **Sales are not measured.** The figures on quality are offline, and customers may have bought those items anyway. Only an A/B test shows what a bundle sells.
 - **An item without a purchase** is never recommended: give new arrivals [a shelf of their own](docs/RUNNING.md#new-items).
-- **Through Kafka**, a request may miss an event sent just before it. **Valkey** can lose the last second or two in a power cut ([replay](docs/RUNNING.md#replaying-the-histories-after-valkey-loses-writes)).
+- **Through Kafka**, a request may miss an event sent just before it. **A power cut** costs the events of the last second or two: [send them again](docs/RUNNING.md#after-a-power-cut).
 - **No TLS**, and no authentication on the admin port, 8081, or the replicas: keep those inside your network, and a proxy with TLS in front of the gateway.
 - **Kubernetes:** the manifests, for kind, cover the gateways and the replicas only.
 

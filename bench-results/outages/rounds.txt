@@ -1,0 +1,46 @@
+# deploy/compose.yaml's stack on one 4-vCPU cloud VM, 2026-12-24, on the sample shop of tools/bundle/sample_orders.py, Kafka and Valkey on an ext4 file system of their own.
+# After: the file with D180 to D182. Before: that of e94559e. The time in a line is how long before the cut the first missing event was answered.
+
+# scripts/outage.py cut dev 6, after: 20 s of load of 40 events a second, then the power goes
+cut 1: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 57 of 801, the first 1.41 s before; in the histories 20 of 801, the first 0.48 s before; of the items out of stock 2 of 67, the first 0.39 s before
+cut 2: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 2 of 801, the first 0.03 s before; in the histories 35 of 801, the first 0.86 s before; of the items out of stock 2 of 67, the first 0.38 s before
+cut 3: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 51 of 801, the first 1.26 s before; in the histories 36 of 801, the first 0.89 s before; of the items out of stock 2 of 67, the first 0.37 s before
+cut 4: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 55 of 801, the first 1.36 s before; in the histories 37 of 801, the first 0.91 s before; of the items out of stock 2 of 67, the first 0.33 s before
+cut 5: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 30 of 801, the first 0.74 s before; in the histories 39 of 801, the first 0.96 s before; of the items out of stock 2 of 67, the first 0.35 s before
+cut 6: ok, back after 1 s, restarts of Valkey 0 and of Kafka 0. Missing in Kafka 11 of 801, the first 0.26 s before; in the histories 36 of 801, the first 0.89 s before; of the items out of stock 2 of 67, the first 0.37 s before
+
+# scripts/outage.py cut dev --compose <the file before>, before: the gateway is not ready 60 s later, and nothing in Valkey can be read
+cut 1: FAILED, back after 60 s, restarts of Valkey 10 and of Kafka 0. Missing in Kafka 801 of 801, the first 19.67 s before; in the histories 801 of 801, the first 19.67 s before; of the items out of stock 67 of 67, the first 20.01 s before
+
+# scripts/outage.py full dev 3, after: the disk is full for 25 s
+full 1: ok, back after 15 s, restarts of Valkey 0 and of Kafka 1. Missing in Kafka 0 of 1800; in the histories 0 of 1800; of the items out of stock 0 of 122
+full 2: ok, back after 15 s, restarts of Valkey 0 and of Kafka 2. Missing in Kafka 0 of 1746; in the histories 0 of 1746; of the items out of stock 0 of 121
+full 3: ok, back after 20 s, restarts of Valkey 0 and of Kafka 3. Missing in Kafka 0 of 1666; in the histories 0 of 1666; of the items out of stock 0 of 120
+
+# scripts/outage.py full dev --compose <the file before>, before
+
+# An earlier script with the same steps, 30 s of load, before. Where Valkey did not start, valkey-check-aof --fix was run by hand to see what was left.
+gateway=000 after 45s valkey=restarting restarts=9 aof 270336 zero tail 2482
+gateway=000 after 45s valkey=restarting restarts=9 aof 270336 zero tail 3286
+of the first two, which ran at once: acked=1200 kafka_lacks=1200 oldest=29.60s histories_lack=30 oldest=0.75s in_neither=30 stock=100 lacks=3 oldest=0.61s
+of the first two, which ran at once: acked=1200 kafka_lacks=1200 oldest=29.58s histories_lack=36 oldest=0.90s in_neither=36 stock=100 lacks=3 oldest=0.62s
+gateway=000 after 45s valkey=restarting restarts=9 aof 270336 zero tail 2214 | after the hand's mend: gateway=200 | acked=1200 kafka_lacks=1200 oldest=29.54s histories_lack=28 oldest=0.68s in_neither=28 stock=100 lacks=3 oldest=0.62s
+gateway=000 after 46s valkey=restarting restarts=9 aof 565248 zero tail 1599 | after the hand's mend: gateway=200 | acked=1200 kafka_lacks=1200 oldest=29.62s histories_lack=30 oldest=0.75s in_neither=30 stock=100 lacks=3 oldest=0.63s
+gateway=000 after 45s valkey=restarting restarts=9 aof 270336 zero tail 2616 | after the hand's mend: gateway=200 | acked=1199 kafka_lacks=1199 oldest=29.70s histories_lack=30 oldest=0.74s in_neither=30 stock=100 lacks=3 oldest=0.62s
+gateway=000 after 45s valkey=restarting restarts=9 aof 565248 zero tail 2403 | after the hand's mend: gateway=200 | acked=1199 kafka_lacks=1199 oldest=29.63s histories_lack=32 oldest=0.81s in_neither=32 stock=99 lacks=2 oldest=0.59s
+
+# The same, the disk full for 45 s under 20 events a second, before: Kafka lists no topic events (stray: directories of partitions it no longer knows)
+freed 07:15:00 kafka restarts 8; topics: __consumer_offsets  stray=56 deleted=1
+freed 07:17:47 kafka restarts 8; topics: __consumer_offsets  stray=56 deleted=1 | last second of events {"503": 4} | acked=157 kafka_lacks=157 oldest=7.46s histories_lack=0 oldest=- in_neither=0 stock=0 lacks=0 oldest=-
+freed 07:20:03 kafka restarts 8; topics: __consumer_offsets  stray=56 deleted=1 | last second of events {"503": 12} | acked=149 kafka_lacks=149 oldest=6.57s histories_lack=0 oldest=- in_neither=0 stock=0 lacks=0 oldest=-
+
+# The same after, without log.initial.task.delay.ms. These cuts came more than 30 s after the start of Kafka. At 20 s all 801 of 801 events were missing.
+gateway=200 after 1s valkey=running restarts=0 aof 271656 zero tail 0 | acked=1197 kafka_lacks=38 oldest=0.95s histories_lack=9 oldest=0.24s in_neither=9 stock=99 lacks=1 oldest=0.17s
+gateway=200 after 1s valkey=running restarts=0 aof 569344 zero tail 1251 | acked=1199 kafka_lacks=21 oldest=0.53s histories_lack=31 oldest=0.80s in_neither=21 stock=100 lacks=2 oldest=0.36s
+gateway=200 after 1s valkey=running restarts=0 aof 868352 zero tail 4007 | acked=1200 kafka_lacks=34 oldest=0.84s histories_lack=35 oldest=0.87s in_neither=34 stock=100 lacks=2 oldest=0.31s
+gateway=200 after 1s valkey=running restarts=0 aof 271486 zero tail 0 | acked=1199 kafka_lacks=47 oldest=1.36s histories_lack=11 oldest=0.28s in_neither=11 stock=99 lacks=1 oldest=0.20s
+gateway=200 after 1s valkey=running restarts=0 aof 569344 zero tail 445 | acked=1200 kafka_lacks=4 oldest=0.09s histories_lack=28 oldest=0.69s in_neither=4 stock=100 lacks=2 oldest=0.37s
+gateway=200 after 1s valkey=running restarts=0 aof 868352 zero tail 3201 | acked=1199 kafka_lacks=15 oldest=0.68s histories_lack=20 oldest=0.83s in_neither=15 stock=100 lacks=2 oldest=0.31s
+freed 07:22:32 kafka restarts 1; topics: __consumer_offsets events  stray=0 deleted=0 | last second of events {"202": 5} | acked=156 kafka_lacks=0 oldest=- histories_lack=0 oldest=- in_neither=0 stock=0 lacks=0 oldest=-
+freed 07:24:24 kafka restarts 1; topics: __consumer_offsets events  stray=0 deleted=0 | last second of events {"202": 6} | acked=155 kafka_lacks=0 oldest=- histories_lack=0 oldest=- in_neither=0 stock=0 lacks=0 oldest=-
+freed 07:26:16 kafka restarts 1; topics: __consumer_offsets events  stray=0 deleted=0 | last second of events {"202": 7} | acked=154 kafka_lacks=0 oldest=- histories_lack=0 oldest=- in_neither=0 stock=0 lacks=0 oldest=-
