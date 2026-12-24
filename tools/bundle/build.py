@@ -933,11 +933,11 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         ranker_stats = {"from": src["model_version"]}
     elif stream:
         retention = stream.get("history_retention_ms")
-    history = retained(train, item_ix, retention)
+    history = retained(used if ranker else train, item_ix, retention)
     if ranker:
         step("training the ranker")
         if stream:
-            state = fresh.State(train + labels, item_ix, retention)
+            state = fresh.State(used, item_ix, retention)
 
             def sources(ts):
                 return streamed(state, ts, stream["popular_window_ms"], recency)
@@ -960,13 +960,12 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         if not vectors_from:
             model = model_of(train)
         seqs, cooc_ids, cooc_counts, popular = tables_of(train)
-        history = retained(train, item_ix, retention)
     vecs, enc, user_vector, max_len, about = model
     step("computing the cases that check the bundle where it is loaded, and writing it")
     golden_ts = cutoff + 1  # the golden cases read what the bundle used, just after the last event of it
     if rank and stream:
         w = stream["popular_window_ms"]
-        golden_state = fresh.State([r for r in events if r[2] <= cutoff], item_ix, retention)
+        golden_state = state if ranker else fresh.State([r for r in events if r[2] <= cutoff], item_ix, retention)
         golden_src = streamed(golden_state, golden_ts, w, len(names) > len(RANKER_FEATURES))
         golden_counts = {"window_counts": golden_state.counts(golden_ts, w), "recent_counts": golden_state.counts(golden_ts, RECENT)}
     elif rank:
