@@ -6,16 +6,17 @@
 # must not be known, and the items out of stock must stay out. The next export
 # holds a week more, with an item that the new list of items for sale has alone
 # and that every customer bought, which the bundle served does not know:
-# deploy/weekly.sh takes the new bundle into .env, and customer 1043, who is new in it, must
-# be known. The same by hand, from docs/RUNNING.md, on a gateway that serves the
-# first export: loading the 645 events and the swap give no warning. Then its Kafka
-# and Valkey in Docker, from deploy/compose.yaml alone: what customer 1042 buys
-# reaches their history through Kafka, and is there after a restart. There
-# weekly.sh starts the gateway again, and a restart serves its bundle. Built again
-# without a network, the first bundle must come out the same. Last,
-# tools/bundle/README.md's Which bundle to serve, on two bundles of the shop of
-# tools/bundle/fixtures: ALS's, and that of the model trained on its orders.
-# Nothing else may use compose's ports, 8090 or 8091.
+# deploy/weekly.sh, whose split finds the last export in the new one, takes
+# the new bundle into .env, and customer 1043, who is new in it, must be
+# known. The same by hand, from docs/RUNNING.md, on a gateway that serves the
+# first export: loading the 645 events and the swap give no warning. Then its
+# Kafka and Valkey in Docker, from deploy/compose.yaml alone: what customer
+# 1042 buys reaches their history through Kafka, and is there after a restart.
+# There weekly.sh starts the gateway again, and a restart serves its bundle.
+# Built again without a network, the first bundle must come out the same.
+# Last, tools/bundle/README.md's Which bundle to serve, on two bundles of the
+# shop of tools/bundle/fixtures: ALS's, and that of the model trained on its
+# orders. Nothing else may use compose's ports, 8090 or 8091.
 # usage: scripts/readme-images.sh TAG
 set -euo pipefail
 tag=${1:?usage: scripts/readme-images.sh TAG}

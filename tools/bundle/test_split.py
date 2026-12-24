@@ -631,3 +631,90 @@ def test_cut_by_time(tmp_path, clock):
         ends = [k for k in range(1, len(times)) if times[k - 1] < times[k]]
         assert abs(a - 0.8 * len(times)) == min(abs(k - 0.8 * len(times)) for k in ends[:-1])
         assert abs(b - 0.9 * len(times)) == min(abs(k - 0.9 * len(times)) for k in ends if k > a)
+
+
+def orders(rng, days, first=0):
+    """Rows (customer, item, time) of a shop that sells 40 a day."""
+    return [(f"c{rng.randrange(300)}", f"i{rng.randrange(80)}", NOW - (days - day) * split.DAY + rng.randrange(split.DAY // 1000) * 1000)
+            for day in range(first, days) for _ in range(40)]
+
+
+def written(d, name, rows):
+    """The path of a CSV of rows in d."""
+    with open(d / f"{name}.csv", "w", newline="") as f:
+        csv.writer(f).writerows([("customer_id", "item_id", "timestamp"), *((u, i, iso(ts)) for u, i, ts in rows)])
+    return str(d / f"{name}.csv")
+
+
+@pytest.fixture
+def weeks(tmp_path, clock, capsys):
+    """A shop's last export, split into last/, and the rows of the next one, a week later."""
+    rows = orders(random.Random(8), 120)
+    split.main([written(tmp_path, "last", [r for r in rows if r[2] < NOW - 7 * split.DAY]), str(tmp_path / "last")])
+    capsys.readouterr()
+    return tmp_path, rows
+
+
+def cancelled(rows):
+    """Without every twentieth row of the last two weeks, as a shop leaves that deletes cancelled orders."""
+    recent = [r for r in rows if r[2] >= NOW - 14 * split.DAY]
+    return [r for r in rows if r not in set(recent[::20])]
+
+
+def day_and_month(row):
+    d = datetime.datetime.fromtimestamp(row[2] / 1000, datetime.UTC)
+    return (*row[:2], int(d.replace(day=d.month, month=d.day).timestamp() * 1000)) if d.day <= 12 and d.month <= 12 else row
+
+
+@pytest.mark.parametrize("change, least", [(lambda rows: rows, 100), (cancelled, 99), (lambda rows: [r for r in rows if r[2] >= NOW - 90 * split.DAY], 100)],
+                         ids=["the same", "cancelled orders deleted", "a later beginning"])
+def test_an_export_that_holds_the_last_one(weeks, capsys, change, least):
+    d, rows = weeks
+    split.main([written(d, "next", change(rows)), str(d / "next"), "--last", str(d / "last")])
+    share = float(re.search(r"of the last export's \d+ rows from .* on, ([0-9.]+)%, are in this one", capsys.readouterr().out)[1])
+    assert least <= share <= 100 and (d / "next/Shop.test.csv.gz").exists()
+
+
+@pytest.mark.parametrize("change, says", [
+    (lambda rows: [("C-" + u, i, ts) for u, i, ts in rows], "writes the customer another way"),
+    (lambda rows: [(u, "SKU-" + i, ts) for u, i, ts in rows], "writes the item another way"),
+    (lambda rows: [(u, i, ts - 5 * HOUR) for u, i, ts in rows], "writes the time another way"),
+    (lambda rows: [day_and_month(r) for r in rows], "writes the time another way"),
+    (lambda rows: rows[: len(rows) // 2], "this one lacks orders, as customer"),
+    (lambda rows: rows[::2], "this one lacks orders, as customer"),
+])
+def test_an_export_that_does_not(weeks, change, says):
+    """It stops before it writes a file, names what differs and shows a row of each export; an empty --last, in that run alone, lets it pass."""
+    d, rows = weeks
+    csv_, at = written(d, "next", change(rows)), str(d / "next")
+    with pytest.raises(SystemExit) as stopped:
+        split.main([csv_, at, "--last", str(d / "last")])
+    said = str(stopped.value)
+    assert re.match(r"\d+ of the last export's \d+ rows from .* on, [0-8]?[0-9]\.?\d*%, are in this one, and want 90% or more: ", said) and says in said
+    assert "add --last '' to this one run" in said and not (d / "next").exists()
+    if "another way" in says:
+        last, this = re.search(r"The last export had (.*?); this one has (.*?)\. Loaded", said).groups()
+        differ = [a != b for a, b in zip(last.split(", "), this.split(", "))]
+        assert differ == [what in says for what in ("customer", "item", "time")]
+    split.main([csv_, at, "--last", str(d / "last"), "--last", ""])
+    assert (d / "next/Shop.test.csv.gz").exists()
+
+
+def test_items_no_longer_for_sale_are_not_missing(weeks, capsys):
+    """The split leaves out their rows, and the export still has them."""
+    d, rows = weeks
+    (d / "sale.csv").write_text("item_id\n" + "".join(f"i{k}\n" for k in range(40)))
+    split.main([written(d, "next", rows), str(d / "next"), "--for-sale", str(d / "sale.csv"), "--last", str(d / "last")])
+    out = capsys.readouterr().out
+    assert "rows of 40 items that" in out and "100.0%, are in this one" in out
+
+
+def test_nothing_to_compare_with(weeks, capsys):
+    d, rows = weeks
+    csv_ = written(d, "next", rows)
+    split.main([csv_, str(d / "first"), "--last", str(d / "none")])
+    assert f"note: not compared with the last export, since there is no {d}/none/Shop.train.csv.gz" in capsys.readouterr().out
+    old, late = ([r for r in rows if (r[2] >= NOW - 60 * split.DAY) is new] for new in (False, True))
+    split.main([written(d, "old", old), str(d / "old")])
+    split.main([written(d, "late", late), str(d / "late"), "--last", str(d / "old")])
+    assert f"note: not compared with the last export, since {d}/old has no row from " in capsys.readouterr().out

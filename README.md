@@ -54,7 +54,7 @@ bash weekly.sh new-orders.csv --for-sale new-for-sale.csv
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
 ```
 
-The script splits, builds, compares the new bundle with the one served, loads the files, swaps, and writes into `.env` what a restart must name. A gateway of `deploy/compose.yaml` is then started again to check it. It stops before the swap if a step fails or the new bundle does worse, swaps back if the swap has a `warning`, as after an export that lost orders, and says which bundle is served. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv > weekly.log 2>&1; tail -n 6 weekly.log`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
+The script splits, checks that the orders of the last export are in the new one, builds, loads the files, swaps, and writes into `.env` what a restart must name. A gateway of `deploy/compose.yaml` is then started again to check it. It stops before the swap if a step fails, or if the export lacks a tenth of the last one's orders or writes customers, items or times another way, swaps back if the swap has a `warning`, and says which bundle is served. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv > weekly.log 2>&1; tail -n 6 weekly.log`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
 
 ## In production
 
