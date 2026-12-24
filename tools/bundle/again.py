@@ -29,7 +29,8 @@ own, with own 5 and with own "auto", and counts the same. TREE is a worktree at
 90d69e4, the commit before "auto", with bin/gateway built in it, as here; with
 seed 1 its builder and gateway get the same requests without own and with own 5,
 and their answers must be the same but for the version's name. With --stop it
-ends before it counts. time asks the two gateways for a shop's last period with
+ends before it counts. A shop's name with -valid after it is its validation
+period, for one look once the change is fixed. time asks the two gateways for a shop's last period with
 bin/loadgen and gives the latencies.
 """
 
@@ -57,8 +58,25 @@ import together
 import numpy as np
 
 SHOPS = tuple(ba.SHOPS)
+VALID = "-valid"  # after a shop's name: its validation period in place of the ones before it
 KEEP = 50  # new items kept of a request, the ranker's best
 BM25 = {"uci": 1, "cosmetics": 6, "electronics": 6}  # the comparison's settings, chosen on new items (chosen.json)
+
+
+def case(name, shops_dir, work):
+    """bundle_age.py's periods of a shop, or its validation period, of whose file no line at or after the test cut is kept."""
+    if not name.endswith(VALID):
+        return ba.case(name, None, shops_dir, work)
+    shops, _ = sh.load(shops_dir)
+    shop, kept = shops.SHOPS[name.removesuffix(VALID)], work / name / "lines.csv.gz"
+    if not kept.exists():
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        with gzip.open(kept.with_suffix(".new"), "wt", newline="") as f:
+            csv.writer(f).writerows(dict.fromkeys(r for r in shop.lines(work / name.removesuffix(VALID) / shop.file) if r[2] < shops.ms(shop.test)))
+        kept.with_suffix(".new").rename(kept)
+    with gzip.open(kept, "rt", newline="") as f:
+        rows = [(u, i, int(t)) for u, i, t in csv.reader(f)]
+    return ba.Case(shops.inputs(rows, shops.ms(shop.test), 1), [shops.ms(shop.valid)], True, build.BASELINE_ALS)
 
 
 class Shown:
@@ -127,7 +145,7 @@ def read(a):
     if out.exists():
         return
     began, build.SEED = time.time(), seed
-    c = ba.case(name, None, shops_dir, work)
+    c = case(name, shops_dir, work)
     T = c.starts[at]
     known = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
     first, second = ba.split.cuts([t for *_, t in known])
@@ -149,8 +167,8 @@ def read(a):
     teach = [(x, y) for u, _, _, _, (ids, x, *_) in asked if (y := np.isin(ids, list(wanted[u]))).any()]
     w, b = ba.fitted([(x, y, 1) for x, y in teach], lambda x, _: x)
     lessons, about = Kept(), bought_again(train, ix)
-    for u, ts, h, t, (ids, x, own, own_x) in asked:
-        lessons.add(u, 0, ts, wanted[u], ids, x.astype(np.float64) @ w + b, own, own_x, h, t, about)
+    for u, ts, h, t, (ids, x, mine, mine_x) in asked:
+        lessons.add(u, 0, ts, wanted[u], ids, x.astype(np.float64) @ w + b, mine, mine_x, h, t, about)
 
     # The period's requests, on the bundle of every event before it.
     shown, history = Shown(build.als_vectors(known, ix, c.als), reg, fresh.State(known, ix, c.retention)), together.timed(known, ix)
@@ -164,11 +182,11 @@ def read(a):
     for u in sorted(set(bought) & set(orders)):
         h, t, *_ = history(u, T)
         if len(h):
-            ids, x, own, own_x = shown.ask(h.tolist(), T)
+            ids, x, mine, mine_x = shown.ask(h.tolist(), T)
             scores = x.astype(np.float64) @ w + b
         else:  # nothing within the retention: the best sellers, as a stranger gets them
-            ids, scores, own, own_x = strange, -np.arange(len(strange), dtype=float), np.zeros(0, int), np.zeros((0, 8), np.float32)
-        requests.add(u, min(len(orders[u]), 2), T, bought[u] - {0}, ids, scores, own, own_x, h, t, about)
+            ids, scores, mine, mine_x = strange, -np.arange(len(strange), dtype=float), np.zeros(0, int), np.zeros((0, 8), np.float32)
+        requests.add(u, min(len(orders[u]), 2), T, bought[u] - {0}, ids, scores, mine, mine_x, h, t, about)
     together.save(out, weights=np.append(w, b), items=len(ix), customers=len({u for u, _, _ in known}), **lessons.arrays("l_"), **requests.arrays(""))
     print(name, seed, at, f"{len(asked)} lessons, {len(requests.of['user'])} requests, {time.time() - began:.0f} s", flush=True)
 
@@ -181,7 +199,7 @@ def rival(a):
         return
     began = time.time()
     shops, theirs = sh.load(shops_dir)
-    c = ba.case(name, None, shops_dir, work)
+    c = case(name, shops_dir, work)
     T = c.starts[at]
     known, bought = [r for r in c.rows if r[2] < T], defaultdict(set)
     for u, i, t in c.rows:
@@ -259,7 +277,7 @@ def files(work, name):
 def bm25(work, name, at, users, setting=None):
     d = np.load(work / "bm25" / name / f"{at}.npz")
     assert (d["user"] == users).all()
-    return d["right"][(setting or BM25[name]) - 1].astype(float)
+    return d["right"][(setting or BM25[name.removesuffix(VALID)]) - 1].astype(float)
 
 
 def labels(edges):
@@ -520,7 +538,7 @@ CPUS = os.cpu_count()
 
 def written(work, shops_dir, name, at):
     """The three files that split.py makes of what is known at the start of a shop's period, that start, the customers with an order before it who buy in it, and what each has bought before and buys."""
-    c = ba.case(name, None, shops_dir, work)
+    c = case(name, shops_dir, work)
     T, to = c.starts[at], work / "gateway" / name / str(at)
     known = [r for r in c.rows if r[2] < T]
     had, bought = defaultdict(set), defaultdict(set)
@@ -573,6 +591,8 @@ def answered(a):
             if f"old, {how}" in d:
                 same[0] += len(users)
                 same[1] += sum(x != y for x, y in zip(d[f"new, {how}"], d[f"old, {how}"]))
+        if name.endswith(VALID):  # read keeps no replay of it
+            continue
         r, lesson = (Requests(work / "read" / name / f"{seed}-{at}.npz", which) for which in (False, True))
         assert r.d["user"].tolist() == users
         w, c = regression(np.column_stack([lesson.d["own_x"], np.log1p(lesson.n)]), lesson.y)
@@ -582,7 +602,7 @@ def answered(a):
         replayed[0] += len(users)
         replayed[1] += int((x == got).all(1).sum())
     orders = defaultdict(set)
-    for u, _, t in ba.case(name, None, shops_dir, work).rows:
+    for u, _, t in case(name, shops_dir, work).rows:
         if t < T:
             orders[u].add(t)
     sums["BM25 without its filter"] = bm25(work, name, at, np.array(users))
@@ -590,12 +610,15 @@ def answered(a):
 
 
 def gateway(a):
-    jobs = [(name, at, seed, a.old.resolve(), a.shops, a.work) for seed in a.seed for name in a.case for at in a.at or range(len(ba.case(name, None, a.shops, a.work).starts))]
+    jobs = [(name, at, seed, a.old.resolve(), a.shops, a.work) for seed in a.seed for name in a.case for at in a.at or range(len(case(name, a.shops, a.work).starts))]
+    valid = {name: (name, 0, a.shops, a.work) for name in a.case if name.endswith(VALID)}
+    for name in valid:
+        case(name, a.shops, a.work)  # writes its lines before the processes read them
     with ProcessPoolExecutor(CPUS) as ex:
-        list(ex.map(through, jobs))
+        list(ex.map(job, [*((rival, v) for v in valid.values()), *((through, j) for j in jobs)]))
     if a.stop:
         return
-    text = ["# The customers' own items, through the gateway", "", f"`again.py gateway` at {sh.head()}, beside {sh.head(a.old.resolve())}. Right items among the ten, own + new, and the mean number of own items shown, for the requests of `loss.md`: the builder and the gateway themselves, over {len(a.seed)} seed{'s' if len(a.seed) > 1 else ''} of ALS. "
+    text = ["# The customers' own items, through the gateway", "", f"`again.py gateway` at {sh.head()}, beside {sh.head(a.old.resolve())}. Right items among the ten, own + new, and the mean number of own items shown, for the customers who buy in a period and had bought before it, asked for at its start: the builder and the gateway themselves, over {len(a.seed)} seed{'s' if len(a.seed) > 1 else ''} of ALS. "
             f"Differences with their 95% interval over {sh.RESAMPLES:,} draws of the customers.", "",
             "| shop | customers with | requests | without own | `own` 5 | `own` \"auto\" | BM25, the comparison's setting | \"auto\" less `own` 5 | \"auto\" less BM25 |", "|---|---|---:|---|---|---|---|---|---|"]
     same, replayed = np.zeros(2, int), np.zeros(2, int)
@@ -614,8 +637,9 @@ def gateway(a):
                 drawn = sh.resampled([auto, x], users[k])
                 cells.append("{:+.4f} ({:+.4f} to {:+.4f}), {:.2f} times".format((auto - x).mean(), *np.percentile(drawn[:, 0] - drawn[:, 1], [2.5, 97.5]), auto.sum() / x.sum()))
             text.append(f"| `{name}` | {what} | {k.sum():,} | " + " | ".join(cells) + " |")
-    text += ["", f"Answers without own and with `own` 5, asked of the gateway before too, each on the bundle of its own builder, seed 1: {same[0]:,}, of which {same[1]:,} differ in an item, a score or a mark.", "",
-             f"Lists of \"auto\" with as many right own, right new and own items as `order.md`'s replay has: {replayed[1]:,} of {replayed[0]:,}."]
+    text += ["", f"Answers without own and with `own` 5, asked of the gateway before too, each on the bundle of its own builder, seed 1: {same[0]:,}, of which {same[1]:,} differ in an item, a score or a mark."]
+    if replayed[0]:
+        text += ["", f"Lists of \"auto\" with as many right own, right new and own items as `order.md`'s replay has: {replayed[1]:,} of {replayed[0]:,}."]
     sh.write(a.out, text)
 
 
@@ -628,7 +652,7 @@ def timed_of(a):
             f"A request for each line of the shop's last period, at its time, on the bundle of its start, with the histories in the process and no result cache. In milliseconds, the median of {ROUNDS} rounds, and the lowest to the highest. The gateways take turns.", "",
             "| shop | lines in the history, the median | gateway | asked | p50 | p99 |", "|---|---:|---|---|---:|---:|"]
     for name in SHOPS:
-        at = len(ba.case(name, None, a.shops, a.work).starts) - 1
+        at = len(case(name, a.shops, a.work).starts) - 1
         to, T, _, _, _, lines = written(a.work, a.shops, name, at)
         files = [to / f"split/Shop.{s}.csv.gz" for s in ("train", "valid", "test")]
         lengths = {}
@@ -687,7 +711,7 @@ if __name__ == "__main__":
         s.add_argument("--old", type=pathlib.Path, required=True, metavar="TREE")
         s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
         if step == "gateway":
-            s.add_argument("--case", nargs="+", choices=SHOPS, default=SHOPS)
+            s.add_argument("--case", nargs="+", choices=[*SHOPS, *(n + VALID for n in SHOPS)], default=SHOPS)
             s.add_argument("--at", nargs="+", type=int)
             s.add_argument("--seed", nargs="+", type=int, default=[1, 2, 3])
             s.add_argument("--stop", action="store_true", help="ask for every answer and count nothing")
@@ -700,7 +724,7 @@ if __name__ == "__main__":
     a.shops = a.shops.resolve()
     if a.step != "read":
         sys.exit(a.run(a))
-    spans = {name: a.at or range(len(ba.case(name, None, a.shops, a.work).starts)) for name in a.case}
+    spans = {name: a.at or range(len(case(name, a.shops, a.work).starts)) for name in a.case}
     todo = [(rival, (name, at, a.shops, a.work)) for name in a.case for at in spans[name]]
     todo += [(read, (name, at, seed, a.shops, a.work)) for seed in a.seed for name in a.case for at in spans[name]]
     with ProcessPoolExecutor(os.cpu_count()) as ex:

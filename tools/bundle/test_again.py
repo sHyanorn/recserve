@@ -93,3 +93,20 @@ def test_bought_again():
     gap = np.log1p(10)
     assert np.allclose(got, [[0] * 5, [2, 1, 1, gap, gap * gap], [1, 0, 0, 0, 0]])
     assert ba.DAY == DAY
+
+
+def test_the_validation_period_ends_before_the_test_period(tmp_path, monkeypatch):
+    """No line at or after the test cut is written, nor one before the validation cut taken for bought in it."""
+    class Shops:
+        class shop:
+            valid, test, file = 28 * DAY, 56 * DAY, "download"
+            lines = staticmethod(lambda _: [("u", f"i{d}", d * DAY) for d in (1, 27, 28, 55, 56, 90)])
+        SHOPS = {"uci": shop}
+        ms = staticmethod(lambda t: t)
+        inputs = staticmethod(lambda rows, cut, order: sorted((r for r in rows if r[2] < cut), key=lambda r: r[2]))
+    monkeypatch.setattr(sh, "load", lambda _: (Shops, None))
+    for _ in range(2):  # the second from the file
+        c = again.case("uci-valid", None, tmp_path)
+        assert [t // DAY for *_, t in c.rows] == [1, 27, 28, 55] and c.starts == [28 * DAY] and ba.SPAN == 28 * DAY
+    with again.gzip.open(tmp_path / "uci-valid/lines.csv.gz", "rt") as f:
+        assert "i56" not in f.read()
