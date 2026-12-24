@@ -123,7 +123,7 @@ def test_the_replay_gives_the_gateway_s_lists(tmp_path, monkeypatch, shops, mode
     T = rows[-1][2] - 10 * fresh.DAY
     monkeypatch.setattr(together, "case", lambda *_: ba.Case(rows, [T], False, build.BASELINE_ALS))
     monkeypatch.setitem(r.SETS, "path", {"as built": r.SETS["path"]["as built"]})
-    r.path(("shop", 0, None, None, tmp_path, 1, False))
+    r.path(("shop", 0, None, None, tmp_path, 1, False, "path"))
     d, ids = np.load(tmp_path / "path/shop/1-0.npz"), [None, *sorted({i for _, i, t in rows if t < T})]
     replay = [[ids[n] for n in top if n] for top in d["lists"][:, 0].tolist()]
 
