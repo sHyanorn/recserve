@@ -201,6 +201,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: Fixed rows keep the free list of D026: a call's tensors are allocated once, and ONNX Runtime plans memory for one input shape. The cost is ranking padding rows, small for a linear model or a small MLP over six features; on the Video_Games bundle 12% of requests had more than 512 candidates (2,000 requests, at most 156 dropped; a one-off measurement whose code is not committed). Padding is safe only for a row-wise model, so the contract is checked rather than assumed. Features that Python can recompute exactly let the trainer's features be checked against the service's
 - Limits: The trainer orders a user's train events at one time by internal item ID, the service by event ID, so for users whose latest events share a time, training saw another last item and other co-occurrence seeds than a request sees; the golden check gives both sides one history and cannot see it. The golden fixes the candidates, not how they are chosen: a change of the retrieval sizes on one side passes it. The CI golden has one co-occurrence seed with a non-empty row and no item reached twice, so a fault in combining several seeds shows only when a real bundle loads
 - Alternatives: tensors sized per request (a C allocation and release per call); size buckets of 64 to 512 rows (less padding, a free list per bucket); a fixed output range for rankers (needless, given the min-max scaling in MMR)
+- Update 2026-12-24: of points 2 and 3, the service passes the candidates alone, 512 at most, and no rows of zeros, and the load check also asks that a row's score does not change with half the rows. Padding was cheap for a linear score over six features; the trees of D160 take time by the row, and at the three shops a request had 322 to 473 candidates at the median (`bench-results/rankers/cost-rows.md`). A model whose number of rows is fixed no longer loads
 
 ## D028 In-process shards in M2, exact search by default
 - Date: 2026-11-09
@@ -1704,6 +1705,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D158 If memory runs out, the weekly round's containers end first
 - Date: 2026-12-24
 - Since D154, for 0.5.0, the round starts one container at a time, the split's and then the build's, each with the option, and no gateway of its own
+- The builds below are of 0.4.0. Since D195 the larger one ends, in 5.2 GiB
 - Decision: `deploy/weekly.sh` starts each of its containers with `--oom-score-adj 1000`, so that Linux, when it has to end a process for memory, takes one of them before the gateway that serves
 - Rationale: Linux takes the process that holds the most memory. On a made-up shop of 10,000,000 rows and 290,000 items, with all containers held to 15 GiB, the gateway that serves held 6.8 GB and the two that the round compares 4.2 GB each: Linux ended the one that serves, and the shop had no answers. With the option on the two, it ended one of them, and the gateway answered 72 of 72 requests
 - What was measured, on a cloud VM with 4 vCPUs and 16 GB, on made-up orders:
@@ -1841,6 +1843,32 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: ports from 20,000 to 31,000, below that range, each once in a run and tried before it is given. `TestFreeAddrIsNotGivenAway` reads the range of the machine
 - Limit: another program that listens on a fixed port there can still take it in between
 
+## D179 A request waits for one event, and not for a batch in each of its reads
+- Date: 2026-12-24
+- Fault: while a gateway loaded the week's file of a shop with 3,000,000 order lines, 3.6 to 6.9% of the answers reported `ranker_timeout` in ten runs. 0.4.0 pairs no lines of one order (D150), so its batches take less time, and none of its answers did
+- Cause, measured ([`now`](../bench-results/big-swap/load/lock/now.txt)): `State.Add` held the state's lock for the whole batch, 14.2 ms on average and 22.0 ms at most for 900 events or more. After the batch each repair (D079) took the lock anew, 51,032 times for 76,682 events, since the lines of an order do not come in the order of their IDs. The ranker took the lock for the count and again for the first time of each candidate. So three requests in ten met a batch or its repairs, and those waited in 570 of their 958 reads, 11.3 ms in all on average and 76.7 ms at most, where the ranker has 15 ms. The model itself takes 0.1 ms
+- Decision:
+  1. `State.Add` takes the lock for each event anew, so a read waits for one event, 0.02 ms on average
+  2. The ranker reads the counts and the first times of all candidates under one lock (`State.Recent`)
+- Why both, one run each:
+
+  | | The ranker, mean ms | Answers with something missing |
+  |---|---|---|
+  | as it was | 4.15 | 6.85% |
+  | the first alone | 4.77 | 12.67% |
+  | the second alone | 1.72 | 3.15% |
+  | both | 0.97 | 0.00% |
+
+- What a request can see: the events of a batch before the one that is being written, as if the shop had sent each event alone, which it may. Until the batch's repairs are made, a row can still count a pair that a late event has put out of a customer's last five; so it was before, since each repair had its own lock. The ranker's counts are now of one moment. After the batch the state is the same
+- Measured ([record](../bench-results/big-swap/README.md#the-load-of-the-weeks-file)):
+  - The week's file, 77,509 new lines among 2,972,489, three runs each, in turn with 0.4.0: the ranker took 2.60 to 3.10 ms on average and takes 0.76 to 0.79, where 0.4.0's took 1.13 to 1.44. Of the answers 3.6 to 4.1% lacked something, and none does. The load took 6.0 to 6.1 s and takes 5.6 to 5.8, and the p99 of `/v1/recommend` in it was 25.6 to 47.3 ms and is 9.7 to 11.5
+  - 589,147 lines that all come an hour late: 23.4 s where it took 30.3, and no answer lacks anything where 5.6% did
+  - A swap took 9.0 to 12.1 s and takes 10.6 to 12.2, six runs each. With one event after each request and no load the p99 was 5.8 to 6.9 ms and is 5.7 to 6.6, three runs each
+  - After the load 4,000 of 4,000 answers are the same bytes
+- Test: `TestReadWhileManyAreAdded` lets a read in while 5,000 events are added and fails if it sees none or all of them, or counts of two moments. `TestFreshCountsOfOneMoment` holds the second for the ranker's input. Broken by hand, with one lock for a batch the first fails, and with a lock for each item both do
+- Cost: `Recent` makes a map of the candidates, and without a load the ranker takes 0.76 to 0.84 ms on average where it took 0.71 to 0.80, six runs each
+- Alternatives: a batch in pieces with pauses between them (a setting to choose, and a longer load); writing beside the lock what can be written there, or a lock for each item (more code, for waits of 0.03 ms on average that are left); sorting a batch, which would save repairs among its own events (all of them take 0.3 s of the load, and a request now waits for one at most in each read)
+
 ## D180 Valkey starts after a power cut
 - Date: 2026-12-24
 - Decision: Adds to D124. Before it starts the server, compose's command reads each incremental file that the append-only file's manifest names with `valkey-check-aof`, which changes nothing. If one cannot be read from some byte on and at most 64 MiB follow, what follows goes into `appendonly.cut-<time>-<file>` in the volume, and the file ends there. During a rewrite there are two such files, and Valkey reads the later one after the shortened one. The log says how many bytes went, where they are, and which section of docs/RUNNING.md says what to send again. If more than 64 MiB follow, nothing is changed and Valkey does not start; the log names the section with the commands
@@ -1947,6 +1975,24 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Tests: `test_the_own_items_features_do_not_see_the_next_hour` fails if a feature looks ahead by an hour; `TestOwnAutoIsAPlainSort` holds the answer against a plain sort of both kinds; the golden cases hold the features and the scores that the builder gave each item of a history, and the gateway and `verify.py` refuse a bundle that computes others
 - Limits: the weights come from the customers who bought in the middle file, asked at their first purchase in it, and serve every customer at any time. They are learned with vectors that had not seen the labels and used with those of every order (D145). A bundle with `own.npy` is refused by a gateway from before it, as an unknown field of the golden cases
 - Alternatives, each measured (bench-results/again/order.md): leaving some of the eight features out. The times bought and `window_count` alone keep 97% to 101% of the right items with three numbers, but save no code, since the features are there. How many lines of the history came after an item's last purchase, beside them: within 0.6% either way. The days since that purchase: from 2.2% less to 0.8% more, and they would need times in the history that a request reads. The share of an item's customers who bought it again (RCP): +5.6% on `cosmetics` for customers with several orders, within 0.6% on the other two; it needs a table of all items in the bundle, and is the first thing to try if this is not enough
+- Amended 2026-12-24, with the ranker of D160: `"auto"` holds, and the gateway is as it was. What changed is how `own.npy` gets to the ranker's scale:
+  1. The scores of the trees order the candidates of one request and are no logits. So a line through the scores takes the place of point 2's shift. A logistic regression on the ten best candidates of every request that was looked at gives its slope, 0.1 at least, and the bias is set as before, so that these are bought as often as the line says. `own.npy` holds the own items' logits taken back along the line. An item scores 11 features now, so the file has 13 numbers
+  2. The line needs scores of requests that did not teach the ranker. The requests are parted in two halves, each scored by a ranker that learned from the other. The ranker that is served learns from all of them, so an answer without `own`, or with a number, does not depend on any of this. The same scores tell the build's log what the ranker finds
+  3. The weights learn from the newest file, as the ranker does, where the middle one taught them
+- By the builder and the gateway themselves (bench-results/again/gateway-trees.md), the periods of D193, three seeds of ALS, right items among ten, customers with several orders / with one:
+
+  | | uci | cosmetics | electronics |
+  |---|---:|---:|---:|
+  | without `own`, 44d18aa | 0.8447 / 0.9146 | 0.3289 / 0.3265 | 0.0614 / 0.0516 |
+  | without `own`, now | 0.8658 / 0.9778 | 0.3622 / 0.3629 | 0.0705 / 0.0566 |
+  | `own` 5, now | 2.1670 / 1.3769 | 0.6798 / 0.5571 | 0.1629 / 0.1086 |
+  | `own` "auto", 44d18aa | 3.2549 / 2.0479 | 0.8036 / 0.6093 | 0.1628 / 0.1046 |
+  | `own` "auto", now | 3.2689 / 2.0480 | 0.8033 / 0.6223 | 0.1691 / 0.1092 |
+  | implicit's BM25 without its filter | 2.6043 / 1.6795 | 0.6528 / 0.5367 | 0.1540 / 0.0889 |
+
+  Of the six groups `"auto"` gains in four, 0.4% to 4.4%, each interval above 0, and is the same in two, +0.0% (-1.3% to +1.3%) and -0.0% (-1.7% to +1.6%). It gains less than the ranker does, +2.5% to +14.8% without `own`, since most of its ten places go to items bought before. Against `own` 5 and BM25 it stays above, but for `electronics`' customers with one order, who get as much as with `own` 5, +0.0006 (-0.0000 to +0.0014)
+- In small shops, where fewer than 500 requests teach and the ranker is the linear one of D162, nothing above says that `"auto"` holds, since trees served in most of those periods. So 80 shops of 200 to 1,600 customers were drawn from the three shops and judged by other customers (bench-results/again/small-shops.md). `"auto"` finds +0.4% (-0.8% to +1.6%) against that of 44d18aa in the 30 from `uci`, +10.1% (+1.7% to +19.5%) in the 31 from `cosmetics` and +12.8% (+2.1% to +22.8%) in the 19 from `electronics`. The last two are wide, since 40 and 27 requests at most taught those shops' rankers. A shop in which nobody buys again is not among them
+- Beside the line (bench-results/again/order-trees.md), on the same requests: the shift alone finds as many right items within 1.1% either way, and the scores taken as logits next to no own item, 0.99 to 1.69 right items at `uci` for 2.05 to 3.27. The line shows as many new items as the shift or up to 0.3 a list more
 
 ## D192 The published ways, on the same requests
 - Date: 2026-12-24
@@ -2044,6 +2090,57 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. The split recommends it from a share of repeat purchases on, which replaces D106's 33%, set for a number of places on one wholesale shop. Rule, set before the shares were counted: the least share among the shops where customers with several orders got at least 1.10 times as many right items with `"auto"` as with `own` 5, down to a whole percent. By D193 and D194 these are `uci` 1.51, `cosmetics` 1.22, X5 1.30 and Ta-Feng 1.20; `electronics`, 1.04, is not. If its share lies above the line, the share does not tell the shops apart, and the line stays as the rule gives it. Counted by `repeats.py` with the split's own count, on the three shops before their validation cuts and on X5 and Ta-Feng whole. Result, 2026-12-24 (bench-results/again/repeats.md): `uci` 45.0%, X5 43.7%, `electronics` 18.9%, Ta-Feng 16.1%, `cosmetics` 5.5%, so the line is 5%. **`electronics` lies above it, and above two of the shops that gain: the share does not tell the shops that should use `"auto"` from those that need not.** The split therefore names the shop that did not gain too, beside the range of the four, of which `uci` and `cosmetics` chose the change (D193), and what tells them apart is not known
   4. Every step of `again.py` refuses a WORK that was made by another commit or of other files, or that does not say, as `confirm` did (D194). `gateway` and `time` refuse the answers of another `--old` too
 - Alternatives: `"auto"` as the default (it changes the answers of every shop that upgrades, and hides new items); D106's 33% (it would keep from `"auto"` two of the four shops that gain)
+
+## D195 A build counts in arrays, and a big shop's is done in minutes
+- Date: 2026-12-24
+- Decision: The events of a build are arrays sorted by customer, time and event ID, where they were Python tuples. The pairs of an item are looked for once a request or a case asks for that item, and the table of what is bought together is counted in blocks of about a million events. One state and one history serve the ranker's requests and the cases that check the bundle, since both read only what came before their time. Items without a vector are looked for once per request among those with a score of 0, where every vector was read
+- What cost the time: of a build of 3,000,000 made-up lines, 441 to 500 seconds, the ranker's step took 221 to 251, the table of pairs, made twice, 66 to 77, and the cases 53 to 78. With 10,000,000 the tuples filled the memory
+- Result, with both versions in turn on 4 vCPUs and 16 GB and nothing else running ([records](../bench-results/big-build/README.md)), the least and the most of three runs at 3,000,000 lines and one run at 10,000,000:
+
+| Lines | Step | Before | After |
+|---|---|---|---|
+| 3,000,000 | split | 58 to 84 s, 1.3 GiB | 63 to 75 s, 1.3 GiB |
+| | build | 441 to 500 s, 5.2 GiB | 248 to 266 s, 2.6 GiB |
+| | `compare-bundles` (D197) | 824 to 958 s | 183 to 230 s |
+| | all three | 1324 to 1542 s | 506 to 558 s |
+| 10,000,000 | split | 259 s, 4.1 GiB | 227 s, 4.1 GiB |
+| | build | ended for memory after 552 s, at 13.3 GiB | 863 s, 5.2 GiB |
+
+- The bundle is the same byte for byte: with README.md's options at 100,000 and 3,000,000 lines, and at 100,000 with `--cutoff`, with the mean encoder, without a stream window and with a ranker given
+- Tests: `test_fresh.py` and `test_synth.py` keep the loops of before and hold the arrays against them, on random orders with ties, repeated lines, one customer, one item and times that are all equal
+- Limits: the split is as it was. At 10,000,000 lines the two gateways of `compare-bundles` need 7 GiB each and do not fit 16 GB. The shops are made up, with 11 lines a customer: longer histories have more pairs
+
+## D196 ALS stays on one core, for the gateway beside it
+- Date: 2026-12-24
+- Decision: A build fits the vectors on one core, as before. On every core they are the same bit for bit (tested at 157d0f3), and customers wait longer meanwhile. A build with every core took 259 s at 3,000,000 lines, no less than with one, and 780 s against 863 at 10,000,000, in [one run each](../bench-results/big-build/all-cores)
+- Measured on 4 vCPUs with a gateway that answers 50 requests a second, each followed by an event, beside a build of 3,000,000 lines. p99 in ms, the least and the most of three rounds ([records](../bench-results/big-build/README.md#the-gateway-beside-a-build)):
+
+| Build | While it fits the vectors | While it trains the ranker |
+|---|---|---|
+| none | 11.5 to 12.3 | 11.5 to 12.3 |
+| before D195 | 12.5 to 15.4 | 13.9 to 14.4 |
+| ALS on one core | 12.1 to 13.3 | 12.5 to 15.2 |
+| ALS on every core | 16.5 to 17.8 | 13.0 to 14.3 |
+| ALS on every core, `--cpu-shares 2` | 11.2 to 16.2 | 13.3 to 14.6, two rounds |
+
+- Alternatives: a low share of the CPU for the round's containers (it helped in some rounds and not in others)
+
+## D197 `compare-bundles` asks at most 20,000 customers
+- Date: 2026-12-24
+- Decision: If the newest file has more, 20,000 are drawn at random, the same ones for the same file, and the output says so. Whether a bundle has seen the file is still asked of the whole file
+- Rationale: every customer is asked for at each gateway, so the time grows with the shop: 824 to 958 seconds for 89,452 customers, 183 to 230 for the draw. A shop asks this by hand, for a choice between two kinds of bundle
+- What moves ([ten draws](../bench-results/big-build/draws.md)): the ten verdicts are those of all 89,452 customers. The difference was -0.034 to -0.039 right items, where all give -0.036, and the 95% interval is 0.005 to each side in place of 0.002. So a draw shows a difference from about 0.8% of the right items on, where the whole file shows one of 0.4%
+- Limits: the two bundles differ by 6%, far more than either interval, so the ten draws do not show how often a verdict turns close to the line
+
+## D198 A round that memory ends says so, and old bundles are the owner's to delete
+- Date: 2026-12-24
+- Decision:
+  1. If the split or the build of `deploy/weekly.sh` ends with status 137, as a container that Linux kills for memory does, the round says that and what to do, where it said `build failed`. The bundle served stays (D158)
+  2. The script deletes no bundle. docs/RUNNING.md has a command that lists the directories that neither `.env` nor `.env.before` names
+- Rationale: of 2, a round leaves 130 MB at 3,000,000 lines and 390 MB at 10,000,000, so 7 and 20 GB a year, and what a job in cron deletes by mistake is gone
+- Seen on images ([record](../bench-results/big-build/round-s3-2g.txt)): with 2 GB for the round's containers and 3,000,000 lines the build was killed, the round said so and ended with status 1, `.env` was as before, and the gateway answered 233 of 233 requests with the old bundle
+- Limits: a container that somebody else kills has the status 137 too
+
 ## D160 The ranker is trees that learn from the newest orders to order each request's candidates
 - Date: 2026-12-24
 - State: in for 0.5.0 if D164 confirms it
@@ -2067,11 +2164,19 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | `cosmetics` | +10.7% (+8.5% to +12.9%) | +8.5% (+6.6% to +10.4%) |
 
 - Through the gateways themselves the three shops have +2.6%, +11.5% and +10.6% (`bench-results/rankers/shops.md`)
-- Who loses: a shop as `electronics` that keeps its first bundle for five months, and items first sold since the oldest file at `uci`, -4.4% (-6.2% to -2.7%), and at `electronics`, of which hardly any is shown before or after. Ten places hold no more, and at the four categories these items gain 6.8% to 38.2%
+- **Who loses** (`bench-results/rankers/periods.md`, `path.md`):
+  1. `electronics` from 2020-07-04 on, 13.2% (5.9% to 20.3%). One item had 74 right places before and 26 now, which is nearly the whole of it
+  2. `uci` from 2011-01-21 on, 10.1% (4.3% to 16.0%). Of its 16 periods seven have fewer right items than before, but in the other six the interval holds 0
+  3. `electronics` with its first bundle kept for five months, 2.7%. The newest tenth of the orders, from which that bundle's ranker learned, fell into a slump: it took 18 days, where those of the later bundles took 6 to 12. The ranker before loses 5.1% as well if that tenth teaches it
+  4. Items first sold since the oldest file at `uci`, 4.4% (2.7% to 6.2%), and at `electronics`, of which hardly any is shown before or after. Ten places hold no more, and at the four categories these items gain 6.8% to 38.2%
 - Where the gain comes from, step by step on the same table: the newest file in place of the middle one gives +0.3% to +6.3%; the features of D161 with a linear score that learns request by request +1.9% to +11.4%; the trees the rest. The lists are less alike too: the ten commonest items hold 26% to 52% of all places where they held 40% to 60%, and 1.4 to 7.4 times as many items are shown
 - Tried and left (`bench-results/rankers/`): trees that learn whether a candidate is bought, one by one; LambdaMART (`lambdarank`), which loses up to 70% with so few requests; a logistic regression whose errors the trees learn; more leaves, more and fewer rows in a leaf, 60 to 600 trees; the two newest tenths in place of the newest, which find from 1.9 points less to 5.6 more of the ranker before's right items and need a third set of vectors, and older ones beside them, which gain nothing; a fifth of the requests held out, which makes no difference that shows
+- Fewer trees or rows, since a request at the gateway takes 3.2 to 5.1 ms at the median where it took 1.6 to 2.5 (`bench-results/rankers/cost.md`): 100, 150 and 200 trees with 256, 384 and 512 rows, by a rule set before the run that the seven sets lose 0.5% on average at most and none for certain. None passed. The nearest, 200 and 150 trees with every row, lose 0.59% and 0.60%, so the 300 trees and the 512 rows stay (`bench-results/rankers/lighter.md`)
+- What it costs the service, on one 4-vCPU VM ([BENCHMARKS](BENCHMARKS.md#the-ranker-of-trees-in-serving-2026-12-24)): the rates that stay within the limits are those of the ranker before, 200 requests/s without a stream window and 100 with one and an event after each. The gateway's CPU for one recommendation there rises from 1.93 to 2.99 ms and from 3.46 to 5.60. At 200 with a window p99 is 61 ms where it was 20
+- What it costs the build: nothing, since at most 5,000 requests teach. With the arrays of D195, four made-up shops of 3,000 to 31,572 customers take 19 to 47 s where they took 25 to 135, and 0.7 to 1.3 GB of memory where they took 0.8 to 1.8 (`bench-results/rankers/serving/build-time.md`)
 - Tests: `test_trees_from_enough_requests_on` holds the graph against LightGBM's own scores, on the thresholds too, and the rising features; the same requests give the same bytes. `test_the_replay_gives_the_gateway_s_lists` holds the replay against the gateway
-- Limits: offline, on data that were read. No A/B test
+- How much is chance: `uci`'s gain, +3.0% to +3.6% with ALS's three seeds, is +2.6% to +2.7% with its items under three other draws of IDs, and +2.5% and +3.1% with the lines of an order in another order (`bench-results/rankers/numbering.md`). An ID enters at three places: the numbers from which ALS starts, the order of equals, and the order of the lines of one moment, which says which ten lines of a large order count as the latest. Each moves the ranker before as well as the one now
+- Limits: offline, on data that were read. No A/B test. The intervals draw the customers alone and are too narrow where a few items carry the change, as in the first period above
 
 ## D161 Three more features: the share of the pairs, the nearest of the latest items, the sales of three days
 - Date: 2026-12-24
@@ -2099,7 +2204,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - State: with D160
 - Question: from how many requests on is a ranker that a shop teaches better than none, and better than what other shops teach?
 - Decision: with under 500 requests that teach, the ranker is a linear score over the same features. It is the one under which the bought candidates are the likeliest draws of their requests (conditional logit), and its weights are drawn to the mean of those that the seven data sets teach, by an L2 penalty of 10. A shop on whose newest orders nothing teaches gets the general weights as they are. Such a shop's build ended with an error before, and it could take a bundle without a ranker alone
-- What it gives (`bench-results/rankers/small.md`): shops of 50 to 12,800 customers, drawn from the seven data sets with all of their orders, each judged by customers of other shops, the general weights being those of the six other data sets. The rule was written before the run. Right items against the order in which the candidates were found:
+- What it gives (`bench-results/rankers/small.md`): shops of 50 to 12,800 customers, drawn from the seven data sets with all of their orders, each judged by customers of other shops, the general weights being those of the six other data sets. Right items against the order in which the candidates were found:
 
   | requests that teach | shops | the ranker before | learned from the shop alone | drawn to general weights | best sellers |
   |---|---:|---:|---:|---:|---:|
@@ -2111,8 +2216,41 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | 300 to 499 | 71 | +67.2% | +81.6% | +82.2% | +4.2% |
 
   With 1 to 9 requests it is worse than no ranker in 27% of the shops, and certainly so, by the 95% interval, in 2%; from 300 on in 4% and none
+- **This is not what the rule said that was written before the run.** By it a class of shops keeps the ranker learned from the shop alone if that finds more than the retrieval order, over the data sets, and is certainly worse in one shop of ten at most. Only the shops where nothing teaches failed it, and those get the general weights. From 1 to 499 requests on the rule left the shop its own ranker. The one drawn to general weights was taken there too once the table was seen, because it is as good or better in every class, +26.0% for +5.2% with 1 to 9 requests. So D164 has a line for this choice, on shops drawn from customers that nobody had read; if it does not hold, the rule's result comes back
 - Why 500 (`bench-results/rankers/threshold.md`), by the gain over the ranker before of trees and of the linear score that the same requests taught, drawn from each data set: with 200 requests the trees are behind on five of the seven, by 1.1 to 5.7 points. With 300 they are ahead on five, by 0.6 to 4.1, with 500 on five too, by 1.4 to 8.4, and behind on the others by 1.3 at most, and with 1,000 on six, by 0.7 to 10.3
 - Limits: the seven data sets are three shops and four categories of one shop. A shop unlike all of them starts from weights that may not suit it, and its own requests move them little until it has about a hundred
+
+## D164 The ranker of trees on two more categories, X5's other customers and Ta-Feng, registered before its run
+- Date: 2026-12-24
+- State: a draft. It is registered by the commit that takes this line away, once it is settled whether the settings of ALS change with it. Nothing runs before that
+- Question: do customers get better lists with D160 to D162 on data that had no part in the choice, does nobody lose, and is `own` "auto" as good as before?
+- Data, Amazon: Cell_Phones_and_Accessories and Patio_Lawn_and_Garden of Amazon Reviews 2023, 5-core, the three files of the timestamp split. The rule is D146's, applied again: of the categories with these files from the same source and under the same terms, which name no licence (D011), so that no row is published, those closest to Video_Games by the items and ratings of https://amazon-reviews-2023.github.io/data_processing/5core.html, whose test file is at least half as large as Video_Games' by its HTTP header, 443,718 bytes. Without the six that were read these are Cell_Phones_and_Accessories (1.92; 111.5K items, 2.8M ratings; 6,593,441 bytes) and Patio_Lawn_and_Garden (2.18; 133.4K, 3.4M; 9,728,454). Software (0.60) and CDs_and_Vinyl (1.42) fall out by their test files again, 406,243 and 437,406 bytes. Only that page and the headers were read, on 2026-12-24 at 15:05 UTC. The files' checksums are added to `scripts/data.sha256` after this is pushed and before the run
+- Data, X5: the purchases of D194, from which other customers are taken, those whose ID has a SHA-256 that leaves 1 when divided by 20. D194 read those that leave 0, so no customer is in both, but the shop, its items and its weeks are the same. The columns, the cleaning and the deletion after the run are D194's
+- Data, Ta-Feng, which can only refuse: D153 and D194 have read it, for the counts of pairs and for `"auto"`. Nobody has asked the ranker of trees on it
+- The files of X5 and Ta-Feng are to have the SHA-256 that `bench-results/again/confirm.md` gives, `866ace4f…` and `aacd37a0…`. If one has another, that is an amendment before a line is read
+- Nothing of the two categories has been downloaded, and nothing of X5 or Ta-Feng again
+- Before: the builder and the gateway of 44d18aa. After: those of e0b7800, the merge of this branch with D195's builder, whose bundles are those of before the merge byte for byte.
+- Amazon: bundles as README.md's Your own data makes them, of the events of the three years before the build, `--category Shop --encoder onnx --ranker --stream 14 --recency --retention 365`, `-history-retention 8760h`, built anew every 28 days from the first event of the test file. A request for each event whose customer had one in the 365 days before, at its time, `k` 10, in time order, after which the gateway gets the event. Right if the event's item is among the ten. One seed of ALS a bundle, 1, 2 and 3 in turn, the same for both sides: three for each, as D153 had, would take the run past a day, and these categories have more requests than D153's
+- X5 and Ta-Feng: as D194 asks them. The last 28 days of the file, one request for each customer who buys in them and had bought before, at their first moment, without `own`, with 5 and with `"auto"`, each side by its own builder and gateway, a mean over seeds 1, 2 and 3. Right is every item of the ten that the customer buys in the period. Without `own` a list holds new items alone
+- An answer with anything in `degraded` ends the run
+- Measured: the right items after less before, over before, with the 2.5th and 97.5th percentiles over 10,000 draws of the customers with all of their requests, seed 42. One order or several: the different times at which the customer had bought in the 365 days before the request
+- Rule: D160 and D161 are confirmed if all of this holds
+  1. Without `own`, all customers: the interval lies above 0 for both categories together, and for X5
+  2. Without `own`: no interval lies wholly below 0 for either category or for Ta-Feng, nor, in any of the four, for customers with one order or with several
+  3. With `"auto"`, all customers: the interval lies above -3% for X5, and for Ta-Feng
+- A line of its own for D162, whose step for small shops was chosen after its table was seen: 96 shops of 50, 100, 200, 400, 800 and 1,600 customers, 16 of each, drawn from the customers of X5 that are read here, with all of their orders, and judged by up to 1,000 requests of other customers, as `rankers.py small` does it. Over the shops where 1 to 499 requests teach, the interval of the right items by the ranker drawn to general weights against those by what the shop alone teaches, over 10,000 draws of the shops, does not lie wholly below 0. If it does, the rule that was written before the table comes back: general weights where nothing teaches, and from one request on what the shop alone teaches. The rest of the decision does not hang on it
+- What the rule can tell, from the intervals of the same change on the data that were read (`bench-results/rankers/path.md`):
+  - The categories together: about 640,000 requests, if as many of the test files' 766,300 events ask as in D153. The four that were read had half-widths of 2.4% to 3.9% with 33,303 to 84,796 requests; all four together, scaled to that number, give 0.9%. D147's came out up to 1.6 times as wide as expected, so up to 1.5%. The trees gained 15% to 21% there. A change that is worth nothing passes in 2.5% of draws, and a gain of 3% in nearly all
+  - X5: about 19,000 requests, as D194 had. `uci` had a half-width of 1.2% with 12,846 and `cosmetics` of 2.2% with 10,837, so 1% to 2% is expected. A gain as `uci`'s, 3.3%, passes in nine draws of ten or more, and one of 1% in fewer than half
+  - Point 2 has eleven intervals. Where a change is worth nothing, each lies wholly below 0 in 2.5% of draws, so a ranker that helped nobody and harmed nobody would be refused by one of them about one time in four
+  - Point 3: D194's intervals of the like had half-widths of 0.7% on X5 and 1.3% on Ta-Feng. A list as good as before passes in nearly all draws, and one that is 4% worse on X5 in none
+  - The rehearsals' made-up X5 fails it: `"auto"` had 2.9% fewer right items there (-3.8% to -2.0%) in both, on 1,107 requests and with a linear ranker, which 495 requests taught. The line is not moved for that. The real X5 has about 20,000 customers here, so 5,000 requests should teach and the ranker should be trees. What each build says of its ranker stands in the table of the result
+- Beside it, described and in no rule: `own` 5; `"auto"` by the number of orders; the small shops by how many requests teach; and for each figure a second interval, over 10,000 draws of the items that were bought in place of the customers. Where a few items carry a change that one is wider
+- One run of `rankers.py confirm DATA WORK OUT --old TREE --registered COMMIT`, its table committed as it comes out. One candidate, and no second rule after it. The program refuses to start unless COMMIT is on origin and holds the program, the builder and the gateway as they stand and TREE is 44d18aa. WORK says which commit and which files it was made of, by their SHA-256, and a run with others refuses it. A run that stops goes on where it was, and that is reported. If a column has another name than expected the program stops before it has read a line, and an amendment says what was changed
+- Not asked: a bundle that is kept for months. On the data that were read the ranker gained 7% to 24% there on the four categories and lost up to 2.7% at two of the three shops (D160), and this run says nothing more of it
+- Rehearsed from end to end on files that a program made up with the names and the columns of X5's and Ta-Feng's, and on three periods of Baby_Products, which had a part in the choice (`bench-results/rankers/made-up.md`). The program refused a WORK that another commit had made, and a run that was killed after 25, 60 and 120 seconds and started again each time gave the same table to the last byte but for its commit. So did the program after the merge of D195
+- What it takes: three parts at a time on 4 vCPUs, a build of Baby_Products and its 7,073 to 7,907 requests took 99 to 102 s before and 78 to 83 s after, and the machine used 2.9 GB. The run has 60 such parts, each with about three times the requests and the items, beside three bundles of each side for X5 and for Ta-Feng and 96 small shops. D153's 180 parts, of categories with 1.8M ratings each, took over six hours, so four to six are expected here. If the memory does not hold three parts, two go at a time (`--jobs 2`), which changes no figure. The environment ends a task after two hours; the parts that are done stay, and the same command goes on with the others
+- If points 1 to 3 hold, D160 to D162 go in for 0.5.0. If one does not, 0.5.0 keeps the features, the ranker and `own.npy` of 44d18aa, with `level` as 7854b42 has it, and D160 to D162 say that they were refused
 
 ## D199 Which ALS settings a shop's vectors should have: the rule, written before the first table
 - Date: 2026-12-24

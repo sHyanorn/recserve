@@ -1,0 +1,37 @@
+{
+  "name": "200-run3",
+  "rate": 200,
+  "valid": true,
+  "noisy": false,
+  "achieved_rate": 200,
+  "answers": 12000,
+  "p50_ms": 6.144,
+  "p90_ms": 11.188,
+  "p99_ms": 20.379,
+  "p99_9_ms": 28.07,
+  "max_ms": 38.287,
+  "errors": 0,
+  "busy": 0,
+  "degraded_share": 0.0065,
+  "degraded_by_reason": {
+    "history_unavailable": 0.0016666666666666668,
+    "ranker_timeout": 0.00008333333333333333,
+    "shards_partial": 0.004166666666666667,
+    "vector_timeout": 0.0005833333333333334
+  },
+  "mean_coverage": 0.997040872942482,
+  "events": 12000,
+  "events_p99_ms": 12.323,
+  "past_budget_share": 0.0016638935108153079,
+  "cache_hit_rate": 0,
+  "cpu_ms_per_request": {
+    "annshard-0": 1.3838489830833332,
+    "annshard-1": 1.3373670520833332,
+    "annshard-2": 1.3570897313333332,
+    "annshard-3": 1.4104665742500002,
+    "gateway": 2.6081913607500002,
+    "ingest": 0.5552537014166666,
+    "kafka": 1.775137749083333,
+    "valkey": 0.34718237041666666
+  }
+}

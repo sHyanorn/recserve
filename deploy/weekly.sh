@@ -27,6 +27,10 @@ set -euo pipefail
 setting() { sed -n "s/^$1=//p" .env | tail -n 1; }
 say() { echo "weekly.sh: $*" >&2; }
 fail() { say "$*"; exit 1; }
+broke() { # STATUS WHAT: 137 is a killed container's
+  [ "$1" != 137 ] || fail "the $2 was killed, as Linux does when memory runs out. Give this machine more, or run the round on another (docs/RUNNING.md, Large catalogs)"
+  fail "the $2 failed"
+}
 served() { curl -fsS localhost:8080/metrics | sed -n 's/^recserve_bundle_info{model_version="\([^"]*\)".*/\1/p'; }
 serves() { [ "$(served)" = "${1##*/}" ]; }
 number() { sed -n "s/^  \"$1\": \([0-9]*\),*$/\1/p" "$old/manifest.json"; }
@@ -85,10 +89,11 @@ csv=$1
 shift
 remove
 long tools split "$csv" "$week" --last "$last" "$@" > "$out" || {
+  status=$?
   cat "$out"
   known=$(tools split -h 2> /dev/null) && [[ $known != *--last* ]] &&
     fail "the bundle tools of $tag are older than this weekly.sh, which gives the split --last. Take the weekly.sh of $tag, or move to this one's version first (docs/RUNNING.md, From 0.4.0 to 0.5.0)"
-  fail "the split of $csv failed"
+  broke $status "split of $csv"
 }
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
 list=$(grep 'first sold in the last 7 days' "$out" || true)
@@ -97,7 +102,7 @@ ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newes
 [ "$ends" -ge "${newest:-0}" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest")"
 
 long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker --stream 14 --recency --retention $((${retention%h} / 24)) > "$out" ||
-  fail "the build failed"
+  broke $? build
 new=$week/bundle/$(tail -n 1 "$out")
 if [ "${new##*/}" = "${old##*/}" ]; then
   echo "$csv gives the bundle that is served, $old, so there is nothing to swap, as after the same export twice. The gateway and .env are as they were. You can delete $week."

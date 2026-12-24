@@ -113,7 +113,7 @@ From source, give `make bundle` `VECTORS_FROM=DIR`, DIR from the repository's ro
 
 A bundle with a ranker has learned from all three files, so it knows what customers bought in the newest one. To ask about a bundle, build it once more with `--cutoff T` added to the command, where T is the time that the split printed for this. That leaves the newest file out, and a gateway given it as `-test-split` refuses a bundle that has seen it. Serve the one without `--cutoff`.
 
-**With one bundle,** ask whether it beats the best sellers. Start a gateway on the one built with `--cutoff`, and ask that gateway for every customer of the newest file, at the time of their first order in it, and for a stranger at the same time, without the items that the customer had. A stranger gets the best sellers:
+**With one bundle,** ask whether it beats the best sellers. Start a gateway on the one built with `--cutoff`, and ask that gateway for every customer of the newest file, or for 20,000 of them drawn at random if it has more (D197), at the time of their first order in it, and for a stranger at the same time, without the items that the customer had. A stranger gets the best sellers:
 
 ```bash
 docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/shyanorn/recserve-gateway:0.4.0 -bundle day1/bundle/<version> \

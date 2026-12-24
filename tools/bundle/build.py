@@ -45,6 +45,7 @@ import csv
 import functools
 import gzip
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -153,7 +154,7 @@ def read_split(data, name, category="Video_Games"):
                        "timestamp counts milliseconds since the Unix epoch")
             if int(ts) > last:
                 refuse(f"timestamp {ts} is more than a day after this machine's clock; timestamp counts milliseconds since the Unix epoch")
-            rows.append((user, item, int(ts)))
+            rows.append((sys.intern(user), sys.intern(item), int(ts)))  # one string for all rows of a user
     return rows
 
 
@@ -171,7 +172,7 @@ def als_vectors(train, item_ix, als):
     ui = sp.csr_matrix((np.ones(len(train), dtype=np.float32), (rows, cols)), shape=(len(users), len(train_items)))
     ui.sum_duplicates()
     ui.data[:] = 1.0
-    model = implicit.cpu.als.AlternatingLeastSquares(**als, random_state=SEED, num_threads=1)
+    model = implicit.cpu.als.AlternatingLeastSquares(**als, random_state=SEED, num_threads=1)  # on every core customers wait longer (D196)
     model.fit(ui, show_progress=False)
     vecs = np.zeros((len(item_ix) + 1, als["factors"]), dtype=np.float32)
     vecs[train_items] = model.item_factors
@@ -191,13 +192,16 @@ def retained(rows, item_ix, retention=None, latest=HISTORY):
     with a retention from ts - retention on, as internal item IDs in the
     order in which a gateway reads a history, by time and then event ID,
     each event once (SPEC §8)."""
-    by_user = defaultdict(set)
-    for user, item, ts in rows:
-        by_user[user].add((ts, fresh.event_id(user, item, ts), item_ix[item]))
-    by_user = {u: sorted(v) for u, v in by_user.items()}
+    by_user = defaultdict(list)
+    for row in rows:
+        by_user[row[0]].append(row)
+
+    @functools.cache  # few users are asked for
+    def events(user):
+        return sorted({(ts, fresh.event_id(user, item, ts), item_ix[item]) for _, item, ts in by_user.get(user, ())})
 
     def history(user, ts):
-        v = by_user.get(user, [])
+        v = events(user)
         start, end = bisect.bisect_left(v, (ts - retention,)) if retention else 0, bisect.bisect_left(v, (ts,))
         return [i for _, _, i in v[max(start, end - latest) : end]]
     return history
@@ -207,19 +211,23 @@ def cooc_table(seqs, n):
     """cooc_ids.npy and cooc_counts.npy of n rows from the sequences seqs:
     each item's COOC_TOP partners by the number of times they lie within
     COOC_WINDOW positions of it in a sequence, ties to the lower ID."""
-    pair = defaultdict(Counter)
-    for seq in seqs.values():
-        for a in range(len(seq)):
-            for b in range(a + 1, min(a + 1 + COOC_WINDOW, len(seq))):
-                if seq[a] != seq[b]:
-                    pair[seq[a]][seq[b]] += 1
-                    pair[seq[b]][seq[a]] += 1
+    item = np.fromiter(itertools.chain.from_iterable(seqs.values()), np.int64)
+    user = np.repeat(np.arange(len(seqs)), np.fromiter(map(len, seqs.values()), np.int64))
+    by_item = np.argsort(item, kind="stable")
+    start = np.searchsorted(item[by_item], np.arange(n + 1))
     cooc_ids = np.zeros((n, COOC_TOP), dtype=np.int64)
     cooc_counts = np.zeros((n, COOC_TOP), dtype=np.float32)
-    for i, c in pair.items():
-        top = sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))[:COOC_TOP]
-        cooc_ids[i, : len(top)] = [j for j, _ in top]
-        cooc_counts[i, : len(top)] = [v for _, v in top]
+    # Some items at a time, those of a million events, since each event has ten pairs.
+    for lo, hi in itertools.pairwise(np.unique(np.append(item[by_item[::1 << 20]], n))):
+        a, b = fresh.near(user, by_item[start[lo] : start[hi]], COOC_WINDOW)
+        kept = item[a] != item[b]
+        pairs, count = np.unique(item[a[kept]] * n + item[b[kept]], return_counts=True)
+        i, j = np.divmod(pairs, n)
+        order = np.lexsort((-count, i))  # stable, so ties stay by ID
+        i, j, count = i[order], j[order], count[order]
+        place = np.arange(len(i)) - np.searchsorted(i, i)
+        top = place < COOC_TOP
+        cooc_ids[i[top], place[top]], cooc_counts[i[top], place[top]] = j[top], count[top]
     return cooc_ids, cooc_counts
 
 
@@ -330,7 +338,7 @@ RECENCY_FEATURES = ["window_count", "item_age", "pair_share", "nearest_cosine", 
 RECENT = 3 * fresh.DAY  # the span before a request that recent_count counts (bundle.RecentSpan)
 # The features whose rise never lowers a score of the trees.
 RISING = {"vector_score", "cooc_count", "popular_score", "last_item_cosine", "window_count", "pair_share", "nearest_cosine", "recent_count"}
-# Rows the service passes to the ranker; rows past the candidates are zero.
+# The most candidates of a request that the service ranks (bundle.RankerRows).
 RANKER_ROWS = 512
 
 
@@ -361,7 +369,7 @@ def tree_ranker(trees):
         n = len(nodes)
         if "leaf_value" in node:
             nodes.append((tree, n, "LEAF", 0, 0.0, 0, 0))
-            leaves.append((tree, n, 0, node["leaf_value"]))
+            leaves.append((tree, n, 0, float(node["leaf_value"])))  # of a tree that did not split, an integer
         else:
             nodes.append(None)
             at = np.float32(node["threshold"])
@@ -392,7 +400,8 @@ def check_ranker(sess, n_features):
     """Run the service's load check on a ranker: RANKER_ROWS rows of zeros,
     then the same with each set of CHECK_ROWS given fixed values; the scores
     must be finite, one per row, and the rows outside the set must not
-    change, bit for bit. Returns an error message or None."""
+    change, bit for bit, nor the set's first row, but for rounding, with half
+    the rows. Returns an error message or None."""
     def score(x):
         return sess.run(["score"], {"features": x})[0]
 
@@ -409,6 +418,8 @@ def check_ranker(sess, n_features):
         others = np.setdiff1d(np.arange(RANKER_ROWS), rows)
         if zero[others].tobytes() != got[others].tobytes():
             return f"ranker scores change with rows {rows}"
+        if (d := abs(float(score(x[: RANKER_ROWS // 2])[rows[0]]) - float(got[rows[0]]))) > 1e-5:
+            return f"the ranker's score of row {rows[0]} changes by {d} with half the rows"
     return None
 
 
@@ -494,7 +505,8 @@ def ranker_input(vecs, src, hist, uv):
     named = score > 0
     if uv is not None:
         score = vecs.astype(np.float64, copy=False) @ uv.astype(np.float64)
-        pool = np.where(vecs.any(axis=1), score, -np.inf)
+        pool, none = score.copy(), np.flatnonzero(score == 0)
+        pool[none[~vecs[none].any(axis=1)]] = -np.inf
         pool[seen] = -np.inf
         near = np.flatnonzero(pool > -np.inf)
         if len(near) > VECTOR_TOP:
@@ -645,7 +657,7 @@ def own_scores(own, x):
 def level(scores, labels):
     """What to add to scores, as logits, for them to expect half a positive
     more than labels has, or less where it has no other."""
-    return brentq(lambda a: expit(scores + a).sum() - min(labels.sum() + .5, len(labels) - .5), -99, 99)
+    return brentq(lambda a: expit(scores + a).sum() - min(labels.sum() + .5, len(labels) - .5), -99 - scores.max(), 99 - scores.min())
 
 
 def line(scores, labels):
@@ -839,15 +851,18 @@ def step(what):
     print(f"build: {what}", file=sys.stderr, flush=True)
 
 
-def ranker_worth(held_out):
-    """What the build says of the ranker with the figures of recalls, one line or two."""
-    n, a, b = held_out.values()
-    if not n:
-        return ["no customer bought a candidate that the ranker could learn from, so what it is worth is not known"]
-    said = [f"of the items that {n} customers bought next, the first ten places hold {a:.1%} with a ranker that learned from other customers and {b:.1%} without it"]
-    if a < b:
-        said.append("the ranker does worse than none on these customers, by chance if they are few: before you serve this bundle, "
-                    "ask compare-bundles whether it beats the best sellers")
+def ranker_worth(stats):
+    """What the build says of the ranker with the figures stats of train_ranker and recalls: what it is, who taught it, and what it finds."""
+    n, a, b = stats["held_out"].values()
+    if not stats["requests"]:
+        return ["the ranker has the general weights, since no customer of the newest orders bought a candidate that it could learn from, so what it is worth here is not known"]
+    what = f"{stats['rounds']} trees" if stats["model"] == "lightgbm" else f"a linear score, drawn to general weights since under {LEAST} requests teach it"
+    said = [f"the ranker is {what}; it learned from {stats['requests']} requests of the newest orders"]
+    if n:
+        said.append(f"of the items that {n} customers bought next, the first ten places hold {a:.1%} with a ranker that learned from other customers and {b:.1%} without it")
+        if a < b:
+            said.append("the ranker does worse than none on these customers, by chance if they are few: before you serve this bundle, "
+                        "ask compare-bundles whether it beats the best sellers")
     return said
 
 
@@ -872,10 +887,10 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
 
     def tables_of(rows):
         step("counting what is bought together")
-        seqs, last = sequences(rows, item_ix), max(ts for _, _, ts in rows)
+        last = max(ts for _, _, ts in rows)
         recent = Counter(item_ix[i] for i in sold((u, i) for u, i, ts in rows if ts > last - POPULAR_DAYS * 86_400_000))
         popular = np.array([i for i, _ in sorted(recent.items(), key=lambda kv: (-kv[1], kv[0]))[:POPULAR_TOP]], dtype=np.int64)
-        return seqs, *cooc_table(seqs, n), popular
+        return *cooc_table(sequences(rows, item_ix), n), popular
 
     if vectors_from:
         encoder = "onnx"
@@ -892,7 +907,6 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     elif cutoff_at is not None:
         train = used
     model = model_of(train)
-    seqs, cooc_ids, cooc_counts, popular = tables_of(train)
     cutoff = max(ts for _, _, ts in train)
     if vectors_from:
         cutoff = max(cutoff, model[-1]["vectors"]["train_cutoff_ts"])
@@ -927,19 +941,26 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         ranker_stats = {"from": src["model_version"]}
     elif stream:
         retention = stream.get("history_retention_ms")
+    if ranker:
+        # The ranker had to learn on vectors that had not seen its labels. The bundle is made of every event, so that an item
+        # first sold since the oldest file has a vector too, but for an export's, which stay as they are (D145).
+        older, train, cutoff = train, used, max(ts for _, _, ts in used)
+    # The ranker's requests and the golden cases read both up to their own time.
     history = retained(train, item_ix, retention)
+    if stream and (rank or ranker):
+        state = fresh.State([r for r in events if r[2] <= cutoff], item_ix, retention)
     if ranker:
         step("training the ranker")
         if stream:
-            state = fresh.State(train + labels, item_ix, retention)
-
             def sources(ts):
                 return streamed(state, ts, stream["popular_window_ms"], recency)
         else:
+            counted = tables(*tables_of(older))
+
             def sources(ts):
-                return tables(cooc_ids, cooc_counts, popular)
+                return counted
         lessons = {}
-        queries = ranker_queries(model[0], sources, seqs, labels, item_ix, model[2], history, MOST, lessons)
+        queries = ranker_queries(model[0], sources, dict.fromkeys(u for u, _, _ in older), labels, item_ix, model[2], history, MOST, lessons)
         lessons = list(lessons.values())
         with ThreadPoolExecutor() as ex:
             scores = ex.submit(unseen_scores, lessons, len(names))
@@ -948,28 +969,23 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores)
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
-        # The ranker had to learn on vectors that had not seen its labels. The bundle is made of every event, so that an item
-        # first sold since the oldest file has a vector too, but for an export's, which stay as they are (D145).
-        train, cutoff = used, max(ts for _, _, ts in used)
         if not vectors_from:
             model = model_of(train)
-        seqs, cooc_ids, cooc_counts, popular = tables_of(train)
-        history = retained(train, item_ix, retention)
+    cooc_ids, cooc_counts, popular = tables_of(train)
     vecs, enc, user_vector, max_len, about = model
     step("computing the cases that check the bundle where it is loaded, and writing it")
     golden_ts = cutoff + 1  # the golden cases read what the bundle used, just after the last event of it
     if rank and stream:
         w = stream["popular_window_ms"]
-        golden_state = fresh.State([r for r in events if r[2] <= cutoff], item_ix, retention)
-        golden_src = streamed(golden_state, golden_ts, w, len(names) > len(RANKER_FEATURES))
-        golden_counts = {"window_counts": golden_state.counts(golden_ts, w), "recent_counts": golden_state.counts(golden_ts, RECENT)}
+        golden_src = streamed(state, golden_ts, w, len(names) > len(RANKER_FEATURES))
+        golden_counts = {"window_counts": state.counts(golden_ts, w), "recent_counts": state.counts(golden_ts, RECENT)}
     elif rank:
         golden_src = tables(cooc_ids, cooc_counts, popular)
 
-    # The golden histories: each user's events of train that a request at the cases' time reads, if they give a user vector.
-    hists = {u: h for u in seqs if (h := history(u, golden_ts)) and vecs[h[-max_len:]].any()}
+    # The golden histories: the events of train of each user of test that a request at the cases' time reads, if they give a user vector.
+    hists = {u: h for u in {u for u, _, _ in test} if (h := history(u, golden_ts)) and vecs[h[-max_len:]].any()}
     rng = np.random.default_rng(SEED)
-    test_users = sorted({u for u, _, _ in test if u in hists})
+    test_users = sorted(hists)
     if len(test_users) < GOLDEN_CASES:
         sys.exit(f"{len(test_users)} test users have train events{' in the retention' if retention else ''}"
                  f"{' on items with a vector' if vectors_from else ''}; the {GOLDEN_CASES} golden cases need as many")
@@ -1005,7 +1021,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
                 rows = [golden_src.row(i) for i in hist[::-1][:COOC_SEEDS]]
                 case |= {"ts": golden_ts, "cooc_rows": [i.tolist() for i, _ in rows], "cooc_counts": [c.tolist() for _, c in rows],
                          "popular": golden_src.popular, **{k: v[ids].tolist() for k, v in golden_counts.items()},
-                         "first_ts": [int(t) if t < golden_ts else None for t in golden_state.first_ts[ids]]}
+                         "first_ts": [int(t) if t < golden_ts else None for t in state.first_ts[ids]]}
         golden.append(case)
 
     os.makedirs(out, exist_ok=True)
@@ -1018,7 +1034,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     np.save(f"{d}/popular.npy", popular)
     if rank and stream and len(names) > len(RANKER_FEATURES):
         # item_age's first events from the data the bundle used, which a gateway's state may no longer hold (D081).
-        np.save(f"{d}/first_ts.npy", golden_state.first_ts)
+        np.save(f"{d}/first_ts.npy", state.first_ts)
     if own is not None:
         np.save(f"{d}/own.npy", own)
     if enc:
@@ -1075,7 +1091,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     os.chmod(d, 0o755)  # mkdtemp makes it 0700; services read bundles as another user
     os.rename(d, final)
     if ranker:
-        for line in ranker_worth(ranker_stats["held_out"]):
+        for line in ranker_worth(ranker_stats):
             step(line)
     print(version)
 

@@ -24,7 +24,7 @@ case "$*" in
 esac
 case "$*" in *" split -h") echo "$HELP"; rm "running/$name"; exit ;; esac
 case "$*" in *" $SLOW "*) while [ -e "running/$name" ]; do sleep 0.05; done; exit 137 ;; esac
-case "$*" in *" $FAIL "*) rm "running/$name"; echo "$FAIL failed" >&2; exit 1 ;; esac
+case "$*" in *" $FAIL "*) rm "running/$name"; echo "$FAIL failed" >&2; exit ${STATUS:-1} ;; esac
 case "$*" in
 *" split "*)
   week=${all#* split * }; week=${week%% *}; mkdir -p "$week"; echo "kept: 9 rows"; echo "$NOTE"; echo "Build the bundle, serve it"
@@ -150,9 +150,11 @@ def test_a_power_cut_costs_no_bundle_that_env_names(tmp_path):
 @pytest.mark.parametrize("last, settings, says", [
     (None, {"SERVED": "another"}, "does not serve day1/bundle/old, which .env names"),
     ("split", {"FAIL": "split"}, "split failed"),
+    ("split", {"FAIL": "split", "STATUS": "137"}, "the split of orders.csv was killed, as Linux does when memory runs out"),
     ("split", {"ENDS": str(T - DAY)}, "this export is older than the bundle served: it ends at 2026-09-20 14:13:20 UTC, and the data of day1/bundle/old "
                                       "at 2026-09-21 14:13:20 UTC"),
     ("build", {"FAIL": "build"}, "build failed"),
+    ("build", {"FAIL": "build", "STATUS": "137"}, "the build was killed, as Linux does when memory runs out"),
     ("/preload", {"FAIL": "preload"}, ""),
     ("/swap", {"FAIL": "swap"}, 'the swap to week-'),
 ])

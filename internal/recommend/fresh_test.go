@@ -207,6 +207,56 @@ func TestFreshStreamBundle(t *testing.T) {
 	}
 }
 
+// The ranker gets the counts of one moment, however many events come while a
+// request reads them (D179): each item has one event a round, so at any moment
+// no item is more than one ahead of another.
+func TestFreshCountsOfOneMoment(t *testing.T) {
+	const day = 86_400_000
+	b := streamBundle(t)
+	s := fresh.NewLive(b.ItemCount)
+	r := rand.New(rand.NewPCG(1, 0))
+	var evs []fresh.Event
+	for range 2000 {
+		for _, i := range r.Perm(b.ItemCount) {
+			evs = append(evs, fresh.Event{Item: int32(i + 1), TS: day})
+		}
+	}
+	s.Add(evs[:b.ItemCount]...)
+	p := newPipeline(t, b, storeWith(t, history.Event{ID: 1, User: "u", Item: "item1", TS: day}))
+	p.Fresh = s
+	p.rankWith = rankFunc(func(_ context.Context, x []float32) ([]float32, error) {
+		var counts []float64 // window_count and recent_count, whose spans both hold every event
+		for row := range slices.Chunk(x, len(b.RankerFeatures)) {
+			for _, name := range []string{"window_count", "recent_count"} {
+				counts = append(counts, math.Round(math.Expm1(float64(row[slices.Index(b.RankerFeatures, name)]))))
+			}
+		}
+		if len(counts) < 2 || slices.Max(counts)-slices.Min(counts) > 1 {
+			t.Errorf("events of the candidates %v, which no moment had", counts)
+		}
+		return make([]float32, len(counts)/2), nil
+	})
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { // adds rounds until the last request is answered, so that every one meets some
+		defer close(done)
+		for n := b.ItemCount; ; n = (n + b.ItemCount) % len(evs) {
+			select {
+			case <-stop:
+				return
+			default:
+				s.Add(evs[n : n+b.ItemCount]...)
+			}
+		}
+	}()
+	for n := 0; n < 200 && !t.Failed(); n++ {
+		if _, err := p.Recommend(context.Background(), Request{User: "u", K: 5, TS: 2 * day}); err != nil {
+			t.Error(err)
+		}
+	}
+	close(stop)
+	<-done
+}
+
 // A request's features from the stream state, window_count and item_age
 // among them, are those build.py gives stream_golden.jsonl's cases from the
 // same events, some at ts − w, ts − 1 and ts (D060). Those of a gateway
