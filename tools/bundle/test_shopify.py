@@ -1,0 +1,251 @@
+"""shopify.py on small exports of invented orders: which product each line goes to, what is left out and counted, the ID of a
+customer, what it refuses, and docs/SHOPS.md's way from the two exports to a gateway's answer."""
+
+import csv
+import hashlib
+import json
+import os
+import pathlib
+import re
+import subprocess
+
+import build  # first: it limits BLAS to one thread before numpy loads
+import own
+import sample_shops
+import shopify
+import split
+
+import pytest
+
+PAGE = (pathlib.Path(__file__).parents[2] / "docs/SHOPS.md").read_text()
+AT = "2026-03-02 08:26:00 -0500"
+# The products: title, handle, status, SKU, option, in the online store or not. A later line of a product has its handle, SKU and option alone.
+PRODUCTS = [
+    ("Dog Bed", "bed", "Active", "BED-S", "S", "true"), ("", "bed", "", "BED-M", "M", ""),
+    ("Rope - Long", "rope", "Active", "", "Default Title", ""),
+    ("Food", "food", "Active", "F1", "Default Title", "true"),
+    ("Food - Beef", "food-beef", "Active", "F2", "Default Title", "true"), ("Food - Beef", "food-beef-1", "Active", "F3", "Default Title", "true"),
+    ("Cup Red", "cup-red", "Active", "CUP", "Default Title", "true"), ("Cup Blue", "cup-blue", "Active", "CUP", "Default Title", "true"),
+    ("Old Toy", "toy", "Draft", "TOY", "Default Title", "true"), ("Bone", "bone", "Archived", "BONE", "Default Title", "true"),
+    ("Sample", "sample", "Active", "SAMPLE", "Default Title", "false"),
+    ("Parcel Protection", "parcel", "Active", "PARCEL", "1.95", "true"),
+]
+HEAD = ("Title", "URL handle", "Status", "SKU", "Option1 value", "Published on online store")
+
+
+def line(name="#1", sku="BED-S", item="Dog Bed - S", quantity="1", **cells):
+    """A line of the orders export, paid by ann unless cells, with _ for a blank, say otherwise."""
+    cells = {"Email": "ann@example.com", "Financial Status": "paid", "Created at": AT} | {k.replace("_", " "): v for k, v in cells.items()}
+    return {"Name": name, "Lineitem sku": sku, "Lineitem name": item, "Lineitem quantity": quantity} | cells
+
+
+def later(name, sku="BED-M", item="Dog Bed - M"):
+    """A later line of an order, with what the first line has left blank."""
+    return line(name, sku, item, Email="", Financial_Status="", Created_at="")
+
+
+def write(path, head, rows):
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(head)
+        w.writerows(rows)
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch, capsys):
+    """A run on lines as the customer, the item and the time of each row of orders.csv, the items for sale and the output."""
+    def run(lines, *without, products=PRODUCTS, head=HEAD):
+        write("orders_export.csv", shopify.ORDER, [[r.get(c, "") for c in shopify.ORDER] for r in lines])
+        write("products_export.csv", head, products)
+        shopify.main(["orders_export.csv", "products_export.csv", "out", *without])
+        rows, for_sale = (list(csv.reader(open(f"out/{name}.csv", newline=""))) for name in ("orders", "for-sale"))
+        assert (rows[0], for_sale[0]) == (["customer_id", "item_id", "created_at"], ["item_id"])
+        return [tuple(r) for r in rows[1:]], [h for h, in for_sale[1:]], capsys.readouterr().out
+    monkeypatch.chdir(tmp_path)
+    return run
+
+
+def sha(address):
+    return hashlib.sha256(address.encode()).hexdigest()
+
+
+@pytest.mark.parametrize("sku, item, handle", [
+    ("BED-S", "Dog Bed - S", "bed"),
+    ("BED-M", "Last Year's Name - M", "bed"),  # a title changed since
+    ("F1", "Food - Beef", "food"),  # the SKU goes before the name
+    ("BED-OLD", "dog  bed - M", "bed"),  # a SKU changed since
+    ("", "Dog Bed - M", "bed"),  # no SKU
+    ("BED-XL", "Dog Bed - XL", "bed"),  # a variant no longer sold
+    ("", "Dog Bed - XL", None),  # which without a SKU nothing shows
+    ("", "Rope - Long", "rope"),
+    ("ROPE-9", "Rope - Long - 9 m", "rope"),
+    ("F9", "Food - Beef - 5 kg", None),  # the title of two products, whose first word is a third one's
+    ("CUP", "Cup Blue", "cup-blue"),  # a SKU of two products
+    ("CUP", "Cup Green", None),
+    ("X", "Nobody Knows", None),
+])
+def test_the_product_of_a_line(run, sku, item, handle):
+    rows, _, out = run([line("#1"), line("#2", sku, item)])
+    assert [i for _, i, _ in rows] == ["bed"] + [handle] * (handle is not None)
+    assert (f"left out: 1 rows of 1 names that no product of products_export.csv has, or several have, as {item!r} (1)" in out) == (handle is None)
+
+
+@pytest.mark.parametrize("cells, why", [
+    ({"Financial_Status": "refunded"}, "of orders refunded, voided, expired or cancelled"),
+    ({"Financial_Status": "voided"}, "of orders refunded, voided, expired or cancelled"),
+    ({"Financial_Status": "expired"}, "of orders refunded, voided, expired or cancelled"),
+    ({"Cancelled_at": AT}, "of orders refunded, voided, expired or cancelled"),
+    ({"Payment_Method": "bogus"}, "of test orders"),
+    ({"Payment_Method": "Test payment gateway + Gift Card"}, "of test orders"),
+    ({"Email": ""}, "of orders without an e-mail address, as at a till"),
+    ({"Financial_Status": "on_ice"}, "of orders whose Financial Status, 'on_ice', this command does not know"),
+    ({"Financial_Status": ""}, "of orders whose Financial Status, '', this command does not know"),
+])
+def test_orders_that_are_no_purchase(run, cells, why):
+    """Every line of such an order is left out, the later one too, which shows nothing of it."""
+    rows, _, out = run([line("#1", **cells), later("#1"), line("#2"), later("#2")])
+    assert [i for _, i, _ in rows] == ["bed", "bed"]
+    assert re.findall("left out: .*", out) == [f"left out: 2 rows {why}"]
+
+
+@pytest.mark.parametrize("quantity", ["0", "-1", ""])
+def test_a_quantity_that_is_no_purchase(run, quantity):
+    rows, _, out = run([line(), line("#1", "F1", "Food", quantity)])
+    assert [i for _, i, _ in rows] == ["bed"]
+    assert re.findall("left out: .*", out) == ["left out: 1 rows whose quantity is not above 0"]
+
+
+@pytest.mark.parametrize("status", ["paid", "Paid", "partially_paid", "authorized", "pending", "partially_refunded"])
+def test_orders_that_are_purchases(run, status):
+    """An order not paid yet is one, as with cash on delivery, and both lines of one refunded in part, which is said."""
+    rows, _, out = run([line(Financial_Status=status), later("#1")])
+    assert rows == [(sha("ann@example.com"), "bed", AT)] * 2 and "left out" not in out
+    assert ("note: 2 rows are of 1 orders refunded in part" in out) == (status == "partially_refunded")
+
+
+def test_later_lines_with_and_without_the_order_s_cells(run, tmp_path):
+    """Both forms of the export give the same rows: the address and the time of the order's first line."""
+    first, second = line("#7", Email="bob@example.com"), later("#7", "F1", "Food")
+    blank, *_ = run([first, second])
+    for name in ("orders", "for-sale"):
+        (tmp_path / f"out/{name}.csv").unlink()
+    full, *_ = run([first, second | {"Email": "bob@example.com", "Financial Status": "paid", "Created at": AT}])
+    assert blank == full == [(sha("bob@example.com"), "bed", AT), (sha("bob@example.com"), "food", AT)]
+
+
+def test_a_customer_is_one_person_and_their_address_in_no_file(run, tmp_path):
+    rows, _, out = run([line("#1"), line("#2", Email=" Ann@Example.COM "), line("#3", Email="bob@example.com")])
+    assert [who for who, _, _ in rows] == [sha("ann@example.com")] * 2 + [sha("bob@example.com")]
+    assert "of 2 customers" in out and "@" not in out + (tmp_path / "out/orders.csv").read_text()
+
+
+def test_the_page_s_ways_to_a_customer_s_id():
+    """The ways that docs/SHOPS.md gives lead to the ID that shopify.py gives, for an address with capitals and blanks around it
+    too: its command, run as it stands, and its filters for Shopify and its functions for WooCommerce, each by one of the same name here."""
+    address, step = " Jane2001@Example.com ", {"strip": str.strip, "trim": str.strip, "downcase": str.lower, "strtolower": str.lower, "sha256": sha}
+    command = re.search(r"^(printf .*) > id$", PAGE, re.M)[1].replace("'jane2001@example.com'", f"'{address}'")
+    assert address in command
+    assert subprocess.run(["sh", "-c", command], capture_output=True, text=True, check=True).stdout.strip() == shopify.customer(address)
+    liquid = re.search(r"\{\{ customer\.email ([^}]*)\}\}", PAGE)[1].replace("|", " ").split()
+    ways = [liquid] + [re.findall(r"\w+", way)[::-1] for way in re.findall(r"hash\('(.*?)\((?:\$a|WC\(\))", PAGE)]
+    assert len(ways) == 3
+    for way in ways:
+        got = address
+        for name in way:
+            got = step[name](got)
+        assert got == shopify.customer(address) == shopify.customer("jane2001@example.com"), way
+
+
+def test_what_is_for_sale(run):
+    """An active product that the online store shows, and neither a draft, an archived one nor one of --without, whose rows go too."""
+    lines = [line(), line("#2", "PARCEL", "Parcel Protection - 1.95"), line("#3", "TOY", "Old Toy")]
+    rows, for_sale, out = run(lines, "--without", "parcel", "cup-red")
+    assert for_sale == ["bed", "rope", "food", "food-beef", "food-beef-1", "cup-blue"]
+    assert [i for _, i, _ in rows] == ["bed", "toy"] and "left out: 1 rows of --without" in out
+
+
+def test_an_older_products_export(run):
+    """The columns under their older names give the same."""
+    rows, for_sale, _ = run([line(), later("#1")], head=("Title", "Handle", "Status", "Variant SKU", "Option1 Value", "Published"))
+    assert [i for _, i, _ in rows] == ["bed", "bed"] and "sample" not in for_sale and "bed" in for_sale
+
+
+def test_a_product_with_three_options(run):
+    products = [("Coat", "coat", "Active", "", "S", "Red", "Wool"), ("Coat", "other-coat", "Active", "", "S", "Red", "Silk")]
+    rows, *_ = run([line(sku="", item="Coat - S / Red / Silk")], products=products,
+                   head=("Title", "URL handle", "Status", "SKU", "Option1 value", "Option2 value", "Option3 value"))
+    assert [i for _, i, _ in rows] == ["other-coat"]
+
+
+def test_the_ten_products_most_customers_bought(run):
+    """By customers, with titles: 12 customers have the insurance, and one has 20 beds."""
+    products = [(f"Thing {n}", f"thing-{n}", "Active", f"T{n}", "Default Title", "") for n in range(12)] + PRODUCTS
+    lines = [line(f"#{n}", "PARCEL", "Parcel Protection - 1.95", Email=f"c{n}@example.com") for n in range(12)]
+    lines += [line(f"#{20 + n}") for n in range(20)]
+    lines += [line(f"#{50 + n}{who}", f"T{n}", f"Thing {n}", Email=f"{who}@example.com") for n in range(12) for who in "ab"]
+    out = run(lines, products=products)[2]
+    shown = out.split("by handle:\n")[1].splitlines()
+    assert shown[0].split() == ["12", "parcel", "Parcel", "Protection"]
+    assert [r.split()[1] for r in shown[1:10]] == [f"thing-{n}" for n in range(9)]
+    assert "--without HANDLE, this time and each week" in shown[10] and "bed" not in "".join(shown[:10])
+
+
+@pytest.mark.parametrize("orders, products, args, msg", [
+    ([], None, [], "orders_export.csv is not what the page Orders of Shopify's admin exports: it has no column 'Email', 'Financial Status'"),
+    (None, [["Name", "Amount"]], [], "products_export.csv is not what the page Products of Shopify's admin exports: it has no column 'URL handle', 'Title'"),
+    ([line(Created_at="3/2/2026 8:26")], None, [], "orders_export.csv line 2: order #1 was created at '3/2/2026 8:26'; want a time as 2026-03-02 08:26:00 -0500"),
+    ([line()], None, ["--without", "parcels"], "--without parcels: products_export.csv has no such handle"),
+    ([line(Financial_Status="voided")], None, [], "no purchase is left"),
+])
+def test_refuses_and_writes_nothing(run, tmp_path, orders, products, args, msg):
+    if orders == []:
+        write("orders_export.csv", ["Name", "Amount"], [])
+        write("products_export.csv", HEAD, PRODUCTS)
+        with pytest.raises(SystemExit) as e:
+            shopify.main(["orders_export.csv", "products_export.csv", "out"])
+    else:
+        with pytest.raises(SystemExit) as e:
+            run(orders or [line()], *args, head=products[0] if products else HEAD, products=[] if products else PRODUCTS)
+    assert msg in str(e.value) and not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("name", ["orders.csv", "for-sale.csv"])
+def test_never_overwrites(run, tmp_path, name):
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / name).write_text("mine")
+    with pytest.raises(SystemExit, match=f"out/{name} exists"):
+        run([line()])
+    assert [(f.name, f.read_text()) for f in (tmp_path / "out").iterdir()] == [(name, "mine")]
+
+
+def test_the_page_s_output_and_commands(tmp_path, monkeypatch, capsys):
+    """The page shows what the converter says of the made-up shop, and then the commands that the split prints in the image."""
+    images = "ghcr.io/shyanorn/recserve-*:" + re.search(r"recserve-bundle:(\S+) shopify", PAGE)[1]
+    assert split.commands("day1", "Shop", images) in PAGE
+    sample_shops.write_shopify(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    shopify.main(["orders_export.csv", "products_export.csv", "day1"])
+    assert f"\n```\n{capsys.readouterr().out}```\n" in PAGE
+    assert set(re.findall(r"ghcr\.io/shyanorn/recserve-\w+:(\S+)", PAGE)) == {images.split(":")[1]}
+
+
+@pytest.mark.skipif(not (own.HERE / "../../bin/gateway").exists() and not os.environ.get("RECSERVE_REQUIRE_GATEWAY"), reason="needs make build")
+def test_from_the_exports_to_an_answer(tmp_path, monkeypatch, capsys):
+    """Converter, split, build and a gateway: customer 1042, whose one order is the newest, is known by the ID of their address
+    and gets ten handles of the shop, without what they bought and without the insurance; a stranger is not known."""
+    sample_shops.write_shopify(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    shopify.main(["orders_export.csv", "products_export.csv", ".", "--without", "parcel-protection"])
+    split.main(["orders.csv", str(tmp_path), "--for-sale", "for-sale.csv"])
+    build.main(str(tmp_path), str(tmp_path / "bundle"), "onnx", True, "Shop", stream_days=14, recency=True, retention_days=365)
+    (bundle,) = (tmp_path / "bundle").iterdir()
+    known = {}
+    with own.gateway(tmp_path, bundle.name, own.preloads(tmp_path)) as c:
+        for address in ("Jane1042@Example.com", "nobody@example.com"):
+            c.request("POST", "/v1/recommend", json.dumps({"user_id": shopify.customer(address), "k": 10}))
+            answer = json.loads(c.getresponse().read())
+            items = {i["id"] for i in answer["items"]}
+            assert len(items) == 10 and items <= {f"thing-{t:02d}" for t in range(31)} and answer["degraded"] == []
+            known[address] = answer["coverage"] is not None, items & {"thing-07", "thing-12"}
+    assert known["Jane1042@Example.com"] == (True, set()) and not known["nobody@example.com"][0]
+    assert not any(b"example.com" in f.read_bytes() for f in tmp_path.rglob("*") if f.is_file() and f.name != "orders_export.csv")
