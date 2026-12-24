@@ -124,14 +124,17 @@ func (p *Proxy) serve(ln net.Listener, c net.Conn) {
 	}
 	time.Sleep(setup)
 	up, err := net.Dial("tcp", p.target)
-	if err != nil {
-		p.t.Error(err)
+	p.mu.Lock()
+	if p.silent || !p.conns[c] { // taken away while it was being set up, by the end of the test perhaps, which then takes no error
+		p.mu.Unlock()
+		if err == nil {
+			up.Close() //nolint:errcheck // nothing was sent on it
+		}
 		return
 	}
-	p.mu.Lock()
-	if p.silent || !p.conns[c] { // taken away while it was being set up
+	if err != nil {
+		p.t.Error(err)
 		p.mu.Unlock()
-		up.Close() //nolint:errcheck // nothing was sent on it
 		return
 	}
 	p.conns[up] = false
