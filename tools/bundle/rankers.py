@@ -633,6 +633,12 @@ def compared(a):
     if (got := together.gathered(*a)) is None:
         return None
     seeds, systems, right, d, _ = got
+    columns, taught = list(range(len(systems))), min(int(np.load(f)["taught"]) for f in (work / step / name).glob("*.npz"))
+    if "as built" not in systems:  # asked before there was such a row
+        if taught < 4 * build.LEAST:
+            sys.exit(f"{name} has bundles that few requests teach: run path again")
+        columns.append(systems.index("trees, by request"))
+        systems, right = [*systems, "as built"], right[:, columns]
     out, total = {}, right.sum(2)
     for part, which in (KEPT_FOR if step == "kept" else PARTS).items():
         if total[k := which(d), 0].any():
@@ -644,7 +650,7 @@ def compared(a):
     for f in sorted((work / step / name).glob("*.npz")):
         with np.load(f) as z:
             for period in np.unique(z["period"]):
-                lists = z["lists"][z["period"] == period]
+                lists = z["lists"][z["period"] == period][:, columns]
                 alike.append((len(lists), *(x for j in range(len(systems)) for x in together.alike([lists[:, j][lists[:, j] > 0]]))))
     alike = np.average([x[1:] for x in alike], axis=0, weights=[x[0] for x in alike]).reshape(-1, 2)
     return name, systems, out, alike
@@ -652,7 +658,8 @@ def compared(a):
 
 def paths(work, out):
     text = ["# Rankers through the whole path", "", f"`rankers.py paths` at {sh.head()}, from what `path` computed of README.md's bundles in the gateway's place. Right items of ten per 100 requests, a mean over ALS's seeds, and the change against the first row with its 95% interval over the customers. "
-            "The seven data sets chose the features and the rankers, by every other bundle of the first seed, so their figures flatter the change."]
+            "The seven data sets chose the features and the rankers, by every other bundle of the first seed, so their figures flatter the change. "
+            f"The last row is what the builder puts into a bundle: the trees, or the linear ranker drawn to general weights where fewer than {build.LEAST} requests of the newest tenth teach. No Amazon bundle has so few: the two newest tenths, near halves, have {4 * build.LEAST:,} or more, and the row repeats the trees'."]
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         done = list(ex.map(compared, [(work, step, name) for step in ("path", "kept") for name in together.CASES]))
     for title, some in (("Bundles built every 28 days", done[: len(together.CASES)]), ("The first bundle, kept to the end", done[len(together.CASES) :])):
