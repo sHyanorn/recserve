@@ -21,7 +21,6 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/resolver/dns"
 
 	"github.com/sHyanorn/recserve/internal/annshard"
 	"github.com/sHyanorn/recserve/internal/api"
@@ -91,9 +90,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, "-experiment, -arms:", err)
 		os.Exit(2)
 	}
-	// A replica restarted under its name comes back on another address, which
-	// gRPC's DNS resolver would look up only 30 s after the last time (D041).
-	dns.SetMinResolutionInterval(time.Second)
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	if err := run(log, *addr, *adminAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, *streamScan, *retention, limits, *tokenFile); err != nil {
 		log.Error("gateway stopped", "err", err)

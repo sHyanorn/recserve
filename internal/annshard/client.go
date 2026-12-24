@@ -266,7 +266,10 @@ func Dial(addrs [][]string, opt Options) (*Client, error) {
 		}
 		c.shards = append(c.shards, g)
 		for _, addr := range replicas {
-			conn, err := grpc.NewClient(addr, append(DialOptions(), opt.Dial...)...)
+			// passthrough leaves the name to each try to connect, which looks it
+			// up anew. gRPC's own resolver would look up a name that does not
+			// resolve, as a stopped container's, up to two minutes apart (D177).
+			conn, err := grpc.NewClient("passthrough:///"+addr, append(DialOptions(), opt.Dial...)...)
 			if err != nil {
 				return nil, errors.Join(fmt.Errorf("shard %d, replica %s: %w", i, addr, err), c.Close())
 			}
