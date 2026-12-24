@@ -36,7 +36,7 @@ def test_reader_is_the_builder_s():
             src, uv = build.streamed(state, ts, 14 * DAY, True), build.fold_in(m, vecs, h)
             want, _, x = build.ranker_input(vecs, src, h, uv if uv.any() else None)
             ids, got, length = reader.ask(src, h)
-            assert ids.tolist() == want.tolist() and np.allclose(got, x, atol=1e-6) and abs(length - np.linalg.norm(uv)) < 1e-6
+            assert ids.tolist() == want.tolist() and np.allclose(got, x[:, :8], atol=1e-6) and abs(length - np.linalg.norm(uv)) < 1e-6
             asked += 1
     assert asked > 50
 

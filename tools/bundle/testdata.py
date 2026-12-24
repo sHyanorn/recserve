@@ -23,7 +23,7 @@ co-occurring with 3 then 2 and the popular items 3 then 1, with their
 candidates and features as build.py computes them, for the service to
 recompute.
 
-stream_ranker.onnx is the linear ranker over features float32 [C, 8], the
+stream_ranker.onnx is the linear ranker over features float32 [C, 11], the
 six and the recency features, with STREAM_W and LINEAR_B, and
 stream_golden.jsonl the same two cases for a bundle with a stream window
 of STREAM_DAYS days (D060): their sources, features and stream inputs come
@@ -52,7 +52,7 @@ FOLD_IN_REG = 0.5
 SIN_NODES = 300
 LINEAR_W = [1, 2, -1, 0.5, 0.25, -0.5]
 LINEAR_B = 0.125
-STREAM_W = LINEAR_W + [0.75, -0.25]
+STREAM_W = LINEAR_W + [0.75, -0.25, 1.5, -0.75, 0.375]
 STREAM_DAYS = 7
 STREAM_TS = 10 * DAY
 # (user, item, ts): events at the first and the last time of the window [STREAM_TS - 7 days, STREAM_TS), and one at
@@ -156,10 +156,10 @@ def ranker_golden(stream=False, retention=None):
         case = {"history": hist, "user_emb": uv.tolist(), "top10": top_k(vecs, uv, set(hist), 10),
                 "candidates": ids.tolist(), "features": x.tolist()}
         if stream:
-            _, counts, first = src.recency
             rows = [src.row(i) for i in hist[::-1][:COOC_SEEDS]]
             case |= {"ts": STREAM_TS, "cooc_rows": [list(r) for r in rows], "cooc_counts": [list(r.values()) for r in rows], "popular": src.popular,
-                     "window_counts": counts[ids].tolist(), "first_ts": [int(t) if t < STREAM_TS else None for t in first[ids]]}
+                     "window_counts": src.recency.counts[ids].tolist(), "recent_counts": src.recency.recent[ids].tolist(),
+                     "first_ts": [int(t) if t < STREAM_TS else None for t in src.recency.first[ids]]}
         lines.append(json.dumps(case) + "\n")
     return "".join(lines).encode()
 

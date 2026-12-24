@@ -28,17 +28,19 @@ def world():
 def test_the_candidates_and_features_are_the_builder_s(world):
     rows, ix = world
     old = [e for e in rows if e[2] < 300 * fresh.DAY]
-    state, history, asked = fresh.State(rows, ix, together.YEAR), build.retained(rows, ix, together.YEAR), 0
+    state, history, asked = fresh.State(rows, ix, together.YEAR), together.timed(rows, ix), 0
     bundle = r.Bundle(old, ix, state, ALS)
     for u, _, ts in rows[::40]:
-        h = history(u, ts)
+        h, times, *_ = history(u, ts)
+        h = h.tolist()
         user = build.unit(build.fold_in(bundle.m, bundle.vecs, h)) if h else np.zeros(8)
         want, _, x = build.ranker_input(bundle.vecs, build.streamed(state, ts, sh.W, True), h, user if user.any() else None)
         every, place, has_user = bundle.ask(h, ts)
         ids, beyond = r.candidates(every, r.named(place), h, has_user)
         by = np.argsort(want)
         assert ids.tolist() == want[by].tolist() and not len(beyond)
-        assert np.allclose(every[ids], x[by], atol=1e-6)
+        chosen = bundle.more(ids, h, times, ts, every, place)[:, [r.MORE.index(name) for name in r.CHOSEN]]  # in the order of build.RECENCY_FEATURES
+        assert np.allclose(np.column_stack([every[ids], chosen]), x[by], atol=1e-6)
         asked += len(h) > 0
     assert asked > 50
 

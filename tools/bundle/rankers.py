@@ -36,7 +36,7 @@ import together
 import numpy as np
 import scipy.optimize
 
-COLUMNS = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES]
+COLUMNS = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES[:2]]  # those before D160
 V, C, P, N, L, H, S, A = range(8)
 # The features that were tried beside them, in the order of Bundle.more.
 MORE = ["vector_place", "seeds", "pair_share", "last_order_count", "last_entry_count", "nearest_cosine", "sales_3_days", "sales_90_days", "sales_year", "sales_decayed", "sales_trend", "sales_below_top", "taste", "days_since_last", "gap_ratio"]

@@ -353,7 +353,7 @@ def test_stream_rankers_and_a_rebuild_with_one(tmp_path, capsys):
         assert (s8 / name).read_bytes() == (s6 / name).read_bytes() == (b1 / name).read_bytes()
     assert m1["train_cutoff_ts"] == m6["train_cutoff_ts"] == m8["train_cutoff_ts"]
     w1, w6, w8 = (m["build"]["ranker"]["weights"] for m in (m1, m6, m8))
-    assert len(w1) == len(w6) == 6 and len(w8) == 8 and w1 != w6
+    assert len(w1) == len(w6) == 6 and len(w8) == 11 and w1 != w6
 
     # Every golden case reads the stream state of the splits' events up to the cutoff, just after it.
     rows = [r for split in ("train", "valid", "test") for r in build.read_split(str(tmp_path), split, "T")]
@@ -365,6 +365,7 @@ def test_stream_rankers_and_a_rebuild_with_one(tmp_path, capsys):
         assert c["ts"] == ts and c["popular"] == state.popular(ts, 86_400_000)
         assert [[*zip(*row)] for row in zip(c["cooc_rows"], c["cooc_counts"])] == [[*state.row(i, ts).items()] for i in c["history"][::-1][: build.COOC_SEEDS]]
         assert c["window_counts"] == [state.count(i, ts - 86_400_000, ts) for i in c["candidates"]]
+        assert c["recent_counts"] == [state.count(i, ts - 3 * 86_400_000, ts) for i in c["candidates"]]
         assert c["first_ts"] == [state.first(i, ts) for i in c["candidates"]]
     assert all("window_counts" in json.loads(line) for line in (s6 / "golden.jsonl").read_text().splitlines())
     first = np.load(s8 / "first_ts.npy")
@@ -451,7 +452,7 @@ def test_stream_ranker_trained_on_what_a_gateway_with_the_retention_reads(tmp_pa
         src, want = got["sources"](ts), build.streamed(state, ts, fresh.DAY, True)
         assert src.popular == want.popular, f"popular list at {ts}"
         assert [src.row(i) for i in ix.values()] == [want.row(i) for i in ix.values()], f"co-occurrence rows at {ts}"
-        assert src.recency[0] == ts and all(np.array_equal(a, b) for a, b in zip(src.recency[1:], want.recency[1:]))
+        assert src.recency.ts == ts and all(np.array_equal(a, b) for a, b in zip(src.recency[2:], want.recency[2:]))
 
 
 def test_rebuilds_through_the_test_period_and_resume(tmp_path, monkeypatch, capsys):
