@@ -1,0 +1,192 @@
+package fresh
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/sHyanorn/recserve/internal/history"
+)
+
+// randomEvents returns events of a few users in the order a feed takes them:
+// mostly by time, one in five late, one in ten sent again.
+func randomEvents(r *rand.Rand) []history.Event {
+	users := 1 + r.IntN(4)
+	evs := make([]history.Event, 20+r.IntN(120))
+	for i := range evs {
+		evs[i] = event(fmt.Sprint("u", r.IntN(users)), strconv.Itoa(1+r.IntN(testItems+1)), int64(r.IntN(60)))
+	}
+	slices.SortStableFunc(evs, func(a, b history.Event) int { return cmp.Compare(a.TS, b.TS) })
+	for i := range evs {
+		if r.IntN(5) == 0 {
+			j := i + r.IntN(len(evs)-i)
+			evs[i], evs[j] = evs[j], evs[i]
+		}
+	}
+	for i := range evs {
+		if r.IntN(10) == 0 {
+			evs = slices.Insert(evs, i+1+r.IntN(len(evs)-i), evs[i])
+		}
+	}
+	return evs
+}
+
+// checkBuild sends a feed random events with a retention of 0, 7 or 20, and
+// asks it for a state after some of them. The build stands still in one of its
+// lookups while more events come, which must not wait for it, a second bundle
+// asks for the same state and another state is released; then it goes on beside
+// the rest of the events. The first bundle releases the state as soon as it has
+// it. The second's must hold at the end what a state built then holds, and read
+// as it does, with no more events before the last drop than one held from the
+// start. spoil, if not nil, changes what the feed keeps for the state each time
+// it has taken an event while the build stands still. checkBuild returns how many events were
+// taken then.
+func checkBuild(seed uint64, cases int, spoil func(*change)) (meanwhile int, err error) {
+	r := rand.New(rand.NewPCG(seed, 0))
+	for c := range cases {
+		sent := randomEvents(r)
+		retention := []int64{0, 7, 20}[r.IntN(3)]
+		f := NewFeed(time.Duration(retention) * time.Millisecond)
+		held, _ := f.State("held", testItems, lookup)
+		_, releaseOld := f.State("old", testItems, lookup)
+
+		begin := r.IntN(len(sent) / 2)
+		f.Add(sent[:begin]...)
+		var calls atomic.Int64
+		stop := 1 + r.Int64N(int64(2*begin+1))
+		still, goOn := make(chan struct{}), make(chan struct{})
+		slow := func(raw string) (int32, bool) {
+			if calls.Add(1) == stop {
+				close(still)
+				<-goOn
+			}
+			return lookup(raw)
+		}
+		building := true
+		first, second := make(chan error, 1), make(chan *State, 1)
+		go func() {
+			defer close(first)
+			defer func() { // from a repair of a pair that a broken variant lost
+				if p := recover(); p != nil {
+					first <- fmt.Errorf("the build: %v", p)
+				}
+			}()
+			_, release := f.State("new", testItems, slow)
+			release()
+		}()
+		select {
+		case <-still:
+		case <-first: // fewer lookups than stop
+			close(goOn)
+			building = false
+		}
+		go func() {
+			s, _ := f.State("new", testItems, lookup)
+			second <- s
+		}()
+		resume := r.IntN(len(sent) - begin)
+		for i, e := range sent[begin:] {
+			if building && i == resume {
+				close(goOn)
+				building = false
+			}
+			if !building {
+				f.Add(e)
+				continue
+			}
+			meanwhile++
+			added := make(chan struct{})
+			go func() {
+				f.Add(e)
+				releaseOld()
+				close(added)
+			}()
+			select {
+			case <-added:
+			case <-time.After(10 * time.Second):
+				close(goOn)
+				return meanwhile, errors.New("an event waited for the build of a state")
+			}
+			if spoil != nil {
+				f.mu.Lock()
+				spoil(&f.states["new"].pending)
+				f.mu.Unlock()
+			}
+		}
+		if err := <-first; err != nil {
+			return meanwhile, fmt.Errorf("case %d: %w", c, err)
+		}
+		got := <-second
+		end, _ := f.State("end", testItems, lookup)
+
+		oldest := f.forgotten()
+		if g, h := got.events.before(oldest), held.events.before(oldest); g > h {
+			return meanwhile, fmt.Errorf("case %d: %d events before the last drop, %d in a state held from the start", c, g, h)
+		}
+		got.forget(oldest) // the late events that both still hold
+		held.forget(oldest)
+		for _, s := range []struct {
+			name  string
+			state *State
+		}{{"built while events came", got}, {"held from the start", held}} {
+			g, w := content(s.state), content(end)
+			for i := range w {
+				if g[i] != w[i] {
+					return meanwhile, fmt.Errorf("case %d, the state %s: %s; one built at the end has %s", c, s.name, g[i], w[i])
+				}
+			}
+			for _, ts := range []int64{f.newest, f.newest + 1} {
+				if err := compare(s.state, end, ts, cmp.Or(retention, 40)); err != nil {
+					return meanwhile, fmt.Errorf("case %d, the state %s: %w", c, s.name, err)
+				}
+			}
+		}
+	}
+	return meanwhile, nil
+}
+
+// content returns what s holds, each part as text, the elements of a list that
+// have one time in an order of their own.
+func content(s *State) []string {
+	list := func(l series) []stamped {
+		return slices.SortedFunc(l.between(math.MinInt64, math.MaxInt64), func(a, b stamped) int {
+			return cmp.Or(cmp.Compare(a.ts, b.ts), cmp.Compare(a.item, b.item), cmp.Compare(a.user, b.user))
+		})
+	}
+	out := []string{fmt.Sprint("events ", list(s.events)), fmt.Sprint("first times ", s.first)}
+	for i := range s.pairs {
+		out = append(out, fmt.Sprint("item ", i, " times ", s.times[i]), fmt.Sprint("item ", i, " pairs ", list(s.pairs[i])),
+			fmt.Sprint("item ", i, " ranking ", s.live.rows[i].count, s.live.rows[i].blocks))
+	}
+	return out
+}
+
+func TestStateBuiltWhileEventsCome(t *testing.T) {
+	meanwhile, err := checkBuild(1, 300, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meanwhile < 1000 {
+		t.Errorf("%d events were taken while a build stood still, want at least 1000", meanwhile)
+	}
+}
+
+func TestBuildCheckCatchesBrokenVariants(t *testing.T) {
+	for name, spoil := range map[string]func(*change){
+		"loses the events":     func(c *change) { c.events = nil },
+		"loses the repairs":    func(c *change) { c.repairs = nil },
+		"loses the drop":       func(c *change) { c.drop = false },
+		"takes an event twice": func(c *change) { c.events = append(c.events, c.events...) },
+	} {
+		if _, err := checkBuild(1, 200, spoil); err == nil {
+			t.Errorf("the check passed a feed that %s while a state is built", name)
+		}
+	}
+}

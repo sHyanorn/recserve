@@ -3,6 +3,7 @@ package fresh
 import (
 	"cmp"
 	"iter"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -92,6 +93,26 @@ func (r *ranking) top(n int, skip map[int32]int32) []int32 {
 		}
 	}
 	return out
+}
+
+// rank makes a state made by New what one made by NewLive with the same events
+// is. Each item's pairs are counted and sorted once, which for a state of many
+// events takes a fraction of the time of adding them to its ranking one by one.
+func (s *State) rank() {
+	s.live = &live{rows: make([]ranking, len(s.pairs))}
+	for i, pairs := range s.pairs {
+		if len(pairs) == 0 {
+			continue
+		}
+		r := &s.live.rows[i]
+		r.count = map[int32]int32{}
+		for p := range pairs.between(math.MinInt64, math.MaxInt64) {
+			r.count[p.item]++
+		}
+		for _, id := range slices.Sorted(maps.Keys(r.count)) {
+			r.put(r.count[id], id)
+		}
+	}
 }
 
 // live is what a state made by NewLive keeps besides the events: each
