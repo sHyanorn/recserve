@@ -5,7 +5,7 @@
 case ${1:-} in
 split | build | verify | compare-bundles) ;;
 *)
-  echo 'usage: docker run --rm -v "$PWD:/data" IMAGE split CSV DATA | build DATA OUT | verify BUNDLE_DIR | compare-bundles DATA A B; -h after one of them gives its options' >&2
+  echo 'usage: docker run --rm -v "$PWD:/data" IMAGE split CSV DATA | build DATA OUT | verify BUNDLE_DIR | compare-bundles DATA A [B]; -h after one of them gives its options' >&2
   exit 2
   ;;
 esac

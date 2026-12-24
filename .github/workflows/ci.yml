@@ -103,16 +103,16 @@ jobs:
           version: 0.11.32
           python-version: "3.13"
       # The documents' commands, each read from the file and run in order on small splits (scripts/readme-check.sh).
-      # Run it: test_build.py's Shop splits under the names make data downloads; the recommend request must answer
-      # 200 with items, the event 202.
-      - name: README.md's quick start
+      # On public data: test_build.py's Shop splits under the names make data downloads; the recommend request must answer
+      # 200 with items, the event 202 with one unknown item, since these splits do not hold it.
+      - name: RUNNING.md's On public data
         run: |
           mkdir data
           (cd tools/bundle && uv run --locked python -c 'import pathlib, test_build; test_build.write_own(pathlib.Path("../../data"), 25, 30)')
           for s in train valid test; do mv "data/Shop.$s.csv.gz" "data/Video_Games.$s.csv.gz"; done
-          scripts/readme-check.sh README.md 'Run it' \
+          scripts/readme-check.sh docs/RUNNING.md 'On public data' \
             '200 .items | length > 0' \
-            '202 .accepted == 1'
+            '202 .accepted == 1 and .unknown_items == 1'
       # README.md's Your own data from source: customer 1042 must be known and not get the items they had. The job
       # deploy runs it with the images.
       - name: RUNNING.md's From source
@@ -137,6 +137,12 @@ jobs:
       - run: make images
       - name: README.md's Your own data and RUNNING.md's compose file on the images
         run: scripts/readme-images.sh dev
+      # The power goes under the whole stack while events come in, and the disk fills: it must be back within a minute
+      # without help, and lack at most the last 2 seconds (D180 to D182).
+      - name: A power cut
+        run: sudo scripts/outage.py cut dev
+      - name: A full disk
+        run: sudo scripts/outage.py full dev
       # The end-to-end tests with each process in its image, as release.yml runs them on the pushed images.
       - name: End to end on the images
         run: |
