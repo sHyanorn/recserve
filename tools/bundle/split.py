@@ -234,6 +234,14 @@ def cuts(times):
     return first, min((k for k in ends if k > first), key=lambda k: abs(k - 0.9 * len(times)))
 
 
+def bought_again(rows, newest):
+    """The share of the rows newest whose item their customer had bought at an earlier time in rows, (time, user, item) by time."""
+    first = {}
+    for ts, user, item in rows:
+        first.setdefault((user, item), ts)
+    return sum(first[user, item] < ts for ts, user, item in newest) / len(newest)
+
+
 def split_files(data, category):
     return [f"{data}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
 
@@ -588,10 +596,7 @@ def main(argv):
     if for_sale is not None and (unsold := for_sale - sold - {""}):
         print(f"note: {len(unsold)} of the {len(for_sale - {''})} items that {a.for_sale} lists have no row here, so they cannot be "
               "recommended: they are new, or never sold, or the two files write their IDs differently")
-    first_bought = {}
-    for ts, user, item in rows:
-        first_bought.setdefault((user, item), ts)
-    again = sum(first_bought[user, item] < ts for ts, user, item in files[2]) / len(files[2])
+    again = bought_again(rows, files[2])
     print(f"bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "
           + ('"own":"auto" in a request gives places to those, and is worth trying: ' if again >= REPEATS else
              '"own" in a request, which gives places to those, was measured on a shop with more: ')
