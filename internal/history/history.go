@@ -47,6 +47,21 @@ func EventID(user, item string, ts int64) uint64 {
 	return binary.LittleEndian.Uint64(h.Sum(nil))
 }
 
+// Open turns ts into the time of a read that has no end: Before then returns
+// the events at and after ts too, and a retention still counts from ts.
+func Open(ts int64) int64 { return ts + openEnd }
+
+const openEnd = 2 * MaxTS
+
+// oldest returns the time of the oldest event that a read at ts takes with
+// the retention.
+func oldest(ts, retention int64) int64 {
+	if ts > openEnd {
+		ts -= openEnd
+	}
+	return ts - retention
+}
+
 // Store keeps user histories.
 type Store interface {
 	// Append stores events; events already stored are ignored.
@@ -173,7 +188,7 @@ func (m *Memory) Before(_ context.Context, user string, ts int64, n int) ([]stri
 	evs := s.users[user]
 	end, start := since(evs, ts), 0
 	if m.retention > 0 {
-		start = since(evs, ts-m.retention)
+		start = since(evs, oldest(ts, m.retention))
 	}
 	if n > 0 {
 		start = max(start, end-n)

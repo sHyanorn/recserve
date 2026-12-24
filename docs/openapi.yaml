@@ -408,7 +408,8 @@ components:
           minimum: 100000000000
           description: |
             Milliseconds since the Unix epoch; only events strictly before it
-            are used. The server's clock when absent. A time before 1e11, in
+            are used. When absent, the server's clock, and the user's events
+            after it count too, as when that clock is slow (D183). A time before 1e11, in
             1973, as one in seconds, is refused with 400 (D071, D085).
         exclude:
           type: array
