@@ -21,6 +21,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/npy"
 	"github.com/sHyanorn/recserve/internal/onnx"
 	"github.com/sHyanorn/recserve/internal/onnx/onnxtest"
+	"github.com/sHyanorn/recserve/internal/vec"
 )
 
 // The test bundle has the items of the test encoder mean.onnx: item i's
@@ -76,7 +77,7 @@ func TestLoad(t *testing.T) {
 	if id, ok := b.Lookup("item3"); !ok || id != 3 {
 		t.Fatalf("Lookup(item3) = %d, %v", id, ok)
 	}
-	if got := b.CoocRow(1); len(got) != 2 || got[0] != 3 || got[1] != 2 {
+	if got := b.CoocRow(1); !slices.Equal(got, []vec.Hit{{ID: 3, Score: 5}, {ID: 2, Score: 2}}) {
 		t.Fatalf("CoocRow(1) = %v", got)
 	}
 	if len(b.CoocRow(2)) != 0 || len(b.Popular) != 2 {
@@ -230,6 +231,15 @@ func TestLoadRejects(t *testing.T) {
 		"cooc rows": {func(f map[string][]byte, _ map[string]any) {
 			f["cooc_ids.npy"] = npy.Encode([]int{testItems + 2, CoocWidth}, nil, make([]int64, (testItems+2)*CoocWidth))
 		}, Options{}, "cooc_ids.npy: shape"},
+		"no cooc counts": {func(f map[string][]byte, _ map[string]any) { delete(f, "cooc_counts.npy") }, Options{}, "cooc_counts.npy"},
+		"cooc counts of another shape": {func(f map[string][]byte, _ map[string]any) {
+			f["cooc_counts.npy"] = npy.Encode([]int{testItems, CoocWidth}, make([]float32, testItems*CoocWidth), nil)
+		}, Options{}, "cooc_counts.npy: shape"},
+		"a cooc count below 0": {func(f map[string][]byte, _ map[string]any) {
+			counts := make([]float32, (testItems+1)*CoocWidth)
+			counts[7] = -1
+			f["cooc_counts.npy"] = npy.Encode([]int{testItems + 1, CoocWidth}, counts, nil)
+		}, Options{}, "cooc_counts.npy: count -1"},
 		"cooc flat": {func(f map[string][]byte, _ map[string]any) {
 			f["cooc_ids.npy"] = npy.Encode([]int{(testItems + 1) * CoocWidth}, nil, make([]int64, (testItems+1)*CoocWidth))
 		}, Options{}, "cooc_ids.npy: shape"},
@@ -303,6 +313,7 @@ func TestLoadRejectsONNX(t *testing.T) {
 			f["items.ids"] = append(f["items.ids"], "item13\n"...)
 			f["items.npy"] = npy.Encode([]int{testItems + 2, 2}, v, nil)
 			f["cooc_ids.npy"] = npy.Encode([]int{testItems + 2, CoocWidth}, nil, make([]int64, (testItems+2)*CoocWidth))
+			f["cooc_counts.npy"] = npy.Encode([]int{testItems + 2, CoocWidth}, make([]float32, (testItems+2)*CoocWidth), nil)
 			f["golden.jsonl"] = []byte(goldenLine(t, v, 50, []int32{1}))
 			m["item_count"] = testItems + 1
 		}, "items [1 13]"},
@@ -481,7 +492,16 @@ func TestLoadRejectsStream(t *testing.T) {
 		"recency without a window": {[]editFunc{withStreamRanker(t), stream(nil)}, "ranker_features"},
 		"no window":                {[]editFunc{withStreamRanker(t), stream(map[string]any{"popular_window_ms": 0})}, "popular_window_ms 0"},
 		"no ts": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) { delete(c, "ts") })},
-			"needs ts, 1 cooc_rows and popular"},
+			"needs ts, 1 cooc_rows, as many cooc_counts and popular"},
+		"no counts": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) { delete(c, "cooc_counts") })},
+			"needs ts, 1 cooc_rows, as many cooc_counts and popular"},
+		"a count short": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) {
+			row := c["cooc_counts"].([]any)
+			row[0] = row[0].([]any)[1:]
+		})}, "cooc_rows and cooc_counts of seed 0 have"},
+		"count off": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) {
+			c["cooc_counts"].([]any)[0].([]any)[0] = 9
+		})}, "feature cooc_count of candidate"},
 		"window count off": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) {
 			c["window_counts"].([]any)[0] = 2
 		})}, "feature window_count of candidate 2 differs"},

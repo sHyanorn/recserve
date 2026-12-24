@@ -950,7 +950,7 @@ func (p *Pipeline) cooc(ctx context.Context, ts int64, hist []int32) ([]vec.Hit,
 	if p.Fresh == nil || p.bundleCooc {
 		return p.Bundle.CoocHits(hist), nil
 	}
-	return bundle.CoocHitsOf(hist, func(id int32) []int32 { return p.Fresh.Row(id, ts, bundle.CoocWidth) }), nil
+	return bundle.CoocHitsOf(hist, func(id int32) []vec.Hit { return p.Fresh.Row(id, ts, bundle.CoocWidth) }), nil
 }
 
 // popular returns the PopularTop most popular items at time ts

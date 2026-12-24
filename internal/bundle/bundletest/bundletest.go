@@ -48,6 +48,9 @@ func Write(t testing.TB, edits ...Edit) string {
 	cooc := make([]int64, (Items+1)*CoocWidth)
 	cooc[1*CoocWidth], cooc[1*CoocWidth+1] = 3, 2
 	files["cooc_ids.npy"] = npy.Encode([]int{Items + 1, CoocWidth}, nil, cooc)
+	counts := make([]float32, len(cooc))
+	counts[1*CoocWidth], counts[1*CoocWidth+1] = 5, 2
+	files["cooc_counts.npy"] = npy.Encode([]int{Items + 1, CoocWidth}, counts, nil)
 	m := map[string]any{
 		"format_version": 1, "dataset": "test", "train_cutoff_ts": 100,
 		"item_count": Items, "dim": 2, "metric": "dot", "normalized": false, "max_seq_len": 50,
@@ -158,4 +161,16 @@ func Marshal(t testing.TB, v any) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// Counts returns counts for the co-occurrence table cooc, padded with 0: the
+// item at position r of its row, from 0, counts CoocWidth - r times.
+func Counts(cooc []int32) []float32 {
+	out := make([]float32, len(cooc))
+	for i, id := range cooc {
+		if id != 0 {
+			out[i] = float32(CoocWidth - i%CoocWidth)
+		}
+	}
+	return out
 }

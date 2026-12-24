@@ -19,6 +19,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
+	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/cache"
 	"github.com/sHyanorn/recserve/internal/dataset"
 	"github.com/sHyanorn/recserve/internal/events"
@@ -40,7 +41,7 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 		t.Fatal(err)
 	}
 	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50},
-		[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
+		[]string{"", "a", "b", "c", "d"}, m, nil, nil, []int32{4, 3})
 	store := history.NewMemory(0)
 	s := New(live(t, b, store), store, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.Now = func() time.Time { return time.UnixMilli(1_700_000_001_000) }
@@ -238,7 +239,7 @@ func TestRecommendTSBounds(t *testing.T) {
 				t.Fatal(err)
 			}
 			b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50},
-				[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
+				[]string{"", "a", "b", "c", "d"}, m, nil, nil, []int32{4, 3})
 			st := newState(4)
 			st.Add(fresh.Event{Item: 1, TS: 1}, fresh.Event{Item: 2, TS: 5})
 			store := history.NewMemory(0)
@@ -347,7 +348,7 @@ func TestRankerTruncationIsCounted(t *testing.T) {
 	for i := range popular {
 		popular[i] = int32(n - i)
 	}
-	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: n, Dim: dim, MaxSeqLen: 50}, raw, m, cooc, popular)
+	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: n, Dim: dim, MaxSeqLen: 50}, raw, m, cooc, bundletest.Counts(cooc), popular)
 	if b.Ranker, err = onnx.NewRanker(onnxtest.Model(t, "linear_ranker.onnx"), len(bundle.RankerFeatures), bundle.RankerRows); err != nil {
 		t.Fatal(err)
 	}
@@ -576,7 +577,7 @@ func degradedServer(t *testing.T, h history.Store, log io.Writer) *Server {
 		t.Fatal(err)
 	}
 	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50},
-		[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
+		[]string{"", "a", "b", "c", "d"}, m, nil, nil, []int32{4, 3})
 	return New(live(t, b, h), h, slog.New(slog.NewTextHandler(log, nil)))
 }
 
@@ -655,7 +656,7 @@ func TestEncoderErrorDegrades(t *testing.T) {
 	for i := 1; i <= n; i++ {
 		raw[i] = fmt.Sprint("i", i)
 	}
-	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: n, Dim: onnxtest.MeanDim, MaxSeqLen: 5}, raw, m, nil, []int32{3, 7})
+	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: n, Dim: onnxtest.MeanDim, MaxSeqLen: 5}, raw, m, nil, nil, []int32{3, 7})
 	if b.Encoder, err = onnx.NewEncoder(onnxtest.Model(t, "mean.onnx"), 5, onnxtest.MeanDim); err != nil {
 		t.Fatal(err)
 	}

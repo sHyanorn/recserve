@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+
+	"github.com/sHyanorn/recserve/internal/vec"
 )
 
 // ranking holds counts above 0 by ID and keeps the IDs in the order top
@@ -198,11 +200,10 @@ func (l *live) best(events series, from, to int64, n int, users bool) []int32 {
 	return l.window.events.top(n, nil)
 }
 
-// row returns the at most n items paired with item most often among its pairs
-// in [from, ts), those a read at ts takes, ties to the lower ID: item's ranking
-// less the pairs at ts or later and those before from. It is false when those
-// outnumber the pairs the read takes, and the caller counts as New's state does.
-func (l *live) row(item int32, pairs series, from, ts int64, n int) ([]int32, bool) {
+// row returns what Row does from item's ranking less the pairs at ts or later
+// and those before from. It is false when those outnumber the pairs the read
+// takes, and the caller counts as New's state does.
+func (l *live) row(item int32, pairs series, from, ts int64, n int) ([]vec.Hit, bool) {
 	earlier, taken := pairs.before(from), pairs.before(ts)
 	later := pairs.before(math.MaxInt64) - taken
 	taken -= earlier
@@ -218,9 +219,6 @@ func (l *live) row(item int32, pairs series, from, ts int64, n int) ([]int32, bo
 	}
 	l.ranked.Add(1)
 	r := &l.rows[item]
-	if later+earlier == 0 {
-		return r.top(n, nil), true
-	}
 	sub := make(map[int32]int32, later+earlier)
 	if later > 0 {
 		for p := range pairs.between(ts, math.MaxInt64) {
@@ -238,23 +236,17 @@ func (l *live) row(item int32, pairs series, from, ts int64, n int) ([]int32, bo
 	if l.shortWalk {
 		out = slices.DeleteFunc(r.top(n, nil), func(id int32) bool { _, ok := sub[id]; return ok })
 	}
-	type counted struct{ id, n int32 }
-	all := make([]counted, 0, len(out)+len(sub))
+	row := make([]vec.Hit, 0, len(out)+len(sub))
 	for _, id := range out {
-		all = append(all, counted{id, r.count[id]})
+		row = append(row, vec.Hit{ID: id, Score: float64(r.count[id])})
 	}
 	for id, d := range sub {
 		if c := r.count[id] - d; c > 0 {
-			all = append(all, counted{id, c})
+			row = append(row, vec.Hit{ID: id, Score: float64(c)})
 		}
 	}
-	if len(all) == len(out) {
-		return out, true
+	if len(sub) > 0 {
+		slices.SortFunc(row, func(a, b vec.Hit) int { return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(a.ID, b.ID)) })
 	}
-	slices.SortFunc(all, func(a, b counted) int { return cmp.Or(cmp.Compare(b.n, a.n), cmp.Compare(a.id, b.id)) })
-	ids := make([]int32, 0, min(n, len(all)))
-	for _, c := range all[:min(n, len(all))] {
-		ids = append(ids, c.id)
-	}
-	return ids, true
+	return row[:min(n, len(row))], true
 }

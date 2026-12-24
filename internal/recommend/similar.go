@@ -52,8 +52,8 @@ func (p *Pipeline) Similar(ctx context.Context, req SimilarRequest) (Response, e
 		pick.out = p.excluding(out, req.Exclude)
 	}
 	pick.out[item] = true
-	for r, id := range b.CoocRow(item) {
-		pick.add(vec.Hit{ID: id, Score: 1 / float64(r+1)}, SourceCooc)
+	for r, h := range b.CoocRow(item) {
+		pick.add(vec.Hit{ID: h.ID, Score: 1 / float64(r+1)}, SourceCooc)
 	}
 	if pick.full() || p.Cache == nil || len(d.reasons) > 0 {
 		return p.fill(ctx, req, item, pick, &d)
