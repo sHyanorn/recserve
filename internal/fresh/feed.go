@@ -2,6 +2,7 @@ package fresh
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -55,9 +56,37 @@ func order(a, b kept) int { return cmp.Or(cmp.Compare(a.ts, b.ts), cmp.Compare(a
 
 // held is a state and the number of its holders.
 type held struct {
-	state  *State
-	lookup func(raw string) (int32, bool)
-	refs   int
+	state   *State
+	lookup  func(raw string) (int32, bool)
+	refs    int
+	pending change        // not made in the state yet
+	done    bool          // the state is built, and Add makes the changes
+	built   chan struct{} // closed when done is set
+}
+
+// change is what events taken change in a state: the events to add, the
+// repairs to make after them, and then, if drop, the time before which the
+// state forgets. Two changes in a row are one with the events and the repairs
+// of both and the later time.
+type change struct {
+	events  []Event
+	repairs []repair
+	drop    bool
+	oldest  int64
+}
+
+// apply makes c in the state.
+func (h *held) apply(c change) {
+	if len(c.events) > 0 {
+		h.state.Add(c.events...)
+	}
+	// After the events: a repair can change the pairs of one of them.
+	for _, r := range c.repairs {
+		h.state.Repair(r.item, r.ts, r.gone, r.come)
+	}
+	if c.drop {
+		h.state.forget(c.oldest)
+	}
 }
 
 // NewFeed returns a feed without events whose states are made by NewLive,
@@ -92,8 +121,6 @@ type repair struct {
 func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	batches := make(map[*held][]Event, len(f.states))
-	repairs := make(map[*held][]repair)
 	for _, e := range events {
 		u := f.users[e.User]
 		if u == nil {
@@ -112,32 +139,33 @@ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 			k.item = strings.Clone(e.Item)
 			f.items[k.item] = k.item
 		}
-		u.evs = slices.Insert(u.evs, i, k)
+		if i == len(u.evs) {
+			u.evs = append(u.evs, k)
+		} else { // a list of its own, as a build may be reading this one
+			u.evs = slices.Concat(u.evs[:i], []kept{k}, u.evs[i:])
+		}
 		if t, ok := f.first[k.item]; !ok || k.ts < t {
 			f.first[k.item] = k.ts
 		}
 		added++
 		f.newest = max(f.newest, k.ts)
 		for _, h := range f.states {
-			if se, ok := f.paired(u, i, h.lookup); ok {
-				batches[h] = append(batches[h], se)
+			if se, ok := f.paired(*u, i, h.lookup); ok {
+				h.pending.events = append(h.pending.events, se)
 			}
 			if i+1 < len(u.evs) && !f.noRepair {
-				repairs[h] = f.repaired(repairs[h], u.evs, i, h.lookup)
+				h.pending.repairs = f.repaired(h.pending.repairs, u.evs, i, h.lookup)
 			}
-		}
-	}
-	for h, b := range batches {
-		h.state.Add(b...)
-	}
-	// After the events: a repair can change the pairs of one of them.
-	for h, rs := range repairs {
-		for _, r := range rs {
-			h.state.Repair(r.item, r.ts, r.gone, r.come)
 		}
 	}
 	if f.retention > 0 && f.newest-f.swept >= max(f.retention/8, 1) {
 		f.drop()
+	}
+	for _, h := range f.states {
+		if h.done {
+			h.apply(h.pending)
+			h.pending = change{}
+		}
 	}
 	return added, skipped
 }
@@ -163,7 +191,7 @@ func (f *Feed) drop() {
 		}
 	}
 	for _, h := range f.states {
-		h.state.forget(f.forgotten())
+		h.pending.drop, h.pending.oldest = true, f.forgotten()
 	}
 }
 
@@ -212,7 +240,7 @@ func (f *Feed) repaired(rs []repair, evs []kept, i int, lookup func(raw string) 
 // PairSpan events that precede it in evs, at most the retention before it: the
 // event that Events gives for a history holding evs. It is false if lookup does
 // not know the event's item.
-func (f *Feed) paired(u *user, i int, lookup func(raw string) (int32, bool)) (Event, bool) {
+func (f *Feed) paired(u user, i int, lookup func(raw string) (int32, bool)) (Event, bool) {
 	evs := u.evs
 	item, ok := lookup(evs[i].item)
 	if !ok {
@@ -244,38 +272,33 @@ func (f *Feed) from(ts int64) int64 {
 // that releases it. A state that is not held is built from every event
 // kept, each paired as Events pairs it, and each item's first event time
 // taken; the feed adds every event it takes later to each state until its
-// last holder releases it.
+// last holder releases it. Events are taken while a state is built, and reach
+// it before State returns (D175).
 func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool)) (*State, func()) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	h := f.states[key]
-	if h == nil {
-		newState := NewLive
-		if f.scan {
-			newState = New
-		}
-		h = &held{state: newState(items), lookup: lookup}
-		h.state.retention = f.retention
-		var all []Event
-		for _, u := range f.users {
-			for i := range u.evs {
-				if e, ok := f.paired(u, i, lookup); ok {
-					all = append(all, e)
-				}
-			}
-		}
-		// In time order every event goes to the end of the state's lists.
-		slices.SortStableFunc(all, func(a, b Event) int { return cmp.Compare(a.TS, b.TS) })
-		h.state.Add(all...)
-		h.state.forget(f.forgotten()) // as the states held dropped them
-		for raw, t := range f.first {
-			if id, ok := lookup(raw); ok {
-				h.state.first[id] = min(h.state.first[id], t)
-			}
-		}
+	if h != nil {
+		h.refs++
+		f.mu.Unlock()
+		<-h.built
+	} else {
+		h = &held{lookup: lookup, refs: 1, built: make(chan struct{})}
 		f.states[key] = h
+		users, first, oldest := f.histories(), maps.Clone(f.first), f.forgotten()
+		f.mu.Unlock()
+		h.state = f.build(items, lookup, users, first, oldest)
+		for !h.done {
+			f.mu.Lock()
+			c := h.pending
+			h.pending = change{}
+			if len(c.events)+len(c.repairs) == 0 && !c.drop {
+				h.done = true
+				close(h.built)
+			}
+			f.mu.Unlock()
+			h.apply(c)
+		}
 	}
-	h.refs++
 	var once sync.Once
 	return h.state, func() {
 		once.Do(func() {
@@ -286,6 +309,47 @@ func (f *Feed) State(key string, items int, lookup func(raw string) (int32, bool
 			}
 		})
 	}
+}
+
+// histories returns the users as they are now. Their lists of events do not
+// change: Add puts a later event behind a list's end, and any other into a new
+// list.
+func (f *Feed) histories() []user {
+	users := make([]user, 0, len(f.users))
+	for _, u := range f.users {
+		users = append(users, *u)
+	}
+	return users
+}
+
+// build returns a state of the users' events but for those before oldest,
+// which the states held have dropped, and of the items' first event times.
+func (f *Feed) build(items int, lookup func(raw string) (int32, bool), users []user, first map[string]int64, oldest int64) *State {
+	s := New(items)
+	s.retention = f.retention
+	var all []Event
+	for _, u := range users {
+		for i := range u.evs {
+			if u.evs[i].ts < oldest {
+				continue
+			}
+			if e, ok := f.paired(u, i, lookup); ok {
+				all = append(all, e)
+			}
+		}
+	}
+	// In time order every event goes to the end of the state's lists.
+	slices.SortFunc(all, func(a, b Event) int { return cmp.Compare(a.TS, b.TS) })
+	s.Add(all...)
+	if !f.scan {
+		s.rank()
+	}
+	for raw, t := range first {
+		if id, ok := lookup(raw); ok {
+			s.first[id] = min(s.first[id], t)
+		}
+	}
+	return s
 }
 
 // Holds reports whether the feed keeps the user's event at ts with the
@@ -304,9 +368,10 @@ func (f *Feed) Holds(user string, ts int64, id uint64) bool {
 // Between returns the number of events kept with from < TS <= to.
 func (f *Feed) Between(from, to int64) int {
 	f.mu.Lock()
-	defer f.mu.Unlock()
+	users := f.histories()
+	f.mu.Unlock()
 	n := 0
-	for _, u := range f.users {
+	for _, u := range users {
 		at := func(ts int64) int { // the first event at or after ts
 			i, _ := slices.BinarySearchFunc(u.evs, kept{ts: ts}, order)
 			return i
