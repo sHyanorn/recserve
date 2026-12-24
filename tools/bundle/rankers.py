@@ -380,7 +380,10 @@ KINDS = {
 SMALL = {"num_leaves": 7, "rounds": 60, "min_data_in_leaf": 500}
 RISING = {"monotone_constraints": [1, 1, 1, 0, 1, 0, 1, 0]}  # no item gets worse by more sales, more pairs or a nearer vector
 FOUR = {"logistic": Ranker("logistic"), "softmax": Ranker("softmax"), **{f"trees, {o}, small and rising": Ranker(f"trees, {o}", more=SMALL | RISING) for o in ("binary", "lambdarank")}}
-NEW = {"softmax": Ranker("softmax", cuts=(.8, .9)), "trees": Ranker("trees, binary", cuts=(.8, .9), more=SMALL | RISING)}
+NEW = {"softmax": Ranker("softmax", cuts=(.8, .9)), "trees": Ranker("trees, binary", cuts=(.8, .9), more=SMALL | RISING),
+       "after logistic": Ranker("logistic, then trees, binary", cuts=(.8, .9), others=100, more=SMALL | RISING | {"rounds": 200}),
+       "rank_xendcg": Ranker("trees, rank_xendcg", cuts=(.8, .9), others=100, more=SMALL | RISING | {"rounds": 600})}
+GAINED = ("pair_share", "nearest_cosine")
 CUSTOMER = ("taste", "days_since_last", "gap_ratio")  # the same for each candidate of a request
 FALLING, EITHER = ("vector_place",), ("sales_trend", *CUSTOMER)
 
@@ -389,7 +392,7 @@ def beside(kind, *names):
     """The ranker NEW[kind] with some of MORE beside the eight features."""
     r = NEW[kind]
     columns = (*r.columns, *(len(COLUMNS) + MORE.index(n) for n in names))
-    if kind == "trees":
+    if kind != "softmax":
         return r._replace(columns=columns, more=r.more | {"monotone_constraints": r.more["monotone_constraints"] + [0 if n in EITHER else -1 if n in FALLING else 1 for n in names]})
     if names[-1] in CUSTOMER:
         return r._replace(columns=columns, more={"terms": by_customer})
@@ -423,7 +426,11 @@ SETS = {
         ("binary after logistic, 60 rounds", "logistic, then trees, binary", (.8, .9), 100, {}), ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 200}),
         ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.9,), 100, {"rounds": 200}), ("binary after logistic, 600 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 600}),
         ("rank_xendcg after softmax, 200 rounds, L2 100", "softmax, then trees, rank_xendcg", (.8, .9), 100, {"rounds": 200, "lambda_l2": 100.}))}},
-    "features": {"today": Ranker("logistic"), "softmax, cuts 0.8, 0.9": NEW["softmax"], "trees, binary, small and rising, cuts 0.8, 0.9": NEW["trees"], **{f"{k}, {n}": beside(k, n) for k in NEW for n in MORE}},
+    "features": {"today": Ranker("logistic"), "softmax, cuts 0.8, 0.9": NEW["softmax"], "trees, binary, small and rising, cuts 0.8, 0.9": NEW["trees"], **{f"{k}, {n}": beside(k, n) for k in ("softmax", "trees") for n in MORE}},
+    # The same on the two kinds that deeper chose, and the rest beside the two that gained there.
+    **{f"features, {k}": {"today": Ranker("logistic"), k: NEW[k], **{f"{k}, {n}": beside(k, n) for n in alone}, **{f"{k}, {' and '.join(GAINED)}{n and ', ' + n}": beside(k, *GAINED, *([n] if n else [])) for n in ("", *more) if n not in GAINED}}
+       for k, alone, more in (("after logistic", MORE, MORE), ("rank_xendcg", GAINED, ("sales_3_days", "sales_decayed", "days_since_last", "taste")))},
+    "fewer": {"today": Ranker("logistic"), "softmax, cuts 0.8, 0.9": NEW["softmax"], **{k: NEW[k] for k in ("after logistic", "rank_xendcg")}, **{f"{k}, {n} requests of cuts 0.8, 0.9": NEW[k]._replace(requests=n) for n in (50, 100, 300, 1000) for k in ("softmax", "after logistic", "rank_xendcg")}},
     # From how many requests on a kind wins, of those of all cuts.
     "requests": {"today": Ranker("logistic"), **{f"{k}, {n} requests": r._replace(cuts=CUTS, requests=n) for n in (50, 100, 300, 1000, 3000) for k, r in FOUR.items()}},
 }
