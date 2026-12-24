@@ -296,7 +296,8 @@ def write(paths, files, unlisted, left):
 def compare_with_last(d, category, kept, unlisted, for_sale, since):
     """Prints how many rows of the three files in d, from the time since on, are among this export's rows (time, user, item), those kept
     and those of items not for sale, which are gone and which new. Under LEAST it ends the split, and says which of the three is written
-    another way: the one without which the rows are here again. It ends too if a day of CUSTOMERS or more lost half of them, or days that
+    another way: the one without which more than half of the rows gone are among the new ones up to the last export's end. Orders that are
+    missing leave no new row there, whatever their customers buy again. It ends too if a day of CUSTOMERS or more lost half of them, or days that
     have as many together. The row of an item no longer for sale is here if its order has such an item: an export may write a deleted one
     another way."""
     paths = [f"{d}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
@@ -314,9 +315,18 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since):
     lost = [row for row in before if row not in here and (row[:2] not in deleted or row[2] in for_sale)]
     share = 1 - len(lost) / len(before)
     found = f"{len(before) - len(lost)} of the last export's {len(before)} rows from {iso(since)} on, {math.floor(1000 * share) / 10}%, are in this one"
-    days = Counter(iso(ts)[:10] for ts, _, _ in lost).most_common()
+    had, away = (Counter(ts // DAY for ts, _, _ in rows) for rows in (before, lost))
+    spans, whole = [], False  # the rows gone of each day, days one after another that lost all of theirs as one: rows, first and last day
+    for day in sorted(had):
+        before_whole, whole = whole, away[day] == had[day]
+        if whole and before_whole:
+            spans[-1] = spans[-1][0] + away[day], spans[-1][1], day
+        elif away[day]:
+            spans.append((away[day], day, day))
+    spans.sort(key=lambda span: -span[0])
     gone = f"{len(lost)} rows of the last export are gone: " + ", ".join(
-        [f"{n} of {day}" for day, n in days[:3]] + [f"{sum(n for _, n in days[3:])} of other days"] * (len(days) > 3))
+        [f"{n} of {iso(a * DAY)[:10]}" if a == b else f"all {n} of {iso(a * DAY)[:10]} to {iso(b * DAY)[:10]}" for n, a, b in spans[:3]]
+        + [f"{sum(n for n, _, _ in spans[3:])} of other days"] * (len(spans) > 3))
     came, still = {}, {}  # the customers of each day in the last export, and in this one
     for rows, by_day in (before, came), (here, still):
         for ts, user, _ in rows:
@@ -335,25 +345,32 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since):
               "no row is new: is this the last export again?", sep="\n")
         return
 
-    def without(k):
-        """The rows of here by what they hold but for their k-th field, and the share of before found so."""
-        rest = {row[:k] + row[k + 1:]: row for row in here}
-        return sum(row[:k] + row[k + 1:] in rest for row in before) / len(before), rest
+    end = max(before)[0]
+    other = [row for row in here.difference(before) if row[0] <= end]
+
+    def but(row, k):
+        return row[:k] + row[k + 1:]
+
+    def found_without(k):
+        """The rows gone that one of other is but for its k-th field."""
+        rest = {but(row, k) for row in other}
+        return [row for row in lost if but(row, k) in rest]
 
     def told(row):
         return f"customer {row[1]!r}, item {row[2]!r}, {iso(row[0])}" + (f".{row[0] % 1000:03d}" if row[0] % 1000 else "")
     want = f", and want {LEAST:.0%} or more: "
-    (best, rest), k = max(((without(k), k) for k in range(3)), key=lambda x: x[0][0])
+    k, again = max(((k, found_without(k)) for k in range(3)), key=lambda x: len(x[1]))
     if share >= LEAST:
         want = ", but "
         these, left, of = thin[0]
         dates = [iso(day * DAY)[:10] for day in (these[0], these[-1])]
         why = (f"half of the customers or more are gone from {sum(len(days) for days, _, _ in thin)} of its days, as {' to '.join(sorted(set(dates)))}, "
                f"with {left} of {of} left. {gone}")
-    elif best >= LEAST:
-        row = next(row for row in lost if row[:k] + row[k + 1:] in rest)
+    elif 2 * len(again) > len(lost):
+        row = again[0]
+        this = min((r for r in other if but(r, k) == but(row, k)), key=lambda r: (abs(r[0] - row[0]), r))
         why = (f"this one writes {('the time', 'the customer', 'the item')[k]} another way. The last export had {told(row)}; "
-               f"this one has {told(rest[row[:k] + row[k + 1:]])}. Loaded, each such order would count twice or its customer be a stranger")
+               f"this one has {told(this)}. Loaded, each such order would count twice or its customer be a stranger")
     else:
         why = f"this one lacks orders, as {told(lost[-1])}. {gone}"
     sys.exit(f"{found}{want}{why}. If you left orders out or changed them on purpose, add --last '' to this one run ({d})")
