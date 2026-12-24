@@ -29,6 +29,28 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 ## Results
 
+### A power cut and a full disk (2026-12-24)
+
+What an outage of the whole host costs the stack of `deploy/compose.yaml`, with Kafka and Valkey on an ext4 file system of their own on one 4-vCPU cloud VM (`bench-results/outages/rounds.txt`). `scripts/outage.py cut` stops that file system at once with all that it has not written, under 40 events a second and a change of the items out of stock every 0.3 s, and starts the stack on what is left. `scripts/outage.py full` fills it for 25 s, in which Kafka restarts, and makes room. Nobody helps after either. Before is the file of e94559e, with an earlier script of the same steps, and after the one with D180 to D182.
+
+| | Before | After |
+|---|---|---|
+| Power cut: the stack came back by itself | 0 of 6 | 6 of 6, ready after 1 s |
+| Events that Kafka had confirmed and lacked | all of the 30 s of load, 6 of 6 | those of the last 0.03 to 1.41 s |
+| Events that the histories lacked | those of the last 0.68 to 0.90 s, after a mend by hand | those of the last 0.48 to 0.96 s |
+| Changes of the items out of stock that were lost | those of the last 0.59 to 0.63 s | those of the last 0.33 to 0.39 s |
+| Full disk: the events topic was still there | 0 of 3 | 3 of 3, no event answered 202 missing |
+
+What Kafka's writes to the disk each second cost `/v1/events` (`flush.txt`), three runs each in turns, one event a request:
+
+| Requests a second | p99 without | p99 with |
+|---|---|---|
+| 500 | 2.1, 3.3, 3.7 ms | 2.6, 2.5, 3.2 ms |
+| 6,000 | 6.9, 8.3, 9.3 ms | 10.0, 9.7, 10.1 ms |
+| the most the VM took | 12,715, 9,348, 9,596 a second | 11,753, 11,855, 8,849 a second |
+
+Valkey alone, beside a program that calls `fsync` (`valkey.txt`), did not start after 7 of 9 cuts before and started after 9 of 9 with D180. It is one VM and its virtual disk: a disk that takes longer for an `fsync` pays more for the writes each second.
+
 ### Places for items without a sale, explored (2026-12-23)
 
 An exploration and no confirmed result: it was not registered, covers two months of one shop, and ran without a gateway. `make bench-new-items` (`bench-results/new-items/explore.md`) asks at the start of each week for every customer of UCI Online Retail II with a purchase in the week and one in the year before. An item-to-item list by the cosine of the items' buyers, with the best sellers of 14 days behind it, stands for the gateway's ten items. Then the last one or two places go to items without a sale so far: those whose descriptions are nearest to the customer's own items'. The new items offered are those that will sell for the first time in the rest of the month, which no shop can know, so the figures flatter them. Right is what the customer buys in the week and did not have.
