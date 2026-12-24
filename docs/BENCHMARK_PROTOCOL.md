@@ -594,3 +594,17 @@ Fixed on 2026-12-24, before its first run.
 **Read.** If M6's services meet the headline condition at 550 here, the machine is not the cause. Three crosses in the same rounds at 400 tell the bundle from the code: M6's services on a8d9c526fb03, v0.4.0's on b7ff0634dd7b, and those of 53c0df5 on 7dcf267c378b, its own bundle but for M6's ALS settings (`BASELINE=1`), whose vectors have 64 numbers where the others since v0.1.0 have 256. If they do not meet it, the CPU that they take a recommendation here over that of M6 is the machine's part.
 
 **Profiles.** `SCENARIO=replay RATE=200 scripts/bench-profile.sh` and `SCENARIO=stream RATE=100`, of 53c0df5 on its two bundles. A part's milliseconds a recommendation are its share of the profile times the container's CPU a recommendation.
+
+## The faster ranker and shards in serving (D212)
+
+Fixed on 2026-12-24, before its first run.
+
+**Question.** What does one 4-vCPU machine hold for a shop with a bundle of its own, and what do the ranker's trees in Go (D210) and the shards' coarse scan (D211) bring?
+
+**Bundles.** A shop's own bundle has vectors of 64 numbers: `build.py` gives them to every category that its table of ALS settings does not name. Video_Games is in the table with 256. So the figures for README.md come from Video_Games' events and 25,612 items built as a shop's own, with `BASELINE=1`: 7dcf267c378b for replay (`ENCODER=onnx RANKER=1 CUTOFF=1658003248622`), and the same with `STREAM=14 RECENCY=1` for the stream runs. The bundles of 256 numbers, 7b2683044be4 and 952e6f3e1e62, are measured after them, to go on from the earlier figures. All four are of 53c0df5's builder and serve both sides.
+
+**What each change brings.** `scripts/bench-versions.sh 400` with three sides on 7dcf267c378b: 53c0df5, the commit with the trees alone, and the one with both. If the coarse scan saves less than 5% of the CPU of a recommendation, the gateway's, the shards' and Valkey's together, it is left out. The same three on 7b2683044be4 are described only.
+
+**Runs.** The four sweeps of "The ranker of trees in serving", in its order and by its rules, with 53c0df5 before and the commit that `env.txt` names after: first on the bundles of 64 numbers, then on those of 256.
+
+**Read.** The headline of each sweep, and at each rate the p50, the p99, the degraded share and the CPU a recommendation of the gateway and of the shards, before beside after. README.md gets those of after with 64 numbers.
