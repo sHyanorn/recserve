@@ -2,6 +2,7 @@
 make of the same candidates (docs/DECISIONS.md, D160 to D164).
 
 usage: rankers.py read WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--half 0|1]
+       rankers.py path WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--kept]
        rankers.py lost WORK OUT
        rankers.py fit WORK --models SET [--case NAME...] [--seed N...] [--half 0|1]
        rankers.py table WORK OUT --models SET [--half 0|1]
@@ -179,27 +180,41 @@ def teachers(bundle, train, valid, ix):
     return out
 
 
+class Shop:
+    """The bundle of a case at one of its times, with the requests that teach its ranker from the events after each of cuts, and what the gateway holds of the events to come."""
+
+    def __init__(self, name, at, data, shops_dir, work, cuts):
+        c = self.case = together.case(name, data, shops_dir, work)
+        T = c.starts[at]
+        rows = [r for r in c.rows if r[2] >= T - ba.EXPORT]
+        export = [r for r in rows if r[2] < T]
+        ix = self.ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in export}), 1)}
+        state, taught = fresh.State(rows, ix, together.YEAR), []  # a request reads what was before it
+        for cut, (train, valid) in zip(CUTS, slices(export)):
+            if cut in cuts:
+                taught.append(teachers(Bundle(train, ix, state, c.als), train, valid, ix))
+            if cut == .8:
+                self.oldest = train[-1][2]  # the time of the oldest file's last event
+        every = [q for some in taught for q in some]
+        self.taught = {"tcut": np.repeat(cuts, [len(some) for some in taught]), "tx": np.concatenate([x for x, _ in every]), "ty": np.concatenate([y for _, y in every]), "tn": np.array([len(y) for _, y in every])}
+        self.bundle, self.history = Bundle(export, ix, state, c.als), together.timed(rows, ix)
+        self.first_sold = {i: t for _, i, t in reversed(c.rows)}
+        self.ends = [*c.starts[1:], c.starts[-1] + ba.SPAN]
+
+
 def read(a):
     name, at, data, shops_dir, work, seed = a
     out = work / "read" / name / f"{seed}-{at}.npz"
     if out.exists():
         return
     began, build.SEED = time.time(), seed
-    c = together.case(name, data, shops_dir, work)
-    T, end = c.starts[at], [*c.starts[1:], c.starts[-1] + ba.SPAN][at]
-    rows = [r for r in c.rows if r[2] >= T - ba.EXPORT]
-    export = [r for r in rows if r[2] < T]
-    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in export}), 1)}
-    state, taught = fresh.State(rows, ix, together.YEAR), []  # a request reads what was before it
-    for train, valid in slices(export):
-        taught.append(teachers(Bundle(train, ix, state, c.als), train, valid, ix))
-    weights, _ = ba.fitted([(x, y, 1) for x, y in taught[CUTS.index(.8)]], lambda x, _: x[:, : len(COLUMNS)])
-    oldest = slices(export)[CUTS.index(.8)][0][-1][2]
-    bundle, history = Bundle(export, ix, state, c.als), together.timed(rows, ix)
-    first_sold = {i: t for _, i, t in reversed(c.rows)}
+    shop = Shop(name, at, data, shops_dir, work, CUTS)
+    c, ix, bundle, taught = shop.case, shop.ix, shop.bundle, shop.taught
+    rows, n = taught_on(taught, seed, None, (.8,))
+    weights, _ = build.fit_ranker([(taught["tx"][rows][:, : len(COLUMNS)], taught["ty"][rows])])
     rec, lost = {k: [] for k in ("n", "x", "ids", "right", "user", "lines", "orders", "ts", "wanted", "shown", "perfect", "every", "wide")}, []
-    for u, ts, right in ba.requests(c, T, end):
-        h, times, orders, _ = history(u, ts)
+    for u, ts, right in ba.requests(c, c.starts[at], shop.ends[at]):
+        h, times, orders, _ = shop.history(u, ts)
         if not len(h):  # a stranger, who gets the best sellers
             continue
         x, place, has_user = bundle.ask(h.tolist(), ts)
@@ -218,7 +233,7 @@ def read(a):
                 fate = 7 if r < 10 else 6 if r < 20 else 5 if r < 50 else 4
             else:
                 fate = 3 if k in beyond else 2
-            lost.append((q, fate, *place[k], bundle.counts[k] if k else 0, k and first_sold[i] > oldest))
+            lost.append((q, fate, *place[k], bundle.counts[k] if k else 0, k and shop.first_sold[i] > shop.oldest))
         y = np.isin(ids, list(want))
         mine = np.isin(np.arange(len(x)), [0, *h])
         everything = np.where(mine, -np.inf, score)
@@ -228,9 +243,8 @@ def read(a):
                      ("every", len(want.keys() & set(ten(everything, np.arange(len(x))).tolist()))), ("wide", len(want.keys() & set(ten(score[some], some).tolist())))):
             rec[k].append(v)
     arrays = {k: np.concatenate(v) if k in ("x", "ids", "right") else np.array(v) for k, v in rec.items()}
-    every = [q for some in taught for q in some]
-    together.save(out, **arrays, lost=np.array(lost, np.int64), weights=weights, tcut=np.repeat(CUTS, [len(some) for some in taught]), tx=np.concatenate([x for x, _ in every]), ty=np.concatenate([y for _, y in every]), tn=np.array([len(y) for _, y in every]))
-    print(name, seed, at, f"{', '.join(str(len(some)) for some in taught)} requests teach, {len(rec['n'])} asked, {time.time() - began:.0f} s", flush=True)
+    together.save(out, **arrays, lost=np.array(lost, np.int64), weights=weights, **taught)
+    print(name, seed, at, f"{len(taught['tn'])} requests teach, {len(rec['n'])} asked, {time.time() - began:.0f} s", flush=True)
 
 
 # Where the wanted items are lost
@@ -307,6 +321,7 @@ class Ranker(NamedTuple):
     cuts: tuple = (.8,)  # of CUTS
     more: dict = {}  # than LIGHTGBM's
     others: int | None = None  # so many of a request's candidates that were not wanted, drawn by the seed
+    held: bool = True  # leave out the fifth of the requests that build.train_ranker holds out
 
 
 # Published rerankers of 300 to 4,000 requests take 7 to 31 leaves and hundreds of small steps; one thread and row-wise histograms give the same trees each time.
@@ -383,6 +398,8 @@ FOUR = {"logistic": Ranker("logistic"), "softmax": Ranker("softmax"), **{f"trees
 NEW = {"softmax": Ranker("softmax", cuts=(.8, .9)), "trees": Ranker("trees, binary", cuts=(.8, .9), more=SMALL | RISING),
        "after logistic": Ranker("logistic, then trees, binary", cuts=(.8, .9), others=100, more=SMALL | RISING | {"rounds": 200}),
        "rank_xendcg": Ranker("trees, rank_xendcg", cuts=(.8, .9), others=100, more=SMALL | RISING | {"rounds": 600})}
+CHOSEN = ("pair_share", "nearest_cosine", "sales_3_days")
+LAST = "after logistic, pair_share and nearest_cosine, sales_3_days"
 GAINED = ("pair_share", "nearest_cosine")
 CUSTOMER = ("taste", "days_since_last", "gap_ratio")  # the same for each candidate of a request
 FALLING, EITHER = ("vector_place",), ("sales_trend", *CUSTOMER)
@@ -426,6 +443,13 @@ SETS = {
         ("binary after logistic, 60 rounds", "logistic, then trees, binary", (.8, .9), 100, {}), ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 200}),
         ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.9,), 100, {"rounds": 200}), ("binary after logistic, 600 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 600}),
         ("rank_xendcg after softmax, 200 rounds, L2 100", "softmax, then trees, rank_xendcg", (.8, .9), 100, {"rounds": 200, "lambda_l2": 100.}))}},
+    # The whole path: today's ranker, the same taught from the newest orders, the linear one by the order within a request, and the two kinds of trees, the last three with the features that gained.
+    "path": {"today": Ranker("logistic"), "today's, taught from the newest tenth": Ranker("logistic", cuts=(.9,)), "linear, by request": beside("softmax", *CHOSEN)._replace(cuts=(.9,)),
+             "trees after a regression": beside("after logistic", *CHOSEN), "trees, by request": beside("rank_xendcg", *CHOSEN)},
+    # The trees after a regression with the features that gained: on how much of what there is.
+    "amounts": {"today": Ranker("logistic"), LAST: beside("after logistic", *CHOSEN), **{f"{LAST}, {what}": beside("after logistic", *CHOSEN)._replace(**more) for what, more in {
+        "200 others": {"others": 200}, "none held out": {"held": False}, "none held out, 200 others": {"others": 200, "held": False}, "none held out, every candidate": {"others": None, "held": False}}.items()},
+        f"{LAST}, none held out, 200 others, 120 rounds": beside("after logistic", *CHOSEN)._replace(others=200, held=False, more=beside("after logistic", *CHOSEN).more | {"rounds": 120})},
     "features": {"today": Ranker("logistic"), "softmax, cuts 0.8, 0.9": NEW["softmax"], "trees, binary, small and rising, cuts 0.8, 0.9": NEW["trees"], **{f"{k}, {n}": beside(k, n) for k in ("softmax", "trees") for n in MORE}},
     # The same on the two kinds that deeper chose, and the rest beside the two that gained there.
     **{f"features, {k}": {"today": Ranker("logistic"), k: NEW[k], **{f"{k}, {n}": beside(k, n) for n in alone}, **{f"{k}, {' and '.join(GAINED)}{n and ', ' + n}": beside(k, *GAINED, *([n] if n else [])) for n in ("", *more) if n not in GAINED}}
@@ -436,11 +460,11 @@ SETS = {
 }
 
 
-def taught_on(d, seed, requests, cuts, others=None):
-    """The rows of the requests that teach: those of the cuts that build.train_ranker does not hold out, or requests of them; and how many of each."""
+def taught_on(d, seed, requests, cuts, others=None, held=True):
+    """The rows of the requests that teach: those of the cuts, where held but for what build.train_ranker holds out, or requests of them; and how many of each."""
     k = np.flatnonzero(np.isin(d["tcut"], cuts))
     rng = np.random.default_rng(seed)
-    some = np.delete(k, rng.choice(len(k), int(len(k) * build.RANKER["held_out_share"]), replace=False))
+    some = np.delete(k, rng.choice(len(k), int(len(k) * build.RANKER["held_out_share"]) if held else 0, replace=False))
     if requests:
         some = np.sort(rng.choice(some, min(requests, len(some)), replace=False))
     of = np.repeat(np.arange(len(d["tn"])), d["tn"])
@@ -466,13 +490,53 @@ def fit(a):
     began, build.SEED = time.time(), int(stem.split("-")[0])
     d = dict(np.load(work / "read" / name / f"{stem}.npz"))
     for system, r in todo.items():
-        rows, n = taught_on(d, build.SEED, r.requests, r.cuts, r.others)
-        score = KINDS[r.kind](d["tx"][rows][:, r.columns].astype(np.float64), d["ty"][rows], n, **r.more)
-        out = lists_of(work, system, name, stem)
+        score, out = taught_ranker(r, d), lists_of(work, system, name, stem)
         out.parent.mkdir(parents=True, exist_ok=True)
         np.save(out.with_suffix(".new.npy"), ba.best(score(d["x"][:, r.columns].astype(np.float64)), d["ids"], d["n"]))
         out.with_suffix(".new.npy").rename(out)
     print(name, stem, f"{len(todo)} rankers, {time.time() - began:.0f} s", flush=True)
+
+
+def taught_ranker(r, d):
+    rows, n = taught_on(d, build.SEED, r.requests, r.cuts, r.others, r.held)
+    return KINDS[r.kind](d["tx"][rows][:, r.columns].astype(np.float64), d["ty"][rows], n, **r.more)
+
+
+def path(a):
+    """The lists of the rankers PATH for the requests of a bundle's 28 days, or of every day from it on where it is kept."""
+    name, at, data, shops_dir, work, seed, kept = a
+    out = work / ("kept" if kept else "path") / name / f"{seed}-{at}.npz"
+    if out.exists():
+        return
+    began, build.SEED = time.time(), seed
+    shop = Shop(name, at, data, shops_dir, work, sorted({cut for r in SETS["path"].values() for cut in r.cuts}))
+    scores = {s: taught_ranker(r, shop.taught) for s, r in SETS["path"].items()}
+    c, waiting, rec = shop.case, [], {k: [] for k in ("lists", "right", "user", "period", "orders", "lines", "wanted")}
+
+    def answer():
+        x, ids, n = np.concatenate([w[0] for w in waiting]), np.concatenate([w[1] for w in waiting]), np.array([len(w[1]) for w in waiting])
+        tops = [ba.best(score(x[:, r.columns].astype(np.float64)), ids, n) for r, score in zip(SETS["path"].values(), scores.values())]
+        lists = np.stack([np.where(top >= 0, ids[top], 0) for top in tops], 1).astype(np.int32)
+        for (*_, want), some in zip(waiting, lists):
+            rec["right"].append([[sum(want.get(i, -1) == since for i in top) for since in (0, 1)] for top in some.tolist()])
+        rec["lists"].extend(lists)
+        waiting.clear()
+    for j in range(at, len(c.starts) if kept else at + 1):
+        for u, ts, right in ba.requests(c, c.starts[j], shop.ends[j]):
+            h, times, orders, lines = shop.history(u, ts)
+            if not len(h):  # a stranger, who gets the best sellers
+                continue
+            x, place, has_user = shop.bundle.ask(h.tolist(), ts)
+            ids, _ = candidates(x, named(place), h, has_user)
+            waiting.append((np.column_stack([x[ids], shop.bundle.more(ids, h, times, ts, x, place)]), ids, {shop.ix[i]: int(shop.first_sold[i] > shop.oldest) for i in right if i in shop.ix}))
+            for k, v in (("user", u), ("period", j), ("orders", orders), ("lines", lines), ("wanted", len(waiting[-1][-1]))):
+                rec[k].append(v)
+            if len(waiting) == 1000:
+                answer()
+    if waiting:
+        answer()
+    together.save(out, systems=list(scores), taught=len(shop.taught["tn"]), **{k: np.array(v, np.int32 if k == "lists" else np.int16 if k == "right" else None) for k, v in rec.items()})
+    print(name, seed, at, "kept" if kept else "", f"{len(rec['user'])} requests, {time.time() - began:.0f} s", flush=True)
 
 
 def counted(work, name, which, seeds, half):
@@ -511,14 +575,16 @@ PLACES = {"1 to 10": (1, 10), "11 to 100": (11, 100), "101 to 1,000": (101, 1000
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Where wanted items are lost, and what other rankers make of the candidates (D160 to D164).")
     sub = p.add_subparsers(dest="step", required=True)
-    s = sub.add_parser("read")
-    s.add_argument("work", type=pathlib.Path)
-    s.add_argument("--data", type=pathlib.Path, required=True)
-    s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
-    s.add_argument("--case", nargs="+", choices=together.CASES, default=together.CASES)
-    s.add_argument("--seed", nargs="+", type=int, default=[1, 2, 3])
-    s.add_argument("--at", nargs="+", type=int)
-    s.add_argument("--half", type=int, choices=(0, 1))
+    for step in ("read", "path"):
+        s = sub.add_parser(step)
+        s.add_argument("work", type=pathlib.Path)
+        s.add_argument("--data", type=pathlib.Path, required=True)
+        s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
+        s.add_argument("--case", nargs="+", choices=together.CASES, default=together.CASES)
+        s.add_argument("--seed", nargs="+", type=int, default=[1, 2, 3])
+        s.add_argument("--at", nargs="+", type=int)
+        s.add_argument("--half", type=int, choices=(0, 1))
+        s.add_argument("--kept", action="store_true", help="of path, the first bundle of each case, asked to the end")
     s = sub.add_parser("lost")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
@@ -535,11 +601,13 @@ if __name__ == "__main__":
     a.work = a.work.resolve()
     if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
-    if a.step == "read":
+    if a.step in ("read", "path"):
         a.shops = a.shops.resolve()
         todo = [(name, at, a.data, a.shops, a.work, seed) for seed in a.seed for name in a.case for at in (a.at or range(len(together.case(name, a.data, a.shops, a.work).starts))) if a.half in (None, at % 2)]
+        if a.step == "path":
+            todo = [(*job, a.kept) for job in todo if job[1] == 0 or not a.kept]
         with ProcessPoolExecutor(os.cpu_count()) as ex:
-            list(ex.map(read, todo))
+            list(ex.map(read if a.step == "read" else path, todo))
     if a.step == "fit":
         stems = [(name, f) for name in a.case for f in sorted((a.work / "read" / name).glob("*.npz")) if int(f.stem.split("-")[0]) in a.seed and a.half in (None, int(f.stem.split("-")[1]) % 2)]
         with ProcessPoolExecutor(os.cpu_count()) as ex:
