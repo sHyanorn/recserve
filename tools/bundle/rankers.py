@@ -399,7 +399,7 @@ NEW = {"softmax": Ranker("softmax", cuts=(.8, .9)), "trees": Ranker("trees, bina
        "after logistic": Ranker("logistic, then trees, binary", cuts=(.8, .9), others=100, more=SMALL | RISING | {"rounds": 200}),
        "rank_xendcg": Ranker("trees, rank_xendcg", cuts=(.8, .9), others=100, more=SMALL | RISING | {"rounds": 600})}
 CHOSEN = ("pair_share", "nearest_cosine", "sales_3_days")
-LAST = "after logistic, pair_share and nearest_cosine, sales_3_days"
+LAST, BEST = (f"{k}, pair_share and nearest_cosine, sales_3_days" for k in ("after logistic", "rank_xendcg"))
 GAINED = ("pair_share", "nearest_cosine")
 CUSTOMER = ("taste", "days_since_last", "gap_ratio")  # the same for each candidate of a request
 FALLING, EITHER = ("vector_place",), ("sales_trend", *CUSTOMER)
@@ -446,10 +446,11 @@ SETS = {
     # The whole path: today's ranker, the same taught from the newest orders, the linear one by the order within a request, and the two kinds of trees, the last three with the features that gained.
     "path": {"today": Ranker("logistic"), "today's, taught from the newest tenth": Ranker("logistic", cuts=(.9,)), "linear, by request": beside("softmax", *CHOSEN)._replace(cuts=(.9,)),
              "trees after a regression": beside("after logistic", *CHOSEN), "trees, by request": beside("rank_xendcg", *CHOSEN)},
-    # The trees after a regression with the features that gained: on how much of what there is.
-    "amounts": {"today": Ranker("logistic"), LAST: beside("after logistic", *CHOSEN), **{f"{LAST}, {what}": beside("after logistic", *CHOSEN)._replace(**more) for what, more in {
-        "200 others": {"others": 200}, "none held out": {"held": False}, "none held out, 200 others": {"others": 200, "held": False}, "none held out, every candidate": {"others": None, "held": False}}.items()},
-        f"{LAST}, none held out, 200 others, 120 rounds": beside("after logistic", *CHOSEN)._replace(others=200, held=False, more=beside("after logistic", *CHOSEN).more | {"rounds": 120})},
+    # The two kinds of trees with the features that gained: on how much of what there is, and with how many trees.
+    "amounts": {"today": Ranker("logistic"), LAST: beside("after logistic", *CHOSEN), f"{LAST}, none held out, 200 others": beside("after logistic", *CHOSEN)._replace(others=200, held=False),
+                BEST: beside("rank_xendcg", *CHOSEN), **{f"{BEST}, {what}": beside("rank_xendcg", *CHOSEN)._replace(**more) for what, more in {
+                    "none held out": {"held": False}, "none held out, 200 others": {"others": 200, "held": False}, "none held out, cut 0.9": {"cuts": (.9,), "held": False},
+                    "none held out, 300 rounds": {"held": False, "more": beside("rank_xendcg", *CHOSEN).more | {"rounds": 300}}}.items()}},
     "features": {"today": Ranker("logistic"), "softmax, cuts 0.8, 0.9": NEW["softmax"], "trees, binary, small and rising, cuts 0.8, 0.9": NEW["trees"], **{f"{k}, {n}": beside(k, n) for k in ("softmax", "trees") for n in MORE}},
     # The same on the two kinds that deeper chose, and the rest beside the two that gained there.
     **{f"features, {k}": {"today": Ranker("logistic"), k: NEW[k], **{f"{k}, {n}": beside(k, n) for n in alone}, **{f"{k}, {' and '.join(GAINED)}{n and ', ' + n}": beside(k, *GAINED, *([n] if n else [])) for n in ("", *more) if n not in GAINED}}
