@@ -13,7 +13,9 @@ features (D060), and pass its load check (build.check_ranker), and then
 every golden case must give the features of its candidates, which are
 recomputed from the case's history and user vector (build.features), and
 with a stream window from the stream inputs the case carries, whose first
-event times must be first_ts.npy's if the bundle has it.
+event times must be first_ts.npy's if the bundle has it. With own.npy the
+candidates end with the history's items, and each of those must get the
+case's own_scores.
 """
 
 import json
@@ -24,13 +26,13 @@ import sys
 import numpy as np
 
 from build import (COOC_SEEDS, FEATURE_TOL, RANKER_FEATURES, RECENCY_FEATURES, Sources, check_ranker, encode, features,
-                   mean_vector, session, sha256, source_scores, tables, top_k, version_of)
+                   mean_vector, own_input, own_scores, session, sha256, source_scores, tables, top_k, version_of)
 from fresh import NONE
 
 TOL = 1e-4
 # Read only when the manifest lists them; one on disk that it does not list
 # rejects the bundle, as in the service.
-OPTIONAL = ("user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy")
+OPTIONAL = ("user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy")
 REQUIRED = ("items.ids", "items.npy", "golden.jsonl")
 COOC_WIDTH = 50
 # The JSON types of the manifest fields the service reads (train_cutoff_ts is
@@ -40,7 +42,7 @@ MANIFEST_TYPES = {"format_version": int, "model_version": str, "dataset": str, "
                   "last_week_events": int, "item_count": int, "dim": int,
                   "metric": str, "normalized": bool, "max_seq_len": int, "pad_id": int, "user_encoder": str,
                   "stream": dict, "ranker_features": list, "sha256": dict}
-GOLDEN_FIELDS = {"history", "history_raw", "user_emb", "top10", "candidates", "features"}
+GOLDEN_FIELDS = {"history", "history_raw", "user_emb", "top10", "candidates", "features", "own_scores"}
 STREAM_FIELDS = {"ts", "cooc_rows", "cooc_counts", "popular", "window_counts", "first_ts"}
 # The service reads golden.jsonl a line at a time with a buffer of this many
 # bytes, which must hold the line and its newline.
@@ -205,6 +207,11 @@ def main(d):
                 sys.exit(f"ranker.onnx: {msg}")
     elif names:
         sys.exit("ranker_features without ranker.onnx")
+    own = None
+    if "own.npy" in m["sha256"]:
+        own = load_npy(d, "own.npy", "<f4")
+        if not ranker or own.shape != (len(names) + 2,) or not np.isfinite(own).all():
+            sys.exit(f"own.npy: shape {own.shape}, want {len(names or []) + 2} finite weights, for a bundle with a ranker")
     first_file = None
     if "first_ts.npy" in m["sha256"]:
         if not (ranker and len(names) > len(RANKER_FEATURES)):
@@ -255,7 +262,7 @@ def main(d):
             sys.exit(f"golden {n}: top-10 differs")
         cands, feats = c.get("candidates"), c.get("features")
         if not ranker:
-            if cands is not None or feats is not None or set(c) & STREAM_FIELDS:
+            if cands is not None or feats is not None or "own_scores" in c or set(c) & STREAM_FIELDS:
                 sys.exit(f"golden {n}: candidates without a ranker")
             continue
         nf = len(names)
@@ -272,6 +279,13 @@ def main(d):
         diff = float(np.max(np.abs(got.astype(np.float64) - np.array(feats, dtype=np.float32))))
         if not diff <= FEATURE_TOL:
             sys.exit(f"golden {n}: features differ by {diff}")
+        want = c.get("own_scores")
+        if (own is None) != (want is None) or want is not None and not (numbers(want) and len(want) == len(set(h))):
+            sys.exit(f"golden {n}: own.npy needs an own_scores value for each item of the history, and those need own.npy")
+        if own is not None:
+            got = own_scores(own, own_input(vecs, src, h, np.array(emb, dtype=np.float32))[1])
+            if not (diff := float(np.abs(got - want).max())) <= TOL:
+                sys.exit(f"golden {n}: own_scores differ by {diff}")
     print(f"ok: {len(cases)} golden cases, {len(ids)} items, user encoder {m['user_encoder']}, ranker {'yes' if ranker else 'no'}")
 
 

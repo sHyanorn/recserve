@@ -270,8 +270,8 @@ def main(out, n_items, seed=1, vector_seed=1, ranker=False, ranker_from=None, n_
     elif ranker:
         def sources(ts):
             return build.tables(cooc_ids, cooc_counts, popular)
-        w, b, ranker_stats = build.train_ranker(vecs, sources, seqs, rows_of(valid, users, items), item_ix,
-                                                lambda h: build.mean_vector(vecs, h))
+        w, b, ranker_stats, _ = build.train_ranker(vecs, sources, seqs, rows_of(valid, users, items), item_ix,
+                                                   lambda h: build.mean_vector(vecs, h))
         rank = build.linear_ranker(w, b).SerializeToString()
         cutoff = int(valid[2].max())  # the labels' events were used in training too
     if rank and (msg := build.check_ranker(build.session(rank), len(build.RANKER_FEATURES))):

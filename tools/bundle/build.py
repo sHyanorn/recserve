@@ -454,12 +454,20 @@ def ranker_input(vecs, src, hist, uv):
     return ids[order], score[order], features(vecs, cooc, pop, hist, uv, ids[order], src.recency)
 
 
+def own_input(vecs, src, hist, uv):
+    """The items of hist, by ID, and what their weights read of each: the
+    ranker's features, then ln(1 + its events in hist) (D191)."""
+    ids, events = np.unique(hist, return_counts=True)
+    x = features(vecs, *source_scores(src, hist), hist, uv, ids, src.recency)
+    return ids, np.column_stack([x, np.log1p(events).astype(np.float32)])
+
+
 def recall_at_10(scores, ids, relevant):
     top = ids[np.lexsort((ids, -scores))[:10]]
     return len(relevant & set(top.tolist())) / len(relevant)
 
 
-def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
+def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=None, lessons=None):
     """The ranker's training requests on the valid split, by user: a request
     at each valid user's first valid event, whose history is the user's
     train events, or history(user, ts) if given, labels its candidates 1 if
@@ -468,7 +476,9 @@ def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=Non
     valid split starts, or the stream state before ts. user_vector(history)
     is the bundle's user vector. Users none of whose valid items are
     candidates teach a ranker nothing and are left out. Each request is
-    (features, labels, candidates, retrieval scores, valid items)."""
+    (features, labels, candidates, retrieval scores, valid items). lessons, a
+    list, gets for every user with a history the features and labels of the
+    candidates and, by own_input, of the history's items."""
     relevant, first = defaultdict(set), {}
     for user, item, ts in valid:
         relevant[user].add(item_ix[item])
@@ -477,8 +487,12 @@ def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=Non
     for user in sorted(u for u in relevant if u in seqs):
         hist = seqs[user] if history is None else history(user, first[user])
         uv = user_vector(hist) if hist else None
-        ids, retrieval, x = ranker_input(vecs, sources(first[user]), hist, uv if np.any(uv) else None)
+        src, uv = sources(first[user]), uv if np.any(uv) else None
+        ids, retrieval, x = ranker_input(vecs, src, hist, uv)
         y = np.isin(ids, list(relevant[user]))
+        if hist and lessons is not None:
+            own, own_x = own_input(vecs, src, hist, uv)
+            lessons.append((x, y, own_x, np.isin(own, list(relevant[user]))))
         if y.any():
             queries[user] = (x, y, ids, retrieval, relevant[user])
     return queries
@@ -498,9 +512,36 @@ def fit_ranker(queries):
     return w, b
 
 
+def own_scores(own, x):
+    """The scores that own.npy gives the rows of own_input."""
+    return x.astype(np.float64) @ own[:-1].astype(np.float64) + float(own[-1])
+
+
 def level(scores, labels):
-    """What to add to scores, as logits, for them to give as many positives as labels has."""
+    """What to add to scores, as logits, for them to expect as many positives
+    as labels has, and half a one more or less where it has none or all."""
     return brentq(lambda a: expit(scores + a).sum() - min(labels.sum() + .5, len(labels) - .5), -99, 99)
+
+
+def own_weights(lessons, w, b):
+    """own.npy: the weights and, last, the bias that score a customer's own
+    items on the scale of the ranker w, b, so that of two items the one with
+    the higher score is the likelier to be bought, or None if nobody in the
+    lessons bought an item again. A logistic regression as the ranker's gives
+    them. The ranker learned from the requests that end in the purchase of a
+    candidate alone and so expects too many: its scores are leveled on the
+    RANKED best candidates of every request, those that own items compete
+    with (D191)."""
+    if not any(y.any() for *_, y in lessons) or all(y.all() for *_, y in lessons):
+        return None
+    own_w, own_b = fit_ranker([(x, y) for _, _, x, y in lessons])
+    scores, labels = [], []
+    for x, y, _, _ in lessons:
+        s = x.astype(np.float64) @ w + b
+        top = np.argsort(-s, kind="stable")[:RANKED]
+        scores.append(s[top])
+        labels.append(y[top])
+    return np.append(own_w, own_b - level(np.concatenate(scores), np.concatenate(labels))).astype(np.float32)
 
 
 def held_out_scores(queries, w, b):
@@ -518,8 +559,9 @@ def held_out_scores(queries, w, b):
 def train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
     """Fit the ranker on the requests of ranker_queries, a share of the
     users held out. Returns the weights and bias of a logistic regression on
-    the raw features, and what it scored on the users held out."""
-    queries = list(ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history).values())
+    the raw features, what it scored on the users held out, and own_weights."""
+    lessons = []
+    queries = list(ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history, lessons).values())
     if not queries:
         sys.exit("the ranker has nothing to learn: no user of the train split has a valid event on a candidate, an item new to them; "
                  "take a longer export or build without a ranker")
@@ -532,7 +574,7 @@ def train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history=None)
     labels = np.concatenate([q[1] for q in fit])
     stats = {"users": len(queries), "held_out_users": len(held), "rows": len(labels), "positives": int(labels.sum()),
              "weights": [float(v) for v in w], "bias": b, "held_out": held_out_scores([queries[k] for k in sorted(held)], w, b)}
-    return w, b, stats
+    return w, b, stats, own_weights(lessons, w, b)
 
 
 def session(model_bytes):
@@ -741,6 +783,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     if stream and retention_days:
         stream["history_retention_ms"] = retention_days * fresh.DAY
     names = RANKER_FEATURES + (RECENCY_FEATURES if recency else [])
+    own = None
     retention = None  # that of a gateway serving the ranker, in ms (D081)
     if ranker_from:
         # Another bundle's ranker and stream window, checked against its manifest; its labels' events count as used.
@@ -759,6 +802,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             rank = f.read()
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
+        if "own.npy" in src["sha256"]:
+            own = np.load(f"{ranker_from}/own.npy")
         cutoff = max(cutoff, src["train_cutoff_ts"])
         ranker_stats = {"from": src["model_version"]}
     elif stream:
@@ -780,7 +825,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         else:
             def sources(ts):
                 return tables(cooc_ids, cooc_counts, popular)
-        w, b, ranker_stats = train_ranker(model[0], sources, seqs, valid, item_ix, model[2], history)
+        w, b, ranker_stats, own = train_ranker(model[0], sources, seqs, valid, item_ix, model[2], history)
         rank = linear_ranker(w, b).SerializeToString()
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
@@ -832,6 +877,10 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         case = {"history": hist, "user_emb": uv.tolist(), "top10": top_k(vecs, uv, set(hist), RANKED)}
         if rank:
             ids, _, x = ranker_input(vecs, golden_src, hist, uv if np.any(uv) else None)
+            if own is not None:  # the history's items after the candidates
+                mine, own_x = own_input(vecs, golden_src, hist, uv if np.any(uv) else None)
+                ids, x = np.append(ids, mine), np.concatenate([x, own_x[:, :-1]])
+                case["own_scores"] = own_scores(own, own_x).tolist()
             case |= {"candidates": ids.tolist(), "features": x.tolist()}
             if stream:
                 rows = [golden_src.row(i) for i in hist[::-1][:COOC_SEEDS]]
@@ -851,6 +900,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     if rank and stream and len(names) > len(RANKER_FEATURES):
         # item_age's first events from the data the bundle used, which a gateway's state may no longer hold (D081).
         np.save(f"{d}/first_ts.npy", golden_state.first_ts)
+    if own is not None:
+        np.save(f"{d}/own.npy", own)
     if enc:
         with open(f"{d}/user_encoder.onnx", "wb") as f:
             f.write(enc)
