@@ -172,7 +172,7 @@ def als_vectors(train, item_ix, als):
     ui = sp.csr_matrix((np.ones(len(train), dtype=np.float32), (rows, cols)), shape=(len(users), len(train_items)))
     ui.sum_duplicates()
     ui.data[:] = 1.0
-    model = implicit.cpu.als.AlternatingLeastSquares(**als, random_state=SEED, num_threads=1)
+    model = implicit.cpu.als.AlternatingLeastSquares(**als, random_state=SEED)  # on every core, with the same result
     model.fit(ui, show_progress=False)
     vecs = np.zeros((len(item_ix) + 1, als["factors"]), dtype=np.float32)
     vecs[train_items] = model.item_factors
@@ -502,7 +502,8 @@ def ranker_input(vecs, src, hist, uv):
     named = score > 0
     if uv is not None:
         score = vecs.astype(np.float64, copy=False) @ uv.astype(np.float64)
-        pool = np.where(vecs.any(axis=1), score, -np.inf)
+        pool, none = score.copy(), np.flatnonzero(score == 0)
+        pool[none[~vecs[none].any(axis=1)]] = -np.inf
         pool[seen] = -np.inf
         near = np.flatnonzero(pool > -np.inf)
         if len(near) > VECTOR_TOP:
