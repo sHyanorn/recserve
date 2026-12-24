@@ -51,3 +51,100 @@ Wrong or missing answers: none
 | most memory in the preload, MiB | 959 / 965 / 968 | 1244 / 1278 / 1280 | 872 / 939 / 983 |
 
 Wrong or missing answers: none
+
+## The load of the week's file
+
+The preload of the first table's day2, 77,509 of whose lines are new, with nothing after it: gateways of 0.4.0, of 44d18aa, before D179, and of 66f64a1, after, in turn on 4 vCPUs of Intel(R) Xeon(R) Processor @ 2.30GHz, 16 GB, with the load on the same machine. 0.4.0 has bundles of its own builder. The records are in [`load`](load).
+
+| | 0.4.0 | 44d18aa | 66f64a1 |
+|---|---|---|---|
+| the start, s | 31.7 / 33.7 / 34.2 | 15.1 / 15.6 / 16.9 | 17.3 / 17.5 / 17.5 |
+| the preload, s | 5.4 / 5.5 / 5.7 | 6.0 / 6.1 / 6.1 | 5.6 / 5.7 / 5.8 |
+| the ranker before, mean ms | 0.71 / 0.71 / 0.73 | 0.71 / 0.72 / 0.76 | 0.75 / 0.75 / 0.78 |
+| the ranker in the preload, mean ms | 1.13 / 1.17 / 1.44 | 2.60 / 2.75 / 3.10 | 0.76 / 0.77 / 0.79 |
+| answers in the preload with something missing, % | 0.00 / 0.00 / 0.00 | 3.61 / 4.01 / 4.09 | 0.00 / 0.00 / 0.00 |
+| wait of an event in the preload, mean ms | 3.69 / 3.73 / 4.45 | 7.17 / 7.71 / 8.10 | 4.83 / 5.27 / 7.06 |
+| longest wait of an event in the preload, ms | 27.37 / 27.46 / 33.34 | 50.54 / 53.80 / 76.68 | 26.62 / 32.90 / 79.23 |
+| recommend p99 before, ms | 6.89 / 7.46 / 9.09 | 7.01 / 7.15 / 8.21 | 6.78 / 8.14 / 9.40 |
+| recommend p99 in the preload, ms | 15.90 / 16.86 / 26.86 | 25.59 / 26.21 / 47.31 | 9.71 / 11.10 / 11.45 |
+| most memory in the preload, MiB | 3010 / 3012 / 3014 | 3125 / 3336 / 3342 | 3349 / 3353 / 3370 |
+
+Wrong or missing answers: none
+
+What the state's lock cost at 44d18aa is in [`load/lock/now.txt`](load/lock/now.txt), with `State.Add` in pieces of one event in `pieces.txt`, the ranker's features under one lock in `one-lock.txt`, and both, which is D179, in `both.txt`. One run each, one after another; in the last two the machine was slower, as the rows before the load show:
+
+| | now | pieces | one-lock | both |
+|---|---|---|---|---|
+| the start, s | 16.2 | 21.3 | 19.7 | 23.3 |
+| the preload, s | 6.1 | 6.6 | 7.6 | 7.5 |
+| the ranker before, mean ms | 0.73 | 0.74 | 0.89 | 0.92 |
+| the ranker in the preload, mean ms | 4.15 | 4.77 | 1.72 | 0.97 |
+| answers in the preload with something missing, % | 6.85 | 12.67 | 3.15 | 0.00 |
+| wait of an event in the preload, mean ms | 10.61 | 10.06 | 7.02 | 6.52 |
+| longest wait of an event in the preload, ms | 80.49 | 68.36 | 40.27 | 52.00 |
+| recommend p99 before, ms | 8.62 | 7.74 | 9.72 | 10.03 |
+| recommend p99 in the preload, ms | 56.56 | 28.84 | 25.78 | 16.22 |
+| most memory in the preload, MiB | 3324 | 3327 | 3207 | 3317 |
+
+Wrong or missing answers: none
+
+### Then a swap
+
+One run of 0.4.0, six of the others:
+
+| | 0.4.0 | 44d18aa | 66f64a1 |
+|---|---|---|---|
+| the start, s | 27.9 | 17.0 / 17.3 / 17.7 / 18.0 / 18.2 / 18.6 | 16.2 / 17.9 / 17.9 / 17.9 / 17.9 / 19.0 |
+| the preload, s | 5.6 | 5.6 / 6.2 / 6.2 / 6.2 / 6.5 / 6.5 | 5.8 / 5.9 / 6.0 / 6.1 / 6.3 / 6.3 |
+| the swap, s | 26.8 | 9.0 / 10.7 / 11.1 / 11.2 / 11.4 / 12.1 | 10.6 / 11.0 / 11.3 / 11.4 / 11.5 / 12.2 |
+| the ranker before, mean ms | 0.68 | 0.71 / 0.71 / 0.74 / 0.75 / 0.77 / 0.80 | 0.76 / 0.79 / 0.79 / 0.80 / 0.83 / 0.84 |
+| the ranker in the preload, mean ms | 1.27 | 2.82 / 2.90 / 3.64 / 3.84 / 3.88 / 3.93 | 0.80 / 0.81 / 0.82 / 0.83 / 0.83 / 0.84 |
+| the ranker in the swap, mean ms | 0.74 | 0.64 / 0.74 / 0.76 / 0.76 / 0.80 / 0.82 | 0.79 / 0.82 / 0.82 / 0.83 / 0.85 / 0.86 |
+| answers in the preload with something missing, % | 0.00 | 3.55 / 3.67 / 4.94 / 5.95 / 6.13 / 6.29 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.00 |
+| answers in the swap with something missing, % | 0.00 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.08 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.00 |
+| wait of an event in the preload, mean ms | 3.54 | 7.71 / 8.81 / 10.19 / 10.31 / 11.00 / 11.95 | 4.98 / 5.19 / 5.25 / 5.49 / 5.60 / 6.30 |
+| longest wait of an event in the preload, ms | 30.14 | 66.13 / 68.17 / 73.97 / 79.08 / 88.79 / 88.89 | 24.56 / 24.92 / 30.61 / 31.95 / 45.09 / 65.61 |
+| longest wait of an event in the swap, ms | 26324.11 | 6.20 / 6.50 / 6.94 / 7.09 / 18.07 / 18.52 | 6.99 / 9.16 / 13.43 / 14.65 / 17.86 / 22.36 |
+| recommend p99 before, ms | 6.95 | 7.65 / 7.75 / 7.93 / 8.56 / 8.65 / 8.81 | 7.00 / 7.12 / 7.38 / 8.32 / 8.40 / 9.69 |
+| recommend p99 in the preload, ms | 18.76 | 29.78 / 40.64 / 44.76 / 45.40 / 54.02 / 55.65 | 8.85 / 10.01 / 10.70 / 10.83 / 10.94 / 12.43 |
+| recommend p99 in the swap, ms | 9.85 | 8.64 / 8.97 / 9.03 / 9.57 / 10.22 / 10.37 | 9.25 / 9.68 / 9.87 / 9.98 / 10.58 / 11.02 |
+| recommend p99 in the 20 s after, ms | 48.67 | 6.98 / 7.65 / 7.79 / 7.88 / 8.09 / 8.15 | 7.68 / 7.75 / 7.87 / 7.88 / 7.96 / 8.68 |
+| recommend, longest in the 20 s after, ms | 238.55 | 9.74 / 11.21 / 12.53 / 14.46 / 16.54 / 24.98 | 11.07 / 11.11 / 13.11 / 13.44 / 16.31 / 17.30 |
+| most memory in the preload, MiB | 3008 | 3325 / 3328 / 3331 / 3333 / 3333 / 3334 | 3118 / 3346 / 3351 / 3353 / 3362 / 3378 |
+| most memory in the swap, MiB | 3441 | 3577 / 3590 / 3595 / 3616 / 3629 / 3652 | 3625 / 3648 / 3666 / 3668 / 3690 / 3863 |
+
+Wrong or missing answers: none
+
+### Rows that all come late
+
+589,147 lines, each an hour older than one that the gateway holds, one run each:
+
+| | 44d18aa | 66f64a1 |
+|---|---|---|
+| the start, s | 16.7 | 18.0 |
+| the preload, s | 30.3 | 23.4 |
+| the ranker before, mean ms | 0.76 | 0.86 |
+| the ranker in the preload, mean ms | 7.87 | 0.85 |
+| answers in the preload with something missing, % | 5.64 | 0.00 |
+| wait of an event in the preload, mean ms | 31.54 | 22.69 |
+| longest wait of an event in the preload, ms | 168.13 | 148.64 |
+| recommend p99 before, ms | 9.14 | 9.57 |
+| recommend p99 in the preload, ms | 32.52 | 8.96 |
+| most memory in the preload, MiB | 3318 | 3176 |
+
+Wrong or missing answers: none
+
+### One event after each request, without a load
+
+200 requests a second for 40 s, the answers and the events counted together:
+
+| | 44d18aa | 66f64a1 |
+|---|---|---|
+| p50 with one event after each request, µs | 1470 / 1553 / 1663 | 1593 / 1689 / 1855 |
+| p99 with one event after each request, µs | 5783 / 6255 / 6895 | 5732 / 6308 / 6640 |
+
+Wrong or missing answers: none
+
+### The answers after the load
+
+[`same.txt`](load/same.txt): 2,000 customers and 2,000 items, asked of 44d18aa and of 66f64a1 after both had loaded day2's files while they answered other requests.

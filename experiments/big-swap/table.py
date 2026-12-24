@@ -19,6 +19,8 @@ ROWS = [("the start, s", "start took ([0-9.]+)"),
         ("recommend p99 in the swap, ms", r"swap +recommend .* p99 +([0-9.]+)"),
         ("recommend p99 in the 20 s after, ms", r"after +recommend .* p99 +([0-9.]+)"),
         ("recommend, longest in the 20 s after, ms", r"after +recommend .* max +([0-9.]+)"),
+        ("p50 with one event after each request, µs", r"due to reply +[0-9]+ +([0-9]+)"),
+        ("p99 with one event after each request, µs", r"due to reply +[0-9]+ +[0-9]+ +[0-9]+ +([0-9]+)"),
         ("most memory in the preload, MiB", r"preload +recommend .* memory ([0-9]+)"),
         ("most memory in the swap, MiB", r"swap +recommend .* memory ([0-9]+)")]
 names = sys.argv[2:]
