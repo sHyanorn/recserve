@@ -138,14 +138,49 @@ func terminate(t *testing.T, cmd *exec.Cmd, limit time.Duration) {
 	}
 }
 
+// lastPort is the last port freeAddr tried. It starts at random, so that two
+// runs on one machine seldom try the same ones.
+var lastPort = 20_000 + rand.IntN(10_000)
+
+// freeAddr returns a loopback address that nothing listens on, another at each
+// call. Its port is below those that the system gives to outgoing connections
+// and to listeners on port 0, so that none of them takes it before the program
+// it is for listens there (D178).
 func freeAddr(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	for range 1000 {
+		lastPort++
+		addr := fmt.Sprint("127.0.0.1:", lastPort)
+		if ln, err := net.Listen("tcp", addr); err == nil {
+			ln.Close() //nolint:errcheck // only its address is used
+			return addr
+		}
+	}
+	t.Fatalf("no free port in the 1,000 up to %d", lastPort)
+	return ""
+}
+
+func TestFreeAddrIsNotGivenAway(t *testing.T) {
+	ports, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
 	if err != nil {
+		t.Skip(err)
+	}
+	var lowest int
+	if _, err := fmt.Sscan(string(ports), &lowest); err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close() //nolint:errcheck // only its address is used
-	return ln.Addr().String()
+	seen := map[string]bool{}
+	for range 100 {
+		addr := freeAddr(t)
+		a, err := net.ResolveTCPAddr("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Port >= lowest || seen[addr] {
+			t.Fatalf("freeAddr gave %s, which it gave before or the system may give away: its ports are %s", addr, ports)
+		}
+		seen[addr] = true
+	}
 }
 
 // eventually polls ok until it is true, and fails the test after limit.
