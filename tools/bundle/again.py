@@ -14,7 +14,8 @@ usage: again.py read WORK --shops DIR [--case NAME...] [--at N...] [--seed N...]
 DIR is tools/bundle of a worktree at aeedcf5, whose shops.py downloads and cuts
 the orders of three shops; no line at or after a shop's validation cut is kept.
 WORK keeps what the steps compute, none of which enters the repository, and the
-same command goes on after a stop.
+same command goes on after a stop, but not in a WORK that was made of other
+files or by another commit, or that does not say.
 
 The periods are bundle_age.py's, 28 days each, all before the validation cut. A
 request is a customer who buys in a period, asked for at its start; right is
@@ -41,9 +42,8 @@ bin/loadgen and gives the latencies.
 confirm applies the rule that D194 registers to two sets of orders that had no
 part in the change, which it downloads into DATA. It runs only if COMMIT is on
 origin and holds the program, the builder and the gateway as they stand here;
-the same command goes on after a stop, but not in a WORK that was made of other
-files or by another program, and with --stop it ends before it counts. made-up
-writes two files with the names and columns of those sets and
+the same command goes on after a stop, and with --stop it ends before it
+counts. made-up writes two files with the names and columns of those sets and
 orders that a program made up, on which confirm --made-up runs from end to end.
 """
 
@@ -1007,9 +1007,13 @@ if __name__ == "__main__":
     a.work = a.work.resolve()
     if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
+    a.shops = a.shops.resolve() if "shops" in a else pathlib.Path(__file__).resolve().parent
+    if a.step != "confirm":  # which looks itself, once it has its files
+        held_to(a.work, {"program": sh.head(), "files": {name: shop.sha256 for name, shop in sh.load(a.shops)[0].SHOPS.items()}})
+    if "old" in a:
+        held_to(a.work / "gateway", {"old": sh.head(a.old.resolve())})
     if a.step in ("loss", "order", "late"):
         sys.exit(a.run(a.work, a.out))
-    a.shops = a.shops.resolve()
     if a.step != "read":
         sys.exit(a.run(a))
     size = {name: len(case(name, a.shops, a.work).starts) for name in a.case}
