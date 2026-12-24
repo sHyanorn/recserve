@@ -107,3 +107,16 @@ def test_softmax_is_the_most_likely_linear_score():
     once = np.array([r.softmax(x, y, n, once=True)(e[None])[0] for e in np.eye(2)]) * x.std(0)
     assert np.allclose(once, w)  # one wanted item in each request
     assert all(loss(w) < loss(w + d) for d in (np.array([.02, 0]), np.array([-.02, 0]), np.array([0, .02]), np.array([0, -.02])))
+
+
+def test_which_rows_teach():
+    rng = np.random.default_rng(4)
+    n = rng.integers(3, 40, 50)
+    d = {"tn": n, "tcut": np.repeat([.8, .9], [30, 20]), "ty": rng.random(n.sum()) < .1}
+    of = np.repeat(np.arange(50), n)
+    rows, k = r.taught_on(d, 1, None, (.9,))
+    assert len(k) == 16 and set(of[rows]) < set(range(30, 50)) and k.sum() == rows.sum()  # a fifth is held out
+    some, k = r.taught_on(d, 1, None, (.9,), 5)
+    assert not (some & ~rows).any() and (d["ty"] & rows).sum() == (d["ty"] & some).sum()  # every wanted candidate stays
+    assert np.bincount(of[some & ~d["ty"]], minlength=50)[30:].max() == 5 and k.tolist() == [c for c in np.bincount(of[some], minlength=50) if c]
+    assert len(r.taught_on(d, 1, 7, (.8, .9))[1]) == 7
