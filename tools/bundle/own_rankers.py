@@ -500,6 +500,7 @@ SYSTEMS = {
 # Other settings of the trees, looked at on the half that chooses alone, to see whether trees do no better than the row because they are set badly.
 SETTINGS = {
     "today": System(None), "weights, three more numbers": SYSTEMS["weights, three more numbers"], "weights, and the times of the history": System(own_weights, ALL),
+    **{f"weights and {what} alone": System(own_weights, (*NOW, COLUMNS.index(c))) for c, what in (("again_share", "the share of who buys the item again"), ("since", "the lines after the last purchase"), ("repeats", "the share of repeats among the customer's lines"))},
     **{f"trees for own items{more}, {rounds} trees, {leaf:,} rows in a leaf, L2 {pull}": System(own_trees, columns, {"rounds": rounds, "min_data_in_leaf": leaf, "lambda_l2": pull})
        for more, columns in (("", NOW), (", three more numbers", WITH_MORE)) for rounds, leaf, pull in ((100, 500, 1.), (300, 500, 1.), (300, 2000, 1.), (300, 100, 10.))},
     "trees for own items, three more numbers, by request": System(own_lists, WITH_MORE),
