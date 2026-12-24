@@ -1,9 +1,13 @@
 """fresh.py's state on hand-written events: event IDs as Go computes them, the window's bounds, the pairing rule
-with and without a retention, and ties."""
+with and without a retention, and ties; and on random events against the state and the histories counted event by event."""
+
+from collections import Counter, defaultdict
+
+import build  # first: it limits BLAS to one thread before numpy loads
+from fresh import NONE, PAIR_SPAN, State, event_id, popularity_rank, select_window
 
 import numpy as np
-
-from fresh import State, event_id, popularity_rank, select_window
+import pytest
 
 IX = {f"i{k}": k for k in range(1, 5)}
 
@@ -73,3 +77,44 @@ def test_select_window():
     assert select_window([(1, 0.04, 0.03), (14, 0.05812, 0.0322), (30, 0.05808, 0.0309)]) == 14
     assert select_window([(7, 0.05, 0.02), (14, 0.05, 0.02)]) == 7
     assert select_window([(7, 0.0499, 0.09), (14, 0.0501, 0.02)]) == 14
+
+
+@pytest.mark.parametrize("retention", [None, 0, 6])
+def test_against_a_loop_over_the_events(retention):
+    """The tables that fresh.State and build.retained read from arrays, counted event by event, as both did before D196: on few items and
+    times, so that much ties, with repeated rows, an item that the bundle does not know, one customer, one item, one time and no event."""
+    rng, ix = np.random.default_rng(3), {f"i{k}": k for k in range(1, 8)}
+    for case in range(24):
+        n = 0 if case == 23 else int(rng.integers(1, 150))
+        users, items, times = (1 if case % 8 == k else int(rng.integers(1, most)) for k, most in enumerate((12, 9, 30)))
+        rows = [(f"u{u}", f"i{i + 1}", int(t)) for u, i, t in zip(rng.integers(users, size=n), rng.integers(items, size=n), rng.integers(times, size=n))]
+        rows += rows[: n // 3]
+        state, by_user = State(rows, ix, retention), defaultdict(set)
+        for u, i, t in rows:
+            by_user[u].add((t, event_id(u, i, t), i))
+        events, pairs = [], defaultdict(list)
+        for u, evs in by_user.items():
+            evs = sorted(evs)
+            for j, (t, _, i) in enumerate(evs):
+                if i in ix:
+                    events.append((t, ix[i], u))
+                for before, _, q in evs[max(0, j - PAIR_SPAN) : j]:
+                    if i in ix and q in ix and i != q and (retention is None or before >= t - retention):
+                        pairs[ix[i]].append((t, ix[q]))
+                        pairs[ix[q]].append((t, ix[i]))
+        history = build.retained([r for r in rows if r[1] in ix], ix, retention, 9)
+        for ts in range(0, 32, 3):
+            for u, evs in by_user.items():
+                assert history(u, ts) == [ix[i] for t, _, i in sorted(evs) if i in ix and (ts - (retention or ts)) <= t < ts][-9:]
+            assert history("nobody", ts) == []
+            for w in (0, 4, 40):
+                theirs = [(i, u) for t, i, u in events if ts - w <= t < ts]
+                often, buyers = Counter(i for i, _ in theirs), Counter(i for i, _ in set(theirs))
+                assert state.counts(ts, w).tolist() == [often[i] for i in range(8)] and [state.count(i, ts - w, ts) for i in range(8)] == [often[i] for i in range(8)]
+                assert state.popular(ts, w, 5) == sorted(often, key=lambda i: (-often[i], i))[:5]
+                assert state.best_sellers(ts, w, 5) == sorted(buyers, key=lambda i: (-buyers[i], i))[:5]
+            for i in range(8):
+                first = min((t for t, j, _ in events if j == i), default=NONE)
+                assert state.first_ts[i] == first and state.first(i, ts) == (first if first < ts else None)
+                c = Counter(q for t, q in pairs[i] if t < ts and (retention is None or t >= ts - retention))
+                assert list(state.row(i, ts, 4).items()) == sorted(c.items(), key=lambda x: (-x[1], x[0]))[:4]
