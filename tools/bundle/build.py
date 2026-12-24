@@ -325,7 +325,7 @@ RECENCY_FEATURES = ["window_count", "item_age", "pair_share", "nearest_cosine", 
 RECENT = 3 * fresh.DAY  # the span before a request that recent_count counts (bundle.RecentSpan)
 # The features whose rise never lowers a score of the trees.
 RISING = {"vector_score", "cooc_count", "popular_score", "last_item_cosine", "window_count", "pair_share", "nearest_cosine", "recent_count"}
-# Rows the service passes to the ranker; rows past the candidates are zero.
+# The most candidates of a request that the service ranks (bundle.RankerRows).
 RANKER_ROWS = 512
 
 
@@ -387,7 +387,8 @@ def check_ranker(sess, n_features):
     """Run the service's load check on a ranker: RANKER_ROWS rows of zeros,
     then the same with each set of CHECK_ROWS given fixed values; the scores
     must be finite, one per row, and the rows outside the set must not
-    change, bit for bit. Returns an error message or None."""
+    change, bit for bit, nor the set's first row, but for rounding, with half
+    the rows. Returns an error message or None."""
     def score(x):
         return sess.run(["score"], {"features": x})[0]
 
@@ -404,6 +405,8 @@ def check_ranker(sess, n_features):
         others = np.setdiff1d(np.arange(RANKER_ROWS), rows)
         if zero[others].tobytes() != got[others].tobytes():
             return f"ranker scores change with rows {rows}"
+        if (d := abs(float(score(x[: RANKER_ROWS // 2])[rows[0]]) - float(got[rows[0]]))) > 1e-5:
+            return f"the ranker's score of row {rows[0]} changes by {d} with half the rows"
     return None
 
 

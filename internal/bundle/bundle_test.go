@@ -390,9 +390,10 @@ func TestLoadRejectsRanker(t *testing.T) {
 			"built by recserve 0.4.0 or before: build it again from the same export with the recserve-bundle image"},
 		"built by a later release": {[]editFunc{withRanker(t, "linear_ranker.onnx"), features(append(RankerFeatures[:6:6], "x"))},
 			"learned on x, which this gateway does not know, so it was built by a later release: start the gateway image of that release"},
-		"features alone": {[]editFunc{features(RankerFeatures)}, "ranker_features without ranker.onnx"},
-		"rows mixed":     {[]editFunc{withRanker(t, "cross_row_ranker.onnx")}, "changes with rows [0]"},
-		"next row added": {[]editFunc{withRanker(t, "next_row_ranker.onnx")}, "changes with rows [1 256 511]"},
+		"features alone":           {[]editFunc{features(RankerFeatures)}, "ranker_features without ranker.onnx"},
+		"rows mixed":               {[]editFunc{withRanker(t, "cross_row_ranker.onnx")}, "changes with rows [0]"},
+		"next row added":           {[]editFunc{withRanker(t, "next_row_ranker.onnx")}, "changes with rows [1 256 511]"},
+		"the number of rows added": {[]editFunc{withRanker(t, "count_ranker.onnx")}, "the score of row 0 changes by 256 with half the rows"},
 		// Python's features of a case, and the service's, may differ by
 		// rounding only.
 		"feature off": {[]editFunc{withRanker(t, "linear_ranker.onnx"), editCases(t, func(c map[string]any) {

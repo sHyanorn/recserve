@@ -69,29 +69,27 @@ func TestRankerMatchesLinear(t *testing.T) {
 	}
 }
 
-// Rows past the caller's are zero on every call, also after a call that
-// filled them: cross_row_ranker's scores depend on every row, so a stale
-// row would change them.
-func TestRankerPadsWithZeros(t *testing.T) {
-	const rows = 16
+// The model gets the caller's rows and no others: cross_row_ranker's scores
+// depend on every row, so one more, or one left from the call before, would
+// change them.
+func TestRankerPassesTheRowsAlone(t *testing.T) {
 	r := rand.New(rand.NewPCG(2, 2))
-	x := randomFeatures(r, 3)
-	fresh := newRanker(t, "cross_row_ranker.onnx", rows)
-	want, err := fresh.Rank(context.Background(), x)
-	if err != nil {
-		t.Fatal(err)
-	}
-	used := newRanker(t, "cross_row_ranker.onnx", rows)
-	if _, err := used.Rank(context.Background(), randomFeatures(r, rows)); err != nil {
-		t.Fatal(err)
-	}
-	got, err := used.Rank(context.Background(), x)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range want {
-		if math.Float32bits(got[i]) != math.Float32bits(want[i]) {
-			t.Fatalf("row %d: %v after a full call, %v on a new ranker", i, got[i], want[i])
+	rk := newRanker(t, "cross_row_ranker.onnx", 16)
+	for _, n := range []int{16, 3, 1, 7} {
+		x := randomFeatures(r, n)
+		got, err := rk.Rank(context.Background(), x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := onnxtest.Linear(x)
+		var mean float64
+		for _, s := range want {
+			mean += float64(s) / float64(n)
+		}
+		for i := range want {
+			if math.Abs(float64(got[i])-(float64(want[i])-mean)) > 1e-5 {
+				t.Fatalf("row %d of %d: %v, want %v", i, n, got[i], float64(want[i])-mean)
+			}
 		}
 	}
 }
