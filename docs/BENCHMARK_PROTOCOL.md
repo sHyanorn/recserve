@@ -580,3 +580,17 @@ Fixed on 2026-12-24, before its first run.
 **Runs.** `scripts/bench-sweep.sh` as in Load tests with its M6 additions, the cache off: the scenario replay, and a new one, stream, in which each recommend request is followed by a request that writes its event, as in R3. Three valid runs a rate of 10 s and 60 s, the grid 100, 200, 400, 800 and 1,200 requests/s and no further, then the bisection to 50. A rate counts recommend requests. The headline condition is that of 2026-11-11 (D054): p99 at most 50 ms and at most 1% of the responses degraded, in each run. The order is replay before and after, then stream before and after. Of a stream run the second noise baseline starts five seconds after its last request, since ingest and Kafka write the last events on the baseline's CPU. This was added after a trial of one run at 100 requests/s, whose second baseline was flagged in each of three attempts, and before any run that counts.
 
 **Read.** The headline of each of the four sweeps, and at each rate the p50, the p99, the degraded share and the gateway's CPU time per recommendation, before beside after. README.md gets the figures of after. Since another boot gives other figures, those of before are reported beside them and not those that README.md has now.
+
+## Versions in turns (D209)
+
+Fixed on 2026-12-24, before its first run.
+
+**Question.** M6 held 550 requests/s on one VM in November. The ranker of trees and the code before it held 200 on another. Is the machine the cause, or the code and the bundle since?
+
+**Sides.** Six, each its images on a bundle of its own builder: M6's commit 77069ac on b7ff0634dd7b, built again by its recipe; v0.1.0, v0.2.0, v0.3.0 and v0.4.0 on `make bundle ENCODER=onnx RANKER=1` of each, which is one bundle, a8d9c526fb03, for all four; 53c0df5 on the same with `CUTOFF=1658003248622`, without which its gateway refuses the bundle. All programs are built by one Go toolchain and stand in the base images of the Dockerfile, so that only the code differs.
+
+**Runs.** `scripts/bench-versions.sh` on one boot of one VM: replay, the cache off, 10 s and 60 s, by the compose files and the loadgen of this branch. Three rounds, in each every side once. First at 400 requests/s, then, if M6's services hold that, at 550. A flagged run is run again at most twice, as in Load tests.
+
+**Read.** If M6's services meet the headline condition at 550 here, the machine is not the cause. Then two crosses at 400 tell the bundle from the code: M6's services on the bundle of the first version that takes more CPU, and the services of 53c0df5 on a bundle with M6's ALS settings (`BASELINE=1`), which has vectors of 64 numbers. If they do not meet it, the CPU that they take a recommendation here over that of M6 is the machine's part.
+
+**Profiles.** `SCENARIO=replay RATE=200 scripts/bench-profile.sh` and `SCENARIO=stream RATE=100`, of 53c0df5 on its two bundles. A part's milliseconds a recommendation are its share of the profile times the container's CPU a recommendation.

@@ -15,6 +15,7 @@ bench-results/m6/**/raw/
 bench-results/m7/**/raw/
 bench-results/m8/**/raw/
 bench-results/r1/**/raw/
+bench-results/fast/**/raw/
 bench-results/r1/**/*.new
 bench-results/r1/**/*.build
 bench-results/m8/**/valid-ranks.txt.gz
