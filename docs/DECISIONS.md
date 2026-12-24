@@ -1885,3 +1885,16 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What it takes: a made-up shop of X5's size by the published counts, 2.3 million lines of 20,000 customers, was built in 9 minutes with 4.1 GB, beside other work on 4 vCPUs. The run builds three such bundles, two at a time
 - If it passes, D190 and D191 go in and README.md names `"auto"` for shops whose customers buy again. If it fails, `own` stays a number
 - The base is the ranker of this branch. If another line of work changes the ranker's features, both gains are looked for once more on the three shops' periods before their validation cuts, and nothing is confirmed again
+- Result, 2026-12-24: **confirmed**, each of the seven lines of the rule holds. One run at 79c943b, `bench-results/again/confirm.md`. Right items among ten, all customers:
+
+  | | requests | `own` 5 | `own` "auto" | BM25 | "auto" less `own` 5 | "auto" less BM25, over BM25 |
+  |---|---:|---:|---:|---:|---|---|
+  | X5 | 18,968 | 2.3263 | 3.0175 | 2.5786 | +0.6912 (+0.6740 to +0.7085) | +17.0% (+16.4% to +17.7%) |
+  | Ta-Feng | 13,255 | 0.6623 | 0.7962 | 0.8121 | +0.1339 (+0.1228 to +0.1454) | -2.0% (-3.3% to -0.7%) |
+
+- **On Ta-Feng `"auto"` is below BM25**, by an interval that lies wholly below 0, for all customers and for those with several orders, -1.8% (-3.2% to -0.4%). No line of the rule asked for it, since Ta-Feng was only to show whether a shop loses against `own` 5. So `"auto"` was above BM25 on X5 and on the periods of the three shops that chose it, and is not above it everywhere
+- What it is paid with, in no part of the rule: new items. On X5 right items bought before go from 1.9123 to 2.8852 and new ones from 0.4140 to 0.1323, on Ta-Feng from 0.5315 to 0.7313 and from 0.1307 to 0.0649. A page that is to show customers something new has to ask for it without `own`
+- Own places: on X5 86.0% of the requests got 8 or more of the ten, on Ta-Feng 45.5%, and fewer than 1 in 2,000 none
+- The run took 29 minutes, 12:32:07 to 13:01:08 UTC, two bundles at a time, and did not stop. X5's sample is 2,141,417 lines of 20,041 customers, Ta-Feng 817,741 lines of 32,266
+- Found while it ran, by a second reader: the program goes on with whatever files lie in WORK, without asking what they were made of, so files of a rehearsal would have passed for the real ones. This run was not touched by it: WORK was made by the run itself at 12:34:32, no file in it was older than the start, and the lines and customers are the real sets' and not the rehearsal's 41,197 and 59,886 lines
+- The two downloads, the lines, the bundles and the answers were deleted once the table was on origin
