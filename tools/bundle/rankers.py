@@ -592,7 +592,8 @@ def counted(work, name, which, seeds, half):
         parts = []
         for f in sorted((work / "read" / name).glob(f"{seed}-*.npz"), key=lambda f: int(f.stem.split("-")[1])):
             at = int(f.stem.split("-")[1])
-            if half in (None, at % 2) and all((tops := [lists_of(work, s, name, f.stem) for s in SETS[which]]) and t.exists() for t in tops):
+            tops = [lists_of(work, s, name, f.stem) for s in SETS[which]]
+            if half in (None, at % 2) and all(t.exists() for t in tops):
                 with np.load(f) as d:
                     right = d["right"]
                     parts.append(np.stack([(right[t] & (t >= 0)).sum(1) for t in map(np.load, tops)], 1))
