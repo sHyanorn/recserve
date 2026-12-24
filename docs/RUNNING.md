@@ -292,15 +292,34 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":1}'    # 
 The gateway answers once `docker compose logs gateway` says `serving`. The other variables of `.env` have defaults, and the head of the file lists them: `RETENTION`, 8760h, for the gateway and ingest alike, which the build's `--retention` must match in days; `KAFKA_RETENTION_HOURS`, two of those spans; and `VALKEY_MEMORY`, 1gb, for 87 bytes per event of one span. All ports are open to this host only.
 
 - **The next export:** run [`weekly.sh`](../README.md#the-next-export) in this directory. It writes the new bundle and its files into `.env`, starts the gateway again with `docker compose up -d --no-deps gateway` and checks that it serves the new bundle. The gateway does not answer while it loads its files, so run it at a quiet hour. A swap by hand needs the same: without it a restart goes back to the bundle before.
-- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml` and run `docker compose up -d`.
+- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml` and run `docker compose up -d`. From 0.4.0 or before to 0.5.0 the bundle changes [with it](#from-040-to-050).
 - **To go back,** keep the new `compose.yaml`, write `TAG=0.3.0`, the version you had, into `.env` and run `docker compose up -d` again ([more](#going-back-to-an-older-version)).
 - Kafka and Valkey keep their data in two volumes. `docker compose down` leaves them, `docker compose down -v` deletes them.
 - The [alerts](#alerts) need Prometheus: with the repository's `deploy` directory in place of the one file, `COMPOSE_PROFILES=app,monitoring` starts it, with Grafana.
 - It is one host, with one Kafka broker and one Valkey: when it is down, all of it is.
 
+## From 0.4.0 to 0.5.0
+
+A 0.5.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.5.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once. In the directory of `compose.yaml` and `.env`, with your next export, or with the same one again:
+
+```bash
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+cp -p .env .env.before
+grep -Ev '^(TAG|BUNDLE|PRELOAD)=' .env.before > .env
+printf '%s\n' TAG=0.5.0 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.csv.gz,day2/Shop.valid.csv.gz,day2/Shop.test.csv.gz >> .env
+docker compose up -d
+```
+
+`<version>` is the last line that the build prints. To go back: `mv .env.before .env && docker compose up -d`.
+
+- **With several gateways,** give one after another its new image and its new bundle together, as one rollout does in Kubernetes. Until the last is done a customer can get a list from either.
+- **`weekly.sh` is for the weeks after.** If you change `TAG` alone and run it, the old gateway refuses the new bundle, the round ends with status 1, and the old bundle is still served. Set `TAG` back then: a restart would start the new gateway on the old bundle, which it refuses.
+- **To compare the two first,** build both from one split as [Which bundle to serve](../tools/bundle/README.md#which-bundle-to-serve) says, the one of 0.4.0 with its own image and without `--cutoff`, and start `bundle-a` with the gateway of 0.4.0 and `bundle-b` with that of 0.5.0.
+
 ## Going back to an older version
 
-If your bundle was built with 0.5.0 or later, set `BUNDLE` back to an older one too: an older gateway takes the new one without a word and gives worse lists with it (D147). With the version you had as `TAG` in `.env`, the new `compose.yaml` runs the images of 0.3.0 and of 0.2.0, and Kafka and Valkey keep what they hold. If you want the `compose.yaml` of 0.3.0 back as well, run this before you put it there, whether Valkey runs or not:
+If your bundle was built with 0.5.0 or later, set `BUNDLE` back to an older one too: an older gateway refuses the new one (D151). With the version you had as `TAG` in `.env`, the new `compose.yaml` runs the images of 0.3.0 and of 0.2.0, and Kafka and Valkey keep what they hold. If you want the `compose.yaml` of 0.3.0 back as well, run this before you put it there, whether Valkey runs or not:
 
 ```bash
 docker compose up -d valkey

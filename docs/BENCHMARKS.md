@@ -8,6 +8,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 | What | Result | Section |
 |---|---|---|
+| Right items among ten with a ranker that reads how often items are bought together, against their place in a list; registered: Office_Products and Arts_Crafts_and_Sewing, 358,696 requests, and the grocery Ta-Feng, 343,893 | Amazon, built anew every 28 days +18.4%, 95% interval +16.5% to +20.3%; one bundle kept for 14 months +18.6%, +16.8% to +20.5%. Ta-Feng +0.6%, -0.1% to +1.3%, no gain shown, and kept +1.3%, +0.5% to +2.0% | [How often](#how-often-items-are-bought-together-2026-12-24) |
 | Right items among ten with a user vector of length 1, no rerank and a bundle of every order, against before; Baby_Products and Industrial_and_Scientific, registered, 146,012 requests | built anew every 28 days +28.9%, 95% interval +26.1% to +31.7%; one bundle kept for 14 months +4.9%, +2.9% to +6.8%, and -11.0% on items first sold since its oldest file | [A bundle of every order](#a-bundle-of-every-order-2026-12-23) |
 | p@10 of the items that go with one item (`/v1/similar`), by the bundle's co-occurrence table, against the best sellers of 14 days | UCI Online Retail II, the rest of the day's order, 15 weeks of 2010, 2,514 customers: 0.1250 against 0.0975, 95% interval of the difference 0.0237 to 0.0315; the next purchase, post hoc, 979 customers: 0.0503 against 0.0765. Musical_Instruments, the next item, four spans of 2020, 3,595 customers: 0.0033 against 0.0031, no gain shown | [item page](#an-item-page-and-a-first-visit-2026-12-23) |
 | p@10 of the answer to a customer without a history, the best sellers of 14 days in plain order against the ranker's and MMR's order of the same | the shop's 816 strangers: 0.0888 against 0.0576, 95% interval of the difference 0.0239 to 0.0387; Musical_Instruments' 1,223: 0.0089 against 0.0081, -0.0003 to 0.0020. The plain order is now the answer | [first visit](#an-item-page-and-a-first-visit-2026-12-23) |
@@ -29,6 +30,30 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### How often items are bought together (2026-12-24)
+
+What D150 does: the ranker reads how often a candidate was bought close to each of the customer's last ten items, where it read the best place that the candidate has in their lists, and the lines of one order count as bought together. Checked once on two Amazon categories and a grocery, Ta-Feng, that this project had not read, by a rule registered before they were downloaded (D153), with the builder and the gateway of e1d94c5 for before, which have the changes of the next section. `together.py confirm` asks as `bundle_age.py confirm` does there: 14 months of Amazon and two of Ta-Feng, a mean over three seeds, 95% intervals over the customers, with ALS's vectors (`bench-results/together/confirm.md` and `confirm-ta-feng.md`):
+
+| Bundle | Requests | Before | After | Change | 95% |
+|---|---|---:|---:|---:|---|
+| built anew every 28 days | Amazon, both | 0.0197 | 0.0233 | +18.4% | +16.5% to +20.3% |
+| | Office_Products | 0.0179 | 0.0203 | +13.3% | +10.6% to +16.0% |
+| | Arts_Crafts_and_Sewing | 0.0214 | 0.0263 | +22.7% | +20.1% to +25.3% |
+| | both, customers with one line in the past year | 0.0142 | 0.0153 | +7.6% | +3.8% to +11.4% |
+| | both, with more than 20 lines | 0.0246 | 0.0311 | +26.6% | +20.0% to +33.0% |
+| | Ta-Feng | 0.0298 | 0.0300 | +0.6% | -0.1% to +1.3% |
+| | Ta-Feng, with more than 20 lines | 0.0253 | 0.0252 | -0.2% | -1.2% to +0.7% |
+| kept from the first day on | Amazon, both | 0.0134 | 0.0159 | +18.6% | +16.8% to +20.5% |
+| | both, customers with one line in the past year | 0.0123 | 0.0129 | +5.0% | +1.4% to +8.5% |
+| | both, items first sold since the oldest file | 0.0220 | 0.0298 | +35.7% | +30.7% to +40.8% |
+| | Ta-Feng | 0.0269 | 0.0273 | +1.3% | +0.5% to +2.0% |
+
+- **The rule holds in every part.** At Ta-Feng it asked for no loss alone, and with bundles built anew a gain is not shown there: in the first 28 days +3.0% (+1.7% to +4.3%), after them -0.7% (-1.6% to +0.1%).
+- **Customers with one line gain least at Amazon,** those with the longest histories most. At Ta-Feng, where two thirds of the requests are of customers with more than 20 lines, those gain nothing.
+- **An item that the bundle does not hold is in no list,** before or after. At Amazon that was 45% of the requests with the kept bundle and 17% with those built every 28 days, at Ta-Feng 6% and 4%. The same requests found their item in 2.3% and 1.6% of the answers at Amazon, built anew and kept, and in 3.0% and 2.7% at Ta-Feng.
+- On the seven data sets that chose the change, bundles built anew gave 13.5% to 26.5% more on four Amazon categories, 6.4% on `cosmetics`, and nothing certain on `electronics` and UCI Online Retail II (`bench-results/together/table.md`). Through the gateways themselves the figures of four of them are close to these (`musical-instruments.md`, `shops.md`). D150 has what else was tried.
+- Offline, on reviews taken as purchases at Amazon. Only an A/B test shows what it is for your users.
 
 ### A bundle of every order (2026-12-23)
 

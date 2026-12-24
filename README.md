@@ -45,7 +45,7 @@ An event counts from the next answer on. Give it the time that its row in the ex
 
 ### The next export
 
-An item in none of the files is never recommended, so build again each week, with the new list of the items for sale as well: the split leaves out what the list does not name. Offline, on two Amazon categories, bundles built every 28 days held the item that a customer took next in 3.1% of the answers, and one kept for 14 months in 1.8% ([record](docs/BENCHMARKS.md#a-bundle-of-every-order-2026-12-23)).
+An item in none of the files is never recommended, so build again each week, with the new list of the items for sale as well: the split leaves out what the list does not name. Offline, on two Amazon categories, bundles built every 28 days held the item that a customer took next in 2.3% of the answers, and one kept for 14 months in 1.6%: it did not know 45% of those items ([record](docs/BENCHMARKS.md#how-often-items-are-bought-together-2026-12-24)).
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/main/deploy/weekly.sh
@@ -76,7 +76,7 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives the items 
 
 ## Limits
 
-- **Quality** was measured offline, on four Amazon categories and one wholesale shop. On a small shop the answers may not beat a list of best sellers, so [ask](#is-it-better-than-your-best-sellers). Customers may have bought those items anyway: only an A/B test shows what a bundle sells.
+- **Quality** was measured offline, on six Amazon categories, a wholesale shop, two online shops and a grocery. On a small shop the answers may not beat a list of best sellers, so [ask](#is-it-better-than-your-best-sellers). Customers may have bought those items anyway: only an A/B test shows what a bundle sells.
 - **An item without a purchase** is never recommended: give new arrivals [a shelf of their own](docs/RUNNING.md#new-items).
 - **An item** that a customer had only before their latest 500 events, or before the retention, can come back.
 - **Through Kafka**, a request may miss an event sent just before it. **Valkey** can lose the last second or two in a power cut ([replay](docs/RUNNING.md#replaying-the-histories-after-valkey-loses-writes)).
