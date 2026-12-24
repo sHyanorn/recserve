@@ -1,6 +1,8 @@
 """rankers.py: what it reads for every item at once is what the builder's requests read, nothing of it comes from the time of a request
 on, and its linear ranker by the order within a request is worked out by a plain loop."""
 
+import copy
+
 import build  # first: it limits BLAS to one thread before numpy loads
 import fresh
 import rankers as r
@@ -42,21 +44,29 @@ def test_the_candidates_and_features_are_the_builder_s(world):
 
 
 def looks_ahead(rows, ix, late):
-    """Whether what a request reads changes with the events from its time on, where the state is read late ms after it."""
-    old, history = [e for e in rows if e[2] < 300 * fresh.DAY], build.retained(rows, ix, together.YEAR)
-    whole = r.Bundle(old, ix, fresh.State(rows, ix, together.YEAR), ALS)
+    """The features of a request that change with the events from its time on, where the state is read late ms after it: those of the shop,
+    and one of another customer, half an hour after the request, on the item that this one bought last."""
+    changed, old, history = set(), [e for e in rows if e[2] < 300 * fresh.DAY], together.timed(rows, ix)
+    vectors, names, ids = r.Bundle(old, ix, None, ALS), sorted(ix), np.arange(1, len(ix) + 1)
     for u, _, ts in [e for e in rows if e[2] > 390 * fresh.DAY][::12]:
-        before = r.Bundle(old, ix, fresh.State([e for e in rows if e[2] < ts], ix, together.YEAR), ALS)
-        if h := history(u, ts):
-            a, b = whole.ask(h, ts + late), before.ask(h, ts + late)
-            if not np.array_equal(a[0], b[0]) or not np.array_equal(a[1], b[1]):
-                return True
-    return False
+        h, times, *_ = history(u, ts)
+        if not len(h):
+            continue
+        reads, known = [], [e for e in rows if e[2] < ts]
+        for events in (known, [*rows, ("another", names[h[-1] - 1], ts + HOUR // 2)]):
+            bundle = copy.copy(vectors)
+            bundle.state = fresh.State(events, ix, together.YEAR)
+            x, place, _ = bundle.ask(h.tolist(), ts + late)
+            reads.append(np.column_stack([x[1:], bundle.more(ids, h, times, ts + late, x, place)]))
+        changed |= {name for name, a, b in zip([*r.COLUMNS, *r.MORE], *(x.T for x in reads)) if (a != b).any()}
+    return changed
 
 
 def test_nothing_is_read_from_the_time_of_a_request_on(world):
     assert not looks_ahead(*world, 0)
-    assert looks_ahead(*world, HOUR)
+    # An hour too late shows in each that reads the events of the shop; the rest come from the vectors and the customer's own times.
+    own = {"vector_score", "item_norm", "last_item_cosine", "log_history_len", "vector_place", "nearest_cosine", "days_since_last", "gap_ratio"}
+    assert looks_ahead(*world, HOUR) == {*r.COLUMNS, *r.MORE} - own
 
 
 def test_softmax_is_the_most_likely_linear_score():
