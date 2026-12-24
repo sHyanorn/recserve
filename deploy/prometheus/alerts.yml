@@ -112,7 +112,7 @@ groups:
             {{ if eq $labels.reason "history_unavailable" }}Customers are treated as strangers and offered what they have bought. The gateway cannot read Valkey in time.
             {{- else if eq $labels.reason "stock_unavailable" }}Items that have sold out since the last list may be offered. The gateway cannot read the list in Valkey.
             {{- else if eq $labels.reason "shards_partial" "vector_timeout" "vector_error" }}The answers lack a part of the catalog. Look at the replicas and whether the machine has CPU left.
-            {{- else if eq $labels.reason "stream_window_empty" }}The best sellers are those of the bundle and not of the last days. No event of the window is on an item of the bundle. The shop sends no events, or the bundle is another shop's or writes the item IDs in another way.
+            {{- else if eq $labels.reason "stream_window_empty" }}The best sellers are the bundle's own and do not follow the last days' sales. No event of the window is on an item of the bundle. The shop sends no events, or the bundle is another shop's or writes the item IDs in another way.
             {{- else if eq $labels.reason "stream_incomplete" }}The best sellers lack the newest sales. The gateway started without Kafka and has not read all of its events yet.
             {{- else }}The answers have less to go by, and some may be short. If the stage ran out of its time, look whether the machine has CPU left, and if it failed, at the gateway's log.{{ end }}
 
