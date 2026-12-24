@@ -7,6 +7,7 @@
 !tools/bundle/pyproject.toml
 !tools/bundle/uv.lock
 !tools/bundle/image.sh
+!tools/bundle/shopify.py
 !tools/bundle/split.py
 !tools/bundle/build.py
 !tools/bundle/verify.py
