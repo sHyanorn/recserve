@@ -97,6 +97,8 @@ FEATURE_TOL = 1e-6  # largest accepted difference between the service's features
 TREES = {"objective": "rank_xendcg", "num_leaves": 7, "learning_rate": 0.05, "min_data_in_leaf": 500, "lambda_l2": 1.0,
          "num_threads": 1, "deterministic": True, "force_row_wise": True, "verbose": -1}
 ROUNDS, OTHERS = 300, 100
+# The linear ranker's: the mean of the weights that seven data sets teach (bench-results/rankers/small.md), and how strongly a shop's are drawn to them.
+GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3], 10
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
 
 
@@ -507,8 +509,8 @@ def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=Non
     the user has a valid event on them. sources(ts) gives the sources of a
     request at ts: tables built from the train split, which ends before the
     valid split starts, or the stream state before ts. user_vector(history)
-    is the bundle's user vector. Users none of whose valid items are
-    candidates teach a ranker nothing and are left out, and of more than most
+    is the bundle's user vector. Users whose candidates are all wanted, or
+    none, teach a ranker nothing and are left out, and of more than most
     others so many are drawn. Each request is (features, labels, candidates,
     retrieval scores, valid items)."""
     relevant, first = defaultdict(set), {}
@@ -523,44 +525,43 @@ def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=Non
         uv = user_vector(hist) if hist else None
         ids, retrieval, x = ranker_input(vecs, sources(first[user]), hist, uv if np.any(uv) else None)
         y = np.isin(ids, list(relevant[user]))
-        if y.any():
+        if y.any() and not y.all():
             queries[user] = (x, y, ids, retrieval, relevant[user])
     return dict(sorted(queries.items()))
 
 
-def fit_linear(x, y, sizes):
+def fit_linear(x, y, sizes, general):
     """The weights, for the raw features x, of the linear ranker under which
     the wanted candidates y are the likeliest draws from those of their
-    requests, each of so many rows (conditional logit), L2-regularized on
-    standardized features."""
-    mean, std = x.mean(axis=0), x.std(axis=0)
+    requests, each of so many rows (conditional logit), drawn to the weights
+    general, on standardized features, by an L2 penalty of PULL."""
+    std = x.std(axis=0)
     std[std == 0] = 1
-    z, start = (x - mean) / std, np.cumsum(sizes) - sizes
+    base, z, start = x @ general, x / std, np.cumsum(sizes) - sizes
     of, wanted = np.repeat(np.arange(len(sizes)), sizes), np.add.reduceat(y.astype(float), start)
 
     def loss(w):
-        s = z @ w
+        s = base + z @ w
         s -= np.maximum.reduceat(s, start)[of]
         e = np.exp(s)
         total = np.add.reduceat(e, start)
-        return wanted @ np.log(total) - s[y].sum() + w @ w / 2, (e * (wanted / total)[of]) @ z - z[y].sum(axis=0) + w
-    return scipy.optimize.minimize(loss, np.zeros(x.shape[1]), jac=True, method="L-BFGS-B").x / std
+        return wanted @ np.log(total) - s[y].sum() + PULL * (w @ w) / 2, (e * (wanted / total)[of]) @ z - z[y].sum(axis=0) + PULL * w
+    return general + scipy.optimize.minimize(loss, np.zeros(x.shape[1]), jac=True, method="L-BFGS-B").x / std
 
 
-def train_ranker(queries):
-    """The ranker that learns from the requests queries (ranker_queries) to
-    put a request's wanted candidates first, as a graph, and what the
-    manifest says of it: trees, or from fewer than LEAST requests, on which
-    trees do worse, a linear score (D160)."""
-    if not queries:
-        sys.exit("the ranker has nothing to learn: no user with earlier events has one of the newest on a candidate, an item new to them; "
-                 "take a longer export or build without a ranker")
-    if all(q[1].all() for q in queries):
-        sys.exit("the ranker has nothing to learn: its users have events on all of their candidates; it needs items they did not take")
-    x, y, sizes = np.concatenate([q[0] for q in queries]).astype(np.float64), np.concatenate([q[1] for q in queries]), np.array([len(q[1]) for q in queries])
-    stats = {"requests": len(queries), "wanted": int(y.sum())}
+def train_ranker(queries, n_features):
+    """The ranker over n_features features that learns from the requests
+    queries (ranker_queries) to put a request's wanted candidates first, as a
+    graph, and what the manifest says of it: trees, or from fewer than LEAST
+    requests, on which trees do worse, a linear score, which with none at
+    all has the GENERAL weights (D160)."""
+    stats = {"requests": len(queries), "wanted": int(sum(q[1].sum() for q in queries))}
+    w = np.array(GENERAL[:n_features])
+    if queries:
+        x, y, sizes = np.concatenate([q[0] for q in queries]).astype(np.float64), np.concatenate([q[1] for q in queries]), np.array([len(q[1]) for q in queries])
     if len(queries) < LEAST:
-        w = fit_linear(x, y, sizes)
+        if queries:
+            w = fit_linear(x, y, sizes, w)
         return linear_ranker(w, 0), {"model": "conditional_logit", "weights": w.tolist(), **stats}
     # The wanted candidates of each request and OTHERS of the rest, drawn at random.
     of = np.repeat(np.arange(len(sizes)), sizes)
@@ -569,7 +570,7 @@ def train_ranker(queries):
     place[order] = np.arange(len(y)) - np.repeat(np.cumsum(sizes) - sizes, sizes)
     rows = place < OTHERS + np.bincount(of, y)[of]
     data = lightgbm.Dataset(x[rows], y[rows].astype(int), group=np.bincount(of[rows]))
-    rising = [int(name in RISING) for name in (RANKER_FEATURES + RECENCY_FEATURES)[: x.shape[1]]]
+    rising = [int(name in RISING) for name in (RANKER_FEATURES + RECENCY_FEATURES)[:n_features]]
     trees = lightgbm.train({**TREES, "monotone_constraints": rising, "seed": SEED}, data, ROUNDS)
     return tree_ranker(trees), {"model": "lightgbm", "lightgbm": lightgbm.__version__, **TREES, "rounds": ROUNDS, "others": OTHERS, **stats}
 
@@ -822,7 +823,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         else:
             def sources(ts):
                 return tables(cooc_ids, cooc_counts, popular)
-        graph, ranker_stats = train_ranker(list(ranker_queries(model[0], sources, seqs, labels, item_ix, model[2], history, MOST).values()))
+        graph, ranker_stats = train_ranker(list(ranker_queries(model[0], sources, seqs, labels, item_ix, model[2], history, MOST).values()), len(names))
         rank = graph.SerializeToString()
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
