@@ -5,6 +5,7 @@ usage: rankers.py read WORK --data DATA --shops DIR [--case NAME...] [--seed N..
        rankers.py path WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--kept]
        rankers.py lost|paths WORK OUT
        rankers.py cost WORK OUT --old TREE --shops DIR
+       rankers.py small WORK OUT --data DATA --shops DIR [--of N]
        rankers.py fit WORK --models SET [--case NAME...] [--seed N...] [--half 0|1]
        rankers.py table WORK OUT --models SET [--half 0|1]
 
@@ -18,7 +19,8 @@ that each puts first; table counts the right ones against the set's first.
 path does so for the rankers of the set path from the export to the lists, as
 the builder and the gateway would, and paths writes what they found. cost
 times a request at the gateway of TREE and at the one of here, each on the
-bundle of its own builder.
+bundle of its own builder. small makes N shops of each size of some of a case's
+customers and asks whether their rankers beat the order of retrieval, by RULE.
 Half 0, every other bundle from the first, chose between the rankers of a set,
 and half 1 was counted once the choice was made. OUT must not exist.
 """
@@ -702,6 +704,153 @@ def cost(a):
     sh.write(a.out, text)
 
 
+# Small shops, made of some of a case's customers
+
+
+SIZES = (50, 100, 200, 400, 800, 1600, 3200, 6400, 12800)  # customers of a shop
+CLASSES = {"none": (0, 0), "1 to 9": (1, 9), "10 to 29": (10, 29), "30 to 99": (30, 99), "100 to 299": (100, 299), "300 to 499": (300, 499), "500 or more": (500, 10**9)}  # by the requests that teach
+SMALL_SYSTEMS = ("retrieval order", "today's ranker", "the ranker of here", "linear, drawn to general weights", "best sellers")
+JUDGES = 1000  # requests of customers who are not the shop's
+PULL = 10  # how strongly the last but one is drawn to them, where build.fit_linear draws to 0 with 1
+RULE = """Written before the run. Every shop is judged by customers who are not in it, asked at their own times with the bundle and the events of the shop, so that a shop of 50 customers has up to 1,000 requests to tell better from worse.
+By the requests that teach the ranker, a class of shops keeps the ranker of here if both hold: over the data sets, the mean change of its right items against the retrieval order's is above 0, and in at most one shop of ten is it certainly worse, the 95% interval of the difference wholly below 0.
+In a class that fails, the retrieval order takes its place, or the linear ranker that is drawn to general weights if that finds at least 2% more there, since it costs eleven numbers in the build. The general weights are those of the six other data sets, so no shop is judged on weights that its own data set gave."""
+
+
+def weights_of(a):
+    """The linear ranker's weights on the raw features in a case, a mean over the bundles that chose."""
+    work, name = a
+    some = []
+    for f in sorted((work / "read" / name).glob("1-*.npz")):
+        with np.load(f) as z:
+            d = {k: z[k] for k in ("tcut", "tn", "tx", "ty")}
+        rows, n = taught_on(d, 1, None, (.9,), None, False)
+        some.append(build.fit_linear(d["tx"][rows][:, TREES.columns].astype(np.float64), d["ty"][rows], n))
+    return np.mean(some, 0)
+
+
+def drawn(x, y, n, w0):
+    """build.fit_linear with the weights drawn to w0 and not to 0, PULL times as strongly."""
+    std = x.std(0)
+    std[std == 0] = 1
+    base, z = x @ w0, x / std
+    at, of = np.cumsum(n) - n, np.repeat(np.arange(len(n)), n)
+    wanted = np.add.reduceat(y.astype(float), at)
+
+    def loss(w):
+        s = base + z @ w
+        s -= np.maximum.reduceat(s, at)[of]
+        e = np.exp(s)
+        total = np.add.reduceat(e, at)
+        return wanted @ np.log(total) - s[y].sum() + PULL * (w @ w) / 2, (e * (wanted / total)[of]) @ z - z[y].sum(0) + PULL * w
+    return w0 + scipy.optimize.minimize(loss, np.zeros(len(std)), jac=True, method="L-BFGS-B").x / std
+
+
+def small(job):
+    """What each of SMALL_SYSTEMS finds with the bundle of a shop of n customers of a case, for others' requests and for its own."""
+    name, n, k, data, shops_dir, work, w0 = job
+    out = work / "small" / name / f"{n}-{k}.npz"
+    if out.exists():
+        return
+    build.SEED = k + 1
+    c = together.case(name, data, shops_dir, work)
+    at = k % len(c.starts)
+    T, end = c.starts[at], [*c.starts[1:], c.starts[-1] + ba.SPAN][at]
+    rows = [r for r in c.rows if T - ba.EXPORT <= r[2] < end]
+    users, rng = sorted({u for u, _, t in rows if t < T}), np.random.default_rng((n, k))
+    if n > len(users) / 2:
+        return
+    mine = set(rng.choice(users, n, replace=False).tolist())
+    theirs = [r for r in rows if r[0] in mine]
+    export = [r for r in theirs if r[2] < T]
+    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in export}), 1)}
+    state = fresh.State(theirs, ix, together.YEAR)
+
+    def model(some):
+        vecs = build.als_vectors(some, ix, c.als)
+        m = build.fold_in_matrix(vecs, c.als["regularization"])
+        return vecs, lambda h: build.unit(build.fold_in(m, vecs, h))
+
+    def sources(ts):
+        return build.streamed(state, ts, sh.W, True)
+
+    def asked(cut):
+        train, valid = slices(export)[CUTS.index(cut)]
+        vecs, user_vector = model(train)
+        return list(build.ranker_queries(vecs, sources, build.sequences(train, ix), valid, ix, user_vector, build.retained(train, ix, together.YEAR)).values())
+    old, new = asked(.8), asked(.9)
+    old = [q for q, held in zip(old, np.isin(np.arange(len(old)), np.random.default_rng(build.SEED).choice(len(old), int(len(old) * logistic.RANKER["held_out_share"]), replace=False))) if not held]
+    scores = {"best sellers": lambda x: x[:, S]}
+    if old and not all(q[1].all() for q in old):
+        w, _ = logistic.fit_ranker([(q[0][:, : len(COLUMNS)], q[1]) for q in old])
+        scores["today's ranker"] = lambda x: x[:, : len(COLUMNS)] @ w
+    general = w0
+    if new and not all(q[1].all() for q in new):
+        sess = build.session(build.train_ranker(new)[0].SerializeToString())
+        scores["the ranker of here"] = lambda x: sess.run(None, {"features": x.astype(np.float32)})[0]
+        general = drawn(np.concatenate([q[0] for q in new]).astype(np.float64), np.concatenate([q[1] for q in new]), np.array([len(q[1]) for q in new]), w0)
+    scores["linear, drawn to general weights"] = lambda x: x @ general
+    vecs, user_vector = model(export)
+    vecs, history, then, rec, had = vecs.astype(np.float64), together.timed(rows, ix), None, [], {u for u, *_ in rows}
+    requests = ba.requests(c, T, end)
+    order = rng.permutation(len(requests))
+    own, others = ([requests[j] for j in order if (requests[j][0] in mine) == whose] for whose in (True, False))
+    for whose, some in ((1, own), (0, others)):
+        done = 0
+        for u, ts, right in some:
+            if u not in had or done == JUDGES:
+                continue
+            h, *_ = history(u, ts)
+            if not len(h):
+                continue
+            if ts != then:
+                src, then = sources(ts), ts
+            uv = user_vector(h)
+            ids, retrieval, x = build.ranker_input(vecs, src, h, uv if uv.any() else None)
+            want, x, done = {ix[i] for i in right if i in ix}, x.astype(np.float64), done + 1
+            rec.append((whose, len(right), *(len(want & set(ten(retrieval if s == "retrieval order" or s not in scores else scores[s](x), ids).tolist())) for s in SMALL_SYSTEMS)))
+    together.save(out, right=np.array(rec, np.int16).reshape(-1, 2 + len(SMALL_SYSTEMS)), about=np.array([len(new), len(export), len(ix)]))
+    print(name, n, k, f"{len(new)} requests teach", flush=True)
+
+
+def small_table(work, out):
+    """Where the ranker of here is worse than the order of retrieval, by the requests that teach it."""
+    shops = [(name, int(f.stem.split("-")[0]), dict(np.load(f))) for name in together.CASES for f in sorted((work / "small" / name).glob("*.npz"))]
+    text = ["# Rankers of small shops", "", f"`rankers.py small` at {sh.head()}: shops of {', '.join(map(str, SIZES))} customers, drawn from each data set's with all of their events, {len({f.stem.split('-')[1] for f in (work / 'small').glob('*/*.npz')})} of each size, their bundles as build.py makes them. "
+            f"A shop on whose newest events nothing teaches gets the retrieval order from the two rankers that learn there.", "", "## The rule", "", RULE, "", "## Right items by the requests that teach", "",
+            "Of other customers. The change against the retrieval order is of a data set's shops together, and its mean over the data sets that have at least three shops in the class.", "",
+            "| requests that teach | shops; data sets | " + " | ".join(SMALL_SYSTEMS[1:]) + " |", "|---|---|" + "---:|" * (len(SMALL_SYSTEMS) - 1)]
+    lines = []
+    for title, (lo, hi) in CLASSES.items():
+        some = [(name, d["right"]) for name, _, d in shops if lo <= d["about"][0] <= hi]
+        by = {name: [x[x[:, 0] == 0][:, 2:].sum(0) for n, x in some if n == name] for name in together.CASES}
+        by = {name: np.sum(v, 0) for name, v in by.items() if len(v) >= 3}
+        if not by:
+            continue
+        change = np.mean([v / max(v[0], 1) - 1 for v in by.values()], 0)
+        text.append(f"| {title} | {len(some)}; {len(by)} | " + " | ".join(f"{x:+.1%}" for x in change[1:]) + " |")
+        for j, system in ((2, "the ranker of here"), (3, "linear, drawn to general weights"), (1, "today's ranker")):
+            tally = []
+            for whose in (0, 1):
+                d = [x[x[:, 0] == whose][:, 2:].astype(float) for _, x in some]
+                d = [x[:, j] - x[:, 0] for x in d if len(x)]
+                worse = [(x.sum() < 0, x.sum() > 0, x.mean() + 1.96 * x.std() / len(x) ** .5 < 0) for x in d]
+                tally.append((len(d), *np.mean(worse, 0)) if d else (0, 0, 0, 0))
+            lines.append(f"| {title} | {system} | {tally[0][0]} | {tally[0][1]:.0%} | {tally[0][2]:.0%} | {tally[0][3]:.0%} | {tally[1][0]} | {tally[1][1]:.0%} | {tally[1][2]:.0%} |")
+    text += ["", "## How often it is worse than the retrieval order", "", "The share of the shops where a ranker has fewer right items than the retrieval order, more, and certainly fewer. Judged by other customers, and by the shop's own in the 28 days after the build, as a shop would see it. The rest have as many.", "",
+             "| requests that teach | ranker | shops | fewer | more | certainly fewer | shops with requests of their own | fewer, by their own | more, by their own |", "|---|---|---:|---:|---:|---:|---:|---:|---:|", *lines, "",
+             "## By data set", "", "The change of the ranker of here, and of the linear one drawn to general weights, against the retrieval order's right items per 100 requests of other customers.", "",
+             "| requests that teach | " + " | ".join(together.CASES) + " |", "|---|" + "---|" * len(together.CASES)]
+    for title, (lo, hi) in CLASSES.items():
+        cells = []
+        for name in together.CASES:
+            x = [d["right"][d["right"][:, 0] == 0] for n, _, d in shops if n == name and lo <= d["about"][0] <= hi]
+            v, m = (np.sum([q[:, 2:].sum(0) for q in x], 0), sum(map(len, x))) if x else (None, 0)
+            cells.append(f"{len(x)} shops: {v[0] / m * 100:.2f}, {v[2] / max(v[0], 1) - 1:+.0%}, {v[3] / max(v[0], 1) - 1:+.0%}" if m else "")
+        text.append(f"| {title} | " + " | ".join(cells) + " |")
+    sh.write(out, text)
+
+
 ROUNDS = 3
 LINES = {"1 line": (1, 1), "2 to 5": (2, 5), "6 to 20": (6, 20), "21 or more": (21, 10**9)}
 PLACES = {"1 to 10": (1, 10), "11 to 100": (11, 100), "101 to 1,000": (101, 1000), "beyond": (1001, 10**9), "not sold": (0, 0)}
@@ -729,6 +878,12 @@ if __name__ == "__main__":
     s.add_argument("out", type=pathlib.Path)
     s.add_argument("--old", type=pathlib.Path, required=True, metavar="TREE")
     s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
+    s = sub.add_parser("small")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--data", type=pathlib.Path, required=True)
+    s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
+    s.add_argument("--of", type=int, default=16, metavar="N", help="shops of each case and size")
     for step in ("fit", "table"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
@@ -755,6 +910,12 @@ if __name__ == "__main__":
             list(ex.map(fit, [(a.work, name, f.stem, a.models) for name, f in stems]))
     if a.step == "table":
         table(a.work, a.out, a.models, a.case, a.seed, a.half)
+    if a.step == "small":
+        with ProcessPoolExecutor(os.cpu_count()) as ex:
+            weights = dict(zip(together.CASES, ex.map(weights_of, [(a.work, name) for name in together.CASES])))
+            general = {name: np.mean([w for other, w in weights.items() if other != name], 0) for name in weights}
+            list(ex.map(small, [(name, n, k, a.data, a.shops.resolve(), a.work, general[name]) for k in range(a.of) for name in together.CASES for n in SIZES]))
+        small_table(a.work, a.out)
     if a.step == "cost":
         a.old, a.shops = a.old.resolve(), a.shops.resolve()
         cost(a)
