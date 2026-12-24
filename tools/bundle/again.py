@@ -5,6 +5,8 @@ and which order of a customer's own items and new ones shows the most of them
 usage: again.py read WORK --shops DIR [--case NAME...] [--at N...] [--seed N...]
        again.py loss WORK OUT
        again.py order WORK OUT
+       again.py gateway WORK OUT --old TREE --shops DIR [--case NAME...] [--at N...] [--seed N...] [--stop]
+       again.py time WORK OUT --old TREE --shops DIR
 
 DIR is tools/bundle of a worktree at aeedcf5, whose shops.py downloads and cuts
 the orders of three shops; no line at or after a shop's validation cut is kept.
@@ -21,12 +23,26 @@ the lists of implicit's BM25 without its filter, as the comparison of the shops
 runs it. loss counts from these where today's own places miss what is bought
 again, and order how many right items other orders of the own items show, in
 fixed places and in one list with the new ones. OUT must not exist.
+
+gateway builds with the builder of this commit and asks its gateway without
+own, with own 5 and with own "auto", and counts the same. TREE is a worktree at
+90d69e4, the commit before "auto", with bin/gateway built in it, as here; with
+seed 1 its builder and gateway get the same requests without own and with own 5,
+and their answers must be the same but for the version's name. With --stop it
+ends before it counts. time asks the two gateways for a shop's last period with
+bin/loadgen and gives the latencies.
 """
 
 import argparse
+import contextlib
+import csv
+import gzip
+import json
 import os
 import pathlib
+import subprocess
 import sys
+import tempfile
 import time
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -34,6 +50,7 @@ from concurrent.futures import ProcessPoolExecutor
 import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
 import fresh
+import own
 import short_histories as sh
 import together
 
@@ -494,6 +511,160 @@ def order(work, out):
     sh.write(out, text)
 
 
+# Through the gateway
+
+
+ASKED = {"without own": None, "own 5": 5, "own auto": "auto"}
+CPUS = os.cpu_count()
+
+
+def written(work, shops_dir, name, at):
+    """The three files that split.py makes of what is known at the start of a shop's period, that start, the customers with an order before it who buy in it, and what each has bought before and buys."""
+    c = ba.case(name, None, shops_dir, work)
+    T, to = c.starts[at], work / "gateway" / name / str(at)
+    known = [r for r in c.rows if r[2] < T]
+    had, bought = defaultdict(set), defaultdict(set)
+    for u, i, t in c.rows:
+        if t < T:
+            had[u].add(i)
+        elif t < T + ba.SPAN:
+            bought[u].add(i)
+    if not (to / "split/Shop.test.csv.gz").exists():
+        to.mkdir(parents=True, exist_ok=True)
+        with open(to / "orders.csv", "w", newline="") as f:
+            csv.writer(f).writerows([["customer_id", "item_id", "timestamp"], *(r for r in known if r[2] >= T - ba.EXPORT)])
+        with open(os.devnull, "w") as f, contextlib.redirect_stdout(f):
+            ba.split.main([str(to / "orders.csv"), str(to / "split"), "--category", "Shop"])
+    return to, T, sorted(set(had) & set(bought)), had, bought, [r for r in c.rows if T <= r[2] < T + ba.SPAN]
+
+
+def through(a):
+    """Asks for one period with one seed, and keeps the answers."""
+    name, at, seed, old, shops_dir, work = a
+    out = work / "gateway" / name / str(at) / f"{seed}.json"
+    if out.exists():
+        return
+    began = time.time()
+    to, T, users, *_ = written(work, shops_dir, name, at)
+    files, got = [to / f"split/Shop.{s}.csv.gz" for s in ("train", "valid", "test")], {}
+    for tag, tree in {"new": sh.ROOT, **({"old": old} if seed == 1 else {})}.items():
+        with tempfile.TemporaryDirectory(dir=to) as d:
+            d = pathlib.Path(d)
+            version = sh.bundle(tree, to / "split", d / "bundle", "Shop", seed, **sh.SHOP)
+            with own.gateway(d, version, files, (sh.free_port(), sh.free_port()), (), tree / "bin/gateway") as c:
+                for how, places in ASKED.items():
+                    if tag == "new" or how != "own auto":
+                        more = {} if places is None else {"own": places}
+                        got[f"{tag}, {how}"] = [[(i["id"], i["score"], i.get("own", False)) for i in own.ask(c, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **more)] for u in users]
+    out.write_text(json.dumps({"users": users, **got}))
+    print(name, at, seed, f"{len(users)} requests, {time.time() - began:.0f} s", flush=True)
+
+
+def answered(a):
+    """{way: [request, (own right, new right, own shown)]}, a mean over the seeds, the customers, their groups, how many answers of the old gateway were asked for again and how many differ, and how many lists of "auto" hold the items of read's replay."""
+    work, shops_dir, name, at, seeds = a
+    to, T, users, had, bought, _ = written(work, shops_dir, name, at)
+    sums, same, replayed = defaultdict(float), [0, 0], [0, 0]
+    for seed in seeds:
+        d = json.loads((to / f"{seed}.json").read_text())
+        for how in ASKED:
+            sums[how] = sums[how] + np.array([[sum(i in bought[u] & had[u] for i, _, _ in items), sum(i in bought[u] - had[u] for i, _, _ in items), sum(mine for *_, mine in items)]
+                                              for u, items in zip(users, d[f"new, {how}"])]) / len(seeds)
+            if f"old, {how}" in d:
+                same[0] += len(users)
+                same[1] += sum(x != y for x, y in zip(d[f"new, {how}"], d[f"old, {how}"]))
+        r, lesson = (Requests(work / "read" / name / f"{seed}-{at}.npz", which) for which in (False, True))
+        assert r.d["user"].tolist() == users
+        w, c = regression(np.column_stack([lesson.d["own_x"], np.log1p(lesson.n)]), lesson.y)
+        rivals = np.arange(len(lesson.new_of)) - np.searchsorted(lesson.new_of, lesson.new_of) < sh.K
+        x, _ = r.shown(np.column_stack([r.d["own_x"], np.log1p(r.n)]) @ w + c, r.d["score"] + build.level(lesson.d["score"][rivals], lesson.new_y[rivals]))
+        got = np.array([[sum(i in bought[u] & had[u] for i, _, _ in items), sum(i in bought[u] - had[u] for i, _, _ in items), sum(m for *_, m in items)] for u, items in zip(users, d["new, own auto"])])
+        replayed[0] += len(users)
+        replayed[1] += int((x == got).all(1).sum())
+    orders = defaultdict(set)
+    for u, _, t in ba.case(name, None, shops_dir, work).rows:
+        if t < T:
+            orders[u].add(t)
+    sums["BM25 without its filter"] = bm25(work, name, at, np.array(users))
+    return dict(sums), np.array(users), np.array([min(len(orders[u]), 2) for u in users]), same, replayed
+
+
+def gateway(a):
+    jobs = [(name, at, seed, a.old.resolve(), a.shops, a.work) for seed in a.seed for name in a.case for at in a.at or range(len(ba.case(name, None, a.shops, a.work).starts))]
+    with ProcessPoolExecutor(CPUS) as ex:
+        list(ex.map(through, jobs))
+    if a.stop:
+        return
+    text = ["# The customers' own items, through the gateway", "", f"`again.py gateway` at {sh.head()}, beside {sh.head(a.old.resolve())}. Right items among the ten, own + new, and the mean number of own items shown, for the requests of `loss.md`: the builder and the gateway themselves, over {len(a.seed)} seed{'s' if len(a.seed) > 1 else ''} of ALS. "
+            f"Differences with their 95% interval over {sh.RESAMPLES:,} draws of the customers.", "",
+            "| shop | customers with | requests | without own | `own` 5 | `own` \"auto\" | BM25, the comparison's setting | \"auto\" less `own` 5 | \"auto\" less BM25 |", "|---|---|---:|---|---|---|---|---|---|"]
+    same, replayed = np.zeros(2, int), np.zeros(2, int)
+    for name in a.case:
+        with ProcessPoolExecutor(CPUS) as ex:
+            got = list(ex.map(answered, [(a.work, a.shops, name, at, a.seed) for at in sorted({j[1] for j in jobs if j[0] == name})]))
+        ways, users, group = joined([g[0] for g in got]), np.concatenate([g[1] for g in got]), np.concatenate([g[2] for g in got])
+        same, replayed = same + sum(np.array(g[3]) for g in got), replayed + sum(np.array(g[4]) for g in got)
+        for what, g in GROUPS.items():
+            k, cells = group == g, []
+            for x in ways.values():
+                cells.append(f"{x[k, :2].sum(1).mean():.4f} ({x[k, 0].mean():.3f} + {x[k, 1].mean():.3f}, {x[k, 2].mean():.1f})")
+            auto = ways["own auto"][k, :2].sum(1)
+            for other in ("own 5", "BM25 without its filter"):
+                x = ways[other][k, :2].sum(1)
+                drawn = sh.resampled([auto, x], users[k])
+                cells.append("{:+.4f} ({:+.4f} to {:+.4f}), {:.2f} times".format((auto - x).mean(), *np.percentile(drawn[:, 0] - drawn[:, 1], [2.5, 97.5]), auto.sum() / x.sum()))
+            text.append(f"| `{name}` | {what} | {k.sum():,} | " + " | ".join(cells) + " |")
+    text += ["", f"Answers without own and with `own` 5, asked of the gateway before too, each on the bundle of its own builder, seed 1: {same[0]:,}, of which {same[1]:,} differ in an item, a score or a mark.", "",
+             f"Lists of \"auto\" with as many right own, right new and own items as `order.md`'s replay has: {replayed[1]:,} of {replayed[0]:,}."]
+    sh.write(a.out, text)
+
+
+RATE, WARMUP, SECONDS, ROUNDS = 200, "5s", "20s", 5
+
+
+def timed_of(a):
+    """The latencies of the two gateways on a shop's last period, a request for each line that the customers buy in it, at its time, by bin/loadgen on one CPU and the gateway on the others."""
+    text = ["# What a request with own takes", "", f"`again.py time` at {sh.head()}, beside {sh.head(a.old.resolve())}. bin/loadgen at {RATE} requests a second for {SECONDS} after {WARMUP}, `k` 10, on CPU 0, a gateway on the other {CPUS - 1}, on the machine that computed the rest. "
+            f"A request for each line of the shop's last period, at its time, on the bundle of its start, with the histories in the process and no result cache. In milliseconds, the median of {ROUNDS} rounds, and the lowest to the highest. The gateways take turns.", "",
+            "| shop | lines in the history, the median | gateway | asked | p50 | p99 |", "|---|---:|---|---|---:|---:|"]
+    for name in SHOPS:
+        at = len(ba.case(name, None, a.shops, a.work).starts) - 1
+        to, T, _, _, _, lines = written(a.work, a.shops, name, at)
+        files = [to / f"split/Shop.{s}.csv.gz" for s in ("train", "valid", "test")]
+        lengths = {}
+        with gzip.open(files[0], "rt") as f0, gzip.open(files[1], "rt") as f1, gzip.open(files[2], "rt") as f2:
+            for f in (f0, f1, f2):
+                for u, *_, t in csv.reader(f):
+                    if t.isdigit() and int(t) >= T - 365 * fresh.DAY:
+                        lengths[u] = min(lengths.get(u, 0) + 1, build.HISTORY)
+        with gzip.open(to / "asked.csv.gz", "wt", newline="") as f:
+            csv.writer(f).writerows([build.COLUMNS, *((u, i, 1, t) for u, i, t in lines)])
+        found, trees = defaultdict(list), {"before": a.old.resolve(), "now": sh.ROOT}
+        with tempfile.TemporaryDirectory(dir=to) as d:
+            d, versions = pathlib.Path(d), {}
+            for tag, tree in trees.items():
+                (d / tag).mkdir()
+                versions[tag] = sh.bundle(tree, to / "split", d / tag / "bundle", "Shop", **sh.SHOP)
+            os.sched_setaffinity(0, range(1, CPUS))  # the gateways', which inherit it
+            for _ in range(ROUNDS):
+                for tag, tree in trees.items():
+                    port = sh.free_port()
+                    with own.gateway(d / tag, versions[tag], files, (port, sh.free_port()), ("-cache-size", "0"), tree / "bin/gateway"):
+                        for how in ("0", "5", *(["auto"] if tag == "now" else [])):
+                            report = d / "report.json"
+                            subprocess.run(["taskset", "-c", "0", sh.ROOT / "bin/loadgen", "-addr", f"127.0.0.1:{port}", "-split", to / "asked.csv.gz", "-rate", str(RATE), "-warmup", WARMUP,
+                                            "-duration", SECONDS, "-k", str(sh.K), "-own", how, "-out", report], check=True, stdout=subprocess.PIPE)
+                            r = json.loads(report.read_text())
+                            if not r["valid"] or set(r["outcomes"]) != {"ok"}:
+                                sys.exit(f"{name} {tag} own {how}: {r['outcomes']} {r.get('problems')}")
+                            found[tag, how].append(r["latency_us"]["reply"])
+        for (tag, how), got in found.items():
+            cells = ["{:.2f} ({:.2f} to {:.2f})".format(*(np.array([np.median(x), min(x), max(x)]) / 1000)) for x in ([g[p] for g in got] for p in ("p50", "p99"))]
+            text.append(f"| `{name}` | {np.median([lengths.get(u, 0) for u, *_ in lines]):.0f} | {tag} | " + ("without own" if how == "0" else f"`own` {how}") + " | " + " | ".join(cells) + " |")
+        print(name, flush=True)
+    sh.write(a.out, text)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Lists for shops whose customers buy again (D190 to D194).")
     sub = p.add_subparsers(dest="step", required=True)
@@ -508,13 +679,27 @@ if __name__ == "__main__":
         s.set_defaults(run=run)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
+    for step, run in (("gateway", gateway), ("time", timed_of)):
+        s = sub.add_parser(step)
+        s.set_defaults(run=run)
+        s.add_argument("work", type=pathlib.Path)
+        s.add_argument("out", type=pathlib.Path)
+        s.add_argument("--old", type=pathlib.Path, required=True, metavar="TREE")
+        s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
+        if step == "gateway":
+            s.add_argument("--case", nargs="+", choices=SHOPS, default=SHOPS)
+            s.add_argument("--at", nargs="+", type=int)
+            s.add_argument("--seed", nargs="+", type=int, default=[1, 2, 3])
+            s.add_argument("--stop", action="store_true", help="ask for every answer and count nothing")
     a = p.parse_args()
     a.work = a.work.resolve()
-    if a.step != "read":
-        if a.out.exists():
-            sys.exit(f"{a.out} exists")
+    if "out" in a and a.out.exists():
+        sys.exit(f"{a.out} exists")
+    if a.step in ("loss", "order"):
         sys.exit(a.run(a.work, a.out))
     a.shops = a.shops.resolve()
+    if a.step != "read":
+        sys.exit(a.run(a))
     spans = {name: a.at or range(len(ba.case(name, None, a.shops, a.work).starts)) for name in a.case}
     todo = [(rival, (name, at, a.shops, a.work)) for name in a.case for at in spans[name]]
     todo += [(read, (name, at, seed, a.shops, a.work)) for seed in a.seed for name in a.case for at in spans[name]]
