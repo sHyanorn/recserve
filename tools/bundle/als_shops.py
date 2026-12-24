@@ -149,7 +149,7 @@ def lists(a):
     with (mock.patch.object(together, "case", lambda *_: case), mock.patch.object(rankers, "Built", Built), mock.patch.object(build, "als_vectors", fits),
           mock.patch.object(build, "GENERAL", general(work, n)), mock.patch.dict(rankers.SETS, {"path": {"as built": rankers.SETS["path"]["as built"]}})):
         try:
-            rankers.path((name, at, data, shops_dir, to, seed, False))
+            rankers.path((name, at, data, shops_dir, to, seed, False, "path"))
         except Waits:
             return False
     if wrong := misfits(fits.made, als, np.load(to / "own" / name / out.name)["labels_from"], case.starts[at]):

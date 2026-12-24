@@ -36,7 +36,7 @@ def test_a_setting_s_lists_are_the_path_s(one, monkeypatch, tmp_path):
         done, at = one(n)
         assert done
         monkeypatch.setattr(together, "case", lambda *_, als=a.SETTINGS[n]: ba.Case(ROWS, [T], False, als))
-        rankers.path(("uci", 0, None, None, tmp_path / f"alone-{n}", 1, False))
+        rankers.path(("uci", 0, None, None, tmp_path / f"alone-{n}", 1, False, "path"))
         want, got = np.load(tmp_path / f"alone-{n}/path/uci/1-0.npz"), np.load(at / "path/uci/1-0.npz")
         j = want["systems"].tolist().index("as built")
         assert len(got["user"]) > 50 and np.array_equal(got["lists"][:, 0], want["lists"][:, j]) and np.array_equal(got["right"][:, 0], want["right"][:, j])
