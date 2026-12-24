@@ -1,0 +1,5 @@
+# How long the gateway does not answer while docker compose up -d goes from 0.3.0's compose file and images to 0.4.0's, polled every 0.1 s, 2026-12-24.
+# The made-up shop of tools/bundle/sample_orders.py with 200 events more, one 4-vCPU cloud VM, two rounds. Every event was in the histories afterwards.
+no answer for 7.7 s
+no answer for 4.6 s
+# A made-up shop of 150,000 orders and 5,000 customers in another walk of the same steps: about 20 s.
