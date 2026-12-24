@@ -44,6 +44,7 @@ import own
 import short_histories as sh
 import together
 
+import lightgbm
 import numpy as np
 import scipy.optimize
 
@@ -405,8 +406,6 @@ def by_pairs(x):
 
 def trees(x, y, n, objective, on=None, **more):
     """LightGBM's trees, added to the score of the linear ranker on where there is one."""
-    import lightgbm  # not in uv.lock: uv run --with lightgbm==4.7.0
-
     more = LIGHTGBM | more
     rounds, start = more.pop("rounds"), on(x, y, n) if on else None
     data = lightgbm.Dataset(x, y.astype(int), group=None if objective == "binary" else n, init_score=start(x) if on else None, free_raw_data=False)
