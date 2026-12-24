@@ -319,20 +319,36 @@ def logistic(x, y, n):
     return lambda z: z @ w + b
 
 
-def softmax(x, y, n):
-    """A linear score by the order within a request: the likelihood that its wanted items are drawn from its candidates (conditional logit), with build.RANKER's C."""
+def softmax(x, y, n, c=build.RANKER["C"], once=False, terms=None):
+    """A linear score by the order within a request: the likelihood that its wanted items are drawn from its candidates (conditional logit), with an inverse L2 strength c.
+    once weighs each request as one, not as its wanted items. terms adds functions of a row to it, which the ranker's graph can work out."""
+    if terms:
+        inner = softmax(terms(x), y, n, c, once)
+        return lambda z: inner(terms(z))
     mean, std = x.mean(0), x.std(0)
     std[std == 0] = 1
     z, at, of, k = (x - mean) / std, np.cumsum(n) - n, np.repeat(np.arange(len(n)), n), np.add.reduceat(y.astype(float), np.cumsum(n) - n)
+    each = 1 / k if once else np.ones(len(n))
 
     def loss(w):
         s = z @ w
         s -= np.maximum.reduceat(s, at)[of]
         e = np.exp(s)
         total = np.add.reduceat(e, at)
-        return -(s[y].sum() - k @ np.log(total)) + w @ w / 2 / build.RANKER["C"], -(z[y].sum(0) - z.T @ (e * (k / total)[of])) + w / build.RANKER["C"]
+        return -(each[of][y] @ s[y] - (each * k) @ np.log(total)) + w @ w / 2 / c, -(each[of][y] @ z[y] - (e * (each * k / total)[of]) @ z) + w / c
     w = scipy.optimize.minimize(loss, np.zeros(x.shape[1]), jac=True, method="L-BFGS-B").x / std
     return lambda z: z @ w
+
+
+def by_length(x):
+    """The features, and each times the logarithm of the history's length."""
+    return np.column_stack([x, x * x[:, [H]]])
+
+
+def by_pairs(x):
+    """The features, and the product of every two of them."""
+    a, b = np.triu_indices(x.shape[1])
+    return np.column_stack([x, x[:, a] * x[:, b]])
 
 
 def trees(x, y, n, objective, on=None, **more):
@@ -368,6 +384,10 @@ SETS = {
     # Requests from more cuts of the same export, for each kind alike.
     "cuts": {"today": Ranker("logistic"), **{k: r for k, r in FOUR.items() if k != "logistic"},
              **{f"{k}, cuts {', '.join(map(str, cuts))}": r._replace(cuts=cuts) for cuts in ((.8, .9), (.6, .7, .8, .9), CUTS) for k, r in FOUR.items()}},
+    "linear": {"today": Ranker("logistic"), "softmax": Ranker("softmax"), "softmax, each request as one": Ranker("softmax", more={"once": True}),
+               **{f"softmax, C {c:g}": Ranker("softmax", more={"c": c}) for c in (.01, .1, 10)},
+               **{f"softmax{what}{f', cuts {CUTS}' if cuts != (.8,) else ''}": Ranker("softmax", cuts=cuts, more=more) for cuts in ((.8,), CUTS) for what, more in {
+                   ", times the length": {"terms": by_length}, ", every product": {"terms": by_pairs}, ", every product, C 0.1": {"terms": by_pairs, "c": .1}}.items()}},
     # From how many requests on a kind wins, of those of all cuts.
     "requests": {"today": Ranker("logistic"), **{f"{k}, {n} requests": r._replace(cuts=CUTS, requests=n) for n in (50, 100, 300, 1000, 3000) for k, r in FOUR.items()}},
 }
