@@ -138,14 +138,27 @@ func terminate(t *testing.T, cmd *exec.Cmd, limit time.Duration) {
 	}
 }
 
+// given holds the addresses that freeAddr has returned: once a listener is
+// closed the kernel can name its port again, and a gateway that got one address
+// for both of its servers does not start.
+var given = map[string]bool{}
+
 func freeAddr(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := ln.Addr().String()
+		if err := ln.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if !given[addr] {
+			given[addr] = true
+			return addr
+		}
 	}
-	defer ln.Close() //nolint:errcheck // only its address is used
-	return ln.Addr().String()
 }
 
 // eventually polls ok until it is true, and fails the test after limit.
