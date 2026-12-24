@@ -2259,3 +2259,75 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rehearsed from end to end on files that a program made up with the names and the columns of X5's and Ta-Feng's, and on three periods of Baby_Products, which had a part in the choice (`bench-results/rankers/made-up.md`). The program refused a WORK that another commit had made, and a run that was killed after 25, 60 and 120 seconds and started again each time gave the same table to the last byte but for its commit. So did the program after the merge of D195, and with three sides, of which the last two were the same builder and gave the same answers
 - What it takes: three parts at a time on 4 vCPUs, a build of Baby_Products and its 7,073 to 7,907 requests took 97 to 101 s with the builder before and 74 to 86 s with the trees, and the machine used 2.8 GB. The third side fits the vectors for each of its settings and takes longer. The run has 90 such parts, each with about three times the requests and the items, beside three bundles of each side for X5 and for Ta-Feng and 96 small shops. D153's 180 parts, of categories with 1.8M ratings each, took over six hours, so six to nine are expected here. If the memory does not hold three parts, two go at a time (`--jobs 2`), which changes no figure. The environment ends a task after two hours; the parts that are done stay, and the same command goes on with the others
 - If the first step holds, D160 to D162 go in for 0.5.0, with the settings of ALS that a build tries if the second holds too, and with those that stood if not. If the first does not hold, 0.5.0 keeps the features, the ranker and `own.npy` of 44d18aa, with `level` as 7854b42 has it, and D160 to D162 say that they were refused
+
+## D199 Which ALS settings a shop's vectors should have: the rule, written before the first table
+- Date: 2026-12-24
+- State: the rule. No list with the ranker of trees and other settings than `BASELINE_ALS` had been counted when it was pushed. D200 has what it came to
+- Question: a shop's bundle is built with 64 factors, regularization 0.05 and alpha 1, which nobody chose for shops. With the ranker of D160, is (a) another setting a better default for every shop, or (b) a build better that tries two or three settings and keeps the one that does best on its own newest orders, or (c) neither?
+- Program: `tools/bundle/als_shops.py`. It runs the path of `rankers.py` as it stands, once for each setting: the bundles that the builder makes every 28 days of the seven data sets, the ranker taught anew on the setting's vectors, the same requests for all
+- Two halves: every other bundle from the first, with seed 1 of ALS, chooses. The other bundles, a mean over the seeds 1 to 3, are counted once, after the choice is pushed. Nothing below changes after that
+- The gain of a setting is the change of the right items among ten against `BASELINE_ALS` on a data set, and its mean gives the seven sets the same weight. The 95% intervals are over 10,000 draws of the customers of each set
+- What chooses:
+  1. The six settings of `docs/registration/shop-comparison.md`, section 6. If one of the five others has a mean gain above 0, at most six more around it; if none has, at most six on the other side of the default, with fewer factors or another regularization at alpha 1. They are pushed before they are computed
+     - Added 2026-12-24, after `bench-results/als/first-six.md` and before computing them: 64 factors with alpha 2 and 4, 128 with 4, 20 and 100, and 32 with 40, all at regularization 0.01. All five others gain, on the mean 3.9% to 7.2%, and all five certainly lose on `uci`, the more the higher alpha is. So half of the new ones look for an alpha between 1 and 10 that keeps `uci`, and half look around 128 factors and alpha 40, the best so far. Regularization stays: from 0.01 to 1 it hardly moved recall in the grids of `bench-results/m8`
+  2. The candidate for (a) is the setting with the highest mean gain, if that is above 0, among those with no data set whose interval lies wholly below 0
+  3. The candidate for (b) is the set of `BASELINE_ALS` and one or two other settings whose builds find the most. Each build keeps the setting with the most right items on its newest tenth of the orders: the vectors are fit to the nine tenths before it, and each customer of the tenth is shown ten items by a ranker that learned from the other half of them. Of equals the earlier setting stays. Three settings are taken only if they find 1% more than the best two
+- What is counted then. (a) holds if all of these do:
+  1. The interval of its mean gain lies above 0
+  2. No data set's interval lies wholly below 0
+  3. In small shops the interval of its mean gain does not lie wholly below 0. These are drawn as `rankers.py small` draws them, 16 of each of nine sizes from each data set at the bundles of the second half, and count if under 500 requests teach their ranker. Other customers' requests judge them, and the interval is over the shops
+- (b) holds if the same three do, its mean gain is 2% or more, since every build pays for it with a second fit and a second ranker, and it is certainly worse than `BASELINE_ALS` in at most one small shop of ten, the 95% interval of the difference wholly below 0
+- If both hold, it is (b) only if that finds 2% more than (a) and the interval of the difference lies above 0. If neither does, it is (c)
+- Beside it, in no part of the rule: customers with one order and with several, the share of all places that the ten commonest items hold, the time of a build with 30,000 customers, and how often a build that tries several chooses worse than the default
+- A linear ranker, which has fewer than 500 requests to learn from, is drawn to general weights (D162). Those of `build.py` were learned on the vectors of `BASELINE_ALS`. For each other setting they are worked out anew on its own vectors in the same way, and in small shops from the six other data sets
+
+## D200 A build tries two settings of ALS on the newest orders and keeps the better one
+- Date: 2026-12-24
+- State: in for 0.5.0 if a run on orders that nobody has read confirms it, registered with D164's
+- The answer to D199's question is (b). On the bundles that had not chosen, counted once ([table](../bench-results/als/counted.md)), both candidates pass every line of the rule, and the build that tries two finds 4.2% (3.3% to 5.1%) more than the better default does:
+
+  | Right items among ten against `BASELINE_ALS` | mean of the seven | Video_Games | Musical_Instruments | Baby_Products | Industrial_and_Scientific | `uci` | `electronics` | `cosmetics` |
+  |---|---|---|---|---|---|---|---|---|
+  | (a) 64 factors, regularization 0.01, alpha 4 for every shop | +3.1% (+2.2% to +4.0%) | +4.0% | +7.9% | +4.4% | +2.4% | +0.8% | +2.5% | -0.3% |
+  | (b) the build tries `BASELINE_ALS` and 64, 0.01, 40 | +7.5% (+6.4% to +8.6%) | +13.4% | +20.7% | +5.6% | +5.7% | 0 | +5.3% | +1.8% |
+
+  **These seven sets chose the settings, so the figures flatter them.** They are two of the eleven that were set against `BASELINE_ALS` on the bundles that chose ([table](../bench-results/als/choosing.md)). Nine of the eleven, 64, 0.01, 40 among them, gain 3.9% to 7.5% on the mean and certainly lose 2.1% to 6.4% at `uci`, so by the rule none of these is a default for every shop
+- Decision:
+  1. A build with a ranker fits the vectors of `build.TRIED`'s two settings to the two older files. Each customer of the newest file with a history gets a list by either, from a ranker that learned from the other half of these customers. The setting with more right items among the first ten makes the bundle: the vectors of every order, the ranker, `own.npy` and the golden cases. Of equals `BASELINE_ALS` stays, so also where nothing teaches a ranker
+  2. A line of the output says how many customers were looked at and how many right items each setting showed them. `build.als` in the manifest names the one kept. The format of a bundle and the gateway stay as they are
+  3. There is no option for it. A category with settings of its own in `build.ALS`, `--baseline`, `--vectors-from` and a build without a ranker have one setting as before. `--ranker-from` takes the settings of the bundle whose ranker it takes, since that ranker reads scores of such vectors; it took those of the category, which could now be others
+  4. The general weights of a small shop's linear ranker (D162) are of the setting too. The scores of 64, 0.01, 40 are far smaller, so their weight is 22.76 where that of the other's is 1.18 ([record](../bench-results/als/general.md))
+  5. The events, the state, the histories and what is bought together are read once. The two settings are asked for the same customer in one pass, which reads the best sellers and the pairs of that customer once
+- **Who gains nothing or loses:**
+  1. `uci`: each of its 24 builds keeps `BASELINE_ALS`, so its customers get the same lists as before and its builds take longer
+  2. Of the 120 builds 87 kept the other setting. In their 28 days 76 of these found more right items than `BASELINE_ALS` would have and 10 fewer, six of them of Industrial_and_Scientific, three of Baby_Products and one of Musical_Instruments
+  3. Small shops, 949 cut from the seven sets and judged by other customers ([table](../bench-results/als/small.md)): +2.4% (+1.4% to +3.5%), where (a) has +3.0% (+1.5% to +4.5%). With few requests that teach the choice is mostly chance: -0.6% with 1 to 9 and **-2.6% with 10 to 29**, then +1.3%, +6.7% and +6.0% up to 499. It found fewer right items than `BASELINE_ALS` in 9% of the shops, more in 15%, and certainly fewer in 1.7%
+- What it costs, one run each by the versions before and after in turn, on 4 vCPUs with nothing else running ([up to 953,835 rows](../bench-results/als/tried-time.md), [3,000,000 lines](../bench-results/als/s3), all made up):
+
+  | Rows | Customers | Before | After |
+  |---:|---:|---:|---:|
+  | 382,372 | 7,730 | 33 s, 1.0 GB | 57 s, 1.0 GB |
+  | 382,353 | 31,572 | 39 s, 1.0 GB | 72 s, 1.1 GB |
+  | 953,835 | 17,206 | 46 s, 1.3 GB | 74 s, 1.5 GB |
+  | 3,000,000 | 265,773 | 252 s, 2.6 GiB | 364 s, 3.0 GiB |
+
+  Of the 112 s more at 3,000,000 lines the second fit takes 51 and the ranker's step 67. The bundles are of the same size and the gateways answer as fast
+- How it is known that nothing misled the figures:
+  1. *Vectors of one setting with a ranker of another.* `als_shops.py` notes the settings of every fit of a bundle and stops if one is not the setting's (`misfits`). In the build one `TRIED` entry goes through all steps, and `test_tried.py` holds the vectors, `ranker.onnx` and `own.npy` to those made apart with that setting
+  2. *Lessons that their own vectors have seen.* `misfits` also stops unless the newest order of the vectors that teach comes before the first label. The build refuses files that overlap
+  3. *A choice counted on the orders that made it.* The bundles that chose the settings are not counted. A build's own choice reads its newest tenth alone, and its right items are counted in the 28 days after: `test_a_choice_reads_nothing_from_the_build_on` changes every order from the build on and the choice stays
+  4. `BASELINE_ALS` finds on the second half what `bench-results/rankers/path.md` has for the build of before, on all seven sets to the last digit
+- Limits: bundles built every 28 days. What a bundle kept for months gains was not measured, nor the mean encoder
+
+## D201 What the limit of 512 candidates leaves out: the rule, written before the count
+- Date: 2026-12-24
+- State: the rule. Nothing had been counted when it was pushed
+- Question: a request with more than 512 candidates keeps those with the highest u · v and drops the others. Fewer rows cost right items (`bench-results/rankers/lighter.md` on pm-rs-a4: 384 rows find 2.9% less, a mean over the seven data sets), so do 512 cost some too? `bench-results/rankers/lost.md` found nothing in more candidates, with the linear ranker of before
+- Program: `tools/bundle/cap.py`, on D199's bundles, halves, seeds and intervals, with `BASELINE_ALS`
+- First the count, over all bundles with seed 1: how many requests have more than 512 candidates, and how many of those left out the customer went on to buy. If under 5% of the requests do on each of the seven data sets, that is the answer and nothing more is measured
+- Otherwise two ways are set against the limit as it is:
+  1. 768 rows
+  2. 512 rows, but the items that the pairs and the best sellers name stay before those that the vectors alone name, each kind by u · v
+- Each way's ranker is taught anew on the candidates that this way gives to the requests that teach, and each is asked for its own. The same holds for the general weights of the linear ranker
+- The first half chooses: of the ways whose mean gain is above 0 and which have no data set whose interval lies wholly below 0, the one with the higher mean goes to the second half, or none. There it holds if the interval of its mean gain lies above 0 and no data set's interval lies wholly below 0
+- It measures and changes nothing in the product
