@@ -1,6 +1,6 @@
 # What is left to win
 
-`own_rankers.py left` at cd36872, from what `read` computed: today's trees for new items and own.npy for own ones, `own` "auto", ten places, a request for each customer who buys in the 28 days from a period's start and had bought before. Right is every item bought in them. A mean over the seeds of ALS that a set's title names. X5 is the three samples together. Orders are those before the request.
+`own_rankers.py left` at f5693c7, from what `read` computed: today's trees for new items and own.npy for own ones, `own` "auto", ten places, a request for each customer who buys in the 28 days from a period's start and had bought before. Right is every item bought in them. A mean over the seeds of ALS that a set's title names. X5 is the three samples together. Orders are those before the request.
 
 ## `uci`, 16 periods, 3 seeds
 
@@ -50,19 +50,19 @@
 | a perfect order of all | 3.1929, 4.60 times | 2.8689, 4.61 times | 3.6279, 4.58 times | 4.7901, 4.90 times |
 | bought before, but dropped from the history | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
 
-## `X5`, 6 periods, 1 seed
+## `X5`, 6 periods, 3 seeds
 
 | | all | one order | 2 to 5 orders | more than 5 |
 |---|---:|---:|---:|---:|
 | requests | 104,937 | 4,939 | 23,552 | 76,446 |
 | own items in the history, the median | 41 | 6 | 18 | 53 |
 | own items bought again | 6.9832 | 1.0559 | 2.4707 | 8.7564 |
-| today: bought before + new | 2.9094 + 0.1493 | 0.8579 + 0.5866 | 1.5229 + 0.2647 | 3.4691 + 0.0856 |
-| today, all | 3.0587 | 1.4444 | 1.7877 | 3.5546 |
-| own items shown | 8.7096 | 4.8925 | 7.6363 | 9.2868 |
-| own items in a perfect order, in today's places | 5.1785, 1.69 times | 1.6345, 1.13 times | 2.6167, 1.46 times | 6.1967, 1.74 times |
-| both as today, in the best places | 3.3883, 1.11 times | 1.6997, 1.18 times | 2.1489, 1.20 times | 3.8793, 1.09 times |
-| own items in a perfect order, in the best places | 5.4551, 1.78 times | 1.8726, 1.30 times | 2.9460, 1.65 times | 6.4596, 1.82 times |
-| a perfect order of all | 7.2306, 2.36 times | 4.3355, 3.00 times | 5.3364, 2.99 times | 8.0012, 2.25 times |
+| today: bought before + new | 2.9130 + 0.1480 | 0.8592 + 0.5882 | 1.5243 + 0.2645 | 3.4735 + 0.0837 |
+| today, all | 3.0610 | 1.4475 | 1.7888 | 3.5572 |
+| own items shown | 8.7202 | 4.8873 | 7.6444 | 9.2993 |
+| own items in a perfect order, in today's places | 5.1792, 1.69 times | 1.6359, 1.13 times | 2.6180, 1.46 times | 6.1972, 1.74 times |
+| both as today, in the best places | 3.3906, 1.11 times | 1.6980, 1.17 times | 2.1485, 1.20 times | 3.8826, 1.09 times |
+| own items in a perfect order, in the best places | 5.4554, 1.78 times | 1.8745, 1.30 times | 2.9461, 1.65 times | 6.4599, 1.82 times |
+| a perfect order of all | 7.2300, 2.36 times | 4.3300, 2.99 times | 5.3337, 2.98 times | 8.0016, 2.25 times |
 | bought before, but dropped from the history | 0.0045 | 0.0000 | 0.0000 | 0.0062 |
 

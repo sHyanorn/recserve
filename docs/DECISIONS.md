@@ -2169,3 +2169,89 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Why so: 2% is what D162 asked of a choice that adds to the build. A request takes 3.7 to 5.1 ms at the median (`bench-results/rankers/cost-rows.md`), so point 5 lets it grow by a quarter. A system worth nothing passes point 1 on both sets in fewer than 1 of 1,000 draws. Each of the 24 intervals of point 3 lies wholly below 0 by chance in 2.5%
 - Beside it, in no rule: implicit's BM25 with the best of its six settings for these very requests, and the times bought (D092) in the best number of places for them
 - The answer is a clear no if no system passes, and that ends the study. If one passes, the PM decides, and it is confirmed on orders that nobody has read, by a registration of its own
+- Result, 2026-12-24: **no, by point 2 on `uci`**. The choice fell on D191's row with three more numbers (`bench-results/own-rankers/choice.md`). On the half that judges 30 of the rule's 31 lines hold; `uci` gains 0.5% where 2% was asked (`bench-results/own-rankers/judgement.md`). D206 has the figures
+
+## D205 What is left to win at own items
+- Date: 2026-12-24
+- Answer: much. At `uci` and X5 most of it lies in the order of the own items, at `cosmetics` and `electronics` in the new ones (`bench-results/own-rankers/left.md`). Right items among ten with today's `own` "auto", and how many times as many a perfect order would show, over all periods and three seeds:
+
+  | | requests | today, bought before + new | own items in a perfect order, today's places | today's orders, the best places for each customer | a perfect order of all |
+  |---|---:|---:|---:|---:|---:|
+  | `uci` | 12,958 | 3.0392 + 0.0631 | 1.99 times | 1.12 times | 2.60 times |
+  | `electronics` | 40,472 | 0.0913 + 0.0483 | 1.04 times | 1.11 times | 4.04 times |
+  | `cosmetics` | 10,837 | 0.5552 + 0.1381 | 1.38 times | 1.30 times | 4.60 times |
+  | X5 | 104,937 | 2.9130 + 0.1480 | 1.69 times | 1.11 times | 2.36 times |
+
+- The more orders a customer has the more is missed: at X5 a perfect order of the own items in today's places shows 1.13 times as many right items to customers with one order, 1.46 times with 2 to 5 and 1.74 times with more. At `electronics` own items leave next to nothing to win
+- Where to put the line between the two kinds is worth less: with today's two orders the best split for each customer, known afterwards, gives 1.11 to 1.12 times as much, and 1.30 times at `cosmetics`
+- A history of 500 lines costs `uci` something: of the items that its customers buy again 0.9895 a request had dropped out of it, 1.7871 for customers with more than five orders. At the other three sets it is 0.01 at most
+- Limit: a perfect order knows the answer. No ranker gets there, and the table does not say how near one can come
+
+## D206 Trees and one ranker for own items: neither takes D191's place
+- Date: 2026-12-24
+- Answer: **D191 stays.** None of the systems of D204 is so much better that it should replace it. One more number to read helps more than another ranker does. The same row with three more gains 2.4% at X5 and 2.6% at `cosmetics`, 0.6% at `uci` and nothing certain at `electronics`
+- On the half that chooses (`choice.md`), the change over today's in right items, all customers:
+
+  | | `uci` | `electronics` | `cosmetics` | X5 | without `own`, the mean |
+  |---|---:|---:|---:|---:|---:|
+  | one ranker | -1.2% | -0.5% | -2.7% | +1.6% | -1.5% |
+  | one ranker, three more numbers | -1.2% | -0.2% | -0.6% | +3.5% | -1.0% |
+  | **D191's row, three more numbers** | **+0.6%** | **+0.2%** | **+0.0%** | **+2.2%** | **as today** |
+  | trees for own items | -1.2% | the row | the row | +1.4% | as today |
+  | trees for own items, three more numbers | -0.5% | the row | the row | +3.1% | as today |
+  | trees for own items, and the times of the history | -0.0% | the row | the row | +3.1% | as today |
+
+  With 100 others of each kind in place of 100 of all, the one ranker loses 1.5% to 19.6%, since own items that were not bought then weigh more against new ones than they do in a request
+- The row on the half that judges, and on both, right items among ten:
+
+  | | requests | today | the row | the half that judges | both halves |
+  |---|---:|---:|---:|---|---|
+  | `uci` | 6,829 | 3.1014 | 3.1172 | +0.5% (+0.1% to +0.9%) | +0.6% (+0.3% to +0.8%) |
+  | `electronics` | 21,462 | 0.1325 | 0.1330 | +0.4% (-0.1% to +0.9%) | +0.3% (-0.1% to +0.7%) |
+  | `cosmetics` | 5,468 | 0.6794 | 0.7146 | +5.2% (+4.1% to +6.3%) | +2.6% (+1.9% to +3.2%) |
+  | X5 | 70,239 | 3.0496 | 3.1254 | +2.5% (+2.3% to +2.6%) | +2.4% (+2.3% to +2.5%) |
+
+  No interval of a set or a group lies wholly below 0. At X5 customers with one order gain most, 3.3%
+- **The line that fails is the writer's own.** The task asked for a gain at the supermarket and at `uci` whose interval lies above 0, no group that loses for certain, and lists without `own` as before. The row meets all of that. The 2% on both sets was added in D204, before any comparison, because the row adds a file and three numbers. It was not changed after the result
+- Why trees do not help more: at `uci` 551 to 1,273 requests a bundle hold an own item that was bought again, and there trees are behind the row in each of nine settings, by 0.2% to 1.2%, unless they are added on top of it, +0.8%. At X5, where over 5,500 requests teach, they are about one point above the row (`bench-results/own-rankers/settings.md`)
+- Why one ranker does not: the same 300 trees have to order two kinds of items, and lists without `own` pay for it, by 0.9% to 2.6% with the ranker's own numbers. More trees and more leaves do not bring it back, 600 trees or 15 leaves lose 1.0% to 1.5% at `uci`
+- **Of the three numbers one carries the gain**, the share of the item's customers who bought it again, which D191 named as the first thing to try: alone it gives +2.9% on X5's first period of the half that chooses where all three give +2.8%, and +0.1% like them on four periods of `uci`. The lines after the last purchase and the share of repeats give -0.2% to +0.0% (`settings.md`). The share alone was not counted on the half that judges, which was to be read once
+- Beside it, on the half that judges: implicit's BM25 with the best of its six settings for these very requests is 13.6% to 17.9% below today's list on the four sets, and the times bought in the best number of places 0.2% to 14.1%
+- Time (`bench-results/own-rankers/cost.md`): the row takes nothing that can be measured, trees for own items 0.6 ms more at the median and 1.4 ms at the 99th percentile, one ranker 0.3 to 0.5 ms and 1.0 to 1.2 ms
+- Limits:
+  1. X5's customers share one shop and one spring, so a gain there says nothing about other seasons
+  2. At `electronics` and `cosmetics` trees for own items were not tried on the half that chooses: under 500 requests there held an own item bought again, so the row stood in for them
+  3. The two halves share customers at the three shops, and the periods of one half are among the orders from which the other's bundles learn. At X5 they share none
+  4. Ta-Feng, where BM25 is above `"auto"` (D194), was closed to this study. Whether the three numbers close that gap is not known
+- What is left to decide is the PM's: whether the share alone is worth a change and a registration of its own (D207, D208). The rule of D204 does not let the row in
+
+## D207 What the gateway knows of a customer's own items at a request, and what a new number would take
+- Date: 2026-12-24
+- Read in SPEC §8, `internal/history`, `internal/bundle/features.go` and `internal/recommend`. A request reads a list of item IDs, the customer's latest 500 stored events within the retention, oldest first
+
+  | number | has the gateway got it today | what it would take |
+  |---|---|---|
+  | the ranker's eleven, and the times bought | yes, `OwnHits` works them out | nothing |
+  | how many lines came after the item's last purchase | yes, from the places in the list | a loop over the list |
+  | the share of the customer's lines that are repeats | yes, the list's length and its different items | a division |
+  | the share of the item's customers who bought it again | no | a file in the bundle with one float32 for each item, 118 KB at the 29,516 items of an X5 sample. The builder counts it from the three files. No store and no file per customer. It stands still between two builds |
+  | the days or the orders since the last purchase, the customer's usual days between two | no. Both stores hold the time of each event, but `Before` gives the IDs alone | `Before` returns the times too, from the Valkey store by asking for the scores, and every caller changes. No new store. The `recent` items that stand in for a history that cannot be read have no times |
+
+- The times are not worth it (`choice.md`, `settings.md`): with them the row is 0.2 points worse at `uci` and at X5, 1.3 at `electronics` and 2.8 at `cosmetics`, and trees win half a point at `uci` alone
+- The row with the share alone would change `build.py` (fourteen numbers in `own.npy` and the file of shares), `OwnHits`, the check of `own.npy`'s length, the golden cases, `verify.py` and SPEC §8. A bundle with thirteen numbers would have to go on working or be refused
+- One ranker would take `own.npy` and the line away, but the service checks and runs a ranker on 512 rows at most, and a request would need up to 512 candidates and 500 own items
+
+## D208 What could have gone wrong without a message, and the orders for a confirmation
+- Date: 2026-12-24
+- The replay is the gateway's: 37,399 answers with and without `own`, one seed, of five periods of four sets, hold the same items in the same places as the builder's and the gateway's own, scores within 1e-7. Over all 24 periods of the shops and three seeds the right items are those of `gateway-trees.md` of pm-rs-rank at 0723018 to the fourth decimal (`bench-results/own-rankers/gateway.md`)
+- Each error below has a test in `test_own_rankers.py` that recounts from the lines in a plain loop, and a broken variant on which the test has to fail:
+
+  | error | how it is excluded | the broken variant |
+  |---|---|---|
+  | the purchase that is asked about counts in the times bought or in the share of who buys again | the history ends before the request, and the shares are counted in the files before the labels | the history reads one ms further into the labels; the shares count the labels; the times bought are one too many |
+  | an item's own label is in one of its numbers | the sales of 14 and of 3 days are recounted before the request alone | the stream state is read a day late |
+  | own items that a history of 500 lines has dropped | a customer with 700 lines: the 100 items of the oldest 200 are in no own list, and the request says which of them were bought | a history of 1,000 lines |
+  | a customer teaches and is counted at times that overlap | other purchases from the period's start on change no byte of what teaches, nor a number of a request | a bundle built five days into the period |
+
+- For a confirmation, a set that needs no account and that nobody has read here: [Iowa Liquor Sales](https://catalog.data.gov/dataset/iowa-liquor-sales-2024), the state's sales of spirits to its licensed shops by product and date of purchase, a file for each year from 2012 on, CC BY 4.0 by the catalogue's entry. Read were the entry and a search result, no line of the data. Its customers are shops, as many of `uci`'s are, and not people. X5's remainders from 5 on, which are kept for this, are people of one spring
+- X5's download and all that was made of it, orders, replays, bundles and answers, were deleted once the tables were on origin. No licence was found, so only sums are kept
