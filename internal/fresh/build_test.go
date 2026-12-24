@@ -83,7 +83,10 @@ func checkBuild(seed uint64, cases int, spoil func(*change)) (meanwhile int, err
 		}()
 		select {
 		case <-still:
-		case <-first: // fewer lookups than stop
+		case err := <-first: // fewer lookups than stop
+			if err != nil {
+				return meanwhile, err
+			}
 			close(goOn)
 			building = false
 		}

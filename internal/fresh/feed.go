@@ -247,8 +247,9 @@ func (f *Feed) paired(u user, i int, lookup func(raw string) (int32, bool)) (Eve
 		return Event{}, false
 	}
 	first, _ := slices.BinarySearchFunc(evs, kept{ts: f.from(evs[i].ts)}, order)
-	e := Event{Item: item, User: u.n, TS: evs[i].ts}
-	for _, p := range evs[max(first, i-PairSpan):i] {
+	earlier := evs[max(first, i-PairSpan):i]
+	e := Event{Item: item, User: u.n, TS: evs[i].ts, Prev: make([]int32, 0, len(earlier))}
+	for _, p := range earlier {
 		if id, ok := lookup(p.item); ok {
 			e.Prev = append(e.Prev, id)
 		}
@@ -327,7 +328,11 @@ func (f *Feed) histories() []user {
 func (f *Feed) build(items int, lookup func(raw string) (int32, bool), users []user, first map[string]int64, oldest int64) *State {
 	s := New(items)
 	s.retention = f.retention
-	var all []Event
+	n := 0
+	for _, u := range users {
+		n += len(u.evs)
+	}
+	all := make([]Event, 0, n)
 	for _, u := range users {
 		for i := range u.evs {
 			if u.evs[i].ts < oldest {
