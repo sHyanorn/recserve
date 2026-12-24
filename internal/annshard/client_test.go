@@ -3,10 +3,15 @@ package annshard_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
+	"net"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/grpc"
 
 	"github.com/sHyanorn/recserve/internal/annshard"
 	"github.com/sHyanorn/recserve/internal/annshard/annshardtest"
@@ -165,13 +170,42 @@ func TestPrepareNeedsAReplicaPerShard(t *testing.T) {
 }
 
 func TestParseAddrs(t *testing.T) {
-	got, err := annshard.ParseAddrs("a:1,b:1;c:1")
-	if want := [][]string{{"a:1", "b:1"}, {"c:1"}}; err != nil || !slices.EqualFunc(got, want, slices.Equal) {
+	got, err := annshard.ParseAddrs("a:1,b:1;[::1]:1")
+	if want := [][]string{{"a:1", "b:1"}, {"[::1]:1"}}; err != nil || !slices.EqualFunc(got, want, slices.Equal) {
 		t.Fatalf("got %v, %v", got, err)
 	}
 	for _, bad := range []string{"", "a:1;", "a:1,,b:1", ";a:1"} {
 		if _, err := annshard.ParseAddrs(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+	for _, bad := range []string{"b", "b:", "b:70000", "::1:1", "dns:///b:1", "unix:/b"} {
+		if _, err := annshard.ParseAddrs("a:1;c:1," + bad); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("shard 1: replica address %q is not host:port", bad)) {
+			t.Errorf("%q in shard 1: %v", bad, err)
+		}
+	}
+}
+
+// An IPv6 address reaches the dialer as it is given. The dialer here goes to a
+// replica on IPv4, so that the test runs on a machine without IPv6 too.
+func TestReplicaOnIPv6(t *testing.T) {
+	root := t.TempDir()
+	m := shardtest.RandomMatrix(rand.New(rand.NewPCG(1, 0)), 20, 3)
+	version, replica := annshardtest.WriteVectors(t, root, m), annshardtest.Start(t, root)
+	addrs, err := annshard.ParseAddrs("[::1]:9090")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := annshardtest.Dial(t, addrs, annshard.Options{
+		Config: shard.Config{Shards: 1, Mode: shard.Exact},
+		Dial: []grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
+			if addr != "[::1]:9090" {
+				return nil, fmt.Errorf("asked to dial %q", addr)
+			}
+			return new(net.Dialer).DialContext(ctx, "tcp", replica)
+		})},
+	})
+	if _, err := c.Prepare(context.Background(), version, m.Rows()-1); err != nil {
+		t.Fatal(err)
 	}
 }

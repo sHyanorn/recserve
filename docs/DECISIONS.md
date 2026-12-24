@@ -66,6 +66,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 - Revised 2026-11-12: golden cases hold internal IDs only, so a mismatched ID order in `items.ids` passed them, contrary to the rationale. Since this revision a case may carry `history_raw`, its history in raw IDs, which the loader and `tools/bundle/verify.py` map through `items.ids` and compare with the history; seqrec-lab's export carries it (D056)
 - Revised 2026-11-12, later the same day: `history_raw` checks only the items of the golden histories, and only when a case carries it; two lines of `items.ids` swapped whose items are in no golden history still pass
+
 ## D011 Data by script only; no public demo by default
 - Date: 2026-11-08
 - Decision: Scripts download the data; nothing derived from rows is committed. There is no public online demo. If one is built later, it uses KuaiRec (Zenodo: CC-BY-4.0; the GitHub repository says CC BY-SA 4.0; the stricter terms apply) with attribution
@@ -85,6 +86,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: KuaiRec (licensed for a demo, but not among seqrec-lab's datasets); Steam (not reachable from the cloud sessions)
 
 - Revised 2026-11-12: of seqrec-lab's two splits only the global temporal one gives a bundle the loader accepts; its training period ends at 1649219168790, before recserve's first test event, 1658003248622, while leave-one-out training rows run to 1693291854782 (D056)
+
 ## D014 Every benchmark run is bracketed by a noise baseline
 - Date: 2026-11-08
 - Decision: Before and after each benchmark run a fixed single-core workload is timed (docs/BENCHMARKS.md, Noise baseline). A run whose baseline is more than 10% slower than the session reference is flagged and rerun, at most twice; a run still flagged is reported as such
@@ -184,6 +186,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: export the mean from PyTorch (a large dependency for four operators); new tensors for every call (a C allocation and release per request); test models built in Go (a second graph builder besides the one in `build.py`)
 
 - Revised 2026-11-14: `--encoder onnx` writes the ALS fold-in in place of the mean (D058)
+
 ## D027 Ranker contract: fixed rows, six features, fallback to retrieval order
 - Date: 2026-11-09
 - Decision:
@@ -209,6 +212,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: exact search on one node until M4 (no partial results to degrade to in M2); HNSW by default (fails the recall target here); the transformation of Bachrach et al. (RecSys 2014), which appends sqrt(max‖x‖² − ‖x‖²) to each item so that inner product order becomes Euclidean order, a known remedy for graph search under inner product (Morozov and Babenko, NeurIPS 2018, discuss inner-product graphs directly); not done in M2, pending a decision
 
 - Revised 2026-11-12, point 2: golden top-10 lists are computed over every item, while the shards leave zero-vector items out. seqrec-lab's export holds only items it trained, with no zero row past padding, so its golden lists hold only items the shards retrieve (D056). The baseline bundle's zero-vector items stay as above
+
 ## D029 Per-stage deadlines and degradation
 - Date: 2026-11-09
 - Decision:
@@ -430,6 +434,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   7. Revision of point 5, 2026-11-12: the other replica must also have answered since the first call of this replica's run ended at the deadline. As built, a replica that last answered before the run, and since then only failed or had calls cancelled, counted as standing in for it, so a shard could lose one replica while the other answered none of its searches. The order is that of the calls the client counts, not of wall time. Test: with one replica hanging and the other failing every search after two answers, none is taken out through 8 calls ended at the deadline; once the other answers, the next one takes it out. The hedge test of point 6 has the other replica answer once in the run before its failures
   8. Revision of point 6, 2026-11-12: after point 7, the test with both replicas hanging passed with the condition that the other replica has had no call end at the deadline removed, and the test with the other's connection down passed with the ready-connection condition removed, since in neither had the other replica answered during the run. In both it now answers once after the run began. With any one of the three conditions, a ready connection, no call ended at the deadline since its last answer, an answer during the run, removed from the check, a test fails. That the other replica is in the selection is not tested on its own: a replica is out only while its count is 5 or more, so a clear count implies it. A further test: once a hanging replica is out and the other hangs too, the other is not taken out through 20 calls ended at the deadline; with the cover not required, it is taken out at its fifth
 - Alternatives: gRPC's own retry policy (no hedging in grpc-go, point 6); hedging without a budget (the broken variant of property 13: every slow search sent twice); a hedge delay that follows the observed p95, as "The Tail at Scale" is usually cited for (its text was not read for this decision; an adaptive delay needs a latency histogram per shard and is left to M6's measurements); choosing the replica by latency or by outstanding calls (more state, for two replicas per shard); tied requests, where the replica that starts the work cancels the other (needs replicas to talk to each other); outlier detection that takes a replica out after calls to it time out (covers the replica that answers pings and not searches, Limits point 2; it needs thresholds that M6's measurements should set); gRPC's client-side health checking (the replica would have to report its own stalls); gRPC's outlier detection, which grpc-go v1.85.0 has only as a load-balancing policy of its xDS support (`internal/xds/balancer/outlierdetection`), over the addresses of one channel, while the gateway holds one channel per replica (point 1)
+- Amended 2026-12-24: point 1's DNS resolver is no longer used and its setting of one lookup a second is gone. Each try to connect looks the name up itself, so a name that does not resolve is looked up again after at most 5 s, give or take a fifth, where gRPC's resolver waited up to two minutes (D177)
 
 ## D042 Swaps across replicas: prepare, catch up on demand, keep two versions
 - Date: 2026-11-10
@@ -701,6 +706,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Limits, added 2026-12-19: the catch-up bounds records by their produce time, so a record produced before the preload files' last event that holds a later event is not read after a restart once that time leaves the window; this needs a topic that overlaps the preload files' period, as when they are exported from live events
 - Amended 2026-12-22: an event's ID no longer holds its kind (D094), so a record of a preloaded row has the row's ID and the feed skips it as it skips any event taken before. The rule of its own for such records, and the sorted IDs of the preloaded rows it kept at 8 bytes each, are gone. Two records of one user, item and time are one event whatever their kinds, where `TestCatchUpKeepsTopicEventsOfOneTime` asked that a rating and a view be both kept; that case is now in `TestFollowTakesAnEventOnceWhateverItsKind`, before `TestFollowTakesAPreloadedRowOnce`
 - Amended 2026-12-23: point 3's gateway no longer exits when no broker answers. It serves after 10 seconds and reads the topic once one does, its answers reporting `stream_incomplete` until then (D103)
+- Amended 2026-12-24: point 4's events no longer wait while a swap builds a state. They are taken, and reach the state before it is served (D175)
 
 ## D063 A replica keeps the version each gateway serves, and a swap waits a bounded time for a shard's other replicas
 - Date: 2026-11-22
@@ -1440,6 +1446,30 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Limits: The compose file of 0.2.0 has no volumes, so Kafka and Valkey start empty with it. The new file stays right for 0.2.0's images
 - Alternatives: a start command that keeps the append-only file it replaces (a third copy on the disk, which nobody would read); timed snapshots beside the file (a minute of loss, and the disk's work of D109)
 
+## D130 recserve beside Gorse, implicit and a sequence model on three shops' orders, registered before its test period
+- Date: 2026-12-23
+- Question: Does a sequence model of seqrec-lab, served with recserve's counts and ranker in place of its ALS vectors, show customers more of what they buy next, and by enough to tell a shop owner to train one?
+- Decision:
+  1. The protocol is [registration/shop-comparison.md](registration/shop-comparison.md): three sets of real orders, one cut in time each, 28 days of outcomes, five systems with six settings each chosen on the 28 days before, three training seeds, one read of the test period by `shops.py test`
+  2. The sets are UCI Online Retail II, and the purchases of a cosmetics and of an electronics shop published by REES46. The latter two have no named licence, and their pages allow use for free with the source named; only sums are published
+  3. The measure is the number of the ten items shown that the customer buys in the period and never bought before, a mean over customers with several orders. The contrast is the sequence model's over ALS's in recserve, each with its chosen setting
+  4. The lines of one order are shuffled and the items get drawn IDs, one file for every system
+- Rationale: M7 compared the recall step alone, on reviews (D056). An owner sees ten items of the whole pipeline, and their customers place orders. Both sides are tuned alike because README.md's ALS settings were chosen for no shop: a tuned model against untuned ALS would not tell the model's gain from the tuning's. README.md's own setting is a row beside it. New items are the measure because every system here leaves bought ones out by default, and `own` (D092) serves the others whichever model is used
+- Limits: those of section 11 of the protocol
+- Alternatives: Ta-Feng's groceries and Dunnhumby's Complete Journey (the copies that need no account carry terms set by whoever uploaded them, and the owners' were not found; Ta-Feng has days without times); T-ECD (its events are partly made up, by its own description); RetailRocket (views for the most part); Amazon's reviews (no orders); leaving out each customer's last item (other customers' later orders enter the training); asking for a hundred items and dropping the bought ones (other lists than the owner sees)
+
+## D131 When recserve recommends the sequence model, set before any result
+- Date: 2026-12-23
+- Decision: Recommended if on two of the three sets the ratio of right items has an interval above 1 and is at least 1.10, and on no set the interval lies below 1, neither for customers with several orders nor for those with one. Not recommended if on two sets the interval lies below 1.10. Undecided otherwise, with ALS as before. README.md gives every system's figures in each case, a loss to Gorse, implicit or the best sellers included. `verdict` in `tools/bundle/shops.py` holds the rule and `test_verdict` its cases
+- Rationale: The model asks for a second system to install, a training of hours or a rented graphics card and an export for each bundle, so a gain that is only above zero does not pay for it. Two of three sets, since one shop's four weeks may be odd in a way that no interval over its customers shows. The tenth is a judgement and does not move once results are there
+- Alternatives: the pooled customers of all sets (the largest shop would decide alone); a gain above zero (recommends work that no customer would notice)
+
+## D132 Gorse from its own template, asked when its lists are made
+- Date: 2026-12-23
+- Decision: `tools/bundle/shops_gorse.py` runs Gorse 0.5.11 with its `config.toml` and the changes that orders without texts and views need, named one by one in the protocol, section 6. The template with its ranker is the first of six settings; the others read one of Gorse's lists without a ranker, two of them from the last 90 days. One run of its pipeline serves every setting that reads lists of the same data
+- Rationale: What a hand-written configuration loses would be counted against Gorse. Its ranker learns from views without a purchase, which orders do not hold, so the settings without it give Gorse a fair chance on this data. In 0.5.11 the settings that its search finds are used once a later run finds new purchases, and customers without one keep their lists for days, so the last purchase is loaded after the first run and the first lists are deleted before the second
+- Alternatives: every bought item's shop page as a view (made-up data); Gorse's dashboard to edit the lists by hand (not repeatable)
+
 ## D140 A user vector of length 1, and no rerank for diversity
 - Date: 2026-12-23
 - State: confirmed together with D145 by a new check, of a kept bundle and of one built every 28 days (D146, D147), and for 0.5.0. By itself it had failed the check registered as D141: on Musical_Instruments it lost 7.2% of the right items
@@ -1765,6 +1795,52 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternative to point 9: match the rows of both exports one to one without a column, and ask for 90%. The week that is new makes good what is lost: of 53 days of regular customers without 12% of the rows, 92% were found without the time. And a shop that writes the product where it wrote the size has one row for two sizes in an order: with half of the products bought in two sizes 66% were found, and orders would be said to be missing
 - Left alone: rows without an item, whose first one still ends the split; more names of columns, and semicolons between them. docs/SHOPS.md gives files that need none of this
 
+## D175 Events are taken while a bundle's state is built
+- Date: 2026-12-24
+- Fault: a swap to a bundle with other items builds a stream state from every event that the gateway keeps (D062 point 4), and the feed held its lock for all of it, so every `/v1/events` waited until the state was built
+- Decision:
+  1. Under the lock `Feed.State` copies only the heads of the customers' lists and each item's first time, and builds from the copy without it. A list does not change under the copy: an event in time order goes behind its end, and before a late one the feed copies the list, once a customer until the lists are read again
+  2. What the events taken meanwhile change in the state, the events, the repairs after a late one (D079) and the drop by the retention (D081), is kept beside it, as `Add` works it out for every state. Once the state is built, `State` makes these changes under the lock, 6,000 at a time, and returns the state when none is left. From then on each `Add` makes as many changes as it brings, so what is left only falls, and the pieces have an end however fast events come. 6,000 are what a request with 1,000 events, the most it may hold, makes if every event is late, so an event waits no longer for a piece than for such a request. A second bundle with the same items waits for the same state
+  3. The pairs of each item are counted and ranked once, at the end, and not one by one
+- Measured ([record](../bench-results/big-swap/README.md), three runs each, in turn):
+  - A swap at 2,945,736 lines: the longest wait of an event was 29.9 to 30.8 s and is 8 to 16 ms, and the swap took 30.4 to 31.3 s and takes 11.2 to 11.8 s. The p99 of `/v1/recommend` in the swap was 9.1 to 9.9 ms and is 9.0 to 10.9 ms, and the most memory in it 3,895 to 3,941 MiB and 3,571 to 3,620 MiB. A start takes 19 to 22 s where it took 38 to 40 s, from the same change
+  - The same swap while 2,947,176 other lines were loaded without a pause: 33.5 to 36.5 s, where it took 32.0 to 33.5 s with every event waiting for up to 31 s. The longest wait is 281 to 356 ms, the p99 of `/v1/recommend` was 18 to 22 ms and is 29 to 32 ms, and the most memory was 4,389 to 4,488 MiB and is 5,334 to 5,496 MiB
+  - A preload of 968,341 lines, 48,468 of them one customer's, with days for times: 15.6 to 16.4 s, where it took 15.4 to 17.5 s
+- Test: `TestStateBuiltWhileEventsCome` holds a build still in one of its lookups, sends random events, late, repeated and past a drop, asks for the state a second time, releases it at once the first time, and compares what it holds with a state built at the end, list by list. It fails on the code before, and on a feed that loses the events, the repairs or the drop, or that takes an event twice (`TestBuildCheckCatchesBrokenVariants`). `TestLateEventCopiesAListOnce`, `TestCatchUpInPieces`, `TestStateReturnsUnderEndlessEvents` and `TestStateAfterABuildThatPanics` hold the rest. Broken by hand, once each, one of them fails if the feed never copies a list, copies it for every late event or only while a state is built, if `Add` makes nothing or everything while pieces are left, if all is made in one piece, if a drop is made before what came before it, and if a panic in a build is not cleaned up
+- Cost: a copy of the lists' heads, 32 bytes a customer, and the changes that wait
+- Limits:
+  1. The heads are copied under the lock, for the state and again for the count of the last week's events (D095): 0.29 to 0.50 s each with 1,900,000 customers, by a second reader's measurement, which has no record here
+  2. When the retention drops old events during a build, the old lists and the new ones are in memory together, up to 32 bytes an event more
+  3. The changes left are made more slowly than they come in, so a swap while a large file is loaded takes three times as long as one at rest. Without another state held, as in a swap from a bundle without a window, a file is taken faster and leaves more
+- Alternatives: the tester's patch, whose lock also covered the pairs of every event and all the waiting changes, and which filled the rows on several cores, taken from the requests. Making the changes without the lock, round after round, until none is left, as this was first built: with a file loaded beside it the swap ended only with the file. A state in parts, one lock each: more code, and a request would read several
+
+## D176 The popular window is counted before a bundle is served
+- Date: 2026-12-24
+- Fault: a new state's first popular list counted the window's events, 14 days of them, in a request, while every other request waited for it
+- Decision: the gateway counts the window up to now when it has the state, `State.CountWindow`, before it serves the bundle, at its start too. The first request then moves the window by the events since. It is counted a hundredth of its span at a time, since the state already takes events, and one that comes meanwhile waits for a part and not for the whole
+- Measured: in the first of those swaps the longest answer of `/v1/recommend` in the 20 s after was 241 to 307 ms and is 9 to 14 ms, and the p99 56 to 118 ms and is 6.9 to 8.4 ms
+- Test: `TestPreparerCountsTheWindow`: the first request after `preparer` counts no window anew. It fails without the call
+- Limits: a request that names a time of its own far from now still counts the window it asks for. A gateway with `-stream-scan` counts at every read, as before
+
+## D177 A replica's name is looked up at each try to connect
+- Date: 2026-12-24
+- Fault: a stopped container has no name. gRPC's DNS resolver waits 1 s before it looks a name up again that does not resolve, then 1.6 times as long each time, up to 120 s, and neither the client's `maxReconnectWait` nor `dns.SetMinResolutionInterval` (D041 point 1) reaches that wait
+- Decision: the client dials `passthrough:///` and the address, so that the name goes to Go's dialer as it is, which looks it up at each try. The 5 s of D041, give or take a fifth, now hold for the name too, and `dns.SetMinResolutionInterval` is gone
+- Measured: in compose, two shards of two replicas, one stopped for four minutes and started ([record](../bench-results/replica-return/README.md), three times, both sides at once): from when it listened until a gateway had its first answer from it, 35.5, 41.5 and 58.4 s before and 4.5, 0.2 and 0.5 s after. The wait before depends on where in the resolver's wait the start falls
+- What it means:
+  - Kubernetes: a StatefulSet's Pod keeps its name and gets another address. Each try finds the address the name has then, where the old way looked it up after a failure, at most once a second. A try at an address where nothing answers any more takes up to 5 s, as before. Not run again in kind
+  - A name with several addresses: Go tries them in turn, within the 5 s that a try may take, and the connection goes to the first that answers. gRPC did the same
+  - TLS and tracing: there is no TLS (D040), the name in the request's `:authority` is the same, and tracing hangs on the calls and not on the name. An `HTTPS_PROXY` in the gateway's environment is used as before, and the proxy's own name is still looked up by gRPC's resolver, with its waits, as its code reads; not tested
+  - An address without a port got port 443, and one with a scheme of gRPC's own, as `dns:///a:9090`, was read as such. Neither was documented, and the dialer takes neither, so the gateway refuses both at its start, with the shard and the address (`annshard.ParseAddrs`). IPv6 addresses are written `[::1]:9090`
+- Test: `TestReplicaWhoseNameResolvesLater`, with a DNS server of its own that knows the name from the fourth try on and then gives two addresses, one of them dead. With 100 ms between tries the replica must be there within a second, which gRPC's resolver misses
+- Alternative: a dialer of our own. Go's does it
+
+## D178 The end-to-end tests take ports that the system does not give away
+- Date: 2026-12-24
+- Fault: `freeAddr` listened on port 0 and closed the listener, so its port was one of those that Linux gives to outgoing connections, and one can take it before the program listens: `TestSwapsInARow` failed once with `address already in use`
+- Decision: ports from 20,000 to 31,000, below that range, each once in a run and tried before it is given. `TestFreeAddrIsNotGivenAway` reads the range of the machine
+- Limit: another program that listens on a fixed port there can still take it in between
+
 ## D180 Valkey starts after a power cut
 - Date: 2026-12-24
 - Decision: Adds to D124. Before it starts the server, compose's command reads each incremental file that the append-only file's manifest names with `valkey-check-aof`, which changes nothing. If one cannot be read from some byte on and at most 64 MiB follow, what follows goes into `appendonly.cut-<time>-<file>` in the volume, and the file ends there. During a rewrite there are two such files, and Valkey reads the later one after the shortened one. The log says how many bytes went, where they are, and which section of docs/RUNNING.md says what to send again. If more than 64 MiB follow, nothing is changed and Valkey does not start; the log names the section with the commands
@@ -1833,30 +1909,6 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Tests: `test_a_power_cut_costs_no_bundle_that_env_names` has the order. On an ext4 file system cut 2 s after the build the bundle was gone, and after 10 and 20 s its ten files were empty; cut right after the two calls, every file and `.env` were whole
 - Limits: A bundle built by hand is on the disk after half a minute, or after `sync`
 - Alternatives: `fsync` of each file in the build (four places in two tools, and the split files as well)
-
-## D130 recserve beside Gorse, implicit and a sequence model on three shops' orders, registered before its test period
-- Date: 2026-12-23
-- Question: Does a sequence model of seqrec-lab, served with recserve's counts and ranker in place of its ALS vectors, show customers more of what they buy next, and by enough to tell a shop owner to train one?
-- Decision:
-  1. The protocol is [registration/shop-comparison.md](registration/shop-comparison.md): three sets of real orders, one cut in time each, 28 days of outcomes, five systems with six settings each chosen on the 28 days before, three training seeds, one read of the test period by `shops.py test`
-  2. The sets are UCI Online Retail II, and the purchases of a cosmetics and of an electronics shop published by REES46. The latter two have no named licence, and their pages allow use for free with the source named; only sums are published
-  3. The measure is the number of the ten items shown that the customer buys in the period and never bought before, a mean over customers with several orders. The contrast is the sequence model's over ALS's in recserve, each with its chosen setting
-  4. The lines of one order are shuffled and the items get drawn IDs, one file for every system
-- Rationale: M7 compared the recall step alone, on reviews (D056). An owner sees ten items of the whole pipeline, and their customers place orders. Both sides are tuned alike because README.md's ALS settings were chosen for no shop: a tuned model against untuned ALS would not tell the model's gain from the tuning's. README.md's own setting is a row beside it. New items are the measure because every system here leaves bought ones out by default, and `own` (D092) serves the others whichever model is used
-- Limits: those of section 11 of the protocol
-- Alternatives: Ta-Feng's groceries and Dunnhumby's Complete Journey (the copies that need no account carry terms set by whoever uploaded them, and the owners' were not found; Ta-Feng has days without times); T-ECD (its events are partly made up, by its own description); RetailRocket (views for the most part); Amazon's reviews (no orders); leaving out each customer's last item (other customers' later orders enter the training); asking for a hundred items and dropping the bought ones (other lists than the owner sees)
-
-## D131 When recserve recommends the sequence model, set before any result
-- Date: 2026-12-23
-- Decision: Recommended if on two of the three sets the ratio of right items has an interval above 1 and is at least 1.10, and on no set the interval lies below 1, neither for customers with several orders nor for those with one. Not recommended if on two sets the interval lies below 1.10. Undecided otherwise, with ALS as before. README.md gives every system's figures in each case, a loss to Gorse, implicit or the best sellers included. `verdict` in `tools/bundle/shops.py` holds the rule and `test_verdict` its cases
-- Rationale: The model asks for a second system to install, a training of hours or a rented graphics card and an export for each bundle, so a gain that is only above zero does not pay for it. Two of three sets, since one shop's four weeks may be odd in a way that no interval over its customers shows. The tenth is a judgement and does not move once results are there
-- Alternatives: the pooled customers of all sets (the largest shop would decide alone); a gain above zero (recommends work that no customer would notice)
-
-## D132 Gorse from its own template, asked when its lists are made
-- Date: 2026-12-23
-- Decision: `tools/bundle/shops_gorse.py` runs Gorse 0.5.11 with its `config.toml` and the changes that orders without texts and views need, named one by one in the protocol, section 6. The template with its ranker is the first of six settings; the others read one of Gorse's lists without a ranker, two of them from the last 90 days. One run of its pipeline serves every setting that reads lists of the same data
-- Rationale: What a hand-written configuration loses would be counted against Gorse. Its ranker learns from views without a purchase, which orders do not hold, so the settings without it give Gorse a fair chance on this data. In 0.5.11 the settings that its search finds are used once a later run finds new purchases, and customers without one keep their lists for days, so the last purchase is loaded after the first run and the first lists are deleted before the second
-- Alternatives: every bought item's shop page as a view (made-up data); Gorse's dashboard to edit the lists by hand (not repeatable)
 
 ## D187 `compare-bundles` needs six customers for a verdict
 - Date: 2026-12-24

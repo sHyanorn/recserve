@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,14 +28,19 @@ import (
 )
 
 // ParseAddrs parses the replica addresses of every shard: shards separated
-// by ';', a shard's replicas by ','.
+// by ';', a shard's replicas by ','. Each is host:port, as Go's dialer takes
+// it (D177): any other would only show as a replica that is never ready.
 func ParseAddrs(s string) ([][]string, error) {
 	var out [][]string
 	for i, group := range strings.Split(s, ";") {
 		replicas := strings.Split(group, ",")
 		for _, a := range replicas {
-			if a == "" {
-				return nil, fmt.Errorf("shard %d of %q has an empty address", i, s)
+			_, port, err := net.SplitHostPort(a)
+			if err == nil {
+				_, err = net.LookupPort("tcp", port) // takes "", as port 0
+			}
+			if err != nil || port == "" {
+				return nil, fmt.Errorf("shard %d: replica address %q is not host:port, such as annshard-0:9090 or [::1]:9090", i, a)
 			}
 		}
 		out = append(out, replicas)
@@ -272,7 +278,10 @@ func Dial(addrs [][]string, opt Options) (*Client, error) {
 		}
 		c.shards = append(c.shards, g)
 		for _, addr := range replicas {
-			conn, err := grpc.NewClient(addr, append(DialOptions(), opt.Dial...)...)
+			// passthrough leaves the name to each try to connect, which looks it
+			// up anew. gRPC's own resolver would look up a name that does not
+			// resolve, as a stopped container's, up to two minutes apart (D177).
+			conn, err := grpc.NewClient("passthrough:///"+addr, append(DialOptions(), opt.Dial...)...)
 			if err != nil {
 				return nil, errors.Join(fmt.Errorf("shard %d, replica %s: %w", i, addr, err), c.Close())
 			}

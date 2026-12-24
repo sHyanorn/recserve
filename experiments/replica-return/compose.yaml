@@ -1,0 +1,26 @@
+# Two shards of two replicas and two gateways on them, one of each side, which
+# run.sh asks at the same time. DATA holds bundle/<version> and the preload files.
+name: replica-return
+services:
+  annshard-0: &annshard
+    image: recserve/annshard:after
+    command: [-bundles=/data/bundle]
+    volumes: ["${DATA}:/data:ro"]
+  annshard-1: *annshard
+  annshard-2: *annshard
+  annshard-3: *annshard
+  before: &gateway
+    image: recserve/gateway:before
+    command:
+      - -bundle=bundle/${VERSION}
+      - -preload=Shop.train.csv.gz,Shop.valid.csv.gz,Shop.test.csv.gz
+      - -history-retention=8760h
+      - -shard-addrs=annshard-0:9090,annshard-1:9090;annshard-2:9090,annshard-3:9090
+      - -cache-size=0
+    volumes: ["${DATA}:/data:ro"]
+    ports: ["127.0.0.1:8090:8080"]
+    restart: on-failure # until the replicas are there
+  after:
+    <<: *gateway
+    image: recserve/gateway:after
+    ports: ["127.0.0.1:8080:8080"]

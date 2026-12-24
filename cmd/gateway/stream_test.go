@@ -302,6 +302,32 @@ func metric(t *testing.T, srv *api.Server, series string) (float64, bool) {
 	return 0, false
 }
 
+// The window of a bundle is counted before it is served: its first request
+// moves it by the time since, and counts nothing anew (D176).
+func TestPreparerCountsTheWindow(t *testing.T) {
+	now := time.Now().UnixMilli()
+	feed := fresh.NewFeed(0)
+	for i := range int64(100) {
+		feed.Add(ev(fmt.Sprint("u", i), "item2", now-i*1000)) // the oldest long before the window
+	}
+	window := func(_ map[string][]byte, m map[string]any) {
+		m["stream"] = map[string]any{"popular_window_ms": 50_500}
+	}
+	p, err := preparer(bundle.Options{}, history.NewMemory(0), localShards(t), recommend.Budgets{}, nil, feed, 0)(bundletest.Write(t, window))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close() //nolint:errcheck // the test is over
+	_, _, movedBefore, before := p.Fresh.Paths()
+	resp, err := p.Recommend(context.Background(), recommend.Request{User: "nobody", K: 3, TS: time.Now().UnixMilli()})
+	if err != nil || len(resp.Items) == 0 || resp.Items[0].ID != "item2" {
+		t.Fatalf("recommend from the window: %+v %v", resp, err)
+	}
+	if _, _, moved, rebuilt := p.Fresh.Paths(); rebuilt != before || moved == movedBefore {
+		t.Errorf("the first request counted %d windows anew and moved %d, want 0 and at least 1", rebuilt-before, moved-movedBefore)
+	}
+}
+
 // Without brokers, the events the producer stores reach the feed, an event
 // sent twice counted as a duplicate; there is no lag metric.
 func TestFollowDirect(t *testing.T) {
