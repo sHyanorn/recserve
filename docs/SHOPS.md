@@ -139,7 +139,7 @@ It is the SHA-256 of the e-mail address, in small letters and without blanks aro
 Take [`weekly.sh`](../README.md#the-next-export) once, into the same directory:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/main/deploy/weekly.sh
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/weekly.sh
 ```
 
 For Shopify, write this once as `week.sh` beside it, here in `/srv/shop`:
