@@ -2,6 +2,7 @@
 on, and its linear ranker by the order within a request is worked out by a plain loop."""
 
 import copy
+import gzip
 import json
 import os
 
@@ -172,3 +173,36 @@ def test_a_ranker_s_name_is_its_own():
     for some in r.SETS.values():
         for name, ranker in some.items():
             assert repr(named.setdefault(name, ranker)) == repr(ranker)
+
+
+def test_the_rule_of_the_confirmation():
+    """A gain on the categories together and on X5, no loss of any other part, and "auto" as good as before on both shops."""
+    data = [*r.CATEGORIES, r.TOGETHER, *r.SHOPS]
+    ends = {(c, how, g): (.01, .1) for c in data for how in (r.WITHOUT, r.AUTO) for g in r.GROUPS}
+
+    def fails(change):
+        return [what for what, ok in r.rule(ends | change) if not ok]
+    assert fails({}) == [] and len(r.rule(ends)) == 2 + 11 + 2
+    x5, ta_feng = r.SHOPS
+    for key in ((r.TOGETHER, r.WITHOUT, "all"), (x5, r.WITHOUT, "all")):
+        assert len(fails({key: (0., .1)})) == 1
+    for key in ((ta_feng, r.WITHOUT, "all"), (x5, r.WITHOUT, "one order"), (r.CATEGORIES[1], r.WITHOUT, "several orders"), (r.CATEGORIES[0], r.WITHOUT, "all")):
+        assert fails({key: (-.1, 0.)}) == [] and len(fails({key: (-.1, -.01)})) == 1
+    for c in r.SHOPS:
+        assert fails({(c, r.AUTO, "all"): (-.029, .1)}) == [] and len(fails({(c, r.AUTO, "all"): (-.03, .1)})) == 1
+    assert fails({(ta_feng, r.AUTO, "one order"): (-.5, -.4), (x5, "own 5", "all"): (-.5, -.4)}) == []  # in no rule
+
+
+def test_the_requests_of_a_category(tmp_path):
+    """Each event whose customer had one in the year before asks; right is its own item; the orders before are the different times of that year."""
+    old, asked, had = [("u", "a", 9100), ("u", "b", 9100), ("v", "a", 9500)], [("u", "c", 9460), ("v", "c", 9501), ("v", "d", 9501), ("v", "e", 9502)], [True] * 4
+    old, events = ([(u, i, day * fresh.DAY) for u, i, day in some] for some in (old, asked))
+    (tmp_path / "C").mkdir()
+    for s, rows in (("train", old), ("valid", []), ("test", [])):
+        with gzip.open(tmp_path / f"Shop.{s}.csv.gz", "wt") as f:
+            f.writelines(",".join(map(str, row)) + "\n" for row in [build.COLUMNS, *((u, i, 1, t) for u, i, t in rows)])
+    for tag, lists in (("old", [["c"], ["x"], ["c", "d"], []]), ("new", [["x"], ["c"], ["d"], ["e"]])):
+        (tmp_path / f"C/{tag}-0.json").write_text(json.dumps(lists))
+    ways, users, orders = r.of_category(tmp_path, "C", [(tmp_path, events, had)])
+    assert {tag: x.tolist() for tag, x in ways[r.WITHOUT].items()} == {"old": [1, 0, 1, 0], "new": [0, 1, 1, 1]}
+    assert users.tolist() == ["u", "v", "v", "v"] and orders.tolist() == [1, 1, 1, 2]

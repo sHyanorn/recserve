@@ -718,8 +718,8 @@ MARGIN = -.03  # of BM25's right items, what the lower end of the interval may b
 SEEDS = (1, 2, 3)
 
 
-def cards(path):
-    """The lines of one customer in PART of the purchases in X5's file, (customer, item, time in ms), each customer, product and moment once, without those of a quantity of 0 or less. No other table of the file is read."""
+def cards(path, rest=0):
+    """The lines of one customer in PART, those whose ID's hash leaves rest, of the purchases in X5's file, (customer, item, time in ms), each customer, product and moment once, without those of a quantity of 0 or less. No other table of the file is read."""
     rows = {}
     with zipfile.ZipFile(path) as z:
         name, = [n for n in z.namelist() if n.split("/")[-1] == "purchases.csv"]
@@ -730,7 +730,7 @@ def cards(path):
             taken = {}
             for row in lines:
                 if (mine := taken.get(row[u])) is None:
-                    mine = taken[row[u]] = bool(row[u]) and int(hashlib.sha256(row[u].encode()).hexdigest(), 16) % PART == 0
+                    mine = taken[row[u]] = bool(row[u]) and int(hashlib.sha256(row[u].encode()).hexdigest(), 16) % PART == rest
                 if mine and row[i] and float(row[n]) > 0:
                     rows[row[u], row[i], int(datetime.datetime.fromisoformat(row[t]).replace(tzinfo=datetime.UTC).timestamp() * 1000)] = None
     return rows
@@ -765,13 +765,13 @@ def held_to(work, made_of):
     path.with_suffix(".new").rename(path)
 
 
-def orders_of_sets(data, work):
+def orders_of_sets(data, work, rest=0):
     """Writes the lines of D194's two sets into WORK, from the files in DATA."""
     for name in CONFIRM:
         if (kept := work / name / "lines.csv.gz").exists():
             continue
         if name == CONFIRM[0]:
-            rows = cards(data / X5_FILE)
+            rows = cards(data / X5_FILE, rest)
         else:
             together.grocery(data)
             rows = [r for s in ("train", "test") for r in build.read_split(data, s, name)]
