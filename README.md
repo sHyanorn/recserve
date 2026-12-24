@@ -8,7 +8,7 @@ recserve recommends items to your shop's customers from the shop's own orders. Y
 
 **It is for** a team that has a log of orders and runs its own services. Answers follow each customer's latest purchases, and each week a new bundle takes the old one's place without a restart. When a replica, Valkey or Kafka fails, it still answers, and `degraded` in the answer names what is missing.
 
-**Take [Gorse](https://github.com/gorse-io/gorse) instead** if you want a system that trains itself, can use the texts and images of items, and has a dashboard.
+**Take [Gorse](https://github.com/gorse-io/gorse) instead** if you want a system that trains itself, can use the texts and images of items, and has a dashboard. On the orders of a cosmetics shop it also named more of the items that customers bought next ([figures](#do-you-need-to-train-a-model-of-your-own)).
 
 ## Your own data
 

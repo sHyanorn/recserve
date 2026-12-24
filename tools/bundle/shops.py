@@ -259,7 +259,7 @@ def answer_file(at, system, setting, seed, again):
 
 
 # Later versions of recserve, each a row of the test period with README.md's settings that describes and decides nothing.
-NEXT = {"recserve-0.4.0": "a0093b9526e58a206baa19c9f986a43379a1d9f0",  # its release has the same files under another commit
+NEXT = {"recserve-0.4.0": "a0093b9526e58a206baa19c9f986a43379a1d9f0",  # before its last changes; the release names the same items (docs/BENCHMARKS.md)
         "recserve-0.5.0-candidate": "e1d94c56e49fe0fa0c75b4bb96fd4b9451c43534"}
 # The files that decide a system's answers, besides its input.
 BUNDLE = ("shops_systems.py", "shops_bundle.py", "build.py", "fresh.py", "split.py", "own.py")

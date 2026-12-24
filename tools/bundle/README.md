@@ -67,7 +67,7 @@ uv run python verify.py out/<version>
 
 ## A model trained on your own orders
 
-[seqrec-lab](https://github.com/sHyanorn/seqrec-lab) trains models that read a customer's purchases in their order, on the oldest of the three files, compares them and writes the one that scored highest as a directory. The build takes it with `--vectors-from` in place of the ALS vectors that it makes itself. The counts, the best sellers and the ranker are made as for every bundle. It takes git and [uv](https://docs.astral.sh/uv/) besides Docker. In the directory of [README.md](../../README.md#your-own-data) with `orders.csv` and `for-sale.csv`, on linux/amd64:
+[seqrec-lab](https://github.com/sHyanorn/seqrec-lab) trains models that read a customer's purchases in their order, on the oldest of the three files, compares them and writes the one that scored highest as a directory. Begin with the default bundle: on the orders of three shops such a model brought no more of what returning customers bought ([figures](../../README.md#do-you-need-to-train-a-model-of-your-own)). The build takes it with `--vectors-from` in place of the ALS vectors that it makes itself. The counts, the best sellers and the ranker are made as for every bundle. It takes git and [uv](https://docs.astral.sh/uv/) besides Docker. In the directory of [README.md](../../README.md#your-own-data) with `orders.csv` and `for-sale.csv`, on linux/amd64:
 
 ```bash
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split orders.csv day1 --for-sale for-sale.csv

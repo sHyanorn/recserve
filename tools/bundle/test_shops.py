@@ -529,12 +529,12 @@ def test_translated():
 
 def test_retained():
     """A history holds the events of one time by event ID, as the gateway
-    reads them, and is build.retained's otherwise."""
+    reads them. build.retained has done so since D121."""
     rows = [("u", i, CUT) for i in "abcdef"] + [("u", "a", CUT - 5), ("u", "b", CUT - 9), ("v", "c", CUT)]
     ix = {i: n for n, i in enumerate("abcdef", 1)}
     history, by_item = shops_bundle.retained(rows, ix, 8), build.retained(rows, ix, 8)
     want = [ix[i] for i in sorted("abcdef", key=lambda i: fresh.event_id("u", i, CUT))]
-    assert history("u", CUT + 1) == [1, *want] != by_item("u", CUT + 1)
+    assert history("u", CUT + 1) == [1, *want] == by_item("u", CUT + 1)
     assert history("u", CUT) == by_item("u", CUT) == [1] and history("u", CUT + 9) == [] == history("w", CUT)
 
 

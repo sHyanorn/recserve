@@ -116,10 +116,10 @@ Gorse's seconds hold more than one round of its work. On the electronics its set
 - recserve leaves out a customer's latest 500 events within 365 days. On the gifts bought items took 3.3% of its places with ALS and 1.0% with the sequence model, and count as wrong. On the other two shops there were none.
 - On the cosmetics recserve's chosen setting, 256 factors with a regularization of 0.01 and an alpha of 100, had 1.125 times the right items of README.md's (1.081 to 1.171). On the other two README.md's was the chosen one. The registration asks for two shops before the default is changed.
 - The program was started once and stopped at no fault. Gorse was started four times a shop and no start was repeated. A second script that shares no code with the program counted the right items again and came to the same.
-- **Commits.** 61afdf7, a0093b9, c191bc8 and e1d94c5 of recserve and 0299953 of seqrec-lab are their numbers on branches that are kept. On main the same changes have others.
+- **Commits.** The numbers here, in the registration, in its amendments and in `bench-results/shops` are those of branches that are kept: `pm-rs-c1` for the comparison, `pm-rs-a2` for a0093b9 and e1d94c5, and seqrec-lab's `pm-sq-r10` for 0299953. On main the same changes have others.
 - **Limits.** Offline, four weeks of each shop: the customers may have bought these items without being shown them. The gifts' customers are often traders who order many lines.
 
-To repeat the period on which the settings were chosen, from `tools/bundle`, with WORK a directory outside the repository and after `make build`; `cosmetics` and `electronics` go in the place of `uci`, and Gorse's own commands are in [the registration](registration/shop-comparison.md#12-commands):
+To repeat the period on which the settings were chosen, check out the branch `pm-rs-c1`, since `recserve` is the version of the checkout and that branch holds 0.3.0. Then from `tools/bundle`, with WORK a directory outside the repository and after `make build`; `cosmetics` and `electronics` go in the place of `uci`, and Gorse's own commands are in [the registration](registration/shop-comparison.md#12-commands):
 
 ```bash
 uv run --locked --with openpyxl==3.1.5 python shops.py prepare WORK uci valid    # downloads the orders
