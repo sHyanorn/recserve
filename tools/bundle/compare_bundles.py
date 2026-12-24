@@ -7,7 +7,8 @@ that serves today; a shop with one bundle leaves B out. It waits until they have
 loaded their files. Each holds the events of DATA's three files, by -preload,
 and a request reads only those before its time. No bundle may have learned from
 C.test.csv.gz: each must be in DATA/bundle, where the build writes it, and its
-manifest says up to when it has learned. Each customer of that file is asked for
+manifest says up to when it has learned. Each customer of that file, or of more than
+ASKED so many drawn at random, the same each time (D197), is asked for
 once at each, ten items at the time of their first order in it, and so is a
 stranger, without the items that the customer had: the best sellers of that
 time. An item is right if the customer buys it in the file and never bought it
@@ -38,6 +39,7 @@ K = 10
 PROBE = 100  # the most items that an answer holds
 OFTEN = "with orders at two times or more before"
 FEWEST = 6  # customers with more or fewer right items from one than from the other, for a verdict (D187)
+ASKED = 20_000  # customers, the most that are asked for (D197)
 WAIT = 300  # seconds in which the gateways must have loaded their files
 TODAY = ("What you can do today: {} show the best sellers, which the gateway gives for a user ID without events, with what the customer has "
          "bought in exclude. An item's page is another matter: /v1/similar shows what goes with the item. If the split says that customers buy "
@@ -192,13 +194,16 @@ def main(data, a, b, category):
         bought[user].add(item)
         times.append(ts)
     times.sort()
+    first, buyers = min(asked.values()), len(asked)
+    drawn = set(np.random.default_rng(1).permutation(buyers)[:ASKED].tolist())
+    asked = {user: ts for n, (user, ts) in enumerate(asked.items()) if n in drawn}
     quiet = {ts for ts in asked.values() if bisect.bisect_left(times, ts) == bisect.bisect_left(times, ts - fresh.DAY)}
     known = [u for u in asked if u in before]
     # Asked once for its bundle's version, before all the others, which take minutes.
     probe = dict([min(asked.items(), key=lambda a: a[1])])
     for name, address in zip("AB", addresses):
         if version := ask(address, probe)[2]:  # without one the requests below fail and say why
-            unseen(data, category, name, version, min(asked.values()))
+            unseen(data, category, name, version, first)
     # What a customer has bought most and how often, up to the end of the files, which no bundle has a say in.
     probes = dict.fromkeys(known[:: len(known) // 100 + 1], times[-1] + 1) if b else {}
     items = sorted(set().union(*before.values()))
@@ -214,6 +219,8 @@ def main(data, a, b, category):
         results = list(ex.map(lambda address: ask(address, asked, quiet), addresses))
         probed = list(ex.map(lambda address: ask(address, probes, k=PROBE, own=PROBE), addresses))
         best = list(ex.map(lambda address: ask(address, asked, quiet, nobody, before), addresses))
+    if buyers > len(asked):
+        print(f"asked for {len(asked)} of the {buyers} customers of {category}.test.csv.gz, drawn at random")
     for name, address, (answers, failed, version) in zip("AB", addresses, results):
         short = sum(len(x["items"]) < K for x in answers.values())
         print(f"{name}: {address}, bundle {version}: {len(answers)} of {len(asked)} customers answered, {short} with fewer than {K} items"
