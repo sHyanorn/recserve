@@ -8,6 +8,7 @@ usage: rankers.py read WORK --data DATA --shops DIR [--case NAME...] [--seed N..
        rankers.py lighter WORK OUT [--half 0|1]
        rankers.py cost WORK OUT --old TREE --shops DIR
        rankers.py small WORK OUT --data DATA --shops DIR [--of N]
+       rankers.py small-auto WORK OUT --shops DIR [--of N]
        rankers.py fit WORK --models SET [--case NAME...] [--seed N...] [--half 0|1]
        rankers.py table WORK OUT --models SET [--half 0|1]
        rankers.py confirm DATA WORK OUT --old TREE --registered COMMIT | --made-up CATEGORY... [--periods N] [--jobs N] [--stop]
@@ -24,7 +25,8 @@ the builder and the gateway would, and paths writes what they found; periods
 does so for each period of the shops. cost
 times a request at the gateway of TREE and at the one of here, each on the
 bundle of its own builder. small makes N shops of each size of some of a case's
-customers and asks whether their rankers beat the order of retrieval, by RULE.
+customers and asks whether their rankers beat the order of retrieval, by RULE;
+small-auto asks whether `own` "auto" is as good there as before D160.
 lighter asks what fewer trees and fewer rows lose, by LIGHTER_RULE.
 Half 0, every other bundle from the first, chose between the rankers of a set,
 and half 1 was counted once the choice was made. OUT must not exist.
@@ -969,6 +971,95 @@ def small_table(work, out, weights):
     sh.write(out, text)
 
 
+# A customer's own items in a small shop
+
+
+AUTO_SIZES = (200, 400, 800, 1600)  # customers of a shop
+
+
+def small_auto(job):
+    """The right items of `own` "auto" with the bundle of a shop of n customers of a case, by the ranker and the shift of before D160 and by build.py's, for other customers who buy again or anew in the 28 days from the build."""
+    name, n, k, shops_dir, work = job
+    out = work / "small-auto" / name / f"{n}-{k}.npz"
+    if out.exists():
+        return
+    build.SEED = k + 1
+    c = case_of(name, None, shops_dir, work)
+    T = c.starts[k % len(c.starts)]
+    rows = [r for r in c.rows if T - ba.EXPORT <= r[2] < T + ba.SPAN]
+    users, rng = sorted({u for u, _, t in rows if t < T}), np.random.default_rng((n, k))
+    if n > len(users) / 2:
+        return
+    mine = set(rng.choice(users, n, replace=False).tolist())
+    export = [r for r in rows if r[0] in mine and r[2] < T]
+    ix = {i: j for j, i in enumerate(sorted({i for _, i, _ in export}), 1)}
+    state = fresh.State(export, ix, c.retention)
+
+    def model(some):
+        vecs = build.als_vectors(some, ix, c.als)
+        m = build.fold_in_matrix(vecs, c.als["regularization"])
+        return vecs, lambda h: build.unit(build.fold_in(m, vecs, h))
+
+    def sources(ts):
+        return build.streamed(state, ts, sh.W, True)
+
+    def asked(cut):
+        (train, labels), lessons = slices(export)[CUTS.index(cut)], {}
+        vecs, user_vector = model(train)
+        queries = build.ranker_queries(vecs, sources, build.sequences(train, ix), labels, ix, user_vector, build.retained(train, ix, c.retention), build.MOST, lessons)
+        return list(queries.values()), list(lessons.values())
+    old, lessons = asked(.8)
+    held = np.isin(np.arange(len(old)), np.random.default_rng(build.SEED).choice(len(old), int(len(old) * logistic.RANKER["held_out_share"]), replace=False)) if old else []
+    new, later = asked(.9)
+    own = build.own_weights(later, build.unseen_scores(later, len(COLUMNS) + 3))
+    if own is None or not old or not any(q[-1].any() for q in lessons):
+        return  # nobody bought again: "auto" shows no own item, before or now
+    w, b = logistic.fit_ranker([(q[0][:, : len(COLUMNS)], q[1]) for q, out_ in zip(old, held) if not out_])
+    then = [*range(len(COLUMNS)), -1]  # the columns of an own item's features before D161, and the times bought
+    v, a = build.fit_logistic(np.concatenate([q[-2][:, then] for q in lessons]), np.concatenate([q[-1] for q in lessons]))
+    scores = [q[0][:, : len(COLUMNS)].astype(np.float64) @ w + b for q in lessons]
+    tops = [np.argsort(-s, kind="stable")[: sh.K] for s in scores]
+    shift = build.level(np.concatenate([s[t] for s, t in zip(scores, tops)]), np.concatenate([q[1][t] for q, t in zip(lessons, tops)]))
+    graph, stats = build.train_ranker(new, len(COLUMNS) + 3)
+    ranker = build.session(graph.SerializeToString())
+    ways = [(lambda x: x[:, : len(COLUMNS)].astype(np.float64) @ w + b + shift, lambda x: x[:, then].astype(np.float64) @ v + a),
+            (lambda x: ranker.run(["score"], {"features": x})[0], lambda x: build.own_scores(own, x))]
+    vecs, user_vector = model(export)
+    vecs, history, src, had, wanted, rec = vecs.astype(np.float64), together.timed(rows, ix), sources(T), set(), {}, []
+    for u, i, t in rows:
+        if t < T:
+            had.add(u)
+        else:
+            wanted.setdefault(u, set()).add(ix.get(i, 0))
+    for u in rng.permutation(sorted(had & wanted.keys() - mine))[:JUDGES].tolist():
+        h = history(u, T)[0].tolist()
+        if not h:
+            continue
+        uv = user_vector(h)
+        uv = uv if uv.any() else None
+        ids, _, x = build.ranker_input(vecs, src, h, uv)
+        bought, mine_x = build.own_input(vecs, src, h, uv)
+        right = np.isin(np.concatenate([ids, bought]), list(wanted[u] - {0}))
+        rec.append([(right[t].sum(), (t >= len(ids)).sum()) for t in (np.argsort(-np.concatenate([of_new(x), of_own(mine_x)]), kind="stable")[: sh.K] for of_new, of_own in ways)])
+    together.save(out, right=np.array(rec, np.int16), taught=stats["requests"])
+    print(name, n, k, f"{stats['model']}, {stats['requests']} requests teach", np.mean(rec, 0)[:, 0].round(3), flush=True)
+
+
+def small_auto_table(work, out):
+    rows = ["| shops drawn from | shops | requests that teach, the least, the median and the most | right before | now | change | 95%, over the shops | own items shown, before and now |", "|---|---:|---|---:|---:|---:|---|---|"]
+    for name in ba.SHOPS:
+        some = [np.load(f) for f in sorted((work / "small-auto" / name).glob("*.npz"))]
+        some = [(d["right"].astype(float), int(d["taught"])) for d in some if d["taught"] < build.LEAST]
+        right, taught = np.array([x[:, :, 0].sum(0) for x, _ in some]), [n for _, n in some]
+        share, low, high = ba.change_of(right[:, 0], right[:, 1], np.arange(len(some)))
+        of = sum(len(x) for x, _ in some)
+        shown = sum(x[:, :, 1].sum(0) for x, _ in some) / of
+        rows.append(f"| {name} | {len(some)} | {min(taught)}, {np.median(taught):.0f}, {max(taught)} | " + " | ".join(f"{x:.4f}" for x in right.sum(0) / of) + f" | {share:+.1%} | {low:+.1%} to {high:+.1%} | {shown[0]:.1f}, {shown[1]:.1f} |")
+    sh.write(out, ["# `own` \"auto\" in small shops", "", f"`rankers.py small-auto` at {sh.head()}: shops of {', '.join(map(str, AUTO_SIZES))} customers drawn from the three shops' with all of their orders, so that fewer than {build.LEAST} requests teach and the ranker is a linear score drawn to general weights (D162). "
+                   f"Right items among the ten of `\"auto\"`, bought before or not, for up to {JUDGES:,} customers of the same shop who are not in the small one, asked at the start of 28 days in which they buy, by the small shop's bundle and events and their own histories. "
+                   f"Before is the ranker of 44d18aa with its shift and now is build.py's, both worked out in one process. 95% intervals over {sh.RESAMPLES:,} draws of the shops.", "", *rows])
+
+
 # The confirmation
 
 
@@ -1181,6 +1272,11 @@ if __name__ == "__main__":
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
     s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
+    s = sub.add_parser("small-auto")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
+    s.add_argument("--of", type=int, default=6, metavar="N", help="shops of each case and size")
     s = sub.add_parser("lighter")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
@@ -1242,6 +1338,10 @@ if __name__ == "__main__":
             general = {name: np.mean([w for other, w in weights.items() if other != name], 0) for name in weights}
             list(ex.map(small, [(name, n, k, a.data, a.shops.resolve(), a.work, general[name]) for k in range(a.of) for name in together.CASES for n in SIZES]))
         small_table(a.work, a.out, weights)
+    if a.step == "small-auto":
+        with ProcessPoolExecutor(os.cpu_count()) as ex:
+            list(ex.map(small_auto, [(name, n, k, a.shops.resolve(), a.work) for name in ba.SHOPS for k in range(a.of) for n in AUTO_SIZES]))
+        small_auto_table(a.work, a.out)
     if a.step == "confirm":
         confirm(a)
     if a.step == "periods":
