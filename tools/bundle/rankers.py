@@ -4,6 +4,7 @@ make of the same candidates (docs/DECISIONS.md, D160 to D164).
 usage: rankers.py read WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--half 0|1]
        rankers.py path WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--kept]
        rankers.py lost|paths WORK OUT
+       rankers.py cost WORK OUT --old TREE --shops DIR
        rankers.py fit WORK --models SET [--case NAME...] [--seed N...] [--half 0|1]
        rankers.py table WORK OUT --models SET [--half 0|1]
 
@@ -15,15 +16,19 @@ where the wanted items are lost between the bundle and the ten places. fit
 teaches the rankers of a set of SETS on what read wrote and keeps the ten rows
 that each puts first; table counts the right ones against the set's first.
 path does so for the rankers of the set path from the export to the lists, as
-the builder and the gateway would, and paths writes what they found.
+the builder and the gateway would, and paths writes what they found. cost
+times a request at the gateway of TREE and at the one of here, each on the
+bundle of its own builder.
 Half 0, every other bundle from the first, chose between the rankers of a set,
 and half 1 was counted once the choice was made. OUT must not exist.
 """
 
 import argparse
+import json
 import os
 import pathlib
 import sys
+import tempfile
 import time
 import warnings
 from concurrent.futures import ProcessPoolExecutor
@@ -33,6 +38,7 @@ import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
 import fresh
 import logistic
+import own
 import short_histories as sh
 import together
 
@@ -658,6 +664,44 @@ def paths(work, out):
     sh.write(out, text)
 
 
+def cost(a):
+    """How long a request takes at the gateways of a.old and of here, one at a time, for the customers of each shop's last period, and the ranker alone on its 512 rows."""
+    shops, _ = sh.load(a.shops)
+    text = ["# What a request costs", "", f"`rankers.py cost` at {sh.head()} against {sh.head(a.old)}: milliseconds, {os.cpu_count()} vCPUs with nothing else to do, requests of `k` 10 one after another, each of another customer, {ROUNDS} rounds of the two gateways in turn. "
+            "The ranker alone is ONNX Runtime on one thread and 512 rows.", "", "| shop | requests | candidates, the median | request before, p50 and p99 | after | ranker before, p50 and p99 | after |", "|---|---:|---:|---|---|---|---|"]
+    for name in ba.SHOPS:
+        last = shops.ms(ba.SHOPS[name][1])
+        date = str(np.datetime64(last - (last - shops.ms(ba.SHOPS[name][0])) % ba.SPAN, "ms").astype("datetime64[D]"))
+        at = sh.period(shops, a.work / "gateway", name, date, sh.lines(shops, a.work, name))
+        files, given = [sh.three_files(at) / f"Shop.{s}.csv.gz" for s in ("train", "valid", "test")], shops.given(at)
+        users = given.asked[:200] + given.asked[:3000]  # the first ones warm it up
+        took, alone, sizes = {"old": [], "new": []}, {}, []
+        with tempfile.TemporaryDirectory(dir=at) as d:
+            work, trees = pathlib.Path(d), {"old": a.old, "new": sh.ROOT}
+            versions = {tag: sh.bundle(tree, files[0].parent, work / tag / "bundle", "Shop", **sh.SHOP) for tag, tree in trees.items()}
+            for _ in range(ROUNDS):
+                for tag, tree in trees.items():
+                    with own.gateway(work / tag, versions[tag], files, (sh.free_port(), sh.free_port()), ("-cache-size", "0"), tree / "bin/gateway") as c:
+                        for k, user in enumerate(users):
+                            began = time.perf_counter()
+                            own.ask(c, versions[tag], "/v1/recommend", user_id=user, k=sh.K, ts=given.cut)
+                            if k >= 200:
+                                took[tag].append(time.perf_counter() - began)
+            for tag in trees:
+                sess = build.session(str(work / tag / "bundle" / versions[tag] / "ranker.onnx"))
+                cases = [json.loads(line)["features"] for line in (work / tag / "bundle" / versions[tag] / "golden.jsonl").read_text().splitlines()]
+                sizes, runs = [len(x) for x in cases], []
+                x = np.resize(np.concatenate(cases).astype(np.float32), (build.RANKER_ROWS, len(cases[0][0])))
+                for _ in range(5000):
+                    began = time.perf_counter()
+                    sess.run(None, {"features": x})
+                    runs.append(time.perf_counter() - began)
+                alone[tag] = runs
+        text.append(f"| {name}, from {date} | {len(took['old']):,} | {np.median(sizes):.0f} | " + " | ".join("{:.2f} and {:.2f}".format(*np.percentile(x, [50, 99]) * 1000) for x in (took["old"], took["new"], alone["old"], alone["new"])) + " |")
+    sh.write(a.out, text)
+
+
+ROUNDS = 3
 LINES = {"1 line": (1, 1), "2 to 5": (2, 5), "6 to 20": (6, 20), "21 or more": (21, 10**9)}
 PLACES = {"1 to 10": (1, 10), "11 to 100": (11, 100), "101 to 1,000": (101, 1000), "beyond": (1001, 10**9), "not sold": (0, 0)}
 
@@ -679,6 +723,11 @@ if __name__ == "__main__":
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
+    s = sub.add_parser("cost")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--old", type=pathlib.Path, required=True, metavar="TREE")
+    s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
     for step in ("fit", "table"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
@@ -705,5 +754,8 @@ if __name__ == "__main__":
             list(ex.map(fit, [(a.work, name, f.stem, a.models) for name, f in stems]))
     if a.step == "table":
         table(a.work, a.out, a.models, a.case, a.seed, a.half)
+    if a.step == "cost":
+        a.old, a.shops = a.old.resolve(), a.shops.resolve()
+        cost(a)
     if a.step in ("lost", "paths"):
         globals()[a.step](a.work, a.out)
