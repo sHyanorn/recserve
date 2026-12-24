@@ -68,7 +68,7 @@ class World:
         with open(f"{bundle}/manifest.json") as f:
             self.manifest = json.load(f)
         self.vecs = np.load(f"{bundle}/items.npy")
-        self.frozen = build.tables(np.load(f"{bundle}/cooc_ids.npy"), np.load(f"{bundle}/popular.npy"))
+        self.frozen = build.tables(*(np.load(f"{bundle}/{name}.npy") for name in ("cooc_ids", "cooc_counts", "popular")))
         with open(f"{bundle}/user_encoder.onnx", "rb") as f:
             self.encoder = build.session(f.read())
         self.codes = np.load(codes_path)

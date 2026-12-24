@@ -19,6 +19,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
+	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/cache"
 	"github.com/sHyanorn/recserve/internal/dataset"
 	"github.com/sHyanorn/recserve/internal/events"
@@ -40,7 +41,7 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 		t.Fatal(err)
 	}
 	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50},
-		[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
+		[]string{"", "a", "b", "c", "d"}, m, nil, nil, []int32{4, 3})
 	store := history.NewMemory(0)
 	s := New(live(t, b, store), store, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.Now = func() time.Time { return time.UnixMilli(1_700_000_001_000) }
@@ -158,10 +159,14 @@ func TestExposuresDropWhenFull(t *testing.T) {
 
 func TestEventsThenRecommend(t *testing.T) {
 	_, ts := testServer(t)
-	code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500,"kind":"view"},{"user_id":"u","item_id":"zz","ts":1700000000500,"kind":"view"}]}`)
-	// zz is stored too, though no bundle knows it; requests ignore it.
-	if code != http.StatusAccepted || out["accepted"] != 2.0 || len(out) != 1 {
-		t.Fatalf("events: %d %v", code, out)
+	code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500,"kind":"view"},{"user_id":"u","item_id":"zz","ts":1700000000500,"kind":"view"},{"user_id":"v","item_id":"zz","ts":1700000000500}]}`)
+	// zz is stored too, though no bundle knows it; requests ignore it, and the
+	// answer counts it, once for its two events.
+	if code != http.StatusAccepted || out["accepted"] != 3.0 || out["unknown_items"] != 1.0 || len(out) != 2 {
+		t.Fatalf("events: %d %v, want 3 accepted and 1 unknown item", code, out)
+	}
+	if code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500}]}`); code != http.StatusAccepted || out["unknown_items"] != 0.0 {
+		t.Fatalf("an event of an item the bundle knows: %d %v, want 0 unknown items", code, out)
 	}
 	code, out = post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":2}`)
 	if code != http.StatusOK || out["model_version"] != "v1" {
@@ -238,7 +243,7 @@ func TestRecommendTSBounds(t *testing.T) {
 				t.Fatal(err)
 			}
 			b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50},
-				[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
+				[]string{"", "a", "b", "c", "d"}, m, nil, nil, []int32{4, 3})
 			st := newState(4)
 			st.Add(fresh.Event{Item: 1, TS: 1}, fresh.Event{Item: 2, TS: 5})
 			store := history.NewMemory(0)
@@ -347,7 +352,7 @@ func TestRankerTruncationIsCounted(t *testing.T) {
 	for i := range popular {
 		popular[i] = int32(n - i)
 	}
-	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: n, Dim: dim, MaxSeqLen: 50}, raw, m, cooc, popular)
+	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: n, Dim: dim, MaxSeqLen: 50}, raw, m, cooc, bundletest.Counts(cooc), popular)
 	if b.Ranker, err = onnx.NewRanker(onnxtest.Model(t, "linear_ranker.onnx"), len(bundle.RankerFeatures), bundle.RankerRows); err != nil {
 		t.Fatal(err)
 	}
@@ -576,7 +581,7 @@ func degradedServer(t *testing.T, h history.Store, log io.Writer) *Server {
 		t.Fatal(err)
 	}
 	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50},
-		[]string{"", "a", "b", "c", "d"}, m, nil, []int32{4, 3})
+		[]string{"", "a", "b", "c", "d"}, m, nil, nil, []int32{4, 3})
 	return New(live(t, b, h), h, slog.New(slog.NewTextHandler(log, nil)))
 }
 
@@ -655,7 +660,7 @@ func TestEncoderErrorDegrades(t *testing.T) {
 	for i := 1; i <= n; i++ {
 		raw[i] = fmt.Sprint("i", i)
 	}
-	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: n, Dim: onnxtest.MeanDim, MaxSeqLen: 5}, raw, m, nil, []int32{3, 7})
+	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: n, Dim: onnxtest.MeanDim, MaxSeqLen: 5}, raw, m, nil, nil, []int32{3, 7})
 	if b.Encoder, err = onnx.NewEncoder(onnxtest.Model(t, "mean.onnx"), 5, onnxtest.MeanDim); err != nil {
 		t.Fatal(err)
 	}

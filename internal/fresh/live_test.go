@@ -15,9 +15,9 @@ import (
 	"github.com/sHyanorn/recserve/internal/history"
 )
 
-// same reports whether two lists hold the same IDs in the same order and
+// same reports whether two lists hold the same entries in the same order and
 // are both nil or both not.
-func same(a, b []int32) bool { return slices.Equal(a, b) && (a == nil) == (b == nil) }
+func same[T comparable](a, b []T) bool { return slices.Equal(a, b) && (a == nil) == (b == nil) }
 
 // compareAll is compare with every list length from 0 to past the number
 // of items, and nil and empty lists told apart.
@@ -188,14 +188,14 @@ func TestLiveRowLessLaterPairs(t *testing.T) {
 	s.Add(pairs(2, 5, 6, 7)...)
 	s.Add(pairs(3, 1, 2)...)
 	s.Add(pairs(4, 0, 0)...)
-	if got := s.Row(1, 6, 1); !slices.Equal(got, []int32{3}) {
-		t.Errorf("Row(1, 6, 1) = %v, want [3]: before 6 item 2 has one pair, 3 two", got)
+	if got := s.Row(1, 6, 1); !slices.Equal(got, row(3, 2)) {
+		t.Errorf("Row(1, 6, 1) = %v, want 3 twice: before 6 item 2 has one pair", got)
 	}
-	if got := s.Row(1, 5, 5); !slices.Equal(got, []int32{3, 4}) {
-		t.Errorf("Row(1, 5, 5) = %v, want [3 4]: item 2's pairs are all at 5 or later", got)
+	if got := s.Row(1, 5, 5); !slices.Equal(got, row(3, 2, 4, 2)) {
+		t.Errorf("Row(1, 5, 5) = %v, want 3 and 4, twice each: item 2's pairs are all at 5 or later", got)
 	}
-	if got := s.Row(1, 8, 5); !slices.Equal(got, []int32{2, 3, 4}) {
-		t.Errorf("Row(1, 8, 5) = %v, want [2 3 4]", got)
+	if got := s.Row(1, 8, 5); !slices.Equal(got, row(2, 3, 3, 2, 4, 2)) {
+		t.Errorf("Row(1, 8, 5) = %v, want 2 three times, 3 and 4 twice", got)
 	}
 	if ranked, counted, _, _ := s.Paths(); ranked != 3 || counted != 0 {
 		t.Errorf("paths %d ranked and %d counted, want 3 and 0", ranked, counted)

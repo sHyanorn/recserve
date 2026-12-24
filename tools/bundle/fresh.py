@@ -3,8 +3,9 @@ training a ranker on its features (D060) and for the popularity reference.
 
 Every read takes a request time ts and uses only events before it. An event
 of user u on item i at time t is paired with the items of u's at most
-PAIR_SPAN latest events before t, except those on i, in both items' rows, at
-time t; a user's events at one time are ordered by event ID (event_id). With
+PAIR_SPAN latest events before it, except those on i, in both items' rows, at
+time t; a user's events at one time, as the lines of one order, are ordered by
+event ID (event_id). With
 a retention R, as a gateway with -history-retention R keeps it (D081), an
 event pairs only with events at most R before it, and a co-occurrence row at
 ts reads the pairs from ts - R.
@@ -63,13 +64,12 @@ class State:
         for user, evs in enumerate(by_user.values()):
             evs = sorted(evs)
             ts_of = [e[0] for e in evs]
-            for ts, _, raw in evs:
+            for j, (ts, _, raw) in enumerate(evs):
                 i = item_ix.get(raw)
                 if i is None:
                     continue
                 times[i].append(ts)
                 events.append((ts, i, user))
-                j = bisect.bisect_left(ts_of, ts)
                 lo = max(0, j - PAIR_SPAN) if retention is None else max(bisect.bisect_left(ts_of, ts - retention), j - PAIR_SPAN)
                 for _, _, p in evs[lo:j]:
                     q = item_ix.get(p)
@@ -122,14 +122,15 @@ class State:
 
     def row(self, item, ts, n=50):
         """The at most n items paired with item most often before ts, and
-        from ts less the retention, ties to the lower ID."""
+        from ts less the retention, ties to the lower ID, with how often."""
         p = self.pairs.get(item)
         if p is None:
-            return []
+            return {}
         lo = 0 if self.retention is None else np.searchsorted(p[0], ts - self.retention)
         c = np.bincount(p[2][lo : np.searchsorted(p[0], ts)])
         at = np.flatnonzero(c)  # in the order of the IDs, as the partners are
-        return p[1][at[np.lexsort((at, -c[at]))[:n]]].tolist()
+        at = at[np.lexsort((at, -c[at]))[:n]]
+        return dict(zip(p[1][at].tolist(), c[at].tolist()))
 
 
 def popularity_rank(state, item, ts, w, history):

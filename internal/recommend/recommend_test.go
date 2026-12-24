@@ -1,6 +1,7 @@
 package recommend
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
+	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/onnx"
 	"github.com/sHyanorn/recserve/internal/onnx/onnxtest"
@@ -44,7 +46,7 @@ func randomPipeline(r *rand.Rand, n, users int) (*Pipeline, error) {
 	for i := range popular {
 		popular[i] = int32(1 + r.IntN(n))
 	}
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: n, Dim: dim, MaxSeqLen: 5}, ids, m, cooc, popular)
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: n, Dim: dim, MaxSeqLen: 5}, ids, m, cooc, bundletest.Counts(cooc), popular)
 	store := history.NewMemory(0)
 	var events []history.Event
 	for u := range users {
@@ -213,7 +215,7 @@ func TestRejectsBadKAndOwn(t *testing.T) {
 // user vector, so popularity decides instead of arbitrary zero scores.
 func TestZeroVectorHistoryFallsBackToPopularity(t *testing.T) {
 	m := matrix(t, 2, []float32{0, 0, 0, 0, 1, 0, 0, 1})
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 3, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b", "c"}, m, nil, []int32{3, 2})
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 3, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b", "c"}, m, nil, nil, []int32{3, 2})
 	store := storeWith(t, history.Event{ID: 1, User: "u", Item: "a", TS: 1})
 	resp, err := newPipeline(t, b, store).Recommend(context.Background(), Request{User: "u", K: 2, TS: 2})
 	if err != nil {
@@ -228,7 +230,7 @@ func TestZeroVectorHistoryFallsBackToPopularity(t *testing.T) {
 // at exactly that time is not history yet, so its item may be recommended.
 func TestEventAtRequestTimeIsNotHistory(t *testing.T) {
 	m := matrix(t, 2, []float32{0, 0, 1, 0, 0, 1})
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 2, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b"}, m, nil, []int32{1, 2})
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 2, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b"}, m, nil, nil, []int32{1, 2})
 	store := storeWith(t, history.Event{ID: 1, User: "u", Item: "a", TS: 5})
 	resp, err := newPipeline(t, b, store).Recommend(context.Background(), Request{User: "u", K: 1, TS: 5})
 	if err != nil {
@@ -293,7 +295,7 @@ func TestONNXEncoderMatchesMean(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	withEncoder := bundle.New(man, ids, m, cooc, popular)
+	withEncoder := bundle.New(man, ids, m, cooc, bundletest.Counts(cooc), popular)
 	withEncoder.Encoder = enc
 	t.Cleanup(func() {
 		if err := withEncoder.Close(); err != nil {
@@ -307,7 +309,7 @@ func TestONNXEncoderMatchesMean(t *testing.T) {
 		}
 	}
 	store := storeWith(t, events...)
-	viaMean := newPipeline(t, bundle.New(man, ids, m, cooc, popular), store)
+	viaMean := newPipeline(t, bundle.New(man, ids, m, cooc, bundletest.Counts(cooc), popular), store)
 	viaONNX := newPipeline(t, withEncoder, store)
 	ctx := context.Background()
 	for c := range 300 {
@@ -330,34 +332,31 @@ func TestONNXEncoderMatchesMean(t *testing.T) {
 	}
 }
 
-// The co-occurrence score is 1 / ((s + 1)(r + 1)) in float64, as docs/SPEC.md
-// §8 writes it: for s = 2, r = 10 it is 1/33, one bit away from (1/3)/11.
+// An item's co-occurrence score is ln(1 + the sum of its counts beside the
+// ten latest entries, those of the seed s from the latest over √(s + 1)), as
+// docs/SPEC.md §8 writes it; a seed that comes twice counts twice.
 func TestCoocScore(t *testing.T) {
 	const n = 20
-	m, err := vec.NewMatrix(1, make([]float32, n+1))
-	if err != nil {
-		t.Fatal(err)
-	}
 	ids := make([]string, n+1)
-	for i := 1; i <= n; i++ {
-		ids[i] = fmt.Sprint("i", i)
+	cooc, counts := make([]int32, (n+1)*bundle.CoocWidth), make([]float32, (n+1)*bundle.CoocWidth)
+	put := func(item, at int, partner int32, count float32) {
+		cooc[item*bundle.CoocWidth+at], counts[item*bundle.CoocWidth+at] = partner, count
 	}
-	cooc := make([]int32, (n+1)*bundle.CoocWidth)
-	for r := range 11 {
-		cooc[1*bundle.CoocWidth+r] = int32(5 + r) // item 15 at position 10 of item 1's row
-	}
-	p := &Pipeline{Bundle: bundle.New(bundle.Manifest{ItemCount: n, Dim: 1}, ids, m, cooc, nil)}
-	hits, err := p.cooc(context.Background(), 0, []int32{1, 2, 3}) // item 1 is seed 2
+	put(1, 0, 15, 7)
+	put(1, 1, 16, 2)
+	put(2, 0, 16, 5)
+	put(3, 0, 17, 9)
+	p := &Pipeline{Bundle: bundle.New(bundle.Manifest{ItemCount: n, Dim: 1}, ids, matrix(t, 1, make([]float32, n+1)), cooc, counts, nil)}
+	hist := []int32{3, 1, 4, 4, 4, 4, 4, 4, 1, 4, 2} // item 1 is seeds 2 and 9, and item 3 comes before the ten latest
+	hits, err := p.cooc(context.Background(), 0, hist)
 	if err != nil {
 		t.Fatal(err)
 	}
-	seed, pos := 3.0, 11.0 // s + 1, r + 1, as float64 values, not constants
-	want := 1 / (seed * pos)
-	if len(hits) != 11 || hits[10] != (vec.Hit{ID: 15, Score: want}) {
-		t.Fatalf("hits %v, want item 15 last with %v", hits, want)
-	}
-	if want == 1/seed/pos {
-		t.Fatal("the case does not tell the two orders apart")
+	slices.SortFunc(hits, func(a, b vec.Hit) int { return cmp.Compare(a.ID, b.ID) })
+	third, tenth := math.Sqrt(3), math.Sqrt(10)
+	want := []vec.Hit{{ID: 15, Score: math.Log1p(7/third + 7/tenth)}, {ID: 16, Score: math.Log1p(5 + 2/third + 2/tenth)}}
+	if !slices.Equal(hits, want) {
+		t.Fatalf("hits %v, want %v", hits, want)
 	}
 }
 
@@ -387,7 +386,7 @@ func (s *readCounter) Before(ctx context.Context, user string, ts int64, n int) 
 // stored.
 func TestHistoryReadIsBounded(t *testing.T) {
 	m := matrix(t, 2, []float32{0, 0, 1, 0, 0, 1})
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 2, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b"}, m, nil, []int32{1, 2})
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 2, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b"}, m, nil, nil, []int32{1, 2})
 	var events []history.Event
 	for i := range 600 {
 		events = append(events, history.Event{ID: uint64(i), User: "u", Item: []string{"a", "b"}[i%2], TS: int64(1 + i)})

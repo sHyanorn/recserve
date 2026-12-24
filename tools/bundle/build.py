@@ -312,7 +312,7 @@ def unit_encoder(encoder):
 
 
 # The ranker's input features, in column order (SPEC §8, Ranker features).
-RANKER_FEATURES = ["vector_score", "cooc_score", "popular_score", "item_norm", "last_item_cosine", "log_history_len"]
+RANKER_FEATURES = ["vector_score", "cooc_count", "popular_score", "item_norm", "last_item_cosine", "log_history_len"]
 # The features that may follow them with a stream window (D060).
 RECENCY_FEATURES = ["window_count", "item_age"]
 # Rows the service passes to the ranker; rows past the candidates are zero.
@@ -366,21 +366,20 @@ def check_ranker(sess, n_features):
 
 class Sources(NamedTuple):
     """What a request's candidates and features read: an item's co-occurring
-    items, best first (row), the popular list, best first, and, for the
-    recency features, (ts, every item's window count, every item's first
-    event time, fresh.NONE for none)."""
+    items, best first, with their counts (row), the popular list, best first,
+    and, for the recency features, (ts, every item's window count, every item's
+    first event time, fresh.NONE for none)."""
 
-    row: Callable[[int], list]
+    row: Callable[[int], dict]
     popular: list
     recency: tuple | None = None
 
 
-def tables(cooc_ids, popular):
-    """The sources of cooc_ids.npy, padded with 0, and popular.npy."""
+def tables(cooc_ids, cooc_counts, popular):
+    """The sources of cooc_ids.npy and cooc_counts.npy, padded with 0, and popular.npy."""
     def row(i):
-        r = cooc_ids[i]
-        end = np.flatnonzero(r == 0)
-        return r[: end[0] if len(end) else len(r)].tolist()
+        n = np.count_nonzero(cooc_ids[i])
+        return dict(zip(cooc_ids[i, :n].tolist(), cooc_counts[i, :n].tolist()))
     return Sources(row, [int(i) for i in popular])
 
 
@@ -391,16 +390,16 @@ def streamed(state, ts, w, recency=False):
 
 
 def source_scores(src, hist):
-    """Each item's best co-occurrence and popularity scores for hist, oldest
-    first (SPEC §8), as dicts by internal ID."""
-    cooc = {}
+    """Each item's co-occurrence and popularity scores for hist, oldest first
+    (SPEC §8), as dicts by internal ID."""
+    sums = Counter()
     for s in range(min(COOC_SEEDS, len(hist))):
-        for r, i in enumerate(src.row(hist[-1 - s])):
-            cooc[int(i)] = max(cooc.get(int(i), 0.0), 1 / ((s + 1) * (r + 1)))
+        for i, c in src.row(hist[-1 - s]).items():
+            sums[i] += c / math.sqrt(s + 1)
     pop = {}
     for r, i in enumerate(src.popular[:POPULAR_CANDIDATES]):
         pop.setdefault(int(i), 1 / (r + 1))
-    return cooc, pop
+    return {i: math.log1p(c) for i, c in sums.items()}, pop
 
 
 def features(vecs, cooc, pop, hist, uv, ids, recency=None):
@@ -499,14 +498,16 @@ def fit_ranker(queries):
 
 def held_out_scores(queries, w, b):
     """The mean AUC and recall@10 over the requests queries of the ranker
-    w, b and of retrieval order, to four decimals."""
+    w, b and of retrieval order, to four decimals, without those of no
+    request."""
     report = {"ranker": {"auc": [], "recall_at_10": []}, "retrieval": {"auc": [], "recall_at_10": []}}
     for x, y, ids, retrieval, rel in queries:
         for name, scores in (("ranker", x.astype(np.float64) @ w + b), ("retrieval", retrieval)):
             if not y.all():
                 report[name]["auc"].append(roc_auc_score(y, scores))
             report[name]["recall_at_10"].append(recall_at_10(scores, ids, rel))
-    return {name: {k: round(float(np.mean(v)), 4) for k, v in r.items()} for name, r in report.items()}
+    # A figure of no request would be NaN, which is no JSON, and the gateway would refuse the manifest.
+    return {name: {k: round(float(np.mean(v)), 4) for k, v in r.items() if v} for name, r in report.items()}
 
 
 def train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
@@ -693,6 +694,19 @@ def step(what):
     print(f"build: {what}", file=sys.stderr, flush=True)
 
 
+def ranker_worth(stats):
+    """What the build says of the ranker with the figures stats of train_ranker, one line or two."""
+    if not stats["held_out_users"]:
+        return ["too few customers to hold any out, so what the ranker is worth is not known"]
+    a, b = (stats["held_out"][name]["recall_at_10"] for name in ("ranker", "retrieval"))
+    said = [f"of the items that {stats['held_out_users']} customers held out from the ranker bought next, the first ten places hold "
+            f"{a:.1%} with the ranker and {b:.1%} without it"]
+    if a < b:
+        said.append("the ranker does worse than none on these customers, by chance if they are few: before you serve this bundle, "
+                    "ask compare-bundles whether it beats the best sellers")
+    return said
+
+
 def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cutoff_at=None, ranker_from=None,
          stream_days=None, recency=False, dataset=None, retention_days=None, vectors_from=None):
     step("reading the three files")
@@ -773,7 +787,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
                 return streamed(state, ts, stream["popular_window_ms"], recency)
         else:
             def sources(ts):
-                return tables(cooc_ids, popular)
+                return tables(cooc_ids, cooc_counts, popular)
         w, b, ranker_stats = train_ranker(model[0], sources, seqs, valid, item_ix, model[2], history)
         rank = linear_ranker(w, b).SerializeToString()
         if msg := check_ranker(session(rank), len(names)):
@@ -794,7 +808,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         golden_src = streamed(golden_state, golden_ts, w, len(names) > len(RANKER_FEATURES))
         golden_counts = golden_state.counts(golden_ts, w)
     elif rank:
-        golden_src = tables(cooc_ids, popular)
+        golden_src = tables(cooc_ids, cooc_counts, popular)
 
     # The golden histories: each user's events of train that a request at the cases' time reads, if they give a user vector.
     hists = {u: h for u in seqs if (h := history(u, golden_ts)) and vecs[h[-max_len:]].any()}
@@ -828,7 +842,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             ids, _, x = ranker_input(vecs, golden_src, hist, uv if np.any(uv) else None)
             case |= {"candidates": ids.tolist(), "features": x.tolist()}
             if stream:
-                case |= {"ts": golden_ts, "cooc_rows": [golden_src.row(i) for i in hist[::-1][:COOC_SEEDS]],
+                rows = [golden_src.row(i) for i in hist[::-1][:COOC_SEEDS]]
+                case |= {"ts": golden_ts, "cooc_rows": [list(r) for r in rows], "cooc_counts": [list(r.values()) for r in rows],
                          "popular": golden_src.popular, "window_counts": golden_counts[ids].tolist(),
                          "first_ts": [int(t) if t < golden_ts else None for t in golden_state.first_ts[ids]]}
         golden.append(case)
@@ -870,6 +885,9 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         # For a gateway to compare with the events it holds (D095).
         "newest_event_ts": newest,
         "last_week_events": len({r for r in used if r[2] > newest - 7 * fresh.DAY}),
+        # For a gateway to compare with the bundle it replaces (D155).
+        "event_count": len(set(used)),
+        "oldest_event_ts": min(ts for _, _, ts in used),
         "item_count": len(items),
         "dim": vecs.shape[1],
         "metric": "dot",
@@ -889,6 +907,9 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         sys.exit(f"{final} exists")
     os.chmod(d, 0o755)  # mkdtemp makes it 0700; services read bundles as another user
     os.rename(d, final)
+    if ranker:
+        for line in ranker_worth(ranker_stats):
+            step(line)
     print(version)
 
 

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
+	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/experiment"
 	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
@@ -92,7 +93,7 @@ func TestKnownUsersAnswerAsBefore(t *testing.T) {
 			}
 		}
 	})
-	const recorded = "9b2e6bf05952161c96d00575e3d32845de7c83913d0ab2f815f548ad08fac92e"
+	const recorded = "683a9ddce128dd625a5e509e220a53e5cacf2b274db3aac86bcef13bfcb1e480"
 	if got := hex.EncodeToString(h.Sum(nil)); got != recorded || few < 100 || filled == 0 {
 		t.Errorf("%d answers, %d of them to users with one or two events, %d with places left filled: SHA-256 %s, want %s", answers, few, filled, got, recorded)
 	}
@@ -160,7 +161,7 @@ func TestNextBestSellersFillAnAnswer(t *testing.T) {
 	for i := 1; i <= items; i++ {
 		ids, popular = append(ids, fmt.Sprint("i", i)), append(popular, int32(i))
 	}
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: items, Dim: 2, MaxSeqLen: 5}, ids, matrix(t, 2, make([]float32, 2*(items+1))), make([]int32, (items+1)*bundle.CoocWidth), popular)
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: items, Dim: 2, MaxSeqLen: 5}, ids, matrix(t, 2, make([]float32, 2*(items+1))), make([]int32, (items+1)*bundle.CoocWidth), bundletest.Counts(make([]int32, (items+1)*bundle.CoocWidth)), popular)
 	last := ids[items]
 	p := newPipeline(t, b, storeWith(t, history.Event{ID: 1, User: "u", Item: last, TS: 5}))
 	p.Fresh, p.FreshWindow = fresh.New(items), 1000
@@ -215,7 +216,7 @@ func TestNextBestSellersFillAnAnswer(t *testing.T) {
 // ranker was trained on them (D107).
 func TestOneCustomerDoesNotMakeTheBestSellers(t *testing.T) {
 	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 4, Dim: 2, MaxSeqLen: 5}, []string{"", "loud", "two", "three", "had"},
-		matrix(t, 2, make([]float32, 10)), make([]int32, 5*bundle.CoocWidth), []int32{4})
+		matrix(t, 2, make([]float32, 10)), make([]int32, 5*bundle.CoocWidth), bundletest.Counts(make([]int32, 5*bundle.CoocWidth)), []int32{4})
 	p := newPipeline(t, b, storeWith(t, history.Event{ID: 1, User: "u", Item: "had", TS: 5}))
 	feed := fresh.NewFeed(0)
 	for i := range 700 {

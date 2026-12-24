@@ -103,7 +103,7 @@ func rebuiltSet(p *Pipeline) periodic {
 		m := p.Bundle.Manifest
 		m.ModelVersion, m.TrainCutoffTS = fmt.Sprint("r", at), at-1
 		q := *p
-		q.Bundle = bundle.New(m, p.Bundle.IDs, p.Bundle.Vectors, p.Bundle.Cooc, p.Bundle.Popular)
+		q.Bundle = bundle.New(m, p.Bundle.IDs, p.Bundle.Vectors, p.Bundle.Cooc, p.Bundle.Counts, p.Bundle.Popular)
 		pr.bundles = append(pr.bundles, rebuilt{at, &q})
 	}
 	return pr

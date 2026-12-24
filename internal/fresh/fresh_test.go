@@ -13,6 +13,7 @@ import (
 
 	"github.com/sHyanorn/recserve/internal/dataset"
 	"github.com/sHyanorn/recserve/internal/history"
+	"github.com/sHyanorn/recserve/internal/vec"
 )
 
 // reader is what a request reads from a state.
@@ -21,7 +22,7 @@ type reader interface {
 	First(item int32, ts int64) (int64, bool)
 	Popular(ts, w int64, n int) []int32
 	BestSellers(ts, w int64, n int) []int32
-	Row(item int32, ts int64, n int) []int32
+	Row(item int32, ts int64, n int) []vec.Hit
 }
 
 // inclusive is a broken variant of the state: its reads also see the
@@ -34,7 +35,7 @@ func (s inclusive) Popular(ts, w int64, n int) []int32       { return s.State.Po
 func (s inclusive) BestSellers(ts, w int64, n int) []int32 {
 	return s.State.BestSellers(ts+1, w+1, n)
 }
-func (s inclusive) Row(item int32, ts int64, n int) []int32 { return s.State.Row(item, ts+1, n) }
+func (s inclusive) Row(item int32, ts int64, n int) []vec.Hit { return s.State.Row(item, ts+1, n) }
 
 // unbounded is a broken variant of the history that previous items are
 // read from: it returns the user's latest events, whatever their time, so
@@ -110,7 +111,7 @@ func (v naive) BestSellers(ts, w int64, n int) []int32 {
 	return ranked(counts, n)
 }
 
-func (v naive) Row(item int32, ts int64, n int) []int32 {
+func (v naive) Row(item int32, ts int64, n int) []vec.Hit {
 	counts := map[int32]int{}
 	for k, e := range v.events {
 		id, ok := lookup(e.Item)
@@ -123,7 +124,7 @@ func (v naive) Row(item int32, ts int64, n int) []int32 {
 		seen := 0
 		for j := k - 1; j >= 0 && seen < PairSpan; j-- {
 			p := v.events[j]
-			if p.User != e.User || p.TS >= e.TS || !v.in(p.TS, e.TS) {
+			if p.User != e.User || !v.in(p.TS, e.TS) {
 				continue
 			}
 			seen++
@@ -143,7 +144,11 @@ func (v naive) Row(item int32, ts int64, n int) []int32 {
 			}
 		}
 	}
-	return ranked(counts, n)
+	row := []vec.Hit{}
+	for _, id := range ranked(counts, n) {
+		row = append(row, vec.Hit{ID: id, Score: float64(counts[id])})
+	}
+	return row
 }
 
 // ranked returns the at most n IDs with the highest counts, ties to the
@@ -161,6 +166,15 @@ func ranked(counts map[int32]int, n int) []int32 {
 	out := []int32{}
 	for _, x := range all[:min(n, len(all))] {
 		out = append(out, x.id)
+	}
+	return out
+}
+
+// row returns a co-occurrence row of items, each followed by its number of pairs.
+func row(items ...int32) []vec.Hit {
+	var out []vec.Hit
+	for i := 0; i < len(items); i += 2 {
+		out = append(out, vec.Hit{ID: items[i], Score: float64(items[i+1])})
 	}
 	return out
 }
@@ -280,10 +294,10 @@ func TestReadBounds(t *testing.T) {
 		if got := s.Row(1, 100, 5); len(got) != 0 {
 			t.Errorf("Row(1, 100) = %v, want none: the pair is made at 100", got)
 		}
-		if got := s.Row(1, 101, 5); !slices.Equal(got, []int32{2}) {
-			t.Errorf("Row(1, 101) = %v, want [2]", got)
+		if got := s.Row(1, 101, 5); !slices.Equal(got, row(2, 1)) {
+			t.Errorf("Row(1, 101) = %v, want 2 once", got)
 		}
-		if got := s.Row(2, 101, 5); !slices.Equal(got, []int32{1}) {
+		if got := s.Row(2, 101, 5); !slices.Equal(got, row(1, 1)) {
 			t.Errorf("Row(2, 101) = %v, want [1], the item not paired with itself", got)
 		}
 		if _, ok := s.First(2, 100); ok {
@@ -302,14 +316,14 @@ func TestRetentionReadBounds(t *testing.T) {
 	for _, s := range []*State{New(3), NewLive(3)} {
 		s.retention = 10
 		s.Add(Event{Item: 1, TS: 89, Prev: []int32{3}}, Event{Item: 1, TS: 90, Prev: []int32{2}}, Event{Item: 1, TS: 95, Prev: []int32{2}})
-		if got := s.Row(1, 100, 5); !slices.Equal(got, []int32{2}) {
-			t.Errorf("Row(1, 100) = %v, want [2]: the pair with 3 is at 89", got)
+		if got := s.Row(1, 100, 5); !slices.Equal(got, row(2, 2)) {
+			t.Errorf("Row(1, 100) = %v, want 2 twice: the pair with 3 is at 89", got)
 		}
-		if got := s.Row(1, 101, 5); !slices.Equal(got, []int32{2}) {
-			t.Errorf("Row(1, 101) = %v, want [2]", got)
+		if got := s.Row(1, 101, 5); !slices.Equal(got, row(2, 1)) {
+			t.Errorf("Row(1, 101) = %v, want 2 once", got)
 		}
-		if got := s.Row(3, 99, 5); !slices.Equal(got, []int32{1}) {
-			t.Errorf("Row(3, 99) = %v, want [1]", got)
+		if got := s.Row(3, 99, 5); !slices.Equal(got, row(1, 1)) {
+			t.Errorf("Row(3, 99) = %v, want 1 once", got)
 		}
 		s.forget(95)
 		if got, ok := s.First(1, 106); !ok || got != 89 {
@@ -325,8 +339,8 @@ func TestTiesToLowerID(t *testing.T) {
 		if got := s.Popular(10, 10, 3); !slices.Equal(got, []int32{4, 2, 3}) {
 			t.Errorf("Popular = %v, want [4 2 3]", got)
 		}
-		if got := s.Row(4, 10, 5); !slices.Equal(got, []int32{2, 3}) {
-			t.Errorf("Row(4) = %v, want [2 3]", got)
+		if got := s.Row(4, 10, 5); !slices.Equal(got, row(2, 1, 3, 1)) {
+			t.Errorf("Row(4) = %v, want 2 and 3, once each", got)
 		}
 	}
 }

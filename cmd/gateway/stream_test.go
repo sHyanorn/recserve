@@ -38,6 +38,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/onnx/onnxtest"
 	"github.com/sHyanorn/recserve/internal/recommend"
 	"github.com/sHyanorn/recserve/internal/shard"
+	"github.com/sHyanorn/recserve/internal/vec"
 )
 
 // withWindow gives a test bundle a stream window of 1,000 ms.
@@ -82,7 +83,7 @@ func TestPreparerStreamState(t *testing.T) {
 	if a.Fresh == nil || a.Fresh != a2.Fresh || other.Fresh == nil || other.Fresh == a.Fresh || plain.Fresh != nil {
 		t.Fatal("states not shared by the same items, shared by other items, or given to a bundle without a window")
 	}
-	if !slices.Equal(a.Fresh.Row(5, 3, 5), []int32{2}) || !slices.Equal(other.Fresh.Row(5, 3, 5), []int32{2}) {
+	if !slices.Equal(a.Fresh.Row(5, 3, 5), []vec.Hit{{ID: 2, Score: 1}}) || !slices.Equal(other.Fresh.Row(5, 3, 5), []vec.Hit{{ID: 2, Score: 1}}) {
 		t.Fatal("a state does not hold the events kept before it was built")
 	}
 	if resp, err := a.Recommend(ctx, recommend.Request{User: "w", K: 3, TS: 10}); err != nil || len(resp.Items) == 0 {

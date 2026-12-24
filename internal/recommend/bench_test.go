@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
+	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/onnx"
 	"github.com/sHyanorn/recserve/internal/shard"
 	"github.com/sHyanorn/recserve/internal/vec"
@@ -78,7 +79,7 @@ func BenchmarkRank(b *testing.B) {
 	for i := range popular {
 		popular[i] = int32(1 + r.IntN(n))
 	}
-	bd := bundle.New(bundle.Manifest{ModelVersion: "b", ItemCount: n, Dim: dim, MaxSeqLen: 50}, make([]string, n+1), m, cooc, popular)
+	bd := bundle.New(bundle.Manifest{ModelVersion: "b", ItemCount: n, Dim: dim, MaxSeqLen: 50}, make([]string, n+1), m, cooc, bundletest.Counts(cooc), popular)
 	p := newPipeline(b, bd, nil)
 	cases := make([]rankCase, 20)
 	for i := range cases {
