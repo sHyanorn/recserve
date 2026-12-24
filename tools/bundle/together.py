@@ -614,14 +614,6 @@ def save(out, **arrays):
 # Through the gateway
 
 
-def served(a):
-    """The answers of the gateway of tree with the bundle that its builder makes, at the start of a period of a shop, as short_histories.py asks for them."""
-    name, date, tree, tag, work, shops_dir = a
-    shops, _ = sh.load(shops_dir)
-    at = sh.period(shops, work / "gateway", name, date, sh.lines(shops, work, name))
-    return sh.right(shops, at, {tag: sh.kept(at, tag, lambda: sh.served(shops, at, tree, tree))})
-
-
 def gateway(a):
     """What the gateways and builders of a.old and of here find for the customers of the shops' periods."""
     shops, _ = sh.load(a.shops)
@@ -629,8 +621,13 @@ def gateway(a):
     for name in a.case:
         first, last = map(shops.ms, ba.SHOPS[name])
         dates = [str(np.datetime64(t, "ms").astype("datetime64[D]")) for t in range(first, last + 1, ba.SPAN)][:: a.every]
-        with ThreadPoolExecutor(os.cpu_count()) as ex:
-            got = list(ex.map(served, [(name, d, tree, tag, a.work, a.shops) for d in dates for tag, tree in trees.items()]))
+        rows = sh.lines(shops, a.work, name)
+        periods = [sh.period(shops, a.work / "gateway", name, d, rows) for d in dates]
+        for at in periods:
+            sh.three_files(at)
+        with ThreadPoolExecutor(os.cpu_count()) as ex:  # each builds a bundle in a process of its own and asks a gateway
+            got = list(ex.map(lambda job: sh.right(shops, job[0], {job[1]: sh.kept(*job[:2], lambda: sh.served(shops, job[0], job[2], job[2]))}),
+                              [(at, tag, tree) for at in periods for tag, tree in trees.items()]))
         users = np.concatenate([u for u, *_ in got[::2]])
         old, new = (np.concatenate([r[tag] for *_, r in got[k::2]]).astype(float) for k, tag in enumerate(trees))
         text.append(f"| {name} | {', '.join(dates)} | {len(users):,} | {old.mean() * 100:.2f} | {new.mean() * 100:.2f} | " + "{:+.1%} | {:+.1%} to {:+.1%} |".format(*ba.change_of(old, new, users)))
