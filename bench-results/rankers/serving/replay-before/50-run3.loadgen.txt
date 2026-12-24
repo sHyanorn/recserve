@@ -1,0 +1,9 @@
+start 1798137217896
+target 50/s, achieved 50/s over 60s after 10s warmup, 64 connections
+recommend_ok 3000
+latency (µs)         count      p50      p90      p99    p99.9   p99.99      max
+due to reply          3000     5372     6579     8439    12111    13770    13770
+service time          3000     4818     5905     7896    11178    13431    13431
+send lag              3000      552      982     1112     1232     2945     2945
+loadgen hiccup       52353      112      203      964     1439     3044     3714
+valid
