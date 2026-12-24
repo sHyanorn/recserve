@@ -129,8 +129,10 @@ if [[ $answer = *'"warning":'* ]]; then
   $(swap_to "$new")
   cp -p .env .env.before && mv .env.new .env${again:+ && $again}"
 fi
+sync # .env names no bundle that a power cut could still take (D186)
 cp -p .env .env.before
 cat "$out" > .env
+sync .env
 if [ "$again" ]; then
   back="mv .env.before .env && $again"
   whole $again || fail "docker compose could not start the gateway again. To go back: $back"

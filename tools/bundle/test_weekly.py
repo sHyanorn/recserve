@@ -53,6 +53,9 @@ case "$*" in
   [ $to = new ] && echo "$ANSWER" || echo '{"model_version":"old"}' ;;
 esac
 """
+SYNC = r"""#!/bin/bash
+echo "sync $* with $(grep ^BUNDLE= .env)" >> "$LOG"
+"""
 ENV = "COMPOSE_PROFILES=app\nBUNDLE=day1/bundle/old\nPRELOAD=day1/a,day1/b\nTAG=9.9.9\n"
 LOADED = "New orders that it has loaded are right to stay. "
 AGAIN = "See to what stopped the round, as said above, before you run it again"
@@ -67,7 +70,7 @@ def placed(d, **settings):
         json.dumps({"train_cutoff_ts": T - 40 * DAY, "newest_event_ts": T, "build": {"vectors": {"train_cutoff_ts": 5}}}, indent=2))
     (d / ".env").write_text(ENV)
     (d / "served").write_text(settings.pop("SERVED", "old"))
-    for name, text in (("docker", DOCKER), ("curl", CURL)):
+    for name, text in (("docker", DOCKER), ("curl", CURL), ("sync", SYNC)):
         (d / "bin" / name).parent.mkdir(exist_ok=True)
         (d / "bin" / name).write_text(text)
         (d / "bin" / name).chmod(0o755)
@@ -132,6 +135,16 @@ def test_a_round(tmp_path, found):
     assert (tmp_path / ".env").read_text() == f"COMPOSE_PROFILES=app\nTAG=9.9.9\nBUNDLE={week}/bundle/new\nPRELOAD={','.join(files)}\n"
     assert (tmp_path / ".env.before").read_text() == ENV
     assert """To go back: mv .env.before .env && curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day1/bundle/old"}'""" in r.stdout
+
+
+def test_a_power_cut_costs_no_bundle_that_env_names(tmp_path):
+    """Everything is on the disk before .env names the new bundle, and then .env is."""
+    r, calls = weekly(tmp_path, "orders.csv")
+    assert r.returncode == 0, r.stderr
+    named = next(line for line in (tmp_path / ".env").read_text().splitlines() if line.startswith("BUNDLE="))
+    synced = [c for c in calls if c.startswith("sync")]
+    assert synced == ["sync  with BUNDLE=day1/bundle/old", f"sync .env with {named}"] and "/bundle/new" in named
+    assert calls.index(synced[0]) > max(i for i, c in enumerate(calls) if "/swap" in c)
 
 
 def test_only_a_bundle_that_does_worse_is_kept_out(tmp_path):
