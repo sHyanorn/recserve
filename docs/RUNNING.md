@@ -433,10 +433,12 @@ To run it from source in containers, `make images` builds the four images, and `
 
 ```bash
 make kind-up DATA=data                        # the cluster, the images, deploy/kind on the newest bundle of make bundle; prints how long it took to be ready
-make kind-check DATA=data VERSION=<version>   # load through rolling restarts and a swap to VERSION, another bundle: no error, nothing degraded
+make kind-check DATA=data VERSION=<version>   # load through rolling restarts and a swap to VERSION, another bundle without STREAM: no error, nothing degraded
 make kind-swap VERSION=<version>              # a swap is a rollout of the gateways, one at a time
 make kind-down
 ```
+
+`make bundle DATA=data ENCODER=onnx RANKER=1` makes such another bundle. kind has no Kafka, so a bundle with a stream window is served there with `stream_window_empty` in every answer, and `make kind-check` fails on it.
 
 ## Alerts
 

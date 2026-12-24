@@ -183,7 +183,7 @@ def main():
             valkey = ["docker", "exec", container("valkey"), "valkey-cli", "--raw"]
             users, histories = sorted({u for u, _, _ in load.events}), set()
             for i in range(0, len(users), 300):
-                histories |= {(u, item, int(ts)) for u, item, ts in map(str.split, sh(*valkey, "eval", HISTORIES, "0", *users[i:i + 300], check=False).splitlines() if good else [])}
+                histories |= {(u, item, int(ts)) for u, item, ts in map(str.split, sh(*valkey, "eval", HISTORIES, "0", *users[i:i + 300], check=False).splitlines())}
             try:
                 stock = set(json.loads(sh(*valkey, "hget", "out-of-stock", "items", check=False)))
             except ValueError:
