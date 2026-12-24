@@ -27,8 +27,8 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'     # a str
 `<version>` is the last line that the build prints. The gateway answers once `docker logs recserve` says `serving`. For customer 1042 of the made-up shop, cut here after three items:
 
 ```json
-{"items":[{"id":"sku-29","score":-1.6691656112670898},{"id":"sku-11","score":-1.6870508193969727},{"id":"sku-08","score":-1.70564603805542}, …],
- "arm":"default","ranking":"ranker","model_version":"c5f7591490d9","degraded":[],"coverage":{"shards":2,"answered":2}}
+{"items":[{"id":"sku-29","score":-1.3738528490066528},{"id":"sku-15","score":-1.6503826379776},{"id":"sku-03","score":-2.2378580570220947}, …],
+ "arm":"default","ranking":"ranker","model_version":"7c8e306a301f","degraded":[],"coverage":{"shards":2,"answered":2}}
 ```
 
 The best item comes first, and what the customer bought in the last year is left out. Add `"own":5` to the request to give half of the places to [items to buy again](docs/RUNNING.md#items-to-buy-again). A stranger gets the best sellers of the last 14 days, with `"coverage":null`.
