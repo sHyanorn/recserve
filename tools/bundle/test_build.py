@@ -441,14 +441,14 @@ def test_a_user_vector_has_length_1(tmp_path, monkeypatch):
     lengths, queries = [], build.ranker_queries
 
     def seen(vecs, sources, seqs, valid, item_ix, user_vector, *more):
-        lengths.extend((len(h), np.linalg.norm(user_vector(h))) for h in seqs.values())
+        lengths.extend(np.linalg.norm(user_vector(more[0](user, T0 + 12_000))) for user in seqs)
         return queries(vecs, sources, seqs, valid, item_ix, user_vector, *more)
 
     monkeypatch.setattr(build, "ranker_queries", seen)
     write_splits(tmp_path)
     build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "T")
     b, _ = built(tmp_path / "out")
-    assert len(lengths) == 120 and all(abs(norm - 1) < 1e-6 for _, norm in lengths)
+    assert len(lengths) == 120 and all(abs(norm - 1) < 1e-6 for norm in lengths)
     sess, item = build.session(str(b / "user_encoder.onnx")), np.flatnonzero(np.load(b / "items.npy").any(axis=1)).tolist()
     for lines in (1, 2, 5, 20, 40):
         assert abs(np.linalg.norm(build.encode(sess, item[:lines])) - 1) < 1e-6, lines
