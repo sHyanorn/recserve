@@ -613,6 +613,12 @@ def written(work, shops_dir, name, at):
     return to, T, sorted(set(had) & set(bought)), had, bought, [r for r in c.rows if T <= r[2] < T + ba.SPAN]
 
 
+def ranker_of(bundle):
+    """What the bundle's manifest says its ranker is, and how many requests taught it."""
+    r = json.loads((bundle / "manifest.json").read_text())["build"]["ranker"]
+    return r["model"], r.get("requests", r.get("users"))
+
+
 def through(a):
     """Asks for one period with one seed, and keeps the answers."""
     name, at, seed, old, shops_dir, work = a
@@ -626,6 +632,7 @@ def through(a):
         with tempfile.TemporaryDirectory(dir=to) as d:
             d = pathlib.Path(d)
             version = sh.bundle(tree, to / "split", d / "bundle", "Shop", seed, **sh.SHOP)
+            got[f"{tag}, ranker"] = ranker_of(d / "bundle" / version)
             with own.gateway(d, version, files, (sh.free_port(), sh.free_port()), (), tree / "bin/gateway") as c:
                 for how, places in ASKED.items():
                     more = {} if places is None else {"own": places}

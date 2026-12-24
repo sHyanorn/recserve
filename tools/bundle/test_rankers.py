@@ -204,10 +204,10 @@ def test_the_requests_of_a_category(tmp_path):
         with gzip.open(tmp_path / f"Shop.{s}.csv.gz", "wt") as f:
             f.writelines(",".join(map(str, row)) + "\n" for row in [build.COLUMNS, *((u, i, 1, t) for u, i, t in rows)])
     for tag, lists in (("old", [["c"], ["x"], ["c", "d"], []]), ("new", [["x"], ["c"], ["d"], ["e"]])):
-        (tmp_path / f"C/{tag}-0.json").write_text(json.dumps(lists))
+        (tmp_path / f"C/{tag}-0.json").write_text(json.dumps({"ranker": ["lightgbm", 9], "lists": lists}))
     got = r.of_category(tmp_path, "C", [(tmp_path, events, had)])
     assert {tag: (q.tolist(), i.tolist()) for tag, (q, i) in got.right[r.WITHOUT].items()} == {"old": ([0, 2], ["c", "d"]), "new": ([1, 2, 3], ["c", "d", "e"])}
-    assert got.users.tolist() == ["u", "v", "v", "v"] and got.orders.tolist() == [1, 1, 1, 2]
+    assert got.users.tolist() == ["u", "v", "v", "v"] and got.orders.tolist() == [1, 1, 1, 2] and got.rankers["new"] == [["lightgbm", 9]]
     both = r.together_of({"C": got, "D": got})
     old, new, (share, low, high), items = both.change(r.WITHOUT, np.ones(8, bool))
     assert old.tolist() == [1, 0, 1, 0] * 2 and new.tolist() == [0, 1, 1, 1] * 2 and share == .5 and low < share < high
@@ -223,7 +223,7 @@ def test_the_right_items_of_a_shop_by_customer_and_by_item(tmp_path, monkeypatch
     lists = {"old": [["a", "x"], ["x"]], "new": [["a", "b"], ["b"]]}
     for seed in r.again.SEEDS:
         some = {tag: [[[i, 1., False] for i in (items if seed < 3 or tag == "old" else ["x"])] for items in by] for tag, by in lists.items()}
-        (tmp_path / f"{seed}.json").write_text(json.dumps({f"{tag}, {how}": v for tag, v in some.items() for how in r.again.ASKED}))
+        (tmp_path / f"{seed}.json").write_text(json.dumps({f"{tag}, {how}": v for tag, v in some.items() for how in r.again.ASKED} | {f"{tag}, ranker": ["conditional_logit", seed] for tag in some}))
     got = r.of_shop(tmp_path, "X5")
     old, new, (share, *_), _ = got.change(r.AUTO, np.ones(2, bool))
-    assert got.orders.tolist() == [2, 1] and old.tolist() == [1, 0] and np.allclose(new, [4 / 3, 2 / 3]) and np.isclose(share, 1)
+    assert got.orders.tolist() == [2, 1] and old.tolist() == [1, 0] and np.allclose(new, [4 / 3, 2 / 3]) and np.isclose(share, 1) and got.rankers["old"][2] == ["conditional_logit", 3]
