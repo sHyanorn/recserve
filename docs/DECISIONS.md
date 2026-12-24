@@ -1216,6 +1216,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D106 What the split says of cancellations, unsold items and repeat purchases
 - Date: 2026-12-23
+- Amended by D174: a row with a quantity of 0 is left out too
 - Decision:
   1. A row whose quantity is below 0 is left out and counted, after the rows without a customer. The minus may stand before the number, as `-` or U+2212, or after it, as in SAP's exports, and brackets around the number mean the same. The column is found by the usual names, as `Quantity` and `qty`; without one nothing is said. With two of them, as `Units` beside `Quantity`, the split stops and asks for one by `--quantity-column`, as it does for the user, the item and the time. A column that holds no number is not used, and the output says so
   2. The output counts the items of `--for-sale` that no row left names, since the bundle does not hold them
@@ -1717,3 +1718,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Why so: the last 30 days, since older orders name products that are gone for good. Names and not rows, since one insurance that an app sells can stand in two orders of three. Only those with a SKU, since an item that the owner writes into an order by hand has a name, a price and a quantity (https://help.shopify.com/en/manual/fulfillment/managing-orders/create-orders/create-draft), and a shop that does this often must not be stopped
 - Limits: a shop without SKUs, and a list that lacks a tenth, are not stopped. The last line of the output counts the lines without a product and names three
 - The times of the export are not held against today's: `split.py` refuses one that lies ahead
+
+## D174 What the split does with four faults of an export
+- Date: 2026-12-24
+- Decision: all four came up in a trial with made-up exports, whose files are not in this repository (D170). The first three went through `split.py` without a word
+  1. A row with a quantity of 0 is left out and counted with those below 0 (D106). WooCommerce's plugin Advanced Order Export writes one in `Quantity (- Refund)` for a line that went back whole (`classes/core/class-wc-order-export-order-product-fields.php:199` of 4.1.5). The trial's export of all states has 1,143 such rows of 31,136
+  2. An item with a line break in it is refused, with the setting to change. The same plugin puts all products of an order into one cell if `Add products as` is at `one row`. Split and build took such a file, and the gateway then ended with "items.ids has 9338 lines, item_count is 5148", since the bundle's list has an item on each line. The check comes before that of the list for sale, which would count such rows as items no longer sold
+  3. Customers whose IDs differ in capital letters alone are counted, and stay different customers. In that export they are 358 people. An ID that is no address can mean two people by its capitals, so the split does not join them. It shows none of them, since they may be addresses and cron sends the output by mail
+  4. If no row is left and items are not for sale, the message gives the first of these items and one of the list, as '105' beside 'TH-05' where the orders have the product's number and the list its SKU. It gave the counts alone
+- Tests: `test_quantities_of_0_or_below`, `test_refuses_several_items_in_one_cell`, `test_users_that_differ_in_capitals`, `test_the_items_for_sale`
+- Limits: several items in one cell with a comma between them look like one ID. A list for sale that matches a few rows by chance does not stop the split, which counts what the list lacks
+- Left alone: rows without an item, whose first one still ends the split; items sold in the last 30 days that the list lacks, since those first sold in the last 7 are counted; more names of columns, and semicolons between them. docs/SHOPS.md gives files that need none of this

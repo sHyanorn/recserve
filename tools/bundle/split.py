@@ -8,7 +8,7 @@ CSV has a header and a row per event with a user, an item and a time, in any
 columns: the usual names (NAMES) are found, others are named. Times are ISO
 8601, epoch seconds or milliseconds, or in the FORMAT given, as strptime reads
 it, all rows in one form; one without a zone is taken in ZONE, UTC by default. Left out, and counted, are rows without a
-user, rows with a quantity below 0, if there is a column of quantities, rows of
+user, rows with a quantity of 0 or below, if there is a column of quantities, rows of
 items that FILE, a CSV with the item column, does not list, and
 rows that repeat another's user, item and time. A row whose quantity is no
 number is kept, counted and named (D110). Blanks around IDs are dropped. The others go, by time, the
@@ -59,7 +59,7 @@ NAMES = {
     "item": ["item", "item_id", "product", "product_id", "sku", "stock_code", "article", "article_id", "parent_asin", "asin"],
     "time": ["time", "timestamp", "ts", "date", "datetime", "event_time", "created_at", "order_date", "invoice_date",
              "purchase_date"],
-    # Which a file may lack: a row with a quantity below 0 is a cancellation or a return.
+    # Which a file may lack: a row with a quantity below 0 is a cancellation or a return, and one of 0 a line that went back whole.
     "quantity": ["quantity", "qty", "order_quantity", "quantity_ordered", "item_quantity", "units"],
 }
 # A quantity, and one with a minus before it, U+2212 too, or after it, as SAP writes it, or in brackets, as accountants do.
@@ -375,11 +375,14 @@ def main(argv):
             minus = MINUS.fullmatch(count := row[quantity].strip())
             number = bool(minus or re.fullmatch(NUMBER, count))
             numbers = numbers or number
-            if minus and re.search("[1-9]", count):
+            if number and (minus or not re.search("[1-9]", count)):
                 returned += 1
                 continue
         if item.strip().lower() in NO_ID:
             refuse(f"the item, {head[col['item']]!r}, is {item!r}; want an item ID, under another name if this is one")
+        if "\n" in item.strip():
+            refuse(f"the item, {head[col['item']]!r}, is {item!r}, several lines in one cell; want a row for each item, as WooCommerce's "
+                   "Advanced Order Export writes with 'Add products as' at 'rows'")
         if wrong := rounded("user", head[col["user"]], user) or rounded("item", head[col["item"]], item):
             refuse(wrong)
         blanks += (user, item) != (user.strip(), item.strip())
@@ -413,7 +416,9 @@ def main(argv):
         kept.add((ts, user, item))
 
     if not kept:
-        sys.exit(f"{a.csv}: no row is left of {total}: {no_user} have no user, {returned} a quantity below 0 and {len(gone)} an item that is not for sale")
+        sys.exit(f"{a.csv}: no row is left of {total}: {no_user} have no user, {returned} a quantity of 0 or below and {len(gone)} an item that is not for sale"
+                 + (f". The first of these is {gone[0]!r}, and {a.for_sale} lists {', '.join(map(repr, sorted(for_sale - {''})[:1])) or 'none'}; "
+                    "want the IDs written one way in both" if gone else ""))
     rows = sorted(kept)
     times = [ts for ts, _, _ in rows]
     if len(set(times)) < 3:
@@ -457,7 +462,7 @@ def main(argv):
               "--quantity-column, QUANTITY_COLUMN of make split, names another column; if it is the quantity, as '-2 pcs', write its returns as -1 "
               "and split again")
     elif quantity is not None:
-        print(f"left out: {returned} rows with a quantity below 0 in {head[quantity]!r}, as cancellations and returns have")
+        print(f"left out: {returned} rows with a quantity of 0 or below in {head[quantity]!r}, as cancellations and returns have")
         if unread:
             print(f"note: {len(unread)} rows kept hold no number in {head[quantity]!r}, as {', '.join(f'line {n} {text!r}' for n, text in unread[:3])}: "
                   "each counts as a purchase, since the customer of one left out would be offered it again; if they are returns, write them as -1 and "
@@ -467,8 +472,12 @@ def main(argv):
     else:
         print(f"left out: {len(gone)} rows of {len(set(gone))} items that {a.for_sale} does not list")
     print(f"left out: {repeats} rows that repeat another row's user, item and time")
-    print(f"kept: {len(rows)} rows of {len({u for _, u, _ in rows})} users and {items} items, "
+    users = {u for _, u, _ in rows}
+    print(f"kept: {len(rows)} rows of {len(users)} users and {items} items, "
           f"{iso(times[0])} to {iso(times[-1])} UTC")
+    if double := sum(n > 1 for n in Counter(u.lower() for u in users).values()):
+        print(f"note: {double} users are here under two IDs or more that differ in capital letters alone, and each ID counts as a user of its own; "
+              "if each is one person, write the IDs in small letters, here and in the requests")
     if a.last:
         compare_with_last(a.last, a.category, kept | unlisted, times[0])
     if new := sum(ts > max(end, times[-1]) - 7 * DAY for ts in sold_first.values()):
