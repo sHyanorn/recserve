@@ -679,7 +679,7 @@ def timed_of(a):
                             subprocess.run(["taskset", "-c", "0", sh.ROOT / "bin/loadgen", "-addr", f"127.0.0.1:{port}", "-split", to / "asked.csv.gz", "-rate", str(RATE), "-warmup", WARMUP,
                                             "-duration", SECONDS, "-k", str(sh.K), "-own", how, "-out", report], check=True, stdout=subprocess.PIPE)
                             r = json.loads(report.read_text())
-                            if not r["valid"] or set(r["outcomes"]) != {"ok"}:
+                            if not r["valid"] or set(r["outcomes"]) != {"recommend_ok"}:
                                 sys.exit(f"{name} {tag} own {how}: {r['outcomes']} {r.get('problems')}")
                             found[tag, how].append(r["latency_us"]["reply"])
         for (tag, how), got in found.items():
