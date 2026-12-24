@@ -43,15 +43,19 @@ type Manifest struct {
 	// was built from, those after TrainCutoffTS included, whose items it
 	// holds, and LastWeekEvents the number of their events in the LastWeek
 	// up to it; 0 in a bundle that does not say (D095).
-	NewestEventTS  int64  `json:"newest_event_ts,omitempty"`
-	LastWeekEvents int    `json:"last_week_events,omitempty"`
-	ItemCount      int    `json:"item_count"`
-	Dim            int    `json:"dim"`
-	Metric         string `json:"metric"`
-	Normalized     bool   `json:"normalized"`
-	MaxSeqLen      int    `json:"max_seq_len"`
-	PadID          int    `json:"pad_id"`
-	UserEncoder    string `json:"user_encoder"`
+	NewestEventTS  int64 `json:"newest_event_ts,omitempty"`
+	LastWeekEvents int   `json:"last_week_events,omitempty"`
+	// EventCount is the number of events in those files and OldestEventTS the
+	// time of the oldest; 0 in a bundle that does not say (D155).
+	EventCount    int    `json:"event_count,omitempty"`
+	OldestEventTS int64  `json:"oldest_event_ts,omitempty"`
+	ItemCount     int    `json:"item_count"`
+	Dim           int    `json:"dim"`
+	Metric        string `json:"metric"`
+	Normalized    bool   `json:"normalized"`
+	MaxSeqLen     int    `json:"max_seq_len"`
+	PadID         int    `json:"pad_id"`
+	UserEncoder   string `json:"user_encoder"`
 	// Stream, if set, names the stream state's window: the popularity and
 	// co-occurrence sources come from the stream state, not from
 	// popular.npy and cooc_ids.npy (D060).
@@ -65,11 +69,16 @@ type Manifest struct {
 
 // NewestEvent returns the date of the newest event the bundle was built from,
 // as logs and answers give it, or "" for a bundle that does not say.
-func (m Manifest) NewestEvent() string {
-	if m.NewestEventTS == 0 {
+func (m Manifest) NewestEvent() string { return date(m.NewestEventTS) }
+
+// OldestEvent returns the date of the oldest, in the same way.
+func (m Manifest) OldestEvent() string { return date(m.OldestEventTS) }
+
+func date(ts int64) string {
+	if ts == 0 {
 		return ""
 	}
-	return time.UnixMilli(m.NewestEventTS).UTC().Format(time.RFC3339)
+	return time.UnixMilli(ts).UTC().Format(time.RFC3339)
 }
 
 // LastWeek is the span before NewestEventTS that LastWeekEvents counts.

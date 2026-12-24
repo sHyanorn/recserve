@@ -121,8 +121,12 @@ type Request struct {
 	K    int
 	// Own is how many of the K places go to items of the user's own history,
 	// 0 to K (D092).
-	Own     int
-	TS      int64    // only events strictly before TS are used
+	Own int
+	TS  int64 // only events strictly before TS are used
+	// Now marks a request for the present, whose history has no end: an event
+	// with a time after TS comes from a shop whose clock is ahead of this one,
+	// and what the customer bought is bought (D183).
+	Now     bool
 	Exclude []string // raw item IDs never to return
 	// Recent is the client's list of the user's latest items, oldest
 	// first, used as the history when the stored one cannot be read.
@@ -718,16 +722,20 @@ func appendSet(b []byte, raws []string) []byte {
 	return b
 }
 
-// history returns the user's latest MaxRecent stored events before req.TS
-// or, if they cannot be read within hctx, the request's context bounded by
-// the history budget, req.Recent, as the bundle's internal IDs, and their
-// number: the store holds raw item IDs, and those the bundle does not know
-// are counted and left out.
+// history returns the user's latest MaxRecent stored events before req.TS,
+// with req.Now those after it too, or, if they cannot be read within hctx,
+// the request's context bounded by the history budget, req.Recent, as the
+// bundle's internal IDs, and their number: the store holds raw item IDs, and
+// those the bundle does not know are counted and left out.
 func (p *Pipeline) history(ctx, hctx context.Context, req Request, d *degradation) (known []int32, read int, err error) {
 	err = p.stalled(hctx, stageHistory, -1)
 	var raw []string
 	if err == nil {
-		raw, err = p.History.Before(hctx, req.User, req.TS, MaxRecent)
+		ts := req.TS
+		if req.Now {
+			ts = history.Open(ts)
+		}
+		raw, err = p.History.Before(hctx, req.User, ts, MaxRecent)
 	}
 	if err != nil {
 		if err := ended(ctx, stageHistory); err != nil {

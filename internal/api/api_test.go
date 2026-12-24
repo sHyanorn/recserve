@@ -159,10 +159,14 @@ func TestExposuresDropWhenFull(t *testing.T) {
 
 func TestEventsThenRecommend(t *testing.T) {
 	_, ts := testServer(t)
-	code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500,"kind":"view"},{"user_id":"u","item_id":"zz","ts":1700000000500,"kind":"view"}]}`)
-	// zz is stored too, though no bundle knows it; requests ignore it.
-	if code != http.StatusAccepted || out["accepted"] != 2.0 || len(out) != 1 {
-		t.Fatalf("events: %d %v", code, out)
+	code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500,"kind":"view"},{"user_id":"u","item_id":"zz","ts":1700000000500,"kind":"view"},{"user_id":"v","item_id":"zz","ts":1700000000500}]}`)
+	// zz is stored too, though no bundle knows it; requests ignore it, and the
+	// answer counts it, once for its two events.
+	if code != http.StatusAccepted || out["accepted"] != 3.0 || out["unknown_items"] != 1.0 || len(out) != 2 {
+		t.Fatalf("events: %d %v, want 3 accepted and 1 unknown item", code, out)
+	}
+	if code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"a","ts":1700000000500}]}`); code != http.StatusAccepted || out["unknown_items"] != 0.0 {
+		t.Fatalf("an event of an item the bundle knows: %d %v, want 0 unknown items", code, out)
 	}
 	code, out = post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":2}`)
 	if code != http.StatusOK || out["model_version"] != "v1" {
@@ -176,6 +180,22 @@ func TestEventsThenRecommend(t *testing.T) {
 	_, out = post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":1,"ts":1700000000400}`)
 	if got := ids(out); len(got) != 1 || got[0] != "d" {
 		t.Fatalf("items at ts 400: %v", got)
+	}
+}
+
+// A purchase that is ten minutes ahead of the gateway's clock, as where that
+// clock is slow, is left out of an answer for now. A request that names a time,
+// as a replay does, reads nothing at or after it (D183).
+func TestAnEventAheadOfTheClock(t *testing.T) {
+	_, ts := testServer(t)
+	if code, out := post(t, ts.URL+"/v1/events", `{"events":[{"user_id":"u","item_id":"d","ts":1700000601000}]}`); code != http.StatusAccepted {
+		t.Fatalf("events: %d %v", code, out)
+	}
+	if _, out := post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":4}`); len(ids(out)) != 3 || slices.Contains(ids(out), "d") {
+		t.Errorf("items %v, want the three others than d, which was just bought", ids(out))
+	}
+	if _, out := post(t, ts.URL+"/v1/recommend", `{"user_id":"u","k":4,"ts":1700000001000}`); !slices.Contains(ids(out), "d") {
+		t.Errorf("items %v at a time before the event, want d among them", ids(out))
 	}
 }
 
