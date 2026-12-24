@@ -758,3 +758,5 @@ def test_level():
     assert np.isclose((1 / (1 + np.exp(-(scores + build.level(scores, labels))))).sum(), 1.5)
     for one in (np.zeros(4, bool), np.ones(4, bool)):
         assert np.isfinite(build.level(scores, one))
+    for far in (-1000, 1000):  # as a few requests that a line parts can give
+        assert np.isclose(build.level(scores + far, labels), build.level(scores, labels) - far)
