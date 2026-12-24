@@ -111,8 +111,9 @@ func TestOwnAutoIsAPlainSort(t *testing.T) {
 }
 
 // Retrieval scores say nothing of how likely an item is, so without the
-// ranker's half of the places go to the items with the most events. Where
-// nobody bought an item again there is no own.npy, and no own item is shown.
+// ranker's half of the places go to the items with the most events, and so
+// they do in a bundle without a ranker, which has no own.npy. A bundle with
+// a ranker lacks it where nobody bought an item again, and shows no own item.
 func TestOwnAutoWithoutAScale(t *testing.T) {
 	r := rand.New(rand.NewPCG(12, 0))
 	p, err := randomPipeline(r, 40, 3)
@@ -137,7 +138,11 @@ func TestOwnAutoWithoutAScale(t *testing.T) {
 			t.Errorf("%s, at most 2: %v, want %v", what, got, want)
 		}
 		p.Bundle.Own = nil
-		if got, want := ask(9, true), ask(0, false); !slices.Equal(got, want) {
+		places := 0
+		if rk == nil {
+			places = 4
+		}
+		if got, want := ask(9, true), ask(places, false); !slices.Equal(got, want) {
 			t.Errorf("%s and no own.npy: %v, want %v", what, got, want)
 		}
 	}

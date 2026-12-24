@@ -399,10 +399,11 @@ components:
 
             `auto` gives a user as many as are likelier to be bought than the
             other items that would stand there, none included, the likeliest
-            first. The bundle's weights decide it (D191). A bundle whose
-            export held no item bought again has none, and then no item is
-            the user's own; when the ranker did not order the answer, half of
-            the places go to own items as a number gives them.
+            first. The bundle's weights decide it (D191). A bundle with a
+            ranker whose export held no item bought again has none, and then
+            no item is the user's own; otherwise, when the ranker did not
+            order the answer, half of the places go to own items as a number
+            gives them.
 
             A number gives that many to the items with the most events in the
             history the request reads, the latest first among equals. Places
