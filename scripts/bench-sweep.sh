@@ -20,7 +20,7 @@ case $SCENARIO in
 replay) ARGS=() ;;
 writes) ARGS=(-write-share 0.1) ;;
 repeats) ARGS=(-repeat 0.3 -seed 1) ;;
-stream) ARGS=(-stream) ;;
+stream) ARGS=(-stream) SETTLE=5 ;; # ingest and Kafka still write the last events
 *) echo "unknown scenario $SCENARIO" >&2; exit 2 ;;
 esac
 case $CACHE in

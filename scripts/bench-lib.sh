@@ -123,6 +123,7 @@ one_run() {
 		snapshot "$p" at0
 		wait "$LOADGEN" || true
 		snapshot "$p" at1
+		sleep "${SETTLE:-0}"
 		noise "$p" after
 		echo "$attempt" >"$p.attempt"
 		noisy "$p" || break
