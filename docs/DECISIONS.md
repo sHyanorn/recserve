@@ -1629,7 +1629,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - Kubernetes: a StatefulSet's Pod keeps its name and gets another address. Each try finds the address the name has then, where the old way looked it up after a failure, at most once a second. A try at an address where nothing answers any more takes up to 5 s, as before. Not run again in kind
   - A name with several addresses: Go tries them in turn, within the 5 s that a try may take, and the connection goes to the first that answers. gRPC did the same
   - TLS and tracing: there is no TLS (D040), the name in the request's `:authority` is the same, and tracing hangs on the calls and not on the name. An `HTTPS_PROXY` in the gateway's environment is used as before
-  - An address without a port got port 443, and one with a scheme of gRPC's own, as `dns:///a:9090`, was read as such. Neither was documented, and both now fail to connect
+  - An address without a port got port 443, and one with a scheme of gRPC's own, as `dns:///a:9090`, was read as such. Neither was documented, and the dialer takes neither, so the gateway refuses both at its start, with the shard and the address (`annshard.ParseAddrs`). IPv6 addresses are written `[::1]:9090`
 - Test: `TestReplicaWhoseNameResolvesLater`, with a DNS server of its own that knows the name from the fourth try on and then gives two addresses, one of them dead. With 100 ms between tries the replica must be there within a second, which gRPC's resolver misses
 - Alternative: a dialer of our own. Go's does it
 
