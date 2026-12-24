@@ -247,14 +247,23 @@ def test_never_overwrites(run, tmp_path, name):
 
 
 def test_the_page_s_output_and_commands(tmp_path, monkeypatch, capsys):
-    """The page shows what the converter says of the made-up shop, and then the commands that the split prints in the image."""
+    """The page shows what the converter says of the made-up shop, and then the build that the split prints in the image. Its compose.yaml and
+    .env give the gateway the flags, the files and the ports of the docker run that the split prints."""
     images = "ghcr.io/shyanorn/recserve-*:" + re.search(r"recserve-bundle:(\S+) shopify", PAGE)[1]
-    assert split.commands("day1", "Shop", images) in PAGE
+    build_it, serve = split.commands("day1", "Shop", images).split("\n", 1)
+    assert build_it + "\n" in PAGE
+    compose = re.search(r"\n```yaml\n(.*?)```\n", PAGE, re.S)[1]
+    for name, value in re.findall(r'^echo "(\w+)=(.*?)" >+ \.env$', PAGE, re.M):
+        compose = compose.replace(f"${{{name}}}", value)
+    image, *flags = re.search(r"(\S+recserve-gateway:\S+) \\\n(.*)", serve, re.S).groups()
+    assert f"image: {image}\n" in compose
+    assert re.findall(r'"(-[\w-]+)=(.*?)"', compose) == re.findall(r"(-[\w-]+) (\S+)", flags[0])
+    assert re.findall(r'"(127\S+)"', compose) == re.findall(r"-p (\S+)", serve) and '".:/data:ro"' in compose and '"$PWD:/data:ro"' in serve
     sample_shops.write_shopify(tmp_path)
     monkeypatch.chdir(tmp_path)
     shopify.main(["orders_export.csv", "products_export.csv", "day1"])
     assert f"\n```\n{capsys.readouterr().out}```\n" in PAGE
-    assert set(re.findall(r"ghcr\.io/shyanorn/recserve-\w+:(\S+)", PAGE)) == {images.split(":")[1]}
+    assert set(re.findall(r"ghcr\.io/shyanorn/recserve-\w+:(\S+)", PAGE)) == {images.split(":")[1], "${TAG}"}
 
 
 @pytest.mark.skipif(not (own.HERE / "../../bin/gateway").exists() and not os.environ.get("RECSERVE_REQUIRE_GATEWAY"), reason="needs make build")

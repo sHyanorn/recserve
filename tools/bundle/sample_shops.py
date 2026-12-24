@@ -1,8 +1,9 @@
 """The exports of a made-up shop as Shopify and as WooCommerce write them, for test_shopify.py and for the checks of docs/SHOPS.md.
 
-usage: sample_shops.py DIR    writes the files of write_shopify into DIR/shopify, and those of write_woocommerce into DIR/woocommerce
+usage: sample_shops.py DIR    writes the files of write_shopify into DIR/shopify, as they were a week ago, and those of now into
+                              DIR/shopify/next, and those of write_woocommerce into DIR/woocommerce
 
-The shop is that of sample_orders.py. Its customer 2001 is jane2001@example.com, and sku-07 is Thing 07, in two sizes.
+In that week customer 1043, who is new, bought two things. The shop is that of sample_orders.py. Its customer 2001 is jane2001@example.com, and sku-07 is Thing 07, in two sizes.
 """
 
 import csv
@@ -10,17 +11,18 @@ import hashlib
 import pathlib
 import sys
 import tempfile
+import time
 
-from sample_orders import write_orders
+from sample_orders import HOUR, iso, write_orders
 
 FEE = ("Parcel Protection - 1.95", "PARCEL")
 
 
-def orders():
+def orders(now=None):
     """The purchases of write_orders as a dict from the time and the customer of an order to its numbers of things."""
     found = {}
     with tempfile.TemporaryDirectory() as d:
-        write_orders(pathlib.Path(d))
+        write_orders(pathlib.Path(d), now)
         for r in csv.DictReader(pathlib.Path(d, "orders.csv").read_text().splitlines()):
             if r["Customer ID"] and r["StockCode"].startswith("sku-") and int(r["Quantity"]) > 0:
                 found.setdefault((r["InvoiceDate"], f"jane{r['Customer ID']}@example.com"), []).append(int(r["StockCode"][4:]))
@@ -34,11 +36,11 @@ def write(path, head, rows):
         w.writerows(rows)
 
 
-def write_shopify(d):
-    """orders_export.csv, the newest order first, its status on its first line alone, and products_export.csv. Two orders of three have
-    a parcel's insurance. A few are refunded, whole or in part, a test, or without an address, and a few lines name a product that is gone."""
+def write_shopify(d, now=None, new=()):
+    """orders_export.csv, the newest order first, its status on its first line alone, and products_export.csv, with the orders of new
+    after those of the shop. Two orders of three have a parcel's insurance. A few are refunded, whole or in part, a test, or without an address, and a few lines name a product that is gone."""
     lines = []
-    for n, ((when, who), things) in enumerate(sorted(orders().items(), reverse=True)):
+    for n, ((when, who), things) in enumerate(sorted((orders(now) | dict(new)).items(), reverse=True), -len(new)):
         status = {7: "refunded", 13: "partially_refunded"}.get(n % 25, "paid")
         items = [(f"Thing {t:02d} - {'SL'[n % 2]}", f"T{t:02d}{'SL'[n % 2]}") for t in things] + [FEE] * (n % 3 < 2) + [("Gift Set", "")] * (n % 60 == 5)
         for k, (name, sku) in enumerate(items):
@@ -51,14 +53,16 @@ def write_shopify(d):
           [*products, ["Parcel Protection", "parcel-protection", "Active", "PARCEL", "1.95"]])
 
 
-def write_woocommerce(d):
+def write_woocommerce(d, now=None, new=()):
     """orders.csv with the settings of docs/SHOPS.md in Advanced Order Export, and WooCommerce's list of products, one of them a draft."""
     write(d / "orders.csv", ["item_id", "customer_id", "created_at"],
-          [[100 + t, hashlib.sha256(who.encode()).hexdigest(), when] for (when, who), things in orders().items() for t in things])
+          [[100 + t, hashlib.sha256(who.encode()).hexdigest(), when] for (when, who), things in (orders(now) | dict(new)).items() for t in things])
     write(d / "wc-product-export.csv", ["ID", "Published"], [[100 + t, -1 if t == 5 else 1] for t in range(31)])
 
 
 if __name__ == "__main__":
     for shop, export in (("shopify", write_shopify), ("woocommerce", write_woocommerce)):
-        (d := pathlib.Path(sys.argv[1], shop)).mkdir()
-        export(d)
+        (d := pathlib.Path(sys.argv[1], shop, "next")).mkdir(parents=True)
+        now = int(time.time() * 1000)
+        for at, new in ((d.parent, {}), (d, {(iso(now - HOUR), "jane1043@example.com"): [20, 21]})):
+            export(at, now - 7 * 24 * HOUR, new)
