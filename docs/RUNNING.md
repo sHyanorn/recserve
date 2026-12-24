@@ -250,7 +250,7 @@ SHARD_ADDRS=annshard-0:9090,annshard-1:9090;annshard-2:9090,annshard-3:9090
 
 `weekly.sh` puts each bundle into a directory of its own, where these replicas do not look, so its swap fails and the old bundle stays. With replicas, build [by hand](#the-next-export-by-hand), write the new `BUNDLE` and `PRELOAD` into `.env` and run `docker compose up -d` (D185).
 
-A replica that was down for some minutes in Docker can wait up to two minutes after its start before a gateway asks it again, since a stopped container has no name there and the gateway looks for the name less and less often. Until then its shard has only the other replica, so leave that one alone until `recserve_shard_replica_ready` is 1 for both.
+A replica that was down is asked again some seconds after it listens, since a gateway tries it every 5 seconds or so and looks its name up each time (D177). Until then its shard has only the other replica, so leave that one alone until `recserve_shard_replica_ready` is 1 for both.
 
 A replica has no settings of its own: the gateway tells it which shard of which version to load, at start and in a swap, so every replica needs each bundle under its `-bundles` directory, in a directory named by the version, before the gateway is given it. The replicas' port has no TLS and no authentication (see [Limits in detail](#limits-in-detail)).
 
