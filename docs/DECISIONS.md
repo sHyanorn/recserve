@@ -1705,6 +1705,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D158 If memory runs out, the weekly round's containers end first
 - Date: 2026-12-24
 - Since D154, for 0.5.0, the round starts one container at a time, the split's and then the build's, each with the option, and no gateway of its own
+- The builds below are of 0.4.0. Since D195 the larger one ends, in 5.2 GiB
 - Decision: `deploy/weekly.sh` starts each of its containers with `--oom-score-adj 1000`, so that Linux, when it has to end a process for memory, takes one of them before the gateway that serves
 - Rationale: Linux takes the process that holds the most memory. On a made-up shop of 10,000,000 rows and 290,000 items, with all containers held to 15 GiB, the gateway that serves held 6.8 GB and the two that the round compares 4.2 GB each: Linux ended the one that serves, and the shop had no answers. With the option on the two, it ended one of them, and the gateway answered 72 of 72 requests
 - What was measured, on a cloud VM with 4 vCPUs and 16 GB, on made-up orders:
@@ -2089,6 +2090,57 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. The split recommends it from a share of repeat purchases on, which replaces D106's 33%, set for a number of places on one wholesale shop. Rule, set before the shares were counted: the least share among the shops where customers with several orders got at least 1.10 times as many right items with `"auto"` as with `own` 5, down to a whole percent. By D193 and D194 these are `uci` 1.51, `cosmetics` 1.22, X5 1.30 and Ta-Feng 1.20; `electronics`, 1.04, is not. If its share lies above the line, the share does not tell the shops apart, and the line stays as the rule gives it. Counted by `repeats.py` with the split's own count, on the three shops before their validation cuts and on X5 and Ta-Feng whole. Result, 2026-12-24 (bench-results/again/repeats.md): `uci` 45.0%, X5 43.7%, `electronics` 18.9%, Ta-Feng 16.1%, `cosmetics` 5.5%, so the line is 5%. **`electronics` lies above it, and above two of the shops that gain: the share does not tell the shops that should use `"auto"` from those that need not.** The split therefore names the shop that did not gain too, beside the range of the four, of which `uci` and `cosmetics` chose the change (D193), and what tells them apart is not known
   4. Every step of `again.py` refuses a WORK that was made by another commit or of other files, or that does not say, as `confirm` did (D194). `gateway` and `time` refuse the answers of another `--old` too
 - Alternatives: `"auto"` as the default (it changes the answers of every shop that upgrades, and hides new items); D106's 33% (it would keep from `"auto"` two of the four shops that gain)
+
+## D195 A build counts in arrays, and a big shop's is done in minutes
+- Date: 2026-12-24
+- Decision: The events of a build are arrays sorted by customer, time and event ID, where they were Python tuples. The pairs of an item are looked for once a request or a case asks for that item, and the table of what is bought together is counted in blocks of about a million events. One state and one history serve the ranker's requests and the cases that check the bundle, since both read only what came before their time. Items without a vector are looked for once per request among those with a score of 0, where every vector was read
+- What cost the time: of a build of 3,000,000 made-up lines, 441 to 500 seconds, the ranker's step took 221 to 251, the table of pairs, made twice, 66 to 77, and the cases 53 to 78. With 10,000,000 the tuples filled the memory
+- Result, with both versions in turn on 4 vCPUs and 16 GB and nothing else running ([records](../bench-results/big-build/README.md)), the least and the most of three runs at 3,000,000 lines and one run at 10,000,000:
+
+| Lines | Step | Before | After |
+|---|---|---|---|
+| 3,000,000 | split | 58 to 84 s, 1.3 GiB | 63 to 75 s, 1.3 GiB |
+| | build | 441 to 500 s, 5.2 GiB | 248 to 266 s, 2.6 GiB |
+| | `compare-bundles` (D197) | 824 to 958 s | 183 to 230 s |
+| | all three | 1324 to 1542 s | 506 to 558 s |
+| 10,000,000 | split | 259 s, 4.1 GiB | 227 s, 4.1 GiB |
+| | build | ended for memory after 552 s, at 13.3 GiB | 863 s, 5.2 GiB |
+
+- The bundle is the same byte for byte: with README.md's options at 100,000 and 3,000,000 lines, and at 100,000 with `--cutoff`, with the mean encoder, without a stream window and with a ranker given
+- Tests: `test_fresh.py` and `test_synth.py` keep the loops of before and hold the arrays against them, on random orders with ties, repeated lines, one customer, one item and times that are all equal
+- Limits: the split is as it was. At 10,000,000 lines the two gateways of `compare-bundles` need 7 GiB each and do not fit 16 GB. The shops are made up, with 11 lines a customer: longer histories have more pairs
+
+## D196 ALS stays on one core, for the gateway beside it
+- Date: 2026-12-24
+- Decision: A build fits the vectors on one core, as before. On every core they are the same bit for bit (tested at 157d0f3), and customers wait longer meanwhile. A build with every core took 259 s at 3,000,000 lines, no less than with one, and 780 s against 863 at 10,000,000, in [one run each](../bench-results/big-build/all-cores)
+- Measured on 4 vCPUs with a gateway that answers 50 requests a second, each followed by an event, beside a build of 3,000,000 lines. p99 in ms, the least and the most of three rounds ([records](../bench-results/big-build/README.md#the-gateway-beside-a-build)):
+
+| Build | While it fits the vectors | While it trains the ranker |
+|---|---|---|
+| none | 11.5 to 12.3 | 11.5 to 12.3 |
+| before D195 | 12.5 to 15.4 | 13.9 to 14.4 |
+| ALS on one core | 12.1 to 13.3 | 12.5 to 15.2 |
+| ALS on every core | 16.5 to 17.8 | 13.0 to 14.3 |
+| ALS on every core, `--cpu-shares 2` | 11.2 to 16.2 | 13.3 to 14.6, two rounds |
+
+- Alternatives: a low share of the CPU for the round's containers (it helped in some rounds and not in others)
+
+## D197 `compare-bundles` asks at most 20,000 customers
+- Date: 2026-12-24
+- Decision: If the newest file has more, 20,000 are drawn at random, the same ones for the same file, and the output says so. Whether a bundle has seen the file is still asked of the whole file
+- Rationale: every customer is asked for at each gateway, so the time grows with the shop: 824 to 958 seconds for 89,452 customers, 183 to 230 for the draw. A shop asks this by hand, for a choice between two kinds of bundle
+- What moves ([ten draws](../bench-results/big-build/draws.md)): the ten verdicts are those of all 89,452 customers. The difference was -0.034 to -0.039 right items, where all give -0.036, and the 95% interval is 0.005 to each side in place of 0.002. So a draw shows a difference from about 0.8% of the right items on, where the whole file shows one of 0.4%
+- Limits: the two bundles differ by 6%, far more than either interval, so the ten draws do not show how often a verdict turns close to the line
+
+## D198 A round that memory ends says so, and old bundles are the owner's to delete
+- Date: 2026-12-24
+- Decision:
+  1. If the split or the build of `deploy/weekly.sh` ends with status 137, as a container that Linux kills for memory does, the round says that and what to do, where it said `build failed`. The bundle served stays (D158)
+  2. The script deletes no bundle. docs/RUNNING.md has a command that lists the directories that neither `.env` nor `.env.before` names
+- Rationale: of 2, a round leaves 130 MB at 3,000,000 lines and 390 MB at 10,000,000, so 7 and 20 GB a year, and what a job in cron deletes by mistake is gone
+- Seen on images ([record](../bench-results/big-build/round-s3-2g.txt)): with 2 GB for the round's containers and 3,000,000 lines the build was killed, the round said so and ended with status 1, `.env` was as before, and the gateway answered 233 of 233 requests with the old bundle
+- Limits: a container that somebody else kills has the status 137 too
+
 ## D160 The ranker is trees that learn from the newest orders to order each request's candidates
 - Date: 2026-12-24
 - State: in for 0.5.0 if D164 confirms it

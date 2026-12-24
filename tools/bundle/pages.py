@@ -176,7 +176,7 @@ class Lists:
         and from the state."""
         ids, counts = (a[item] for a in self.table)
         table = ids[ids > 0], counts[ids > 0]
-        pairs = self.state.pairs.get(item)
+        pairs = self.state.pairs(item)
         if pairs is None:
             return table, (np.array([], dtype=np.int64), np.array([]))
         lo, hi = np.searchsorted(pairs[0], (ts - self.state.retention, ts))

@@ -90,6 +90,7 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives the items 
 | How many requests a second can one 4-vCPU machine answer, with p99 within 50 ms? | With the ranker of 0.5.0 [50](docs/BENCHMARKS.md#the-ranker-of-trees-in-serving-2026-12-24) with `--stream` and an event after each request; [200](docs/BENCHMARKS.md#the-ranker-of-trees-in-serving-2026-12-24) without either |
 | Does it keep answering when a part fails? | Yes, at 275 requests a second: with [a replica killed or paused, with slow or hanging searches](docs/BENCHMARKS.md#m7-second-set-2026-11-12), and with [Valkey down](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | 1,000,000 items? | 1,000 requests a second on [one 8-vCPU machine](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) with `-shard-mode hnsw`, p90 at most 6.45 ms, on a made-up catalog |
+| 10,000,000 order lines? | [The weekly round](docs/RUNNING.md#large-catalogs) takes 21 minutes on 4 vCPUs beside the gateway and needs 32 GB of memory. With 3,000,000 it takes 6 minutes and needs 8 GB. On made-up orders |
 
 ### Do you need to train a model of your own?
 
