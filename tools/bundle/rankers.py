@@ -622,17 +622,17 @@ KEPT_FOR = {"all": PARTS["all"], "the first 28 days": lambda d: d["period"] == 0
 
 def compared(a):
     """What each ranker of path finds in a case with bundles built anew, or with the one kept: by part and by the kind of item, and how alike its lists are."""
-    work, step, name, parts = a
-    if (got := together.gathered(work, step, name)) is None:
+    work, step, name = a
+    if (got := together.gathered(*a)) is None:
         return None
-    seeds, systems, right, d, ats = got
+    seeds, systems, right, d, _ = got
     out, total = {}, right.sum(2)
-    for part, which in parts.items():
+    for part, which in (KEPT_FOR if step == "kept" else PARTS).items():
         if total[k := which(d), 0].any():
-            out[part] = int(k.sum()), total[k].mean(0) * 100, *together.against_first(total[k], d["user"][k])
+            out[part] = f"{k.sum():,}; {len(np.unique(d['period'][k]))}; {seeds}", total[k].mean(0) * 100, *together.against_first(total[k], d["user"][k])
     for item, x in zip(together.ITEMS, (right[:, :, 0], right[:, :, 1])):
         if x[:, 0].any():
-            out[item] = len(x), x.mean(0) * 100, *together.against_first(x, d["user"])
+            out[item] = f"{len(x):,}; {len(np.unique(d['period']))}; {seeds}", x.mean(0) * 100, *together.against_first(x, d["user"])
     alike = []
     for f in sorted((work / step / name).glob("*.npz")):
         with np.load(f) as z:
@@ -640,14 +640,14 @@ def compared(a):
                 lists = z["lists"][z["period"] == period]
                 alike.append((len(lists), *(x for j in range(len(systems)) for x in together.alike([lists[:, j][lists[:, j] > 0]]))))
     alike = np.average([x[1:] for x in alike], axis=0, weights=[x[0] for x in alike]).reshape(-1, 2)
-    return name, seeds, len(ats), systems, out, alike
+    return name, systems, out, alike
 
 
 def paths(work, out):
     text = ["# Rankers through the whole path", "", f"`rankers.py paths` at {sh.head()}, from what `path` computed of README.md's bundles in the gateway's place. Right items of ten per 100 requests, a mean over ALS's seeds, and the change against the first row with its 95% interval over the customers. "
             "The seven data sets chose the features and the rankers, by every other bundle of the first seed, so their figures flatter the change."]
     with ProcessPoolExecutor(os.cpu_count()) as ex:
-        done = list(ex.map(compared, [(work, step, name, parts) for step, parts in (("path", PARTS), ("kept", KEPT_FOR)) for name in together.CASES]))
+        done = list(ex.map(compared, [(work, step, name) for step in ("path", "kept") for name in together.CASES]))
     for title, some in (("Bundles built every 28 days", done[: len(together.CASES)]), ("The first bundle, kept to the end", done[len(together.CASES) :])):
         some = [x for x in some if x]
         if not some:
@@ -655,12 +655,12 @@ def paths(work, out):
         head = ["| | " + " | ".join(n for n, *_ in some) + " |", "|---|" + "---|" * len(some)]
         text += ["", f"## {title}", ""]
         for part in dict.fromkeys(k for *_, g, _ in some for k in g):
-            text += [f"### {part[0].upper()}{part[1:]}", "", *head, "| requests; bundles; seeds | " + " | ".join(f"{g[part][0]:,}; {bundles}; {seeds}" if part in g else "" for _, seeds, bundles, _, g, _ in some) + " |"]
-            for j, system in enumerate(some[0][3]):
+            text += [f"### {part[0].upper()}{part[1:]}", "", *head, "| requests; periods of 28 days; seeds | " + " | ".join(g[part][0] if part in g else "" for *_, g, _ in some) + " |"]
+            for j, system in enumerate(some[0][1]):
                 text.append(f"| {system} | " + " | ".join((f"{g[part][1][j]:.2f}" + (", {:+.1%} ({:+.1%} to {:+.1%})".format(g[part][2][j], *g[part][3][j]) if j else "")) if part in g else "" for *_, g, _ in some) + " |")
             text.append("")
         text += ["### How alike the lists are", "", "The share of all places that the ten commonest items hold, and the number of items shown, a mean over the periods of 28 days.", "", *head]
-        text += [f"| {system} | " + " | ".join("{:.1%}, {:.0f}".format(*x[-1][j]) for x in some) + " |" for j, system in enumerate(some[0][3])]
+        text += [f"| {system} | " + " | ".join("{:.1%}, {:.0f}".format(*x[-1][j]) for x in some) + " |" for j, system in enumerate(some[0][1])]
     sh.write(out, text)
 
 
