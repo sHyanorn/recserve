@@ -113,14 +113,17 @@ def test_served(bundle):
 
 def test_the_ranker_learns_from_what_is_served(tmp_path, monkeypatch):
     """The ranker's requests carry the contract's user vectors: the score of each candidate, its cosine with the customer's last
-    item and the length of the history are those of the customer's train events in the order of docs/EXPORT.md. Of a customer
+    item and the length of the history are those of the events of the two older files in the order of docs/EXPORT.md. Of a customer
     with more than 500 events only the latest 500 count, as at a gateway (D126)."""
     got, queries = {}, build.ranker_queries
     monkeypatch.setattr(build, "ranker_queries", lambda *a, **k: got.setdefault("queries", queries(*a, **k)))
     many = [("c000", f"sku-{k % 7 + 20:02d}", shop_fixture.START + 20 * shop_fixture.DAY + k * shop_fixture.HOUR) for k in range(400)]
-    b = make(tmp_path, sorted({*shop_fixture.rows(), *many}, key=lambda r: r[2]))
+    rows = [*shop_fixture.rows(), *many]
+    # The newest file has them take an item new to them, without which they teach nothing.
+    rows.append(("c000", next(i for i in KNOWN if ("c000", i) not in {r[:2] for r in rows}), shop_fixture.START + 92 * shop_fixture.DAY))
+    b = make(tmp_path, sorted(set(rows), key=lambda r: r[2]))
     ids, vectors = (b / "items.ids").read_text().split(), np.load(b / "items.npy").astype(np.float64)
-    want = contract(tmp_path, ("train",))
+    want = contract(tmp_path, ("train", "valid"))
     assert len(want["c000"][0]) > 600 and "c000" in got["queries"] and len(got["queries"]) > 100
     for user, (x, _, candidates, _, _) in got["queries"].items():
         raw, uv = want[user][0][-500:], want[user][2]
@@ -144,14 +147,14 @@ def test_an_older_export(tmp_path, capsys):
 
 @pytest.mark.parametrize("later, ok", [(-1, True), (0, False)])
 def test_refuses_an_export_that_has_seen_the_ranker_s_labels(tmp_path, later, ok):
-    """An export's last order must come before the first of the valid file, from which the ranker learns."""
-    first = min(t for _, _, t in shop_fixture.rows() if t >= shop_fixture.START + 80 * shop_fixture.DAY)
+    """An export's last order must come before the first of the newest file, from which the ranker learns."""
+    first = min(t for _, _, t in shop_fixture.rows() if t >= shop_fixture.START + 90 * shop_fixture.DAY)
     shutil.copytree(EXPORT, tmp_path / "export")
     (tmp_path / "export/manifest.json").write_text(json.dumps(MANIFEST | {"train_cutoff_ts": first + later}))
     if ok:
         make(tmp_path, export=tmp_path / "export")
         return
-    with pytest.raises(SystemExit, match=r"has seen orders up to 2024-03-21T\S+, and the ranker learns from .*: train it on .*Shop.train.csv.gz alone"):
+    with pytest.raises(SystemExit, match=r"has seen orders up to 2024-03-31T\S+, and the ranker learns from .*: train it on .*Shop.train.csv.gz alone"):
         make(tmp_path, export=tmp_path / "export")
     b = make(tmp_path, export=tmp_path / "export", ranker=False)  # no ranker, no labels
     assert json.loads((b / "manifest.json").read_text())["train_cutoff_ts"] == first

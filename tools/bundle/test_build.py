@@ -15,7 +15,9 @@ import build  # first: it limits BLAS to one thread before numpy loads
 import fresh
 import rebuilds
 import verify
+from test_bundle_age import shop
 
+import lightgbm
 import numpy as np
 import pytest
 
@@ -48,8 +50,9 @@ def built(out):
 
 
 def test_the_ranker_learns_before_the_bundle_is_made_of_every_event(tmp_path, monkeypatch):
-    """The ranker's requests read vectors of the oldest file alone, since their labels come after it. The bundle then holds
-    vectors, pairs and best sellers of every event, or of those before --cutoff (D145)."""
+    """The ranker's requests read vectors of the files before the newest, whose events are their labels, or of those before the
+    newest that has events before --cutoff. The bundle then holds vectors, pairs and best sellers of every event, or of those
+    before --cutoff (D145)."""
     seen, queries = [], build.ranker_queries
     monkeypatch.setattr(build, "ranker_queries", lambda vecs, *a: seen.append(vecs) or queries(vecs, *a))
     write_splits(tmp_path)
@@ -61,8 +64,8 @@ def test_the_ranker_learns_before_the_bundle_is_made_of_every_event(tmp_path, mo
     ix = {raw: n for n, raw in enumerate(ids, 1)}
     new = [ix["early"], ix["late"]]  # first sold in the newest file
     oldest = build.als_vectors(rows["train"], ix, build.BASELINE_ALS)
-    assert len(seen) == 2 and all(np.array_equal(vecs, oldest) for vecs in seen) and not oldest[new].any()
-    assert (whole / "ranker.onnx").read_bytes() == (held / "ranker.onnx").read_bytes()
+    older = build.als_vectors(rows["train"] + rows["valid"], ix, build.BASELINE_ALS)
+    assert len(seen) == 2 and np.array_equal(seen[0], older) and np.array_equal(seen[1], oldest) and not older[new].any()
     for d, used in ((whole, sum(rows.values(), [])), (held, rows["train"] + rows["valid"])):
         assert np.array_equal(np.load(d / "items.npy"), build.als_vectors(used, ix, build.BASELINE_ALS))
         assert np.array_equal(np.load(d / "cooc_ids.npy"), build.cooc_table(build.sequences(used, ix), len(ids) + 1)[0])
@@ -70,9 +73,9 @@ def test_the_ranker_learns_before_the_bundle_is_made_of_every_event(tmp_path, mo
         assert np.load(d / "popular.npy").tolist() == sorted(buyers, key=lambda i: (-buyers[i], i))
     assert np.load(whole / "items.npy")[1:].any(axis=1).all() and not np.load(held / "items.npy")[new].any()
     assert m["train_cutoff_ts"] == m["newest_event_ts"] == max(t for _, _, t in rows["test"])
-    labelled = max(t for _, _, t in rows["valid"])
-    with pytest.raises(SystemExit, match=f"learns from events up to {labelled}, and --cutoff {labelled} is not after them"):
-        build.main(str(tmp_path), str(tmp_path / "x"), "onnx", True, "T", cutoff_at=labelled)
+    first = min(t for _, _, t in rows["valid"])
+    with pytest.raises(SystemExit, match=f"learns from the events after .*T.train.csv.gz, and --cutoff {first} leaves none"):
+        build.main(str(tmp_path), str(tmp_path / "x"), "onnx", True, "T", cutoff_at=first)
 
 
 def test_rebuild_with_another_bundle_s_ranker(tmp_path, capsys):
@@ -141,38 +144,105 @@ def test_own_data_too_small(tmp_path, customers, skus, msg):
 
 
 def test_a_ranker_with_nothing_to_learn(tmp_path):
-    """The logistic regression needs bought and other candidates. A shop whose customers only buy again, or bought
-    every candidate, is told so, where scikit-learn or numpy answered with a traceback."""
+    """The ranker needs bought and other candidates. A shop whose customers only buy again, or bought every candidate, is
+    told so, where numpy or LightGBM would answer with a traceback."""
     write_own(tmp_path, 25, 30)
     with gzip.open(tmp_path / "Shop.train.csv.gz", "rt") as f:
         train = f.read().splitlines()
-    month = 31 * 86_400_000
+    months = 62 * 86_400_000
 
-    def valid(rows):
-        with gzip.open(tmp_path / "Shop.valid.csv.gz", "wt") as f:
+    def newest(rows):
+        with gzip.open(tmp_path / "Shop.test.csv.gz", "wt") as f:
             f.writelines(line + "\n" for line in [train[0]] + rows)
 
-    again = [",".join([*r.split(",")[:3], str(int(r.split(",")[3]) + month)]) for r in train[1:]]
-    valid(again)
-    with pytest.raises(SystemExit, match="the ranker has nothing to learn: no user of the train split has a valid event on a "
+    again = [",".join([*r.split(",")[:3], str(int(r.split(",")[3]) + months)]) for r in train[1:]]
+    newest(again)
+    with pytest.raises(SystemExit, match="the ranker has nothing to learn: no user with earlier events has one of the newest on a "
                                          "candidate, an item new to them; take a longer export or build without a ranker"):
         build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop")
     first = int(again[0].split(",")[3])
-    valid([f"customer{c},sku-{i:02d},4.0,{first + i}" for c in range(25) for i in range(30)])
-    with pytest.raises(SystemExit, match="the ranker has nothing to learn: its users have valid events on all of their candidates, "
-                                         "with 30 items in the files; it needs items they did not take"):
+    newest([f"customer{c},sku-{i:02d},4.0,{first + i}" for c in range(25) for i in range(30)])
+    with pytest.raises(SystemExit, match="the ranker has nothing to learn: its users have events on all of their candidates; it needs items they did not take"):
         build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop")
     assert not (tmp_path / "out").exists()
 
 
-def test_the_held_out_users_teach_nothing(monkeypatch):
-    """The ranker learns from the users not held out: a candidate not taken by one held out does not make two classes."""
-    held = np.random.default_rng(build.SEED).choice(10, size=2, replace=False)
-    x, ids = np.ones((3, 6), dtype=np.float32), np.array([1, 2, 3])
-    queries = {f"u{k}": (x, np.array([True, True, k not in held]), ids, np.zeros(3), {1, 2, 3}) for k in range(10)}
-    monkeypatch.setattr(build, "ranker_queries", lambda *a, **kw: queries)
-    with pytest.raises(SystemExit, match="its users have valid events on all of their candidates"):
-        build.train_ranker(np.zeros((4, 2)), None, None, None, None, None)
+def requests(n, features):
+    """n requests of 60 candidates with one or two wanted ones, which have the higher first and the lower second feature."""
+    rng = np.random.default_rng(3)
+    for _ in range(n):
+        x = rng.normal(size=(60, features)).astype(np.float32)
+        y = np.isin(np.arange(60), rng.choice(60, 1 + rng.integers(2), replace=False))
+        x[y, 0] += 2
+        x[y, 1] -= 1
+        yield x, y
+
+
+def test_trees_from_enough_requests_on():
+    """From LEAST requests on the ranker is trees, whose graph scores as LightGBM does, finds what a request wants and never
+    lowers a score where a RISING feature rises; the same requests give the same bytes. With one request less it is linear."""
+    names = build.RANKER_FEATURES + build.RECENCY_FEATURES
+    asked = list(requests(build.LEAST, len(names)))
+    trained, train = [], lightgbm.train
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(lightgbm, "train", lambda *a: trained.append(train(*a)) or trained[-1])
+        graph, stats = build.train_ranker(asked)
+        assert build.train_ranker(asked)[0].SerializeToString() == graph.SerializeToString()
+    assert stats["model"] == "lightgbm" and stats["requests"] == build.LEAST and trained[0].num_trees() == build.ROUNDS
+    sess = build.session(graph.SerializeToString())
+    assert build.check_ranker(sess, len(names)) is None
+
+    def score(x):
+        return sess.run(["score"], {"features": x})[0]
+    new = np.concatenate([x for x, _ in requests(20, len(names))])
+    # Values that lie on the thresholds and next to them, where rounding one the wrong way would show.
+    at = np.array(sorted({n["threshold"] for t in trained[0].dump_model()["tree_info"] for n in walked(t["tree_structure"])}))
+    edges = np.concatenate([np.nextafter(at.astype(np.float32), np.float32(to)) for to in (-np.inf, np.inf)] + [at.astype(np.float32)])
+    for x in (new, np.repeat(edges[:, None], len(names), axis=1)):
+        assert np.allclose(score(x), trained[0].predict(x.astype(np.float64), raw_score=True), atol=1e-5)
+    assert np.mean([y[np.argmax(score(x))] for x, y in requests(100, len(names))]) > .5
+    for k, name in enumerate(names):
+        rises = score(new + np.float32(.5) * (np.arange(len(names)) == k)) - score(new)
+        assert (rises >= -1e-6).all() if name in build.RISING else True, name
+    linear, stats = build.train_ranker(asked[1:])
+    assert stats["model"] == "conditional_logit" and stats["weights"][0] > 1 > 0 > stats["weights"][1]
+    assert "TreeEnsembleRegressor" not in {n.op_type for n in linear.graph.node}
+
+
+def walked(node):
+    if "threshold" in node:
+        yield node
+        yield from walked(node["left_child"])
+        yield from walked(node["right_child"])
+
+
+def test_no_feature_looks_ahead():
+    """No request that teaches the ranker changes with what another customer buys from its time on. Read an hour late, each
+    feature of the shop's events would."""
+    hour, window = fresh.DAY // 24, 14 * fresh.DAY
+    rows = shop(np.random.default_rng(8))
+    old, new = ([r for r in rows if (r[2] >= 360 * fresh.DAY) == late] for late in (False, True))
+    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in rows}), 1)}
+    vecs, seqs, history = build.als_vectors(old, ix, build.BASELINE_ALS | {"factors": 8}), build.sequences(old, ix), build.retained(old, ix)
+    m, names = build.fold_in_matrix(vecs, .05), build.RANKER_FEATURES + build.RECENCY_FEATURES
+
+    def asked(user, late, ahead):
+        """The user's request that teaches the ranker, its features by candidate, with the state read late ms after its time. With ahead,
+        another customer buys the user's last item and one that the user has not had, half an hour after that time."""
+        ts = min(t for u, _, t in new if u == user)
+        h = history(user, ts)
+        theirs = [("another", i, ts + hour // 2) for i in (list(ix)[h[-1] - 1], next(i for i, n in ix.items() if n not in h))] if ahead else []
+        state = fresh.State(old + new + theirs, ix)
+        got = build.ranker_queries(vecs, lambda t: build.streamed(state, t + late, window, True), seqs, [r for r in new if r[0] == user], ix,
+                                   lambda h: build.unit(build.fold_in(m, vecs, h)), history)
+        return {i: x for q in got.values() for i, x in zip(q[2].tolist(), q[0])}
+    changed, users = {0: set(), hour: set()}, sorted({u for u, _, _ in new} & set(seqs))
+    for user in users:
+        for late, names_ in changed.items():
+            before, after = (asked(user, late, ahead) for ahead in (False, True))
+            assert late or before.keys() == after.keys()
+            names_ |= {names[k] for i in before.keys() & after.keys() for k in np.flatnonzero(before[i] != after[i])}
+    assert len(users) > 30 and changed == {0: set(), hour: {"cooc_count", "popular_score", "window_count", "pair_share", "recent_count"}}
 
 
 @pytest.mark.parametrize("off, ok", [(5e-5, True), (2e-4, False)])
@@ -309,9 +379,9 @@ def test_a_user_vector_has_length_1(tmp_path, monkeypatch):
     the lines, and zeros without any."""
     lengths, queries = [], build.ranker_queries
 
-    def seen(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
+    def seen(vecs, sources, seqs, valid, item_ix, user_vector, *more):
         lengths.extend((len(h), np.linalg.norm(user_vector(h))) for h in seqs.values())
-        return queries(vecs, sources, seqs, valid, item_ix, user_vector, history)
+        return queries(vecs, sources, seqs, valid, item_ix, user_vector, *more)
 
     monkeypatch.setattr(build, "ranker_queries", seen)
     write_splits(tmp_path)
@@ -426,26 +496,26 @@ def test_stream_ranker_with_a_retention(tmp_path, capsys):
 
 
 def test_stream_ranker_trained_on_what_a_gateway_with_the_retention_reads(tmp_path, monkeypatch):
-    """Each of the ranker's training requests, at a valid user's first valid event, reads that user's train events
-    from its time less the retention, and the sources of the train and valid events' stream state with the
-    retention, as a gateway with that retention serves them."""
+    """Each of the ranker's training requests, at a user's first event of the newest file, reads that user's earlier events
+    from its time less the retention, and the sources of the stream state of every event with the retention, as a gateway
+    with that retention serves them."""
     write_splits(tmp_path, unit=60_000)
     retention = 3 * fresh.DAY
     got = {}
-    train_ranker = build.train_ranker
+    queries = build.ranker_queries
 
-    def capture(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
+    def capture(vecs, sources, seqs, labels, item_ix, user_vector, history, most):
         got.update(sources=sources, history=history, item_ix=item_ix)
-        return train_ranker(vecs, sources, seqs, valid, item_ix, user_vector, history)
+        return queries(vecs, sources, seqs, labels, item_ix, user_vector, history, most)
 
-    monkeypatch.setattr(build, "train_ranker", capture)
+    monkeypatch.setattr(build, "ranker_queries", capture)
     build.main(str(tmp_path), str(tmp_path / "sr"), "onnx", True, "T", stream_days=1, recency=True, retention_days=3)
-    train, valid = (build.read_split(str(tmp_path), split, "T") for split in ("train", "valid"))
+    train, valid, test = (build.read_split(str(tmp_path), split, "T") for split in ("train", "valid", "test"))
     ix = got["item_ix"]
-    history, state = build.retained(train, ix, retention), fresh.State(train + valid, ix, retention)
+    history, state = build.retained(train + valid, ix, retention), fresh.State(train + valid + test, ix, retention)
     assert got["history"] is not None, "the ranker's requests read whole histories"
     first = {}
-    for u, _, ts in valid:
+    for u, _, ts in test:
         first[u] = min(ts, first.get(u, ts))
     for u, ts in sorted(first.items()):
         assert got["history"](u, ts) == history(u, ts), f"history of {u} at {ts}"

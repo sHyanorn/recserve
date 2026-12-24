@@ -22,12 +22,12 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
 
 import als_grid
 import build
 import fresh
 import itemlayer as il
+import logistic
 
 SPLITS = ("train", "valid")
 K = 20
@@ -305,7 +305,7 @@ def layer_for(world, row, chosen):
 
 def train_ranker(world, row, layer):
     """D065 point 5: a request at each P user's first P event, for users with
-    train events, labelled with the user's P items; fit as build.train_ranker."""
+    train events, labelled with the user's P items; fit as the logistic ranker."""
     labels, first = defaultdict(set), {}
     for user, raw, ts in world.p:
         labels[user].add(world.item_ix[raw])
@@ -323,13 +323,13 @@ def train_ranker(world, row, layer):
         if y.any():
             queries[user] = (x, y)
     q = [queries[u] for u in sorted(queries)]
-    held = set(np.random.default_rng(build.SEED).choice(len(q), size=int(len(q) * build.RANKER["held_out_share"]), replace=False).tolist())
+    held = set(np.random.default_rng(build.SEED).choice(len(q), size=int(len(q) * logistic.RANKER["held_out_share"]), replace=False).tolist())
     fit = [x for k, x in enumerate(q) if k not in held]
     x = np.concatenate([f[0] for f in fit]).astype(np.float64)
     y = np.concatenate([f[1] for f in fit])
     mean, std = x.mean(axis=0), x.std(axis=0)
     std[std == 0] = 1
-    lr = LogisticRegression(C=build.RANKER["C"], max_iter=1000).fit((x - mean) / std, y)
+    lr = logistic.LogisticRegression(C=logistic.RANKER["C"], max_iter=1000).fit((x - mean) / std, y)
     w = lr.coef_[0] / std
     b = float(lr.intercept_[0] - np.sum(lr.coef_[0] * mean / std))
     return Ranker(w, b), {"users": len(q), "held_out_users": len(held), "rows": len(y), "positives": int(y.sum()),

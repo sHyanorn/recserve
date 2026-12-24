@@ -30,6 +30,7 @@ from typing import NamedTuple
 import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
 import fresh
+import logistic
 import short_histories as sh
 import together
 
@@ -139,15 +140,12 @@ def named(place, wide=1):
 
 
 def candidates(x, by, hist, has_user, most=build.RANKER_ROWS):
-    """The candidates as build.ranker_input takes them, by ID, and those that most leaves out."""
+    """The candidates of build.ranker_input, in its order, and those that most leaves out."""
     every = by.any(1)
     every[[0, *hist]] = False
     ids = np.flatnonzero(every)
-    if len(ids) <= most:
-        return ids, ids[:0]
-    score = x[ids, V] if has_user else np.maximum(x[ids, C], x[ids, P])
-    order = np.lexsort((ids, -score))
-    return np.sort(ids[order[:most]]), ids[order[most:]]
+    ids = ids[np.lexsort((ids, -(x[ids, V] if has_user else np.maximum(x[ids, C], x[ids, P]))))]
+    return ids[:most], ids[most:]
 
 
 def ten(score, ids):
@@ -211,7 +209,7 @@ def read(a):
     shop = Shop(name, at, data, shops_dir, work, CUTS)
     c, ix, bundle, taught = shop.case, shop.ix, shop.bundle, shop.taught
     rows, n = taught_on(taught, seed, None, (.8,))
-    weights, _ = build.fit_ranker([(taught["tx"][rows][:, : len(COLUMNS)], taught["ty"][rows])])
+    weights, _ = logistic.fit_ranker([(taught["tx"][rows][:, : len(COLUMNS)], taught["ty"][rows])])
     rec, lost = {k: [] for k in ("n", "x", "ids", "right", "user", "lines", "orders", "ts", "wanted", "shown", "perfect", "every", "wide")}, []
     for u, ts, right in ba.requests(c, c.starts[at], shop.ends[at]):
         h, times, orders, _ = shop.history(u, ts)
@@ -321,7 +319,7 @@ class Ranker(NamedTuple):
     cuts: tuple = (.8,)  # of CUTS
     more: dict = {}  # than LIGHTGBM's
     others: int | None = None  # so many of a request's candidates that were not wanted, drawn by the seed
-    held: bool = True  # leave out the fifth of the requests that build.train_ranker holds out
+    held: bool = True  # leave out the fifth of the requests that logistic.RANKER holds out
 
 
 # Published rerankers of 300 to 4,000 requests take 7 to 31 leaves and hundreds of small steps; one thread and row-wise histograms give the same trees each time.
@@ -329,13 +327,13 @@ LIGHTGBM = {"num_leaves": 15, "learning_rate": .05, "rounds": 150, "min_data_in_
             "num_threads": 1, "deterministic": True, "force_row_wise": True, "verbose": -1}
 
 
-def logistic(x, y, n):
-    """build.fit_ranker's regression: each candidate by itself."""
-    w, b = build.fit_ranker([(x, y)])
+def regression(x, y, n):
+    """logistic.fit_ranker's regression: each candidate by itself."""
+    w, b = logistic.fit_ranker([(x, y)])
     return lambda z: z @ w + b
 
 
-def softmax(x, y, n, c=build.RANKER["C"], once=False, terms=None):
+def softmax(x, y, n, c=logistic.RANKER["C"], once=False, terms=None):
     """A linear score by the order within a request: the likelihood that its wanted items are drawn from its candidates (conditional logit), with an inverse L2 strength c.
     once weighs each request as one, not as its wanted items. terms adds functions of a row to it, which the ranker's graph can work out."""
     if terms:
@@ -386,9 +384,9 @@ def trees(x, y, n, objective, on=None, **more):
 
 
 KINDS = {
-    "logistic": logistic, "softmax": softmax,
+    "logistic": regression, "softmax": softmax,
     **{f"trees, {o}": lambda *a, o=o, **more: trees(*a, o, **more) for o in ("binary", "lambdarank", "rank_xendcg")},
-    "logistic, then trees, binary": lambda *a, **more: trees(*a, "binary", logistic, **more),
+    "logistic, then trees, binary": lambda *a, **more: trees(*a, "binary", regression, **more),
     "softmax, then trees, lambdarank": lambda *a, **more: trees(*a, "lambdarank", softmax, **more),
     "softmax, then trees, rank_xendcg": lambda *a, **more: trees(*a, "rank_xendcg", softmax, **more),
 }
@@ -416,8 +414,9 @@ def beside(kind, *names):
     return r._replace(columns=columns)
 
 
-# The two that the comparisons left: taught from every request of the newest tenth of the events.
+# The two that the comparisons left, taught from every request of the newest tenth of the events, as build.train_ranker has them.
 LINEAR, TREES = (beside(k, *CHOSEN)._replace(cuts=(.9,), held=False) for k in ("softmax", "rank_xendcg"))
+TREES = TREES._replace(more=TREES.more | {"rounds": build.ROUNDS})
 SETS = {
     "objectives": {"today": Ranker("logistic"), **{k: Ranker(k) for k in KINDS if k != "logistic"}},
     "grid": {
@@ -445,8 +444,8 @@ SETS = {
         ("binary after logistic, 60 rounds", "logistic, then trees, binary", (.8, .9), 100, {}), ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 200}),
         ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.9,), 100, {"rounds": 200}), ("binary after logistic, 600 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 600}),
         ("rank_xendcg after softmax, 200 rounds, L2 100", "softmax, then trees, rank_xendcg", (.8, .9), 100, {"rounds": 200, "lambda_l2": 100.}))}},
-    # The whole path: today's ranker, the same taught from the newest tenth, and with the features that gained the linear one by the order within a request and the trees that rank by request, also from a tenth more.
-    "path": {"today": Ranker("logistic"), "today's, taught from the newest tenth": Ranker("logistic", cuts=(.9,)), "linear, by request": LINEAR, "trees, by request": TREES, "trees, by request, two tenths": TREES._replace(cuts=(.8, .9))},
+    # The whole path: today's ranker, the same taught from the newest tenth, and with the features that gained the linear one by the order within a request and the trees.
+    "path": {"today": Ranker("logistic"), "today's, taught from the newest tenth": Ranker("logistic", cuts=(.9,)), "linear, by request": LINEAR, "trees, by request": TREES},
     # From how many requests on the trees win against the linear one.
     "threshold": {"today": Ranker("logistic"), "linear, by request": LINEAR, "trees, by request": TREES,
                   **{f"{k}, by request, {n} requests": r._replace(requests=n) for n in (100, 200, 300, 500, 700, 1000, 1500) for k, r in (("linear", LINEAR), ("trees", TREES))}},
@@ -466,10 +465,10 @@ SETS = {
 
 
 def taught_on(d, seed, requests, cuts, others=None, held=True):
-    """The rows of the requests that teach: those of the cuts, where held but for what build.train_ranker holds out, or requests of them; and how many of each."""
+    """The rows of the requests that teach: those of the cuts, where held but for the share that logistic.RANKER holds out, or requests of them; and how many of each."""
     k = np.flatnonzero(np.isin(d["tcut"], cuts))
     rng = np.random.default_rng(seed)
-    some = np.delete(k, rng.choice(len(k), int(len(k) * build.RANKER["held_out_share"]) if held else 0, replace=False))
+    some = np.delete(k, rng.choice(len(k), int(len(k) * logistic.RANKER["held_out_share"]) if held else 0, replace=False))
     if requests:
         some = np.sort(rng.choice(some, min(requests, len(some)), replace=False))
     of = np.repeat(np.arange(len(d["tn"])), d["tn"])

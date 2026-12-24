@@ -5,10 +5,10 @@ description = "Builds and verifies baseline bundles for recserve"
 requires-python = ">=3.12"
 dependencies = [
     "implicit==0.7.3",
+    "lightgbm==4.7.0",
     "numpy==2.5.4",
     "onnx==1.23.2",
     "onnxruntime==1.31.1",
-    "scikit-learn==1.9.1",
     "scipy==1.18.1",
     "tokenizers==0.23.3",
 ]
@@ -19,4 +19,5 @@ package = false
 [dependency-groups]
 dev = [
     "pytest==9.2.0",
+    "scikit-learn==1.9.1",  # of the replays, not of the build
 ]
