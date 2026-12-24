@@ -1,6 +1,6 @@
 # Benchmarks
 
-recserve is a recommendation serving system in Go: retrieval and ranking behind one HTTP API, with sharded vector search, caching and degradation. This file holds its measured results, newest first. The headline is 550 requests/s on a 4-vCPU cloud VM: the highest rate with p99 ≤ 50 ms and at most 1% of the responses degraded, replaying the test split with the cache off, with p99 4.6 to 5.1 ms. Every service shares that VM's CPUs, so a figure is that machine's and that topology's, and figures from different VMs are not compared (Limits).
+recserve is a recommendation serving system in Go: retrieval and ranking behind one HTTP API, with sharded vector search, caching and degradation. This file holds its measured results, newest first. The headline is 550 requests/s on a 4-vCPU cloud VM: the highest rate with p99 ≤ 50 ms and at most 1% of the responses degraded, replaying the test split with the cache off, with p99 4.6 to 5.1 ms, in November (M6). On another VM the service with the ranker of trees answers 200 ([record](#the-ranker-of-trees-in-serving-2026-12-24)). Every service shares that VM's CPUs, so a figure is that machine's and that topology's, and figures from different VMs are not compared (Limits).
 
 How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md), written before the runs; amendments made after some results, such as D054's, are dated in place with their reasons. Code comments and decisions that cite `docs/BENCHMARKS.md` with a protocol section such as Load tests or Noise baseline mean that file. Defects found after the runs are in [BENCHMARK_ERRATA.md](BENCHMARK_ERRATA.md). D-numbers are entries of [DECISIONS.md](DECISIONS.md); F1 to F6 are the faults of the fault runs; M0 to M8 are the milestones.
 
@@ -19,6 +19,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | Freshness under load, from the gateway's hand-off of an event to the producer until the stream state and the user's history in Valkey hold it | pass: every valid, unflagged run up to its group's headline has p99 ≤ 1 s on each path; highest p99 on the stream path 11.369 ms in scan and 2.980 ms in live, on the ingest path 9.095 ms in off and scan and 4.657 ms in live; every predicted bound held; the prediction that live's headline is above scan's did not | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | Valkey unavailable (F3) at 275 requests/s, cache off, before and after D037's R3 revision, interleaved on one VM | fail at 78c9064, one run recovering in 15 s with 5 allowed and one with no valid attempt in three; pass at bdce0d3, recovery 0, 0 and 1 s, the breaker opening in no attempt | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | A 1,000,000-item synthetic catalog (s1m) against a 25,612-item one (s26k), three rented 8-vCPU machines, each figure the machine's | bol.com's bar (1,000 requests/s, p90 ≤ 50 ms) met by s1m on each machine, p90 2.48 to 2.51, 2.74 to 2.85 and 4.68 to 6.45 ms; exact search over s1m fails the check on each machine by its degraded share, with at most 1% allowed, 99.60%, 99.43% and 99.98% of responses past the vector budget; headline of s1m 2,750, 2,400 and 1,350 requests/s; at 1,000 requests/s s1m's gateway CPU per recommendation and p99 lower than s26k's on all three machines, the replicas' CPU and p90 not concluded | [R1](#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) |
+| What one 4-vCPU VM answers with the ranker of trees, against the linear one of 44d18aa, on one boot, cache off, p99 ≤ 50 ms and at most 1% degraded in each of three runs | 200 requests/s without a stream window and 100 with one and an event after each request, both before and after, if runs flagged noisy count; by the rule, which leaves them out, 50 before and 200 after, and none with a window. The gateway takes 1.1 and 2.1 ms more CPU a recommendation at 200 and at 100 | [the ranker of trees](#the-ranker-of-trees-in-serving-2026-12-24) |
 | Headline, replay, cache off, with the earlier 3 ms history budget | 550 requests/s, p99 4.61, 4.59 and 5.07 ms; one gateway on 2 CPUs about 1,800 requests/s, an estimate | [M6](#m6-2026-11-11) |
 | Faults at 275 requests/s, cache off, outlier detection, three runs each, second set (a second VM) | pass: replica killed, 50 ms on a shard, replica paused, searches hanging, fault-phase p99 6.8 to 20.5 ms; fail: Valkey down, one run recovering in 7 s with 5 allowed; not judged: consumer paused. The first set, another VM, failed 50 ms on a shard and searches hanging on one run each. No breaker opening in five no-fault runs, cache on | [M7, second set](#m7-second-set-2026-11-12) |
 | Rollouts and a swap in kind, 100 requests/s, SPEC §5's budgets | no failed response; at most 0.133% of a phase's responses degraded | [M6](#m6-2026-11-11) |
@@ -32,6 +33,31 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### The ranker of trees in serving (2026-12-24)
+
+With the ranker of trees (D160) one 4-vCPU VM answers 200 requests/s without a stream window, and 100 with one and an event after each request, as it does with the linear ranker before. The same rates cost more CPU and time, and above them the new ranker falls behind sooner.
+
+By [The ranker of trees in serving](BENCHMARK_PROTOCOL.md#the-ranker-of-trees-in-serving-d160), written before the runs that count. Before is 44d18aa, after the merged branch, each with Video_Games bundles of its own builder (`bench-results/rankers/serving/{replay,stream}-{before,after}/`, the tables in `sweep.md`). All four sweeps ran on one boot of one cloud VM (Intel Xeon @ 2.10GHz, 4 vCPU, 15.7 GiB, kernel 6.18.44, Go 1.27.5, Docker 29.10.2, cgroup v1). The programs were built on the VM and put in the base images of the repository's Dockerfile, since the containers of a build had no network there.
+
+p99 is that of the run in the middle, degraded the lowest and the highest of the three runs, CPU the gateway's for one recommendation.
+
+| Requests/s | p50, ms | p99, ms | Degraded | CPU, ms |
+|---|---:|---:|---:|---:|
+| **No stream window** | before / after | before / after | before / after | before / after |
+| 100 | 6.6 / 6.8 | 12.7 / 10.8 | 0.05 to 0.45% / 0% | 2.87 / 3.75 |
+| 200 | 5.4 / 6.4 | 12.9 / 15.6 | 0.04 to 0.13% / 0.07 to 0.08% | 1.93 / 2.99 |
+| 250 | / 7.7 | / 25.6 | / 0.82 to 1.03% | / 2.95 |
+| 400 | 5.2 / 7.2 | 19.1 / 28.2 | 0.27 to 1.004% / 0.99 to 2.62% | 1.33 / 2.51 |
+| 800 | 6.6 / 19.0 | 26.8 / 72.6 | 4.2 to 6.4% / 27 to 33% | 0.95 / 1.81 |
+| **A window of 14 days, an event after each** | | | | |
+| 50 | 6.1 / 8.7 | 10.3 / 14.3 | 0 to 0.03% / 0 to 0.03% | 4.11 / 6.67 |
+| 100 | 6.0 / 8.6 | 11.7 / 19.6 | 0.03 to 0.07% / 0.10 to 0.18% | 3.46 / 5.60 |
+| 200 | 6.1 / 14.0 | 20.4 / 61.3 | 0.65 to 1.77% / 6.0 to 16.0% | 2.61 / 4.36 |
+| 400 | 8.5 / 30.8 | 35.7 / 188.3 | 5.7 to 32.9% / 58 to 68% | 1.77 / 2.86 |
+
+- **Headlines by the rule, which leaves out a rate with a run flagged noisy after three attempts:** without a window 50 before and 200 after, with one none on either side. Before, two runs at 100 and one at 200 are flagged; with a window one at 50 and two at 100 before, and the same numbers after. Each of these runs is valid and within both limits, and a noisy neighbour makes a run slower, not faster, so the lead reads the rates without the flags.
+- **550 requests/s, M6's headline, does not come back on this VM with either ranker.** At 400 the four replicas take 3.5 ms of CPU a recommendation before and 2.9 after, where they took 1.1 in M6. What of that is the VM and what the code and the bundle since November was not looked into.
 
 ### Items to buy again (2026-12-24)
 
