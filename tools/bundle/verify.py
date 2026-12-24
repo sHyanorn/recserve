@@ -23,7 +23,7 @@ import sys
 
 import numpy as np
 
-from build import (COOC_SEEDS, FEATURE_TOL, RANKER_FEATURES, RECENCY_FEATURES, Sources, check_ranker, encode, features,
+from build import (COOC_SEEDS, FEATURE_TOL, RANKER_FEATURES, RECENCY_FEATURES, Recency, Sources, check_ranker, encode, features,
                    mean_vector, session, sha256, source_scores, tables, top_k, version_of)
 from fresh import NONE
 
@@ -41,7 +41,7 @@ MANIFEST_TYPES = {"format_version": int, "model_version": str, "dataset": str, "
                   "metric": str, "normalized": bool, "max_seq_len": int, "pad_id": int, "user_encoder": str,
                   "stream": dict, "ranker_features": list, "sha256": dict}
 GOLDEN_FIELDS = {"history", "history_raw", "user_emb", "top10", "candidates", "features"}
-STREAM_FIELDS = {"ts", "cooc_rows", "cooc_counts", "popular", "window_counts", "first_ts"}
+STREAM_FIELDS = {"ts", "cooc_rows", "cooc_counts", "popular", "window_counts", "recent_counts", "first_ts"}
 # The service reads golden.jsonl a line at a time with a buffer of this many
 # bytes, which must hold the line and its newline.
 MAX_LINE = 1 << 20
@@ -104,7 +104,7 @@ def stream_sources(n, c, cands, recency, first_file=None):
     """The sources of golden case n of a bundle with a stream window, from the
     stream inputs it carries (D060): the co-occurrence row of each seed, the
     latest history item first, with its counts, the popular list and each candidate's window
-    count and first event time (None for none), which the recency features
+    count, recent count and first event time (None for none), which the recency features
     read if the ranker takes them, and which must be those of first_file,
     first_ts.npy, if given."""
     h, ts, rows, times, popular = c["history"], c.get("ts"), c.get("cooc_rows"), c.get("cooc_counts"), c.get("popular")
@@ -112,20 +112,20 @@ def stream_sources(n, c, cands, recency, first_file=None):
             and [len(r) for r in rows] == [len(r) for r in times] and ints(popular)):
         sys.exit(f"golden {n}: a bundle with a stream window needs ts, a cooc_rows row for each seed, its cooc_counts and popular")
     by_seed = {i: dict(zip(r, t)) for i, r, t in zip(h[::-1], rows, times)}
-    wc, first = c.get("window_counts"), c.get("first_ts")
-    if not (ints(wc) and len(wc) == len(cands) and type(first) is list and len(first) == len(cands)
+    counted, first = [c.get(k) for k in ("window_counts", "recent_counts")], c.get("first_ts")
+    if not (all(ints(x) and len(x) == len(cands) for x in counted) and type(first) is list and len(first) == len(cands)
             and all(t is None or type(t) is int for t in first)):
-        sys.exit(f"golden {n}: a bundle with a stream window needs window_counts and first_ts for each candidate")
+        sys.exit(f"golden {n}: a bundle with a stream window needs window_counts, recent_counts and first_ts for each candidate")
     if not recency:
         return Sources(lambda i: by_seed[i], popular)
     size = int(cands.max()) + 1
-    counts, first_ts = np.zeros(size, dtype=np.int64), np.full(size, NONE, dtype=np.int64)
-    counts[cands] = wc
+    (counts, recent), first_ts = np.zeros((2, size), dtype=np.int64), np.full(size, NONE, dtype=np.int64)
+    counts[cands], recent[cands] = counted
     first_ts[cands] = [NONE if t is None else t for t in first]
     if first_file is not None and (differ := cands[first_file[cands] != first_ts[cands]]).size:
         i = differ[0]
         sys.exit(f"golden {n}: item {i}'s first event is {first_file[i]} in first_ts.npy, {first_ts[i]} in the trainer's state")
-    return Sources(lambda i: by_seed[i], popular, (ts, counts, first_ts))
+    return Sources(lambda i: by_seed[i], popular, Recency(ts, lambda i: by_seed[i], counts, recent, first_ts))
 
 
 def main(d):

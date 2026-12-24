@@ -102,10 +102,13 @@ const CoocWidth = 50
 var RankerFeatures = []string{"vector_score", "cooc_count", "popular_score", "item_norm", "last_item_cosine", "log_history_len"}
 
 // RecencyFeatures may follow RankerFeatures in the ranker's input of a
-// bundle with a stream window (D060): ln(1 + the item's events in the
-// window before the request time), and ln(1 + the days from the item's
-// first event to the request time), 0 for an item with none before it.
-var RecencyFeatures = []string{"window_count", "item_age"}
+// bundle with a stream window (D060, D160): ln(1 + the item's events in the
+// window before the request time); ln(1 + the days from the item's
+// first event to the request time), 0 for an item with none before it;
+// ln(1 + 100 × the item's sum over the co-occurrence seeds of its share of
+// the counts in the seed's row / √(s + 1)); its highest cosine with a seed;
+// and ln(1 + its events in the RecentSpan before the request time).
+var RecencyFeatures = []string{"window_count", "item_age", "pair_share", "nearest_cosine", "recent_count"}
 
 // optionalFiles are the files a bundle may have; each is read only if the
 // manifest lists it.
@@ -430,7 +433,7 @@ func (b *Bundle) loadRanker(model []byte) error {
 		return nil
 	}
 	recency := slices.Concat(RankerFeatures, RecencyFeatures)
-	six, eight := slices.Equal(b.RankerFeatures, RankerFeatures), b.Stream != nil && slices.Equal(b.RankerFeatures, recency)
+	plain, full := slices.Equal(b.RankerFeatures, RankerFeatures), b.Stream != nil && slices.Equal(b.RankerFeatures, recency)
 	if slices.Contains(b.RankerFeatures, "cooc_score") {
 		return errors.New("its ranker learned on cooc_score, so it was built by recserve 0.4.0 or before: build it again from the same export with the recserve-bundle image of this gateway's release (D151)")
 	}
@@ -439,7 +442,7 @@ func (b *Bundle) loadRanker(model []byte) error {
 			return fmt.Errorf("its ranker learned on %s, which this gateway does not know, so it was built by a later release: start the gateway image of that release, or build the bundle again with the recserve-bundle image of this one", name)
 		}
 	}
-	if !six && !eight {
+	if !plain && !full {
 		return fmt.Errorf("ranker_features %q, the service computes %q, or %q with a stream window", b.RankerFeatures, RankerFeatures, recency)
 	}
 	nf := b.featureCount()
@@ -542,12 +545,14 @@ type goldenCase struct {
 	// inputs of the features as the trainer's stream state gave them at
 	// that time (D060): the co-occurrence row of each seed, the latest
 	// history item first, with its counts, the popular list, and each
-	// candidate's window count and first event time, null for none.
+	// candidate's window count, count of the RecentSpan and first event time,
+	// null for none.
 	TS           *int64    `json:"ts,omitempty"`
 	CoocRows     [][]int32 `json:"cooc_rows,omitempty"`
 	CoocCounts   [][]int32 `json:"cooc_counts,omitempty"`
 	Popular      []int32   `json:"popular,omitempty"`
 	WindowCounts []int     `json:"window_counts,omitempty"`
+	RecentCounts []int     `json:"recent_counts,omitempty"`
 	FirstTS      []*int64  `json:"first_ts,omitempty"`
 }
 
@@ -642,7 +647,7 @@ func (b *Bundle) checkRaw(c goldenCase) error {
 // its stream inputs: a ranker trained on features that the service
 // computes otherwise would rank by others.
 func (b *Bundle) checkFeatures(c goldenCase) error {
-	streamInputs := c.TS != nil || c.CoocRows != nil || c.CoocCounts != nil || c.Popular != nil || c.WindowCounts != nil || c.FirstTS != nil
+	streamInputs := c.TS != nil || c.CoocRows != nil || c.CoocCounts != nil || c.Popular != nil || c.WindowCounts != nil || c.RecentCounts != nil || c.FirstTS != nil
 	if b.Ranker == nil {
 		if c.Candidates != nil || c.Features != nil || streamInputs {
 			return errors.New("candidates without a ranker")
@@ -701,17 +706,18 @@ func (b *Bundle) streamInputs(c goldenCase) (cooc, popular map[int32]float64, re
 		}
 		rows[c.History[len(c.History)-1-s]] = row
 	}
-	cooc = BestScores(CoocHitsOf(c.History, func(id int32) []vec.Hit { return rows[id] }))
+	row := func(id int32) []vec.Hit { return rows[id] }
+	cooc = BestScores(CoocHitsOf(c.History, row))
 	popular = BestScores(PopularHitsOf(c.Popular, PopularTop))
-	if len(c.WindowCounts) != len(c.Candidates) || len(c.FirstTS) != len(c.Candidates) {
-		return nil, nil, nil, errors.New("a bundle with a stream window needs window_counts and first_ts for each candidate")
+	if len(c.WindowCounts) != len(c.Candidates) || len(c.RecentCounts) != len(c.Candidates) || len(c.FirstTS) != len(c.Candidates) {
+		return nil, nil, nil, errors.New("a bundle with a stream window needs window_counts, recent_counts and first_ts for each candidate")
 	}
 	if !b.Recency() {
 		return cooc, popular, nil, nil
 	}
-	counts, firsts := make(map[int32]int, len(c.Candidates)), make(map[int32]*int64, len(c.Candidates))
+	at := make(map[int32]int, len(c.Candidates))
 	for i, id := range c.Candidates {
-		counts[id], firsts[id] = c.WindowCounts[i], c.FirstTS[i]
+		at[id] = i
 		// The cases read the trainer's state of the bundle's data after its last event.
 		want := int64(math.MaxInt64)
 		if t := c.FirstTS[i]; t != nil {
@@ -721,12 +727,13 @@ func (b *Bundle) streamInputs(c goldenCase) (cooc, popular map[int32]float64, re
 			return nil, nil, nil, fmt.Errorf("item %d's first event is %d in first_ts.npy, %d in the trainer's state", id, b.FirstTS[id], want)
 		}
 	}
-	rec = &Recency{TS: *c.TS, Count: func(id int32) int { return counts[id] }, First: func(id int32) (int64, bool) {
-		if t := firsts[id]; t != nil {
-			return *t, true
-		}
-		return 0, false
-	}}
+	rec = &Recency{TS: *c.TS, Row: row, Count: func(id int32) int { return c.WindowCounts[at[id]] }, Recent: func(id int32) int { return c.RecentCounts[at[id]] },
+		First: func(id int32) (int64, bool) {
+			if t := c.FirstTS[at[id]]; t != nil {
+				return *t, true
+			}
+			return 0, false
+		}}
 	return cooc, popular, rec, nil
 }
 
@@ -786,10 +793,10 @@ func (b *Bundle) CheckStreamGolden(s StreamState) error {
 			return fmt.Errorf("golden %d: popular list %v, the trainer's %v", n, got, c.Popular)
 		}
 		for i, id := range c.Candidates {
-			count := s.Count(id, ts-w, ts)
+			count, recent := s.Count(id, ts-w, ts), s.Count(id, ts-RecentSpan, ts)
 			first, ok := s.First(id, ts)
 			want := c.FirstTS[i]
-			if count != c.WindowCounts[i] || ok != (want != nil) || ok && first != *want {
+			if count != c.WindowCounts[i] || recent != c.RecentCounts[i] || ok != (want != nil) || ok && first != *want {
 				got, trainer := "none", "none"
 				if ok {
 					got = fmt.Sprint(first)
@@ -797,8 +804,8 @@ func (b *Bundle) CheckStreamGolden(s StreamState) error {
 				if want != nil {
 					trainer = fmt.Sprint(*want)
 				}
-				return fmt.Errorf("golden %d: item %d's window count %d and first event %s, the trainer's %d and %s",
-					n, id, count, got, c.WindowCounts[i], trainer)
+				return fmt.Errorf("golden %d: item %d's window count %d, recent count %d and first event %s, the trainer's %d, %d and %s",
+					n, id, count, recent, got, c.WindowCounts[i], c.RecentCounts[i], trainer)
 			}
 		}
 	}

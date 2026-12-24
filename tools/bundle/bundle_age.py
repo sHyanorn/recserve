@@ -117,9 +117,9 @@ class Reader:
             ok = self.norm[ids] > 0
             x[ok, L] = (self.v[ids[ok]] @ self.v[last]) / (self.norm[ids[ok]] * self.norm[last])
         x[:, H] = np.log1p(len(hist))
-        ts, counts, first = src.recency
-        f = np.minimum(first[ids], ts)
-        x[:, S], x[:, A] = np.log1p(counts[ids]), np.where(f < ts, np.log1p((ts - f) / DAY), 0)
+        now = src.recency
+        f = np.minimum(now.first[ids], now.ts)
+        x[:, S], x[:, A] = np.log1p(now.counts[ids]), np.where(f < now.ts, np.log1p((now.ts - f) / DAY), 0)
         return ids, x.astype(np.float32), length
 
 
