@@ -113,21 +113,21 @@ def test_the_builder_teaches_the_same():
 
 
 @pytest.mark.skipif(not (own.HERE / "../../bin/gateway").exists() and not os.environ.get("RECSERVE_REQUIRE_GATEWAY"), reason="needs make build")
-@pytest.mark.parametrize("shops, system", [(1, "linear, by request"), (7, "trees, by request")])
-def test_the_replay_gives_the_gateway_s_lists(tmp_path, monkeypatch, shops, system):
+@pytest.mark.parametrize("shops, model", [(1, "conditional_logit"), (7, "lightgbm")])
+def test_the_replay_gives_the_gateway_s_lists(tmp_path, monkeypatch, shops, model):
     """On so many of the fixture's shops as one, built from all but the last 10 days: each customer's ten items at each of their
     events in those days, from the builder and the gateway, are the replay's."""
     rows = sorted({(f"{n}-{u}", i, t) for n in range(shops) for u, i, t in shop_fixture.rows(16 + n)}, key=lambda e: (e[2], e[0], e[1]))
     T = rows[-1][2] - 10 * fresh.DAY
     monkeypatch.setattr(together, "case", lambda *_: ba.Case(rows, [T], False, build.BASELINE_ALS))
-    monkeypatch.setitem(r.SETS, "path", {system: r.SETS["path"][system]})
+    monkeypatch.setitem(r.SETS, "path", {"as built": r.SETS["path"]["as built"]})
     r.path(("shop", 0, None, None, tmp_path, 1, False))
     d, ids = np.load(tmp_path / "path/shop/1-0.npz"), [None, *sorted({i for _, i, t in rows if t < T})]
     replay = [[ids[n] for n in top if n] for top in d["lists"][:, 0].tolist()]
 
     (files,) = ba.exports(tmp_path, "C", rows, [T])
     version = sh.bundle(sh.ROOT, files, tmp_path / "bundle", "Shop", 1, **sh.SHOP)
-    assert (json.loads((tmp_path / "bundle" / version / "manifest.json").read_text())["build"]["ranker"]["model"] == "lightgbm") == system.startswith("trees")
+    assert json.loads((tmp_path / "bundle" / version / "manifest.json").read_text())["build"]["ranker"]["model"] == model
     events, history = [e for e in rows if e[2] >= T], together.timed(rows, {i: n for n, i in enumerate(ids) if i})
     got = ba.replayed(sh.ROOT, tmp_path, version, own.preloads(files), events, [len(history(u, t)[0]) > 0 for u, _, t in events])
     assert len(got) == len(replay) > 50 and got == replay

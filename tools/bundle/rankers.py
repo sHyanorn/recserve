@@ -416,7 +416,16 @@ def trees(x, y, n, objective, on=None, **more):
     return lambda z: model.predict(z, raw_score=True, num_threads=1) + (start(z) if on else 0)
 
 
+def as_built(x, y, n):
+    """The ranker that build.py puts into a bundle that is taught by these requests, run as the gateway runs it."""
+    ends = np.cumsum(n)
+    graph, _ = build.train_ranker([(x[a:b], y[a:b]) for a, b in zip(ends - n, ends)])
+    sess = build.session(graph.SerializeToString())
+    return lambda z: sess.run(None, {"features": z.astype(np.float32)})[0]
+
+
 KINDS = {
+    "as built": as_built,
     "logistic": regression, "softmax": softmax,
     **{f"trees, {o}": lambda *a, o=o, **more: trees(*a, o, **more) for o in ("binary", "lambdarank", "rank_xendcg")},
     "logistic, then trees, binary": lambda *a, **more: trees(*a, "binary", regression, **more),
@@ -451,7 +460,7 @@ def beside(kind, *names):
 LINEAR, TREES = (beside(k, *CHOSEN)._replace(cuts=(.9,), held=False) for k in ("softmax", "rank_xendcg"))
 TREES = TREES._replace(more=TREES.more | {"rounds": build.ROUNDS})
 SETS = {
-    "objectives": {"today": Ranker("logistic"), **{k: Ranker(k) for k in KINDS if k != "logistic"}},
+    "objectives": {"today": Ranker("logistic"), **{k: Ranker(k) for k in KINDS if k not in ("logistic", "as built")}},
     "grid": {
         "today": Ranker("logistic"), "softmax": Ranker("softmax"),
         **{f"{kind}{what}": Ranker(kind, more=SMALL | more) for kind in ("trees, binary", "trees, lambdarank", "trees, rank_xendcg") for what, more in {
@@ -477,8 +486,8 @@ SETS = {
         ("binary after logistic, 60 rounds", "logistic, then trees, binary", (.8, .9), 100, {}), ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 200}),
         ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.9,), 100, {"rounds": 200}), ("binary after logistic, 600 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 600}),
         ("rank_xendcg after softmax, 200 rounds, L2 100", "softmax, then trees, rank_xendcg", (.8, .9), 100, {"rounds": 200, "lambda_l2": 100.}))}},
-    # The whole path: today's ranker, the same taught from the newest tenth, and with the features that gained the linear one by the order within a request and the trees.
-    "path": {"today": Ranker("logistic"), "today's, taught from the newest tenth": Ranker("logistic", cuts=(.9,)), "linear, by request": LINEAR, "trees, by request": TREES},
+    # The whole path: today's ranker, the same taught from the newest tenth, and with the features that gained the linear one by the order within a request and the trees, and the one of the two that the builder takes.
+    "path": {"today": Ranker("logistic"), "today's, taught from the newest tenth": Ranker("logistic", cuts=(.9,)), "linear, by request": LINEAR, "trees, by request": TREES, "as built": TREES._replace(kind="as built", others=None, more={})},
     # From how many requests on the trees win against the linear one.
     "threshold": {"today": Ranker("logistic"), "linear, by request": LINEAR, "trees, by request": TREES,
                   **{f"{k}, by request, {n} requests": r._replace(requests=n) for n in (100, 200, 300, 500, 700, 1000, 1500) for k, r in (("linear", LINEAR), ("trees", TREES))}},
