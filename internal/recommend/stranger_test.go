@@ -93,7 +93,7 @@ func TestKnownUsersAnswerAsBefore(t *testing.T) {
 			}
 		}
 	})
-	const recorded = "640952294810607b9e22644a32a2c18647fedf699c08888ee75459bc2f2e8fe0"
+	const recorded = "683a9ddce128dd625a5e509e220a53e5cacf2b274db3aac86bcef13bfcb1e480"
 	if got := hex.EncodeToString(h.Sum(nil)); got != recorded || few < 100 || filled == 0 {
 		t.Errorf("%d answers, %d of them to users with one or two events, %d with places left filled: SHA-256 %s, want %s", answers, few, filled, got, recorded)
 	}

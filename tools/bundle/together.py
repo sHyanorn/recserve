@@ -428,6 +428,7 @@ class Sources:
             add("counts, root decay", some, c / (s + 1) ** .5)
             some, c, _ = counted(self.state, i, ts, build.COOC_TOP)
             add("counts, orders too", some, c / (s + 1))
+            add("counts, orders too, root decay", some, c / (s + 1) ** .5)
             row = self.table[0][i] > 0
             add("the table's counts", self.table[0][i][row], self.table[1][i][row] / (s + 1))
         if self.few:
@@ -465,11 +466,12 @@ DESIGNS = {
     "the stream's counts, whole history": [("counts, whole history", np.log1p)], "the stream's counts, 200 partners": [("counts, 200 partners", np.log1p)],
     "the stream's counts, and as today": [("counts", np.log1p), ("today", None)],
     "the stream's counts, orders too": [("counts, orders too", np.log1p)],
+    "the stream's counts, orders too, root decay": [("counts, orders too, root decay", np.log1p)],
 }
-FEW = ("as today", "no pairs at all", "the table's counts", "the stream's counts", "the stream's counts, no decay", "the stream's counts, root decay", "the stream's counts, orders too")
+FEW = ("as today", "no pairs at all", "the table's counts", "the stream's counts", "the stream's counts, root decay", "the stream's counts, orders too, root decay")
 
 
-CHOSEN = "the stream's counts, orders too"
+CHOSEN = "the stream's counts, orders too, root decay"
 
 
 class Request:
@@ -522,7 +524,7 @@ class Request:
 def path(a):
     """The lists of the ranker for each design, taught as build.py teaches it on the two older files, on the bundle of every event."""
     name, at, data, shops_dir, work, seed, kept, few = a
-    out = work / ("kept" if kept else "path") / name / f"{seed}-{at}.npz"
+    out = work / ("kept" if kept else "few" if few else "path") / name / f"{seed}-{at}.npz"
     if out.exists():
         return
     began, build.SEED = time.time(), seed
@@ -666,24 +668,21 @@ def confirm(a):
 GROUPS = {"all": lambda d: np.ones(len(d["user"]), bool), "one order": lambda d: d["orders"] == 1, "several orders": lambda d: d["orders"] > 1, "more than 20 lines": lambda d: d["lines"] > 20}
 
 
-def gathered(work, step, name, few=False):
-    """The right items of every bundle built anew, or of the one kept, for the first seed, or with few the mean over the seeds for the designs of FEW:
-    (seeds, systems, [request, system, sold by the oldest file's end or since], about, the bundles)."""
+def gathered(work, step, name):
+    """The mean over the seeds of the right items of every bundle built anew, or of the one kept: (seeds, systems, [request, system, sold by the oldest file's end or since], about, the bundles)."""
     by_seed = {}
     for f in (work / step / name).glob("*.npz"):
         seed, at = map(int, f.stem.split("-")) if "-" in f.stem else (0, int(f.stem))
         by_seed.setdefault(seed, {})[at] = dict(np.load(f))
     if not by_seed:
         return None
-    if not few:
-        by_seed = {seed: by_seed[seed] for seed in [min(by_seed)]}
     ats = sorted(set.intersection(*map(set, by_seed.values())))
 
     def rows(d, at):
         return slice(None) if step == "kept" else d["period"] == at  # alone asks the first bundle to the end too
     one = by_seed[min(by_seed)]
-    systems = [n for n in one[ats[0]]["systems"].tolist() if n in FEW or not few]
-    right = np.mean([np.concatenate([d[at]["right"][rows(d[at], at)][:, [d[at]["systems"].tolist().index(n) for n in systems]] for at in ats]) for d in by_seed.values()], 0)
+    systems = one[ats[0]]["systems"].tolist()
+    right = np.mean([np.concatenate([d[at]["right"][rows(d[at], at)] for at in ats]) for d in by_seed.values()], 0)
     return len(by_seed), systems, right, {k: np.concatenate([one[at][k][rows(one[at], at)] for at in ats]) for k in ("user", "period", "orders", "lines", "wanted")}, ats
 
 
@@ -732,10 +731,10 @@ def table(work, out):
             cells.append(f"{alone_[n][2][k, alone_[n][1].index(system)].sum(1).mean() * 100:.2f}")
         text.append(f"| {system.replace(' | ', ', ')} | " + " | ".join(cells) + " |")
     with ProcessPoolExecutor(os.cpu_count()) as ex:
-        done = list(ex.map(changes, [(work, step, n, few) for step, few in (("path", False), ("path", True), ("kept", True)) for n in CASES]))
+        done = list(ex.map(changes, [(work, step, n) for step in ("path", "few", "kept") for n in CASES]))
     size = len(CASES)
-    for title, some in (("Through the ranker, bundles built every 28 days, every design, one seed of ALS", done[:size]), ("Through the ranker, bundles built every 28 days, every seed", done[size : 2 * size]),
-                        ("Through the ranker, the first bundle kept to the end, every seed", done[2 * size :])):
+    for title, some in (("Through the ranker, bundles built every 28 days, every design", done[:size]), ("Through the ranker, bundles built every 28 days", done[size : 2 * size]),
+                        ("Through the ranker, the first bundle kept to the end", done[2 * size :])):
         some = [x for x in some if x]
         if not some:
             continue
@@ -745,6 +744,8 @@ def table(work, out):
         for j, system in enumerate(some[0][2]):
             cells = [f"{g['all'][1][j]:.2f}" + ("" if j == 0 else ", {:+.1%} ({:+.1%} to {:+.1%})".format(g["all"][2][j], *g["all"][3][j])) for *_, g, _ in some]
             text.append(f"| {system} | " + " | ".join(cells) + " |")
+        if CHOSEN not in some[0][2]:
+            continue
         text += ["", f"`{CHOSEN}` against `as today`, by customer and item:", "", "| | " + " | ".join(list(GROUPS)[1:]) + " | items sold by the end of the oldest file | first sold since |", "|---|" + "---|" * (len(GROUPS) + 1)]
         for n, _, systems, g, _ in some:
             j = systems.index(CHOSEN)

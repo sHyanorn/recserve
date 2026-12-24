@@ -22,13 +22,13 @@ func (b *Bundle) CoocHits(hist []int32) []vec.Hit {
 
 // CoocHitsOf returns the co-occurrence candidates of hist, oldest first,
 // given each item's co-occurring items with their counts: an item counted c
-// times beside the seed s entries from the latest adds c / (s + 1) to its
+// times beside the seed s entries from the latest adds c / √(s + 1) to its
 // sum over the seeds, and scores ln(1 + the sum) (D150).
 func CoocHitsOf(hist []int32, row func(id int32) []vec.Hit) []vec.Hit {
 	sums := map[int32]float64{}
 	for s := 0; s < CoocSeeds && s < len(hist); s++ {
 		for _, h := range row(hist[len(hist)-1-s]) {
-			sums[h.ID] += h.Score / float64(s+1)
+			sums[h.ID] += h.Score / math.Sqrt(float64(s+1))
 		}
 	}
 	out := make([]vec.Hit, 0, len(sums))
