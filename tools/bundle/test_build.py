@@ -14,6 +14,7 @@ from collections import Counter
 import build  # first: it limits BLAS to one thread before numpy loads
 import fresh
 import rebuilds
+import testdata
 import verify
 from test_bundle_age import shop
 
@@ -187,6 +188,7 @@ def test_trees_from_enough_requests_on():
     assert stats["model"] == "lightgbm" and stats["requests"] == build.LEAST and trained[0].num_trees() == build.ROUNDS
     sess = build.session(graph.SerializeToString())
     assert build.check_ranker(sess, len(names)) is None
+    assert "changes by 256.0 with half the rows" in build.check_ranker(build.session(testdata.count_ranker().SerializeToString()), 6)
 
     def score(x):
         return sess.run(["score"], {"features": x})[0]

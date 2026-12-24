@@ -704,10 +704,10 @@ def paths(work, out):
 
 
 def cost(a):
-    """How long a request takes at the gateways of a.old and of here, one at a time, for the customers of each shop's last period, and the ranker alone on its 512 rows."""
+    """How long a request takes at the gateways of a.old and of here, one at a time, for the customers of each shop's last period, and the ranker alone."""
     shops, _ = sh.load(a.shops)
     text = ["# What a request costs", "", f"`rankers.py cost` at {sh.head()} against {sh.head(a.old)}: milliseconds, {os.cpu_count()} vCPUs with nothing else to do, requests of `k` 10 one after another, each of another customer, {ROUNDS} rounds of the two gateways in turn. "
-            "The ranker alone is ONNX Runtime on one thread and 512 rows.", "", "| shop | requests | candidates, the median | request before, p50 and p99 | after | ranker before, p50 and p99 | after |", "|---|---:|---:|---|---|---|---|"]
+            f"The ranker alone is ONNX Runtime on one thread for the candidates of the golden cases, before with rows of zeros up to {build.RANKER_ROWS} as its gateway adds them, after without.", "", "| shop | requests | candidates, the median | request before, p50 and p99 | after | ranker before, p50 and p99 | after |", "|---|---:|---:|---|---|---|---|"]
     for name in ba.SHOPS:
         last = shops.ms(ba.SHOPS[name][1])
         date = str(np.datetime64(last - (last - shops.ms(ba.SHOPS[name][0])) % ba.SPAN, "ms").astype("datetime64[D]"))
@@ -730,8 +730,8 @@ def cost(a):
                 sess = build.session(str(work / tag / "bundle" / versions[tag] / "ranker.onnx"))
                 cases = [json.loads(line)["features"] for line in (work / tag / "bundle" / versions[tag] / "golden.jsonl").read_text().splitlines()]
                 sizes, runs = [len(x) for x in cases], []
-                x = np.resize(np.concatenate(cases).astype(np.float32), (build.RANKER_ROWS, len(cases[0][0])))
-                for _ in range(5000):
+                cases = [np.float32(x + [[0] * len(x[0])] * (build.RANKER_ROWS - len(x) if tag == "old" else 0)) for x in cases]
+                for x in cases * 250:
                     began = time.perf_counter()
                     sess.run(None, {"features": x})
                     runs.append(time.perf_counter() - began)
