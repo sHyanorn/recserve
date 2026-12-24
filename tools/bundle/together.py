@@ -628,10 +628,11 @@ def gateway(a):
         with ThreadPoolExecutor(os.cpu_count()) as ex:  # each builds a bundle in a process of its own and asks a gateway
             got = list(ex.map(lambda job: sh.right(shops, job[0], {job[1]: sh.kept(*job[:2], lambda: sh.served(shops, job[0], job[2], job[2]))}),
                               [(at, tag, tree) for at in periods for tag, tree in trees.items()]))
-        users = np.concatenate([u for u, *_ in got[::2]])
-        old, new = (np.concatenate([r[tag] for *_, r in got[k::2]]).astype(float) for k, tag in enumerate(trees))
+        some = np.concatenate([g for _, g, _ in got[::2]]) > 0  # a customer without orders gets the best sellers from both
+        users = np.concatenate([u for u, *_ in got[::2]])[some]
+        old, new = (np.concatenate([r[tag] for *_, r in got[k::2]]).astype(float)[some] for k, tag in enumerate(trees))
         text.append(f"| {name} | {', '.join(dates)} | {len(users):,} | {old.mean() * 100:.2f} | {new.mean() * 100:.2f} | " + "{:+.1%} | {:+.1%} to {:+.1%} |".format(*ba.change_of(old, new, users)))
-    sh.write(a.out, ["# Three shops through the gateways", "", f"`together.py gateway` at {sh.head()} against {sh.head(trees['old'])}, one seed of ALS. Right items of ten per 100 customers, asked for at the start of 28 days in which they buy. "
+    sh.write(a.out, ["# Three shops through the gateways", "", f"`together.py gateway` at {sh.head()} against {sh.head(trees['old'])}, one seed of ALS. Right items of ten per 100 customers with orders, asked for at the start of 28 days in which they buy. "
                      f"95% intervals over {sh.RESAMPLES:,} draws of the customers.", "", "| shop | periods from | requests | before | after | change | 95% |", "|---|---|---:|---:|---:|---:|---|", *text])
 
 
