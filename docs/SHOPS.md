@@ -1,6 +1,6 @@
 # From a shop's exports to recommendations
 
-Two exports from the admin of Shopify or WooCommerce are enough. You need a machine with linux/amd64 and Docker. Put the files into a directory of their own there and run every command in it. Somebody in the shop must be able to work in a terminal, and to change the code of the theme, which shows what the service answers.
+Two exports from the admin of Shopify or WooCommerce are enough. You need a machine with linux/amd64 and Docker with Compose, which `docker compose version` shows. Put the files into a directory of their own there and run every command in it. Somebody in the shop must be able to work in a terminal, and to change the code of the theme, which shows what the service answers.
 
 1. Export and prepare the files: [Shopify](#shopify) or [WooCommerce](#woocommerce).
 2. [Build, serve and ask](#build-serve-and-ask).
@@ -96,12 +96,30 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split ord
 
 ```bash
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
-docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.5.0 \
-  -admin-addr :8081 -bundle day1/bundle/<version> -history-retention 8760h \
-  -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz
 ```
 
-`<version>` is the last line that the build prints. The gateway answers once `docker logs recserve` says `serving`. Ask for a customer by the address they order with:
+The last line that it prints is the bundle's `<version>`. Save this as `compose.yaml` in the same directory:
+
+```yaml
+services:
+  gateway:
+    image: ghcr.io/shyanorn/recserve-gateway:${TAG}
+    command: ["-admin-addr=:8081", "-bundle=${BUNDLE}", "-history-retention=8760h", "-preload=${PRELOAD}"]
+    volumes: [".:/data:ro"]
+    ports: ["127.0.0.1:8080:8080", "127.0.0.1:8081:8081"]
+    restart: always
+```
+
+Write into `.env` what it serves, and start it:
+
+```bash
+echo "TAG=0.5.0" > .env
+echo "BUNDLE=day1/bundle/<version>" >> .env
+echo "PRELOAD=day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz" >> .env
+docker compose up -d
+```
+
+These take the place of the `docker run -d` that the split prints. The gateway answers once `docker compose logs gateway` says `serving`. Ask for a customer by the address they order with:
 
 ```bash
 printf %s 'jane2001@example.com' | tr -d ' ' | tr A-Z a-z | sha256sum | cut -c1-64 > id
@@ -118,7 +136,13 @@ It is the SHA-256 of the e-mail address, in small letters and without blanks aro
 
 ## Each week
 
-Export both files again and put them in the place of the old ones. For Shopify, write this once as `week.sh` in the same directory, here `/srv/shop`, beside [`weekly.sh`](../README.md#the-next-export) and its `.env`:
+Take [`weekly.sh`](../README.md#the-next-export) once, into the same directory:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/main/deploy/weekly.sh
+```
+
+For Shopify, write this once as `week.sh` beside it, here in `/srv/shop`:
 
 ```sh
 set -e
@@ -135,8 +159,10 @@ awk -F, 'BEGIN { print "item_id" } $2 + 0 == 1 { print $1 }' wc-product-export.c
 bash weekly.sh orders.csv --for-sale for-sale.csv --timezone Europe/Berlin
 ```
 
-Run it with `bash week.sh`, or in cron, after something has put the new exports there: `17 4 * * 1 bash /srv/shop/week.sh 2>&1 | tee /srv/shop/week.log`. Cron then mails you all of it, too.
+Each week export both files again, put them in the place of the old ones, and run `bash week.sh`, or let cron do it after something has put the new exports there: `17 4 * * 1 bash /srv/shop/week.sh 2>&1 | tee /srv/shop/week.log`. Cron then mails you all of it, too.
 
 - **Give the same `--without` as on the first day.** If it is missing, the insurance is back and is recommended to everybody. Look at the ten in `week.log` each week.
-- **If a file is missing, spoiled or only a part,** the converter ends the round before `weekly.sh` starts, and the gateway goes on with the bundle it has.
-- **Each round leaves a directory `in-<time>`.** Delete the old ones.
+- **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer for the seconds in which it loads its files: let your page leave the shelf out then. Purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round.
+- **To go back to the bundle of the week before:** `mv .env.before .env && docker compose up -d`.
+- **If a file is missing, spoiled or only a part,** the round stops and says why, and the gateway goes on with the bundle it has. That is so too if orders of the last export are missing, or if a third of what sold in the last 30 days is not in the list for sale. If the first is on purpose, add `--last ''` at the end of the line with `weekly.sh` for one run. If the second is right, as in a shop whose items sell out in days, add `--whole-list` there.
+- **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not the two that `.env` and `.env.before` name.

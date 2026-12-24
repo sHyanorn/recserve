@@ -1,24 +1,49 @@
 #!/usr/bin/env bash
 # Runs docs/SHOPS.md as it stands, for Shopify and for WooCommerce, with the
-# images recserve/<name>:TAG under the names the page gives, on the exports of a
-# made-up shop (tools/bundle/sample_shops.py). Customer 2001 must be known by the
-# ID that the page's command makes of their address, and get ten products: by
-# handle and without the insurance, or by number and without the draft.
+# images recserve/<name>:TAG under the names the page gives, on two exports of a
+# made-up shop, a week apart (tools/bundle/sample_shops.py). Customer 2001 must be
+# known by the ID that the page's command makes of their address, and get ten
+# products: by handle and without the insurance, or by number and without the
+# draft. After the page's week.sh and a docker restart the gateway must serve the
+# bundle that .env names, and know customer 1043, who is new in the second export.
 # Nothing else may use ports 8080 and 8081.
 # usage: scripts/shops-images.sh TAG
 set -euo pipefail
 tag=${1:?usage: scripts/shops-images.sh TAG}
 root=$(cd "$(dirname "$0")/.." && pwd)
-for image in $(grep -oE 'ghcr\.io/shyanorn/recserve-[a-z]+:[0-9.]+' "$root/docs/SHOPS.md" | sort -u); do
-  name=${image#*/recserve-}
-  docker tag "recserve/${name%:*}:$tag" "$image"
+page=$root/docs/SHOPS.md
+for name in gateway bundle; do
+  docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:$(sed -n 's/^echo "TAG=\(.*\)" > .env$/\1/p' "$page")"
 done
 dir=$(mktemp -d)
-trap 'rm -r "$dir"' EXIT
+cleanup() {
+  status=$?
+  for compose in "$dir"/*/compose.yaml; do
+    [ $status = 0 ] || docker compose -f "$compose" logs --no-color --tail 50
+    docker compose -f "$compose" down
+  done
+  rm -r "$dir"
+}
+trap cleanup EXIT
+fail() { echo "docs/SHOPS.md, $section: $*" >&2; exit 1; }
+blocks() { awk -v kind="$1" '$0 == "```" { on = 0 } on { print } $0 == "```" kind { on = 1 }' "$page"; }
 python3 "$root/tools/bundle/sample_shops.py" "$dir"
 known='200 .coverage != null and .degraded == [] and (.items | length) == 10 and all(.items[].id;'
 for shop in 'Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|tonumber | . >= 100 and . <= 130 and . != 105)'; do
   IFS='|' read -r section name ids <<< "$shop"
-  (cd "$dir/$name" && "$root/scripts/readme-check.sh" "$root/docs/SHOPS.md" "$section" &&
-    "$root/scripts/readme-check.sh" "$root/docs/SHOPS.md" 'Build, serve and ask' "$known $ids")
+  cd "$dir/$name"
+  "$root/scripts/readme-check.sh" "$page" "$section"
+  blocks yaml > compose.yaml
+  "$root/scripts/readme-check.sh" "$page" 'Build, serve and ask' "$known $ids"
+  "$root/scripts/readme-check.sh" "$page" 'Each week'
+  # WooCommerce's two lines take the place of the last three of Shopify's five.
+  blocks sh | sed "s#/srv/shop#$PWD#" | if [ "$name" = shopify ]; then sed -n 1,5p; else sed -n '1,2p;6,7p'; fi > week.sh
+  mv next/* .
+  bash week.sh
+  docker restart "$(docker compose ps -q gateway)"
+  curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
+  bundle=$(sed -n 's/^BUNDLE=//p' .env)
+  [[ $bundle = week-* && $(curl -fs localhost:8080/metrics) = *"model_version=\"${bundle##*/}\""* ]] || fail "after a restart the gateway does not serve $bundle"
+  curl -fs localhost:8080/v1/recommend -d "{\"user_id\":\"$(printf jane1043@example.com | sha256sum | cut -c1-64)\",\"k\":10}" | jq -e '.coverage != null' || fail "customer 1043 is not known"
+  docker compose down
 done
