@@ -5,7 +5,8 @@
 # usage: round.sh SHOP BUNDLE PREFIX TAG [LIMIT]     from the repository's root
 #
 # SHOP holds the new-orders.csv and new-for-sale.csv of experiments/big-swap/gen.py, and BUNDLE in it, as day1/bundle/<version>, is
-# that of orders.csv, beside its files. The images are PREFIXgateway:TAG and PREFIXbundle:TAG. LIMIT, as 2g, is the most memory that the round's containers get.
+# that of orders.csv, beside its files. The images are PREFIXgateway:TAG and PREFIXbundle:TAG. LIMIT, as 2g, is the most memory that
+# the containers of the round get.
 set -euo pipefail
 round=$PWD/deploy/weekly.sh limit=${5:-} bin=$(mktemp -d)
 real=$(command -v docker)
