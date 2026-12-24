@@ -127,3 +127,14 @@ It counts, of the ten items each customer is shown, those that they buy in that 
 It tells what customers buy anyway. What a bundle sells shows only in an A/B test, and the gateway's own compares ways to rank one bundle: for two bundles, run a gateway on each and split your customers between them yourself.
 
 `make seqrec-bundle` and `export_seqrec.py` are for something else: they repeat the export of one run of seqrec-lab's published study on Video_Games (D056, D064), and take no orders of yours.
+
+## Other ALS settings
+
+A shop's bundle is built with 64 factors, a regularization of 0.05 and an alpha of 1. On the orders of a cosmetics shop 256, 0.01 and 100 showed customers with two orders or more 1.125 times the items that they bought next (1.081 to 1.171). On two other shops the default was the best of six ([record](../../docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24)). The build takes the settings from the name that the three files start with, and `Video_Games` has these. So split the same export once more under that name, and build beside the bundle that you have:
+
+```bash
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split orders.csv day1-wide --for-sale for-sale.csv --category Video_Games
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 build day1-wide day1/bundle --category Video_Games --dataset Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+```
+
+Then [compare the two](#which-bundle-to-serve), with this one as `bundle-b`. The files of `day1` serve for both, since the split gives the same rows under either name. Serve it if the last lines say `Serve B`, and ask again with the next export, since this file has then made the choice. It takes many returning customers to get that answer: on the cosmetics shop's orders up to 2020-01-03, with 1,541 of them in the newest file, `compare-bundles` could not tell the two apart (1.08 times for these customers, 1.00 to 1.17). `deploy/weekly.sh` builds with the default settings, so make the weekly round [by hand](../../docs/RUNNING.md#the-next-export-by-hand), with `--category Video_Games` in its split, `--category Video_Games --dataset Shop` in its build, and `Video_Games` for `Shop` in the names of the files that it loads.

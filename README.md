@@ -93,6 +93,27 @@ Places for items to buy again and following the events both improve the answers,
 | Does it keep answering when a part fails? | Yes, at 275 requests a second: with [a replica killed or paused, with slow or hanging searches](docs/BENCHMARKS.md#m7-second-set-2026-11-12), and with [Valkey down](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | 1,000,000 items? | 1,000 requests a second on [one 8-vCPU machine](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) with `-shard-mode hnsw`, p90 at most 6.45 ms, on a made-up catalog |
 
+### Do you need to train a model of your own?
+
+**No. On the orders of three shops a sequence model trained besides brought no more items that returning customers bought, so use the default.** The model came from [seqrec-lab](https://github.com/sHyanorn/seqrec-lab) and took the place of recserve's own vectors. Of 100 items shown to customers with two orders or more, they bought this many within 28 days that were new to them:
+
+| | [Gifts, wholesale](https://archive.ics.uci.edu/dataset/502/online+retail+ii) | [Cosmetics](https://www.kaggle.com/datasets/mkechinov/ecommerce-events-history-in-cosmetics-shop), by [REES46](https://rees46.com) | [Electronics](https://www.kaggle.com/datasets/mkechinov/ecommerce-purchase-history-from-electronics-store), by REES46 | Longest run on 4 CPUs |
+|---|---:|---:|---:|---|
+| Best sellers of 14 days | 5.81 | 2.31 | 0.46 | 6 s |
+| [implicit](https://github.com/benfred/implicit), BM25 | 4.26 | 2.16 | 0.43 | 22 s |
+| implicit, ALS | 4.92 | 2.33 | 0.46 | 31 s |
+| Gorse | 4.68 | 2.87 | 0.45 | 87 min |
+| recserve, set up as above | 6.03 | 2.57 | 0.54 | 2 min |
+| recserve, the best of six settings for each shop | 6.03 | 2.89 | 0.54 | 5 min |
+| recserve with the sequence model | 5.76 | 2.59 | 0.56 | 4 min, after 10 min of training on an RTX 4090 |
+
+- **ALS, which makes recserve's own vectors, stays the default.** Against its best settings the sequence model had 0.955 times the bought items on the gifts (95% interval 0.912 to 0.998), 0.895 times on the cosmetics (0.856 to 0.935) and 1.031 times on the electronics (0.931 to 1.151). The line set before the run was 1.10 times on two shops. Among customers with one order one gain is shown, on the cosmetics and against the default settings alone: 1.087 times (1.022 to 1.155).
+- **Gorse did better on the cosmetics** than recserve set up as above, by 0.29 items of 100 (0.15 to 0.44). Against recserve's best settings there no difference is shown for these customers, and with one order Gorse is still ahead, by 0.21 (0.03 to 0.39).
+- **If you keep places for items to buy again,** implicit's BM25 is worth a look. Where those count too, 22.2 of its 100 items were bought on the gifts, against 19.2 with `"own":5`, and 7.8 against 7.4 on the cosmetics, with recserve's best settings there.
+- **Other settings may show your customers more.** On the cosmetics one of the six had 1.125 times the bought items of the default (1.081 to 1.171). On the other two shops the default was the best. [Two commands build a bundle with it](tools/bundle/README.md#other-als-settings), and `compare-bundles` says whether to serve it, if your file has enough returning customers to tell.
+
+These are figures of 0.3.0. On the same orders 0.4.0 had 0.993, 1.004 and 1.004 times its bought items, and no difference is shown. Gorse was given orders alone, and its ranker learns from views too. Others had scored sequence models and BM25 on a part of the gifts' 28 days before. The rules were registered before the one run: [every figure](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24).
+
 ## Limits
 
 - **Sales are not measured.** The figures on quality are offline, and customers may have bought those items anyway. Only an A/B test shows what a bundle sells.
