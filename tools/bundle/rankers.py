@@ -4,6 +4,7 @@ make of the same candidates (docs/DECISIONS.md, D160 to D164).
 usage: rankers.py read WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--half 0|1]
        rankers.py path WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--kept]
        rankers.py lost|paths WORK OUT
+       rankers.py periods WORK OUT --shops DIR
        rankers.py cost WORK OUT --old TREE --shops DIR
        rankers.py small WORK OUT --data DATA --shops DIR [--of N]
        rankers.py fit WORK --models SET [--case NAME...] [--seed N...] [--half 0|1]
@@ -18,7 +19,8 @@ where the wanted items are lost between the bundle and the ten places. fit
 teaches the rankers of a set of SETS on what read wrote and keeps the ten rows
 that each puts first; table counts the right ones against the set's first.
 path does so for the rankers of the set path from the export to the lists, as
-the builder and the gateway would, and paths writes what they found. cost
+the builder and the gateway would, and paths writes what they found; periods
+does so for each period of the shops. cost
 times a request at the gateway of TREE and at the one of here, each on the
 bundle of its own builder. small makes N shops of each size of some of a case's
 customers and asks whether their rankers beat the order of retrieval, by RULE.
@@ -823,6 +825,40 @@ def small(job):
     print(name, n, k, f"{len(new)} requests teach", flush=True)
 
 
+def by_period(a):
+    """Of a shop's period, from what path computed: its start, how many requests teach its bundle's ranker, over how many days, and the right items of each request and of each item, by today's ranker and as built, a mean over the seeds."""
+    work, name, at, shops_dir = a
+    c = case_of(name, None, shops_dir, work)
+    T, seeds, right, items = c.starts[at], sorted((work / "path" / name).glob(f"*-{at}.npz")), 0., {}
+    export = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
+    ids, bought, newest = [None, *sorted({i for _, i, _ in export})], {u: want for u, _, want in ba.requests(c, T, T + ba.SPAN)}, slices(export)[-1][1]
+    had = {u for u, *_ in export[: -len(newest)]}
+    for f in seeds:
+        with np.load(f) as d:
+            systems, users = d["systems"].tolist(), d["user"]
+            for k, system in enumerate(("today", "as built")):
+                for u, top in zip(users.tolist(), d["lists"][:, systems.index(system)].tolist()):
+                    for i in {ids[n] for n in top if n} & bought[u]:
+                        items.setdefault(i, [0., 0.])[k] += 1 / len(seeds)
+            right = right + d["right"][:, [systems.index(s) for s in ("today", "as built")]].sum(2) / len(seeds)
+    return T, (T - newest[0][2]) / fresh.DAY, len({u for u, *_ in newest} & had), right, users, items
+
+
+def periods_table(work, out, shops_dir):
+    """Every period of the shops, so that those which lose show."""
+    text = ["# The shops period by period", "", f"`rankers.py periods` at {sh.head()}, from what `path` computed: right items of ten, a mean over ALS's seeds, by the ranker before and by the builder's, with bundles built at each period's start. 95% intervals over {sh.RESAMPLES:,} draws of the customers. "
+            "The newest tenth of the orders teaches the ranker. The item is the one whose right places fell the most, and how many of them went.", "",
+            "| shop | from | the newest tenth | customers in it who had bought before | requests | right before | after | change | 95% | the item that lost most |", "|---|---|---:|---:|---:|---:|---:|---:|---|---|"]
+    for name in [n for n in ba.SHOPS if (work / "path" / n).exists()]:
+        ats = sorted({int(f.stem.split("-")[1]) for f in (work / "path" / name).glob("*.npz")})
+        with ProcessPoolExecutor(os.cpu_count()) as ex:
+            for T, days, teach, right, users, items in ex.map(by_period, [(work, name, at, shops_dir) for at in ats]):
+                share, low, high = ba.change_of(right[:, 0], right[:, 1], users)
+                was, now = min(items.values(), key=lambda x: x[1] - x[0])
+                text.append(f"| {name} | {np.datetime64(T, 'ms').astype('datetime64[D]')} | {days:.0f} days | {teach:,} | {len(users):,} | {right[:, 0].sum():.0f} | {right[:, 1].sum():.0f} | {share:+.1%} | {low:+.1%} to {high:+.1%} | {was:.0f} to {now:.0f} |")
+    sh.write(out, text)
+
+
 def small_table(work, out, weights):
     """Where the ranker of here is worse than the order of retrieval, by the requests that teach it."""
     shops = [(name, int(f.stem.split("-")[0]), dict(np.load(f))) for name in together.CASES for f in sorted((work / "small" / name).glob("*.npz"))]
@@ -1070,6 +1106,10 @@ if __name__ == "__main__":
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
+    s = sub.add_parser("periods")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
     s = sub.add_parser("cost")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
@@ -1126,6 +1166,8 @@ if __name__ == "__main__":
         small_table(a.work, a.out, weights)
     if a.step == "confirm":
         confirm(a)
+    if a.step == "periods":
+        periods_table(a.work, a.out, a.shops.resolve())
     if a.step == "cost":
         a.old, a.shops = a.old.resolve(), a.shops.resolve()
         cost(a)
