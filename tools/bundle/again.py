@@ -31,11 +31,10 @@ fixed places and in one list with the new ones. late counts what read --late
 kept. OUT must not exist.
 
 gateway builds with the builder of this commit and asks its gateway without
-own, with own 5 and with own "auto", and counts the same. TREE is a worktree at
-90d69e4, the commit before "auto", with bin/gateway built in it, as here; with
-seed 1 its builder and gateway get the same requests without own and with own 5,
-and their answers must be the same but for the version's name. With --stop it
-ends before it counts. A shop's name with -valid after it is its validation
+own, with own 5 and with own "auto", counts the same, and sets it beside what
+the builder and the gateway of TREE answer, a worktree at the commit before the
+change, with bin/gateway built in it, as here. With --stop it ends before it
+counts. A shop's name with -valid after it is its validation
 period, for one look once the change is fixed. time asks the two gateways for a shop's last period with
 bin/loadgen and gives the latencies.
 
@@ -274,6 +273,11 @@ class Requests:
         place[by] = np.arange(len(by)) - np.searchsorted(self.of, self.of)
         return self.shown(np.where(place < np.broadcast_to(k, self.size)[self.of], 1e9 - place, -1e9), self.d["score"], of)
 
+    def taught(self):
+        """Of requests that teach, what build.own_weights reads: the lessons and the new items' scores."""
+        new, own = (np.cumsum(self.d[k])[:-1] for k in ("n_new", "n_own"))
+        return list(zip(*(np.split(self.d[k], at) for k, at in (("new_right", new), ("new_right", new), ("own_x", own), ("own_right", own))))), np.split(self.d["score"], new)
+
     def today(self):
         """The order of own (D092): the times bought, then the latest first."""
         return self.n + self.last / (len(self.event) + 1)
@@ -473,7 +477,9 @@ def orders_of(a):
         lesson, r = Requests(path, True), Requests(path)
         place = np.arange(len(lesson.new_of)) - np.searchsorted(lesson.new_of, lesson.new_of)
         rivals = place < sh.K  # the new items of a lesson that own ones compete with
-        new = r.d["score"] + build.level(lesson.d["score"][rivals], lesson.new_y[rivals])
+        told = lesson.d["score"][rivals].astype(np.float64), lesson.new_y[rivals]
+        slope, bias = build.line(*told)
+        new = slope * r.d["score"].astype(np.float64) + bias
         ways, today = {}, r.today()
         for k in range(sh.K + 1):
             ways[f"own {k}"] = r.first(today, k)[0]
@@ -494,6 +500,7 @@ def orders_of(a):
                 for k in PLACES:
                     ways[f"weights for {what} | {k} places"] = r.first(s, k)[0]
                 ways[f"weights for {what} | one list, the ranker's score as it is"] = r.shown(s, r.d["score"])[0]
+                ways[f"weights for {what} | one list, the ranker's score moved alone"] = r.shown(s, r.d["score"] + build.level(*told))[0]
                 ways["first: today's `own` 5"] = r.first(today, 5, FIRST)[0]
                 ways["first: the chosen one, likeliest first"] = r.shown(s, new, FIRST)[0]
                 ways["first: the chosen one, own items first"] = r.first(s, ways[f"weights for {what} | one list"][:, 2], FIRST)[0]
@@ -511,7 +518,7 @@ def order(work, out):
     shops = {name: (joined([p[0] for p in some]), np.concatenate([p[1] for p in some]), np.concatenate([p[2] for p in some])) for name, some in by_shop(orders_of, work).items()}
     text = ["# Orders of a customer's own items", "", f"`again.py order` at {sh.head()}, from what `again.py read` computed. Right items among the ten, own + new, and the mean number of own items shown. The mean over three seeds of ALS.", "",
             "In 5, 8 or 10 places the own items stand first, by the score that the row names, and new ones fill the rest. In one list both kinds stand by how likely they are to be bought: a logistic regression on the requests that teach the ranker turns a score into that, "
-            "and the ranker's scores are moved until the ten best new items of those requests are bought as often as they say.", "", f"The chosen one is: weights for {CHOSEN}, one list."]
+            "and a line through the ranker's scores does so for the ten best new items of those requests, each scored by a ranker that learned from the other half of them.", "", f"The chosen one is: weights for {CHOSEN}, one list."]
     chosen = f"weights for {CHOSEN} | one list"
     text += ["", "## The chosen one against the others", "", f"The difference in right items with its 95% interval over {sh.RESAMPLES:,} draws of the customers, and the ratio. The best fixed `own` and the best setting of BM25 are the best for these very requests.", "",
              "| shop | customers with | requests | the chosen one | less `own` 5 | less the best fixed `own` | less BM25, the comparison's setting | less BM25, its best setting |", "|---|---|---:|---:|---|---|---|---|"]
@@ -544,9 +551,8 @@ def order(work, out):
 
 def auto_of(lesson, r):
     """The lists of `own` "auto", as build.own_weights and the gateway make them."""
-    w, c = regression(lesson.d["own_x"], lesson.y)
-    rivals = np.arange(len(lesson.new_of)) - np.searchsorted(lesson.new_of, lesson.new_of) < sh.K
-    return r.shown(r.d["own_x"].astype(np.float64) @ w + c, r.d["score"] + build.level(lesson.d["score"][rivals], lesson.new_y[rivals]))[0]
+    own = build.own_weights(*lesson.taught())
+    return r.shown(build.own_scores(own, r.d["own_x"]), r.d["score"])[0]
 
 
 def late_of(a):
@@ -616,15 +622,14 @@ def through(a):
     began = time.time()
     to, T, users, *_ = written(work, shops_dir, name, at)
     files, got = [to / f"split/Shop.{s}.csv.gz" for s in ("train", "valid", "test")], {}
-    for tag, tree in {"new": sh.ROOT, **({"old": old} if old and seed == 1 else {})}.items():
+    for tag, tree in {"new": sh.ROOT, **({"old": old} if old else {})}.items():
         with tempfile.TemporaryDirectory(dir=to) as d:
             d = pathlib.Path(d)
             version = sh.bundle(tree, to / "split", d / "bundle", "Shop", seed, **sh.SHOP)
             with own.gateway(d, version, files, (sh.free_port(), sh.free_port()), (), tree / "bin/gateway") as c:
                 for how, places in ASKED.items():
-                    if tag == "new" or how != "own auto":
-                        more = {} if places is None else {"own": places}
-                        got[f"{tag}, {how}"] = [[(i["id"], i["score"], i.get("own", False)) for i in own.ask(c, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **more)] for u in users]
+                    more = {} if places is None else {"own": places}
+                    got[f"{tag}, {how}"] = [[(i["id"], i["score"], i.get("own", False)) for i in own.ask(c, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **more)] for u in users]
     out.with_suffix(".new").write_text(json.dumps({"users": users, **got}))
     out.with_suffix(".new").rename(out)
     print(name, at, seed, f"{len(users)} requests, {time.time() - began:.0f} s", flush=True)
@@ -636,17 +641,14 @@ def right_of(lists, users, had, bought):
 
 
 def answered(a):
-    """{way: [request, (own right, new right, own shown)]}, a mean over the seeds, the customers, their groups, how many answers of the old gateway were asked for again and how many differ, and how many lists of "auto" hold the items of read's replay."""
+    """{way: [request, (own right, new right, own shown)]}, a mean over the seeds, the customers, their groups, and how many lists of "auto" hold the items of read's replay."""
     work, shops_dir, name, at, seeds = a
     to, T, users, had, bought, _ = written(work, shops_dir, name, at)
-    sums, same, replayed = defaultdict(float), [0, 0], [0, 0]
+    sums, replayed = defaultdict(float), [0, 0]
     for seed in seeds:
         d = json.loads((to / f"{seed}.json").read_text())
-        for how in ASKED:
-            sums[how] = sums[how] + right_of(d[f"new, {how}"], users, had, bought) / len(seeds)
-            if f"old, {how}" in d:
-                same[0] += len(users)
-                same[1] += sum(x != y for x, y in zip(d[f"new, {how}"], d[f"old, {how}"]))
+        for how in (f"{tag}, {how}" for tag in ("new", "old") for how in ASKED):
+            sums[how] = sums[how] + right_of(d[how], users, had, bought) / len(seeds)
         if name.endswith(VALID):  # read keeps no replay of it
             continue
         r, lesson = (Requests(work / "read" / name / f"{seed}-{at}.npz", which) for which in (False, True))
@@ -660,7 +662,7 @@ def answered(a):
         if t < T:
             orders[u].add(t)
     sums["BM25 without its filter"] = bm25(work, name, at, np.array(users))
-    return dict(sums), np.array(users), np.array([min(len(orders[u]), 2) for u in users]), same, replayed
+    return dict(sums), np.array(users), np.array([min(len(orders[u]), 2) for u in users]), replayed
 
 
 def gateway(a):
@@ -675,23 +677,32 @@ def gateway(a):
     text = ["# The customers' own items, through the gateway", "", f"`again.py gateway` at {sh.head()}, beside {sh.head(a.old.resolve())}. Right items among the ten, own + new, and the mean number of own items shown, for the customers who buy in a period and had bought before it, asked for at its start: the builder and the gateway themselves, over {len(a.seed)} seed{'s' if len(a.seed) > 1 else ''} of ALS. "
             f"Differences with their 95% interval over {sh.RESAMPLES:,} draws of the customers.", "",
             "| shop | customers with | requests | without own | `own` 5 | `own` \"auto\" | BM25, the comparison's setting | \"auto\" less `own` 5 | \"auto\" less BM25 |", "|---|---|---:|---|---|---|---|---|---|"]
-    same, replayed = np.zeros(2, int), np.zeros(2, int)
+    beside = ["| shop | customers with | asked | before | now | now less before | over before |", "|---|---|---|---|---|---|---|"]
+    replayed = np.zeros(2, int)
     for name in a.case:
         with ProcessPoolExecutor(CPUS) as ex:
             got = list(ex.map(answered, [(a.work, a.shops, name, at, a.seed) for at in sorted({j[1] for j in jobs if j[0] == name})]))
         ways, users, group = joined([g[0] for g in got]), np.concatenate([g[1] for g in got]), np.concatenate([g[2] for g in got])
-        same, replayed = same + sum(np.array(g[3]) for g in got), replayed + sum(np.array(g[4]) for g in got)
+        replayed += sum(np.array(g[3]) for g in got)
+
+        def cell(x):
+            return f"{x[:, :2].sum(1).mean():.4f} ({x[:, 0].mean():.3f} + {x[:, 1].mean():.3f}, {x[:, 2].mean():.1f})"
         for what, g in GROUPS.items():
-            k, cells = group == g, []
-            for x in ways.values():
-                cells.append(f"{x[k, :2].sum(1).mean():.4f} ({x[k, 0].mean():.3f} + {x[k, 1].mean():.3f}, {x[k, 2].mean():.1f})")
-            auto = ways["own auto"][k, :2].sum(1)
-            for other in ("own 5", "BM25 without its filter"):
+            k = group == g
+            cells = [cell(ways[way][k]) for way in (*(f"new, {how}" for how in ASKED), "BM25 without its filter")]
+            auto = ways["new, own auto"][k, :2].sum(1)
+            for other in ("new, own 5", "BM25 without its filter"):
                 x = ways[other][k, :2].sum(1)
                 drawn = sh.resampled([auto, x], users[k])
                 cells.append("{:+.4f} ({:+.4f} to {:+.4f}), {:.2f} times".format((auto - x).mean(), *np.percentile(drawn[:, 0] - drawn[:, 1], [2.5, 97.5]), auto.sum() / x.sum()))
             text.append(f"| `{name}` | {what} | {k.sum():,} | " + " | ".join(cells) + " |")
-    text += ["", f"Answers without own and with `own` 5, asked of the gateway before too, each on the bundle of its own builder, seed 1: {same[0]:,}, of which {same[1]:,} differ in an item, a score or a mark."]
+            for how in ASKED:
+                now, before = (ways[f"{tag}, {how}"][k] for tag in ("new", "old"))
+                x, y = now[:, :2].sum(1), before[:, :2].sum(1)
+                drawn = sh.resampled([x, y], users[k])
+                share = np.percentile(drawn[:, 0] / drawn[:, 1] - 1, [2.5, 97.5])
+                beside.append(f"| `{name}` | {what} | {how.replace('own auto', '`own` "auto"').replace('own 5', '`own` 5')} | {cell(before)} | {cell(now)} | " + "{:+.4f} ({:+.4f} to {:+.4f})".format((x - y).mean(), *np.percentile(drawn[:, 0] - drawn[:, 1], [2.5, 97.5])) + " | {:+.1%} ({:+.1%} to {:+.1%}) |".format(x.sum() / y.sum() - 1, *share))
+    text += ["", f"## Beside {sh.head(a.old.resolve())}", "", "The same requests to the builder and the gateway of that commit.", "", *beside]
     if replayed[0]:
         text += ["", f"Lists of \"auto\" with as many right own, right new and own items as `order.md`'s replay has: {replayed[1]:,} of {replayed[0]:,}."]
     sh.write(a.out, text)

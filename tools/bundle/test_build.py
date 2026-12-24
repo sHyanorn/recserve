@@ -185,7 +185,8 @@ def test_a_request_is_scored_by_a_ranker_that_did_not_learn_from_it(monkeypatch)
     learned, train = [], build.train_ranker
     monkeypatch.setattr(build, "train_ranker", lambda some, *a: learned.append((some, a)) or train(some, *a))
     scores = build.unseen_scores(asked, len(names))
-    assert [[q[0] is asked[k][0] for q, k in zip(some, half)] for some, half in zip([some for some, _ in learned], [range(0, 40, 2), [k for k in range(1, 40, 2) if k != 5]])] == [[True] * 20, [True] * 19]
+    learned.sort(key=lambda a: -len(a[0]))  # the two learn side by side
+    assert [[q[0] is asked[k][0] for q, k in zip(some, half)] for (some, _), half in zip(learned, [range(0, 40, 2), [k for k in range(1, 40, 2) if k != 5]])] == [[True] * 20, [True] * 19]
     assert [a for _, a in learned] == [(len(names), True)] * 2
     by = build.session(train(learned[0][0], len(names), True)[0].SerializeToString()).run(["score"], {"features": asked[1][0]})[0]
     assert len(scores) == 40 and np.array_equal(scores[1], by)
@@ -600,20 +601,24 @@ def test_rebuilds_through_the_test_period_and_resume(tmp_path, monkeypatch, caps
     assert len(list(out.iterdir())) == len(cutoffs)
 
 
-def test_own_items_and_new_ones_score_on_one_scale():
-    """The customers buy half of their own items again and a tenth of the candidates. The ranker, which learned from the
-    requests with such a candidate, scores each a third; the own items' weights give them more, and one own item in fifty less."""
+@pytest.mark.parametrize("slope", [4, .3, 0])
+def test_own_items_and_new_ones_score_on_one_scale(slope):
+    """A candidate is bought as often as a line through its score says. An own item then scores what a candidate does that is as
+    likely, whatever the slope of the line. Scores that say nothing, or candidates that nobody bought, leave the weights finite."""
     rng = np.random.default_rng(3)
-    third = -np.log(2)
-    for share, more in ((.5, True), (.02, False)):
-        lessons = [(None, np.arange(10) == n % 10, np.column_stack([rng.normal(size=(6, 8)), np.zeros(6)]).astype(np.float32), rng.random(6) < share) for n in range(400)]
-        own = build.own_weights(lessons, [np.full(10, third)] * 400)
-        assert own.dtype == np.float32 and own.shape == (10,)
-        scores = np.concatenate([build.own_scores(own, x) for _, _, x, _ in lessons])
-        assert (scores.mean() > third) == more
-        assert np.isclose(scores.mean() - third, np.log(share / (1 - share)) - np.log(.1 / .9), atol=.3)
-    never = [(x, y, own_x, np.zeros(6, bool)) for x, y, own_x, _ in lessons]
-    assert build.own_weights(never, [np.full(10, third)] * 400) is None and build.own_weights([], []) is None
+    lessons, scores = [], []
+    for _ in range(3000):
+        s, x = rng.normal(size=10), rng.normal(size=(5, 2)).astype(np.float32)
+        lessons.append((None, rng.random(10) < 1 / (1 + np.exp(2 - slope * s)), x, rng.random(5) < 1 / (1 + np.exp(1 - x[:, 0]))))
+        scores.append(s)
+    x = np.column_stack([np.linspace(-2, 2, 9), np.zeros(9)])
+    own = build.own_weights(lessons, scores)
+    assert own.dtype == np.float32 and own.shape == (3,)
+    got = build.own_scores(own, x)
+    line = build.FLATTEST if slope == 0 else slope
+    assert np.allclose(got * line - 2, x[:, 0] - 1, atol=.25)
+    assert np.isfinite(build.own_weights([(a, np.zeros(10, bool), b, c) for a, _, b, c in lessons], scores)).all()
+    assert build.own_weights([(a, y, b, np.zeros(5, bool)) for a, y, b, _ in lessons], scores) is None and build.own_weights([], []) is None
 
 
 def test_the_logistic_regression():
