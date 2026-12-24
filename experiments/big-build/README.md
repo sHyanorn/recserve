@@ -14,6 +14,8 @@ run $NEW s3 draws-1 split bundles draws      # every customer once, and ten draw
 run $OLD s10 before-1; run $NEW s10 after-1
 
 $py $here/beside.py $SHOP/s3 $out/beside <gateway image> none= old='<image of the old tools>' one='<image of the new tools>'
+for s in s3 s10; do $here/round.sh $SHOP/$s "after-1/day1/bundle/<version>" <image prefix> <tag> > $out/round-$s.txt 2>&1; done
+$here/round.sh $SHOP/s3 "after-1/day1/bundle/<version>" <image prefix> <tag> 2g > $out/round-s3-2g.txt 2>&1     # memory runs out
 $py $here/table.py $out
 ```
 

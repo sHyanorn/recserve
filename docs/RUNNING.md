@@ -275,9 +275,16 @@ A replica has no settings of its own: the gateway tells it which shard of which 
 
 ## Large catalogs
 
-A bundle takes longer to build with more items: 9 minutes and 2.1 GB of memory for 1,000,000 rows on 304,185 items, where 5,000 items took 45 to 82 seconds (D096). That was before a build fitted the vectors twice (D145), which adds 3 to 11 seconds with 5,000 items or fewer and was not measured with more ([record](../bench-results/bundle-age/build-time.md)). It also takes longer with more customers, up to the 5,000 from which the ranker learns at most (D160). On 4 vCPUs and 16 GB, 3,000,000 made-up rows of 97,000 items took 48 minutes and 7.4 GB to build, before the second fit, and the gateway that serves beside it held 2.1 GB after a start and 3.9 GB after a swap. 10,000,000 rows of 290,000 items do not fit: the build runs out of memory (D158).
+**A weekly round needs 8 GB of memory with 3,000,000 order lines and 32 GB with 10,000,000,** for a build beside the gateway that serves. Kafka and Valkey come on top. Measured on made-up orders, on 4 vCPUs, of which a build uses one ([records](../bench-results/big-build/README.md), D195):
 
-If memory runs out in a weekly round, Linux ends the round's container before the gateway that serves. The round then stops with status 1, and the old bundle stays.
+| Order lines | Items | Split | Build | Whole round | The gateway, after its start and at the swap |
+|---|---|---|---|---|---|
+| 3,000,000 | 97,000 | about 1 minute, 1.3 GiB | 4 to 5 minutes, 2.6 GiB | 6 minutes | 2.3 and 3.4 GiB |
+| 10,000,000 | 290,000 | 4 minutes, 4.1 GiB | 14 minutes, 5.2 GiB | 21 minutes | 7.1 and 12.2 GiB |
+
+The larger round ended on 16 GB too, with little to spare. To [compare two bundles](../tools/bundle/README.md#which-bundle-to-serve) takes a gateway for each, which at 10,000,000 lines are 7 GiB apiece. A build takes longer with more items, with longer histories, and with more customers up to the 5,000 from which the ranker learns at most (D160).
+
+If memory runs out in a weekly round, Linux ends the round's container before the gateway that serves (D158). The round then says so and stops with status 1, and the old bundle stays. Give the machine more, or move the gateway and its round to a larger one.
 
 Each shard is searched exactly by default. The measurements give two sizes. With 25,612 items exact search answers within its deadline: 22,976 item vectors take a median of 1.784 ms on one core ([BENCHMARKS](BENCHMARKS.md#exact-search-over-the-catalog-served)). With 1,000,000 items in two shards at 1,000 requests/s it ran past the vector stage's budget on each of three 8-vCPU machines, and a mean of 99.43% to 99.98% of the answers reported `vector_timeout`; with `-shard-mode hnsw` the same catalog passed ([BENCHMARKS, R1](BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc)). No size between them was measured, so between them watch `vector_timeout` in `recserve_degraded_total`, and use HNSW once it shows at your rate.
 
