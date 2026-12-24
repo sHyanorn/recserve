@@ -8,6 +8,7 @@ usage: rankers.py read WORK --data DATA --shops DIR [--case NAME...] [--seed N..
        rankers.py small WORK OUT --data DATA --shops DIR [--of N]
        rankers.py fit WORK --models SET [--case NAME...] [--seed N...] [--half 0|1]
        rankers.py table WORK OUT --models SET [--half 0|1]
+       rankers.py confirm DATA WORK OUT --old TREE --registered COMMIT | --made-up CATEGORY... [--periods N] [--jobs N] [--stop]
 
 DATA, DIR, WORK and the cases are those of together.py: for each time T of a
 case the bundle that README.md's Your own data makes of the events of the three
@@ -23,12 +24,21 @@ bundle of its own builder. small makes N shops of each size of some of a case's
 customers and asks whether their rankers beat the order of retrieval, by RULE.
 Half 0, every other bundle from the first, chose between the rankers of a set,
 and half 1 was counted once the choice was made. OUT must not exist.
+
+confirm applies the rule that D164 registers to two categories, whose files
+DATA must hold (scripts/data.sh), and to two shops, which it downloads there.
+It runs only if COMMIT is on origin and holds the program, the builder and the
+gateway as they stand here; the same command goes on after a stop. With
+--made-up it runs from end to end on the files that again.py made-up writes
+and on the first N bundles of categories that were read; with --stop it ends
+before it counts.
 """
 
 import argparse
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import time
@@ -37,6 +47,7 @@ from concurrent.futures import ProcessPoolExecutor
 from typing import NamedTuple
 
 import build  # first: it limits BLAS to one thread before numpy loads
+import again
 import bundle_age as ba
 import fresh
 import logistic
@@ -846,6 +857,131 @@ def small_table(work, out, weights):
     sh.write(out, text)
 
 
+# The confirmation
+
+
+CATEGORIES = ("Cell_Phones_and_Accessories", "Patio_Lawn_and_Garden")  # D164's, by the rule of D146
+SHOPS = again.CONFIRM  # X5 and Ta-Feng
+HERE = pathlib.Path(__file__).resolve().parent
+REST = 1  # X5's customers whose ID has a SHA-256 that leaves this when divided by again.PART, where D194 read those that leave 0
+OLD = "44d18aa"  # what stood before the ranker of trees
+TOGETHER = "the categories together"
+WITHOUT, AUTO = "without own", "own auto"
+GROUPS = {"all": (1, 10**9), **{name: (n, n if n == 1 else 10**9) for name, n in again.GROUPS.items()}}  # orders of the customer before the request
+
+
+def anew(job):
+    """The answers of the bundle that one of the trees builds for 28 days of a category, asked for each event whose customer has a history, before the gateway gets it."""
+    work, c, k, tag, tree, files, events, had = job
+    path = work / c / f"{tag}-{k}.json"
+    if path.exists():
+        return
+    began = time.time()
+    with tempfile.TemporaryDirectory(dir=work) as d:
+        at = pathlib.Path(d)
+        version = sh.bundle(tree, files, at / "bundle", "Shop", again.SEEDS[k % len(again.SEEDS)], **sh.SHOP)
+        got = ba.replayed(tree, at, version, own.preloads(files), events, had)
+    path.with_suffix(".new").write_text(json.dumps(got))
+    path.with_suffix(".new").rename(path)
+    print(c, tag, k, f"{len(got)} requests, {time.time() - began:.0f} s", flush=True)
+
+
+def periods(data, work, c):
+    """Of a category, for each of its bundles: the files, the events of its 28 days, and which of these ask."""
+    rows, first, starts, had = ba.of_category(data, c)
+    events = rows[first:]
+    ends = np.searchsorted([t for *_, t in events], [*starts, events[-1][2] + 1])
+    return [(files, events[a:b], had[a:b]) for files, a, b in zip(ba.exports(work, c, rows, starts), ends, ends[1:])]
+
+
+def orders_before(files, events, had):
+    """The orders, so the different times, of the 365 days before each of the events that ask."""
+    of, out = {}, []
+    for s in ("train", "valid", "test"):
+        for u, _, t in build.read_split(files, s, "Shop"):
+            of.setdefault(u, set()).add(t)
+    for (u, _, t), ask in zip(events, had):
+        if ask:
+            out.append(sum(t - together.YEAR <= x < t for x in of[u]))
+        of.setdefault(u, set()).add(t)
+    return out
+
+
+def of_category(work, c, some):
+    """The requests of a category: {tree: right items}, the customers and their orders before."""
+    right = {tag: np.concatenate([[i in top for (_, i, _), top in zip([e for e, ask in zip(events, had) if ask], json.loads((work / c / f"{tag}-{k}.json").read_text()), strict=True)]
+                                  for k, (_, events, had) in enumerate(some)]).astype(float) for tag in ("old", "new")}
+    return {WITHOUT: right}, np.array([u for _, events, had in some for (u, *_), ask in zip(events, had) if ask]), np.concatenate([orders_before(*p) for p in some])
+
+
+def of_shop(work, name):
+    """The requests of X5 or Ta-Feng in its last 28 days: {way: {tree: right items}}, a mean over the seeds, the customers and their orders before."""
+    to, T, users, had, bought, _ = again.written(work, HERE, name, 1)
+    ways = {how: {tag: 0. for tag in ("old", "new")} for how in (WITHOUT, "own 5", AUTO)}
+    for seed in again.SEEDS:
+        d = json.loads((to / f"{seed}.json").read_text())
+        for how, by in ways.items():
+            for tag in by:
+                by[tag] = by[tag] + again.right_of(d[f"{tag}, {how}"], users, had, bought)[:, :2].sum(1) / len(again.SEEDS)
+    orders = {}
+    for u, _, t in again.case(name, HERE, work).rows:
+        if t < T:
+            orders.setdefault(u, set()).add(t)
+    return ways, np.array(users), np.array([len(orders[u]) for u in users])
+
+
+def rule(ends):
+    """The rule of D164, given {(data, way, group): the 95% interval of the change over before}: a gain on the categories together and on X5, no loss of a part, and "auto" as good as before."""
+    gain = [(TOGETHER, WITHOUT, "all"), (SHOPS[0], WITHOUT, "all")]
+    parts = [(f"{c}, all customers: the interval lies above 0", ends[c, how, g][0] > 0) for c, how, g in gain]
+    parts += [(f"{c}, {'all customers' if g == 'all' else 'customers with ' + g}: the interval does not lie wholly below 0", high >= 0) for (c, how, g), (_, high) in ends.items() if how == WITHOUT and c != TOGETHER and (c, how, g) not in gain]
+    return parts + [(f"{c}, all customers, `own` \"auto\": the interval lies above {again.MARGIN:.0%}", ends[c, AUTO, "all"][0] > again.MARGIN) for c in SHOPS]
+
+
+def confirm(a):
+    """Applies D164's rule to two categories and two shops that had no part in the choice of the ranker."""
+    commit, old, data = None if a.made_up else again.registered(a.registered), a.old.resolve(), a.data.resolve()
+    categories = a.made_up or CATEGORIES
+    if sh.head(old) != OLD:
+        sys.exit(f"{old} is at {sh.head(old)}, and D164 compares with {OLD}")
+    for tree in (sh.ROOT, old):
+        subprocess.run(["go", "build", "-o", "bin/", "./cmd/gateway"], cwd=tree, check=True)
+    sums = again.fetched(data, a.made_up) | {f"{c}.{s}": build.sha256(data / f"{c}.{s}.csv.gz") for c in categories for s in ("train", "valid", "test")}
+    again.held_to(a.work, {"program": commit or f"{sh.head()}, a rehearsal", "old": sh.head(old), "files": sums})
+    again.orders_of_sets(data, a.work, REST)
+    for name in SHOPS:
+        again.written(a.work, HERE, name, 1)  # before the processes read it
+    some = {c: periods(data, a.work, c)[: a.periods if a.made_up else None] for c in categories}
+    with ProcessPoolExecutor(a.jobs) as ex:
+        asked = [ex.submit(again.through, (name, 1, seed, old, HERE, a.work)) for seed in again.SEEDS for name in SHOPS]
+        asked += [ex.submit(anew, (a.work, c, k, tag, tree, *p)) for c in categories for k, p in enumerate(some[c]) for tag, tree in (("old", old), ("new", sh.ROOT))]
+        for f in asked:
+            f.result()
+    if a.stop:
+        return
+    found = {c: of_category(a.work, c, some[c]) for c in categories}
+    every = {tag: np.concatenate([ways[WITHOUT][tag] for ways, *_ in found.values()]) for tag in ("old", "new")}
+    found[TOGETHER] = {WITHOUT: every}, np.concatenate([[f"{c} {u}" for u in users] for c, (_, users, _) in found.items()]), np.concatenate([orders for *_, orders in found.values()])
+    found |= {name: of_shop(a.work, name) for name in SHOPS}
+    ends, rows = {}, ["| data | asked | customers with | requests | customers | before | after | change | 95% |", "|---|---|---|---:|---:|---:|---:|---:|---|"]
+    for c, (ways, users, orders) in found.items():
+        for how, by in ways.items():
+            for g, (lo, hi) in GROUPS.items():
+                k = (orders >= lo) & (orders <= hi)
+                if not by["old"][k].any():
+                    continue
+                share, *ends[c, how, g] = ba.change_of(by["old"][k], by["new"][k], users[k])
+                rows.append(f"| {c} | {how} | {'one order or more' if g == 'all' else g} | {k.sum():,} | {len(set(users[k])):,} | {by['old'][k].mean():.4f} | {by['new'][k].mean():.4f} | {share:+.1%} | " + "{:+.1%} to {:+.1%} |".format(*ends[c, how, g]))
+    judged = rule(ends)
+    sh.write(a.out, ["# The ranker of trees on data that had no part in it", "",
+                     (f"`rankers.py confirm --made-up` at {sh.head()}: a rehearsal, on two shops that a program made up and on a category that had a part in the choice. It shows that the program runs and confirms nothing."
+                      if a.made_up else f"`rankers.py confirm` as registered at {commit}. The rule is D164's.")
+                     + f" The builder and the gateway of here beside those of {OLD}. Right items among the ten a request, and the change over before with its 95% interval over {sh.RESAMPLES:,} draws of the customers. Of a category a request for each event of its test file, the bundles built every 28 days; "
+                     f"of a shop one for each customer who buys in its last 28 days, a mean over {len(again.SEEDS)} seeds of ALS. Asked without `own` a list holds nothing that the customer had.", "", *rows, "",
+                     "## The rule", "", "Without `own`, but where it says `\"auto\"`.", "", *(f"- {what}: **{'holds' if ok else 'does not hold'}**" for what, ok in judged), "",
+                     *([] if a.made_up else [f"The ranker is **{'confirmed' if all(ok for _, ok in judged) else 'not confirmed'}**.", ""]), "## The data", "", *(f"- {name}: SHA-256 `{x}`" for name, x in sums.items())])
+
+
 ROUNDS = 3
 LINES = {"1 line": (1, 1), "2 to 5": (2, 5), "6 to 20": (6, 20), "21 or more": (21, 10**9)}
 PLACES = {"1 to 10": (1, 10), "11 to 100": (11, 100), "101 to 1,000": (101, 1000), "beyond": (1001, 10**9), "not sold": (0, 0)}
@@ -888,6 +1024,17 @@ if __name__ == "__main__":
         s.add_argument("--half", type=int, choices=(0, 1))
         s.add_argument("--case", nargs="+", choices=together.CASES, default=together.CASES)
         s.add_argument("--seed", nargs="+", type=int, default=[1])
+    s = sub.add_parser("confirm")
+    s.add_argument("data", type=pathlib.Path)
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--old", type=pathlib.Path, required=True, metavar="TREE")
+    which = s.add_mutually_exclusive_group(required=True)
+    which.add_argument("--registered", metavar="COMMIT", help="the commit that registers the rule and this program")
+    which.add_argument("--made-up", nargs="+", choices=together.AMAZON, metavar="CATEGORY", help="a rehearsal")
+    s.add_argument("--periods", type=int, metavar="N", help="of a rehearsal, how many bundles of each category")
+    s.add_argument("--jobs", type=int, default=3, help="how many bundles are built at a time")
+    s.add_argument("--stop", action="store_true", help="ask for every answer and count nothing")
     a = p.parse_args()
     a.work = a.work.resolve()
     if "out" in a and a.out.exists():
@@ -911,6 +1058,8 @@ if __name__ == "__main__":
             general = {name: np.mean([w for other, w in weights.items() if other != name], 0) for name in weights}
             list(ex.map(small, [(name, n, k, a.data, a.shops.resolve(), a.work, general[name]) for k in range(a.of) for name in together.CASES for n in SIZES]))
         small_table(a.work, a.out, weights)
+    if a.step == "confirm":
+        confirm(a)
     if a.step == "cost":
         a.old, a.shops = a.old.resolve(), a.shops.resolve()
         cost(a)

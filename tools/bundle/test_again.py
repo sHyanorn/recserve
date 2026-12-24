@@ -136,6 +136,9 @@ def test_x5_s_lines(tmp_path):
                                ("2018-11-22 00:00:00", u, "s", "p1", "1"), ("2018-11-22 00:00:00", u, "s", "p3", "-1.0"), ("2018-11-22 00:00:00", u, "s", "p4", "0"),
                                ("2018-11-21 00:00:01", "c0", "s", "p1", "1.0")])
     assert list(again.cards(tmp_path / "x.zip")) == [(u, "p1", day + 1000), (u, "p2", day + 1000), (u, "p1", day + DAY)]
+    others = {u for u in (f"c{n}" for n in range(400)) if int(hashlib.sha256(u.encode()).hexdigest(), 16) % again.PART == 1}
+    cards(tmp_path / "y.zip", [("2018-11-21 00:00:01", f"c{n}", "s", "p1", "1.0") for n in range(400)])
+    assert {u for u, *_ in again.cards(tmp_path / "y.zip", 1)} == others and not others & set(kept)
 
 
 def test_the_two_periods_are_the_last_of_the_file(tmp_path, monkeypatch):
