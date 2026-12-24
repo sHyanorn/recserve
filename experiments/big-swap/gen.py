@@ -1,11 +1,12 @@
 """A made-up shop's orders, two exports a week apart, for run.sh (docs/DECISIONS.md D175).
 
-usage: gen.py OUT --rows N --items M [--end UNIX_SECONDS]     with tools/bundle on PYTHONPATH
+usage: gen.py OUT --rows N --items M [--end UNIX_SECONDS] [--seed S] [--largest L]     with tools/bundle on PYTHONPATH
 
 OUT/orders.csv holds 365 days and OUT/new-orders.csv the 365 that end a week later, at --end, now by default: a request
 without a time reads the 14 days before now. for-sale.csv and new-for-sale.csv hold the items on sale at each end. The
 items' popularity and clusters are synth.py's; orders of several lines, customers of unequal size, new items, a season
-and the hours of a day are added.
+and the hours of a day are added. Another --seed gives other orders of the same customers and items. With --largest one
+customer has L of the lines, and every time is a day's midnight, as in an export that knows only the date.
 """
 import argparse
 import os
@@ -25,9 +26,10 @@ p.add_argument("out")
 p.add_argument("--rows", type=int, required=True)
 p.add_argument("--items", type=int, required=True)
 p.add_argument("--end", type=int, default=int(time.time()) // 3600 * 3600)
+p.add_argument("--seed", type=int, default=1)
+p.add_argument("--largest", type=int, default=0)
 a = p.parse_args()
-SEED = 1
-rng = np.random.default_rng([SEED, a.rows])
+rng = np.random.default_rng([a.seed, a.rows])
 users = a.rows // 10
 lines = a.rows * DAYS / 365 * 1.10  # some fall before their item is on sale
 orders = int(lines / BASKET)
@@ -45,7 +47,7 @@ size = np.minimum(rng.geometric(1 / BASKET, orders), 40)
 
 def catalogue(n):
     """n items' clusters, weights and first days on sale, -1 for from the start."""
-    r = np.random.default_rng([SEED, 7, n])
+    r = np.random.default_rng([1, 7, n])
     return (r.integers(0, synth.CLUSTERS, n),
             stats.powerlaw.rvs(synth.ETUDE["a"], loc=synth.ETUDE["loc"], scale=synth.ETUDE["scale"], size=n, random_state=r),
             np.where(r.random(n) < 0.15, r.integers(0, DAYS - 20, n), -1))
@@ -69,6 +71,9 @@ order, item = order[keep], item[keep]
 by_time = np.lexsort((item, order, ts[order]))
 order, item = order[by_time], item[by_time]
 when, user = ts[order], buyer[order]
+if a.largest:
+    user[rng.choice(len(user), size=a.largest, replace=False)] = 0
+    when = when // DAY * DAY
 
 
 def write(path, lo, hi):

@@ -82,7 +82,8 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "the gateway")
 	admin := flag.String("admin", "127.0.0.1:8081", "its admin API")
 	files := flag.String("files", "", "the split files of the new export, the newest last: loaded, then swapped to")
-	bundle := flag.String("bundle", "", "the bundle to swap to")
+	bundle := flag.String("bundle", "", "the bundle to swap to; empty for none, which ends the run after the preload")
+	during := flag.String("during", "", "split files that are loaded from 5 s before the swap on, one event after another")
 	pid := flag.Int("pid", 0, "the gateway's process")
 	rec := flag.Float64("recommend", 100, "requests a second to /v1/recommend, one in ten for a stranger")
 	sim := flag.Float64("similar", 20, "requests a second to /v1/similar")
@@ -195,7 +196,7 @@ func main() {
 			}
 		}
 	}()
-	tell := func(path string, body any) {
+	tell := func(what, path string, body any) {
 		b, _ := json.Marshal(body)
 		t := time.Now()
 		resp, err := http.Post("http://"+*admin+"/v1/admin/"+path, "application/json", bytes.NewReader(b))
@@ -207,7 +208,7 @@ func main() {
 		if resp.StatusCode != http.StatusOK {
 			log.Fatalf("%s: %s: %s", path, resp.Status, answer)
 		}
-		fmt.Printf("%s took %.1f s\n", path, time.Since(t).Seconds())
+		fmt.Printf("%s took %.1f s\n", what, time.Since(t).Seconds())
 	}
 	var phases []phase
 	mark := func(name string, do func()) {
@@ -217,12 +218,20 @@ func main() {
 	}
 	time.Sleep(5 * time.Second)
 	mark("before", func() { time.Sleep(10 * time.Second) })
-	mark("preload", func() { tell("preload", map[string]any{"files": paths}) })
+	mark("preload", func() { tell("preload", "preload", map[string]any{"files": paths}) })
 	time.Sleep(2 * time.Second)
 	loaded.Store(true)
 	time.Sleep(3 * time.Second)
-	mark("swap", func() { tell("swap", map[string]any{"bundle": *bundle}) })
-	mark("after", func() { time.Sleep(20 * time.Second) })
+	if *during != "" {
+		go tell("the preload beside it", "preload", map[string]any{"files": strings.Split(*during, ",")})
+		time.Sleep(5 * time.Second)
+	}
+	if *bundle != "" {
+		mark("swap", func() { tell("swap", "swap", map[string]any{"bundle": *bundle}) })
+		if *during == "" {
+			mark("after", func() { time.Sleep(20 * time.Second) })
+		}
+	}
 	close(stop)
 	wg.Wait()
 	<-sampled
