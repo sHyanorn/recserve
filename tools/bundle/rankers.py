@@ -416,6 +416,8 @@ def beside(kind, *names):
     return r._replace(columns=columns)
 
 
+# The two that the comparisons left: taught from every request of the newest tenth of the events.
+LINEAR, TREES = (beside(k, *CHOSEN)._replace(cuts=(.9,), held=False) for k in ("softmax", "rank_xendcg"))
 SETS = {
     "objectives": {"today": Ranker("logistic"), **{k: Ranker(k) for k in KINDS if k != "logistic"}},
     "grid": {
@@ -443,9 +445,11 @@ SETS = {
         ("binary after logistic, 60 rounds", "logistic, then trees, binary", (.8, .9), 100, {}), ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 200}),
         ("binary after logistic, 200 rounds", "logistic, then trees, binary", (.9,), 100, {"rounds": 200}), ("binary after logistic, 600 rounds", "logistic, then trees, binary", (.8, .9), 100, {"rounds": 600}),
         ("rank_xendcg after softmax, 200 rounds, L2 100", "softmax, then trees, rank_xendcg", (.8, .9), 100, {"rounds": 200, "lambda_l2": 100.}))}},
-    # The whole path: today's ranker, the same taught from the newest orders, the linear one by the order within a request, and the two kinds of trees, the last three with the features that gained.
-    "path": {"today": Ranker("logistic"), "today's, taught from the newest tenth": Ranker("logistic", cuts=(.9,)), "linear, by request": beside("softmax", *CHOSEN)._replace(cuts=(.9,)),
-             "trees after a regression": beside("after logistic", *CHOSEN), "trees, by request": beside("rank_xendcg", *CHOSEN)},
+    # The whole path: today's ranker, the same taught from the newest tenth, and with the features that gained the linear one by the order within a request and the trees that rank by request, also from a tenth more.
+    "path": {"today": Ranker("logistic"), "today's, taught from the newest tenth": Ranker("logistic", cuts=(.9,)), "linear, by request": LINEAR, "trees, by request": TREES, "trees, by request, two tenths": TREES._replace(cuts=(.8, .9))},
+    # From how many requests on the trees win against the linear one.
+    "threshold": {"today": Ranker("logistic"), "linear, by request": LINEAR, "trees, by request": TREES,
+                  **{f"{k}, by request, {n} requests": r._replace(requests=n) for n in (100, 200, 300, 500, 700, 1000, 1500) for k, r in (("linear", LINEAR), ("trees", TREES))}},
     # The two kinds of trees with the features that gained: on how much of what there is, and with how many trees.
     "amounts": {"today": Ranker("logistic"), LAST: beside("after logistic", *CHOSEN), f"{LAST}, none held out, 200 others": beside("after logistic", *CHOSEN)._replace(others=200, held=False),
                 BEST: beside("rank_xendcg", *CHOSEN), **{f"{BEST}, {what}": beside("rank_xendcg", *CHOSEN)._replace(**more) for what, more in {
