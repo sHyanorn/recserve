@@ -352,9 +352,9 @@ def test_a_user_vector_has_length_1(tmp_path, monkeypatch):
     the lines, and zeros without any."""
     lengths, queries = [], build.ranker_queries
 
-    def seen(vecs, sources, seqs, valid, item_ix, user_vector, history=None):
+    def seen(vecs, sources, seqs, valid, item_ix, user_vector, *more):
         lengths.extend((len(h), np.linalg.norm(user_vector(h))) for h in seqs.values())
-        return queries(vecs, sources, seqs, valid, item_ix, user_vector, history)
+        return queries(vecs, sources, seqs, valid, item_ix, user_vector, *more)
 
     monkeypatch.setattr(build, "ranker_queries", seen)
     write_splits(tmp_path)
@@ -510,3 +510,70 @@ def test_rebuilds_through_the_test_period_and_resume(tmp_path, monkeypatch, caps
     assert cutoffs == list(range(T0 + 12_000, last + 1, 500)) and cutoffs[-1] + 500 > last
     rebuilds.main(str(tmp_path), str(out), 1, str(b1), "T", 2)  # nothing left to build
     assert len(list(out.iterdir())) == len(cutoffs)
+
+
+def test_own_items_and_new_ones_score_on_one_scale():
+    """The customers buy half of their own items again and a tenth of the candidates. The ranker, which learned from the
+    requests with such a candidate, scores each a third; the own items' weights give them more, and one own item in ten less."""
+    rng = np.random.default_rng(3)
+    one, zero = np.ones((10, 8), np.float32), np.zeros(8)
+    third = -np.log(2)
+    for share, more in ((.5, True), (.02, False)):
+        lessons = [(one, np.arange(10) == n % 10, np.column_stack([rng.normal(size=(6, 8)), np.zeros(6)]).astype(np.float32), rng.random(6) < share) for n in range(400)]
+        own = build.own_weights(lessons, zero, third)
+        assert own.dtype == np.float32 and own.shape == (10,)
+        scores = np.concatenate([build.own_scores(own, x) for _, _, x, _ in lessons])
+        assert (scores.mean() > third) == more
+        assert np.isclose(scores.mean() - third, np.log(share / (1 - share)) - np.log(.1 / .9), atol=.3)
+    never = [(x, y, own_x, np.zeros(6, bool)) for x, y, own_x, _ in lessons]
+    assert build.own_weights(never, zero, third) is None
+
+
+def test_the_own_items_features_do_not_see_the_next_hour():
+    """What a request reads of the customer's own items at a time is what it reads where nothing after that time is known,
+    and an hour later it is something else, so that a feature that looked ahead by an hour would show here."""
+    hour = fresh.DAY // 24
+    rng = np.random.default_rng(4)
+    rows = sorted({(f"u{rng.integers(12)}", f"i{rng.integers(9)}", int(t)) for t in rng.integers(40 * 24, size=3000) * hour + hour // 2}, key=lambda r: r[2])
+    ix = {f"i{n}": n + 1 for n in range(9)}
+    vecs = np.vstack([np.zeros(4), rng.normal(size=(9, 4))]).astype(np.float32)
+
+    def read(known, at):
+        src = build.streamed(fresh.State(known, ix, 30 * fresh.DAY), at, 14 * fresh.DAY, True)
+        return [build.own_input(vecs, src, h, None) for u in range(12) if (h := build.retained(known, ix, 30 * fresh.DAY)(f"u{u}", at))]
+
+    ts = 30 * 24 * hour
+    now, blind, later = read(rows, ts), read([r for r in rows if r[2] < ts], ts), read(rows, ts + hour)
+    assert len(now) == 12
+    for (ids, x), (want, y) in zip(now, blind):
+        assert ids.tolist() == want.tolist() and (x == y).all()
+    names = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES, "times"]
+    moved = {names[k] for (_, x), (_, y) in zip(now, later) if x.shape == y.shape for k in np.flatnonzero((x != y).any(0))}
+    assert {"cooc_count", "popular_score", "window_count", "item_age", "times"} <= moved
+
+
+def test_a_bundle_scores_the_items_of_a_history(tmp_path, capsys):
+    """own.npy goes with the ranker, and to a bundle that takes it over, and verify.py holds the golden cases' own_scores to it."""
+    write_splits(tmp_path)
+    build.main(str(tmp_path), str(tmp_path / "a"), "onnx", True, "T", stream_days=1, recency=True)
+    a, m = built(tmp_path / "a")
+    assert np.load(a / "own.npy").shape == (10,)
+    case = json.loads((a / "golden.jsonl").read_text().split("\n")[0])
+    mine = sorted(set(case["history"]))
+    assert case["candidates"][-len(mine):] == mine and len(case["own_scores"]) == len(mine)
+    build.main(str(tmp_path), str(tmp_path / "b"), "onnx", False, "T", cutoff_at=CUTOFF, ranker_from=str(a))
+    b, _ = built(tmp_path / "b")
+    assert (b / "own.npy").read_bytes() == (a / "own.npy").read_bytes()
+    np.save(a / "own.npy", np.load(a / "own.npy") * 2)
+    m["sha256"]["own.npy"] = build.sha256(a / "own.npy")
+    m["model_version"] = build.version_of(m["sha256"])
+    (a / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(SystemExit, match="own_scores differ"):
+        verify.main(str(a))
+
+
+def test_level():
+    scores, labels = np.array([2., 0., -1., -3.]), np.array([True, False, False, False])
+    assert np.isclose((1 / (1 + np.exp(-(scores + build.level(scores, labels))))).sum(), 1.5)
+    for one in (np.zeros(4, bool), np.ones(4, bool)):
+        assert np.isfinite(build.level(scores, one))

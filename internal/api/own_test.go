@@ -131,3 +131,35 @@ func TestArmBoundsOwn(t *testing.T) {
 		t.Errorf("%v places the control arm withholds counted as unfilled", n)
 	}
 }
+
+// The test server's bundle has no ranker, so "auto" gives half of the places
+// to own items; an arm bounds them. No other word is taken, and "auto" asks
+// for no number that could stay unfilled.
+func TestOwnAuto(t *testing.T) {
+	s, ts := testServer(t)
+	post(t, ts.URL+"/v1/events", ownEvents)
+	if got, want := answer(t, ts.URL, `{"user_id":"u","k":3,"own":"auto"}`), `{"items":[{"id":"a","score":2,"own":true},`+others+answerEnd; got != want {
+		t.Errorf("got %swant %s", got, want)
+	}
+	var err error
+	if s.Experiment, err = experiment.Parse("ranker-v1", "all=ranker:100:0"); err != nil {
+		t.Fatal(err)
+	}
+	if got := answer(t, ts.URL, `{"user_id":"u","k":3,"own":"auto"}`); strings.Contains(got, `"own"`) {
+		t.Errorf("an arm without own places answers %s", got)
+	}
+	for result, want := range map[string]float64{ownFilled: 1, ownUnfilled: 0} {
+		if got := testutil.ToFloat64(s.ownPlaces.WithLabelValues(result)); got != want {
+			t.Errorf("%s %v, want %v", result, got, want)
+		}
+	}
+	for _, own := range []string{`"many"`, `"5"`, `true`, `1.5`, `-1`, `4`} {
+		resp, err := http.Post(ts.URL+"/v1/recommend", "application/json", strings.NewReader(`{"user_id":"u","k":3,"own":`+own+`}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body := readBody(t, resp); resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "own") {
+			t.Errorf("own %s: %d %s", own, resp.StatusCode, body)
+		}
+	}
+}
