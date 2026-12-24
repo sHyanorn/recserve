@@ -2,9 +2,10 @@
 make of the same candidates (docs/DECISIONS.md, D160 to D164).
 
 usage: rankers.py read WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--half 0|1]
-       rankers.py path WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--kept]
+       rankers.py path WORK --data DATA --shops DIR [--case NAME...] [--seed N...] [--at N...] [--half 0|1] [--kept] [--models path|lighter]
        rankers.py lost|paths WORK OUT
        rankers.py periods WORK OUT --shops DIR
+       rankers.py lighter WORK OUT [--half 0|1]
        rankers.py cost WORK OUT --old TREE --shops DIR
        rankers.py small WORK OUT --data DATA --shops DIR [--of N]
        rankers.py fit WORK --models SET [--case NAME...] [--seed N...] [--half 0|1]
@@ -24,6 +25,7 @@ does so for each period of the shops. cost
 times a request at the gateway of TREE and at the one of here, each on the
 bundle of its own builder. small makes N shops of each size of some of a case's
 customers and asks whether their rankers beat the order of retrieval, by RULE.
+lighter asks what fewer trees and fewer rows lose, by LIGHTER_RULE.
 Half 0, every other bundle from the first, chose between the rankers of a set,
 and half 1 was counted once the choice was made. OUT must not exist.
 
@@ -368,6 +370,7 @@ class Ranker(NamedTuple):
     more: dict = {}  # than LIGHTGBM's
     others: int | None = None  # so many of a request's candidates that were not wanted, drawn by the seed
     held: bool = True  # leave out the fifth of the requests that logistic.RANKER holds out
+    most: int = build.RANKER_ROWS  # it learns from and ranks so many candidates of a request, the best by retrieval, which Built has first
 
 
 # Published rerankers of 300 to 4,000 requests take 7 to 31 leaves and hundreds of small steps; one thread and row-wise histograms give the same trees each time.
@@ -429,12 +432,16 @@ def trees(x, y, n, objective, on=None, **more):
     return lambda z: model.predict(z, raw_score=True, num_threads=1) + (start(z) if on else 0)
 
 
-def as_built(x, y, n):
-    """The ranker that build.py puts into a bundle that is taught by these requests, run as the gateway runs it."""
-    ends = np.cumsum(n)
-    graph, _ = build.train_ranker([(x[a:b], y[a:b]) for a, b in zip(ends - n, ends)], x.shape[1])
-    sess = build.session(graph.SerializeToString())
-    return lambda z: sess.run(None, {"features": z.astype(np.float32)})[0]
+def as_built(x, y, n, rounds=build.ROUNDS, rate=build.TREES["learning_rate"]):
+    """The ranker that build.py puts into a bundle that is taught by these requests, run as the gateway runs it, with other ROUNDS and another learning rate."""
+    ends, build.ROUNDS, build.TREES["learning_rate"] = np.cumsum(n), rounds, rate
+    graph = build.train_ranker([(x[a:b], y[a:b]) for a, b in zip(ends - n, ends)], x.shape[1])[0].SerializeToString()
+    sess = build.session(graph)
+
+    def score(z):
+        return sess.run(None, {"features": z.astype(np.float32)})[0]
+    score.graph = graph
+    return score
 
 
 KINDS = {
@@ -501,6 +508,8 @@ SETS = {
         ("rank_xendcg after softmax, 200 rounds, L2 100", "softmax, then trees, rank_xendcg", (.8, .9), 100, {"rounds": 200, "lambda_l2": 100.}))}},
     # The whole path: today's ranker, the same taught from the newest tenth, and with the features that gained the linear one by the order within a request and the trees, and the one of the two that the builder takes.
     "path": {"today": Ranker("logistic"), "today's, taught from the newest tenth": Ranker("logistic", cuts=(.9,)), "linear, by request": LINEAR, "trees, by request": TREES, "as built": TREES._replace(kind="as built", others=None, more={})},
+    # The one that the builder takes with fewer trees, their learning rate the higher, and on fewer candidates.
+    "lighter": {f"{trees} trees, {most} rows": TREES._replace(kind="as built", others=None, more={"rounds": trees, "rate": 15 / trees}, most=most) for trees in (300, 200, 150, 100) for most in (512, 384, 256)},
     # From how many requests on the trees win against the linear one.
     "threshold": {"today": Ranker("logistic"), "linear, by request": LINEAR, "trees, by request": TREES,
                   **{f"{k}, by request, {n} requests": r._replace(requests=n) for n in (100, 200, 300, 500, 700, 1000, 1500) for k, r in (("linear", LINEAR), ("trees", TREES))}},
@@ -559,18 +568,29 @@ def fit(a):
 
 def taught_ranker(r, d):
     rows, n = taught_on(d, build.SEED, r.requests, r.cuts, r.others, r.held)
-    return KINDS[r.kind](d["tx"][rows][:, r.columns].astype(np.float64), d["ty"][rows], n, **r.more)
+    x, y = d["tx"][rows][:, r.columns].astype(np.float64), d["ty"][rows]
+    if r.most < build.RANKER_ROWS:
+        near, of = places_of(n) < r.most, np.repeat(np.arange(len(n)), n)
+        wanted = np.bincount(of[near], y[near], len(n))
+        near &= ((wanted > 0) & (wanted < np.minimum(n, r.most)))[of]
+        x, y, n = x[near], y[near], np.unique(of[near], return_counts=True)[1]
+    return KINDS[r.kind](x, y, n, **r.more)
+
+
+def places_of(n):
+    """The place, from 0, of each row in its request, of requests of n rows each."""
+    return np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
 
 
 def path(a):
-    """The lists of the rankers of SETS["path"] for the requests of a bundle's 28 days, or of every day from it on where it is kept."""
-    name, at, data, shops_dir, work, seed, kept = a
-    out = work / ("kept" if kept else "path") / name / f"{seed}-{at}.npz"
+    """The lists of the rankers of a set for the requests of a bundle's 28 days, or of every day from it on where it is kept."""
+    name, at, data, shops_dir, work, seed, kept, which = a
+    out = work / ("kept" if kept else which) / name / f"{seed}-{at}.npz"
     if out.exists():
         return
     began, build.SEED = time.time(), seed
-    shop = Built(name, at, data, shops_dir, work, sorted({cut for r in SETS["path"].values() for cut in r.cuts}))
-    scores = {s: taught_ranker(r, shop.taught) for s, r in SETS["path"].items()}
+    shop = Built(name, at, data, shops_dir, work, sorted({cut for r in SETS[which].values() for cut in r.cuts}))
+    scores = {s: taught_ranker(r, shop.taught) for s, r in SETS[which].items()}
     c, waiting, rec = shop.case, [], {k: [] for k in ("lists", "right", "user", "period", "orders", "lines", "wanted")}
     vecs, encoder, *_ = build.als_model(shop.export, shop.ix, c.als, "onnx")
     # The gateway's encoder rounds otherwise than the vectors that teach, enough to put a candidate on the other side of a tree's threshold.
@@ -578,7 +598,13 @@ def path(a):
 
     def answer():
         x, ids, n = np.concatenate([w[0] for w in waiting]), np.concatenate([w[1] for w in waiting]), np.array([len(w[1]) for w in waiting])
-        tops = [ba.best(score(x[:, r.columns].astype(np.float64)), ids, n) for r, score in zip(SETS["path"].values(), scores.values())]
+        place, tops = places_of(n), []
+        for r, score in zip(SETS[which].values(), scores.values()):
+            near = np.flatnonzero(place < r.most)
+            top = ba.best(score(x[near][:, r.columns].astype(np.float64)), ids[near], np.minimum(n, r.most))
+            tops.append(np.where(top >= 0, near[top], -1))
+        if which == "lighter" and seed == 1 and not rec["lists"]:  # for the time of a run
+            together.save(work / "lighter-runs" / name / f"{at:02d}.npz", x=x[:, TREES.columns][place < build.RANKER_ROWS], n=n, **{f"graph {k}": np.frombuffer(score.graph, np.uint8) for k, score in enumerate(scores.values())})
         lists = np.stack([np.where(top >= 0, ids[top], 0) for top in tops], 1).astype(np.int32)
         for (*_, want), some in zip(waiting, lists):
             rec["right"].append([[sum(want.get(i, -1) == since for i in top) for since in (0, 1)] for top in some.tolist()])
@@ -692,10 +718,10 @@ def paths(work, out):
 
 
 def cost(a):
-    """How long a request takes at the gateways of a.old and of here, one at a time, for the customers of each shop's last period, and the ranker alone on its 512 rows."""
+    """How long a request takes at the gateways of a.old and of here, one at a time, for the customers of each shop's last period, and the ranker alone."""
     shops, _ = sh.load(a.shops)
     text = ["# What a request costs", "", f"`rankers.py cost` at {sh.head()} against {sh.head(a.old)}: milliseconds, {os.cpu_count()} vCPUs with nothing else to do, requests of `k` 10 one after another, each of another customer, {ROUNDS} rounds of the two gateways in turn. "
-            "The ranker alone is ONNX Runtime on one thread and 512 rows.", "", "| shop | requests | candidates, the median | request before, p50 and p99 | after | ranker before, p50 and p99 | after |", "|---|---:|---:|---|---|---|---|"]
+            f"The ranker alone is ONNX Runtime on one thread for the candidates of the golden cases, before with rows of zeros up to {build.RANKER_ROWS} as its gateway adds them, after without.", "", "| shop | requests | candidates, the median | request before, p50 and p99 | after | ranker before, p50 and p99 | after |", "|---|---:|---:|---|---|---|---|"]
     for name in ba.SHOPS:
         last = shops.ms(ba.SHOPS[name][1])
         date = str(np.datetime64(last - (last - shops.ms(ba.SHOPS[name][0])) % ba.SPAN, "ms").astype("datetime64[D]"))
@@ -718,14 +744,57 @@ def cost(a):
                 sess = build.session(str(work / tag / "bundle" / versions[tag] / "ranker.onnx"))
                 cases = [json.loads(line)["features"] for line in (work / tag / "bundle" / versions[tag] / "golden.jsonl").read_text().splitlines()]
                 sizes, runs = [len(x) for x in cases], []
-                x = np.resize(np.concatenate(cases).astype(np.float32), (build.RANKER_ROWS, len(cases[0][0])))
-                for _ in range(5000):
+                cases = [np.float32(x + [[0] * len(x[0])] * (build.RANKER_ROWS - len(x) if tag == "old" else 0)) for x in cases]
+                for x in cases * 250:
                     began = time.perf_counter()
                     sess.run(None, {"features": x})
                     runs.append(time.perf_counter() - began)
                 alone[tag] = runs
         text.append(f"| {name}, from {date} | {len(took['old']):,} | {np.median(sizes):.0f} | " + " | ".join("{:.2f} and {:.2f}".format(*np.percentile(x, [50, 99]) * 1000) for x in (took["old"], took["new"], alone["old"], alone["new"])) + " |")
     sh.write(a.out, text)
+
+
+def lighter(work, out, which, half):
+    """What the rankers of a set find against its first, and how long ONNX Runtime takes for the candidates of a request: to run with nothing beside it."""
+    systems, names = list(SETS[which]), [n for n in together.CASES if (work / which / n).exists()]
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        found = list(ex.map(against, [(work, which, name, half) for name in names]))
+    change, low, high = (np.array([f[k] for f in found]) for k in (1, 2, 3))
+    took, nodes = np.zeros((len(names), len(systems), 2)), np.zeros((len(names), len(systems)))
+    for j, name in enumerate(names):
+        with np.load(sorted((work / "lighter-runs" / name).glob("*.npz"))[-1]) as z:
+            x, n = z["x"].astype(np.float32), z["n"][:300]
+            for k, r in enumerate(SETS[which].values()):
+                graph = z[f"graph {list(SETS['lighter'].values()).index(r)}"].tobytes()
+                nodes[j, k] = graph.count(b"BRANCH_LEQ") + graph.count(b"LEAF")
+                sess, runs = build.session(graph), []
+                for _ in range(3):
+                    for a, rows in zip(np.cumsum(n) - n, np.minimum(n, r.most)):
+                        began = time.perf_counter()
+                        sess.run(None, {"features": x[a : a + rows]})
+                        runs.append(time.perf_counter() - began)
+                took[j, k] = np.percentile(runs, [50, 99]) * 1000
+    text = [f"# Fewer trees and fewer rows: {'the bundles that ' + ('chose', 'did not')[half]}", "", f"`rankers.py lighter` at {sh.head()}, bundles built every 28 days, a mean over ALS's seeds, {found[0][4]}. The first row is the ranker of 725051a. Right items of ten against it, with the 95% interval over the customers; the mean is of the seven changes. "
+            "The time is of ONNX Runtime on one thread for the candidates of a request alone, without rows of zeros, the median and the 99th percentile over 300 requests of one bundle of each data set, a mean over the data sets.", "", LIGHTER_RULE, "",
+            "| | " + " | ".join(names) + " | mean | passes | p50, p99 ms | nodes |", "|---|" + "---|" * len(names) + "---:|---|---|---:|",
+            "| requests | " + " | ".join(f"{f[0]:,}" for f in found) + " | | | | |"]
+    for k, system in enumerate(systems):
+        cells = [f"{f[5][k]:.2f}" + (f", {c:+.1%} ({a:+.1%} to {b:+.1%})" if k else "") for f, c, a, b in zip(found, change[:, k], low[:, k], high[:, k])]
+        passes = change[:, k].mean() >= -.005 and (high[:, k] >= 0).all()
+        text.append(f"| {system} | " + " | ".join(cells) + f" | {change[:, k].mean():+.2%} | {'yes' if passes else 'no'} | " + "{:.2f}, {:.2f}".format(*took[:, k].mean(0)) + f" | {nodes[:, k].mean():,.0f} |")
+    sh.write(out, text)
+
+
+LIGHTER_RULE = """The rule, set before the run: on the bundles that chose the ranker, the mean change over the seven data sets is -0.5% or more and no data set's interval lies wholly below 0. Of those that pass, the one whose run takes the least time is taken and counted once on the other bundles. If none passes the 300 trees stay."""
+
+
+def against(a):
+    work, which, name, half = a
+    seeds, _, right, d, ats = together.gathered(work, which, name)
+    keep = d["period"] % 2 == half
+    total = right.sum(2)[keep]
+    change, ends = together.against_first(total, d["user"][keep])
+    return len(total), change, ends[:, 0], ends[:, 1], f"{seeds} of them", total.mean(0) * 100
 
 
 # Small shops, made of some of a case's customers
@@ -1101,7 +1170,9 @@ if __name__ == "__main__":
         s.add_argument("--seed", nargs="+", type=int, default=[1, 2, 3])
         s.add_argument("--at", nargs="+", type=int)
         s.add_argument("--half", type=int, choices=(0, 1))
-        s.add_argument("--kept", action="store_true", help="of path, the first bundle of each case, asked to the end")
+        if step == "path":
+            s.add_argument("--kept", action="store_true", help="the first bundle of each case, asked to the end")
+            s.add_argument("--models", choices=("path", "lighter"), default="path")
     for step in ("lost", "paths"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
@@ -1110,6 +1181,11 @@ if __name__ == "__main__":
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
     s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
+    s = sub.add_parser("lighter")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--models", choices=("lighter",), default="lighter")
+    s.add_argument("--half", type=int, choices=(0, 1), default=0)
     s = sub.add_parser("cost")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
@@ -1149,7 +1225,7 @@ if __name__ == "__main__":
         a.shops = a.shops.resolve()
         todo = [(name, at, a.data, a.shops, a.work, seed) for seed in a.seed for name in a.case for at in (a.at or range(len(together.case(name, a.data, a.shops, a.work).starts))) if a.half in (None, at % 2)]
         if a.step == "path":
-            todo = [(*job, a.kept) for job in todo if job[1] == 0 or not a.kept]
+            todo = [(*job, a.kept, a.models) for job in todo if job[1] == 0 or not a.kept]
         with ProcessPoolExecutor(os.cpu_count()) as ex:
             list(ex.map(read if a.step == "read" else path, todo))
     if a.step == "fit":
@@ -1158,6 +1234,8 @@ if __name__ == "__main__":
             list(ex.map(fit, [(a.work, name, f.stem, a.models) for name, f in stems]))
     if a.step == "table":
         table(a.work, a.out, a.models, a.case, a.seed, a.half)
+    if a.step == "lighter":
+        lighter(a.work, a.out, a.models, a.half)
     if a.step == "small":
         with ProcessPoolExecutor(os.cpu_count()) as ex:
             weights = dict(zip(together.CASES, ex.map(weights_of, [(a.work, name) for name in together.CASES])))

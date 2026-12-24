@@ -236,24 +236,24 @@ func TestFreshCountsOfOneMoment(t *testing.T) {
 		}
 		return make([]float32, len(counts)/2), nil
 	})
-	done := make(chan struct{})
-	go func() {
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { // adds rounds until the last request is answered, so that every one meets some
 		defer close(done)
-		s.Add(evs[b.ItemCount:]...)
-	}()
-	for n := 0; !t.Failed(); n++ {
-		if _, err := p.Recommend(context.Background(), Request{User: "u", K: 5, TS: 2 * day}); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case <-done:
-			if n == 0 {
-				t.Error("no request while the events were added")
+		for n := b.ItemCount; ; n = (n + b.ItemCount) % len(evs) {
+			select {
+			case <-stop:
+				return
+			default:
+				s.Add(evs[n : n+b.ItemCount]...)
 			}
-			return
-		default:
+		}
+	}()
+	for n := 0; n < 200 && !t.Failed(); n++ {
+		if _, err := p.Recommend(context.Background(), Request{User: "u", K: 5, TS: 2 * day}); err != nil {
+			t.Error(err)
 		}
 	}
+	close(stop)
 	<-done
 }
 
