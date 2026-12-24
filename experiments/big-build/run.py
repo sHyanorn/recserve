@@ -6,7 +6,8 @@ usage: run.py TREE SHOP OUT NAME [STEP...]     with the Python of tools/bundle/.
 TREE holds the tools to measure and SHOP the orders.csv and for-sale.csv of experiments/big-swap/gen.py. Each STEP (split, build,
 bundles, compare; without one all four) is run in SHOP/NAME, and written to OUT/NAME.json when it has ended: a step that is there is
 not run again. split and build are those of README.md's Your own data. bundles, not measured, builds the two that compare-bundles
-asks, with --cutoff, the second without --recency, unless SHOP/a and SHOP/b name them. compare starts a gateway on each.
+asks, with --cutoff, the second without --recency, unless SHOP/a and SHOP/b name them. compare starts a gateway on each. So does
+draws, which runs draws.py in place of compare-bundles.
 """
 import json
 import os
@@ -37,7 +38,8 @@ def tool(what, *args):
     """Runs a tool of TREE: what it printed, and its seconds and most GiB, for the whole and from each line of stderr to the next."""
     with open(work / f"{what}.out", "w") as f:
         start = time.time()
-        p = subprocess.Popen([sys.executable, tree / f"tools/bundle/{what}.py", *map(str, args)], cwd=shop, stdout=f, stderr=subprocess.PIPE, text=True,
+        p = subprocess.Popen([sys.executable, here / "experiments/big-build/draws.py" if what == "draws" else tree / f"tools/bundle/{what}.py", *map(str, args)], cwd=shop,
+                             env=os.environ | {"PYTHONPATH": str(tree / "tools/bundle")}, stdout=f, stderr=subprocess.PIPE, text=True,
                              preexec_fn=lambda: pathlib.Path("/proc/self/oom_score_adj").write_text("1000"))  # it goes first if memory runs out
         parts = [["start", start, 0]]
 
@@ -86,7 +88,7 @@ for step in [s for s in steps if s not in done]:
         for side in "ab":
             link = work / "day1/bundle" / (shop / side).read_text()
             link.is_symlink() or link.symlink_to(shop / "bundles" / link.name)
-    elif step == "compare":
+    elif step in ("compare", "draws"):
         files = [f"{name}/day1/Shop.{split}.csv.gz" for split in ("train", "valid", "test")]
         lib, = (here / "tools/bundle/.venv").glob("lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.*")
         gateways = []
@@ -106,7 +108,8 @@ for step in [s for s in steps if s not in done]:
                         if g.poll() is not None:
                             sys.exit(f"the gateway at {port} ended: see {work}")
                         time.sleep(0.5)
-            said, figures = tool("compare_bundles", f"{name}/day1", "localhost:8090", "localhost:8091", "--category", "Shop")
+            asked = f"{name}/day1", "localhost:8090", "localhost:8091"
+            said, figures = tool("draws", *asked) if step == "draws" else tool("compare_bundles", *asked, "--category", "Shop")
             keep(step, figures | {"gateways_gib": [round(status(g.pid, "VmHWM"), 2) for g in gateways], "said": said.splitlines()})
         finally:
             for g in gateways:

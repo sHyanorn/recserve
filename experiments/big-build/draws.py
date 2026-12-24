@@ -1,7 +1,7 @@
 """What a draw of customers does to what compare-bundles says (docs/DECISIONS.md D197): one comparison of every customer of a shop,
 and ten draws of compare_bundles.ASKED of them.
 
-usage: draws.py DATA A B     as compare_bundles.py takes them for the category Shop, with tools/bundle on PYTHONPATH
+usage: draws.py DATA A B     as compare_bundles.py takes them for the category Shop: run.py's step draws runs it
 """
 import contextlib
 import io
