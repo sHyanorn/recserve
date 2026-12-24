@@ -355,7 +355,7 @@ func decode(r io.Reader, v any) error {
 type RecommendRequest struct {
 	UserID  string    `json:"user_id"`
 	K       int       `json:"k"`
-	Own     OwnPlaces `json:"own,omitzero"`
+	Own     OwnPlaces `json:"own"`
 	TS      *int64    `json:"ts,omitempty"`
 	Exclude []string  `json:"exclude,omitempty"`
 	Recent  []string  `json:"recent,omitempty"` // the user's latest items, oldest first; the history when the stored one is unavailable
