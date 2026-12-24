@@ -162,7 +162,7 @@ func (v *Valkey) Before(ctx context.Context, user string, ts int64, n int) ([]st
 	}
 	from := "-inf"
 	if v.retention > 0 {
-		from = strconv.FormatInt(ts-v.retention, 10)
+		from = strconv.FormatInt(oldest(ts, v.retention), 10)
 	}
 	var out []string
 	err := v.c.Do(ctx, func(c valkey.Client) (err error) {

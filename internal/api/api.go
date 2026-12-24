@@ -383,7 +383,7 @@ func ParseRecommend(r io.Reader, now int64) (recommend.Request, error) {
 	if err != nil {
 		return recommend.Request{}, err
 	}
-	return recommend.Request{User: in.UserID, K: in.K, Own: in.Own, TS: ts, Exclude: in.Exclude, Recent: in.Recent}, nil
+	return recommend.Request{User: in.UserID, K: in.K, Own: in.Own, TS: ts, Now: in.TS == nil, Exclude: in.Exclude, Recent: in.Recent}, nil
 }
 
 // requestTime returns a request's ts, or now if it is absent.
