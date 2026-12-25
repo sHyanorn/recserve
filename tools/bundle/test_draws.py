@@ -204,6 +204,25 @@ def test_the_interval_holds_the_luck_of_the_draws(monkeypatch, tmp_path):
     assert n == 1000 and change[1] == 0 and np.allclose(luck, [0, .1]) and abs(drawn[:, 1].std() - .1 / 3**.5) < .002 and not drawn[:, 0].any()
 
 
+def test_rankers_of_the_same_settings(monkeypatch):
+    """By hand for one pair, whose luck is that of the other eight; and over many bundles of ten rankers with luck of their own, about 5% of the pairs lie apart once it is in the interval, and far more before."""
+    monkeypatch.setattr(sh, "RESAMPLES", 400)
+    monkeypatch.setattr(draws, "SPLITS", 20)
+    rng, users = np.random.default_rng(0), np.arange(1000)
+    apart = np.zeros(2)
+    for _ in range(12):
+        x = rng.random((1000, 10)) < .3 + rng.normal(0, .03, 10)
+        x[:500] = x[:500, :1]  # the customers for whom the rankers find the same
+        pairs, threes = draws.alike(x.astype(float), users, x.sum(0, keepdims=True).astype(float))
+        assert pairs.shape == (45, 5) and threes.shape == (20, 3)
+        apart += draws.one_side(pairs[:, 1], pairs[:, 2]) / 45 / 12, draws.one_side(pairs[:, 3], pairs[:, 4]) / 45 / 12
+    assert apart[1] < .1 < apart[0]
+    total, rest = x.sum(0), x.sum(0)[2:]
+    change, low, high, below, above = pairs[0]  # ranker 1 against ranker 0
+    part = 1.96 * 2**.5 * rest.std(ddof=1) / rest.mean()
+    assert change == pytest.approx(total[1] / total[0] - 1) and change - below == pytest.approx(((change - low)**2 + part**2)**.5) and above - change == pytest.approx(((high - change)**2 + part**2)**.5)
+
+
 def test_a_way_that_changed_nothing_ends_the_table(monkeypatch):
     """Today's rankers under the name of another way, and 5,000 requests where all 6,000 should teach. Where 4,000 could teach, every request gives today's ranker by right."""
     monkeypatch.setattr(draws, "customers", lambda *_: (np.arange(9), np.ones(9, bool)))
@@ -300,11 +319,11 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     monkeypatch.setattr(together, "CASES", ["uci", "cosmetics"])
     monkeypatch.setattr(build, "LEAST", 50)
     monkeypatch.setitem(build.TREES, "min_data_in_leaf", 20)
-    monkeypatch.setattr(draws, "LUCK", 3)
+    monkeypatch.setattr(draws, "LUCK", 6)
     for name in together.CASES:
         draws.read((name, 0, None, None, tmp_path, 1))
         for drawn in ("all", "the others", "LightGBM's own"):
-            draws.teach((tmp_path, name, "1-0", ["today"], range(1, 4), drawn))
+            draws.teach((tmp_path, name, "1-0", ["today"], range(1, 7), drawn))
     # The ranker of draw 1 shows what rankers.path has for the build's own, with the setting that the build keeps.
     d = dict(np.load(tmp_path / "read/uci/1-0.npz"))
     case = ba.Case(ROWS, [T], False, build.TRIED[d["kept"]][0])
@@ -322,7 +341,7 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
         draws.teach((tmp_path, "uci", "2-0", ["today"], [1], "all"))
     monkeypatch.setattr(sh, "RESAMPLES", 50)
     draws.luck(tmp_path, tmp_path / "luck.md")
-    assert "of 6 |" in (tmp_path / "luck.md").read_text()
+    assert (tmp_path / "luck.md").read_text().count("of 30 |") == 2
     # And the ways, by the rule.
     monkeypatch.setattr(draws, "DRAWS", dict.fromkeys(together.CASES, 3))
     monkeypatch.setattr(draws, "FAMILIES", {"more others": ("200 others",), "several rankers": ("3 of 100 trees at 0.15",)})
