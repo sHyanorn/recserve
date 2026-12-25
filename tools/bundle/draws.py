@@ -564,13 +564,23 @@ def intervals(work, out):
 DRAWS = {name: 3 for name in together.CASES} | {"electronics": 8, "cosmetics": 24}  # of each way: as many rankers of a data set as the others have, whose half has eight bundles
 
 
+def teaching(work, name, some):
+    """How many requests could teach the ranker of each of the bundles."""
+    return np.array([np.load(work / "read" / name / f"{stem}.npz")["tn"].size for stem in some])
+
+
 def against(a):
     """Of a data set: requests, right items per 100 of each of systems, their changes against the first, the same in each draw of the customers and of the rankers, how far one draw of each lies from the others."""
     work, name, some, systems, draws = a
     users, hit = customers(work, name, some)
     by = [found(work, name, s, some, draws) for s in systems]
-    for s, f in zip(systems[1:], by[1:]):
-        if ((f.about["graph"] == by[0].about["graph"]) & (f.about["trees"] > 0)).any():
+    ways, teach = [way_of(s) for s in systems], teaching(work, name, some)
+    want = [w.members * np.minimum(w.most, np.minimum(w.has, teach)) for w in ways]
+    for s, way, n, f in zip(systems, ways, want, by):
+        if (f.about["requests"] != n[:, None]).any():
+            sys.exit(f"{s}, {name}: not as many requests taught as the way says")
+        alike = (n == want[0]) & (way._replace(has=EVERY, most=EVERY) == ways[0]._replace(has=EVERY, most=EVERY))  # as today's, if no more could teach than teach today
+        if ((f.about["graph"] == by[0].about["graph"]) & (f.about["trees"] > 0) & ~alike[:, None]).any():
             sys.exit(f"{s}, {name}: a ranker is that of {systems[0]}, so the way was not in effect")
     x = np.stack([whole(f.right, hit).mean(1) for f in by], 1)
     change, alone = als_shops.drawn(x, users)
@@ -697,7 +707,7 @@ def requests(work, out, systems):
     """What the ranker of the four categories as one shop finds, by how many requests teach it."""
     some, draws = stems(UNION, 0), range(1, 6)
     _, n, right, change, drawn, luck, about = against((work, UNION, some, ["today", *systems], draws))
-    could = found(work, UNION, "every request", some, draws).about["requests"][:, 0]
+    could = teaching(work, UNION, some)
     sh.write(out, ["# More requests that teach", "", f"`draws.py requests` at {sh.head()}: the orders of the four categories as those of one shop, since none of the seven data sets has more than {build.MOST:,} requests that teach. Its bundles at {len(some)} of the times that choose have {could.min():,} to {could.max():,}, and {n:,} requests ask them. "
                    f"Today at most {build.MOST:,} teach. A mean over {len(draws)} draws, with the 95% interval over the customers and the draws.", "",
                    "| requests that teach | right of ten per 100 requests | change against today | the luck of one draw | seconds to teach |", "|---|---:|---|---:|---:|",
