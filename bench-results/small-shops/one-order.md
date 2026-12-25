@@ -1,6 +1,6 @@
 # Lines of one order with times of their own, at the shops that were read
 
-Counted on branch pm-rs-a14 (3426bda), whose program lands with 0.6.0: `shape.py orders` at 2baf1a10, on what a bundle at the start of each shop's last period is made of. X5-0 is one customer in twenty of X5.
+`shape.py orders` at 2baf1a10, on what a bundle at the start of each shop's last period is made of. X5-0 is one customer in twenty of X5.
 
 The builder and the gateway take a customer, an item and a time as one purchase. Where a file gives the lines of one order different seconds, an item that comes twice in the order counts as bought again.
 

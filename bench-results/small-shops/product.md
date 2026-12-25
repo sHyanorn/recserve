@@ -1,6 +1,6 @@
 # The general weights in the product, beside the study's
 
-`general_row.py product` at 0c09ab49 with changes, beside the builder of 4c06100, the commit before. Ten small shops of D214, the first of each shop that they are drawn from and each group in turn, by the split where it takes one there and else by its cuts, and the last period of each full shop. The general row is the mean of all five shops in both, as the product has it. The gateway of here is asked for the customers of the small shop who bought in the 28 days from the build.
+`general_row.py product` at 2baf1a10, beside the builder of 4c06100, the commit before. Ten small shops of D214, the first of each shop that they are drawn from and each group in turn, by the split where it takes one there and else by its cuts, and the last period of each full shop. The general row is the mean of all five shops in both, as the product has it. The gateway of here is asked for the customers of the small shop who bought in the 28 days from the build.
 
 | drawn from | customers | orders | who bought an own item again | files that differ from the build before | own.npy against the study's, the largest difference over the largest weight | requests | lists with the study's items | in the study's order | own items shown |
 |---|---:|---:|---:|---|---:|---:|---:|---:|---:|
