@@ -1,6 +1,6 @@
 # Which way mends `own` "auto" in small shops: the choice
 
-`small_shops.py choose` at 3aad01b, by the rule of docs/DECISIONS.md, D247, on the small shops of even number alone. Today's is the row of weights with the repurchase share. Today's row finds in D214's shops what [after.md](../own-auto/after.md) has, or the program ends.
+`small_shops.py choose` at dbc88c9, by the rule of docs/DECISIONS.md, D247, on the small shops of even number alone. Today's is the row of weights with the repurchase share. Today's row finds in D214's shops what [after.md](../own-auto/after.md) has, or the program ends.
 
 By the rule: **drawn to a general row, 10**.
 

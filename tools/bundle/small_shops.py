@@ -560,7 +560,7 @@ def checked(work, out, jobs):
                  *(f"| {name} | " + " | ".join(cell_text(per_request(cell, who, name)) for cell in cells.values()) + " |" for name in everything), ""]
     text += ["## By the number of orders", "", "Three shops or more of a size. The split takes a shop that has 20 customers of the newest tenth who had bought in the oldest 80%.", "", *by_orders(odd, way), ""]
     text += ["## Full shops", "", f"A mean over {len(oa.SEEDS)} seeds of ALS, with the general row of the four other shops. 95% intervals over {sh.RESAMPLES:,} draws of the customers.", "", "| shop | customers | requests | today's | the way | change | right new items |", "|---|---|---:|---|---|---|---:|",
-             *(f"| {shop} | {group} | {len(users):,} | {cell_text(before.mean(0))} | {cell_text(after.mean(0))} | {oa.span(theirs[shop, group])} | {of_full[shop, group][1]:+.1%} |" for (shop, group), (before, after, users) in zip(parts, asked)), "", "## The general row", "", "Each shop's weights on the numbers of an own item, a mean over its bundles.", "", *table_of_general(rows)]
+             *(f"| {shop} | {group} | {len(users):,} | {cell_text(before.mean(0))} | {cell_text(after.mean(0))} | {"{:+.3%} ({:+.3%} to {:+.3%})".format(*theirs[shop, group])} | {of_full[shop, group][1]:+.1%} |" for (shop, group), (before, after, users) in zip(parts, asked)), "", "## The general row", "", "Each shop's weights on the numbers of an own item, a mean over its bundles.", "", *table_of_general(rows)]
     sh.write(out, text)
 
 
