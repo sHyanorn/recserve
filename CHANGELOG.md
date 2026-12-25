@@ -4,6 +4,10 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ## [Unreleased]
 
+For 0.6.0:
+
+- **`"own":"auto"` knows which items people buy again at all.** A bundle now says for each item how many of its customers bought it a second time. Offline, on orders that chose the change and so flatter it, a supermarket's customers bought 2.3% more of the ten items, a grocery's 3.9%, and those of three other shops 0.1% to 2.6% ([figures](https://github.com/sHyanorn/recserve/blob/main/bench-results/own-auto/ways.md), D241). Answers without `own` and with a number stay as they are. Change the gateway first and the bundle after it: a 0.5.0 gateway refuses the new bundles ([how](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-050-to-060), D245).
+
 For 0.5.0:
 
 - **From the export button of Shopify and WooCommerce to recommendations.** [docs/SHOPS.md](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md) gives the exports, the commands and the weekly round. `shopify`, a new command of the image `recserve-bundle`, makes the two files that `split` reads from Shopify's exports of orders and products. It takes all variants of a product as one item, leaves out refunded, cancelled and test orders with all their lines and counts them, and shows the ten products that most customers bought, so that a shipping insurance among them can be left out. It refuses a file that a spreadsheet has spoiled and a list of products that is only a part, unless `--whole-list` says that the shop has deleted the others. No file that it writes holds an e-mail address. WooCommerce needs no converter: settings of a free plugin give the file that `split` reads (D170 to D173).

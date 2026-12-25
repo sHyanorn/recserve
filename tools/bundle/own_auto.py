@@ -524,10 +524,15 @@ def scores_of(way, asked, lessons, y, slope, bias):
     return (asked.of(way.names, *setting) @ w + b - bias) / slope, setting
 
 
+def newest_lessons(path):
+    """What the newest file teaches a way for a file of read or small: the numbers of own items, whether each was bought, and the slope and the bias of build.own_weights' line through the best new items."""
+    t = Requests(path, "taught")
+    return Numbers(t, t.file["taught_items"]), t.y, float(t.file["slope"]), float(t.file["bias"])
+
+
 def lessons_of_file(path):
     """What teaches a way for a file of read or small, by whether the 28 days before teach it: the numbers of own items, whether each was bought, and the slope and the bias of build.own_weights' line through the best new items. The 28 days before are the period before, in read's file of it or in that of read --earlier, and those of a small shop are kept beside it. Where nobody bought an own item again in them, the newest file teaches."""
-    t = Requests(path, "taught")
-    newest = Numbers(t, t.file["taught_items"]), t.y, float(t.file["slope"]), float(t.file["bias"])
+    newest = newest_lessons(path)
     if path.parts[-3] == "small":
         m = Requests(path.parents[1].with_name("small-earlier") / path.parent.name / path.name)
     else:

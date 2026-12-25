@@ -363,6 +363,18 @@ The gateway answers once `docker compose logs gateway` says `serving`. The other
 - The [alerts](#alerts) need Prometheus: with the repository's `deploy` directory in place of the one file, `COMPOSE_PROFILES=app,monitoring` starts it, with Grafana.
 - It is one host, with one Kafka broker and one Valkey: when it is down, all of it is.
 
+## From 0.5.0 to 0.6.0
+
+First the gateway, then the bundle. A 0.6.0 gateway serves the bundle that you have, so take the new version as [above](#kafka-and-valkey-in-docker), and the next round of `weekly.sh` builds one of 0.6.0. The gateways of both versions can share one Valkey meanwhile, and nothing has to be loaded again.
+
+A 0.5.0 gateway refuses a bundle that 0.6.0 built. If `weekly.sh` ends with these words, the old gateway still runs, and serves its bundle as before: run `docker compose up -d`, then `weekly.sh` again.
+
+```
+its ranker learned on bought_again, which this gateway does not know, so it was built by a later release: start the gateway image of that release, or build the bundle again with the recserve-bundle image of this one
+```
+
+To go back to 0.5.0, write a bundle that 0.5.0 built and its files into `BUNDLE` and `PRELOAD` of `.env` before you change `TAG`.
+
 ## From 0.4.0 to 0.5.0
 
 A 0.5.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.5.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once.
