@@ -2355,3 +2355,78 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - If a line fails the answer is no, and the study ends there. What a request takes is in no line: it is measured, and the PM decides on it
 - Beside it, in no rule: lists with `own` 5; the customers with up to 500 lines and with more; a bundle made for 500 lines in a gateway that reads more, and the other way round
 - And X5, whose file holds 89 days before its last period, so that a limit on a year's lines cuts nearly nobody there. At the rate of these days 20% to 21% of its customers have more than 500 lines a year. To see what 500 lines may cost a supermarket that has a year of orders, X5 is also read with 500 lines a year at the rate of its days, 122 lines before the last period and 84 before the one before, against today's 500. This decides nothing
+- Result, 2026-12-25: **no, by the choice**. No limit comes near 2% on the half that chooses, today's 500 is the one that the rule picks, and the half that judges stays closed (D230)
+
+## D230 A request goes on reading 500 lines: a longer history finds next to nothing
+- Date: 2026-12-25
+- Answer: **no**. On the half that chooses no limit gains more than 0.2% at `uci`, and counting the times bought over the whole year gains 0.4%. Every interval ends at 0.8% or below, where 2% was asked. By D229 today's 500 is the smallest within half a point of the best, so there was nothing to judge (`bench-results/long-histories/choice.md`). Right items among ten, and the change over 500 lines:
+
+  | | `uci`, `own` "auto" | `uci`, without `own` | X5's remainder 2, `own` "auto" | without `own` |
+  |---|---|---|---|---|
+  | 500 | 3.0337 | 0.8887 | 3.0841 | 0.8112 |
+  | 1,000 | -0.1% (-0.4% to +0.2%) | -1.8% (-2.7% to -0.8%) | +0.0% | +0.3% (+0.1% to +0.5%) |
+  | 2,000 | +0.1% (-0.3% to +0.5%) | -1.0% (-2.1% to +0.0%) | +0.0% | the same |
+  | 5,000 | +0.2% (-0.2% to +0.6%) | -1.9% (-3.0% to -0.8%) | +0.0% | the same |
+  | all of the 365 days | +0.2% (-0.2% to +0.6%) | -2.0% (-3.1% to -1.0%) | +0.0% | the same |
+  | 500, the times bought over all | +0.4% (+0.0% to +0.8%) | as today | +0.0% | as today |
+
+  `electronics` and `cosmetics` have nobody with more than 500 lines and get the same bundle, byte for byte (`bench-results/long-histories/gateway.md`)
+- **Why so little, when `uci`'s customers buy 0.99 dropped items a request again (D205):** ten places are too few for what 500 lines already hold. A customer with more than 500 lines buys 42.4 of the items in the latest 500 again within 28 days, and 9.9 that the 500 have dropped, 1.1 of them bought more than a year ago. A perfect order of the 500 lines would fill 9.63 of the ten places rightly, one of the whole year 9.76, and `own` "auto" fills 4.71 (`bench-results/long-histories/touched.md`). What is lost there is lost by the order (D205), and more history does not mend it
+- For the 155 requests with more than 500 lines alone the whole year gives +3.0% (-1.0% to +6.8%). They are 5% of the requests
+- Without `own` the limits of 1,000, 5,000 and all lines certainly lose at `uci`, which puts them out by the rule. About a third of that is what the limit is for: with 500 lines 1.07 of the ten items for a customer with more were bought earlier in the year, and 0.22 are bought again, which a longer history leaves out. The rest comes from the ranker, which learns from 45 longer histories among 1,030 and draws other trees. How much of it is luck the interval does not say, since it draws the customers alone. The answer does not hang on it: without this line of the rule 500 is still within half a point of the best
+- What stays closed: the half that judges. `uci`'s requests of it were replayed with the others, but no table counts them under another limit than today's, and X5's remainders 3 and 4 were not counted at all. Whoever asks again can still use it
+- Limits: one wholesaler carries the answer, with 47 customers of more than 500 lines on this half and 9 of more than 1,000. Offline, bundles of 28 days, `BASELINE_ALS`
+
+## D231 What the length of the history changes, and what a bundle of 0.5.0 does in a gateway that reads more
+- Date: 2026-12-25
+- What hangs on it, read in the builder and the gateway and counted in `bench-results/long-histories/touched.md`:
+
+  | | with a longer limit |
+  |---|---|
+  | the own items and the times bought | more of them, as many as the history has |
+  | the items that a list leaves out | more of them: at `uci` 1.07 of ten come back with 500 lines for a customer with more, and none with the whole year |
+  | the numbers that the ranker reads | the length of the history alone, `log_history_len`. The user vector is of the latest 50 lines and what is bought together is looked up for the latest 10 |
+  | the requests that teach | the same customers. At `uci` 45 of 1,030 have more than 500 lines, and `own.npy` learns from 95,386 rows where it had 87,945 |
+  | the golden cases | half of them are the longest histories: at `uci`'s last period 12 of 20 have more than 500 lines with no limit, the longest 5,306, and `golden.jsonl` has 4.1 MB for 2.6. The gateway sets them no limit |
+  | the searches on `annshard` replicas | carry the items to leave out, so more of them. Not measured |
+  | the key of the result cache | holds the history, so the first requests after a change miss |
+  | `recent` in a request | shares the constant `MaxRecent`, so a change needs a constant of its own for it |
+  | the stores and ingest | nothing: they hold every event within the retention |
+
+- **A bundle of 0.5.0 in a gateway with a longer limit is taken without a word**, since nothing in the manifest says how many lines it was made for, and the golden cases bring their own histories. Its lists stay as good with `own` "auto", +0.1% to +0.2% at `uci`, and lose 0.4% to 0.6% without `own`, since they leave out more. The other way round, a bundle made for more lines in today's gateway, loses 0.1% to 0.2% and 0.5% to 1.5%. So a change would need a number in the manifest, as `history_retention_ms` is one (D081), or a release that says to build anew
+- The replay is the gateway's, at long limits too: 133,275 answers of the builder and the gateway themselves, with limits of 500, 2,000 and none, on two periods of `uci` and one of X5, and with either's bundle in the other's gateway, hold the same items in the same places, scores within 2e-7 (`bench-results/long-histories/gateway.md`)
+- What could have gone wrong without a message has a test in `test_long_histories.py`, and a broken variant on which the test has to fail: lines of one moment in another order than by event ID, which matters since a limit parts an order; a history that reaches into the days that are asked about; sales of another day; one line too many
+
+## D232 What a longer history would cost, and which shops have such customers
+- Date: 2026-12-25
+- Answer: little, and nothing for a customer with few lines. It is not the time that speaks against it but D230. On one 4-vCPU VM with nothing else running, in ms (`bench-results/long-histories/time.md`):
+
+  | the read alone, p50 and p99 of 5,000 | 500 | 1,000 | 2,000 | 5,000 |
+  |---|---:|---:|---:|---:|
+  | Valkey, a customer with 6,000 lines | 0.27, 0.47 | 0.38, 0.63 | 0.60, 1.01 | 1.10, 1.77 |
+  | left at p99 of the 5 ms for the history and the cache | 4.5 | 4.4 | 4.0 | 3.2 |
+  | Valkey, a customer with 50 lines | 0.14, 0.26 | 0.14, 0.26 | 0.14, 0.30 | 0.14, 0.28 |
+  | the gateway's own store, 6,000 lines | 0.01, 0.02 | 0.01, 0.03 | 0.02, 0.04 | 0.03, 0.07 |
+
+  2 to 5 of 5,000 reads from Valkey take more than 5 ms whatever the limit and the customer's lines
+- A whole request with `own` "auto", histories in Valkey, `uci`'s customers by their lines, the median of three rounds:
+
+  | | 40 to 60 lines, p50 and p99 | 2,001 to 5,000 lines | over 5,000 lines | all customers at 200 requests/s |
+  |---|---:|---:|---:|---:|
+  | 500 | 2.61, 3.29 | 2.83, 3.49 | 2.94, 3.66 | 3.26, 4.97 |
+  | 1,000 | 2.78, 3.83 | 3.17, 4.05 | 3.04, 4.15 | 3.42, 5.22 |
+  | 2,000 | 2.77, 4.01 | 3.64, 5.23 | 3.63, 5.17 | 3.47, 5.28 |
+  | 5,000 | 2.78, 4.14 | 4.13, 6.10 | 4.29, 6.15 | 3.43, 5.26 |
+  | none | 2.72, 4.12 | 4.14, 6.50 | 4.43, 7.03 | 3.39, 5.32 |
+
+  So the largest customers wait 1.3 to 1.5 ms more at the median and 3.0 to 3.4 ms at the 99th percentile. Of that the read is about 0.8 ms at the median; without `own` they wait 0.3 to 0.4 ms more, so the rest goes to scoring their own items. For customers with 40 to 60 lines the rounds of the gateways overlap, and with the gateway's own store the one without a limit was the faster, 2.47 for 2.61
+- Who has more than 500 lines in a year (`bench-results/long-histories/lengths.md`):
+
+  | | customers | requests |
+  |---|---:|---:|
+  | `uci`, a wholesaler | 1.60% | 5.56% |
+  | X5, a supermarket, 89 days of orders | 0.15% to 0.21% | 0.09% to 0.12% |
+  | `electronics`, `cosmetics` | none | none |
+
+- **A supermarket with a whole year of orders is the shop that these sets do not show.** At the rate of X5's 89 days 20% to 21% of its customers have more than 500 lines a year. X5's remainder 2 read with 500 lines a year at that rate, 84 and 122 lines, finds 1.1% (0.9% to 1.2%) fewer right items with `own` "auto" than with all it has, and 3.4% (3.1% to 3.8%) fewer for the customers whose lines are cut (`bench-results/long-histories/touched.md`). That is under the 2% too, and more likely too much than too little: 122 lines of a customer with twice as many go back 45 days, where 500 lines of a year go back half a year. Without `own` the shorter history finds 7.4% more, since the list then shows again what these customers had bought
+- Limits: one VM and one gateway with the shards in its process; four customers with 2,001 to 5,000 lines and one with more

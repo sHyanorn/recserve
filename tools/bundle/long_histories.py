@@ -803,7 +803,7 @@ def timed(work, out, valkey):
     def cell(some):
         return "{:.2f} ({:.2f} to {:.2f})".format(np.median(some), min(some), max(some))
     text = ["# What a longer history takes", "", f"`long_histories.py time` at {sh.head()}, on {os.cpu_count()} vCPUs with nothing else running, with the Valkey of `deploy/compose.yaml` and with the gateway's own store. In milliseconds.", "", "## The read alone", "", f"`experiments/long-histories/read.go`: the gateway's code for a history. {reads}", "",
-            "## A request", "", f"Requests of `uci`'s last period, `k` 10, one after another, to a gateway with this limit on the bundle of this limit, SPEC §5's budgets and no result cache, asked over HTTP from the same machine. A mean customer of a size is one of {', '.join(f'{len(u)} ({s} lines)' for s, u in sizes.items())}. "
+            "## A request", "", f"Requests of `uci`'s last period, `k` 10, one after another, to a gateway with this limit on the bundle of this limit, SPEC §5's budgets and no result cache, asked over HTTP from the same machine. Each is of a customer drawn from those of its size in the year before, {', '.join(f'{len(u)} with {s} lines' for s, u in sizes.items())}. "
             f"The median of {ROUNDS} rounds of {EACH} requests, and the lowest to the highest. The gateways take turns.", ""]
     for store in stores:
         for what, title in (("auto", '`own` "auto"'), ("alone", "without `own`")):
