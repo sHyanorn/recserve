@@ -512,3 +512,105 @@ def test_the_interval_of_a_large_change_has_each_draw_s_own_denominator():
             np.testing.assert_allclose(ba.change_of(a, b, users), .6, atol=1e-9)
             np.testing.assert_allclose(p.spans((users, [a, b], [(0, 1)]))[0], .6, atol=1e-9)
             assert told == [.6, .6, .6]
+
+
+def test_the_simple_way_s_list_goes_on_by_a_step(tmp_path):
+    """At an end of the list of 60 the step beyond it counts, and no step beyond a value that stands inside."""
+    (tmp_path / "simple/uci").mkdir(parents=True)
+
+    def taken(**found):
+        right = np.zeros((9, len(p.SIMPLE)), np.int8)
+        for setting, n in found.values():
+            right[:n, p.SIMPLE.index(setting)] = 1
+        for at in (0, 1):
+            np.savez(tmp_path / f"simple/uci/{at}.npz", start=right)
+        return p.simple_rival("uci", 1, tmp_path)[0]
+    assert taken(end=((60, 7, 1), 5), inside=((15, 14, .5), 9), beyond=((60, 3, 2), 6)) == (60, 3, 2)
+    assert taken(end=((60, 14, .5), 5), beyond=((60, 3, 2), 6)) == (60, 14, .5)
+    assert taken(end=((30, 28, 0), 5), other=((60, 14, .5), 5), beyond=((15, 56, 0), 5)) == (60, 14, .5)  # of equals the first
+    assert taken(end=((30, 28, 0), 6), other=((60, 14, .5), 5), beyond=((15, 56, 0), 7), more=((15, 56, 2), 9)) == (15, 56, 0)
+
+
+def test_the_sales_that_go_on_are_the_state_s(world):
+    state, rng = fresh.State(world.known, world.ix), np.random.default_rng(2)
+    for days in (3, 56):
+        sales = p.Sales(state, days)
+        for ts in np.sort(np.append(rng.integers(300 * DAY, 372 * DAY, 60), 100 * DAY)).tolist():
+            sales.to(ts)
+            want = state.counts(ts, days * DAY)
+            assert (sales.n == want).all()
+            if rng.random() < .7:
+                most = int(rng.integers(1, 30))
+                by = np.lexsort((np.arange(len(want)), -want))
+                assert sales.best(most)[:most] == by[want[by] > 0][:most].tolist()
+
+
+@pytest.fixture
+def results(tmp_path, monkeypatch):
+    """Files as the steps write them, for every set, with 60 customers a period and three periods each, and changes put in."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    rng, names, some = np.random.default_rng(3), [w for w in p.WAYS["ways"].ways], {}
+    monkeypatch.setattr(p, "periods_of", lambda _: 3)
+    monkeypatch.setattr(p.sh, "RESAMPLES", 300)
+    for name in p.SETS:
+        asks = list(p.ASKS) if name in p.SHOPS else ["new"]
+        for at in range(3):
+            users, orders, first = np.array([f"u{k:02d}" for k in range(60)]), np.arange(60) % 3 + 1, rng.integers(5, 9, 60)
+            cells = {(w, how): first + 0. for w in names for how in asks}
+            for how in asks:
+                cells[p.CODE[2], how] = first * 1.10
+                cells[p.CODE[3], how] = first * (1.20 if (name, how) != ("uci", "auto") else .98)
+                cells[p.CODE[5], how] = first * (1.05 if (name, how) != ("Ta-Feng", "new, at their moment") else .997)
+                cells["1 days", how] = first * (1.04 if name != "electronics" else .999)
+                cells["7 days", how] = first * (1.02 if name != "cosmetics" else 1)
+            for seed in p.SEEDS:
+                p.together.save(tmp_path / f"lists/ways/{name}/{seed}-{at}.npz", ways=np.array([f"{w}, {how}" for w, how in cells]), users=users, orders=orders, right=np.stack(list(cells.values()), 1))
+            (tmp_path / "rival" / name).mkdir(parents=True, exist_ok=True)
+            for n in (p.BEST, *p.settings_of(name)):
+                np.save(tmp_path / f"rival/{name}/{at}-{n}.npy", first * (.5 if n == p.BEST else 2. if n == 7 else .9))
+            simple = np.tile(first[:, None], (1, len(p.SIMPLE)))
+            p.together.save(tmp_path / f"simple/{name}/{at}.npz", users=users, start=simple, **({"moment": simple} if name in p.SHOPS else {}))
+            p.together.save(tmp_path / f"sellers/{name}/{at}.npz", users=users, right=np.tile(first[:, None], (1, 6)))
+            p.together.save(tmp_path / f"rival/{name}/{at}-moment.npz", right=first * 1.1, setting=7, days=1, filled=0)
+            p.together.save(tmp_path / f"strangers/{name}/{at}.npz", users=np.arange(60) + 60 * at, right=np.stack([first * x for x in (1.1, 1.05, 1.05, 1, 1, .9)], 1))
+    with ThreadPoolExecutor(2) as ex:
+        yield tmp_path, ex
+
+
+def cells_of(text, head, row):
+    part = text.split(head)[1]
+    return [x.strip() for x in next(line for line in part.splitlines() if line.startswith(f"| {row} |")).split("|")[1:-1]]
+
+
+def test_the_table_of_the_ways(results):
+    work, ex = results
+    p.ways(None, work, work / "ways.md", ex, "a commit")
+    text = (work / "ways.md").read_text()
+    rule = {w: cells_of(text, "## What the rule says", w) for w in p.CODE}
+    assert rule[p.CODE[3]][1:] == ["+20.0%", 'uci, `own` "auto": -2.0%', "none", "out"]
+    assert rule[p.CODE[2]][1:] == ["+10.0%", "none", "none", "taken"]
+    assert rule[p.CODE[5]][1:] == ["+5.0%", "none", "Ta-Feng, without `own`, at their moment: -0.3%", ""]
+    assert cells_of(text, "Every way over BM25, without `own`\n", "uci")[3] == "-50.0% (-50.0% to -50.0%)"
+    row = next(line for line in text.split("By the customer's orders")[1].splitlines() if line.startswith("| uci | without `own` | all |")).split("|")
+    assert [x.strip() for x in row[-7:-1]] == ["-50.0% (-50.0% to -50.0%)", "+0.0% (+0.0% to +0.0%)", "+100.0% (+100.0% to +100.0%)", "-45.0% (-45.0% to -45.0%)", "+10.0% (+10.0% to +10.0%)", "+120.0% (+120.0% to +120.0%)"]
+    assert len({line.count("|") for line in text.split("By the customer's orders")[1].splitlines() if line.startswith("|")}) == 1
+
+
+def test_the_table_of_the_lengths(results):
+    """One day finds more at 12 sets and fewer for certain at one, so seven days are proposed for the ranker; for customers without an order it is one day."""
+    work, ex = results
+    p.lengths(None, work, work / "lengths.md", ex, "a commit")
+    text = (work / "lengths.md").read_text()
+    strangers, ranker = text.split("## In the ranker, for customers with an order, at the start")
+    assert "The rule proposes 1 day." in strangers and "The rule proposes 7 days." in ranker
+    assert cells_of(ranker, "| | requests", "electronics")[3] == "-0.1% (-0.1% to -0.1%)"
+    assert "1 days" not in text
+
+
+def test_the_rule_for_a_length():
+    gains = {"1 days": {"a": .02}, "7 days": {"a": .03}}
+    up, flat, down = (.02, .01, .03), (0., -.01, .01), (-.02, -.03, -.001)
+    assert p.length_of({"1 days": [up, up, flat], "7 days": [up, up, flat]}, gains) == "7 days"
+    assert p.length_of({"1 days": [up, up, flat], "7 days": [up, up, down]}, gains) == "1 days"
+    assert p.length_of({"1 days": [up, flat, flat], "7 days": [up, up, down]}, gains) is None
