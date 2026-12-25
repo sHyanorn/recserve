@@ -2982,8 +2982,8 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   1. Iowa's line asked for 1%, and a change worth nothing failed it in 24.5% of the draws. It asks for 2% now
   2. Iowa's new items had a line at 5%, which a change worth nothing failed in 45.7%. They are 2% of the right items at such a shop. The line is gone, and the table shows them
   3. In small shops with 10 to 49 the size was 3%, and so many shops can tell 2%
-- DRAWN
-- **The number of small shops** comes from the same draws: 125 of each set in each group. The lines on all right items need 20 to 40, and those on the new items the rest
+- With these sizes ([table](../bench-results/small-shops/draws.md)) a change that harms nobody passes all lines that ask for no loss together in 98.0% of the draws, the change as it was on the read orders passes every line in 99.9%, and one that loses the size of a line is caught there in 96.8% or more
+- **The number of small shops** comes from the same draws: 125 of each set in each group. The lines on all right items need 20 to 100, and those on the new items the rest
 - The new items of small shops are judged by an interval too. D247 judged their means, by which a loss of just the size passes every second time
 
 ## D266 `marketplace` is neither `cosmetics` nor `electronics`
