@@ -2452,6 +2452,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Not a gain over 0.4.0 in the rate: on 64 numbers without a window it holds 1,100 on this VM too. In turns at 1,100 its p99 is 15.7 ms against 9.7, and a recommendation takes 2.1 ms of CPU against 1.8 (`bench-results/fast/since-0.4.0/`)
 - What is left, by the profiles of `bench-results/fast/profile-after/`: no part whose removal would gain a request 5%. Not done for that reason: AVX2 for the ANDs of the trees, one read in place of two for the rows of the stream state, fewer sorts of the hits
 
+## D215 The build says when too few customers bought again for `own` "auto"
+- Date: 2026-12-25
+- State: in for 0.5.0
+- Found: in 202 small shops where 1 to 9 customers of the newest orders bought one of their items again, `"auto"` found 18% (`electronics`) and 20% (`cosmetics`) fewer right items than a list of what each customer bought most, and `"own":10` 21% and 14% more than `"auto"` (bench-results/small-shops/from-050.md on pm-rs-a12)
+- Decision: below 10 the build says so, and to send `"own":10` if customers do buy again
+- The 10 was read off that table and checked nowhere else. No small shop of `uci` or X5, where much is bought again, fell below it
+- 0.6.0 is to mend the cause (D246 on pm-rs-a12)
+
 ## D219 How to take the luck of its draw out of the ranker: the rule, written before the first table that compares
 - Date: 2026-12-25
 - State: the rule. No list of any of the ways below had been counted when it was pushed. D221 has what it came to. Its program and D220's need the builder that tries two settings (D200) and were taken out with it. 8c27326d85dffc29bf90639ff63ed5f8f734adb8 has them and runs every step again ([steps](../bench-results/rankers/luck-steps.md))

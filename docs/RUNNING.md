@@ -195,7 +195,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10}'              
 
 No item is on both, since an answer without `own` holds none of the customer's own. If the first shelf shows the other items of its answer too, send the second request after it with their IDs in `exclude`. Leave the first shelf out for a customer without own items.
 
-The own items still come first with `"auto"`, and since every `score` is then on one scale, a page that wants one list sorts the answer by `score`. Ask for as many items as the shelf shows, or the new ones are hidden behind the own. Build a new bundle each week: at an electronics shop `"auto"` had nothing over `"own":5` with one 28 days old (D193). If the export has no item that a customer bought again, `"auto"` shows none (D190, D191).
+The own items still come first with `"auto"`, and since every `score` is then on one scale, a page that wants one list sorts the answer by `score`. Ask for as many items as the shelf shows, or the new ones are hidden behind the own. Build a new bundle each week: at an electronics shop `"auto"` had nothing over `"own":5` with one 28 days old (D193). If the export has no item that a customer bought again, `"auto"` shows none (D190, D191). The build says so when fewer than 10 customers of the newest orders bought one of their own items again, which is too few for `"auto"` to learn from: if your customers do buy the same things again, send `"k":10,"own":10` in its place (D215).
 
 **Leave out what nobody buys twice,** such as a coffee grinder, on the page that shows these items: `own` does not know which goods last, and neither does the bundle. Take them from your shop's categories and send their IDs in `exclude`.
 

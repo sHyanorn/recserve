@@ -106,6 +106,7 @@ ROUNDS, OTHERS = 300, 100
 GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3], 10
 FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
+LEAST_AGAIN = 10  # customers who bought one of their own items again: with fewer, `own` "auto" has too little to learn from (D215)
 
 
 # The earliest time a split file may hold, 1e11 ms, in 1973. A time in seconds, 1.7e9 in 2023, is below it, and
@@ -853,11 +854,16 @@ def step(what):
     print(f"build: {what}", file=sys.stderr, flush=True)
 
 
-def ranker_worth(stats):
-    """What the build says of the ranker with the figures stats of train_ranker and recalls: what it is, who taught it, and what it finds."""
+def ranker_worth(stats, again):
+    """What the build says of the ranker with the figures stats of train_ranker and recalls: what it is, who taught it, and what it finds.
+    again says of each customer who teaches `own` "auto" whether they bought one of their own items again; if too few did, one more line says so."""
+    few = []
+    if sum(again) < LEAST_AGAIN:
+        few.append(f'of {len(again)} customers who came back in the newest orders, {sum(again)} bought one of their own items again, too few for "own":"auto" '
+                   'to learn from: if your customers do buy the same things again, send "own":10 in its place')
     n, a, b = stats["held_out"].values()
     if not stats["requests"]:
-        return ["the ranker has the general weights, since no customer of the newest orders bought a candidate that it could learn from, so what it is worth here is not known"]
+        return ["the ranker has the general weights, since no customer of the newest orders bought a candidate that it could learn from, so what it is worth here is not known", *few]
     what = f"{stats['rounds']} trees" if stats["model"] == "lightgbm" else f"a linear score, drawn to general weights since under {LEAST} requests teach it"
     said = [f"the ranker is {what}; it learned from {stats['requests']} requests of the newest orders"]
     if n:
@@ -865,7 +871,7 @@ def ranker_worth(stats):
         if a < b:
             said.append("the ranker does worse than none on these customers, by chance if they are few: before you serve this bundle, "
                         "ask compare-bundles whether it beats the best sellers")
-    return said
+    return said + few
 
 
 def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cutoff_at=None, ranker_from=None,
@@ -1093,7 +1099,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     os.chmod(d, 0o755)  # mkdtemp makes it 0700; services read bundles as another user
     os.rename(d, final)
     if ranker:
-        for line in ranker_worth(ranker_stats):
+        for line in ranker_worth(ranker_stats, [y.any() for *_, y in lessons]):
             step(line)
     print(version)
 
