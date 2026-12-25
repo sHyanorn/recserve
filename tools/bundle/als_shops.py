@@ -9,6 +9,7 @@ usage: als_shops.py lists WORK --data DATA --shops DIR --half 0|1 [--setting N..
        als_shops.py smalls WORK OUT --default N --tried N...
        als_shops.py costs WORK OUT
        als_shops.py weights WORK OUT
+       als_shops.py numbering WORK OUT --shops DIR
 
 DATA, DIR, WORK and the cases are those of rankers.py. lists runs the path of
 rankers.py, unchanged, once for each of SETTINGS: its bundles, its requests
@@ -22,8 +23,9 @@ that. choose and count write the tables of the halves and what D199's rule
 makes of them. small draws shops as rankers.py small does and asks each
 setting's bundle, smalls writes that down. cost times the build of a made-up
 shop of 30,000 customers. weights writes down the general weights of the linear
-ranker on each setting's vectors, which build.TRIED has. The same command goes on
-after a stop. OUT must not exist.
+ranker on each setting's vectors, which build.TRIED has. numbering gives the items
+of one shop other IDs and writes which of build.TRIED's settings its builds then
+keep. The same command goes on after a stop. OUT must not exist.
 """
 
 import argparse
@@ -183,6 +185,40 @@ def misfits(made, als, labels_from, T):
     if not labels_from <= made[1][1] < T:
         return "the bundle's vectors end elsewhere than at the build"
     return None
+
+
+def numbered(a):
+    """lists for the shop of rankers.NUMBERED with its items under other IDs, and the general weights that build.py has for the setting."""
+    n, draw, at, shops_dir, work = a
+    shops, _ = sh.load(shops_dir)
+    inputs, known = shops.inputs, next(w for als, w in build.TRIED if als == SETTINGS[n])
+    with mock.patch.object(shops, "inputs", lambda rows, cut, _: inputs(rows, cut, int(draw))), mock.patch.dict(globals(), general=lambda *_: known):
+        lists((n, rankers.NUMBERED, at, None, shops_dir, work / "numbering" / draw, 1))
+
+
+def numbering(work, out, shops_dir):
+    """Which setting the builds of that shop keep under each numbering, and what its customers find."""
+    name, tried_, draws = rankers.NUMBERED, [n for als, _ in build.TRIED for n in SETTINGS if SETTINGS[n] == als], [d for d in rankers.DRAWS if d.isdigit()]
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        jobs = [(n, draw, at, shops_dir, work) for draw in draws for at in range(STARTS[name]) for n in tried_]
+        for some in (jobs[:: len(jobs) // len(draws)], jobs):  # the first of a draw writes its lines, which the others read
+            list(ex.map(numbered, some))
+    rows, every = [], []
+    for draw in draws:
+        found, kept = [], 0
+        for at in range(STARTS[name]):
+            own, some = ([dict(np.load(work / "numbering" / draw / str(n) / kind / name / f"1-{at}.npz")) for n in tried_] for kind in ("own", "path"))
+            n = picked([int(o["right"].sum()) for o in own], tried_, tried_)
+            kept += n != tried_[0]
+            found.append((some[0]["user"], *(d["right"].sum((1, 2)).astype(float) for d in (some[0], some[tried_.index(n)]))))
+        every.append((rankers.DRAWS[draw], STARTS[name], kept, *map(np.concatenate, zip(*found))))
+    every.append(("all", sum(e[1] for e in every), sum(e[2] for e in every), *(np.concatenate([e[k] for e in every]) for k in (3, 4, 5))))
+    for what, builds, kept, users, one, both in every:
+        change, *end = ba.change_of(one, both, users)
+        rows.append(f"| {what} | {kept} of {builds} | {one.sum():,.0f} | {both.sum():,.0f} | {change:+.2%} ({end[0]:+.2%} to {end[1]:+.2%}) |")
+    sh.write(out, [f"# The settings that `{name}`'s builds keep with its items numbered otherwise", "", f"`als_shops.py numbering` at {sh.head()}: the same orders, the {STARTS[name]} bundles built every 28 days, ALS's seed 1, and the items under other IDs. An ID says from which numbers ALS starts and orders equals. "
+                   f"Right items of ten in the 28 days after each build, with setting {name_of(tried_[0])}, `BASELINE_ALS`, and as the builds chose between it and {name_of(tried_[1])}, with the 95% interval of the change over {sh.RESAMPLES:,} draws of the customers.", "",
+                   f"| | builds that kept {name_of(tried_[1])} | right with `BASELINE_ALS` | right as built | change |", "|---|---:|---:|---:|---:|", *rows])
 
 
 # What the settings find
@@ -546,18 +582,19 @@ def costs(work, out):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Which ALS settings a shop's vectors should have (D199 to D203).")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("lists", "small", "cost", "timed", "choose", "count", "smalls", "costs", "weights"):
+    for step in ("lists", "small", "cost", "timed", "choose", "count", "smalls", "costs", "weights", "numbering"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
-        if step in ("choose", "count", "smalls", "costs", "weights"):
+        if step in ("choose", "count", "smalls", "costs", "weights", "numbering"):
             s.add_argument("out", type=pathlib.Path)
         if step in ("count", "smalls"):
             s.add_argument("--default", type=int, choices=SETTINGS, required=True, metavar="N")
             s.add_argument("--tried", type=int, nargs="+", choices=SETTINGS, required=True, metavar="N")
-        elif step not in ("costs", "weights"):
+        elif step not in ("costs", "weights", "numbering"):
             s.add_argument("--setting", type=int, nargs="+", choices=SETTINGS, default=list(SETTINGS), metavar="N")
         if step in ("lists", "small"):
             s.add_argument("--data", type=pathlib.Path, required=True)
+        if step in ("lists", "small", "numbering"):
             s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
         if step == "lists":
             s.add_argument("--half", type=int, choices=(0, 1), required=True)
@@ -587,6 +624,8 @@ if __name__ == "__main__":
         timed(a.work, a.what, *a.setting)
     if a.step == "cost":
         cost(a.work, a.setting, a.rounds)
+    if a.step == "numbering":
+        numbering(a.work, a.out, a.shops.resolve())
     if a.step in ("costs", "weights"):
         globals()[a.step](a.work, a.out)
     if a.step == "choose":
