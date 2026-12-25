@@ -132,8 +132,14 @@ def test_a_loss_of_the_size_is_caught_and_none_passes():
     x = np.concatenate([a, a + rng.integers(-1, 2, a.shape) * (a > 0)], 1)
     full = {shop: (rng.integers(1, 4, len(x)), x, 60_000) for shop in ("X5", "Iowa")}
     shops_ = rng.poisson(200, (50, 1)) + rng.integers(-9, 10, (50, 2))
-    small_ = {(group, w): [(shops_.astype(float), 100)] * 2 for group in ("1 to 9", "10 to 49") for w in ss.WHO}
+    small_ = {(group, w): [shops_.astype(float)] * 2 for group in ("1 to 9", "10 to 49") for w in ss.WHO}
     found = [c.one_draw((seed, full, small_)) for seed in range(40)]
     for line in c.LINES:
-        held = {what: np.mean([some[line, what] for some in found]) for what in c.WORTH}
+        held = {what: np.mean([some[line, what, 100 if line.of in c.COMING_BACK else None] for some in found]) for what in c.WORTH}
         assert held["nothing"] < .2 and held["the size lost"] < .2 if line.gain else held["nothing"] > .9 and held["the size lost"] < .2, (line, held)
+
+
+def test_the_general_weights_of_a_shop_are_those_of_the_four_others():
+    want = {"cosmetics": .436, "uci": .058}  # of vector_score, by hand from check.md
+    assert all(abs(c.general_of(source)[0] - x) < .001 for source, x in want.items()) and len(c.general_of("X5")) == 13
+    assert np.allclose(np.mean([c.general_of(source) for source in c.oa.SETS], 0), build.OWN_GENERAL, atol=.001)
