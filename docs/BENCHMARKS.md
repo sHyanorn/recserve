@@ -132,17 +132,18 @@ p50 and p99 are those of the run in the middle, degraded the lowest and the high
 
 - **The strongest list that was tried** lets older purchases count less, with settings chosen on the 28 days before: 3.1533 at X5, where "auto" has 2.5% fewer (2.1% to 2.9% fewer), and 0.9418 at Ta-Feng, level with it. At the three shops that chose the ranker, which flatters "auto", it is above this list by 2.5% (`uci`), 5.3% (`cosmetics`) and 5.5% (`electronics`).
 
-- **Of new items alone recserve is ahead at Amazon, and BM25 at X5 and Ta-Feng.** Counted afterwards and in no rule (`own-lists.md`), without `own`: the same requests, each answered with the best sellers of 14 days, or with implicit's BM25 between items, both without what the customer had. The two Amazon categories had no part in the choice of the method. All customers:
+- **Of new items alone recserve is ahead at Amazon, and BM25 at X5 and Ta-Feng.** Counted afterwards and in no rule (`own-lists.md`), without `own`: the same requests, each answered with the best sellers or with implicit's BM25 between items, both without what the customer had. Amazon's are reviews taken as orders, and only the next one counts. Its two categories had no part in the choice of the method. All customers ([how to count each figure again](../bench-results/rankers/first-table.md)):
 
   | New items | recserve | Best sellers | BM25 | recserve over the best sellers | recserve over BM25 |
   |---|---:|---:|---:|---|---|
-  | Amazon, both | 0.0234 | 0.0135 | 0.0187 | +73.2% (+70.0% to +76.4%) | +25.5% (+23.4% to +27.6%) |
-  | Cell_Phones_and_Accessories | 0.0305 | 0.0177 | 0.0212 | +72.1% (+67.6% to +76.5%) | +43.6% (+40.3% to +46.9%) |
-  | Patio_Lawn_and_Garden | 0.0192 | 0.0110 | 0.0171 | +74.4% (+69.8% to +78.9%) | +12.0% (+9.2% to +14.8%) |
+  | Amazon, both | 0.0234 | 0.0145 | 0.0187 | +61.2% (+58.1% to +64.4%) | +25.5% (+23.4% to +27.6%) |
+  | Cell_Phones_and_Accessories | 0.0305 | 0.0189 | 0.0212 | +61.5% (+57.1% to +65.8%) | +43.6% (+40.3% to +46.9%) |
+  | Patio_Lawn_and_Garden | 0.0192 | 0.0119 | 0.0171 | +61.0% (+56.7% to +65.5%) | +12.0% (+9.2% to +14.8%) |
   | X5 | 0.7784 | 0.7654 | 0.8143 | +1.7% (+0.8% to +2.6%) | -4.4% (-5.3% to -3.5%) |
   | Ta-Feng | 0.2591 | 0.2240 | 0.3188 | +15.7% (+13.2% to +18.1%) | -18.7% (-21.4% to -16.1%) |
 
   At Amazon this holds for customers with one order and with several, but for one of the four groups: Patio_Lawn_and_Garden's customers with one order, where recserve has 8.5% fewer right items than BM25 (2.3% to 14.6% fewer). The ranker before, with 0.6891 at X5, was below the best sellers there.
+- **The days of the best sellers are chosen on the 28 days before each period,** from 3 to 28 and beyond if an end is taken. With 14 days, as a stranger gets from the gateway, they had 0.0135 at Amazon, and recserve 73.2% more (70.0% to 76.4%). At Ta-Feng 14 is chosen. At X5 2 days are, and find less on the judged days than 14, 0.7496, so the table has 14 there.
 - **BM25 stands here with 36 settings at the two shops and 18 at Amazon,** where it had six before, and the 28 days before each period choose among them. The six ended too early: the one taken was nearly always the last, which has the least B. With them alone BM25 had 0.0155 at Amazon, 0.7662 and 0.2362 at the shops, and 2.6217 with bought items allowed at X5.
 - New items are those that the customer never had, but for customers with more than 500 lines: the gateway reads their newest 500, so an older item can count as new.
 - Offline, on reviews taken as purchases at Amazon. Only an A/B test shows what it is for your users.
