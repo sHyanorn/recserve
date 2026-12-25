@@ -4,17 +4,17 @@
 
 recserve recommends items to your shop's customers from the shop's own orders. You build the model files, a **bundle**, from an export. The gateway, a server in Go, serves them over HTTP: send a customer's ID, get items back.
 
-**recserve is worth it where customers rarely buy the same item twice: in the reviews of two Amazon categories, taken as orders, its picks came next 1.6 times as often as the best sellers. Where they come back for the same things, as at a supermarket, a [list](bench-results/rankers/own-lists.md) of their own items does as well, and [implicit](https://github.com/benfred/implicit)'s BM25 finds more new ones.** Either shop should start with a [simple list](#your-own-data) while it has fewer than about 10 order lines per item.
+**recserve is worth it where customers rarely buy the same item twice: at two Amazon categories, counting reviews as orders, its picks were bought next 1.6 times as often as the best sellers. Where they come back for the same things, as at a supermarket, a [list](bench-results/rankers/own-lists.md) of their own items does as well, and [implicit](https://github.com/benfred/implicit)'s BM25 finds more new ones.** Under about 10 order lines per item, start with a [simple list](#your-own-data) in both kinds.
 
 | Of 100 items shown, bought | recserve | best sellers | BM25 | own list |
 |---|---:|---:|---:|---:|
-| Supermarket, four weeks | 30.7 | | 26.5 | 31.1 |
-| its new items | 7.8 | 7.7 | 8.1 | |
-| Grocery, four weeks | 9.4 | | 8.1 | 9.4 |
-| its new items | 2.6 | 2.2 | 3.2 | |
-| Amazon, new items, next review | 0.234 | 0.145 | 0.187 | |
+| Supermarket, four weeks | 30.7 | 18.9 | 26.5 | 31.1 |
+| its new items | 7.8 | 7.7 | 8.1 | – |
+| Grocery, four weeks | 9.4 | 3.4 | 8.1 | 9.4 |
+| its new items | 2.6 | 2.2 | 3.2 | – |
+| Amazon, new items, next review | 0.234 | 0.145 | 0.191 | – |
 
-**For new items send a second request,** without `own`: of the supermarket's 30.7 only 1.5 are new to the customer ([record](docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25)).
+**For new items send a second request,** without `own`: of the supermarket's 30.7 only 1.5 are new to the customer. “–”: own items are never new ([record](docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25)).
 
 **It is for** teams that log orders and run their own services.
 
@@ -65,7 +65,7 @@ Send the time as the export will hold it, to the same precision, or the purchase
 
 ### The next export
 
-Build again each week, from a new export and a new list of items for sale. An item missing from either is not recommended, and an old list brings back what you no longer sell.
+Build again each week, from a new export and list of items for sale. An item missing from either is not recommended, and an old list brings back what you no longer sell.
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/deploy/weekly.sh
@@ -89,10 +89,10 @@ Run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, Kafka and Val
 | Better than a [simple list](bench-results/rankers/own-lists.md) of a customer's purchases? | Not at the supermarket (X5) or the grocery (Ta-Feng, whose orders had been used before). The list above goes by times bought × the share of the item's buyers who bought it again; if older purchases count less it gets 31.5 and 9.4. At three shops used to choose the method recserve is 2.5% to 5.5% above the best list |
 | Better than best sellers elsewhere? | At those three: of 100 new items, customers with several orders bought 7.6 (wholesale), 2.6 (cosmetics) and 0.55 (electronics), against 5.8, 2.3 and 0.46 ([record](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24), older ranker). [Count at yours](tools/bundle/README.md#which-bundle-to-serve) |
 | Does following the events help? | On Amazon's Musical_Instruments, yes: the next item was among the ten in [3.2%](docs/BENCHMARKS.md#m8-2026-11-14-and-15), against 2.4% with weekly bundles. On Video_Games, no: 3.8% either way |
-| Is an [item page](docs/RUNNING.md#item-pages), `/v1/similar`, better than best sellers? | [At the wholesaler](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23) yes for the rest of the day's order: 12.5 of 100 items bought, against 9.7. For the next purchase no: 5.0 against 7.7 |
+| Is an [item page](docs/RUNNING.md#item-pages), `/v1/similar`, better than best sellers? | [At the wholesaler](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23) yes for the rest of the day's order: 12.5 of 100 bought, against 9.7. For the next purchase no: 5.0 against 7.7 |
 | Requests a second on one 4-vCPU machine, p99 within 50 ms, at most 1% of answers lacking a part? | [1,100](docs/BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25) without `--stream`, 550 with it and an event after each request, for 25,612 items |
 | Does it answer when a part fails? | With [a replica killed](docs/BENCHMARKS.md#m7-second-set-2026-11-12) no answer was worse; with both replicas of a shard slowed by 50 ms, 62% lacked its items. With [Valkey down](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) 99.9% did not know the customer's history. With Kafka down new purchases are refused |
-| How large a shop? | Made up: [1,000,000 items](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) at 1,000 requests a second on 8 vCPUs with `-shard-mode hnsw`; [10,000,000 order lines](docs/RUNNING.md#large-catalogs) in a weekly round of 21 minutes with 32 GB |
+| How large a shop? | Made up: [1,000,000 items](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) at 1,000 requests a second on 8 vCPUs; [10,000,000 order lines](docs/RUNNING.md#large-catalogs) in a weekly round of 21 minutes with 32 GB |
 | Train a [sequence model](https://github.com/sHyanorn/seqrec-lab) besides? | No: at three shops it found no more, but for 9% with one order at the cosmetics shop. There Gorse beat recserve ([figures](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24), 0.3.0) |
 
 ## Limits
