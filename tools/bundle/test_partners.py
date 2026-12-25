@@ -267,3 +267,34 @@ def test_both_moments_in_one_run_are_those_of_two(world, tmp_path, monkeypatch):
     for how in ("new", "auto"):
         assert (found["both"][f"today, {how}, at their moment"] == found["live"][f"today, {how}"]).all()
         assert (found["both"][f"today, {how}"] != found["live"][f"today, {how}"]).any()
+
+
+def test_every_line_changes_the_counts_and_not_the_candidates(world):
+    _, every = world.vectors()
+    state, history = fresh.State(world.known, world.ix, p.YEAR), together.timed(world.known, world.ix)
+    some = [(h, T) for u in sorted({u for u, *_ in world.known}) if len(h := history(u, T)[0]) > 15]
+    today, all_ = (list(p.Side(every, .05, state, {}, r).ask(some)) for r in (p.Reading(), p.Reading(seeds=500)))
+    column = p.FEATURES.index("cooc_count")
+    for (h, _), (ids, bits, x, *_), (same, same_bits, y, *_) in zip(some, today, all_, strict=True):
+        assert ids.tolist() == same.tolist() and bits.tolist() == same_bits.tolist()
+        sums = np.zeros(state.n)
+        for s, i in enumerate(h[::-1].tolist()):
+            for j, c in state.row(i, T).items():
+                sums[j] += c / (s + 1) ** .5
+        np.testing.assert_allclose(y[:, column], np.log1p(sums[ids]), rtol=1e-5)
+    assert some and any((x[2][:, column] != y[2][:, column]).any() for x, y in zip(today, all_))
+
+
+def test_the_rule_of_d252():
+    """The least code among those alike, no way that loses for certain anywhere, and none without a gain."""
+    gains = {w: {"X5": .01 * k, "uci": .01 * k} for k, w in enumerate(p.CODE)}
+    ends = {w: {("X5", "new"): .1, ("uci", "auto"): .1} for w in p.CODE}
+    assert p.verdict(gains, ends) == ({w: [] for w in p.CODE}, p.CODE[-1])
+    ends[p.CODE[-1]]["uci", "auto"] = -.001
+    out, taken = p.verdict(gains, ends)
+    assert out[p.CODE[-1]] == [("uci", "auto")] and taken == p.CODE[-2]
+    gains[p.CODE[1]] = {"X5": .0385, "uci": .036}  # 0.3 points below, with less code
+    assert p.verdict(gains, ends)[1] == p.CODE[1]
+    gains[p.CODE[1]] = {"X5": .036, "uci": .036}
+    assert p.verdict(gains, ends)[1] == p.CODE[-2]
+    assert p.verdict({w: {"X5": -.01} for w in p.CODE}, ends)[1] is None
