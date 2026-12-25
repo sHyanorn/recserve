@@ -389,6 +389,24 @@ def luck(work, out, names):
 # What the ways to choose find
 
 
+class Way(NamedTuple):
+    """How a build chooses: the lead that the other setting needs, in standard errors, whether these hold the luck of the build beside the customers', and the least requests that teach the default's ranker."""
+
+    errors: float = 0
+    luck: bool = False
+    least: int = 0
+
+    def __call__(self, s):
+        return s.lead > self.errors * math.hypot(s.error, self.luck * LUCK * s.right) and s.teach >= self.least
+
+
+LUCK = .014  # of the default's right items, the standard deviation of the lead over builds of the same orders (bench-results/als/leaving-luck.md)
+FROM = 30  # requests
+LEADS = {"any lead": Way()} | {f"{c:g} standard error{'s' if c != 1 else ''}": Way(c) for c in (2, 1.5, 1, .5)} | {f"{c:g}, with the luck": Way(c, True) for c in (2, 1.5, 1, .5)}
+# In the order of their code, and of the same code the more careful first.
+WAYS = {name + more: way._replace(least=least) for kind in (0, 1, 2) for more, least in (("", 0), (f", from {FROM} requests", FROM)) for name, way in LEADS.items() if kind == (way.errors > 0) + way.luck}
+
+
 class Seen(NamedTuple):
     """What a build knows when it chooses: how many more right items the other setting shows, the standard error of that over the customers, the right items of the default, and how many requests teach the default's ranker."""
 

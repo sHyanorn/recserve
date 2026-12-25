@@ -142,3 +142,39 @@ def test_the_rule():
     gain, large, none = {"a": .05, "b": .052, "c": .06}, dict.fromkeys("abc", .03), dict.fromkeys("abc", ())
     assert leaving.wins(gain, large, none) == "c" and leaving.wins(gain, large, none | {"c": ["X5"]}) == "a"
     assert leaving.wins(gain | {"a": .048}, large, none | {"c": ["X5"]}) == "b" and leaving.wins(gain, dict.fromkeys("abc", .019), none) is None
+
+
+def test_the_ways():
+    """X5's three builds of D164: one standard error lets the second leave the default, and with the luck of the build in the error none of them."""
+    seen = {seed: leaving.Seen(lead, error, right, 5000) for seed, lead, error, right in ((1, -52, 24.7, 3694), (2, 41, 24.0, 3649), (3, -45, 24.0, 3664))}
+    kept = {name: [seed for seed, s in seen.items() if way(s)] for name, way in leaving.WAYS.items()}
+    assert kept["any lead"] == kept["1 standard error"] == kept["1.5 standard errors, from 30 requests"] == [2] and kept["2 standard errors"] == kept["1, with the luck"] == []
+    few = leaving.Seen(3, 1.7, 5, 29)
+    assert leaving.WAYS["1.5 standard errors"](few) and not leaving.WAYS["1.5 standard errors, from 30 requests"](few) and leaving.WAYS["1.5 standard errors, from 30 requests"](few._replace(teach=30))
+    assert not any(way(leaving.Seen(0, 0, 0, 100)) for way in leaving.WAYS.values())  # of equals the default stays
+    code = [(way.errors > 0) + way.luck + (way.least > 0) / 2 for way in leaving.WAYS.values()]
+    assert len(code) == 18 and code == sorted(code)
+
+
+def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
+    sets = ("uci", "cosmetics")
+    for where, what, value in ((leaving, "LARGE", sets), (leaving, "BASKETS", sets), (leaving, "SMALL_BASKETS", sets), (leaving, "bundles", lambda name: [(1, 0), (2, 0)] if name == "uci" else [(1, 0)]), (leaving, "draws_of", lambda *_: 2),
+                               (leaving.together, "CASES", sets), (sh, "RESAMPLES", 50), (leaving.als_shops, "STARTS", dict.fromkeys(sets, 2)), (leaving.als_shops, "CASE", lambda *_: ba.Case(ROWS, [T - 5 * fresh.DAY, T], True, build.BASELINE_ALS)),
+                               (draws, "generals_but", lambda name: [general for _, general in build.TRIED]), (build, "LEAST", 60)):
+        monkeypatch.setattr(where, what, value)
+    for name in sets:
+        for seed, at in leaving.bundles(name):
+            leaving.read((name, f"{seed}-{at}", False, None, tmp_path))
+        for k in range(6):
+            leaving.read((name, f"60-{k}", True, None, tmp_path))
+    leaving.choose(tmp_path, tmp_path / "out.md")
+    text = (tmp_path / "out.md").read_text()
+    assert "It takes: **" in text and text.count("| any lead | ") == 4 and "| 12 shops | " in text and "| 6 shops | 6 shops |" in text
+    # The figures of a row are the right items of the setting that each draw keeps.
+    some = [(d["right"][..., 1].astype(int).sum(0), leaving.WAYS["any lead"], leaving.seen_by(d)) for d in leaving.files_of(tmp_path, "uci").values()]
+    want = sum(x[k, int(way(s))] for x, way, seen in some for k, s in enumerate(seen)) / sum(x[:, 0].sum() for x, *_ in some) - 1
+    assert want != 0
+    table = text[text.index('## With `own` "auto"') :]
+    assert next(line for line in table.splitlines() if line.startswith("| any lead | ")).split(" | ")[3].strip("*").startswith(f"{want:+.1%} (")
+    leaving.luck(tmp_path, tmp_path / "luck.md", sets)
+    assert (tmp_path / "luck.md").read_text().count("\n| ") == 3
