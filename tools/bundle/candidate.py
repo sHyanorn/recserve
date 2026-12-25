@@ -481,8 +481,7 @@ def read_small(a):
 
 def general_of(source):
     """The mean of the weights that the other four shops teach, by the table that ends check.md (D248)."""
-    rows = [[c.strip() for c in line.split("|")[1:-1]] for line in (sh.ROOT / "bench-results/small-shops/check.md").read_text().split("## The general row")[1].splitlines() if line.startswith("| ")]
-    return np.mean([list(map(float, r[1:])) for r in rows if r[0] in oa.SETS and r[0] != source], 0)
+    return np.mean([w for shop, w in gr.of_the_record().items() if shop != source], 0)
 
 
 def interval(a, b, worth, scale):

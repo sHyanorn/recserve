@@ -6,6 +6,7 @@ usage: general_row.py product WORK OUT --old TREE [--jobs N]
        general_row.py border WORK OUT [--jobs N]
        general_row.py never WORK OUT --data DATA
        general_row.py made-up WORK OUT --old TREE [--jobs N]
+       general_row.py days WORK OUT [--jobs N]
 
 WORK is that of small_shops.py, whose draw --from D214 has run for product, and
 --from more and --from cuts too for border. TREE is a worktree at OLD, the commit before the
@@ -17,7 +18,9 @@ border asks the small shops with 40 to 60 such customers by the drawn weights
 and by their own. never asks a large shop in which nobody can buy an item again,
 the reviews of Video_Games in DATA (make data), where any own item takes the
 place of a new one. made-up asks for customer 2000 of README.md's made-up shop,
-exported at MOMENTS other times. OUT must not exist.
+exported at MOMENTS other times. days learns the weights of MERGED's two shops
+once more with all that a customer buys on one day as one order (D263), and
+says what the general weights would then be. OUT must not exist.
 """
 
 import pathlib
@@ -35,11 +38,14 @@ from concurrent.futures import ProcessPoolExecutor
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
+import fresh
 import own
 import own_auto as oa
 import sample_orders
+import shape
 import short_histories as sh
 import small_shops as ss
+import together
 
 import numpy as np
 
@@ -288,6 +294,69 @@ def made_up(work, out, old, jobs):
                    "| export | before | with the general weights |", "|---:|---:|---:|", *(f"| {k + 1} | {a} | {b} |" for k, (a, b) in enumerate(found)), "", "Before {} to {}, now {} to {}.".format(*(f([x[c] for x in found]) for c in (0, 1) for f in (min, max)))])
 
 
+# A customer's day as one order
+
+
+MERGED = ("electronics", "cosmetics")
+NAMES = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES, "ln(1 + times bought)", "ln(repurchase share)"]
+
+
+def learned(a):
+    """The own items' weights that a full shop's bundle teaches, as own_auto.py's read makes it, with its lines as they are or with a customer's day as one order."""
+    name, at, seed, merged, work = a
+    path = work / "days" / ("merged" if merged else "as-it-is") / name / f"{seed}-{at}.npz"
+    if not path.exists():
+        build.SEED, c = seed, oa.case(name, work)
+        known = [r for r in c.rows if c.starts[at] - ba.EXPORT <= r[2] < c.starts[at]]
+        if merged:
+            x = shape.by_day(shape.lines_of(known))[0]
+            known = sorted(zip(x.users[x.u].tolist(), x.items[x.i].tolist(), x.t.tolist()), key=lambda r: r[2])
+        ix = {i: k for k, i in enumerate(sorted({i for _, i, _ in known}), 1)}
+        together.save(path, **oa.bundle_of(known, ix, c, fresh.State(known, ix, c.retention))[2])
+        print(name, at, seed, "merged" if merged else "as it is", flush=True)
+    return ss.row_taught(path)
+
+
+def of_the_record():
+    """{shop: its weights} by the table that ends check.md."""
+    rows = [[c.strip() for c in line.split("|")[1:-1]] for line in (sh.ROOT / "bench-results/small-shops/check.md").read_text().split("## The general row")[1].splitlines() if line.startswith("| ")]
+    return {r[0]: np.array(list(map(float, r[1:]))) for r in rows if r[0] in oa.SETS}
+
+
+def with_general(a):
+    """Of a small shop's own customers with the general weights and with others: the right items by either, and how many of the ten differ."""
+    path, other = a
+    taught, r = ss.lessons_of(path), oa.Requests(path, "inside")
+    if ss.again_of(taught) >= build.ENOUGH:
+        return None
+    numbers, rows = oa.Numbers(r, r.file["items"]), [ss.row_by(WAY, taught, general) for general in (GENERAL, other)]
+    right = [ss.shown_by(r, numbers, row, *taught[2:]).sum(0) for row in rows]
+    return path.parent.name, np.array([r.size, right[0][:2].sum(), right[1][:2].sum(), moved(r, *(np.append(w, b - taught[3]) / taught[2] for w, b, _ in rows)).sum()], float)
+
+
+def days(work, out, jobs):
+    todo = [(name, at, seed, merged, work) for merged in (False, True) for name in MERGED for at in range(len(oa.case(name, work).starts)) for seed in oa.SEEDS]
+    record, got = of_the_record(), {}
+    with ProcessPoolExecutor(jobs) as ex:
+        for (name, _, _, merged, _), w in zip(todo, ex.map(learned, todo)):
+            got.setdefault((name, merged), []).append(w)
+        got = {k: np.mean(w, 0) for k, w in got.items()}
+        for name in MERGED:
+            if (off := np.abs(got[name, False] - record[name]).max()) > .0006:
+                sys.exit(f"{name}: the weights as it is differ from check.md's by {off}")
+        other = np.mean([got[name, True] if name in MERGED else w for name, w in record.items()], 0)
+        some = [x for x in ex.map(with_general, [(p, other) for p in ss.kept(work) if "inside/user" in np.load(p).files]) if x]
+    rows = [(name, got[name, False], got[name, True]) for name in MERGED] + [("**the mean of the five**", GENERAL, other)]
+    lines = [f"| {name}, {what} | " + " | ".join(f"{x:.3f}" for x in w) + " |" for name, a, b in rows for what, w in (("as it is", a), ("a day is one order", b), ("the difference", b - a))]
+    small = []
+    for source in dict.fromkeys(name for name, _ in some):
+        x = np.sum([x for name, x in some if name == source], 0)
+        small.append(f"| {source} | {sum(name == source for name, _ in some)} | {x[0]:,.0f} | {x[1] / x[0]:.4f} | {x[2] / x[0]:.4f} | {x[2] / x[1] - 1:+.2%} | {x[3] / x[0]:.2f} |")
+    sh.write(out, ["# The general weights if a customer's day is one order", "", f"`general_row.py days` at {sh.head()}. The weights that `electronics` and `cosmetics` teach, a mean over their bundles, each of three seeds of ALS, learned once more with all that a customer buys on one day at the moment of the first of it (D263). As it is they are check.md's, or the program ends. X5, Ta-Feng and `uci` stay as they are.", "",
+                   "| shop | " + " | ".join(NAMES) + " |", "|---|" + "---:|" * len(NAMES), *lines, "", "What the difference of the mean does to the small shops that were read and have fewer than 50 customers who bought an own item again, asked for their own customers, whose lines stay as they are:", "",
+                   "| drawn from | shops | requests | right of ten with the product's general weights | with the others | change | items of ten that differ |", "|---|---:|---:|---:|---:|---:|---:|", *small])
+
+
 # Where nobody buys again
 
 
@@ -309,7 +378,7 @@ def never(work, out, data):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="The general weights of a small shop's own items (D259, D260).")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("product", "border", "never", "made-up"):
+    for step in ("product", "border", "never", "made-up", "days"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
@@ -325,6 +394,8 @@ if __name__ == "__main__":
         product(a.work.resolve(), a.out, a.old.resolve(), a.jobs)
     elif a.step == "made-up":
         made_up(a.work.resolve(), a.out, a.old.resolve(), a.jobs)
+    elif a.step == "days":
+        days(a.work.resolve(), a.out, a.jobs)
     elif a.step == "never":
         never(a.work.resolve(), a.out, a.data.resolve())
     else:
