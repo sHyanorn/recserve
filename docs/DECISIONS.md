@@ -2931,3 +2931,18 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Changed, for all six sets alike and before anything is counted again: all that a customer buys on one UTC day has the moment of the first of it, and an item counts once in it. That is what Ta-Feng, Iowa and `pakistan` have by themselves, since their times are days
 - Looked at besides: of the lines that repeat an item of their customer, the share that repeat it on the same day
 - The rule of D261 stays word for word, with its sizes and its 12 shops. Its third point counts how many of six sizes chosen beforehand fall into a group, so it says less of a set than of the sizes. If a set fails by that point alone, this is said, and the PM decides whether shops of fitting sizes are cut from it
+
+- Result ([table](../bench-results/small-shops/shape.md)), by the rule to the letter: **no set fits.**
+
+  | set | customers | items | lines | lines of an item | had bought before, of the last customers | last lines on items sold before | shops of 72 that the split takes with 1 to 9 | why it fails |
+  |---|---:|---:|---:|---:|---:|---:|---:|---|
+  | `marketplace` | 1,260,642 | 103,751 | 3,185,897 | 30.7 | 40.4% | 96% | 8 | the 12 shops alone |
+  | `megamarket` | 1,880,296 | 897,156 | 13,282,340 | 14.8 | 43.3% | 92% | 11 | the 12 shops alone |
+  | `jewelry` | 20,550 | 8,089 | 56,877 | 7.0 | 21.1% | 92% | 7 | the 12 shops alone |
+  | `events` | 12,732 | 4,922 | 15,181 | 3.1 | 2.3% | 74% | 0 | its customers do not come back |
+  | `olist` | 61,294 | 22,279 | 65,622 | 2.9 | 1.8% | 72% | 0 | its customers do not come back |
+  | `pakistan` | 94,505 | 66,373 | 365,394 | 5.5 | 27.2% | 41% | 21 | its items do not last |
+
+- **The first two can supply such shops all the same,** by the sizes that D261 did not ask for often enough. Of 400 customers of `marketplace` 10 shops in 12 have 1 to 9 such customers and the split takes 9, and of 200 of `megamarket` all 12 and 9. With 800 every shop of either has 10 to 49. Both have customers for hundreds of shops of which no two share one. `jewelry` has not: of its customers 6 shops of a fitting size can be cut
+- So the PM decides: shops of these sizes from `marketplace` and `megamarket`, or no confirmation now. The draft of the registration takes the first for granted, and nothing of the judged days is opened before the word. For it speaks that the rule failed on a count of sizes, that nothing but the shape has been seen, and that both sets fulfil its other three points. Against it speaks that the rule was written first and says no
+- **Shops with nobody who bought an item again cannot be judged, and hardly exist.** The split wants 20 customers who came back, and of the shops with so many next to none has nobody among them who bought an item again. Such a shop is refused before any weight is learned
