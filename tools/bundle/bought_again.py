@@ -318,19 +318,33 @@ def held(a):
                 if known:  # a stranger's scores are places
                     apart = max(apart, max((abs(s - scores[j]) for (_, s, _), j in zip(answer, some)), default=0.))
         out.append((same, apart))
+    note = "" if out[0][0] == r.size else apart_by_ties(module, path, got["after"]["own.npy"], f"`{name}`, period {at}, seed {seed}: {r.size - out[0][0]:,}")
     wanted = [{*a_, *b} for a_, b in zip(asked["again"], asked["new"])]
     right = {tag: np.array([sum(i in w for i, *_ in items) for w, items in zip(wanted, got[tag][AUTO])], float) for tag in SIDES}
-    return name, len(asked["users"]), out, right, sum(x == y for x, y in zip(got["before"][WITHOUT], got["after"][WITHOUT])), np.char.add(f"{name} ", asked["users"])
+    return name, len(asked["users"]), out, right, sum(x == y for x, y in zip(got["before"][WITHOUT], got["after"][WITHOUT])), np.char.add(f"{name} ", asked["users"]), note
+
+
+def apart_by_ties(module, path, weights, what):
+    """Why answers of a period differ from the replay's: how many lessons have one score at the last of the best new items and the one after, and the slope of the line through these that the replay and the bundle have."""
+    t = module.Taught(path)
+    of, score = t.r.new_of, t.r.d["score"]
+    by = np.lexsort((-score, of))
+    place = np.arange(len(by)) - np.searchsorted(of[by], of[by])
+    last, after = (score[by][place == k] for k in (build.RANKED - 1, build.RANKED))
+    has = np.isin(of[by][place == build.RANKED - 1], of[by][place == build.RANKED])
+    w, _ = build.fit_logistic(t.own[:, [*module.NOW, module.COLUMNS.index("again_share")]], t.r.y)
+    return f"- {what} answers. {int((last[has] == after).sum())} of its lessons have one score at the {build.RANKED}th new item and the next. The study takes the lower ID there and the builder the one that was found first, and the line through the best {build.RANKED} (D191) has the slope {t.slope:.6f} in the replay and {np.median(w / np.array(weights)[:-1]):.6f} in the bundle"
 
 
 def held_table(work, out, tree, names):
     jobs = [(n, int(p.stem.split("-")[1]), int(p.stem.split("-")[0]), tree, work) for n in names for p in sorted((work / "read" / n).glob("*-*.npz"))]
+    jobs = [j for j in jobs if answers(work, j[0], j[1], "after", j[2]).exists()]
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         done = list(ex.map(held, jobs))
     text = ["# The builder and the gateway against the study's replay", "", f"`bought_again.py held` at {sh.head()}: the answers of the builder and the gateway themselves, against the lists that own_rankers.py of {STUDY} makes of the same orders with its own counts of who bought an item again. "
             "An answer is the same if it holds the same items in the same places, each marked `own` or not.", "",
             "| orders | periods and seeds | requests | `own` \"auto\" with the share, the same | the largest difference of a score | `own` \"auto\" before, the same | the largest difference | without `own`, the same as the replay | without `own`, the same as before, scores and all |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    more = ["## What it brings there", "", f"Right items among ten with `own` \"auto\", the answers of the gateways, {len(SEEDS)} seeds of ALS. These orders chose the number, so the figures flatter it.", "", "| orders | before | after | change, 95% over the customers |", "|---|---:|---:|---|"]
+    more = ["## What it brings there", "", f"Right items among ten with `own` \"auto\", the answers of the gateways, over those periods and seeds. These orders chose the number, so the figures flatter it.", "", "| orders | before | after | change, 95% over the customers |", "|---|---:|---:|---|"]
     for n in names:
         some = [d for d in done if d[0] == n]
         if not some:
@@ -339,6 +353,8 @@ def held_table(work, out, tree, names):
         text.append(f"| `{n}` | {len(some)} | {sum(d[1] for d in some):,} | {auto:,} | {a1:.1e} | {was:,} | {a2:.1e} | {none:,} | {sum(d[4] for d in some):,} |")
         x, y = (np.concatenate([d[3][tag] for d in some]) for tag in SIDES)
         more.append(f"| `{n}` | {x.mean():.4f} | {y.mean():.4f} | {span(ba.change_of(x, y, np.concatenate([d[5] for d in some])))} |")
+    if notes := [d[6] for d in done if d[6]]:
+        text += ["", "The answers with the share that differ:", "", *notes]
     sh.write(out, [*text, "", *more])
 
 
