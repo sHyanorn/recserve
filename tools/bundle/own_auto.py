@@ -6,7 +6,7 @@ usage: own_auto.py lines WORK [--x5 ZIP] [--grocery DIR] [--case NAME...]
        own_auto.py read|teach WORK [--case NAME...] [--at N...] [--seed N...] [--jobs N]
        own_auto.py read WORK --earlier [--case NAME...] [--seed N...] [--jobs N]
        own_auto.py small WORK [--jobs N]
-       own_auto.py gap|ways|curve WORK OUT
+       own_auto.py gap|ways|curve|after WORK OUT
 
 A study: nothing of the product is changed or read by the product. The cases are
 X5's customers whose ID has a SHA-256 that leaves 0 to 4 when divided by 20,
@@ -26,7 +26,8 @@ between "auto" and list c of own_lists.py apart, in the last period of X5's
 remainder 1 and of Ta-Feng, whose figures own-lists.md has. small does what
 read does for the small shops of D214. ways compares WAYS, ways to order the
 own items, by the rule that D240 gives, and curve shows what the one chosen
-finds as the places for own items move.
+finds as the places for own items move. after shows what was looked at once the
+choice stood.
 """
 
 import pathlib
@@ -780,6 +781,62 @@ def curve(work, out):
     sh.write(out, ["# All right items against the new ones", "", f"`own_auto.py curve` at {sh.head()}: what a list of ten finds when more or fewer of its places go to own items, by today's row of weights and by the way that `ways` chose, **{pick}**. The requests, the seeds and list c are those of ways.md. With 0 logits it is `own` \"auto\".", *text])
 
 
+# Looked at after the choice, in no rule
+
+
+START = "asked at the newest file's start"
+
+
+def small_of(path):
+    """Of a small shop how many who taught bought an own item again, and over its requests the sums of the right own and new items and of the own items shown of today's row, of the share, of today's order with own items in every place, and of list c."""
+    r = Requests(path)
+    if not len(r.file["own_npy"]):
+        return None
+    d, places = np.load(path.parents[2] / "ways/small" / path.parent.name / path.name), np.minimum(r.d["n_own"], sh.K)
+    first = np.column_stack([r.right(r.place(r.auto()), places), places])
+    theirs = np.column_stack([np.load(path.parents[2] / "list-small" / path.parent.name / path.name)["right"], places])
+    return path.parent.name, int(d["again"]), r.size, np.array([d[f"{TODAY}/right"].sum(0), d["the repurchase share/right"].sum(0), first.sum(0), theirs.sum(0)], float)
+
+
+def start_of(a):
+    """The right items of each request of a period of GAP by some ways taught as today, and by the same customers asked at the start of the newest file. The line through the new items' scores stays today's."""
+    work, name, seed = a
+    path = work / "read" / name / f"{seed}-1.npz"
+    r, t, lessons, out = Requests(path), Requests(work / "taught" / name / path.name, "at the start of the newest file"), lessons_of_file(path)[False], {}
+    asked = Numbers(r, r.file["items"])
+    for way in (TODAY, "the repurchase share", "both, the build's half-life"):
+        for title, some in ((way, lessons), (f"{way}, {START}", (Numbers(t, r.file["taught_items"]), t.y, *lessons[2:]))):
+            score, _ = scores_of(WAYS[way], asked, *some)
+            out[title] = r.right(r.place(score), r.places(score))
+    return r.d["user"], out
+
+
+def after(work, out):
+    ways = [TODAY, "the repurchase share", "both, the build's half-life", "list c's three numbers, the build's half-life", C]
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        found = {shop: found_of(work, SETS[shop])[0] for shop in ("X5", GROCERY)}
+        parts = {(shop, at): ({n: f.ways[n][f.at == at] for n in ways}, f.user[f.at == at]) for shop, f in found.items() for at in (0, 1)}
+        changes = dict(zip(parts, ex.map(changes_of, [({n: x[:, :2].sum(1) for n, x in some.items()}, users) for some, users in parts.values()])))
+        small_ = [x for x in ex.map(small_of, sorted((work / "small").glob("*/*.npz"))) if x]
+        starts = {known: list(ex.map(start_of, [(work, name, seed) for seed in SEEDS])) for name, known in GAP}
+    text = ["# Looked at after the choice", "", f"`own_auto.py after` at {sh.head()}. None of this is in the rule of D240, and nothing was chosen by it. The requests, the seeds and list c are those of [ways.md](ways.md).", "", "## X5 and Ta-Feng by period", "",
+            "| shop | period | way | right, bought before | right, new | right of ten | change over list c |", "|---|---|---|---:|---:|---:|---|"]
+    for (shop, at), (some, users) in parts.items():
+        text += [f"| {shop} | {('the 28 days before the last 28', 'the last 28 days')[at]}, {len(users):,} requests | {n} | {x[:, 0].mean():.4f} | {x[:, 1].mean():.4f} | {x[:, :2].sum(1).mean():.4f} | {span(changes[shop, at][n][1]) if n != C else ''} |" for n, x in some.items()]
+    text += ["", "## Small shops", "", "By how many of the customers who taught bought an own item again. In all places means that the own items stand first, by today's order, and new ones get what they leave.", "",
+             "| shops drawn from | taught by an own item bought again | shops | list | right, bought before | right, new | right of ten | own items shown |", "|---|---|---:|---|---:|---:|---:|---:|"]
+    for name in SHOPS:
+        for lo, hi in ((1, 9), (10, 49), (50, 10**9)):
+            if some := [x for x in small_ if x[0] == name and lo <= x[1] <= hi]:
+                mean = sum(x[3] for x in some) / sum(x[2] for x in some)
+                text += [f"| {name} | {f'{lo} to {hi}' if hi < 10**9 else f'{lo} or more'} | {len(some)} | {title} | {a:.4f} | {b:.4f} | {a + b:.4f} | {c:.2f} |" for title, (a, b, c) in zip((TODAY, "the repurchase share", "today's row, own items in all places", C), mean)]
+    text += ["", f"## The newest file's customers {START}", "", "In place of their first purchase in it, as in gap.md, with the numbers of two ways. The last period of X5's remainder 1 and of Ta-Feng.", "", "| shop | way | right, bought before | right, new | right of ten | change over today's row |", "|---|---|---:|---:|---:|---|"]
+    for known, some in starts.items():
+        mean = {n: np.mean([x[n] for _, x in some], 0) for n in some[0][1]}
+        text += [f"| {known} | {n} | {x[:, 0].mean():.4f} | {x[:, 1].mean():.4f} | {x.sum(1).mean():.4f} | {span(ba.change_of(mean[TODAY].sum(1), x.sum(1), some[0][0])) if n != TODAY else ''} |" for n, x in mean.items()]
+    sh.write(out, text)
+
+
 def made_of(name, work):
     """What the replays of a case hang on: its orders and the text of what reads them."""
     program = [HERE / f"{m}.py" for m in ("build", "fresh", "again", "together", "bundle_age", "short_histories", "split")]
@@ -807,7 +864,7 @@ if __name__ == "__main__":
     s = sub.add_parser("small")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("--jobs", type=int, default=os.cpu_count())
-    for step in ("gap", "ways", "curve"):
+    for step in ("gap", "ways", "curve", "after"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
@@ -835,3 +892,5 @@ if __name__ == "__main__":
         ways_table(a.work, a.out)
     if a.step == "curve":
         curve(a.work, a.out)
+    if a.step == "after":
+        after(a.work, a.out)
