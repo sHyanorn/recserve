@@ -19,7 +19,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | Freshness under load, from the gateway's hand-off of an event to the producer until the stream state and the user's history in Valkey hold it | pass: every valid, unflagged run up to its group's headline has p99 ≤ 1 s on each path; highest p99 on the stream path 11.369 ms in scan and 2.980 ms in live, on the ingest path 9.095 ms in off and scan and 4.657 ms in live; every predicted bound held; the prediction that live's headline is above scan's did not | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | Valkey unavailable (F3) at 275 requests/s, cache off, before and after D037's R3 revision, interleaved on one VM | fail at 78c9064, one run recovering in 15 s with 5 allowed and one with no valid attempt in three; pass at bdce0d3, recovery 0, 0 and 1 s, the breaker opening in no attempt | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | A 1,000,000-item synthetic catalog (s1m) against a 25,612-item one (s26k), three rented 8-vCPU machines, each figure the machine's | bol.com's bar (1,000 requests/s, p90 ≤ 50 ms) met by s1m on each machine, p90 2.48 to 2.51, 2.74 to 2.85 and 4.68 to 6.45 ms; exact search over s1m fails the check on each machine by its degraded share, with at most 1% allowed, 99.60%, 99.43% and 99.98% of responses past the vector budget; headline of s1m 2,750, 2,400 and 1,350 requests/s; at 1,000 requests/s s1m's gateway CPU per recommendation and p99 lower than s26k's on all three machines, the replicas' CPU and p90 not concluded | [R1](#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) |
-| What one 4-vCPU VM answers with the ranker's trees in Go and the shards' coarse scan, against 53c0df5 before them, on one boot, cache off, p99 ≤ 50 ms and at most 1% degraded in each of three runs, on a bundle as a shop builds it, 25,612 items with vectors of 64 numbers | 1,100 requests/s without a stream window, 600 before; 550 with one and an event after each request, 50 before, or 100 if runs flagged noisy count. The answers are the same to the bit | [the faster ranker and shards](#the-faster-ranker-and-shards-in-serving-2026-12-25) |
+| What one 4-vCPU VM answers with the ranker's trees in Go and the shards' coarse scan, against 53c0df5 before them, on one boot, cache off, p99 ≤ 50 ms and at most 1% degraded in each of three runs, on a bundle as a shop builds it, 25,612 items with vectors of 64 numbers | 1,100 requests/s without a stream window, 600 before; 550 with one and an event after each request, 50 before, or 100 if runs flagged noisy count. The answers are the same to the bit. 0.4.0 holds 1,100 without a window too, p99 15.7 ms against 9.7 | [the faster ranker and shards](#the-faster-ranker-and-shards-in-serving-2026-12-25) |
 | Headline, replay, cache off, with the earlier 3 ms history budget | 550 requests/s, p99 4.61, 4.59 and 5.07 ms; one gateway on 2 CPUs about 1,800 requests/s, an estimate | [M6](#m6-2026-11-11) |
 | Faults at 275 requests/s, cache off, outlier detection, three runs each, second set (a second VM) | pass: replica killed, 50 ms on a shard, replica paused, searches hanging, fault-phase p99 6.8 to 20.5 ms; fail: Valkey down, one run recovering in 7 s with 5 allowed; not judged: consumer paused. The first set, another VM, failed 50 ms on a shard and searches hanging on one run each. No breaker opening in five no-fault runs, cache on | [M7, second set](#m7-second-set-2026-11-12) |
 | Rollouts and a swap in kind, 100 requests/s, SPEC §5's budgets | no failed response; at most 0.133% of a phase's responses degraded | [M6](#m6-2026-11-11) |
@@ -28,7 +28,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | Headline on the recommendations, test events requested then written in time order, cache off | 150 recommend requests/s with the stream state, 300 without; gateway CPU per recommendation 1.79 to 1.91 times as high with it; not compared with M6's or M7's | [M8, stream state](#m8-stream-state-in-serving-2026-11-15) |
 | The stream state kept ranked as events arrive (G14 B, D070) against the state that counts and sorts at each read, in process on one laptop core | a request then its event 1.779 ms against 2.780 ms, and 1.800 ms on B1, which keeps no state (no difference shown from live); the built state's heap 211.85 MB against 127.85 MB; the gateway under load in R3 | [G14 B](#g14-b-the-stream-state-at-production-cost-2026-12-02) |
 | `vec.Dot` in AVX2, `vec.Dot32` in AVX | replicas' CPU per request 36% lower and p99 15 to 26% lower at 200/s; `Dot32` 2.7 to 3.2 times faster, p99 in the service lower only at 400/s, by 0.01 ms, not attributed | [M6](#m6-2026-11-11) |
-| Exact search over the catalog served, 22,976 items at 256 dimensions, one core | median 1.784 ms | [Exact search](#exact-search-over-the-catalog-served) |
+| Exact search over the catalog served, 24,070 items, one core | median 0.196 ms with vectors of 64 numbers and 0.481 with 256, where the full scan before D211 takes 0.795 and 1.576 | [Exact search](#exact-search-over-the-catalog-served) |
 | HNSW on glove-100, one thread | p99 1.0 to 1.3 times faiss's at the same ef; recall@100 reaches 0.95 only at p99 7.66 ms, above M2's 5 ms | [M6](#m6-2026-11-11) |
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
@@ -36,7 +36,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 ### The faster ranker and shards in serving (2026-12-25)
 
-One 4-vCPU VM answers 1,100 requests/s without a stream window, and 550 with one and an event after each request, on a bundle as a shop builds it. On the same boot the services before the change answered 600 and 50.
+One 4-vCPU VM answers 1,100 requests/s without a stream window, and 550 with one and an event after each request, on a bundle as a shop builds it. On the same boot the services before the change answered 600 and 50. 0.4.0, whose ranker is a weighted sum, holds 1,100 without a window as well, with a p99 of 15.7 ms where it is 9.7 now.
 
 By [The faster ranker and shards in serving](BENCHMARK_PROTOCOL.md#the-faster-ranker-and-shards-in-serving-d212), written before the runs. Before is 53c0df5, after e16b911, which runs the ranker's trees in Go (D210) and searches the shards in a byte a number first (D211) and gives the same answers to the bit. Both serve the same bundles, Video_Games with 25,612 items, built as a shop's own with vectors of 64 numbers: 7dcf267c378b without a window and 7542f2dd1cf5 with one of 14 days (`bench-results/fast/serving/64/{replay,stream}-{before,after}/`, the tables in `sweep.md`). One boot of one cloud VM (Intel Xeon @ 2.10GHz, 4 vCPU, 15.7 GiB, kernel 6.18.44, Go 1.27.5, Docker 29.10.2, cgroup v1), with the load generator on one of the four CPUs and all services on the other three, and the cache off.
 
@@ -69,6 +69,41 @@ p50 and p99 are those of the run in the middle, degraded the lowest and the high
 
 - **Flagged noisy after three attempts, which by the rule leaves the rate out:** after, without a window, one to three runs at 100, 200, 400, 1,150 and 1,200; before, with a window, one to three at 100, 200 and 400. All runs at 100 are within both limits, so before answers 100 with a window if they count. So are those at 1,200 without a window after, but at 1,150 one run has 1.02% degraded.
 - **The next rate up fails on the degraded share, never on p99:** 1.25% at 650 before without a window, 1.03% at 600 after with one.
+- **Against 0.4.0**, in turns at 1,100 requests/s without a window, on M6's bundle b7ff0634dd7b, which has 64 numbers too (`bench-results/fast/since-0.4.0/versions-1100.md`):
+
+  | | p50, ms | p99, ms | Degraded | CPU, gateway | CPU, shards |
+  |---|---:|---:|---:|---:|---:|
+  | 0.4.0 | 3.19 | 15.74 | 0.17 to 0.67% | 0.87 | 1.12 |
+  | after | 2.33 | 9.68 | 0.03 to 0.18% | 1.03 | 0.69 |
+
+- **The hour matters on a shared VM:** after had 16.2 ms at 1,100 in the sweep and 9.7 some hours later beside 0.4.0. So compare what ran in turns, or one sweep after the other.
+- Before and after ran one after the other. In turns at 400 requests/s, where a noisy neighbour hits both, p99 fell from 14.4 to 5.4 ms (D210, D211, `bench-results/fast/changes/`).
+
+**With vectors of 256 numbers** the same VM answers 1,050 without a window and 400 with one, where it answered 400 and 150. `build.py` gives Video_Games 256 for better lists, by its table of ALS settings, and 64 to every catalog that the table does not name, such as a shop's own. The shards hold four times as many numbers, and the events, the items and the builder are the same. [The record of 2026-12-24](#the-ranker-of-trees-in-serving-2026-12-24) is of 256 numbers, so these figures go on from it: 7b2683044be4 without a window and 952e6f3e1e62 with one, `bench-results/fast/serving/256/`. No run is flagged noisy.
+
+| Requests/s | p50, ms | p99, ms | Degraded | CPU, gateway | CPU, shards |
+|---|---:|---:|---:|---:|---:|
+| **No stream window** | | | | | |
+| 100 | 6.10 / 3.85 | 9.15 / 6.10 | 0% / 0% | 3.37 / 2.45 | 4.44 / 2.39 |
+| 200 | 5.30 / 3.40 | 10.24 / 5.71 | 0.01 to 0.05% / 0.00 to 0.01% | 2.83 / 1.99 | 3.25 / 2.01 |
+| 400 | 5.79 / 2.68 | 24.46 / 5.29 | 0.16 to 0.78% / 0% | 2.52 / 1.49 | 2.54 / 1.28 |
+| 450 | 6.35 / | 27.73 / | 0.67 to 1.64% / | 2.35 / | 2.35 / |
+| 500 | 9.27 / | 44.57 / | 4.51 to 6.89% / | 2.38 / | 2.58 / |
+| 600 | 9.20 / | 46.93 / | 7.66 to 8.49% / | 2.18 / | 2.07 / |
+| 800 | 16.34 / 3.29 | 65.47 / 14.90 | 20.60 to 25.57% / 0.15 to 0.24% | 1.88 / 1.25 | 1.57 / 1.24 |
+| 1,000 | / 3.19 | / 15.80 | / 0.24 to 0.45% | / 1.07 | / 1.04 |
+| 1,050 | / 3.95 | / 18.98 | / 0.42 to 0.67% | / 1.05 | / 1.06 |
+| 1,100 | / 4.52 | / 22.29 | / 0.41 to 1.13% | / 1.06 | / 1.09 |
+| 1,200 | 25.20 / 4.53 | 100.30 / 22.57 | 54.24 to 61.78% / 0.80 to 1.44% | 1.29 / 0.98 | 0.89 / 0.99 |
+| **A window of 14 days, an event after each** | | | | | |
+| 100 | 6.70 / 4.09 | 11.04 / 6.49 | 0.00 to 0.03% / 0% | 4.66 / 3.47 | 5.06 / 2.42 |
+| 150 | 6.32 / | 14.99 / | 0.02 to 0.30% / | 4.29 / | 4.46 / |
+| 200 | 9.25 / 3.84 | 31.61 / 8.10 | 0.21 to 1.68% / 0.00 to 0.03% | 4.20 / 3.02 | 5.29 / 2.14 |
+| 400 | 24.28 / 3.53 | 106.21 / 17.08 | 21.13 to 38.06% / 0.11 to 0.37% | 2.99 / 2.35 | 2.77 / 1.42 |
+| 450 | / 6.15 | / 29.29 | / 0.71 to 2.71% | / 2.38 | / 1.70 |
+| 500 | / 6.42 | / 31.31 | / 2.06 to 3.76% | / 2.23 | / 1.57 |
+| 600 | / 8.12 | / 40.38 | / 2.92 to 5.86% | / 2.00 | / 1.38 |
+| 800 | / 20.44 | / 166.18 | / 31.81 to 39.44% | / 1.67 | / 1.11 |
 
 ### The ranker of trees in serving (2026-12-24)
 
@@ -625,6 +660,13 @@ By [the registration](registration/m8-freshness.md) and its amendment "2026-11-1
 ### Exact search over the catalog served
 
 `make bench-exact` (`bench-results/m8/exact-search.txt`): exact search over the 22,976 of the catalog's 25.6k items that have a vector (Amazon Reviews 2023 Video_Games, 5-core), at 256 dimensions, takes a median of 1.784 ms on one core of an Intel Xeon at 2.30 GHz, over ten runs of 2,000 searches that range from 1.663 to 1.890 ms. At this size neither HNSW nor sharding is needed; the shards in the load and fault runs exercise the mechanism.
+
+On 2026-12-25, by the same benchmark on one core of an Intel Xeon at 2.10 GHz (`bench-results/fast/exact-search.txt`), the median over ten runs, with the 24,070 items that have a vector in the bundles since:
+
+| Vectors | 53c0df5, the full scan | e16b911, a byte a number first (D211) |
+|---|---:|---:|
+| 64 numbers, as a shop's (7dcf267c378b) | 0.795 ms | 0.196 ms |
+| 256 numbers (7b2683044be4) | 1.576 ms | 0.481 ms |
 
 ### M7, second set (2026-11-12)
 

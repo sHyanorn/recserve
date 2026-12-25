@@ -2212,7 +2212,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | 53c0df5 | 256 | 38.2 | 10.87% | 2.48 | 3.27 |
 
 - Two commits cost it:
-  1. d0eb293 (2026-11-14, D058) gave Video_Games' vectors 256 numbers in place of 64, chosen for the lists. The shards multiply every row, so they take twice as long. It holds for the two categories that `build.py` names; **a shop's own bundle has 64**
+  1. d0eb293 (2026-11-14, D058) gave Video_Games' vectors 256 numbers in place of 64, chosen for the lists. The shards multiply every row, so they take twice as long. **A shop's own bundle has 64**: `build.py` gives them to every category but Video_Games and Musical_Instruments, which has 128
   2. 17d6a29 (2026-12-24, D160) made the ranker 300 trees, which costs the gateway 1.0 ms a recommendation
 - Nothing else of the code since M6 shows: v0.1.0 to v0.4.0 build one bundle, a8d9c526fb03, byte for byte, and lie within 0.07 ms at the gateway
 - The machine's part: at 550 M6's services take 2.4 to 3.0 ms a recommendation for the gateway and the shards here, where they took 2.1 to 2.3 on M6's VM (`bench-results/m6/sweep-replay-cache-off/`), and hold the rate on both
@@ -2240,3 +2240,17 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: `vec.Dot32` as the bound, which reads four times the memory; one scale for all rows, whose bounds say little as soon as one row is much longer than the others, as in a bundle of 64 numbers; HNSW, whose answers are not the exact ones (D073)
 - Tests: `TestCoarseLeavesOutNoRow`, `TestNext`, `TestSearchEqualsScan`, property 6 of SPEC §7. `TestSameAnswersAsScanAndONNXRuntime` asks two pipelines, one with the full scan and ONNX Runtime, the same 2,000 random requests, with ties, strangers, unknown items, `exclude`, `own` as a number and "auto", four at once while events come, and wants every bit equal. `make same-answers` asks 4,000 more of a real bundle
 
+## D212 README.md's requests a second are those of a bundle as a shop builds it
+- Date: 2026-12-25
+- Decision: they come from Video_Games' events and 25,612 items with vectors of 64 numbers (`BASELINE=1`), which `build.py` gives to a shop. Those of 256 numbers stand beside them in BENCHMARKS.md. The rate is the highest with p99 within 50 ms and at most 1% of the answers degraded in each of three runs (D005, D054)
+- Highest rates on one boot of one 4-vCPU VM ([record](BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25), `bench-results/fast/serving/`), with a window an event after each request:
+
+  | Vectors | Window | 53c0df5 | With D210 and D211 |
+  |---|---|---:|---:|
+  | 64 numbers | none | 600 | 1,100 |
+  | 64 | 14 days | 50, or 100 with runs flagged noisy | 550 |
+  | 256 | none | 400 | 1,050 |
+  | 256 | 14 days | 150 | 400 |
+
+- Not a gain over 0.4.0 in the rate: on 64 numbers without a window it holds 1,100 on this VM too. In turns at 1,100 its p99 is 15.7 ms against 9.7, and a recommendation takes 2.1 ms of CPU against 1.8 (`bench-results/fast/since-0.4.0/`)
+- What is left, by the profiles of `bench-results/fast/profile-after/`: no part whose removal would gain a request 5%. Not done for that reason: AVX2 for the ANDs of the trees, one read in place of two for the rows of the stream state, fewer sorts of the hits
