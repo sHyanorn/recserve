@@ -105,3 +105,35 @@ def test_a_run_that_is_not_registered_downloads_nothing(tmp_path, monkeypatch):
         c.orders(tmp_path / "work", "HEAD", None)
     assert not (tmp_path / "work").exists()
     assert not set(c.FULL["X5"]) & set(c.oa.X5) and len(c.FULL["X5"]) == 10
+
+
+def test_the_draws_have_the_intervals_of_the_table(monkeypatch):
+    """interval is change_of's by the variance, shops_interval over_shops', and a change scaled to a worth has it."""
+    rng = np.random.default_rng(0)
+    a = rng.poisson(3, 20_000).astype(float)
+    b = a + rng.integers(-1, 2, len(a)) * (a > 1)
+    monkeypatch.setattr(c.sh, "RESAMPLES", 2000)
+    want = ba.change_of(a, b, np.arange(len(a)))
+    was = b.sum() / a.sum() - 1
+    assert np.allclose(c.interval(a, b, was, 1 + was), want, atol=2e-4)
+    assert np.isclose(c.interval(a, b, -.01, 1 + was)[0], -.01)
+    x = np.stack([rng.poisson(50, 40), rng.poisson(60, 40)], 1).astype(float)
+    cell = [ss.Counted("", "", 0, 0, True, {"asked": {"one": np.array([p, 0, 0, 9]), "other": np.array([q, 0, 0, 9])}}) for p, q in x]
+    was = x[:, 1].sum() / x[:, 0].sum() - 1
+    monkeypatch.setattr(c, "RESAMPLED", 4000)
+    assert np.allclose(c.shops_interval(rng, [(x, was)] * 2, None), ss.over_shops([cell, cell], "asked", "other", "one"), atol=.006)
+    assert np.isclose(c.shops_interval(rng, [(x, was)], -.02)[0], -.02)
+
+
+def test_a_loss_of_the_size_is_caught_and_none_passes():
+    """Of registrations drawn from made-up orders on which a change does nothing at the mean, the lines hold in nearly all where it is worth nothing and in next to none where the size is lost."""
+    rng = np.random.default_rng(1)
+    a = rng.poisson(3, (30_000, 2)).astype(float)
+    x = np.concatenate([a, a + rng.integers(-1, 2, a.shape) * (a > 0)], 1)
+    full = {shop: (rng.integers(1, 4, len(x)), x, 60_000) for shop in ("X5", "Iowa")}
+    shops_ = rng.poisson(200, (50, 1)) + rng.integers(-9, 10, (50, 2))
+    small_ = {(group, w): [(shops_.astype(float), 100)] * 2 for group in ("1 to 9", "10 to 49") for w in ss.WHO}
+    found = [c.one_draw((seed, full, small_)) for seed in range(40)]
+    for line in c.LINES:
+        held = {what: np.mean([some[line, what] for some in found]) for what in c.WORTH}
+        assert held["nothing"] < .2 and held["the size lost"] < .2 if line.gain else held["nothing"] > .9 and held["the size lost"] < .2, (line, held)

@@ -4,6 +4,7 @@ customer who bought an own item again (docs/DECISIONS.md, D259 and D260).
 
 usage: general_row.py product WORK OUT --old TREE [--jobs N]
        general_row.py border WORK OUT [--jobs N]
+       general_row.py never WORK OUT --data DATA
 
 WORK is that of small_shops.py, whose draw --from D214 has run for product, and
 --from more and --from cuts too for border. TREE is a worktree at OLD, the commit before the
@@ -12,7 +13,9 @@ period of each full shop, FULL, with the builder of TREE and with the one of
 here, and holds own.npy to small_shops.py's weights, with the mean of all five
 shops as the general row in both, and the gateway's lists to the study's.
 border asks the small shops with 40 to 60 such customers by the drawn weights
-and by their own. OUT must not exist.
+and by their own. never asks a large shop in which nobody can buy an item again,
+the reviews of Video_Games in DATA (make data), where any own item takes the
+place of a new one. OUT must not exist.
 """
 
 import pathlib
@@ -250,20 +253,42 @@ def border(work, out, jobs):
                    "| drawn from | shops | asked | requests | drawn to the general row | its own weights | change at the border | lists that change | items of ten that change | one customer fewer, drawn | one fewer, its own |", "|---|---:|---|---:|---|---|---|---:|---:|---:|---:|", *lines])
 
 
+# Where nobody buys again
+
+
+def never(work, out, data):
+    c = ba.case("Video_Games", data, HERE, work)
+    T = c.starts[0]
+    known, path = [r for r in c.rows if T - ba.EXPORT <= r[2] < T], work / "never.npz"
+    ix = {i: k for k, i in enumerate(sorted({i for _, i, _ in known}), 1)}
+    if not path.exists():
+        rows = known + [r for r in c.rows if T <= r[2] < T + ba.SPAN]
+        ss.keep(path, 1, c, T, known, {"inside": (oa.customers_of(rows, T), rows)})
+    taught, r = ss.lessons_of(path), oa.Requests(path, "inside")
+    again, numbers = ss.again_of(taught), oa.Numbers(r, r.file["items"])
+    before, after = (ss.shown_by(r, numbers, ss.row_by(way, taught, GENERAL), *taught[2:]) for way in (None, WAY))
+    sh.write(out, ["# The general weights where nobody can buy an item again", "", f"`general_row.py never` at {sh.head()}, on the reviews of Video_Games, which hold no customer and item twice: a bundle of the three years before {np.datetime64(T, 'ms').astype('datetime64[D]')}, asked with `own` \"auto\" for the {r.size:,} customers who came back in the 28 days from it. {again} of {taught[0].r.size:,} customers who teach bought an item again. Before there was no own item in any list. Each one shown now takes the place of a new one.", "",
+                   f"- Own items shown: {int(after[:, 2].sum()):,} in {(after[:, 2] > 0).sum():,} of {r.size:,} lists, {after[:, 2].sum() / 10 / r.size:.2%} of the places", f"- Right new items: {int(before[:, 1].sum()):,} before, {int(after[:, 1].sum()):,} now", f"- Requests that teach: {int(r.file['teach']):,}"])
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="The general weights of a small shop's own items (D259, D260).")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("product", "border"):
+    for step in ("product", "border", "never"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
         s.add_argument("--jobs", type=int, default=os.cpu_count())
         if step == "product":
             s.add_argument("--old", type=pathlib.Path, required=True, metavar="TREE")
+        if step == "never":
+            s.add_argument("--data", type=pathlib.Path, required=True)
     a = p.parse_args()
     if a.out.exists():
         sys.exit(f"{a.out} exists")
     if a.step == "product":
         product(a.work.resolve(), a.out, a.old.resolve(), a.jobs)
+    elif a.step == "never":
+        never(a.work.resolve(), a.out, a.data.resolve())
     else:
         border(a.work.resolve(), a.out, a.jobs)
