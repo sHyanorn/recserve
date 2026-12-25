@@ -68,7 +68,24 @@ docker rm -f "$by_hand"
   '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12")' \
   '202 .accepted == 1' \
   '200 .degraded == [] and .items[0].id == "sku-25" and .items[0].own'
-bash weekly.sh new-orders.csv --for-sale new-for-sale.csv # it checks itself what the gateway serves after the restart
+# Six customers buy, and the shop sends it as it happens. An export that gives these purchases two hours later has them twice,
+# which weekly.sh says, and one with their own times does not. It checks itself what the gateway serves after the restart.
+at=$(($(date +%s) - 5 * 3600))
+for n in 0 1 2 3 4 5; do
+  curl -fs localhost:8080/v1/events -d "{\"events\":[{\"user_id\":\"200$n\",\"item_id\":\"sku-0$n\",\"ts\":$((at + n))000,\"kind\":\"purchase\"}]}"
+  for late in 0 7200; do echo "4,sku-0$n,,1,$(TZ=Europe/Berlin date -d "@$((at + n + late))" '+%F %T'),200$n"; done > bought
+  sed -n 1p bought >> right
+  sed -n 2p bought >> wrong
+done
+for times in wrong right; do
+  cp .env .env.first
+  cat new-orders.csv "$times" > week.csv
+  bash weekly.sh week.csv --for-sale new-for-sale.csv --timezone Europe/Berlin | tee week.log
+  if grep -q '^warning: purchases count twice. Your shop sent 6 ' week.log; then said=wrong; else said=right; fi
+  [ $said = $times ] || { echo "weekly.sh takes the $times times for the $said ones" >&2; exit 1; }
+  if [ $times = wrong ]; then mv .env.first .env && docker compose up -d; fi # for the next round, as if this one had not been
+  curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
+done
 docker compose restart gateway
 curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
 serves "weekly.sh and a restart"

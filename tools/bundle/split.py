@@ -70,6 +70,9 @@ NAMES = {
     # Which a file may lack: a row with a quantity below 0 is a cancellation or a return, and one of 0 a line that went back whole.
     "quantity": ["quantity", "qty", "order_quantity", "quantity_ordered", "item_quantity", "units"],
 }
+# What a cell says of an order that its customer did not keep, in shopify.py's words and those of other shops: refunded in part is not among them (D226).
+UNDONE = {pre + word for pre in ("", "wc-", "order ", "fully ", "fully_")
+          for word in ("refunded", "voided", "expired", "cancelled", "canceled", "failed", "test")} | {"test order"}
 # A quantity, and one with a minus before it, U+2212 too, or after it, as SAP writes it, or in brackets, as accountants do.
 NUMBER = r"[0-9.,]*[0-9][0-9.,]*"
 MINUS = re.compile(rf"[-\u2212]\s*{NUMBER}|{NUMBER}\s*[-\u2212]|\(\s*{NUMBER}\s*\)")
@@ -303,21 +306,25 @@ def write(paths, files, unlisted, left):
         raise
 
 
-def compare_with_last(d, category, kept, unlisted, for_sale, since):
+def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None):
     """Prints how many rows of the three files in d, from the time since on, are among this export's rows (time, user, item), those kept
     and those of items not for sale, which are gone and which new. Under LEAST it ends the split, and says which of the three is written
     another way: the one without which more than half of the rows gone are among the new ones up to the last export's end. Orders that are
     missing leave no new row there, whatever their customers buy again. It ends too if a day of CUSTOMERS or more lost half of them, or days that
     have as many together. The row of an item no longer for sale is here if its order has such an item: an export may write a deleted one
-    another way."""
+    another way. Last it names the items that the list, the file listed, has brought back: those of rows from before the last export's end that its
+    files do not have, as an old list does (D225)."""
     paths = [f"{d}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
     if missing := [p for p in paths if not os.path.exists(p)]:
         print(f"note: not compared with the last export, since there is no {missing[0]}")
         return
-    before = []
+    before, had_items = [], set()
     for path in paths:
         with gzip.open(path, "rt", newline="") as f:
-            before += [(int(ts), user, item) for user, item, _, ts in itertools.islice(csv.reader(f), 1, None) if int(ts) >= since]
+            for user, item, _, ts in itertools.islice(csv.reader(f), 1, None):
+                had_items.add(item)
+                if int(ts) >= since:
+                    before.append((int(ts), user, item))
     if not before:
         print(f"note: not compared with the last export, since {d} has no row from {iso(since)} on")
         return
@@ -353,6 +360,12 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since):
         new = kept.difference(before)
         print(f"{found} ({d})", *[gone] * bool(lost), f"{len(new)} rows are new, the newest of {iso(max(new)[0])[:10]}" if new else
               "no row is new: is this the last export again?", sep="\n")
+        first, end = min(before)[0], max(before)[0]
+        back = Counter(item for ts, _, item in new if first <= ts <= end and item not in had_items)
+        if listed and back:
+            some = ", ".join(map(repr, sorted(back, key=lambda item: (-back[item], item))[:3]))
+            print(f"note: {listed} has brought back {len(back)} items that were not for sale at the last export, as {some}, and the bundle recommends them "
+                  "again. Do you sell them again? If not, the list is an old one: export it again and repeat this")
         return
 
     end = max(before)[0]
@@ -444,6 +457,7 @@ def main(argv):
     _, head = next(lines)
     col = find_columns(a.csv, head, {"user": a.user_column, "item": a.item_column, "time": a.time_column, "quantity": a.quantity_column})
     quantity, numbers = col.get("quantity"), False
+    others, undone = [i for i in range(len(head)) if i not in col.values()], {}  # the columns not read, and what they say of orders undone
     total = no_user = returned = repeats = blanks = last_day = 0
     unread = []  # the lines kept whose quantity is no number, each with what it holds
     gone, form, kept, unlisted = [], None, set(), set()  # unlisted: the rows of items not for sale
@@ -504,6 +518,9 @@ def main(argv):
         elif quantity is not None and not number:
             unread.append((n, count))
         kept.add((ts, user, item))
+        for i in others:
+            if (cell := row[i].strip()).lower() in UNDONE:
+                undone.setdefault(i, Counter())[cell] += 1
 
     alone = set(map(bare, seen))
     if cells := {item: n for item, n in seen.items() if item not in (for_sale or ()) and several(item, alone)}:
@@ -538,10 +555,14 @@ def main(argv):
     newest = [user for _, user, _ in files[2] if user in returning]
     known = set(newest)
     if len(known) < GOLDEN_CASES:
-        between = (last - files[1][0][0]) // DAY
+        between, orders = (last - files[1][0][0]) // DAY, len({row[:2] for row in rows})
         sys.exit(f"{a.csv}: {len(known)} users of the newest 10% have events in the oldest 80% within the {RETENTION_DAYS} days "
                  f"up to {iso(last)}; the build needs {GOLDEN_CASES}"
-                 + (f". The rows between them span {between} days: export fewer years" if between > RETENTION_DAYS // 2 else ""))
+                 + (f". The rows between them span {between} days: export fewer years" if between > RETENTION_DAYS // 2 else
+                    f". The shop has too few orders yet: these are {orders:,}, and with customers who come back as often it takes "
+                    # A quarter more than in proportion, since half of the shops with just so many are refused too (D228).
+                    f"about {math.ceil(orders * 1.25 * GOLDEN_CASES / len(known) / 100) * 100 if known else 1000:,}. Until then show the best sellers, and to "
+                    "a customer who comes back what they bought most often"))
 
     # The build ranks items for GOLDEN_CASES of them, each with RANKED items or more that the user has in none of the files,
     # or with --cutoff in neither of the first two.
@@ -574,6 +595,10 @@ def main(argv):
             print(f"note: {len(unread)} rows kept hold no number in {head[quantity]!r}, as {', '.join(f'line {n} {text!r}' for n, text in unread[:3])}: "
                   "each counts as a purchase, since the customer of one left out would be offered it again; if they are returns, write them as -1 and "
                   f"split again; if {head[quantity]!r} is not the quantity, name its column with --quantity-column, QUANTITY_COLUMN of make split")
+    for i, words in undone.items():
+        print(f"note: {words.total()} rows were taken as purchases, though {head[i]!r}, a column that the split does not read, has "
+              f"{', '.join(f'{word!r} ({n})' for word, n in words.most_common(3))}: leave out orders refunded, voided, expired, cancelled or failed and test "
+              "orders in the shop's admin, with all their lines, and export and split again")
     if for_sale is None:
         print("left out: no rows by item: without --for-sale, FOR_SALE of make split, every item in the file can be recommended")
     else:
@@ -586,7 +611,7 @@ def main(argv):
         print(f"note: {double} users are here under two IDs or more that differ in capital letters alone, and each ID counts as a user of its own; "
               "if each is one person, write the IDs in small letters, here and in the requests")
     if a.last:
-        compare_with_last(a.last, a.category, kept, unlisted, for_sale or (), times[0])
+        compare_with_last(a.last, a.category, kept, unlisted, for_sale or (), times[0], a.for_sale)
     new = sum(ts > end - 7 * DAY for ts in sold_first.values())
     if new and 10 * len(lacks) < sells:
         # A list left from the export before takes every new item out of the bundle. An item that has sold out since looks the same.

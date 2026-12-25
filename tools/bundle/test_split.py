@@ -409,12 +409,14 @@ def test_day_and_month_that_may_be_exchanged(tmp_path, capsys, clock, first, zon
 
 
 def test_refuses_too_few_returning_customers(tmp_path, clock):
-    """The build needs 20 customers of the newest file in the oldest too, so fewer are refused before it runs."""
+    """The build needs 20 customers of the newest file in the oldest too, so fewer are refused before it runs, with the orders that it takes
+    and what to show until then."""
     rows = [[f"u{k % 19}", f"i{k % 30}", str(NOW - (400 - k) * HOUR)] for k in range(400)]
     with open(tmp_path / "e.csv", "w", newline="") as f:
         csv.writer(f).writerows([["user_id", "item_id", "timestamp"]] + rows)
     with pytest.raises(SystemExit, match=r"e\.csv: 19 users of the newest 10% have events in the oldest 80% within the 365 days up to "
-                                         r"\S+ \S+; the build needs 20$"):
+                                         r"\S+ \S+; the build needs 20\. The shop has too few orders yet: these are 400, and with customers who "
+                                         r"come back as often it takes about 600\. Until then show the best sellers, and to a customer who comes back what they bought most often$"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert not (tmp_path / "d").exists()
 
@@ -683,7 +685,7 @@ def test_a_list_that_lacks_what_sells(tmp_path, capsys, clock):
     From a fifth on the split stops, unless told that the list is whole. Items that sold before the 30 days count for neither."""
     before = [(f"u{k % 25}", f"old{k}", NOW - HOUR - 30 * split.DAY - k * HOUR) for k in range(40)]
     export(tmp_path / "e.csv", extra=[*before, ("u1", "i29", NOW - 3 * 24 * HOUR), ("u1", "i28", NOW - 10 * 24 * HOUR), ("u2", "i28", NOW - 10 * 24 * HOUR)])
-    mark = re.search(r"list=\$\(grep '(.*?)'", (ROOT / "deploy/weekly.sh").read_text())[1]
+    mark = re.search(r"list=\$\(grep -E '(.*?)[|]", (ROOT / "deploy/weekly.sh").read_text())[1]
 
     def said(out, listed, *more, name="e.csv"):
         (tmp_path / "s.csv").write_text("sku\n" + "".join(f"i{k}\n" for k in range(listed)))
@@ -713,6 +715,20 @@ def test_a_list_that_lacks_what_sells(tmp_path, capsys, clock):
     (tmp_path / "s.csv").write_text("sku\n" + "".join(f"i{k}\n" for k in range(4, 40)))
     split.main([str(tmp_path / "few.csv"), str(tmp_path / "few"), "--for-sale", str(tmp_path / "s.csv")])
     assert "s.csv lacks 4 of the 9 items that sold" in capsys.readouterr().out.splitlines()[-1]
+
+
+def test_orders_that_the_customer_did_not_keep(tmp_path, capsys, clock):
+    """Rows whose status says refunded and the like are taken, and named with their column. A word within a text, and refunded in part, is none."""
+    said = ["paid", "Refunded", "wc-cancelled", "partially_refunded", "refunded", "test", "a test tube", ""]
+    rows = [[f"u{k % 25}", f"i{k % 30}", str(NOW - (300 - k) * HOUR), said[k % 8], "Voided" if k == 9 else "x"] for k in range(300)]
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([["user_id", "item_id", "timestamp", "Financial Status", "note"]] + rows + [["", "i1", str(NOW), "refunded", "x"]])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    out = capsys.readouterr().out
+    assert sum(map(len, splits(tmp_path / "d"))) == 300
+    assert ("note: 150 rows were taken as purchases, though 'Financial Status', a column that the split does not read, has 'Refunded' (38), 'wc-cancelled' (38), "
+            "'refunded' (37): leave out orders refunded, voided, expired, cancelled or failed and test orders in the shop's admin") in out
+    assert "note: 1 rows were taken as purchases, though 'note', a column that the split does not read, has 'Voided' (1): " in out
 
 
 def test_an_old_export_is_named(tmp_path, capsys, clock):
@@ -875,6 +891,27 @@ def test_what_differs_from_the_last_export(weeks, capsys):
 """ in capsys.readouterr().out
     split.main([written(d, "again", [r for r in rows if r[2] < day(7)]), str(d / "again"), "--last", str(d / "last")])
     assert "%, are in this one (" + str(d / "last") + ")\nno row is new: is this the last export again?\n" in capsys.readouterr().out
+
+
+def test_items_that_an_old_list_brings_back(weeks, capsys):
+    """The last export's list had left i70 to i79 out. The next one has two of them again and a new item, as a list from before that does. A list that
+    is as it was brings nothing back, nor do orders from before the last export's first."""
+    d, rows = weeks
+    split.main([written(d, "older", [r for r in rows if day(100) <= r[2] < day(7)]), str(d / "older"), "--for-sale", listed(d, range(70))])
+    rows = [*rows, *[(f"c{k}", "i99", day(3) + k * 1000) for k in range(30)], *[(f"c{k}", "i98", day(110) + k * 1000) for k in range(30)]]
+    capsys.readouterr()
+    for name, items, says in (("same", [*range(70), 98, 99], None), ("back", [*range(72), 98, 99], ("'i70'", "'i71'"))):
+        split.main([written(d, name, rows), str(d / name), "--for-sale", listed(d, items), "--last", str(d / "older")])
+        out = capsys.readouterr().out
+        assert ("has brought back" in out) == bool(says)
+        if says:
+            assert re.search(r"note: \S+sale\.csv has brought back 2 items that were not for sale at the last export, as 'i7[01]', 'i7[01]', and", out)
+
+
+def listed(d, items):
+    """The path of a list of these items for sale."""
+    (d / "sale.csv").write_text("item_id\n" + "".join(f"i{k}\n" for k in items))
+    return str(d / "sale.csv")
 
 
 def test_what_a_list_for_sale_leaves_out(weeks):
