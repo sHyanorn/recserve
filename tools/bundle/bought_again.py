@@ -7,6 +7,7 @@ usage: bought_again.py lines WORK [--x5 ZIP] [--case NAME...]
        bought_again.py replay WORK --study TREE [--case NAME...] [--seed N...] [--jobs N]
        bought_again.py strength WORK OUT --study TREE [--case NAME...]
        bought_again.py held WORK OUT --study TREE [--case NAME...]
+       bought_again.py small WORK OUT
        bought_again.py time WORK OUT --old TREE
        bought_again.py made-up DATA
        bought_again.py confirm DATA WORK OUT --old TREE --registered COMMIT | --made-up [--jobs N] [--stop]
@@ -26,7 +27,7 @@ TREE, a worktree at cd79f2a, reads the requests with the builder of here and the
 settings of ALS that the bundle has. strength counts the right items of the
 study's row of weights with the share alone, drawn to the shop's mean by more or
 fewer customers, and held sets the lists of the replay against the gateway's.
-time asks the two gateways with bin/loadgen, with nothing beside it.
+small sets the row with the share against the one without it in small shops. time asks the two gateways with bin/loadgen, with nothing beside it.
 
 confirm applies the rule that D214 registers to orders that had no part in the
 choice, which it downloads into DATA: X5's customers of the 15 other remainders,
@@ -82,7 +83,9 @@ GROUPS = {"all customers": (1, 10**9), "one order": (1, 1), "several orders": (2
 
 IOWA_URL = "https://idh-be.iowa.gov/api/v1/datasets/1261/rows.csv"  # a zip of parts, for all its name
 IOWA_FILE, IOWA_LINES = "iowa-liquor-sales-2024.zip", 2_590_975  # numRows of the dataset's description
-FILES = {"X5": (again.X5_FILE, again.X5_URL), IOWA: (IOWA_FILE, IOWA_URL), GROCERY: ("ta-feng.zip", together.GROCERY_URL)}
+# The file, where it is, and the SHA-256 that D194 found; Iowa's is packed anew for each download.
+FILES = {"X5": (again.X5_FILE, again.X5_URL, "866ace4ff511aa3ad548efba204b61c48048f020ba327616fafc2939c1e00362"), IOWA: (IOWA_FILE, IOWA_URL, None),
+         GROCERY: ("ta-feng.zip", together.GROCERY_URL, "aacd37a048aa6e5b814d7c5301a27ad6fad7a478c6116b6e24eaeb6ac618516a")}
 
 
 # The orders
@@ -316,6 +319,79 @@ def held_table(work, out, tree, names):
     sh.write(out, [*text, "", *more])
 
 
+# Small shops
+
+
+SIZES, OF, JUDGES = (200, 400, 800, 1600), 12, 1000  # customers of a small shop, how many shops of each size, and the most customers who judge one
+
+
+def small(a):
+    """The right items of "auto" without the share and with it, by the bundle of a shop of n customers drawn from a shop with all of their orders, for other customers of it who buy in the 28 days from the build."""
+    name, n, k, work = a
+    out = work / "small" / name / f"{n}-{k}.npz"
+    if out.exists():
+        return
+    build.SEED, c, rng = k + 1, case(name, work), np.random.default_rng((n, k, 14))
+    T = c.starts[k % len(c.starts)]
+    rows = [r for r in c.rows if T - ba.EXPORT <= r[2] < T + ba.SPAN]
+    users = sorted({u for u, _, t in rows if t < T})
+    if n > len(users) / 2:
+        return
+    mine = set(rng.choice(users, n, replace=False).tolist())
+    export = [r for r in rows if r[0] in mine and r[2] < T]
+    ix = {i: j for j, i in enumerate(sorted({i for _, i, _ in export}), 1)}
+    _, cut = ba.split.cuts([t for *_, t in export])
+    older, labels, state, names = export[:cut], export[cut:], fresh.State(export, ix, c.retention), len(again.FEATURES)
+
+    def sources(ts):
+        return build.streamed(state, ts, sh.W, True)
+    asked = build.queries_by_model([build.als_model(older, ix, als, "onnx")[:3:2] for als, _ in build.TRIED], sources, dict.fromkeys(u for u, *_ in older), labels, ix, build.retained(older, ix, c.retention), build.MOST, build.bought_again(older, ix))
+    lessons = [list(some.values()) for _, some in asked]
+    scores = [build.unseen_scores(some, names, general) for some, (_, general) in zip(lessons, build.TRIED)]
+    kept, *_ = build.most_right(lessons, scores)
+    own_ = [build.own_weights([(*q[:-2], q[-2][:, :width], q[-1]) for q in lessons[kept]], scores[kept]) for width in (names + 1, names + 2)]
+    graph, stats = build.train_ranker(list(asked[kept][0].values()), names, None, build.TRIED[kept][1])
+    if own_[0] is None:
+        return  # nobody bought again: "auto" shows no own item on either side
+    ranker, share = build.session(graph.SerializeToString()), build.bought_again(export, ix)
+    vecs, _, user_vector, *_ = build.als_model(export, ix, build.TRIED[kept][0], "onnx")
+    vecs, history, src, had, wanted, rec = vecs.astype(np.float64), together.timed(rows, ix), sources(T), set(), {}, []
+    for u, i, t in rows:
+        if t < T:
+            had.add(u)
+        else:
+            wanted.setdefault(u, set()).add(ix.get(i, 0))
+    for u in rng.permutation(sorted(had & wanted.keys() - mine))[:JUDGES].tolist():
+        if not (h := history(u, T)[0].tolist()):
+            continue
+        uv = user_vector(h)
+        uv = uv if uv.any() else None
+        ids, _, x = build.ranker_input(vecs, src, h, uv)
+        bought, mine_x = build.own_input(vecs, src, h, uv, None, share)
+        right, new = np.isin(np.concatenate([ids, bought]), list(wanted[u] - {0})), ranker.run(["score"], {"features": x})[0]
+        rec.append([right[np.argsort(-np.concatenate([new, build.own_scores(w, mine_x[:, : len(w) - 1])]), kind="stable")[: sh.K]].sum() for w in own_])
+    again_ = sum(q[-1].any() for q in lessons[kept])
+    together.save(out, right=np.array(rec, np.int16), taught=stats["requests"], again=again_)
+    print(name, n, k, f"{stats['model']}, {stats['requests']} requests teach, in {again_} an own item was bought again", np.mean(rec, 0).round(3), flush=True)
+
+
+AGAIN = {"1 to 9": (1, 9), "10 to 49": (10, 49), "50 and more": (50, 10**9)}
+
+
+def small_table(work, out):
+    rows = ["| shops drawn from | teaching customers who bought an own item again | shops | without the share | with it | change | 95%, over the shops |", "|---|---|---:|---:|---:|---:|---|"]
+    of = {name: [np.load(f) for f in sorted((work / "small" / name).glob("*.npz"))] for name in SHOPS}
+    parts = {**{(name, "all"): some for name, some in of.items()}, **{("all three", what): [d for some in of.values() for d in some if lo <= d["again"] <= hi] for what, (lo, hi) in AGAIN.items()}}
+    for (name, what), some in parts.items():
+        if some:
+            right = np.array([d["right"].astype(float).sum(0) for d in some])
+            share, low, high = ba.change_of(right[:, 0], right[:, 1], np.arange(len(some)))
+            rows.append(f"| {name} | {what} | {len(some)} | " + " | ".join(f"{x:.4f}" for x in right.sum(0) / sum(len(d["right"]) for d in some)) + f" | {share:+.2%} | {low:+.2%} to {high:+.2%} |")
+    sh.write(out, ["# The share in small shops", "", f"`bought_again.py small` at {sh.head()}: shops of {', '.join(map(str, SIZES))} customers drawn from the three shops with all of their orders, {OF} of each size at most, as `rankers.py small-auto` has them. Right items among ten with `own` \"auto\" "
+                   f"for up to {JUDGES:,} customers of the same shop who are not in the small one, asked at the start of 28 days in which they buy, by the small shop's bundle and events and their own histories, without the share and with it in the row of weights, worked out in one process. A shop in which nobody who teaches bought an own item again is left out, since `\"auto\"` shows none there. "
+                   f"95% intervals over {sh.RESAMPLES:,} draws of the shops.", "", *rows])
+
+
 # What a request takes
 
 
@@ -363,9 +439,9 @@ def timed(work, out, old):
 
 
 def fetched(data, made_up):
-    """The SHA-256 of the files of D214's sets in DATA, each downloaded if it is not there and not to be made up."""
+    """The SHA-256 of the files of D214's sets in DATA, each downloaded if it is not there and not to be made up. Ends the run if one is not the file that D214 names."""
     sums = {}
-    for name, (file, url) in FILES.items():
+    for name, (file, url, want) in FILES.items():
         path = data / file
         if not path.exists():
             if made_up:
@@ -374,6 +450,8 @@ def fetched(data, made_up):
             urllib.request.urlretrieve(url, path.with_suffix(".part"))
             path.with_suffix(".part").rename(path)
         sums[name] = build.sha256(path)
+        if want and not made_up and sums[name] != want:
+            sys.exit(f"{path} has SHA-256 {sums[name]}, and D214 names {want}")
     return sums
 
 
@@ -477,12 +555,12 @@ def confirm(a):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="How often an item is bought again, for a customer's own items (D214 to D218).")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("lines", "ask", "replay", "strength", "held", "time"):
+    for step in ("lines", "ask", "replay", "strength", "held", "small", "time"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
-        if step in ("strength", "held", "time"):
+        if step in ("strength", "held", "small", "time"):
             s.add_argument("out", type=pathlib.Path)
-        if step != "time":
+        if step not in ("small", "time"):
             s.add_argument("--case", nargs="+", choices=[*SHOPS, *READ], default=SHOPS)
         if step in ("ask", "replay"):
             s.add_argument("--seed", nargs="+", type=int, default=SEEDS)
@@ -518,6 +596,10 @@ if __name__ == "__main__":
         sys.exit(confirm(a))
     if a.step == "time":
         sys.exit(timed(a.work, a.out, a.old.resolve()))
+    if a.step == "small":
+        with ProcessPoolExecutor(os.cpu_count()) as ex:
+            list(ex.map(small, [(name, n, k, a.work) for name in SHOPS for k in range(OF) for n in SIZES]))
+        sys.exit(small_table(a.work, a.out))
     if a.step == "lines":
         if (some := [n for n in a.case if n in READ]) and not a.x5:
             sys.exit("--x5 names X5's file")
