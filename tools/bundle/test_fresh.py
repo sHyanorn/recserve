@@ -55,6 +55,14 @@ def test_pairs_and_rows_within_the_retention():
     assert State([("u", "i1", 9), ("u", "i2", 20)], IX, 10).row(2, 21) == {} and every.row(2, 21) == {1: 2}
 
 
+def test_counts_of_more_than_16_bits():
+    """The builder's table and the stream state count a best seller's events and pairs in full."""
+    many = 70_000
+    state = State([(f"u{u}", i, t) for u in range(many) for t, i in enumerate("ab")], {"a": 1, "b": 2})
+    assert state.counts(2, 2).tolist() == [0, many, many] and state.row(1, 2) == {2: many} and state.popular(2, 2) == [1, 2]
+    assert build.cooc_table(dict.fromkeys(range(many), [1, 2]), 3)[1][1:, 0].tolist() == [many, many]
+
+
 def test_a_row_given_twice_is_one_event():
     rows = [("u", "i1", 1), ("u", "i2", 2), ("u", "i3", 3), ("u", "i4", 4), ("u", "i2", 5), ("u", "i3", 6), ("u", "i4", 7)]
     once, twice = State(rows, IX), State(rows + rows[4:], IX)
