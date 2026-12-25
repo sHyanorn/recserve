@@ -1,6 +1,6 @@
 # Where BM25's right new items are lost
 
-`partners.py loss` at 44bc25c, from what its steps `rival`, `ladder` and `lists --ways loss` computed. The requests, the bundles and what is right are in the program's head. X5-1 and Ta-Feng: the last 28 days of the file, whose figures `own-lists.md` has. `uci`: its 16 periods of 28 days before the validation cut. Right items of ten new to the customer, a mean over 3 seeds of ALS. 95% intervals over 10,000 draws of the customers. BM25 has the setting that the rule of `own_lists.py wider` takes for each period from the 28 days before.
+`partners.py loss` at e80e12e, from what its steps `rival`, `ladder` and `lists --ways loss` computed. The requests, the bundles and what is right are in the program's head. X5-1 and Ta-Feng: the last 28 days of the file, whose figures `own-lists.md` has. `uci`: its 16 periods of 28 days before the validation cut. Right items of ten new to the customer, a mean over 3 seeds of ALS. 95% intervals over 10,000 draws of the customers. BM25 has the setting that the rule of `own_lists.py wider` takes for each period from the 28 days before.
 
 ## What the sources hold
 
@@ -240,6 +240,7 @@ A shop's customers are asked for at the start of 28 days, and right is what they
 | Ta-Feng, the 28 days before the last | at their moment | at moment | 0.3243, +6.6% (+2.9% to +10.3%) over BM25 | 0.3299, +8.5% (+4.8% to +12.2%) over BM25 | 0.1774 | 0.3042 |
 | Ta-Feng, the 28 days before the last | at their moment | at start | 0.2660, -12.6% (-16.1% to -8.9%) over BM25 | 0.2411, -20.7% (-24.1% to -17.2%) over BM25 | 0.1774 | 0.3042 |
 | Ta-Feng, the 28 days before the last | at their moment | at start and moment | 0.3101, +1.9% (-1.7% to +5.7%) over BM25 | 0.3063, +0.7% (-2.9% to +4.3%) over BM25 | 0.1774 | 0.3042 |
+| Ta-Feng, the last 28 days | at the start | at moment | 0.2645, -17.0% (-19.5% to -14.5%) over BM25 | 0.2690, -15.6% (-18.1% to -13.1%) over BM25 | 0.3166 | 0.3188 |
 | Ta-Feng, the last 28 days | at the start | at start | 0.2708, -15.1% (-17.6% to -12.5%) over BM25 | 0.2754, -13.6% (-16.1% to -11.0%) over BM25 | 0.3166 | 0.3188 |
 | Ta-Feng, the last 28 days | at the start | at start and moment | 0.2653, -16.8% (-19.3% to -14.3%) over BM25 | 0.2666, -16.4% (-18.8% to -13.9%) over BM25 | 0.3166 | 0.3188 |
 | Ta-Feng, the last 28 days | at their moment | at moment | 0.4527, -3.7% (-5.9% to -1.4%) over BM25 | 0.4561, -3.0% (-5.2% to -0.7%) over BM25 | 0.3169 | 0.4701 |
@@ -247,6 +248,7 @@ A shop's customers are asked for at the start of 28 days, and right is what they
 | Ta-Feng, the last 28 days | at their moment | at start and moment | 0.4539, -3.5% (-5.6% to -1.2%) over BM25 | 0.4479, -4.7% (-6.8% to -2.4%) over BM25 | 0.3169 | 0.4701 |
 | X5-1, the 28 days before the last | at the start | at moment | 0.8537, -5.2% (-6.3% to -4.2%) over BM25 | 0.8705, -3.4% (-4.6% to -2.2%) over BM25 | 0.9006 | 0.9009 |
 | X5-1, the 28 days before the last | at their moment | at moment | 0.8874, -5.4% (-6.5% to -4.4%) over BM25 | 0.9025, -3.8% (-5.1% to -2.6%) over BM25 | 0.9006 | 0.9385 |
+| X5-1, the last 28 days | at the start | at moment | 0.7865, -3.4% (-4.3% to -2.5%) over BM25 | 0.8290, +1.8% (+1.0% to +2.7%) over BM25 | 0.8181 | 0.8143 |
 | X5-1, the last 28 days | at the start | at start | 0.7954, -2.3% (-3.3% to -1.4%) over BM25 | 0.8353, +2.6% (+1.7% to +3.4%) over BM25 | 0.8181 | 0.8143 |
 | X5-1, the last 28 days | at the start | at start and moment | 0.7871, -3.3% (-4.3% to -2.4%) over BM25 | 0.8293, +1.8% (+0.9% to +2.7%) over BM25 | 0.8181 | 0.8143 |
 | X5-1, the last 28 days | at their moment | at moment | 0.7931, -2.7% (-3.7% to -1.8%) over BM25 | 0.8342, +2.3% (+1.4% to +3.2%) over BM25 | 0.8179 | 0.8155 |
