@@ -1206,6 +1206,11 @@ def seeds_of(name, at):
     return SEEDS if name in SHOPS else (SEEDS[(at - 1) % 3],)
 
 
+def judged_of(name, periods):
+    """The periods of a case that the ways are judged in: every one but the first, which only chooses for the rivals, and of the two largest categories every other one, for the time."""
+    return range(1, periods, 2 if name in rankers.CATEGORIES else 1)
+
+
 def period(a):
     """What the sets of ways some found for a period of a case: the customers, their orders, and {(way, asked how): right items}, a mean over the seeds; way BM25 and the best sellers too."""
     work, name, at, some = a
@@ -1226,7 +1231,7 @@ def period(a):
 
 def gathered(work, some, periods, ex):
     """{set: period's three over all of its periods}."""
-    jobs = [(which, (work, n, at, some)) for which, cases in JUDGED.items() for n, ats in cases for at in ([ats] if ats else range(1, periods[n]))]
+    jobs = [(which, (work, n, at, some)) for which, cases in JUDGED.items() for n, ats in cases for at in ([ats] if ats else judged_of(n, periods[n]))]
     done, out = list(ex.map(period, [j for _, j in jobs])), {}
     for which in JUDGED:
         parts = [d for (w, _), d in zip(jobs, done) if w == which]
@@ -1355,4 +1360,4 @@ if __name__ == "__main__":
             if not a.at:
                 list(ex.map(tried, [(n, at, [rival(n, at, a.work)[0], BEST], a.data, a.work) for n in a.case for at in range(1, periods[n])]))
         else:
-            list(ex.map(lists, [(n, at, seed, a.ways, a.data, a.work) for k in range(len(SEEDS)) for n in a.case for at in a.at or range(1, periods[n]) for seed in (a.seed or seeds_of(n, at))[k : k + 1]]))
+            list(ex.map(lists, [(n, at, seed, a.ways, a.data, a.work) for k in range(len(SEEDS)) for n in a.case for at in a.at or judged_of(n, periods[n]) for seed in (a.seed or seeds_of(n, at))[k : k + 1]]))
