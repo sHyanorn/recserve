@@ -530,7 +530,7 @@ class Way(NamedTuple):
         return s.lead > self.errors * math.hypot(s.error, self.luck * s.right) and s.lead >= self.share * s.right and s.teach >= self.least
 
 
-LUCK = .014  # the standard deviation of the lead between builds of the same orders, as a share of the default's right items (bench-results/als/leaving-luck.md)
+LUCK = .022  # the standard deviation of the lead between builds of the same orders, as a share of the default's right items (bench-results/als/leaving-luck.md)
 FROM = 30  # requests
 ERRORS_WITH_LUCK = ("1 standard error with the luck", "2 standard errors with the luck")
 LEADS = {"any lead": Way(), **{f"{p}%": Way(share=p / 100) for p in (2, 3, 5)}, **{f"{c} standard error{'s' if c > 1 else ''}": Way(c) for c in (1, 2, 3)}, "2 standard errors and 3%": Way(2, .03),
