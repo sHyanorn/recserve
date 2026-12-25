@@ -615,6 +615,19 @@ LARGE = (*D164S, *SMALL_BASKETS)
 LOSS = .005  # what a way may lose on the mean of one data set, and stay on the list
 
 
+def left(work, way):
+    """Rows of how many draws of each bundle of X5 and Ta-Feng leave the default, a column for each seed of ALS."""
+    names = [name for name in LARGE if name in SHOPS]
+    seeds = sorted({seed for name in names for seed, _ in bundles(name)})
+    rows = ["| data | the 28 days | " + " | ".join(f"seed {seed}" for seed in seeds) + " |", "|---|---|" + "---:|" * len(seeds)]
+    for name in names:
+        files = files_of(work, name)
+        for at in sorted({at for _, at in files}, reverse=True):
+            of = {seed: keeps_of(d, {"": way})[:, 1] for (seed, k), d in files.items() if k == at}
+            rows.append(f"| {name} | {'the last' if at else 'those before'} | " + " | ".join(f"{of[seed].sum()} of {len(of[seed])}{', the build too' if of[seed][0] else ''}" if seed in of else "" for seed in seeds) + " |")
+    return rows
+
+
 def lines_of(large, small, j):
     """What D233's rule reads of way j, 0 being BASELINE_ALS always: {where: (change, its interval's ends)}. Without own D164's four sets and their mean, since D223 has the seven, and with "auto" the shops, their mean and the small shops cut from three of them."""
     found = {(name, what): f[what] for name, _, f, *_ in large for what in ((WITHOUT, AUTO) if name in SHOPS else (WITHOUT,) if name in CATEGORIES else (AUTO,))}
@@ -663,6 +676,7 @@ def choose(work, out):
             '## With `own` "auto"', "", f"Where nobody buys again the list is the one without `own`. The small shops are cut from {', '.join(SMALL_BASKETS)}, {over_small(small, AUTO)[0]} of them with fewer than {build.LEAST} requests that teach, {' and '.join(f'{n} where {title}' for title, (n, _) in few.items())}, which are beside the rule.", "", *rows([*lines[AUTO], *(f"small shops, {title}" for title in few)], auto), "",
             "## What the builds keep", "", "Of all choices the share that keep the other setting, and the share that keep the one that finds fewer without `own` in the 28 days.", "", *rows([name for name, *_ in large], lambda j, _: [f"{kept[j]:.0%}, {worse[j]:.0%}" for *_, kept, worse in large]), "",
             "## What D233's rule makes of it", "", *(f"- {way}: certainly loses at {'; '.join(lost)}" for way in WAYS if (lost := loses(by[way]))), *(f"- {way}: {change:+.2%} on the mean at {where}, {what}" for way in LIST for (where, what), (change, _) in by[way].items() if change <= -LOSS), f"- It takes: **{won or 'none'}**", "",
+            *(["## Which bundles of X5 and Ta-Feng leave the default by it", "", "How many of a bundle's draws keep the other setting. The build is the first draw.", "", *left(work, ways[won]), ""] if won else []),
             '## The share of an item\'s customers who bought it again, with `own` "auto"', "", f"D214's change alone, on `BASELINE_ALS`; the same beside {won or 'the default'}; and both together against neither.", "", "| | " + " | ".join(shops) + " |", "|---|" + "---|" * len(shops)]
     for title, base, column in (("the share alone", 0, 2), (f"the share beside {won or 'the default'}", 1, 3), (f"{won or 'the default'} alone", 0, 1), ("both", 0, 3)):
         text.append(f"| {title} | " + " | ".join(cell(c[column], als_shops.ends(d)[column]) for some in shares for c, d in [some[base]]) + " |")

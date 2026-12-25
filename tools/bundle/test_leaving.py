@@ -280,3 +280,13 @@ def test_a_replay_that_is_not_the_gateway_ends_the_run(monkeypatch, tmp_path):
         with monkeypatch.context() as m, pytest.raises(SystemExit, match="than the gateway"):
             m.setitem(said[side], what, wrong)
             leaving.served(None, tmp_path, leaving.CATEGORIES)
+
+
+def test_which_bundles_leave_the_default(monkeypatch):
+    """A row for each time, the last first, a column for each seed, and the first draw is the build."""
+    def d(*leads):
+        return {"customers": np.full(len(leads), 1), "chose": np.array([[20, 20 + lead] for lead in leads], np.int8), "teach": np.full((len(leads), 2), 40)}
+    monkeypatch.setattr(leaving, "files_of", lambda _, name: {(1, 1): d(2, -1, 3), (2, 1): d(-2, 1, -1), (1, 0): d(-1, -1, -1)})
+    monkeypatch.setattr(leaving, "bundles", lambda name: [(1, 1), (2, 1), (1, 0)])
+    rows = leaving.left(None, leaving.WAYS["any lead"])
+    assert rows[2:4] == ["| X5 | the last | 2 of 3, the build too | 1 of 3 |", "| X5 | those before | 0 of 3 |  |"] and len(rows) == 6
