@@ -8,7 +8,8 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 | What | Result | Section |
 |---|---|---|
-| Right items among ten, bought before or not, with `own` "auto" against five places for own items (`own` 5) and implicit's BM25 with bought items allowed; registered: 28 days of the supermarket X5, 18,968 requests, and of the grocery Ta-Feng, 13,255 | X5 3.0175 against 2.3263 and 2.5786, Ta-Feng 0.7962 against 0.6623 and 0.8121. Over BM25 +17.0%, 95% interval +16.4% to +17.7%, and -2.0%, -3.3% to -0.7%. Right new items fall to 0.1323 from 0.4140 and to 0.0649 from 0.1307 | [Items to buy again](#items-to-buy-again-2026-12-24) |
+| Right items among ten with the ranker of trees against the linear one before it, new items alone; registered: Cell_Phones_and_Accessories and Patio_Lawn_and_Garden, 618,967 requests, 28 days of the supermarket X5, 18,969, and of the grocery Ta-Feng, read before, 13,255 | Amazon, built anew every 28 days +20.1%, 95% interval +18.6% to +21.6%, X5 +13.0%, +12.2% to +13.8%, Ta-Feng +16.5%, +14.1% to +18.8%. With `own` "auto", bought before or not, 3.0732 at X5 and 0.9441 at Ta-Feng | [the ranker of trees on new data](#the-ranker-of-trees-on-new-data-2026-12-25) |
+| Right items among ten, bought before or not, with `own` "auto" against five places for own items (`own` 5) and implicit's BM25 with bought items allowed; registered: 28 days of the supermarket X5, 18,968 requests, and of the grocery Ta-Feng, 13,255 | X5 3.0175 against 2.3263 and 2.5786, Ta-Feng 0.7962 against 0.6623 and 0.8121. Over BM25 +17.0%, 95% interval +16.4% to +17.7%, and -2.0%, -3.3% to -0.7%. Right new items fall to 0.1323 from 0.4140 and to 0.0649 from 0.1307. With the linear ranker of before; with the one of now, [here](#the-ranker-of-trees-on-new-data-2026-12-25) | [Items to buy again](#items-to-buy-again-2026-12-24) |
 | Right items among ten with a ranker that reads how often items are bought together, against their place in a list; registered: Office_Products and Arts_Crafts_and_Sewing, 358,696 requests, and the grocery Ta-Feng, 343,893 | Amazon, built anew every 28 days +18.4%, 95% interval +16.5% to +20.3%; one bundle kept for 14 months +18.6%, +16.8% to +20.5%. Ta-Feng +0.6%, -0.1% to +1.3%, no gain shown, and kept +1.3%, +0.5% to +2.0% | [How often](#how-often-items-are-bought-together-2026-12-24) |
 | Right items among ten with a user vector of length 1, no rerank and a bundle of every order, against before; Baby_Products and Industrial_and_Scientific, registered, 146,012 requests | built anew every 28 days +28.9%, 95% interval +26.1% to +31.7%; one bundle kept for 14 months +4.9%, +2.9% to +6.8%, and -11.0% on items first sold since its oldest file | [A bundle of every order](#a-bundle-of-every-order-2026-12-23) |
 | Right items among ten in the 28 days after a cut, recserve 0.3.0 with a seqrec-lab sequence model over the same with ALS, customers with several orders on three shops | 0.955 times (0.912 to 0.998) on the gifts, 0.895 (0.856 to 0.935) on the cosmetics, 1.031 (0.931 to 1.151) on the electronics: not recommended by the registered rule. Gorse had more right items than recserve with README.md's settings on the cosmetics and fewer on the other two | [three shops](#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24) |
@@ -33,6 +34,23 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### The ranker of trees on new data (2026-12-25)
+
+**Lists of new items hold 20.1% more of what the customers go on to buy at two Amazon categories that this project had not read, and 13.0% more at the supermarket X5, for customers of whom nothing had been read.** At the grocery Ta-Feng it is 16.5% more, but its orders had been read before, so it could only refuse. The ranker is 300 small trees that read three more features, where it was a weighted sum (D160 to D162). By a rule registered before the run (D164): `rankers.py confirm`, before by the builder and the gateway of 44d18aa and after by those of e0b7800. The builder of now gives the same bundles, 12 of 12 that were tried. At Amazon a request is an event of the test file, with bundles built every 28 days; at a shop it is a customer who buys in the file's last 28 days, asked for at their start, a mean over three seeds.
+
+| Right items among ten, all customers | Requests | Before | After | Change | 95%, over the customers |
+|---|---:|---:|---:|---:|---|
+| new items, Amazon, both | 618,967 | 0.0195 | 0.0234 | +20.1% | +18.6% to +21.6% |
+| new items, X5 | 18,969 | 0.6891 | 0.7784 | +13.0% | +12.2% to +13.8% |
+| new items, Ta-Feng | 13,255 | 0.2225 | 0.2591 | +16.5% | +14.1% to +18.8% |
+| `own` "auto", X5 | 18,969 | 3.0331 | 3.0732 | +1.3% | +1.0% to +1.6% |
+| `own` "auto", Ta-Feng | 13,255 | 0.7962 | 0.9441 | +18.6% | +17.6% to +19.6% |
+
+- **The rule for the ranker holds in every part.** Customers with one order and with several gain in each of the four sets (`bench-results/rankers/confirm.md`).
+- **Beside two simple lists,** added after the result and in no rule (`confirm-posthoc.md`): "auto" has 17.2% more right items than implicit's BM25 with bought items allowed at X5 (16.6% to 17.9%) and 16.3% more at Ta-Feng (14.9% to 17.6%). Against the ten items that each customer had bought most often it has 14.8% more at Ta-Feng (13.4% to 16.2%), and at X5 only 4.0% more (3.6% to 4.4%).
+- Offline, on reviews taken as purchases at Amazon. Only an A/B test shows what it is for your users.
+- A build that tries two settings of ALS was the second step of the rule. It was not confirmed and is not in recserve ([D164](DECISIONS.md#d164-the-ranker-of-trees-and-the-settings-of-als-that-a-build-tries-on-two-more-categories-x5s-other-customers-and-ta-feng-registered-before-the-run)).
 
 ### The ranker of trees in serving (2026-12-24)
 
@@ -60,6 +78,8 @@ p99 is that of the run in the middle, degraded the lowest and the highest of the
 - **550 requests/s, M6's headline, does not come back on this VM with either ranker.** At 400 the four replicas take 3.5 ms of CPU a recommendation before and 2.9 after, where they took 1.1 in M6. What of that is the VM and what the code and the bundle since November was not looked into.
 
 ### Items to buy again (2026-12-24)
+
+These figures are of the linear ranker, before the trees; those with the trees are in [the ranker of trees on new data](#the-ranker-of-trees-on-new-data-2026-12-25).
 
 What `own` "auto" does (D190, D191), checked once on two shops that had no part in the choice, by a rule registered before their data were read (D194): `again.py confirm` at 79c943b, `bench-results/again/confirm.md`. One request for each customer who buys in the file's last 28 days and had bought before them, at their start. Right is every item bought in them. The mean over three seeds, 95% intervals over the customers. X5 is one customer in 20 of a supermarket chain's loyalty card, Ta-Feng a grocery.
 
