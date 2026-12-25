@@ -2923,3 +2923,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. Of the 72 shops 12 or more that the split takes have 1 to 9 such customers, and 12 or more have 0 or 10 to 49
   4. In the shops with 0 and with 1 to 9, 100 or more orders of the last 28 days hold an item that its customer had
 - If several fit, the rule of the registration is on all of them together. If none does, the change waits
+
+## D262 Amendment to D261 after its first table: what a customer buys on one day is one order
+- Date: 2026-12-25
+- [The first table](../bench-results/small-shops/shape-first.md), by D261 to the letter: **no set fits.** `marketplace`, `megamarket` and `jewelry` have 9, 11 and 7 shops with 1 to 9 such customers that the split takes, of 12 asked for. `events`, `olist` and `pakistan` fail by their customers or their items
+- **It shows an error that gives no message.** `marketplace` has as many orders as lines, and in `events` 94% of the later orders hold an item that their customer had. These files give each line of an order a second of its own, and some lines come twice within seconds. The builder counts a second moment as a second purchase, so a customer who bought once teaches it that people buy again. A shop's export has one time for an order
+- Changed, for all six sets alike and before anything is counted again: all that a customer buys on one UTC day has the moment of the first of it, and an item counts once in it. That is what Ta-Feng, Iowa and `pakistan` have by themselves, since their times are days
+- Looked at besides: of the lines that repeat an item of their customer, the share that repeat it on the same day
+- The rule of D261 stays word for word, with its sizes and its 12 shops. Its third point counts how many of six sizes chosen beforehand fall into a group, so it says less of a set than of the sizes. If a set fails by that point alone, this is said, and the PM decides whether shops of fitting sizes are cut from it

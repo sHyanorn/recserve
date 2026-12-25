@@ -53,6 +53,22 @@ def test_the_shape_is_a_plain_count(shop):  # noqa: F811
     assert c["own"] == len({(u, t) for u, i, t in some if t >= since and any((v, j) == (u, i) and s < t for v, j, s in some)})
 
 
+def test_what_a_customer_buys_on_a_day_is_one_order(shop):  # noqa: F811
+    """A repeat on the same day is no second purchase, and an item that comes twice in a day counts once."""
+    _, start, export, _ = ss.shop_of("uci", 40, 0, shop[2])
+    hour = fresh.DAY // 24
+    base = start // fresh.DAY * fresh.DAY
+    rows = [("a", "x", base), ("a", "y", base + hour), ("a", "x", base + 2 * hour), ("a", "x", base + fresh.DAY), ("b", "x", base + 3 * hour), ("a", "x", base + 3 * fresh.DAY - 1), ("a", "x", base + 3 * fresh.DAY)]
+    x, today = shape.by_day(shape.lines_of(rows))
+    assert [(x.users[u], x.items[i], (t - base) / hour) for u, i, t in zip(x.u, x.i, x.t)] == [("a", "x", 0), ("a", "y", 0), ("a", "x", 24), ("b", "x", 3), ("a", "x", 72 - 1 / 3_600_000), ("a", "x", 72)]
+    assert today == 1 / 4
+    first = {}
+    for u, _, t in export:
+        first[u, t // fresh.DAY] = min(t, first.get((u, t // fresh.DAY), t))
+    y, _ = shape.by_day(shape.lines_of(export))
+    assert sorted((y.users[u], y.items[i], t) for u, i, t in zip(y.u, y.i, y.t.tolist())) == sorted({(u, i, first[u, t // fresh.DAY]) for u, i, t in export})
+
+
 def test_a_set_fits_by_each_point_of_the_rule():
     good = [{"takes": True, "again": 5, "own": 9}] * 12 + [{"takes": True, "again": k, "own": 9} for k in (0, 10)] * 6
     x = {"periods": [("", 0, 0, .05, .5)]}

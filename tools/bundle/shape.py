@@ -206,6 +206,21 @@ def lines_of(rows):
     return Lines(*out, np.frombuffer(columns[2], np.int64), *map(np.sort, names))
 
 
+def by_day(x):
+    """The lines x with those that a customer has on one day at the time of the first of them, each item once (D262), and which share of the lines that repeat an item of their customer repeat it on the same day."""
+    pair = x.u * len(x.items) + x.i
+    order = np.lexsort((x.t, pair))
+    same = pair[order][1:] == pair[order][:-1]
+    days = x.t[order] // fresh.DAY
+    today = (days[1:] == days[:-1])[same].mean() if same.any() else 0.
+    whose, of = np.unique(x.u * (x.t.max() // fresh.DAY + 1) + x.t // fresh.DAY, return_inverse=True)
+    t = first_of(of, x.t, len(whose))[of]
+    order = np.lexsort((t, pair))
+    keep = order[np.append(True, (np.diff(pair[order]) != 0) | (np.diff(t[order]) != 0))]
+    keep.sort()
+    return x._replace(u=x.u[keep], i=x.i[keep], t=t[keep]), float(today)
+
+
 def first_of(key, t, n):
     """The earliest time of each of n keys."""
     out = np.full(n, np.iinfo(np.int64).max)
@@ -293,11 +308,12 @@ def look(work, out, jobs):
         lines, read = lines_of(rows_of(work / "unread" / name / "lines.csv.gz")), json.loads((work / "unread" / name / "read.json").read_text())
         T = read["T"]
         assert lines.t.max() < T
+        lines, today = by_day(lines)
         x = whole(lines, T)
         with ThreadPoolExecutor(jobs) as ex:
             cuts = [c for c in ex.map(lambda a: cut(lines, *a, T), [(n, k) for n in SIZES for k in range(OF)]) if c]
         shared = [f"{np.isin(mine, theirs[c]).mean():.0%}" for theirs in ids.values() for c, mine in enumerate((lines.users, lines.items))]
-        first.append(f"| {name} | {x['from']} | {day(T)} | {x['lines']:,} | {read.get('without a customer or an item', 0):,} | {x['orders']:,} | {x['customers']:,} | {x['items']:,} | {x['lines'] / x['items']:.1f} | {x['orders'] / x['customers']:.2f} | {x['several']:.1%} | {x['again']:.1%} | {x['own']:.1%} | {x['largest']:.2%} | {' | '.join(shared)} |")
+        first.append(f"| {name} | {x['from']} | {day(T)} | {x['lines']:,} | {read.get('without a customer or an item', 0):,} | {x['orders']:,} | {x['customers']:,} | {x['items']:,} | {x['lines'] / x['items']:.1f} | {x['orders'] / x['customers']:.2f} | {x['several']:.1%} | {x['again']:.1%} | {x['own']:.1%} | {today:.0%} | {x['largest']:.2%} | {' | '.join(shared)} |")
         second += [f"| {name} | {when} | {n:,} | {users:,} | {back:.1%} | {on:.0%} |" for when, n, users, back, on in reversed(x["periods"])]
         for n in SIZES:
             some = [c for c in cuts if c["n"] == n]
@@ -307,8 +323,8 @@ def look(work, out, jobs):
         fails = fits(x, cuts)
         verdict.append(f"- `{name}` " + ("**fits**" if not fails else "does not fit: " + "; ".join(fails)))
     sh.write(out, ["# The shape of unread orders, before the first judged day", "", f"`shape.py look` at {sh.head()}, by docs/DECISIONS.md, D261, which was pushed before the first download. No line at or after the first judged day is in it, no list was made, and nothing was judged.", "", *verdict, "", "## The whole sets", "",
-                   "A line is a customer, an item and a moment, once. Lines without a customer or an item are left out. The last four columns: which of its customers and items have an ID that `electronics` and `cosmetics` have too.", "",
-                   "| set | from | first judged day | lines | without a customer | orders | customers | items | lines of an item | orders of a customer | customers with several orders | of a customer's items bought again | later orders with an own item | the largest customer's lines | customers in `electronics` | items | customers in `cosmetics` | items |", "|---|---|---|" + "---:|" * 15, *first, "",
+                   "A line is a customer, an item and a moment, once, and all that a customer buys on one UTC day has the moment of the first of it (D262), but for the column of the lines that repeat an item, which is counted before that. Lines without a customer or an item are left out. The last four columns: which of its customers and items have an ID that `electronics` and `cosmetics` have too.", "",
+                   "| set | from | first judged day | lines | without a customer | orders | customers | items | lines of an item | orders of a customer | customers with several orders | of a customer's items bought again | later orders with an own item | of the lines that repeat an item, on the same day | the largest customer's lines | customers in `electronics` | items | customers in `cosmetics` | items |", "|---|---|---|" + "---:|" * 16, *first, "",
                    "## Small shops", "", f"{OF} of each size at the first judged day, customers drawn with all of their orders. The columns from the seventh on: who teaches the own items' weights, at the median; the shops by how many of these bought an own item again; the customers of a shop who came back in the last 28 days, on the mean, and the orders in them that hold an item of theirs.", "",
                    "| set | customers | shops | orders | orders of an item | the split takes | who teach | 0 | 1 to 9 | 10 to 49 | 50 or more | came back | with an own item |", "|---|" + "---:|" * 12, *third, "", "## Whether the IDs last", "", "Of each 28 days the share of customers who had bought before, and of lines on items that had sold before.", "", "| set | from | lines | customers | had bought before | lines on items sold before |", "|---|---|" + "---:|" * 4, *second, "", "## The downloads", "",
                    *(f"- `{n}`: " + ", ".join(f"{k} {v}" for k, v in json.loads((work / 'unread' / n / 'read.json').read_text()).items() if k not in ("T", "read", "kept", "without a customer or an item")) for n in names)])
