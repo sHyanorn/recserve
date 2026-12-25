@@ -274,3 +274,14 @@ def test_the_rule():
     assert ruled({share: .02, both: .0231, c: .05}, low={("uci", "one order", c)}) == both
     assert ruled({share: .02, both: .0231}, news={("X5", both)}) == share
     assert ruled({}) == o.TODAY
+
+
+def test_the_curve_moves_places_alone(world):
+    """Without a shift it is "auto", with the largest the own items stand first, and it asks for as many places as it shows."""
+    r = o.Requests(world[1])
+    n, got = o.curve_of((world[1], "both, the build's half-life"))
+    today = r.right(r.place(r.auto()), r.places(r.auto())).sum(0)
+    assert n == r.size and got[o.TODAY, 0][:2] == today.tolist() and got[o.TODAY, 0][2] == r.places(r.auto()).sum()
+    for way in (o.TODAY, "both, the build's half-life"):
+        shown = [got[way, shift][2] for shift in o.SHIFTS]
+        assert shown == sorted(shown) and shown[0] == 0 and got[way, o.math.inf] == got[way, 10, "places"]
