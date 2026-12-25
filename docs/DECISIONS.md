@@ -2655,3 +2655,28 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. Four sizes of a shop, each in steps fixed now (`STEPS` in `small_shops.py`, on pm-rs-a12 at 64655b3, lands with 0.6.0): its orders, the orders of an item on the mean, the orders of a customer, and the customers who taught and bought an own item again
   3. The turning point of a source is the first step whose 95% interval lies nowhere below 0, if no later step's does either. A step counts with three shops or more
   4. The size that says most is the one with the fewest sources without a turning point, and of these the one whose turning points lie nearest, the largest over the smallest
+
+## D267 The interval of a change is over each draw's own base
+- Date: 2026-12-26
+- State: in for 0.5.0. An independent reader found the fault. The intervals whose requests are at hand are being counted again, and until they are here the new widths below are estimates
+- Fault: the 95% interval of a change, as "20% more right items", came from (b* - a*) / a, with a* and b* the means of a draw of the customers and a that of the whole sample. The change in a draw is b* / a* - 1. With the base held still a large gain got too narrow an interval, and a large loss too wide a one
+- Where: `bundle_age.py`, `new_lists.py`, `short_histories.py`, `short_histories_posthoc.py`, `together.py`, and `again.py` in the line of D194 on BM25. Four programs that are no longer here but whose tables are had it too: `als_shops.py`, `cap.py`, `draws.py` and `choice.py`, but for their intervals over small shops. `again.py gateway` and `small_shops.py from-050` had it right
+- Decision: all of them take `ends_of_change` in `short_histories.py`. A test has a change of +200%, on which the old formula fails
+- How much: if right items cluster alike on both sides, the interval of a change c is √(1 + c) times as wide as it was: 1.10 times at +20%, 1.27 times at +61%, 0.88 times at -22%. The reader's two intervals agree with that, +57.4% to +65.3% where +58.1% to +64.4% stood, and +20.3% to +25.0% where +20.6% to +24.8% stood
+- **No judgement turns:**
+  1. A line that asks whether an interval lies above 0, below 0 or on both sides has the same answer by both, since (b* - a*) / a and b* / a* - 1 have the same sign in every draw. These are most lines of D141, D146, D153 and D164, and those on single data sets in D199 to D222
+  2. The lines with another limit are far from it, or their change is so small that the two formulas agree:
+
+     | line | limit | as written | now, about |
+     |---|---:|---|---|
+     | D141, both categories, which did not hold | -3% | -2.0% (-4.3% to +0.3%) | the same |
+     | D146, built anew, both categories | -4% | +28.9% (+26.1% to +31.7%) | +25.7% to +32.1% |
+     | D146, kept, the first 168 days | -5% | +6.0% (+3.4% to +8.6%) | +3.3% to +8.7% |
+     | D146, kept, after them | -8% | +3.2% (+0.4% to +6.0%) | the same |
+     | D153, kept, both categories | -5% | +18.6% (+16.8% to +20.5%) | +16.6% to +20.7% |
+     | D164, first step, `"auto"` at X5 | -3% | +1.3% (+1.0% to +1.6%) | the same |
+     | D164, first step, `"auto"` at Ta-Feng | -3% | +18.6% (+17.6% to +19.6%) | +17.5% to +19.7% |
+     | D164, second step, `"auto"` at X5 | -3% | +0.2% (+0.1% to +0.3%) | the same |
+     | D164, second step, `"auto"` at Ta-Feng | -3% | -0.7% (-1.3% to -0.1%) | the same |
+     | D194, `"auto"` over BM25 at X5 | -3% | +17.0% (+16.4% to +17.7%) | +16.4% to +17.8% |
+- The registered tables stay as they were written

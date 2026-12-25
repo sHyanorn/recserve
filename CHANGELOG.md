@@ -4,7 +4,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ## [Unreleased]
 
-recserve is a recommendation server that a shop runs itself: it learns from the shop's own orders and answers over HTTP which items to show a customer. 0.5.0 reads the exports of Shopify and WooCommerce and builds the model files of a large shop, its **bundle**, in minutes. In offline checks its lists held more of what customers then bought.
+recserve is a recommendation server that a shop runs itself: it learns from the shop's own orders and answers over HTTP which items to show a customer. 0.5.0 reads the exports of Shopify and WooCommerce and builds the model files of a large shop, its **bundle**, in minutes. In offline checks its lists held more of what customers then bought than those of 0.4.0.
 
 ### Before you upgrade
 
@@ -29,7 +29,7 @@ Your lists will change. The gains are from offline checks, each by a rule writte
 
 - **The bundle learns from every order,** the newest included, and one order counts as much as a long history. On two Amazon categories customers were shown 29% more of what they then bought with a bundle built every 28 days, and 5% more with one kept for 14 months. The items of a list are more alike ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/BENCHMARKS.md#a-bundle-of-every-order-2026-12-23)).
 - **What is bought together counts by how often.** On two other Amazon categories that gave 18% more. A grocery had no certain gain ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/BENCHMARKS.md#how-often-items-are-bought-together-2026-12-24)).
-- **A new ranker** puts the items in order. Customers were shown 20% more new items that they then bought on two further Amazon categories, and 13% more at a supermarket, with new bundles ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25)). At the supermarket that is about level with the best sellers, and a well-set BM25 finds more ([table](https://github.com/sHyanorn/recserve/blob/main/README.md)). With one bundle kept for months, two of the three shops that helped choose the ranker gained nothing or [lost up to 2.7%](https://github.com/sHyanorn/recserve/blob/main/bench-results/rankers/path.md#the-first-bundle-kept-to-the-end).
+- **A new ranker** puts the items in order. Customers were shown 20% more new items that they then bought on two further Amazon categories, and 13% more at a supermarket, with new bundles ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25)). At the supermarket that is about level with the best sellers. A well-set BM25 finds as many at the two categories and more at the supermarket ([table](https://github.com/sHyanorn/recserve/blob/main/README.md)). With one bundle kept for months, two of the three shops that helped choose the ranker gained nothing or [lost up to 2.7%](https://github.com/sHyanorn/recserve/blob/main/bench-results/rankers/path.md#the-first-bundle-kept-to-the-end).
 
 ### Faster
 
