@@ -1,6 +1,6 @@
-# The ranker of trees on data that had no part in it
+# D164's run: the ranker of trees on two more Amazon categories, X5's other customers, and Ta-Feng, which had been read before
 
-`rankers.py confirm` as registered at 1baf05afa92f6e8d496c5c7fd4d5858f8563e309. The rule is D164's. Right items among the ten a request, by the builder and the gateway of each side, and the change with its 95% interval over 10,000 draws of the customers. Of a category a request for each event of its test file, the bundles built every 28 days; of a shop one for each customer who buys in its last 28 days, a mean over 3 seeds of ALS. Asked without `own` a list holds nothing that the customer had. The last column draws the items that were bought in place of the customers; it is wider where few items carry the change, and in no rule.
+`rankers.py confirm` as registered at 1baf05afa92f6e8d496c5c7fd4d5858f8563e309. The rule is D164's. Right items among the ten a request, by the builder and the gateway of each side, and the change with its 95% interval over 10,000 draws of the customers. Of a category a request for each event of its test file whose customer had one in the 365 days before, the bundles built every 28 days; of a shop one for each customer who buys in its last 28 days, a mean over 3 seeds of ALS. Asked without `own` a list holds nothing that the customer had, but for customers with more than 500 lines: the gateway reads their newest 500, so an older item can be in it. The last column draws the items that were bought in place of the customers; it is wider where few items carry the change, and in no rule.
 
 ## The ranker of trees
 

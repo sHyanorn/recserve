@@ -110,7 +110,7 @@ p50 and p99 are those of the run in the middle, degraded the lowest and the high
 
 ### The ranker of trees on new data (2026-12-25)
 
-**Lists of new items hold 20.1% more of what the customers go on to buy at two Amazon categories that this project had not read, and 13.0% more at the supermarket X5, for customers of whom nothing had been read.** At the grocery Ta-Feng it is 16.5% more, but its orders had been read before, so it could only refuse. The ranker is 300 small trees that read three more features, where it was a weighted sum (D160 to D162). By a rule registered before the run (D164): `rankers.py confirm`, before by the builder and the gateway of 44d18aa and after by those of e0b7800. The builder of now gives the same bundles, 12 of 12 that were tried. At Amazon a request is an event of the test file, with bundles built every 28 days; at a shop it is a customer who buys in the file's last 28 days, asked for at their start, a mean over three seeds.
+**Lists of new items hold 20.1% more of what the customers go on to buy at two Amazon categories that this project had not read, and 13.0% more at the supermarket X5, for customers of whom nothing had been read.** At the grocery Ta-Feng it is 16.5% more, but its orders had been read before, so it could only refuse. The ranker is 300 small trees that read three more features, where it was a weighted sum (D160 to D162). By a rule registered before the run (D164): `rankers.py confirm`, before by the builder and the gateway of 44d18aa and after by those of e0b7800. The builder of now gives the same bundles, 12 of 12 that were tried. At Amazon a request is an event of the test file whose customer had one in the 365 days before, with bundles built every 28 days; at a shop it is a customer who buys in the file's last 28 days, asked for at their start, a mean over three seeds.
 
 | Right items among ten, all customers | Requests | Before | After | Change | 95%, over the customers |
 |---|---:|---:|---:|---:|---|
@@ -130,6 +130,7 @@ p50 and p99 are those of the run in the middle, degraded the lowest and the high
   | X5 | 3.0732 | 2.9543 | 2.6217 |
   | Ta-Feng | 0.9441 | 0.8223 | 0.8121 |
 
+- New items are those that the customer never had, but for customers with more than 500 lines: the gateway reads their newest 500, so an older item can count as new.
 - Offline, on reviews taken as purchases at Amazon. Only an A/B test shows what it is for your users.
 - A build that tries two settings of ALS was the second step of the rule. It was not confirmed and is not in recserve ([D164](DECISIONS.md#d164-the-ranker-of-trees-and-the-settings-of-als-that-a-build-tries-on-two-more-categories-x5s-other-customers-and-ta-feng-registered-before-the-run)).
 
