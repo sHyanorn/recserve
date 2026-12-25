@@ -6,6 +6,7 @@ usage: own_lists.py ask DATA WORK --middle TREE [--case NAME...]
        own_lists.py table WORK OUT --registered COMMIT
        own_lists.py new WORK OUT --registered COMMIT
        own_lists.py wider DATA WORK OUT --registered COMMIT
+       own_lists.py sellers WORK OUT --registered COMMIT
 
 ask builds the bundles and keeps what the gateway answers with `own` "auto",
 three seeds of ALS each: at X5 and Ta-Feng those of rankers_posthoc.py, by the
@@ -30,7 +31,15 @@ They go to the ends: B to 0; K from 2, one neighbour beside the item itself,
 to every one; K1 from 0, by which a pair counts once, to 100, by which it
 counts nearly as often as it was bought. wider counts X5's customers of D194 too, whose rule has a line on BM25,
 and ends if the first six do not give the figures of new, of
-confirm-posthoc.md and of ../again/confirm.md again.
+confirm-posthoc.md and of ../again/confirm.md again. sellers does the same for
+the best sellers beside new items, whose 14 days nobody had chosen.
+
+THE RULE FOR THE DAYS OF THE BEST SELLERS, here and in new_lists.py, written
+after the figures with 14 days had been read and 7 days had been seen to find
+more at Amazon: of 3, 7, 14 and 28 days a period takes those with the most
+right items on the 28 days before it, of equals the nearest to 14. If one takes
+the shortest or the longest that was tried, the next of DAYS is tried too, for
+all periods, until none does or DAYS ends.
 
 A list holds ten items: a customer's own by its order, and in the places left
 the best sellers of 14 days. All of it comes from the rows before the request.
@@ -60,13 +69,14 @@ judged periods chooses for each anew.
 
 import argparse
 import datetime
+import itertools
 import json
 import os
 import pathlib
 import subprocess
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 
 import build  # first: it limits BLAS to one thread before numpy loads
@@ -84,6 +94,7 @@ HALF_LIVES = (np.inf, 112, 56, 28, 14, 7)  # days; a purchase never fades with t
 POWERS = (0, .1, .2, .3, .5, 1)
 GRID = [(h, p) for h in HALF_LIVES for p in POWERS][1:]  # the first is b
 SIMPLE = ("most", "a", "b")
+DAYS = (1, 2, 3, 7, 14, 28, 56, 112, 224, 448, 1096)  # of the best sellers; a bundle is built of 1,096
 WIDER = dict(enumerate([(k, k1, 0) for k1 in (1.2, 0, 100) for k in (20, 50, 200, 1000, None)] + [(k, 1.2, .1) for k in (200, 1000, None)] + [(k, k1, 0) for k1 in (1.2, 0, 100) for k in (2, 3, 5, 10)], 7))  # K, K1, B of BM25, after the six of shops_systems.py; without a K every neighbour
 JUDGED = {name: "middle" for name in again.CONFIRM} | {name: "new" for name in ba.SHOPS}  # whose answers
 KNOWN = {"X5": ("3.0732", "2.9543"), "Ta-Feng": ("0.9441", "0.8223")}  # confirm-posthoc.md: "auto", and what each bought most
@@ -455,6 +466,71 @@ def wider(a):
     print(*text, *old, sep="\n")
 
 
+SOLD = "## Best sellers with the days chosen"
+FOURTEEN = {"X5": "0.7654", "Ta-Feng": "0.2240"}  # what new gave
+
+
+def windows(sums):
+    """THE RULE for the days of the best sellers. sums(days) gives the right items on the 28 days before each period. Returns the days of each period, and the sums of all that were tried."""
+    lo, hi, kept = DAYS.index(3), DAYS.index(28), {}
+    while True:
+        some = sorted(DAYS[lo : hi + 1], key=lambda d: abs(DAYS.index(d) - DAYS.index(14)))
+        kept |= {d: sums(d) for d in some if d not in kept}
+        took = [max(some, key=lambda d: kept[d][k]) for k in range(len(kept[14]))]
+        if lo and DAYS[lo] in took:
+            lo -= 1
+        elif hi + 1 < len(DAYS) and DAYS[hi] in took:
+            hi += 1
+        else:
+            return took, dict(sorted(kept.items()))
+
+
+def bestsellers(rows, T, asked, days):
+    """The ten items that most customers bought in the days before T, of equals the lower ID, without what each customer asked had bought."""
+    sold = Counter(i for _, i in {(u, i) for u, i, t in rows if T - days * fresh.DAY <= t < T})
+    order = sorted(sold, key=lambda i: (-sold[i], i))
+    return [list(itertools.islice((i for i in order if i not in asked.had[u]), sh.K)) for u in asked.users]
+
+
+def by_days(a):
+    """Of X5 or Ta-Feng: the days that THE RULE takes, the right items a customer of all that were tried on the 28 days before, with their number of customers, and those of the judged days by 14 and by the days taken."""
+    work, name = a
+    c = again.case(name, HERE, work)
+    asked = [Asked([r for r in c.rows if r[2] < T + SPAN], T) for T in c.starts]
+
+    def right(at, days):
+        return asked[at].right(bestsellers(c.rows, c.starts[at], asked[at], days))
+    (days,), sums = windows(lambda d: [right(0, d).sum()])
+    return days, {d: x / len(asked[0].users) for d, (x,) in sums.items()}, len(asked[0].users), right(1, 14), right(1, days)
+
+
+def sellers(a):
+    commit = again.registered(a.registered)
+    if SOLD in a.out.read_text():
+        sys.exit(f"{a.out} has the section already")
+    text, grid = [], []
+    with ProcessPoolExecutor(a.jobs) as ex:
+        ours, theirs = ([ex.submit(run, (a.work, name)) for name in again.CONFIRM] for run in (without, by_days))
+        for name, x, y in zip(again.CONFIRM, ours, theirs):
+            users, orders, x = x.result()
+            days, before_, n, fourteen, taken = y.result()
+            if (got := (f"{x.sum(1).mean():.4f}", f"{fourteen.sum(1).mean():.4f}")) != (WITHOUT[name], FOURTEEN[name]):
+                sys.exit(f"{name} gives {got}, and the records have {WITHOUT[name], FOURTEEN[name]}")
+            grid += [f"| {name} | {n:,} | {d} | {v:.4f} |{' taken' if d == days else ''} |" for d, v in before_.items()]
+            for g, (lo, hi) in rankers.GROUPS.items():
+                k = (orders >= lo) & (orders <= hi)
+                for what, z in ((f"{days}, taken", taken), ("14", fourteen)):
+                    change = "{:+.1%} ({:+.1%} to {:+.1%})".format(*ba.change_of(z[k].sum(1), x[k].sum(1), users[k]))
+                    text.append(f"| {name} | {'one order or more' if g == 'all' else g} | {k.sum():,} | {what} | {z[k].sum(1).mean():.4f} | {x[k].sum(1).mean():.4f} | {change} |")
+    with a.out.open("a") as f:
+        f.write("\n".join([
+            "", SOLD, "", f"`own_lists.py sellers` at {commit}, counted after the tables above, in no rule. New items alone, asked without `own`. The best sellers had 14 days, which nobody had chosen, and a look at Amazon found more with 7. So the 28 days before choose the days: of 3, 7, 14 and 28 those with the most right items, of equals the nearest to 14, and if the shortest or the longest is taken, the next one beyond is tried too. This is against recserve, since the best sellers can only gain by it on the days that choose. "
+            "An item stands by the number of customers who bought it in the days before the request, of equals the lower ID.", "",
+            "| shop | customers with | requests | days | best sellers, right of ten | recserve | recserve over them |", "|---|---|---:|---|---:|---:|---:|", *text, "",
+            "Right items of ten on the 28 days before, by days:", "", "| shop | customers | days | right of ten | |", "|---|---:|---:|---:|---|", *grid]) + "\n")
+    print(*text, *grid, sep="\n")
+
+
 NAMES = {"most": "most", "a": "a", "b": "b", "c": "c", "picked": "picked", "auto": "`own` \"auto\""}
 
 if __name__ == "__main__":
@@ -467,11 +543,12 @@ if __name__ == "__main__":
     s.add_argument("--case", nargs="+", choices=JUDGED, default=list(JUDGED), metavar="NAME")
     s = sub.add_parser("before")
     s.add_argument("work", type=pathlib.Path)
-    for step in ("table", "new", "wider"):
+    for step in ("table", "new", "wider", "sellers"):
         s = sub.add_parser(step)
         if step == "wider":
             s.add_argument("data", type=pathlib.Path)
-            s.add_argument("--jobs", type=int, default=4, help="how many settings at a time")
+        if step in ("wider", "sellers"):
+            s.add_argument("--jobs", type=int, default=4, help="how many parts at a time")
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
         s.add_argument("--registered", required=True, metavar="COMMIT")
@@ -485,6 +562,8 @@ if __name__ == "__main__":
         new(a)
     elif a.step == "wider":
         wider(a)
+    elif a.step == "sellers":
+        sellers(a)
     elif a.out.exists():
         sys.exit(f"{a.out} exists")
     else:

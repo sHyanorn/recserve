@@ -140,3 +140,21 @@ def test_bm25_with_more_settings(world, tmp_path, monkeypatch):
         monkeypatch.setattr(o, "unseen", None)
     assert sorted(shops_systems.BM25) == [1, 2, 3, 4, 5, 6]
     assert o.picked({1: 3, 2: 5, 3: 5}, (1, 2, 3)) == 2 and o.picked({1: 3, 2: 5, 3: 5}, (1,)) == 1
+
+
+def test_best_sellers_by_days(world):
+    rows, T = world
+    asked = o.Asked(rows, T)
+    assert o.bestsellers(rows, T, asked, 14) == o.unseen(rows, T, asked, "best sellers")
+    week = o.bestsellers(rows, T, asked, 7)
+    assert week != o.bestsellers(rows, T, asked, 14) and week == o.unseen([r for r in rows if not T - 14 * DAY <= r[2] < T - 7 * DAY], T, types.SimpleNamespace(users=asked.users, had=asked.had), "best sellers")
+
+
+def test_the_rule_for_the_days():
+    def rule(*periods):
+        took, tried = o.windows(lambda d: [p.get(d, 0) for p in periods])
+        return took, list(tried)
+    assert rule({7: 5, 28: 4}) == ([7], [3, 7, 14, 28])
+    assert rule({7: 5, 14: 5}, {}) == ([14, 14], [3, 7, 14, 28])
+    assert rule({3: 5, 2: 6, 1: 4}, {28: 1}) == ([2, 28], [1, 2, 3, 7, 14, 28, 56])
+    assert rule({d: d for d in o.DAYS}) == ([1096], [3, 7, 14, 28, 56, 112, 224, 448, 1096])

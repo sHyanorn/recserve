@@ -44,10 +44,11 @@ def test_the_best_sellers_are_the_stream_state_s(world):
     asked = e.requests(1)
     for marks, ids in ((among, sorted(known)), (None, items)):
         state = fresh.State(rows, {i: k for k, i in enumerate(ids, 1)})
-        for q, got in zip(asked.tolist(), n.best_sellers(e, asked, marks).tolist()):
-            had = {rows[p][1] for p in e.past(q)}
-            want = [ids[k - 1] for k in state.best_sellers(rows[q][2], 14 * DAY, 1000)]
-            assert [items[i] for i in got if i >= 0] == [i for i in want if i not in had][:10]
+        for days in (14, 3):
+            for q, got in zip(asked.tolist(), n.best_sellers(e, asked, marks, days).tolist()):
+                had = {rows[p][1] for p in e.past(q)}
+                want = [ids[k - 1] for k in state.best_sellers(rows[q][2], days * DAY, 1000)]
+                assert [items[i] for i in got if i >= 0] == [i for i in want if i not in had][:10]
 
 
 def test_bm25_is_the_comparison_s(world):
