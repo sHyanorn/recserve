@@ -164,11 +164,11 @@ def names_of(by):
 
 
 def bundle(a):
-    """Of a bundle or a shop: the customers, the right items of each way [request, way], a mean over the draws, their sums [draw, way], the setting that each kept, the sums of either setting, and how many requests teach."""
+    """Of a bundle or a shop: the customers, the right items of each way and, last, of BASELINE_ALS always [request, way], a mean over the draws, their sums [draw, way], the setting that each way kept, the sums of either setting, and how many requests teach."""
     work, name, stem, system, half, small, by = a
     users, (default, other) = outcomes(work, name, stem, system, half, small)
     kept = choices(work, name, stem, half, small, by)
-    x = np.stack([np.where(kept[:, j], other, default) for j in range(kept.shape[1])], 2)  # [request, draw, way]
+    x = np.stack([*(np.where(kept[:, j], other, default) for j in range(kept.shape[1])), default], 2)  # [request, draw, way]
     with np.load(at(work, 0, small, half) / "read" / name / f"{stem}.npz") as d:
         teach = len(d["tn"])
     return users, x.mean(1), x.sum(0), kept, np.array([default.sum(), other.sum()]) / kept.shape[0], teach
@@ -185,17 +185,23 @@ def kept_wrong(some, lo=0, hi=math.inf):
     worse = np.concatenate([np.repeat([np.where(t[0] == t[1], -1, np.argmin(t))], len(k), 0) for k, _, t in some])
     weight = np.concatenate([np.full(len(k), 1 / len(k)) for k, *_ in some])
     better = sum(t.max() for *_, t in some)
-    return len(some), np.average(kept, axis=0, weights=weight), np.average(kept == worse[:, None], axis=0, weights=weight), sum(s.mean(0) for _, s, _ in some) / max(better, 1) - 1
+    return len(some), np.average(kept, axis=0, weights=weight), np.average(kept == worse[:, None], axis=0, weights=weight), sum(s.mean(0)[: kept.shape[1]] for _, s, _ in some) / max(better, 1) - 1
+
+
+def against(some, order):
+    """The changes of columns of a data set's bundles against the first of them, and their draws."""
+    x, users, sums = np.concatenate([b[1] for b in some])[:, order], np.concatenate([b[0] for b in some]), [b[2][:, order] for b in some]
+    change, alone = als_shops.drawn(x, users)
+    noise = np.sqrt(sum((s - s[:, :1]).var(0, ddof=1) / len(s) for s in sums)) / x[:, 0].sum()
+    return change, alone + np.random.default_rng(sh.SEED).normal(size=alone.shape) * noise
 
 
 def of_set(a):
-    """A data set's bundles: requests, right items per 100 of each way, changes against today's choice, their draws, and kept_wrong."""
+    """A data set's bundles: requests, right items per 100 of each way, changes against today's choice, their draws, the same two against BASELINE_ALS always, which comes first, and kept_wrong."""
     work, name, system, half, by = a
     some = [bundle((work, name, stem, system, half, False, by)) for stem in stems(work, name, half, False)]
-    x, users = np.concatenate([b[1] for b in some]), np.concatenate([b[0] for b in some])
-    change, alone = als_shops.drawn(x, users)
-    noise = np.sqrt(sum((b[2] - b[2][:, :1]).var(0, ddof=1) / len(b[2]) for b in some)) / x[:, 0].sum()
-    return name, len(x), x.mean(0) * 100, change, alone + np.random.default_rng(sh.SEED).normal(size=alone.shape) * noise, kept_wrong(some)
+    x, ways = np.concatenate([b[1] for b in some]), range(some[0][1].shape[1] - 1)
+    return name, len(x), x.mean(0) * 100, *against(some, [*ways]), against(some, [-1, *ways]), kept_wrong(some)
 
 
 def of_shops(a):
@@ -209,15 +215,15 @@ class Table:
     """What the ways find on a half: over the seven sets and over their small shops."""
 
     def __init__(self, work, half, system, by):
-        self.ways, asked = names_of(by), [(work, name, system, half, by) for name in together.CASES]
+        self.ways, self.first, asked = names_of(by), [-1, *range(len(names_of(by)))], [(work, name, system, half, by) for name in together.CASES]
         with ProcessPoolExecutor(os.cpu_count()) as ex:
             self.sets, self.shops = list(ex.map(of_set, asked)), list(ex.map(of_shops, asked))
-        self.large = als_shops.together_([(c, d) for _, _, _, c, d, _ in self.sets])
-        self.small = als_shops.together_([draws.over_shops(sums) for _, sums, _ in self.shops])
+        self.large = als_shops.together_([(c, d) for _, _, _, c, d, *_ in self.sets])
+        self.small = als_shops.together_([draws.over_shops(sums[:, :-1]) for _, sums, _ in self.shops])
 
     def lost(self, j):
         """Where a way certainly loses."""
-        some = {"the mean of the seven": self.large[1], "the small shops": self.small[1], **{name: d for name, _, _, _, d, _ in self.sets}}
+        some = {"the mean of the seven": self.large[1], "the small shops": self.small[1], **{name: d for name, _, _, _, d, *_ in self.sets}}
         return [where for where, d in some.items() if als_shops.ends(d)[j][1] < 0]
 
     def rows(self):
@@ -226,7 +232,7 @@ class Table:
         text = ["| | the mean of the seven | small shops | " + " | ".join(name for name, *_ in self.sets) + " |", "|---|" + "---|" * (len(self.sets) + 2),
                 f"| requests; draws | | {sum(len(teach) for teach, *_ in self.shops)} shops; 3 | " + " | ".join(f"{n:,}; {draws.DRAWS[name]}" for name, n, *_ in self.sets) + " |"]
         for j, way in enumerate(self.ways):
-            text.append(f"| {way} | " + (f"{cell(*self.large, j)} | {cell(*self.small, j)}" if j else " | ") + " | " + " | ".join(f"{x[j]:.2f}" + (f", {cell(c, d, j)}" if j else "") for _, _, x, c, d, _ in self.sets) + " |")
+            text.append(f"| {way} | " + (f"{cell(*self.large, j)} | {cell(*self.small, j)}" if j else " | ") + " | " + " | ".join(f"{x[j]:.2f}" + (f", {cell(c, d, j)}" if j else "") for _, _, x, c, d, *_ in self.sets) + " |")
         text += ["", "## What the builds keep", "", "Of all choices: the share that keep the other setting, 64, 0.01, 40; the share that keep the one that finds fewer in the 28 days; and how far the right items stay behind those of a build that always kept the better one. The better one is that by the same rankers, so the last is a little too large.", "",
                  "| | " + " | ".join(name for name, *_ in self.sets) + " |", "|---|" + "---|" * len(self.sets), "| bundles | " + " | ".join(str(w[0]) for *_, w in self.sets) + " |",
                  *(f"| {way} | " + " | ".join(f"{w[1][j]:.0%}, {w[2][j]:.0%}, {w[3][j]:.2%}" for *_, w in self.sets) + " |" for j, way in enumerate(self.ways)), "",
@@ -235,11 +241,16 @@ class Table:
         text.append("| shops | " + " | ".join(str(c[0][0]) if c else "0" for c in cells.values()) + " |")
         for j, way in enumerate(self.ways):
             text.append(f"| {way} | " + " | ".join(f"{c[0][1][j]:.0%}, {c[0][2][j]:.0%}, {c[0][3][j]:.2%}" + (f"; {cell(*c[1], j)}" if j else "") if c else "" for c in cells.values()) + " |")
+        default = [als_shops.together_([w[5] for w in self.sets]), als_shops.together_([draws.over_shops(sums[:, self.first]) for _, sums, _ in self.shops]), *(w[5] for w in self.sets)]
+        text += ["", "## Against a build that always keeps `BASELINE_ALS`", "", "In no part of the rule: since D164's result the product has this one setting. In bold where the interval lies wholly below 0.", "",
+                 "| | the mean of the seven | small shops | " + " | ".join(name for name, *_ in self.sets) + " | " + " | ".join(f"small, {k} teach" for k in CLASSES) + " |", "|---|" + "---|" * (len(self.sets) + 2 + len(CLASSES))]
+        for j, way in enumerate(self.ways, 1):
+            text.append(f"| {way} | " + " | ".join(("**{}**" if als_shops.ends(pair[1])[j][1] < 0 else "{}").format(cell(*pair, j)) if pair else "" for pair in (*default, *(c and c[2] for c in cells.values()))) + " |")
         return text
 
     def of_class(self, lo, hi):
         sums = [s for teach, all_, _ in self.shops for s in [all_[(teach >= lo) & (teach <= hi)]] if len(s) > 2 and s[:, 0].sum()]
-        return (kept_wrong([b for *_, some in self.shops for b in some], lo, hi), als_shops.together_([draws.over_shops(s) for s in sums])) if sums else None
+        return (kept_wrong([b for *_, some in self.shops for b in some], lo, hi), als_shops.together_([draws.over_shops(s[:, :-1]) for s in sums]), als_shops.together_([draws.over_shops(s[:, self.first]) for s in sums])) if sums else None
 
 
 CLASSES = {k: v for k, v in rankers.CLASSES.items() if 0 < v[0] < build.LEAST}

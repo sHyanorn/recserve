@@ -84,8 +84,12 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     assert ways.shape == (3, len(choice.WAYS) + 1) and ways[0, 0] == kept
     _, x, sums, *_ = choice.bundle((tmp_path, "uci", "1-0", "today", 0, False, by))
     assert all(sums[k, j] == some[ways[k, j]][:, k].sum() for k in range(3) for j in range(ways.shape[1])) and np.allclose(x.sum(0), sums.mean(0))
+    assert np.array_equal(sums[:, -1], some[0].sum(0))  # BASELINE_ALS always
     choice.choose(tmp_path, tmp_path / "choosing.md", "today", by)
     text = (tmp_path / "choosing.md").read_text()
+    ours, first = (np.concatenate([choice.bundle((tmp_path, name, "1-0", "today", 0, False, by))[2].mean(0)[[j]] for name in together.CASES]) for j in (0, -1))
+    row = next(line for line in text[text.index("## Against a build") :].splitlines() if line.startswith("| today | "))
+    assert row.split("|")[2].strip(" *").startswith(f"{np.mean(ours / first - 1):+.1%} (") and ours.sum() != first.sum()
     assert f"| by {by} | " in text and "To the other half goes: **" in text and "| shops | " in text
     choice.count(tmp_path, tmp_path / "counted.md", "from 30 requests", "today", by)
     assert "The rule says **" in (tmp_path / "counted.md").read_text()
