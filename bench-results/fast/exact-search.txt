@@ -1,0 +1,68 @@
+# 53c0df5, bundle 7b2683044be4
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkRealExactSearch 	    2000	   1630930 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	   1621652 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	   1598545 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	   1581117 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	   1569528 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	   1581395 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	   1556726 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	   1570015 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	   1547188 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	   1564760 ns/op	       256.0 dim	     24070 items
+PASS
+ok  	github.com/sHyanorn/recserve/internal/recommend	32.554s
+# e16b911, bundle 7b2683044be4
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkRealExactSearch 	    2000	    499667 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    473875 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    480203 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    472333 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    485357 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    477666 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    488656 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    478685 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    480813 ns/op	       256.0 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    487297 ns/op	       256.0 dim	     24070 items
+PASS
+ok  	github.com/sHyanorn/recserve/internal/recommend	11.564s
+# 53c0df5, bundle 7dcf267c378b
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkRealExactSearch 	    2000	    786333 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    774817 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    792980 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    786116 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    787831 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    824383 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    850417 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    796534 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    833966 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    838528 ns/op	        64.00 dim	     24070 items
+PASS
+ok  	github.com/sHyanorn/recserve/internal/recommend	16.445s
+# e16b911, bundle 7dcf267c378b
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/recommend
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkRealExactSearch 	    2000	    195518 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    193633 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    196603 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    195100 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    196392 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    195530 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    196162 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    197598 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    196144 ns/op	        64.00 dim	     24070 items
+BenchmarkRealExactSearch 	    2000	    197132 ns/op	        64.00 dim	     24070 items
+PASS
+ok  	github.com/sHyanorn/recserve/internal/recommend	4.551s
