@@ -2338,3 +2338,27 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What 768 rows cost ([record](../bench-results/als/limit-time.md)): the ranker scores 1.00 to 1.02 times as many rows and takes 1% longer at most, a mean over all requests. For those above the limit it is 1.03 to 1.07 times and 3% to 7%
 - Set right on the way: the first run of 768 rows gave today's lists to the last item, since `rankers.py` cuts what its rankers learn from and rank to 512 rows of its own. Its lists were thrown away. `cap.py` now sets both limits and ends if a way changes no list, and its test fails without that
 - The product has not changed
+
+## D219 How to take the luck of its draw out of the ranker: the rule, written before the first table that compares
+- Date: 2026-12-25
+- State: the rule. No list of any of the ways below had been counted when it was pushed
+- Question: a build draws which 5,000 requests at most teach its ranker, and beside which 100 others the bought candidates of each stand, and LightGBM draws in its objective. How far do rankers lie apart that differ in these draws alone, and does another way of teaching give back what the draw costs on average, without a request taking longer?
+- Program: `tools/bundle/draws.py`, on D199's bundles and halves of the seven data sets, on the vectors of the setting of ALS that the build keeps (D200). Bundle, vectors and setting are the same for all rankers of a bundle
+- First the luck: ten rankers of today's for each bundle of the half that chooses, apart in all that is drawn, in the others alone, in LightGBM's seeds alone, and, as if 1,000 requests taught at most, in the requests alone. That table compares no ways
+- Known before any table: of the bundles that choose none has more than 2,743 requests that teach, so the limit of 5,000 draws nothing on them, and 10,000 or 20,000 would be the same rankers. What more requests are worth is measured beside the rule, on the orders of the four categories as those of one shop
+- The ways, each with 300 trees in all, of 7 leaves:
+  1. More others: 200, 400, or every candidate of a request
+  2. LightGBM's own drawing for each tree: half or 0.8 of the requests, or half or 0.8 of the features
+  3. The mean of the scores of several rankers, each taught by draws of its own: 3 of 100 trees with a learning rate of 0.1, 0.15 or 0.2, 5 of 60 with 0.15, 0.25 or 0.35, 10 of 30 with 0.3, 0.5 or 0.7. 300 trees have 0.05, and 15 over the number of trees makes the steps add up to as much
+- A figure is a mean over draws of the ranker: 3 for each bundle, 8 at `electronics` and 24 at `cosmetics`, whose halves have three bundles and one where the others have seven or eight. Draw k of a way has the seeds of draw k of today's. The 95% intervals are over 10,000 draws of the customers and hold the luck of the rankers' draws as well: to each draw of the customers comes a normal one whose variance is that of the difference between the paired draws, bundle by bundle, over their number. The mean gain gives the seven sets the same weight
+- What chooses, on every other bundle from the first, with seed 1 of ALS: the best way of each family by the mean gain, if that is above 0, and then each two and all three of these at once. Of all ways computed, one with a data set whose interval lies wholly below 0 is out. Of the others those within 0.3 points of the best are alike, and the one with the least code goes on: more others, then LightGBM's own drawing, then several rankers
+- What is counted, once, on the other bundles with the seeds 1 to 3 of ALS. The way holds if all of these do:
+  1. Its mean gain is 0.5% or more. Below that the luck is small change, and the product stays as it is
+  2. The interval of the mean lies above 0
+  3. No data set's interval lies wholly below 0
+  4. Small shops are not worse: the interval of the mean does not lie wholly below 0 where 500 of a bundle's requests teach the trees, nor where 1,000 do, nor over the small shops of D200, 16 of each of nine sizes from each data set. Below 500 requests the ranker is linear and the ways change nothing in it
+  5. A request takes no longer: 300 trees at most, of 7 leaves at most, for the same rows
+  6. On 4 vCPUs with nothing else running a build of the shop with 31,572 customers takes 90 s at most, where it took 72, and one of 3,000,000 lines 420 s, where it took 364, each with 1 GB of memory more at most
+- Point 6 is measured before the other half is counted. If the way fails it, the next of those that were left goes on in its place
+- Beside it, in no part of the rule: the luck of one draw with each way; more requests, as said; and whether the linear ranker of a small shop, which has every candidate today, does as well with 100 others
+- Both halves have been read before: they chose the features and the ranker (D160, D161) and the settings of ALS (D199). So the figures flatter the ranker that is there, and a way that holds is confirmed on orders that nobody has read
