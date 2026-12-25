@@ -111,7 +111,7 @@ GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3
 TRIED = [(BASELINE_ALS, GENERAL),
          ({"factors": 64, "regularization": 0.01, "alpha": 40.0, "iterations": 15}, [22.76, 0.11, -0.01, 3.17, 0.13, 0.0, 0.53, -0.22, 0.27, 1.05, 0.31])]
 FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
-AT_MEAN = 10  # customers at the shop's mean that an item's own are joined by, when it is counted how many buy it again (D214)
+AT_MEAN = 10  # customers at the shop's mean that an item's own are joined by, when it is counted how many buy it again (D215)
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
 
 
@@ -249,7 +249,7 @@ def cooc_table(seqs, n):
 def bought_again(rows, item_ix):
     """again.npy: of each internal ID the logarithm of the share of the item's customers in rows who bought it at a second time, so that two
     lines of one order are one purchase. AT_MEAN customers at the shop's mean are added to an item's own, so an item without a customer has the
-    mean, as row 0 does (D214)."""
+    mean, as row 0 does (D215)."""
     users, n = {}, len(item_ix) + 1
     pair = np.fromiter((users.setdefault(u, len(users)) * n + item_ix[i] for u, i, _ in rows), np.int64, len(rows))
     ts = np.fromiter((t for *_, t in rows), np.int64, len(rows))
@@ -553,7 +553,7 @@ def ranker_input(vecs, src, hist, uv, scores=None):
 def own_input(vecs, src, hist, uv, scores=None, again=None):
     """The items of hist, by ID, and what their weights read of each: the
     ranker's features, then ln(1 + its events in hist) (D191), and given
-    bought_again's again the item's value there (D214). scores, if given, are
+    bought_again's again the item's value there (D215). scores, if given, are
     source_scores'."""
     ids, events = np.unique(hist, return_counts=True)
     x = features(vecs, scores or source_scores(src, hist, len(vecs)), hist, uv, ids, src.recency)
@@ -1051,7 +1051,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         if not vectors_from:
             model = model_of(train, tried[kept][0])
     cooc_ids, cooc_counts, popular = tables_of(train)
-    if own is not None and len(own) > len(names) + 2:  # not another bundle's from before D214
+    if own is not None and len(own) > len(names) + 2:  # not another bundle's from before D215
         again = bought_again(train, item_ix)
     vecs, enc, user_vector, max_len, about = model
     step("computing the cases that check the bundle where it is loaded, and writing it")

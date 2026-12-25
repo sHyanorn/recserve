@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -452,7 +454,7 @@ func withAgain(t testing.TB) editFunc {
 	}
 }
 
-// With again.npy an own item's score reads its value there too (D214); the
+// With again.npy an own item's score reads its value there too (D215); the
 // bundles before it load and score as they did (TestLoadOwn).
 func TestLoadAgain(t *testing.T) {
 	initORT(t)
@@ -888,5 +890,39 @@ func TestRealBundle(t *testing.T) {
 		b.ModelVersion, b.ItemCount, b.Dim, b.UserEncoder, worst)
 	if worst > 1e-5 {
 		t.Fatalf("user vectors differ from the golden ones by %g", worst)
+	}
+}
+
+// BenchmarkOwnHits is what the own items of the longest history take, 500
+// events on as many items, without again.npy and with it.
+func BenchmarkOwnHits(b *testing.B) {
+	const items, dim = 1000, 64
+	r := rand.New(rand.NewPCG(1, 1))
+	data := make([]float32, (items+1)*dim)
+	for i := dim; i < len(data); i++ {
+		data[i] = r.Float32()
+	}
+	rows, err := vec.NewMatrix(dim, data)
+	if err != nil {
+		b.Fatal(err)
+	}
+	hist, uv := make([]int32, 500), data[dim:2*dim]
+	for i := range hist {
+		hist[i] = int32(2*i + 1)
+	}
+	names := slices.Concat(RankerFeatures, RecencyFeatures)
+	rec := &Recency{TS: 1e12, Row: func(int32) []vec.Hit { return nil }, Count: func(id int32) int { return int(id) }, Recent: func(id int32) int { return int(id) },
+		First: func(int32) (int64, bool) { return 1e11, true }}
+	for _, again := range []bool{false, true} {
+		b.Run(fmt.Sprint("again=", again), func(b *testing.B) {
+			bn := New(Manifest{ItemCount: items, Dim: dim, RankerFeatures: names}, make([]string, items+1), rows, nil, nil, nil)
+			bn.Own = make([]float32, len(names)+2)
+			if again {
+				bn.Own, bn.Again = make([]float32, len(names)+3), make([]float32, items+1)
+			}
+			for b.Loop() {
+				bn.OwnHits(hist, uv, nil, nil, rec)
+			}
+		})
 	}
 }
