@@ -151,3 +151,30 @@ A tie: the customer's tenth and eleventh own items by the times bought were boug
 | uci | 12,958 | 12,090 (93%) | 10,888 (84%) | 2.6105 | 2.9252 |
 | electronics | 40,472 | 1,784 (4%) | 1,766 (4%) | 0.2458 | 0.2542 |
 | cosmetics | 10,837 | 5,604 (52%) | 5,586 (52%) | 0.5632 | 0.7182 |
+
+## Items new to the customer
+
+`own_lists.py new` at 2d47d8ad432642eba4a0c778bce7835fd6671479, counted after the result of D164 and after the tables above, in no rule. The same customers at the same moments, each shown ten items that they had never bought: the best sellers of 14 days, by the customers who bought them; implicit's BM25 with its filter; and what e0b7800 answers without `own`, as in `confirm.md`. BM25 fills its empty places with the best sellers and has the best of its six settings on the 28 days before: 6 at X5 and 6 at Ta-Feng.
+
+recserve reads a customer's newest 500 lines, so a few of its right items had been bought before them. The last column leaves these out.
+
+| shop | customers with | requests | list | right of ten | of them new | recserve over the list | of new items alone |
+|---|---|---:|---|---:|---:|---:|---:|
+| X5 | one order or more | 18,969 | best sellers | 0.7654 | 0.7654 | +1.7% (+0.8% to +2.6%) | +1.6% (+0.7% to +2.5%) |
+| X5 | one order or more | 18,969 | BM25 | 0.7662 | 0.7662 | +1.6% (+0.2% to +3.0%) | +1.5% (+0.1% to +2.9%) |
+| X5 | one order or more | 18,969 | recserve without `own` | 0.7784 | 0.7777 | | |
+| X5 | several orders | 18,212 | best sellers | 0.7614 | 0.7614 | +1.8% (+0.9% to +2.7%) | +1.7% (+0.8% to +2.6%) |
+| X5 | several orders | 18,212 | BM25 | 0.7757 | 0.7757 | -0.1% (-1.5% to +1.3%) | -0.2% (-1.6% to +1.2%) |
+| X5 | several orders | 18,212 | recserve without `own` | 0.7751 | 0.7744 | | |
+| X5 | one order | 757 | best sellers | 0.8613 | 0.8613 | -0.6% (-4.5% to +3.5%) | -0.6% (-4.5% to +3.5%) |
+| X5 | one order | 757 | BM25 | 0.5376 | 0.5376 | +59.3% (+47.6% to +71.0%) | +59.3% (+47.6% to +71.0%) |
+| X5 | one order | 757 | recserve without `own` | 0.8565 | 0.8565 | | |
+| Ta-Feng | one order or more | 13,255 | best sellers | 0.2240 | 0.2240 | +15.7% (+13.2% to +18.1%) | +15.6% (+13.1% to +18.0%) |
+| Ta-Feng | one order or more | 13,255 | BM25 | 0.2362 | 0.2362 | +9.7% (+5.4% to +13.7%) | +9.6% (+5.3% to +13.6%) |
+| Ta-Feng | one order or more | 13,255 | recserve without `own` | 0.2591 | 0.2589 | | |
+| Ta-Feng | several orders | 10,204 | best sellers | 0.2332 | 0.2332 | +14.9% (+12.2% to +17.6%) | +14.7% (+12.0% to +17.5%) |
+| Ta-Feng | several orders | 10,204 | BM25 | 0.2540 | 0.2540 | +5.5% (+1.0% to +9.9%) | +5.3% (+0.9% to +9.7%) |
+| Ta-Feng | several orders | 10,204 | recserve without `own` | 0.2679 | 0.2676 | | |
+| Ta-Feng | one order | 3,051 | best sellers | 0.1931 | 0.1931 | +19.0% (+13.3% to +24.7%) | +19.0% (+13.3% to +24.7%) |
+| Ta-Feng | one order | 3,051 | BM25 | 0.1767 | 0.1767 | +30.1% (+19.6% to +40.7%) | +30.1% (+19.6% to +40.7%) |
+| Ta-Feng | one order | 3,051 | recserve without `own` | 0.2298 | 0.2298 | | |
