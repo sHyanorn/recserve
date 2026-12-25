@@ -2736,6 +2736,20 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - `test_the_tables_from_end_to_end` makes every table on made-up orders. It was written after a name used twice had ended the first run of `ways`, before it had written a table
 - X5's file was read once for the remainders 0 to 4, no line of another was kept, and it was deleted at once. The table of its customers was not opened
 
+## D245 The repurchase share in the product: what 0.5.0's gateway says to it, and what stays as it is
+- Date: 2026-12-25
+- State: for 0.6.0. D241 chose it, D214 built it. Nothing of it is in 0.5.0
+- What is new since D214: the build has one setting of ALS (D200), so the share goes through `ranker_queries`. The gateway runs the trees itself (D210), which score no own item. Both repairs of D191 of 2026-12-25 hold with it: trees or a linear score is decided once, and a customer who has bought all that is sold leaves the build going
+- Changed from D214: **the manifest says that the bundle has it.** `ranker_features` ends with `bought_again`, which is no column of the ranker. A 0.5.0 gateway asks that field for names that it does not know and then says what to do, where it would have said `own.npy: shape [14], want [13] float32`. The name, `again.npy` and the number in `own.npy` come together, or the bundle is refused. So the gateway changes first and the bundle after it ([how](RUNNING.md#from-050-to-060))
+- Alternatives for the message: `format_version` 2, which 0.5.0 answers with `format_version 2, want 1`, and which would stop its shard replicas too, though they read nothing but the vectors; a field in the golden cases, which 0.5.0 reaches only after `own.npy`
+- Shown by the builders and the gateways of 12c7fd8 and of here ([table](../bench-results/own-share/gateway.md), `share.py`), eight bundles of four shops:
+  1. The bundle of before in the gateway of now: 76,888 of 76,888 answers are the same without `own`, with `own` 5 and with `"auto"`, item by item, scores included. So a 0.6.0 gateway serves a bundle of 0.5.0 as 0.5.0 does
+  2. The bundle of now in the gateway of now: 76,888 of 76,888 are those of before without `own`, and as many with `own` 5
+  3. `"auto"` with the share holds the items of `own_auto.py`'s replay in 76,888 of 76,888 lists, and in the same places with scores within 0.001 in all but one, so D241's figures are the product's
+  4. The gateway of 12c7fd8 refuses the bundle of now at its start, and at a swap with 422 while it goes on with its own: "its ranker learned on bought_again, which this gateway does not know, so it was built by a later release: start the gateway image of that release, or build the bundle again with the recserve-bundle image of this one"
+  5. Both gateways at once on one Valkey answer as each does alone, and each knows the events that the other took. The gateway of now swaps to the bundle of before and back without a warning. Kafka was not part of it: the share changes no event
+- What could go wrong without a message, beside D214's list: a replay that is not the product's would have chosen the share for nothing. `test_the_replay_s_row_and_shares_are_the_builder_s` holds the builder's `own.npy` and `again.npy` to the replay's, and fails with the shares of other items
+
 ## D246 Why `own` "auto" loses in small shops: the row of weights is noise where few teach it
 - Date: 2026-12-25
 - State: a study for 0.6.0

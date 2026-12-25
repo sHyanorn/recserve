@@ -196,7 +196,7 @@ def table(a):
         if bad := {k: v for k, v in same.items() if v != n and not (k[0] == "now" and k[1] == "own auto")}:
             sys.exit(f"{name} {at} {seed}: of {n} answers the same are {bad}")
         rows.append(f"| {name} | {at + 1} | {seed} | {n:,} | " + " | ".join(f"{same[k]:,}" for k in same) + f" | {items:,} | {order:,} | {shown:.2f} |")
-    t = json.loads((a.work / "share" / PAIR[0] / f"{PAIR[2]}-{PAIR[1]}" / "together.json").read_text())
+    t = json.loads((a.work / "share" / PAIR[0] / f"{PAIR[2]}-{PAIR[1]}" / "together.json").read_text().replace(str(a.work), "WORK"))
     sides = list(SIDES)
     sh.write(a.out, ["# The repurchase share through the builder and the gateway", "", f"`share.py table` at {sh.head()}, beside the builder and the gateway of {OLD}, which 0.5.0 is made of. Ten places, for each customer who buys in 28 days and had bought before, asked for at their start. The same means the same items in the same places with the same scores and marks.", "",
                      "| shop | period | seed of ALS | requests | " + " | ".join(f"{what}: {how}" for what in sides[1:] for how in ("without `own`, the same as before", "`own` 5, the same", "`own` \"auto\", the same")) + " | now, `own` \"auto\": the replay's items | the replay's items in its places, scores within 0.001 | own items shown |",
