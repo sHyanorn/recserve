@@ -2,7 +2,8 @@
 # Runs the commands of a section of a document as it gives them, in order, in
 # the current directory and on the files there: every line of the bash blocks
 # of the section and of those below it, but make data, which would download
-# files. A file that curl -O fetches from the repository is taken from this one.
+# files. A file that curl -O fetches from the repository is taken from this one, or
+# from $VERSIONS/<tag>, if VERSIONS names a directory of released versions.
 # The gateway, a binary, a container or docker compose's, runs until the end, and
 # what follows it waits until it is ready. DIR/bundle/<version> in a command is the
 # one bundle in DIR/bundle, or the older of two, and DIR/bundle/<other version>
@@ -57,7 +58,11 @@ for cmd in "${commands[@]}"; do
     eval "$cmd"
     ready
     ;;
-  "curl -fsSLO "*) cp "$root/${cmd#*/recserve/*/}" . ;;
+  "curl -fsSLO "*)
+    path=${cmd#*/recserve/}
+    from=${VERSIONS:+$VERSIONS/${path%%/*}}
+    cp "${from:-$root}/${path#*/}" .
+    ;;
   curl\ *)
     curls=$((curls + 1))
     [ $# -gt 0 ] || fail "more curls than checks"
