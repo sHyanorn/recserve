@@ -88,7 +88,7 @@ tools() { exec docker run --oom-score-adj 1000 --rm --name weekly-tool -v "$PWD:
 # Events the gateway holds of a customer on an item, all or those before TS: the score of an own item (docs/openapi.yaml).
 has() { # CUSTOMER ITEM [TS]
   local answer
-  answer=$(curl -s localhost:8080/v1/recommend -d "{\"user_id\":\"$1\",\"k\":100,\"own\":100${3:+,\"ts\":$3}}") || true
+  answer=$(curl -s -m 2 localhost:8080/v1/recommend -d "{\"user_id\":\"$1\",\"k\":100,\"own\":100${3:+,\"ts\":$3}}") || true
   answer=${answer#*"{\"id\":\"$2\",\"score\":"}
   if [[ $answer =~ ^([0-9]+),\"own\":true ]]; then echo "${BASH_REMATCH[1]}"; else echo 0; fi
 }
