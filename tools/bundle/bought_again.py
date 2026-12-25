@@ -6,6 +6,7 @@ usage: bought_again.py lines WORK [--x5 ZIP] [--case NAME...]
        bought_again.py ask WORK --side before|after [--old TREE] [--case NAME...] [--seed N...] [--jobs N]
        bought_again.py replay WORK --study TREE [--case NAME...] [--seed N...] [--jobs N]
        bought_again.py strength WORK OUT --study TREE [--case NAME...]
+       bought_again.py outlook WORK OUT --study TREE
        bought_again.py held WORK OUT --study TREE [--case NAME...]
        bought_again.py small WORK OUT
        bought_again.py time WORK OUT --old TREE
@@ -26,8 +27,10 @@ each period and asks its gateway. replay is the study's: own_rankers.py of
 TREE, a worktree at cd79f2a, reads the requests with the builder of here and the
 settings of ALS that the bundle has. strength counts the right items of the
 study's row of weights with the share alone, drawn to the shop's mean by more or
-fewer customers, and held sets the lists of the replay against the gateway's.
-small sets the row with the share against the one without it in small shops. time asks the two gateways with bin/loadgen, with nothing beside it.
+fewer customers, outlook does so on X5 by period, and held sets the lists of the
+replay against the gateway's. small sets the row with the share against the one
+without it in small shops. time asks the two gateways with bin/loadgen, with
+nothing beside it.
 
 confirm applies the rule that D214 registers to orders that had no part in the
 choice, which it downloads into DATA: X5's customers of the 15 other remainders,
@@ -238,10 +241,10 @@ def lists(module, path, strength):
 
 
 def counted(a):
-    """Of one replay the customers and the right items of each request, by today's list and by each strength."""
-    path, tree = a
+    """Of one replay the customers and the right items of each request, by each strength, None for today's list."""
+    path, tree, strengths = a
     module = study(tree)
-    return module.Asked(path).d["user"], {s: (lambda r, x, y: r.right(x, y)[:, :2].sum(1))(*lists(module, path, s)) for s in (None, *STRENGTHS)}
+    return module.Asked(path).d["user"], {s: (lambda r, x, y: r.right(x, y)[:, :2].sum(1))(*lists(module, path, s)) for s in strengths}
 
 
 def span(x):
@@ -252,17 +255,16 @@ def strength(work, out, tree, names):
     """How many customers at the shop's mean are to join an item's own."""
     found = {n: sorted((work / "read" / n).glob("*-*.npz")) for n in names}
     with ProcessPoolExecutor(os.cpu_count()) as ex:
-        got = dict(zip([p for v in found.values() for p in v], ex.map(counted, [(p, tree) for v in found.values() for p in v])))
+        got = dict(zip([p for v in found.values() for p in v], ex.map(counted, [(p, tree, (None, *STRENGTHS)) for v in found.values() for p in v])))
     sets = {**{n: [n] for n in names if n in SHOPS}, **({"X5": x5} if (x5 := [n for n in names if n in READ]) else {})}
-    gains, cells = {s: [] for s in STRENGTHS}, {s: [] for s in STRENGTHS}
+    todo = []
     for some in sets.values():
         paths = [p for n in some for p in found[n]]
-        users = np.concatenate([got[p][0] for p in paths])
-        now = np.concatenate([got[p][1][None] for p in paths]).astype(float)
-        for s in STRENGTHS:
-            change = ba.change_of(now, np.concatenate([got[p][1][s] for p in paths]).astype(float), users)
-            gains[s].append(change[0])
-            cells[s].append(span(change))
+        users, now = np.concatenate([got[p][0] for p in paths]), np.concatenate([got[p][1][None] for p in paths]).astype(float)
+        todo += [(now, np.concatenate([got[p][1][s] for p in paths]).astype(float), users) for s in STRENGTHS]
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        done = list(ex.map(ba.change_of, *zip(*todo)))
+    gains, cells = ({s: [f(x) for x in done[k :: len(STRENGTHS)]] for k, s in enumerate(STRENGTHS)} for f in (lambda x: x[0], span))
     mean = {s: float(np.mean(v)) for s, v in gains.items()}
     alike = [s for s in STRENGTHS if mean[s] >= max(mean.values()) - ALIKE]
     kept = again.PRIOR if again.PRIOR in alike else min(alike, key=lambda s: abs(np.log((s or .5) / again.PRIOR)))
@@ -270,6 +272,27 @@ def strength(work, out, tree, names):
                    f"against the row without it, all periods and seeds of `replay`, with the 95% interval over {sh.RESAMPLES:,} draws of the customers. Joined by 0 customers is by 0.001, since a share of 0 has no logarithm.", "",
                    "| customers at the shop's mean | " + " | ".join(f"`{n}`" for n in sets) + " | mean |", "|---:|" + "---|" * len(sets) + "---:|", *(f"| {s} | " + " | ".join(cells[s]) + f" | {mean[s]:+.2%} |" for s in STRENGTHS), "",
                    f"Within {ALIKE:.1%} of the best mean: {', '.join(map(str, alike))}. Taken is the study's {again.PRIOR} if it is among them, or the nearest of them: **{kept}**."])
+
+
+def outlook(work, out, tree):
+    """What the confirmation may expect on X5: the gain of the share, drawn as the builder draws it, on the study's customers by period, of which the last is the one that D214 asks for."""
+    paths = {(n, at): sorted((work / "read" / n).glob(f"*-{at}.npz")) for at in (0, 1) for n in READ}
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        got = dict(zip([p for v in paths.values() for p in v], ex.map(counted, [(p, tree, (None, build.AT_MEAN)) for v in paths.values() for p in v])))
+        orders = {k: np.load(v[0])["orders"] for k, v in paths.items()}
+        right = {k: [np.mean([got[p][1][s] for p in v], 0) for s in (None, build.AT_MEAN)] for k, v in paths.items()}
+        users = {k: got[v[0]][0] for k, v in paths.items()}
+        parts = {(at, n, "all customers"): ([(n, at)], GROUPS["all customers"]) for at in (0, 1) for n in READ} | {(at, "the three", g): ([(n, at) for n in READ], span_) for at in (0, 1) for g, span_ in GROUPS.items()}
+        todo = []
+        for keys, (lo, hi) in parts.values():
+            k = np.concatenate([(orders[x] >= lo) & (orders[x] <= hi) for x in keys])
+            todo.append((*(np.concatenate([right[x][j] for x in keys])[k] for j in (0, 1)), np.concatenate([users[x] for x in keys])[k]))
+        done = list(ex.map(ba.change_of, *zip(*todo)))
+    seeds = sorted({p.stem.split("-")[0] for v in paths.values() for p in v})
+    when = ("the 28 days before the last 28", "the last 28 days, which D214 asks for")
+    sh.write(out, ["# What the confirmation may expect on X5", "", f"`bought_again.py outlook` at {sh.head()}, on the study's replay with the builder of here: right items among ten with `own` \"auto\" without the share and with it, for X5's customers of the remainders 2, 3 and 4, seeds {', '.join(seeds)} of ALS, "
+                   f"with the 95% interval over {sh.RESAMPLES:,} draws of the customers.", "", "| period | remainder | customers | requests | without | with | change |", "|---|---|---|---:|---:|---:|---|",
+                   *(f"| {when[at]} | {n} | {g} | {len(u):,} | {x.mean():.4f} | {y.mean():.4f} | {span(c)} |" for (at, n, g), (x, y, u), c in zip(parts, todo, done))])
 
 
 def held(a):
@@ -555,19 +578,19 @@ def confirm(a):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="How often an item is bought again, for a customer's own items (D214 to D218).")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("lines", "ask", "replay", "strength", "held", "small", "time"):
+    for step in ("lines", "ask", "replay", "strength", "outlook", "held", "small", "time"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
-        if step in ("strength", "held", "small", "time"):
+        if step in ("strength", "outlook", "held", "small", "time"):
             s.add_argument("out", type=pathlib.Path)
-        if step not in ("small", "time"):
+        if step not in ("outlook", "small", "time"):
             s.add_argument("--case", nargs="+", choices=[*SHOPS, *READ], default=SHOPS)
         if step in ("ask", "replay"):
             s.add_argument("--seed", nargs="+", type=int, default=SEEDS)
             s.add_argument("--jobs", type=int, default=os.cpu_count())
         if step in ("ask", "time"):
             s.add_argument("--old", type=pathlib.Path, metavar="TREE", required=step == "time")
-        if step in ("replay", "strength", "held"):
+        if step in ("replay", "strength", "outlook", "held"):
             s.add_argument("--study", type=pathlib.Path, required=True, metavar="TREE")
         if step == "lines":
             s.add_argument("--x5", type=pathlib.Path, metavar="ZIP")
@@ -621,5 +644,7 @@ if __name__ == "__main__":
             list(ex.map(replay, [(n, at, seed, a.study.resolve(), a.work) for seed in a.seed for n, at in periods]))
     if a.step == "strength":
         strength(a.work, a.out, a.study.resolve(), a.case)
+    if a.step == "outlook":
+        outlook(a.work, a.out, a.study.resolve())
     if a.step == "held":
         held_table(a.work, a.out, a.study.resolve(), a.case)
