@@ -337,8 +337,23 @@ def right_lists(q, graph, owns):
     return np.stack(out, 1).astype(np.int8)
 
 
-def kept_at(work, name, stem, small):
-    return work / ("small" if small else "sets") / name / f"{stem}.npz"
+def kept_at(work, name, stem, small, step=""):
+    return work / (step + ("small" if small else "sets")) / name / f"{stem}.npz"
+
+
+def draw_of(could, asked, generals):
+    """What a build with build.SEED makes of a draw: with either setting the requests that teach, the lessons, their scores by rankers that learned from other customers, and own.npy's weights without D214's share and with it."""
+    out = []
+    for (queries, lessons), general in zip(asked, generals):
+        teach, looked = drawn(could, queries, lessons)
+        scores = build.unseen_scores(looked, FEATURES, len(teach) >= build.LEAST, general)
+        out.append((teach, looked, scores, [build.own_weights([(*q[:-2], q[-2][:, :width], q[-1]) for q in looked], scores) for width in (FEATURES + 1, FEATURES + 2)]))
+    return zip(*out)
+
+
+def in_time(b, name, stem):
+    if not b.train[-1][2] < min(t for *_, t in b.valid) <= max(t for *_, t in b.valid) < b.T <= min(t for _, t, _ in b.requests):
+        sys.exit(f"{name} {stem}: the vectors have seen what teaches the ranker, or it learns from what it is asked")
 
 
 def read(a):
@@ -353,21 +368,15 @@ def read(a):
     if not b:
         return
     whole = not name in together.AMAZON + CATEGORIES
-    if not b.train[-1][2] < min(t for *_, t in b.valid) <= max(t for *_, t in b.valid) < b.T <= min(t for _, t, _ in b.requests):
-        sys.exit(f"{name} {stem}: the vectors have seen what teaches the ranker, or it learns from what it is asked")
+    in_time(b, name, stem)
     could, asked = lessons_of(b, whole)
     if small and len(asked[0][0]) >= build.LEAST:  # as the data sets themselves
         return
     read_, taught = time.time() - began, []
     for k in range(DRAWS):
-        build.SEED, some = seed + NEXT * k, []
-        for (queries, lessons), general in zip(asked, generals):
-            teach, looked = drawn(could, queries, lessons)
-            trees = len(teach) >= build.LEAST
-            scores = build.unseen_scores(looked, FEATURES, trees, general)
-            owns = [build.own_weights([(*q[:-2], q[-2][:, :width], q[-1]) for q in looked], scores) for width in (FEATURES + 1, FEATURES + 2)]
-            some.append((len(teach), looked, scores, build.train_ranker(teach, FEATURES, trees, general)[0], owns))
-        teach, looked, scores, graphs, owns = zip(*some)
+        build.SEED = seed + NEXT * k
+        queries, looked, scores, owns = draw_of(could, asked, generals)
+        teach, graphs = [len(q) for q in queries], [build.train_ranker(q, FEATURES, len(q) >= build.LEAST, general)[0] for q, general in zip(queries, generals)]
         right = right_of(looked, scores)
         if [*right.sum(0)] != build.most_right(looked, scores)[2]:
             sys.exit(f"{name} {stem}: the customers' right items are not those that a build counts")
@@ -375,7 +384,7 @@ def read(a):
         taught.append((teach, right, plain, graphs, owns, hashlib.sha256(b"".join(s.tobytes() for part in scores for s in part)).hexdigest()))
     if not small and len({t[-1] for t in taught}) < len(taught):
         sys.exit(f"{name} {stem}: two draws of the choice are the same")
-    del asked, some, looked, scores
+    del asked, queries, looked, scores
     build.SEED, rights = seed, []
     for n, (als, _) in enumerate(build.TRIED):
         q = asked_of(b, als, whole)
@@ -389,6 +398,42 @@ def read(a):
     if not small or stem.endswith("-0"):
         leads = ", ".join(f"{(r[:, 1] - r[:, 0]).sum():+d} ({(r[:, 1] - r[:, 0]).sum() / max(error(r[:, 1] - r[:, 0]), 1e-9):+.1f})" for _, r, *_ in taught)
         print(name, stem, f"{taught[0][0]} teach, {len(q.user)} asked, leads {leads}, read in {read_:.0f} s, {time.time() - began:.0f} s", flush=True)
+
+
+def auto_of(lessons, scores, own):
+    """The right ones of the ten items that each customer who chooses gets with "auto": the ten best by the scores of the ranker that has not seen them and their own items by the weights own, or without them if own is None. As right_lists has it, an own item comes first of equals."""
+    out = []
+    for (_, y, ids, _, _, own_x, own_y), s in zip(lessons, scores):
+        top = np.lexsort((ids, -s))[: build.RANKED]
+        right, s = y[top], s[top]
+        if own is not None:
+            right, s = np.concatenate([own_y, right]), np.concatenate([build.own_scores(own, own_x[:, : len(own) - 1]), s])
+        out.append(int(right[np.argsort(-s, kind="stable")[: build.RANKED]].sum()))
+    return out
+
+
+def shown(a):
+    """Of a bundle or small shop that read has replayed: in each draw the right items that a build would show the customers who choose with "auto", without D214's share and with it [customer, setting, 2]. The draws have to be those of read, by the right items without own and by own.npy's weights."""
+    name, stem, small, data, work = a
+    was, out = kept_at(work, name, stem, small), kept_at(work, name, stem, small, "auto-")
+    if out.exists() or not was.exists():
+        return
+    began, d, (first, second), auto = time.time(), loaded(was), map(int, stem.split("-")), []
+    build.SEED = seed = second // 2 + 1 if small else first
+    b, generals = made_of(name, stem, small, data, work)
+    in_time(b, name, stem)
+    could, asked = lessons_of(b, True)
+    for k, chose in enumerate(np.split(d["chose"], np.cumsum(d["customers"])[:-1])):
+        build.SEED = seed + NEXT * k
+        _, looked, scores, owns = draw_of(could, asked, generals)
+        weights = np.array([np.zeros(FEATURES + 3) if of[1] is None else of[1] for of in owns], np.float32)
+        if not np.array_equal(right_of(looked, scores), chose) or not np.array_equal(weights, d["own"][k]):
+            sys.exit(f"{name} {stem}: this is not the draw that was read")
+        n = min(map(len, looked))
+        auto.append(np.array([[auto_of(some[:n], by, own) for own in of] for some, by, of in zip(looked, scores, owns)]).transpose(2, 0, 1))
+    together.save(out, auto=np.concatenate(auto).astype(np.int8))
+    if not small or stem.endswith("-0"):
+        print(name, stem, "leads with auto and the share", ", ".join(f"{(x[:, 1, 1] - x[:, 0, 1]).sum():+d} of {x[:, 0, 1].sum()}" for x in auto), f"{time.time() - began:.0f} s", flush=True)
 
 
 # Where the lead of a build comes from
@@ -852,6 +897,7 @@ if __name__ == "__main__":
     s.add_argument("--set", nargs="+", choices=(*together.CASES, *CATEGORIES, *SHOPS), default=(*SHOPS, *together.CASES, *CATEGORIES))
     s.add_argument("--small", action="store_true")
     s.add_argument("--of", type=int, default=16, metavar="N", help="small shops of each case and size at the bundles of either half")
+    s.add_argument("--shown", action="store_true", help='of what is replayed, what a build would show with "auto" to the customers who choose')
     s.add_argument("--jobs", type=int, default=4)
     s = sub.add_parser("luck")
     s.add_argument("work", type=pathlib.Path)
@@ -886,7 +932,7 @@ if __name__ == "__main__":
         names = [n for n in a.set if not a.small or n in together.CASES]
         todo = [(name, stem, a.small, a.data, a.work) for name in names for stem in ([f"{m}-{k}" for m in rankers.SIZES for k in range(2 * a.of)] if a.small else [f"{seed}-{at}" for seed, at in bundles(name)])]
         with ProcessPoolExecutor(a.jobs) as ex:
-            list(ex.map(read, todo))
+            list(ex.map(shown if a.shown else read, todo))
     if a.step == "sooner":
         sooner(a.work, a.out, a.way)
     if a.step == "seen" and a.table:

@@ -296,3 +296,40 @@ def test_which_bundles_leave_the_default(monkeypatch):
     monkeypatch.setattr(leaving, "bundles", lambda name: [(1, 1), (2, 1), (1, 0)])
     rows = leaving.left(None, {"any": leaving.WAYS["any lead"]})
     assert rows[2:4] == ["| any | X5 | the last | 2 of 3, the build too | 1 of 3 |", "| any | X5 | those before | 0 of 3 |  |"] and len(rows) == 6
+
+
+def test_what_a_build_would_show_with_auto():
+    """The ten best of a customer's best candidates and own items, by a plain sort, an own item first of equals and of candidates the lower ID; without weights the list without own."""
+    rng = np.random.default_rng(3)
+    lessons, scores, want, plain = [], [], [], []
+    own = np.append(rng.normal(size=leaving.FEATURES + 1), .3).astype(np.float32)
+    for _ in range(40):
+        n, m = int(rng.integers(0, 25)), int(rng.integers(0, 6))
+        y, ids, s = rng.random(n) < .3, rng.permutation(100)[:n], rng.integers(0, 6, n).astype(np.float32)
+        own_x, own_y = rng.normal(size=(m, leaving.FEATURES + 2)).astype(np.float32), rng.random(m) < .5
+        lessons.append((np.zeros((n, leaving.FEATURES)), y, ids, s, set(), own_x, own_y))
+        scores.append(s)
+        best = sorted(zip(-s, ids, y))[:10]
+        all_ = [(-v, 0, j, r) for j, (v, r) in enumerate(zip(build.own_scores(own, own_x[:, :-1]), own_y))] + [(v, 1, i, r) for v, i, r in best]
+        want.append(sum(r for *_, r in sorted(all_)[:10]))
+        plain.append(sum(r for *_, r in best))
+    assert leaving.auto_of(lessons, scores, own) == want != plain == leaving.auto_of(lessons, scores, None)
+    assert plain == leaving.right_of([lessons], [scores])[:, 0].tolist()
+
+
+def test_what_is_shown_is_the_draw_that_was_read(monkeypatch, tmp_path):
+    """shown makes the draws of read again, with own.npy's weights, and ends the run if they are others."""
+    monkeypatch.setattr(leaving, "DRAWS", 2)
+    a = ("uci", "1-0", False, None, tmp_path)
+    leaving.shown(a)
+    assert not (tmp_path / "auto-sets").exists()  # nothing was read
+    leaving.read(a)
+    leaving.shown(a)
+    path = leaving.kept_at(tmp_path, "uci", "1-0", False)
+    d, auto = dict(np.load(path)), np.load(tmp_path / "auto-sets/uci/1-0.npz")["auto"]
+    assert auto.shape == (len(d["chose"]), 2, 2) and (auto[:, :, 1] != d["chose"]).any() and auto.sum() > d["chose"].sum()
+    for what in ("chose", "own"):
+        (tmp_path / "auto-sets/uci/1-0.npz").unlink(missing_ok=True)
+        np.savez(path, **d | {what: d[what] + 1})
+        with pytest.raises(SystemExit, match="not the draw that was read"):
+            leaving.shown(a)
