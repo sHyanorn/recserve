@@ -1,0 +1,211 @@
+"""partners.py: its replay reads and ranks as build.py does, its tables are implicit's, and nothing at or after a request, or of the days judged, reaches either."""
+
+import build  # first: it limits BLAS to one thread before numpy loads
+import bundle_age as ba
+import fresh
+import own_lists
+import partners as p
+import split
+import together
+from test_bundle_age import shop
+
+import numpy as np
+import pytest
+
+DAY, T = fresh.DAY, 372 * fresh.DAY
+ALS = build.BASELINE_ALS
+
+
+@pytest.fixture(scope="module")
+def rows():
+    some = shop(np.random.default_rng(6), users=300, items=150)
+    some += [(u, f"i{int(i[1:]) // 2:03d}", ts) for u, i, ts in some[::3]]  # orders of two lines
+    # Of one customer the only order is older than the retention at the first label, and of one at the period's start.
+    some += [("old", "i001", 0), ("old", "i002", 370 * DAY), ("older", "i001", DAY), ("older", "i003", T + DAY)]
+    return sorted(set(some), key=lambda r: (r[2], r[0], r[1]))
+
+
+@pytest.fixture
+def world(rows, tmp_path, monkeypatch):
+    """A period of the rows as a shop's, and what lists makes of it."""
+    monkeypatch.setattr(p, "case", lambda *_: p.Case(rows, [T - p.SPAN, T], True))
+    monkeypatch.setattr(build, "SEED", 1)
+    return p.Bundle("some", 1, 1, None, tmp_path)
+
+
+HOWS = {"all": p.How("customer", 1.2, .1), "few": p.How("customer", 0, 0, True, 5)}
+
+
+def sides(b):
+    older, every = b.vectors()
+    state = fresh.State(b.known, b.ix, p.YEAR)
+    return tuple(p.Side(v, ALS["regularization"], state, {n: p.table(r, b.ix, h) for n, h in HOWS.items()}) for v, r in ((older, b.train), (every, b.known)))
+
+
+def test_a_request_reads_what_build_reads(world):
+    side, state = sides(world)[1], fresh.State(world.known, world.ix, p.YEAR)
+    history = build.retained(world.known, world.ix, p.YEAR)
+    vecs, _, user_vector, *_ = build.als_model(world.known, world.ix, ALS, "onnx")
+    assert (vecs == world.vectors()[1]).all()
+    users = sorted({u for u, *_ in world.known})
+    timed, some = together.timed(world.known, world.ix), []
+    for u in users:
+        some.append((timed(u, T)[0], T))
+        assert some[-1][0].tolist() == history(u, T)
+    assert min(len(h) for h, _ in some) == 0  # one whose orders are older than the retention
+    for (h, _), (ids, bits, x, own, own_x) in zip(some, side.ask(some, batch=7), strict=True):
+        h = h.tolist()
+        uv, src = user_vector(h) if h else None, build.streamed(state, T, 14 * DAY, True)
+        want, _, features = build.ranker_input(vecs.astype(np.float64), src, h, uv if np.any(uv) else None)
+        rows = p.Way().rows(bits)
+        assert ids[rows].tolist() == want.tolist()
+        np.testing.assert_allclose(x[rows][:, : len(p.FEATURES)], features, atol=1e-6)
+        if h:
+            mine, theirs = build.own_input(vecs.astype(np.float64), src, h, uv if np.any(uv) else None)
+            assert own.tolist() == mine.tolist()
+            np.testing.assert_allclose(own_x[:, : len(p.FEATURES)], theirs[:, :-1], atol=1e-6)
+
+
+def test_the_ranker_is_the_one_that_build_teaches(world, monkeypatch):
+    b = world
+    side, state = sides(b)[0], fresh.State(b.known, b.ix, p.YEAR)
+    vecs, _, user_vector, *_ = build.als_model(b.train, b.ix, ALS, "onnx")
+    begin, wanted, theirs = {}, {}, {}
+    for u, i, t in b.labels:
+        begin[u] = min(t, begin.get(u, t))
+        wanted.setdefault(u, set()).add(b.ix[i])
+    for most, trees in ((10**9, 1), (40, 10**9)):  # trees on all, and the linear one on a few
+        monkeypatch.setattr(build, "MOST", most)
+        monkeypatch.setattr(build, "LEAST", trees)
+        theirs.clear()
+        queries = build.ranker_queries(vecs, lambda ts: build.streamed(state, ts, 14 * DAY, True), dict.fromkeys(u for u, *_ in b.train), b.labels, b.ix, user_vector, build.retained(b.train, b.ix, p.YEAR), most, theirs)
+        lessons = p.lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), together.timed(b.train, b.ix), begin, wanted, {p.TODAY: p.Way()})
+        graph, stats = build.train_ranker(list(queries.values()), len(p.FEATURES))
+        got = p.taught(p.Way(), HOWS, lessons, True)
+        assert got.requests == len(queries) and got.model == stats["model"]
+        x = np.concatenate([q[0] for q in queries.values()])
+        np.testing.assert_allclose(got.session.run(["score"], {"features": x})[0], build.session(graph.SerializeToString()).run(["score"], {"features": x})[0], atol=1e-3)
+        some = list(theirs.values())
+        np.testing.assert_allclose(got.own, build.own_weights(some, build.unseen_scores(some, len(p.FEATURES), trees == 1)), rtol=.05, atol=.05)
+
+
+def test_a_way_changes_no_name_for_good_and_a_table_s_column_never_lowers_a_score():
+    before = list(build.RANKER_FEATURES), set(build.RISING), list(build.GENERAL)
+    way = p.Way(p.ALL, ("sum of all",), p.COUNTS)
+    columns = [p.names(HOWS)[c] for c in way.columns(HOWS)]
+    assert columns == [f for f in p.FEATURES if f not in p.COUNTS] + ["sum of all"]
+    rng = np.random.default_rng(3)
+    x = rng.random((4000, len(columns))).astype(np.float32)
+    y = rng.random(4000) < .1 + .5 * (1 - x[:, -1])  # bought the more, the lower it is
+    with p.ranker_of(columns):
+        assert build.RANKER_FEATURES == columns and build.GENERAL[-1] == 0
+        graph, _ = build.train_ranker([(x[a : a + 20], y[a : a + 20]) for a in range(0, 4000, 20)], len(columns), True)
+    assert (list(build.RANKER_FEATURES), set(build.RISING), list(build.GENERAL)) == before
+    grid = np.tile(x[:1], (50, 1))
+    grid[:, -1] = np.linspace(0, 1, 50)
+    assert (np.diff(build.session(graph.SerializeToString()).run(["score"], {"features": grid})[0]) >= 0).all()
+
+
+@pytest.mark.parametrize("k, k1, b", [(None, 1.2, .1), (10, 0, 0), (200, 100, .8)])
+def test_a_table_is_implicit_s_bm25(world, k, k1, b):
+    """Row by row in the bundle's IDs, so a table in another order than the items fails it."""
+    import scipy.sparse as sp
+
+    users = {u: n for n, u in enumerate(sorted({u for u, *_ in world.known}))}
+    m = sp.csr_matrix((np.ones(len(world.known), np.float32), ([users[u] for u, *_ in world.known], [world.ix[i] - 1 for _, i, _ in world.known])), shape=(len(users), len(world.ix)))
+    m.sum_duplicates()
+    want = own_lists.bm25(m, k, k1, b).similarity.toarray()
+    np.fill_diagonal(want, 0)
+    got = p.table(world.known[::-1], world.ix, p.How("customer", k1, b, True, None)).toarray()
+    assert not got[0].any() and not got[:, 0].any()
+    if k is None:
+        np.testing.assert_allclose(got[1:, 1:], want, rtol=1e-4, atol=1e-6)
+        return
+    cut = p.table(world.known, world.ix, p.How("customer", k1, b, True, k - 1)).toarray()
+    kept = cut > 0
+    np.testing.assert_allclose(cut[kept], got[kept], rtol=1e-6)
+    assert (kept.sum(1) <= k - 1).all()
+    # implicit's partners of an item have the same weights, though of equals it may keep another.
+    itself = [np.isclose(cut[r + 1][kept[r + 1]].sum(), np.sort(got[r + 1])[::-1][: (want[r] > 0).sum()].sum(), rtol=.2) for r in range(len(want))]
+    assert np.mean(itself) > .9
+
+
+def test_the_other_ways_to_count():
+    rows = [("u", "a", 1), ("u", "b", 1), ("u", "c", 2), ("v", "a", 3), ("v", "b", 4), ("v", "a", 5)]
+    ix = {"a": 1, "b": 2, "c": 3}
+    plain = p.table(rows, ix, p.How(weighed=False)).toarray()
+    np.testing.assert_allclose(plain, [[0, 0, 0, 0], [0, 0, 2, 1], [0, 2, 0, 1], [0, 1, 1, 0]], rtol=1e-5)
+    orders = p.table(rows, ix, p.How("order", weighed=False)).toarray()
+    np.testing.assert_allclose(orders, [[0, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 0]], rtol=1e-5)
+    assert p.table(rows, ix, p.How("places")).toarray()[1].tolist() == [0, 0, 3, 1]
+
+
+def shown(b, tmp_path, monkeypatch, later):
+    """The lists of the period from T with the rows later in place of those from T on."""
+    monkeypatch.setattr(p, "case", lambda *_: p.Case([r for r in b.known] + later, [T - p.SPAN, T], True))
+    monkeypatch.setitem(p.WAYS, "test", p.Set(HOWS, {p.TODAY: p.Way(), "both": p.Way(p.ALL | p.FIRST_TABLE << 1, ("sum of all", "share of few"))}, auto=True))
+    monkeypatch.setattr(build, "LEAST", 50)
+    p.lists(("some", 1, 1, "test", None, tmp_path))
+    with np.load(tmp_path / "lists/test/some/1-1.npz") as d:
+        return d["users"].tolist(), d["shown"], d["right"]
+
+
+def test_nothing_from_the_judged_days_reaches_a_list(world, tmp_path, monkeypatch):
+    b = world
+    later = [r for r in b.rows if r[2] >= T]
+    users, lists, right = shown(b, tmp_path / "a", monkeypatch, later)
+    # The same customers buy other things, at other times, and strangers buy one item a thousand times.
+    items = sorted(b.ix)
+    other = [(u, items[(n * 7) % len(items)], T + n) for n, u in enumerate(sorted({u for u, *_ in later}))] + [(f"new {n}", items[0], T + 1) for n in range(1000)]
+    again, same, other_right = shown(b, tmp_path / "b", monkeypatch, sorted(other, key=lambda r: r[2]))
+    assert users == again and (lists == same).all() and right.any() and (right != other_right).any()
+    # And the day before the period does.
+    moved = [(f"new {n}", items[0], T - DAY) for n in range(1000)]
+    monkeypatch.setattr(b, "known", sorted(b.known + moved, key=lambda r: r[2]))
+    third, changed, _ = shown(b, tmp_path / "c", monkeypatch, later)
+    assert users == third and (lists != changed).any()
+
+
+def test_what_teaches_has_not_seen_its_labels(world):
+    """The tables and vectors that a lesson reads are of the rows before every label."""
+    assert max(t for *_, t in world.train) < min(t for *_, t in world.labels) and world.labels[-1][2] < T
+    assert len(world.train) + len(world.labels) == len(world.known) and split.cuts([t for *_, t in world.known])[1] == len(world.train)
+    whole, part = (p.table(r, world.ix, HOWS["all"]) for r in (world.known, world.train))
+    assert (whole != part).nnz
+
+
+def test_the_rule_takes_its_setting_from_the_period_before(tmp_path):
+    at = tmp_path / "rival/X5-0"
+    at.mkdir(parents=True)
+    for n in p.SETTINGS:
+        np.save(at / f"0-{n}.npy", np.array([1., n == 7]))
+        np.save(at / f"1-{n}.npy", np.array([1., n == 9]))  # better on the judged days
+    n, right = p.rival("X5-0", 1, tmp_path)
+    assert n == 7 and right.tolist() == [1, 0]
+    assert p.rival("X5-0", 2, tmp_path)[0] == 9
+    for n in p.SETTINGS:
+        np.save(at / f"0-{n}.npy", np.array([1., 0]))
+    assert p.rival("X5-0", 1, tmp_path)[0] == min(p.SETTINGS)
+
+
+def test_how_much_of_a_history_a_table_reads(world, tmp_path):
+    times = np.array([1, 1, 2, 3, 3, 3])
+    assert [list(read(times)) for read in list(p.READS.values())[2:]] == [[0, 0, 0, 1, 1, 1], [1] * 6, [1] * 6]
+    np.testing.assert_allclose(p.read_ten(np.arange(12)), [0, 0, *(1 / np.sqrt(np.arange(10, 0, -1)))])
+    p.ladder(("some", 1, "all of a customer's, weighed, K1 1.2, B 0.1", None, tmp_path))
+    with np.load(next((tmp_path / "ladder/some").iterdir())) as d:
+        got = d["got"][:, list(p.READS).index("all") * len(p.CUTS), 0]
+        assert d["wanted"].sum() > got.sum() > 0
+    # The same as the list of implicit's BM25 that own_lists.py makes, but for the history's 500 lines and 365 days.
+    setting, = [n for n, s in p.SETTINGS.items() if s == (None, 1.2, .1)]
+    asked = own_lists.Asked(world.rows, T)
+    lists = own_lists.unseen(world.rows, T, asked, setting)
+    assert abs(asked.right(lists)[:, 1].sum() - got.sum()) <= .1 * got.sum()
+
+
+def test_bm25_s_lists_are_those_of_own_lists(world):
+    c, asked = p.Case(world.rows, [T - p.SPAN, T], True), own_lists.Asked(world.rows, T)
+    lists = p.of_shop(c, 1)
+    for n in (6, 11, 17, 24, 27, 30):
+        assert lists(n).tolist() == asked.right(own_lists.unseen(world.rows, T, asked, n)).sum(1).tolist()
+    assert lists(6).any()
