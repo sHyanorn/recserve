@@ -2603,3 +2603,30 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The build needs 20 customers of the newest tenth who had bought in the oldest 80%. A smaller shop was refused without a next step: eight of a tester's eleven made-up shops with 150 customers and 400 orders
 - Of 300 made-up shops of each size the split refuses 34% to 99% with 400 orders and at most 1% with 1,000, at 1.5 to 4 orders a customer ([table](../bench-results/small-shops/orders.md)). The customers known grow in proportion to the orders
 - Decision: README.md says 1,000. The message works it out from the shop's own file, in proportion and a quarter more, since of the shops with just so many half would be refused, and says what to show until then: the best sellers, and to a customer who comes back what they bought most often
+
+## D252 Ways to find what BM25 between items finds: the rule, written before the first table that compares them
+- Date: 2026-12-25
+- State: the rule. Of the ways below nothing had been counted when it was pushed but what D251 says of its two shops and `uci`. D253 has what it came to
+- Question: which change lets recserve find at least as many new items as a well-set BM25 between items on every data set, and costs nothing where recserve leads?
+- Program: `tools/bundle/partners.py`, steps `lists` and `ways`. It replays the builder and the gateway: with today's ranker it gives D164's figures again, 0.7784 and 3.0732 at X5 and 0.2591 and 0.9441 at Ta-Feng
+- Data: X5's customers whose ID has a SHA-256 that leaves 0 to 4 when divided by 20, and Ta-Feng, each on the last 28 days of the file and on the 28 before; `uci`, `electronics` and `cosmetics` in the periods of `bundle_age.py`; Video_Games, Musical_Instruments, Baby_Products, Industrial_and_Scientific, Cell_Phones_and_Accessories and Patio_Lawn_and_Garden, with a bundle every 28 days. All were read before and most chose what stands today, so every figure flatters. X5's other customers, Iowa's liquor orders and other categories stay unread
+- Requests and what is right: D164's. A shop's customer is asked for at the start of the 28 days, and right is what they buy in these. At Amazon each event is asked for at its time
+- Seeds of ALS: 1 to 3 at Ta-Feng and the three shops, a mean. X5's ten periods and Amazon's bundles take the three in turn, as D164's categories did, so that the run ends in six hours on four cores
+- The ways, each with a ranker taught anew on what it shows it, and why (D251):
+  1. **Today's pairs of every line.** The two features of the pairs are summed over every line of the history that the gateway reads, 500 at most, where they are summed over the ten latest. The candidates stay
+  2. **Taught at two moments.** Each customer who teaches the ranker is asked for twice, at the start of the newest file and, as today, at their own first moment in it. In the second kind alone the sales of the last three days say more than they do for a customer who comes days later. At most 5,000 requests teach, as today
+  3. **A column from 50 partners.** A table in the bundle says for each item with which 50 others it goes together, over the whole history of every customer, by BM25's weights with K1 1.2 and B 0.1. A request adds up the weights of every line of its history, and ln(1 + the sum) is one more column that the ranker reads. It names no candidates, since BM25's 200 best brought nothing in D251
+  4. **A column from 200 partners.** The same with 200
+  5. 3 and 2 together
+  6. **50 partners in place of today's pairs.** The table's column stands in place of the two features of today's pairs, and its 200 best are candidates in place of theirs
+- One setting for all shops: the best of BM25's at Ta-Feng and as good as the best at X5 (`own-lists.md`). The ranker reads how much an item sells beside it, so B weighs little
+- Out is a way if one of these intervals lies wholly below 0, the change of its right items over today's, 95% over 10,000 draws of the customers:
+  1. without `own`, at any of these 13: X5 and Ta-Feng, each in either period, `uci`, `electronics`, `cosmetics` and the six categories
+  2. with `"auto"`, at any of the seven of these that are shops
+  3. without `own` and asked for at the customer's own first moment in the period, with the events until then, at any of the five shops, X5's and Ta-Feng's periods together. This is how a page asks, and D251 found that it turns the comparison with BM25 around
+- Taken is, of the others with a mean gain above 0, the one with the highest, or of those within 0.3 points of it the one with the least code, which is the order of the list above. The mean is over eleven sets with one weight each, without `own`: X5 and Ta-Feng with their two periods together, the three shops and the six categories
+- What a rule with 25 intervals does: a way that changed nothing would be out about one time in two, by one of them. The intervals draw the customers alone and leave out the luck of a ranker's draw (D221), so it is more often than that
+- Then for the way taken, and before it is proposed: what a request reads and how long that takes, by a benchmark of the function alone in Go on 25,612 items; more than 1 ms at the median and the next way is taken in its place. The bytes that the bundle grows by at 25,000 and at 1,000,000 items, and how much longer a build takes
+- What is said of it: its change over BM25 with the setting that the rule of `own_lists.py wider` takes, and over the best sellers of 14 days, at each set, for customers with one order and with several
+- A small question beside it, in no part of this: the best sellers of 3, 7, 14 and 28 days, first for customers without an order, each asked for at their first moment, and then in the ranker, as candidates and in `popular_score` and `window_count`. A length is proposed if it has more right items than 14 days at most of the 13 sets and at none certainly fewer
+- It measures and changes nothing in the product
