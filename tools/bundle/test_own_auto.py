@@ -1,0 +1,190 @@
+"""own_auto.py: nothing that the weights learn from or are asked with knows what is asked about, and what it counts is what a plain loop counts.
+
+Each check that something did not happen is run on a broken variant too, in which it does, and has to fail there."""
+
+import build  # first: it limits BLAS to one thread before numpy loads
+import again
+import bundle_age as ba
+import fresh
+import own_auto as o
+import own_lists
+import together
+
+import numpy as np
+import pytest
+
+DAY, YEAR = fresh.DAY, together.YEAR
+T = 400 * DAY
+
+
+def orders(seed=5, after=6):
+    """Orders of 90 customers who buy some items again and again, to 28 days after T; "long" has 700 lines before it. after draws what is bought from T on."""
+    rng, later, rows = np.random.default_rng(seed), np.random.default_rng(after), set()
+    for c in range(90):
+        mine = rng.choice(150, 8, replace=False)
+        for draw, first, last, n in ((rng, 0, T, int(rng.integers(3, 14))), (later, T, T + ba.SPAN, 1)):
+            for t in draw.integers(first, last, n):
+                rows |= {(f"c{c:02d}", f"i{i:03d}", int(t)) for i in {*draw.choice(mine, 3), *(150 * draw.random(3) ** 2).astype(int)}}
+    rows |= {("long", f"i{150 + n // 2:03d}", T - (701 - n) * DAY // 4) for n in range(700)} | {("long", "i150", T + DAY), ("long", "i499", T + DAY), ("old", "i001", T - 390 * DAY), ("old", "i002", T + DAY)}
+    return sorted(rows, key=lambda r: (r[2], r[0], r[1]))
+
+
+def replayed(rows, path, monkeypatch, reach=0, taught=False):
+    """What read keeps of the period from T, or with reach of one that begins so much later."""
+    monkeypatch.setattr(o, "case", lambda *_: ba.Case(rows, [T + reach], True, build.BASELINE_ALS | {"factors": 8}))
+    o.read(("uci", 0, 1, path, taught))
+    return path / f"{'taught' if taught else 'read'}/uci/1-0.npz"
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    with pytest.MonkeyPatch.context() as patch:
+        rows, path = orders(), tmp_path_factory.mktemp("own_auto")
+        return rows, replayed(rows, path, patch), replayed(rows, path, patch, taught=True)
+
+
+def parts(r, what, by):
+    return np.split(r.d[what], np.cumsum(r.d[by])[:-1])
+
+
+def check(rows, r, items, before, bought, at=None):
+    """Every number of an own item that hangs on purchases, against a loop over the lines before, those that may be known, and strictly before the request; and what is right against the lines bought. items are those of the bundle, before T."""
+    names, of = [None, *sorted({i for _, i, t in rows if t < T})], {}
+    for u, i, t in before:
+        of.setdefault((u, i), set()).add(t)
+    for k, i in enumerate(names):
+        mine = [t for (_, j), t in of.items() if j == i]
+        assert items[k].tolist() == [len(mine), sum(len(t) > 1 for t in mine)], "who buys again"
+    n = {name: k for k, name in enumerate(again.FEATURES)}
+    for u, ts, own, x, right, hist, times in zip(r.d["user"], r.d["ts"], *(parts(r, k, by) for k, by in (("own", "n_own"), ("own_x", "n_own"), ("own_right", "n_own"), ("hist", "n_hist"), ("times", "n_hist")))):
+        wanted = {i for v, i, _ in bought if v == u}
+        assert ts == (at or min(t for v, _, t in bought if v == u)), "the time of the request"
+        mine = [(i, t) for t, _, i in sorted((t, fresh.event_id(u, i, t), i) for v, i, t in before if v == u and ts - YEAR <= t < ts)][-500:]  # recommend.MaxRecent
+        assert [(names[i], t) for i, t in zip(hist, times)] == mine, "the history"
+        assert [names[i] for i in own] == sorted({i for i, _ in mine}), "the own items"
+        assert right.tolist() == [names[i] in wanted for i in own], "what is right"
+        for i, row in zip(own, x):
+            sold = [t for _, j, t in rows if j == names[i] and t < ts]
+            assert np.isclose(row[o.F], np.log1p(sum(j == names[i] for j, _ in mine))), "the times bought"
+            assert np.isclose(row[n["window_count"]], np.log1p(sum(t >= ts - 14 * DAY for t in sold))), "the sales of the window"
+
+
+def cut_of(rows):
+    known = [r for r in rows if r[2] < T]
+    k = ba.split.cuts([t for *_, t in known])[1]
+    return known, known[:k], known[k:]
+
+
+def test_no_number_knows_what_is_asked_about(world):
+    rows, read, taught = world
+    known, older, labels = cut_of(rows)
+    asked, lessons = o.Requests(read), o.Requests(read, "taught")
+    assert len(lessons.d["user"]) > 20 and lessons.y.sum() > 20 and asked.y.sum() > 50
+    check(rows, asked, asked.file["items"], known, [r for r in rows if r[2] >= T], T)
+    check(rows, lessons, lessons.file["taught_items"], older, labels)
+    check(rows, o.Requests(taught, "every customer"), lessons.file["taught_items"], older, labels)
+    check(rows, o.Requests(taught, "by vectors that saw the labels"), lessons.file["taught_items"], older, labels)
+    check(rows, o.Requests(taught, "at the start of the newest file"), lessons.file["taught_items"], older, labels, labels[0][2])
+    assert "old" in asked.d["user"] and "old" not in lessons.d["user"]
+
+
+@pytest.mark.parametrize("broken, what", [("items", "who buys again"), ("history", "the history"), ("state", "the sales of the window"), ("times", "the times bought")])
+def test_the_check_finds_a_number_that_knows_it(world, tmp_path, monkeypatch, broken, what):
+    """The labels counted in the share, a history that reaches into them, sales of the day after the request, and the times bought with the purchase that is asked about."""
+    rows = world[0]
+    known, older, labels = cut_of(rows)
+    if broken == "items":
+        real = again.bought_again
+        monkeypatch.setattr(again, "bought_again", lambda _, ix: real(known, ix))
+    if broken == "history":
+        real_ = together.timed
+        monkeypatch.setattr(together, "timed", lambda _, ix: lambda u, ts: real_(known, ix)(u, ts + 1))
+    if broken == "state":
+        streamed = build.streamed
+        monkeypatch.setattr(build, "streamed", lambda state, ts, *a: streamed(state, ts + DAY, *a))
+    if broken == "times":
+        own_input = build.own_input
+
+        def one_more(*a):
+            ids, x = own_input(*a)
+            x[:, -1] = np.log1p(np.expm1(x[:, -1]) + 1)
+            return ids, x
+        monkeypatch.setattr(build, "own_input", one_more)
+    r = o.Requests(replayed(rows, tmp_path, monkeypatch), "taught")
+    with pytest.raises(AssertionError, match=what):
+        check(rows, r, r.file["taught_items"], older, labels)
+
+
+def test_what_is_bought_in_the_period_changes_only_what_is_right(world, tmp_path, monkeypatch):
+    """Other purchases from T on change no byte of what teaches, and none of what a request reads. A bundle built five days into the period does."""
+    def of(path, skip=()):
+        with np.load(path) as f:
+            return {k: f[k].tobytes() for k in f.files if k.split("/")[-1] not in skip}
+    theirs = ("user", "ts", "orders", "wanted", "new_right", "own_right")
+    rows = [r for r in world[0] if r[2] < T] + [r for r in orders(after=7) if r[2] >= T]
+    assert rows != world[0]
+    assert of(world[1], theirs) == of(replayed(rows, tmp_path / "a", monkeypatch), theirs)
+    late = of(replayed(rows, tmp_path / "b", monkeypatch, 5 * DAY), theirs)
+    assert late["taught/own_x"] != of(world[1])["taught/own_x"]
+
+
+def test_two_lines_of_one_order_are_one_purchase(world, tmp_path, monkeypatch):
+    rows = sorted([*world[0], *world[0][::3]], key=lambda r: (r[2], r[0], r[1]))
+    a, b = (o.Requests(p) for p in (world[1], replayed(rows, tmp_path, monkeypatch)))
+    assert (a.n == b.n).all() and (a.purchases == b.purchases).all() and (a.file["items"] == b.file["items"]).all()
+
+
+def test_the_lists_are_those_of_a_plain_loop(world):
+    """auto's own items and new ones in one list by their scores, and lists of so many own places."""
+    r = o.Requests(world[1])
+    own, rng = r.auto(), np.random.default_rng(3)
+    places, place = r.places(own), r.place(own)
+    some = rng.integers(0, 11, r.size)
+    got, fixed = r.right(place, places), r.right(place, some)
+    assert 0 < places.min() + 10 and places.max() > 4 and got.sum() > 50
+    for k, (mine, x, ok, ids, s, y) in enumerate(zip(*(np.split(v, np.cumsum(n)[:-1]) for v, n in ((r.d["own"], r.d["n_own"]), (own, r.d["n_own"]), (r.y, r.d["n_own"]), (r.d["new"], r.d["n_new"]), (r.d["new_score"], r.d["n_new"]), (r.new_y, r.d["n_new"]))))):
+        one = sorted([(-a, i, True, b) for a, i, b in zip(x, mine, ok)] + [(-float(a), i, False, b) for a, i, b in zip(s, ids, y)])[:10]
+        assert places[k] == sum(m for *_, m, _ in one)
+        assert got[k].tolist() == [sum(b for *_, m, b in one if m), sum(b for *_, m, b in one if not m)]
+        first = sorted((-a, i, b) for a, i, b in zip(x, mine, ok))[: some[k]]
+        rest = sorted((-float(a), i, b) for a, i, b in zip(s, ids, y))[: 10 - len(first)]
+        assert fixed[k].tolist() == [sum(b for *_, b in first), sum(b for *_, b in rest)]
+
+
+def test_the_orders_are_those_of_own_lists(world):
+    """Where all lines fit into what the gateway reads, the latest 500 of a year; "long" has more."""
+    r = o.Requests(world[1])
+    rows = [(u, i, t) for u, i, t in world[0] if t >= T - YEAR or u == "old"]
+    for how in ("most", "a", "b", "c"):
+        listed = o.Listed(rows, T, (56, .3))
+        place, lists = listed.place(r, how), listed.own.lists(listed.how[how], r.d["user"].tolist())
+        for u, mine, at, theirs in zip(r.d["user"], np.split(r.d["own"], r.start[1:]), np.split(place, r.start[1:]), lists):
+            shown = [listed.own.items[i - 1] for i in mine[np.argsort(at)][:10]]
+            assert u == "long" or shown == theirs[: len(shown)], (how, u)
+
+
+def test_the_sellers_fill_what_own_items_leave(world):
+    rows, r = world[0], o.Requests(world[1])
+    listed = o.Listed(rows, T, (56, .3))
+    names, sold = listed.own.items.tolist(), {}
+    for u, i, t in rows:
+        if T - 14 * DAY <= t < T:
+            sold.setdefault(i, set()).add(u)
+    r.d["wanted_new"] = [set(range(1, len(names) + 1, 2))] * r.size
+    got = listed.filled(r, shown := np.arange(r.size) % 11)
+    for k, mine in enumerate(np.split(r.d["own"], r.start[1:])):
+        had = {names[i - 1] for i in mine}
+        first = sorted((i for i in sold if i not in had), key=lambda i: (-len(sold[i]), i))[: 10 - shown[k]]
+        assert got[k] == sum(names.index(i) % 2 == 0 for i in first)
+
+
+def test_x5_is_read_once_for_all_remainders(tmp_path):
+    again.made_up(tmp_path)
+    got = o.x5_lines(tmp_path / again.X5_FILE, (0, 3))
+    assert got.keys() == {0, 3} and all(got[rest] for rest in got)
+    assert all(list(got[rest]) == list(again.cards(tmp_path / again.X5_FILE, rest)) for rest in got)
+
+
+def test_the_choice_of_list_c_reads_no_judged_day(world):
+    rows = [r for r in world[0] if r[2] < T] + [r for r in orders(after=7) if r[2] >= T]
+    assert own_lists.chosen(rows, T) == own_lists.chosen(world[0], T)
