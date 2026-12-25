@@ -1,0 +1,743 @@
+"""Where recserve loses new items that BM25 between items finds, and ways to
+find them (docs/DECISIONS.md, D251 to D258).
+
+usage: partners.py lines DATA WORK
+       partners.py rival DATA WORK [--case NAME...]
+       partners.py lists DATA WORK --ways SET [--case NAME...] [--at N...] [--seed N...]
+       partners.py loss DATA WORK OUT
+
+DATA holds the files of make data for the six categories, X5's and Ta-Feng's
+(again.py fetches the two), and WORK keeps what the steps compute, none of
+which enters the repository; the same command goes on after a stop.
+
+The sets are X5's customers whose ID has a SHA-256 that leaves 0 to 4 when
+divided by 20, Ta-Feng, the three shops before their validation cuts and six
+Amazon categories. A bundle is built every 28 days as README.md's Your own data
+builds it, of the three years before. At the shops a request is a customer who
+buys in the 28 days and had bought before, asked for at their start; right is
+what they buy in them. At Amazon it is each event whose customer had one in
+the 365 days before, asked for at its time. X5 and Ta-Feng are judged on the
+last 28 days of their files and on the 28 before.
+
+lines writes the orders of the shops. rival counts implicit's BM25 between
+items by the rule of own_lists.py wider and new_lists.py: of the 36 settings,
+of which 20 differ at Amazon's one line for a customer and an item, the one with
+the most right items in the 28 days before a period, of equals the first. lists
+replays what the builder and the gateway do (Side.ask, held against build.py by
+test_partners.py), with the ways of a set of WAYS beside today's: a way names
+which sources give candidates and which columns the ranker reads, and has a
+ranker of its own, taught on its own candidates.
+"""
+
+import argparse
+import contextlib
+import itertools
+import os
+import pathlib
+import sys
+import time
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from typing import NamedTuple
+
+import build  # first: it limits BLAS to one thread before numpy loads
+import again
+import bundle_age as ba
+import fresh
+import new_lists
+import own_lists
+import short_histories as sh
+import split
+import together
+
+import numpy as np
+import scipy.sparse as sp
+
+HERE, SPAN, YEAR = pathlib.Path(__file__).resolve().parent, ba.SPAN, together.YEAR
+X5 = tuple(f"X5-{r}" for r in range(5))
+FILES = (*X5, together.GROCERY)  # judged on the last two periods of 28 days
+SHOPS = (*FILES, *ba.SHOPS)
+AMAZON = (*together.AMAZON, "Cell_Phones_and_Accessories", "Patio_Lawn_and_Garden")
+SETS = (*SHOPS, *AMAZON)
+SEEDS = (1, 2, 3)
+SETTINGS = sh.load(HERE)[1].BM25 | own_lists.WIDER  # K, K1 and B of implicit's BM25, a K of None for every neighbour
+
+
+class Case(NamedTuple):
+    rows: list  # every event, (user, item, time), by time
+    starts: list  # where the periods of 28 days begin, the first of which only chooses BM25's setting
+    basket: bool  # a request for each customer at a period's start, or one for each event
+
+
+def case(name, data, work):
+    if name in FILES:
+        rows = again.kept_lines(work / name / "lines.csv.gz")
+        end = (max(t for *_, t in rows) // fresh.DAY + 1) * fresh.DAY  # the end of the file's last day
+        return Case(sh.load(HERE)[0].inputs(rows, end, 1), [end - k * SPAN for k in (3, 2, 1)], True)
+    if name in ba.SHOPS:
+        c = ba.case(name, None, HERE, work)
+        return Case(c.rows, [c.starts[0] - SPAN, *c.starts], True)
+    rows, _, starts, _ = ba.of_category(data, name)
+    return Case(rows, [starts[0] - SPAN, *starts], False)
+
+
+def periods_of(a):
+    return len(case(*a).starts)
+
+
+def lines_of(a):
+    """Writes the lines of a shop."""
+    name, data, work = a
+    if (kept := work / name / "lines.csv.gz").exists():
+        return
+    if name in ba.SHOPS:
+        rows = sh.lines(sh.load(HERE)[0], work, name)
+    elif name in X5:
+        rows = again.cards(data / again.X5_FILE, X5.index(name))
+        again.keep_lines(kept, rows)
+    else:
+        together.grocery(data)
+        rows = [r for s in ("train", "test") for r in build.read_split(data, s, name)]
+        again.keep_lines(kept, rows)
+    print(name, f"{len(rows):,} lines of {len({u for u, *_ in rows}):,} customers", flush=True)
+
+
+# BM25 by the rule
+
+
+def tried(a):
+    """How many items of implicit's BM25 with each of some settings are right in a period, for each request; WORK keeps them."""
+    name, at, settings, data, work = a
+    paths = {n: work / "rival" / name / f"{at}-{n}.npy" for n in settings}
+    if all(path.exists() for path in paths.values()):
+        return
+    c = case(name, data, work)
+    lists = of_shop(c, at) if c.basket else of_category(c, at)
+    for n, path in paths.items():
+        if path.exists():
+            continue
+        began, right = time.time(), lists(n)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.save(path.with_suffix(".new.npy"), right)
+        path.with_suffix(".new.npy").rename(path)
+        print(name, at, own_lists.named(SETTINGS[n]), f"{len(right)} requests, {right.mean():.4f}, {time.time() - began:.0f} s", flush=True)
+
+
+def of_shop(c, at):
+    """The right items of the lists that own_lists.unseen makes with a setting for each customer of a shop's period, from one reading of the rows."""
+    shops, theirs = sh.load(HERE)
+    T = c.starts[at]
+    asked = own_lists.Asked([r for r in c.rows if r[2] < T + SPAN], T)
+    x = shops.Input(None, T, [r for r in c.rows if r[2] < T], asked.users)
+    users, items = ({k: n for n, k in enumerate(sorted({r[j] for r in x.orders}))} for j in (0, 1))
+    m = sp.csr_matrix((np.ones(len(x.orders), np.float32), ([users[u] for u, *_ in x.orders], [items[i] for _, i, _ in x.orders])), shape=(len(users), len(items)))
+    m.sum_duplicates()
+    of, sellers, names = np.array([users[u] for u in x.asked]), theirs.best_sellers(x), list(items)
+
+    def right(n):
+        ids, scores = own_lists.bm25(m, *SETTINGS[n]).recommend(of, m[of], N=sh.K, filter_already_liked_items=True)
+        lists = []
+        for u, row, score in zip(x.asked, ids, scores):
+            shown = [names[i] for i, s in zip(row, score) if i >= 0 and np.isfinite(s) and s > 0 and names[i] not in asked.had[u]]
+            rest = (i for i in sellers if i not in asked.had[u] and i not in shown)
+            lists.append(shown + list(itertools.islice(rest, sh.K - len(shown))))  # as filled does, which reads every seller
+        return asked.right(lists).sum(1)
+    return right
+
+
+def of_category(c, at):
+    """Which of the lists that new_lists.near makes with a setting for a category's period hold their event's item."""
+    e = new_lists.Events(c.rows, c.starts[1:])
+    asked, among = e.requests(at), np.zeros(int(e.i.max()) + 1, bool)
+    among[e.i[e.export(at)]] = True
+    sellers = new_lists.best_sellers(e, asked, among)
+    return lambda n: (new_lists.near(e, at, asked, n, sellers) == e.i[asked][:, None]).any(1).astype(float)
+
+
+def settings_of(name):
+    return SETTINGS if name in SHOPS else new_lists.SETTINGS
+
+
+def rival(name, at, work):
+    """THE RULE: the setting of BM25 with the most right items in the period before at, of equals the first, and its right items in the period at."""
+    found = {n: np.load(work / "rival" / name / f"{at - 1}-{n}.npy").sum() for n in settings_of(name)}
+    n = own_lists.picked(found, list(found))
+    path = work / "rival" / name / f"{at}-{n}.npy"
+    return n, np.load(path) if path.exists() else None
+
+
+# Tables of partners
+
+
+class How(NamedTuple):
+    """How a table counts the items that go together."""
+
+    of: str = "customer"  # items of one customer, of one "order", or at most build.COOC_WINDOW "places" apart in a customer's sequence
+    k1: float = 0  # of BM25's weight of an item, as b; the two at 0 count each pair of a customer and an item once
+    b: float = 0
+    weighed: bool = True  # a customer counts for less the more they bought, as in BM25
+    most: int | None = None  # partners that an item keeps, None for all
+
+
+def table(rows, ix, how):
+    """What each item, a row, says of the others, by internal ID: implicit's BM25 between items but for the item itself, which implicit keeps among its K."""
+    who, n = {}, len(ix)
+    if how.of == "places":
+        s = together.positions(rows, ix, defaultdict(lambda: 1))
+        return s if how.most is None else together.cut(s, how.most)[0].tocsr()
+    at = np.array([(who.setdefault(u if how.of != "order" else (u, t), len(who)), ix[i] - 1) for u, i, t in rows])
+    x = sp.csr_matrix((np.ones(len(at), np.float32), (at[:, 0], at[:, 1])), shape=(len(who), n))
+    x.sum_duplicates()
+    x = x.T.tocsr()
+    bought, lines = np.asarray(x.sum(1)).ravel(), np.bincount(x.indices, minlength=len(who))  # of each item, and different items of each customer
+    x.data *= (how.k1 + 1) / (how.k1 * (1 - how.b + how.b * np.repeat(bought / bought.mean(), np.diff(x.indptr))) + x.data)
+    if how.weighed:
+        x.data *= (np.log(n) - np.log1p(lines))[x.indices]
+    x = x.astype(np.float32)
+    s = (x @ x.T).tocsr()
+    s.setdiag(0)
+    s.eliminate_zeros()
+    s = sp.csr_matrix((s.data, s.indices + 1, np.append(0, s.indptr)), shape=(n + 1, n + 1))
+    return s if how.most is None else together.cut(s, how.most)[0].tocsr()
+
+
+# What a request reads
+
+
+class Reading(NamedTuple):
+    latest: int = build.MAX_SEQ_LEN  # lines of the history that the user vector is made of
+    seeds: int = build.COOC_SEEDS  # and whose pairs are read
+    days: int = 14  # of the best sellers and of window_count
+
+
+NEAR, PAIRS, SELLERS, FIRST_TABLE = 1, 2, 4, 8  # bits: which source names a candidate; the tables' follow
+NAMED = 200  # items that a table names
+FEATURES = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES]
+
+
+class Side:
+    """A bundle asked where the gateway has the events of state: its vectors, and the tables {name: matrix} of the same rows."""
+
+    def __init__(self, vecs, reg, state, tables, reading=Reading()):
+        self.vecs, self.v, self.m, self.state = vecs, vecs.astype(np.float64), build.fold_in_matrix(vecs, reg), state
+        self.norm, self.some = np.sqrt((self.v * self.v).sum(1)), np.any(vecs != 0, axis=1)
+        self.tables, self.reading, self.at, self.read_at = tables, reading, None, None
+        self.sums, self.shares = np.zeros((2, len(vecs)))
+
+    def now(self, ts):
+        """The counts and the best sellers at ts."""
+        if ts != self.at:
+            self.counts, self.recent = (self.state.counts(ts, w) for w in (self.reading.days * fresh.DAY, build.RECENT))
+            ids = np.flatnonzero(self.counts)
+            if len(ids) > (most := build.POPULAR_CANDIDATES):
+                ids = ids[self.counts[ids] >= np.partition(self.counts[ids], -most)[-most]]
+            self.popular, self.at = ids[np.lexsort((ids, -self.counts[ids]))[: build.POPULAR_CANDIDATES]], ts
+
+    def partners(self, item, ts):
+        """What the stream state says goes with an item; at the shops every request has one time."""
+        if ts != self.read_at:
+            self.read, self.read_at = {}, ts
+        if item not in self.read:
+            self.read[item] = self.state.partners(item, ts, build.COOC_TOP)
+        return self.read[item]
+
+    def vector(self, hist):
+        return build.unit(build.fold_in(self.m, self.vecs, hist, self.reading.latest))
+
+    def ask(self, some, batch=100):
+        """For each request (history oldest first, time) its candidates by every source, best retrieval score first, the bits of the sources that name each, its features and the tables' columns; and the same features of the history's own items, by ID."""
+        for a in range(0, len(some), batch):
+            part = some[a : a + batch]
+            users = np.stack([self.vector(h) for h, _ in part]).astype(np.float64)
+            dots = users @ self.v.T
+            flat = np.concatenate([h for h, _ in part])
+            of = np.repeat(np.arange(len(part)), [len(h) for h, _ in part])
+            whole = sp.csr_matrix((np.ones(len(flat), np.float32), (of, flat)), shape=(len(part), len(self.v)))
+            whole.sum_duplicates()
+            said = [(whole @ t).toarray() for t in self.tables.values()]
+            for r, (h, ts) in enumerate(part):
+                yield self.one(h, ts, dots[r] if users[r].any() else None, [s[r] for s in said])
+
+    def one(self, hist, ts, dots, said):
+        self.now(ts)
+        n, seen, latest = len(self.v), np.unique(hist), hist[::-1][: build.COOC_SEEDS]
+        cooc, share = self.sums, self.shares  # zeros, and zeros again at the end
+        touched = []
+        for s, seed in enumerate(hist[::-1][: self.reading.seeds].tolist()):
+            ids, counts = self.partners(seed, ts)
+            if len(ids):
+                c = counts / (s + 1) ** .5
+                cooc[ids] += c
+                share[ids] += c / counts.sum()
+                touched.append(ids)
+        paired = np.unique(np.concatenate(touched)) if touched else np.zeros(0, np.int64)
+        bits = np.zeros(n, np.uint16)
+        bits[paired] |= PAIRS
+        bits[self.popular] |= SELLERS
+        if dots is not None:
+            pool = np.where(self.some, dots, -np.inf)
+            pool[seen] = -np.inf
+            bits[first(pool, build.VECTOR_TOP)] |= NEAR
+        for k, s in enumerate(said):
+            s = s.copy()
+            s[seen] = 0
+            bits[first(np.where(s > 0, s, -np.inf), NAMED)] |= FIRST_TABLE << k
+        bits[seen] = bits[0] = 0
+        pop = np.zeros(n)
+        pop[self.popular] = 1 / np.arange(1, len(self.popular) + 1)
+
+        def columns(ids):
+            out = np.zeros((len(ids), len(FEATURES) + 2 * len(said)))
+            if dots is not None:
+                out[:, 0] = dots[ids]
+            out[:, 1], out[:, 2], out[:, 3], out[:, 5] = np.log1p(cooc[ids]), pop[ids], self.norm[ids], np.log1p(len(hist))
+            if len(latest):
+                lengths = self.norm[ids][:, None] * self.norm[latest]
+                cosines = np.divide(self.v[ids] @ self.v[latest].T, lengths, out=np.zeros(lengths.shape), where=lengths > 0)
+                out[:, 4], out[:, 9] = cosines[:, 0], cosines.max(1)
+            began = np.minimum(self.state.first_ts[ids], ts)
+            out[:, 6], out[:, 7] = np.log1p(self.counts[ids]), np.where(began < ts, np.log1p((ts - began) / fresh.DAY), 0)
+            out[:, 8], out[:, 10] = np.log1p(100 * share[ids]), np.log1p(self.recent[ids])
+            for k, s in enumerate(said):
+                out[:, len(FEATURES) + 2 * k] = np.log1p(np.maximum(s[ids], 0))
+                out[:, len(FEATURES) + 2 * k + 1] = np.log1p(1000 * np.maximum(s[ids], 0) / (s.sum() or 1))
+            return out.astype(np.float32)
+        ids = np.flatnonzero(bits)
+        by = dots[ids] if dots is not None else np.maximum(np.log1p(cooc[ids]), pop[ids])
+        ids = ids[np.argsort(-by, kind="stable")]
+        got = ids, bits[ids], columns(ids), seen, columns(seen)
+        cooc[paired] = share[paired] = 0
+        return got
+
+
+def first(score, most):
+    """The IDs of the most highest scores that are finite, ties to the lower ID, in no order."""
+    ids = np.flatnonzero(score > -np.inf)
+    if len(ids) <= most:
+        return ids
+    ids = ids[score[ids] >= np.partition(score[ids], -most)[-most]]
+    return ids[np.argsort(-score[ids], kind="stable")[:most]]
+
+
+# Ways
+
+
+def names(tables):
+    """The names of Side's columns."""
+    return [*FEATURES, *(f"{what} of {t}" for t in tables for what in ("sum", "share"))]
+
+
+class Way(NamedTuple):
+    sources: int = NEAR | PAIRS | SELLERS
+    more: tuple = ()  # columns that the ranker reads beside today's, by their names
+    without: tuple = ()  # and those of today's that it does not read
+    by: str = ""  # in place of a ranker of its own: a column to order by, or the way whose ranker it takes
+
+    def rows(self, bits):
+        """The candidates of a request that the ranker sees."""
+        return np.flatnonzero(bits & self.sources)[: build.RANKER_ROWS]
+
+    def columns(self, tables):
+        every = names(tables)
+        return [every.index(f) for f in (*(f for f in FEATURES if f not in self.without), *self.more)]
+
+
+VECTORS = ("vector_score", "item_norm", "last_item_cosine", "nearest_cosine")
+COUNTS = ("cooc_count", "pair_share")
+TODAY = "today"
+
+
+class Set(NamedTuple):
+    """Ways that read the same tables."""
+
+    tables: dict  # {name: how, of table}, or a function of the case's name and period to it
+    ways: dict
+    reading: Reading = Reading()
+    auto: bool = False  # `own` "auto" too
+
+
+def of_rival(work, name, at):
+    """The table of the BM25 that the rule takes for a period."""
+    k, k1, b = SETTINGS[rival(name, at, work)[0]]
+    return {"BM25": How("customer", k1, b, True, k and k - 1)}
+
+
+ALL = NEAR | PAIRS | SELLERS | FIRST_TABLE
+WAYS = {
+    # Part 1: what BM25's own score is worth to the ranker, as candidates and as a feature.
+    "loss": Set(of_rival, {
+        TODAY: Way(),
+        "no vectors": Way(PAIRS | SELLERS, without=VECTORS),
+        "no pairs": Way(NEAR | SELLERS, without=COUNTS),
+        "BM25's 200 as candidates": Way(ALL),
+        "BM25's score as a feature": Way(more=("sum of BM25",)),
+        "both": Way(ALL, ("sum of BM25",)),
+        "both, the share too": Way(ALL, ("sum of BM25", "share of BM25")),
+        "both, the share alone": Way(ALL, ("share of BM25",)),
+        "both, no pairs of today's": Way(NEAR | SELLERS | FIRST_TABLE, ("sum of BM25",), COUNTS),
+        "BM25's 200 as candidates, today's ranker as it was taught": Way(ALL, by=TODAY),
+        "today's candidates in the order of BM25's score": Way(by="sum of BM25"),
+        "BM25's 200 in its order": Way(FIRST_TABLE, by="sum of BM25"),
+        "both, no vectors": Way(PAIRS | SELLERS | FIRST_TABLE, ("sum of BM25",), VECTORS),
+    }, auto=True),
+}
+
+
+@contextlib.contextmanager
+def ranker_of(columns):
+    """build.py's functions for a ranker over other columns than its own: those of a table never lower a score as they rise, and a linear ranker's general weight for one is 0."""
+    known = dict(zip(FEATURES, build.GENERAL))
+    kept = build.RANKER_FEATURES, build.RECENCY_FEATURES, build.RISING, build.GENERAL
+    build.RANKER_FEATURES, build.RECENCY_FEATURES = list(columns), []
+    build.RISING, build.GENERAL = build.RISING | {c for c in columns if c not in known}, [known.get(c, 0.) for c in columns]
+    try:
+        yield
+    finally:
+        build.RANKER_FEATURES, build.RECENCY_FEATURES, build.RISING, build.GENERAL = kept
+
+
+class Lesson(NamedTuple):
+    ids: np.ndarray
+    bits: np.ndarray
+    x: np.ndarray
+    own_x: np.ndarray
+    y: np.ndarray
+    own_y: np.ndarray
+    wanted: set
+    user: str
+
+
+def lessons_of(side, users, history, begin, wanted, ways):
+    """The requests that teach, in the order in which build.ranker_queries draws them, until each way has as many as it learns from."""
+    out, users = [], np.random.default_rng(build.SEED).permutation(users).tolist()
+    ways = {n: way for n, way in ways.items() if not way.by}
+    enough = dict.fromkeys(ways, 0)
+    for a in range(0, len(users), 500):
+        some = [(u, history(u, begin[u])[0]) for u in users[a : a + 500]]
+        for (u, h), (ids, bits, x, own, own_x) in zip(some, side.ask([(h, begin[u]) for u, h in some])):
+            y = np.isin(ids, list(wanted[u]))
+            out.append(Lesson(ids, bits, x, np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(own, h)))]).astype(np.float32), y, np.isin(own, list(wanted[u])), wanted[u], u))
+            for n, way in ways.items():
+                at = y[way.rows(bits)]
+                enough[n] += bool(at.any() and not at.all())
+        if min(enough.values()) >= build.MOST:
+            break
+    return out
+
+
+class Taught(NamedTuple):
+    columns: list
+    session: object
+    own: np.ndarray | None
+    model: str
+    requests: int
+
+
+def taught(way, tables, lessons, auto):
+    """The ranker of a way as build.py teaches it, and with auto the weights of the customer's own items."""
+    columns, asked, queries = way.columns(tables), [], {}
+    for q in lessons:
+        if len(queries) == build.MOST:
+            break
+        at = way.rows(q.bits)
+        x, y = q.x[at][:, columns], q.y[at]
+        if len(q.own_x):  # a customer whose history is older than the retention teaches the ranker alone
+            asked.append((x, y, q.ids[at], None, q.wanted, q.own_x[:, [*columns, -1]], q.own_y))
+        if y.any() and not y.all():
+            queries[q.user] = x, y
+    with ranker_of([names(tables)[c] for c in columns]):
+        trees = len(queries) >= build.LEAST
+        graph, stats = build.train_ranker([q for _, q in sorted(queries.items())], len(columns), trees)
+        own = build.own_weights(asked, build.unseen_scores(asked, len(columns), trees)) if auto else None
+    return Taught(columns, build.session(graph.SerializeToString()), own, stats["model"], len(queries))
+
+
+class Asked:
+    """The requests of a period: each one's customer, time, what is right, the history that the gateway reads, and at how many moments the customer had bought."""
+
+    def __init__(self, c, at, rows, ix):
+        T, self.basket = c.starts[at], c.basket
+        end = T + SPAN
+        history = together.timed([r for r in rows if r[2] < (T if c.basket else end)], ix)
+        if c.basket:
+            before, bought = defaultdict(set), defaultdict(set)
+            for u, i, t in c.rows:
+                if t < T:
+                    before[u].add(t)
+                elif t < end:
+                    bought[u].add(ix.get(i, 0))
+            self.users = sorted(set(before) & set(bought))
+            self.ts, self.wanted = [T] * len(self.users), [bought[u] - {0} for u in self.users]
+            self.orders = np.array([len(before[u]) for u in self.users])
+            self.hists = [history(u, T)[0] if any(t >= T - YEAR for t in before[u]) else np.zeros(0, int) for u in self.users]
+        else:
+            e = new_lists.Events(c.rows, c.starts[1:])
+            asked = [c.rows[q] for q in e.requests(at).tolist()]
+            self.users, self.ts, self.wanted = [u for u, *_ in asked], [t for *_, t in asked], [{ix[i]} if i in ix else set() for _, i, _ in asked]
+            got = [history(u, t) for u, _, t in asked]
+            self.hists, self.orders = [h for h, *_ in got], np.array([len(np.unique(e.t[e.past(q)][e.t[e.past(q)] >= t - YEAR])) for q, t in zip(e.requests(at).tolist(), self.ts)])
+
+
+class Bundle:
+    """The events of a bundle and the vectors that ALS makes of them, which WORK keeps."""
+
+    def __init__(self, name, at, seed, data, work):
+        self.case = c = case(name, data, work)
+        T = c.starts[at]
+        self.known = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
+        self.rows = [r for r in c.rows if T - ba.EXPORT <= r[2] < T + SPAN]
+        _, second = split.cuts([t for *_, t in self.known])
+        self.train, self.labels = self.known[:second], self.known[second:]
+        self.ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in self.known}), 1)}
+        self.kept = work / "vectors" / name / f"{seed}-{at}.npz"
+
+    def vectors(self):
+        """Of the two older files, and of all three."""
+        if not self.kept.exists():
+            together.save(self.kept, older=build.als_vectors(self.train, self.ix, build.BASELINE_ALS), every=build.als_vectors(self.known, self.ix, build.BASELINE_ALS))
+        with np.load(self.kept) as d:
+            return d["older"], d["every"]
+
+
+def ten(scores, ids):
+    top = ids[np.lexsort((ids, -scores))[: sh.K]]
+    return np.pad(top, (0, sh.K - len(top)))
+
+
+def lists(a):
+    """The lists of the ways of a set for a period with a seed of ALS."""
+    name, at, seed, which, data, work = a
+    out = work / "lists" / which / name / f"{seed}-{at}.npz"
+    if out.exists():
+        return
+    began, build.SEED = time.time(), seed
+    some, b = WAYS[which], Bundle(name, at, seed, data, work)
+    c, reg = b.case, build.BASELINE_ALS["regularization"]
+    hows = some.tables(work, name, at) if callable(some.tables) else some.tables
+    older, every = b.vectors()
+    # What teaches: a request at each customer's first moment in the newest file, on vectors and tables of the other two.
+    state, history, begin, wanted = fresh.State(b.known, b.ix, YEAR), together.timed(b.train, b.ix), {}, defaultdict(set)
+    for u, i, t in b.labels:
+        begin[u] = min(t, begin.get(u, t))
+        wanted[u].add(b.ix[i])
+    side = Side(older, reg, state, {n: table(b.train, b.ix, how) for n, how in hows.items()}, some.reading)
+    lessons = lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), history, begin, wanted, some.ways)
+    auto = some.auto and c.basket
+    rankers = {n: taught(way, hows, lessons, auto) for n, way in some.ways.items() if not way.by}
+    del lessons, side
+    side = Side(every, reg, state if c.basket else fresh.State(b.rows, b.ix, YEAR), {n: table(b.known, b.ix, how) for n, how in hows.items()}, some.reading)
+    asked = Asked(c, at, b.rows, b.ix)
+    asks = [r for r, h in enumerate(asked.hists) if len(h)]
+    shown = {(n, how): np.zeros((len(asked.users), sh.K), np.int32) for n, way in some.ways.items() for how in (("new", "auto") if auto and not way.by else ("new",))}
+    every_column = names(hows)
+    held = np.zeros((len(asked.users), len(HELD) + len(hows) * len(FIRST)), np.int32)
+    for r in set(range(len(asked.users))) - set(asks):  # nothing within the retention: the best sellers, as a stranger gets them
+        for x in shown.values():
+            x[r] = np.pad(np.array(side.state.best_sellers(asked.ts[r], some.reading.days * fresh.DAY, sh.K), int), (0, sh.K))[: sh.K]
+    for r, (ids, bits, x, own, own_x) in zip(asks, side.ask([(asked.hists[r], asked.ts[r]) for r in asks])):
+        want = np.isin(ids, list(asked.wanted[r]))
+        held[r] = holds(bits, x, want, len(asked.wanted[r] - set(own.tolist())), len(hows))
+        own_x = np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(own, asked.hists[r])))]).astype(np.float32)
+        for n, way in some.ways.items():
+            at_ = way.rows(bits)
+            if way.by in every_column:
+                shown[n, "new"][r] = ten(x[at_, every_column.index(way.by)], ids[at_])
+                continue
+            k = rankers[way.by or n]
+            s = k.session.run(["score"], {"features": x[at_][:, k.columns]})[0]
+            shown[n, "new"][r] = ten(s, ids[at_])
+            if auto and not way.by:
+                mine = build.own_scores(k.own, own_x[:, [*k.columns, -1]]) if k.own is not None else np.zeros(0)
+                shown[n, "auto"][r] = ten(np.append(s, mine), np.append(ids[at_], own[: len(mine)]))
+    right = np.stack([[sum(i in w for i in set(row)) for w, row in zip(asked.wanted, x.tolist())] for x in shown.values()], 1)
+    together.save(out, ways=np.array([f"{n}, {how}" for n, how in shown]), right=right.astype(np.int8), shown=np.stack(list(shown.values()), 1), users=np.array(asked.users), orders=asked.orders,
+                  held=held, model=np.array([k.model for k in rankers.values()]), requests=np.array([k.requests for k in rankers.values()]))
+    print(which, name, seed, at, f"{len(asked.users)} requests, {len(asks)} with a history, {[k.requests for k in rankers.values()]} teach, " + ", ".join(f"{w} {x:.4f}" for w, x in zip([f'{n} {how}' for n, how in shown], right.mean(0))) + f", {time.time() - began:.0f} s", flush=True)
+
+
+# Tables alone: what part of the history they pair, and how much of it a request reads
+
+
+def read_ten(times):
+    """Of the lines of a history, oldest first: what each counts for when a request reads the ten latest, as recserve does."""
+    back = np.arange(len(times))[::-1]
+    return np.where(back < build.COOC_SEEDS, 1 / np.sqrt(back + 1), 0)
+
+
+def read_orders(most):
+    return lambda times: np.isin(times, np.unique(times)[-most:]).astype(float)
+
+
+READS = {"the ten latest lines, the latest most": read_ten, "the ten latest lines": lambda times: (np.arange(len(times))[::-1] < build.COOC_SEEDS).astype(float),
+         "the latest order": read_orders(1), "the latest three orders": read_orders(3), "all": lambda times: np.ones(len(times))}
+LADDER = {
+    "five places": How("places"), "an order": How("order", weighed=False), "all of a customer's": How(weighed=False),
+    **{f"all of a customer's, weighed, K1 {k1:g}, B {b:g}": How("customer", k1, b) for k1, b in ((0, 0), (1.2, 0), (100, 0), (1.2, .1), (1.2, .2), (1.2, .5))},
+    "all of a customer's, K1 1.2, B 0.1": How("customer", 1.2, .1, False), "an order, weighed, K1 1.2, B 0.1": How("order", 1.2, .1),
+}
+CUTS = (None, 200, 50, 9)  # partners that an item keeps
+
+
+def ladder(a):
+    """What a table alone finds for the requests of a shop's period: [request, reading and cut, (right of ten, wanted items among its first 200)]; the places left empty get the best sellers of 14 days that the customer had not."""
+    name, at, how, data, work = a
+    out = work / "ladder" / name / f"{at}-{list(LADDER).index(how)}.npz"
+    if out.exists():
+        return
+    began, c = time.time(), case(name, data, work)
+    T = c.starts[at]
+    known = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
+    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in known}), 1)}
+    asked, history = Asked(c, at, known, ix), together.timed(known, ix)
+    asks = [r for r, h in enumerate(asked.hists) if len(h)]
+    state = fresh.State(known, ix, YEAR)
+    sellers, whole = np.array(state.best_sellers(T, sh.W, 1000)), table(known, ix, LADDER[how])
+    tables = [whole if m is None else together.cut(whole, m)[0].tocsr() for m in CUTS]
+    got, wanted = np.zeros((len(asked.users), len(READS) * len(CUTS), 2), np.int16), np.zeros(len(asked.users), int)
+    for a_ in range(0, len(asks), 200):
+        part = asks[a_ : a_ + 200]
+        both = [history(asked.users[r], T)[:2] for r in part]
+        of, flat = np.repeat(np.arange(len(part)), [len(h) for h, _ in both]), np.concatenate([h for h, _ in both])
+        for j, read in enumerate(READS.values()):
+            seeds = sp.csr_matrix((np.concatenate([read(t) for _, t in both]), (of, flat)), shape=(len(part), len(ix) + 1))
+            seeds.sum_duplicates()
+            for k, t in enumerate(tables):
+                scores = (seeds @ t).toarray()
+                for r, (h, _), s in zip(part, both, scores):
+                    s[h] = 0
+                    top = first(np.where(s > 0, s, -np.inf), NAMED)
+                    top = top[np.lexsort((top, -s[top]))]
+                    want = asked.wanted[r] - set(h.tolist())
+                    ten_ = top[: sh.K].tolist()
+                    ten_ += [i for i in sellers.tolist() if i not in set(h.tolist()) and i not in ten_][: sh.K - len(ten_)] if len(ten_) < sh.K else []
+                    got[r, j * len(CUTS) + k] = len(want.intersection(ten_)), len(want.intersection(top.tolist()))
+                    wanted[r] = len(want)
+    together.save(out, got=got, wanted=wanted, users=np.array(asked.users), orders=asked.orders)
+    print("ladder", name, at, how, f"{len(asked.users)} requests, {got[:, :, 0].mean(0).round(4).tolist()}, {time.time() - began:.0f} s", flush=True)
+
+
+# Of the wanted new items of a request how many each source holds, and the first of a table's list.
+HELD = ("wanted", "today's candidates", "of these the 512", "vectors", "pairs", "best sellers")
+FIRST = (10, 50, 100, 200)
+
+
+def holds(bits, x, want, wanted, tables):
+    today = np.flatnonzero(bits & (NEAR | PAIRS | SELLERS))
+    out = [wanted, want[today].sum(), want[today[: build.RANKER_ROWS]].sum(), *(want[(bits & b) > 0].sum() for b in (NEAR, PAIRS, SELLERS))]
+    for k in range(tables):
+        named = np.flatnonzero(bits & (FIRST_TABLE << k))
+        by = named[np.argsort(-x[named, len(FEATURES) + 2 * k], kind="stable")]
+        out += [want[by[:m]].sum() for m in FIRST]
+    return out
+
+
+# What the runs found
+
+
+class Found(NamedTuple):
+    """The requests of a case over its judged periods: the right items of ten by way, a mean over the seeds, and what the sources hold."""
+
+    users: np.ndarray
+    orders: np.ndarray
+    right: dict
+    held: np.ndarray
+    model: list
+
+
+def found(work, which, name, ats):
+    """The lists of a set of ways for the periods ats of a case, with those of BM25 by the rule."""
+    some = []
+    for at in ats:
+        seeds = [np.load(f) for f in sorted((work / "lists" / which / name).glob(f"*-{at}.npz"))]
+        assert seeds and all((d["users"] == seeds[0]["users"]).all() for d in seeds)
+        right = {w: np.mean([d["right"][:, k] for d in seeds], 0) for k, w in enumerate(seeds[0]["ways"].tolist())}
+        right["BM25"] = rival(name, at, work)[1]
+        assert len(right["BM25"]) == len(seeds[0]["users"])
+        some.append(Found(seeds[0]["users"], seeds[0]["orders"], right, np.mean([d["held"] for d in seeds], 0), [m for d in seeds for m in d["model"].tolist()]))
+    return Found(*(np.concatenate([getattr(f, k) for f in some]) for k in ("users", "orders")), {w: np.concatenate([f.right[w] for f in some]) for w in some[0].right},
+                 np.concatenate([f.held for f in some]), sum((f.model for f in some), []))
+
+
+def change(a, b, users):
+    """b over a less 1 with its 95% interval over the customers, as a cell."""
+    return "{:+.1%} ({:+.1%} to {:+.1%})".format(*ba.change_of(a, b, users))
+
+
+LOSS = {"Ta-Feng": [2], "X5-1": [2], "uci": None}  # the periods of part 1, None for every judged one
+
+
+def loss_of(a):
+    """A case's columns of the three tables of loss."""
+    work, name, ats = a
+    f = found(work, "loss", name, ats)
+    wanted = f.held[:, 0].sum()
+    tables = [f"{h.sum() / wanted:.1%}" for h in f.held.T[1:]]
+    ways = {w: (f"{x.mean():.4f}", *(change(f.right[o], x, f.users) if w != o else "" for o in (f"{TODAY}, new", "BM25"))) for w, x in f.right.items() if not w.endswith(", auto")}
+    rungs = {}
+    for how in LADDER:
+        some = [np.load(work / "ladder" / name / f"{at}-{list(LADDER).index(how)}.npz") for at in ats]
+        got, need = np.concatenate([d["got"] for d in some]), sum(d["wanted"].sum() for d in some)
+        rungs[how] = [f"{right:.4f}, {held / need:.0%}" for right, held in zip(got[:, :, 0].mean(0), got[:, :, 1].sum(0))]
+    return len(f.users), tables, ways, rungs
+
+
+def loss(data, work, out, ex):
+    cases = {n: ats or list(range(1, periods_of((n, data, work)))) for n, ats in LOSS.items()}
+    got = dict(zip(cases, ex.map(loss_of, [(work, n, ats) for n, ats in cases.items()])))
+    head = [f"{n}, {g[0]:,} requests" for n, g in got.items()]
+    text = ["# Where BM25's right new items are lost", "",
+            f"`partners.py loss` at {sh.head()}, from what its steps `rival`, `ladder` and `lists --ways loss` computed. The requests, the bundles and what is right are in the program's head. X5-1 and Ta-Feng: the last 28 days of the file, whose figures `own-lists.md` has. `uci`: its 16 periods of 28 days before the validation cut. "
+            f"Right items of ten new to the customer, a mean over {len(SEEDS)} seeds of ALS. 95% intervals over {sh.RESAMPLES:,} draws of the customers. BM25 has the setting that the rule of `own_lists.py wider` takes for each period from the 28 days before.", "",
+            "## What the sources hold", "", "Of the new items that the customers go on to buy, the share that each source names:", "",
+            f"| | {' | '.join(head)} |", "|---|" + "---:|" * len(got)]
+    for k, what in enumerate(["today's candidates", "of these the 512 that the ranker sees", "the 200 nearest vectors", "the pairs", "the best sellers", *(f"the first {m} of BM25" for m in FIRST)]):
+        text.append(f"| {what} | {' | '.join(g[1][k] for g in got.values())} |")
+    text += ["", "## BM25 as candidates, as a feature and as the order", "", "Each way with a ranker taught on its own candidates and columns, but where it says otherwise. The changes are over today's and over BM25.", "", f"| | {' | '.join(head)} |", "|---|" + "---|" * len(got)]
+    for w in next(iter(got.values()))[2]:
+        text.append(f"| {w.removesuffix(', new')} | " + " | ".join("{}, {}, {}".format(*g[2][w]).replace(", , ", ", ").removesuffix(", ") for g in got.values()) + " |")
+    text += ["", "## Tables alone", "", "A table that says how often two items go together, and how much of the history a request reads. Each cell: right items of ten, with the best sellers in the places left empty, and the share of the wanted items among the table's first 200. Unweighed tables count each pair once for an order or a customer.", ""]
+    for n, g in got.items():
+        text += [f"### {n}", "", "| the pairs | partners | " + " | ".join(READS) + " |", "|---|---:|" + "---:|" * len(READS)]
+        for how, cells in g[3].items():
+            text += [f"| {how} | {most or 'all'} | " + " | ".join(cells[k :: len(CUTS)]) + " |" for k, most in enumerate(CUTS)]
+        text.append("")
+    sh.write(out, text[:-1])
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description="Where new items are lost beside BM25 between items, and ways to find them.")
+    sub = p.add_subparsers(dest="step", required=True)
+    for step in ("lines", "rival", "ladder", "lists"):
+        s = sub.add_parser(step)
+        s.add_argument("data", type=pathlib.Path)
+        s.add_argument("work", type=pathlib.Path)
+        s.add_argument("--jobs", type=int, default=os.cpu_count())
+        s.add_argument("--case", nargs="+", choices=SETS, default=list(SETS), metavar="NAME")
+        if step != "lines":
+            s.add_argument("--at", nargs="+", type=int)
+        if step == "lists":
+            s.add_argument("--ways", choices=WAYS, required=True, metavar="SET")
+            s.add_argument("--seed", nargs="+", type=int, default=list(SEEDS))
+    s = sub.add_parser("loss")
+    s.add_argument("data", type=pathlib.Path)
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    a = p.parse_args()
+    a.data, a.work = a.data.resolve(), a.work.resolve()
+    with ProcessPoolExecutor(getattr(a, "jobs", os.cpu_count())) as ex:
+        if a.step == "loss":
+            loss(a.data, a.work, a.out, ex)
+            sys.exit()
+        if a.step == "lines":
+            list(ex.map(lines_of, [(n, a.data, a.work) for n in a.case if n in SHOPS]))
+            sys.exit()
+        periods = dict(zip(a.case, ex.map(periods_of, [(n, a.data, a.work) for n in a.case])))
+        if a.step == "ladder":
+            list(ex.map(ladder, [(n, at, how, a.data, a.work) for n in a.case for at in a.at or [periods[n] - 1] for how in LADDER]))
+        elif a.step == "rival":
+            # Every setting on the periods that choose, then the one taken on each that is judged.
+            list(ex.map(tried, [(n, at, list(settings_of(n))[j::4], a.data, a.work) for n in a.case for at in a.at or range(periods[n] - 1) for j in range(4)]))
+            if not a.at:
+                list(ex.map(tried, [(n, at, [rival(n, at, a.work)[0]], a.data, a.work) for n in a.case for at in range(1, periods[n])]))
+        else:
+            list(ex.map(lists, [(n, at, seed, a.ways, a.data, a.work) for seed in a.seed for n in a.case for at in a.at or range(1, periods[n])]))
