@@ -433,7 +433,7 @@ SAME = ("electronics", "cosmetics")  # no customer has more than 500 lines: gate
 
 
 class Found(NamedTuple):
-    """The requests of a set in some half: the customers, their lines in the year before, the period and, by bundle and history, COLUMNS as a mean over the seeds."""
+    """The requests of a set in some half: the customers, their lines in the year before, the period, by bundle and history COLUMNS as a mean over the seeds, and how many items they buy again and, by limit, how many of these the lines read have dropped."""
 
     user: np.ndarray
     lines: np.ndarray
@@ -461,7 +461,7 @@ def found(work, name, halves):
         k = np.array([half_of(name, at, u) in halves for u in users])
         if k.any():
             parts.append(Found(some[0]["user"][k], some[0]["lines"][k], np.full(k.sum(), at), {w.removeprefix("right "): np.mean([d[w][k] for d in some], 0) for w in some[0].files if w.startswith("right ")},
-                               {w.removeprefix("gone "): some[0][w][k] for w in some[0].files if w.startswith("gone ")}))
+                               {w.removeprefix("gone "): some[0][w][k] for w in some[0].files if w.startswith("gone ")} | {"again": some[0]["again"][k]}))
     if not parts:
         return None
     return Found(*(np.concatenate([p[j] for p in parts]) for j in range(3)), *({w: np.concatenate([p[j][w] for p in parts]) for w in parts[0][j]} for j in (3, 4)))
@@ -589,7 +589,6 @@ def judge(work, out):
     sh.write(out, ["# How many lines of a history a request reads: the judgement", "", f"`long_histories.py judge` at {sh.head()}, on the half that judges (docs/DECISIONS.md, D229): `uci`'s odd periods, customers with an odd SHA-256, and X5's remainders 3 and 4. {ASKED} "
                    f"{' and '.join(f'`{n}`' for n in SAME)} have no customer with more than 500 lines in a year, and the same bundles and answers under every limit.", "", f"Judged: **{system}**.", "", *(f"- {what}: **{'holds' if ok else 'does not hold'}**" for what, ok in held), "",
                    f"By the rule a longer history is **{'worth it' if all(ok for _, ok in held) else 'not worth it'}**.", "", *table({n: x for n, x in got.items() if n not in SAME}, (TODAY, system))])
-    (work / "judged").write_text(system)
 
 
 # What else the limit changes
@@ -597,37 +596,46 @@ def judge(work, out):
 
 def touched_of(a):
     work, name = a
-    d = found(work, name, (0, 1, -1))
-    limits = [n for n in LIMITS if n != TODAY]
-    more = [A_YEAR] if name in X5 else []
-    jobs = {(own_pair(s), what): (own_pair(s), columns, None) for s in (*limits, OVER_ALL, *more) for what, columns in (("auto", AUTO), ("alone", ALONE_RIGHT), ("five", FIVE_RIGHT))}
-    jobs |= {(own_pair(s), w): (own_pair(s), AUTO, k) for s in (*limits, OVER_ALL, *more) for w, k in by_lines(d).items() if k.any()}
-    jobs |= {(pair, what): (pair, columns, None) for n in limits for pair in (f"{TODAY}|{n}", f"{n}|{TODAY}") for what, columns in (("auto", AUTO), ("alone", ALONE_RIGHT))}
-    jobs |= {(pair, "over 500 lines"): (pair, AUTO, d.lines > 500) for n in limits for pair in (f"{TODAY}|{n}", f"{n}|{TODAY}")}
-    about = [json.loads(str(np.load(f)["about"])) for paths in files(work, name).values() for f in paths]
-    return name, d, changes(d, jobs), about
+    d = found(work, name, (0,))
+    longer, own_ = [n for n in LIMITS if n != TODAY], ("auto", AUTO, None)
+    jobs = {(pair, what): (pair, columns, among) for n in longer for pair in (f"{TODAY}|{n}", f"{n}|{TODAY}") for what, columns, among in (own_, ("alone", ALONE_RIGHT, None), ("over", AUTO, d.lines > 500))}
+    if name in X5:
+        cut_ = d.lines > np.array([limits_at(work, name, at)[A_YEAR] for at in range(2)])[d.at]
+        jobs |= {(own_pair(A_YEAR), what): (own_pair(A_YEAR), columns, among) for what, columns, among in (own_, ("alone", ALONE_RIGHT, None), ("over", AUTO, cut_))}
+    about = [json.loads(str(np.load(f)["about"])) for at, paths in files(work, name).items() if name in X5 or at % 2 == 0 for f in paths]
+    return name, d, changes(d, jobs), about, None if name not in X5 else (int(cut_.sum()), [limits_at(work, name, at)[A_YEAR] for at in range(2)])
+
+
+def limits_at(work, name, at):
+    return json.loads(str(np.load(files(work, name)[at][0])["limits"]))
 
 
 def touched(work, out):
-    """Every limit on every request, once the judgement is made, and what else changes with it."""
-    if not (work / "judged").exists():
-        sys.exit("judge comes first: this reads the half that judges")
-    with ProcessPoolExecutor(3) as ex:
-        got = {n: x for n, *x in ex.map(touched_of, [(work, n) for n in ("uci", *X5)])}
-    text = ["# What the length of a history changes, on every request", "", f"`long_histories.py touched` at {sh.head()}, after the judgement and in no rule: the requests of both halves and of neither. {ASKED}", "",
-            *table({n: (d, {(pair.split("|")[0], what): x for (pair, what), x in c.items() if len(set(pair.split("|"))) == 1}) for n, (d, c, _) in got.items()}, (*SYSTEMS, ))]
-    text += ["## A bundle made for one limit in a gateway with another, `own` \"auto\" and without `own`", "", "The change over today's bundle in today's gateway. Over 500 lines: the requests of these customers alone, `own` \"auto\".", "",
-             "| | the bundle's limit | the gateway's | `own` \"auto\" | over 500 lines | without `own` |", "|---|---|---|---|---|---|"]
-    for n, (d, c, _) in got.items():
-        text += [f"| `{n}` | {pair.replace('|', ' | ')} | " + " | ".join(span(c[pair, what]) for what in ("auto", "over 500 lines", "alone")) + " |" for limit in LIMITS if limit != TODAY for pair in (f"{TODAY}|{limit}", f"{limit}|{TODAY}")]
-    text += ["", "## Items that a list leaves out", "", "Of the ten items without `own`, those that the customer had bought in the 365 days before, but not among the lines read, for each request with more than 500 lines; how many of them were right; and how many items bought again are neither own ones nor left out.", "",
-             "| | lines read | shown again | of these right | bought again, but dropped from the history |", "|---|---|---:|---:|---:|"]
-    for n, (d, _, _) in got.items():
+    """What a limit changes beside the lists that choose compares, on the half that chooses."""
+    with ProcessPoolExecutor(2) as ex:
+        got = {n: x for n, *x in ex.map(touched_of, [(work, n) for n in ("uci", X5[0])])}
+    text = ["# What the length of a history changes", "", f"`long_histories.py touched` at {sh.head()}, on the half that chooses (D229) and in no rule. {ASKED}", "", "## Why a longer history finds little", "",
+            "The requests with more than 500 lines. Items bought again: among the lines read, and dropped from them. A perfect order would put the ones that are read into the ten places; shown is what `own` \"auto\" does.", "",
+            "| | requests | lines read | bought again, read | bought again, dropped | the most that ten places hold | shown, bought before |", "|---|---:|---|---:|---:|---:|---:|"]
+    for n, (d, *_) in got.items():
         k = d.lines > 500
-        text += [f"| `{n}` | {s} | {d.right[own_pair(s)][k, 6].mean():.4f} | {d.right[own_pair(s)][k, 7].mean():.4f} | {d.gone[s][k].mean():.4f} |" for s in LIMITS]
-    text += ["", "## What teaches", "", "Means over the bundles of all periods and seeds. A lesson is a customer of the newest orders with a history; the ranker learns from those who bought a candidate; `own.npy` from the own items of all lessons.", "",
+        for s in LIMITS:
+            read_ = (d.gone["again"] - d.gone[s])[k]
+            text.append(f"| `{n}` | {k.sum()} | {s} | {read_.mean():.2f} | {d.gone[s][k].mean():.2f} | {np.minimum(read_, K).mean():.2f} | {d.right[own_pair(s)][k, 0].mean():.2f} |")
+    text += ["", "## Items that a list without `own` leaves out", "", "An item that was bought in the 365 days before, but not in the lines read, is a candidate again. Of the ten items for each request with more than 500 lines:", "", "| | lines read | bought in the year and shown again | of these right | all right ones |", "|---|---|---:|---:|---:|"]
+    for n, (d, *_) in got.items():
+        k = d.lines > 500
+        text += [f"| `{n}` | {s} | {d.right[own_pair(s)][k, 6].mean():.4f} | {d.right[own_pair(s)][k, 7].mean():.4f} | {d.right[own_pair(s)][k, 5].mean():.4f} |" for s in LIMITS]
+    text += ["", "## A bundle made for one limit in a gateway with another", "", "The change over today's bundle in today's gateway. The third column is `own` \"auto\" for the requests with more than 500 lines alone.", "",
+             "| | the bundle's limit | the gateway's | `own` \"auto\" | over 500 lines | without `own` |", "|---|---|---|---|---|---|"]
+    for n, (_, c, *_) in got.items():
+        text += [f"| `{n}` | {pair.replace('|', ' | ')} | " + " | ".join(span(c[pair, what]) for what in ("auto", "over", "alone")) + " |" for limit in LIMITS if limit != TODAY for pair in (f"{TODAY}|{limit}", f"{limit}|{TODAY}")]
+    d, c, _, (many, limits) = got[X5[0]]
+    text += ["", "## 500 lines a year at a supermarket, an estimate", "", f"X5's file holds no whole year, so 500 lines cut next to nobody there. At the rate of its days 500 a year are {limits[0]} lines before the first period and {limits[1]} before the second. Read with these, `{X5[0]}` against today's 500, which stand for the whole year:", "",
+             f"- all {len(d.user):,} requests, `own` \"auto\": {span(c[own_pair(A_YEAR), 'auto'])}", f"- the {many:,} requests with more lines than that: {span(c[own_pair(A_YEAR), 'over'])}", f"- without `own`: {span(c[own_pair(A_YEAR), 'alone'])}",
+             "", "## What teaches", "", "Means over the bundles of the half's periods and the seeds. A lesson is a customer of the newest orders with a history; the ranker learns from those who bought a candidate; `own.npy` from the own items of all lessons.", "",
              "| | lines read | lessons | with more than 500 lines | that teach the ranker | own items | of these bought | weight of the times bought | of the length of the history |", "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
-    for n, (_, _, about) in got.items():
+    for n, (_, _, about, _) in got.items():
         for s in SYSTEMS:
             some = [b[s] for b in about]
             mean = [np.mean([b[k] for b in some]) for k in ("requests", "longer", "teach", "own_rows", "own_bought")]
