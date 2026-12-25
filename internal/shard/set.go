@@ -82,7 +82,11 @@ func BuildPart(m vec.Matrix, cfg Config, i int) (*Part, error) {
 	if cfg.Mode == Exact {
 		// The items with the highest scores mostly come first then, and
 		// a search computes fewer inner products after them.
-		slices.SortStableFunc(p.ids, func(a, b int32) int { return cmp.Compare(vec.Dot(m.Row(b), m.Row(b)), vec.Dot(m.Row(a), m.Row(a))) })
+		squares := make([]float64, m.Rows())
+		for _, id := range p.ids {
+			squares[id] = vec.Dot(m.Row(id), m.Row(id))
+		}
+		slices.SortStableFunc(p.ids, func(a, b int32) int { return cmp.Compare(squares[b], squares[a]) })
 	}
 	var data []float32
 	for _, id := range p.ids {
