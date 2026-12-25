@@ -144,8 +144,9 @@ def test_a_loss_of_the_size_is_caught_and_none_passes():
     full = {shop: (rng.integers(1, 4, len(x)), x, 60_000) for shop in ("X5", "Iowa")}
     shops_ = rng.poisson(200, (50, 1)) + rng.integers(-9, 10, (50, 2))
     small_ = {(group, w): [shops_.astype(float)] * 2 for group in ("1 to 9", "10 to 49") for w in ss.WHO}
-    found = [c.one_draw((seed, full, small_)) for seed in range(40)]
-    for line in c.LINES:
+    new_ = np.concatenate([rng.poisson(200, (50, 2, 4)), np.full((50, 2, 1), 1000)], 2).astype(float)
+    found = [c.one_draw((seed, full, small_, {line.of: [new_] * 2 for line in c.NEW})) for seed in range(40)]
+    for line in c.LINES + c.NEW:
         held = {what: np.mean([some[line, what, 100 if line.of in c.COMING_BACK else None] for some in found]) for what in c.WORTH}
         assert held["nothing"] < .2 and held["the size lost"] < .2 if line.gain else held["nothing"] > .9 and held["the size lost"] < .2, (line, held)
 
@@ -154,3 +155,31 @@ def test_the_general_weights_of_a_shop_are_those_of_the_four_others():
     want = {"cosmetics": .436, "uci": .058}  # of vector_score, by hand from check.md
     assert all(abs(c.general_of(source)[0] - x) < .001 for source, x in want.items()) and len(c.general_of("X5")) == 13
     assert np.allclose(np.mean([c.general_of(source) for source in c.oa.SETS], 0), build.OWN_GENERAL, atol=.001)
+
+
+def made_up_shops(rng, group, new, more):
+    """Shops of two sets whose right new items change by new and all right items by more for each."""
+    out = []
+    for source in ("one", "other"):
+        for _ in range(60):
+            own_, fresh_, n = rng.poisson(400), rng.poisson(100), 1000
+            who = {w: {c.NONE: np.array([own_, fresh_, 0, n]), c.OURS: np.array([own_ + more - new, fresh_ + new, 0, n]), ss.TODAY: np.array([own_, fresh_, 0, n])} for w in ss.WHO}
+            out.append(ss.Counted(source, group, 0, 0, True, who))
+    return out
+
+
+def test_the_line_on_new_items_is_d247_s_with_an_interval():
+    """It holds where hardly any new item is lost, and where more are lost if two right items come for each beyond the scatter; else not. Its numbers are small_shops.news'."""
+    rng, line = np.random.default_rng(3), c.NEW[0]
+    for new, more, holds in ((0, 0, True), (-2, -2, True), (-10, -10, False), (-10, 15, False), (-10, 40, True)):
+        shops_ = made_up_shops(rng, line.of, new, more)
+        cells = [c.pairs_of(cell) for cell in ss.cells_of(shops_).values()]
+        low = c.news(rng, cells, line.for_each, 2000)
+        assert line.holds(low) == holds, (new, more, low)
+        change, each = c.ss_news(shops_)[line.of]
+        x = np.mean([(cell[:, :, :4].sum(0) / cell[:, :, 4:].sum(0)).mean(0) for cell in cells], 0)
+        assert np.isclose(change, x[3] / x[1] - 1) and low[0] <= change + 1e-9
+        assert new >= 0 or np.isclose(each, (x[2] + x[3] - x[0] - x[1]) / (x[1] - x[3]))
+    y = c.worth_news(cells[0], cells[0], -.05)
+    before, after = y[:, :, 1].sum(0), y[:, :, 3].sum(0)
+    assert np.allclose(after / before, .95) and np.allclose(y[:, :, 0].sum(0), y[:, :, 2].sum(0))
