@@ -4,13 +4,16 @@ again (docs/DECISIONS.md, D261).
 
 usage: shape.py fetch WORK [NAME...]
        shape.py look WORK OUT [--jobs N]
+       shape.py orders WORK OUT
 
 NAME is one of SETS. fetch downloads a set and keeps of its lines the customer,
 the item and the time, and none at or after the first judged day; `marketplace`
 is read as a stream and is never on the disk. look counts what D261 names and
 writes nothing else. It makes no list, fits no vector and judges nothing. WORK
 is that of small_shops.py; the lines of `electronics` and `cosmetics` in it are
-compared by their IDs. `megamarket` needs pyarrow: uv run --with pyarrow==22.0.0.
+compared by their IDs. orders counts at the shops that were read how many lines
+repeat an item of their customer within one order, and what the builder and the
+split make of them (D263). `megamarket` needs pyarrow: uv run --with pyarrow==22.0.0.
 OUT must not exist.
 """
 
@@ -38,6 +41,7 @@ import build  # first: it limits BLAS to one thread before numpy loads
 import again
 import bundle_age as ba
 import fresh
+import own_auto as oa
 import shops
 import short_histories as sh
 import small_shops as ss
@@ -361,6 +365,46 @@ def look(work, out, jobs):
                    *(f"- `{n}`: " + ", ".join(f"{k} {v}" for k, v in json.loads((work / 'unread' / n / 'read.json').read_text()).items() if k not in ("T", "read", "kept", "without a customer or an item")) for n in names)])
 
 
+# Lines of one order that have times of their own
+
+
+SOON = (("a minute", 60_000), ("an hour", 3_600_000))
+
+
+def repeats(x):
+    """Of the lines x, each once: how many repeat an item that their customer had bought at an earlier time, and of these the shares that do so within each of SOON of the last time and on the same UTC day."""
+    pair = x.u * len(x.items) + x.i
+    order = np.lexsort((x.t, pair))
+    same, gap = np.diff(pair[order]) == 0, np.diff(x.t[order])
+    later = gap[same]
+    return int(same.sum()), [float((later <= ms).mean()) for _, ms in SOON] + [float((np.diff(x.t[order] // fresh.DAY)[same] == 0).mean())]
+
+
+def taught_by(x):
+    """What the builder and the split make of the lines x: the customers who teach the own items' weights and how many of them bought one again, the shop's mean share of customers who buy an item again (build.bought_again), and the split's share of the newest file's rows that are bought again."""
+    export = list(zip(x.u.tolist(), x.i.tolist(), x.t.tolist()))
+    at = ss.split_at(export)
+    rows = sorted((t, u, i) for u, i, t in export)
+    share = np.exp(build.bought_again(export, {i: i + 1 for i in range(len(x.items))})[0])
+    return *teachers(export), float(share), ss.split.bought_again(rows, [r for r in rows if r[0] >= at])
+
+
+def orders(work, out):
+    first, second = [], []
+    for name in ("uci", "electronics", "cosmetics", "X5-0"):
+        c = oa.case(name, work)
+        x = lines_of(r for r in c.rows if c.starts[-1] - ba.EXPORT <= r[2] < c.starts[-1])
+        n, soon = repeats(x)
+        first.append(f"| {name} | {len(x.t):,} | {n:,} | {n / len(x.t):.1%} | " + " | ".join(f"{share:.2%}" for share in soon) + " |")
+        for what, y in (("as it is", x), ("a day is one order", by_day(x)[0])):
+            teach, again_, share, hint = taught_by(y)
+            second.append(f"| {name} | {what} | {teach:,} | {again_:,} | {share:.2%} | {hint:.1%} |")
+    sh.write(out, ["# Lines of one order with times of their own, at the shops that were read", "", f"`shape.py orders` at {sh.head()}, on what a bundle at the start of each shop's last period is made of. X5-0 is one customer in twenty of X5.", "",
+                   "The builder and the gateway take a customer, an item and a time as one purchase. Where a file gives the lines of one order different seconds, an item that comes twice in the order counts as bought again.", "",
+                   "| shop | lines | that repeat an item of their customer | of all | of these within a minute of the last time | within an hour | on the same day |", "|---|---:|---:|---:|---:|---:|---:|", *first, "",
+                   "| shop | lines | customers who teach the own items' weights | who bought one again | the shop's repurchase share | the split's \"bought again\" |", "|---|---|---:|---:|---:|---:|", *second])
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="The shape of unread orders before the first judged day (D261).")
     sub = p.add_subparsers(dest="step", required=True)
@@ -371,11 +415,16 @@ if __name__ == "__main__":
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
     s.add_argument("--jobs", type=int, default=os.cpu_count())
+    s = sub.add_parser("orders")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
     a = p.parse_args()
     if a.step == "fetch":
         for name in a.names or SETS:
             fetch(name, a.work.resolve())
     elif a.out.exists():
         sys.exit(f"{a.out} exists")
+    elif a.step == "orders":
+        orders(a.work.resolve(), a.out)
     else:
         look(a.work.resolve(), a.out, a.jobs)
