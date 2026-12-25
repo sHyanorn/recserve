@@ -243,16 +243,39 @@ def test_a_customer_asked_for_at_their_moment_wants_the_same(world):
     assert live.ts == [first[u] for u in live.users]
 
 
-def test_bm25_fitted_each_day_reads_the_rows_before_it(world, tmp_path, monkeypatch):
+def test_bm25_at_a_customer_s_moment(world, tmp_path, monkeypatch):
     seen, fitted = [], p.fitted
-    monkeypatch.setattr(p, "fitted", lambda rows, day, users, had: seen.append((day, max(t for *_, t in rows), len(users))) or fitted(rows, day, users, had))
-    monkeypatch.setattr(p, "rival", lambda *_: (6, None))
-    (tmp_path / "rival/some").mkdir(parents=True)
+    monkeypatch.setattr(p, "fitted", lambda rows, day, users, had, fill=None: seen.append((day, max(t for *_, t in rows), users)) or fitted(rows, day, users, had, fill))
+    for at in (0, 1):
+        p.sellers_at(("some", at, None, tmp_path))
     p.refitted(("some", 1, None, tmp_path))
-    got = np.load(tmp_path / "rival/some/1-daily.npy")
-    asked = own_lists.Asked(world.rows, T)
-    assert len(got) == len(asked.users) == sum(n for *_, n in seen) and got.any()
+    n, days, filled, right = p.moment_rival("some", 1, tmp_path)
+    asked, first = own_lists.Asked(world.rows, T), {}
+    for u, _, t in world.rows:
+        if t >= T:
+            first.setdefault(u, t)
+    assert seen[0][0] == T - p.SPAN and seen[0][1] < T - p.SPAN  # the setting is of the period before
     assert all(last < day for day, last, _ in seen) and max(last for _, last, _ in seen) >= T
+    assert days == p.SPANS[int(np.load(tmp_path / "sellers/some/0.npz")["right"].sum(0).argmax())]
+    # Another way to the same: the rows before the day through own_lists.unseen, and the best sellers at the moment in the places that it leaves.
+    for r, u in list(enumerate(asked.users))[::9]:
+        day = T + (first[u] - T) // DAY * DAY
+        shown, = fitted([q for q in world.rows if q[2] < day], day, [u], asked.had, {})(n)
+        who = {}
+        for v, i, t in world.rows:
+            if first[u] - days * DAY <= t < first[u]:
+                who.setdefault(i, set()).add(v)
+        rest = [i for i in sorted(who, key=lambda i: (-len(who[i]), i)) if i not in asked.had[u] and i not in shown]
+        assert right[r] == len(asked.bought[u].intersection(shown + rest[: 10 - len(shown)]))
+    assert 0 <= filled <= 1
+
+
+def test_the_cut_of_a_table_is_that_of_together(world):
+    import together as t
+
+    whole = p.table(world.known, world.ix, p.How("customer", 0, 0))
+    for k in (1, 7, 50):
+        assert (p.most_of(whole, k, rows=11) != t.cut(whole, k)[0].tocsr()).nnz == 0
 
 
 def test_both_moments_in_one_run_are_those_of_two(world, tmp_path, monkeypatch):

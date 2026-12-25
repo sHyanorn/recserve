@@ -125,21 +125,21 @@ def tried(a):
         print(name, at, own_lists.named(SETTINGS[n]) if n != BEST else "best sellers", f"{len(right)} requests, {right.mean():.4f}, {time.time() - began:.0f} s", flush=True)
 
 
-def fitted(rows, T, users, had):
-    """What gives the lists that own_lists.unseen makes with a setting, from one reading of the rows, all before T."""
+def fitted(rows, T, users, had, fill=None):
+    """What gives the lists that own_lists.unseen makes with a setting, from one reading of the rows, all before T; with fill, {customer: items}, the places left empty get these in place of the best sellers before T, and with an empty one nothing."""
     shops, theirs = sh.load(HERE)
     x = shops.Input(None, T, rows, users)
     who, items = ({k: n for n, k in enumerate(sorted({r[j] for r in rows}))} for j in (0, 1))
     m = sp.csr_matrix((np.ones(len(rows), np.float32), ([who[u] for u, *_ in rows], [items[i] for _, i, _ in rows])), shape=(len(who), len(items)))
     m.sum_duplicates()
-    of, sellers, names = np.array([who[u] for u in users]), theirs.best_sellers(x), list(items)
+    of, sellers, names = np.array([who[u] for u in users]), theirs.best_sellers(x) if fill is None else None, list(items)
 
     def lists(n):
         ids, scores = own_lists.bm25(m, *SETTINGS[n]).recommend(of, m[of], N=sh.K, filter_already_liked_items=True) if n != BEST else np.zeros((2, len(of), 0))
         out = []
         for u, row, score in zip(users, ids, scores):
             shown = [names[i] for i, s in zip(row, score) if i >= 0 and np.isfinite(s) and s > 0 and names[i] not in had[u]]
-            rest = (i for i in sellers if i not in had[u] and i not in shown)
+            rest = (i for i in (sellers if fill is None else fill.get(u, ())) if i not in had[u] and i not in shown)
             out.append(shown + list(itertools.islice(rest, sh.K - len(shown))))  # as filled does, which reads every seller
         return out
     return lists
@@ -154,28 +154,46 @@ def of_shop(c, at):
 
 
 def refitted(a):
-    """The right items of BM25, with the setting of the rule, and of the best sellers, where each customer of a shop's period is asked for on the day of their first moment in it, and both are counted anew each day from the rows before it."""
+    """BM25's right items where each customer of a shop's period is asked for at their own first moment in it. It is fitted anew each day on the rows before that day, and its empty places get the best sellers of so many days until the moment. The length is that of sellers_rival, and the setting the one with the most right items in the period before for customers asked for in the same way, with the pairs of that period's start and that length, of equals the first."""
     name, at, data, work = a
-    path = work / "rival" / name / f"{at}-daily.npy"
+    path = work / "rival" / name / f"{at}-moment.npz"
     if path.exists():
         return
-    began, c, n = time.time(), case(name, data, work), rival(name, at, work)[0]
-    T = c.starts[at]
-    asked, first = own_lists.Asked([r for r in c.rows if r[2] < T + SPAN], T), {}
-    for u, _, t in c.rows:
-        if t >= T:
-            first.setdefault(u, t)
-    out = np.zeros((len(asked.users), 2))
+    began, c = time.time(), case(name, data, work)
+    days = sellers_rival(name, at, work)[0]
+    rows = sorted(c.rows, key=lambda r: (r[2], r[0], r[1]))
+    e = new_lists.Events(rows, c.starts[1:])
+
+    def customers(k):
+        """The customers of the k-th period, what each had and buys, their first moments in it, and the best sellers at these."""
+        T = c.starts[k]
+        asked, place = own_lists.Asked([r for r in rows if r[2] < T + SPAN], T), {}
+        for q in range(*np.searchsorted(e.t, [T, T + SPAN]).tolist()):
+            place.setdefault(rows[q][0], q)
+        by_time = sorted(asked.users, key=lambda u: place[u])
+        sellers = new_lists.best_sellers(e, np.array([place[u] for u in by_time]), None, days * fresh.DAY)
+        raw = np.unique([r[1] for r in rows])
+        return asked, {u: rows[place[u]][2] for u in asked.users}, {u: raw[x[x >= 0]].tolist() for u, x in zip(by_time, sellers)}
+    asked, _, fill = customers(at - 1)
+    T = c.starts[at - 1]
+    lists = fitted([r for r in rows if r[2] < T], T, asked.users, asked.had, fill)
+    found = {n: sum(len(asked.bought[u].intersection(x)) for u, x in zip(asked.users, lists(n))) for n in SETTINGS}
+    n = own_lists.picked(found, list(found))
+    asked, moment, fill = customers(at)
+    T, right, filled = c.starts[at], np.zeros(len(asked.users)), 0
     for day in range(T, T + SPAN, fresh.DAY):
-        at_ = [r for r, u in enumerate(asked.users) if day <= first[u] < day + fresh.DAY]
-        if at_:
-            users = [asked.users[r] for r in at_]
-            lists = fitted([r for r in c.rows if r[2] < day], day, users, asked.had)
-            for k, setting in enumerate((n, BEST)):
-                out[at_, k] = [len(asked.bought[u].intersection(items)) for u, items in zip(users, lists(setting))]
-    np.save(path.with_suffix(".new.npy"), out)
-    path.with_suffix(".new.npy").rename(path)
-    print("daily", name, at, own_lists.named(SETTINGS[n]), f"{len(out)} requests, {out.mean(0).round(4).tolist()}, {time.time() - began:.0f} s", flush=True)
+        if places_ := [r for r, u in enumerate(asked.users) if day <= moment[u] < day + fresh.DAY]:
+            users, before = [asked.users[r] for r in places_], [r for r in rows if r[2] < day]
+            whole = fitted(before, day, users, asked.had, fill)(n)
+            right[places_] = [len(asked.bought[u].intersection(x)) for u, x in zip(users, whole)]
+            filled += sum(sh.K - len(x) for x in fitted(before, day, users, asked.had, {})(n))
+    together.save(path, right=right, setting=n, days=days, filled=filled / (sh.K * len(right)))
+    print("moment", name, at, own_lists.named(SETTINGS[n]), f"{days} days, {len(right)} requests, {right.mean():.4f}, {filled / (sh.K * len(right)):.0%} filled, {time.time() - began:.0f} s", flush=True)
+
+
+def moment_rival(name, at, work):
+    with np.load(work / "rival" / name / f"{at}-moment.npz") as d:
+        return int(d["setting"]), int(d["days"]), float(d["filled"]), d["right"]
 
 
 def of_category(c, at):
@@ -236,6 +254,18 @@ def table(rows, ix, how):
     return s if how.most is None else together.cut(s, how.most)[0].tocsr()
 
 
+def most_of(m, k, rows=2000):
+    """together.cut's first matrix, the k highest of each row and of equals the lower ID, a few rows at a time, for the memory."""
+    out = []
+    for a in range(0, m.shape[0], rows):
+        some = m[a : a + rows].tocoo()
+        by = np.lexsort((some.col, -some.data, some.row))
+        row = some.row[by]
+        by = by[(np.arange(len(by)) - np.searchsorted(row, row) < k) & (some.data[by] > 0)]
+        out.append(sp.csr_matrix((some.data[by], (some.row[by], some.col[by])), shape=some.shape))
+    return sp.vstack(out).tocsr()
+
+
 def tables_of(rows, ix, hows):
     """The tables that Side reads, {name: (how, matrix)}, each count made once."""
     def kind(how, **more):
@@ -245,7 +275,7 @@ def tables_of(rows, ix, hows):
         if (k := kind(how, most=None)) not in whole:
             whole[k] = table(rows, ix, k)
         if kind(how) not in cut:
-            cut[kind(how)] = whole[k] if how.most is None else together.cut(whole[k], how.most)[0].tocsr()
+            cut[kind(how)] = whole[k] if how.most is None else most_of(whole[k], how.most)
     return {n: (how, cut[kind(how)]) for n, how in hows.items()}
 
 
@@ -1098,12 +1128,12 @@ def loss(data, work, out, ex):
         with np.load(work / "simple" / n / f"{at}.npz") as d:
             for how in (h for h in ("start", "moment") if h in d.files):
                 taken, right = simple_rival(n, at, work, how)
-                bm25 = np.load(work / "rival" / n / f"{at}-daily.npy")[:, 0] if how == "moment" else rival(n, at, work)[1]
+                bm25 = moment_rival(n, at, work)[-1] if how == "moment" else rival(n, at, work)[1]
                 cells[n, how].append((d[how], right, bm25, taken)) if n not in MOMENTS else text.append(f"| {n}, {PERIOD[at]} | at {'their moment' if how == 'moment' else 'the start'} | " + " | ".join(f"{d[how][:, SIMPLE.index(k)].mean():.4f}" for k in parts.values()) + f" | {right.mean():.4f}, {named_simple(taken)} | {bm25.mean():.4f} |")
     for (n, _), some in cells.items():
         right, taken, bm25 = (np.concatenate([x[k] for x in some]) for k in range(3))
         text.append(f"| {n}, {len(some)} periods | at the event | " + " | ".join(f"{right[:, SIMPLE.index(k)].mean():.4f}" for k in parts.values()) + f" | {taken.mean():.4f} | {bm25.mean():.4f} |")
-    text += ["", "## The moment of the request", "", "A shop's customers are asked for at the start of 28 days, and right is what they buy in these. Those who teach the ranker are asked for at their own first moment in the newest tenth of the events, right before they buy. Here the same customers with the same right items are asked for at their own first moment in the period, and the ranker is taught at the moment, at the start of the newest tenth, or at both. At its own moment BM25, and the best sellers in its empty places, is fitted anew each day; the ranker's bundle is that of the period's start, with the events since in the gateway. Seed 1 of ALS.", "",
+    text += ["", "## The moment of the request", "", "A shop's customers are asked for at the start of 28 days, and right is what they buy in these. Those who teach the ranker are asked for at their own first moment in the newest tenth of the events, right before they buy. Here the same customers with the same right items are asked for at their own first moment in the period, and the ranker is taught at the moment, at the start of the newest tenth, or at both. For the moment BM25 has a setting chosen on requests of the same kind, is fitted anew each day, and has the best sellers of a chosen number of days in its empty places; the ranker's bundle is that of the period's start, with the events since in the gateway. Seed 1 of ALS.", "",
              "| | asked for | taught | today's | with BM25's score as a feature | today's candidates by BM25's score | BM25 |", "|---|---|---|---|---|---:|---:|"]
     for n, at in both:
         for live, which in [(live, w) for live in (False, True) for w in WAYS if w.startswith(ASKED_AT[live])]:
@@ -1111,7 +1141,7 @@ def loss(data, work, out, ex):
                 continue
             with np.load(path) as d:
                 right = dict(zip(d["ways"].tolist(), d["right"].T.astype(float)))
-                bm25 = np.load(work / "rival" / n / f"{at}-daily.npy")[:, 0] if live else rival(n, at, work)[1]
+                bm25 = moment_rival(n, at, work)[-1] if live else rival(n, at, work)[1]
                 cells = [f"{x.mean():.4f}, {change(bm25, x, d['users'])} over BM25" for x in (right[f"{TODAY}, new"], right["BM25's score as a feature, new"])]
                 text.append(f"| {n}, {PERIOD[at]} | {ASKED_AT[live].removeprefix('asked ')} | {which.split('taught ')[1]} | {' | '.join(cells)} | {right["today's candidates in the order of BM25's score, new"].mean():.4f} | {bm25.mean():.4f} |")
     text += ["", "## The strongest simple lists at the customer's own moment", "", f"The best sellers of so many days until that moment, of all items sold until then. The rule takes the length with the most right items in the 28 days before, asked for in the same way, and so for the simple way above. recserve is a mean over the seeds of ALS that are named. `partners.py later` holds that no list reads a purchase of its own moment or after it.", "",
@@ -1124,7 +1154,8 @@ def loss(data, work, out, ex):
         assert (users == np.load(files[0])["users"]).all()
         length, sellers = sellers_rival(n, at, work)
         setting, right = simple_rival(n, at, work, "moment")
-        text.append(f"| {n}, {PERIOD[at]} | {' | '.join(f'{x:.4f}' for x in by_length.mean(0))} | {ours.mean():.4f}, {len(files)} | {length} days: {change(sellers, ours, users)} | {named_simple(setting)}, {right.mean():.4f}: {change(right, ours, users)} | {change(np.load(work / 'rival' / n / f'{at}-daily.npy')[:, 0], ours, users)} |")
+        bm25 = moment_rival(n, at, work)
+        text.append(f"| {n}, {PERIOD[at]} | {' | '.join(f'{x:.4f}' for x in by_length.mean(0))} | {ours.mean():.4f}, {len(files)} | {length} days: {change(sellers, ours, users)} | {named_simple(setting)}, {right.mean():.4f}: {change(right, ours, users)} | {own_lists.named(SETTINGS[bm25[0]])}, {bm25[2]:.0%} of the places filled, {bm25[3].mean():.4f}: {change(bm25[3], ours, users)} |")
     sh.write(out, text)
 
 
@@ -1159,7 +1190,7 @@ def period(a):
             right[n, how] = np.mean([d["right"][:, k] for d in ds], 0)
     right["BM25", "new"], right["best sellers", "new"] = rival(name, at, work)[1], np.load(work / "rival" / name / f"{at}-{BEST}.npy")
     if name in SHOPS:
-        right["BM25", "new, at their moment"], right["best sellers", "new, at their moment"] = np.load(work / "rival" / name / f"{at}-daily.npy").T
+        right["BM25", "new, at their moment"], right["best sellers", "new, at their moment"] = moment_rival(name, at, work)[-1], sellers_rival(name, at, work)[1]
     assert all(len(x) == len(users) for x in right.values())
     return np.array([f"{name} {u}" for u in users.tolist()]), orders, right
 
@@ -1240,7 +1271,7 @@ def ways(data, work, out, ex, commit):
     lines += ["", "The gain without `own` at each set, of which the mean is taken:", "", f"| | {' | '.join(MEAN)} |", "|---|" + "---:|" * len(MEAN), *(f"| {w} | " + " | ".join(f"{x:+.1%}" for x in gains[w].values()) + " |" for w in names_)]
     for how, rows in text.items():
         lines += ["", f"## Over today's, {ASKS[how]}", "", f"| | requests | today's | {' | '.join(names_)} |", "|---|---:|---:|" + "---|" * len(names_), *rows]
-    lines += ["", "## Beside BM25 and the best sellers", "", "BM25 has the setting that the rule takes for each period from the 28 days before. For customers asked for at their own moment BM25 and the best sellers are counted anew each day.", "",
+    lines += ["", "## Beside BM25 and the best sellers", "", "BM25 has the setting that the rule takes for each period from the 28 days before. For customers asked for at their own moment BM25 is fitted anew each day and has a setting chosen on requests of the same kind, and the best sellers, also those in BM25's empty places, are of 1, 2, 3, 7, 14 or 28 days until the moment, whichever found the most in the 28 days before.", "",
               f"| | asked | customers with | requests | {' | '.join((*rivals, *shown))} | " + " | ".join(f"{n} over {r}" for n in shown for r in ("BM25", "the best sellers")) + " |", "|---|---|---|---:|" + "---:|" * (len(rivals) + len(shown)) + "---|" * 2 * len(shown), *against]
     sh.write(out, lines)
 
@@ -1248,7 +1279,7 @@ def ways(data, work, out, ex, commit):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Where new items are lost beside BM25 between items, and ways to find them.")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("lines", "rival", "daily", "ladder", "simple", "sellers", "later", "strangers", "lists"):
+    for step in ("lines", "rival", "moment", "ladder", "simple", "sellers", "later", "strangers", "lists"):
         s = sub.add_parser(step)
         s.add_argument("data", type=pathlib.Path)
         s.add_argument("work", type=pathlib.Path)
@@ -1281,7 +1312,7 @@ if __name__ == "__main__":
         periods = dict(zip(a.case, ex.map(periods_of, [(n, a.data, a.work) for n in a.case])))
         if a.step == "ladder":
             list(ex.map(ladder, [(n, at, how, a.data, a.work) for n in a.case for at in a.at or [periods[n] - 1] for how in LADDER]))
-        elif a.step == "daily":
+        elif a.step == "moment":
             list(ex.map(refitted, [(n, at, a.data, a.work) for n in a.case if n in SHOPS for at in a.at or range(1, periods[n])]))
         elif a.step in ("simple", "sellers"):
             list(ex.map({"simple": simple, "sellers": sellers_at}[a.step], [(n, at, a.data, a.work) for n in a.case for at in a.at or range(periods[n]) if a.step == "simple" or n in SHOPS]))
