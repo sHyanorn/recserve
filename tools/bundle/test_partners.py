@@ -334,3 +334,61 @@ def test_the_simple_way_s_setting_comes_from_the_period_before(tmp_path):
         np.savez(tmp_path / f"simple/uci/{at}.npz", start=right, moment=right)
     setting, right = p.simple_rival("uci", 1, tmp_path)
     assert setting == p.SIMPLE[5] and right.sum() == 0
+
+
+def test_a_customer_s_moment_reads_nothing_of_its_own_day(rows, tmp_path, monkeypatch):
+    """With the day as the time of every purchase, as Ta-Feng has it: the rows of the day of the request and after it may be any."""
+    days = sorted({(u, i, t // DAY * DAY) for u, i, t in rows}, key=lambda r: (r[2], r[0], r[1]))
+    monkeypatch.setattr(p, "case", lambda *_: p.Case(days, [T - p.SPAN, T], True))
+    monkeypatch.setattr(build, "LEAST", 50)
+    asked, on, differ, control = p.later(("some", 1, 1, None, tmp_path))
+    assert asked > on > 5 and differ == 0 and control == on
+    # The state that lets the day itself in, as with at most in place of before, is caught.
+    counts = fresh.State.counts
+    monkeypatch.setattr(fresh.State, "counts", lambda self, ts, w: counts(self, ts + 1, w))
+    assert p.later(("some", 1, 1, None, tmp_path))[2] > 0
+    monkeypatch.setattr(fresh.State, "counts", counts)
+    partners = fresh.State.partners
+    monkeypatch.setattr(fresh.State, "partners", lambda self, i, ts, n=50: partners(self, i, ts + 1, n))
+    assert p.later(("some", 1, 1, None, tmp_path))[2] > 0
+
+
+def test_the_best_sellers_of_a_customer_s_moment(world, tmp_path):
+    p.sellers_at(("some", 1, None, tmp_path))
+    with np.load(tmp_path / "sellers/some/1.npz") as d:
+        users, right = d["users"].tolist(), d["right"]
+    asked, first = own_lists.Asked(world.rows, T), {}
+    assert users == asked.users
+    for u, _, t in world.rows:
+        if t >= T:
+            first.setdefault(u, t)
+    for r, u in list(enumerate(users))[::7]:
+        for k, d in enumerate(p.SPANS):
+            who = {}
+            for v, i, t in world.rows:
+                if first[u] - d * DAY <= t < first[u]:
+                    who.setdefault(i, set()).add(v)
+            best = [i for i in sorted(who, key=lambda i: (-len(who[i]), i)) if i not in asked.had[u]][:10]
+            assert right[r, k] == len(asked.bought[u].intersection(best))
+
+
+def test_the_simple_way_at_a_customer_s_moment(world, tmp_path):
+    p.simple(("some", 1, None, tmp_path))
+    with np.load(tmp_path / "simple/some/1.npz") as d:
+        moment = d["moment"]
+    asked, first, k = own_lists.Asked(world.rows, T), {}, p.SIMPLE.index((30, 14, 1))
+    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in world.rows}), 1)}
+    names = [None, *ix]
+    for u, _, t in world.rows:
+        if t >= T:
+            first.setdefault(u, t)
+    for r, u in list(enumerate(asked.users))[::23]:
+        ts = first[u]
+        before = [q for q in world.rows if q[2] < T + (ts - T) // DAY * DAY]
+        s, score = p.table(before, ix, p.How("customer", 1.2, 0)).toarray(), np.zeros(len(names))
+        for v, i, t in set(world.rows):
+            if v == u and t < ts:
+                score += s[ix[i]] * .5 ** ((ts - t) / DAY / 30)
+        score *= 1 + fresh.State(world.rows, ix).counts(ts, 14 * DAY)
+        score[[ix[i] for i in asked.had[u]]] = 0
+        assert moment[r, k] == len(asked.bought[u] & {names[j] for j in np.lexsort((np.arange(len(score)), -score))[:10] if score[j] > 0})
