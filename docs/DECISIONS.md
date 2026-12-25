@@ -2959,6 +2959,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. At `cosmetics` 35% and at `electronics` 60% of them do. The share goes from 3.1% to 2.0% and from 8.5% to 4.4%. Under 0.3% come within a minute of the last time at any of the four, and 23% and 41% within an hour. So these are no lines of one order seconds apart, as in D262. Whether an item bought again within the hour is a second purchase or a second record of one, the files do not say
   3. How many of the customers who teach bought an own item again stays within 2%, since that looks at what they had before their first order in the newest file. So the groups of D247 and the border of D259 stand
 - **The product counts a customer, an item and a time as one purchase, wherever it counts.** By reading pm-rs-lists at f9ae38c4, which 0.5.0 is made of: `split.py` drops a row that repeats all three (line 529) and says how much of the newest file is bought again (240, 639); `build.py` keeps a history's events by them (201) and weighs an own item by its number of events (525); the gateway counts the same for `"auto"` (`features.go`, 174) and for `own` with a number (`recommend.go`, 668). The repurchase share is in 0.6.0 alone
+- **The general weights hardly depend on it** ([table](../bench-results/small-shops/days.md), `general_row.py days`). Learned once more with a customer's day as one order, `electronics` and `cosmetics` weigh the times bought by 0.60 and 0.72 more, and the nearest item in the history by 0.38 and 0.10 less. In the mean of the five shops that is 0.27 more and 0.10 less, and no other weight moves by more than 0.03. In the 417 small shops that were read and have fewer than 50 such customers the other mean changes 0.04 of ten items at most and the right ones by 0.1% at most. So the product's weights stay
 - So a shop whose export gives each line of an order a time of its own gets more own items than its customers buy again, and in 0.6.0 a share that is too high. Shopify's export has one time for an order (`shopify.py` reads `Created at`). A file that a shop writes itself may not, nor may events that are sent line by line
 - Proposed, the least that says so: after line 639 `split.py` counts the rows that repeat an item of their customer within an hour, and if they are many, asks for one time for all lines of an order; one sentence in docs/RUNNING.md says the same of events. The split does not put times together by itself: the gateway takes a purchase that comes as an event for another one if the export has another time (D094). For 0.6.0 a column with the order's number could do it
 
@@ -2970,6 +2971,20 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **How many of each** comes from orders that were read, by a count that `candidate.py draws` makes: so many that each line of the rule on small shops lets a change that does no harm pass in 99 of 100 draws, and one that asks for a gain the change as it was on the read shops (D265)
 - A shop with nobody who bought an item again is in no line of the rule. The split refuses such shops. `build.py` gives one the general weights all the same, if it is built without the split
 - The seeds, the parting of the customers and the groups stand in the draft of the registration, section 4 and 5
+
+## D265 From what size on a loss counts, and how often the rule of 0.6.0's registration is right
+- Date: 2026-12-25
+- State: a draft of the registration, [candidate-060.md](registration/candidate-060.md). A reader who took no part checks it next
+- D247 refused a change for intervals that lay below 0 by 0.008% to 0.064%. It had asked that no interval lie wholly below 0, which with enough requests any change fails at some shop
+- Decision: **each line of the rule names the size from which a loss counts, and its whole interval has to lie above that loss.** So a loss of the size is refused 39 times in 40, whatever the number of requests. What few requests cost is that a change which does no harm is refused, and how often that happens is counted before anything is registered
+- **By draws from orders that were read** (`candidate.py draws`): 1,000 registrations of as many customers and shops as the real one would have. The change is scaled to be worth nothing, half the size or the size, and keeps its scatter from customer to customer and from shop to shop
+- [The first draws](../bench-results/small-shops/draws-first.md) had other sizes, and changed three things before anything was registered:
+  1. Iowa's line asked for 1%, and a change worth nothing failed it in 24.5% of the draws. It asks for 2% now
+  2. Iowa's new items had a line at 5%, which a change worth nothing failed in 45.7%. They are 2% of the right items at such a shop. The line is gone, and the table shows them
+  3. In small shops with 10 to 49 the size was 3%, and so many shops can tell 2%
+- DRAWN
+- **The number of small shops** comes from the same draws: 125 of each set in each group. The lines on all right items need 20 to 40, and those on the new items the rest
+- The new items of small shops are judged by an interval too. D247 judged their means, by which a loss of just the size passes every second time
 
 ## D266 `marketplace` is neither `cosmetics` nor `electronics`
 - Date: 2026-12-25

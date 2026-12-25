@@ -17,7 +17,7 @@ Do customers buy more of ten items picked by the candidate for 0.6.0 than of ten
 >
 > - What changes, in one sentence, and its decision
 > - Its lines for the rule in section 6, with whom, which interval and the size from which a loss counts. They need answers without `own`, on X5, Iowa and the small shops
-> - Which lines above and below it takes away: the change gives other answers without `own` and with a number, so the two lines that ask for every answer of 0.5.0 go, and the share's lines on X5 and Iowa then judge both changes together
+> - Which lines above and below it takes away: the change gives other answers without `own` and with a number, so line 12 goes, and the share's lines on X5 and Iowa then judge both changes together
 > - Its sizes against the luck of a build. A ranker that is taught anew moves a shop's right items by 0.19% to 0.72% from one draw to the next (D221), and a mean over three seeds by 0.6 times that. The share and the general weights leave the ranker as it is, so nothing below allows for it
 > - A new run of `candidate.py draws` with its lines, since each further line can refuse a change that harms nobody
 
@@ -27,13 +27,14 @@ Do customers buy more of ten items picked by the candidate for 0.6.0 than of ten
 |---|---|---|---|
 | **X5** | A supermarket chain's loyalty cards, 45,786,568 lines ([file and terms](../DECISIONS.md#d194-own-auto-on-a-supermarket-and-on-a-grocery-registered-before-its-run)) | None found, so figures alone are kept and the lines are deleted | Ten shops of about 20,000 customers: those whose ID has a SHA-256 that leaves 5 to 14 when divided by 20. The remainders 15 to 19 stay unread, and the table of customers is not read |
 | **Iowa** | [Iowa Liquor Sales, 2024](https://catalog.data.gov/dataset/iowa-liquor-sales-2024): what liquor stores order from the state, 2,590,975 lines by its description | CC BY 4.0 | All of it. A customer is a store, an order what it orders on one day; a line of 0 bottles or fewer does not count |
-| **`marketplace`** | [eCommerce behavior data from multi category store](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store) by [REES46](https://rees46.com), October 2019 to April 2020, purchases alone | "You can use this dataset for free. Just mention the source of it" | 336 small shops |
-| **`megamarket`** | [MegaMarket](https://www.kaggle.com/datasets/alexxl/megamarket), orders of a Russian marketplace from 2023-01-15 on, about four months | CC BY 4.0 | 320 small shops |
+| **`marketplace`** | [eCommerce behavior data from multi category store](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store) by [REES46](https://rees46.com), October 2019 to April 2020, purchases alone | "You can use this dataset for free. Just mention the source of it" | 396 small shops |
+| **`megamarket`** | [MegaMarket](https://www.kaggle.com/datasets/alexxl/megamarket), orders of a Russian marketplace from 2023-01-15 on, about four months | CC BY 4.0 | 384 small shops |
 
 - **The last two failed one of the four points of the shape's rule,** a count of shops at sizes chosen beforehand (D262). The PM allowed them with other sizes after their shape had been seen and nothing else (D264).
-- **Small shops.** A set's customers are parted at random among its judged periods, and in a period each stands in one shop at most, with all of their orders. `marketplace`: 72 shops of 400 customers and 40 of 800 in each of three periods. `megamarket`: 100 of 200 and 60 of 800 in each of two. A shop that `split.py` refuses is left out and counted, since it gets no bundle.
+- **Small shops.** A set's customers are parted at random among its judged periods, and in a period each stands in one shop at most, with all of their orders. `marketplace`: 84 shops of 400 customers and 48 of 800 in each of three periods. `megamarket`: 120 of 200 and 72 of 800 in each of two. The customers are drawn with the seeds 60 and 60, the period and the shop, as `cut` in `candidate.py` has it. A shop that `split.py` refuses is left out and counted, since it gets no bundle.
 - **A customer's day is one order.** All that a customer of the last two sets buys on one UTC day has the moment of the first of it, and an item counts once in it, since their files give the lines of one order seconds of their own (D262). X5's times are those of the receipts. **The product does not do this:** its split, builder and gateway take a customer, an item and a time as one purchase, so a shop's own export has to give all lines of an order one time (D263).
 - **`marketplace` is no shop that was read.** It is of the vendor of `cosmetics` and `electronics`, whose orders helped to make the general weights. It has no customer in common with either and 164 of `cosmetics`' 36,434 item numbers. `electronics` has IDs of another kind, so the seconds of the purchases were compared: they meet as often as by chance, 40.5% where the same seconds a week or two off give 40.3% to 41.1% (D266, [table](../../bench-results/small-shops/one-shop.md)).
+- **How many shops.** The draws of section 7 ask for 125 of each set in each group. By [the shape](../../bench-results/small-shops/shape.md) of 12 shops of each size, `marketplace` should give about 170 with 1 to 9 and 160 with 10 to 49, and `megamarket` 180 and 140. Fewer than 125 would not change the rule. It would make it refuse a harmless change more often, and the table says how many there were.
 - The items get new IDs, and the lines of one moment an order, both drawn with seed 1.
 - Only sums are published. The downloads and all that is made of them are deleted once the table is on origin.
 
@@ -52,6 +53,7 @@ Each customer who buys in the period and had bought before is asked for once, at
 - Full shops are asked through each side's own gateway: with `"own":"auto"`, with `own` 5 and without `own`.
 - Small shops are asked for their own customers and for up to 1,000 others, who buy in the same period and stand in no shop. Both are counted by the replay that D247 used, on the shop's own bundle. For the shop's own customers the gateway answers too, and its lists must be those that are counted.
 - The change is the right items of one side over the other's, less 1, with the 2.5th and 97.5th percentiles over 10,000 draws: of the customers in a full shop, and of the shops of each set in a group of small ones, whose change is the mean of the two sets'.
+- **The general weights stay as the product has them.** They come from the lines of `electronics` and `cosmetics` as they are, though these repeat items within a day (D263). With a customer's day as one order the mean of the five differs by 0.27 in the weight of the times bought, 1.98, by 0.10 in one other and by 0.03 or less in the rest, and the small shops that were read find within 0.1% as much with either ([table](../../bench-results/small-shops/days.md)).
 - **The groups of small shops** go by how many of the customers who teach bought an own item again in the newest file: 1 to 9, and 10 to 49. A set counts in a group with three shops or more.
 
 ## 6. The rule
@@ -63,23 +65,23 @@ Each customer who buys in the period and had bought before is asked for once, at
 | 1 | Right items, the candidate over 0.5.0 | X5, all customers | the interval lies above **+0.5%** | a gain of 0.5% is asked for |
 | 2 | the same | X5, customers with one order | above -1.0% | **1.0%** |
 | 3 | the same | X5, several orders | above -0.5% | **0.5%** |
-| 4 | the same | Iowa, all | above -1.0% | **1.0%** |
+| 4 | the same | Iowa, all | above -2% | **2%** |
 | 5 | Right items new to the customer, over 0.5.0 | X5 | above -5% | **5%** |
-| 6 | the same | Iowa | above -5% | **5%** |
-| 7 | Right items, with the general weights over without | 1 to 9, others | above **0** | a gain is asked for |
-| 8 | the same | 1 to 9, its own customers | above **0** | a gain is asked for |
-| 9 | the same | 10 to 49, others | above -3% | **3%** |
-| 10 | the same | 10 to 49, its own | above -3% | **3%** |
-| 11 | Right items new to the customer, with over without | 1 to 9, and 10 to 49, each a line; others and own customers alike | above -5%; or, where more are lost, two right items more in all for each one, by an interval above 0 | **5%** |
-| 12 | Files of the bundle, with over without | each of X5's ten shops, Iowa, and each small shop with 50 or more | none differs in a byte | one byte |
-| 13 | Answers without `own`, and with 5 | X5 and Iowa | every one is 0.5.0's, item by item, scores included | one answer |
+| 6 | Right items, with the general weights over without | 1 to 9, others | above **0** | a gain is asked for |
+| 7 | the same | 1 to 9, its own customers | above **0** | a gain is asked for |
+| 8 | the same | 10 to 49, others | above -2% | **2%** |
+| 9 | the same | 10 to 49, its own | above -2% | **2%** |
+| 10 | Right items new to the customer, with over without | 1 to 9, and 10 to 49, each a line; others and own customers alike | above -5%; or, where more are lost, two right items more in all for each one, by an interval above 0 | **5%** |
+| 11 | Files of the bundle, with over without | each of X5's ten shops, Iowa, and each small shop with 50 or more | none differs in a byte | one byte |
+| 12 | Answers without `own`, and with 5 | X5 and Iowa | every one is 0.5.0's, item by item, scores included | one answer |
 
 **Why these sizes.**
 
 - *0.5% at X5.* The luck of one build moves a shop's right items by 0.19% to 0.72% (D221), so no shop could notice less. As a gain, less than that would not pay for a bundle that an older gateway refuses.
-- *1% for one order and for Iowa.* They have fewer requests, and 1% is what these can tell. It is one right item in 100.
+- *1% for X5's customers with one order, 2% for Iowa.* They have fewer requests, and this is what these can tell. With 1% Iowa's line would refuse a change that does nothing one time in four ([the first draws](../../bench-results/small-shops/draws-first.md)).
 - *5% of the new items.* D240 and D247 had it. They are what `"auto"` has over a simple list. D247's exchange of two right items for one stays, since the general weights give places to own items by design: they lost 11% of the right new ones on read orders where 1 to 9 bought again, and found 4.4 more in all for each (D248). D247 judged the means, and here the intervals have to hold.
-- *3% in small shops with 10 to 49.* Where the change is to help, it helped by 16% and more on read orders, and here by 3% to 5% (D248). A loss of 3% would take back as much from the shops next to them.
+- *2% in small shops with 10 to 49.* The change is to help there too, and on read orders it did, by 3% to 5% (D248). A loss of 2% would be half of that in the other direction, and so many shops can tell it.
+- *Iowa's new items have no line.* On `uci`, whose customers are mostly traders too, they are 2% of the right items, so 5% of them is one right item in about 330 requests. A line on them refused a change that does nothing in 46 of 100 draws. The table shows them.
 - D247 asked that no interval lie wholly below 0 and named no size. Four lay below by 0.008% to 0.064%, which is one right item in 2,600 requests, and refused the change.
 
 **Shops where nobody who taught bought an item again are in no line.** `split.py` refuses them, since it wants 20 customers who came back ([counts](../../bench-results/small-shops/draws.md)).
@@ -92,10 +94,10 @@ DRAWS
 
 | Outcome | 0.6.0 | README.md, CHANGELOG.md and docs/RUNNING.md |
 |---|---|---|
-| Every line holds | The share and the general weights go in | The gain at X5 and Iowa with its interval, in place of the figures of D241, which flatter. For small shops the gain over 0.5.0 in the two groups, and beside it list a's figure |
-| Lines 1 to 6 and 13 hold, one of 7 to 11 does not | The share alone: `ENOUGH` is 0, and a shop where nobody bought again has no `own.npy`, as in 0.5.0 | The line on small shops goes. The advice to start with a simple list stays |
-| One of lines 1 to 6 does not hold | Neither: the general weights hold a weight for the share. 0.6.0 weighs own items as 0.5.0 does | Both lines go. The table is published, and D245 and D259 say that they were refused |
-| Line 12 or 13 does not hold | Nothing is decided: the program or the product has an error | No figure is published. An amendment says what was found before anything runs again |
+| Every line holds | The share and the general weights go in | The gain at X5 and the change at Iowa with their intervals, in place of the figures of D241, which flatter. For small shops the gain over 0.5.0 in the two groups, and beside it list a's figure |
+| Lines 1 to 5 and 12 hold, one of 6 to 10 does not | The share alone: `ENOUGH` is 0, and a shop where nobody bought again has no `own.npy`, as in 0.5.0 | The line on small shops goes. The advice to start with a simple list stays |
+| One of lines 1 to 5 does not hold | Neither: the general weights hold a weight for the share. 0.6.0 weighs own items as 0.5.0 does | Both lines go. The table is published, and D245 and D259 say that they were refused |
+| Line 11 or 12 does not hold | Nothing is decided: the program or the product has an error | No figure is published. An amendment says what was found before anything runs again |
 
 - **The advice to a small shop does not depend on the outcome.** On read orders the general weights found 11% to 13% less than list a where 1 to 9 customers bought again, and 2% to 3% less where 10 to 49 did (D248). If it does so here, README.md keeps sending such shops to a simple list first, whatever the rule says, with the new figure. If the candidate is above list a for a shop's own customers in a group, by an interval above 0, the advice can go for that group.
 - A line that fails because its interval is too wide, and one that fails by a loss, have the same outcome. The table says which it was.
