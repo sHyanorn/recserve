@@ -10,9 +10,13 @@ import own_auto as o
 import own_lists
 import together
 
+import csv
+import hashlib
+import io
 import json
 import re
 import shutil
+import zipfile
 
 import numpy as np
 import pytest
@@ -194,6 +198,21 @@ def test_x5_is_read_once_for_all_remainders(tmp_path):
     got = o.x5_lines(tmp_path / again.X5_FILE, (0, 3))
     assert got.keys() == {0, 3} and all(got[rest] for rest in got)
     assert all(list(got[rest]) == list(again.cards(tmp_path / again.X5_FILE, rest)) for rest in got)
+
+
+def test_x5_s_other_customers_leave_nothing(tmp_path, capsys):
+    """Of the remainders from 5 on, which wait for a registered run, lines keeps no line, prints no count and refuses to be asked."""
+    again.made_up(tmp_path)
+    with zipfile.ZipFile(tmp_path / again.X5_FILE) as z:
+        users = {row["client_id"] for row in csv.DictReader(io.StringIO(z.read("data/purchases.csv").decode()))}
+    capsys.readouterr()
+    o.lines(tmp_path / "work", o.X5, tmp_path / again.X5_FILE, None)
+    kept = {u for path in (tmp_path / "work").rglob("*") if path.is_file() for u, *_ in again.kept_lines(path)}
+    assert kept and {int(hashlib.sha256(u.encode()).hexdigest(), 16) % 20 for u in kept} == {0, 1, 2, 3, 4} and len(kept) < len(users) / 3
+    assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == list(o.X5)
+    for rest in (5, 19):
+        with pytest.raises(SystemExit, match="are for a registered confirmation"):
+            o.x5_lines(tmp_path / again.X5_FILE, (0, rest))
 
 
 def test_the_choice_of_list_c_reads_no_judged_day(world):
