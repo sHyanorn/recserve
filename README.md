@@ -4,7 +4,7 @@
 
 recserve recommends items to your shop's customers from the shop's own orders. You build the model files, a **bundle**, from an export of the orders. The gateway, a server in Go, serves them over HTTP: send a customer's ID, get items back.
 
-**Of 100 items shown to returning customers of a British wholesaler, they bought 17 within a week,** with half of the places kept for items they had bought before, and 6 with none kept. A plain list of what each had bought most often did better, 23, but next to none were new to them, against 3 of the 17 ([replay of the orders of 2010](docs/BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)).
+**Of 100 items shown to a supermarket's returning customers, they bought 30 within four weeks,** against 26 with [implicit](https://github.com/benfred/implicit)'s BM25, which goes by similar items; at a grocery, 8 with either ([record](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24), before 0.5.0's ranker). At a wholesaler that helped choose the method: 33, against 28 for what each [bought most often](bench-results/again/order-trees.md). This takes `"own":"auto"`. Of the 30, about 1 was new to them.
 
 **It is for** a team with a log of orders that runs its own services. Answers follow each customer's latest purchases, and go on when a replica, Valkey or Kafka fails.
 
@@ -87,7 +87,7 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives the items 
 
 | Question | Result |
 |---|---|
-| Show items to buy again? | Yes: of 100 items, [a supermarket's](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24) customers bought 30 with `"own":"auto"` and 23 with half of the places kept |
+| Keep places for new items? | [A supermarket's](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24) customers bought 23 of 100 items with `"own":5`, 4 of them new to them, and 30 with `"auto"`, 1 of them new |
 | Does following the events help? | Yes: a customer's next item was among the ten in [3.2% of cases](docs/BENCHMARKS.md#m8-2026-11-14-and-15), against 2.0% without, on Amazon's Musical_Instruments |
 | Is an item page better than best sellers? | [On the wholesale shop](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23) yes for the rest of the same day's order, and no for the next order |
 | How many requests a second can one 4-vCPU machine answer, with p99 within 50 ms? | With the ranker of 0.5.0 [50](docs/BENCHMARKS.md#the-ranker-of-trees-in-serving-2026-12-24) with `--stream` and an event after each request; [200](docs/BENCHMARKS.md#the-ranker-of-trees-in-serving-2026-12-24) without either |
@@ -97,7 +97,7 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives the items 
 
 ### Do you need to train a model of your own?
 
-**No.** On the orders of three shops a sequence model showed returning customers 0.90 to 1.03 times as much of what they bought next as recserve's own vectors ([every figure](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24)). Two others did better in places: Gorse on the cosmetics shop, and BM25, a simple count, by 2.0% [at a grocery](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24).
+**No.** On the orders of three shops a sequence model showed returning customers 0.90 to 1.03 times as much of what they bought next as recserve's own vectors ([every figure](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24)). Two others did better in places: Gorse on the cosmetics shop, and implicit's BM25 by 2.0% [at a grocery](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24).
 
 ## Limits
 

@@ -291,6 +291,16 @@ def test_purchases_that_the_export_gives_at_another_time(tmp_path, shift, sent, 
     assert asked and max(asked) < next(i for i, c in enumerate(calls) if "/preload" in c)  # which adds the export's own
 
 
+def test_a_gateway_that_does_not_answer_about_purchases_is_asked_once(tmp_path):
+    """200 rows at two seconds each would hold the round up for minutes."""
+    p = placed(tmp_path, TOOK="raise SystemExit(28)", ROWS="".join(f"c{k},i,1,{T + DAY + k}\n" for k in range(10)))
+    with gzip.open(tmp_path / "day1/Shop.test.csv.gz", "wt") as f:
+        f.write(f"user_id,parent_asin,rating,timestamp\nc0,i,1,{T}\n")
+    r = subprocess.run([SCRIPT, "orders.csv"], **p, capture_output=True, text=True)
+    calls = (tmp_path / "log").read_text().splitlines()
+    assert r.returncode == 0 and "count twice" not in r.stdout and sum("/v1/recommend" in c for c in calls) == 1, r.stderr
+
+
 def test_what_it_needs(tmp_path):
     r, calls = weekly(tmp_path)
     assert r.returncode == 1 and "usage: weekly.sh CSV" in r.stderr and calls == []
