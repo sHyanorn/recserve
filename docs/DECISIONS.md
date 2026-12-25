@@ -2310,11 +2310,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. *Lessons that their own vectors have seen.* `misfits` also stops unless the newest order of the vectors that teach comes before the first label. The build refuses files that overlap
   3. *A choice counted on the orders that made it.* The bundles that chose the settings are not counted. A build's own choice reads its newest tenth alone, and its right items are counted in the 28 days after: `test_a_choice_reads_nothing_from_the_build_on` changes every order from the build on and the choice stays
   4. `BASELINE_ALS` finds on the second half what `bench-results/rankers/path.md` has for the build of before, on all seven sets to the last digit
-- Limits: bundles built every 28 days. What a bundle kept for months gains was not measured, nor the mean encoder
+- Limits:
+  1. Bundles built every 28 days. What a bundle kept for months gains was not measured, nor the mean encoder
+  2. The intervals are over the customers. A ranker taught on somewhat other rows moved single data sets by up to 2.4% where the candidates were the same (D202), and no interval has that in it. So a change of that size at one data set, as the 1.8% at `cosmetics`, may be chance. The mean of the seven is far above it
 
 ## D201 What the limit of 512 candidates leaves out: the rule, written before the count
 - Date: 2026-12-24
-- State: the rule. Nothing had been counted when it was pushed
+- State: the rule. Nothing had been counted when it was pushed. D202 has what it came to
 - Question: a request with more than 512 candidates keeps those with the highest u · v and drops the others. Fewer rows cost right items (`bench-results/rankers/lighter.md` on pm-rs-a4: 384 rows find 2.9% less, a mean over the seven data sets), so do 512 cost some too? `bench-results/rankers/lost.md` found nothing in more candidates, with the linear ranker of before
 - Program: `tools/bundle/cap.py`, on D199's bundles, halves, seeds and intervals, with `BASELINE_ALS`
 - First the count, over all bundles with seed 1: how many requests have more than 512 candidates, and how many of those left out the customer went on to buy. If under 5% of the requests do on each of the seven data sets, that is the answer and nothing more is measured
@@ -2325,3 +2327,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The first half chooses: of the ways whose mean gain is above 0 and which have no data set whose interval lies wholly below 0, the one with the higher mean goes to the second half, or none. If both ways may go and their mean gains are 0.5 points apart at most, it is the second, which asks the ranker for no more rows (added 2026-12-25, after the count and before any list of the two ways was computed). On the second half it holds if the interval of its mean gain lies above 0 and no data set's interval lies wholly below 0
 - Beside it, in no part of the rule: how many times the rows of today the ranker scores with 768, and how much longer it takes for them
 - It measures and changes nothing in the product
+
+## D202 The limit stays at 512 candidates
+- Date: 2026-12-25
+- The answer to D201's question: neither way past the limit passes the rule, so 512 rows stay
+- [The count](../bench-results/als/limit.md): 0.3% of the requests at `uci`, 3.1% at `electronics` and 5.7% to 31.9% at the other five have more than 512 candidates, 703 at most. Of all candidates that the customers went on to buy the limit leaves out 4.3% at Baby_Products, 2.6% at `cosmetics` and 1.7% or less elsewhere
+- On the bundles that choose ([table](../bench-results/als/limit-choosing.md)) 768 rows find 1.1% (0.3% to 1.9%) more, a mean over the seven, and the pairs and the best sellers first 0.4% (-0.4% to 1.2%). They are 0.7 points apart, so 768 rows went to the other half
+- There ([table](../bench-results/als/limit-counted.md)) 768 rows find 0.0% (-0.6% to 0.5%) more, and `electronics` certainly has fewer, 2.4% (1.2% to 3.7%). Both lines of the rule fail
+- Most of what moves is the ranker and not what it is shown. At `electronics` 96.6% of the requests have the same candidates either way, and these lose 2.1%; at Musical_Instruments 94.3% do and gain 2.4%. More rows change which candidates are drawn to teach the trees, and so the trees. Above the limit the lists have 2.4% and 2.9% more right items at Baby_Products and Industrial_and_Scientific and 1.3% more at `cosmetics`, which the requests up to the limit lose again
+- What 768 rows cost ([record](../bench-results/als/limit-time.md)): the ranker scores 1.00 to 1.02 times as many rows and takes 1% longer at most, a mean over all requests. For those above the limit it is 1.03 to 1.07 times and 3% to 7%
+- Set right on the way: the first run of 768 rows gave today's lists to the last item, since `rankers.py` cuts what its rankers learn from and rank to 512 rows of its own. Its lists were thrown away. `cap.py` now sets both limits and ends if a way changes no list, and its test fails without that
+- The product has not changed
