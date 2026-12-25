@@ -2294,7 +2294,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   1. `uci`: each of its 24 builds keeps `BASELINE_ALS`, so its customers get the same lists as before and its builds take longer
   2. Of the 120 builds 87 kept the other setting. In their 28 days 76 of these found more right items than `BASELINE_ALS` would have and 10 fewer, six of them of Industrial_and_Scientific, three of Baby_Products and one of Musical_Instruments
   3. Small shops, 949 cut from the seven sets and judged by other customers ([table](../bench-results/als/small.md)): +2.4% (+1.4% to +3.5%), where (a) has +3.0% (+1.5% to +4.5%). With few requests that teach the choice is mostly chance: -0.6% with 1 to 9 and **-2.6% with 10 to 29**, then +1.3%, +6.7% and +6.0% up to 499. It found fewer right items than `BASELINE_ALS` in 9% of the shops, more in 15%, and certainly fewer in 1.7%
-- What it costs, one run each by the versions before and after in turn, on 4 vCPUs with nothing else running ([up to 953,835 rows](../bench-results/als/tried-time.md), [3,000,000 lines](../bench-results/als/s3), all made up):
+- What it costs, one run each by the versions before and after in turn, on 4 vCPUs with nothing else running ([up to 953,835 rows](../bench-results/als/tried-time.md), [3,000,000](../bench-results/als/s3) and [10,000,000 lines](../bench-results/als/s10), all made up):
 
   | Rows | Customers | Before | After |
   |---:|---:|---:|---:|
@@ -2302,8 +2302,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | 382,353 | 31,572 | 39 s, 1.0 GB | 72 s, 1.1 GB |
   | 953,835 | 17,206 | 46 s, 1.3 GB | 74 s, 1.5 GB |
   | 3,000,000 | 265,773 | 252 s, 2.6 GiB | 364 s, 3.0 GiB |
+  | 10,000,000 | 886,399 | 969 s, 5.3 GiB | 1352 s, 5.9 GiB |
 
-  Of the 112 s more at 3,000,000 lines the second fit takes 51 and the ranker's step 67. The bundles are of the same size and the gateways answer as fast
+  The fits before the ranker take 42 s more at 3,000,000 lines and 159 at 10,000,000, and the ranker's step 67 and 184. The bundles are of the same size and the gateways answer as fast
 - How it is known that nothing misled the figures:
   1. *Vectors of one setting with a ranker of another.* `als_shops.py` notes the settings of every fit of a bundle and stops if one is not the setting's (`misfits`). In the build one `TRIED` entry goes through all steps, and `test_tried.py` holds the vectors, `ranker.onnx` and `own.npy` to those made apart with that setting
   2. *Lessons that their own vectors have seen.* `misfits` also stops unless the newest order of the vectors that teach comes before the first label. The build refuses files that overlap
