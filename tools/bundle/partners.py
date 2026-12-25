@@ -372,6 +372,7 @@ def of_rival(work, name, at):
 
 
 ALL = NEAR | PAIRS | SELLERS | FIRST_TABLE
+ASKED_AT = {False: "asked at the start", True: "asked at their moment"}
 WAYS = {
     # Part 1: what BM25's own score is worth to the ranker, as candidates and as a feature.
     "loss": Set(of_rival, {
@@ -390,8 +391,8 @@ WAYS = {
         "both, no vectors": Way(PAIRS | SELLERS | FIRST_TABLE, ("sum of BM25",), VECTORS),
     }, auto=True),
     # Part 1: the moment at which a shop's customers are asked for and that at which they teach.
-    **{f"asked at {'their moment' if live else 'the start'}, taught at {' and '.join(teach)}": Set(of_rival, {TODAY: Way(), "BM25's score as a feature": Way(more=("sum of BM25",)), "today's candidates in the order of BM25's score": Way(by="sum of BM25")}, Reading(live=live, teach=teach), True)
-       for live, teach in ((True, ("moment",)), (False, ("start",)), (True, ("start",)), (False, ("start", "moment")), (True, ("start", "moment")))},
+    **{f"{ASKED_AT[live]}, taught at {' and '.join(teach)}": Set(of_rival, {TODAY: Way(), "BM25's score as a feature": Way(more=("sum of BM25",)), "today's candidates in the order of BM25's score": Way(by="sum of BM25")}, Reading(live=live, teach=teach), True)
+       for live, teach in ((False, ("moment",)), (True, ("moment",)), (False, ("start",)), (True, ("start",)), (False, ("start", "moment")), (True, ("start", "moment")))},
     # Part 3: the best sellers of other days than 14, as candidates and in popular_score and window_count.
     **{f"{d} days": Set({}, {f"{d} days": Way()}, Reading(days=d), True) for d in DAYS if d != 14},
 }
@@ -707,6 +708,37 @@ def change(a, b, users):
 
 
 LOSS = {"Ta-Feng": [2], "X5-1": [2], "uci": None}  # the periods of part 1, None for every judged one
+PERIOD = {1: "the 28 days before the last", 2: "the last 28 days"}
+MOMENTS = {"Ta-Feng": [1, 2], "X5-1": [1, 2]}  # and of its table of the moments
+
+
+def sizes(a):
+    """Of the requests of a shop's periods: the lines of the history, of its latest order and of its latest three, and the orders."""
+    name, ats, data, work = a
+    c, out = case(name, data, work), []
+    for at in ats:
+        known = [r for r in c.rows if c.starts[at] - ba.EXPORT <= r[2] < c.starts[at]]
+        ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in known}), 1)}
+        history = together.timed(known, ix)
+        for u, h in zip((asked := Asked(c, at, known, ix)).users, asked.hists):
+            t = history(u, c.starts[at])[1] if len(h) else np.zeros(0, int)
+            out.append((len(t), *(np.isin(t, np.unique(t)[-k:]).sum() for k in (1, 3)), len(np.unique(t))))
+    return np.array(out)
+
+
+def by_days(a):
+    """The right items of ten best sellers new to each customer, counted over 3 days to all before a shop's period."""
+    name, at, data, work = a
+    c = case(name, data, work)
+    T = c.starts[at]
+    known = [r for r in c.rows if r[2] < T]
+    asked, ix = own_lists.Asked([r for r in c.rows if r[2] < T + SPAN], T), {i: n for n, i in enumerate(sorted({i for _, i, _ in known}), 1)}
+    state, ids = fresh.State(known, ix), [None, *ix]
+    out = []
+    for d in (*DAYS, 56, 1000):
+        sellers = [ids[i] for i in state.best_sellers(T, d * fresh.DAY, 5000)]
+        out.append(asked.right([list(itertools.islice((i for i in sellers if i not in asked.had[u]), sh.K)) for u in asked.users]).sum(1).mean())
+    return out
 
 
 def loss_of(a):
@@ -744,7 +776,26 @@ def loss(data, work, out, ex):
         for how, cells in g[3].items():
             text += [f"| {how} | {most or 'all'} | " + " | ".join(cells[k :: len(CUTS)]) + " |" for k, most in enumerate(CUTS)]
         text.append("")
-    sh.write(out, text[:-1])
+    lines = {n: ex.submit(sizes, (n, ats, data, work)) for n, ats in cases.items()}
+    text += ["## How much a request has to read", "", "The medians over the requests of a shop, of what the gateway reads: the latest 500 lines of 365 days. recserve's pairs read the ten latest lines and its user vector the 50 latest.", "",
+             f"| | {' | '.join(head)} |", "|---|" + "---:|" * len(got)]
+    for k, what in enumerate(("lines of the history", "of these in the latest order", "in the latest three orders", "orders")):
+        text.append(f"| {what} | " + " | ".join(f"{np.median(x.result()[:, k]):.0f}" for x in lines.values()) + " |")
+    text += ["", "## The best sellers of so many days", "", "Right items of ten that the customer had not bought.", "", "| | 3 days | 7 | 14 | 28 | 56 | all |", "|---|" + "---:|" * 6]
+    for (n, at), cells in zip(some := [(n, at) for n, ats in MOMENTS.items() for at in ats], ex.map(by_days, [(n, at, data, work) for n, at in some])):
+        text.append(f"| {n}, {PERIOD[at]} | " + " | ".join(f"{x:.4f}" for x in cells) + " |")
+    text += ["", "## The moment of the request", "", "A shop's customers are asked for at the start of 28 days, and right is what they buy in these. Those who teach the ranker are asked for at their own first moment in the newest tenth of the events, right before they buy. Here the same customers with the same right items are asked for at their own first moment in the period, and the ranker is taught at the moment, at the start of the newest tenth, or at both. BM25's list is the same at either moment, since nothing is bought between them. Seed 1 of ALS.", "",
+             "| | asked for | taught | today's | with BM25's score as a feature | today's candidates by BM25's score | BM25 |", "|---|---|---|---|---|---:|---:|"]
+    for n, at in some:
+        for live, which in [(live, w) for live in (False, True) for w in WAYS if w.startswith(ASKED_AT[live])]:
+            if not (path := work / "lists" / which / n / f"1-{at}.npz").exists():
+                continue
+            with np.load(path) as d:
+                right = dict(zip(d["ways"].tolist(), d["right"].T.astype(float)))
+                bm25 = rival(n, at, work)[1]
+                cells = [f"{x.mean():.4f}, {change(bm25, x, d['users'])} over BM25" for x in (right[f"{TODAY}, new"], right["BM25's score as a feature, new"])]
+                text.append(f"| {n}, {PERIOD[at]} | {ASKED_AT[live].removeprefix('asked ')} | {which.split('taught ')[1]} | {' | '.join(cells)} | {right["today's candidates in the order of BM25's score, new"].mean():.4f} | {bm25.mean():.4f} |")
+    sh.write(out, text)
 
 
 if __name__ == "__main__":
