@@ -109,7 +109,7 @@ def fill(slot, data):
     encoder = onnx.load(f"{slot}/user_encoder.onnx")
     made = {}
 
-    def vectors(train, item_ix, als):
+    def vectors(train, item_ix, als, matrix=None):
         table = np.zeros(len(item_ix) + 1, np.int64)
         for n, item in enumerate(ids, 1):
             if item in item_ix:

@@ -27,6 +27,10 @@ set -euo pipefail
 setting() { sed -n "s/^$1=//p" .env | tail -n 1; }
 say() { echo "weekly.sh: $*" >&2; }
 fail() { say "$*"; exit 1; }
+broke() { # STATUS WHAT: 137 is a killed container's
+  [ "$1" != 137 ] || fail "the $2 was killed, as Linux does when memory runs out. Give this machine more, or run the round on another (docs/RUNNING.md, Large catalogs)"
+  fail "the $2 failed"
+}
 served() { curl -fsS localhost:8080/metrics | sed -n 's/^recserve_bundle_info{model_version="\([^"]*\)".*/\1/p'; }
 serves() { [ "$(served)" = "${1##*/}" ]; }
 number() { sed -n "s/^  \"$1\": \([0-9]*\),*$/\1/p" "$old/manifest.json"; }
@@ -43,11 +47,16 @@ serves "$old" || fail "the gateway at localhost:8080 does not serve $old, which 
   $(swap_to "$old")"
 prefix=$(setting IMAGE_PREFIX) tag=$(setting TAG) retention=$(setting RETENTION)
 prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.4.0} retention=${retention:-8760h}
+hours=${retention%h}
+[[ $hours =~ ^[0-9]{1,6}$ ]] && [ $((10#$hours % 24)) = 0 ] ||
+  fail "RETENTION=$retention in .env is no whole number of days in hours, as 8760h is. A bundle is built for whole days, so a gateway with $retention refuses each. Give the gateway, ingest and a new bundle a multiple of 24 hours at once (docs/RUNNING.md, Another retention)"
+span=(--retention $((10#$hours / 24)))
+[ "${span[1]}" != 0 ] || span=() # a gateway that keeps every event takes a bundle built for none
 week=week-$(date +%Y%m%d-%H%M%S)
 last=${held:-${old%/bundle/*}/} # the files of the last export, beside its bundle if .env names none
 last=${last%%,*} last=${last%/*}
 files=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.csv.gz
-new= loaded= child= list= out=$(mktemp)
+new= loaded= child= list= out=$(mktemp) err=$(mktemp)
 
 # A signal ends a step of long at once, and waits for one of whole, which must
 # not stop half way. long runs its step in a process of its own.
@@ -63,7 +72,7 @@ finish() {
     while kill -0 "$child" 2> /dev/null; do remove; sleep 0.2; done
   fi
   remove
-  rm -f "$out"
+  rm -f "$out" "$err"
   [ -z "$list" ] || echo "$list"
   [ $status = 0 ] && return
   case $(served 2> /dev/null) in
@@ -81,23 +90,56 @@ admin() { curl -sS --fail-with-body "localhost:8081/v1/admin/$1" -d "$2"; }
 # If memory runs out, Linux ends this container before the gateway that serves.
 tools() { exec docker run --oom-score-adj 1000 --rm --name weekly-tool -v "$PWD:/data" "${prefix}bundle:$tag" "$@"; }
 
+# Events the gateway holds of a customer on an item, all or those before TS: the score of an own item (docs/openapi.yaml).
+# It fails if the gateway does not answer.
+has() { # CUSTOMER ITEM [TS]
+  local answer
+  answer=$(curl -fs -m 2 localhost:8080/v1/recommend -d "{\"user_id\":\"$1\",\"k\":100,\"own\":100${3:+,\"ts\":$3}}") || return
+  answer=${answer#*"{\"id\":\"$2\",\"score\":"}
+  if [[ $answer =~ ^([0-9]+),\"own\":true ]]; then echo "${BASH_REMATCH[1]}"; else echo 0; fi
+}
+# Says so if purchases that the gateway took as they happened stand in the export at another time, and then count twice.
+# It asks for the 200 newest rows since the last export, before they are loaded. One found at its own time means that
+# the times agree. If none is, TWICE others, of the same customer and item, are no chance (D224). A gateway that once
+# does not answer ends the questions.
+TWICE=5
+twice() {
+  local since user item _ ts all before with without n=0 first=
+  since=$(zcat "$last/Shop.test.csv.gz" 2> /dev/null | sed -n '$s/.*,//p') || return 0
+  while IFS=, read -r user item _ ts; do
+    [ "$ts" -gt "$since" ] || continue
+    all=$(has "$user" "$item") && before=$(has "$user" "$item" $((since + 1))) || break
+    [ "$all" -gt "$before" ] || continue
+    with=$(has "$user" "$item" $((ts + 1))) && without=$(has "$user" "$item" "$ts") || break
+    [ "$with" = "$without" ] || return 0
+    n=$((n + 1)) first=${first:-"customer $user, item $item, which $csv has at $(day "$ts")"}
+  done < <(zcat "$week/Shop.test.csv.gz" | sed 1d | grep -v '["\\]' | tail -n 200)
+  [ $n -lt $TWICE ] || echo "warning: purchases count twice. Your shop sent $n of the newest ones in $csv to the gateway, and each at another time than the" \
+    "export gives, as $first. See whether --timezone names your shop's zone and whether both times go to the second (docs/RUNNING.md, When purchases count twice)"
+}
+
 csv=$1
 shift
+{ echo > "$out"; } 2> /dev/null || fail "there is no room to write in ${TMPDIR:-/tmp}. Make some, as docs/RUNNING.md, When the disk is full, says"
 remove
-long tools split "$csv" "$week" --last "$last" "$@" > "$out" || {
+splits() { tools split "$csv" "$week" --last "$last" "$@" 2> "$err"; }
+long splits "$@" > "$out" || {
+  status=$?
   cat "$out"
+  cat "$err" >&2 # last, since cron mails the last lines
   known=$(tools split -h 2> /dev/null) && [[ $known != *--last* ]] &&
     fail "the bundle tools of $tag are older than this weekly.sh, which gives the split --last. Take the weekly.sh of $tag, or move to this one's version first (docs/RUNNING.md, From 0.4.0 to 0.5.0)"
-  fail "the split of $csv failed"
+  broke $status "split of $csv"
 }
+cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
-list=$(grep 'first sold in the last 7 days' "$out" || true)
+list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases' "$out" || true)
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts)
-[ "$ends" -ge "${newest:-0}" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest")"
+[ "$ends" -ge "${newest:-0}" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
 
-long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker --stream 14 --recency --retention $((${retention%h} / 24)) > "$out" ||
-  fail "the build failed"
+long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker --stream 14 --recency "${span[@]}" > "$out" ||
+  broke $? build
 new=$week/bundle/$(tail -n 1 "$out")
 if [ "${new##*/}" = "${old##*/}" ]; then
   echo "$csv gives the bundle that is served, $old, so there is nothing to swap, as after the same export twice. The gateway and .env are as they were. You can delete $week."
@@ -106,6 +148,8 @@ fi
 
 grep -Ev '^(BUNDLE|PRELOAD)=' .env > "$out" || true
 printf '%s\n' "BUNDLE=$new" "PRELOAD=$files" >> "$out"
+note=$(twice)
+list+=${note:+${list:+$'\n'}$note}
 loaded="New orders that it has loaded are right to stay. "
 whole admin preload "$(these "$files")"
 answer=$(whole admin swap "{\"bundle\":\"$new\"}") || fail "the swap to $new failed: $answer"

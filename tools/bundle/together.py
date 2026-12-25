@@ -390,12 +390,12 @@ class Apart(fresh.State):
                     if i and q and i != q and before >= ts - retention:
                         pairs.setdefault(i, []).append((ts, q))
                         pairs.setdefault(q, []).append((ts, i))
-        self.pairs = {i: (np.array([t for t, _ in sorted(some)]), *np.unique([q for _, q in sorted(some)], return_inverse=True)) for i, some in pairs.items()}
+        self.pairs = {i: (np.array([t for t, _ in sorted(some)]), *np.unique([q for _, q in sorted(some)], return_inverse=True)) for i, some in pairs.items()}.get
 
 
 def counted(state, i, ts, k):
     """The k items paired with i most often before ts, as fresh.State.row gives them, and how often; and the pairs of i with any."""
-    if (p := state.pairs.get(i)) is None:
+    if (p := state.pairs(i)) is None:
         return np.zeros(0, int), np.zeros(0), 0
     c = np.bincount(p[2][np.searchsorted(p[0], ts - state.retention) : np.searchsorted(p[0], ts)], minlength=len(p[1]))
     at = np.flatnonzero(c)

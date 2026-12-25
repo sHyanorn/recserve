@@ -1,0 +1,105 @@
+{
+ "split": {
+  "seconds": 63.2,
+  "gib": 1.26,
+  "cpu_seconds": 63.1,
+  "parts": [
+   [
+    "start",
+    63.2,
+    1.26
+   ]
+  ]
+ },
+ "build": {
+  "seconds": 265.8,
+  "gib": 2.57,
+  "cpu_seconds": 282.8,
+  "parts": [
+   [
+    "start",
+    0.9,
+    0.12
+   ],
+   [
+    "build: reading the three files",
+    9.9,
+    0.5
+   ],
+   [
+    "build: fitting the vectors of 97206 items to 2651166 events",
+    74.3,
+    1.1
+   ],
+   [
+    "build: training the ranker",
+    114.5,
+    2.09
+   ],
+   [
+    "build: fitting the vectors of 97206 items to 2945736 events",
+    45.9,
+    1.73
+   ],
+   [
+    "build: counting what is bought together",
+    9.7,
+    2.54
+   ],
+   [
+    "build: computing the cases that check the bundle where it is loaded, and writing it",
+    9.8,
+    2.05
+   ],
+   [
+    "build: of the items that 5000 customers bought next, the first ten places hold 32.8% with a ranker that learned from other customers and 7.4% without it",
+    0.8,
+    1.89
+   ]
+  ],
+  "bundle": "c6f027e10893"
+ },
+ "compare": {
+  "seconds": 189.1,
+  "gib": 0.97,
+  "cpu_seconds": 70.9,
+  "parts": [
+   [
+    "start",
+    0.8,
+    0.14
+   ],
+   [
+    "waiting up to 5 minutes until both gateways have loaded their files",
+    188.3,
+    0.97
+   ]
+  ],
+  "gateways_gib": [
+   3.03,
+   3.01
+  ],
+  "said": [
+   "asked for 20000 of the 89452 customers of Shop.test.csv.gz, drawn at random",
+   "A: localhost:8090, bundle eec2ca426c81: 20000 of 20000 customers answered, 0 with fewer than 10 items",
+   "B: localhost:8091, bundle 3f8115ddf587: 20000 of 20000 customers answered, 0 with fewer than 10 items",
+   "",
+   "| customers of Shop.test.csv.gz | number | right of 10: A | B | B - A, 95% interval | B / A, 95% interval |",
+   "|---|---:|---:|---:|---:|---:|",
+   "| all | 20000 | 0.6361 | 0.5970 | -0.0391 (-0.0444 to -0.0338) | 0.94 (0.93 to 0.95) |",
+   "| with orders at two times or more before | 16794 | 0.6895 | 0.6457 | -0.0438 (-0.0498 to -0.0378) | 0.94 (0.93 to 0.95) |",
+   "",
+   "| against the best sellers, Shop.test.csv.gz | number | right of 10: the bundle | the best sellers | difference, 95% interval |",
+   "|---|---:|---:|---:|---:|",
+   "| A, all | 20000 | 0.6361 | 0.0015 | +0.6345 (+0.6216 to +0.6476) |",
+   "| A, with orders at two times or more before | 16794 | 0.6895 | 0.0017 | +0.6878 (+0.6735 to +0.7024) |",
+   "| B, all | 20000 | 0.5970 | 0.0015 | +0.5954 (+0.5829 to +0.6082) |",
+   "| B, with orders at two times or more before | 16794 | 0.6457 | 0.0017 | +0.6440 (+0.6300 to +0.6584) |",
+   "",
+   "A shows customers more of what they buy next. Keep A.",
+   "A beats the best sellers.",
+   "B beats the best sellers.",
+   "A right item is one that the customer buys in this file and never bought before; buying again does not count. They bought these items without having been shown them, so only an A/B test tells what a bundle sells. Judge a bundle that you chose by this file on the next one. It takes 6 customers with another number of right items to say that one is better. If you built the one you keep with --cutoff, build it again without and serve that."
+  ]
+ }
+}
