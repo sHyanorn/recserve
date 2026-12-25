@@ -1329,11 +1329,12 @@ if __name__ == "__main__":
         s.add_argument("data", type=pathlib.Path)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
+        s.add_argument("--jobs", type=int, default=os.cpu_count())
         if step == "ways":
             s.add_argument("--registered", required=True, metavar="COMMIT")
     a = p.parse_args()
     a.data, a.work = a.data.resolve(), a.work.resolve()
-    with ProcessPoolExecutor(getattr(a, "jobs", os.cpu_count())) as ex:
+    with ProcessPoolExecutor(a.jobs) as ex:
         if a.step == "loss":
             loss(a.data, a.work, a.out, ex)
             sys.exit()
