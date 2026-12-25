@@ -1,6 +1,6 @@
 # The candidate for 0.6.0 on unread orders: registration
 
-**A draft. Nothing in it is registered, and nothing that it names has been opened beyond [shape.md](../../bench-results/small-shops/shape.md).** It becomes the registration when a reader who took no part has checked it, section 3 is filled, the PM has said which orders are opened, and section 10 names the commit. After that it does not change. Amendments are appended, dated, to `candidate-060-amendments.md` beside it, each pushed before the run that it governs. The decisions behind it are D245, D250 and D259 to D266.
+**A draft. Nothing in it is registered, and nothing that it names has been opened beyond [shape.md](../../bench-results/small-shops/shape.md).** It becomes the registration when a reader who took no part has checked it, section 3 is filled, and the PM has given the word. After that it does not change. Amendments are appended, dated, to `candidate-060-amendments.md` beside it, each pushed before the run that it governs. The decisions behind it are D245, D250 and D259 to D266.
 
 ## 1. Question
 
@@ -30,7 +30,7 @@ Do customers buy more of ten items picked by the candidate for 0.6.0 than of ten
 | **`marketplace`** | [eCommerce behavior data from multi category store](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store) by [REES46](https://rees46.com), October 2019 to April 2020, purchases alone | "You can use this dataset for free. Just mention the source of it" | 336 small shops |
 | **`megamarket`** | [MegaMarket](https://www.kaggle.com/datasets/alexxl/megamarket), orders of a Russian marketplace from 2023-01-15 on, about four months | CC BY 4.0 | 320 small shops |
 
-- **The last two passed the shape's rule on three of its four points and failed the fourth** (D262). They are here on the condition that the PM allows it. Without them the general weights have no unread orders to stand on, and section 6 loses their lines and the change waits.
+- **The last two failed one of the four points of the shape's rule,** a count of shops at sizes chosen beforehand (D262). The PM allowed them with other sizes after their shape had been seen and nothing else (D264).
 - **Small shops.** A set's customers are parted at random among its judged periods, and in a period each stands in one shop at most, with all of their orders. `marketplace`: 72 shops of 400 customers and 40 of 800 in each of three periods. `megamarket`: 100 of 200 and 60 of 800 in each of two. A shop that `split.py` refuses is left out and counted, since it gets no bundle.
 - **A customer's day is one order.** All that a customer of the last two sets buys on one UTC day has the moment of the first of it, and an item counts once in it, since their files give each line a second of its own (D262). X5's times are those of the receipts.
 - The items get new IDs, and the lines of one moment an order, both drawn with seed 1.
@@ -81,7 +81,7 @@ Each customer who buys in the period and had bought before is asked for once, at
 - *3% in small shops with 10 to 49.* Where the change is to help, it helped by 16% and more on read orders, and here by 3% to 5% (D248). A loss of 3% would take back as much from the shops next to them.
 - D247 asked that no interval lie wholly below 0 and named no size. Four lay below by 0.008% to 0.064%, which is one right item in 2,600 requests, and refused the change.
 
-**A group without a line: shops where nobody who taught bought an item again.** `split.py` refuses nearly all of them, since it wants 20 customers who came back ([counts](../../bench-results/small-shops/draws.md)). The table shows them if there are three, and nothing hangs on them.
+**Shops where nobody who taught bought an item again are in no line.** `split.py` refuses them, since it wants 20 customers who came back ([counts](../../bench-results/small-shops/draws.md)).
 
 ## 7. How often the rule is right
 
@@ -115,7 +115,7 @@ If a list has more right items than the candidate and the interval leaves out 0,
 
 All in `tools/bundle`: `candidate.py`, which holds the rule in `LINES`, with `build.py`, `split.py`, `general_row.py`, `small_shops.py`, `own_auto.py`, `own_lists.py`, `shape.py`, `shops.py`, `shops_systems.py`, `again.py`, `bundle_age.py`, `short_histories.py`, `own.py`, `fresh.py` and `uv.lock`; `cmd` and `internal` for the gateway. `test_candidate.py` tests the rule, the cutting and the draws.
 
-**Commit: COMMIT.** To be set to the commit that holds section 3 and its programs. `candidate.py orders` refuses to start unless it is on origin and holds these files as they stand.
+**The commit** is the one that fills section 3 and takes the first line of this file away. It is on origin before anything is downloaded, and `--registered` names it. `candidate.py orders` refuses a commit that is not on origin, one whose programs, builder or gateway are not those that stand here, and one at which this file still says that it is a draft (`test_a_draft_is_not_run`, `test_a_run_that_is_not_registered_downloads_nothing`). WORK and the table name it.
 
 ```bash
 git worktree add OLD 12c7fd84644ec4a5b14b4d08f46d5dabe72fdbe8 && (cd OLD && go build -o bin/ ./cmd/gateway)
@@ -126,7 +126,7 @@ uv run --locked python -I candidate.py ask WORK --old OLD --before BEFORE --jobs
 uv run --locked python -I candidate.py table WORK ../../bench-results/candidate-060/confirm.md
 ```
 
-WORK says of which commit it was made, and a run of another refuses it. A run that stops goes on where it was, and that is reported.
+A WORK that another commit has made is refused. A run that stops goes on where it was, and that is reported.
 
 TIME
 
