@@ -442,11 +442,31 @@ def luck_of(a):
     by = {(s, w): found(work, name, s, some, draws, w) for s, w in KINDS if right_of(work, name, s, some[0], 1, w).exists()}
     today = by["today", "all"]
     x = whole(today.right, hit)
-    means, pairs = sh.resampled(list(x.T), users), []
-    for i in range(LUCK):
-        for j in range(i):
-            pairs.append((x[:, i].sum() / x[:, j].sum() - 1, *np.percentile((means[:, i] - means[:, j]) / x[:, j].mean(), [2.5, 97.5])))
-    return name, len(x), len(some), {k: f.about["total"].sum(0) for k, f in by.items()}, today.about["requests"][:, 0], np.array(pairs)
+    return name, len(x), len(some), {k: f.about["total"].sum(0) for k, f in by.items()}, today.about["requests"][:, 0], *alike(x, users, today.about["total"].astype(float))
+
+
+SPLITS = 200  # ways to draw three rankers for either side
+
+
+def alike(x, users, total):
+    """What tables would say of rankers of the same settings, given the right items x [request, ranker] and by bundle [bundle, ranker]. Of each pair of them the change and the ends of its interval over the customers, and the ends with the luck of both sides added, by the variance over the other rankers; and the ends of the first kind for SPLITS draws of three rankers for either side, whose right items are averaged."""
+    n, rng, pairs = x.shape[1], np.random.default_rng(sh.SEED), []
+    means = sh.resampled(list(x.T), users)
+
+    def over_customers(one, other):
+        base = x[:, other].mean()
+        return x[:, one].mean() / base - 1, *np.percentile((means[:, one].mean(1) - means[:, other].mean(1)) / base, [2.5, 97.5])
+    for i, j in ((i, j) for i in range(n) for j in range(i)):
+        change, low, high = over_customers([i], [j])
+        rest = np.delete(total, (i, j), 1)
+        part = 1.96 * np.sqrt(2 * rest.var(1, ddof=1).sum()) / rest.mean(1).sum()
+        pairs.append((change, low, high, change - np.hypot(change - low, part), change + np.hypot(high - change, part)))
+    threes = [over_customers(some[:3], some[3:]) for some in (rng.choice(n, 6, replace=False) for _ in range(SPLITS))]
+    return np.array(pairs), np.array(threes)
+
+
+def one_side(low, high):
+    return ((low > 0) | (high < 0)).sum()
 
 
 KINDS = {("today", "all"): "all of it", ("today", "the others"): "only the 100 others of each request", ("today", "LightGBM's own"): "only LightGBM's own seeds", ("1,000 requests", "the requests"): "if 1,000 requests taught at most: only which"}
@@ -455,20 +475,25 @@ KINDS = {("today", "all"): "all of it", ("today", "the others"): "only the 100 o
 def luck(work, out):
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         by = list(ex.map(luck_of, [(work, name) for name in together.CASES]))
-    wrong = [((p[:, 1] > 0) | (p[:, 2] < 0)).sum() for *_, p in by]
+    wrong, held, threes = ([one_side(some[:, k], some[:, k + 1]) for some in cases] for cases, k in (([b[5] for b in by], 1), ([b[5] for b in by], 3), ([b[6] for b in by], 1)))
     sh.write(out, ["# The luck of the ranker's draw", "", f"`draws.py luck` at {sh.head()}: every other of the bundles built every 28 days, from the first, seed 1 of ALS, on the setting that the build keeps. For each bundle {LUCK} rankers that differ only in what was drawn to teach them.", "",
                    "The standard deviation of the right items of ten over the ten rankers, as a share of their mean. Each bundle has a draw of its own, so with more bundles the luck evens out.", "",
                    "| | " + " | ".join(n for n, *_ in by) + " |", "|---|" + "---:|" * len(by),
                    "| bundles; requests | " + " | ".join(f"{b}; {n:,}" for _, n, b, *_ in by) + " |",
-                   f"| requests that teach a bundle's ranker, the fewest and the most; {build.MOST:,} may | " + " | ".join(f"{t.min():,} to {t.max():,}" for *_, t, _ in by) + " |",
+                   f"| requests that teach a bundle's ranker, the fewest and the most; {build.MOST:,} may | " + " | ".join(f"{b[4].min():,} to {b[4].max():,}" for b in by) + " |",
                    "| right items of ten per 100 requests, the mean | " + " | ".join(f"{r['today', 'all'].mean() / n * 100:.2f}" for _, n, _, r, *_ in by) + " |",
                    *(f"| drawn: {what} | " + " | ".join(f"{r[k].std(ddof=1) / r[k].mean():.2%}" if k in r else "" for _, _, _, r, *_ in by) + " |" for k, what in KINDS.items()),
                    "| all of it: the best of the ten over the worst | " + " | ".join(f"{r['today', 'all'].max() / r['today', 'all'].min() - 1:+.1%}" for _, _, _, r, *_ in by) + " |", "",
                    "## Two rankers of the same settings", "", f"Each pair of the ten, compared as the tables of `bench-results` compare two settings: the change of the right items with its 95% interval over {sh.RESAMPLES:,} draws of the customers. The settings are the same, so an interval that lies wholly on one side of 0 tells of the draw alone.", "",
                    "| | " + " | ".join(n for n, *_ in by) + " | all |", "|---|" + "---:|" * (len(by) + 1),
-                   "| pairs whose interval lies wholly on one side of 0 | " + " | ".join(f"{w} of {len(p)}" for w, (*_, p) in zip(wrong, by)) + f" | {sum(wrong)} of {sum(len(p) for *_, p in by)} |",
-                   "| half of the interval's width, the median | " + " | ".join(f"{np.median(p[:, 2] - p[:, 1]) / 2:.1%}" for *_, p in by) + " | |",
-                   "| the change without its sign, the median and the largest | " + " | ".join(f"{np.median(abs(p[:, 0])):.1%}, {abs(p[:, 0]).max():.1%}" for *_, p in by) + " | |"])
+                   "| pairs whose interval lies wholly on one side of 0 | " + " | ".join(f"{w} of {len(b[5])}" for w, b in zip(wrong, by)) + f" | {sum(wrong)} of {sum(len(b[5]) for b in by)} |",
+                   "| half of the interval's width, the median | " + " | ".join(f"{np.median(b[5][:, 2] - b[5][:, 1]) / 2:.1%}" for b in by) + " | |",
+                   "| the change without its sign, the median and the largest | " + " | ".join(f"{np.median(abs(b[5][:, 0])):.1%}, {abs(b[5][:, 0]).max():.1%}" for b in by) + " | |",
+                   "| added: the same pairs with the luck in the interval, wholly on one side of 0 | " + " | ".join(f"{w} of {len(b[5])}" for w, b in zip(held, by)) + f" | {sum(held)} of {sum(len(b[5]) for b in by)} |",
+                   "| added: three rankers a side, wholly on one side of 0 | " + " | ".join(f"{w / len(b[6]):.0%}" for w, b in zip(threes, by)) + f" | {sum(threes) / sum(len(b[6]) for b in by):.0%} |",
+                   "| added: of these half of the interval's width, the median | " + " | ".join(f"{np.median(b[6][:, 2] - b[6][:, 1]) / 2:.1%}" for b in by) + " | |", "",
+                   f"The pairs of a data set share {LUCK} rankers, so they are not independent: {sum(wrong) / sum(len(b[5]) for b in by):.0%} is the share that was counted and has no interval.", "",
+                   f"The rows that begin with added are of 2026-12-25, after D219's answer, and in no part of its rule. The first puts the luck of both sides into the interval over the customers, as the root of the sum of the two squares, with the variance over the {LUCK - 2} rankers that are not in the pair, bundle by bundle. The second averages the right items, not the scores, of three rankers on each side, no ranker being on both, and has intervals over the customers alone, for {SPLITS} draws of the six."])
 
 
 # What that does to the intervals of other tables
