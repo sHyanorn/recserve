@@ -177,9 +177,13 @@ func (b *Bundle) OwnHits(hist []int32, uv []float32, cooc, popular map[int32]flo
 	}
 	nf := b.featureCount()
 	features := b.Features(ids, hist, uv, cooc, popular, rec)
+	bias := float64(b.Own[len(b.Own)-1])
 	out := make([]vec.Hit, len(ids))
 	for i, id := range ids {
-		score := float64(b.Own[nf])*math.Log1p(float64(events[id])) + float64(b.Own[nf+1])
+		score := float64(b.Own[nf])*math.Log1p(float64(events[id])) + bias
+		if b.Again != nil {
+			score += float64(b.Own[nf+1]) * float64(b.Again[id])
+		}
 		for j, x := range features[i*nf : (i+1)*nf] {
 			score += float64(b.Own[j]) * float64(x)
 		}
