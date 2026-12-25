@@ -37,7 +37,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
 
 - **`--timezone`** names the zone of the times in `orders.csv`: UTC for the made-up shop, yours as `Europe/Berlin`. With a wrong one a purchase that you also send as it happens counts twice. Drop it if the times carry a zone.
 - **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time. Leave out refunded, cancelled and test orders in the shop's admin, and [take out](tools/bundle/README.md#from-one-csv) postage, manual entries and shared guest IDs.
-- **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you still sell them all.
+- **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you sell them all.
 - **A small shop** needs a few hundred to 1,000 orders; the split says how many. Until then show best sellers, or what each customer bought most often.
 - **The build** takes under a minute and 1 GB of memory for 380,000 rows. Copy its options and `Shop` unchanged ([what they do](docs/RUNNING.md#from-your-orders-to-answers)).
 - **A restart forgets** events and items out of stock. To go live, run [compose.yaml](#in-production).
@@ -59,7 +59,7 @@ Send the time as the export will hold it, to the same precision, or the purchase
 
 ### The next export
 
-Build again each week, from a new export and a new list of the items for sale. An item missing from either is not recommended, and an old list brings back what you no longer sell.
+Build again each week, from a new export and a new list of items for sale. An item missing from either is not recommended, and an old list brings back what you no longer sell.
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/deploy/weekly.sh
@@ -68,11 +68,11 @@ bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
 ```
 
-The script checks the export against the last one, builds the bundle and swaps to it. If a step fails, the old one stays, and the last lines say why. In cron, in your shop's zone: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin 2>&1 | tee weekly.log | tail -n 10`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
+The script checks the export against the last one, builds the bundle and swaps to it. If a step fails, the old one stays, and the last lines say why. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin 2>&1 | tee weekly.log | tail -n 10`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
 
 ## In production
 
-Run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, Kafka and Valkey on one host. It keeps events and items out of stock over a restart ([how](docs/RUNNING.md#kafka-and-valkey-in-docker)). There `weekly.sh` restarts the gateway, and requests fail while it loads: about a second with 6,000 customers, longer with more. See the [settings](docs/RUNNING.md#production-settings) and [alerts](docs/RUNNING.md#alerts).
+Run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, Kafka and Valkey on one host. It keeps events and items out of stock over a restart ([how](docs/RUNNING.md#kafka-and-valkey-in-docker)). There `weekly.sh` restarts the gateway, and requests fail while it loads: about a second with 6,000 customers. See the [settings](docs/RUNNING.md#production-settings) and [alerts](docs/RUNNING.md#alerts).
 
 For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives what goes with it.
 
@@ -82,8 +82,8 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives what goes 
 
 | Question | Result |
 |---|---|
-| Better than what each bought most often? | Somewhat: 4% at the supermarket (X5, 30.7 of 100 items against 29.5), 15% at the grocery (Ta-Feng, 9.4 against 8.2), [compared](docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25) after their results were known. Neither helped choose the method. Of the [three](bench-results/again/order-trees.md) that did, two gained among customers with several orders, 33 against 28 (wholesale, `uci`) and 8.0 against 6.7 (cosmetics), and one did not, 1.7 (electronics) |
-| Keep half of the places for new items, with `"own":5`? | Only to show new items: [the supermarket's](docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25) customers bought 24 of 100, about 4 of them new to them; with `"auto"` 31, about 1 new ([new ones counted](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24) with an older ranker) |
+| Better than what each bought most often? | Somewhat: 4% at the supermarket (X5, 30.7 of 100 items against 29.5), 15% at the grocery (Ta-Feng, 9.4 against 8.2), [compared](docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25) after the results were known. The supermarket's customers had no part in choosing the method; the grocery's orders had been read before. At the [three shops](bench-results/again/order-trees.md) used to choose it, customers with several orders bought 33 against 28 (wholesale, `uci`), 8.0 against 6.7 (cosmetics) and 1.7 either way (electronics) |
+| Keep half of the places for new items, with `"own":5`? | Only to show new items: [the supermarket's](docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25) customers bought 24 of 100, about 4 new to them; with `"auto"` 31, about 1 new ([new ones counted](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24) with an older ranker) |
 | Does following the events help? | On Amazon's Musical_Instruments, yes: the next item was among the ten in [3.2% of cases](docs/BENCHMARKS.md#m8-2026-11-14-and-15), against 2.4% with weekly bundles alone. On Video_Games, no: 3.8% either way |
 | Is an item page better than best sellers? | [At the wholesaler](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23) yes for the rest of the day's order: 12.5 of 100 items bought, against 9.7. For the next purchase no: 5.0 against 7.7 |
 | How many requests a second can one 4-vCPU machine answer, with p99 within 50 ms and at most 1% of the answers lacking a part? | [1,100](docs/BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25) without `--stream`, 550 with it and an event after each request, in a shop with 25,612 items |
