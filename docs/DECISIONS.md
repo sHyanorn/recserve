@@ -2604,6 +2604,36 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Of 300 made-up shops of each size the split refuses 34% to 99% with 400 orders and at most 1% with 1,000, at 1.5 to 4 orders a customer ([table](../bench-results/small-shops/orders.md)). The customers known grow in proportion to the orders
 - Decision: README.md says 1,000. The message works it out from the shop's own file, in proportion and a quarter more, since of the shops with just so many half would be refused, and says what to show until then: the best sellers, and to a customer who comes back what they bought most often
 
+## D251 Where recserve loses new items that BM25 between items finds
+- Date: 2026-12-25
+- State: a finding on orders that were read before, in no rule. It gives the reasons for the ways of D252. [Tables](../bench-results/partners/loss.md), by `tools/bundle/partners.py`, which replays the builder and the gateway: with today's ranker it gives D164's figures again, 0.7784 and with `"auto"` 3.0732 at X5, 0.2591 and 0.9441 at Ta-Feng
+- **Answer.** The candidates hold what BM25 finds, and the ranker puts it too low. At X5 the ranker lacks a score that reads the whole history. At Ta-Feng it trusts the sales of the last days, which mislead where a customer is asked for up to 28 days before they buy. Asked for when they come, customers get more from recserve, and yet not as much as from the best sellers of the day before
+- The candidates: of the new items that customers go on to buy, today's hold 25.9% at Ta-Feng, 28.3% at X5 and 44.4% at `uci`, BM25's first 200 19.5%, 8.0% and 26.8%. Today's candidates in the order of BM25's score alone give 0.3162 right items of ten at Ta-Feng and 0.8182 at X5, about as many as BM25 itself with 0.3188 and 0.8143. BM25's 200 as more candidates change the lists by -1.8%, +0.1% and -0.2%
+- BM25's score as one more column of the ranker: +6.3% at X5, 0.8275, which is 1.6% over BM25 (0.8% to 2.5%), +3.2% at `uci` and +1.6% at Ta-Feng, where it stays 17.4% below
+- Five places and ten lines: they are not what Ta-Feng lacks. Today's table of pairs, read as today, finds 0.3108 there by itself. The pairs of all that a customer bought, read over every line of the history, find 0.3317. At X5 these steps are worth 0.7699, 0.7763 with every line read, 0.7843 with the pairs of the whole history as well, and 0.8163 where an item's sales take a little off its pairs, K1 1.2 and B 0.1. An order has 5 lines at the median at both, and a history 19 and 60
+- BM25's setting: K matters little from 50 partners on, at Ta-Feng 0.3185 with every partner and 0.3053 with 50, at X5 0.8163 and 0.8062, both with B 0.1. K1 and the weight of the customer matter less where B is 0. B does the work: 0.1 is worth 4% at X5, 0.2 costs both, and `uci` wants 0.5 or more
+- ALS is what sets `uci` apart: without vectors its lists have 20.5% fewer right items, Ta-Feng's 4.6% fewer and X5's 1.4%
+- The moment of the request. Those who teach the ranker are asked for right before they buy. What sold in the last days says most at such a moment and less to a customer asked for at the start of 28 days: in Ta-Feng's last period the best sellers of one day find 0.4968 at the customer's moment and 0.2290 at the start, where those of 56 days find 0.3175. Taught at the start of the newest tenth, the ranker finds 0.1915 for 0.1627 and 0.2708 for 0.2645 at Ta-Feng's two periods asked for at the start, and in the earlier one 0.2660 for 0.3243 asked for at the customer's own moment
+- The same customers, with the same right items, asked for at their own first moment in the period, with the events until then:
+
+  | | recserve | best sellers of 1 day | of 14 days | BM25, chosen for this moment, fitted each day |
+  |---|---:|---:|---:|---:|
+  | Ta-Feng, the last 28 days | 0.4504 | 0.4968 | 0.3627 | 0.4701 |
+  | Ta-Feng, the 28 before | 0.3246 | 0.3351 | 0.2782 | 0.3042 |
+  | X5, the last 28 days | 0.7931 | 0.7562 | 0.7684 | 0.8155 |
+  | X5, the 28 before | 0.8874 | 0.9388 | 0.9373 | 0.9385 |
+
+  So what recserve gains there at Ta-Feng comes from what sells these days, and it does not use that to the full: in the last 28 days it has 9.3% fewer (7.3% to 11.3%) than the best sellers of one day, the length that the 28 days before take. A letter to all customers asks at one time, and a page asks when they come, so both stand here. An independent reader found the figures of the first line with a program of their own, 0.4527 with seed 1
+- At X5 the 28 days before the last are worse than D164's: 0.8537 at the start against 0.9009 by BM25 and 0.8759 by the best sellers of 14 days
+- A simple way of that reader, from D164's two Amazon categories, is BM25 with B 0 in which a line of the history counts half after 120 days, times the root of 1 + the sales of the last 7 days. Older lines counting for less change nothing at these two shops, 0.001 at most. The sales are worth +24% at Ta-Feng's earlier period and -10% at its last, asked for at the start, and +52% and +16% at the customer's moment. At X5 they are worth 1.3% at most
+- What could be wrong without a message, and how it is known not to be:
+  1. A table or BM25 fitted on rows of the judged days: `test_nothing_from_the_judged_days_reaches_a_list` has the customers buy other things in them, and no list changes
+  2. A request that reads its own day: `test_a_customer_s_moment_reads_nothing_of_its_own_day` and `partners.py later`, which draws the items of all purchases from a day on anew. Of 11,046 lists of Ta-Feng and 18,159 of X5 asked for until then none changes, and with the day before drawn anew all of the day's do. With "at most" in place of "before" in the counts or the pairs the test fails
+  3. Partners in another order than the items: `test_a_table_is_implicit_s_bm25` holds every cell of a table against implicit's by the items' IDs
+  4. A setting chosen on the judged days: `test_the_rule_takes_its_setting_from_the_period_before`, and for the other rivals the same
+  5. A replay that is not the product: `test_a_request_reads_what_build_reads` and `test_the_ranker_is_the_one_that_build_teaches`, and D164's four figures
+- Limits: two shops and one wholesaler, all read before. Ta-Feng's last 28 days begin eight days after the Chinese New Year of 2001, so its sales of 14 days are those of a feast
+
 ## D252 Ways to find what BM25 between items finds: the rule, written before the first table that compares them
 - Date: 2026-12-25
 - State: the rule. Of the ways below nothing had been counted when it was pushed but what D251 says of its two shops and `uci`. D253 has what it came to

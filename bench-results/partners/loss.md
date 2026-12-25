@@ -1,6 +1,6 @@
 # Where BM25's right new items are lost
 
-`partners.py loss` at e90a168 with changes, from what its steps `rival`, `ladder` and `lists --ways loss` computed. The requests, the bundles and what is right are in the program's head. X5-1 and Ta-Feng: the last 28 days of the file, whose figures `own-lists.md` has. `uci`: its 16 periods of 28 days before the validation cut. Right items of ten new to the customer, a mean over 3 seeds of ALS. 95% intervals over 10,000 draws of the customers. BM25 has the setting that the rule of `own_lists.py wider` takes for each period from the 28 days before.
+`partners.py loss` at 44bc25c, from what its steps `rival`, `ladder` and `lists --ways loss` computed. The requests, the bundles and what is right are in the program's head. X5-1 and Ta-Feng: the last 28 days of the file, whose figures `own-lists.md` has. `uci`: its 16 periods of 28 days before the validation cut. Right items of ten new to the customer, a mean over 3 seeds of ALS. 95% intervals over 10,000 draws of the customers. BM25 has the setting that the rule of `own_lists.py wider` takes for each period from the 28 days before.
 
 ## What the sources hold
 
@@ -24,21 +24,21 @@ Each way with a ranker taught on its own candidates and columns, but where it sa
 
 | | Ta-Feng, 13,255 requests | X5-1, 18,969 requests | uci, 12,958 requests |
 |---|---|---|---|
-| today | 0.2591, -18.7% (-21.4% to -16.1%) | 0.7784, -4.4% (-5.3% to -3.5%) | 0.8811, +60.3% (+55.8% to +65.2%) |
-| no vectors | 0.2473, -4.6% (-6.3% to -2.8%), -22.4% (-25.3% to -19.6%) | 0.7678, -1.4% (-2.1% to -0.6%), -5.7% (-6.5% to -4.9%) | 0.7006, -20.5% (-22.2% to -18.8%), +27.5% (+22.7% to +32.4%) |
-| no pairs | 0.2519, -2.8% (-4.1% to -1.5%), -21.0% (-23.8% to -18.2%) | 0.7671, -1.4% (-1.9% to -1.0%), -5.8% (-6.7% to -4.9%) | 0.8772, -0.4% (-1.0% to +0.1%), +59.6% (+55.0% to +64.5%) |
-| BM25's 200 as candidates | 0.2544, -1.8% (-2.6% to -1.1%), -20.2% (-23.0% to -17.5%) | 0.7794, +0.1% (-0.1% to +0.4%), -4.3% (-5.2% to -3.4%) | 0.8789, -0.2% (-0.7% to +0.2%), +59.9% (+55.4% to +64.8%) |
-| BM25's score as a feature | 0.2632, +1.6% (+0.9% to +2.3%), -17.4% (-20.1% to -14.7%) | 0.8275, +6.3% (+5.6% to +7.0%), +1.6% (+0.8% to +2.4%) | 0.9091, +3.2% (+2.4% to +4.0%), +65.4% (+61.0% to +70.2%) |
-| both | 0.2606, +0.6% (-0.3% to +1.5%), -18.3% (-20.9% to -15.6%) | 0.8272, +6.3% (+5.5% to +7.0%), +1.6% (+0.8% to +2.4%) | 0.9088, +3.1% (+2.3% to +4.0%), +65.3% (+60.8% to +70.2%) |
-| both, the share too | 0.2691, +3.9% (+2.6% to +5.2%), -15.6% (-18.2% to -13.0%) | 0.8288, +6.5% (+5.7% to +7.2%), +1.8% (+0.9% to +2.6%) | 0.9131, +3.6% (+2.8% to +4.5%), +66.1% (+61.7% to +70.9%) |
-| both, the share alone | 0.2668, +3.0% (+1.8% to +4.2%), -16.3% (-18.9% to -13.7%) | 0.8276, +6.3% (+5.6% to +7.1%), +1.6% (+0.8% to +2.5%) | 0.9096, +3.2% (+2.4% to +4.0%), +65.5% (+61.0% to +70.4%) |
-| both, no pairs of today's | 0.2592, +0.0% (-1.2% to +1.2%), -18.7% (-21.4% to -16.0%) | 0.8308, +6.7% (+6.0% to +7.5%), +2.0% (+1.2% to +2.8%) | 0.9084, +3.1% (+2.2% to +4.0%), +65.3% (+60.8% to +70.1%) |
-| BM25's 200 as candidates, today's ranker as it was taught | 0.2556, -1.4% (-1.9% to -0.9%), -19.8% (-22.5% to -17.2%) | 0.7784, +0.0% (+0.0% to +0.0%), -4.4% (-5.3% to -3.5%) | 0.8817, +0.1% (+0.0% to +0.1%), +60.4% (+55.9% to +65.4%) |
-| today's candidates in the order of BM25's score | 0.3162, +22.0% (+18.8% to +25.4%), -0.8% (-1.3% to -0.3%) | 0.8182, +5.1% (+4.2% to +6.0%), +0.5% (+0.2% to +0.8%) | 0.6053, -31.3% (-33.9% to -28.8%), +10.1% (+7.8% to +13.0%) |
-| BM25's 200 in its order | 0.3184, +22.9% (+19.6% to +26.2%), -0.1% (-0.3% to +0.0%) | 0.8136, +4.5% (+3.6% to +5.4%), -0.1% (-0.2% to +0.0%) | 0.6037, -31.5% (-34.0% to -29.0%), +9.8% (+7.5% to +12.8%) |
-| both, no vectors | 0.2529, -2.4% (-4.1% to -0.7%), -20.7% (-23.5% to -17.9%) | 0.8138, +4.5% (+3.8% to +5.4%), -0.1% (-0.6% to +0.5%) | 0.8075, -8.4% (-10.0% to -6.8%), +46.9% (+42.3% to +51.8%) |
-| BM25 | 0.3188, +23.0% (+19.7% to +26.4%) | 0.8143, +4.6% (+3.7% to +5.5%) | 0.5496, -37.6% (-40.7% to -34.8%) |
-| best sellers | 0.2240, -13.6% (-15.7% to -11.4%), -29.7% (-32.6% to -26.9%) | 0.7654, -1.7% (-2.5% to -0.8%), -6.0% (-6.8% to -5.2%) | 0.5438, -38.3% (-40.8% to -35.9%), -1.1% (-5.4% to +3.4%) |
+| today | 0.2591, -18.7% (-21.1% to -16.3%) | 0.7784, -4.4% (-5.2% to -3.6%) | 0.8811, +60.3% (+54.9% to +66.1%) |
+| no vectors | 0.2473, -4.6% (-6.3% to -2.8%), -22.4% (-24.8% to -20.0%) | 0.7678, -1.4% (-2.1% to -0.6%), -5.7% (-6.5% to -4.9%) | 0.7006, -20.5% (-22.0% to -18.9%), +27.5% (+22.4% to +32.8%) |
+| no pairs | 0.2519, -2.8% (-4.0% to -1.5%), -21.0% (-23.4% to -18.6%) | 0.7671, -1.4% (-1.9% to -1.0%), -5.8% (-6.6% to -5.0%) | 0.8772, -0.4% (-1.0% to +0.1%), +59.6% (+54.3% to +65.4%) |
+| BM25's 200 as candidates | 0.2544, -1.8% (-2.6% to -1.1%), -20.2% (-22.6% to -17.8%) | 0.7794, +0.1% (-0.1% to +0.4%), -4.3% (-5.1% to -3.4%) | 0.8789, -0.2% (-0.7% to +0.2%), +59.9% (+54.6% to +65.7%) |
+| BM25's score as a feature | 0.2632, +1.6% (+0.9% to +2.3%), -17.4% (-19.8% to -15.0%) | 0.8275, +6.3% (+5.6% to +7.0%), +1.6% (+0.8% to +2.5%) | 0.9091, +3.2% (+2.4% to +4.0%), +65.4% (+60.1% to +71.2%) |
+| both | 0.2606, +0.6% (-0.3% to +1.5%), -18.3% (-20.6% to -15.8%) | 0.8272, +6.3% (+5.5% to +7.0%), +1.6% (+0.8% to +2.4%) | 0.9088, +3.1% (+2.3% to +4.0%), +65.3% (+60.0% to +71.1%) |
+| both, the share too | 0.2691, +3.9% (+2.6% to +5.2%), -15.6% (-17.9% to -13.2%) | 0.8288, +6.5% (+5.7% to +7.2%), +1.8% (+0.9% to +2.6%) | 0.9131, +3.6% (+2.8% to +4.5%), +66.1% (+60.8% to +71.9%) |
+| both, the share alone | 0.2668, +3.0% (+1.7% to +4.2%), -16.3% (-18.6% to -13.9%) | 0.8276, +6.3% (+5.6% to +7.1%), +1.6% (+0.8% to +2.5%) | 0.9096, +3.2% (+2.4% to +4.1%), +65.5% (+60.1% to +71.3%) |
+| both, no pairs of today's | 0.2592, +0.0% (-1.2% to +1.2%), -18.7% (-21.1% to -16.2%) | 0.8308, +6.7% (+5.9% to +7.5%), +2.0% (+1.2% to +2.8%) | 0.9084, +3.1% (+2.2% to +4.0%), +65.3% (+60.0% to +71.0%) |
+| BM25's 200 as candidates, today's ranker as it was taught | 0.2556, -1.4% (-1.9% to -0.9%), -19.8% (-22.2% to -17.4%) | 0.7784, +0.0% (+0.0% to +0.0%), -4.4% (-5.2% to -3.5%) | 0.8817, +0.1% (+0.0% to +0.1%), +60.4% (+55.0% to +66.2%) |
+| today's candidates in the order of BM25's score | 0.3162, +22.0% (+18.5% to +25.7%), -0.8% (-1.3% to -0.3%) | 0.8182, +5.1% (+4.2% to +6.0%), +0.5% (+0.2% to +0.8%) | 0.6053, -31.3% (-33.4% to -29.2%), +10.1% (+7.8% to +12.9%) |
+| BM25's 200 in its order | 0.3184, +22.9% (+19.3% to +26.6%), -0.1% (-0.3% to +0.0%) | 0.8136, +4.5% (+3.6% to +5.5%), -0.1% (-0.2% to +0.0%) | 0.6037, -31.5% (-33.6% to -29.3%), +9.8% (+7.4% to +12.8%) |
+| both, no vectors | 0.2529, -2.4% (-4.1% to -0.7%), -20.7% (-23.1% to -18.2%) | 0.8138, +4.5% (+3.8% to +5.4%), -0.1% (-0.6% to +0.5%) | 0.8075, -8.4% (-9.9% to -6.9%), +46.9% (+41.7% to +52.5%) |
+| BM25 | 0.3188, +23.0% (+19.5% to +26.7%) | 0.8143, +4.6% (+3.7% to +5.5%) | 0.5496, -37.6% (-39.8% to -35.5%) |
+| best sellers | 0.2240, -13.6% (-15.5% to -11.5%), -29.7% (-32.1% to -27.3%) | 0.7654, -1.7% (-2.5% to -0.8%), -6.0% (-6.8% to -5.2%) | 0.5438, -38.3% (-40.2% to -36.4%), -1.1% (-5.3% to +3.4%) |
 
 ## Tables alone
 
@@ -204,33 +204,61 @@ The medians over the requests of a shop, of what the gateway reads: the latest 5
 
 ## The best sellers of so many days
 
-Right items of ten that the customer had not bought.
+Right items of ten that the customer had not bought, counted before the period's start.
 
-| | 3 days | 7 | 14 | 28 | 56 | all |
-|---|---:|---:|---:|---:|---:|---:|
-| Ta-Feng, the 28 days before the last | 0.1550 | 0.1492 | 0.1591 | 0.1318 | 0.1309 | 0.1286 |
-| Ta-Feng, the last 28 days | 0.2204 | 0.2417 | 0.2240 | 0.2382 | 0.3175 | 0.3043 |
-| X5-1, the 28 days before the last | 0.8919 | 0.8795 | 0.8759 | 0.8860 | 0.8800 | 0.8845 |
-| X5-1, the last 28 days | 0.7464 | 0.7454 | 0.7654 | 0.7702 | 0.7760 | 0.7727 |
+| | 1 | 2 | 3 | 7 | 14 | 28 | 56 | all |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Ta-Feng, the 28 days before the last | 0.1148 | 0.1398 | 0.1550 | 0.1492 | 0.1591 | 0.1318 | 0.1309 | 0.1286 |
+| Ta-Feng, the last 28 days | 0.2290 | 0.2410 | 0.2204 | 0.2417 | 0.2240 | 0.2382 | 0.3175 | 0.3043 |
+| X5-1, the 28 days before the last | 0.8909 | 0.8931 | 0.8919 | 0.8795 | 0.8759 | 0.8860 | 0.8800 | 0.8845 |
+| X5-1, the last 28 days | 0.7429 | 0.7496 | 0.7464 | 0.7454 | 0.7654 | 0.7702 | 0.7760 | 0.7727 |
+
+## Older purchases that count for less, and what sells now
+
+A simple way of an independent reader, who found it on the two Amazon categories of D164 after a look at one of their periods: BM25 with K1 1.2, B 0 and every neighbour, each line of the history counting half after 120 days, times the root of 1 + the sales of the last 7 days. `partners.py simple` counts each part by itself, at the period's start and at the customer's own moment, with the sales until then. The rule's setting is the one of 60 with the most right items in the 28 days before: half-lives of none, 240, 120, 60, 30 days, sales of 7, 14, 28 days, to the power of 0, 0.25, 0.5, 1.
+
+| | asked for | neither | older purchases count half after 120 days | times the root of 1 + the sales of 7 days | both | the rule's setting | BM25 by its rule |
+|---|---|---:|---:|---:|---:|---|---:|
+| Ta-Feng, the 28 days before the last | at the start | 0.1521 | 0.1514 | 0.1886 | 0.1881 | 0.1880, half-life 60, 7 days, power 0.5 | 0.1777 |
+| Ta-Feng, the 28 days before the last | at their moment | 0.2033 | 0.2023 | 0.3084 | 0.3088 | 0.3215, half-life 60, 7 days, power 1 | 0.3042 |
+| Ta-Feng, the last 28 days | at the start | 0.3307 | 0.3304 | 0.2991 | 0.2988 | 0.2991, half-life none, 7 days, power 0.5 | 0.3188 |
+| Ta-Feng, the last 28 days | at their moment | 0.3415 | 0.3421 | 0.3949 | 0.3959 | 0.4144, half-life 240, 7 days, power 1 | 0.4701 |
+| X5-1, the 28 days before the last | at the start | 0.8970 | 0.8967 | 0.9015 | 0.9018 | 0.9015, half-life 120, 7 days, power 1 | 0.9009 |
+| X5-1, the 28 days before the last | at their moment | 0.9327 | 0.9325 | 0.9452 | 0.9454 | 0.9494, half-life 60, 7 days, power 1 | 0.9385 |
+| X5-1, the last 28 days | at the start | 0.7834 | 0.7832 | 0.7795 | 0.7794 | 0.7794, half-life 120, 7 days, power 0.5 | 0.8143 |
+| X5-1, the last 28 days | at their moment | 0.7837 | 0.7838 | 0.7828 | 0.7831 | 0.7794, half-life 120, 7 days, power 1 | 0.8155 |
 
 ## The moment of the request
 
-A shop's customers are asked for at the start of 28 days, and right is what they buy in these. Those who teach the ranker are asked for at their own first moment in the newest tenth of the events, right before they buy. Here the same customers with the same right items are asked for at their own first moment in the period, and the ranker is taught at the moment, at the start of the newest tenth, or at both. At its own moment BM25, and the best sellers in its empty places, is fitted anew each day; the ranker's bundle is that of the period's start, with the events since in the gateway. Seed 1 of ALS.
+A shop's customers are asked for at the start of 28 days, and right is what they buy in these. Those who teach the ranker are asked for at their own first moment in the newest tenth of the events, right before they buy. Here the same customers with the same right items are asked for at their own first moment in the period, and the ranker is taught at the moment, at the start of the newest tenth, or at both. For the moment BM25 has a setting chosen on requests of the same kind, is fitted anew each day, and has the best sellers of a chosen number of days in its empty places; the ranker's bundle is that of the period's start, with the events since in the gateway. Seed 1 of ALS.
 
 | | asked for | taught | today's | with BM25's score as a feature | today's candidates by BM25's score | BM25 |
 |---|---|---|---|---|---:|---:|
-| Ta-Feng, the 28 days before the last | at the start | at moment | 0.1627, -8.4% (-13.4% to -3.5%) over BM25 | 0.1816, +2.2% (-2.4% to +6.9%) over BM25 | 0.1763 | 0.1777 |
-| Ta-Feng, the 28 days before the last | at the start | at start | 0.1915, +7.8% (+3.1% to +12.5%) over BM25 | 0.2015, +13.4% (+9.3% to +17.5%) over BM25 | 0.1763 | 0.1777 |
-| Ta-Feng, the 28 days before the last | at the start | at start and moment | 0.1709, -3.8% (-8.8% to +1.1%) over BM25 | 0.1880, +5.8% (+1.2% to +10.3%) over BM25 | 0.1763 | 0.1777 |
-| Ta-Feng, the 28 days before the last | at their moment | at moment | 0.3243, +39.9% (+35.1% to +44.8%) over BM25 | 0.3299, +42.4% (+37.6% to +47.0%) over BM25 | 0.1774 | 0.2317 |
-| Ta-Feng, the 28 days before the last | at their moment | at start | 0.2660, +14.8% (+10.6% to +18.9%) over BM25 | 0.2411, +4.0% (+0.3% to +7.7%) over BM25 | 0.1774 | 0.2317 |
-| Ta-Feng, the 28 days before the last | at their moment | at start and moment | 0.3101, +33.8% (+29.0% to +38.6%) over BM25 | 0.3063, +32.2% (+27.7% to +36.6%) over BM25 | 0.1774 | 0.2317 |
-| Ta-Feng, the last 28 days | at the start | at start | 0.2708, -15.1% (-17.9% to -12.3%) over BM25 | 0.2754, -13.6% (-16.4% to -10.8%) over BM25 | 0.3166 | 0.3188 |
-| Ta-Feng, the last 28 days | at the start | at start and moment | 0.2653, -16.8% (-19.6% to -14.0%) over BM25 | 0.2666, -16.4% (-19.1% to -13.6%) over BM25 | 0.3166 | 0.3188 |
-| Ta-Feng, the last 28 days | at their moment | at moment | 0.4527, +33.7% (+30.3% to +37.2%) over BM25 | 0.4561, +34.7% (+31.3% to +38.0%) over BM25 | 0.3169 | 0.3386 |
-| Ta-Feng, the last 28 days | at their moment | at start | 0.4669, +37.9% (+34.4% to +41.4%) over BM25 | 0.4684, +38.3% (+34.8% to +41.8%) over BM25 | 0.3169 | 0.3386 |
-| Ta-Feng, the last 28 days | at their moment | at start and moment | 0.4539, +34.0% (+30.6% to +37.5%) over BM25 | 0.4479, +32.3% (+29.0% to +35.6%) over BM25 | 0.3169 | 0.3386 |
-| X5-1, the last 28 days | at the start | at start | 0.7954, -2.3% (-3.3% to -1.4%) over BM25 | 0.8353, +2.6% (+1.8% to +3.4%) over BM25 | 0.8181 | 0.8143 |
-| X5-1, the last 28 days | at the start | at start and moment | 0.7871, -3.3% (-4.3% to -2.3%) over BM25 | 0.8293, +1.8% (+0.9% to +2.7%) over BM25 | 0.8181 | 0.8143 |
+| Ta-Feng, the 28 days before the last | at the start | at moment | 0.1627, -8.4% (-13.1% to -3.6%) over BM25 | 0.1816, +2.2% (-2.4% to +7.0%) over BM25 | 0.1763 | 0.1777 |
+| Ta-Feng, the 28 days before the last | at the start | at start | 0.1915, +7.8% (+3.1% to +12.7%) over BM25 | 0.2015, +13.4% (+9.1% to +17.8%) over BM25 | 0.1763 | 0.1777 |
+| Ta-Feng, the 28 days before the last | at the start | at start and moment | 0.1709, -3.8% (-8.6% to +1.1%) over BM25 | 0.1880, +5.8% (+1.1% to +10.5%) over BM25 | 0.1763 | 0.1777 |
+| Ta-Feng, the 28 days before the last | at their moment | at moment | 0.3243, +6.6% (+2.9% to +10.3%) over BM25 | 0.3299, +8.5% (+4.8% to +12.2%) over BM25 | 0.1774 | 0.3042 |
+| Ta-Feng, the 28 days before the last | at their moment | at start | 0.2660, -12.6% (-16.1% to -8.9%) over BM25 | 0.2411, -20.7% (-24.1% to -17.2%) over BM25 | 0.1774 | 0.3042 |
+| Ta-Feng, the 28 days before the last | at their moment | at start and moment | 0.3101, +1.9% (-1.7% to +5.7%) over BM25 | 0.3063, +0.7% (-2.9% to +4.3%) over BM25 | 0.1774 | 0.3042 |
+| Ta-Feng, the last 28 days | at the start | at start | 0.2708, -15.1% (-17.6% to -12.5%) over BM25 | 0.2754, -13.6% (-16.1% to -11.0%) over BM25 | 0.3166 | 0.3188 |
+| Ta-Feng, the last 28 days | at the start | at start and moment | 0.2653, -16.8% (-19.3% to -14.3%) over BM25 | 0.2666, -16.4% (-18.8% to -13.9%) over BM25 | 0.3166 | 0.3188 |
+| Ta-Feng, the last 28 days | at their moment | at moment | 0.4527, -3.7% (-5.9% to -1.4%) over BM25 | 0.4561, -3.0% (-5.2% to -0.7%) over BM25 | 0.3169 | 0.4701 |
+| Ta-Feng, the last 28 days | at their moment | at start | 0.4669, -0.7% (-2.8% to +1.6%) over BM25 | 0.4684, -0.4% (-2.6% to +1.9%) over BM25 | 0.3169 | 0.4701 |
+| Ta-Feng, the last 28 days | at their moment | at start and moment | 0.4539, -3.5% (-5.6% to -1.2%) over BM25 | 0.4479, -4.7% (-6.8% to -2.4%) over BM25 | 0.3169 | 0.4701 |
+| X5-1, the 28 days before the last | at the start | at moment | 0.8537, -5.2% (-6.3% to -4.2%) over BM25 | 0.8705, -3.4% (-4.6% to -2.2%) over BM25 | 0.9006 | 0.9009 |
+| X5-1, the 28 days before the last | at their moment | at moment | 0.8874, -5.4% (-6.5% to -4.4%) over BM25 | 0.9025, -3.8% (-5.1% to -2.6%) over BM25 | 0.9006 | 0.9385 |
+| X5-1, the last 28 days | at the start | at start | 0.7954, -2.3% (-3.3% to -1.4%) over BM25 | 0.8353, +2.6% (+1.7% to +3.4%) over BM25 | 0.8181 | 0.8143 |
+| X5-1, the last 28 days | at the start | at start and moment | 0.7871, -3.3% (-4.3% to -2.4%) over BM25 | 0.8293, +1.8% (+0.9% to +2.7%) over BM25 | 0.8181 | 0.8143 |
 | X5-1, the last 28 days | at their moment | at moment | 0.7931, -2.7% (-3.7% to -1.8%) over BM25 | 0.8342, +2.3% (+1.4% to +3.2%) over BM25 | 0.8179 | 0.8155 |
-| X5-1, the last 28 days | at their moment | at start and moment | 0.7855, -3.7% (-4.7% to -2.7%) over BM25 | 0.8289, +1.6% (+0.7% to +2.5%) over BM25 | 0.8179 | 0.8155 |
+| X5-1, the last 28 days | at their moment | at start and moment | 0.7855, -3.7% (-4.7% to -2.7%) over BM25 | 0.8289, +1.6% (+0.7% to +2.6%) over BM25 | 0.8179 | 0.8155 |
+
+## The strongest simple lists at the customer's own moment
+
+The best sellers of so many days until that moment, of all items sold until then. The rule takes the length with the most right items in the 28 days before, asked for in the same way, and so for the simple way above. recserve is a mean over the seeds of ALS that are named. `partners.py later` holds that no list reads a purchase of its own moment or after it.
+
+| | 1 days | 2 days | 3 days | 7 days | 14 days | 28 days | recserve, seeds | over the best sellers by the rule | over the simple way by the rule | over BM25 of the day |
+|---|---:|---:|---:|---:|---:|---:|---|---|---|---|
+| Ta-Feng, the 28 days before the last | 0.3351 | 0.3348 | 0.3329 | 0.3019 | 0.2782 | 0.2177 | 0.3246, 3 | 1 days: -3.1% (-5.9% to -0.2%) | half-life 60, 7 days, power 1, 0.3215: +1.0% (-2.2% to +4.1%) | K 2, K1 0, B 0, 49% of the places filled, 0.3042: +6.7% (+3.4% to +10.2%) |
+| Ta-Feng, the last 28 days | 0.4968 | 0.4797 | 0.4601 | 0.4198 | 0.3627 | 0.2779 | 0.4504, 3 | 1 days: -9.3% (-11.3% to -7.3%) | half-life 240, 7 days, power 1, 0.4144: +8.7% (+6.4% to +11.1%) | K 2, K1 1.2, B 0, 46% of the places filled, 0.4701: -4.2% (-6.3% to -2.0%) |
+| X5-1, the 28 days before the last | 0.9388 | 0.9448 | 0.9434 | 0.9444 | 0.9373 | 0.9376 | 0.8874, 1 | 28 days: -5.4% (-6.5% to -4.3%) | half-life 60, 7 days, power 1, 0.9494: -6.5% (-7.6% to -5.5%) | K all, K1 0, B 0, 0% of the places filled, 0.9385: -5.4% (-6.5% to -4.4%) |
+| X5-1, the last 28 days | 0.7562 | 0.7579 | 0.7610 | 0.7610 | 0.7684 | 0.7721 | 0.7931, 1 | 2 days: +4.7% (+3.7% to +5.6%) | half-life 120, 7 days, power 1, 0.7794: +1.8% (+0.8% to +2.7%) | K 10, K1 0, B 0, 0% of the places filled, 0.8155: -2.7% (-3.7% to -1.8%) |

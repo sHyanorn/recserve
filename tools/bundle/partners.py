@@ -1166,7 +1166,10 @@ def loss(data, work, out, ex):
              "| | asked for | taught | today's | with BM25's score as a feature | today's candidates by BM25's score | BM25 |", "|---|---|---|---|---|---:|---:|"]
     for n, at in both:
         for live, which in [(live, w) for live in (False, True) for w in WAYS if w.startswith(ASKED_AT[live])]:
-            if not (path := work / "lists" / which / n / f"1-{at}.npz").exists():
+            path = work / "lists" / which / n / f"1-{at}.npz"
+            if not live and not path.exists() and which.endswith("taught at moment"):  # the same as part 1's first table
+                path = work / "lists/loss" / n / f"1-{at}.npz"
+            if not path.exists():
                 continue
             with np.load(path) as d:
                 right = dict(zip(d["ways"].tolist(), d["right"].T.astype(float)))
