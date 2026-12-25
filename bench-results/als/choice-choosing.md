@@ -1,6 +1,6 @@
 # Ways to choose between two settings of ALS: the bundles that choose
 
-`choice.py choose` at 0d5791d: right items of ten per 100 requests in the 28 days after a build, and the change against today's choice between `BASELINE_ALS` and 64, 0.01, 40, with its 95% interval, over 10,000 draws of the customers and with the luck of the draws, for small shops over the shops. A mean over the draws of the choice and of the ranker. Every other bundle from the first, seed 1 of ALS. The rankers of the 28 days are today's.
+`choice.py choose` at 42f48e4: right items of ten per 100 requests in the 28 days after a build, and the change against today's choice between `BASELINE_ALS` and 64, 0.01, 40, with its 95% interval, over 10,000 draws of the customers and with the luck of the draws, for small shops over the shops. A mean over the draws of the choice and of the ranker. Every other bundle from the first, seed 1 of ALS. The rankers of the 28 days are today's.
 
 | | the mean of the seven | small shops | Video_Games | Musical_Instruments | Baby_Products | Industrial_and_Scientific | uci | electronics | cosmetics |
 |---|---|---|---|---|---|---|---|---|---|
@@ -51,6 +51,24 @@ In no part of the rule: since D164's result the product has this one setting. In
 | a lead of 2 standard errors | +2.7% (+1.7% to +3.7%) | +0.4% (+0.2% to +0.8%) | +3.5% (+0.0% to +7.0%) | +6.2% (+1.1% to +11.2%) | +5.3% (+2.8% to +7.7%) | +3.5% (+1.3% to +5.7%) | +0.0% (+0.0% to +0.0%) | +0.2% (-0.3% to +0.8%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.1% (-0.0% to +0.2%) | +1.0% (+0.4% to +2.0%) | +1.1% (-0.2% to +3.2%) |
 | by 3 of 100 trees at 0.15 | +5.6% (+4.4% to +6.8%) | +2.1% (+1.1% to +3.2%) | +9.7% (+5.7% to +13.7%) | +14.7% (+9.5% to +19.8%) | +7.4% (+4.2% to +10.4%) | +6.4% (+3.6% to +9.2%) | **-1.5% (-2.9% to -0.1%)** | +1.8% (-0.2% to +3.8%) | +1.1% (-0.5% to +2.6%) | **-2.2% (-3.7% to -0.8%)** | -0.7% (-2.0% to +0.6%) | -0.1% (-2.0% to +1.9%) | +6.6% (+4.4% to +9.6%) | +8.3% (+4.5% to +13.6%) |
 
+## The same intervals without what they count twice
+
+Added 2026-12-25, in no part of the rule. What a draw changes from customer to customer is in the draws of the customers and, above, in the luck as well. Here it counts once. The intervals over the shops never had it twice.
+
+| | the mean of the seven | Video_Games | Musical_Instruments | Baby_Products | Industrial_and_Scientific | uci | electronics | cosmetics |
+|---|---|---|---|---|---|---|---|---|
+| from 30 requests, against today's choice | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) |
+| from 100 requests, against today's choice | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) |
+| a lead of 1 standard errors, against today's choice | -0.9% (-1.4% to -0.4%) | -3.1% (-5.7% to -0.4%) | -0.8% (-1.7% to +0.1%) | -0.2% (-0.6% to +0.2%) | -0.5% (-1.4% to +0.4%) | +0.8% (-0.1% to +1.7%) | -1.1% (-2.6% to +0.4%) | -1.3% (-2.7% to +0.0%) |
+| a lead of 2 standard errors, against today's choice | -2.7% (-3.6% to -1.8%) | -5.9% (-9.0% to -2.7%) | -7.4% (-11.3% to -3.5%) | -2.4% (-5.1% to +0.2%) | -2.2% (-3.9% to -0.5%) | +1.5% (+0.3% to +2.8%) | -1.2% (-2.9% to +0.5%) | -1.2% (-2.9% to +0.4%) |
+| by 3 of 100 trees at 0.15, against today's choice | -0.0% (-0.5% to +0.5%) | -0.2% (-2.6% to +2.1%) | +0.0% (+0.0% to +0.0%) | -0.5% (-1.7% to +0.7%) | +0.5% (-0.5% to +1.5%) | -0.0% (-1.1% to +1.1%) | +0.3% (-0.9% to +1.5%) | -0.2% (-1.2% to +0.8%) |
+| today, against `BASELINE_ALS` always | +5.6% (+4.5% to +6.8%) | +9.9% (+6.1% to +13.8%) | +14.7% (+9.8% to +19.6%) | +7.9% (+4.7% to +11.0%) | +5.9% (+3.3% to +8.5%) | -1.5% (-2.7% to -0.3%) | +1.4% (-0.5% to +3.3%) | +1.2% (-0.4% to +2.9%) |
+| from 30 requests, against `BASELINE_ALS` always | +5.6% (+4.5% to +6.8%) | +9.9% (+6.2% to +13.8%) | +14.7% (+9.8% to +19.6%) | +7.9% (+4.8% to +11.0%) | +5.9% (+3.3% to +8.5%) | -1.5% (-2.7% to -0.3%) | +1.4% (-0.5% to +3.3%) | +1.2% (-0.5% to +2.9%) |
+| from 100 requests, against `BASELINE_ALS` always | +5.6% (+4.5% to +6.8%) | +9.9% (+6.2% to +13.8%) | +14.7% (+9.8% to +19.6%) | +7.9% (+4.8% to +11.0%) | +5.9% (+3.3% to +8.5%) | -1.5% (-2.7% to -0.3%) | +1.4% (-0.5% to +3.3%) | +1.2% (-0.5% to +2.9%) |
+| a lead of 1 standard errors, against `BASELINE_ALS` always | +4.7% (+3.6% to +5.7%) | +6.6% (+2.8% to +10.4%) | +13.7% (+9.0% to +18.5%) | +7.7% (+4.6% to +10.8%) | +5.4% (+2.9% to +7.8%) | -0.7% (-1.8% to +0.3%) | +0.3% (-0.4% to +1.0%) | -0.1% (-0.5% to +0.3%) |
+| a lead of 2 standard errors, against `BASELINE_ALS` always | +2.7% (+1.7% to +3.6%) | +3.5% (+0.3% to +6.7%) | +6.2% (+1.4% to +10.9%) | +5.3% (+3.0% to +7.5%) | +3.5% (+1.5% to +5.6%) | +0.0% (+0.0% to +0.0%) | +0.2% (-0.2% to +0.6%) | +0.0% (+0.0% to +0.0%) |
+| by 3 of 100 trees at 0.15, against `BASELINE_ALS` always | +5.6% (+4.5% to +6.7%) | +9.7% (+6.0% to +13.5%) | +14.7% (+9.8% to +19.5%) | +7.4% (+4.4% to +10.3%) | +6.4% (+3.8% to +9.0%) | -1.5% (-2.9% to -0.2%) | +1.8% (-0.1% to +3.6%) | +1.1% (-0.5% to +2.6%) |
+
 ## What D220's rule makes of it
 
 - from 30 requests: the two mean gains together +0.51%
@@ -59,3 +77,4 @@ In no part of the rule: since D164's result the product has this one setting. In
 - a lead of 2 standard errors: the two mean gains together -4.32%, and it certainly loses at the mean of the seven, the small shops, Video_Games, Musical_Instruments, Industrial_and_Scientific
 - by 3 of 100 trees at 0.15: the two mean gains together -0.01%
 - To the other half goes: **from 30 requests**
+- By the intervals that count nothing twice it would be from 30 requests; a lead of 1 standard errors certainly loses at the mean of the seven, the small shops, Video_Games; a lead of 2 standard errors certainly loses at the mean of the seven, the small shops, Video_Games, Musical_Instruments, Industrial_and_Scientific
