@@ -79,12 +79,12 @@ def test_the_ranker_is_the_one_that_build_teaches(world, monkeypatch):
         monkeypatch.setattr(build, "LEAST", trees)
         theirs.clear()
         queries = build.ranker_queries(vecs, lambda ts: build.streamed(state, ts, 14 * DAY, True), dict.fromkeys(u for u, *_ in b.train), b.labels, b.ix, user_vector, build.retained(b.train, b.ix, p.YEAR), most, theirs)
-        lessons = p.lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), together.timed(b.train, b.ix), {u: [t] for u, t in begin.items()}, wanted, {p.TODAY: p.Way()})
+        lessons = p.lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), together.timed(b.train, b.ix), {u: {"moment": t} for u, t in begin.items()}, wanted, {p.TODAY: p.Way()})
         graph, stats = build.train_ranker(list(queries.values()), len(p.FEATURES))
         got = p.taught(p.Way(), p.names(HOWS), lessons, True)
         assert got.requests == len(queries) and got.model == stats["model"]
         x = np.concatenate([q[0] for q in queries.values()])
-        np.testing.assert_allclose(got.session.run(["score"], {"features": x})[0], build.session(graph.SerializeToString()).run(["score"], {"features": x})[0], atol=1e-3)
+        np.testing.assert_allclose(got.score(x), build.session(graph.SerializeToString()).run(["score"], {"features": x})[0], atol=1e-3)
         some = list(theirs.values())
         np.testing.assert_allclose(got.own, build.own_weights(some, build.unseen_scores(some, len(p.FEATURES), trees == 1)), rtol=.05, atol=.05)
 
@@ -98,7 +98,7 @@ def test_a_way_changes_no_name_for_good_and_a_table_s_column_never_lowers_a_scor
     x = rng.random((4000, len(columns))).astype(np.float32)
     y = rng.random(4000) < .1 + .5 * (1 - x[:, -1])  # bought the more, the lower it is
     with p.ranker_of(columns):
-        assert build.RANKER_FEATURES == columns and build.GENERAL[-1] == 0
+        assert build.RANKER_FEATURES == columns and build.GENERAL[-1] == before[2][before[0].index("cooc_count")]
         graph, _ = build.train_ranker([(x[a : a + 20], y[a : a + 20]) for a in range(0, 4000, 20)], len(columns), True)
     assert (list(build.RANKER_FEATURES), set(build.RISING), list(build.GENERAL)) == before
     grid = np.tile(x[:1], (50, 1))
@@ -270,19 +270,76 @@ def test_both_moments_in_one_run_are_those_of_two(world, tmp_path, monkeypatch):
 
 
 def test_every_line_changes_the_counts_and_not_the_candidates(world):
-    _, every = world.vectors()
     state, history = fresh.State(world.known, world.ix, p.YEAR), together.timed(world.known, world.ix)
     some = [(h, T, t) for u in sorted({u for u, *_ in world.known}) for h, t, *_ in [history(u, T)] if len(h) > 15]
-    today, all_ = (list(p.Side(every, .05, state, {}, r).ask(some)) for r in (p.Reading(), p.Reading(seeds=500)))
-    column = p.FEATURES.index("cooc_count")
-    for (h, *_), (ids, bits, x, *_), (same, same_bits, y, *_) in zip(some, today, all_, strict=True):
-        assert ids.tolist() == same.tolist() and bits.tolist() == same_bits.tolist()
+    today, every = (list(p.Side(world.vectors()[1], .05, state, {}, r).ask(some)) for r in (p.Reading(), p.Reading(every=True)))
+    column = p.names({}, p.Reading(every=True)).index("cooc_count of every line")
+    for (h, *_), (ids, bits, x, *_), (same, same_bits, y, *_) in zip(some, today, every, strict=True):
+        assert ids.tolist() == same.tolist() and bits.tolist() == same_bits.tolist() and (x == y[:, : x.shape[1]]).all()
         sums = np.zeros(state.n)
         for s, i in enumerate(h[::-1].tolist()):
             for j, c in state.row(i, T).items():
                 sums[j] += c / (s + 1) ** .5
         np.testing.assert_allclose(y[:, column], np.log1p(sums[ids]), rtol=1e-5)
-    assert some and any((x[2][:, column] != y[2][:, column]).any() for x, y in zip(today, all_))
+    assert some and any((y[:, column] != y[:, p.FEATURES.index("cooc_count")]).any() for _, _, y, *_ in every)
+
+
+def test_the_sales_and_the_best_sellers_of_other_lengths(world):
+    """14 days as one more length give today's columns and candidates again, and 3 days recent_count."""
+    reading, state = p.Reading(lengths=(3, 14)), fresh.State(world.known, world.ix, p.YEAR)
+    side, history = p.Side(world.vectors()[1], .05, state, {}, reading), together.timed(world.known, world.ix)
+    columns = p.names({}, reading)
+    for u in sorted({u for u, *_ in world.known})[::20]:
+        h, t, *_ = history(u, T)
+        (ids, bits, x, *_), = side.ask([(h, T, t)])
+        at = {c: x[:, k] for k, c in enumerate(columns)}
+        for ours, theirs in (("sales of 14 days", "window_count"), ("place of 14 days", "popular_score"), ("sales of 3 days", "recent_count")):
+            assert (at[ours] == at[theirs]).all()
+        assert ((bits & p.SELLERS > 0) == (bits & p.FIRST_LENGTH << 1 > 0)).all()
+        assert set(ids[bits & p.FIRST_LENGTH > 0]) == set(state.popular(T, 3 * DAY)) - set(h.tolist())
+
+
+def test_the_trees_score_as_onnx_runtime_does():
+    rng = np.random.default_rng(5)
+    x = np.round(rng.random((6000, 5)), 2).astype(np.float32)  # values that lie on the thresholds
+    y = rng.random(6000) < .05 + .3 * x[:, 0] * x[:, 1]
+    with p.ranker_of(["vector_score", "cooc_count", "popular_score", "item_norm", "sum of 50"]):
+        graph, about = build.train_ranker([(x[a : a + 20], y[a : a + 20]) for a in range(0, 6000, 20)], 5, True)
+    assert about["model"] == "lightgbm" and isinstance(p.scorer(graph), p.Trees)
+    got, want = p.scorer(graph)(x), build.session(graph.SerializeToString()).run(["score"], {"features": x})[0]
+    np.testing.assert_allclose(got, want, atol=1e-5)
+    assert len(np.unique(want)) > 1000
+
+
+def test_who_teaches_when(world):
+    side, _ = sides(world)
+    history, begin, wanted = together.timed(world.train, world.ix), {}, {}
+    for u, i, t in world.labels:
+        begin[u] = min(t, begin.get(u, t))
+        wanted.setdefault(u, set()).add(world.ix[i])
+    begin, first = {u: {"moment": t, "start": world.labels[0][2]} for u, t in begin.items()}, world.labels[0][2]
+    users = sorted(wanted.keys() & {u for u, *_ in world.train})
+    ways = {"one": p.Way(), "two": p.Way(teach=p.BOTH), "start": p.Way(teach=("start",))}
+    lessons = p.lessons_of(side, users, history, begin, wanted, ways)
+    assert len(lessons) == sum(len(set(begin[u].values())) for u in users)
+    for q in lessons:
+        u, ts = q.key
+        assert q.when == {w for w, t in begin[u].items() if t == ts}
+    alone = p.lessons_of(side, users, history, begin, wanted, {"one": p.Way()})
+    assert [q.key for q in lessons if "moment" in q.when] == [q.key for q in alone]
+    n = {w: p.taught(way, p.names(HOWS), lessons, False).requests for w, way in ways.items()}
+    assert n["one"] == p.taught(p.Way(), p.names(HOWS), alone, False).requests and max(n["one"], n["start"]) < n["two"] <= n["one"] + n["start"] and first in {q.key[1] for q in lessons}
+
+
+def test_a_column_in_a_feature_s_place_has_its_general_weight():
+    general = dict(zip(p.FEATURES, build.GENERAL))
+    way = p.WAYS["ways"].ways["7 days"]
+    columns = [p.names(p.WAYS["ways"].tables, p.WAYS["ways"].reading)[c] for c in way.columns(p.names(p.WAYS["ways"].tables, p.WAYS["ways"].reading))]
+    with p.ranker_of(columns):
+        got = dict(zip(columns, build.GENERAL))
+    assert got["sales of 7 days"] == general["window_count"] and got["place of 7 days"] == general["popular_score"]
+    with p.ranker_of([*p.FEATURES, "sum of 50", "sales of 1 days"]):
+        assert build.GENERAL[-2:] == [0, 0]
 
 
 def test_the_rule_of_d252():
@@ -295,9 +352,9 @@ def test_the_rule_of_d252():
     ends[p.CODE[-1]]["uci", "auto"] = -.005, -.001
     out, taken = p.verdict(gains, ends)
     assert out[p.CODE[-1]] == [("uci", "auto")] and taken == p.CODE[-2]
-    gains[p.CODE[1]] = {"X5": .0585, "uci": .056}  # 0.3 points below, with less code
+    gains[p.CODE[1]] = {"X5": .0685, "uci": .066}  # 0.3 points below, with less code
     assert p.verdict(gains, ends)[1] == p.CODE[1]
-    gains[p.CODE[1]] = {"X5": .056, "uci": .056}
+    gains[p.CODE[1]] = {"X5": .066, "uci": .066}
     assert p.verdict(gains, ends)[1] == p.CODE[-2]
     assert p.verdict({w: {"X5": -.01} for w in p.CODE}, ends)[1] is None
 
