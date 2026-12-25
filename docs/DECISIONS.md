@@ -2399,7 +2399,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D212 README.md's requests a second are those of a bundle as a shop builds it
 - Date: 2026-12-25
-- Decision: they come from Video_Games' events and 25,612 items with vectors of 64 numbers (`BASELINE=1`), which `build.py` gives to a shop. Those of 256 numbers stand beside them in BENCHMARKS.md. The second ALS setting that a shop's build tries since D200 has 64 numbers too and was not measured. The rate is the highest with p99 within 50 ms and at most 1% of the answers degraded in each of three runs (D005, D054)
+- Decision: they come from Video_Games' events and 25,612 items with vectors of 64 numbers (`BASELINE=1`), which `build.py` gives to a shop. Those of 256 numbers stand beside them in BENCHMARKS.md. The rate is the highest with p99 within 50 ms and at most 1% of the answers degraded in each of three runs (D005, D054)
 - Highest rates on one boot of one 4-vCPU VM ([record](BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25), `bench-results/fast/serving/`), with a window an event after each request:
 
   | Vectors | Window | 53c0df5 | With D210 and D211 |
