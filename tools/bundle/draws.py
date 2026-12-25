@@ -647,6 +647,16 @@ LIMITS = {"31k": (90., "a build of the shop with 31,572 customers"), "3m": (420.
 MORE_MEMORY = 1.  # GB
 
 
+def as_built(work):
+    """Right items per 100 requests of today's rankers of the half that does not choose where the draw has the seed of the vectors, so that they are the builds' own, and those that als_shops.py counted of the builds."""
+    line = next(x for x in (sh.ROOT / "bench-results/als/counted.md").read_text().splitlines() if x.startswith("| the build tries 1, 3 |"))
+    ours = []
+    for name in together.CASES:
+        by = [(some, seed) for seed in als_shops.SEEDS[1] for some in [[s for s in stems(name, 1) if s.startswith(f"{seed}-")]]]
+        ours.append(np.mean([whole(found(work, name, "today", some, [seed]).right, customers(work, name, some)[1]).mean() for some, seed in by]) * 100)
+    return ours, [float(c.split(",")[0]) for c in line.split("|")[3:-1]]
+
+
 def count(work, out, system):
     """The half that does not choose, once, and what D219's rule says of the way."""
     by, change, draws = compared(work, 1, ["today", system])
@@ -658,9 +668,12 @@ def count(work, out, system):
              (f"small shops, {als_shops.cell(*tiny)}: the interval of the mean does not lie wholly below 0", tiny[1][1] >= 0),
              ("no request asks more trees or leaves", all(b[6]["trees"][1] <= build.ROUNDS and b[6]["leaves"][1] <= build.TREES["num_leaves"] for b in by)),
              *((f"{what} takes {now[0]:.0f} s where it took {was[0]:.0f}, and {now[1]:.1f} GB where it took {was[1]:.1f}: at most {LIMITS[k][0]:.0f} s and {MORE_MEMORY:g} GB more", now[0] <= LIMITS[k][0] and now[1] - was[1] <= MORE_MEMORY) for k, (what, was, now) in cost.items())]
-    sh.write(out, ["# Ways to take the luck out of the ranker: the bundles that did not choose", "", f"`draws.py count` at {sh.head()}, once: {HOW} The other bundles, a mean over the seeds 1 to 3 of ALS too, each with draws of its own.", "", *rows_of(["today", system], by, change, draws), "",
+    ours, theirs = as_built(work)
+    sh.write(out, ["# Ways to take the luck out of the ranker: the bundles that did not choose", "", f"`draws.py count` at {sh.head()}: {HOW} The other bundles, a mean over the seeds 1 to 3 of ALS too, each with draws of its own.", "", *rows_of(["today", system], by, change, draws), "",
                    *itertools.chain(*(["## " + f"{n} that teach", "", f"As above, but of those that could teach a bundle's ranker {n} are drawn, as a small shop has them.", "", *rows_of([n, f"{n} + {system}"], *few[n]), ""] for n in FEW)),
-                   "## The rule of D219", "", *(f"- {part}: **{'holds' if ok else 'does not hold'}**" for part, ok in parts), "", f"The rule says **{system if all(ok for _, ok in parts) else 'today'}**."])
+                   "## The rule of D219", "", *(f"- {part}: **{'holds' if ok else 'does not hold'}**" for part, ok in parts), "", f"The rule says **{system if all(ok for _, ok in parts) else 'today'}**.", "",
+                   "## Today's rankers are the builds'", "", "Right items per 100 requests, the draw of each ranker having the seed of its vectors.", "", "| | " + " | ".join(together.CASES) + " |", "|---|" + "---:|" * len(ours),
+                   *(f"| {what} | " + " | ".join(f"{x:.2f}" for x in some) + " |" for what, some in (("here", ours), ("the build that tries two, in `bench-results/als/counted.md`", theirs)))])
 
 
 # Small shops
