@@ -385,7 +385,7 @@ docker compose up -d
 
 `<version>` is the last line that the build prints. Give the split the options of your other exports too, such as `--timezone`.
 
-The last command stops the gateway for 2 to 3 seconds. Requests fail in that time, those with events too: send them again.
+The last command stops the gateway for a few seconds. Requests fail in that time, those with events too: send them again.
 
 - **With several gateways,** give one after another its new image and its new bundle together, as one rollout does in Kubernetes. Until the last is done a customer can get a list from either.
 - **`weekly.sh` is for the weeks after.** If you change `TAG` alone and run it, the old gateway refuses the new bundle, the round ends with status 1, and the old bundle is still served. Set `TAG` back then: a restart would start the new gateway on the old bundle, which it refuses.
