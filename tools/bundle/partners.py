@@ -394,6 +394,7 @@ class Set(NamedTuple):
     ways: dict
     reading: Reading = Reading()
     auto: bool = False  # `own` "auto" too
+    both: bool = False  # a shop's customers asked for at the start and, once more, at their own moment
 
 
 def of_rival(work, name, at):
@@ -574,17 +575,31 @@ def lists(a):
     every_column = names(hows, some.reading)
     rankers = {n: taught(way, every_column, lessons, auto) for n, way in some.ways.items() if not way.by}
     del lessons, side
-    side = Side(every, reg, fresh.State(b.rows, b.ix, YEAR) if some.reading.live or not c.basket else state, {n: table(b.known, b.ix, how) for n, how in hows.items()}, some.reading)
-    asked = Asked(c, at, b.rows, b.ix, some.reading.live)
+    tables = {n: table(b.known, b.ix, how) for n, how in hows.items()}
+    shown, held = {}, []
+    for live in (False, True) if some.both and c.basket else (some.reading.live,):
+        side = Side(every, reg, fresh.State(b.rows, b.ix, YEAR) if live or not c.basket else state, tables, some.reading)
+        asked, asks = Asked(c, at, b.rows, b.ix, live), ", at their moment" * (live and some.both)
+        got, holds_ = answered(asked, side, some, every_column, rankers, auto)
+        shown |= {f"{w}{asks}": x for w, x in got.items()}
+        held.append(holds_)
+    right = np.stack([[sum(i in w for i in set(row)) for w, row in zip(asked.wanted, x.tolist())] for x in shown.values()], 1)
+    together.save(out, ways=np.array(list(shown)), right=right.astype(np.int8), shown=np.stack(list(shown.values()), 1), users=np.array(asked.users), orders=asked.orders,
+                  held=held[0], model=np.array([k.model for k in rankers.values()]), requests=np.array([k.requests for k in rankers.values()]))
+    print(which, name, seed, at, f"{len(asked.users)} requests, {sum(map(bool, map(len, asked.hists)))} with a history, {[k.requests for k in rankers.values()]} teach, " + ", ".join(f"{w} {x:.4f}" for w, x in zip(shown, right.mean(0))) + f", {time.time() - began:.0f} s", flush=True)
+
+
+def answered(asked, side, some, every_column, rankers, auto):
+    """The ten items that each way shows for each request, and what holds says of its candidates."""
     asks = [r for r, h in enumerate(asked.hists) if len(h)]
     shown = {(n, how): np.zeros((len(asked.users), sh.K), np.int32) for n, way in some.ways.items() for how in (("new", "auto") if auto and not way.by else ("new",))}
-    held = np.zeros((len(asked.users), len(HELD) + len(hows) * len(FIRST)), np.int32)
+    held = np.zeros((len(asked.users), len(HELD) + len(side.tables) * len(FIRST)), np.int32)
     for r in set(range(len(asked.users))) - set(asks):  # nothing within the retention: the best sellers, as a stranger gets them
         for x in shown.values():
             x[r] = np.pad(np.array(side.state.best_sellers(asked.ts[r], some.reading.days * fresh.DAY, sh.K), int), (0, sh.K))[: sh.K]
     for r, (ids, bits, x, own, own_x) in zip(asks, side.ask([(asked.hists[r], asked.ts[r]) for r in asks])):
         want = np.isin(ids, list(asked.wanted[r]))
-        held[r] = holds(bits, x, want, len(asked.wanted[r] - set(own.tolist())), len(hows))
+        held[r] = holds(bits, x, want, len(asked.wanted[r] - set(own.tolist())), len(side.tables))
         own_x = np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(own, asked.hists[r])))]).astype(np.float32)
         for n, way in some.ways.items():
             at_ = way.rows(bits)
@@ -597,10 +612,7 @@ def lists(a):
             if auto and not way.by:
                 mine = build.own_scores(k.own, own_x[:, [*k.columns, -1]]) if k.own is not None else np.zeros(0)
                 shown[n, "auto"][r] = ten(np.append(s, mine), np.append(ids[at_], own[: len(mine)]))
-    right = np.stack([[sum(i in w for i in set(row)) for w, row in zip(asked.wanted, x.tolist())] for x in shown.values()], 1)
-    together.save(out, ways=np.array([f"{n}, {how}" for n, how in shown]), right=right.astype(np.int8), shown=np.stack(list(shown.values()), 1), users=np.array(asked.users), orders=asked.orders,
-                  held=held, model=np.array([k.model for k in rankers.values()]), requests=np.array([k.requests for k in rankers.values()]))
-    print(which, name, seed, at, f"{len(asked.users)} requests, {len(asks)} with a history, {[k.requests for k in rankers.values()]} teach, " + ", ".join(f"{w} {x:.4f}" for w, x in zip([f'{n} {how}' for n, how in shown], right.mean(0))) + f", {time.time() - began:.0f} s", flush=True)
+    return {f"{n}, {how}": x for (n, how), x in shown.items()}, held
 
 
 # Tables alone: what part of the history they pair, and how much of it a request reads

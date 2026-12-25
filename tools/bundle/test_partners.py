@@ -253,3 +253,17 @@ def test_bm25_fitted_each_day_reads_the_rows_before_it(world, tmp_path, monkeypa
     asked = own_lists.Asked(world.rows, T)
     assert len(got) == len(asked.users) == sum(n for *_, n in seen) and got.any()
     assert all(last < day for day, last, _ in seen) and max(last for _, last, _ in seen) >= T
+
+
+def test_both_moments_in_one_run_are_those_of_two(world, tmp_path, monkeypatch):
+    monkeypatch.setattr(build, "LEAST", 50)
+    found = {}
+    for which, one in {"both": p.Set({}, {p.TODAY: p.Way()}, auto=True, both=True), "live": p.Set({}, {p.TODAY: p.Way()}, p.Reading(live=True), True)}.items():
+        monkeypatch.setitem(p.WAYS, which, one)
+        p.lists(("some", 1, 1, which, None, tmp_path))
+        with np.load(tmp_path / f"lists/{which}/some/1-1.npz") as d:
+            found[which] = dict(zip(d["ways"].tolist(), d["shown"].transpose(1, 0, 2)))
+    assert list(found["both"]) == ["today, new", "today, auto", "today, new, at their moment", "today, auto, at their moment"]
+    for how in ("new", "auto"):
+        assert (found["both"][f"today, {how}, at their moment"] == found["live"][f"today, {how}"]).all()
+        assert (found["both"][f"today, {how}"] != found["live"][f"today, {how}"]).any()
