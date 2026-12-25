@@ -6,7 +6,7 @@ recserve recommends items to your shop's customers from the shop's own orders. Y
 
 **recserve is worth it where customers rarely buy the same item twice: at two Amazon categories its picks were bought 1.7 times as often as the best sellers. Where they come back for the same things, as at a supermarket, a [list](bench-results/rankers/own-lists.md) of their own items does as well, and [implicit](https://github.com/benfred/implicit)'s BM25 finds more new ones.**
 
-| Of 100 items shown, bought | recserve | best sellers | BM25 | own list |
+| Of 100 items shown, bought | recserve | 14-day best sellers | BM25 | own list |
 |---|---:|---:|---:|---:|
 | Supermarket, four weeks | 30.7 | | 26.5 | 31.1 |
 | its new items | 7.8 | 7.7 | 8.1 | |
@@ -49,7 +49,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
 - **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time. Leave out refunded, cancelled and test orders in the shop's admin, and [take out](tools/bundle/README.md#from-one-csv) postage, manual entries and shared guest IDs.
 - **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you sell them all.
 - **A small shop** needs about 500 to 1,000 orders; the split says how many. Until then show best sellers, and returning customers what they bought most often, of equals what sold more in the last 14 days.
-- **The build** takes under a minute and 1 GB of memory for 380,000 rows. Copy its options and `Shop` unchanged ([what they do](docs/RUNNING.md#from-your-orders-to-answers)).
+- **The build** takes under a minute and 1 GB RAM for 380,000 rows. Copy its options and `Shop` unchanged ([what they do](docs/RUNNING.md#from-your-orders-to-answers)).
 - **A restart forgets** events and items out of stock. To go live, run [compose.yaml](#in-production).
 
 ### Events and items out of stock
