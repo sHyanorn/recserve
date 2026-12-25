@@ -402,9 +402,9 @@ def full_of(work, shop, names):
     return np.concatenate([p[0] for p in parts]), np.concatenate([p[1] for p in parts]), {k: np.concatenate([p[2][k] for p in parts]) for k in parts[0][2]}, same, differ
 
 
-def full_changes(users, orders_, by, against=THEIRS):
-    """{who: the change of the candidate's right items over another list's, with its interval}, for all, by the orders before, and of the new items alone."""
-    a, b = by[against], by[OURS]
+def full_changes(users, orders_, by):
+    """{who: the change of the candidate's right items over 0.5.0's, with its interval}, for all, by the orders before, and of the new items alone."""
+    a, b = by[THEIRS], by[OURS]
     out = {who: ba.change_of(a[k].sum(1), b[k].sum(1), users[k]) for who, (lo, hi) in oa.GROUPS.items() if (k := (orders_ >= lo) & (orders_ <= hi)).any()}
     return out | {"new items": ba.change_of(a[:, 1], b[:, 1], users)}
 
@@ -443,7 +443,7 @@ def table(work, out):
             k = (orders_ >= lo) & (orders_ <= hi)
             rows.append(f"| {shop} | {who} | {k.sum():,} | " + " | ".join("{:.4f} + {:.4f}".format(*by[side][k].mean(0)) for side in (THEIRS, OURS)) + f" | {finer(x)} |")
         for how in LISTS:
-            beside_.append(f"| {shop} | all | {len(users):,} | {how} | " + "{:.4f} + {:.4f}".format(*by[how].mean(0)) + f" | {finer(full_changes(users, orders_, by, how)['all'])} |")
+            beside_.append(f"| {shop} | all | {len(users):,} | {how} | " + "{:.4f} + {:.4f}".format(*by[how].mean(0)) + f" | {finer(ba.change_of(by[how].sum(1), by[OURS].sum(1), users))} |")
     facts |= {f"{how}: every answer is 0.5.0's": same[how] == same[f"{how}, of"] for how in ("without own", "own 5")}
     shops_ = [shop_of(to) for to in small_dirs(work)]
     found = small_changes(shops_)
