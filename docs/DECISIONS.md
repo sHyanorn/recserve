@@ -2455,7 +2455,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D213 The split says when lines of one order look bought again
 - Date: 2026-12-25
 - State: in for 0.5.0
-- An item on two lines of an order, each with its own second, counts as bought again. Of repeat purchases 2.4% (`uci`), 1.9% (X5), 35% (`cosmetics`) and 60% (`electronics`) come the same day, the last two mostly within an hour, under 0.3% within a minute
+- An item on two lines of an order, each with its own second, counts as bought again. In the orders read here ([table](../bench-results/small-shops/one-order.md)) 2.4% of the repeat purchases (`uci`), 1.9% (X5), 35% (`cosmetics`) and 60% (`electronics`) come the same day, the last two mostly within an hour, under 0.3% within a minute. Whether these are second purchases or second records of one, the files do not say, so the note says "if"
 - Decision: a note, from 20 rows and a tenth of repeats within an hour
 - Merged times would differ from the gateway's, which keeps live events' own
 
