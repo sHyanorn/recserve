@@ -2786,7 +2786,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D248 A general row mends about half of the loss in small shops, and by the rule it does not go in
 - Date: 2026-12-25
-- State: a study for 0.6.0. By D247 today's row stays, and nothing of the builder changes. Whether the way goes into the candidate all the same is the PM's to decide
+- State: a study for 0.6.0. By D247 today's row stays, and nothing of the builder changes. D250 says what comes of it
 - **The choice** ([table](../bench-results/small-shops/ways.md)), on the shops of even number: the weights drawn to a general row with a penalty of 10. Over list a it stands at 0.974 where today's row has 0.827. Own items first, by any order, comes higher, up to 0.990, and is out: where 1 to 9 taught it loses 41% of the right new items and finds 1.2 to 1.4 more in all for each, where the rule asks for 2. A penalty of 100 has 0.983 and is out by a little, 1.9 for each
 - **The check** ([table](../bench-results/small-shops/check.md)), on the shops of odd number and the full ones, right items of ten:
 
@@ -2807,6 +2807,18 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What it would take: `fit_logistic` drawn to 13 numbers in `build.py`, the mean of the five rows at the end of the table, and the bias by `level`. No change of the bundle or the gateway
 - **From how many orders on a shop gets more from `"auto"` than from list a: later than the split lets it in,** at three of four sources. The split takes some shops with under 1,000 orders and every one with 2,000. In the shops of odd number, by their own customers, this way is above list a in no step at `electronics` or `cosmetics` up to 4,999 orders by an interval that leaves out 0, and today's row finds less than the way there. At X5 the way is 0.5% above from 5,000 on (+0.2% to +0.8%), and at `uci` 4.2% to 4.4% from 1,000 on. D249 has 0.5.0's row in larger shops, where about 10 order lines of an item say it better than the number of orders
 - Two mistakes were found on the way, and neither moved the choice. A replay keeps the line 1, 0 for a shop where nobody who taught bought an own item again, by which the first table of the choice showed no own item there; and a file's line differs from the one laid anew by 0.02% where two candidates have one score at the tenth place (D214)
+- **What could have gone wrong without a message in D245 to D249.** Each has a test in `test_small_shops.py`, or in the file named, that fails when it happens:
+
+  | error | the test | how it is brought about |
+  |---|---|---|
+  | a share that sees the order asked about | `test_what_is_bought_in_the_period_changes_only_what_is_right`; in the build `test_a_lesson_on_own_items_knows_nothing_of_the_purchase` (`test_build.py`) | other purchases on the judged days change no share, weight, score or half-life, and the same change two days before does; shares of the newest file are others |
+  | shares in another order than the items | `test_the_shares_are_those_of_the_shop_s_own_items`, by names in a plain loop; `test_the_replay_s_row_and_shares_are_the_builder_s` (`test_share.py`); `test_a_bundle_scores_the_items_of_a_history` (`test_build.py`); `TestLoadAgain` and `TestOwnAutoAcrossSwaps` in Go | shares one item further on, reversed, or of the bundle before a swap |
+  | customers of a small shop who teach and are counted | `test_who_teaches_and_who_is_asked`: the others who are asked are none of the shop's, and its own are asked after every lesson | without the exclusion customers of the shop would be among the others |
+  | a threshold chosen on the shops that check it | `test_the_choice_reads_no_shop_that_checks_it`, `test_the_choice_and_the_check_judge_other_days` | the numbers of the shops moved by one, by which the other way is chosen |
+  | own items on a scale that is not the ranker's | `test_a_shop_without_a_row_has_a_line`; `lessons_of` ends the run if a line differs by 0.1% | the line 1, 0, which happened (D248) |
+  | counts of an earlier program taken for those of this one | `made_of`: `choose` and `check` refuse a directory that another program filled | |
+
+- Today's row is the product's: `choose` and `check` end if it finds others in D214's shops than after.md has, and `share.py` holds the product's lists to the replay's (D245)
 
 ## D249 What 0.5.0's `own` "auto" gets in small shops: a simple list is as good or better until an item has about 10 order lines
 - Date: 2026-12-25
@@ -2843,17 +2855,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. The turning point of a source is the first step whose 95% interval lies nowhere below 0, if no later step's does either. A step counts with three shops or more
   4. The size that says most is the one with the fewest sources without a turning point, and of these the one whose turning points lie nearest, the largest over the smallest
 
-## D250 What could have gone wrong without a message in D245 to D249
+## D250 A narrower general row waits for unread orders
 - Date: 2026-12-25
-- Each has a test in `test_small_shops.py`, or in the file named, that fails when it happens:
-
-  | error | the test | how it is brought about |
-  |---|---|---|
-  | a share that sees the order asked about | `test_what_is_bought_in_the_period_changes_only_what_is_right`; in the build `test_a_lesson_on_own_items_knows_nothing_of_the_purchase` (`test_build.py`) | other purchases on the judged days change no share, weight, score or half-life, and the same change two days before does; shares of the newest file are others |
-  | shares in another order than the items | `test_the_shares_are_those_of_the_shop_s_own_items`, by names in a plain loop; `test_the_replay_s_row_and_shares_are_the_builder_s` (`test_share.py`); `test_a_bundle_scores_the_items_of_a_history` (`test_build.py`); `TestLoadAgain` and `TestOwnAutoAcrossSwaps` in Go | shares one item further on, reversed, or of the bundle before a swap |
-  | customers of a small shop who teach and are counted | `test_who_teaches_and_who_is_asked`: the others who are asked are none of the shop's, and its own are asked after every lesson | without the exclusion customers of the shop would be among the others |
-  | a threshold chosen on the shops that check it | `test_the_choice_reads_no_shop_that_checks_it`, `test_the_choice_and_the_check_judge_other_days` | the numbers of the shops moved by one, by which the other way is chosen |
-  | own items on a scale that is not the ranker's | `test_a_shop_without_a_row_has_a_line`; `lessons_of` ends the run if a line differs by 0.1% | the line 1, 0, which happened (D248) |
-  | counts of an earlier program taken for those of this one | `made_of`: `choose` and `check` refuse a directory that another program filled | |
-
-- Today's row is the product's: `choose` and `check` end if it finds others in D214's shops than after.md has, and `share.py` holds the product's lists to the replay's (D245)
+- State: for the next session
+- The PM decided that day, after D248's tables: no exception. D247 keeps today's row if one line fails, and nothing is added to it after its table
+- To try: the general row (its mean ends [check.md](../bench-results/small-shops/check.md)) only where fewer than 50 who taught bought an own item again, a border of D247's groups. Other shops keep their row to the bit, so full shops lose nothing
+- No second chance under D247, whose answer stays no: unread orders decide, by a rule registered first
+- Missing: the change of `build.py`, and unread orders of shops where few buy again
