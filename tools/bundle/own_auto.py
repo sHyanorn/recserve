@@ -825,8 +825,8 @@ def after(work, out):
             "| shop | period | way | right, bought before | right, new | right of ten | change over list c |", "|---|---|---|---:|---:|---:|---|"]
     for (shop, at), (some, users) in parts.items():
         text += [f"| {shop} | {('the 28 days before the last 28', 'the last 28 days')[at]}, {len(users):,} requests | {n} | {x[:, 0].mean():.4f} | {x[:, 1].mean():.4f} | {x[:, :2].sum(1).mean():.4f} | {span(changes[shop, at][n][1]) if n != C else ''} |" for n, x in some.items()]
-    text += ["", "## The repurchase share, by X5's remainders", "", "| remainder | period | requests | change over today's row | change over list c |", "|---|---|---:|---|---|",
-             *(f"| {name} | {('the 28 days before the last 28', 'the last 28 days')[at]} | {one[name, at][2].sum():,} | " + " | ".join(map(span, c["the repurchase share"])) + " |" for (name, at), c in rests.items())]
+    text += ["", "## The repurchase share, by X5's remainders", "", "| remainder | period | requests | today's row | the share | change over today's row | change over list c |", "|---|---|---:|---:|---:|---|---|",
+             *(f"| {name} | {('the 28 days before the last 28', 'the last 28 days')[at]} | {one[name, at][2].sum():,} | " + " | ".join([*(f"{one[name, at][0][n][one[name, at][2], :2].sum(1).mean():.4f}" for n in ways[:2]), *map(span, c["the repurchase share"])]) + " |" for (name, at), c in rests.items())]
     text += ["", "## Small shops", "", "By how many of the customers who taught bought an own item again. In all places means that the own items stand first, by today's order, and new ones get what they leave.", "",
              "| shops drawn from | taught by an own item bought again | shops | list | right, bought before | right, new | right of ten | own items shown |", "|---|---|---:|---|---:|---:|---:|---:|"]
     for name in SHOPS:
