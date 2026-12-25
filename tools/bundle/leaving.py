@@ -672,16 +672,21 @@ def shaped(a):
     """shape of what each bundle or small shop of a data set reads, {(small, at or customers and number): numbers}."""
     name, stems, data, work = a
     c, out = case_of(name, data, work), {}
+
+    @functools.cache
+    def read_at(at):
+        T, _, rows = draws.span(c, at)
+        rows = [r for r in rows if r[2] < T]
+        return rows, sorted({u for u, *_ in rows})
     for small, stem in stems:
         first, second = map(int, stem.split("-"))
         if small:
-            T, _, rows = draws.span(c, (some := als_shops.bundles(name, second % 2, als_shops.STARTS[name]))[second // 2 % len(some)])
-            users = sorted({u for u, _, t in rows if t < T})
+            some = als_shops.bundles(name, second % 2, als_shops.STARTS[name])
+            rows, users = read_at(some[second // 2 % len(some)])
             mine = set(np.random.default_rng((first, second // 2)).choice(users, first, replace=False).tolist())  # as draws.shop_of
-            out[small, stem] = shape(r for r in rows if r[0] in mine and r[2] < T)
+            out[small, stem] = shape(r for r in rows if r[0] in mine)
         else:
-            T, _, rows = draws.span(c, second)
-            out[small, stem] = shape(r for r in rows if r[2] < T)
+            out[small, stem] = shape(read_at(second)[0])
     return name, out
 
 
