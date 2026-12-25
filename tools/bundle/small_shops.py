@@ -267,6 +267,11 @@ def source_of(name):
     return "X5" if name.startswith("X5") else name
 
 
+def row_taught(path):
+    numbers, y, *_ = oa.newest_lessons(path)
+    return build.fit_logistic(numbers.of(AUTO, math.inf, 0), y)[0]
+
+
 def general_rows(work):
     """{source: the mean of the other sources' rows}, a source's row the mean over its bundles that own_auto.py read has kept of the weights that they teach today."""
     rows = {}
@@ -274,7 +279,8 @@ def general_rows(work):
         found = [p for name in cases for p in sorted((work / "read" / name).glob("*-*.npz"))]
         if len(found) != (n := len(oa.SEEDS) * sum(len(oa.case(name, work).starts) for name in cases)):
             sys.exit(f"{source}: {len(found)} of {n} bundles are read")
-        rows[source] = np.mean([build.fit_logistic(x.of(AUTO, math.inf, 0), y)[0] for x, y, *_ in map(oa.newest_lessons, found)], 0)
+        with ProcessPoolExecutor(os.cpu_count()) as ex:
+            rows[source] = np.mean(list(ex.map(row_taught, found)), 0)
     return {source: np.mean([w for other, w in rows.items() if other != source], 0) for source in rows}, rows
 
 
@@ -323,7 +329,7 @@ def counted(a):
 
 
 def job(work, step, path, general):
-    return path, general[source_of(path.parent.name)], work / "ways" / step / path.parent.name / path.name
+    return path, general[source_of(path.parent.name)], work / "small-ways" / step / path.parent.name / path.name
 
 
 def counted_shops(work, jobs):
