@@ -2330,3 +2330,28 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Each way's ranker is taught anew on the candidates that this way gives to the requests that teach, and each is asked for its own. The same holds for the general weights of the linear ranker
 - The first half chooses: of the ways whose mean gain is above 0 and which have no data set whose interval lies wholly below 0, the one with the higher mean goes to the second half, or none. There it holds if the interval of its mean gain lies above 0 and no data set's interval lies wholly below 0
 - It measures and changes nothing in the product
+
+## D229 How many lines of a customer's history a request reads: the rule, written before any comparison
+- Date: 2026-12-25
+- State: a study for 0.6.0. Nothing of the product changes with it
+- Question: a request reads its customer's latest 500 events within the retention (D081), and the builder teaches on as many (D126). At `uci`, whose customers are wholesalers, 0.99 of the items that a customer buys again had dropped out of these 500 for each request (D205). Does a longer limit show customers more right items, and how long should it be?
+- When this was written lines had been counted (`bench-results/long-histories/lengths.md`) and no list had been made with another limit. Known were D205's table, by which today's list shows 3.10 right items at `uci`, and that 720 of `uci`'s 12,958 requests, of 107 customers, have more than 500 lines in the 365 days before them, 210 more than 1,000, 71 more than 2,000 and 6 more than 5,000
+- What is compared, `own` "auto" and lists without `own`, each limit in the builder and in the gateway alike:
+  1. The latest 500 lines, as today, 1,000, 2,000 and 5,000 of the 365 days, and all of them
+  2. 500 lines, but how often and when last a customer bought an item is counted over the 365 days. The own items are then all that were bought in these, and `own.npy` learns from them. The user vector, the pairs, the ranker's numbers, its lessons and the lists without `own` stay as they are, and an item that is scored as an own one is not shown as a new one
+- Data: the periods of D204, the three shops' before their validation cuts and the last two of X5's customers of remainders 2, 3 and 4. Three seeds of ALS, with `BASELINE_ALS`, which every build of `uci` keeps (D200)
+- Two halves. D204 parts the shops by period, the even ones from the first to choose and the odd ones to judge. That alone is not enough here: the few wholesalers with more than 500 lines buy in nearly every period, so both halves would hold the same ones. So the customers are parted too, by whether the SHA-256 of their ID is even:
+  1. **The half that chooses:** the even periods' requests of the customers with an even one, 155 of 3,106 requests with more than 500 lines, of 47 customers; and X5's remainder 2
+  2. **The half that judges:** the odd periods' requests of the customers with an odd one, 200 of 3,372 requests, of 51 customers; and X5's remainders 3 and 4. It is counted once, for one limit
+  3. The other 6,480 requests of `uci` are in neither
+- `electronics` and `cosmetics` have no customer with more than 500 lines in a year, 213 and 438 at most. Their bundles and answers are then the same under every limit, which one bundle of each shows, and their change is 0
+- The choice, on the half that chooses: a limit is out if an interval lies wholly below 0, of X5's remainder 2 with `own` "auto" or of `uci` or X5's remainder 2 without `own`. Of the others the smallest is judged whose gain at `uci` is within half a point of the best one's. Today's 500 is among them, with a gain of 0. The way of point 2 above goes behind every limit: it needs a new record for each customer in both stores, and a limit is one number in the gateway and one in the builder
+- Rule. A longer history is worth it if all of this holds on the half that judges, right items among ten against today's 500 lines, a mean over the seeds, 95% intervals over 10,000 draws of the customers:
+  1. At `uci` with `own` "auto" the interval of the gain lies above 0
+  2. There the gain is 2% or more
+  3. At `electronics`, `cosmetics` and each of X5's remainders 3 and 4 with `own` "auto" the interval does not lie wholly below 0
+  4. Without `own` it does not lie wholly below 0 on any of the five sets
+- What point 2 asks: 2% of 3.10 right items over all requests is 1.05 more for each request with more than 500 lines, if the others stay as they are
+- If a line fails the answer is no, and the study ends there. What a request takes is in no line: it is measured, and the PM decides on it
+- Beside it, in no rule: lists with `own` 5; the customers with up to 500 lines and with more; a bundle made for 500 lines in a gateway that reads more, and the other way round
+- And X5, whose file holds 89 days before its last period, so that a limit on a year's lines cuts nearly nobody there. At the rate of these days 20% to 21% of its customers have more than 500 lines a year. To see what 500 lines may cost a supermarket that has a year of orders, X5 is also read with 500 lines a year at the rate of its days, 122 lines before the last period and 84 before the one before, against today's 500. This decides nothing
