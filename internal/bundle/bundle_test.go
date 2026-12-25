@@ -436,6 +436,7 @@ func TestLoadOwn(t *testing.T) {
 func withAgain(t testing.TB) editFunc {
 	return func(f map[string][]byte, m map[string]any) {
 		withOwn(t)(f, m)
+		m["ranker_features"] = append(slices.Clone(RankerFeatures), BoughtAgain)
 		again := make([]float32, bundletest.Items+1)
 		for i := range again {
 			again[i] = -float32(i) / 4
@@ -460,6 +461,9 @@ func TestLoadAgain(t *testing.T) {
 	initORT(t)
 	ranked := withRanker(t, "linear_ranker.onnx")
 	b := load(t, writeBundle(t, ranked, withAgain(t)), Options{})
+	if !b.ReadsAgain || !slices.Equal(b.RankerFeatures, RankerFeatures) {
+		t.Errorf("ranker_features %q, reads again.npy %v", b.RankerFeatures, b.ReadsAgain)
+	}
 	got := b.OwnHits([]int32{2, 5, 2}, nil, nil, nil, nil)
 	for i, id := range []int32{2, 5} {
 		want := math.Hypot(float64(testVectors()[2*id]), float64(testVectors()[2*id+1])) + 2*math.Log(float64(3-i)) - 3*float64(id)/4 - 3
@@ -478,6 +482,7 @@ func TestLoadAgain(t *testing.T) {
 			f["again.npy"] = npy.Encode([]int{len(v)}, v, nil)
 		}
 	}
+	const together = "again.npy, own.npy and bought_again in ranker_features come together or not at all"
 	set := func(x float64) func([]float32) []float32 {
 		return func(v []float32) []float32 { v[4] = float32(x); return v }
 	}
@@ -496,8 +501,17 @@ func TestLoadAgain(t *testing.T) {
 		"without its weight": {[]editFunc{func(f map[string][]byte, _ map[string]any) {
 			f["own.npy"] = npy.Encode([]int{8}, make([]float32, 8), nil)
 		}}, "own.npy: shape [8], want [9] float32"},
-		"its weight alone": {[]editFunc{func(f map[string][]byte, _ map[string]any) { delete(f, "again.npy") }}, "own.npy: shape [9], want [8] float32"},
-		"without own.npy":  {[]editFunc{func(f map[string][]byte, _ map[string]any) { delete(f, "own.npy") }}, "again.npy listed without own.npy"},
+		"its weight alone": {[]editFunc{func(f map[string][]byte, _ map[string]any) { delete(f, "again.npy") }}, together},
+		"without own.npy":  {[]editFunc{func(f map[string][]byte, _ map[string]any) { delete(f, "own.npy") }}, together},
+		"without its name": {[]editFunc{func(_ map[string][]byte, m map[string]any) { m["ranker_features"] = RankerFeatures }}, "own.npy: shape [9], want [8] float32"},
+		"its name alone": {[]editFunc{func(f map[string][]byte, m map[string]any) {
+			withOwn(t)(f, m)
+			delete(f, "again.npy")
+		}}, "own.npy: shape [8], want [9] float32"},
+		"without its name and weight": {[]editFunc{func(f map[string][]byte, m map[string]any) {
+			withOwn(t)(f, m)
+			m["ranker_features"] = RankerFeatures
+		}}, together},
 	} {
 		t.Run(name, func(t *testing.T) {
 			checkRejected(t, writeBundle(t, append([]editFunc{ranked, withAgain(t)}, tc.edits...)...), Options{}, tc.want)

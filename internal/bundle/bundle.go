@@ -69,7 +69,16 @@ type Manifest struct {
 	// followed by RecencyFeatures, and be absent without ranker.onnx.
 	RankerFeatures []string          `json:"ranker_features,omitempty"`
 	SHA256         map[string]string `json:"sha256"`
+	// ReadsAgain says that ranker_features ended with BoughtAgain, which
+	// ReadManifest takes off, since the ranker does not read it.
+	ReadsAgain bool `json:"-"`
 }
+
+// BoughtAgain follows the ranker's features in the manifest of a bundle whose
+// own items are weighed by again.npy too. A gateway from before that file
+// refuses the bundle by this name, as one of a later release, and says what to
+// do (D245).
+const BoughtAgain = "bought_again"
 
 // NewestEvent returns the date of the newest event the bundle was built from,
 // as logs and answers give it, or "" for a bundle that does not say.
@@ -203,6 +212,9 @@ func ReadManifest(dir string) (Manifest, error) {
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return m, fmt.Errorf("manifest: %w", err)
+	}
+	if n := len(m.RankerFeatures) - 1; n >= 0 && m.RankerFeatures[n] == BoughtAgain {
+		m.RankerFeatures, m.ReadsAgain = m.RankerFeatures[:n], true
 	}
 	switch {
 	case m.FormatVersion != FormatVersion:
@@ -410,17 +422,16 @@ func (b *Bundle) load(opt Options) error {
 		if b.Ranker == nil {
 			return errors.New("own.npy listed without a ranker")
 		}
-		again, ok := files["again.npy"]
-		if ok {
-			if b.Again, err = logShares(again, m.ItemCount); err != nil {
-				return fmt.Errorf("again.npy: %w", err)
-			}
-		}
-		if b.Own, err = m.ownWeights(data, ok); err != nil {
+		if b.Own, err = m.ownWeights(data); err != nil {
 			return fmt.Errorf("own.npy: %w", err)
 		}
-	} else if _, ok := files["again.npy"]; ok {
-		return errors.New("again.npy listed without own.npy")
+	}
+	if data, ok := files["again.npy"]; ok != m.ReadsAgain || ok && b.Own == nil {
+		return fmt.Errorf("again.npy, own.npy and %s in ranker_features come together or not at all", BoughtAgain)
+	} else if ok {
+		if b.Again, err = logShares(data, m.ItemCount); err != nil {
+			return fmt.Errorf("again.npy: %w", err)
+		}
 	}
 
 	golden, err := need("golden.jsonl")
@@ -577,13 +588,13 @@ func countArray(data []byte, shape []int) ([]float32, error) {
 // ownWeights parses own.npy: a finite float32 for each of the ranker's
 // features, for an item's events, with again.npy for its value there, and
 // for the bias.
-func (m *Manifest) ownWeights(data []byte, again bool) ([]float32, error) {
+func (m *Manifest) ownWeights(data []byte) ([]float32, error) {
 	a, err := npy.Parse(data)
 	if err != nil {
 		return nil, err
 	}
 	want := m.featureCount() + 2
-	if again {
+	if m.ReadsAgain {
 		want++
 	}
 	if a.F32 == nil || !slices.Equal(a.Shape, []int{want}) {

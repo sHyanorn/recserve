@@ -553,8 +553,8 @@ def test_stream_rankers_and_a_rebuild_with_one(tmp_path, capsys):
     s8, m8 = built(tmp_path / "s8")
     assert "stream" not in m1
     assert m6["stream"] == m8["stream"] == {"popular_window_ms": 86_400_000}
-    assert m6["ranker_features"] == build.RANKER_FEATURES
-    assert m8["ranker_features"] == build.RANKER_FEATURES + build.RECENCY_FEATURES
+    assert m6["ranker_features"] == [*build.RANKER_FEATURES, build.BOUGHT_AGAIN]
+    assert m8["ranker_features"] == [*build.RANKER_FEATURES, *build.RECENCY_FEATURES, build.BOUGHT_AGAIN]
     # B1 with another ranker: the same vectors and tables, and the same events used.
     for name in ("items.npy", "cooc_ids.npy", "popular.npy", "user_encoder.onnx"):
         assert (s8 / name).read_bytes() == (s6 / name).read_bytes() == (b1 / name).read_bytes()
@@ -801,6 +801,10 @@ def test_a_bundle_scores_the_items_of_a_history(tmp_path, capsys):
             verify.main(str(a))
         np.save(a / name, kept)
         m["sha256"][name] = build.sha256(a / name)
+    m |= {"model_version": build.version_of(m["sha256"]), "ranker_features": m["ranker_features"][:-1]}
+    (a / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(SystemExit, match="own.npy: shape .14,., want 13 finite"):
+        verify.main(str(a))
 
 
 def counted(rows, names):
@@ -838,6 +842,7 @@ def test_a_bundle_from_before_the_share_goes_on(tmp_path, monkeypatch, capsys):
     for d in (a, b):
         verify.main(str(d))
         assert np.load(d / "own.npy").shape == (13,) and not (d / "again.npy").exists()
+        assert json.loads((d / "manifest.json").read_text())["ranker_features"] == build.RANKER_FEATURES + build.RECENCY_FEATURES
 
 
 def test_level():

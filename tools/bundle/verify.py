@@ -9,7 +9,8 @@ uses (user vector from the last max_seq_len history items, by mean or by
 user_encoder.onnx; exact dot product; history excluded; ties by internal
 ID) and exits non-zero on any mismatch. A ranker must declare the service's
 ranker_features, or with a stream window those followed by the recency
-features (D060), and pass its load check (build.check_ranker), and then
+features (D060), with build.BOUGHT_AGAIN after them if own.npy weighs
+again.npy too, and pass its load check (build.check_ranker), and then
 every golden case must give the features of its candidates, which are
 recomputed from the case's history and user vector (build.features), and
 with a stream window from the stream inputs the case carries, whose first
@@ -26,7 +27,7 @@ import sys
 
 import numpy as np
 
-from build import (COOC_SEEDS, FEATURE_TOL, RANKER_FEATURES, RECENCY_FEATURES, Recency, Sources, check_ranker, encode, features,
+from build import (BOUGHT_AGAIN, COOC_SEEDS, FEATURE_TOL, RANKER_FEATURES, RECENCY_FEATURES, Recency, Sources, check_ranker, encode, features,
                    mean_vector, own_input, own_scores, session, sha256, source_scores, tables, top_k, version_of)
 from fresh import NONE
 
@@ -198,7 +199,9 @@ def main(d):
                                    and type(stream.get("history_retention_ms", 0)) is int):
         sys.exit(f"stream {stream!r}: popular_window_ms must be a window above 0, and history_retention_ms a number")
     ranker = "ranker.onnx" in m["sha256"]
-    names = m.get("ranker_features")
+    names, reads_again = m.get("ranker_features"), False
+    if names and names[-1] == BOUGHT_AGAIN:
+        names, reads_again = names[:-1], True
     if ranker:
         recency = RANKER_FEATURES + RECENCY_FEATURES
         if names != RANKER_FEATURES and not (stream and names == recency):
@@ -210,13 +213,13 @@ def main(d):
         sys.exit("ranker_features without ranker.onnx")
     own = None
     if "own.npy" in m["sha256"]:
-        own, want = load_npy(d, "own.npy", "<f4"), len(names or []) + 2 + ("again.npy" in m["sha256"])
+        own, want = load_npy(d, "own.npy", "<f4"), len(names or []) + 2 + reads_again
         if not ranker or own.shape != (want,) or not np.isfinite(own).all():
             sys.exit(f"own.npy: shape {own.shape}, want {want} finite weights, for a bundle with a ranker")
     again = None
-    if "again.npy" in m["sha256"]:
-        if own is None:
-            sys.exit("again.npy listed without own.npy")
+    if ("again.npy" in m["sha256"]) != reads_again or reads_again and own is None:
+        sys.exit(f"again.npy, own.npy and {BOUGHT_AGAIN} in ranker_features come together or not at all")
+    if reads_again:
         again = load_npy(d, "again.npy", "<f4")
         if again.shape != (m["item_count"] + 1,) or not (np.isfinite(again) & (again <= 0)).all():
             sys.exit(f"again.npy: shape {again.shape}, want ({m['item_count'] + 1},), or a value that is no logarithm of a share")

@@ -352,6 +352,7 @@ def unit_encoder(encoder):
 RANKER_FEATURES = ["vector_score", "cooc_count", "popular_score", "item_norm", "last_item_cosine", "log_history_len"]
 # The features that may follow them with a stream window (D060, D160).
 RECENCY_FEATURES = ["window_count", "item_age", "pair_share", "nearest_cosine", "recent_count"]
+BOUGHT_AGAIN = "bought_again"  # follows them in the manifest where own.npy weighs again.npy too; an older gateway refuses the bundle by it and says what to do (D245)
 RECENT = 3 * fresh.DAY  # the span before a request that recent_count counts (bundle.RecentSpan)
 # The features whose rise never lowers a score of the trees.
 RISING = {"vector_score", "cooc_count", "popular_score", "last_item_cosine", "window_count", "pair_share", "nearest_cosine", "recent_count"}
@@ -942,7 +943,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         # Another bundle's ranker and stream window, checked against its manifest; its labels' events count as used.
         with open(f"{ranker_from}/manifest.json") as f:
             src = json.load(f)
-        names, stream = src.get("ranker_features"), src.get("stream")
+        names, stream = [n for n in src.get("ranker_features") or [] if n != BOUGHT_AGAIN], src.get("stream")
         if (names not in (RANKER_FEATURES, RANKER_FEATURES + RECENCY_FEATURES) or (names != RANKER_FEATURES and not stream)
                 or sha256(f"{ranker_from}/ranker.onnx") != src["sha256"].get("ranker.onnx")):
             sys.exit(f"{ranker_from} has no ranker over {RANKER_FEATURES}, or those and {RECENCY_FEATURES} with a stream window, that matches its manifest")
@@ -1104,7 +1105,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         "pad_id": 0,
         "user_encoder": encoder,
         **({"stream": stream} if rank and stream else {}),
-        **({"ranker_features": names} if rank else {}),
+        **({"ranker_features": names + [BOUGHT_AGAIN] * (again is not None)} if rank else {}),
         "build": build,
         "sha256": sums,
     }
