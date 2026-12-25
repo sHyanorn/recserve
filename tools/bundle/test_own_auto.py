@@ -29,18 +29,18 @@ def orders(seed=5, after=6):
     return sorted(rows, key=lambda r: (r[2], r[0], r[1]))
 
 
-def replayed(rows, path, monkeypatch, reach=0, taught=False):
-    """What read keeps of the period from T, or with reach of one that begins so much later."""
+def replayed(rows, path, monkeypatch, reach=0, step="read"):
+    """What read or teach keeps of the period from T, or with reach of one that begins so much later."""
     monkeypatch.setattr(o, "case", lambda *_: ba.Case(rows, [T + reach], True, build.BASELINE_ALS | {"factors": 8}))
-    o.read(("uci", 0, 1, path, taught))
-    return path / f"{'taught' if taught else 'read'}/uci/1-0.npz"
+    (o.read if step == "read" else o.teach)(("uci", 0, 1, path))
+    return path / step / "uci/1-0.npz"
 
 
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         rows, path = orders(), tmp_path_factory.mktemp("own_auto")
-        return rows, replayed(rows, path, patch), replayed(rows, path, patch, taught=True)
+        return rows, replayed(rows, path, patch), replayed(rows, path, patch, step="taught")
 
 
 def parts(r, what, by):
