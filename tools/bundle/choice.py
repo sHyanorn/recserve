@@ -151,7 +151,9 @@ def choices(work, name, stem, half, small, by):
         if not small and len({str(d["scores"]) for d in own}) < len(own):
             sys.exit(f"{name} {stem}: two draws of the choice are the same")
         out.append(own)
-    if by and not small and any(str(a["scores"]) == str(b["scores"]) for a, b in zip(*out)):
+    both = [np.load(at(work, n, small, half) / "read" / name / f"{stem}.npz") for n in (0, 1)]
+    trees = any(np.isin(d["who"], d["looked"]).sum() >= build.LEAST for d in both)  # with fewer requests of customers with a history the rankers that choose are linear, and the way changes nothing in them
+    if by and trees and any(str(a["scores"]) == str(b["scores"]) for a, b in zip(*out)):
         sys.exit(f"{name} {stem}: {by} was not in effect")
     if not small and int(out[0][0]["kept"]) != int(np.load(work / "read" / name / f"{stem}.npz")["kept"]):
         sys.exit(f"{name} {stem}: the first draw does not choose as the build does")
