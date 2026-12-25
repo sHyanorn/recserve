@@ -26,9 +26,9 @@ one taken was always the sixth, at the edge of the six, so it counts BM25 once
 more with those of WIDER beside them, by the same rule, of new items and with
 bought items allowed. They were written down after new had been read, and after
 a look at some of them on five periods of new_lists.py, where they found more.
-They go to the ends: B to 0, K from 20 to every neighbour, K1 from 0, by which
-a pair counts once, to 100, by which it counts nearly as often as it was
-bought. wider counts X5's customers of D194 too, whose rule has a line on BM25,
+They go to the ends: B to 0; K from 2, one neighbour beside the item itself,
+to every one; K1 from 0, by which a pair counts once, to 100, by which it
+counts nearly as often as it was bought. wider counts X5's customers of D194 too, whose rule has a line on BM25,
 and ends if the first six do not give the figures of new, of
 confirm-posthoc.md and of ../again/confirm.md again.
 
@@ -65,6 +65,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 
@@ -83,7 +84,7 @@ HALF_LIVES = (np.inf, 112, 56, 28, 14, 7)  # days; a purchase never fades with t
 POWERS = (0, .1, .2, .3, .5, 1)
 GRID = [(h, p) for h in HALF_LIVES for p in POWERS][1:]  # the first is b
 SIMPLE = ("most", "a", "b")
-WIDER = dict(enumerate([(k, k1, 0) for k1 in (1.2, 0, 100) for k in (20, 50, 200, 1000, None)] + [(k, 1.2, .1) for k in (200, 1000, None)], 7))  # K, K1, B of BM25, after the six of shops_systems.py; without a K every neighbour
+WIDER = dict(enumerate([(k, k1, 0) for k1 in (1.2, 0, 100) for k in (20, 50, 200, 1000, None)] + [(k, 1.2, .1) for k in (200, 1000, None)] + [(k, k1, 0) for k1 in (1.2, 0, 100) for k in (2, 3, 5, 10)], 7))  # K, K1, B of BM25, after the six of shops_systems.py; without a K every neighbour
 JUDGED = {name: "middle" for name in again.CONFIRM} | {name: "new" for name in ba.SHOPS}  # whose answers
 KNOWN = {"X5": ("3.0732", "2.9543"), "Ta-Feng": ("0.9441", "0.8223")}  # confirm-posthoc.md: "auto", and what each bought most
 WITHOUT = {"X5": "0.7784", "Ta-Feng": "0.2591"}  # confirm.md: without own, after
@@ -317,12 +318,31 @@ def unseen(rows, T, asked, how, again_=False):
 
 def counted(a):
     """The right items of unseen's lists for the 28 days before, at 0, or the judged ones, at 1."""
-    work, name, at, *how = a
+    work, name, at, how = a
     c = again.case(name, HERE, work)
     T = c.starts[at]
     rows = [r for r in c.rows if r[2] < T + SPAN]
     asked = Asked(rows, T)
-    return asked.right(unseen(rows, T, asked, *how))
+    return asked.right(unseen(rows, T, asked, how))
+
+
+def tried(a):
+    """{setting: the right items of BM25's lists} for the 28 days before, at 0, or the judged ones, at 1. WORK keeps each."""
+    work, name, at, again_, settings = a
+    paths = {n: work / "wider" / f"{name}-{at}-{'all' if again_ else 'new'}-{named((sh.load(HERE)[1].BM25 | WIDER)[n])}.npy" for n in settings}
+    if missing := [n for n, path in paths.items() if not path.exists()]:
+        c = again.case(name, HERE, work)
+        T = c.starts[at]
+        rows = [r for r in c.rows if r[2] < T + SPAN]
+        asked = Asked(rows, T)
+        for n in missing:
+            began = time.time()
+            right = asked.right(unseen(rows, T, asked, n, again_))
+            paths[n].parent.mkdir(exist_ok=True)
+            np.save(paths[n].with_suffix(".new.npy"), right)
+            paths[n].with_suffix(".new.npy").rename(paths[n])
+            print(paths[n].stem, f"{time.time() - began:.0f} s", flush=True)
+    return {n: np.load(path) for n, path in paths.items()}
 
 
 def without(a):
@@ -392,14 +412,15 @@ def wider(a):
     text, heads, grid, old = [], [], {n: [] for n in settings}, []
     with ProcessPoolExecutor(a.jobs) as ex:
         ours = {k: ex.submit(without, (*k[:2], "own auto" if k[2] else "without own")) for k in cases}
-        tried = {k: [ex.submit(counted, (*k[:2], 0, n, k[2])) for n in settings] for k in (*cases, (then, "X5", True))}
-        for k, some in tried.items():
+        parts = [list(settings)[j::3] for j in range(3)]
+        before_ = {k: [ex.submit(tried, (*k[:2], 0, k[2], part)) for part in parts] for k in (*cases, (then, "X5", True))}
+        for k, some in before_.items():
             work, name, again_ = k
-            some = dict(zip(settings, (x.result() for x in some)))
+            some = {n: x for part in some for n, x in part.result().items()}
             sums = {n: x.sum() for n, x in some.items()}
             took = [picked(sums, of) for of in (six, settings)]
-            lists = [ex.submit(counted, (work, name, 1, n, again_)) for n in took]
-            lists = [y.result() for y in lists]
+            judged_ = ex.submit(tried, (work, name, 1, again_, sorted(set(took)))).result()
+            lists = [judged_[n] for n in took]
             means = [f"{y.sum(1).mean():.4f}" for y in lists]
             if again_ and (work == then or name != "X5"):
                 auto, known = D194[name]
@@ -425,7 +446,7 @@ def wider(a):
         f.write("\n".join([
             "", WIDE, "", f"`own_lists.py wider` at {commit}, counted after the tables above, in no rule. Of the comparison's six settings the 28 days before had taken the sixth each time, which stands at the edge of the six. So {len(WIDER)} more were written down, after the tables above had been read and after a look at some of them on five periods of the Amazon categories, where they found more. The 28 days before take one of all {len(settings)}, of equals the first. "
             "recserve is e0b7800, with `own` \"auto\" where bought items are allowed and without `own` where they are not. The best sellers above are those of the 14 days before the request with every item sold until then, since the bundle was built at that moment.", "",
-            "The settings are implicit's. K is the number of neighbours that an item keeps, and all keeps every one. B 0 takes no account of how much an item sells. K1 0 counts a pair of a customer and an item once, and K1 100 nearly as often as it was bought.", "",
+            "The settings are implicit's. K is the number of neighbours that an item keeps, itself as a rule among them, and all keeps every one; with a small K the best sellers fill many of the places. B 0 takes no account of how much an item sells. K1 0 counts a pair of a customer and an item once, and K1 100 nearly as often as it was bought.", "",
             "| shop | items | customers with | requests | taken among | BM25, right of ten | recserve | recserve over BM25 |", "|---|---|---|---:|---|---:|---:|---:|", *text, "",
             "The same for the requests of D194, whose rule asks that `own` \"auto\" by the ranker of then lies above BM25 less 3% at X5. Its answers are deleted, so the change is without an interval.", "",
             "| shop | requests | `own` \"auto\" of then | BM25 of the six, and the change | of all, and the change |", "|---|---:|---:|---:|---:|", *old, "",

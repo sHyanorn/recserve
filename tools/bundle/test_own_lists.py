@@ -1,5 +1,6 @@
 """own_lists.py: what it says of an item comes from the rows before the request, each purchase once, and its lists are those of a plain loop."""
 
+import types
 from unittest import mock
 
 import build  # noqa: F401  first: it limits BLAS to one thread before numpy loads
@@ -120,7 +121,7 @@ def test_new_items_alone(world):
         assert not right[:, 0].any() and right[:, 1].any()
 
 
-def test_bm25_with_more_settings(world):
+def test_bm25_with_more_settings(world, tmp_path, monkeypatch):
     rows, T = world
     asked = o.Asked(rows, T)
     x = shops.Input(None, T, [r for r in rows if r[2] < T], asked.users)
@@ -131,5 +132,11 @@ def test_bm25_with_more_settings(world):
             want = shops_systems.bm25(x, n, 1, None, True)[n]
         assert lists == [want[u] for u in asked.users]
         assert asked.right(lists)[:, 0].any() and not asked.right(o.unseen(rows, T, asked, n))[:, 0].any()
+    got = asked.right(o.unseen(rows, T, asked, 8, True))
+    monkeypatch.setattr(o.again, "case", lambda *a: types.SimpleNamespace(rows=rows, starts=[T]))
+    for _ in range(2):  # counted, then read
+        kept = o.tried((tmp_path, "X5", 0, True, [6, 8]))
+        assert list(kept) == [6, 8] and (kept[8] == got).all()
+        monkeypatch.setattr(o, "unseen", None)
     assert sorted(shops_systems.BM25) == [1, 2, 3, 4, 5, 6]
     assert o.picked({1: 3, 2: 5, 3: 5}, (1, 2, 3)) == 2 and o.picked({1: 3, 2: 5, 3: 5}, (1,)) == 1

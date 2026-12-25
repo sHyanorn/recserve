@@ -38,7 +38,8 @@ lists of best sellers.
 
 Widened after the first table had been read: 30 of the 31 periods took the
 sixth setting, at the edge of the six, and on five of them B 0 found 23% to
-29% more. So BM25 stands in the table twice, by the rule among the six and by
+29% more. With K from 20 on some periods took 20, and a K of 5 or 10 would have
+been taken in others, so K goes down to 2, where one neighbour is left. So BM25 stands in the table twice, by the rule among the six and by
 the same rule among these and those of own_lists.WIDER with K1 1.2. The others
 of WIDER would give the same lists, since B 0 leaves K1 to count what a
 customer bought more than once, and here nobody has an item twice. README.md
@@ -175,22 +176,29 @@ def near(e, k, asked, setting, sellers):
 def lists(a):
     """Keeps which requests of the k-th 28 days each list answers with the right item, and how many items it shows. Of the days before the first bundle BM25 alone, to choose by."""
     work, c, k = a
-    out = work / "lists" / c / f"{k}.npz"
+    out, had = work / "lists" / c / f"{k}.npz", {}
     if out.exists():
+        with np.load(out) as d:
+            had = {what: (r, s) for what, r, s in zip(d["names"].tolist(), d["right"], d["shown"])}
+    if not (missing := [n for n in SETTINGS if f"BM25 {n}" not in had]):
         return
     began, e = time.time(), Events.load(work / "lists" / c / "events.npz")
     asked, among = e.requests(k), np.zeros(int(e.i.max()) + 1, bool)
     among[e.i[e.export(k)]] = True
     got = {BEST: best_sellers(e, asked, among)}
-    got |= {f"BM25 {n}": near(e, k, asked, n, got[BEST]) for n in SETTINGS}
-    if k:
+    got |= {f"BM25 {n}": near(e, k, asked, n, got[BEST]) for n in missing}
+    if k and EVERY not in had:
         got[EVERY] = best_sellers(e, asked)
     for what, x in got.items():
         for q, items in zip(asked.tolist(), x.tolist()):
             items = [i for i in items if i >= 0]
             if len(set(items)) < len(items) or set(items) & set(e.i[e.past(q)].tolist()):
                 sys.exit(f"{c} {k}, {what}: the list of row {q} holds an item twice or one that the customer had")
-    together.save(out, names=list(got), right=np.stack([(x == e.i[asked][:, None]).any(1) for x in got.values()]), shown=np.stack([(x >= 0).sum(1) for x in got.values()]))
+    now = {what: ((x == e.i[asked][:, None]).any(1), (x >= 0).sum(1)) for what, x in got.items()}
+    if any((had[what][0] != now[what][0]).any() for what in had.keys() & now.keys()):
+        sys.exit(f"{out} was made of other rows")
+    had |= now
+    together.save(out, names=list(had), right=np.stack([r for r, _ in had.values()]), shown=np.stack([s for _, s in had.values()]))
     print(c, k, f"{len(asked)} requests, {time.time() - began:.0f} s", flush=True)
 
 
