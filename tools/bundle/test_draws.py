@@ -198,39 +198,63 @@ def test_the_interval_holds_the_luck_of_the_draws(monkeypatch, tmp_path):
     base, graph = rng.integers(0, 3, 1000), {}
     totals = {"today": np.array([1000., 1000, 1000]), "all others": np.array([1100., 1000, 900])}
     monkeypatch.setattr(draws, "teaching", lambda *_: np.ones(1, int))
-    monkeypatch.setattr(draws, "customers", lambda *_: (users, np.ones(1000, bool)))
+    monkeypatch.setattr(draws, "customers", lambda *_: (users, np.ones(1000, bool), np.zeros(1000, int)))
     monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(np.repeat(base[:, None], 3, 1).astype(float), {"total": totals[s][None], "graph": np.array([[graph.get(s, s) + str(j) for j in k]])} | {x: np.ones((1, 3)) for x in ("requests", "rows", "trees", "leaves", "took")}))
-    _, n, _, change, drawn, luck, _ = draws.against((None, "uci", ["1-0"], ["today", "all others"], range(3)))
+    _, n, _, change, drawn, luck, _ = draws.against((None, "uci", ["1-0"], ["today", "all others"], range(3), False))
     assert n == 1000 and change[1] == 0 and np.allclose(luck, [0, .1]) and abs(drawn[:, 1].std() - .1 / 3**.5) < .002 and not drawn[:, 0].any()
 
 
-def test_rankers_of_the_same_settings(monkeypatch):
-    """By hand for one pair, whose luck is that of the other eight; and over many bundles of ten rankers with luck of their own, about 5% of the pairs lie apart once it is in the interval, and far more before."""
-    monkeypatch.setattr(sh, "RESAMPLES", 400)
-    monkeypatch.setattr(draws, "SPLITS", 20)
-    rng, users = np.random.default_rng(0), np.arange(1000)
-    apart = np.zeros(2)
-    for _ in range(12):
-        x = rng.random((1000, 10)) < .3 + rng.normal(0, .03, 10)
-        x[:500] = x[:500, :1]  # the customers for whom the rankers find the same
-        pairs, threes = draws.alike(x.astype(float), users, x.sum(0, keepdims=True).astype(float))
-        assert pairs.shape == (45, 5) and threes.shape == (20, 3)
-        apart += draws.one_side(pairs[:, 1], pairs[:, 2]) / 45 / 12, draws.one_side(pairs[:, 3], pairs[:, 4]) / 45 / 12
-    assert apart[1] < .1 < apart[0]
-    total, rest = x.sum(0), x.sum(0)[2:]
-    change, low, high, below, above = pairs[0]  # ranker 1 against ranker 0
-    part = 1.96 * 2**.5 * rest.std(ddof=1) / rest.mean()
+@pytest.mark.parametrize("whole", (0., .01, .02))  # what a draw moves for all customers alike
+def test_rankers_of_the_same_settings(monkeypatch, whole):
+    """The first pair by hand; and of made-up rankers that differ in nothing but their draws about 5% lie apart once each part of the luck is in the interval once: fewer if a part is in it twice, as in D219's, and as many by the other rankers alone."""
+    monkeypatch.setattr(sh, "RESAMPLES", 200)
+    monkeypatch.setattr(draws, "SPLITS", 2)
+    rng, users, bundle = np.random.default_rng(0), np.tile(np.arange(400), 8), np.repeat(np.arange(8), 400)
+    apart, times = np.zeros(4), 40
+    for _ in range(times):
+        x = 3 + rng.normal(size=(3200, 1)) + rng.normal(0, whole * 8**.5, (8, 10))[bundle] + rng.normal(0, .5, (3200, 10))
+        pairs, threes = draws.alike(x, users, bundle)
+        assert pairs.shape == (45, 7) and threes.shape == (2, 3)
+        rest = np.stack([x[bundle == b] for b in range(8)]).sum(1)
+        twice = [abs(change) > np.hypot((high - low) / 2, 1.96 * np.sqrt(2 * np.delete(rest, pair, 1).var(1, ddof=1).sum()) / rest.mean(1).sum())
+                 for (change, low, high, *_), pair in zip(pairs, ((i, j) for i in range(10) for j in range(i)))]
+        apart += [draws.one_side(pairs[:, 1], pairs[:, 2]), np.sum(twice), draws.one_side(pairs[:, 3], pairs[:, 4]), draws.one_side(pairs[:, 5], pairs[:, 6])]
+    customers, twice, once, alone = apart / 45 / times
+    assert twice < .035 < once < .075 and .03 < alone < .07 and customers > (.03, .09, .25)[int(whole * 100)]
+    total, others = x.sum(0), np.arange(2, 10)
+    change, low, high, below, above, *ends = pairs[0]  # ranker 1 against ranker 0
+    luck = rest[:, others].var(1, ddof=1).sum() - x[:, others].var(1, ddof=1).sum()
+    part = 1.96 * (2 * max(0, luck))**.5 / total[others].mean()
     assert change == pytest.approx(total[1] / total[0] - 1) and change - below == pytest.approx(((change - low)**2 + part**2)**.5) and above - change == pytest.approx(((high - change)**2 + part**2)**.5)
+    assert ends[1] - change == pytest.approx(2.3646 * 2**.5 * total[others].std(ddof=1) / total[others].mean(), rel=1e-4)
+
+
+@pytest.mark.parametrize("once", (False, True))
+def test_what_a_draw_changes_from_customer_to_customer_counts_once(monkeypatch, once):
+    """Two ways worth the same, each customer liking one or the other better, and eight bundles with three draws: the interval holds 0 in about 95% of cases with it counted once, and in more with it counted twice."""
+    monkeypatch.setattr(sh, "RESAMPLES", 300)
+    rng, users, bundle, held = np.random.default_rng(0), np.tile(np.arange(300), 8), np.repeat(np.arange(8), 300), 0
+    monkeypatch.setattr(draws, "customers", lambda *_: (users, np.ones(2400, bool), bundle))
+    monkeypatch.setattr(draws, "teaching", lambda *_: np.ones(8, int))
+
+    def made(like):
+        return 3 + like + rng.normal(0, .02, (8, 3))[bundle] + rng.normal(0, .7, (2400, 3))
+    for _ in range(300):
+        by = {"today": made(0), "all others": made(rng.normal(0, .3, 300)[users][:, None])}
+        monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(by[s], {"total": np.stack([by[s][bundle == b].sum(0) for b in range(8)]), "graph": np.full((8, 3), s)} | {x: np.ones((8, 3)) for x in ("requests", "rows", "trees", "leaves", "took")}))
+        low, high = als_shops.ends(draws.against((None, "uci", [], ["today", "all others"], range(3), once))[4])[1]
+        held += low <= 0 <= high
+    assert (.92 < held / 300 < .975) if once else held / 300 > .97
 
 
 def test_a_way_that_changed_nothing_ends_the_table(monkeypatch):
     """Today's rankers under the name of another way, and 5,000 requests where all 6,000 should teach. Where 4,000 could teach, every request gives today's ranker by right."""
-    monkeypatch.setattr(draws, "customers", lambda *_: (np.arange(9), np.ones(9, bool)))
+    monkeypatch.setattr(draws, "customers", lambda *_: (np.arange(9), np.ones(9, bool), np.zeros(9, int)))
     monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(np.ones((9, 3)), {"total": np.full((1, 3), 9), "graph": np.array([["a", "b", "c"]]), "requests": np.full((1, 3), min(could, 5000))} | {x: np.ones((1, 3)) for x in ("rows", "trees", "leaves", "took")}))
     monkeypatch.setattr(draws, "teaching", lambda *_: np.array([could]))
     for could, system, says in ((4000, "all others", "not in effect"), (6000, "all others", "not in effect"), (6000, "every request", "not as many"), (4000, "every request", None)):
         with pytest.raises(SystemExit, match=says) if says else contextlib.nullcontext():
-            draws.against((None, "uci", ["1-0"], ["today", system], range(3)))
+            draws.against((None, "uci", ["1-0"], ["today", system], range(3), False))
 
 
 def below(a):
@@ -242,26 +266,27 @@ def test_builds_that_differ_only_in_their_draws(monkeypatch, luck):
     """Two draws of 1,000 customers' right items lie wholly apart in one direction in 2.5% of pairs if only the customers differ, and far more often if a draw moves many customers at once."""
     rng = np.random.default_rng(0)
     right = {stem: rng.integers(0, 4, (1000, 24)) + (rng.random((1000, 24)) < rng.random(24) * luck / 100) for stem in [f"{s}-{at}" for s in (1, 2, 3) for at in range(2)]}
-    monkeypatch.setattr(draws, "customers", lambda w, n, some: (np.arange(1000), np.ones(1000, bool)))
+    monkeypatch.setattr(draws, "customers", lambda w, n, some: (np.arange(1000), np.ones(1000, bool), np.zeros(1000, int)))
     monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(right[some[0]][:, : len(k)].astype(float), {}))
     share = draws.nothing((None, "cosmetics"))
     assert max(share) < .06 if not luck else min(share) > .1
 
 
 def test_what_the_luck_adds_to_an_interval(monkeypatch, tmp_path):
-    """By hand: every bundle's ranker finds 90, 100 or 110, so 10% apart; the half that does not choose has 7 bundles and 3 seeds."""
+    """By hand: every bundle's ranker finds 90, 100 or 110, so 10% apart, half of it with each of two customers. Each has a variance of 25, which their interval holds, so 50 of the 100 are left, or 7.1%. The half that does not choose has 7 bundles and 3 seeds."""
     monkeypatch.setattr(draws, "stems", lambda name, half: [f"{s}-{at}" for s in als_shops.SEEDS[half] for at in range(7 + (not half))])
-    monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(None, {"total": np.tile([90, 100, 110], (len(some), 1))}))
+    monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(np.tile([45., 50, 55], (2 * len(some), 1)), {"total": np.tile([90, 100, 110], (len(some), 1))}))
+    monkeypatch.setattr(draws, "customers", lambda w, n, some: (np.tile([0, 1], len(some)), np.ones(2 * len(some), bool), np.repeat(np.arange(len(some)), 2)))
     monkeypatch.setattr(draws, "nothing", below)
     draws.intervals(tmp_path, tmp_path / "intervals.md")
     assert "in 48% of cases, where it should in 10%" in (tmp_path / "intervals.md").read_text()
     rows = [[c.strip() for c in line.split("|")[1:-1]] for line in (tmp_path / "intervals.md").read_text().splitlines() if line.startswith("| ")]
-    one, three, every, shop = rows[1:5]
-    assert set(one[2:]) == {"10.0%"} and set(three[2:]) == {f"±{1.96 * 2**.5 * 10 / 21**.5:.1f}%"} and set(shop[2:]) == {f"±{1.96 * 2**.5 * 10 / 3**.5:.1f}%"}
-    assert set(every[2:]) == {f"±{1.96 * 2**.5 * 10 / 15**.5:.1f}%"} and three[1] == f"±{1.96 * 2**.5 * 10 / 21**.5 / 7**.5:.1f}%"
+    one, own, three, every, shop = rows[1:6]
+    assert set(one[2:]) == {"10.0%"} and set(own[2:]) == {"7.1%"} and set(three[2:]) == {f"±{1.96 * 10 / 21**.5:.1f}%"} and set(shop[2:]) == {f"±{1.96 * 10 / 3**.5:.1f}%"}
+    assert set(every[2:]) == {f"±{1.96 * 10 / 15**.5:.1f}%"} and three[1] == f"±{1.96 * 10 / 21**.5 / 7**.5:.1f}%"
     line = next(row for row in rows if row[0] == "768 rows")
     more = dict(zip(rows[0], line))
-    assert more["electronics"] == f"-2.4% ±1.2%, ±{(1.25**2 + (1.96 * 2**.5 * 10 / 21**.5)**2)**.5:.1f}%, 69%, **no longer certain**"
+    assert more["electronics"] == f"-2.4% ±1.2%, ±{(1.25**2 + 1.96**2 * 100 / 21)**.5:.1f}%, 58%, **no longer certain**"
 
 
 def test_what_a_build_would_take(monkeypatch):
@@ -332,7 +357,7 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     monkeypatch.setitem(rankers.SETS, "path", {"as built": rankers.SETS["path"]["as built"]})
     rankers.path(("uci", 0, None, None, tmp_path, 1, False, "path"))
     want = np.load(tmp_path / "path/uci/1-0.npz")
-    users, hit = draws.customers(tmp_path, "uci", ["1-0"])
+    users, hit, _ = draws.customers(tmp_path, "uci", ["1-0"])
     got = draws.whole(draws.found(tmp_path, "uci", "today", ["1-0"], [1]).right, hit)[:, 0]
     assert np.array_equal(got, want["right"].sum((1, 2))) and np.array_equal(users, want["user"]) and got.sum() > 10
     d["times"][3] = d["times"][2]  # a request that teaches and is asked
@@ -341,7 +366,7 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
         draws.teach((tmp_path, "uci", "2-0", ["today"], [1], "all"))
     monkeypatch.setattr(sh, "RESAMPLES", 50)
     draws.luck(tmp_path, tmp_path / "luck.md")
-    assert (tmp_path / "luck.md").read_text().count("of 30 |") == 2
+    assert (tmp_path / "luck.md").read_text().count("of 30 |") == 3
     # And the ways, by the rule.
     monkeypatch.setattr(draws, "DRAWS", dict.fromkeys(together.CASES, 3))
     monkeypatch.setattr(draws, "FAMILIES", {"more others": ("200 others",), "several rankers": ("3 of 100 trees at 0.15",)})
@@ -353,14 +378,16 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     both = "200 others + 3 of 100 trees at 0.15"
     for name in together.CASES:
         draws.teach((tmp_path, name, "1-0", ["200 others", "3 of 100 trees at 0.15", both, "500 requests", f"500 requests + {both}"], range(1, 4), "all"))
-    draws.choose(tmp_path, tmp_path / "choosing.md", [both])
-    assert "To the other half goes" in (tmp_path / "choosing.md").read_text()
+    draws.choose(tmp_path, tmp_path / "choosing.md", [both], False)
+    draws.choose(tmp_path, tmp_path / "once.md", [both], True)
+    text, once = ((tmp_path / f"{name}.md").read_text() for name in ("choosing", "once"))
+    assert "To the other half goes" in text and "judges nothing" not in text and "judges nothing" in once and text != once.replace(draws.ONCE, "")
     monkeypatch.setattr(draws, "small_change", lambda *_: (0., np.array([-.01, .01])))
     for shop in draws.LIMITS:
         (tmp_path / "cost" / shop).mkdir(parents=True)
         for system, took in (("today", 70), (both, 85)):
             (tmp_path / "cost" / shop / f"{system.replace(' ', '-')}-0.json").write_text(f"[{took}, 1.1]")
-    draws.count(tmp_path, tmp_path / "counted.md", both)
+    draws.count(tmp_path, tmp_path / "counted.md", both, False)
     text = (tmp_path / "counted.md").read_text()
     assert "takes 85 s where it took 70, and 1.1 GB where it took 1.1: at most 90 s and 1 GB more: **holds**" in text and "The rule says **" in text
     assert f"| here | {got.mean() * 100:.2f} | " in text

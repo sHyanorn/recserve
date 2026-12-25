@@ -4,8 +4,8 @@ what takes that away (docs/DECISIONS.md, D219 to D223).
 usage: draws.py read WORK --data DATA --shops DIR --half 0|1 [--case NAME...]
        draws.py teach WORK --half 0|1 --ranker NAME... [--draws N] [--drawn WHAT] [--case NAME...]
        draws.py luck|intervals WORK OUT
-       draws.py choose WORK OUT [--ranker NAME...]
-       draws.py count WORK OUT --ranker NAME
+       draws.py choose WORK OUT [--ranker NAME...] [--once]
+       draws.py count WORK OUT --ranker NAME [--once]
        draws.py small WORK --data DATA --shops DIR [--of N]
        draws.py teach-small WORK --ranker NAME...
        draws.py smalls|requests|costs WORK OUT --ranker NAME...
@@ -416,13 +416,22 @@ def amiss(about, way):
 
 
 def customers(work, name, some):
-    """The customer of each request of the bundles, and which of the requests found holds."""
+    """The customer of each request of the bundles, which of the requests found holds, and the number of its bundle."""
     users, hit = [], []
     for stem in some:
         with np.load(work / "read" / name / f"{stem}.npz") as d:
             users.append(d["user"])
             hit.append(hits_of({k: d[k] for k in ("n", "y")}))
-    return np.concatenate(users), np.concatenate(hit)
+    return np.concatenate(users), np.concatenate(hit), np.repeat(np.arange(len(some)), [len(u) for u in users])
+
+
+def twice(x, users, bundle):
+    """Of the variance over the draws [request, draw] of each bundle's sum, the part that an interval over the customers holds already: the sum over the customers of the variance of what each finds. A draw that suits one customer by chance and not the next moves the sum, and makes the customers differ."""
+    out = []
+    for b in range(bundle.max() + 1):
+        of = np.unique(users[bundle == b], return_inverse=True)[1]
+        out.append(np.stack([np.bincount(of, column) for column in x[bundle == b].T], 1).var(1, ddof=1).sum())
+    return np.array(out)
 
 
 def whole(right, hit):
@@ -438,19 +447,19 @@ def luck_of(a):
     """Of a data set: requests, bundles, the right items by draw for each of what is drawn, the requests that teach, and for all the draws together each pair of rankers' change with its interval over the customers."""
     work, name = a
     some, draws = stems(name, 0), range(1, LUCK + 1)
-    users, hit = customers(work, name, some)
+    users, hit, bundle = customers(work, name, some)
     by = {(s, w): found(work, name, s, some, draws, w) for s, w in KINDS if right_of(work, name, s, some[0], 1, w).exists()}
     today = by["today", "all"]
     x = whole(today.right, hit)
-    return name, len(x), len(some), {k: f.about["total"].sum(0) for k, f in by.items()}, today.about["requests"][:, 0], *alike(x, users, today.about["total"].astype(float))
+    return name, len(x), len(some), {k: f.about["total"].sum(0) for k, f in by.items()}, today.about["requests"][:, 0], *alike(x, users, bundle)
 
 
 SPLITS = 200  # ways to draw three rankers for either side
 
 
-def alike(x, users, total):
-    """What tables would say of rankers of the same settings, given the right items x [request, ranker] and by bundle [bundle, ranker]. Of each pair of them the change and the ends of its interval over the customers, and the ends with the luck of both sides added, by the variance over the other rankers; and the ends of the first kind for SPLITS draws of three rankers for either side, whose right items are averaged."""
-    n, rng, pairs = x.shape[1], np.random.default_rng(sh.SEED), []
+def alike(x, users, bundle):
+    """What tables would say of rankers of the same settings, given the right items x [request, ranker]. Of each pair of them the change and the ends of its interval over the customers, the ends with the luck of both sides added, by the other rankers, and the ends by the standard deviation of these alone; and the ends of the first kind for SPLITS draws of three rankers for either side, whose right items are averaged."""
+    n, rng, pairs, total = x.shape[1], np.random.default_rng(sh.SEED), [], np.stack([x[bundle == b].sum(0) for b in range(bundle.max() + 1)])
     means = sh.resampled(list(x.T), users)
 
     def over_customers(one, other):
@@ -458,9 +467,11 @@ def alike(x, users, total):
         return x[:, one].mean() / base - 1, *np.percentile((means[:, one].mean(1) - means[:, other].mean(1)) / base, [2.5, 97.5])
     for i, j in ((i, j) for i in range(n) for j in range(i)):
         change, low, high = over_customers([i], [j])
-        rest = np.delete(total, (i, j), 1)
-        part = 1.96 * np.sqrt(2 * rest.var(1, ddof=1).sum()) / rest.mean(1).sum()
-        pairs.append((change, low, high, change - np.hypot(change - low, part), change + np.hypot(high - change, part)))
+        rest = np.delete(np.arange(n), (i, j))
+        some = total[:, rest]
+        part = 1.96 * np.sqrt(2 * max(0, some.var(1, ddof=1).sum() - twice(x[:, rest], users, bundle).sum())) / some.mean(1).sum()
+        alone = scipy.stats.t.isf(.025, len(rest) - 1) * np.sqrt(2) * some.sum(0).std(ddof=1) / some.sum(0).mean()
+        pairs.append((change, low, high, change - np.hypot(change - low, part), change + np.hypot(high - change, part), change - alone, change + alone))
     threes = [over_customers(some[:3], some[3:]) for some in (rng.choice(n, 6, replace=False) for _ in range(SPLITS))]
     return np.array(pairs), np.array(threes)
 
@@ -475,7 +486,7 @@ KINDS = {("today", "all"): "all of it", ("today", "the others"): "only the 100 o
 def luck(work, out):
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         by = list(ex.map(luck_of, [(work, name) for name in together.CASES]))
-    wrong, held, threes = ([one_side(some[:, k], some[:, k + 1]) for some in cases] for cases, k in (([b[5] for b in by], 1), ([b[5] for b in by], 3), ([b[6] for b in by], 1)))
+    wrong, held, alone, threes = ([one_side(b[j][:, k], b[j][:, k + 1]) for b in by] for j, k in ((5, 1), (5, 3), (5, 5), (6, 1)))
     sh.write(out, ["# The luck of the ranker's draw", "", f"`draws.py luck` at {sh.head()}: every other of the bundles built every 28 days, from the first, seed 1 of ALS, on the setting that the build keeps. For each bundle {LUCK} rankers that differ only in what was drawn to teach them.", "",
                    "The standard deviation of the right items of ten over the ten rankers, as a share of their mean. Each bundle has a draw of its own, so with more bundles the luck evens out.", "",
                    "| | " + " | ".join(n for n, *_ in by) + " |", "|---|" + "---:|" * len(by),
@@ -490,10 +501,11 @@ def luck(work, out):
                    "| half of the interval's width, the median | " + " | ".join(f"{np.median(b[5][:, 2] - b[5][:, 1]) / 2:.1%}" for b in by) + " | |",
                    "| the change without its sign, the median and the largest | " + " | ".join(f"{np.median(abs(b[5][:, 0])):.1%}, {abs(b[5][:, 0]).max():.1%}" for b in by) + " | |",
                    "| added: the same pairs with the luck in the interval, wholly on one side of 0 | " + " | ".join(f"{w} of {len(b[5])}" for w, b in zip(held, by)) + f" | {sum(held)} of {sum(len(b[5]) for b in by)} |",
+                   f"| added: the same pairs, by the other {LUCK - 2} rankers alone, wholly on one side of 0 | " + " | ".join(f"{w} of {len(b[5])}" for w, b in zip(alone, by)) + f" | {sum(alone)} of {sum(len(b[5]) for b in by)} |",
                    "| added: three rankers a side, wholly on one side of 0 | " + " | ".join(f"{w / len(b[6]):.0%}" for w, b in zip(threes, by)) + f" | {sum(threes) / sum(len(b[6]) for b in by):.0%} |",
                    "| added: of these half of the interval's width, the median | " + " | ".join(f"{np.median(b[6][:, 2] - b[6][:, 1]) / 2:.1%}" for b in by) + " | |", "",
                    f"The pairs of a data set share {LUCK} rankers, so they are not independent: {sum(wrong) / sum(len(b[5]) for b in by):.0%} is the share that was counted and has no interval.", "",
-                   f"The rows that begin with added are of 2026-12-25, after D219's answer, and in no part of its rule. The first puts the luck of both sides into the interval over the customers, as the root of the sum of the two squares, with the variance over the {LUCK - 2} rankers that are not in the pair, bundle by bundle. What two rankers find otherwise from customer to customer is in both parts, so such an interval is rather too wide. The second averages the right items, not the scores, of three rankers on each side, no ranker being on both, and has intervals over the customers alone, for {SPLITS} draws of the six. The mean of three takes from the luck and from the width alike, so it does not mend the interval."])
+                   f"The rows that begin with added are of 2026-12-25, after D219's answer, and in no part of its rule. The first puts the luck of both sides into the interval over the customers, as the root of the sum of the two squares, with the variance over the {LUCK - 2} rankers that are not in the pair, bundle by bundle, less what the interval over the customers holds already: what a ranker finds more for one customer and less for the next. The second has no customers in it: √2 times the standard deviation of the data set's right items over those {LUCK - 2} rankers, by Student's t with {LUCK - 3} degrees of freedom. The third averages the right items, not the scores, of three rankers on each side, no ranker being on both, and has intervals over the customers alone, for {SPLITS} draws of the six. The mean of three takes from the luck and from the width alike, so it does not mend the interval."])
 
 
 # What that does to the intervals of other tables
@@ -503,11 +515,13 @@ TABLES = {"counted.md": ("8: 64, 0.01, 4", "the build tries 1, 3"), "limit-count
 
 
 def lucks(work, name):
-    """The variance of the right items of one bundle's ranker over its draws, and their mean, of each bundle and seed of ALS: for the half that chooses and for the other."""
+    """The variance of the right items of one bundle's ranker over its draws, their mean, and the variance less what an interval over the customers holds already, of each bundle and seed of ALS: for the half that chooses and for the other."""
     out = []
     for half, draws in ((0, LUCK), (1, DRAWS[name])):
-        total = found(work, name, "today", stems(name, half), range(1, draws + 1)).about["total"].astype(float)
-        out.append((total.var(1, ddof=1), total.mean(1)))
+        users, hit, bundle = customers(work, name, stems(name, half))
+        some = found(work, name, "today", stems(name, half), range(1, draws + 1))
+        total = some.about["total"].astype(float)
+        out.append((total.var(1, ddof=1), total.mean(1), total.var(1, ddof=1) - twice(whole(some.right, hit), users, bundle)))
     return out
 
 
@@ -530,7 +544,7 @@ def nothing(a):
     for some in (turn, [(1, f"{seed}-{last}") for seed in als_shops.SEEDS[1]]):
         parts = []
         for half, stem in some:
-            users, hit = customers(work, name, [stem])
+            users, hit, _ = customers(work, name, [stem])
             parts.append((users, whole(found(work, name, "today", [stem], range(1, (DRAWS[name] if half else LUCK) + 1)).right, hit)))
         who = np.unique(np.concatenate([u for u, _ in parts]), return_inverse=True)[1]
         ends, below = np.cumsum([0, *(len(u) for u, _ in parts)]), 0
@@ -550,22 +564,23 @@ PAIRS = 2000
 def intervals(work, out):
     """What the luck of the rankers adds to intervals over the customers alone, where each of two systems has rankers of its own."""
     by = {name: lucks(work, name) for name in together.CASES}
-    one = {n: (sum(v.sum() for v, _ in x) / sum((m * m).sum() for _, m in x)) ** .5 for n, x in by.items()}  # of a bundle, those with more right items counting more
+    one, own = ({n: (max(0, sum(y[j].sum() for y in x)) / sum((y[1] ** 2).sum() for y in x)) ** .5 for n, x in by.items()} for j in (0, 2))  # of a bundle, those with more right items counting more; own without what the customers' part has
     seeds = len(als_shops.SEEDS[1])
-    three = {n: x[1][0].sum() ** .5 / x[1][1].sum() for n, x in by.items()}  # of the half that does not choose, a mean over the seeds
-    every = {n: (x[0][0].sum() + x[1][0].sum() / seeds) ** .5 / (x[0][1].sum() + x[1][1].sum() / seeds) for n, x in by.items()}  # of all bundles, one ranker each
+    three = {n: max(0, x[1][2].sum()) ** .5 / x[1][1].sum() for n, x in by.items()}  # of the half that does not choose, a mean over the seeds
+    every = {n: max(0, x[0][2].sum() + x[1][2].sum() / seeds) ** .5 / (x[0][1].sum() + x[1][1].sum() / seeds) for n, x in by.items()}  # of all bundles, one ranker each
 
     def half(sd):
         return 1.96 * 2**.5 * sd
     names, mean = [als_shops.MEAN, *by], len(by)
     for some in (three, every):
         some[als_shops.MEAN] = sum(x**2 for x in some.values()) ** .5 / mean
-    text = ["# What the luck of the rankers adds to an interval over the customers", "", f"`draws.py intervals` at {sh.head()}. The tables of `bench-results` that compare two builds draw the customers, for the rankers that happened to be made. Each side has rankers of its own, so the luck of both is in the difference: its part is 1.96 times the standard deviation that it gives the difference. An interval that holds both is as wide as the root of the sum of the two squares.", "",
+    text = ["# What the luck of the rankers adds to an interval over the customers", "", f"`draws.py intervals` at {sh.head()}. The tables of `bench-results` that compare two builds draw the customers, for the rankers that happened to be made. Each side has rankers of its own, so the luck of both is in the difference: its part is 1.96 times the standard deviation that it gives the difference. What a ranker finds more for one customer and less for the next moves its sum too, but the interval over the customers has that already, so it is taken off the luck's part. An interval that holds both is as wide as the root of the sum of the two squares.", "",
             "| | " + " | ".join(names) + " |", "|---|" + "---:|" * len(names),
             "| the standard deviation of the right items of one bundle, by the draw of its ranker | | " + " | ".join(f"{x:.1%}" for x in one.values()) + " |",
+            "| the same without what an interval over the customers has already | | " + " | ".join(f"{x:.1%}" for x in own.values()) + " |",
             f"| the luck's part of a difference: the bundles that do not choose, a mean over {seeds} seeds, as in D200 and D202 | " + " | ".join(f"±{half(three[n]):.1%}" for n in names) + " |",
             "| all bundles, one ranker each, as D164 has them for a category | " + " | ".join(f"±{half(every[n]):.1%}" for n in names) + " |",
-            f"| one bundle, a mean over {seeds} seeds, as D164 has it for a shop | | " + " | ".join(f"±{half(x / seeds**.5):.1%}" for x in one.values()) + " |", "",
+            f"| one bundle, a mean over {seeds} seeds, as D164 has it for a shop | | " + " | ".join(f"±{half(x / seeds**.5):.1%}" for x in own.values()) + " |", "",
             "## The rows that D200 and D202 judge", "", "The change, half the width of its interval over the customers, the same with the luck, and how often such an interval over the customers alone lies wholly on one side of 0 where nothing differs but the draw: it should in 5% of cases.", "", "| | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
     for table, rows in TABLES.items():
         for row in rows:
@@ -595,9 +610,9 @@ def teaching(work, name, some):
 
 
 def against(a):
-    """Of a data set: requests, right items per 100 of each of systems, their changes against the first, the same in each draw of the customers and of the rankers, how far one draw of each lies from the others."""
-    work, name, some, systems, draws = a
-    users, hit = customers(work, name, some)
+    """Of a data set: requests, right items per 100 of each of systems, their changes against the first, the same in each draw of the customers and of the rankers, how far one draw of each lies from the others. The luck of the rankers is added as D219 has it, where what differs from customer to customer counts twice, or once."""
+    work, name, some, systems, draws, once = a
+    users, hit, bundle = customers(work, name, some)
     by = [found(work, name, s, some, draws) for s in systems]
     ways, teach = [way_of(s) for s in systems], teaching(work, name, some)
     want = [w.members * np.minimum(w.most, np.minimum(w.has, teach)) for w in ways]
@@ -607,17 +622,21 @@ def against(a):
         alike = (n == want[0]) & (way._replace(has=EVERY, most=EVERY) == ways[0]._replace(has=EVERY, most=EVERY))  # as today's, if no more could teach than teach today
         if ((f.about["graph"] == by[0].about["graph"]) & (f.about["trees"] > 0) & ~alike[:, None]).any():
             sys.exit(f"{s}, {name}: a ranker is that of {systems[0]}, so the way was not in effect")
-    x = np.stack([whole(f.right, hit).mean(1) for f in by], 1)
+    each = [whole(f.right, hit) for f in by]
+    x = np.stack([some.mean(1) for some in each], 1)
     change, alone = als_shops.drawn(x, users)
     total = np.stack([f.about["total"] for f in by], 2).astype(float)  # [bundle, draw, system]
-    noise = np.sqrt((total - total[:, :, :1]).var(1, ddof=1).sum(0) / len(draws)) / total[:, :, 0].mean(1).sum()
+    var = (total - total[:, :, :1]).var(1, ddof=1).sum(0)
+    if once:
+        var = np.maximum(0, var - [twice(some - each[0], users, bundle).sum() for some in each])
+    noise = np.sqrt(var / len(draws)) / total[:, :, 0].mean(1).sum()
     luck = np.sqrt(total.var(1, ddof=1).sum(0)) / total.mean(1).sum(0)
     return name, len(x), x.mean(0) * 100, change, alone + np.random.default_rng(sh.SEED).normal(size=alone.shape) * noise, luck, {k: np.array([f.about[k].mean() for f in by]) for k in ("requests", "rows", "trees", "leaves", "took")}
 
 
-def compared(work, half, systems):
+def compared(work, half, systems, once=False):
     with ProcessPoolExecutor(os.cpu_count()) as ex:
-        by = list(ex.map(against, [(work, name, stems(name, half), systems, range(1, DRAWS[name] + 1)) for name in together.CASES]))
+        by = list(ex.map(against, [(work, name, stems(name, half), systems, range(1, DRAWS[name] + 1), once) for name in together.CASES]))
     return by, *als_shops.together_([(c, d) for _, _, _, c, d, *_ in by])
 
 
@@ -653,19 +672,20 @@ def together_of(change):
     return [" + ".join(some) for k in (2, 3) for some in itertools.combinations(best, k)]
 
 
-def choose(work, out, more):
+def choose(work, out, more, once):
     """The half that chooses: the ways one by one, and more, those of together_of."""
     systems = ["today", *itertools.chain(*FAMILIES.values()), *more]
-    by, change, draws = compared(work, 0, systems)
+    by, change, draws = compared(work, 0, systems, once)
     mean, lost = dict(zip(systems[1:], change[1:])), {s: [name for name, _, _, _, d, *_ in by if als_shops.ends(d)[j][1] < 0] for j, s in enumerate(systems) if j}
     both = together_of({s: mean[s] for s in mean if s not in more})
-    sh.write(out, ["# Ways to take the luck out of the ranker: the bundles that choose", "", f"`draws.py choose` at {sh.head()}: {HOW} Every other bundle from the first, seed 1 of ALS.", "", *rows_of(systems, by, change, draws), "",
+    sh.write(out, ["# Ways to take the luck out of the ranker: the bundles that choose", "", f"`draws.py choose` at {sh.head()}: {HOW}{ONCE if once else ''} Every other bundle from the first, seed 1 of ALS.", "", *rows_of(systems, by, change, draws), "",
                    "## What D219's rule makes of it", "", "- The best of each family together: " + ("; ".join(both) or "none gains") + ("" if set(both) <= set(more) else ". **Not computed yet**"),
                    *(f"- {s} certainly loses at {', '.join(v)}" for s, v in lost.items() if v),
                    *([f"- To the other half goes: **{goes_on(mean, lost) or 'none'}**"] if set(both) <= set(more) else [])])
 
 
 HOW = f"right items of ten per 100 requests, on the setting of ALS that the build keeps, and the change against today's ranker. Each figure is a mean over the draws, which are paired: draw k of a way has the seeds of draw k of today's. The 95% interval is over {sh.RESAMPLES:,} draws of the customers and holds the luck of the rankers' draws too. The mean gives each data set the same weight."
+ONCE = " **Added 2026-12-25 and judges nothing: D219's intervals count twice what a draw changes from customer to customer, in the draws of the customers and in the luck. Here it counts once.**"
 WORTH = .005  # the least mean gain, below which the luck is small change
 FEW = ("500 requests", "1,000 requests")  # that teach the trees of a small shop
 LIMITS = {"31k": (90., "a build of the shop with 31,572 customers"), "3m": (420., "a build of 3,000,000 lines")}  # seconds
@@ -682,10 +702,10 @@ def as_built(work):
     return ours, [float(c.split(",")[0]) for c in line.split("|")[3:-1]]
 
 
-def count(work, out, system):
+def count(work, out, system, once):
     """The half that does not choose, once, and what D219's rule says of the way."""
-    by, change, draws = compared(work, 1, ["today", system])
-    few = {n: compared(work, 1, [n, f"{n} + {system}"]) for n in FEW}
+    by, change, draws = compared(work, 1, ["today", system], once)
+    few = {n: compared(work, 1, [n, f"{n} + {system}"], once) for n in FEW}
     tiny, cost = small_change(work, system), costs_of(work, system)
     parts = [(f"the mean is {WORTH:.1%} or more", change[1] >= WORTH), ("the interval of the mean lies above 0", als_shops.ends(draws)[1][0] > 0),
              *((f"{name}: the interval does not lie wholly below 0", als_shops.ends(d)[1][1] >= 0) for name, _, _, _, d, *_ in by),
@@ -694,7 +714,7 @@ def count(work, out, system):
              ("no request asks more trees or leaves", all(b[6]["trees"][1] <= build.ROUNDS and b[6]["leaves"][1] <= build.TREES["num_leaves"] for b in by)),
              *((f"{what} takes {now[0]:.0f} s where it took {was[0]:.0f}, and {now[1]:.1f} GB where it took {was[1]:.1f}: at most {LIMITS[k][0]:.0f} s and {MORE_MEMORY:g} GB more", now[0] <= LIMITS[k][0] and now[1] - was[1] <= MORE_MEMORY) for k, (what, was, now) in cost.items())]
     ours, theirs = as_built(work)
-    sh.write(out, ["# Ways to take the luck out of the ranker: the bundles that did not choose", "", f"`draws.py count` at {sh.head()}: {HOW} The other bundles, a mean over the seeds 1 to 3 of ALS too, each with draws of its own.", "", *rows_of(["today", system], by, change, draws), "",
+    sh.write(out, ["# Ways to take the luck out of the ranker: the bundles that did not choose", "", f"`draws.py count` at {sh.head()}: {HOW}{ONCE if once else ''} The other bundles, a mean over the seeds 1 to 3 of ALS too, each with draws of its own.", "", *rows_of(["today", system], by, change, draws), "",
                    *itertools.chain(*(["## " + f"{n} that teach", "", f"As above, but of those that could teach a bundle's ranker {n} are drawn, as a small shop has them.", "", *rows_of([n, f"{n} + {system}"], *few[n]), ""] for n in FEW)),
                    "## The rule of D219", "", *(f"- {part}: **{'holds' if ok else 'does not hold'}**" for part, ok in parts), "", f"The rule says **{system if all(ok for _, ok in parts) else 'today'}**.", "",
                    "## Today's rankers are the builds'", "", "Right items per 100 requests, the draw of each ranker having the seed of its vectors.", "", "| | " + " | ".join(together.CASES) + " |", "|---|" + "---:|" * len(ours),
@@ -744,7 +764,7 @@ def smalls(work, out, systems):
 def requests(work, out, systems):
     """What the ranker of the four categories as one shop finds, by how many requests teach it."""
     some, draws = stems(UNION, 0), range(1, 6)
-    _, n, right, change, drawn, luck, about = against((work, UNION, some, ["today", *systems], draws))
+    _, n, right, change, drawn, luck, about = against((work, UNION, some, ["today", *systems], draws, False))
     could = teaching(work, UNION, some)
     sh.write(out, ["# More requests that teach", "", f"`draws.py requests` at {sh.head()}: the orders of the four categories as those of one shop, since none of the seven data sets has more than {build.MOST:,} requests that teach. Its bundles at {len(some)} of the times that choose have {could.min():,} to {could.max():,}, and {n:,} requests ask them. "
                    f"Today at most {build.MOST:,} teach. A mean over {len(draws)} draws, with the 95% interval over the customers and the draws.", "",
@@ -817,6 +837,8 @@ if __name__ == "__main__":
             s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
         if step not in ("read", "small", "luck", "intervals"):
             s.add_argument("--ranker", nargs="+", default=[], metavar="NAME", type=lambda name: way_of(name) and name)
+        if step in ("choose", "count"):
+            s.add_argument("--once", action="store_true", help="count once what a draw changes from customer to customer; D219's rule has it twice")
         if step == "teach":
             s.add_argument("--draws", type=int, metavar="N", help="in place of DRAWS")
             s.add_argument("--drawn", choices=DRAWN, default="all")
@@ -831,10 +853,12 @@ if __name__ == "__main__":
         sys.exit(f"{a.out} exists")
     if a.step in ("luck", "intervals"):
         globals()[a.step](a.work, a.out)
-    if a.step in ("choose", "smalls", "requests", "costs"):
+    if a.step in ("smalls", "requests", "costs"):
         globals()[a.step](a.work, a.out, a.ranker)
+    if a.step == "choose":
+        choose(a.work, a.out, a.ranker, a.once)
     if a.step == "count":
-        count(a.work, a.out, *a.ranker)
+        count(a.work, a.out, *a.ranker, a.once)
     if a.step == "timed":
         timed(a.work, *a.ranker)
     if a.step == "cost":

@@ -166,14 +166,15 @@ def names_of(by):
 
 
 def bundle(a):
-    """Of a bundle or a shop: the customers, the right items of each way and, last, of BASELINE_ALS always [request, way], a mean over the draws, their sums [draw, way], the setting that each way kept, the sums of either setting, and how many requests teach."""
+    """Of a bundle or a shop: the customers, the right items of each way and, last, of BASELINE_ALS always [request, way], a mean over the draws, their sums [draw, way], the setting that each way kept, the sums of either setting, how many requests teach, and, but for shops, what draws.twice has of the change of each column against the first and against the last."""
     work, name, stem, system, half, small, by = a
     users, (default, other) = outcomes(work, name, stem, system, half, small)
     kept = choices(work, name, stem, half, small, by)
     x = np.stack([*(np.where(kept[:, j], other, default) for j in range(kept.shape[1])), default], 2)  # [request, draw, way]
     with np.load(at(work, 0, small, half) / "read" / name / f"{stem}.npz") as d:
         teach = len(d["tn"])
-    return users, x.mean(1), x.sum(0), kept, np.array([default.sum(), other.sum()]) / kept.shape[0], teach
+    twice = None if small else np.array([[draws.twice(x[:, :, j] - x[:, :, k], users, np.zeros(len(users), int))[0] for j in range(x.shape[2])] for k in (0, -1)])
+    return users, x.mean(1), x.sum(0), kept, np.array([default.sum(), other.sum()]) / kept.shape[0], teach, twice
 
 
 def stems(work, name, half, small):
@@ -182,7 +183,7 @@ def stems(work, name, half, small):
 
 def kept_wrong(some, lo=0, hi=math.inf):
     """Of the bundles of some with lo to hi requests that teach: how many choices there are, and for each way the share that keep the other setting, the share that keep the one that finds fewer, and how far what they find stays behind the better one of each bundle."""
-    some = [(kept, sums, total) for _, _, sums, kept, total, teach in some if lo <= teach <= hi]
+    some = [(kept, sums, total) for _, _, sums, kept, total, teach, *_ in some if lo <= teach <= hi]
     kept = np.concatenate([k for k, *_ in some])
     worse = np.concatenate([np.repeat([np.where(t[0] == t[1], -1, np.argmin(t))], len(k), 0) for k, _, t in some])
     weight = np.concatenate([np.full(len(k), 1 / len(k)) for k, *_ in some])
@@ -191,19 +192,21 @@ def kept_wrong(some, lo=0, hi=math.inf):
 
 
 def against(some, order):
-    """The changes of columns of a data set's bundles against the first of them, and their draws."""
+    """The changes of columns of a data set's bundles against the first of them, and their draws, with the luck of the draws as D220 has it and with what differs from customer to customer in it once."""
     x, users, sums = np.concatenate([b[1] for b in some])[:, order], np.concatenate([b[0] for b in some]), [b[2][:, order] for b in some]
     change, alone = als_shops.drawn(x, users)
-    noise = np.sqrt(sum((s - s[:, :1]).var(0, ddof=1) / len(s) for s in sums)) / x[:, 0].sum()
-    return change, alone + np.random.default_rng(sh.SEED).normal(size=alone.shape) * noise
+    var = sum((s - s[:, :1]).var(0, ddof=1) / len(s) for s in sums)
+    once = np.maximum(0, var - sum(b[6][min(order[0], 0)][order] / len(b[2]) for b in some))
+    return change, *(alone + np.random.default_rng(sh.SEED).normal(size=alone.shape) * np.sqrt(v) / x[:, 0].sum() for v in (var, once))
 
 
 def of_set(a):
-    """A data set's bundles: requests, right items per 100 of each way, changes against today's choice, their draws, the same two against BASELINE_ALS always, which comes first, and kept_wrong."""
+    """A data set's bundles: requests, right items per 100 of each way, changes against today's choice, their draws, what against has of them and of those against BASELINE_ALS always, which comes first, and kept_wrong."""
     work, name, system, half, by = a
     some = [bundle((work, name, stem, system, half, False, by)) for stem in stems(work, name, half, False)]
     x, ways = np.concatenate([b[1] for b in some]), range(some[0][1].shape[1] - 1)
-    return name, len(x), x.mean(0) * 100, *against(some, [*ways]), against(some, [-1, *ways]), kept_wrong(some)
+    today = against(some, [*ways])
+    return name, len(x), x.mean(0) * 100, *today[:2], (today, against(some, [-1, *ways])), kept_wrong(some)
 
 
 def of_shops(a):
@@ -223,9 +226,10 @@ class Table:
         self.large = als_shops.together_([(c, d) for _, _, _, c, d, *_ in self.sets])
         self.small = als_shops.together_([draws.over_shops(sums[:, :-1]) for _, sums, _ in self.shops])
 
-    def lost(self, j):
+    def lost(self, j, once=False):
         """Where a way certainly loses."""
-        some = {"the mean of the seven": self.large[1], "the small shops": self.small[1], **{name: d for name, _, _, _, d, *_ in self.sets}}
+        mean, *sets = [d for _, d in self.once(0)] if once else [self.large[1], *(w[4] for w in self.sets)]
+        some = {"the mean of the seven": mean, "the small shops": self.small[1], **{w[0]: d for w, d in zip(self.sets, sets)}}
         return [where for where, d in some.items() if als_shops.ends(d)[j][1] < 0]
 
     def rows(self):
@@ -243,12 +247,22 @@ class Table:
         text.append("| shops | " + " | ".join(str(c[0][0]) if c else "0" for c in cells.values()) + " |")
         for j, way in enumerate(self.ways):
             text.append(f"| {way} | " + " | ".join(f"{c[0][1][j]:.0%}, {c[0][2][j]:.0%}, {c[0][3][j]:.2%}" + (f"; {cell(*c[1], j)}" if j else "") if c else "" for c in cells.values()) + " |")
-        default = [als_shops.together_([w[5] for w in self.sets]), als_shops.together_([draws.over_shops(sums[:, self.first]) for _, sums, _ in self.shops]), *(w[5] for w in self.sets)]
+        default = [als_shops.together_([w[5][1][:2] for w in self.sets]), als_shops.together_([draws.over_shops(sums[:, self.first]) for _, sums, _ in self.shops]), *(w[5][1][:2] for w in self.sets)]
         text += ["", "## Against a build that always keeps `BASELINE_ALS`", "", "In no part of the rule: since D164's result the product has this one setting. In bold where the interval lies wholly below 0.", "",
                  "| | the mean of the seven | small shops | " + " | ".join(name for name, *_ in self.sets) + " | " + " | ".join(f"small, {k} teach" for k in CLASSES) + " |", "|---|" + "---|" * (len(self.sets) + 2 + len(CLASSES))]
         for j, way in enumerate(self.ways, 1):
             text.append(f"| {way} | " + " | ".join(("**{}**" if als_shops.ends(pair[1])[j][1] < 0 else "{}").format(cell(*pair, j)) if pair else "" for pair in (*default, *(c and c[2] for c in cells.values()))) + " |")
+        text += ["", "## The same intervals without what they count twice", "", "Added 2026-12-25, in no part of the rule. What a draw changes from customer to customer is in the draws of the customers and, above, in the luck as well. Here it counts once. The intervals over the shops never had it twice.", "",
+                 "| | the mean of the seven | " + " | ".join(name for name, *_ in self.sets) + " |", "|---|" + "---|" * (len(self.sets) + 1)]
+        for k, what in enumerate(("today's choice", "`BASELINE_ALS` always")):
+            some = self.once(k)
+            text += [f"| {way}, against {what} | " + " | ".join(cell(*pair, j + k) for pair in some) + " |" for j, way in enumerate(self.ways) if j + k]
         return text
+
+    def once(self, k):
+        """The mean of the sets and each of them, against today's choice or, if k, against BASELINE_ALS always, with nothing twice in the intervals."""
+        some = [(w[5][k][0], w[5][k][2]) for w in self.sets]
+        return [als_shops.together_(some), *some]
 
     def of_class(self, lo, hi):
         sums = [s for teach, all_, _ in self.shops for s in [all_[(teach >= lo) & (teach <= hi)]] if len(s) > 2 and s[:, 0].sum()]
@@ -273,23 +287,24 @@ HOW = f"right items of ten per 100 requests in the 28 days after a build, and th
 def choose(work, out, system, by):
     table = Table(work, 0, system, by)
     gain = {way: table.large[0][j] + table.small[0][j] for j, way in enumerate(table.ways) if j}
-    lost = {way: table.lost(j) for j, way in enumerate(table.ways) if j}
+    lost, once = ({way: table.lost(j, once) for j, way in enumerate(table.ways) if j} for once in (False, True))
     sh.write(out, ["# Ways to choose between two settings of ALS: the bundles that choose", "", f"`choice.py choose` at {sh.head()}: {HOW} Every other bundle from the first, seed 1 of ALS. The rankers of the 28 days are {system}'s.", "", *table.rows(), "", "## What D220's rule makes of it", "",
-                   *(f"- {way}: the two mean gains together {gain[way]:+.2%}" + (f", and it certainly loses at {', '.join(lost[way])}" if lost[way] else "") for way in gain), f"- To the other half goes: **{goes_on(gain, lost, by is not None and by == system) or 'none'}**"])
+                   *(f"- {way}: the two mean gains together {gain[way]:+.2%}" + (f", and it certainly loses at {', '.join(lost[way])}" if lost[way] else "") for way in gain), f"- To the other half goes: **{goes_on(gain, lost, by is not None and by == system) or 'none'}**",
+                   f"- By the intervals that count nothing twice it would be {goes_on(gain, once, by is not None and by == system) or 'none'}" + "".join(f"; {way} certainly loses at {', '.join(v)}" for way, v in once.items() if v)])
 
 
-def verdict(table, j):
-    """The parts of D220's rule, and whether each holds."""
-    gains = {"the seven sets": table.large, "the small shops": table.small}
+def verdict(table, j, once=False):
+    """The parts of D220's rule, and whether each holds, by its intervals or by those that count nothing twice."""
+    gains = {"the seven sets": table.once(0)[0] if once else table.large, "the small shops": table.small}
     worth = [f"{where} {als_shops.cell(c[j], als_shops.ends(d)[j])}" for where, (c, d) in gains.items()]
-    return [(f"one of the two mean gains is {WORTH:.1%} or more and its interval lies above 0: {'; '.join(worth)}", any(c[j] >= WORTH and als_shops.ends(d)[j][0] > 0 for c, d in gains.values())), ("no interval lies wholly below 0" + "".join(f", but that of {w}" for w in table.lost(j)), not table.lost(j))]
+    return [(f"one of the two mean gains is {WORTH:.1%} or more and its interval lies above 0: {'; '.join(worth)}", any(c[j] >= WORTH and als_shops.ends(d)[j][0] > 0 for c, d in gains.values())), ("no interval lies wholly below 0" + "".join(f", but that of {w}" for w in table.lost(j, once)), not table.lost(j, once))]
 
 
 def count(work, out, way, system, by):
     table = Table(work, 1, system, by)
     parts = verdict(table, table.ways.index(way))
     sh.write(out, ["# Ways to choose between two settings of ALS: the bundles that did not choose", "", f"`choice.py count` at {sh.head()}, once: {HOW} The other bundles, seeds 1 to 3 of ALS. The rankers of the 28 days are {system}'s. The rule judges **{way}** alone; the others stand beside it.", "", *table.rows(), "", "## The rule of D220", "",
-                   *(f"- {part}: **{'holds' if ok else 'does not hold'}**" for part, ok in parts), "", f"The rule says **{way if all(ok for _, ok in parts) else 'today'}**."])
+                   *(f"- {part}: **{'holds' if ok else 'does not hold'}**" for part, ok in parts), "", f"The rule says **{way if all(ok for _, ok in parts) else 'today'}**. By the intervals that count nothing twice it would say {way if all(ok for _, ok in verdict(table, table.ways.index(way), True)) else 'today'}."])
 
 
 if __name__ == "__main__":

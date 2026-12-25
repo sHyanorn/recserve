@@ -76,7 +76,7 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     # A bundle finds what draws.py has for the setting that the build keeps.
     kept = int(np.load(tmp_path / "read/uci/1-0.npz")["kept"])
     draws.teach((tmp_path, "uci", "1-0", ["today"], range(1, 4), "all"))
-    users, hit = draws.customers(tmp_path, "uci", ["1-0"])
+    users, hit, _ = draws.customers(tmp_path, "uci", ["1-0"])
     who, some = choice.outcomes(tmp_path, "uci", "1-0", "today", 0, False)
     assert np.array_equal(who, users) and np.array_equal(some[kept], draws.whole(draws.found(tmp_path, "uci", "today", ["1-0"], range(1, 4)).right, hit)) and some[0].sum() != some[1].sum()
     # And a way what the setting that it keeps in each draw finds.
@@ -93,6 +93,15 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     assert f"| by {by} | " in text and "To the other half goes: **" in text and "| shops | " in text
     choice.count(tmp_path, tmp_path / "counted.md", "from 30 requests", "today", by)
     assert "The rule says **" in (tmp_path / "counted.md").read_text()
+    # What differs from customer to customer is in the luck once: no interval gets wider, and some get narrower.
+    some = [choice.bundle((tmp_path, "uci", stem, "today", 1, False, by)) for stem in draws.stems("uci", 1)]
+    for order in ([0, 5, 1], [-1, 0, 5]):
+        change, twice, once = choice.against(some, order)
+        x = np.concatenate([b[1] for b in some])[:, order]
+        assert np.allclose(change, x.sum(0) / x[:, 0].sum() - 1)
+        customers = als_shops.drawn(x, np.concatenate([b[0] for b in some]))[1]
+        parts = [((d - customers) ** 2).sum(0) for d in (twice, once)]
+        assert (parts[1] <= parts[0] + 1e-12).all() and (order[0] == 0 or parts[1].sum() < parts[0].sum())
     # A choice that is not the build's ends the table, and so does a way that was not in effect.
     d = dict(np.load(own := choice.own_of(tmp_path, "uci", "1-0", "today", 1, False, 0)))
     together.save(own, **d | {"kept": 1 - d["kept"]})
