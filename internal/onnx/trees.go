@@ -12,8 +12,9 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// maxLeaves is the most leaves of a tree in trees: one byte's bits.
-const maxLeaves = 8
+// maxLeaves is the most leaves of a tree in trees, one byte's bits, and maxTrees
+// the most trees, since left grows with the square of their number.
+const maxLeaves, maxTrees = 8, 1000
 
 // trees scores rows as ONNX Runtime runs a TreeEnsembleRegressor, to the bit
 // and in a fraction of the time (D210). It is QuickScorer (Lucchese et al.,
@@ -117,7 +118,7 @@ type treeNode struct {
 }
 
 // errNotTrees says that a model is not one that trees can run.
-var errNotTrees = errors.New("not a sum of trees of at most 8 leaves")
+var errNotTrees = errors.New("not a sum of at most 1000 trees of at most 8 leaves")
 
 // readTrees returns the trees of a model that is their sum and nothing else,
 // as tools/bundle/build.py writes it, and errNotTrees for any other.
@@ -152,7 +153,7 @@ func readTrees(model []byte, features int) (*trees, error) {
 		}
 	}
 	ids := a["target_nodeids"].ints
-	if len(a["target_treeids"].ints) != len(ids) || len(a["target_ids"].ints) != len(ids) || len(a["target_weights"].floats) != len(ids) {
+	if len(roots) > maxTrees || len(a["target_treeids"].ints) != len(ids) || len(a["target_ids"].ints) != len(ids) || len(a["target_weights"].floats) != len(ids) {
 		return nil, errNotTrees
 	}
 	// ONNX Runtime takes the first of two scores of a leaf, and nodes_values for a leaf without one.

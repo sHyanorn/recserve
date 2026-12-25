@@ -35,8 +35,7 @@ func NewRanker(model []byte, features, rows int) (*Ranker, error) {
 	}
 	r := &Ranker{Features: features, Rows: rows, sess: sess}
 	if t, err := readTrees(model, features); err == nil {
-		r.trees = t
-		if err := r.Confirm(t.edges()); err != nil {
+		if err := r.adopt(t, t.edges()); err != nil {
 			return nil, errors.Join(err, sess.Destroy())
 		}
 	}
@@ -47,10 +46,15 @@ func NewRanker(model []byte, features, rows int) (*Ranker, error) {
 // Runtime's, before r is used. If one differs in a bit, ONNX Runtime runs the
 // model from then on.
 func (r *Ranker) Confirm(features []float32) error {
-	t := r.trees
-	if t == nil {
+	if r.trees == nil {
 		return nil
 	}
+	return r.adopt(r.trees, features)
+}
+
+// adopt has t run the model if it gives rows of features ONNX Runtime's
+// scores, and otherwise ONNX Runtime.
+func (r *Ranker) adopt(t *trees, features []float32) error {
 	r.trees = nil
 	for x := range slices.Chunk(features, r.Rows*r.Features) {
 		want, err := r.Rank(context.Background(), x)
