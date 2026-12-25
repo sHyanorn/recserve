@@ -2362,3 +2362,21 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Point 6 is measured before the other half is counted. If the way fails it, the next of those that were left goes on in its place
 - Beside it, in no part of the rule: the luck of one draw with each way; more requests, as said; and whether the linear ranker of a small shop, which has every candidate today, does as well with 100 others
 - Both halves have been read before: they chose the features and the ranker (D160, D161) and the settings of ALS (D199). So the figures flatter the ranker that is there, and a way that holds is confirmed on orders that nobody has read
+
+## D220 When a build may leave the default setting of ALS: the rule, written before the first table
+- Date: 2026-12-25
+- State: the rule. No way below but today's had been counted when it was pushed
+- Question: of `build.TRIED`'s two settings a build keeps the one that shows the customers of its newest orders more right items (D200). That count is a draw as well: of the numbers that the items get, which start ALS, of the halves of the customers and of what teaches their rankers. How often does it keep the worse setting, what does that cost, and does a more careful choice find more without leaving `BASELINE_ALS` too seldom in a large shop?
+- Known before: an independent reader numbered the items of `uci` in three ways and saw 9 of 48 builds keep the worse setting, for 0.55% fewer right items (0.19% to 0.90%), and of 71 made-up small shops 29, for 0.2% fewer (0.8% fewer to 0.5% more). D200's own table has the build that tries two at -0.6% where 1 to 9 requests teach and at -2.6% with 10 to 29. The limits of 2 below come from that table, whose shops are also those counted here, so they flatter
+- Program: `tools/bundle/choice.py`, on the bundles and halves of D219 and on small shops cut as in D200, 16 of each of nine sizes from each data set, at the bundles of the same half. Of these the ones with fewer than 500 requests that teach count
+- The ways, in the order of their code:
+  1. Today's: more right items, of equals `BASELINE_ALS`
+  2. The other setting only if 30, or 100, requests at least teach the ranker of `BASELINE_ALS`
+  3. The other setting only if its lead is more than 1, or 2, standard errors: the lead is the sum over the customers of the difference of their right items, its standard error the root of the sum of the squares
+  4. Today's, by the rankers of the way that D219 sends to its other half, if it sends one. If D221 puts that way into the product, this one needs no code and comes first
+- A figure is a mean over three draws of the choice, 8 at `electronics` and 24 at `cosmetics` as in D219. The first has the seed of the build, the others have other halves, others and seeds of LightGBM on the same vectors. What a choice finds are the right items in the 28 days after with the ranker of the same draw on the setting kept, taught as D221 leaves it. The change is against today's choice. The intervals are those of D219, over the customers for the seven sets and over the shops for the small ones, and the means give each data set the same weight
+- What chooses, on the half with seed 1: the way with the highest sum of the two mean gains, over the seven sets and over the small shops, if that is above 0. Out are those with an interval wholly below 0 at one of the seven, at their mean or at that of the small shops. Of those within 0.2 points of the best the one with the least code goes on
+- What is counted, once, on the other half with the seeds 1 to 3. The way holds if both do:
+  1. One of the two mean gains is 0.3% or more and its interval lies above 0. If not, it is not worth its code, and the choice stays as it is
+  2. No interval lies wholly below 0: that of the other mean, or of one of the seven sets
+- Beside it, in no part of the rule: how many builds keep the other setting, how many the one that finds fewer in the 28 days, and how far each way stays behind a build that always kept the better one, by data set and by the requests that teach
