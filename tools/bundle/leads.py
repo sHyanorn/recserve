@@ -198,12 +198,13 @@ def main(work, out):
     gain = {way: np.mean([by[MEAN][0][j] for by in halves.values()]) for j, way in enumerate(WAYS, 1)}
     gone = {way: [f"{column}, half {half}" for half, by in halves.items() for column in judged if lost(by[column], j)] for j, way in enumerate(WAYS, 1)}
     order = listed(gain, gone)
+    nearest = {way: min((ends(by[column][1])[j][1], f"{column}, half {half}") for half, by in halves.items() for column in judged) for j, way in enumerate(WAYS, 1)}
     sh.write(out, ["# By how much the other setting of ALS has to lead", "", f"`leads.py` at {sh.head()}: a build keeps 64, 0.01, 40 in place of `BASELINE_ALS` if it shows the customers of its newest orders more right items: by more than so many standard errors over these customers, by so many percent at least of what `BASELINE_ALS` shows them, or by both; and, where it says so, if 30 requests at least teach the ranker of `BASELINE_ALS`. The change of the right items of ten in the 28 days after against a build that always keeps `BASELINE_ALS`, without `own`, a mean over the draws of the choice and of the ranker. "
                    f"The 95% intervals are over {sh.RESAMPLES:,} draws of the customers and hold the luck of the draws once (D221), those of small shops over the shops. The means give each data set the same weight. In bold where the interval lies wholly below 0.", "",
                    f"**These figures flatter the ways.** Both halves had been read before, by D222 and by the first list of D223. And {len(WAYS)} ways are set against each other here, so the best of them owes a part of its place to chance.", "",
                    "Lists with `own` \"auto\" are not here: of the 28 days WORK holds what the new items' ranker reads, and not the customers' own items.", "",
                    "## Half 0: every other bundle from the first, seed 1 of ALS", "", *table(halves[0]), "", "## Half 1: the other bundles, seeds 1 to 3 of ALS", "", *table(halves[1]), "",
-                   "## What D223's rule makes of it", "", "| | the mean of the seven, a mean over the halves | an interval lies wholly below 0 at |", "|---|---:|---|", *(f"| {way} | {gain[way]:+.2%} | {'; '.join(gone[way])} |" for way in WAYS), "",
+                   "## What D223's rule makes of it", "", "| | the mean of the seven, a mean over the halves | an interval lies wholly below 0 at | the lowest upper end of an interval |", "|---|---:|---|---|", *(f"| {way} | {gain[way]:+.2%} | {'; '.join(gone[way])} | {nearest[way][0]:+.2%}, {nearest[way][1]} |" for way in WAYS), "",
                    f"The list, the first one first: {'; '.join(f'**{way}**' for way in order) or '**none**'}."])
 
 
@@ -257,7 +258,7 @@ def what_builds_see(work, out):
         return "{:.1f}; {:.0%}; {:+.1%}".format(*found) if found else ""
     sh.write(out, ["# What a build sees of the other setting's lead", "", f"`leads.py --seen` at {sh.head()}, beside D223's rule and in no part of it. A build shows the customers of its newest orders lists on `BASELINE_ALS` and on 64, 0.01, 40. The lead is how many more right items the second has, here as a part of those that the first has.", "",
                    "## How far the lead moves with a build's luck", "", "The bundles that three seeds of ALS made, half 1. The first standard deviation is that between the builds of the three seeds, which differ in all that a build draws: the numbers from which ALS starts, the order of the requests, the halves, the others and LightGBM's seeds. The second is that between draws of the choice on the vectors of one seed. "
-                   "The third is the standard error that D220 asks for a multiple of, which knows the customers alone. Each is the root of the mean of the squares over the bundles.", "",
+                   "The third is the standard error that D220 asks for a multiple of, which knows the customers alone. Each is the root of the mean of the squares over the bundles. The luck and the standard error share a part, what a draw changes from customer to customer (D221), so they do not simply add up.", "",
                    "| | bundles | requests that teach, the median | between the builds of three seeds | between draws on one seed's vectors | the standard error over the customers | bundles whose three builds keep the same setting |", "|---|---:|---:|---:|---:|---:|---:|",
                    *(f"| {title} | {len(t)} | {np.median(t[:, 0]):,.0f} | " + " | ".join(f"{math.sqrt(t[:, k].mean()):.2%}" for k in (1, 2, 3)) + f" | {t[:, 4].sum():.0f} of {len(t)} |" for title, t in rows.items() if len(t)), "",
                    f"The rank correlation of the requests that teach with the first standard deviation of each bundle, which three builds give, is {np.corrcoef(*ranks)[0, 1]:+.2f}.", "",
