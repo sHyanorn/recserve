@@ -1,6 +1,6 @@
 # Which way mends `own` "auto" in small shops: the check
 
-`small_shops.py check` at 83096dc, by the rule of docs/DECISIONS.md, D247. The way is the one that [ways.md](ways.md) took on the small shops of even number, **drawn to a general row, 10**. These are the shops of odd number and the full ones, which had no part in the choice.
+`small_shops.py check` at ac29d7c, by the rule of docs/DECISIONS.md, D247. The way is the one that [ways.md](ways.md) took on the small shops of even number, **drawn to a general row, 10**. These are the shops of odd number and the full ones, which had no part in the choice.
 
 **It does not go in:** Ta-Feng, all: wholly below today's; Ta-Feng, several orders: wholly below today's; X5, the 28 days before the last 28: wholly below today's; Ta-Feng, the last 28 days: wholly below today's.
 
@@ -106,12 +106,13 @@ A mean over 3 seeds of ALS, with the general row of the four other shops. 95% in
 
 ## The general row
 
-Each shop's weights on the numbers of an own item, a mean over its bundles.
+Each shop's weights on the numbers of an own item, a mean over its bundles. The shops here got the mean of the four others; the mean of all five is what a product would have.
 
 | shop | vector_score | cooc_count | popular_score | item_norm | last_item_cosine | log_history_len | window_count | item_age | pair_share | nearest_cosine | recent_count | ln(1 + times bought) | ln(repurchase share) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| X5 | -0.01 | 0.04 | 0.63 | -0.33 | 0.05 | -0.05 | -0.14 | -0.61 | 0.10 | 0.62 | 0.42 | 1.79 | 0.73 |
-| Ta-Feng | 0.02 | -0.12 | -0.91 | -0.36 | 0.14 | -0.24 | 0.13 | 0.00 | 0.21 | 0.05 | 0.32 | 2.17 | 0.55 |
-| uci | 1.60 | -0.04 | 0.26 | -1.61 | 0.01 | 0.06 | 0.68 | -0.20 | 0.14 | 0.33 | 0.04 | 1.31 | 0.54 |
-| electronics | 0.13 | 0.14 | -0.33 | -0.44 | 0.89 | -0.41 | 0.26 | -0.32 | 0.01 | 0.63 | 0.34 | 2.18 | 0.25 |
-| cosmetics | 0.09 | 0.03 | -0.06 | -0.25 | 0.22 | -0.44 | -0.16 | 0.16 | 0.03 | 0.27 | 0.56 | 2.48 | 0.27 |
+| X5 | -0.007 | 0.038 | 0.627 | -0.328 | 0.049 | -0.048 | -0.137 | -0.612 | 0.096 | 0.620 | 0.418 | 1.793 | 0.727 |
+| Ta-Feng | 0.023 | -0.116 | -0.914 | -0.360 | 0.135 | -0.239 | 0.131 | 0.002 | 0.212 | 0.052 | 0.319 | 2.168 | 0.546 |
+| uci | 1.600 | -0.040 | 0.264 | -1.605 | 0.013 | 0.057 | 0.681 | -0.198 | 0.136 | 0.332 | 0.043 | 1.309 | 0.536 |
+| electronics | 0.126 | 0.142 | -0.332 | -0.437 | 0.891 | -0.415 | 0.258 | -0.317 | 0.011 | 0.631 | 0.339 | 2.178 | 0.248 |
+| cosmetics | 0.090 | 0.026 | -0.059 | -0.248 | 0.217 | -0.438 | -0.159 | 0.161 | 0.030 | 0.271 | 0.559 | 2.475 | 0.271 |
+| **the mean of the five** | 0.366 | 0.010 | -0.083 | -0.596 | 0.261 | -0.217 | 0.155 | -0.193 | 0.097 | 0.381 | 0.336 | 1.984 | 0.466 |
