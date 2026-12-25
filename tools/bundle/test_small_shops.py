@@ -26,6 +26,7 @@ def small(monkeypatch):
     monkeypatch.setattr(oa, "JUDGES", 30)
     monkeypatch.setattr(s, "ProcessPoolExecutor", Here)
     monkeypatch.setattr(s.sh, "RESAMPLES", 50)
+    s.case_kept.cache_clear()
 
 
 def drawn(rows, path, monkeypatch, k=0, name="uci", n=40):
@@ -166,6 +167,33 @@ def test_the_check_names_what_fails():
         assert s.check(small, theirs) == [want]
 
 
+def test_what_050_has_is_a_plain_count(shop):
+    """The row of 13 numbers, list a and the best sellers that a customer has not bought, against lists made one by one."""
+    rows, path, work = shop
+    got = s.with_050((path, work))
+    _, _, export, asked = s.shop_of("uci", 40, 0, work)
+    recent, names = {}, [None, *sorted({i for _, i, _ in export})]
+    for u, i, t in export:
+        if t >= T - s.sh.W:
+            recent.setdefault(i, set()).add(u)
+    sellers = sorted(recent, key=lambda i: (-len(recent[i]), i))
+    for w, (users, theirs) in asked.items():
+        r, right = oa.Requests(path, w), {way: 0 for way in ("best sellers", "list a", "\"auto\"", "without `own`", "`own` 10")}
+        scores = build.own_scores(r.file["own_npy"], r.x)
+        for k, u in enumerate(users):
+            before = [(i, t) for v, i, t in theirs if v == u and T - s.build.fresh.DAY * 365 <= t < T and i in names]  # within the retention
+            mine = {i: [t for j, t in before if j == i] for i, _ in before}
+            bought = {i for v, i, t in theirs if v == u and t >= T}
+            fill = [i for i in sellers if i not in mine]
+            a = sorted(mine, key=lambda i: (-len(set(mine[i])), -len(recent.get(i, ())), -max(mine[i]), i))[:10]
+            new = [names[i] for i in r.d["new"][r.new_of == k]]
+            often = sorted(mine, key=lambda i: (-len(set(mine[i])), -max(mine[i]), i))[:10]
+            both = sorted([(-x, names[i]) for x, i in zip(scores[r.of == k], r.d["own"][r.of == k])] + [(-float(x), i) for x, i in zip(r.d["new_score"][r.new_of == k], new)])[:10]
+            for way, items in (("best sellers", fill[:10]), ("list a", a + fill[: 10 - len(a)]), ("\"auto\"", [i for _, i in both]), ("without `own`", new[:10]), ("`own` 10", (often + new)[:10])):
+                right[way] += len(bought & set(items))
+        assert {way: int(x[:2].sum()) for way, x in got.who[w].items()} == right and sum(right.values()) > 0
+
+
 def test_the_tables_from_end_to_end(tmp_path, monkeypatch):
     """Every step on made-up orders, the same for every shop: each table has its rows and no hole."""
     for seed in oa.SEEDS:
@@ -185,6 +213,8 @@ def test_the_tables_from_end_to_end(tmp_path, monkeypatch):
     way = json.loads((tmp_path / "chosen.json").read_text()) or "drawn to a general row, 10"
     (tmp_path / "chosen.json").write_text(json.dumps(way))
     s.checked(tmp_path, tmp_path / "check.md", 1)
+    s.of_050(tmp_path, tmp_path / "from-050.md", 1)
+    assert "nan" not in (tmp_path / "from-050.md").read_text() and (tmp_path / "from-050.md").read_text().count("\n| uci | ") >= 4
     texts = [(tmp_path / f"{name}.md").read_text() for name in ("why", "ways", "check")]
     assert "nan" not in texts[0] + texts[2]
     assert all(texts[1].count(f"\n| {way} | ") >= 3 for way in s.WAYS)
