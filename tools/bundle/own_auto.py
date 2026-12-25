@@ -3,7 +3,7 @@ customer's own purchases, and which change gets them back (docs/DECISIONS.md,
 D239 to D244).
 
 usage: own_auto.py lines WORK [--x5 ZIP] [--grocery DIR] [--case NAME...]
-       own_auto.py read WORK [--case NAME...] [--at N...] [--seed N...] [--jobs N] [--taught]
+       own_auto.py read|teach WORK [--case NAME...] [--at N...] [--seed N...] [--jobs N]
        own_auto.py gap WORK OUT
 
 A study: nothing of the product is changed or read by the product. The cases are
@@ -17,10 +17,10 @@ OUT must not exist.
 
 lines writes the orders of the cases. read replays what build.py and the
 gateway do for one period and one seed of ALS: the requests of the period, those
-that teach the bundle built at its start, and today's weights; with --taught
-the same customers asked in other ways as well. gap takes the difference
-between "auto" and list c of own_lists.py apart, in the last period of X5's
-remainder 1 and of Ta-Feng, whose figures own-lists.md has.
+that teach the bundle built at its start, and today's weights. teach asks the
+customers who teach in other ways, for gap, which takes the difference between
+"auto" and list c of own_lists.py apart, in the last period of X5's remainder 1
+and of Ta-Feng, whose figures own-lists.md has.
 """
 
 import pathlib
@@ -199,40 +199,59 @@ def items_of(rows, ix):
     return again.bought_again(rows, ix)[:, :2]
 
 
-def read(a):
-    name, at, seed, work, taught = a
-    out = work / ("taught" if taught else "read") / name / f"{seed}-{at}.npz"
-    if out.exists():
-        return
-    began, build.SEED = time.time(), seed
-    c = case(name, work)
-    T = c.starts[at]
-    known = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
+def bundle_of(known, ix, c, state):
+    """What build.py makes of the events known: the model and the ranker, as the gateway runs them, and what a file of read holds of the bundle and of its lessons."""
     _, second = ba.split.cuts([t for *_, t in known])
     older, labels = known[:second], known[second:]
-    ix = {i: k for k, i in enumerate(sorted({i for _, i, _ in known}), 1)}
-    state, history = fresh.State(known, ix, c.retention), together.timed(older, ix)
     model = build.als_model(older, ix, c.als, "onnx")
-    if taught:
-        start, bundle = labels[0][2], build.als_model(known, ix, c.als, "onnx")
-        ways = {"every customer": (labels, model, math.inf), "at the start of the newest file": ([(u, i, start) for u, i, _ in labels], model, build.MOST), "by vectors that saw the labels": (labels, bundle, build.MOST)}
-        kept = {}
-        for way, (some, m, most) in ways.items():
-            _, lessons, begin = lessons_of(older, some, ix, c, state, m[0], m[2], most)
-            kept |= kept_lessons(lessons, [np.zeros(len(q[2])) for q in lessons.values()], begin, history).arrays(way)
-        together.save(out, **kept)
-        print(name, seed, at, "taught", f"{time.time() - began:.0f} s", flush=True)
-        return
     queries, lessons, begin = lessons_of(older, labels, ix, c, state, model[0], model[2])
     trees, some = len(queries) >= build.LEAST, list(lessons.values())
     graph, stats = build.train_ranker(list(queries.values()), F, trees)
     scores = build.unseen_scores(some, F, trees)
     weights = build.own_weights(some, scores)
     slope, bias = line_of(some, scores) if weights is not None else (1., 0.)
-    kept = asked_of(known + [r for r in c.rows if T <= r[2] < T + ba.SPAN], customers_of(c.rows, T), T, ix, c, state, build.als_model(known, ix, c.als, "onnx"), build.session(graph.SerializeToString()))
-    together.save(out, model=stats["model"], teach=len(queries), slope=slope, bias=bias, own_npy=weights if weights is not None else np.zeros(0), taught_items=items_of(older, ix), items=items_of(known, ix),
-                  **kept_lessons(lessons, scores, begin, history).arrays("taught"), **kept.arrays("asked"))
-    print(name, seed, at, f"{stats['model']} of {len(queries)} requests, {len(lessons)} lessons, {len(kept.of['user'])} requests, {time.time() - began:.0f} s", flush=True)
+    return build.als_model(known, ix, c.als, "onnx"), build.session(graph.SerializeToString()), {
+        "model": stats["model"], "teach": len(queries), "slope": slope, "bias": bias, "own_npy": weights if weights is not None else np.zeros(0), "taught_items": items_of(older, ix), "items": items_of(known, ix),
+        **kept_lessons(lessons, scores, begin, together.timed(older, ix)).arrays("taught")}
+
+
+def period(a):
+    """The case of a job of read, the start of its period, the events that its bundle is made of, their items and the stream state."""
+    name, at, seed, work = a
+    build.SEED = seed
+    c = case(name, work)
+    known = [r for r in c.rows if c.starts[at] - ba.EXPORT <= r[2] < c.starts[at]]
+    ix = {i: k for k, i in enumerate(sorted({i for _, i, _ in known}), 1)}
+    return c, c.starts[at], known, ix, fresh.State(known, ix, c.retention)
+
+
+def read(a):
+    name, at, seed, work = a
+    out, began = work / "read" / name / f"{seed}-{at}.npz", time.time()
+    if out.exists():
+        return
+    c, T, known, ix, state = period(a)
+    model, ranker, arrays = bundle_of(known, ix, c, state)
+    kept = asked_of(known + [r for r in c.rows if T <= r[2] < T + ba.SPAN], customers_of(c.rows, T), T, ix, c, state, model, ranker)
+    together.save(out, **arrays, **kept.arrays("asked"))
+    print(name, seed, at, f"{arrays['model']} of {arrays['teach']} requests, {len(arrays['taught/user'])} lessons, {len(kept.of['user'])} requests, {time.time() - began:.0f} s", flush=True)
+
+
+def teach(a):
+    """The customers of the newest file as other lessons than read's: all of them, or asked at the file's start, or with the vectors of the whole bundle."""
+    name, at, seed, work = a
+    out, began = work / "taught" / name / f"{seed}-{at}.npz", time.time()
+    if out.exists():
+        return
+    c, _, known, ix, state = period(a)
+    _, second = ba.split.cuts([t for *_, t in known])
+    older, labels = known[:second], known[second:]
+    history, model, bundle, kept = together.timed(older, ix), *(build.als_model(rows, ix, c.als, "onnx") for rows in (older, known)), {}
+    for way, some, (vecs, _, user_vector, *_), most in (("every customer", labels, model, math.inf), ("at the start of the newest file", [(u, i, labels[0][2]) for u, i, _ in labels], model, build.MOST), ("by vectors that saw the labels", labels, bundle, build.MOST)):
+        _, lessons, begin = lessons_of(older, some, ix, c, state, vecs, user_vector, most)
+        kept |= kept_lessons(lessons, [np.zeros(len(q[2])) for q in lessons.values()], begin, history).arrays(way)
+    together.save(out, **kept)
+    print(name, seed, at, "taught", f"{time.time() - began:.0f} s", flush=True)
 
 
 # Requests that were kept, and lists made of them
@@ -450,13 +469,13 @@ if __name__ == "__main__":
     s.add_argument("--x5", type=pathlib.Path, metavar="ZIP")
     s.add_argument("--grocery", type=pathlib.Path, metavar="DIR")
     s.add_argument("--case", nargs="+", choices=CASES, default=CASES)
-    s = sub.add_parser("read")
-    s.add_argument("work", type=pathlib.Path)
-    s.add_argument("--case", nargs="+", choices=CASES, default=CASES)
-    s.add_argument("--at", nargs="+", type=int)
-    s.add_argument("--seed", nargs="+", type=int, default=SEEDS)
-    s.add_argument("--jobs", type=int, default=os.cpu_count())
-    s.add_argument("--taught", action="store_true")
+    for step in ("read", "teach"):
+        s = sub.add_parser(step)
+        s.add_argument("work", type=pathlib.Path)
+        s.add_argument("--case", nargs="+", choices=CASES, default=CASES)
+        s.add_argument("--at", nargs="+", type=int)
+        s.add_argument("--seed", nargs="+", type=int, default=SEEDS)
+        s.add_argument("--jobs", type=int, default=os.cpu_count())
     s = sub.add_parser("gap")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
@@ -466,11 +485,12 @@ if __name__ == "__main__":
     a.work = a.work.resolve()
     if a.step == "lines":
         lines(a.work, a.case, a.x5, a.grocery and a.grocery.resolve())
-    if a.step == "read":
+    if a.step in ("read", "teach"):
+        run, kept = (read, "read") if a.step == "read" else (teach, "taught")
         for n in a.case:
-            again.held_to(a.work / ("taught" if a.taught else "read") / n, made_of(n, a.work))
-        todo = [(n, at, seed, a.work, a.taught) for seed in a.seed for n in a.case for at in range(len(case(n, a.work).starts)) if a.at is None or at in a.at]
+            again.held_to(a.work / kept / n, made_of(n, a.work))
+        todo = [(n, at, seed, a.work) for seed in a.seed for n in a.case for at in range(len(case(n, a.work).starts)) if a.at is None or at in a.at]
         with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as ex:
-            list(ex.map(read, todo))
+            list(ex.map(run, todo))
     if a.step == "gap":
         gap(a.work, a.out)
