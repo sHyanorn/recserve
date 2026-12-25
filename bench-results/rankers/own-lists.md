@@ -294,6 +294,37 @@ Right items of ten on the 28 days before, by days:
 | Ta-Feng | 11,204 | 14 | 0.1591 | taken |
 | Ta-Feng | 11,204 | 28 | 0.1318 | |
 
+## Best sellers with bought items allowed, and the places that BM25 leaves
+
+`own_lists.py everyone` at ac3bb9a9d3f35cc1b1245bd01b3f11c4ad80ae7f, counted after the tables above, in no rule. The requests are the same, all customers. The best sellers are the same ten for everybody here, bought before or not, and the 28 days before choose their days by the rule above. recserve is `own` "auto"; its answers were deleted before this count, so there is no interval.
+
+| shop | requests | days | best sellers, right of ten | recserve |
+|---|---:|---|---:|---:|
+| X5 | 18,969 | 14, taken | 1.8871 | 3.0732 |
+| Ta-Feng | 13,255 | 14, taken | 0.3411 | 0.9441 |
+
+On the 28 days before:
+
+| shop | days | right of ten |
+|---|---|---:|
+| X5 | 3 | 1.8906 |
+| X5 | 7 | 1.8906 |
+| X5 | 14, taken | 1.8906 |
+| X5 | 28 | 1.8906 |
+| Ta-Feng | 3 | 0.2093 |
+| Ta-Feng | 7 | 0.1861 |
+| Ta-Feng | 14, taken | 0.2098 |
+| Ta-Feng | 28 | 0.1603 |
+
+BM25 fills the places that it leaves empty with best sellers. How many these are with the settings of "BM25 with more settings", and what it finds with the best sellers of 14 days, as there, and of the days taken:
+
+| shop | items | setting | places left empty | right of ten, 14 days | days taken | right of ten with these |
+|---|---|---|---:|---:|---:|---:|
+| X5 | bought before or not | K 2, K1 100, B 0 | 3.38% | 2.6470 | 14 | 2.6470 |
+| X5 | new alone | K 10, K1 0, B 0 | 0.29% | 0.8143 | 2 | 0.8137 |
+| Ta-Feng | bought before or not | K 200, K1 1.2, B 0.2 | 0.01% | 0.8121 | 14 | 0.8121 |
+| Ta-Feng | new alone | K all, K1 1.2, B 0.1 | 0.02% | 0.3188 | 14 | 0.3188 |
+
 ## Items new to the customer at two Amazon categories
 
 `new_lists.py count` at 47c863c4def850890b851e4fd5a99fd9fa3fb2c6, counted after the result of D164, in no rule. The two categories had no part in the choice of recserve's method. 0.0% of the requests are for an item that the customer had bought before, which no list here can show. The requests are those of `confirm.md`: 618,967 events of the test files whose customer had one in the 365 days before, each asked for at its time, right if its item is among the ten. recserve is e0b7800 without `own`, with a bundle built every 28 days. Every list reads the rows before the request alone and leaves out what the customer had. 95% intervals over 10,000 draws of the customers.
