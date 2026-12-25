@@ -60,7 +60,7 @@ curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku
 curl -s localhost:8081/v1/admin/out-of-stock -d '{"items":["sku-03","sku-24"]}'    # the whole list, in place of the last one
 ```
 
-Send the same time, at the same precision, as the export will hold, or the purchase counts twice. `unknown_items` counts items that the bundle does not hold: new or mistyped ones.
+Send the same time, at the same precision, as the export will hold, or the purchase counts twice. `unknown_items` counts items that the bundle does not hold: new or mistyped.
 
 ### The next export
 
@@ -73,7 +73,7 @@ bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berl
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
 ```
 
-The script checks the export against the last one, builds the new bundle and swaps to it. If a step fails, the old one stays, and the last lines say why. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin > weekly.log 2>&1; tail -n 8 weekly.log`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
+The script checks the export against the last one, builds the new bundle and swaps to it. If a step fails, the old one stays; the last lines say why. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin > weekly.log 2>&1; tail -n 8 weekly.log`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
 
 ## In production
 
@@ -87,13 +87,13 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives the items 
 
 | Question | Result |
 |---|---|
-| Show items to buy again? | Yes, if your customers buy again: of 100 items, [a supermarket's](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24) bought 30 with `"own":"auto"` and 23 with half of the places kept |
+| Show items to buy again? | Yes: of 100 items, [a supermarket's](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24) customers bought 30 with `"own":"auto"` and 23 with half of the places kept |
 | Does following the events help? | Yes: a customer's next item was among the ten in [3.2% of cases](docs/BENCHMARKS.md#m8-2026-11-14-and-15), against 2.0% without, on Amazon's Musical_Instruments |
 | Is an item page better than best sellers? | [On the wholesale shop](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23) yes for the rest of the same day's order, and no for the next order |
 | How many requests a second can one 4-vCPU machine answer, with p99 within 50 ms? | With the ranker of 0.5.0 [50](docs/BENCHMARKS.md#the-ranker-of-trees-in-serving-2026-12-24) with `--stream` and an event after each request; [200](docs/BENCHMARKS.md#the-ranker-of-trees-in-serving-2026-12-24) without either |
 | Does it keep answering when a part fails? | Yes: with [a replica down or slow](docs/BENCHMARKS.md#m7-second-set-2026-11-12), and with [Valkey down](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18). Measured before 0.5.0 |
-| 1,000,000 items? | [One 8-vCPU machine](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) answers 1,000 requests a second, on a made-up catalog |
-| 10,000,000 order lines? | [The weekly round](docs/RUNNING.md#large-catalogs) takes 21 minutes on 4 vCPUs and needs 32 GB of memory |
+| 1,000,000 items? | [One 8-vCPU machine](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) answers 1,000 requests a second with `-shard-mode hnsw`, on a made-up catalog |
+| 10,000,000 order lines? | [The weekly round](docs/RUNNING.md#large-catalogs) takes 21 minutes on 4 vCPUs and needs 32 GB of memory, on made-up orders |
 
 ### Do you need to train a model of your own?
 
@@ -107,7 +107,7 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives the items 
 - **No TLS**, and no authentication on the admin port, 8081, or the replicas: keep those inside your network, and put a proxy with TLS before the gateway.
 - **Kubernetes:** the manifests, for kind, cover the gateways and the replicas only.
 
-[Every limit in full](docs/RUNNING.md#limits-in-detail).
+[In full](docs/RUNNING.md#limits-in-detail).
 
 ## More
 
