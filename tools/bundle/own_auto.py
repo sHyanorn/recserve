@@ -684,14 +684,13 @@ def ways_table(work, out):
         list(ex.map(counted, todo))
         list(ex.map(rival, [(name, at, work) for name in CASES for at in range(len(case(name, work).starts))]))
         found = dict(zip(SETS, ex.map(found_of, [work] * len(SETS), SETS.values())))
-        later = [n for n in found["X5"][0].ways if n.endswith(TAUGHT_LATER)]
         jobs = {(shop, group): ({n: x[k, :2].sum(1) for n, x in f.ways.items()}, f.user[k]) for shop, (f, _) in found.items() for group, (lo, hi) in GROUPS.items() for k in [(f.orders >= lo) & (f.orders <= hi)]}
         x5 = found["X5"][0]
         periods = {("X5", when): ({n: x[k, :2].sum(1) for n, x in x5.ways.items()}, x5.user[k]) for at, when in enumerate(("the 28 days before the last 28", "the last 28 days")) for k in [x5.at == at]}
         kinds, names = small_found(work)
         shops = [x for some in kinds.values() for x, *_ in some]
         smalls_ = {("small shops", what): (dict(zip(names, np.array(some).T)), np.arange(len(some))) for what, some in {"all": shops, **{f"drawn from {name}": [x for x, *_ in some] for name, some in kinds.items()},
-                   **{f"{lo} or more who taught by an own item bought again" if hi > 10**8 else f"{lo} to {hi} who did": [x for some in kinds.values() for x, again_, _ in some if lo <= again_ <= hi] for lo, hi in ((1, 9), (10, 49), (50, 10**9))}}.items()}
+                   **{f"{lo} or more who taught by an own item bought again" if hi > 10**8 else f"{lo} to {hi} who did": [x for some in kinds.values() for x, again_, _ in some if lo <= again_ <= hi] for lo, hi in ((1, 9), (10, 49), (50, 10**9))}}.items() if some}
         changes = dict(zip(everything := jobs | periods | smalls_, ex.map(changes_of, everything.values())))
     news = {(shop, way): f.ways[way][:, 1].mean() / f.ways[TODAY][:, 1].mean() - 1 for shop, (f, _) in found.items() for way in WAYS}
     small = changes["small shops", "all"]
@@ -709,13 +708,13 @@ def ways_table(work, out):
              *(f"| {shop} | {group} | {len(everything[shop, group][1]):,} | " + " | ".join(span(changes[shop, group][way][0]) for way in [*list(WAYS)[1:], C]) + " |" for shop, group in everything if group != "all")]
     f = {shop: x for shop, (x, _) in found.items()}
     text += ["", "## Taught by the 28 days before", "", "The customers who bought in the 28 days before a period, asked for at their start with the bundle of then, as lessons in place of the newest file's. X5's and Ta-Feng's last period, and every period of a shop but its first. The change over the same way taught as today.", "", "| way | " + " | ".join(SETS) + " |", "|---|" + "---|" * len(SETS)]
-    for n in later:
+    for way in MONTH:
         cells = []
         for shop in SETS:
-            some = [(p[2][n][:, :2].sum(1), p[2][n.removesuffix(TAUGHT_LATER)][:, :2].sum(1), np.char.add(f"{name} ", p[0])) for name in SETS[shop] for at in range(1, len(case(name, work).starts)) for p in [ways_of([work / "ways/read" / name / f"{seed}-{at}.npz" for seed in SEEDS])]]
+            some = [(p[2][way + TAUGHT_LATER][:, :2].sum(1), p[2][way][:, :2].sum(1), np.char.add(f"{name} ", p[0])) for name in SETS[shop] for at in range(1, len(case(name, work).starts)) for p in [ways_of([work / "ways/read" / name / f"{seed}-{at}.npz" for seed in SEEDS])]]
             a, b, users = (np.concatenate(x) for x in zip(*some))
             cells.append(span(ba.change_of(b, a, users)))
-        text.append(f"| {n.removesuffix(TAUGHT_LATER)} | " + " | ".join(cells) + " |")
+        text.append(f"| {way} | " + " | ".join(cells) + " |")
     text += ["", "## What the lessons chose", "", "The half-lives in days, and for list c the power of the sales, with how many bundles took each.", "", "| way | " + " | ".join(SETS) + " |", "|---|" + "---|" * len(SETS)]
     for way in [*(w for w in WAYS if len(WAYS[w].settings) > 1), C]:
         cells = []
