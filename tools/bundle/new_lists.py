@@ -1,0 +1,313 @@
+"""What simple lists find among items that a customer never had, at D164's two
+Amazon categories (docs/DECISIONS.md, D164, "Added after the result"). In no
+rule of D164. Its run was the first to read these orders, and none of
+recserve's choices rests on them.
+
+usage: new_lists.py ask DATA WORK --middle TREE [--jobs N]
+       new_lists.py count DATA WORK OUT --registered COMMIT [--jobs N]
+
+DATA holds the files of the two categories (scripts/data.sh). TREE is a
+worktree at e0b7800. The requests are those of rankers.py confirm: each event
+of the test file whose customer had one in the 365 days before, at its time,
+right if the event's item is among the ten. ask keeps what the builder and
+the gateway of TREE answer, as that run did, with a bundle every 28 days and
+each event given to the gateway after its request. count makes the lists
+below and adds a table to OUT. It runs only if COMMIT is on origin and holds
+this program as it stands here, and ends if the answers do not give the
+figures of confirm.md again. WORK keeps what both compute, and the same
+command goes on after a stop.
+
+A list reads the rows before its request alone, and leaves out all that the
+customer had bought in them:
+
+best sellers              the items that most customers bought in the 14 days
+                          before the request, of equals the lower ID, among
+                          those in the bundle of the day: what the gateway
+                          answers a stranger
+best sellers, every item  the same with the items first sold since the bundle
+BM25                      implicit's between items, fitted every 28 days on the
+                          rows that the bundle is built of, and asked with what
+                          the customer had bought in them and since. Empty
+                          places get the first of the two lists above
+
+THE RULE FOR BM25'S SETTING, written before anything was counted: of the six
+settings of the comparison of the shops (shops_systems.py) each period of 28
+days takes the one with the most right items in the 28 days before it, fitted
+at their start, of equals the first. README.md takes the better of the two
+lists of best sellers.
+"""
+
+import argparse
+import json
+import pathlib
+import subprocess
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+
+import build  # first: it limits BLAS to one thread before numpy loads
+import again
+import bundle_age as ba
+import rankers
+import short_histories as sh
+import together
+
+import numpy as np
+import scipy.sparse as sp
+
+MIDDLE = rankers.SIDES["middle"]
+KNOWN = {"Cell_Phones_and_Accessories": "0.0305", "Patio_Lawn_and_Garden": "0.0192", rankers.TOGETHER: "0.0234"}  # confirm.md: without own, after
+BEST, EVERY, NEAR = "best sellers", "best sellers, every item", "BM25"
+SETTINGS = list(sh.load(rankers.HERE)[1].BM25)
+
+
+class Events:
+    """The rows of a category in time order as numbers, users and items by their IDs' order, and for each row where its user's rows begin in by_user and how many of them have an earlier time."""
+
+    def __init__(self, rows, starts):
+        u, i, t = zip(*rows)
+        self.u, self.i = (np.unique(x, return_inverse=True)[1] for x in (u, i))
+        self.t, self.starts = np.array(t), np.array([starts[0] - ba.SPAN, *starts, t[-1] + 1])
+        self.derive()
+
+    def derive(self):
+        n = len(self.t)
+        self.by_user = np.lexsort((np.arange(n), self.u))
+        u, t = self.u[self.by_user], self.t[self.by_user]
+        new_user = np.append(True, u[1:] != u[:-1])
+        new_time = new_user | np.append(True, t[1:] != t[:-1])
+        begin, at = (np.maximum.accumulate(np.where(x, np.arange(n), 0)) for x in (new_user, new_time))
+        self.begin, self.before = np.empty(n, int), np.empty(n, int)
+        self.begin[self.by_user], self.before[self.by_user] = begin, at - begin
+        last = self.t[self.by_user[np.maximum(self.begin + self.before - 1, 0)]]
+        self.asks = (self.before > 0) & (last >= self.t - together.YEAR)
+
+    def save(self, path):
+        together.save(path, u=self.u, i=self.i, t=self.t, starts=self.starts)
+
+    @classmethod
+    def load(cls, path):
+        self = cls.__new__(cls)
+        with np.load(path) as d:
+            self.u, self.i, self.t, self.starts = (d[k] for k in ("u", "i", "t", "starts"))
+        self.derive()
+        return self
+
+    def past(self, q):
+        """The rows of q's customer before its time."""
+        return self.by_user[self.begin[q] : self.begin[q] + self.before[q]]
+
+    def requests(self, k):
+        """The rows that ask in the k-th 28 days, from 0, the ones before the first bundle."""
+        lo, hi = np.searchsorted(self.t, self.starts[k : k + 2])
+        return lo + np.flatnonzero(self.asks[lo:hi])
+
+    def export(self, k):
+        """The rows that a bundle built at the start of the k-th 28 days is made of."""
+        return slice(*np.searchsorted(self.t, [self.starts[k] - ba.EXPORT, self.starts[k]]))
+
+
+def best_sellers(e, asked, among=None):
+    """The ten best sellers of the 14 days before each request that its customer had not bought, -1 in a place left empty. asked is in time order; among marks the items that may be shown."""
+    n = int(e.i.max()) + 1
+    key, bought = np.arange(n, 0, -1), {}  # the customers x (n + 1), and above them for equals the lower ID
+    out, u, i = np.full((len(asked), sh.K), -1), e.u.tolist(), e.i.tolist()
+    starts, ends = (np.searchsorted(e.t, e.t[asked] - d).tolist() for d in (sh.W, 0))
+    lo = hi = starts[0]
+    for r, (q, a, b) in enumerate(zip(asked.tolist(), starts, ends)):
+        for x in range(hi, b):
+            if among is None or among[i[x]]:
+                pair = u[x], i[x]
+                bought[pair] = bought.get(pair, 0) + 1
+                if bought[pair] == 1:
+                    key[i[x]] += n + 1
+        for x in range(lo, a):
+            if among is None or among[i[x]]:
+                pair = u[x], i[x]
+                bought[pair] -= 1
+                if not bought[pair]:
+                    del bought[pair]
+                    key[i[x]] -= n + 1
+        lo, hi = a, b
+        had = set(e.i[e.past(q)].tolist())
+        most = min(sh.K + len(had), n)
+        top = np.argpartition(key, n - most)[n - most :]
+        top = top[np.argsort(-key[top])]
+        shown = [j for j in top[key[top] > n].tolist() if j not in had][: sh.K]
+        out[r, : len(shown)] = shown
+    return out
+
+
+def near(e, k, asked, setting, sellers):
+    """The ten items of each request by implicit's BM25 between the items of the k-th export, its empty places filled with those of sellers."""
+    from implicit.nearest_neighbours import BM25Recommender
+
+    neighbours, k1, b = sh.load(rankers.HERE)[1].BM25[setting]
+    rows = e.export(k)
+    items, col = np.unique(e.i[rows], return_inverse=True)
+    users, row = np.unique(e.u[rows], return_inverse=True)
+    model = BM25Recommender(K=neighbours, K1=k1, B=b, num_threads=1)
+    m = sp.csr_matrix((np.ones(len(row), np.float32), (row, col)), shape=(len(users), len(items)))
+    m.sum_duplicates()
+    model.fit(m, show_progress=False)
+    past = [e.past(q) for q in asked.tolist()]
+    of, x = np.repeat(np.arange(len(asked)), [len(p) for p in past]), np.concatenate([*past, np.zeros(0, int)]).astype(int)
+    at = np.searchsorted(items, e.i[x])
+    kept = (e.t[x] >= e.starts[k] - ba.EXPORT) & (items[np.minimum(at, len(items) - 1)] == e.i[x])
+    had = sp.csr_matrix((np.ones(kept.sum(), np.float32), (of[kept], at[kept])), shape=(len(asked), len(items)))
+    had.sum_duplicates()
+    ids, scores = model.recommend(np.arange(len(asked)), had, N=sh.K, filter_already_liked_items=True)
+    out = np.full((len(asked), sh.K), -1)
+    for r, (p, row, score, fill) in enumerate(zip(past, ids, scores, sellers.tolist())):
+        mine = set(e.i[p].tolist())
+        shown = [j for j in items[row[(row >= 0) & np.isfinite(score) & (score > 0)]].tolist() if j not in mine]
+        shown += [j for j in fill if j >= 0 and j not in shown][: sh.K - len(shown)]
+        out[r, : len(shown)] = shown
+    return out
+
+
+def lists(a):
+    """Keeps which requests of the k-th 28 days each list answers with the right item, and how many items it shows. Of the days before the first bundle BM25 alone, to choose by."""
+    work, c, k = a
+    out = work / "lists" / c / f"{k}.npz"
+    if out.exists():
+        return
+    began, e = time.time(), Events.load(work / "lists" / c / "events.npz")
+    asked, among = e.requests(k), np.zeros(int(e.i.max()) + 1, bool)
+    among[e.i[e.export(k)]] = True
+    got = {BEST: best_sellers(e, asked, among)}
+    got |= {f"{NEAR} {n}": near(e, k, asked, n, got[BEST]) for n in SETTINGS}
+    if k:
+        got[EVERY] = best_sellers(e, asked)
+    for what, x in got.items():
+        for q, items in zip(asked.tolist(), x.tolist()):
+            items = [i for i in items if i >= 0]
+            if len(set(items)) < len(items) or set(items) & set(e.i[e.past(q)].tolist()):
+                sys.exit(f"{c} {k}, {what}: the list of row {q} holds an item twice or one that the customer had")
+    together.save(out, names=list(got), right=np.stack([(x == e.i[asked][:, None]).any(1) for x in got.values()]), shown=np.stack([(x >= 0).sum(1) for x in got.values()]))
+    print(c, k, f"{len(asked)} requests, {time.time() - began:.0f} s", flush=True)
+
+
+def chosen(right):
+    """THE RULE: BM25's setting for each period from the right items of each setting in the one before it: [period, setting]."""
+    return [SETTINGS[int(np.argmax(x))] for x in right[:-1]]
+
+
+def gathered(work, c):
+    """{list: whether it is right, by request}, BM25 with the setting that THE RULE takes for each period, those settings, and {list: the share of the requests with fewer than ten items}."""
+    some = []
+    while (path := work / "lists" / c / f"{len(some)}.npz").exists():
+        with np.load(path) as d:
+            some.append({n: (r, s) for n, r, s in zip(d["names"].tolist(), d["right"], d["shown"])})
+    settings = chosen([[d[f"{NEAR} {n}"][0].sum() for n in SETTINGS] for d in some])
+    parts = {BEST: [d[BEST] for d in some[1:]], EVERY: [d[EVERY] for d in some[1:]], NEAR: [d[f"{NEAR} {n}"] for n, d in zip(settings, some[1:])]}
+    return {what: np.concatenate([r for r, _ in x]) for what, x in parts.items()}, settings, {what: float((np.concatenate([s for _, s in x]) < sh.K).mean()) for what, x in parts.items()}
+
+
+def bought_before(work, c):
+    """Whether each request is for an item that its customer had."""
+    e = Events.load(work / "lists" / c / "events.npz")
+    return np.concatenate([[e.i[q] in e.i[e.past(q)] for q in e.requests(k)] for k in range(1, len(e.starts) - 1)])
+
+
+def prepared(a):
+    """The files, the events and the asking events of each bundle of a category, and the events as numbers for lists."""
+    data, work, c = a
+    some, path = rankers.periods(data, work, c), work / "lists" / c / "events.npz"
+    if not path.exists():
+        rows, first, starts, had = ba.of_category(data, c)
+        e = Events(rows, starts)
+        assert (e.asks[first:] == had).all() and e.starts[1] == rows[first][2]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        e.save(path)
+    return some
+
+
+def sums(data):
+    return {f"{c}.{s}": build.sha256(data / f"{c}.{s}.csv.gz") for c in rankers.CATEGORIES for s in ("train", "valid", "test")}
+
+
+def ask(a):
+    tree = a.middle.resolve()
+    if sh.head(tree) != MIDDLE:
+        sys.exit(f"{tree} is not at {MIDDLE}")
+    subprocess.run(["go", "build", "-o", "bin/", "./cmd/gateway"], cwd=tree, check=True)
+    record, files = (sh.ROOT / "bench-results/rankers/confirm.md").read_text(), sums(a.data)
+    if missing := [name for name, s in files.items() if s not in record]:
+        sys.exit(f"not the files of confirm.md: {missing}")
+    again.held_to(a.work, {"middle": MIDDLE, "files": files})
+    with ProcessPoolExecutor(a.jobs) as ex:
+        some = dict(zip(rankers.CATEGORIES, ex.map(prepared, [(a.data, a.work, c) for c in rankers.CATEGORIES])))
+        list(ex.map(rankers.anew, [(a.work, c, k, "middle", tree, *p) for c, ps in some.items() for k, p in enumerate(ps)]))
+
+
+def compared(a):
+    """A row for each list of a group's requests: the right items of ten of recserve and of the list, and the change with its 95% interval over the customers."""
+    head, ours, theirs, users = a
+    drawn, out = sh.resampled([ours, *theirs.values()], users), []
+    for j, (what, x) in enumerate(theirs.items(), 1):
+        low, high = np.percentile((drawn[:, 0] - drawn[:, j]) / x.mean(), [2.5, 97.5])
+        out.append(f"| {head} | {what} | {x.mean():.4f} | {ours.mean():.4f} | {ours.sum() / x.sum() - 1:+.1%} ({low:+.1%} to {high:+.1%}) |")
+    return out
+
+
+HEAD = "## Items new to the customer at two Amazon categories"
+
+
+def count(a):
+    commit = again.registered(a.registered)
+    if HEAD in a.out.read_text():
+        sys.exit(f"{a.out} has the section already")
+    with ProcessPoolExecutor(a.jobs) as ex:
+        some = dict(zip(rankers.CATEGORIES, ex.map(prepared, [(a.data, a.work, c) for c in rankers.CATEGORIES])))
+        list(ex.map(lists, [(a.work, c, k) for c, ps in some.items() for k in range(len(ps) + 1)]))
+        found, about, short = {}, [], []
+        for c, ps in some.items():
+            asked = rankers.of_category(a.work, c, ps, ("middle",))
+            ours = np.zeros(len(asked.users))
+            ours[asked.right[rankers.WITHOUT]["middle"][0]] = 1
+            theirs, settings, few = gathered(a.work, c)
+            assert all(len(x) == len(ours) for x in theirs.values())
+            found[c] = np.array([f"{c} {u}" for u in asked.users]), asked.orders, ours, {what: x.astype(float) for what, x in theirs.items()}
+            about.append(f"{c} {', '.join(map(str, settings))}")
+            short.append(f"{c} {', '.join(f'{what} {x:.2%}' for what, x in few.items())}")
+        users, orders, ours, theirs = zip(*found.values())
+        found[rankers.TOGETHER] = *(np.concatenate(x) for x in (users, orders, ours)), again.joined(theirs)
+        if (got := {c: f"{x[2].mean():.4f}" for c, x in found.items()}) != KNOWN:
+            sys.exit(f"without own the answers give {got}, and confirm.md has {KNOWN}")
+        jobs = []
+        for c, (users, orders, ours, theirs) in found.items():
+            for g, (lo, hi) in rankers.GROUPS.items():
+                k = (orders >= lo) & (orders <= hi)
+                jobs.append((f"{c} | {'one order or more' if g == 'all' else g} | {k.sum():,}", ours[k], {what: x[k] for what, x in theirs.items()}, users[k]))
+        rows = [r for some in ex.map(compared, jobs) for r in some]
+    again_ = np.concatenate([bought_before(a.work, c) for c in some]).mean()
+    with a.out.open("a") as f:
+        f.write("\n".join([
+            "", HEAD, "", f"`new_lists.py count` at {commit}, counted after the result of D164, in no rule. The two categories had no part in the choice of recserve's method. {again_:.1%} of the requests are for an item that the customer had bought before, which no list here can show. The requests are those of `confirm.md`: {len(found[rankers.TOGETHER][0]):,} events of the test files whose customer had one in the 365 days before, each asked for at its time, right if its item is among the ten. "
+            f"recserve is e0b7800 without `own`, with a bundle built every 28 days. Every list reads the rows before the request alone and leaves out what the customer had. 95% intervals over {sh.RESAMPLES:,} draws of the customers.", "",
+            "- **best sellers:** by the customers who bought an item in the 14 days before the request, among the items of the bundle of the day, as the gateway answers a stranger",
+            "- **best sellers, every item:** the same with the items first sold since the bundle was built, which recserve cannot show",
+            "- **BM25:** implicit's between items, fitted every 28 days on the rows that the bundle is built of, and asked with what the customer had bought until the request; its empty places get the best sellers. Of six settings each 28 days take the one with the most right items in the 28 days before", "",
+            "| data | customers with | requests | list | right of ten | recserve | recserve over the list |", "|---|---|---:|---|---:|---:|---:|", *rows, "",
+            f"BM25's setting by period: {'; '.join(about)}. Requests with fewer than ten items: {'; '.join(short)}."]) + "\n")
+    print(*rows, sep="\n")
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description="Simple lists of new items at D164's two Amazon categories.")
+    sub = p.add_subparsers(dest="step", required=True)
+    for step, run in (("ask", ask), ("count", count)):
+        s = sub.add_parser(step)
+        s.set_defaults(run=run)
+        s.add_argument("data", type=pathlib.Path)
+        s.add_argument("work", type=pathlib.Path)
+        if step == "ask":
+            s.add_argument("--middle", type=pathlib.Path, required=True, metavar="TREE")
+        else:
+            s.add_argument("out", type=pathlib.Path)
+            s.add_argument("--registered", required=True, metavar="COMMIT")
+        s.add_argument("--jobs", type=int, default=4, help="how many parts at a time")
+    a = p.parse_args()
+    a.data, a.work = a.data.resolve(), a.work.resolve()
+    a.run(a)
