@@ -107,6 +107,17 @@ def test_a_run_that_is_not_registered_downloads_nothing(tmp_path, monkeypatch):
     assert not set(c.FULL["X5"]) & set(c.oa.X5) and len(c.FULL["X5"]) == 10
 
 
+def test_a_draft_is_not_run(tmp_path, monkeypatch):
+    """While the registration at the commit says that it is a draft, nothing is downloaded."""
+    monkeypatch.setattr(c.urllib.request, "urlretrieve", lambda *_: pytest.fail("a download"))
+    monkeypatch.setattr(c.again, "registered", lambda commit: commit)
+    assert c.DRAFT in (c.sh.ROOT / c.REGISTRATION).read_text() or pytest.skip("it is registered")
+    monkeypatch.setattr(c.subprocess, "run", lambda *_, **__: type("Done", (), {"stdout": f"# A title\n\n{c.DRAFT} Nothing"}))
+    with pytest.raises(SystemExit, match="still a draft"):
+        c.orders(tmp_path / "work", "abc", None)
+    assert not (tmp_path / "work").exists()
+
+
 def test_the_draws_have_the_intervals_of_the_table(monkeypatch):
     """interval is change_of's by the variance, shops_interval over_shops', and a change scaled to a worth has it."""
     rng = np.random.default_rng(0)

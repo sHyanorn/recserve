@@ -58,6 +58,7 @@ import small_shops as ss
 import numpy as np
 
 OLD, BEFORE = "12c7fd84644e", "4c061005d0b3"  # what 0.5.0 is made of, and the candidate without the general weights
+REGISTRATION, DRAFT = "docs/registration/candidate-060.md", "**A draft."
 SPAN, SEEDS = ba.SPAN, again.SEEDS
 FULL = {"X5": tuple(f"X5-{rest}" for rest in range(5, 15)), "Iowa": ("Iowa",)}  # the remainders 15 to 19 stay unread
 IOWA = "https://idh-be.iowa.gov/api/v1/datasets/1261/rows.csv"
@@ -129,7 +130,10 @@ def orders(work, commit, read):
                 c = again.case(name, HERE, read)
                 cut(work, name, shape.lines_of(c.rows), c.starts[-2:], small[name])
         return
-    again.held_to(work, {"registered": again.registered(commit)})
+    commit = again.registered(commit)
+    if DRAFT in subprocess.run(["git", "-C", sh.ROOT, "show", f"{commit}:{REGISTRATION}"], check=True, stdout=subprocess.PIPE, text=True).stdout:
+        sys.exit(f"{REGISTRATION} is still a draft at {commit}")
+    again.held_to(work, {"registered": commit})
     data.mkdir(parents=True, exist_ok=True)
     wanted = [n for n in FULL["X5"] if not (work / "orders" / f"{n}.csv.gz").exists()]
     if wanted:
@@ -231,7 +235,8 @@ def asked(a):
         with own.gateway(to / side, version, files, (sh.free_port(), sh.free_port()), (), tree / "bin/gateway") as g:
             got[side] = {how: [[(i["id"], i["score"], i.get("own", False)) for i in own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **({} if places is None else {"own": places}))] for u in users] for how, places in again.ASKED.items()}
     if seed == SEEDS[0]:
-        (to / "new").symlink_to(OURS)
+        if not (to / "new").exists():
+            (to / "new").symlink_to(OURS)
         _, differ = gr.pair(to, data, seed, trees[NONE])
     (to / "answers.new").write_text(json.dumps({"users": users, "sides": got, "differ": differ}))
     (to / "answers.new").rename(to / "answers.json")
