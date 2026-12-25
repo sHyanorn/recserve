@@ -1,5 +1,8 @@
 """own_lists.py: what it says of an item comes from the rows before the request, each purchase once, and its lists are those of a plain loop."""
 
+import types
+from unittest import mock
+
 import build  # noqa: F401  first: it limits BLAS to one thread before numpy loads
 import fresh
 import own_lists as o
@@ -103,3 +106,68 @@ def test_a_list_must_hold_ten_items_that_can_be_shown(world):
     for wrong in (["never sold", *lists[0][1:]], lists[0][:9], [lists[0][1], *lists[0][1:]]):
         with pytest.raises(SystemExit):
             asked.right([wrong, *lists[1:]])
+
+
+def test_new_items_alone(world):
+    rows, T = world
+    asked = o.Asked(rows, T)
+    known = [r for r in rows if r[2] < T]
+    sellers = shops_systems.best_sellers(shops.Input(None, T, known, []))
+    lists = o.unseen(rows, T, asked, "best sellers")
+    assert lists == [[i for i in sellers if i not in asked.had[u]][:10] for u in asked.users]
+    assert any(items != sellers[:10] for items in lists) and lists == o.unseen(known, T, asked, "best sellers")  # nothing of the judged days
+    for items in (lists, o.unseen(rows, T, asked, 1)):
+        right = asked.right(items)
+        assert not right[:, 0].any() and right[:, 1].any()
+
+
+def test_bm25_with_more_settings(world, tmp_path, monkeypatch):
+    rows, T = world
+    asked = o.Asked(rows, T)
+    x = shops.Input(None, T, [r for r in rows if r[2] < T], asked.users)
+    for n in (6, *o.WIDER):
+        lists = o.unseen(rows, T, asked, n, True)
+        k, *more = (shops_systems.BM25 | o.WIDER)[n]
+        with mock.patch.dict(shops_systems.BM25, {n: (k or len(asked.known), *more)}):  # every neighbour, by implicit's own fit
+            want = shops_systems.bm25(x, n, 1, None, True)[n]
+        assert lists == [want[u] for u in asked.users]
+        assert asked.right(lists)[:, 0].any() and not asked.right(o.unseen(rows, T, asked, n))[:, 0].any()
+    got = asked.right(o.unseen(rows, T, asked, 8, True))
+    monkeypatch.setattr(o.again, "case", lambda *a: types.SimpleNamespace(rows=rows, starts=[T]))
+    for _ in range(2):  # counted, then read
+        kept = o.tried((tmp_path, "X5", 0, True, [6, 8]))
+        assert list(kept) == [6, 8] and (kept[8] == got).all()
+        monkeypatch.setattr(o, "unseen", None)
+    assert sorted(shops_systems.BM25) == [1, 2, 3, 4, 5, 6]
+    assert o.picked({1: 3, 2: 5, 3: 5}, (1, 2, 3)) == 2 and o.picked({1: 3, 2: 5, 3: 5}, (1,)) == 1
+
+
+def test_best_sellers_by_days(world):
+    rows, T = world
+    asked = o.Asked(rows, T)
+    assert o.bestsellers(rows, T, asked, 14) == o.unseen(rows, T, asked, "best sellers")
+    week = o.bestsellers(rows, T, asked, 7)
+    assert week != o.bestsellers(rows, T, asked, 14) and week == o.unseen([r for r in rows if not T - 14 * DAY <= r[2] < T - 7 * DAY], T, types.SimpleNamespace(users=asked.users, had=asked.had), "best sellers")
+
+
+def test_the_places_that_bm25_leaves(world):
+    rows, T = world
+    asked = o.Asked(rows, T)
+    known = [r for r in rows if r[2] < T]
+    top = shops_systems.best_sellers(shops.Input(None, T, known, []))[:10]
+    assert o.bestsellers(rows, T, asked, 14, True) == [top] * len(asked.users)
+    for again_ in (True, False):
+        own = o.alone(rows, T, asked, 25, again_)
+        assert any(len(x) < 10 for x in own) and any(own)
+        assert o.bestsellers(rows, T, asked, 14, again_, own) == o.unseen(rows, T, asked, 25, again_)
+    assert {k: (shops_systems.BM25 | o.WIDER)[n] for k, (n, _) in o.TAKEN.items()} == {("X5", True): (2, 100, 0), ("X5", False): (10, 0, 0), ("Ta-Feng", True): (200, 1.2, .2), ("Ta-Feng", False): (None, 1.2, .1)}
+
+
+def test_the_rule_for_the_days():
+    def rule(*periods):
+        took, tried = o.windows(lambda d: [p.get(d, 0) for p in periods])
+        return took, list(tried)
+    assert rule({7: 5, 28: 4}) == ([7], [3, 7, 14, 28])
+    assert rule({7: 5, 14: 5}, {}) == ([14, 14], [3, 7, 14, 28])
+    assert rule({3: 5, 2: 6, 1: 4}, {28: 1}) == ([2, 28], [1, 2, 3, 7, 14, 28, 56])
+    assert rule({d: d for d in o.DAYS}) == ([1095], [3, 7, 14, 28, 56, 112, 224, 448, 1095])
