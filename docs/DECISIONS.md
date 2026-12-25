@@ -2875,6 +2875,26 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   5. The build's last line says how many customers bought an item again and whether that was enough to learn from. It says nothing of how good `"auto"` is, so it stands beside a hint that sends a shop with fewer than 10 of them to a simple list. D215's own words are on no branch of origin yet, so nobody has laid the two side by side
 - Where nobody who had bought before is in the newest file, or none of them has a candidate, there is no scale to stand on, and `own.npy` is left out as before
 - Not changed: the replays of the studies, which call `own_weights` without general weights and get what they got
+- **The product's weights are the study's** ([table](../bench-results/small-shops/product.md), `general_row.py product`): ten of D214's small shops, two of them without a customer who bought an own item again, with the mean of all five shops as the row in both. No weight differs by more than 2 parts in 10 million of the largest, and all 1,169 lists that the gateway gives the shops' own customers hold the study's items in its order. Where nobody taught, 2.4 and 3.0 of the ten are own items, where there was none. In the shop with 69 of the ten, and in the last period of `uci`, `cosmetics` and `electronics`, every file of the bundle is that of the builder before, byte for byte
+- What could go wrong without a message, and what shows that it did not:
+
+  | error | the test in `test_build.py`, or in the file named | how it was brought about |
+  |---|---|---|
+  | the 13 numbers in another order than the features | `test_a_shop_where_nobody_bought_again_shows_own_items`, by the names of check.md's table | two weights swapped, among the features and among the last two; the first eight taken for a bundle of six features |
+  | 50 taken for 49, or the other way | `test_fewer_than_fifty_who_buy_again_draw_the_general_weights`, `test_fifty_who_buy_again_keep_the_bundle` | `<=` for `<` |
+  | a bundle of a larger shop changes | the second of these, every file; `product.md` for three full shops | the same |
+  | the general weights reach the new items | the first test: other general weights leave `ranker.onnx` and every other file but own.npy and the golden scores | the ranker taught with them |
+  | a pull of another strength, a bias that expects too much | the second test, by what the likeliest weights must fulfil; `test_the_product_draws_as_the_study_did` (`test_small_shops.py`) | a penalty of 1, a spread without its least, a bias of 0 |
+  | nobody who taught bought again, and no own item as before | the first test | the general weights left out there |
+
+## D260 The fiftieth customer: about a fifth of an item of ten changes, and nobody loses by it that shows
+- Date: 2026-12-25
+- Question: from 49 to 50 customers who bought an own item again a shop goes from the drawn weights to its own at one build. What jumps?
+- Answer ([table](../bench-results/small-shops/border.md), `general_row.py border`), at 20 shops with 40 to 60 such customers, both weights taught by the same orders:
+  1. **The lists hardly move.** 11% to 27% of the shop's own customers get another list, and 0.14 to 0.33 of their ten items change. One such customer more or fewer, without the border, changes 0.02 to 0.21 by itself. At `uci` the two are alike; at `cosmetics` and `electronics` the border changes more than a customer does
+  2. **What they find does not jump.** At `uci` its own weights find 0.4% less than the drawn ones for the shop's own customers (-1.3% to +0.6%) and 0.4% less for others (-0.8% to -0.2%), at `cosmetics` +0.0% (-0.8% to +0.7%), and at the two shops of `electronics` 2.1% less, which are too few for an interval
+- So the drawn weights are as good at 50 as the own ones, or a little better, and the border could lie higher. It stays at 50: D250 named it before unread orders, and above it nothing changes for a shop that 0.5.0 serves
+- A shop at the border can go back and forth from week to week. Each time changes what one week of orders changes in any case
 
 ## D261 Which orders can decide on small shops: what is looked at, written before anything is downloaded
 - Date: 2026-12-25
