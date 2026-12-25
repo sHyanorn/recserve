@@ -1,8 +1,10 @@
 package shard
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/sHyanorn/recserve/internal/hnsw"
@@ -34,13 +36,14 @@ var DefaultConfig = Config{Shards: 2, Mode: Exact, HNSW: hnsw.Config{M: 16, EfCo
 // context.
 const checkEvery = 1024
 
-// Part is one shard: the items Of assigns to it, in ID order, each with its
-// vector. Items whose vector is zero are left out: their inner product with
-// any query is 0, so their rank would depend on the other items' scores and
-// their IDs, not on the query.
+// Part is one shard: the items Of assigns to it, each with its vector, in ID
+// order or, in exact mode, the longest vector first. Items whose vector is zero
+// are left out: their inner product with any query is 0, so their rank would
+// depend on the other items' scores and their IDs, not on the query.
 type Part struct {
 	ids    []int32 // global IDs
 	rows   vec.Matrix
+	coarse *vec.Coarse // rows, without an index
 	index  *hnsw.Index
 	zeroes int
 }
@@ -67,18 +70,23 @@ func BuildPart(m vec.Matrix, cfg Config, i int) (*Part, error) {
 		return nil, fmt.Errorf("shard %d of %d", i, cfg.Shards)
 	}
 	p := &Part{}
-	var data []float32
 	for id := int32(1); int(id) < m.Rows(); id++ {
-		if Of(id, cfg.Shards) != i {
-			continue
-		}
-		row := m.Row(id)
-		if zero(row) {
+		switch {
+		case Of(id, cfg.Shards) != i:
+		case zero(m.Row(id)):
 			p.zeroes++
-			continue
+		default:
+			p.ids = append(p.ids, id)
 		}
-		p.ids = append(p.ids, id)
-		data = append(data, row...)
+	}
+	if cfg.Mode == Exact {
+		// The items with the highest scores mostly come first then, and
+		// a search computes fewer inner products after them.
+		slices.SortStableFunc(p.ids, func(a, b int32) int { return cmp.Compare(vec.Dot(m.Row(b), m.Row(b)), vec.Dot(m.Row(a), m.Row(a))) })
+	}
+	var data []float32
+	for _, id := range p.ids {
+		data = append(data, m.Row(id)...)
 	}
 	var err error
 	if p.rows, err = vec.NewMatrix(m.Dim, data); err != nil {
@@ -88,6 +96,9 @@ func BuildPart(m vec.Matrix, cfg Config, i int) (*Part, error) {
 		if p.index, err = hnsw.Build(data, m.Dim, cfg.HNSW); err != nil {
 			return nil, fmt.Errorf("shard %d: %w", i, err)
 		}
+	}
+	if p.index == nil {
+		p.coarse = vec.NewCoarse(p.rows)
 	}
 	return p, nil
 }
@@ -109,9 +120,10 @@ func (p *Part) Len() int { return len(p.ids) }
 
 // Search returns the part's k items with the highest inner product with q,
 // best first, ties to the lower ID, leaving out the IDs in seen. Scores are
-// computed as vec.Dot does. A part built in exact mode scans every vector,
-// checks ctx every checkEvery rows and returns ctx's error once it has
-// ended; one built in HNSW mode searches its graph with the search list
+// computed as vec.Dot does. A part built in exact mode scans every vector
+// in its coarse form and computes the inner products that may be among the k
+// highest (D211). It checks ctx every checkEvery rows and returns ctx's error once it
+// has ended; one built in HNSW mode searches its graph with the search list
 // size ef and checks ctx only before it starts.
 func (p *Part) Search(ctx context.Context, q []float32, k, ef int, seen map[int32]bool) ([]vec.Hit, error) {
 	if err := ctx.Err(); err != nil {
@@ -124,14 +136,23 @@ func (p *Part) Search(ctx context.Context, q []float32, k, ef int, seen map[int3
 		}
 		return t.Hits(), nil
 	}
-	for l, id := range p.ids {
-		if l%checkEvery == 0 && l > 0 {
+	coarse := p.coarse.Query(q)
+	for first := 0; first < len(p.ids); first += checkEvery {
+		if first > 0 {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 		}
-		if !seen[id] {
-			t.Push(vec.Hit{ID: id, Score: vec.Dot(q, p.rows.Row(int32(l)))})
+		end := min(first+checkEvery, len(p.ids))
+		for l := first; l < end; l++ {
+			if worst, full := t.Worst(); full {
+				if l = p.coarse.Next(coarse, worst.Score, l, end); l == end {
+					break
+				}
+			}
+			if id := p.ids[l]; !seen[id] {
+				t.Push(vec.Hit{ID: id, Score: vec.Dot(q, p.rows.Row(int32(l)))})
+			}
 		}
 	}
 	return t.Hits(), nil

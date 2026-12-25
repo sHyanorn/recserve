@@ -3,6 +3,7 @@ package shard_test
 import (
 	"context"
 	"errors"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -121,6 +122,45 @@ func TestSearchStopsWhenContextEnds(t *testing.T) {
 	}
 	if ends.checks != ends.end {
 		t.Fatalf("%d checks of a context that ended at check %d", ends.checks, ends.end)
+	}
+}
+
+// On vectors as a catalog has them, long and of about one length or not, an
+// exact search that leaves rows out gives what a scan of all of them does,
+// ties by ID among equal rows included.
+func TestSearchEqualsScan(t *testing.T) {
+	r := rand.New(rand.NewPCG(209, 3))
+	for _, spread := range []float64{0, 0.2, 2} {
+		const n, dim = 3000, 100
+		data := make([]float32, (n+1)*dim)
+		for i := 1; i <= n; i++ {
+			row, size := data[i*dim:(i+1)*dim], math.Exp(spread*r.NormFloat64())
+			for j := range row {
+				row[j] = float32(size * r.NormFloat64())
+			}
+			if i%5 == 0 {
+				copy(row, data[(1+r.IntN(i-1))*dim:][:dim])
+			}
+		}
+		m, err := vec.NewMatrix(dim, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := shard.Build(m, shard.DefaultConfig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 30 {
+			q := m.Mean([]int32{int32(1 + r.IntN(n)), int32(1 + r.IntN(n))})
+			seen := map[int32]bool{int32(1 + r.IntN(n)): true}
+			got, err := s.SearchAll(context.Background(), q, 200, seen)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := m.TopK(q, 200, func(id int32) bool { return seen[id] }); !slices.Equal(got, want) {
+				t.Fatalf("lengths that spread by %g: got %v\nwant %v", spread, got, want)
+			}
+		}
 	}
 }
 
