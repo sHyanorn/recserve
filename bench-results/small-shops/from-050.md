@@ -1,6 +1,6 @@
 # What `own` "auto" of 0.5.0 and its answer without `own` get in small shops
 
-`small_shops.py from-050` at b8f6def. **Orders read before, counted after the event** for a question of 0.5.0's README, after the rule of docs/DECISIONS.md, D247, was pushed and before its first table; neither knows of the other. The shops: the 469 small ones of `draw`, of even and of odd number; 60 larger ones cut from `electronics` and `cosmetics`, about 5,000 (12 from each), 10,000 (8), 20,000 (6) and 40,000 orders (4); and the 28 periods of the full shops, each one shop here. Cuts of one shop share customers, most of all the larger ones, so their intervals are too narrow, and a cut has a wider range of items than a real shop with as many orders.
+`small_shops.py from-050` at ee9fa48. **Orders read before, counted after the event** for a question of 0.5.0's README, after the rule of docs/DECISIONS.md, D247, was pushed and before its first table; neither knows of the other. The shops: the 469 small ones of `draw`, of even and of odd number; 60 larger ones cut from `electronics` and `cosmetics`, about 5,000 (12 from each), 10,000 (8), 20,000 (6) and 40,000 orders (4); and the 28 periods of the full shops, each one shop here. Cuts of one shop share customers, most of all the larger ones, so their intervals are too narrow, and a cut has a wider range of items than a real shop with as many orders.
 
 "auto" is by the row of weights of 0.5.0, without the repurchase share. List a is the customer's own items by the times bought, of equals the one that more customers bought in 14 days, and then the best sellers. `own` 10 is what the gateway gives to that number: the customer's own items by the times bought, of equals the latest, and then the ranker's new ones. The best sellers are those of 14 days that the customer has not bought. Right items of ten in the 28 days from the build.
 
@@ -15,11 +15,11 @@ The first step whose interval lies nowhere below 0, for the shop's own customers
 | what | size | uci | electronics | cosmetics | X5 | Ta-Feng | shops without one | largest over smallest |
 |---|---|---|---|---|---|---|---:|---:|
 | "auto" over list a | orders | 2,000 to 5,000 | 40,000 or more | 10,000 to 20,000 | none | not counted | 1 | 20.0 |
-| "auto" over list a | orders of an item | 10 to 20 | 10 to 20 | 5 to 10 | none | not counted | 1 | 2.0 |
+| "auto" over list a | order lines of an item | 10 to 20 | 10 to 20 | 5 to 10 | none | not counted | 1 | 2.0 |
 | "auto" over list a | orders of a customer | 3 to 5, its first | none | none | none | not counted | 3 | 1.0 |
 | "auto" over list a | customers who taught and bought an own item again | 50 to 200 | 200 to 1,000 | 50 to 200 | none | not counted | 1 | 4.0 |
 | without `own` over best sellers | orders | 1,000 to 2,000 | 40,000 or more | 10,000 to 20,000 | none | not counted | 1 | 40.0 |
-| without `own` over best sellers | orders of an item | 5 to 10, its first | 5 to 10 | 5 to 10 | none | not counted | 1 | 1.0 |
+| without `own` over best sellers | order lines of an item | 5 to 10, its first | 5 to 10 | 5 to 10 | none | not counted | 1 | 1.0 |
 | without `own` over best sellers | orders of a customer | 3 to 5, its first | 1.5 to 2 | under 1.5, its first | none | not counted | 1 | 2.0 |
 | without `own` over best sellers | customers who taught and bought an own item again | 50 to 200 | 50 to 200 | 50 to 200 | none | not counted | 1 | 1.0 |
 
@@ -89,9 +89,9 @@ By the orders, of the shops that the split takes:
 | X5 | 20,000 to 40,000 | 17 | its own | 27,181 | 3.0518 | 3.0548 | 2.9671 | -0.1% (-0.4% to +0.2%) | +2.9% (+2.5% to +3.2%) |
 | X5 | 20,000 to 40,000 | 17 | others | 17,000 | 2.9655 | 2.9741 | 2.8788 | -0.3% (-0.6% to +0.0%) | +3.0% (+2.5% to +3.5%) |
 
-By the orders of an item, of the shops that the split takes:
+By the order lines of an item, of the shops that the split takes:
 
-| drawn from | orders of an item | shops | asked | requests | "auto" | list a | `own` 10 | "auto" over list a | "auto" over `own` 10 |
+| drawn from | order lines of an item | shops | asked | requests | "auto" | list a | `own` 10 | "auto" over list a | "auto" over `own` 10 |
 |---|---|---:|---|---:|---:|---:|---:|---|---|
 | uci | 5 to 10 | 15 | its own | 759 | 3.0224 | 3.0211 | 2.8076 | +0.0% (-2.5% to +2.3%) | +7.6% (+3.5% to +11.2%) |
 | uci | 10 to 20 | 14 | its own | 1,725 | 2.9380 | 2.8620 | 2.6041 | +2.7% (+1.2% to +4.1%) | +12.8% (+10.0% to +15.5%) |
@@ -209,9 +209,9 @@ By the orders, of the shops that the split takes:
 | X5 | 20,000 to 40,000 | 17 | its own | 27,181 | 0.7555 | 0.7732 | -2.3% (-3.6% to -1.2%) |
 | X5 | 20,000 to 40,000 | 17 | others | 17,000 | 0.7629 | 0.7681 | -0.7% (-1.7% to +0.4%) |
 
-By the orders of an item, of the shops that the split takes:
+By the order lines of an item, of the shops that the split takes:
 
-| drawn from | orders of an item | shops | asked | requests | without `own` | best sellers | without `own` over best sellers |
+| drawn from | order lines of an item | shops | asked | requests | without `own` | best sellers | without `own` over best sellers |
 |---|---|---:|---|---:|---:|---:|---|
 | uci | 5 to 10 | 15 | its own | 759 | 0.5916 | 0.3992 | +48.2% (+13.3% to +88.9%) |
 | uci | 10 to 20 | 14 | its own | 1,725 | 0.7032 | 0.5061 | +38.9% (+25.7% to +53.4%) |
@@ -265,12 +265,45 @@ By the number of customers who taught and bought an own item again, of the shops
 
 ## The full shops
 
-All customers, every period, a mean over three seeds of ALS. The intervals are over the periods, which share customers and orders, so they are too narrow.
+All customers, every period, a mean over three seeds of ALS. The intervals are over the periods, which share customers and orders, so they are too narrow. The order lines of an item are all of them over the number of items.
 
-| shop | orders, the median of the periods | periods | "auto" | list a | change | without `own` | best sellers | change |
-|---|---:|---:|---:|---:|---|---:|---:|---|
-| uci | 20,652 | 16 | 3.1023 | 2.9353 | +5.7% (+4.6% to +6.8%) | 0.8811 | 0.5587 | +57.7% (+48.1% to +70.2%) |
-| electronics | 90,993 | 6 | 0.1396 | 0.1321 | +5.7% (+2.4% to +8.2%) | 0.0636 | 0.0531 | +19.9% (+10.2% to +29.5%) |
-| cosmetics | 56,026 | 2 | 0.6934 | 0.6517 | +6.4% (+5.4% to +7.4%) | 0.3626 | 0.2983 | +21.5% (+17.9% to +26.0%) |
-| X5-1 | 235,714 | 2 | 3.0576 | 3.0138 | +1.5% (+1.3% to +1.7%) | 0.8112 | 0.8166 | -0.7% (-3.0% to +1.6%) |
-| Ta-Feng | 74,966 | 2 | 0.8212 | 0.8461 | -2.9% (-11.3% to +3.0%) | 0.2168 | 0.1944 | +11.5% (+4.7% to +15.6%) |
+| shop | orders, the median of the periods | order lines of an item | periods | "auto" | list a | change | without `own` | best sellers | change |
+|---|---:|---|---:|---:|---:|---|---:|---:|---|
+| uci | 20,652 | 54 to 137 | 16 | 3.1023 | 2.9353 | +5.7% (+4.6% to +6.8%) | 0.8811 | 0.5587 | +57.7% (+48.1% to +70.2%) |
+| electronics | 90,993 | 7 to 19 | 6 | 0.1396 | 0.1321 | +5.7% (+2.4% to +8.2%) | 0.0636 | 0.0531 | +19.9% (+10.2% to +29.5%) |
+| cosmetics | 56,026 | 11 to 18 | 2 | 0.6934 | 0.6517 | +6.4% (+5.4% to +7.4%) | 0.3626 | 0.2983 | +21.5% (+17.9% to +26.0%) |
+| X5-1 | 235,714 | 37 to 52 | 2 | 3.0576 | 3.0138 | +1.5% (+1.3% to +1.7%) | 0.8112 | 0.8166 | -0.7% (-3.0% to +1.6%) |
+| Ta-Feng | 74,966 | 21 to 27 | 2 | 0.8212 | 0.8461 | -2.9% (-11.3% to +3.0%) | 0.2168 | 0.1944 | +11.5% (+4.7% to +15.6%) |
+
+By period:
+
+| shop | period | orders | order lines of an item | "auto" | list a | change | without `own` | best sellers | change |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| uci | 1 | 9,603 | 54 | 3.3130 | 3.1464 | +5.3% | 0.8527 | 0.5029 | +69.5% |
+| uci | 2 | 10,795 | 60 | 3.3853 | 3.2756 | +3.3% | 0.8211 | 0.4300 | +90.9% |
+| uci | 3 | 11,960 | 65 | 3.1532 | 3.0594 | +3.1% | 0.9208 | 0.4038 | +128.0% |
+| uci | 4 | 13,502 | 72 | 2.8365 | 2.7032 | +4.9% | 1.0073 | 0.6956 | +44.8% |
+| uci | 5 | 15,455 | 81 | 3.2456 | 3.0673 | +5.8% | 1.0271 | 0.6678 | +53.8% |
+| uci | 6 | 17,792 | 93 | 3.4878 | 3.1956 | +9.1% | 0.7660 | 0.5335 | +43.6% |
+| uci | 7 | 19,552 | 101 | 2.7556 | 2.7152 | +1.5% | 0.6398 | 0.4260 | +50.2% |
+| uci | 8 | 20,153 | 104 | 2.9869 | 2.8606 | +4.4% | 0.7379 | 0.5742 | +28.5% |
+| uci | 9 | 21,152 | 108 | 2.9377 | 2.7812 | +5.6% | 0.7761 | 0.5623 | +38.0% |
+| uci | 10 | 22,201 | 112 | 2.9717 | 2.8622 | +3.8% | 0.8307 | 0.6310 | +31.6% |
+| uci | 11 | 23,476 | 118 | 2.9488 | 2.7320 | +7.9% | 0.8113 | 0.5088 | +59.4% |
+| uci | 12 | 24,626 | 120 | 2.9353 | 2.7491 | +6.8% | 1.1946 | 0.8197 | +45.7% |
+| uci | 13 | 25,996 | 125 | 2.8869 | 2.6773 | +7.8% | 0.9072 | 0.5451 | +66.4% |
+| uci | 14 | 27,204 | 128 | 3.2730 | 2.9885 | +9.5% | 0.8913 | 0.5873 | +51.8% |
+| uci | 15 | 28,433 | 132 | 3.3520 | 3.1290 | +7.1% | 0.8471 | 0.4960 | +70.8% |
+| uci | 16 | 29,552 | 137 | 3.0040 | 2.9167 | +3.0% | 0.7985 | 0.4004 | +99.4% |
+| electronics | 1 | 34,830 | 7 | 0.0769 | 0.0889 | -13.4% | 0.0431 | 0.0550 | -21.7% |
+| electronics | 2 | 48,427 | 8 | 0.1084 | 0.1066 | +1.7% | 0.0496 | 0.0429 | +15.7% |
+| electronics | 3 | 77,342 | 11 | 0.1070 | 0.0964 | +10.9% | 0.0631 | 0.0489 | +29.0% |
+| electronics | 4 | 104,644 | 12 | 0.1033 | 0.0972 | +6.4% | 0.0564 | 0.0500 | +12.8% |
+| electronics | 5 | 159,242 | 15 | 0.1849 | 0.1710 | +8.1% | 0.0626 | 0.0461 | +35.7% |
+| electronics | 6 | 228,487 | 19 | 0.1584 | 0.1528 | +3.6% | 0.0777 | 0.0681 | +14.1% |
+| cosmetics | 1 | 39,011 | 11 | 0.7076 | 0.6713 | +5.4% | 0.3923 | 0.3327 | +17.9% |
+| cosmetics | 2 | 73,040 | 18 | 0.6794 | 0.6326 | +7.4% | 0.3335 | 0.2646 | +26.0% |
+| X5-1 | 1 | 186,747 | 37 | 3.0393 | 2.9897 | +1.7% | 0.8497 | 0.8761 | -3.0% |
+| X5-1 | 2 | 284,682 | 52 | 3.0732 | 3.0344 | +1.3% | 0.7784 | 0.7658 | +1.6% |
+| Ta-Feng | 1 | 61,406 | 21 | 0.6757 | 0.7621 | -11.3% | 0.1667 | 0.1591 | +4.7% |
+| Ta-Feng | 2 | 88,527 | 27 | 0.9441 | 0.9171 | +3.0% | 0.2591 | 0.2242 | +15.6% |

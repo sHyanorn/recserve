@@ -2810,7 +2810,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
   In the steps from 10 on `"auto"` finds 2.7% to 6.7% more than list a at these three shops, and without `own` a gateway finds 21% to 58% more than the best sellers
 - X5 has no turning point, since its small shops have fewer than 10 order lines of an item, and with 5 to 10 `"auto"` is 0.2% below list a (-0.4% to -0.0%). Its full shop, with 37 and 52, is 1.5% above
-- **Ta-Feng does not follow:** with 20 and 27 order lines of an item `"auto"` is 10.9% below list a in the earlier period, on 64 days of orders, and 2.7% above in the later one. Its two periods are too few for a step. So the size alone does not say it for a shop with a short record
+- **Ta-Feng does not follow:** with 21 and 27 order lines of an item `"auto"` is 11.3% below list a in the earlier period, on 64 days of orders, and 3.0% above in the later one. Its two periods are too few for a step. So the size alone does not say it for a shop with a short record
 - Without `own` X5 gains nothing over its best sellers at any size, 2.6% at most
 - `"own":10`, which a gateway has already, is above `"auto"` where fewer than 10 taught, by 21% at `electronics` and 14% at `cosmetics` for 1 to 9, and as good for 10 to 49. `uci` and X5 have no shop with fewer than 10. This was read off the table, so no threshold is taken from it
 - Added 2026-12-25, the rule for the gap between 5,000 and 56,000 orders, written before the larger shops were counted:
