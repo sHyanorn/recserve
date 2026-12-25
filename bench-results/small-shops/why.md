@@ -1,6 +1,6 @@
 # Why `own` "auto" gives a small shop's own items too few places
 
-`small_shops.py why` at d7694a3, on the small shops that `draw` made: D214's, those of its draw in which nobody who taught bought an own item again among them, and those of X5. The rows part them by how many of the customers who teach did so in the newest file. "auto" is the product's, with the repurchase share.
+`small_shops.py why` at 83096dc, on the small shops that `draw` made: D214's, those of its draw in which nobody who taught bought an own item again among them, and those of X5. The rows part them by how many of the customers who teach did so in the newest file. "auto" is the product's, with the repurchase share.
 
 ## What teaches
 
@@ -16,6 +16,7 @@ The means over the shops, and of the orders and the spread the median. The sprea
 | cosmetics | 0 | 2 | 236 | 2 | 2.0 | 0.0 | 0.5 |  | | | 0% | 34% |
 | cosmetics | 1 to 9 | 89 | 484 | 4 | 11.7 | 11.0 | 2.4 | 1.49 | 35 | 58 | 35% | 35% |
 | cosmetics | 10 to 49 | 52 | 1,924 | 5 | 40.4 | 37.8 | 10.4 | 1.13 | 9 | 16 | 37% | 36% |
+| X5 | 50 or more | 136 | 7,450 | 6 | 439.1 | 1615.7 | 192.6 | 0.93 | 0 | 0 | 76% | 68% |
 
 ## What is claimed, and what is bought
 
@@ -39,6 +40,8 @@ Asked at the build for the 28 days from it: up to 1,000 other customers of the s
 | cosmetics | 1 to 9 | 89 | its own | 5,347 | 1.226 | 0.829 | 0.279 | 0.236 | 1.78 | 5.13 of 7.78 |
 | cosmetics | 10 to 49 | 52 | others | 52,000 | 0.911 | 0.635 | 0.288 | 0.268 | 1.28 | 5.04 of 6.42 |
 | cosmetics | 10 to 49 | 52 | its own | 8,630 | 1.034 | 0.886 | 0.295 | 0.277 | 1.21 | 6.18 of 7.76 |
+| X5 | 50 or more | 136 | others | 136,000 | 2.590 | 5.919 | 0.471 | 0.818 | 0.92 | 7.77 of 9.47 |
+| X5 | 50 or more | 136 | its own | 97,055 | 3.430 | 6.948 | 0.417 | 0.803 | 0.93 | 8.68 of 9.64 |
 
 ## Right items of ten, bought before + new
 
@@ -62,3 +65,5 @@ Own items first keeps the order that the row of weights gives them. Lists a and 
 | cosmetics | 1 to 9 | 89 | its own | 0.3490 + 0.1259 | 0.4997 + 0.0417 | 0.5558 + 0.0479 | 0.5136 + 0.0479 |
 | cosmetics | 10 to 49 | 52 | others | 0.3798 + 0.1331 | 0.4593 + 0.0811 | 0.4876 + 0.0837 | 0.4757 + 0.0837 |
 | cosmetics | 10 to 49 | 52 | its own | 0.4727 + 0.1094 | 0.5567 + 0.0492 | 0.5875 + 0.0509 | 0.5733 + 0.0509 |
+| X5 | 50 or more | 136 | others | 2.6083 + 0.2205 | 2.7804 + 0.0495 | 2.7984 + 0.0518 | 2.7847 + 0.0518 |
+| X5 | 50 or more | 136 | its own | 2.9119 + 0.1426 | 3.0077 + 0.0363 | 2.9903 + 0.0380 | 3.0247 + 0.0380 |

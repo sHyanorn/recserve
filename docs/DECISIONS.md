@@ -2755,7 +2755,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - State: a study for 0.6.0
 - Question: in the small shops where 1 to 9 of the customers who taught bought an own item again, list c finds 29.7% more right items than `"auto"` (D241), which gives own items too few of the ten places. Why?
 - Answer ([table](../bench-results/small-shops/why.md)): **the weights are noise, and neither the bias nor the line nor how often the newest file says that people buy again is at fault**
-  1. **The weights.** Thirteen of them learn from 3 own items bought again at the mean `electronics` shop of this group, and from 11 at the mean `cosmetics` shop. In 95 of these 202 shops the row says that an item is the less likely to be bought the more often the customer bought it, and in 133 the more of its customers bought it again. In the 36 shops where 50 or more taught neither happens once. Nothing holds a weight back but a pull to 0, and that only in units of how much its number varied among the lessons, so among other items it swings: the logits of the own items that are asked for have a standard deviation of 1.7 to 2.2 where few taught and 0.8 to 0.9 where many did. The own items that such a row puts at the bottom fall below the ranker's tenth new one
+  1. **The weights.** Thirteen of them learn from 3 own items bought again at the mean `electronics` shop of this group, and from 11 at the mean `cosmetics` shop. In 95 of these 202 shops the row says that an item is the less likely to be bought the more often the customer bought it, and in 133 the more of its customers bought it again. In the 172 shops where 50 or more taught neither happens once. Nothing holds a weight back but a pull to 0, and that only in units of how much its number varied among the lessons, so among other items it swings: the logits of the own items that are asked for have a standard deviation of 1.7 to 2.2 where few taught and 0.8 to 0.9 where many did. The own items that such a row puts at the bottom fall below the ranker's tenth new one
   2. **Not the bias or the line.** The row claims more own items than are bought, 0.82 a customer where 0.43 are at `cosmetics` and 0.075 for 0.037 at `electronics`, so it does not hold own items for too unlikely as a whole. The line claims too many new ones as well, 0.25 for 0.19 and 0.057 for 0.021. It expects half an item more than was bought, which is much where under one was
   3. **Not how often people buy again.** At `cosmetics` 35% of the first orders in the newest file hold an item that the customer had, and 35% of all later orders of the export. At `electronics` it is 8% for 16%, so the newest file says too little there; but point 2 counts more than enough all the same
   4. **Where nobody who taught bought an own item again** there is no row, and `"auto"` shows no own item: 0.0263 right items a customer at `electronics` where list a finds 0.0932. D214's 134 shops left these out
@@ -2783,6 +2783,30 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. The check, on the odd shops and the full ones. The way taken goes in if all of this holds, with 95% intervals over 10,000 draws, of each cell's shops for the small and of the customers for the full ones, and a group's change the mean of its cells': its change lies wholly above 0 in the shops where 1 to 9 taught by an own item bought again, for others and for own customers, and where nobody did, for others; it lies wholly below 0 in no group for either, nor at any full shop for all customers, for those with one order or for those with several, nor in X5's periods or Ta-Feng's; and point 2 holds in each group, and at the full shops with 5% alone
   4. If one fails, today's row stays. There is no second way after it
 - Said of the way taken: its change over the lists a, b and c in each group, and from how many orders on a shop gets more from it than from list a, beside how many the split needs to let the shop in (D228)
+
+## D248 A general row mends half of the loss in small shops, and by the rule it does not go in
+- Date: 2026-12-25
+- State: a study for 0.6.0. By D247 today's row stays, and nothing of the builder changes. Whether the way goes into the candidate all the same is the PM's to decide
+- **The choice** ([table](../bench-results/small-shops/ways.md)), on the shops of even number: the weights drawn to a general row with a penalty of 10. Over list a it stands at 0.974 where today's row has 0.827. Own items first, by any order, comes higher, up to 0.990, and is out: where 1 to 9 taught it loses 41% of the right new items and finds 1.2 to 1.4 more in all for each, where the rule asks for 2. A penalty of 100 has 0.983 and is out by a little, 1.9 for each
+- **The check** ([table](../bench-results/small-shops/check.md)), on the shops of odd number and the full ones, right items of ten:
+
+  | customers who taught and bought an own item again | asked | over today's row | over list a |
+  |---|---|---|---|
+  | 0 | others | +112.2% (+88.4% to +140.0%) | -5.9% (-11.1% to -0.5%) |
+  | 0 | its own | +203.7% (+131.2% to +533.4%) | +1.2% (-10.6% to +13.5%) |
+  | 1 to 9 | others | +19.3% (+15.2% to +23.9%) | -13.3% (-16.3% to -10.4%) |
+  | 1 to 9 | its own | +16.1% (+11.2% to +22.2%) | -10.8% (-15.1% to -6.5%) |
+  | 10 to 49 | others | +2.8% (+1.1% to +5.1%) | -1.5% (-4.2% to +3.0%) |
+  | 10 to 49 | its own | +4.6% (+1.5% to +8.0%) | -2.7% (-4.9% to -0.6%) |
+  | 50 or more | others | +0.0% (-0.0% to +0.1%) | +1.0% (+0.5% to +1.6%) |
+  | 50 or more | its own | +0.1% (-0.0% to +0.2%) | +2.3% (+1.7% to +3.0%) |
+
+  Every line of the rule on small shops holds. Where 1 to 9 taught it loses 10.8% of the right new items and finds 4.4 more in all for each
+- **It fails at the full shops,** by four intervals that lie wholly below 0: Ta-Feng for all customers, -0.045% (-0.077% to -0.014%), for those with several orders, -0.060%, and in the last 28 days, -0.064%; and X5 in the 28 days before the last 28, -0.008% (-0.015% to -0.001%). At the other three shops it is between 0.015% and 0.094% above. The two lists are nearly the same there, so an interval is narrow enough to show a loss of one right item in 2,600 requests. The rule names no loss that is too small to count, which its writer should have seen. It is not changed after the table
+- What speaks for it and against: it gains 16% to 204% where today's `"auto"` is at its worst, and costs at most 0.064% at a full shop. But it leaves list a ahead where 1 to 9 taught, so the advice of D249, a simple list first, would stand with it too
+- What it would take: `fit_logistic` drawn to 13 numbers in `build.py`, the mean of the five rows at the end of the table, and the bias by `level`. No change of the bundle or the gateway
+- **From how many orders on a shop gets more from `"auto"` than from list a: later than the split lets it in,** at three of four sources. The split takes some shops with under 1,000 orders and every one with 2,000. In the shops of odd number, by their own customers, neither today's row nor this way is above list a at `electronics` or `cosmetics` with up to 4,999 orders. At X5 the way is 0.5% above from 5,000 on (+0.2% to +0.8%), and at `uci` 4.4% from 1,000 on. D249 has 0.5.0's row in larger shops, where about 10 order lines of an item say it better than the number of orders
+- Two mistakes were found on the way, and neither moved the choice. A replay keeps the line 1, 0 for a shop where nobody who taught bought an own item again, by which the first table of the choice showed no own item there; and a file's line differs from the one laid anew by 0.02% where two candidates have one score at the tenth place (D214)
 
 ## D249 What 0.5.0's `own` "auto" gets in small shops: a simple list is as good or better until an item has about 10 order lines
 - Date: 2026-12-25
@@ -2818,3 +2842,18 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. Four sizes of a shop, each in steps fixed now (`STEPS` in `small_shops.py`): its orders, the orders of an item on the mean, the orders of a customer, and the customers who taught and bought an own item again
   3. The turning point of a source is the first step whose 95% interval lies nowhere below 0, if no later step's does either. A step counts with three shops or more
   4. The size that says most is the one with the fewest sources without a turning point, and of these the one whose turning points lie nearest, the largest over the smallest
+
+## D250 What could have gone wrong without a message in D245 to D249
+- Date: 2026-12-25
+- Each has a test in `test_small_shops.py`, or in the file named, that fails when it happens:
+
+  | error | the test | how it is brought about |
+  |---|---|---|
+  | a share that sees the order asked about | `test_what_is_bought_in_the_period_changes_only_what_is_right`; in the build `test_a_lesson_on_own_items_knows_nothing_of_the_purchase` (`test_build.py`) | other purchases on the judged days change no share, weight, score or half-life, and the same change two days before does; shares of the newest file are others |
+  | shares in another order than the items | `test_the_shares_are_those_of_the_shop_s_own_items`, by names in a plain loop; `test_the_replay_s_row_and_shares_are_the_builder_s` (`test_share.py`); `test_a_bundle_scores_the_items_of_a_history` (`test_build.py`); `TestLoadAgain` and `TestOwnAutoAcrossSwaps` in Go | shares one item further on, reversed, or of the bundle before a swap |
+  | customers of a small shop who teach and are counted | `test_who_teaches_and_who_is_asked`: the others who are asked are none of the shop's, and its own are asked after every lesson | a customer of the shop among the others, or a lesson at the build or later |
+  | a threshold chosen on the shops that check it | `test_the_choice_reads_no_shop_that_checks_it`, `test_the_choice_and_the_check_judge_other_days` | the numbers of the shops moved by one, by which the other way is chosen |
+  | own items on a scale that is not the ranker's | `test_a_shop_without_a_row_has_a_line`; `lessons_of` ends the run if a line differs by 0.1% | the line 1, 0, which happened (D248) |
+  | counts of an earlier program taken for those of this one | `made_of`: `choose` and `check` refuse a directory that another program filled | |
+
+- Today's row is the product's: `choose` and `check` end if it finds others in D214's shops than after.md has, and `share.py` holds the product's lists to the replay's (D245)
