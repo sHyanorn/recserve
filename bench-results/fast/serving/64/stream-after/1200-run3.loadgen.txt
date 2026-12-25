@@ -1,0 +1,10 @@
+start 1798173384139
+target 1200/s, achieved 1178/s over 60s after 10s warmup, 64 connections
+events_ok 72000, recommend_degraded 72000
+latency (µs)         count      p50      p90      p99    p99.9   p99.99      max
+due to reply        144000   352110  1122160  1203386  1283270  1347768  1396520
+service time        144000    15242    61924   150710   235791   317254   404915
+send lag            144000   324939  1105075  1136492  1152206  1158248  1160779
+loadgen hiccup       46331      193      752     1072     2699     4697     6819
+invalid: achieved 1178/s, below 99% of the target
+loadgen: invalid run: achieved 1178/s, below 99% of the target
