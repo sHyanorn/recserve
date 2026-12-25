@@ -126,8 +126,13 @@ def drawn(a, step="drawn"):
     out, began = work / step / name / f"{n}-{k}.npz", time.time()
     if out.exists() or (shop := (shop_of if step == "drawn" else cut_of)(name, n, k, work)) is None:
         return
-    build.SEED = k + 1
-    c, T, export, who = shop
+    model, teach, orders = keep(out, k + 1, *shop)
+    print(name, n, k, f"{model}, {teach} requests teach, {orders} orders, {time.time() - began:.0f} s", flush=True)
+
+
+def keep(out, seed, c, T, export, who):
+    """Writes what build.py makes of a small shop's export, what it is asked, and the lists of own_lists.py on its own orders. The kind of its ranker, the requests that teach it and its orders."""
+    build.SEED = seed
     ix = {i: j for j, i in enumerate(sorted({i for _, i, _ in export}), 1)}
     state = fresh.State(export, ix, c.retention)
     model, ranker, arrays = oa.bundle_of(export, ix, c, state)
@@ -151,7 +156,7 @@ def drawn(a, step="drawn"):
     with np.load(path) as f:
         together.save(out, **{key: f[key] for key in f.files}, **lists, half_life_and_power=np.array(listed.how["c"], float))
     path.unlink()
-    print(name, n, k, f"{arrays['model']}, {arrays['teach']} requests teach, {facts['orders']} orders, {time.time() - began:.0f} s", flush=True)
+    return arrays["model"], arrays["teach"], facts["orders"]
 
 
 # Why
