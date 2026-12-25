@@ -425,15 +425,22 @@ class Side:
         self.norm, self.some = np.sqrt((self.v * self.v).sum(1)), np.any(vecs != 0, axis=1)
         self.used = used  # the bits of the sources that a way asks: the candidates of no other are kept
         self.tables, self.reading, self.at, self.read_at = tables, reading, None, None
+        # Of every item, and all 0 between two requests, so that a request touches those that it names alone.
         self.sums, self.shares, self.more, self.more_shares = np.zeros((4, len(vecs)))
+        self.said, self.places, self.bits = np.zeros((len(tables), len(vecs))), np.zeros((1 + len(reading.lengths), len(vecs))), np.zeros(len(vecs), np.uint32)
+        self.best = [np.zeros(0, int)] * len(self.places)
 
     def now(self, ts):
         """The counts and the best sellers at ts."""
         if ts != self.at:
-            self.counts, self.recent = (self.state.counts(ts, w) for w in (self.reading.days * fresh.DAY, build.RECENT))
-            self.week = np.sqrt(1 + self.state.counts(ts, 7 * fresh.DAY))
-            self.popular, self.at = best_of(self.counts), ts
-            self.lengths = [(n, best_of(n)) for n in (self.state.counts(ts, d * fresh.DAY) for d in self.reading.lengths)]
+            days = (self.reading.days, *self.reading.lengths)
+            counts = {d: self.state.counts(ts, d * fresh.DAY) for d in {*days, 7, build.RECENT // fresh.DAY}}
+            self.counts, self.recent, self.week, self.at = counts[days[0]], counts[build.RECENT // fresh.DAY], counts[7], ts
+            self.lengths = [counts[d] for d in days[1:]]
+            for k, d in enumerate(days):  # popular_score, the best sellers' places
+                self.places[k, self.best[k]] = 0
+                self.best[k] = best_of(counts[d])
+                self.places[k, self.best[k]] = 1 / np.arange(1, len(self.best[k]) + 1)
 
     def partners(self, item, ts):
         """What the stream state says goes with an item; at the shops every request has one time."""
@@ -457,16 +464,18 @@ class Side:
             for how, partners in self.tables.values():
                 whole = sp.csr_matrix(((np.ones(len(flat)) if how.half is None else .5 ** (days / how.half)).astype(np.float32), (of, flat)), shape=(len(part), len(self.v)))
                 whole.sum_duplicates()
-                said.append((whole @ partners).toarray())
+                whole = (whole @ partners).tocsr()
+                whole.sort_indices()
+                said.append(whole)
             for r, (h, ts, _) in enumerate(part):
-                yield self.one(h, ts, dots[r] if users[r].any() else None, [s[r] for s in said])
+                yield self.one(h, ts, dots[r] if users[r].any() else None, [(s.indices[s.indptr[r] : s.indptr[r + 1]], s.data[s.indptr[r] : s.indptr[r + 1]]) for s in said])
 
     def one(self, hist, ts, dots, said):
         self.now(ts)
-        said = [s * self.week if how.sold else s for s, (how, _) in zip(said, self.tables.values())]
-        n, seen, latest = len(self.v), np.unique(hist), hist[::-1][: build.COOC_SEEDS]
-        cooc, share, more, more_share = self.sums, self.shares, self.more, self.more_shares  # zeros, and zeros again at the end
-        touched, bits = [], np.zeros(n, np.uint32)
+        said = [(i, v * np.sqrt(1 + self.week[i]) if how.sold else v) for (i, v), (how, _) in zip(said, self.tables.values())]
+        seen, latest = np.unique(hist), hist[::-1][: build.COOC_SEEDS]
+        cooc, share, more, more_share, bits = self.sums, self.shares, self.more, self.more_shares, self.bits
+        touched, named = [seen], [seen, *self.best]  # what is 0 again at the end
         for s, seed in enumerate(hist[::-1][: build.HISTORY if self.reading.every else build.COOC_SEEDS].tolist()):
             ids, counts = self.partners(seed, ts)
             if len(ids):
@@ -476,23 +485,25 @@ class Side:
                 touched.append(ids)
                 if near:
                     bits[ids] |= PAIRS
-        paired = np.unique(np.concatenate(touched)) if touched else np.zeros(0, np.int64)
-        bits[self.popular] |= SELLERS
-        for k, (_, best) in enumerate(self.lengths):
-            bits[best] |= FIRST_LENGTH << k
+                    named.append(ids)
+        for best, bit in zip(self.best, (SELLERS, *(FIRST_LENGTH << k for k in range(len(self.lengths))))):
+            bits[best] |= bit
         if dots is not None:
             pool = np.where(self.some, dots, -np.inf)
             pool[seen] = -np.inf
-            bits[first(pool, build.VECTOR_TOP)] |= NEAR
-        for k, s in enumerate(said):
-            s = s.copy()
-            s[seen] = 0
-            bits[first(np.where(s > 0, s, -np.inf), NAMED)] |= FIRST_TABLE << k
+            named.append(first(pool, build.VECTOR_TOP))
+            bits[named[-1]] |= NEAR
+        for k, (ids, values) in enumerate(said):
+            self.said[k, ids] = values
+            new = (values > 0) & ~np.isin(ids, seen)
+            named.append(ids[new][first(values[new], NAMED)])
+            bits[named[-1]] |= FIRST_TABLE << k
+        named = np.concatenate(named)
         bits[seen] = bits[0] = 0
-        pop, others = places(self.popular, n), [(counts, places(best, n)) for counts, best in self.lengths]
+        pop = self.places[0]
 
         def columns(ids):
-            out = np.zeros((len(ids), len(FEATURES) + 2 * (len(said) + len(others) + self.reading.every)))
+            out = np.zeros((len(ids), len(FEATURES) + 2 * (len(said) + len(self.lengths) + self.reading.every)))
             if dots is not None:
                 out[:, 0] = dots[ids]
             out[:, 1], out[:, 2], out[:, 3], out[:, 5] = np.log1p(cooc[ids]), pop[ids], self.norm[ids], np.log1p(len(hist))
@@ -503,20 +514,25 @@ class Side:
             began = np.minimum(self.state.first_ts[ids], ts)
             out[:, 6], out[:, 7] = np.log1p(self.counts[ids]), np.where(began < ts, np.log1p((ts - began) / fresh.DAY), 0)
             out[:, 8], out[:, 10] = np.log1p(100 * share[ids]), np.log1p(self.recent[ids])
-            for k, s in enumerate(said):
-                out[:, len(FEATURES) + 2 * k] = np.log1p(np.maximum(s[ids], 0))
-                out[:, len(FEATURES) + 2 * k + 1] = np.log1p(1000 * np.maximum(s[ids], 0) / (s.sum() or 1))
-            for k, (counts, place) in enumerate(others, len(said)):
-                out[:, len(FEATURES) + 2 * k], out[:, len(FEATURES) + 2 * k + 1] = np.log1p(counts[ids]), place[ids]
+            for k, (_, values) in enumerate(said):
+                x = np.maximum(self.said[k, ids], 0).astype(values.dtype)
+                out[:, len(FEATURES) + 2 * k], out[:, len(FEATURES) + 2 * k + 1] = np.log1p(x), np.log1p(1000 * x / (values.sum() or 1))
+            for k, counts in enumerate(self.lengths):
+                at = len(FEATURES) + 2 * (len(said) + k)
+                out[:, at], out[:, at + 1] = np.log1p(counts[ids]), self.places[k + 1, ids]
             if self.reading.every:
                 out[:, -2], out[:, -1] = np.log1p(cooc[ids] + more[ids]), np.log1p(100 * (share[ids] + more_share[ids]))
             return out.astype(np.float32)
-        ids = np.flatnonzero(bits & self.used)
+        ids = np.unique(named)
+        ids = ids[bits[ids] & self.used > 0]
         by = dots[ids] if dots is not None else np.maximum(np.log1p(cooc[ids]), pop[ids])
         ids = ids[np.argsort(-by, kind="stable")]
         got = ids, bits[ids], columns(ids), seen, columns(seen)
-        for x in (cooc, share, more, more_share):
-            x[paired] = 0
+        bits[named] = 0
+        for ids in touched:
+            cooc[ids] = share[ids] = more[ids] = more_share[ids] = 0
+        for k, (ids, _) in enumerate(said):
+            self.said[k, ids] = 0
         return got
 
 
@@ -526,13 +542,6 @@ def best_of(counts):
     if len(ids) > most:
         ids = ids[counts[ids] >= np.partition(counts[ids], -most)[-most]]
     return ids[np.lexsort((ids, -counts[ids]))[:most]]
-
-
-def places(best, n):
-    """popular_score of each of n items for the best sellers best."""
-    out = np.zeros(n)
-    out[best] = 1 / np.arange(1, len(best) + 1)
-    return out
 
 
 def first(score, most):
@@ -665,8 +674,8 @@ class Lesson(NamedTuple):
     wanted: set
 
 
-def lessons_of(side, users, history, begin, wanted, ways):
-    """The requests that teach, in the order in which build.ranker_queries draws them, until each way has as many as it learns from. begin gives for each customer the times at which they are asked for, {when: time}."""
+def lessons_of(side, users, history, begin, wanted, ways, auto=True):
+    """The requests that teach, in the order in which build.ranker_queries draws them, until each way has as many as it learns from. begin gives for each customer the times at which they are asked for, {when: time}. Without auto those that want no candidate teach nothing and are not kept."""
     ways = {n: way for n, way in ways.items() if not way.by}
     enough, needed, out, asks = dict.fromkeys(ways, 0), {when for way in ways.values() for when in way.teach}, [], []
     for u in np.random.default_rng(build.SEED).permutation(users).tolist():
@@ -676,6 +685,8 @@ def lessons_of(side, users, history, begin, wanted, ways):
         some = [(u, ts, when, *history(u, ts)[:2]) for u, ts, when in asks[a : a + 500] if when & waiting]
         for (u, ts, when, h, _), (ids, bits, x, own, own_x) in zip(some, side.ask([(h, ts, t) for _, ts, _, h, t in some])):
             y = np.isin(ids, list(wanted[u]))
+            if not auto and not y.any():
+                continue
             out.append(Lesson((u, ts), when, ids, bits, x, np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(own, h)))]).astype(np.float32), y, np.isin(own, list(wanted[u])), wanted[u]))
             for n, way in ways.items():
                 if when.intersection(way.teach):
@@ -755,7 +766,7 @@ def taught(way, every, lessons, auto):
             continue
         at = way.rows(q.bits)
         x, y = q.x[at][:, columns], q.y[at]
-        if len(q.own_x):  # a customer whose history is older than the retention teaches the ranker alone
+        if auto and len(q.own_x):  # a customer whose history is older than the retention teaches the ranker alone
             asked.append((x, y, q.ids[at], None, q.wanted, q.own_x[:, [*columns, -1]], q.own_y))
         if y.any() and not y.all():
             queries[q.key] = x, y
@@ -846,7 +857,7 @@ def rankers_for(b, some, hows, every_column):
         wanted[u].add(b.ix[i])
     begin = {u: {"moment": t, "start": b.labels[0][2]} for u, t in begin.items()}
     side = Side(b.vectors()[0], build.BASELINE_ALS["regularization"], fresh.State(b.known, b.ix, YEAR), tables_of(b.train, b.ix, hows), some.reading, some.used())
-    lessons = lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), history, begin, wanted, some.ways)
+    lessons = lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), history, begin, wanted, some.ways, some.auto and b.case.basket)
     return {n: taught(way, every_column, lessons, some.auto and b.case.basket) for n, way in some.ways.items() if not way.by}
 
 
