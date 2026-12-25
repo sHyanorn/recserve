@@ -27,6 +27,7 @@ type trees struct {
 	at     [][]float32          // each feature's t, ascending, each once
 	left   [][][]uint64         // by feature and number of t failed: the bytes of all trees, eight to a word
 	leaves [][maxLeaves]float32 // each tree's scores, left to right
+	into   []float32            // a row into each leaf that one can fall into
 }
 
 // block is how many rows are scored together: the sums of several rows can
@@ -67,9 +68,9 @@ func (t *trees) rank(features []float32) []float32 {
 	return out
 }
 
-// edges returns rows for Confirm, two by two: of each feature a number that t
-// compares with, and the next above it. Every such number has its turn, beside
-// others of the other features at random.
+// edges returns rows for Confirm: first two by two, of each feature a number
+// that t compares with, and the next above it. Every such number has its turn,
+// beside others of the other features at random. Then a row into each leaf.
 func (t *trees) edges() []float32 {
 	pairs := 256
 	for _, at := range t.at {
@@ -88,7 +89,7 @@ func (t *trees) edges() []float32 {
 			out[2*i*nf+j], out[(2*i+1)*nf+j] = x, math.Nextafter32(x, math.MaxFloat32)
 		}
 	}
-	return out
+	return append(out, t.into...)
 }
 
 // failed returns the number of values t in at, ascending, for which x <= t is
@@ -111,7 +112,8 @@ type treeNode struct {
 	feature int
 	at      float32 // a row with x <= at goes to node yes, another to node no
 	yes, no int64
-	score   float32 // a leaf's
+	scored  bool    // a leaf whose score is known
+	score   float32 // that score
 }
 
 // errNotTrees says that a model is not one that trees can run.
@@ -150,13 +152,17 @@ func readTrees(model []byte, features int) (*trees, error) {
 		}
 	}
 	ids := a["target_nodeids"].ints
-	if len(a["target_treeids"].ints) != len(ids) || len(a["target_weights"].floats) != len(ids) {
+	if len(a["target_treeids"].ints) != len(ids) || len(a["target_ids"].ints) != len(ids) || len(a["target_weights"].floats) != len(ids) {
 		return nil, errNotTrees
 	}
+	// ONNX Runtime takes the first of two scores of a leaf, and nodes_values for a leaf without one.
 	for i, tree := range a["target_treeids"].ints {
 		k := key{tree, ids[i]}
 		x := nodes[k]
-		x.score = a["target_weights"].floats[i]
+		if !x.leaf || x.scored || a["target_ids"].ints[i] != 0 {
+			return nil, errNotTrees
+		}
+		x.scored, x.score = true, a["target_weights"].floats[i]
 		nodes[k] = x
 	}
 
@@ -169,23 +175,30 @@ func readTrees(model []byte, features int) (*trees, error) {
 	t := &trees{at: make([][]float32, features), left: make([][][]uint64, features), leaves: make([][maxLeaves]float32, len(roots))}
 	for tree, root := range roots {
 		leaves := 0
+		// A row falls into the node at hand if each feature is above over and at most upTo.
+		over, upTo := slices.Repeat([]float32{float32(math.Inf(-1))}, features), slices.Repeat([]float32{float32(math.Inf(1))}, features)
 		var walk func(node int64, depth int) error
 		walk = func(node int64, depth int) error {
 			x, ok := nodes[key{root.tree, node}]
-			if !ok || depth == maxLeaves || leaves == maxLeaves {
+			if !ok || depth == maxLeaves || leaves == maxLeaves || x.leaf != x.scored || !x.leaf && math.IsNaN(float64(x.at)) {
 				return errNotTrees
 			}
 			if x.leaf {
 				t.leaves[tree][leaves] = x.score
 				leaves++
+				t.into = append(t.into, between(over, upTo)...)
 				return nil
 			}
-			first := leaves
+			first, o, u := leaves, over[x.feature], upTo[x.feature]
+			upTo[x.feature] = min(u, x.at)
 			if err := walk(x.yes, depth+1); err != nil {
 				return err
 			}
 			conditions[x.feature] = append(conditions[x.feature], condition{x.at, tree, uint8(1<<leaves - 1<<first)})
-			return walk(x.no, depth+1)
+			over[x.feature], upTo[x.feature] = max(o, x.at), u
+			err := walk(x.no, depth+1)
+			over[x.feature] = o
+			return err
 		}
 		if err := walk(root.node, 0); err != nil {
 			return nil, err
@@ -204,6 +217,23 @@ func readTrees(model []byte, features int) (*trees, error) {
 		}
 	}
 	return t, nil
+}
+
+// between returns a row whose features are each above over and at most upTo, or
+// nil if there is none.
+func between(over, upTo []float32) []float32 {
+	row := make([]float32, len(over))
+	for j, o := range over {
+		switch u := upTo[j]; {
+		case o >= u:
+			return nil
+		case !math.IsInf(float64(u), 1):
+			row[j] = u
+		case !math.IsInf(float64(o), -1):
+			row[j] = math.Nextafter32(o, u)
+		}
+	}
+	return row
 }
 
 // attribute is the value of a node's attribute in a graph, of whichever kind.
