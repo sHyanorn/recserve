@@ -123,22 +123,27 @@ p50 and p99 are those of the run in the middle, degraded the lowest and the high
 | `own` "auto", Ta-Feng | 13,255 | 0.7962 | 0.9441 | +18.6% | +17.6% to +19.6% |
 
 - **The rule for the ranker holds in every part.** Customers with one order and with several gain in each of the four sets (`bench-results/rankers/confirm.md`). `own` 5 was counted in the same run and is in no line of the rule.
-- **A good simple list of a customer's own items does as well at Ta-Feng and slightly better at X5.** Added after the result and in no rule (`own-lists.md`, `confirm-posthoc.md`). The list goes by the times bought × the item's repurchase share: (customers who bought it at two or more times + 10 × the shop's share) / (customers who bought it + 10), the shop's share being the first of these counts summed over all items / the second summed over all items. Of equals the one that more customers bought in the last 14 days comes first. Against it "auto" has 1.1% fewer right items at X5 (0.7% to 1.5% fewer), and at Ta-Feng 0.9% more, which may be chance (-0.3% to +2.1%). Against the times bought alone, of equals the latest, it has 4.0% more at X5 (3.6% to 4.4%) and 14.8% more at Ta-Feng (13.4% to 16.2%). Against implicit's BM25 with bought items allowed it has 17.2% (16.6% to 17.9%) and 16.3% more (14.9% to 17.6%). The right items themselves, and those of them new to the customer:
+- **A good simple list of a customer's own items does as well at Ta-Feng and slightly better at X5.** Added after the result and in no rule (`own-lists.md`, `confirm-posthoc.md`). The list goes by the times bought × the item's repurchase share: (customers who bought it at two or more times + 10 × the shop's share) / (customers who bought it + 10), the shop's share being the first of these counts summed over all items / the second summed over all items. Of equals the one that more customers bought in the last 14 days comes first. Against it "auto" has 1.1% fewer right items at X5 (0.7% to 1.5% fewer), and at Ta-Feng 0.9% more, which may be chance (-0.3% to +2.1%). Against the times bought alone, of equals the latest, it has 4.0% more at X5 (3.6% to 4.4%) and 14.8% more at Ta-Feng (13.4% to 16.2%). Against implicit's BM25 with bought items allowed it has 16.1% (15.5% to 16.7%) and 16.3% more (14.9% to 17.6%). The right items themselves, and those of them new to the customer:
 
   | All customers | `own` "auto" | Times bought × repurchase share | Times bought | BM25 |
   |---|---:|---:|---:|---:|
-  | X5 | 3.0732, 0.1515 new | 3.1070, 0.0308 new | 2.9543, 0.0308 new | 2.6217 |
+  | X5 | 3.0732, 0.1515 new | 3.1070, 0.0308 new | 2.9543, 0.0308 new | 2.6470 |
   | Ta-Feng | 0.9441, 0.1004 new | 0.9359, 0.0284 new | 0.8223, 0.0284 new | 0.8121 |
 
 - **The strongest list that was tried** lets older purchases count less, with settings chosen on the 28 days before: 3.1533 at X5, where "auto" has 2.5% fewer (2.1% to 2.9% fewer), and 0.9418 at Ta-Feng, level with it. At the three shops that chose the ranker, which flatters "auto", it is above this list by 2.5% (`uci`), 5.3% (`cosmetics`) and 5.5% (`electronics`).
 
-- **Of new items alone the best sellers do nearly as well at X5.** Counted afterwards and in no rule (`own-lists.md`): the same customers at the same moments, each shown the best sellers of 14 days that they had never bought. recserve without `own` has 1.7% more right items at X5 (0.8% to 2.6%) and 15.7% more at Ta-Feng (13.2% to 18.1%). The ranker before, with 0.6891 at X5, was below them there. BM25 with its filter and the best of six settings on the 28 days before is given beside them:
+- **Of new items alone recserve is ahead at Amazon, and BM25 at X5 and Ta-Feng.** Counted afterwards and in no rule (`own-lists.md`), without `own`: the same requests, each answered with the best sellers of 14 days, or with implicit's BM25 between items, both without what the customer had. The two Amazon categories had no part in the choice of the method. All customers:
 
-  | New items, all customers | recserve without `own` | Best sellers | BM25 |
-  |---|---:|---:|---:|
-  | X5 | 0.7784 | 0.7654 | 0.7662 |
-  | Ta-Feng | 0.2591 | 0.2240 | 0.2362 |
+  | New items | recserve | Best sellers | BM25 | recserve over the best sellers | recserve over BM25 |
+  |---|---:|---:|---:|---|---|
+  | Amazon, both | 0.0234 | 0.0135 | 0.0187 | +73.2% (+70.0% to +76.4%) | +25.5% (+23.4% to +27.6%) |
+  | Cell_Phones_and_Accessories | 0.0305 | 0.0177 | 0.0212 | +72.1% (+67.6% to +76.5%) | +43.6% (+40.3% to +46.9%) |
+  | Patio_Lawn_and_Garden | 0.0192 | 0.0110 | 0.0171 | +74.4% (+69.8% to +78.9%) | +12.0% (+9.2% to +14.8%) |
+  | X5 | 0.7784 | 0.7654 | 0.8143 | +1.7% (+0.8% to +2.6%) | -4.4% (-5.3% to -3.5%) |
+  | Ta-Feng | 0.2591 | 0.2240 | 0.3188 | +15.7% (+13.2% to +18.1%) | -18.7% (-21.4% to -16.1%) |
 
+  At Amazon this holds for customers with one order and with several, but for one of the four groups: Patio_Lawn_and_Garden's customers with one order, where recserve has 8.5% fewer right items than BM25 (2.3% to 14.6% fewer). The ranker before, with 0.6891 at X5, was below the best sellers there.
+- **BM25 stands here with 36 settings at the two shops and 18 at Amazon,** where it had six before, and the 28 days before each period choose among them. The six ended too early: the one taken was nearly always the last, which has the least B. With them alone BM25 had 0.0155 at Amazon, 0.7662 and 0.2362 at the shops, and 2.6217 with bought items allowed at X5.
 - New items are those that the customer never had, but for customers with more than 500 lines: the gateway reads their newest 500, so an older item can count as new.
 - Offline, on reviews taken as purchases at Amazon. Only an A/B test shows what it is for your users.
 - A build that tries two settings of ALS was the second step of the rule. It was not confirmed and is not in recserve ([D164](DECISIONS.md#d164-the-ranker-of-trees-and-the-settings-of-als-that-a-build-tries-on-two-more-categories-x5s-other-customers-and-ta-feng-registered-before-the-run)).
@@ -180,6 +185,7 @@ What `own` "auto" does (D190, D191), checked once on two shops that had no part 
 | Ta-Feng | 13,255 | 0.6623 | 0.7962 | 0.8121 | +0.1339 (+0.1228 to +0.1454) | -2.0% (-3.3% to -0.7%) | 0.1307, 0.0649 |
 
 - **The rule holds in every part.** It asked for no more than 3% below BM25 on X5 and for nothing on Ta-Feng, where "auto" is below it.
+- **BM25 can do better at X5.** Added 2026-12-25: its six settings ended too early, and with 30 more (`bench-results/rankers/own-lists.md`) it has 2.6208, with "auto" 15.1% above it. The rule would hold with that too. On Ta-Feng the same setting is taken again.
 - **Most places go to items bought before:** 8 or more of the ten in 86.0% of the answers on X5 and in 45.5% on Ta-Feng.
 - On the three shops whose earlier periods chose the change it had 1.01 to 1.51 times the right items of `own` 5 (`gateway.md`, D193), and with a bundle 28 days old nothing over it on `electronics` (`late.md`).
 - Offline. A customer may have bought these items without being shown them, which only an A/B test tells.
@@ -259,6 +265,13 @@ By [the registration](registration/shop-comparison.md) and [its amendments](regi
 | implicit 0.7.3, BM25 | 2.2195, 1.5532 | 0.7809, 0.5461 | 0.1432, 0.0631 |
 | implicit 0.7.3, ALS | 2.0693, 1.6259 | 0.5584, 0.3894 | 0.1033, 0.0568 |
 | best sellers of 14 days | 1.1106, 0.8883 | 0.3335, 0.2569 | 0.0528, 0.0446 |
+
+**implicit may be stronger than it stands here.** Added 2026-12-25. Each setting that was taken for it lies at an edge of the six that were tried, for customers with several orders, who chose it, and for those with one, who are shown the same:
+
+- BM25: the fewest neighbours at the gifts, 20 (setting 1), and the least B at the cosmetics and the electronics, 0.2 (setting 6).
+- ALS: the least alpha at the gifts, 1 (setting 2), and the fewest factors at the cosmetics and the electronics, 64 (setting 3), where 128 found no more.
+
+With more settings BM25 found 6% to 35% more new items at X5, Ta-Feng and two Amazon categories, and more than recserve at the first two ([figures](#the-ranker-of-trees-on-new-data-2026-12-25)). So the lead over it here, at the gifts with several orders, the cosmetics and the electronics, may be smaller than the tables say, or none. The comparison was registered and does not run again.
 
 **Later versions against 0.3.0,** all with README.md's settings, the difference in right items and the ratio. They enter no rule.
 
