@@ -39,7 +39,7 @@ HOWS = {"all": p.How("customer", 1.2, .1), "few": p.How("customer", 0, 0, True, 
 def sides(b):
     older, every = b.vectors()
     state = fresh.State(b.known, b.ix, p.YEAR)
-    return tuple(p.Side(v, ALS["regularization"], state, {n: p.table(r, b.ix, h) for n, h in HOWS.items()}) for v, r in ((older, b.train), (every, b.known)))
+    return tuple(p.Side(v, ALS["regularization"], state, p.tables_of(r, b.ix, HOWS)) for v, r in ((older, b.train), (every, b.known)))
 
 
 def test_a_request_reads_what_build_reads(world):
@@ -50,10 +50,10 @@ def test_a_request_reads_what_build_reads(world):
     users = sorted({u for u, *_ in world.known})
     timed, some = together.timed(world.known, world.ix), []
     for u in users:
-        some.append((timed(u, T)[0], T))
+        some.append((timed(u, T)[0], T, timed(u, T)[1]))
         assert some[-1][0].tolist() == history(u, T)
-    assert min(len(h) for h, _ in some) == 0  # one whose orders are older than the retention
-    for (h, _), (ids, bits, x, own, own_x) in zip(some, side.ask(some, batch=7), strict=True):
+    assert min(len(h) for h, *_ in some) == 0  # one whose orders are older than the retention
+    for (h, *_), (ids, bits, x, own, own_x) in zip(some, side.ask(some, batch=7), strict=True):
         h = h.tolist()
         uv, src = user_vector(h) if h else None, build.streamed(state, T, 14 * DAY, True)
         want, _, features = build.ranker_input(vecs.astype(np.float64), src, h, uv if np.any(uv) else None)
@@ -272,10 +272,10 @@ def test_both_moments_in_one_run_are_those_of_two(world, tmp_path, monkeypatch):
 def test_every_line_changes_the_counts_and_not_the_candidates(world):
     _, every = world.vectors()
     state, history = fresh.State(world.known, world.ix, p.YEAR), together.timed(world.known, world.ix)
-    some = [(h, T) for u in sorted({u for u, *_ in world.known}) if len(h := history(u, T)[0]) > 15]
+    some = [(h, T, t) for u in sorted({u for u, *_ in world.known}) for h, t, *_ in [history(u, T)] if len(h) > 15]
     today, all_ = (list(p.Side(every, .05, state, {}, r).ask(some)) for r in (p.Reading(), p.Reading(seeds=500)))
     column = p.FEATURES.index("cooc_count")
-    for (h, _), (ids, bits, x, *_), (same, same_bits, y, *_) in zip(some, today, all_, strict=True):
+    for (h, *_), (ids, bits, x, *_), (same, same_bits, y, *_) in zip(some, today, all_, strict=True):
         assert ids.tolist() == same.tolist() and bits.tolist() == same_bits.tolist()
         sums = np.zeros(state.n)
         for s, i in enumerate(h[::-1].tolist()):
@@ -288,14 +288,16 @@ def test_every_line_changes_the_counts_and_not_the_candidates(world):
 def test_the_rule_of_d252():
     """The least code among those alike, no way that loses for certain anywhere, and none without a gain."""
     gains = {w: {"X5": .01 * k, "uci": .01 * k} for k, w in enumerate(p.CODE)}
-    ends = {w: {("X5", "new"): .1, ("uci", "auto"): .1} for w in p.CODE}
+    ends = {w: {("X5", "new"): (.05, .1), ("uci", "auto"): (.05, .1)} for w in p.CODE}
     assert p.verdict(gains, ends) == ({w: [] for w in p.CODE}, p.CODE[-1])
-    ends[p.CODE[-1]]["uci", "auto"] = -.001
+    ends[p.CODE[-1]]["uci", "auto"] = -.004, -.001  # a loss for certain, of less than 0.5%
+    assert p.verdict(gains, ends)[1] == p.CODE[-1]
+    ends[p.CODE[-1]]["uci", "auto"] = -.005, -.001
     out, taken = p.verdict(gains, ends)
     assert out[p.CODE[-1]] == [("uci", "auto")] and taken == p.CODE[-2]
-    gains[p.CODE[1]] = {"X5": .0385, "uci": .036}  # 0.3 points below, with less code
+    gains[p.CODE[1]] = {"X5": .0585, "uci": .056}  # 0.3 points below, with less code
     assert p.verdict(gains, ends)[1] == p.CODE[1]
-    gains[p.CODE[1]] = {"X5": .036, "uci": .036}
+    gains[p.CODE[1]] = {"X5": .056, "uci": .056}
     assert p.verdict(gains, ends)[1] == p.CODE[-2]
     assert p.verdict({w: {"X5": -.01} for w in p.CODE}, ends)[1] is None
 
@@ -392,3 +394,18 @@ def test_the_simple_way_at_a_customer_s_moment(world, tmp_path):
         score *= 1 + fresh.State(world.rows, ix).counts(ts, 14 * DAY)
         score[[ix[i] for i in asked.had[u]]] = 0
         assert moment[r, k] == len(asked.bought[u] & {names[j] for j in np.lexsort((np.arange(len(score)), -score))[:10] if score[j] > 0})
+
+
+def test_a_line_that_counts_for_less_and_the_week_s_sales(world):
+    hows = {"plain": p.How("customer", 1.2, 0), "simple": p.How("customer", 1.2, 0, True, None, 60, True)}
+    state, history = fresh.State(world.known, world.ix, p.YEAR), together.timed(world.known, world.ix)
+    side = p.Side(world.vectors()[1], .05, state, p.tables_of(world.known, world.ix, hows))
+    assert side.tables["plain"][1] is side.tables["simple"][1]
+    s, week = side.tables["plain"][1].toarray(), state.counts(T, 7 * DAY)
+    column = p.names(hows).index("sum of simple")
+    for u in sorted({u for u, *_ in world.known})[::20]:
+        h, t, *_ = history(u, T)
+        (ids, _, x, own, own_x), = side.ask([(h, T, t)])
+        want = sum((s[i] * .5 ** ((T - at) / DAY / 60) for i, at in zip(h, t)), np.zeros(len(s))) * np.sqrt(1 + week)
+        np.testing.assert_allclose(x[:, column], np.log1p(want[ids]), rtol=1e-4)
+        np.testing.assert_allclose(own_x[:, column], np.log1p(want[own]), rtol=1e-4)
