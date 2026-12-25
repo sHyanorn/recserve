@@ -6,7 +6,7 @@ Each list holds the customer's own items by its order, and in the places left th
 
 - **most:** the times bought, of equals the latest. This is the list of `confirm-posthoc.md`
 - **a:** the times bought, of equals the one that more customers bought in the last 14 days
-- **b:** the times bought × the item's repurchase share: (customers who bought it at two or more times + 10 × the shop's share) / (customers who bought it + 10). The shop's share is the sum of the former over all items / the sum of the latter over all items. Of equals the one that more customers bought in the last 14 days
+- **b:** the times bought × the item's repurchase share: (customers who bought it at two or more times + 10 × the shop's share) / (customers who bought it + 10). The shop's share is (customers who bought it at two or more times, summed over all items) / (customers who bought it, summed over all items). Of equals the one that more customers bought in the last 14 days
 - **c:** b, where a purchase counts half after each half-life, times (1 + the customers of the last 14 days) to a power, of equals as in b. 35 pairs of a half-life and a power were tried on the 28 days before
 - **picked:** of these four the one with the most right items on the 28 days before. The rule stands in the program
 
