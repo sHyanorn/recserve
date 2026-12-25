@@ -179,12 +179,12 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":5}'
 
 They come first, each with `"own": true`, and the others follow as they do without `own`. An item's `score` is the number of its events for an own item and the ranker's or the retrieval score for another, so scores compare only within each of the two. The own items take places from the others: to keep all ten of `"k":10`, ask for `"k":15,"own":5`. A user with fewer own items than places gets the other items in their stead, and a stranger only those. [Items out of stock](#items-out-of-stock) and those in `exclude` are in neither. When the stored history cannot be read, the own items are those of the request's `recent`.
 
-**If your customers buy again, send `"own":"auto"`.** The bundle then decides, for each customer, how many places go to such items and to which: those that are likelier to be bought than the other items that would stand there. It learns this from your export, so build a bundle with this release first. Some customers get ten, others one or two. Offline, of ten items, customers bought this many within 28 days (`bench-results/again/confirm.md`, D194):
+**If your customers buy again, send `"own":"auto"`.** The bundle then decides, for each customer, how many places go to such items and to which: those that are likelier to be bought than the other items that would stand there. It learns this from your export, so build a bundle with this release first. Some customers get ten, others one or two. Offline, of ten items, customers bought this many within 28 days (`bench-results/rankers/confirm.md`, D164). The last three columns were counted with the ranker before 0.5.0's (`bench-results/again/confirm.md`, D194):
 
 | | `"own":5` | `"own":"auto"` | of these new to them, `"own":5` | of these new to them, `"auto"` | answers with 8 or more own items, `"auto"` |
 |---|---:|---:|---:|---:|---:|
-| X5, a supermarket | 2.33 | 3.02 | 0.41 | 0.13 | 86.0% |
-| Ta-Feng, a grocery | 0.66 | 0.80 | 0.13 | 0.06 | 45.5% |
+| X5, a supermarket | 2.42 | 3.07 | 0.41 | 0.13 | 86.0% |
+| Ta-Feng, a grocery | 0.73 | 0.94 | 0.13 | 0.06 | 45.5% |
 
 So little is left for new items. A page with a second shelf for those sends two requests, at the same time if it likes, here for a customer of README.md's made-up shop:
 

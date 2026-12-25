@@ -4,7 +4,7 @@
 
 recserve recommends items to your shop's customers from the shop's own orders. You build the model files, a **bundle**, from an export. The gateway, a server in Go, serves them over HTTP: send a customer's ID, get items back.
 
-**On a supermarket's past orders, of every 100 items that recserve picked for customers who came back within four weeks, they then bought 30. With [implicit](https://github.com/benfred/implicit)'s BM25, which picks similar items, it was 26.** About 29 of the 30 they had bought before. At a grocery BM25 was ahead, 8.1 to 8.0 ([record](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24)).
+**On a supermarket's past orders, of every 100 items that recserve picked for customers who came back within four weeks, they then bought 31. A list of what each customer had bought most often got 30, and [implicit](https://github.com/benfred/implicit)'s BM25, which picks similar items, 26.** At a grocery it was 9.4 against 8.2 and 8.1 ([record](bench-results/rankers/confirm-posthoc.md#beside-two-simple-lists)). Most of these they had bought before.
 
 **It is for** a team with a log of orders that runs its own services. Answers follow each customer's latest purchases, and go on, [less well](#results), when a part fails.
 
@@ -78,12 +78,12 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives what goes 
 
 ## Results
 
-[Every run](docs/BENCHMARKS.md#current-state). The supermarket's and the grocery's came before 0.5.0's ranker.
+[Every run](docs/BENCHMARKS.md#current-state).
 
 | Question | Result |
 |---|---|
-| Better than a list of what each bought most often? | At [two of three shops](bench-results/again/order-trees.md), all of which helped choose the method. Customers with several orders bought 33 of 100 items against 28 (wholesale, there `uci`), 8.0 against 6.7 (cosmetics), and 1.7 with either (electronics) |
-| Keep half of the places for new items, with `"own":5`? | Only to have new items seen: [the supermarket's](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24) customers bought 23 of 100, 4 of them new to them, and with `"auto"` 30, about 1 of them new |
+| Better than what each bought most often? | At four of five shops. [The supermarket](bench-results/rankers/confirm-posthoc.md#beside-two-simple-lists) (30.7 of 100 items against 29.5) and the grocery (9.4 against 8.2) had no part in choosing the method. [Three](bench-results/again/order-trees.md) had: there customers with several orders bought 33 against 28 (wholesale, `uci`), 8.0 against 6.7 (cosmetics), 1.7 with either (electronics) |
+| Keep half of the places for new items, with `"own":5`? | Only to have new items seen: [the supermarket's](bench-results/rankers/confirm.md) customers bought 24 of 100, with `"auto"` 31, about 4 and 1 new ([counted](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24) with an older ranker) |
 | Does following the events help? | Yes: the next item was among the ten in [3.2% of cases](docs/BENCHMARKS.md#m8-2026-11-14-and-15), against 2.0% without, on Amazon's Musical_Instruments |
 | Is an item page better than best sellers? | [At the wholesaler](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23) yes for the rest of the day's order: 12.5 of 100 items bought, against 9.7. For the next purchase no: 5.0 against 7.7 |
 | How many requests a second can one 4-vCPU machine answer, with p99 within 50 ms and at most 1% of the answers lacking a part? | [1,100](docs/BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25) without `--stream`, 550 with it and an event after each request, in a shop with 25,612 items |
