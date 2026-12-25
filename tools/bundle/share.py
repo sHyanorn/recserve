@@ -161,12 +161,16 @@ def together(a):
             status, answer = post(ports[("old", "new")[k % 2]][0], "/v1/events", {"events": [{"user_id": u, "item_id": bought[u], "ts": T}]})
             if status // 100 != 2:
                 sys.exit(f"{u}: {status} {answer}")
-        seen = 0
+        seen = full = 0
         for w in made:
             c_ = http.client.HTTPConnection("127.0.0.1", ports[w][0])
             for u in users:
-                seen += any(i["id"] == bought[u] and i.get("own") for i in own.ask(c_, made[w], "/v1/recommend", user_id=u, k=100, own=100, ts=T + 1))
-        out["events"], out["seen"] = len(users), seen
+                items_ = own.ask(c_, made[w], "/v1/recommend", user_id=u, k=100, own=100, ts=T + 1)
+                there = any(i["id"] == bought[u] and i.get("own") for i in items_)
+                seen, full = seen + there, full + (not there and all(i.get("own") and i["score"] > 1 for i in items_))  # a hundred items bought more often stand before it
+        if seen + full != 2 * len(users):
+            sys.exit(f"{2 * len(users) - seen - full} answers do not know an event that the other gateway took, or their own")
+        out |= {"events": len(users), "seen": seen, "full": full}
         status, answer = post(ports["old"][1], "/v1/admin/swap", {"bundle": str(dirs["new"])})
         if status < 400 or lists("old", 5, made["old"], some=users[:50]) != lists("old", 5, made["old"], some=users[:50]):
             sys.exit(f"the swap of the gateway of before to the bundle of now: {status} {answer}")
@@ -197,7 +201,7 @@ def table(a):
     sh.write(a.out, ["# The repurchase share through the builder and the gateway", "", f"`share.py table` at {sh.head()}, beside the builder and the gateway of {OLD}, which 0.5.0 is made of. Ten places, for each customer who buys in 28 days and had bought before, asked for at their start. The same means the same items in the same places with the same scores and marks.", "",
                      "| shop | period | seed of ALS | requests | " + " | ".join(f"{what}: {how}" for what in sides[1:] for how in ("without `own`, the same as before", "`own` 5, the same", "`own` \"auto\", the same")) + " | now, `own` \"auto\": the replay's items | the replay's items in its places, scores within 0.001 | own items shown |",
                      "|---|---:|---:|" + "---:|" * 10, *rows, "", "## Two versions at once", "", f"The gateways of {OLD} and of here side by side on one Valkey, each with its own builder's bundle of the row {PAIR[0]}, {PAIR[1] + 1}, {PAIR[2]}:", "",
-                     f"- Their {t['alike']:,} answers are those that each gives alone", f"- Of {t['events']:,} events, sent to either in turn, one for each customer, {t['seen']:,} of {2 * t['events']:,} answers of both show the item as bought", f"- {t['back'].capitalize()}, without a warning", "",
+                     f"- Their {t['alike']:,} answers are those that each gives alone", f"- Of {t['events']:,} events, sent to either in turn, one for each customer, {t['seen']:,} of the {2 * t['events']:,} answers of both to `own` 100 show the item as bought, and the {t['full']:,} others hold 100 items that the customer bought more often", f"- {t['back'].capitalize()}, without a warning", "",
                      f"The gateway of {OLD}, given the bundle of here, at a swap answers {t['swap'][0]} and goes on with its own:", "", "```", json.dumps(t["swap"][1], ensure_ascii=False), "```", "", "and at its start ends with:", "", "```", t["start"], "```"])
 
 
