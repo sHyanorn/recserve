@@ -608,3 +608,5 @@ Fixed on 2026-12-24, before its first run.
 **Runs.** The four sweeps of "The ranker of trees in serving", in its order and by its rules, with 53c0df5 before and the commit that `env.txt` names after: first on the bundles of 64 numbers, then on those of 256.
 
 **Read.** The headline of each sweep, and at each rate the p50, the p99, the degraded share and the CPU a recommendation of the gateway and of the shards, before beside after. README.md gets those of after with 64 numbers.
+
+**Against 0.4.0, added on 2026-12-25 after the sweeps, before its run.** Someone who comes from 0.4.0 changes the services and the bundle at once. So `scripts/bench-versions.sh 1100`, the highest rate that after holds on 64 numbers, with two sides in turns: v0.4.0 on b7ff0634dd7b, M6's bundle with 64 numbers and the linear ranker, and after on 7dcf267c378b. Described only.

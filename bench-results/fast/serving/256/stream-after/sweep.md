@@ -1,0 +1,9 @@
+| Rate | Verdict | D005 as written | p50 | p90 | p99 | p99.9 | max | p99 of each run | Degraded, each run | Past budget | Cache hits | annshard-0 ms CPU per recommendation | annshard-1 ms CPU per recommendation | annshard-2 ms CPU per recommendation | annshard-3 ms CPU per recommendation | gateway ms CPU per recommendation | ingest ms CPU per recommendation | kafka ms CPU per recommendation | valkey ms CPU per recommendation | Noisy |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 100 | meets | meets | 4.09 | 5.16 | 6.49 | 9.99 | 14.34 | 6.49 / 6.26 / 6.55 | 0.00 / 0.00 / 0.00% | 0.00% | 0.0% | 0.60 | 0.60 | 0.61 | 0.61 | 3.47 | 0.53 | 2.32 | 0.55 | false / false / false |
+| 200 | meets | meets | 3.84 | 5.11 | 8.10 | 13.59 | 19.04 | 7.35 / 9.69 / 8.10 | 0.00 / 0.03 / 0.00% | 0.00% | 0.0% | 0.53 | 0.53 | 0.54 | 0.54 | 3.02 | 0.50 | 1.52 | 0.33 | false / false / false |
+| 400 | meets | meets | 3.53 | 6.68 | 17.08 | 27.46 | 64.35 | 17.08 / 14.21 / 18.34 | 0.23 / 0.11 / 0.37% | 0.17% | 0.0% | 0.35 | 0.35 | 0.36 | 0.36 | 2.35 | 0.43 | 1.06 | 0.20 | false / false / false |
+| 450 | misses | meets | 6.15 | 14.73 | 29.29 | 45.77 | 71.97 | 32.80 / 29.29 / 23.75 | 2.71 / 1.71 / 0.71% | 1.05% | 0.0% | 0.43 | 0.41 | 0.43 | 0.43 | 2.38 | 0.45 | 1.11 | 0.20 | false / false / false |
+| 500 | misses | meets | 6.42 | 15.79 | 31.31 | 51.13 | 72.58 | 31.31 / 31.18 / 36.55 | 2.51 / 2.06 / 3.76% | 1.64% | 0.0% | 0.39 | 0.39 | 0.39 | 0.40 | 2.23 | 0.41 | 0.98 | 0.18 | false / false / false |
+| 600 | misses | misses | 8.12 | 19.65 | 40.38 | 82.14 | 145.52 | 32.78 / 40.38 / 53.59 | 2.92 / 4.50 / 5.86% | 2.70% | 0.0% | 0.35 | 0.33 | 0.35 | 0.35 | 2.00 | 0.35 | 0.86 | 0.15 | false / false / false |
+| 800 | misses, stop | misses | 20.44 | 73.28 | 166.18 | 259.45 | 454.39 | 180.77 / 166.18 / 141.53 | 37.28 / 39.44 / 31.81% | 11.89% | 0.0% | 0.27 | 0.28 | 0.29 | 0.27 | 1.67 | 0.24 | 0.59 | 0.12 | false / false / false |
