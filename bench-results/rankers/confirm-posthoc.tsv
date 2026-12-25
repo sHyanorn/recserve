@@ -1,0 +1,112 @@
+data	bundle	seed	builder	requests	right, without own	right, own 5 (shops alone)	right, own auto (shops alone)	ranker	requests that taught	ALS: factors, regularization, alpha	model_version (the run kept none; empty where the bundle was not built again)
+Cell_Phones_and_Accessories	0	1	44d18aa	15675	444			logistic_regression	7986	64, 0.05, 1	
+Cell_Phones_and_Accessories	0	1	e0b7800	15675	511			lightgbm	5000	64, 0.05, 1	3357d11340bc
+Cell_Phones_and_Accessories	0	1	1baf05a	15675	605			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	1	2	44d18aa	15756	420			logistic_regression	7888	64, 0.05, 1	
+Cell_Phones_and_Accessories	1	2	e0b7800	15756	535			lightgbm	5000	64, 0.05, 1	
+Cell_Phones_and_Accessories	1	2	1baf05a	15756	607			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	2	3	44d18aa	17957	458			logistic_regression	7669	64, 0.05, 1	
+Cell_Phones_and_Accessories	2	3	e0b7800	17957	570			lightgbm	5000	64, 0.05, 1	
+Cell_Phones_and_Accessories	2	3	1baf05a	17957	652			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	3	1	44d18aa	22988	596			logistic_regression	7477	64, 0.05, 1	
+Cell_Phones_and_Accessories	3	1	e0b7800	22988	688			lightgbm	5000	64, 0.05, 1	
+Cell_Phones_and_Accessories	3	1	1baf05a	22988	774			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	4	2	44d18aa	25153	677			logistic_regression	7343	64, 0.05, 1	
+Cell_Phones_and_Accessories	4	2	e0b7800	25153	829			lightgbm	5000	64, 0.05, 1	
+Cell_Phones_and_Accessories	4	2	1baf05a	25153	939			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	5	3	44d18aa	28084	678			logistic_regression	7242	64, 0.05, 1	
+Cell_Phones_and_Accessories	5	3	e0b7800	28084	773			lightgbm	5000	64, 0.05, 1	
+Cell_Phones_and_Accessories	5	3	1baf05a	28084	900			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	6	1	44d18aa	30955	784			logistic_regression	7145	64, 0.05, 1	
+Cell_Phones_and_Accessories	6	1	e0b7800	30955	884			lightgbm	5000	64, 0.05, 1	
+Cell_Phones_and_Accessories	6	1	1baf05a	30955	1102			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	7	2	44d18aa	25768	705			logistic_regression	6514	64, 0.05, 1	
+Cell_Phones_and_Accessories	7	2	e0b7800	25768	777			lightgbm	5000	64, 0.05, 1	780bfdbd9a6d
+Cell_Phones_and_Accessories	7	2	1baf05a	25768	994			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	8	3	44d18aa	30112	857			logistic_regression	5771	64, 0.05, 1	
+Cell_Phones_and_Accessories	8	3	e0b7800	30112	864			lightgbm	5000	64, 0.05, 1	
+Cell_Phones_and_Accessories	8	3	1baf05a	30112	1095			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	9	1	44d18aa	14790	473			logistic_regression	5397	64, 0.05, 1	
+Cell_Phones_and_Accessories	9	1	e0b7800	14790	431			lightgbm	5000	64, 0.05, 1	
+Cell_Phones_and_Accessories	9	1	1baf05a	14790	606			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	10	2	44d18aa	3355	131			logistic_regression	5551	64, 0.05, 1	
+Cell_Phones_and_Accessories	10	2	e0b7800	3355	127			lightgbm	5000	64, 0.05, 1	
+Cell_Phones_and_Accessories	10	2	1baf05a	3355	165			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	11	3	44d18aa	895	52			logistic_regression	5555	64, 0.05, 1	
+Cell_Phones_and_Accessories	11	3	e0b7800	895	47			lightgbm	5000	64, 0.05, 1	
+Cell_Phones_and_Accessories	11	3	1baf05a	895	54			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	12	1	44d18aa	393	24			logistic_regression	5479	64, 0.05, 1	
+Cell_Phones_and_Accessories	12	1	e0b7800	393	27			lightgbm	5000	64, 0.05, 1	
+Cell_Phones_and_Accessories	12	1	1baf05a	393	30			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	13	2	44d18aa	346	10			logistic_regression	5429	64, 0.05, 1	
+Cell_Phones_and_Accessories	13	2	e0b7800	346	8			lightgbm	5000	64, 0.05, 1	
+Cell_Phones_and_Accessories	13	2	1baf05a	346	15			lightgbm	5000	64, 0.01, 40	
+Cell_Phones_and_Accessories	14	3	44d18aa	148	6			logistic_regression	5374	64, 0.05, 1	
+Cell_Phones_and_Accessories	14	3	e0b7800	148	6			lightgbm	5000	64, 0.05, 1	12686b3057cf
+Cell_Phones_and_Accessories	14	3	1baf05a	148	12			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	0	1	44d18aa	47086	592			logistic_regression	8567	64, 0.05, 1	
+Patio_Lawn_and_Garden	0	1	e0b7800	47086	883			lightgbm	5000	64, 0.05, 1	b86db874fcd9
+Patio_Lawn_and_Garden	0	1	1baf05a	47086	1119			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	1	2	44d18aa	41231	537			logistic_regression	8378	64, 0.05, 1	
+Patio_Lawn_and_Garden	1	2	e0b7800	41231	801			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	1	2	1baf05a	41231	991			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	2	3	44d18aa	35944	516			logistic_regression	8682	64, 0.05, 1	
+Patio_Lawn_and_Garden	2	3	e0b7800	35944	694			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	2	3	1baf05a	35944	829			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	3	1	44d18aa	40104	561			logistic_regression	8972	64, 0.05, 1	
+Patio_Lawn_and_Garden	3	1	e0b7800	40104	735			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	3	1	1baf05a	40104	941			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	4	2	44d18aa	41706	622			logistic_regression	9068	64, 0.05, 1	
+Patio_Lawn_and_Garden	4	2	e0b7800	41706	820			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	4	2	1baf05a	41706	1000			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	5	3	44d18aa	36613	713			logistic_regression	8964	64, 0.05, 1	
+Patio_Lawn_and_Garden	5	3	e0b7800	36613	825			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	5	3	1baf05a	36613	1000			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	6	1	44d18aa	35920	656			logistic_regression	8794	64, 0.05, 1	
+Patio_Lawn_and_Garden	6	1	e0b7800	35920	773			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	6	1	1baf05a	35920	909			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	7	2	44d18aa	32293	480			logistic_regression	8285	64, 0.05, 1	
+Patio_Lawn_and_Garden	7	2	e0b7800	32293	586			lightgbm	5000	64, 0.05, 1	c32df4673825
+Patio_Lawn_and_Garden	7	2	1baf05a	32293	690			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	8	3	44d18aa	41206	542			logistic_regression	7712	64, 0.05, 1	
+Patio_Lawn_and_Garden	8	3	e0b7800	41206	667			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	8	3	1baf05a	41206	810			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	9	1	44d18aa	24972	323			logistic_regression	6849	64, 0.05, 1	
+Patio_Lawn_and_Garden	9	1	e0b7800	24972	395			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	9	1	1baf05a	24972	499			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	10	2	44d18aa	5681	111			logistic_regression	6171	64, 0.05, 1	
+Patio_Lawn_and_Garden	10	2	e0b7800	5681	127			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	10	2	1baf05a	5681	163			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	11	3	44d18aa	1695	47			logistic_regression	5833	64, 0.05, 1	
+Patio_Lawn_and_Garden	11	3	e0b7800	1695	47			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	11	3	1baf05a	1695	63			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	12	1	44d18aa	1101	27			logistic_regression	5678	64, 0.05, 1	
+Patio_Lawn_and_Garden	12	1	e0b7800	1101	32			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	12	1	1baf05a	1101	47			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	13	2	44d18aa	678	11			logistic_regression	5538	64, 0.05, 1	
+Patio_Lawn_and_Garden	13	2	e0b7800	678	15			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	13	2	1baf05a	678	20			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	14	3	44d18aa	357	9			logistic_regression	5390	64, 0.05, 1	
+Patio_Lawn_and_Garden	14	3	e0b7800	357	10			lightgbm	5000	64, 0.05, 1	f605780c286c
+Patio_Lawn_and_Garden	14	3	1baf05a	357	13			lightgbm	5000	64, 0.01, 40	
+Patio_Lawn_and_Garden	15	1	44d18aa	5	0			logistic_regression	5313	64, 0.05, 1	
+Patio_Lawn_and_Garden	15	1	e0b7800	5	0			lightgbm	5000	64, 0.05, 1	
+Patio_Lawn_and_Garden	15	1	1baf05a	5	0			lightgbm	5000	64, 0.01, 40	
+X5	last 28 days	1	44d18aa	18969	13075	44388	57512	logistic_regression	9344	64, 0.05, 1	20dac4b98323
+X5	last 28 days	1	e0b7800	18969	14920	46002	58526	lightgbm	5000	64, 0.05, 1	3a92fc63652b
+X5	last 28 days	1	1baf05a	18969	14920	46002	58526	lightgbm	5000	64, 0.05, 1	3a92fc63652b
+X5	last 28 days	2	44d18aa	18969	13065	44377	57486	logistic_regression	9341	64, 0.05, 1	9b8653c6a1e8
+X5	last 28 days	2	e0b7800	18969	14628	45839	58310	lightgbm	5000	64, 0.05, 1	3281eb3ff5ee
+X5	last 28 days	2	1baf05a	18969	13937	45167	58718	lightgbm	5000	64, 0.01, 40	45adffe8fafd
+X5	last 28 days	3	44d18aa	18969	13073	44404	57604	logistic_regression	9350	64, 0.05, 1	4bcf7e0b82fa
+X5	last 28 days	3	e0b7800	18969	14747	45942	58048	lightgbm	5000	64, 0.05, 1	a6b1b6425f7a
+X5	last 28 days	3	1baf05a	18969	14747	45942	58048	lightgbm	5000	64, 0.05, 1	a6b1b6425f7a
+Ta-Feng	last 28 days	1	44d18aa	13255	2912	8616	10518	logistic_regression	3840	64, 0.05, 1	40632ae88c4b
+Ta-Feng	last 28 days	1	e0b7800	13255	3506	9787	12485	lightgbm	4152	64, 0.05, 1	3106f0ed7935
+Ta-Feng	last 28 days	1	1baf05a	13255	3597	9655	12326	lightgbm	4155	64, 0.01, 40	2ae3a9eb935d
+Ta-Feng	last 28 days	2	44d18aa	13255	2907	8638	10512	logistic_regression	3844	64, 0.05, 1	cf1b12ca38e9
+Ta-Feng	last 28 days	2	e0b7800	13255	3384	9697	12577	lightgbm	4148	64, 0.05, 1	e116a2a20ac2
+Ta-Feng	last 28 days	2	1baf05a	13255	3526	9709	12539	lightgbm	4153	64, 0.01, 40	ba6914ee30d3
+Ta-Feng	last 28 days	3	44d18aa	13255	3028	9082	10632	logistic_regression	3846	64, 0.05, 1	1ea09ddfb06c
+Ta-Feng	last 28 days	3	e0b7800	13255	3414	9682	12482	lightgbm	4166	64, 0.05, 1	8817f7ee2ce6
+Ta-Feng	last 28 days	3	1baf05a	13255	3543	9661	12411	lightgbm	4146	64, 0.01, 40	8ba599062afd
