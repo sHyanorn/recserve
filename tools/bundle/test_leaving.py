@@ -215,3 +215,30 @@ def test_nothing_after_the_build_is_read():
     more = b[0]._replace(valid=[*b[0].valid, *((u, i, t) for u, t in first.items() for i in list(b[0].ix)[:9])])
     one, other = (leaving.lessons_of(some, True)[1][0][1] for some in (b[0], more))
     assert one.keys() == other.keys() and all(np.array_equal(one[u][-2], other[u][-2]) for u in one) and any(not np.array_equal(one[u][-1], other[u][-1]) for u in one)
+
+
+def test_the_shape_of_a_shop(monkeypatch):
+    rows = [("a", "x", 1), ("a", "x", 5), ("a", "y", 5), ("b", "x", 7), ("b", "x", 7)]
+    assert leaving.shape(rows) == (3 / 4, 1.5, 1.5, 1 / 4)
+    # A small shop's are those of the orders that its build reads.
+    monkeypatch.setattr(leaving.als_shops, "STARTS", {"uci": 2})
+    monkeypatch.setattr(leaving, "case_of", case := lambda *_: ba.Case(ROWS, [T - 5 * fresh.DAY, T], True, build.BASELINE_ALS))
+    monkeypatch.setattr(leaving.als_shops, "CASE", case)
+    _, got = leaving.shaped(("uci", [(True, "60-0"), (True, "60-3"), (False, "1-1")], None, None))
+    assert [got[True, f"60-{k}"] for k in (0, 3)] == [leaving.shape(draws.shop_of("uci", 60, k // 2, k % 2, None, None, None).export) for k in (0, 3)] and len({*got.values()}) == 3
+
+
+def test_the_thinner_shops():
+    """The other setting gains a tenth where the first number is low and nothing where it is high, in every class of requests; the second number says nothing."""
+    rng, shops = np.random.default_rng(5), []
+    for name in ("p", "q"):
+        for k in range(400):
+            thin, teach = rng.random(), int(rng.integers(1, 499))
+            shops.append((name, teach, (thin + 100 * (teach // 10), rng.random()), 1000, 1000 * (1 + .1 * (thin < .5)) + rng.normal(0, 30)))
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(sh, "RESAMPLES", 500)
+        m.setattr(leaving.rankers, "CLASSES", {str(n): (n, n + 9) for n in range(0, 500, 10)})
+        low, high, apart, (least, most), n = leaving.thinner(shops, 0)
+        assert n == 800 and least > .02 and low > high
+        *_, (least, most), _ = leaving.thinner(shops, 1)
+        assert least < 0 < most

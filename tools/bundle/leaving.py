@@ -652,6 +652,58 @@ def choose(work, out):
                    f"In bold where it lies wholly below 0. {len(bundles(SHOPS[0]))} bundles of each of X5 and Ta-Feng, {len(bundles(CATEGORIES[0]))} of each category, {', '.join(f'{len(bundles(name))} of {name}' for name in SMALL_BASKETS)}, each with {DRAWS} draws. All of these orders have been read before, and the figures flatter.", "", *text])
 
 
+# What a shop itself says of the setting that suits it
+
+
+SHAPE = {"density": "different pairs of customer and item over customers times items", "items a customer": "", "customers an item": "", "bought again": "the share of the purchases that are the customer's second or a later one of the item"}
+
+
+def shape(rows):
+    """The numbers of SHAPE of a shop's orders."""
+    rows = set(rows)
+    pairs, users, items = {(u, i) for u, i, _ in rows}, {u for u, *_ in rows}, {i for _, i, _ in rows}
+    return len(pairs) / len(users) / len(items), len(pairs) / len(users), len(pairs) / len(items), 1 - len(pairs) / len(rows)
+
+
+def shaped(a):
+    """shape of what each bundle or small shop of a data set reads, {(small, at or customers and number): numbers}."""
+    name, stems, data, work = a
+    c, out = case_of(name, data, work), {}
+    for small, stem in stems:
+        first, second = map(int, stem.split("-"))
+        if small:
+            T, _, rows = draws.span(c, (some := als_shops.bundles(name, second % 2, als_shops.STARTS[name]))[second // 2 % len(some)])
+            users = sorted({u for u, _, t in rows if t < T})
+            mine = set(np.random.default_rng((first, second // 2)).choice(users, first, replace=False).tolist())  # as draws.shop_of
+            out[small, stem] = shape(r for r in rows if r[0] in mine and r[2] < T)
+        else:
+            T, _, rows = draws.span(c, second)
+            out[small, stem] = shape(r for r in rows if r[2] < T)
+    return name, out
+
+
+def thinner(shops, column, seed=sh.SEED):
+    """Of small shops, [(data set, requests that teach, numbers, right with the default, with the other)]: the gain of the other setting where the number lies below the median of the shops of the same data set and class of requests, and where it does not, a mean over the data sets, and the difference with its interval over the shops."""
+    rng, sets = np.random.default_rng(seed), []
+    for name in dict.fromkeys(s[0] for s in shops):
+        some = [s for s in shops if s[0] == name]
+        low = np.zeros(len(some), bool)
+        for lo, hi in rankers.CLASSES.values():
+            of = [k for k, s in enumerate(some) if lo <= s[1] <= hi]
+            if of:
+                at = np.median([some[k][2][column] for k in of])
+                low[of] = [some[k][2][column] < at for k in of]
+        x = np.array([s[3:5] for s in some], float)
+        pick = np.concatenate([[np.arange(len(some))], rng.integers(0, len(some), (sh.RESAMPLES, len(some)))])
+        gains = []
+        for side in (low, ~low):
+            y = (x * side[:, None])[pick].sum(1)
+            gains.append(y[:, 1] / np.maximum(y[:, 0], 1) - 1)
+        sets.append(gains)
+    mean = np.mean(sets, 0)
+    return mean[0, 0], mean[1, 0], mean[0, 0] - mean[1, 0], np.percentile(mean[0, 1:] - mean[1, 1:], [2.5, 97.5]), len(shops)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="When a build should leave its default setting of ALS (D233 and after).")
     sub = p.add_subparsers(dest="step", required=True)
