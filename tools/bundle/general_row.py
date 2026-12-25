@@ -108,6 +108,31 @@ def files_of(to, export, T, refused):
     return data
 
 
+def pair(to, data, seed, old):
+    """The directories of the bundles that the builder of old and the one of here make of a shop's three files, and which of their files differ."""
+    made = []
+    for whose, tree in (("old", old), ("new", sh.ROOT)):
+        there = sorted((to / whose / "bundle").glob("*/manifest.json"))
+        made.append(there[0].parent if there else to / whose / "bundle" / sh.bundle(tree, data, to / whose / "bundle", "Shop", seed, **sh.SHOP))
+    files = [{p.name: p.read_bytes() for p in d.iterdir()} for d in made]
+    return made, sorted(f for f in files[0].keys() | files[1].keys() if files[0].get(f) != files[1].get(f))
+
+
+def alike(to, bundle, data, users, T, lists):
+    """What the gateway of here answers a small shop's customers on its bundle, with own "auto", beside the study's lists: how many are asked, how many lists hold the same items, how many in the same order, and the own items shown."""
+    same = np.zeros(4, int)
+    with own.gateway(to / "new", bundle.name, [data / f"Shop.{s}.csv.gz" for s in ("train", "valid", "test")], (sh.free_port(), sh.free_port())) as g:
+        for u, theirs in zip(users, lists, strict=True):
+            ours = [(i["id"], i.get("own", False)) for i in own.ask(g, bundle.name, "/v1/recommend", user_id=u, k=sh.K, ts=T, own="auto")]
+            same += 1, sorted(ours) == sorted(theirs), ours == theirs, sum(o for _, o in ours)
+    return same.tolist()
+
+
+def may_differ(again):
+    """The files of a bundle that the general weights may change."""
+    return [] if again >= build.ENOUGH else sorted(["golden.jsonl", "manifest.json", "own.npy"] + ["again.npy"] * (again == 0))
+
+
 def built(a):
     """Builds a shop with either builder, and says which files differ; of a small one, how far own.npy is from the study's and how many of the gateway's lists are the study's."""
     shop, old, work = a
@@ -121,28 +146,15 @@ def built(a):
         c = oa.case(name, work)
         T, to = c.starts[at], work / "general" / name / f"full-{at}"
         export = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
-    data, made = files_of(to, export, T, small and int(np.load(path)["known"]) < build.GOLDEN_CASES), {}
-    for whose, tree in (("old", old), ("new", sh.ROOT)):
-        there = sorted((to / whose / "bundle").glob("*/manifest.json"))
-        made[whose] = there[0].parent if there else to / whose / "bundle" / sh.bundle(tree, data, to / whose / "bundle", "Shop", seed, **sh.SHOP)
-    files = [{p.name: p.read_bytes() for p in d.iterdir()} for d in made.values()]
-    differ = sorted(f for f in files[0].keys() | files[1].keys() if files[0].get(f) != files[1].get(f))
-    out = {"shop": name, "orders": len({(u, t) for u, _, t in export}), "customers": n if small else len({u for u, *_ in export}), "differ": differ, "version": made["new"].name}
+    data = files_of(to, export, T, small and int(np.load(path)["known"]) < build.GOLDEN_CASES)
+    (_, new), differ = pair(to, data, seed, old)
+    out = {"shop": name, "orders": len({(u, t) for u, _, t in export}), "customers": n if small else len({u for u, *_ in export}), "differ": differ}
     if not small:
         return out
     again, want = study(path)
-    got = np.load(made["new"] / "own.npy")
-    out |= {"again": again, "off": float(np.abs(got - want).max() / np.abs(want).max()), "asked": 0, "items": 0, "order": 0, "own": 0}
-    items = [None, *sorted({i for _, i, _ in export})]
-    users = who.get("inside", ((), []))[0]
-    with own.gateway(to / "new", made["new"].name, [data / f"Shop.{s}.csv.gz" for s in ("train", "valid", "test")], (sh.free_port(), sh.free_port())) as g:
-        for u, theirs in zip(users, listed(oa.Requests(path, "inside"), want, items) if users else ()):
-            ours = [(i["id"], i.get("own", False)) for i in own.ask(g, made["new"].name, "/v1/recommend", user_id=u, k=sh.K, ts=T, own="auto")]
-            out["asked"] += 1
-            out["items"] += sorted(ours) == sorted(theirs)
-            out["order"] += ours == theirs
-            out["own"] += sum(o for _, o in ours)
-    return out
+    got, items, users = np.load(new / "own.npy"), [None, *sorted({i for _, i, _ in export})], who.get("inside", ((), []))[0]
+    out |= {"again": again, "off": float(np.abs(got - want).max() / np.abs(want).max())}
+    return out | dict(zip(("asked", "items", "order", "own"), alike(to, new, data, users, T, listed(oa.Requests(path, "inside"), want, items) if users else [])))
 
 
 def product(work, out, old, jobs):
@@ -154,8 +166,7 @@ def product(work, out, old, jobs):
         found = list(ex.map(built, [(shop, old, work) for shop in ten + FULL]))
     small, full = found[:TEN], found[TEN:]
     for x in small:
-        may = [] if x["again"] >= build.ENOUGH else ["golden.jsonl", "manifest.json", "own.npy"] + ["again.npy"] * (x["again"] == 0)
-        if x["differ"] != sorted(may):
+        if x["differ"] != (may := may_differ(x["again"])):
             sys.exit(f"{x}: other files differ than {may}")
     if any(x["differ"] for x in full):
         sys.exit(f"{full}")

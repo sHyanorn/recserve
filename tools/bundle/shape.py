@@ -50,8 +50,8 @@ MONTHS = "https://data.rees46.com/datasets/marketplace/{}.csv.gz"
 EVENTS = "event_time,event_type,product_id,category_id,category_code,brand,price,user_id,user_session"
 
 
-def marketplace(at, keep):
-    """The purchases of the months before the first judged day, one stream a month, whose first line must be EVENTS."""
+def marketplace(at, keep, months=("2019-Oct", "2019-Nov", "2019-Dec", "2020-Jan")):
+    """The purchases of the months, by default those before the first judged day, one stream a month, whose first line must be EVENTS."""
     def month(name):
         out = at / f"{name}.csv"
         if not out.exists():
@@ -59,7 +59,7 @@ def marketplace(at, keep):
             subprocess.run(["bash", "-c", pipe, "bash", MONTHS.format(name), str(out)], check=True)
             out.with_suffix(".csv.new").rename(out)
         return out
-    for name in ("2019-Oct", "2019-Nov", "2019-Dec", "2020-Jan"):
+    for name in months:
         with open(month(name), newline="") as f:
             for u, i, t in csv.reader(f):
                 keep(u, i, shops.ms(t.removesuffix(" UTC")))
@@ -147,15 +147,32 @@ SETS = {
 }
 
 
+def download(at, s):
+    at.mkdir(parents=True, exist_ok=True)
+    if s.kaggle and not (at / "set.zip").exists():
+        subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", at / "set.new", shops.KAGGLE + s.kaggle], check=True)
+        (at / "set.new").rename(at / "set.zip")
+
+
+def whole_set(name, data):
+    """The lines of a set with the judged days, a customer's day as one order (by_day), and where the judged periods begin. For a registered run alone."""
+    at, s, columns = data / name, SETS[name], Columns()
+    download(at, s)
+    if s.first:
+        s.lines(at, columns.add, ("2019-Oct", "2019-Nov", "2019-Dec", "2020-Jan", "2020-Feb", "2020-Mar", "2020-Apr"))
+    else:
+        s.lines(at, columns.add)
+    x = by_day(columns.lines())[0]
+    T = shops.ms(s.first) if s.first else (int(x.t.max()) // fresh.DAY + 1) * fresh.DAY - s.periods * SPAN
+    return x, [T + k * SPAN for k in range(s.periods)]
+
+
 def fetch(name, work):
     """Keeps the lines before the first judged day in lines.csv.gz, one for a customer, an item and a moment, and in read.json how many there were. A file's own end is the only thing that is taken from the judged days."""
     at, s = work / "unread" / name, SETS[name]
     if (at / "lines.csv.gz").exists():
         return
-    at.mkdir(parents=True, exist_ok=True)
-    if s.kaggle and not (at / "set.zip").exists():
-        subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", at / "set.new", shops.KAGGLE + s.kaggle], check=True)
-        (at / "set.new").rename(at / "set.zip")
+    download(at, s)
     last = [0]
     if not s.first:
         s.lines(at, lambda u, i, t: last.__setitem__(0, max(last[0], t)))
@@ -192,18 +209,32 @@ class Lines(NamedTuple):
     items: np.ndarray
 
 
+class Columns:
+    """Gathers lines one by one. Those without a customer or an item are left out."""
+
+    def __init__(self):
+        self.codes, self.columns = ({}, {}), (array.array("i"), array.array("i"), array.array("q"))
+
+    def add(self, u, i, t):
+        if u and i:
+            for code, column, x in zip(self.codes, self.columns, (u, i)):
+                column.append(code.setdefault(x, len(code)))
+            self.columns[2].append(int(t))
+
+    def lines(self):
+        out, names = [], [np.array(list(c)) for c in self.codes]
+        for column, some in zip(self.columns, names):
+            place = np.empty(len(some), np.int64)
+            place[np.argsort(some)] = np.arange(len(some))
+            out.append(place[np.frombuffer(column, np.int32)])
+        return Lines(*out, np.frombuffer(self.columns[2], np.int64), *map(np.sort, names))
+
+
 def lines_of(rows):
-    codes, columns = ({}, {}), (array.array("i"), array.array("i"), array.array("q"))
-    for u, i, t in rows:
-        columns[0].append(codes[0].setdefault(u, len(codes[0])))
-        columns[1].append(codes[1].setdefault(i, len(codes[1])))
-        columns[2].append(int(t))
-    out, names = [], [np.array(list(c)) for c in codes]
-    for column, some in zip(columns, names):
-        place = np.empty(len(some), np.int64)
-        place[np.argsort(some)] = np.arange(len(some))
-        out.append(place[np.frombuffer(column, np.int32)])
-    return Lines(*out, np.frombuffer(columns[2], np.int64), *map(np.sort, names))
+    columns = Columns()
+    for r in rows:
+        columns.add(*r)
+    return columns.lines()
 
 
 def by_day(x):
