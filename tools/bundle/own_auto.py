@@ -817,12 +817,16 @@ def after(work, out):
         found = {shop: found_of(work, SETS[shop])[0] for shop in ("X5", GROCERY)}
         parts = {(shop, at): ({n: f.ways[n][f.at == at] for n in ways}, f.user[f.at == at]) for shop, f in found.items() for at in (0, 1)}
         changes = dict(zip(parts, ex.map(changes_of, [({n: x[:, :2].sum(1) for n, x in some.items()}, users) for some, users in parts.values()])))
+        one = {(name, at): (f.ways, f.user, k) for f in [found["X5"]] for name in X5 for at in (0, 1) for k in [np.char.startswith(f.user, f"{name} ") & (f.at == at)]}
+        rests = dict(zip(one, ex.map(changes_of, [({n: some[n][k, :2].sum(1) for n in ways}, users[k]) for some, users, k in one.values()])))
         small_ = [x for x in ex.map(small_of, sorted((work / "small").glob("*/*.npz"))) if x]
         starts = {known: list(ex.map(start_of, [(work, name, seed) for seed in SEEDS])) for name, known in GAP}
     text = ["# Looked at after the choice", "", f"`own_auto.py after` at {sh.head()}. None of this is in the rule of D240, and nothing was chosen by it. The requests, the seeds and list c are those of [ways.md](ways.md).", "", "## X5 and Ta-Feng by period", "",
             "| shop | period | way | right, bought before | right, new | right of ten | change over list c |", "|---|---|---|---:|---:|---:|---|"]
     for (shop, at), (some, users) in parts.items():
         text += [f"| {shop} | {('the 28 days before the last 28', 'the last 28 days')[at]}, {len(users):,} requests | {n} | {x[:, 0].mean():.4f} | {x[:, 1].mean():.4f} | {x[:, :2].sum(1).mean():.4f} | {span(changes[shop, at][n][1]) if n != C else ''} |" for n, x in some.items()]
+    text += ["", "## The repurchase share, by X5's remainders", "", "| remainder | period | requests | change over today's row | change over list c |", "|---|---|---:|---|---|",
+             *(f"| {name} | {('the 28 days before the last 28', 'the last 28 days')[at]} | {one[name, at][2].sum():,} | " + " | ".join(map(span, c["the repurchase share"])) + " |" for (name, at), c in rests.items())]
     text += ["", "## Small shops", "", "By how many of the customers who taught bought an own item again. In all places means that the own items stand first, by today's order, and new ones get what they leave.", "",
              "| shops drawn from | taught by an own item bought again | shops | list | right, bought before | right, new | right of ten | own items shown |", "|---|---|---:|---|---:|---:|---:|---:|"]
     for name in SHOPS:
