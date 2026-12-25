@@ -156,6 +156,25 @@ def test_the_ten_are_those_of_a_plain_sort(world):
     assert mixed > 10
 
 
+def test_read_counts_what_the_lists_hold(world, tmp_path, monkeypatch):
+    """The columns that read keeps, against the lists that the gateway is held to and the customers' purchases."""
+    monkeypatch.setattr(l, "case", lambda *a: world.c)
+    monkeypatch.setattr(l, "GATEWAY", {("uci", 0): ("500", "none")})
+    l.read(("uci", 0, 1, tmp_path))
+    d, kept = np.load(tmp_path / "read/uci/1-0.npz"), l.json.loads((tmp_path / "lists/uci/1-0.json").read_text())
+    assert set(kept["lists"]) == {"500|500", "none|none", "500|none", "none|500"} and d["user"].tolist() == kept["users"]
+    for pair, lists in kept["lists"].items():
+        for u, row, some in zip(kept["users"], d[f"right {pair}"].tolist(), lists):
+            bought = {i for v, i, t in world.rows if v == u and t >= T}
+            year = {i for v, i, t in world.known if v == u and t >= T - YEAR}
+            (own, new), (first, others), (_, alone) = ([[kept["items"][i] for i in x] for x in both] for both in some[:3])
+            right = [sum(i in bought for i in x) for x in (own, new, first + others, alone)]
+            assert row == [right[0], right[1], len(own), sum(i in year for i in new), right[2], right[3], sum(i in year for i in alone), sum(i in year & bought for i in alone)]
+    long = kept["users"].index("long")
+    assert d["right 500|500"][long, 6] > d["right none|none"][long, 6] == 0  # an item that 500 lines have dropped is shown as if it were new
+    assert (d[f"right {l.OVER_ALL}|{l.OVER_ALL}"][:, l.ALONE] == d["right 500|500"][:, l.ALONE]).all()
+
+
 def test_no_customer_is_in_both_halves():
     users = [f"{n}" for n in range(12000, 13000)]
     halves = {h: {u for u in users for at in range(16) if l.half_of("uci", at, u) == h} for h in (0, 1)}

@@ -6,6 +6,7 @@ usage: long_histories.py lines WORK [--x5 ZIP] [--case NAME...]
        long_histories.py read WORK [--case NAME...] [--at N...] [--seed N...] [--jobs N]
        long_histories.py choose|judge|touched WORK OUT
        long_histories.py gateway WORK OUT [--jobs N]
+       long_histories.py time WORK OUT [--valkey ADDR]
 
 A study: nothing of the product is changed or read by the product. The cases
 are those of D204: the three shops' periods of 28 days before their validation
@@ -21,7 +22,9 @@ same requests, and keeps what each list shows. choose compares them on the half
 that chooses and judge applies the registered rule to the other half. touched
 says what else the limit changes. gateway builds the builder and the gateway
 with other limits, in worktrees in WORK, and holds the replay against their
-answers. OUT must not exist.
+answers. time asks these gateways, one after another, with the Valkey of
+deploy/compose.yaml at ADDR and with their own store, how long a request
+takes: run it with nothing beside it. OUT must not exist.
 """
 
 import pathlib
@@ -32,8 +35,11 @@ sys.path.insert(0, str(HERE))  # for python -I
 
 import argparse
 import contextlib
+import csv
 import functools
+import gzip
 import hashlib
+import http.client
 import inspect
 import json
 import math
@@ -41,7 +47,7 @@ import os
 import subprocess
 import tempfile
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from typing import NamedTuple
 
@@ -677,6 +683,13 @@ def version_of(a):
         return sh.bundle(tree(work, limit), to / "split", pathlib.Path(d) / "bundle", "Shop", SEEDS[0], **sh.SHOP)
 
 
+def baseline(work):
+    """Today's list of `uci` in the replay beside that of bench-results/again/gateway-trees.md."""
+    some = [[np.load(f) for f in paths] for paths in files(work, "uci").values()]
+    orders, right = np.concatenate([x[0]["orders"] for x in some]), np.concatenate([np.mean([d[f"right {own_pair(TODAY)}"][:, AUTO].sum(1) for d in x], 0) for x in some])
+    return [f"| {what} | {k.sum():,} | {their:.4f} | {right[k].mean():.4f} |" for what, k, their in (("several orders", orders > 1, 3.2689), ("one order", orders == 1, 2.0480))]
+
+
 def gateway(work, out, jobs):
     """Holds the replay's lists against the answers of the builder and the gateway with other limits."""
     todo = [(name, at, n, n, work) for (name, at), some in GATEWAY.items() for n in some]
@@ -696,12 +709,101 @@ def gateway(work, out, jobs):
             "The last column is the largest difference of a score with `own` \"auto\".", "", "| case | period | the bundle's limit | the gateway's | requests | `own` \"auto\", the same | `own` 5, the same | without `own`, the same | a score differs by |", "|---|---:|---|---|---:|---:|---:|---:|---:|"]
     for (name, at, bundle, asked, _), x in zip(todo, done):
         text.append(f"| `{name}` | {at} | {bundle} | {asked} | {x['how'][0][0]:,} | " + " | ".join(f"{same_:,}" for _, same_, _ in x["how"]) + f" | {x['how'][0][2]:.0e} |")
-    text += ["", "Every gateway took every bundle, also one that was made for another limit, and no answer named a degradation.", "", "## The golden cases", "", "Half of a bundle's 20 cases are the customers with the longest histories.", "", "| case | period | the bundle's limit | cases with more than 500 lines | the longest | bytes of `golden.jsonl` |", "|---|---:|---|---:|---:|---:|"]
+    text += ["", "Today's limit over all periods and three seeds, right items with `own` \"auto\" by the gateway, from bench-results/again/gateway-trees.md, and by the replay:", "", "| `uci`'s customers with | requests | the gateway | the replay |", "|---|---:|---:|---:|", *baseline(work), "", "Every gateway took every bundle, also one that was made for another limit, and no answer named a degradation.", "", "## The golden cases", "", "Half of a bundle's 20 cases are the customers with the longest histories.", "", "| case | period | the bundle's limit | cases with more than 500 lines | the longest | bytes of `golden.jsonl` |", "|---|---:|---|---:|---:|---:|"]
     for (name, at, bundle, asked, _), x in zip(todo, done):
         if bundle == asked:
             text.append(f"| `{name}` | {at} | {bundle} | {sum(n > 500 for n in x['golden'])} | {max(x['golden']):,} | {x['bytes']:,} |")
     text += ["", "## Shops without long histories", "", "The version of a bundle names every byte of it. Each shop's last period, by the builder as it is, with a limit of 500 and with none:", "", *(f"- `{n}`: {versions[n, TODAY, work]} and {versions[n, NONE, work]}, {'the same' if n in same else 'NOT the same'}" for n in SAME)]
     sh.write(out, text)
+
+
+# What a request takes
+
+
+SIZES = {"40 to 60": (40, 60), "501 to 1,000": (501, 1000), "1,001 to 2,000": (1001, 2000), "2,001 to 5,000": (2001, 5000), "over 5,000": (5001, math.inf)}  # lines in the year before, of the customers who are asked for
+ROUNDS, EACH, RATE = 3, 500, 200  # rounds; requests of each size in one; requests a second of loadgen's
+BUDGETS = [x for b, ms in (("history", 5), ("encoder", 30), ("retrieval", 15), ("shard", 15), ("ranker", 15)) for x in (f"-budget-{b}", f"{ms}ms")]  # SPEC §5's
+
+
+def one_by_one(port, asked, more, T):
+    """How long the gateway takes for each of asked, in ms, and how many answers name each degradation."""
+    conn, took, less = http.client.HTTPConnection("127.0.0.1", port), [], Counter()
+    for u in asked:
+        body = json.dumps({"user_id": u, "k": K, "ts": T, **more})
+        began = time.perf_counter()
+        conn.request("POST", "/v1/recommend", body)
+        r = conn.getresponse()
+        answer = r.read()
+        took.append((time.perf_counter() - began) * 1000)
+        if r.status != 200:
+            sys.exit(f"{u}: {r.status} {answer}")
+        less.update(json.loads(answer)["degraded"])
+    return took, less
+
+
+def timed(work, out, valkey):
+    name, at = next(iter(GATEWAY))
+    c = case(name, work)
+    T, to, rng = c.starts[at], work / "time", np.random.default_rng(1)
+    split_, year, buys = ba.split_of(to, c.rows, T), Counter(u for u, _, t in c.rows if T - YEAR <= t < T), [r for r in c.rows if T <= r[2] < T + ba.SPAN]
+    sizes = {s: sorted({u for u, *_ in buys if lo <= year[u] <= hi}) for s, (lo, hi) in SIZES.items()}
+    with gzip.open(to / "asked.csv.gz", "wt", newline="") as f:
+        csv.writer(f).writerows([build.COLUMNS, *((u, i, 1, t) for u, i, t in buys)])
+    with ProcessPoolExecutor(3) as ex:
+        trees = {n: tree(work, n) for n in LIMITS}
+        versions = dict(zip(trees, ex.map(functools.partial(built, to), trees.items())))
+    subprocess.run(["go", "build", "-o", to / "loadgen", "./cmd/loadgen"], cwd=sh.ROOT, check=True)
+    subprocess.run(["go", "build", "-o", to / "read", "./experiments/long-histories/read.go"], cwd=sh.ROOT, check=True)
+    os.sched_setaffinity(0, range(1, os.cpu_count()))  # the gateways', which inherit it
+    reads = subprocess.run([to / "read", "-valkey", valkey], check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
+    stores, got, less, load = {"Valkey": ("-valkey-addr", valkey), "the gateway's own": ()}, defaultdict(list), defaultdict(Counter), defaultdict(list)
+    for turn in range(ROUNDS):
+        for store, flags in stores.items():
+            for n in np.roll(list(LIMITS), turn).tolist():
+                port = sh.free_port()
+                with own.gateway(to / versions[n][0], versions[n][1], [split_ / f"Shop.{s}.csv.gz" for s in ("train", "valid", "test")], (port, sh.free_port()), (*BUDGETS, "-cache-size", "0", *flags), trees[n] / "bin/gateway"):
+                    one_by_one(port, rng.choice(sizes["40 to 60"], 200).tolist(), {"own": "auto"}, T)  # to warm it up
+                    for s in rng.permutation(list(sizes)).tolist():
+                        for what, more in (("auto", {"own": "auto"}), ("alone", {})):
+                            took, reasons = one_by_one(port, rng.choice(sizes[s], EACH).tolist(), more, T)
+                            got[store, n, s, what].append(np.percentile(took, [50, 99]))
+                            less[store, n] += reasons
+                    report = to / "report.json"
+                    subprocess.run(["taskset", "-c", "0", to / "loadgen", "-addr", f"127.0.0.1:{port}", "-split", to / "asked.csv.gz", "-rate", str(RATE), "-warmup", "3s", "-duration", "15s", "-k", str(K), "-own", "auto", "-out", report], check=True, stdout=subprocess.PIPE)
+                    r = json.loads(report.read_text())
+                    load[store, n].append((r["latency_us"]["reply"]["p50"] / 1000, r["latency_us"]["reply"]["p99"] / 1000, r))
+                print(turn, store, n, flush=True)
+
+    def cell(some):
+        return "{:.2f} ({:.2f} to {:.2f})".format(np.median(some), min(some), max(some))
+    text = ["# What a longer history takes", "", f"`long_histories.py time` at {sh.head()}, on {os.cpu_count()} vCPUs with nothing else running, with the Valkey of `deploy/compose.yaml` and with the gateway's own store. In milliseconds.", "", "## The read alone", "", f"`experiments/long-histories/read.go`: the gateway's code for a history. {reads}", "",
+            "## A request", "", f"Requests of `uci`'s last period, `k` 10, one after another, to a gateway with this limit on the bundle of this limit, SPEC §5's budgets and no result cache, asked over HTTP from the same machine. A mean customer of a size is one of {', '.join(f'{len(u)} ({s} lines)' for s, u in sizes.items())}. "
+            f"The median of {ROUNDS} rounds of {EACH} requests, and the lowest to the highest. The gateways take turns.", ""]
+    for store in stores:
+        for what, title in (("auto", '`own` "auto"'), ("alone", "without `own`")):
+            for k, p in enumerate(("p50", "p99")):
+                text += [f"### {store}, {title}, {p}", "", "| lines read | " + " | ".join(sizes) + " |", "|---|" + "---:|" * len(sizes), *(f"| {n} | " + " | ".join(cell([x[k] for x in got[store, n, s, what]]) for s in sizes) + " |" for n in LIMITS), ""]
+    text += ["### Answers with a degradation", "", f"Of {ROUNDS * EACH * len(sizes) * 2:,} for each line.", "", "| store | lines read | |", "|---|---|---|", *(f"| {store} | {n} | {', '.join(f'{x} {why}' for why, x in less[store, n].items()) or 'none'} |" for store in stores for n in LIMITS), "",
+             f"## All customers of the period, {RATE} requests a second", "", f"`bin/loadgen`, a request for each line that the customers buy in the period, at its time, `own` \"auto\", 15 s after 3 s, on CPU 0 and the gateway on the others. A customer who buys much is asked for often: {np.mean([year[u] > 500 for u, *_ in buys]):.0%} of the requests are of customers with more than 500 lines.", "",
+             "| store | lines read | p50 | p99 | outcomes |", "|---|---|---:|---:|---|"]
+    for store in stores:
+        for n in LIMITS:
+            some = load[store, n]
+            text.append(f"| {store} | {n} | {cell([x[0] for x in some])} | {cell([x[1] for x in some])} | " + ", ".join(f"{sum(r['outcomes'].get(o, 0) for *_, r in some):,} {o}" for o in sorted({o for *_, r in some for o in r["outcomes"]})) + " |")
+    sh.write(out, text)
+
+
+def built(to, a):
+    """The bundle of a limit's builder on the files in to, and where it is."""
+    name, at = a
+    where = to / name.replace(",", "")
+    if not (where / "bundle").exists():
+        where.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=to) as d:
+            sh.bundle(at, to / "split", pathlib.Path(d) / "bundle", "Shop", SEEDS[0], baseline=True, **sh.SHOP)
+            (pathlib.Path(d) / "bundle").rename(where / "bundle")
+    version, = os.listdir(where / "bundle")
+    return where, version
 
 
 if __name__ == "__main__":
@@ -717,12 +819,14 @@ if __name__ == "__main__":
     s.add_argument("--at", nargs="+", type=int)
     s.add_argument("--seed", nargs="+", type=int, default=SEEDS)
     s.add_argument("--jobs", type=int, default=3)
-    for step in ("lengths", "choose", "judge", "touched", "gateway"):
+    for step in ("lengths", "choose", "judge", "touched", "gateway", "time"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
         if step == "gateway":
             s.add_argument("--jobs", type=int, default=3)
+        if step == "time":
+            s.add_argument("--valkey", default="localhost:6379", metavar="ADDR")
     a = p.parse_args()
     if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
@@ -741,3 +845,5 @@ if __name__ == "__main__":
         globals()[a.step](a.work, a.out)
     if a.step == "gateway":
         gateway(a.work, a.out, a.jobs)
+    if a.step == "time":
+        timed(a.work, a.out, a.valkey)
