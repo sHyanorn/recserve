@@ -2339,7 +2339,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D201 What the limit of 512 candidates leaves out: the rule, written before the count
 - Date: 2026-12-24
-- State: the rule. Nothing had been counted when it was pushed. D202 has what it came to. Its program builds on D199's and was taken out with it; 28a5dc1 has both
+- State: the rule. Nothing had been counted when it was pushed. D202 has what it came to. Its program builds on D199's and was taken out with it. 8c27326d85dffc29bf90639ff63ed5f8f734adb8 has both as they counted
 - Question: a request with more than 512 candidates keeps those with the highest u · v and drops the others. Fewer rows cost right items (`bench-results/rankers/lighter.md` on pm-rs-a4: 384 rows find 2.9% less, a mean over the seven data sets), so do 512 cost some too? `bench-results/rankers/lost.md` found nothing in more candidates, with the linear ranker of before
 - Program: `tools/bundle/cap.py`, on D199's bundles, halves, seeds and intervals, with `BASELINE_ALS`
 - First the count, over all bundles with seed 1: how many requests have more than 512 candidates, and how many of those left out the customer went on to buy. If under 5% of the requests do on each of the seven data sets, that is the answer and nothing more is measured
@@ -2364,7 +2364,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D219 How to take the luck of its draw out of the ranker: the rule, written before the first table that compares
 - Date: 2026-12-25
-- State: the rule. No list of any of the ways below had been counted when it was pushed. D221 has what it came to
+- State: the rule. No list of any of the ways below had been counted when it was pushed. D221 has what it came to. Its program and D220's need the builder that tries two settings (D200) and were taken out with it. 8c27326d85dffc29bf90639ff63ed5f8f734adb8 has them and runs every step again ([steps](../bench-results/rankers/luck-steps.md))
 - Question: a build draws which 5,000 requests at most teach its ranker, and beside which 100 others the bought candidates of each stand, and LightGBM draws in its objective. How far do rankers lie apart that differ in these draws alone, and does another way of teaching give back what the draw costs on average, without a request taking longer?
 - Program: `tools/bundle/draws.py`, on D199's bundles and halves of the seven data sets, on the vectors of the setting of ALS that the build keeps (D200). Bundle, vectors and setting are the same for all rankers of a bundle
 - First the luck: ten rankers of today's for each bundle of the half that chooses, apart in all that is drawn, in the others alone, in LightGBM's seeds alone, and, as if 1,000 requests taught at most, in the requests alone. That table compares no ways
@@ -2389,7 +2389,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D220 When a build may leave the default setting of ALS: the rule, written before the first table
 - Date: 2026-12-25
-- State: the rule. No way below but today's had been counted when it was pushed. D222 has what it came to
+- State: the rule. No way below but today's had been counted when it was pushed. D222 has what it came to. The program is where D219's is
 - Question: of `build.TRIED`'s two settings a build keeps the one that shows the customers of its newest orders more right items (D200). That count is a draw as well: of the numbers that the items get, which start ALS, of the halves of the customers and of what teaches their rankers. How often does it keep the worse setting, what does that cost, and does a more careful choice find more without leaving `BASELINE_ALS` too seldom in a large shop?
 - Known before: an independent reader numbered the items of `uci` in three ways and saw 9 of 48 builds keep the worse setting, for 0.55% fewer right items (0.19% to 0.90%), and of 71 made-up small shops 29, for 0.2% fewer (0.8% fewer to 0.5% more). D200's own table has the build that tries two at -0.6% where 1 to 9 requests teach and at -2.6% with 10 to 29. The limits of 2 below come from that table, whose shops are also those counted here, so they flatter
 - Program: `tools/bundle/choice.py`, on the bundles and halves of D219 and on small shops cut as in D200, 16 of each of nine sizes from each data set, at the bundles of the same half. Of these the ones with fewer than 500 requests that teach count

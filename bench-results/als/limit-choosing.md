@@ -2,6 +2,8 @@
 
 `cap.py table` at 9124b81. Right items of ten per 100 requests, and the change against the limit of 512 as it is, with its 95% interval over the customers. Each way's ranker is taught on its own candidates.
 
+`cap.py` was taken out with the builder that tries two settings of ALS. The last commit with both is 8c27326d85dffc29bf90639ff63ed5f8f734adb8.
+
 ## All
 
 | | the mean of the seven | Video_Games | Musical_Instruments | Baby_Products | Industrial_and_Scientific | uci | electronics | cosmetics |

@@ -2,6 +2,8 @@
 
 `draws.py smalls` at ab42d17: shops of 50, 100, 200, 400, 800, 1600, 3200, 6400, 12800 customers, those of `bench-results/als/small.md`, judged by others' requests. From 500 requests on trees learn, below a linear ranker, which has every candidate of a request today, drawn to the general weights of the six other data sets. Right items against today's ranker, each shop a mean over three draws, then a mean over the data sets with more than two shops in the class, with its 95% interval over the shops.
 
+`draws.py` was taken out with the builder that tries two settings of ALS. The last commit with both is 8c27326d85dffc29bf90639ff63ed5f8f734adb8. [Its steps](luck-steps.md).
+
 | requests that teach | shops; data sets | linear, 100 others | 3 of 100 trees at 0.15 |
 |---|---|---|---|
 | none | 122; 6 | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.0%) |

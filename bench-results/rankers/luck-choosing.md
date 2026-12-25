@@ -2,6 +2,8 @@
 
 `draws.py choose` at 2e80b22: right items of ten per 100 requests, on the setting of ALS that the build keeps, and the change against today's ranker. Each figure is a mean over the draws, which are paired: draw k of a way has the seeds of draw k of today's. The 95% interval is over 10,000 draws of the customers and holds the luck of the rankers' draws too. The mean gives each data set the same weight. Every other bundle from the first, seed 1 of ALS.
 
+`draws.py` was taken out with the builder that tries two settings of ALS. The last commit with both is 8c27326d85dffc29bf90639ff63ed5f8f734adb8. [Its steps](luck-steps.md).
+
 | | the mean of the seven | Video_Games | Musical_Instruments | Baby_Products | Industrial_and_Scientific | uci | electronics | cosmetics |
 |---|---|---|---|---|---|---|---|---|
 | requests; draws | | 17,950; 3 | 18,270; 3 | 45,643; 3 | 30,766; 3 | 6,090; 3 | 19,010; 8 | 5,369; 24 |
