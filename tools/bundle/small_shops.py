@@ -587,7 +587,7 @@ def of_050(work, out, jobs):
             for what, of in groups:
                 some = [x for x in shops if x.source == source and of(x)]
                 for who in ("inside", "asked") if len(some) >= 3 else ():
-                    lines.append(f"| {source} | {what} | {len(some)} | {WHO[who]} | {sum(x.who[who][way][3] for x in some if who in x.who):,} | " + " | ".join(f"{per_request(some, who, n)[:2].sum():.4f}" for n in (way, *others)) + " | " + " | ".join(oa.span(over_shops([some], who, way, other)) for other in others) + " |")
+                    lines.append(f"| {source} | {what} | {len(some)} | {WHO[who]} | {sum(x.who[who][way][3] for x in some if who in x.who):,.0f} | " + " | ".join(f"{per_request(some, who, n)[:2].sum():.4f}" for n in (way, *others)) + " | " + " | ".join(oa.span(over_shops([some], who, way, other)) for other in others) + " |")
         return lines
 
     def named(lo, hi):
