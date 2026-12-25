@@ -1,7 +1,7 @@
 """By how much 64, 0.01, 40 has to lead on a build's own newest orders before
 the build leaves BASELINE_ALS for it (docs/DECISIONS.md, D223).
 
-usage: leads.py WORK OUT
+usage: leads.py WORK OUT [--seen]
 
 WORK is what the steps of bench-results/rankers/luck-steps.md leave. It holds,
 for every bundle and small shop of either half and every draw, the right items
@@ -10,7 +10,9 @@ ALS, by which a build chooses, and those of every request of the 28 days after
 by the ranker of either setting, by which a way is judged. Nothing is taught
 here, so this needs no builder that tries two settings. The sums are those of
 draws.py, choice.py and als_shops.py at 8c27326, and it ends if a way that
-D222's tables have too comes out otherwise. OUT must not exist.
+D222's tables have too comes out otherwise. With --seen it says how far a
+lead moves with the luck of a build, and how often the other setting finds more
+in the 28 days after, by the lead that a build saw. OUT must not exist.
 """
 
 import argparse
@@ -31,19 +33,27 @@ import numpy as np
 
 
 class Way(NamedTuple):
-    lead: float  # standard errors by which the other setting has to lead
-    least: int  # requests that have to teach the ranker of BASELINE_ALS
+    errors: float = 0  # standard errors, over the customers, that the lead has to be above
+    share: float = 0  # part of the right items on BASELINE_ALS that the lead has to reach
+    least: int = 0  # requests that have to teach the ranker of BASELINE_ALS
 
     def keeps(self, right, teach):
         """Whether a build leaves BASELINE_ALS, given the right items of each customer of its newest orders on it and on the other setting [customer, setting], and how many requests teach."""
-        lead = right[:, 1].astype(int) - right[:, 0]
-        return teach >= self.least and lead.sum() > self.lead * math.sqrt((lead**2).sum())
+        lead, default, error = seen(right)
+        return teach >= self.least and lead > self.errors * error and lead >= self.share * default
 
     def code(self):
-        return (self.lead > 0) + (self.least > 0)
+        return (self.errors > 0) + (self.share > 0) + (self.least > 0)
 
 
-WAYS = {("any lead" if lead == 0 else f"{lead:g} standard errors") + (f", from {least} requests" if least else ""): Way(lead, least) for lead in (0, .5, 1, 1.5) for least in (0, 30)}
+def seen(right):
+    """The lead of the other setting, the right items on BASELINE_ALS, and the standard error of the lead over the customers."""
+    lead = right[:, 1].astype(int) - right[:, 0]
+    return lead.sum(), right[:, 0].sum(dtype=int), math.sqrt((lead**2).sum())
+
+
+LEADS = {"any lead": Way(), **{f"{c} standard errors": Way(errors=c) for c in (1, 2, 3)}, **{f"{p}%": Way(share=p / 100) for p in (2, 3, 5)}, "2 standard errors and 3%": Way(2, .03)}
+WAYS = {name + (f", from {least} requests" if least else ""): way._replace(least=least) for name, way in LEADS.items() for least in (0, 30)}
 CLASSES = {"1 to 9 teach": (1, 9), "10 to 29 teach": (10, 29), "30 or more teach": (30, math.inf)}
 NEAR = .003  # between the gains of two ways: nearer, the one with less code comes first
 MEAN, SMALL = "the mean of the seven", "small shops"
@@ -56,6 +66,8 @@ class Bundle(NamedTuple):
     users: np.ndarray  # of each request
     x: np.ndarray  # right items [request, draw, way], BASELINE_ALS always before the WAYS
     teach: int
+    seen: np.ndarray = None  # what the build saw [draw, seen]
+    found: np.ndarray = None  # the right items of the 28 days on either setting, a mean over the draws
 
 
 def load(work, name, stem, half, small):
@@ -70,7 +82,8 @@ def load(work, name, stem, half, small):
         right.append(x)
     some = [np.load(f) for f in own]
     kept = [[way.keeps(d["right"], int(d["teach"])) for way in WAYS.values()] for d in some]
-    return Bundle(users, np.stack([right[0], *(np.where(column, right[1], right[0]) for column in np.array(kept).T)], 2), int(some[0]["teach"]))
+    return Bundle(users, np.stack([right[0], *(np.where(column, right[1], right[0]) for column in np.array(kept).T)], 2), int(some[0]["teach"]),
+                  np.array([seen(d["right"]) for d in some], float), np.array([x.sum() / len(draws) for x in right]))
 
 
 def twice(x, users):
@@ -103,14 +116,17 @@ def together_(by_case):
     return np.mean([c for c, _ in by_case], 0), np.mean([d[rng.permutation(len(d))] for _, d in by_case], 0)
 
 
-def of_set(a):
-    """A data set's changes and their draws, and of its small shops how many requests teach and what each column finds."""
-    work, name, half = a
+def bundles(work, name, half):
+    """The bundles of a data set's half, by name, and its small shops."""
     stems = {small: sorted(f.stem for f in (work / "both" / (f"1-small-{half}" if small else "1") / "read" / name).glob("*.npz")) for small in (False, True)}
     seeds = ("1-",) if half == 0 else ("1-", "2-", "3-")  # of ALS, and every other bundle from the first or from the second
-    some = [load(work, name, stem, half, False) for stem in stems[False] if stem.startswith(seeds) and int(stem.split("-")[1]) % 2 == half]
-    shops = [load(work, name, stem, half, True) for stem in stems[True]]
-    return against(some), np.array([s.teach for s in shops]), np.array([s.x.mean(1).sum(0) for s in shops])
+    return {stem: load(work, name, stem, half, False) for stem in stems[False] if stem.startswith(seeds) and int(stem.split("-")[1]) % 2 == half}, [load(work, name, stem, half, True) for stem in stems[True]]
+
+
+def of_set(a):
+    """A data set's changes and their draws, and of its small shops how many requests teach and what each column finds."""
+    some, shops = bundles(*a)
+    return against(list(some.values())), np.array([s.teach for s in shops]), np.array([s.x.mean(1).sum(0) for s in shops])
 
 
 def columns(work, half):
@@ -145,7 +161,7 @@ def listed(gain, out):
     return order
 
 
-SAME = {"any lead": "today", "any lead, from 30 requests": "from 30 requests", "1 standard errors": "a lead of 1 standard errors"}  # D222's names
+SAME = {"any lead": "today", "any lead, from 30 requests": "from 30 requests", **{f"{c} standard errors": f"a lead of {c} standard errors" for c in (1, 2)}}  # D222's names
 TABLES = {0: "choice-choosing.md", 1: "choice-counted.md"}
 
 
@@ -182,20 +198,80 @@ def main(work, out):
     gain = {way: np.mean([by[MEAN][0][j] for by in halves.values()]) for j, way in enumerate(WAYS, 1)}
     gone = {way: [f"{column}, half {half}" for half, by in halves.items() for column in judged if lost(by[column], j)] for j, way in enumerate(WAYS, 1)}
     order = listed(gain, gone)
-    sh.write(out, ["# By how much the other setting of ALS has to lead", "", f"`leads.py` at {sh.head()}: a build keeps 64, 0.01, 40 in place of `BASELINE_ALS` if it shows the customers of its newest orders more right items by more than so many standard errors, and, where it says so, if 30 requests at least teach the ranker of `BASELINE_ALS`. The change of the right items of ten in the 28 days after against a build that always keeps `BASELINE_ALS`, without `own`, a mean over the draws of the choice and of the ranker. "
+    sh.write(out, ["# By how much the other setting of ALS has to lead", "", f"`leads.py` at {sh.head()}: a build keeps 64, 0.01, 40 in place of `BASELINE_ALS` if it shows the customers of its newest orders more right items: by more than so many standard errors over these customers, by so many percent at least of what `BASELINE_ALS` shows them, or by both; and, where it says so, if 30 requests at least teach the ranker of `BASELINE_ALS`. The change of the right items of ten in the 28 days after against a build that always keeps `BASELINE_ALS`, without `own`, a mean over the draws of the choice and of the ranker. "
                    f"The 95% intervals are over {sh.RESAMPLES:,} draws of the customers and hold the luck of the draws once (D221), those of small shops over the shops. The means give each data set the same weight. In bold where the interval lies wholly below 0.", "",
-                   "**These figures flatter the ways.** Both halves had been read before, and the lead of one standard error was read off them (D222). And eight ways are set against each other here, so the best of them owes a part of its place to chance.", "",
+                   f"**These figures flatter the ways.** Both halves had been read before, by D222 and by the first list of D223. And {len(WAYS)} ways are set against each other here, so the best of them owes a part of its place to chance.", "",
                    "Lists with `own` \"auto\" are not here: of the 28 days WORK holds what the new items' ranker reads, and not the customers' own items.", "",
                    "## Half 0: every other bundle from the first, seed 1 of ALS", "", *table(halves[0]), "", "## Half 1: the other bundles, seeds 1 to 3 of ALS", "", *table(halves[1]), "",
                    "## What D223's rule makes of it", "", "| | the mean of the seven, a mean over the halves | an interval lies wholly below 0 at |", "|---|---:|---|", *(f"| {way} | {gain[way]:+.2%} | {'; '.join(gone[way])} |" for way in WAYS), "",
                    f"The list, the first one first: {'; '.join(f'**{way}**' for way in order) or '**none**'}."])
 
 
+# What a build sees
+
+
+BINS = {"0% or less": (-math.inf, 0), "to 1%": (0, .01), "1% to 2%": (.01, .02), "2% to 3%": (.02, .03), "3% to 5%": (.03, .05), "more than 5%": (.05, math.inf)}
+TEACH = {"up to 1,000 teach": (0, 1000), "to 1,500": (1000, 1500), "to 2,000": (1500, 2000), "more than 2,000": (2000, math.inf)}
+
+
+def spread(some):
+    """Of bundles of the half with three seeds of ALS, {stem: Bundle}: for each time how many requests teach, and of the lead as a part of the right items on BASELINE_ALS the variance between the seeds, as the build itself draws the rest, and that between the draws of one seed, the square of its standard error over the customers, and whether the builds of the seeds keep the same setting [time, figure]."""
+    times = {}
+    for stem, b in some.items():
+        times.setdefault(stem.split("-")[1], []).append(b)
+    out = []
+    for by in times.values():
+        lead = [b.seen[:, 0] / b.seen[:, 1] for b in by]
+        first = np.array([x[0] for x in lead])
+        out.append((np.mean([b.teach for b in by]), first.var(ddof=1), np.mean([x.var(ddof=1) for x in lead]), np.mean([(b.seen[:, 2] / b.seen[:, 1])**2 for b in by]), len(set(first > 0)) == 1))
+    return np.array(out, float)
+
+
+def later(some):
+    """Of bundles or shops: by BINS of the lead that the build saw, how many of them, a draw counting its part, the share of these where the other setting finds more in the 28 days, and by how much more it finds on the mean."""
+    out = {}
+    for title, (lo, hi) in BINS.items():
+        rows = [(1 / len(b.seen), b.found[1] > b.found[0], b.found[1] / b.found[0] - 1) for b in some if b.found[0] for lead, default, _ in b.seen if lo < (lead / default if default else math.copysign(math.inf, lead) if lead else 0) <= hi]
+        weight = sum(w for w, *_ in rows)
+        out[title] = (weight, *(sum(row[0] * row[k] for row in rows) / weight for k in (1, 2))) if rows else None
+    return out
+
+
+def looked(a):
+    work, name = a
+    halves = [bundles(work, name, half) for half in (0, 1)]
+    return spread(halves[1][0]), [b for some, _ in halves for b in some.values()], [b for _, shops in halves for b in shops]
+
+
+def what_builds_see(work, out):
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        by = dict(zip(together.CASES, ex.map(looked, [(work, name) for name in together.CASES])))
+    every, rows = np.concatenate([t for t, *_ in by.values()]), {name: t for name, (t, *_) in by.items()}
+    rows |= {title: every[(every[:, 0] > lo) & (every[:, 0] <= hi)] for title, (lo, hi) in TEACH.items()} | {"all": every}
+    shops = [b for *_, some in by.values() for b in some]
+    seen_ = {"the seven data sets": later([b for _, some, _ in by.values() for b in some]), **{name: later(some) for name, (_, some, _) in by.items()},
+             **{f"small shops, {title}": later([b for b in shops if lo <= b.teach < hi]) for title, (lo, hi) in {"1 to 29 teach": (1, 30), "30 or more": (30, math.inf)}.items()}}
+    ranks = [np.argsort(np.argsort(column)) for column in (every[:, 0], every[:, 1])]
+
+    def cell(found):
+        return "{:.1f}; {:.0%}; {:+.1%}".format(*found) if found else ""
+    sh.write(out, ["# What a build sees of the other setting's lead", "", f"`leads.py --seen` at {sh.head()}, beside D223's rule and in no part of it. A build shows the customers of its newest orders lists on `BASELINE_ALS` and on 64, 0.01, 40. The lead is how many more right items the second has, here as a part of those that the first has.", "",
+                   "## How far the lead moves with a build's luck", "", "The bundles that three seeds of ALS made, half 1. The first standard deviation is that between the builds of the three seeds, which differ in all that a build draws: the numbers from which ALS starts, the order of the requests, the halves, the others and LightGBM's seeds. The second is that between draws of the choice on the vectors of one seed. "
+                   "The third is the standard error that D220 asks for a multiple of, which knows the customers alone. Each is the root of the mean of the squares over the bundles.", "",
+                   "| | bundles | requests that teach, the median | between the builds of three seeds | between draws on one seed's vectors | the standard error over the customers | bundles whose three builds keep the same setting |", "|---|---:|---:|---:|---:|---:|---:|",
+                   *(f"| {title} | {len(t)} | {np.median(t[:, 0]):,.0f} | " + " | ".join(f"{math.sqrt(t[:, k].mean()):.2%}" for k in (1, 2, 3)) + f" | {t[:, 4].sum():.0f} of {len(t)} |" for title, t in rows.items() if len(t)), "",
+                   f"The rank correlation of the requests that teach with the first standard deviation of each bundle, which three builds give, is {np.corrcoef(*ranks)[0, 1]:+.2f}.", "",
+                   "## How often the other setting is the better one, by the lead that a build saw", "", "Both halves and all draws of the choice, a draw counting its part of a bundle. In each cell: how many bundles or shops; in how many of them 64, 0.01, 40 finds more right items in the 28 days after, by the mean over the rankers' draws; and by how much more it finds, a mean over them. "
+                   "Bundles of one data set share customers and orders, and those of half 1 are there with three seeds, so these are shares that were counted and have no interval.", "",
+                   "| the lead | " + " | ".join(seen_) + " |", "|---|" + "---|" * len(seen_), *(f"| {title} | " + " | ".join(cell(some[title]) for some in seen_.values()) + " |" for title in BINS)])
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="By how much the other setting of ALS has to lead before a build leaves BASELINE_ALS for it (D223).")
     p.add_argument("work", type=pathlib.Path)
     p.add_argument("out", type=pathlib.Path)
+    p.add_argument("--seen", action="store_true", help="what a build sees of the lead, in place of the list")
     a = p.parse_args()
     if a.out.exists():
         sys.exit(f"{a.out} exists")
-    main(a.work.resolve(), a.out)
+    (what_builds_see if a.seen else main)(a.work.resolve(), a.out)
