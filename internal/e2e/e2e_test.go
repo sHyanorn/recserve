@@ -290,6 +290,20 @@ func compose(t *testing.T, args ...string) {
 	}
 }
 
+// killValkey ends Valkey with SIGKILL and waits until Docker lists it as
+// stopped, some milliseconds after the kill returns: an `up` before that takes
+// it for running and leaves it down.
+const killValkey = `docker compose kill valkey && while [ -n "$(docker compose ps --status running -q valkey)" ]; do sleep 0.1; done`
+
+func composeKillValkey(t *testing.T) {
+	t.Helper()
+	cmd := exec.Command("bash", "-c", killValkey)
+	cmd.Dir = filepath.Dir(composeFile)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", killValkey, err, out)
+	}
+}
+
 // project returns a function that runs a command of bash in a directory with
 // deploy/compose.yaml and override beside it, as a project of its own, and one
 // that runs it and wants it to succeed. The project ends with the test.
@@ -746,7 +760,7 @@ func TestStockSurvivesAKill(t *testing.T) {
 		if code := admin(t, adminA+"out-of-stock", `{"add":["item3"]}`); code != http.StatusOK {
 			t.Fatalf("round %d: the first change: %d", round, code)
 		}
-		compose(t, "kill", "valkey")
+		composeKillValkey(t)
 		compose(t, "up", "-d", "--wait", "valkey")
 		eventually(t, 20*time.Second, "the other gateway takes no change", func() bool {
 			return admin(t, adminB+"out-of-stock", `{"add":["item4"]}`) == http.StatusOK
@@ -815,7 +829,7 @@ func TestGoingBackAfterAKill(t *testing.T) {
 	try, sh := project(t, "services: {valkey: {ports: !override [], environment: {VALKEY_EXTRA_FLAGS: '--key-load-delay 500 --loading-process-events-interval-bytes 1024'}}}\n")
 	sh("docker compose up -d --wait valkey")
 	sh(`docker compose exec -T valkey valkey-cli eval "for i=1,4000 do server.call('set', 'k'..i, 1) end" 0`)
-	sh("docker compose kill valkey")
+	sh(killValkey)
 	sh(string(block[1]))
 	older := sh("docker compose run -d --no-deps -e VALKEY_EXTRA_FLAGS= valkey valkey-server --save 60 1 2>/dev/null")
 	var got string
@@ -895,7 +909,7 @@ func TestValkeyKilledAndReplayed(t *testing.T) {
 	}
 	eventually(t, 30*time.Second, "the events did not reach Valkey", whole)
 
-	compose(t, "kill", "valkey")
+	composeKillValkey(t)
 	t.Cleanup(func() { compose(t, "up", "-d", "--wait", "valkey") })
 	compose(t, "up", "-d", "--wait", "valkey")
 	var got [][]string
