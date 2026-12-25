@@ -699,7 +699,7 @@ def gateway(a):
                 now, before = (ways[f"{tag}, {how}"][k] for tag in ("new", "old"))
                 x, y = now[:, :2].sum(1), before[:, :2].sum(1)
                 drawn = sh.resampled([x, y], users[k])
-                share = np.percentile(drawn[:, 0] / drawn[:, 1] - 1, [2.5, 97.5])
+                share = sh.ends_of_change(drawn[:, 1], drawn[:, 0])
                 beside.append(f"| `{name}` | {what} | {how.replace('own auto', '`own` "auto"').replace('own 5', '`own` 5')} | {cell(before)} | {cell(now)} | " + "{:+.4f} ({:+.4f} to {:+.4f})".format((x - y).mean(), *np.percentile(drawn[:, 0] - drawn[:, 1], [2.5, 97.5])) + " | {:+.1%} ({:+.1%} to {:+.1%}) |".format(x.sum() / y.sum() - 1, *share))
     text += ["", f"## Beside {sh.head(a.old.resolve())}", "", "The same requests to the builder and the gateway of that commit.", "", *beside]
     if replayed[0]:
@@ -893,7 +893,7 @@ def confirm(a):
             def ends(v):
                 return tuple(np.percentile(v, [2.5, 97.5]))
             five[name][what], over = ends(by[:, 0] - by[:, 1]), by[:, 0] - by[:, 2]
-            rival_[name][what] = ends(over / total[2])
+            rival_[name][what] = tuple(sh.ends_of_change(by[:, 2], by[:, 0]))
             rows.append(f"| {name} | {what} | {k.sum():,} | " + " | ".join(f"{v:.4f}" for v in (total[1], total[0], total[2])) + " | {:+.4f} ({:+.4f} to {:+.4f}) | {:+.4f} ({:+.4f} to {:+.4f}) | {:+.1%} ({:+.1%} to {:+.1%}) |".format(
                 total[0] - total[1], *five[name][what], total[0] - total[2], *ends(over), total[0] / total[2] - 1, *rival_[name][what]))
             kinds.append(f"| {name} | {what} | " + " | ".join("{:.4f} + {:.4f}".format(*x[2 * j : 2 * j + 2]) for j in (1, 0, 2)) + " | "

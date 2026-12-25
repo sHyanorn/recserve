@@ -4,7 +4,7 @@ rule of D164. Its run was the first to read these orders, and none of
 recserve's choices rests on them.
 
 usage: new_lists.py ask DATA WORK --middle TREE [--jobs N]
-       new_lists.py count DATA WORK OUT --registered COMMIT [--jobs N]
+       new_lists.py count DATA WORK OUT --shops WORK2 --registered COMMIT [--jobs N]
 
 DATA holds the files of the two categories (scripts/data.sh). TREE is a
 worktree at e0b7800. The requests are those of rankers.py confirm: each event
@@ -48,6 +48,13 @@ of WIDER would give the same lists, since B 0 leaves K1 to count what a
 customer bought more than once, and here nobody has an item twice. README.md
 takes the latter, and since the days were chosen the last of the best sellers,
 which then fill BM25's empty places too.
+
+BM25, recent purchases and sales weighed more, came last, from an independent
+reader's words: recent and neighbours have it, WAYS its 60 settings, and THE
+RULE above takes one for each period, whose best sellers fill its empty places
+on the 28 days before too. The table of f9ae38c in own-lists.md is counted
+again with it, by intervals whose draws have a right number of the list each
+(D267), and --shops adds X5 and Ta-Feng.
 """
 
 import argparse
@@ -76,6 +83,11 @@ BEST, EVERY, SOLD, SIX, NEAR = "best sellers", "best sellers, every item", "best
 FILLED = "BM25, filled by the days chosen"
 SETTINGS = sh.load(rankers.HERE)[1].BM25 | {n: x for n, x in own_lists.WIDER.items() if x[1] == 1.2}  # K, K1, B
 FIRST = [n for n in SETTINGS if n not in own_lists.WIDER]
+RECENT = "BM25, recent purchases and sales weighed more"
+FITS = [(days, k) for days in (1095, 365) for k in (None, 20)]  # the days of rows, and the neighbours that an item keeps, None for all
+HALVES = (None, 30, 120)  # days after which a purchase of the customer's own counts half
+SALES = ((None, 0), (7, .5), (7, 1), (30, .5), (30, 1))  # the days of an item's sales, and their power
+WAYS = [(*fit, half, *sold) for fit in FITS for half in HALVES for sold in SALES]  # RECENT's settings
 
 
 class Events:
@@ -124,28 +136,35 @@ class Events:
         return slice(*np.searchsorted(self.t, [self.starts[k] - ba.EXPORT, self.starts[k]]))
 
 
-def best_sellers(e, asked, among=None, days=14):
-    """The ten best sellers of the days before each request that its customer had not bought, -1 in a place left empty. asked is in time order; among marks the items that may be shown."""
-    n = int(e.i.max()) + 1
-    key, bought = np.arange(n, 0, -1), {}  # the customers x (n + 1), and above them for equals the lower ID
-    out, u, i = np.full((len(asked), sh.K), -1), e.u.tolist(), e.i.tolist()
+def sales(e, asked, days, counts, step=1, among=None):
+    """Goes through the requests, which are in time order, and at each has added to counts, by item, step for each customer who bought it in the days before."""
+    u, i, bought = e.u.tolist(), e.i.tolist(), {}
     starts, ends = (np.searchsorted(e.t, e.t[asked] - d).tolist() for d in (days * fresh.DAY, 0))
-    lo = hi = starts[0]
-    for r, (q, a, b) in enumerate(zip(asked.tolist(), starts, ends)):
+    lo = hi = starts[0] if starts else 0
+    for a, b in zip(starts, ends):
         for x in range(hi, b):
             if among is None or among[i[x]]:
                 pair = u[x], i[x]
                 bought[pair] = bought.get(pair, 0) + 1
                 if bought[pair] == 1:
-                    key[i[x]] += n + 1
+                    counts[i[x]] += step
         for x in range(lo, a):
             if among is None or among[i[x]]:
                 pair = u[x], i[x]
                 bought[pair] -= 1
                 if not bought[pair]:
                     del bought[pair]
-                    key[i[x]] -= n + 1
+                    counts[i[x]] -= step
         lo, hi = a, b
+        yield counts
+
+
+def best_sellers(e, asked, among=None, days=14):
+    """The ten best sellers of the days before each request that its customer had not bought, -1 in a place left empty. asked is in time order; among marks the items that may be shown."""
+    n = int(e.i.max()) + 1
+    key = np.arange(n, 0, -1)  # the customers x (n + 1), and above them for equals the lower ID
+    out = np.full((len(asked), sh.K), -1)
+    for r, (q, _) in enumerate(zip(asked.tolist(), sales(e, asked, days, key, n + 1, among))):
         had = set(e.i[e.past(q)].tolist())
         most = min(sh.K + len(had), n)
         top = np.argpartition(key, n - most)[n - most :]
@@ -189,6 +208,52 @@ def near(e, k, asked, setting):
     return out
 
 
+def highest(score, ids, k):
+    """The places of the k highest scores, the highest first, of equals the item with the higher number."""
+    at = np.arange(len(score)) if len(score) <= k else np.flatnonzero(score >= np.partition(score, len(score) - k)[len(score) - k])
+    return at[np.lexsort((-ids[at], -score[at]))[:k]]
+
+
+def neighbours(e, start, days, k=None):
+    """How near two items are by the rows of the days before start, [item, item]: the sum over the customers of both of the products of their weights. An item keeps its k nearest, itself one of them, or all. The weight of a customer for an item bought x times is BM25's with K1 1.2 and B 0, x 2.2 / (1.2 + x) (ln(items) - ln(1 + items of the customer))."""
+    rows, n = slice(*np.searchsorted(e.t, [start - days * fresh.DAY, start])), int(e.i.max()) + 1
+    m = sp.csr_matrix((np.ones(rows.stop - rows.start), (e.u[rows], e.i[rows])), shape=(int(e.u.max()) + 1, n))
+    m.sum_duplicates()
+    m.data *= 2.2 / (1.2 + m.data) * np.repeat(np.log(len(np.unique(m.indices))) - np.log1p(np.diff(m.indptr)), np.diff(m.indptr))
+    s = (m.T.tocsr() @ m).tocsr()
+    if k:
+        kept = [a + highest(s.data[a:b], s.indices[a:b], k) for a, b in zip(s.indptr, s.indptr[1:])]
+        at = np.concatenate(kept)
+        s = sp.csr_matrix((s.data[at], s.indices[at], np.cumsum([0, *map(len, kept)])), shape=s.shape)
+    return s
+
+
+def recent(e, s, asked):
+    """{(half, days, power): up to ten items of each request, -1 in a place left empty}, for each of HALVES and SALES. An item's score is (1 + its customers in the days before the request) ^ power x the sum over the customer's own rows of the nearness s to it, each halved after each half days."""
+    out = {(h, *x): np.full((len(asked), sh.K), -1) for h in HALVES for x in SALES}
+    sold = {d: np.zeros(s.shape[1], int) for d, _ in SALES if d}
+    counts, had = zip(*(sales(e, asked, d, x) for d, x in sold.items())), np.zeros(s.shape[1], bool)
+    for some in np.array_split(np.arange(len(asked)), len(asked) // 256 + 1):
+        past = [e.past(q) for q in asked[some].tolist()]
+        of, x = np.repeat(np.arange(len(some)), [len(p) for p in past]), np.concatenate([*past, np.zeros(0, int)]).astype(int)
+        age = (e.t[asked[some]][of] - e.t[x]) / fresh.DAY
+        near_ = [sp.csr_matrix((.5 ** (age / (h or np.inf)), (of, e.i[x])), shape=(len(some), s.shape[0])) @ s for h in HALVES]
+        assert all((m.indices == near_[0].indices).all() for m in near_)
+        for r, (at, p, _) in enumerate(zip(some.tolist(), past, counts)):
+            a, b = near_[0].indptr[r : r + 2]
+            had[e.i[p]] = True
+            left = np.flatnonzero(~had[near_[0].indices[a:b]] & (near_[0].data[a:b] > 0))
+            had[e.i[p]] = False
+            ids = near_[0].indices[a:b][left]
+            more = [(1 + sold[d][ids]) ** power if d else 1 for d, power in SALES]
+            for h, m in zip(HALVES, near_):
+                score = m.data[a:b][left]
+                for (d, power), y in zip(SALES, more):
+                    shown = ids[highest(score * y, ids, sh.K)]
+                    out[h, d, power][at, : len(shown)] = shown
+    return out
+
+
 def lists(a):
     """Keeps which requests of the k-th 28 days each list answers with the right item, how many items it shows, and how many of them BM25 has itself. Its empty places are filled with BEST and with the best sellers of each of fills days, every item."""
     work, c, k, fills = a
@@ -211,6 +276,40 @@ def lists(a):
                 sys.exit(f"{c} {k}, {what}: the list of row {q} holds an item twice or one that the customer had")
     together.save(out, names=list(got), right=np.stack([(x == e.i[asked][:, None]).any(1) for x in got.values()]), shown=np.stack([(x >= 0).sum(1) for x in got.values()]), kept=np.stack(kept))
     print(c, k, f"{len(asked)} requests, {time.time() - began:.0f} s", flush=True)
+
+
+def recents(a):
+    """Keeps which requests of the k-th 28 days RECENT answers with the right item, by the days of the best sellers that fill its empty places and by setting."""
+    work, c, k, fills = a
+    out = work / "lists" / c / f"recent-{k}.npz"
+    if not out.exists():
+        began, e = time.time(), Events.load(work / "lists" / c / "events.npz")
+        asked, right = e.requests(k), []
+        sellers = [best_sellers(e, asked, days=d) for d in fills]
+        for days, near_ in FITS:
+            for x in recent(e, neighbours(e, e.starts[k], days, near_), asked).values():
+                right.append([(filled(x, y) == e.i[asked][:, None]).any(1) for y in sellers])
+        together.save(out, fills=fills, user=e.u[asked], right=np.array(right).transpose(1, 0, 2))
+        print(c, k, f"{RECENT}, {len(asked)} requests, {time.time() - began:.0f} s", flush=True)
+
+
+class Recents:
+    """RECENT at a category: of each period the right items by setting, [setting, request], those of the 28 days before with the period's own best sellers in the empty places, and the customers of both."""
+
+    def __init__(self, work, c, took):
+        self.parts = []
+        for k, d in enumerate(took, 1):
+            with np.load(work / "lists" / c / f"recent-{k - 1}.npz") as was, np.load(work / "lists" / c / f"recent-{k}.npz") as now:
+                self.parts.append([x for z in (was, now) for x in (z["right"][z["fills"].tolist().index(d)], z["user"])])
+
+    def chosen(self, ways=WAYS, half=None):
+        """THE RULE among these ways: the setting of each period with the most right items in the 28 days before it, of equals the first. half marks the customers that choose, all without it."""
+        at = [WAYS.index(w) for w in ways]
+        return [ways[int(np.argmax(before[at][:, half[u]].sum(1) if half is not None else before[at].sum(1)))] for before, u, *_ in self.parts]
+
+    def right(self, ways):
+        """Whether each request has its item, by the setting of each period."""
+        return np.concatenate([now[WAYS.index(w)] for w, (*_, now, _) in zip(ways, self.parts, strict=True)])
 
 
 def sold(a):
@@ -298,12 +397,67 @@ def compared(a):
     head, ours, theirs, users = a
     drawn, out = sh.resampled([ours, *theirs.values()], users), []
     for j, (what, x) in enumerate(theirs.items(), 1):
-        low, high = np.percentile((drawn[:, 0] - drawn[:, j]) / x.mean(), [2.5, 97.5])
+        low, high = sh.ends_of_change(drawn[:, j], drawn[:, 0])
         out.append(f"| {head} | {what} | {x.mean():.4f} | {ours.mean():.4f} | {ours.sum() / x.sum() - 1:+.1%} ({low:+.1%} to {high:+.1%}) |")
     return out
 
 
-HEAD = "## Items new to the customer at two Amazon categories"
+def halves(some, ours):
+    """RECENT with the settings that one half of a category's customers choose, counted on the other: (recserve, RECENT, customers) for either half."""
+    users, out = np.concatenate([u for *_, u in some.parts]), []
+    first = np.random.default_rng(sh.SEED).permutation(1 + max(x.max() for p in some.parts for x in p[1::2])) % 2 == 0
+    for half in (first, ~first):
+        k = ~half[users]
+        out.append((ours[k], some.right(some.chosen(half=half))[k].astype(float), users[k]))
+    return out
+
+
+def of_shop(a):
+    """Of X5 or Ta-Feng, whose customers are all asked at the start of the last 28 days: the best sellers' days, the right items a customer of the 28 days before by each setting of RECENT, their number, the setting with the most, and on the judged days the right items of each customer by the best sellers, by BM25 and by RECENT."""
+    work, name = a
+    c, (days, *_, fourteen, _) = again.case(name, rankers.HERE, work), own_lists.by_days(a)
+
+    def by(at, ways):
+        T = c.starts[at]
+        rows, asked = [r for r in c.rows if r[2] < T], own_lists.Asked([r for r in c.rows if r[2] < T + ba.SPAN], T)
+        items = sorted({i for _, i, _ in rows})
+        e = Events(sorted(rows + [(u, items[0], T) for u in asked.users], key=lambda r: (r[2], r[0], r[1])), [T])
+        q, out = np.arange(len(rows), len(e.t)), {}
+        sellers = best_sellers(e, q, days=days)
+        for k in dict.fromkeys(w[1] for w in ways):
+            got = recent(e, neighbours(e, T, (T - e.t[0]) / fresh.DAY + 1, k), q)
+            out |= {w: asked.right([[items[j] for j in x] for x in filled(got[w[2:]], sellers).tolist()]).sum(1) for w in ways if w[1] == k}
+        return out, asked
+    before, was = by(0, [w for w in WAYS if w[0] == WAYS[0][0]])  # all rows before the start, so the days of rows say nothing
+    way = max(before, key=lambda w: before[w].sum())
+    after, asked = by(1, [way])
+    setting, known = own_lists.TAKEN[name, False]
+    theirs = {f"{BEST} of 14 days": fourteen.sum(1), f"BM25, {own_lists.named(own_lists.WIDER[setting])}": own_lists.tried((work, name, 1, False, [setting]))[setting].sum(1),
+              RECENT: after[way], f"{BEST} of 56 days, seen afterwards": asked.right(own_lists.bestsellers(c.rows, c.starts[1], asked, 56)).sum(1)}
+    if (got := [f"{x.mean():.4f}" for x in theirs.values()][:2]) != [own_lists.FOURTEEN[name], known]:
+        sys.exit(f"{name} gives {got}, and the records have {own_lists.FOURTEEN[name], known}")
+    return days, {w: x.mean() for w, x in before.items()}, len(was.users), way, theirs
+
+
+def worded(way):
+    """A setting of RECENT: the days of rows, K, the half-life, and the days and the power of the sales."""
+    days, k, half, *sold = way
+    return " / ".join([str(days), str(k or "all"), str(half or "none"), sales_of(sold)])
+
+
+def sales_of(sold):
+    return f"{sold[0]}, {'½' if sold[1] == .5 else '1'}" if sold[0] else "none"
+
+
+HEAD = "## The same with a BM25 that weighs recent purchases and sales more"
+FIXED = (1095, None, 120, 7, .5)  # the setting with the most right items of all, known afterwards
+LESS = {"with all three": (lambda w: True, FIXED), "without the sales": (lambda w: not w[3], (1095, None, 120, None, 0)), "without the halving": (lambda w: not w[2], (1095, None, None, 7, .5)),
+        "with 20 neighbours in place of all": (lambda w: w[1], (1095, 20, 120, 7, .5)), "without any of the three": (lambda w: w[1] and not w[2] and not w[3], (1095, 20, None, None, 0))}
+SEEN = {}  # the periods that had been looked at before the range of the settings was written
+TEXT = """`new_lists.py count` at {commit}, counted after the tables above, in no rule. An independent reader had found this list on the same requests, with a program of their own; this one was written from their words. The requests, recserve's answers and the other lists are those of the section above, asked and counted again. The 95% intervals are over {draws:,} draws of the customers, each draw's change over its own right items of the list. Above they were over those of the whole sample, which made them too narrow (D267).
+
+- **BM25, recent purchases and sales weighed more:** two items are as near as the sum of w² over the customers who had both in the days before the period, w being ln(items) - ln(1 + the customer's items). That is BM25's weight with B 0 where nobody has an item twice. An item keeps its K nearest, itself one of them, or all. A request at a time t scores an item by (1 + its sales in the days before t) ^ power × the sum of its nearness to each item that the customer had before t, however long ago, times ½ ^ (days since / half-life). What the customer had is left out. The empty places get the best sellers of the days that the period takes, every item. Of equals the item with the higher number, the IDs sorted as text
+- **Its settings:** the rows of 1,095 or 365 days, K 20 or all, a half-life of 30 or 120 days or none, and the sales of 7 or 30 days to the power ½ or 1, or none: 60. Each 28 days take the one with the most right items in the 28 days before, by the model of their start and with the period's own best sellers in the empty places, of equals the first in the table of the 60 below"""
 
 
 def count(a):
@@ -313,24 +467,25 @@ def count(a):
     with ProcessPoolExecutor(a.jobs) as ex:
         some = dict(zip(rankers.CATEGORIES, ex.map(prepared, [(a.data, a.work, c) for c in rankers.CATEGORIES])))
         sold_ = {c: by_days(ex, a.work, c) for c in some}
-        list(ex.map(lists, [(a.work, c, k, sorted(set(sold_[c][0][max(k - 1, 0) : k + 1]))) for c, ps in some.items() for k in range(len(ps) + 1)]))
-        found, about, short, days = {}, [], [], []
+        parts = [(a.work, c, k, sorted(set(sold_[c][0][max(k - 1, 0) : k + 1]))) for c, ps in some.items() for k in range(len(ps) + 1)]
+        for run in (lists, recents):
+            list(ex.map(run, parts))
+        found, ways, took, half, period = {}, {}, {}, [], {}
         for c, ps in some.items():
             asked = rankers.of_category(a.work, c, ps, ("middle",))
             ours = np.zeros(len(asked.users))
             ours[asked.right[rankers.WITHOUT]["middle"][0]] = 1
-            took, sums, right, shown, fourteen = sold_[c]
-            theirs, settings, few, left = gathered(a.work, c, took)
+            days, _, right, _, fourteen = sold_[c]
+            theirs, *_ = gathered(a.work, c, days)
             if (fourteen != theirs[EVERY]).any():
                 sys.exit(f"{c}: the best sellers of 14 days differ from those of lists")
-            theirs = {what: x for what in (BEST, EVERY, SOLD, SIX, NEAR, FILLED) for x in [right if what == SOLD else theirs[what]]}
-            few[SOLD] = float((shown < sh.K).mean())
-            days += [f"{c}: {', '.join(map(str, took))}", f"right items of all the periods' 28 days before, by days: {', '.join(f'{d}: {x:,}' for d, x in sums.items())}"]
-            assert all(len(x) == len(ours) for x in theirs.values())
-            found[c] = np.array([f"{c} {u}" for u in asked.users]), asked.orders, ours, {what: x.astype(float) for what, x in theirs.items()}
-            about += [f"{c}, {what}: {', '.join(map(str, took))}" for what, took in settings.items()]
-            about.append(f"{c}, places of the last of these that the best sellers fill: {left:.1%}")
-            short.append(f"{c} {', '.join(f'{what} {x:.2%}' for what, x in few.items())}")
+            ways[c] = Recents(a.work, c, days)
+            took[c] = ways[c].chosen()
+            theirs |= {SOLD: right, RECENT: ways[c].right(took[c])}
+            period[c] = np.repeat(np.arange(len(ps)), [len(p[-1]) for p in ways[c].parts])
+            half.append([(x, y, np.array([f"{c} {u}" for u in users])) for x, y, users in halves(ways[c], ours)])
+            assert all(len(x) == len(ours) for x in (*theirs.values(), period[c]))
+            found[c] = np.array([f"{c} {u}" for u in asked.users]), asked.orders, ours, {what: theirs[what].astype(float) for what in (BEST, EVERY, SOLD, SIX, NEAR, FILLED, RECENT)}
         users, orders, ours, theirs = zip(*found.values())
         found[rankers.TOGETHER] = *(np.concatenate(x) for x in (users, orders, ours)), again.joined(theirs)
         if (got := {c: f"{x[2].mean():.4f}" for c, x in found.items()}) != KNOWN:
@@ -340,21 +495,40 @@ def count(a):
             for g, (lo, hi) in rankers.GROUPS.items():
                 k = (orders >= lo) & (orders <= hi)
                 jobs.append((f"{c} | {'one order or more' if g == 'all' else g} | {k.sum():,}", ours[k], {what: x[k] for what, x in theirs.items()}, users[k]))
+        users, _, ours, theirs = found[rankers.TOGETHER]
+        unseen = np.concatenate([~np.isin(x, SEEN.get(c, ())) for c, x in period.items()])
+        checks = [(f"the settings chosen by {one} half of the customers, counted on the other", *(np.concatenate(x) for x in zip(*(h[j] for h in half)))) for j, one in enumerate(("one", "the other"))]
+        checks += [(f"without the {sum(map(len, SEEN.values()))} periods seen before", ours[unseen], theirs[RECENT][unseen], users[unseen])] * bool(SEEN)
+        checks += [("the best of the 60 settings for all periods, known afterwards", ours, np.concatenate([x.right([FIXED] * len(x.parts)) for x in ways.values()]).astype(float), users)]
+        weak = ex.map(compared, [(f"{what} | {len(x):,}", x, {RECENT: y}, u) for what, x, y, u in checks])
         rows = [r for some in ex.map(compared, jobs) for r in some]
-    again_ = np.concatenate([bought_before(a.work, c) for c in some]).mean()
+        weak = [r.replace(f"| {RECENT} ", "") for some in weak for r in some]
+        shops, text, grid = {name: ex.submit(of_shop, (a.shops, name)) for name in again.CONFIRM}, [], []
+        for name, y in shops.items():
+            (days, before, n, way, theirs), (users, orders, x) = y.result(), own_lists.without((a.shops, name))
+            if (got := f"{x.sum(1).mean():.4f}") != own_lists.WITHOUT[name]:
+                sys.exit(f"{name} gives {got} without own, and confirm.md has {own_lists.WITHOUT[name]}")
+            some = "; ".join(f"{worded(w).split(' / ', 1)[1]}: {v:.4f}{', taken' * (w == way)}" for w, v in before.items())
+            grid.append(f"{name}, {n:,} customers, the best sellers of {days} days in the empty places: {some}")
+            for g, (lo, hi) in rankers.GROUPS.items():
+                k = (orders >= lo) & (orders <= hi)
+                text += compared((f"{name} | {'one order or more' if g == 'all' else g} | {k.sum():,}", x[k].sum(1), {what: z[k] for what, z in theirs.items()}, users[k]))
+    total, n = sum(now.sum(1) for x in ways.values() for *_, now, _ in x.parts), len(found[rankers.TOGETHER][0])
+    worth = [f"| {what} | {sum(x.right(x.chosen([w for w in WAYS if ok(w)])).sum() for x in ways.values()) / n:.4f} | {total[WAYS.index(way)] / n:.4f} |" for what, (ok, way) in LESS.items()]
     with a.out.open("a") as f:
         f.write("\n".join([
-            "", HEAD, "", f"`new_lists.py count` at {commit}, counted after the result of D164, in no rule. The two categories had no part in the choice of recserve's method. {again_:.1%} of the requests are for an item that the customer had bought before, which no list here can show. The requests are those of `confirm.md`: {len(found[rankers.TOGETHER][0]):,} events of the test files whose customer had one in the 365 days before, each asked for at its time, right if its item is among the ten. "
-            f"recserve is e0b7800 without `own`, with a bundle built every 28 days. Every list reads the rows before the request alone and leaves out what the customer had. 95% intervals over {sh.RESAMPLES:,} draws of the customers.", "",
-            "- **best sellers:** by the customers who bought an item in the 14 days before the request, among the items of the bundle of the day, as the gateway answers a stranger",
-            "- **best sellers, every item:** the same with the items first sold since the bundle was built, which recserve cannot show",
-            "- **best sellers, days chosen:** every item, by the days before the request that had the most right items in the 28 days before, of 3, 7, 14 and 28, of equals the nearest to 14; when some period took the shortest or the longest, the next one beyond was tried too. The rule was written after the rows with 14 days had been read and 7 days had been seen to find more, so it is against recserve",
-            f"- **BM25:** implicit's between items, fitted every 28 days on the rows that the bundle is built of, and asked with what the customer had bought until the request; its empty places get the best sellers of the first kind. Each 28 days take the setting with the most right items in the 28 days before: of the comparison's six, and of these and {len(SETTINGS) - len(FIRST)} more. The others were written down after the first had been read: 30 of 31 periods took the sixth, at the edge of the six, and a look at five periods found more beyond it",
-            "- **BM25, filled by the days chosen:** the same with all settings, its empty places filled with the best sellers of the days that the period takes, every item, also on the 28 days that choose its setting. Asked for after the row above had been read, and against recserve", "",
-            f"The settings: {'; '.join(f'{n}: {own_lists.named(x)}' for n, x in SETTINGS.items())}.", "",
+            "", HEAD, "", TEXT.format(commit=commit, draws=sh.RESAMPLES), "",
             "| data | customers with | requests | list | right of ten | recserve | recserve over the list |", "|---|---|---:|---|---:|---:|---:|", *rows, "",
-            f"The best sellers' days by period. {'; '.join(days)}.", "", f"BM25's setting by period. {'. '.join(about)}.", "", f"Requests with fewer than ten items: {'; '.join(short)}."]) + "\n")
-    print(*rows, sep="\n")
+            "What weakens the comparison with the last list, both categories together:", "", "| | requests | right of ten | recserve | recserve over it |", "|---|---:|---:|---:|---:|", *weak, "",
+            f"Right items of each setting in all {sum(len(x.parts) for x in ways.values())} periods. recserve has {int(found[rankers.TOGETHER][2].sum()):,}. The columns are the days and the power of the sales.", "",
+            f"| rows of days | K | half-life | {' | '.join(map(sales_of, SALES))} |", "|---:|---:|---:|" + "---:|" * len(SALES),
+            *(f"| {days:,} | {k or 'all'} | {half or 'none'} | {' | '.join(f'{total[WAYS.index((days, k, half, *x))]:,}' for x in SALES)} |" for days, k in FITS for half in HALVES), "",
+            "The settings by period, as days of rows / K / half-life / sales. " + " ".join(f"{c}: {'; '.join(map(worded, t))}." for c, t in took.items()), "",
+            "What each of the three is worth, right of ten, with the settings chosen for each period and with one for all:", "", "| | chosen | one |", "|---|---:|---:|", *worth, "",
+            "The same list at X5 and Ta-Feng, new items alone, all customers asked at the start of the last 28 days. All rows before it count, an item bought x times weighs x × 2.2 / (1.2 + x) × w, each purchase of the customer's own is halved by its own age, and an item's sales are its customers. The best sellers of 56 days were counted afterwards and no rule takes them: at Ta-Feng the 14 days before the judged ones hold the buying before a holiday.", "",
+            "| shop | customers with | requests | list | right of ten | recserve | recserve over the list |", "|---|---|---:|---|---:|---:|---:|", *text, "",
+            "Its right items of ten on the 28 days before, by K / half-life / sales. " + " ".join(f"{x}." for x in grid)]) + "\n")
+    print(*rows, *weak, *worth, *text, sep="\n")
 
 
 if __name__ == "__main__":
@@ -369,6 +543,7 @@ if __name__ == "__main__":
             s.add_argument("--middle", type=pathlib.Path, required=True, metavar="TREE")
         else:
             s.add_argument("out", type=pathlib.Path)
+            s.add_argument("--shops", type=pathlib.Path, required=True, metavar="WORK", help="that of own_lists.py ask, with X5 and Ta-Feng")
             s.add_argument("--registered", required=True, metavar="COMMIT")
         s.add_argument("--jobs", type=int, default=4, help="how many parts at a time")
     a = p.parse_args()

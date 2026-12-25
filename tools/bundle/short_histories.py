@@ -123,6 +123,14 @@ def resampled(columns, customers):
     return drawn[:, :-1] / drawn[:, -1:]
 
 
+def ends_of_change(before, after):
+    """The 95% interval of after over before less 1 from the means that
+    resampled draws of both. Each draw has a before of its own: with that of
+    the whole sample in its place a large change gets too narrow an interval
+    (D267)."""
+    return np.percentile(after / before - 1, [2.5, 97.5], axis=0)
+
+
 def table(columns, customers, first="system"):
     """A row for each of columns, {name: right items of each request}: the
     mean and that less the first one's, each with its 95% interval."""
@@ -504,7 +512,7 @@ def amazon(data, work, out, old, stop):
     def against(k):
         a, b = (columns[name][k] for name in columns)
         drawn = resampled([a, b], customers[k])
-        share, d = (b.sum() - a.sum()) / a.sum(), np.percentile((drawn[:, 1] - drawn[:, 0]) / a.mean(), [2.5, 97.5])
+        share, d = (b.sum() - a.sum()) / a.sum(), ends_of_change(drawn[:, 0], drawn[:, 1])
         return a, b, share, d
     text = ["# D140 on two Amazon categories", "",
             f"The confirmation of D141, `short_histories.py amazon` at {head()} against {head(old)}. A request for each event of the test split whose customer had one before, k = {K}, at its time. "

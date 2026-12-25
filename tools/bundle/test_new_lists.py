@@ -1,5 +1,8 @@
 """new_lists.py: its lists are those of a plain loop, of the comparison's program and of the stream state, and read nothing from the request on."""
 
+import math
+import re
+from collections import Counter
 from unittest import mock
 
 import build  # noqa: F401  first: it limits BLAS to one thread before numpy loads
@@ -8,6 +11,7 @@ import fresh
 import new_lists as n
 import shops
 import shops_systems
+import together
 from test_bundle_age import shop
 
 import numpy as np
@@ -80,6 +84,77 @@ def test_what_a_customer_had_before_the_export_is_left_out_before_the_ten():
     assert len(got) == 10 and set(got) < set(items)
 
 
+def test_recent_purchases_and_sales_by_hand():
+    """Five items, so a customer of two weighs ln 5/3 = 0.511 and one of three ln 5/4 = 0.223.
+
+    a and b: u1 0.261 + u3 0.050 = 0.311, a and c: u2 and u3 0.311, d and e: u4 0.261.
+    v had a 30 days before the request and d 1,200 days before it, and three customers bought e in the week before it.
+    """
+    T = 2000 * DAY
+    t = T + 20 * DAY
+    old = [("u1", "a"), ("u1", "b"), ("u2", "a"), ("u2", "c"), ("u3", "a"), ("u3", "b"), ("u3", "c"), ("u4", "d"), ("u4", "e")]
+    more = [("v", "a", t - 30 * DAY), ("v", "d", t - 1200 * DAY)] + [(f"x{k}", "e", t - (k + 1) * DAY) for k in range(3)] + [("v", "a", t)]
+
+    def lists(old, days=100, k=None):
+        rows = sorted([(u, i, T - 50 * DAY - n) for n, (u, i) in enumerate(old)] + more, key=lambda r: (r[2], r[0], r[1]))
+        e, names = n.Events(rows, [T, T + ba.SPAN]), sorted({i for _, i, _ in rows})
+        got = n.recent(e, n.neighbours(e, T, days, k), np.array([len(rows) - 1]))
+        return {way: "".join(names[i] for i in x[0].tolist() if i >= 0) for way, x in got.items()}
+    # v's a is of these 100 days too: it makes a customer of one item, which brings no two together.
+    got = lists(old)
+    assert got[None, None, 0] == "cbe"  # 0.311, 0.311 and 0.261: of equals the higher number
+    assert got[None, 7, .5] == got[None, 30, .5] == "ecb"  # e: 0.261 x (1 + 3) ^ 1/2 = 0.522
+    assert got[None, 7, 1] == "ecb" and got[30, None, 0] == "cbe"
+    assert got[30, 7, 1] == "cbe"  # half of 0.311, and next to nothing of e: d is 40 half-lives old
+    assert got[120, 7, .5] == "cbe"  # 0.311 / 2 ^ 1/4 = 0.261, and 0.522 / 2 ^ 10 = 0.001
+    # With two neighbours a keeps itself, 0.572, and c, and d keeps itself and e.
+    assert lists(old, k=2)[None, None, 0] == "ce"
+    # Bought twice b weighs 2 x 2.2 / 3.2 = 1.375 times as much for u1: 0.359 + 0.050.
+    assert lists([*old, ("u1", "b")])[None, None, 0] == "bce"
+    # 40 days before T are none of these purchases, and v had both items that its own names.
+    assert set(lists(old, days=40).values()) == {""}
+
+
+def test_recent_purchases_and_sales_are_those_of_a_plain_loop(world):
+    rows, e, items = world
+    asked = e.requests(1)[::9]
+    for days, k in ((60, None), (1095, None), (1095, 5)):
+        window, bought = [r for r in rows if STARTS[0] - days * DAY <= r[2] < STARTS[0]], {}
+        for u, i, _ in window:
+            bought.setdefault(u, Counter())[i] += 1
+        size = len({i for _, i, _ in window})
+        weight = {u: {i: x * 2.2 / (1.2 + x) * (math.log(size) - math.log(1 + len(c))) for i, x in c.items()} for u, c in bought.items()}
+        s = {}
+        for x in weight.values():
+            for i in x:
+                for j in x:
+                    s.setdefault(i, Counter())[j] += x[i] * x[j]
+        if k:
+            s = {i: dict(sorted(x.items(), key=lambda y: (round(y[1], 9), y[0]))[-k:]) for i, x in s.items()}
+        got = n.recent(e, n.neighbours(e, STARTS[0], days, k), asked)
+        assert len(got) == 15
+        for r, q in enumerate(asked.tolist()):
+            u, _, t = rows[q]
+            past = [x for x in rows if x[0] == u and x[2] < t]
+            for (half, of, power), lists in got.items():
+                score = Counter()
+                for _, i, ts in past:
+                    for j, x in s.get(i, {}).items():
+                        score[j] += x * (.5 ** ((t - ts) / DAY / half) if half else 1)
+                sold = Counter(i for _, i in {(v, i) for v, i, ts in rows if of and t - of * DAY <= ts < t})
+                want = {j: x * (1 + sold[j]) ** power for j, x in score.items() if j not in {i for _, i, _ in past}}
+                shown = [items[i] for i in lists[r] if i >= 0]
+                assert len(shown) == min(10, len(want)) and len(set(shown)) == len(shown)
+                assert np.allclose([want[j] for j in shown], sorted(want.values(), reverse=True)[: len(shown)], rtol=1e-9)
+
+
+def test_the_settings_of_recent_purchases_and_sales():
+    assert len(n.WAYS) == len(set(n.WAYS)) == 60
+    # The rows of the table, and in each the five columns.
+    assert n.WAYS[:6] == [(1095, None, None, None, 0), (1095, None, None, 7, .5), (1095, None, None, 7, 1), (1095, None, None, 30, .5), (1095, None, None, 30, 1), (1095, None, 30, None, 0)]
+    assert [w[:3] for w in n.WAYS[::5]] == [(days, k, half) for days in (1095, 365) for k in (None, 20) for half in (None, 30, 120)]
+
+
 def test_a_list_reads_nothing_from_its_request_on(world):
     rows, e, items = world
     asked = e.requests(1)
@@ -91,6 +166,9 @@ def test_a_list_reads_nothing_from_its_request_on(world):
     sellers, had = n.best_sellers(e, asked), n.best_sellers(f, last)
     assert sellers[len(asked) // 2].tolist() == had[0].tolist()
     assert n.near(e, 1, asked, 2)[len(asked) // 2].tolist() == n.near(f, 1, last, 2)[0].tolist()
+    for days, k in n.FITS:
+        some, one = (n.recent(x, n.neighbours(x, STARTS[0], days, k), r) for x, r in ((e, asked), (f, last)))
+        assert {way: x[len(asked) // 2].tolist() for way, x in some.items()} == {way: x[0].tolist() for way, x in one.items()}
 
 
 def test_the_setting_comes_from_the_days_before():
@@ -103,3 +181,26 @@ def test_the_settings():
     assert n.SETTINGS[6] == shops_systems.BM25[6] == (200, 1.2, .2)
     assert {x for x in n.SETTINGS.values() if not x[2]} == {(k, 1.2, 0) for k in (2, 3, 5, 10, 20, 50, 200, 1000, None)}
     assert n.SETTINGS[7] == (20, 1.2, 0) and n.SETTINGS[24] == (None, 1.2, .1)  # WORK keeps their lists by these numbers
+
+
+def of_row(before, after, users):
+    (row,) = n.compared(("data", after, {"list": before}, users))
+    return (float(x) / 100 for x in re.findall(r"([+-][0-9.]+)%", row))
+
+
+def of_columns(before, after, users):
+    change, ends = together.against_first(np.stack([before, after], 1), users)
+    return change[1], *ends[1]
+
+
+@pytest.mark.parametrize("of", [ba.change_of, of_columns, of_row])
+def test_a_large_change_is_over_each_draw_s_own_before(of):
+    """D267: over the before of the whole sample the first interval has a width of 0.74, and the second one of 0.74 in place of none."""
+    users, k = np.array([f"u{k}" for k in range(1000)]), np.arange(1000)
+    before, after = (k < 100).astype(float), ((k >= 100) & (k < 400)).astype(float)
+    change, low, high = of(before, after, users)
+    # 100 customers have a right item before and 300 others after: the ratio 3 has the relative variance 1/100 + 1/300.
+    assert abs(change - 2) < 1e-9 and abs((high - low) / (2 * 1.96 * 3 * (1 / 100 + 1 / 300) ** .5) - 1) < .06
+    assert low < change < high and high - change > change - low
+    # Where everybody has three times as many as before, every draw says so.
+    assert np.allclose(tuple(of(before, 3 * before, users)), 2, atol=1e-9)

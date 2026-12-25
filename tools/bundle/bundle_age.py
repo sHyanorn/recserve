@@ -349,7 +349,7 @@ def gathered(work, name):
 def change_of(a, b, users):
     """b over a less 1, with its 95% interval over the customers."""
     drawn = sh.resampled([a, b], users)
-    return b.sum() / a.sum() - 1, *np.percentile((drawn[:, 1] - drawn[:, 0]) / a.mean(), [2.5, 97.5])
+    return b.sum() / a.sum() - 1, *sh.ends_of_change(drawn[:, 0], drawn[:, 1])
 
 
 def table(work, out, data, shops_dir):
