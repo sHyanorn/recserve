@@ -19,6 +19,12 @@ ROWS = shop_fixture.rows(16)
 T = ROWS[-1][2] - 10 * fresh.DAY
 
 
+@pytest.fixture(autouse=True)
+def seed_of_the_build(monkeypatch):
+    """The steps set build.SEED, and the next test shall not have theirs."""
+    monkeypatch.setattr(build, "SEED", 1)
+
+
 def made_up(requests=700, seed=0):
     """What read keeps of a shop whose requests have 150 to 250 candidates, of which the likelier are bought, asked for 60 of them."""
     rng = np.random.default_rng(seed)

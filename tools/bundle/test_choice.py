@@ -17,6 +17,12 @@ ROWS = shop_fixture.rows(16)
 T = ROWS[-1][2] - 10 * fresh.DAY
 
 
+@pytest.fixture(autouse=True)
+def seed_of_the_build(monkeypatch):
+    """The steps set build.SEED, and the next test shall not have theirs."""
+    monkeypatch.setattr(build, "SEED", 1)
+
+
 def test_what_each_way_keeps():
     def kept(lead, teach):
         return [way for way, keeps in choice.WAYS.items() if keeps(np.array(lead), teach)]
