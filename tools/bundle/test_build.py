@@ -7,6 +7,7 @@ golden cases read as a gateway with that retention does, and so do the requests 
 
 import gzip
 import json
+import math
 import os
 import pathlib
 from collections import Counter
@@ -764,12 +765,14 @@ def test_a_lesson_on_own_items_knows_nothing_of_the_purchase(tmp_path, monkeypat
     build.main(str(tmp_path), str(tmp_path / "b"), "onnx", True, "T", stream_days=1, recency=True, retention_days=3)
     assert len(got["lessons"]) == 30
     ix, again = got["ix"], 0
+    share, late = (build.bought_again([r for r in rows if r[2] < T0 + end * 60_000], ix) for end in (2000, 3000))
+    assert (share[1:] != late[1:]).all()  # the newest file's orders would say more of each item
     for user, (*_, x, y) in got["lessons"].items():
         first = min(t for u, _, t in rows if u == user and t >= T0 + 2000 * 60_000)
         before = [r for r in rows if r[2] < first]
         hist = build.retained(before, ix, 3 * fresh.DAY)(user, first)
         src = build.streamed(fresh.State(before, ix, 3 * fresh.DAY), first, fresh.DAY, True)
-        ids, want = build.own_input(got["vecs"], src, hist, got["user_vector"](hist))
+        ids, want = build.own_input(got["vecs"], src, hist, got["user_vector"](hist), None, share)
         assert x.dtype == want.dtype and x.tobytes() == want.tobytes(), user
         bought = {ix[i] for u, i, t in rows if u == user and t >= T0 + 2000 * 60_000}
         assert y.tolist() == [i in bought for i in ids.tolist()]
@@ -778,23 +781,70 @@ def test_a_lesson_on_own_items_knows_nothing_of_the_purchase(tmp_path, monkeypat
 
 
 def test_a_bundle_scores_the_items_of_a_history(tmp_path, capsys):
-    """own.npy goes with the ranker, and to a bundle that takes it over, and verify.py holds the golden cases' own_scores to it."""
+    """own.npy goes with the ranker, and to a bundle that takes it over, which counts for itself how often an item is bought again, and
+    verify.py holds the golden cases' own_scores to both."""
     write_splits(tmp_path)
     build.main(str(tmp_path), str(tmp_path / "a"), "onnx", True, "T", stream_days=1, recency=True)
     a, m = built(tmp_path / "a")
-    assert np.load(a / "own.npy").shape == (13,)
+    assert np.load(a / "own.npy").shape == (14,)
     case = json.loads((a / "golden.jsonl").read_text().split("\n")[0])
     mine = sorted(set(case["history"]))
     assert case["candidates"][-len(mine):] == mine and len(case["own_scores"]) == len(mine)
     build.main(str(tmp_path), str(tmp_path / "b"), "onnx", False, "T", cutoff_at=CUTOFF, ranker_from=str(a))
     b, _ = built(tmp_path / "b")
     assert (b / "own.npy").read_bytes() == (a / "own.npy").read_bytes()
-    np.save(a / "own.npy", np.load(a / "own.npy") * 2)
-    m["sha256"]["own.npy"] = build.sha256(a / "own.npy")
-    m["model_version"] = build.version_of(m["sha256"])
-    (a / "manifest.json").write_text(json.dumps(m))
-    with pytest.raises(SystemExit, match="own_scores differ"):
-        verify.main(str(a))
+    events = [r for s in ("train", "valid", "test") for r in build.read_split(str(tmp_path), s, "T")]
+    for d, end in ((a, math.inf), (b, CUTOFF)):  # by the bundle's own names of its items
+        names = (d / "items.ids").read_text().split()
+        assert np.allclose(np.load(d / "again.npy"), counted([r for r in events if r[2] < end], names), atol=1e-6)
+    for name, change, msg in (("own.npy", lambda x: x * 2, "own_scores differ"), ("again.npy", lambda x: np.roll(x, 1), "own_scores differ"),  # the second as if of other items
+                              ("again.npy", lambda x: x[1:], "again.npy: shape"), ("again.npy", lambda x: -x, "no logarithm of a share"), ("own.npy", lambda x: x[1:], "own.npy: shape .13,., want 14 finite")):
+        kept = np.load(a / name)
+        np.save(a / name, change(kept))
+        m["sha256"][name] = build.sha256(a / name)
+        m["model_version"] = build.version_of(m["sha256"])
+        (a / "manifest.json").write_text(json.dumps(m))
+        with pytest.raises(SystemExit, match=msg):
+            verify.main(str(a))
+        np.save(a / name, kept)
+        m["sha256"][name] = build.sha256(a / name)
+
+
+def counted(rows, names):
+    """again.npy as a plain loop makes it."""
+    of = {i: ({u for u, j, _ in rows if j == i}, set()) for i in names}
+    for u, i, t in rows:
+        if any(v == u and j == i and s != t for v, j, s in rows):
+            of[i][1].add(u)
+    mean = max(sum(len(again) for _, again in of.values()), .5) / sum(len(all_) for all_, _ in of.values())
+    return [math.log(mean), *(math.log((len(again) + 10 * mean) / (len(all_) + 10)) for all_, again in of.values())]
+
+
+def test_bought_again_is_a_plain_count():
+    """Two lines of one order are one purchase, a line given twice is one, and an item without a customer has the shop's mean."""
+    ix = {"a": 1, "b": 2, "c": 3, "never sold": 4}
+    rows = [("u", "a", 1), ("u", "a", 1), ("u", "a", 9), ("v", "a", 5), ("v", "b", 5), ("v", "b", 5), ("u", "c", 3)]
+    got = build.bought_again(rows, ix)
+    assert got.dtype == np.float32 and np.allclose(np.exp(got), [1 / 4, (1 + 10 / 4) / 12, (10 / 4) / 11, (10 / 4) / 11, 1 / 4])
+    assert np.allclose(np.exp(build.bought_again(rows[4:], ix))[[0, 4]], .5 / 2)  # nobody bought again: half a customer did
+    rng = np.random.default_rng(3)
+    many = [(f"u{u}", f"i{i:02d}", int(t)) for u, i, t in zip(rng.integers(40, size=900), rng.zipf(1.5, 900) % 30, rng.integers(6, size=900))]
+    names = [f"i{i:02d}" for i in range(31)]
+    assert np.allclose(build.bought_again(many, {i: n for n, i in enumerate(names, 1)}), counted(many, names), atol=1e-6)
+
+
+def test_a_bundle_from_before_the_share_goes_on(tmp_path, monkeypatch, capsys):
+    """A bundle whose own.npy has 13 numbers and no again.npy passes verify.py, and one that takes its ranker has neither."""
+    write_splits(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(build, "bought_again", lambda *_: None)
+        build.main(str(tmp_path), str(tmp_path / "a"), "onnx", True, "T", stream_days=1, recency=True)
+    a, _ = built(tmp_path / "a")
+    build.main(str(tmp_path), str(tmp_path / "b"), "onnx", False, "T", cutoff_at=CUTOFF, ranker_from=str(a))
+    b, _ = built(tmp_path / "b")
+    for d in (a, b):
+        verify.main(str(d))
+        assert np.load(d / "own.npy").shape == (13,) and not (d / "again.npy").exists()
 
 
 def test_level():

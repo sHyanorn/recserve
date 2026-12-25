@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -428,6 +430,81 @@ func TestLoadOwn(t *testing.T) {
 	}
 }
 
+// withAgain adds an again.npy, in which item i has -i / 4, to withOwn's
+// bundle, with a weight of 3 before the bias, and what that adds to each
+// golden case's own_scores.
+func withAgain(t testing.TB) editFunc {
+	return func(f map[string][]byte, m map[string]any) {
+		withOwn(t)(f, m)
+		again := make([]float32, bundletest.Items+1)
+		for i := range again {
+			again[i] = -float32(i) / 4
+		}
+		f["again.npy"] = npy.Encode([]int{len(again)}, again, nil)
+		f["own.npy"] = npy.Encode([]int{9}, []float32{0, 0, 0, 1, 0, 0, 2, 3, -3}, nil)
+		editCases(t, func(c map[string]any) {
+			ids := map[int]bool{}
+			for _, id := range c["history"].([]any) {
+				ids[int(id.(float64))] = true
+			}
+			for i, id := range slices.Sorted(maps.Keys(ids)) {
+				c["own_scores"].([]any)[i] = c["own_scores"].([]any)[i].(float64) - 3*float64(id)/4
+			}
+		})(f, nil)
+	}
+}
+
+// With again.npy an own item's score reads its value there too (D214); the
+// bundles before it load and score as they did (TestLoadOwn).
+func TestLoadAgain(t *testing.T) {
+	initORT(t)
+	ranked := withRanker(t, "linear_ranker.onnx")
+	b := load(t, writeBundle(t, ranked, withAgain(t)), Options{})
+	got := b.OwnHits([]int32{2, 5, 2}, nil, nil, nil, nil)
+	for i, id := range []int32{2, 5} {
+		want := math.Hypot(float64(testVectors()[2*id]), float64(testVectors()[2*id+1])) + 2*math.Log(float64(3-i)) - 3*float64(id)/4 - 3
+		if len(got) != 2 || got[i].ID != id || math.Abs(got[i].Score-want) > 1e-6 {
+			t.Errorf("%v, want item %d with %g", got, id, want)
+		}
+	}
+
+	again := func(edit func(v []float32) []float32) editFunc {
+		return func(f map[string][]byte, _ map[string]any) {
+			a, err := npy.Parse(f["again.npy"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := edit(a.F32)
+			f["again.npy"] = npy.Encode([]int{len(v)}, v, nil)
+		}
+	}
+	set := func(x float64) func([]float32) []float32 {
+		return func(v []float32) []float32 { v[4] = float32(x); return v }
+	}
+	for name, tc := range map[string]struct {
+		edits []editFunc
+		want  string
+	}{
+		"another shape":   {[]editFunc{again(func(v []float32) []float32 { return v[1:] })}, "again.npy: shape [12], want float32 [13]"},
+		"a share above 1": {[]editFunc{again(set(.1))}, "again.npy: item 4 has 0.1, no logarithm of a share"},
+		"a share of 0":    {[]editFunc{again(set(math.Inf(-1)))}, "again.npy: item 4 has -Inf"},
+		"not a number":    {[]editFunc{again(set(math.NaN()))}, "again.npy: item 4 has NaN"},
+		"times": {[]editFunc{func(f map[string][]byte, _ map[string]any) {
+			f["again.npy"] = npy.Encode([]int{13}, nil, make([]int64, 13))
+		}}, "again.npy: shape [13], want float32 [13]"},
+		"of the items beside": {[]editFunc{again(func(v []float32) []float32 { return append(v[1:], v[0]) })}, "own_scores: item 1's differs by"},
+		"without its weight": {[]editFunc{func(f map[string][]byte, _ map[string]any) {
+			f["own.npy"] = npy.Encode([]int{8}, make([]float32, 8), nil)
+		}}, "own.npy: shape [8], want [9] float32"},
+		"its weight alone": {[]editFunc{func(f map[string][]byte, _ map[string]any) { delete(f, "again.npy") }}, "own.npy: shape [9], want [8] float32"},
+		"without own.npy":  {[]editFunc{func(f map[string][]byte, _ map[string]any) { delete(f, "own.npy") }}, "again.npy listed without own.npy"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			checkRejected(t, writeBundle(t, append([]editFunc{ranked, withAgain(t)}, tc.edits...)...), Options{}, tc.want)
+		})
+	}
+}
+
 func TestLoadRejectsRanker(t *testing.T) {
 	initORT(t)
 	features := func(v any) editFunc {
@@ -813,5 +890,39 @@ func TestRealBundle(t *testing.T) {
 		b.ModelVersion, b.ItemCount, b.Dim, b.UserEncoder, worst)
 	if worst > 1e-5 {
 		t.Fatalf("user vectors differ from the golden ones by %g", worst)
+	}
+}
+
+// BenchmarkOwnHits is what the own items of the longest history take, 500
+// events on as many items, without again.npy and with it.
+func BenchmarkOwnHits(b *testing.B) {
+	const items, dim = 1000, 64
+	r := rand.New(rand.NewPCG(1, 1))
+	data := make([]float32, (items+1)*dim)
+	for i := dim; i < len(data); i++ {
+		data[i] = r.Float32()
+	}
+	rows, err := vec.NewMatrix(dim, data)
+	if err != nil {
+		b.Fatal(err)
+	}
+	hist, uv := make([]int32, 500), data[dim:2*dim]
+	for i := range hist {
+		hist[i] = int32(2*i + 1)
+	}
+	names := slices.Concat(RankerFeatures, RecencyFeatures)
+	rec := &Recency{TS: 1e12, Row: func(int32) []vec.Hit { return nil }, Count: func(id int32) int { return int(id) }, Recent: func(id int32) int { return int(id) },
+		First: func(int32) (int64, bool) { return 1e11, true }}
+	for _, again := range []bool{false, true} {
+		b.Run(fmt.Sprint("again=", again), func(b *testing.B) {
+			bn := New(Manifest{ItemCount: items, Dim: dim, RankerFeatures: names}, make([]string, items+1), rows, nil, nil, nil)
+			bn.Own = make([]float32, len(names)+2)
+			if again {
+				bn.Own, bn.Again = make([]float32, len(names)+3), make([]float32, items+1)
+			}
+			for b.Loop() {
+				bn.OwnHits(hist, uv, nil, nil, rec)
+			}
+		})
 	}
 }

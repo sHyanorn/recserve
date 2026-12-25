@@ -15,7 +15,8 @@ recomputed from the case's history and user vector (build.features), and
 with a stream window from the stream inputs the case carries, whose first
 event times must be first_ts.npy's if the bundle has it. With own.npy the
 candidates end with the history's items, and each of those must get the
-case's own_scores.
+case's own_scores, for which again.npy, if the bundle has it, says how often
+the item is bought again.
 """
 
 import json
@@ -32,7 +33,7 @@ from fresh import NONE
 TOL = 1e-4
 # Read only when the manifest lists them; one on disk that it does not list
 # rejects the bundle, as in the service.
-OPTIONAL = ("user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy")
+OPTIONAL = ("user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy")
 REQUIRED = ("items.ids", "items.npy", "golden.jsonl")
 COOC_WIDTH = 50
 # The JSON types of the manifest fields the service reads (train_cutoff_ts is
@@ -209,9 +210,16 @@ def main(d):
         sys.exit("ranker_features without ranker.onnx")
     own = None
     if "own.npy" in m["sha256"]:
-        own = load_npy(d, "own.npy", "<f4")
-        if not ranker or own.shape != (len(names) + 2,) or not np.isfinite(own).all():
-            sys.exit(f"own.npy: shape {own.shape}, want {len(names or []) + 2} finite weights, for a bundle with a ranker")
+        own, want = load_npy(d, "own.npy", "<f4"), len(names or []) + 2 + ("again.npy" in m["sha256"])
+        if not ranker or own.shape != (want,) or not np.isfinite(own).all():
+            sys.exit(f"own.npy: shape {own.shape}, want {want} finite weights, for a bundle with a ranker")
+    again = None
+    if "again.npy" in m["sha256"]:
+        if own is None:
+            sys.exit("again.npy listed without own.npy")
+        again = load_npy(d, "again.npy", "<f4")
+        if again.shape != (m["item_count"] + 1,) or not (np.isfinite(again) & (again <= 0)).all():
+            sys.exit(f"again.npy: shape {again.shape}, want ({m['item_count'] + 1},), or a value that is no logarithm of a share")
     first_file = None
     if "first_ts.npy" in m["sha256"]:
         if not (ranker and len(names) > len(RANKER_FEATURES)):
@@ -283,7 +291,7 @@ def main(d):
         if (own is None) != (want is None) or want is not None and not (numbers(want) and len(want) == len(set(h))):
             sys.exit(f"golden {n}: own.npy needs an own_scores value for each item of the history, and those need own.npy")
         if own is not None:
-            got = own_scores(own, own_input(vecs, src, h, np.array(emb, dtype=np.float32))[1])
+            got = own_scores(own, own_input(vecs, src, h, np.array(emb, dtype=np.float32), None, again)[1])
             if not (diff := float(np.abs(got - want).max())) <= TOL:
                 sys.exit(f"golden {n}: own_scores differ by {diff}")
     print(f"ok: {len(cases)} golden cases, {len(ids)} items, user encoder {m['user_encoder']}, ranker {'yes' if ranker else 'no'}")

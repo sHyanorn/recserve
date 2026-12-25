@@ -23,6 +23,7 @@ uv run --with openpyxl==3.1.5 python short_histories.py -h  # what the length of
 uv run --with openpyxl==3.1.5 python bundle_age.py -h  # what a bundle's age costs, and the check of the bundle of every order (D145 to D147); bundle_age_posthoc.py asks its answers again
 uv run --with openpyxl==3.1.5 python rankers.py -h  # where the items that customers buy are lost, what other rankers make of the same candidates, and the check of the ranker of trees on new data (D160 to D164)
 uv run --with openpyxl==3.1.5 python again.py -h  # which order of a customer's own items and new ones shows a shop's customers most of what they buy, theirs from before included (D190 to D194)
+uv run --with openpyxl==3.1.5 python bought_again.py -h  # how often an item is bought again, as one more number for a customer's own items: against the study's replay, by period, in small shops and in time (D214)
 uv run python build_time.py WORK OUT --old TREE  # how long the build takes on made-up shops, beside the builder of another tree, and how long the gateways take to start and to answer (D147, D150)
 uv run --with openpyxl==3.1.5 python als_shops.py -h  # which ALS settings a shop's vectors should have with the ranker of trees, and what a build finds that tries several (D199 to D203)
 uv run --with openpyxl==3.1.5 python cap.py -h  # what the limit of 512 candidates for a request leaves out, and what other candidates give (D201)

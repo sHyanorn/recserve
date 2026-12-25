@@ -179,16 +179,16 @@ def test_a_ranker_s_name_is_its_own():
 
 
 def test_the_rule_of_the_confirmation():
-    """A gain on the categories together and on X5, no loss of any other part, and "auto" as good as before on both shops."""
-    data = [*r.CATEGORIES, r.TOGETHER, *r.SHOPS]
-    small = "small shops", r.DRAWN, "all"
-    ends = {(c, how, g): (.01, .1) for c in data for how in (r.WITHOUT, r.AUTO) for g in r.GROUPS} | {small: (.01, .1)}
-
-    def fails(change):
-        return [what for what, ok in r.rule(ends | change) if not ok]
-    assert fails({}) == [] and len(r.rule(ends)) == 2 + 11 + 2 + 1
-    assert fails({small: (-.1, 0.)}) == [] and fails({small: (-.1, -.01)}) == [r.rule(ends)[-1][0]]
+    """A gain on the categories together and, in the first step, on X5, no loss of any other part, and "auto" as good as before on both shops."""
     x5, ta_feng = r.SHOPS
+    data = [*r.CATEGORIES, r.TOGETHER, *r.SHOPS]
+    ends = {(c, how, g): (.01, .1) for c in data for how in (r.WITHOUT, r.AUTO) for g in r.GROUPS}
+
+    def fails(change, gain=(r.TOGETHER, x5)):
+        return [what for what, ok in r.rule(ends | change, gain) if not ok]
+    assert fails({}) == [] and len(r.rule(ends, (r.TOGETHER, x5))) == 2 + 11 + 2 and len(r.rule(ends, (r.TOGETHER,))) == 1 + 12 + 2
+    worth_nothing, worse = {(x5, r.WITHOUT, "all"): (-.1, .1)}, {(x5, r.WITHOUT, "all"): (-.1, -.01)}
+    assert fails(worth_nothing, (r.TOGETHER,)) == [] and len(fails(worth_nothing)) == len(fails(worse, (r.TOGETHER,))) == 1
     for key in ((r.TOGETHER, r.WITHOUT, "all"), (x5, r.WITHOUT, "all")):
         assert len(fails({key: (0., .1)})) == 1
     for key in ((ta_feng, r.WITHOUT, "all"), (x5, r.WITHOUT, "one order"), (r.CATEGORIES[1], r.WITHOUT, "several orders"), (r.CATEGORIES[0], r.WITHOUT, "all")):
@@ -208,12 +208,13 @@ def test_the_requests_of_a_category(tmp_path):
             f.writelines(",".join(map(str, row)) + "\n" for row in [build.COLUMNS, *((u, i, 1, t) for u, i, t in rows)])
     for tag, lists in (("old", [["c"], ["x"], ["c", "d"], []]), ("new", [["x"], ["c"], ["d"], ["e"]])):
         (tmp_path / f"C/{tag}-0.json").write_text(json.dumps({"ranker": ["lightgbm", 9], "lists": lists}))
-    got = r.of_category(tmp_path, "C", [(tmp_path, events, had)])
+    got = r.of_category(tmp_path, "C", [(tmp_path, events, had)], ("old", "new"))
     assert {tag: (q.tolist(), i.tolist()) for tag, (q, i) in got.right[r.WITHOUT].items()} == {"old": ([0, 2], ["c", "d"]), "new": ([1, 2, 3], ["c", "d", "e"])}
     assert got.users.tolist() == ["u", "v", "v", "v"] and got.orders.tolist() == [1, 1, 1, 2] and got.rankers["new"] == [["lightgbm", 9]]
     both = r.together_of({"C": got, "D": got})
     old, new, (share, low, high), items = both.change(r.WITHOUT, np.ones(8, bool))
     assert old.tolist() == [1, 0, 1, 0] * 2 and new.tolist() == [0, 1, 1, 1] * 2 and share == .5 and low < share < high
+    assert [x.tolist() for x in both.change(r.WITHOUT, np.ones(8, bool), ("new", "old"))[:2]] == [new.tolist(), old.tolist()]
     assert len(set(both.users)) == 4 and items[0] < .5 < items[1]  # c as often as before, d too, e new
     old, new, (share, *_), _ = both.change(r.WITHOUT, both.orders == 1)
     assert len(old) == 6 and share == 0 and got.change(r.WITHOUT, got.orders == 2) is None
@@ -227,6 +228,6 @@ def test_the_right_items_of_a_shop_by_customer_and_by_item(tmp_path, monkeypatch
     for seed in r.again.SEEDS:
         some = {tag: [[[i, 1., False] for i in (items if seed < 3 or tag == "old" else ["x"])] for items in by] for tag, by in lists.items()}
         (tmp_path / f"{seed}.json").write_text(json.dumps({f"{tag}, {how}": v for tag, v in some.items() for how in r.again.ASKED} | {f"{tag}, ranker": ["conditional_logit", seed] for tag in some}))
-    got = r.of_shop(tmp_path, "X5")
+    got = r.of_shop(tmp_path, "X5", ("old", "new"))
     old, new, (share, *_), _ = got.change(r.AUTO, np.ones(2, bool))
     assert got.orders.tolist() == [2, 1] and old.tolist() == [1, 0] and np.allclose(new, [4 / 3, 2 / 3]) and np.isclose(share, 1) and got.rankers["old"][2] == ["conditional_logit", 3]

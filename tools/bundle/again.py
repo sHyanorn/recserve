@@ -604,21 +604,22 @@ def written(work, shops_dir, name, at):
 
 
 def ranker_of(bundle):
-    """What the bundle's manifest says its ranker is, and how many requests taught it."""
-    r = json.loads((bundle / "manifest.json").read_text())["build"]["ranker"]
-    return r["model"], r.get("requests", r.get("users"))
+    """What the bundle's manifest says its ranker is, how many requests taught it, and the settings of ALS."""
+    made = json.loads((bundle / "manifest.json").read_text())["build"]
+    r = made["ranker"]
+    return r["model"], r.get("requests", r.get("users")), "{factors}, {regularization}, {alpha:g}".format(**made["als"])
 
 
 def through(a):
-    """Asks for one period with one seed, and keeps the answers."""
-    name, at, seed, old, shops_dir, work = a
+    """Asks the gateways of the trees, {tag: tree}, for one period with one seed, and keeps the answers."""
+    name, at, seed, trees, shops_dir, work = a
     out = work / "gateway" / name / str(at) / f"{seed}.json"
     if out.exists():
         return
     began = time.time()
     to, T, users, *_ = written(work, shops_dir, name, at)
     files, got = [to / f"split/Shop.{s}.csv.gz" for s in ("train", "valid", "test")], {}
-    for tag, tree in {"new": sh.ROOT, **({"old": old} if old else {})}.items():
+    for tag, tree in trees.items():
         with tempfile.TemporaryDirectory(dir=to) as d:
             d = pathlib.Path(d)
             version = sh.bundle(tree, to / "split", d / "bundle", "Shop", seed, **sh.SHOP)
@@ -663,7 +664,8 @@ def answered(a):
 
 
 def gateway(a):
-    jobs = [(name, at, seed, a.old.resolve(), a.shops, a.work) for seed in a.seed for name in a.case for at in a.at or range(len(case(name, a.shops, a.work).starts))]
+    trees = {"new": sh.ROOT, "old": a.old.resolve()}
+    jobs = [(name, at, seed, trees, a.shops, a.work) for seed in a.seed for name in a.case for at in a.at or range(len(case(name, a.shops, a.work).starts))]
     valid = {name: (name, 0, a.shops, a.work) for name in a.case if name.endswith(VALID)}
     for name in valid:
         case(name, a.shops, a.work)  # writes its lines before the processes read them
@@ -864,7 +866,7 @@ def confirm(a):
     for name in CONFIRM:
         written(a.work, a.shops, name, 1)  # before the processes read it
     with ProcessPoolExecutor(a.jobs) as ex:
-        list(ex.map(job, [*((rival, (name, at, a.shops, a.work)) for name in CONFIRM[::-1] for at in (0, 1)), *((through, (name, 1, seed, None, a.shops, a.work)) for name in CONFIRM[::-1] for seed in SEEDS)]))
+        list(ex.map(job, [*((rival, (name, at, a.shops, a.work)) for name in CONFIRM[::-1] for at in (0, 1)), *((through, (name, 1, seed, {"new": sh.ROOT}, a.shops, a.work)) for name in CONFIRM[::-1] for seed in SEEDS)]))
     if a.stop:
         return
     five, rival_, judged = defaultdict(dict), defaultdict(dict), []
