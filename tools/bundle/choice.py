@@ -296,7 +296,7 @@ def choose(work, out, system, by):
 def verdict(table, j, once=False):
     """The parts of D220's rule, and whether each holds, by its intervals or by those that count nothing twice."""
     gains = {"the seven sets": table.once(0)[0] if once else table.large, "the small shops": table.small}
-    worth = [f"{where} {als_shops.cell(c[j], als_shops.ends(d)[j])}" for where, (c, d) in gains.items()]
+    worth = ["{} {:+.2%} ({:+.2%} to {:+.2%})".format(where, c[j], *als_shops.ends(d)[j]) for where, (c, d) in gains.items()]
     return [(f"one of the two mean gains is {WORTH:.1%} or more and its interval lies above 0: {'; '.join(worth)}", any(c[j] >= WORTH and als_shops.ends(d)[j][0] > 0 for c, d in gains.values())), ("no interval lies wholly below 0" + "".join(f", but that of {w}" for w in table.lost(j, once)), not table.lost(j, once))]
 
 
