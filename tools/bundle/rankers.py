@@ -1242,7 +1242,7 @@ def changes(found, sides):
 
 
 def confirm(a):
-    """Applies D164's rule to two categories and two shops that had no part in the choice: to the ranker of trees and, given the side between, to the settings of ALS that a build of here tries."""
+    """Applies D164's rule to two categories and two shops: to the ranker of trees and, given the side between, to the settings of ALS that a build of here tries."""
     commit, data, categories = None if a.made_up else again.registered(a.registered), a.data.resolve(), a.made_up or CATEGORIES
     trees = {"old": a.old.resolve(), **({"middle": a.middle.resolve()} if a.middle else {}), "new": sh.ROOT}
     names = {tag: SIDES.get(tag) or commit or f"{sh.head()}, a rehearsal" for tag in trees}
@@ -1297,11 +1297,11 @@ def confirm(a):
         plain, alone, drawn = right.sum(0)
         share, low, high = ba.change_of(right[:, 1], right[:, 2], np.arange(len(right)))
         shops.append(f"| {name.replace('small shops', f'1 to {build.LEAST - 1}')} | {len(right)} | {alone / plain - 1:+.1%} | {drawn / plain - 1:+.1%} | {share:+.1%} | {span(low, high)} |")
-    sh.write(a.out, ["# The ranker of trees on data that had no part in it", "",
+    sh.write(a.out, ["# A rehearsal of D164's run" if a.made_up else "# D164's run: the ranker of trees on two more Amazon categories, X5's other customers, and Ta-Feng, which had been read before", "",
                      (f"`rankers.py confirm --made-up` at {sh.head()}: a rehearsal, on two shops that a program made up and on a category that had a part in the choice. It shows that the program runs and confirms nothing."
                       if a.made_up else f"`rankers.py confirm` as registered at {commit}. The rule is D164's.")
-                     + f" Right items among the ten a request, by the builder and the gateway of each side, and the change with its 95% interval over {sh.RESAMPLES:,} draws of the customers. Of a category a request for each event of its test file, the bundles built every 28 days; "
-                     f"of a shop one for each customer who buys in its last 28 days, a mean over {len(again.SEEDS)} seeds of ALS. Asked without `own` a list holds nothing that the customer had. The last column draws the items that were bought in place of the customers; it is wider where few items carry the change, and in no rule.", "", *text,
+                     + f" Right items among the ten a request, by the builder and the gateway of each side, and the change with its 95% interval over {sh.RESAMPLES:,} draws of the customers. Of a category a request for each event of its test file whose customer had one in the 365 days before, the bundles built every 28 days; "
+                     f"of a shop one for each customer who buys in its last 28 days, a mean over {len(again.SEEDS)} seeds of ALS. Asked without `own` a list holds nothing that the customer had, but for customers with more than 500 lines: the gateway reads their newest 500, so an older item can be in it. The last column draws the items that were bought in place of the customers; it is wider where few items carry the change, and in no rule.", "", *text,
                      "## The rankers", "", "What each build says of its own (D160, D162): what it is, the factors, the regularization and alpha of ALS, and how many requests taught it.", "", *kinds, "",
                      "## Small shops", "", f"Shops of {', '.join(map(str, SMALL_SIZES))} customers drawn from {SHOPS[0]}'s with all of their orders, judged by other customers, as `rankers.py small` has it (D162), on the settings of ALS that stood.", "", *shops, "",
                      f"By itself: small shops drawn from {SHOPS[0]}, 1 to {build.LEAST - 1} requests teach: the interval of the ranker drawn to general weights against what the shop alone teaches does not lie wholly below 0: **{'holds' if high >= 0 else 'does not hold'}**.", "",
