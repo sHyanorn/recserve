@@ -2366,7 +2366,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D220 When a build may leave the default setting of ALS: the rule, written before the first table
 - Date: 2026-12-25
-- State: the rule. No way below but today's had been counted when it was pushed
+- State: the rule. No way below but today's had been counted when it was pushed. D222 has what it came to
 - Question: of `build.TRIED`'s two settings a build keeps the one that shows the customers of its newest orders more right items (D200). That count is a draw as well: of the numbers that the items get, which start ALS, of the halves of the customers and of what teaches their rankers. How often does it keep the worse setting, what does that cost, and does a more careful choice find more without leaving `BASELINE_ALS` too seldom in a large shop?
 - Known before: an independent reader numbered the items of `uci` in three ways and saw 9 of 48 builds keep the worse setting, for 0.55% fewer right items (0.19% to 0.90%), and of 71 made-up small shops 29, for 0.2% fewer (0.8% fewer to 0.5% more). D200's own table has the build that tries two at -0.6% where 1 to 9 requests teach and at -2.6% with 10 to 29. The limits of 2 below come from that table, whose shops are also those counted here, so they flatter
 - Program: `tools/bundle/choice.py`, on the bundles and halves of D219 and on small shops cut as in D200, 16 of each of nine sizes from each data set, at the bundles of the same half. Of these the ones with fewer than 500 requests that teach count
@@ -2417,3 +2417,29 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. With the luck once in the interval 21 of the 315 pairs lie apart, 7%, where it was 7 pairs. By the spread of the other eight rankers alone it is 10, 3% ([table](../bench-results/rankers/luck.md))
   4. What is left of the luck is the difference of two estimates, so a single set's figure is rough, and the ±0.0% at Video_Games does not say that it has none. In a change of D164's second step it is up to ±1.4% at a category and ±0.6% to ±2.4% at one bundle with three seeds. So X5's loss of 1.6% is more than luck by a wider margin than said above
   5. What was counted without such an interval stands: 55 of 315 pairs, 18% with three rankers a side, and the 26% of D164's second step. So does the finding: intervals over the customers alone are too narrow for a verdict on one data set, most of all at `cosmetics`, `uci` and Baby_Products
+
+## D222 A build that tries two settings of ALS keeps the default below 30 requests; asking for a larger lead costs more than it saves
+- Date: 2026-12-25
+- State: a candidate for 0.6.0, not in the product, which has one setting of ALS since D164. The answer to D220's question. It is confirmed, if at all, on orders that nobody has read, by a registration of its own
+- By D220's rule one way holds: the other setting only if 30 requests at least teach the ranker of `BASELINE_ALS`. On the bundles that had not chosen, counted once ([table](../bench-results/als/choice-counted.md)), small shops get 0.33% more right items than by today's choice (0.08% to 0.60% more), and the seven data sets, whose bundles all have more requests, the same lists. The line was 0.3%, so it passes by little. On the bundles that choose ([table](../bench-results/als/choice-choosing.md)) it was 0.5% (0.2% to 0.9%)
+- What each way finds against today's choice, on the bundles that did not choose:
+
+  | The other setting only if | mean of the seven | small shops |
+  |---|---|---|
+  | 30 requests teach | 0 | +0.3% (+0.1% to +0.6%) |
+  | 100 requests teach | 0 | 0.0% (-0.5% to +0.5%) |
+  | it leads by more than 1 standard error | -1.2% (-1.7% to -0.7%) | -0.9% (-1.4% to -0.3%) |
+  | it leads by more than 2 standard errors | -3.2% (-3.9% to -2.5%) | -1.8% (-2.6% to -1.0%) |
+  | it leads by the mean of three rankers (D219's way) | +0.2% (-0.1% to +0.5%) | 0.0% (-0.1% to 0.0%) |
+
+- How often a build keeps the worse setting, by what the same rankers then find in the 28 days: today in 5% to 32% of choices at the seven data sets, and it stays 0.4% to 2.1% behind a build that always kept the better one. In small shops it is 29% to 45%, by the number of requests. Below 30 requests the limit changes that little, 27% and 37% where it was 29% and 40%, but it gives up the choices that lose most: 1.4% more right items with 1 to 9 requests (0.4% to 2.3%). With 10 to 29 the 0.9% more may be chance (0.5% fewer to 2.5% more)
+- Do large shops leave the default less often? With the limit no, since all of them have more than 30 requests. With a lead of standard errors yes, and that is what it costs: with two of them Video_Games keeps the other setting in 49% of choices where it was 95%, and finds 7.1% less. At six of the seven data sets the other setting finds more, so a rule that protects the default errs more often, in 21% to 94% of choices
+- The mean of three rankers does not steady the choice: the worse setting is kept in 3% to 32% of choices where it was 5% to 32%
+- Against a build that always keeps `BASELINE_ALS`, in no part of the rule and with D164's result in mind:
+  1. Trying two finds 7.4% more on the seven sets (6.3% to 8.4%) and 5.6% more on the bundles that choose (4.4% to 6.9%), and in small shops with the limit 2.7% more (1.8% to 3.5%, on both halves about the same)
+  2. **`uci` still loses.** On the bundles that choose it has 1.5% fewer right items (0.2% to 2.8% fewer) and on the others 0.4% (0.8% fewer to 0.0%). D200 saw its 24 builds all keep the default; over three draws each 11% of the choices do not. It has hundreds of requests that teach, so no limit of 30 helps it, nor X5, which D164 refused the two settings for
+  3. The leads protect `uci`. With one standard error it has 0.7% and 0.1% fewer on the two halves, neither for certain, and with two it loses nothing. Of what trying two finds on the mean, 5.6% and 7.4%, one standard error leaves 4.7% and 6.0%, and no data set certainly loses on either half; two leave 2.7% and 3.8%. In small shops with 1 to 9 requests one standard error still loses 0.8% on the half that chooses (0.2% to 1.5%). This was read off the tables after they were made and no rule judged it, and the limit and the lead together were not tried
+  4. So the limit mends the small shops and not what D164 failed by. A confirmation with D164's lines would meet the same risk at a large shop whose better setting is the default
+- With the intervals that count nothing twice (D221) both halves say the same, and `uci` still loses on both
+- How it is known that no error without a message made these figures: the first draw of a choice is the build's own, and the table ends if it keeps another setting than the build kept, in any of the 164 bundles. It also ends if two draws of a bundle's choice are the same, if the three rankers gave one ranker's scores where trees choose, or if a customer's right items are not those that the build counts. The rankers of the 28 days are made and checked as D221 says. `test_choice.py` brings these about
+- Limits: the numbers 30 and 100 came from D200's table, and the small shops of the half that is counted are those of that table, so its 0.33% flatters. The shops of the other half are cut from the same data sets, but others
