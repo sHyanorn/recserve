@@ -155,17 +155,33 @@ def lists(a):
         return als_shops.lists(a)
 
 
+def apart(a):
+    """The right items of a case with each way, a mean over the seeds, by whether the request has more candidates than the limit, with seed 1 of ALS and the settings of today: the others are asked about the same candidates by each way, so what changes there is the ranker."""
+    work, ways, name, half = a
+    right = als_shops.asked(work, ways, name, half)[0].mean(2)
+    n = np.concatenate([np.load(work / "cap" / name / f"{at}.npz")["asked"][:, 0] for at in als_shops.bundles(name, half, als_shops.STARTS[name])])
+    if len(n) != len(right):
+        sys.exit(f"{name}: count and lists have other requests")
+    return [(right[k].sum(0), k.mean()) for k in (n <= LIMIT, n > LIMIT)]
+
+
 def table(work, out, half, ways):
     ways = [TODAY, *ways]
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         by = list(ex.map(als_shops.found, [(work, ways, [], name, half) for name in together.CASES]))
+        split = list(ex.map(apart, [(work, ways, name, half) for name in together.CASES]))
     change, draws = als_shops.together_([(c, d) for _, o, *_ in by for c, d in [o["all"][2:]]])
     for j, w in enumerate(ways):
         if j and not draws[:, j].any():
             sys.exit(f"{w}: no list differs from those of today, so the way was not in effect")
     parts = {w: judged(change[j], als_shops.ends(draws)[j], {n: als_shops.ends(o["all"][3])[j] for n, o, *_ in by}, half) for j, w in enumerate(ways) if j}
     sh.write(out, [f"# Other candidates for the ranker: the bundles that {('choose', 'did not choose')[half]}", "", f"`cap.py table` at {sh.head()}. Right items of ten per 100 requests, and the change against the limit of {build.RANKER_ROWS} as it is, with its 95% interval over the customers. Each way's ranker is taught on its own candidates.", "",
-                   *als_shops.tables([n for n, *_ in by], ["as it is", *ways[1:]], by), "## The rule of D201", "", *(f"- {w}: " + "; ".join(f"{what} **{'holds' if ok else 'does not hold'}**" for what, ok in p) for w, p in parts.items()),
+                   *als_shops.tables([n for n, *_ in by], ["as it is", *ways[1:]], by),
+                   "## Requests whose candidates stay the same, and those above the limit", "", "Right items with the limit as it is and the change with each way. Up to the limit a request has the same candidates with every way, so there the change is the ranker's, which other rows taught.", "",
+                   "| | " + " | ".join(n for n, *_ in by) + " |", "|---|" + "---:|" * len(by),
+                   *(row for k, what in enumerate(("up to the limit", "above it")) for row in (f"| {what}: the share of the requests | " + " | ".join(f"{s[k][1]:.1%}" for s in split) + " |", "| as it is | " + " | ".join(f"{s[k][0][0]:.0f}" for s in split) + " |",
+                                                                                          *(f"| {w} | " + " | ".join(f"{s[k][0][j] / s[k][0][0] - 1:+.1%}" for s in split) + " |" for j, w in enumerate(ways) if j))), "",
+                   "## The rule of D201", "", *(f"- {w}: " + "; ".join(f"{what} **{'holds' if ok else 'does not hold'}**" for what, ok in p) for w, p in parts.items()),
                    *([] if half else [f"- To the other half goes: {goes_on({w: change[j] for j, w in enumerate(ways) if j}, {w for w, p in parts.items() if all(ok for _, ok in p)}) or 'none'}."])])
 
 
