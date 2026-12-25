@@ -1,6 +1,6 @@
 # Benchmarks
 
-recserve is a recommendation serving system in Go: retrieval and ranking behind one HTTP API, with sharded vector search, caching and degradation. This file holds its measured results, newest first. The headline is 550 requests/s on a 4-vCPU cloud VM: the highest rate with p99 ≤ 50 ms and at most 1% of the responses degraded, replaying the test split with the cache off, with p99 4.6 to 5.1 ms, in November (M6). On another VM the service with the ranker of trees answers 200 ([record](#the-ranker-of-trees-in-serving-2026-12-24)). Every service shares that VM's CPUs, so a figure is that machine's and that topology's, and figures from different VMs are not compared (Limits).
+recserve is a recommendation serving system in Go: retrieval and ranking behind one HTTP API, with sharded vector search, caching and degradation. This file holds its measured results, newest first. The headline is 1,100 requests/s on a 4-vCPU cloud VM with a bundle as a shop builds it: the highest rate with p99 ≤ 50 ms and at most 1% of the responses degraded, replaying the test split with the cache off, with p99 14.9 to 17.7 ms. With a stream window and an event after each request it is 550 ([record](#the-faster-ranker-and-shards-in-serving-2026-12-25)). Every service shares that VM's CPUs, so a figure is that machine's and that topology's, and figures from different VMs are not compared (Limits).
 
 How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md), written before the runs; amendments made after some results, such as D054's, are dated in place with their reasons. Code comments and decisions that cite `docs/BENCHMARKS.md` with a protocol section such as Load tests or Noise baseline mean that file. Defects found after the runs are in [BENCHMARK_ERRATA.md](BENCHMARK_ERRATA.md). D-numbers are entries of [DECISIONS.md](DECISIONS.md); F1 to F6 are the faults of the fault runs; M0 to M8 are the milestones.
 
@@ -19,7 +19,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | Freshness under load, from the gateway's hand-off of an event to the producer until the stream state and the user's history in Valkey hold it | pass: every valid, unflagged run up to its group's headline has p99 ≤ 1 s on each path; highest p99 on the stream path 11.369 ms in scan and 2.980 ms in live, on the ingest path 9.095 ms in off and scan and 4.657 ms in live; every predicted bound held; the prediction that live's headline is above scan's did not | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | Valkey unavailable (F3) at 275 requests/s, cache off, before and after D037's R3 revision, interleaved on one VM | fail at 78c9064, one run recovering in 15 s with 5 allowed and one with no valid attempt in three; pass at bdce0d3, recovery 0, 0 and 1 s, the breaker opening in no attempt | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
 | A 1,000,000-item synthetic catalog (s1m) against a 25,612-item one (s26k), three rented 8-vCPU machines, each figure the machine's | bol.com's bar (1,000 requests/s, p90 ≤ 50 ms) met by s1m on each machine, p90 2.48 to 2.51, 2.74 to 2.85 and 4.68 to 6.45 ms; exact search over s1m fails the check on each machine by its degraded share, with at most 1% allowed, 99.60%, 99.43% and 99.98% of responses past the vector budget; headline of s1m 2,750, 2,400 and 1,350 requests/s; at 1,000 requests/s s1m's gateway CPU per recommendation and p99 lower than s26k's on all three machines, the replicas' CPU and p90 not concluded | [R1](#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) |
-| What one 4-vCPU VM answers with the ranker of trees, against the linear one of 44d18aa, on one boot, cache off, p99 ≤ 50 ms and at most 1% degraded in each of three runs | 200 requests/s without a stream window and 100 with one and an event after each request, both before and after, if runs flagged noisy count; by the rule, which leaves them out, 50 before and 200 after, and none with a window. The gateway takes 1.1 and 2.1 ms more CPU a recommendation at 200 and at 100 | [the ranker of trees](#the-ranker-of-trees-in-serving-2026-12-24) |
+| What one 4-vCPU VM answers with the ranker's trees in Go and the shards' coarse scan, against 53c0df5 before them, on one boot, cache off, p99 ≤ 50 ms and at most 1% degraded in each of three runs, on a bundle as a shop builds it, 25,612 items with vectors of 64 numbers | 1,100 requests/s without a stream window, 600 before; 550 with one and an event after each request, 50 before, or 100 if runs flagged noisy count. The answers are the same to the bit | [the faster ranker and shards](#the-faster-ranker-and-shards-in-serving-2026-12-25) |
 | Headline, replay, cache off, with the earlier 3 ms history budget | 550 requests/s, p99 4.61, 4.59 and 5.07 ms; one gateway on 2 CPUs about 1,800 requests/s, an estimate | [M6](#m6-2026-11-11) |
 | Faults at 275 requests/s, cache off, outlier detection, three runs each, second set (a second VM) | pass: replica killed, 50 ms on a shard, replica paused, searches hanging, fault-phase p99 6.8 to 20.5 ms; fail: Valkey down, one run recovering in 7 s with 5 allowed; not judged: consumer paused. The first set, another VM, failed 50 ms on a shard and searches hanging on one run each. No breaker opening in five no-fault runs, cache on | [M7, second set](#m7-second-set-2026-11-12) |
 | Rollouts and a swap in kind, 100 requests/s, SPEC §5's budgets | no failed response; at most 0.133% of a phase's responses degraded | [M6](#m6-2026-11-11) |
@@ -33,6 +33,42 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### The faster ranker and shards in serving (2026-12-25)
+
+One 4-vCPU VM answers 1,100 requests/s without a stream window, and 550 with one and an event after each request, on a bundle as a shop builds it. On the same boot the services before the change answered 600 and 50.
+
+By [The faster ranker and shards in serving](BENCHMARK_PROTOCOL.md#the-faster-ranker-and-shards-in-serving-d212), written before the runs. Before is 53c0df5, after e16b911, which runs the ranker's trees in Go (D210) and searches the shards in a byte a number first (D211) and gives the same answers to the bit. Both serve the same bundles, Video_Games with 25,612 items, built as a shop's own with vectors of 64 numbers: 7dcf267c378b without a window and 7542f2dd1cf5 with one of 14 days (`bench-results/fast/serving/64/{replay,stream}-{before,after}/`, the tables in `sweep.md`). One boot of one cloud VM (Intel Xeon @ 2.10GHz, 4 vCPU, 15.7 GiB, kernel 6.18.44, Go 1.27.5, Docker 29.10.2, cgroup v1), with the load generator on one of the four CPUs and all services on the other three, and the cache off.
+
+p50 and p99 are those of the run in the middle, degraded the lowest and the highest of the three runs, CPU in ms a recommendation, the four replicas together. Each cell has before / after.
+
+| Requests/s | p50, ms | p99, ms | Degraded | CPU, gateway | CPU, shards |
+|---|---:|---:|---:|---:|---:|
+| **No stream window** | | | | | |
+| 100 | 4.95 / 3.42 | 7.77 / 5.38 | 0.00 to 0.02% / 0% | 3.46 / 2.51 | 2.33 / 1.50 |
+| 200 | 4.60 / 3.01 | 8.37 / 5.00 | 0% / 0.00 to 0.01% | 2.97 / 2.09 | 2.03 / 1.28 |
+| 400 | 4.25 / 2.84 | 11.20 / 5.75 | 0.03 to 0.05% / 0.01 to 0.03% | 2.35 / 1.84 | 1.46 / 1.12 |
+| 600 | 3.89 / | 14.65 / | 0.10 to 0.22% / | 1.96 / | 1.12 / |
+| 650 | 4.47 / | 23.10 / | 0.63 to 1.25% / | 1.96 / | 1.20 / |
+| 700 | 4.37 / | 23.68 / | 0.70 to 1.49% / | 1.90 / | 1.12 / |
+| 800 | 5.55 / 2.69 | 31.18 / 9.44 | 2.14 to 2.74% / 0.06 to 0.07% | 1.86 / 1.32 | 1.10 / 0.84 |
+| 1,000 | / 2.70 | / 12.51 | / 0.14 to 0.20% | / 1.17 | / 0.78 |
+| 1,100 | / 3.08 | / 16.17 | / 0.37 to 0.42% | / 1.11 | / 0.76 |
+| 1,150 | / 3.22 | / 18.96 | / 0.42 to 1.02% | / 1.09 | / 0.76 |
+| 1,200 | 14.30 / 3.46 | 59.71 / 18.33 | 17.75 to 18.36% / 0.50 to 0.64% | 1.49 / 1.07 | 0.82 / 0.76 |
+| **A window of 14 days, an event after each** | | | | | |
+| 50 | 5.90 / | 9.34 / | 0% / | 5.60 / | 2.78 / |
+| 100 | 5.83 / 3.66 | 10.36 / 6.29 | 0.00 to 0.03% / 0.00 to 0.02% | 5.26 / 3.64 | 2.78 / 1.48 |
+| 200 | 5.79 / 3.25 | 18.10 / 6.39 | 0.09 to 1.12% / 0.00 to 0.01% | 4.39 / 3.06 | 2.52 / 1.20 |
+| 400 | 15.07 / 2.70 | 74.36 / 7.16 | 19.94 to 21.85% / 0.01 to 0.08% | 3.26 / 2.29 | 1.74 / 0.91 |
+| 500 | / 2.89 | / 12.20 | / 0.10 to 0.36% | / 2.10 | / 0.88 |
+| 550 | / 3.29 | / 15.51 | / 0.23 to 0.30% | / 2.02 | / 0.88 |
+| 600 | / 3.69 | / 22.54 | / 0.42 to 1.03% | / 1.98 | / 0.88 |
+| 800 | 52.94 / 7.17 | 1381.80 / 39.05 | 84.24 to 93.81% / 3.02 to 4.20% | 1.88 / 1.73 | 0.87 / 0.79 |
+| 1,200 | / 684.01 | / 1245.34 | / 96.91 to 100.00% | / 1.31 | / 0.55 |
+
+- **Flagged noisy after three attempts, which by the rule leaves the rate out:** after, without a window, one to three runs at 100, 200, 400, 1,150 and 1,200; before, with a window, one to three at 100, 200 and 400. All runs at 100 are within both limits, so before answers 100 with a window if they count. So are those at 1,200 without a window after, but at 1,150 one run has 1.02% degraded.
+- **The next rate up fails on the degraded share, never on p99:** 1.25% at 650 before without a window, 1.03% at 600 after with one.
 
 ### The ranker of trees in serving (2026-12-24)
 
