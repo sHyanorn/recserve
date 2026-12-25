@@ -50,20 +50,15 @@ def test_today_s_ranker_is_that_of_build(monkeypatch, seed, requests):
 
 @pytest.mark.parametrize("most", (1, 40, 10**6))
 def test_the_requests_are_those_that_build_draws(monkeypatch, most):
-    export = [r for r in ROWS if r[2] < T]
-    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in export}), 1)}
-    state, (train, valid) = fresh.State(export, ix, together.YEAR), rankers.slices(export)[rankers.CUTS.index(als_shops.NEWEST)]
-
-    def sources(ts):
-        return build.streamed(state, ts, sh.W, True)
-    kept, could, who, teach = draws.lessons_of(train, valid, ix, sources, [general for _, general in build.TRIED])
+    b = draws.made([r for r in ROWS if r[2] < T], T, [])
+    kept, could, who, teach = draws.lessons_of(b, [general for _, general in build.TRIED])
     d = {"could": could, "who": who, "tx": np.concatenate([q[0] for q in teach]), "ty": np.concatenate([q[1] for q in teach]), "tn": np.array([len(q[1]) for q in teach])}
     monkeypatch.setattr(build, "SEED", 1)
-    vecs, _, user_vector, *_ = build.als_model(train, ix, build.TRIED[kept][0], "onnx")
+    vecs, _, user_vector, *_ = build.als_model(b.train, b.ix, build.TRIED[kept][0], "onnx")
     for seed in (1, 2):
         monkeypatch.setattr(build, "als_vectors", lambda *a: vecs)
         monkeypatch.setattr(build, "SEED", seed)
-        want = list(build.ranker_queries(vecs, sources, build.sequences(train, ix), valid, ix, user_vector, build.retained(train, ix, together.YEAR), most).values())
+        want = list(build.ranker_queries(vecs, b.sources, build.sequences(b.train, b.ix), b.valid, b.ix, user_vector, build.retained(b.train, b.ix, together.YEAR), most).values())
         rows, sizes = draws.taught(d, draws.Way(most=most), draws.Seeds(seed, 9, 9))
         assert np.array_equal(sizes, [len(q[1]) for q in want]) and np.array_equal(d["tx"][rows], np.concatenate([q[0] for q in want])) and len(want) == min(most, len(teach))
 
@@ -105,6 +100,22 @@ def test_lightgbm_draws_requests_and_features_for_each_tree():
     assert max(map(len, used)) <= 6 and len(set.union(*used)) > 6
 
 
+@pytest.mark.parametrize("system", ["today", *draws.FAMILIES["LightGBM's own drawing"]])
+def test_lightgbm_learns_from_the_scores_of_its_trees(system):
+    """LightGBM 4.7.0 gives the requests that a tree did not get scores of other rows if bagging_by_query draws more than half of them, and then ends after some dozen trees without a word. So no way draws more."""
+    rows, sizes = draws.taught(SHOP, draws.Way(), draws.Seeds(1, 1, 1))
+    x, y, held = SHOP["tx"][rows].astype(float), SHOP["ty"][rows].astype(int), []
+    params = {**build.TREES, **draws.way_of(system).more, "monotone_constraints": draws.RISING, "metric": "None", "seed": 1}
+
+    def wrong(params):
+        data = lightgbm.Dataset(x, y, group=sizes)
+        model = lightgbm.train(params, data, 5, valid_sets=[data], feval=lambda scores, _: held.append(scores.copy()) or ("none", 0., True))
+        return np.mean(abs(held[-1] - model.predict(x, raw_score=True)) > 1e-9)
+    assert wrong(params) == 0
+    if "bagging_fraction" in params:
+        assert wrong(params | {"bagging_fraction": .8}) > .1  # if this fails, LightGBM is mended
+
+
 def test_the_mean_of_several_rankers():
     way, seeds = draws.Way(members=3, trees=30, rate=.3), draws.Seeds(1, 1, 1)
     models = [draws.fit(SHOP, way, seeds, k) for k in range(3)]
@@ -144,7 +155,7 @@ def test_the_name_of_a_way():
     way = draws.way_of("all others + rows by request 0.5 + features 0.8 + 3 of 100 trees at 0.15")
     assert way == draws.Way(others=draws.EVERY, members=3, trees=100, rate=.15, more={"bagging_by_query": True, "bagging_fraction": .5, "bagging_freq": 1, "feature_fraction": .8})
     assert draws.way_of("today") == draws.Way() == (build.OTHERS, build.MOST, 1, build.ROUNDS, build.TREES["learning_rate"], {}, draws.EVERY)
-    assert all(w.members * w.trees == build.ROUNDS for names in draws.FAMILIES.values() for w in map(draws.way_of, names)) and sum(map(len, draws.FAMILIES.values())) == 16
+    assert all(w.members * w.trees == build.ROUNDS for names in draws.FAMILIES.values() for w in map(draws.way_of, names)) and sum(map(len, draws.FAMILIES.values())) == 15
 
 
 def test_what_goes_on():

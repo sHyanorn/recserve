@@ -233,7 +233,7 @@ PARTS = {
     "today": {},
     **{f"{n:,} requests": {"most": n} for n in (500, 1000, 2500, 10_000)}, "every request": {"most": EVERY},
     "200 others": {"others": 200}, "400 others": {"others": 400}, "all others": {"others": EVERY},
-    **{f"rows by request {n}": {"more": {"bagging_by_query": True, "bagging_fraction": n, "bagging_freq": 1}} for n in (.5, .8)},
+    "rows by request 0.5": {"more": {"bagging_by_query": True, "bagging_fraction": .5, "bagging_freq": 1}},  # above a half LightGBM 4.7.0 mixes up the scores of the rest
     **{f"features {n}": {"more": {"feature_fraction": n}} for n in (.5, .8)},
     **{f"{m} of {t} trees at {rate}": {"members": m, "trees": t, "rate": rate} for m, t, rates in ((3, 100, (.1, .15, .2)), (5, 60, (.15, .25, .35)), (10, 30, (.3, .5, .7))) for rate in rates},
     "linear, 100 others": {"linear": build.OTHERS},
