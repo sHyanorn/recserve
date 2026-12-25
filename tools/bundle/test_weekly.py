@@ -4,6 +4,7 @@ import gzip
 import json
 import os
 import pathlib
+import re
 import signal
 import subprocess
 import time
@@ -258,6 +259,44 @@ def test_items_that_the_list_brought_back_are_named_again_at_the_end(tmp_path):
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
 
 
+@pytest.mark.parametrize("note", ["note: for-sale.csv is the file of the last export, letter for letter", "note: 12 rows were taken as purchases, though 'Status' has 'refunded' (12)"])
+def test_other_notes_of_the_split_are_named_again_at_the_end(tmp_path, note):
+    r, _ = weekly(tmp_path, "orders.csv", NOTE=note)
+    assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
+
+
+@pytest.mark.parametrize("retention, built", [("4380h", None), ("26280m", None), ("4368h", "--recency --retention 182"), ("0", "--recency")])
+def test_a_retention_that_no_bundle_is_built_for(tmp_path, retention, built):
+    """A bundle is built for whole days, so with another span a gateway would refuse each: the round stops before its first step."""
+    p = placed(tmp_path)
+    (tmp_path / ".env").write_text(f"{ENV}RETENTION={retention}\n")
+    r = subprocess.run([SCRIPT, "orders.csv"], **p, capture_output=True, text=True)
+    build = [c for c in (tmp_path / "log").read_text().splitlines() if " build " in c]
+    if built:
+        assert r.returncode == 0 and build[0].endswith(built), r.stderr
+    else:
+        assert r.returncode == 1 and not build and f"RETENTION={retention} in .env is no whole number of days" in r.stderr
+
+
+def test_a_zone_put_right_on_the_same_export(tmp_path):
+    """East of UTC the last order is then earlier than the bundle's: the message says what passes."""
+    r, _ = weekly(tmp_path, "orders.csv", ENDS=str(T - 3_600_000))
+    assert r.returncode == 1 and "at 2026-09-21 14:13:20 UTC. If you have just changed --timezone, the next export that ends after that passes" in r.stderr
+
+
+def test_the_line_for_cron_on_a_full_disk(tmp_path):
+    """README.md's line mails the reason though the log cannot be written, and the script says it if its own files cannot be."""
+    line = re.search(r"cd /srv/shop && (bash weekly.sh .*?)`", README)[1].replace("weekly.sh", str(SCRIPT), 1)
+    p = placed(tmp_path, FAIL="split")
+    (tmp_path / "weekly.log").symlink_to("/dev/full")
+    r = subprocess.run(["bash", "-c", line], **p, capture_output=True, text=True)
+    assert "weekly.sh: the split of new-orders.csv failed" in r.stdout and AGAIN in r.stdout
+    (tmp_path / "bin/mktemp").write_text('#!/bin/bash\nln -s /dev/full "$TMPDIR/tmp.$$" && echo "$TMPDIR/tmp.$$"\n')
+    (tmp_path / "bin/mktemp").chmod(0o755)
+    r = subprocess.run(["bash", "-c", line], **p, capture_output=True, text=True)
+    assert f"there is no room to write in {tmp_path}. Make some" in r.stdout and pathlib.Path("/dev/full").exists()
+
+
 def test_a_list_that_lacks_items_is_named_when_the_round_fails(tmp_path):
     """The split's last line, which stands after its commands, is shown at a swap back too."""
     note = "warning: for-sale.csv lacks 40 of the 200 items, and 0 of them first sold in the last 7 days"
@@ -331,15 +370,15 @@ def test_compose_starts_the_gateway_again_on_the_new_bundle(tmp_path, then, stat
     ({"ANSWER": WARNING}, ["its export lacks some", "so it was taken back", "mv .env.new .env", AGAIN]),
     ({"NOTE": "note: 36 items that first sold in the last 7 days"}, ["The gateway serves week-", "To go back", "note: 36 items"]),
     ({"ANSWER": WARNING, "NOTE": "note: 36 items that first sold in the last 7 days"}, ["its export lacks some", "so it was taken back", "mv .env.new .env", "note: 36 items", AGAIN]),
-    ({"ANSWER": WARNING, "NOTE": "note: 36 items that first sold in the last 7 days\nnote: for-sale.csv has brought back 14 items\nwarning: 9 of them first sold in the last 7 days"},
-     ["its export lacks some", "so it was taken back", "mv .env.new .env", "note: 36 items", "14 items", "warning: 9", AGAIN]),
+    ({"ANSWER": WARNING, "NOTE": "note: 36 items that first sold in the last 7 days\nnote: for-sale.csv has brought back 14 items\nnote: 5 rows were taken as purchases\nwarning: 9 of them first sold in the last 7 days"},
+     ["its export lacks some", "so it was taken back", "mv .env.new .env", "note: 36 items", "14 items", "note: 5 rows", "warning: 9", AGAIN]),
     ({"FAIL": "build", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["build failed", "note: 36 items", AGAIN]),
     ({"FAIL": "preload", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["note: 36 items", AGAIN]),
     ({"FAIL": "swap", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["the swap to week-", "note: 36 items", AGAIN]),
 ])
 def test_the_last_lines_hold_the_outcome_and_the_reason(tmp_path, settings, says):
     """README.md's line for cron mails the last lines alone."""
-    lines = int(README.split("tail -n ")[1].split()[0])
+    lines = int(re.search(r"tail -n ([0-9]+)`", README)[1])
     p = subprocess.run([SCRIPT, "orders.csv"], **placed(tmp_path, **settings), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     mailed = "\n".join(p.stdout.splitlines()[-lines:])
     assert all(s in mailed for s in says), mailed

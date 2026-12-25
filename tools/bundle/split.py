@@ -34,6 +34,7 @@ import codecs
 import csv
 import datetime
 import gzip
+import hashlib
 import io
 import itertools
 import json
@@ -279,13 +280,19 @@ curl -s localhost:8081/v1/admin/swap -d {q({"bundle": f"{data}/bundle/<version>"
 """
 
 
+def list_sum(data, category):
+    """Where the next split finds the SHA-256 of this one's list for sale (D225)."""
+    return f"{data}/{category}.for-sale.sha256"
+
+
 def left_out(data, category):
     """Where the build finds the number of rows that the list for sale left out (D174)."""
     return f"{data}/{category}.left-out.json"
 
 
-def write(paths, files, unlisted, left):
-    """Writes the rows of each file, and at left what the build reads of the rows unlisted, if there are any; if one fails, those written go too."""
+def write(paths, files, unlisted, left, listed, summed):
+    """Writes the rows of each file, at left what the build reads of the rows unlisted, if there are any, and at summed the SHA-256 listed, if there is a
+    list; if one fails, those written go too."""
     made = []
     try:
         for path, rows in zip(paths, files):
@@ -300,6 +307,10 @@ def write(paths, files, unlisted, left):
             with open(left, "x") as f:
                 made.append(left)
                 json.dump({"events": len(unlisted), "items": len({item for _, _, item in unlisted}), "oldest": min(unlisted)[0]}, f)
+        if listed:
+            with open(summed, "x") as f:
+                made.append(summed)
+                f.write(listed + "\n")
     except BaseException:
         for path in made:
             os.remove(path)
@@ -364,8 +375,8 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
         back = Counter(item for ts, _, item in new if first <= ts <= end and item not in had_items)
         if listed and back:
             some = ", ".join(map(repr, sorted(back, key=lambda item: (-back[item], item))[:3]))
-            print(f"note: {listed} has brought back {len(back)} items that were not for sale at the last export, as {some}, and the bundle recommends them "
-                  "again. Do you sell them again? If not, the list is an old one: export it again and repeat this")
+            print(f"note: {listed} has brought back {len(back)} items that were not for sale at the last export, as {some}: you sell them again, or one of the "
+                  "two lists, this one or the last, is out of date. Look at the date of this one")
         return
 
     end = max(before)[0]
@@ -432,11 +443,11 @@ def main(argv):
             sys.exit(f"{name} {value!r}: want letters, digits and . _ + @ - {also}".rstrip() + ", as the commands printed hold it")
 
     paths = split_files(a.data, a.category)
-    for path in (*paths, left_out(a.data, a.category)):
+    for path in (*paths, left_out(a.data, a.category), list_sum(a.data, a.category)):
         if os.path.lexists(path):
             sys.exit(f"{path} exists; want a DATA without it, as nothing is overwritten")
 
-    for_sale, for_sale_blanks = None, 0
+    for_sale, for_sale_blanks, listed = None, 0, None
     if a.for_sale == "":
         sys.exit("--for-sale names no file; leave it out if every item is still for sale")
     if a.for_sale is not None:
@@ -451,6 +462,8 @@ def main(argv):
                 sys.exit(f"{a.for_sale} line {n}: {wrong}")
             for_sale.add(row[at].strip())
             for_sale_blanks += row[at] != row[at].strip()
+        with open(a.for_sale, "rb") as f:
+            listed = hashlib.file_digest(f, "sha256").hexdigest()
 
     now = now_ms()
     lines = rows_of(a.csv)
@@ -612,6 +625,9 @@ def main(argv):
               "if each is one person, write the IDs in small letters, here and in the requests")
     if a.last:
         compare_with_last(a.last, a.category, kept, unlisted, for_sale or (), times[0], a.for_sale)
+        if listed and os.path.exists(path := list_sum(a.last, a.category)) and open(path).read().strip() == listed:
+            print(f"note: {a.for_sale} is the file of the last export, letter for letter. If you have added or taken off items since, export the list again and "
+                  "repeat this")
     new = sum(ts > end - 7 * DAY for ts in sold_first.values())
     if new and 10 * len(lacks) < sells:
         # A list left from the export before takes every new item out of the bundle. An item that has sold out since looks the same.
@@ -642,7 +658,7 @@ def main(argv):
               "every user's with the gateway alone, that event's user's with Valkey")
 
     os.makedirs(a.data, exist_ok=True)
-    write(paths, files, unlisted, left_out(a.data, a.category))
+    write(paths, files, unlisted, left_out(a.data, a.category), listed, list_sum(a.data, a.category))
     print()
     for path, part, which in zip(paths, files, ("oldest", "next", "newest")):
         print(f"{path}: {len(part)} rows, the {which} {len(part) / len(rows):.1%}, to {iso(part[-1][0])}")

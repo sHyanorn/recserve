@@ -73,7 +73,7 @@ bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berl
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
 ```
 
-The script checks the export against the last one, builds the new bundle and swaps to it. If a step fails, the old one stays; the last lines say why. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin > weekly.log 2>&1; tail -n 8 weekly.log`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
+The script checks the export against the last one, builds the new bundle and swaps to it. If a step fails, the old one stays; the last lines say why. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin 2>&1 | tee weekly.log | tail -n 10`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
 
 ## In production
 
