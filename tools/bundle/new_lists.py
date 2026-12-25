@@ -29,8 +29,9 @@ best sellers, days chosen  every item, by the days before the request that the
                           rule of own_lists.py takes for each 28 days
 BM25                      implicit's between items, fitted every 28 days on the
                           rows that the bundle is built of, and asked with what
-                          the customer had bought in them and since. Empty
-                          places get the first of the two lists above
+                          the customer had bought in them and since. What they
+                          had bought before has no weight and is left out.
+                          Empty places get the first of the two lists above
 
 THE RULE FOR BM25'S SETTING, written before anything was counted: of the six
 settings of the comparison of the shops (shops_systems.py) each period of 28
@@ -175,8 +176,9 @@ def near(e, k, asked, setting):
     past = [e.past(q) for q in asked.tolist()]
     of, x = np.repeat(np.arange(len(asked)), [len(p) for p in past]), np.concatenate([*past, np.zeros(0, int)]).astype(int)
     at = np.searchsorted(items, e.i[x])
-    kept = (e.t[x] >= e.starts[k] - ba.EXPORT) & (items[np.minimum(at, len(items) - 1)] == e.i[x])
-    had = sp.csr_matrix((np.ones(kept.sum(), np.float32), (of[kept], at[kept])), shape=(len(asked), len(items)))
+    known = items[np.minimum(at, len(items) - 1)] == e.i[x]
+    # What the customer had before the export has no weight, but it is left out before the ten are taken.
+    had = sp.csr_matrix(((e.t[x] >= e.starts[k] - ba.EXPORT)[known].astype(np.float32), (of[known], at[known])), shape=(len(asked), len(items)))
     had.sum_duplicates()
     ids, scores = model.recommend(np.arange(len(asked)), had, N=sh.K, filter_already_liked_items=True)
     out = np.full((len(asked), sh.K), -1)
