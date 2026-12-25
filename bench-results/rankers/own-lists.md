@@ -179,6 +179,87 @@ recserve reads a customer's newest 500 lines, so a few of its right items had be
 | Ta-Feng | one order | 3,051 | BM25 | 0.1767 | 0.1767 | +30.1% (+19.6% to +40.7%) | +30.1% (+19.6% to +40.7%) |
 | Ta-Feng | one order | 3,051 | recserve without `own` | 0.2298 | 0.2298 | | |
 
+## BM25 with more settings
+
+`own_lists.py wider` at 6a02dfa0994c4249c5784422f9f463fff8aca62b, counted after the tables above, in no rule. Of the comparison's six settings the 28 days before had taken the sixth each time, which stands at the edge of the six. So 30 more were written down, after the tables above had been read and after a look at some of them on five periods of the Amazon categories, where they found more. The 28 days before take one of all 36, of equals the first. recserve is e0b7800, with `own` "auto" where bought items are allowed and without `own` where they are not. The best sellers above are those of the 14 days before the request with every item sold until then, since the bundle was built at that moment.
+
+The settings are implicit's. K is the number of neighbours that an item keeps, itself as a rule among them, and all keeps every one; with a small K the best sellers fill many of the places. B 0 takes no account of how much an item sells. K1 0 counts a pair of a customer and an item once, and K1 100 nearly as often as it was bought.
+
+| shop | items | customers with | requests | taken among | BM25, right of ten | recserve | recserve over BM25 |
+|---|---|---|---:|---|---:|---:|---:|
+| X5 | bought before or not | one order or more | 18,969 | the six: K 200, K1 1.2, B 0.2 | 2.6217 | 3.0732 | +17.2% (+16.6% to +17.9%) |
+| X5 | bought before or not | one order or more | 18,969 | all: K 2, K1 100, B 0 | 2.6470 | 3.0732 | +16.1% (+15.5% to +16.7%) |
+| X5 | bought before or not | several orders | 18,212 | the six: K 200, K1 1.2, B 0.2 | 2.6909 | 3.1462 | +16.9% (+16.3% to +17.6%) |
+| X5 | bought before or not | several orders | 18,212 | all: K 2, K1 100, B 0 | 2.7005 | 3.1462 | +16.5% (+15.9% to +17.2%) |
+| X5 | bought before or not | one order | 757 | the six: K 200, K1 1.2, B 0.2 | 0.9577 | 1.3153 | +37.3% (+30.7% to +43.9%) |
+| X5 | bought before or not | one order | 757 | all: K 2, K1 100, B 0 | 1.3580 | 1.3153 | -3.1% (-6.2% to -0.1%) |
+| X5 | new alone | one order or more | 18,969 | the six: K 200, K1 1.2, B 0.2 | 0.7662 | 0.7784 | +1.6% (+0.2% to +3.0%) |
+| X5 | new alone | one order or more | 18,969 | all: K 10, K1 0, B 0 | 0.8143 | 0.7784 | -4.4% (-5.3% to -3.5%) |
+| X5 | new alone | several orders | 18,212 | the six: K 200, K1 1.2, B 0.2 | 0.7757 | 0.7751 | -0.1% (-1.5% to +1.3%) |
+| X5 | new alone | several orders | 18,212 | all: K 10, K1 0, B 0 | 0.8117 | 0.7751 | -4.5% (-5.4% to -3.6%) |
+| X5 | new alone | one order | 757 | the six: K 200, K1 1.2, B 0.2 | 0.5376 | 0.8565 | +59.3% (+47.6% to +71.0%) |
+| X5 | new alone | one order | 757 | all: K 10, K1 0, B 0 | 0.8758 | 0.8565 | -2.2% (-5.9% to +1.4%) |
+| Ta-Feng | bought before or not | one order or more | 13,255 | the six: K 200, K1 1.2, B 0.2 | 0.8121 | 0.9441 | +16.3% (+14.9% to +17.6%) |
+| Ta-Feng | bought before or not | one order or more | 13,255 | all: K 200, K1 1.2, B 0.2 | 0.8121 | 0.9441 | +16.3% (+14.9% to +17.6%) |
+| Ta-Feng | bought before or not | several orders | 10,204 | the six: K 200, K1 1.2, B 0.2 | 0.9188 | 1.0704 | +16.5% (+15.1% to +18.0%) |
+| Ta-Feng | bought before or not | several orders | 10,204 | all: K 200, K1 1.2, B 0.2 | 0.9188 | 1.0704 | +16.5% (+15.1% to +18.0%) |
+| Ta-Feng | bought before or not | one order | 3,051 | the six: K 200, K1 1.2, B 0.2 | 0.4556 | 0.5220 | +14.6% (+10.6% to +18.5%) |
+| Ta-Feng | bought before or not | one order | 3,051 | all: K 200, K1 1.2, B 0.2 | 0.4556 | 0.5220 | +14.6% (+10.6% to +18.5%) |
+| Ta-Feng | new alone | one order or more | 13,255 | the six: K 200, K1 1.2, B 0.2 | 0.2362 | 0.2591 | +9.7% (+5.4% to +13.7%) |
+| Ta-Feng | new alone | one order or more | 13,255 | all: K all, K1 1.2, B 0.1 | 0.3188 | 0.2591 | -18.7% (-21.4% to -16.1%) |
+| Ta-Feng | new alone | several orders | 10,204 | the six: K 200, K1 1.2, B 0.2 | 0.2540 | 0.2679 | +5.5% (+1.0% to +9.9%) |
+| Ta-Feng | new alone | several orders | 10,204 | all: K all, K1 1.2, B 0.1 | 0.3465 | 0.2679 | -22.7% (-25.6% to -19.9%) |
+| Ta-Feng | new alone | one order | 3,051 | the six: K 200, K1 1.2, B 0.2 | 0.1767 | 0.2298 | +30.1% (+19.6% to +40.7%) |
+| Ta-Feng | new alone | one order | 3,051 | all: K all, K1 1.2, B 0.1 | 0.2262 | 0.2298 | +1.6% (-6.1% to +9.1%) |
+
+The same for the requests of D194, whose rule asks that `own` "auto" by the ranker of then lies above BM25 less 3% at X5. Its answers are deleted, so the change is without an interval.
+
+| shop | requests | `own` "auto" of then | BM25 of the six, and the change | of all, and the change |
+|---|---:|---:|---:|---:|
+| Ta-Feng | 13,255 | 0.7962 | 0.8121, -2.0% | 0.8121, -2.0% |
+| X5 | 18,968 | 3.0175 | 2.5786, +17.0% | 2.6208, +15.1% |
+
+Right items of ten on the 28 days before, and which setting was taken of the six and of all:
+
+| setting | X5, bought before or not, 16,160 customers | X5, new alone, 16,160 customers | Ta-Feng, bought before or not, 11,204 customers | Ta-Feng, new alone, 11,204 customers | X5, of D194, bought before or not, 16,136 customers |
+|---|---:|---:|---:|---:|---:|
+| K 20, K1 1.2, B 0.75 | 1.9972 | 0.4270 | 0.5669 | 0.1069 | 1.9872 |
+| K 50, K1 1.2, B 0.75 | 2.0006 | 0.4388 | 0.5413 | 0.1057 | 1.9911 |
+| K 200, K1 1.2, B 0.75 | 2.0045 | 0.4520 | 0.5167 | 0.1046 | 1.9955 |
+| K 50, K1 100, B 0.8 | 1.3278 | 0.1221 | 0.3627 | 0.0200 | 1.3347 |
+| K 200, K1 100, B 0.8 | 1.3517 | 0.1348 | 0.3675 | 0.0203 | 1.3555 |
+| K 200, K1 1.2, B 0.2 | 2.5389, of the six | 0.8147, of the six | 0.7330, of the six, of all | 0.1975, of the six | 2.4999, of the six |
+| K 20, K1 1.2, B 0 | 2.0095 | 0.8967 | 0.4467 | 0.1513 | 1.9900 |
+| K 50, K1 1.2, B 0 | 2.0231 | 0.8973 | 0.4489 | 0.1501 | 2.0002 |
+| K 200, K1 1.2, B 0 | 2.0241 | 0.8972 | 0.4726 | 0.1517 | 2.0018 |
+| K 1000, K1 1.2, B 0 | 2.0243 | 0.8971 | 0.4815 | 0.1521 | 2.0020 |
+| K all, K1 1.2, B 0 | 2.0242 | 0.8970 | 0.4824 | 0.1521 | 2.0020 |
+| K 20, K1 0, B 0 | 2.0246 | 0.9009 | 0.4479 | 0.1512 | 2.0000 |
+| K 50, K1 0, B 0 | 2.0347 | 0.9013 | 0.4487 | 0.1510 | 2.0117 |
+| K 200, K1 0, B 0 | 2.0374 | 0.9009 | 0.4723 | 0.1519 | 2.0143 |
+| K 1000, K1 0, B 0 | 2.0377 | 0.9008 | 0.4817 | 0.1525 | 2.0143 |
+| K all, K1 0, B 0 | 2.0379 | 0.9007 | 0.4823 | 0.1526 | 2.0142 |
+| K 20, K1 100, B 0 | 2.0121 | 0.8877 | 0.4564 | 0.1536 | 1.9960 |
+| K 50, K1 100, B 0 | 2.0166 | 0.8897 | 0.4616 | 0.1531 | 2.0022 |
+| K 200, K1 100, B 0 | 2.0186 | 0.8899 | 0.4823 | 0.1540 | 2.0037 |
+| K 1000, K1 100, B 0 | 2.0198 | 0.8896 | 0.4907 | 0.1543 | 2.0050 |
+| K all, K1 100, B 0 | 2.0197 | 0.8895 | 0.4919 | 0.1543 | 2.0051 |
+| K 200, K1 1.2, B 0.1 | 2.5591 | 0.9274 | 0.7238 | 0.2101 | 2.5381 |
+| K 1000, K1 1.2, B 0.1 | 2.5808 | 0.9278 | 0.7241 | 0.2150 | 2.5623 |
+| K all, K1 1.2, B 0.1 | 2.5943 | 0.9264 | 0.7264 | 0.2158, of all | 2.5744 |
+| K 2, K1 1.2, B 0 | 2.5350 | 0.8759 | 0.6473 | 0.1583 | 2.5092 |
+| K 3, K1 1.2, B 0 | 2.4952 | 0.8830 | 0.6332 | 0.1706 | 2.4678 |
+| K 5, K1 1.2, B 0 | 2.3869 | 0.8851 | 0.5790 | 0.1777 | 2.3751 |
+| K 10, K1 1.2, B 0 | 1.9856 | 0.9014 | 0.4867 | 0.1623 | 1.9735 |
+| K 2, K1 0, B 0 | 2.4994 | 0.8761 | 0.6438 | 0.1606 | 2.4717 |
+| K 3, K1 0, B 0 | 2.4642 | 0.8785 | 0.6253 | 0.1691 | 2.4381 |
+| K 5, K1 0, B 0 | 2.3705 | 0.8953 | 0.5767 | 0.1758 | 2.3510 |
+| K 10, K1 0, B 0 | 1.9969 | 0.9279, of all | 0.4877 | 0.1632 | 1.9832 |
+| K 2, K1 100, B 0 | 2.6599, of all | 0.7933 | 0.6607 | 0.1524 | 2.6270, of all |
+| K 3, K1 100, B 0 | 2.6062 | 0.7110 | 0.6441 | 0.1674 | 2.5617 |
+| K 5, K1 100, B 0 | 2.5077 | 0.7355 | 0.5886 | 0.1791 | 2.4219 |
+| K 10, K1 100, B 0 | 1.9964 | 0.8700 | 0.4962 | 0.1556 | 1.9765 |
+
 ## Items new to the customer at two Amazon categories
 
 `new_lists.py count` at 6a02dfa0994c4249c5784422f9f463fff8aca62b, counted after the result of D164, in no rule. The two categories had no part in the choice of recserve's method. 0.0% of the requests are for an item that the customer had bought before, which no list here can show. The requests are those of `confirm.md`: 618,967 events of the test files whose customer had one in the 365 days before, each asked for at its time, right if its item is among the ten. recserve is e0b7800 without `own`, with a bundle built every 28 days. Every list reads the rows before the request alone and leaves out what the customer had. 95% intervals over 10,000 draws of the customers.
