@@ -727,6 +727,9 @@ func (b *Bundle) checkFeatures(c goldenCase) error {
 		}
 	}
 	got := b.Features(c.Candidates, c.History, c.UserEmb, cooc, popular, rec)
+	if err := b.Ranker.Confirm(got); err != nil {
+		return err
+	}
 	nf := b.featureCount()
 	names := slices.Concat(RankerFeatures, RecencyFeatures)
 	for i, row := range c.Features {

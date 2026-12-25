@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"sync"
 
 	ort "github.com/yalue/onnxruntime_go"
@@ -18,6 +20,7 @@ type Ranker struct {
 	mu     sync.RWMutex // read-held by every Rank, write-held by Close
 	closed bool
 	sess   *ort.DynamicAdvancedSession
+	trees  *trees // if the model is a sum of small trees, runs it in place of sess
 }
 
 // NewRanker loads a ranker from the bytes of its ONNX model. As with
@@ -30,7 +33,36 @@ func NewRanker(model []byte, features, rows int) (*Ranker, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Ranker{Features: features, Rows: rows, sess: sess}, nil
+	r := &Ranker{Features: features, Rows: rows, sess: sess}
+	if t, err := readTrees(model, features); err == nil {
+		r.trees = t
+		if err := r.Confirm(t.edges()); err != nil {
+			return nil, errors.Join(err, sess.Destroy())
+		}
+	}
+	return r, nil
+}
+
+// Confirm compares the scores that trees give rows of features with ONNX
+// Runtime's, before r is used. If one differs in a bit, ONNX Runtime runs the
+// model from then on.
+func (r *Ranker) Confirm(features []float32) error {
+	t := r.trees
+	if t == nil {
+		return nil
+	}
+	r.trees = nil
+	for x := range slices.Chunk(features, r.Rows*r.Features) {
+		want, err := r.Rank(context.Background(), x)
+		if err != nil {
+			return err
+		}
+		if !slices.EqualFunc(want, t.rank(x), func(a, b float32) bool { return math.Float32bits(a) == math.Float32bits(b) }) {
+			return nil
+		}
+	}
+	r.trees = t
+	return nil
 }
 
 func (r *Ranker) newCall(features []float32, rows int) (*call, error) {
@@ -68,17 +100,22 @@ func (r *Ranker) Rank(ctx context.Context, features []float32) ([]float32, error
 	if r.closed {
 		return nil, ErrClosed
 	}
-	c, err := r.newCall(features, n)
-	if err != nil {
-		return nil, err
-	}
-	out := c.out[0].(*ort.Tensor[float32]).GetData()
-	_, err = run(ctx, r.sess, c)
-	if rerr := release(nil, c, false, err); rerr != nil {
-		return nil, fmt.Errorf("releasing a ranker call: %w", rerr)
-	}
-	if err != nil {
-		return nil, err
+	var out []float32
+	if r.trees != nil {
+		out = r.trees.rank(features)
+	} else {
+		c, err := r.newCall(features, n)
+		if err != nil {
+			return nil, err
+		}
+		out = c.out[0].(*ort.Tensor[float32]).GetData()
+		_, err = run(ctx, r.sess, c)
+		if rerr := release(nil, c, false, err); rerr != nil {
+			return nil, fmt.Errorf("releasing a ranker call: %w", rerr)
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	if !finite(out) {
 		return nil, errors.New("ranker output is not finite")

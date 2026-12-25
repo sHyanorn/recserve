@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protowire"
+
 	"github.com/sHyanorn/recserve/internal/dataset"
 )
 
@@ -60,6 +62,18 @@ func Model(t testing.TB, name string) []byte {
 	}
 	t.Fatalf("testdata/%s is not in SHA256SUMS", name)
 	return nil
+}
+
+// WithIdleNode returns a model whose input is features with a node more, which
+// copies the input for nobody: the scores stay, and the model is none that
+// onnx runs without ONNX Runtime. In protobuf, a message appended to
+// another one is merged into it.
+func WithIdleNode(model []byte) []byte {
+	field := func(num protowire.Number, b []byte) []byte {
+		return protowire.AppendBytes(protowire.AppendTag(nil, num, protowire.BytesType), b)
+	}
+	node := slices.Concat(field(1, []byte("features")), field(2, []byte("idle")), field(4, []byte("Identity")))
+	return slices.Concat(model, field(7, field(1, node)))
 }
 
 // MeanItems and MeanDim are the shape of the item table of mean.onnx.
