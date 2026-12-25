@@ -70,7 +70,7 @@ Each customer who buys in the period and had bought before is asked for once, at
 | 8 | the same | 1 to 9, its own customers | above **0** | a gain is asked for |
 | 9 | the same | 10 to 49, others | above -3% | **3%** |
 | 10 | the same | 10 to 49, its own | above -3% | **3%** |
-| 11 | Right items new to the customer, with over without | 1 to 9, and 10 to 49 | at most 5% fewer, or two right items more in all for each one lost | **5%** |
+| 11 | Right items new to the customer, with over without | 1 to 9, and 10 to 49, each a line; others and own customers alike | above -5%; or, where more are lost, two right items more in all for each one, by an interval above 0 | **5%** |
 | 12 | Files of the bundle, with over without | each of X5's ten shops, Iowa, and each small shop with 50 or more | none differs in a byte | one byte |
 | 13 | Answers without `own`, and with 5 | X5 and Iowa | every one is 0.5.0's, item by item, scores included | one answer |
 
@@ -78,7 +78,7 @@ Each customer who buys in the period and had bought before is asked for once, at
 
 - *0.5% at X5.* The luck of one build moves a shop's right items by 0.19% to 0.72% (D221), so no shop could notice less. As a gain, less than that would not pay for a bundle that an older gateway refuses.
 - *1% for one order and for Iowa.* They have fewer requests, and 1% is what these can tell. It is one right item in 100.
-- *5% of the new items.* D240 and D247 had it. They are what `"auto"` has over a simple list.
+- *5% of the new items.* D240 and D247 had it. They are what `"auto"` has over a simple list. D247's exchange of two right items for one stays, since the general weights give places to own items by design: they lost 11% of the right new ones on read orders where 1 to 9 bought again, and found 4.4 more in all for each (D248). D247 judged the means, and here the intervals have to hold.
 - *3% in small shops with 10 to 49.* Where the change is to help, it helped by 16% and more on read orders, and here by 3% to 5% (D248). A loss of 3% would take back as much from the shops next to them.
 - D247 asked that no interval lie wholly below 0 and named no size. Four lay below by 0.008% to 0.064%, which is one right item in 2,600 requests, and refused the change.
 
