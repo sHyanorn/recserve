@@ -90,3 +90,55 @@ def test_draws_that_are_the_same_end_the_run(monkeypatch, tmp_path):
     monkeypatch.setattr(leaving, "NEXT", 0)
     with pytest.raises(SystemExit, match="two draws of the choice are the same"):
         leaving.read(("uci", "1-0", False, None, tmp_path))
+
+
+def bundle(rng, user, better, draws_=3, customers=400, teach=600):
+    """What read keeps of a made-up bundle: the other setting shows `better` more right items a customer, to those who choose and in the 28 days."""
+    def right(n, more, *shape):
+        return rng.poisson(np.array([1., 1 + more]), (*shape, n, 2)).astype(np.int8)
+    x = np.stack([right(len(user), better, draws_) for _ in leaving.LISTS], -1)  # [draw, request, setting, list]
+    return {"user": user, "orders": np.ones(len(user), int), "right": x.transpose(1, 0, 2, 3), "teach": np.full((draws_, 2), teach), "customers": np.full(draws_, customers), "chose": right(customers * draws_, better)}
+
+
+def test_what_each_way_keeps_and_finds():
+    """A way's lists are those of the setting that it keeps, draw by draw, and a set of several seeds has a mean over the draws of each."""
+    rng, user = np.random.default_rng(1), np.repeat(np.arange(300), 2)
+    some, ways = [bundle(rng, user, better) for better in (.3, -.3)], {"any lead": lambda s: s.lead > 0, "never": lambda s: False}
+    for d, sign in zip(some, (1, -1)):
+        lead = (d["chose"][:400, 1].astype(int) - d["chose"][:400, 0])
+        first = leaving.seen_by(d)[0]
+        assert first == (lead.sum(), pytest.approx((lead**2).sum() ** .5), d["chose"][:400, 0].sum(), 600) and np.sign(first.lead) == sign
+    s = leaving.set_of(some, ways)
+    x = s.right[leaving.AUTO]
+    assert x.shape == (600, 2, 3) and s.kept.tolist() == [[True, False]] * 3 + [[False, False]] * 3
+    assert np.array_equal(x[:, 0, 1], some[0]["right"][:, :, 1, 1].mean(1)) and np.array_equal(x[:, 1, 1], some[1]["right"][:, :, 0, 1].mean(1))
+    assert np.array_equal(x[:, :, 0], x[:, :, 2]) and not s.worse[:3, 0].any() and s.worse[:3, 1].all()
+    one = leaving.set_of(some[:1], ways).right[leaving.WITHOUT]
+    assert one.shape == (600, 3, 3) and np.array_equal(one[:, 2, 1], some[0]["right"][:, 2, 1, 0])
+    with pytest.raises(SystemExit, match="other requests"):
+        leaving.set_of([some[0], some[1] | {"user": user[::-1]}], ways)
+
+
+def test_the_luck_is_in_an_interval_once():
+    """Two sides that differ in nothing but their draws have an interval beside 0 about one time in twenty, also where a draw is good or bad for everyone."""
+    for spread in (0, .15):
+        out, rng = 0, np.random.default_rng(3)
+        for _ in range(200):
+            base = rng.gamma(2, .5, 200)[:, None, None]
+            x = rng.poisson(base * rng.lognormal(0, spread, (1, 8, 2)), (200, 8, 2)).astype(float)
+            with pytest.MonkeyPatch.context() as m:
+                m.setattr(sh, "RESAMPLES", 400)
+                _, d = leaving.changes([(np.arange(200), x)])
+            low, high = np.percentile(d[:, 1], [2.5, 97.5])
+            out += not low <= 0 <= high
+        assert 3 <= out <= 18
+
+
+def test_the_rule():
+    lines = {("uci", leaving.WITHOUT): (-.004, (-.01, .002)), ("X5", leaving.AUTO): (.01, (0, .02)), ("under 30 requests teach", leaving.WITHOUT): (-.02, (-.05, .01))}
+    assert leaving.loses(lines) == []
+    assert leaving.loses(lines | {("X5", leaving.AUTO): (-.006, (-.02, .01))}) == ["X5, own auto"]
+    assert leaving.loses(lines | {("30 to 499 teach", leaving.WITHOUT): (-.001, (-.002, -.0001))}) == ["30 to 499 teach, without own"]
+    gain, large, none = {"a": .05, "b": .052, "c": .06}, dict.fromkeys("abc", .03), dict.fromkeys("abc", ())
+    assert leaving.wins(gain, large, none) == "c" and leaving.wins(gain, large, none | {"c": ["X5"]}) == "a"
+    assert leaving.wins(gain | {"a": .048}, large, none | {"c": ["X5"]}) == "b" and leaving.wins(gain, dict.fromkeys("abc", .019), none) is None
