@@ -53,6 +53,7 @@ GUESTS = 0.05  # the share of the rows above which one user may stand for every 
 # The least share of the newest file's rows that repeat an item of their customer among the shops where "auto" had 1.10 times the right items of five
 # places or more, down to a whole percent (D188, bench-results/again/repeats.md). One without that gain has 18.9%, so the share says little.
 REPEATS = 0.05
+SOON = 20  # rows that repeat an item of their customer within an hour, from which on, if they are a tenth of all that repeat one, the split says so (D213)
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
 LEAST = 0.9  # the share of the last export's rows that must be here again, that of a swap's warning (D155)
 CUSTOMERS = 20  # of a day in the last export, or of days together, from which on the loss of half of them ends the split (D174)
@@ -243,6 +244,17 @@ def bought_again(rows, newest):
     for ts, user, item in rows:
         first.setdefault((user, item), ts)
     return sum(first[user, item] < ts for ts, user, item in newest) / len(newest)
+
+
+def lines_of_one_order(rows):
+    """How many of rows, (time, user, item) by time, hold an item that their user had bought before, and how many of these within an hour of it."""
+    last, again, soon = {}, 0, 0
+    for ts, user, item in rows:
+        if (before := last.get((user, item))) is not None:
+            again += 1
+            soon += ts - before <= DAY // 24
+        last[user, item] = ts
+    return again, soon
 
 
 def split_files(data, category):
@@ -642,6 +654,10 @@ def main(argv):
              "as many of ten items with it as with five places for those, at a wholesaler, a supermarket, a grocery and a cosmetics shop with 5.5% to 45%, "
              "and 1.04 times at an electronics shop with 19%" if again >= REPEATS else
              '"own":"auto" in a request gives places to such items, and was measured only at shops with 5.5% or more'))
+    repeating, soon = lines_of_one_order(rows)
+    if soon >= SOON and 10 * soon >= repeating:
+        print(f"note: {soon} of the {repeating} rows with an item that their customer had bought before came within an hour of that purchase, and recserve counts "
+              "each as bought again; if they are lines of one order, give all its lines the order's one time, here and in /v1/events, and split again")
     most, count = Counter(user for _, user, _ in rows).most_common(1)[0]
     if count > GUESTS * len(rows):
         print(f"note: customer {most!r} has {count} of the {len(rows)} rows kept, {count / len(rows):.1%}; if that is what your shop writes "

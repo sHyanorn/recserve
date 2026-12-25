@@ -663,6 +663,24 @@ def test_bought_again(tmp_path, capsys, clock, again, says):
     assert "bought again: " + says in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("again, soon", [
+    ([(7_000, 20)], "20 of the 20"), ([(7_000, 19)], None), ([(7_000, 20), (72 * HOUR, 180)], "20 of the 200"), ([(7_000, 20), (72 * HOUR, 181)], None),
+    ([(0, 300)], None), ([(72 * HOUR, 300)], None)],
+    ids=["a second each", "19 rows", "a tenth", "under a tenth", "one time an order", "days later"])
+def test_lines_of_one_order_with_times_of_their_own(tmp_path, capsys, clock, again, soon):
+    """An item on two lines of an order looks bought again if each line has its own time. The note comes from 20 such rows on that are a tenth of all that repeat."""
+    rows = [(f"u{k % 25}", f"i{k}", NOW - (1000 - k) * HOUR) for k in range(300)]
+    rows += [(user, item, ts + later) for later, n in again for user, item, ts in rows[:n]]
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([("user_id", "item_id", "timestamp"), *rows])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    out = capsys.readouterr().out
+    assert ("within an hour" in out) == bool(soon)
+    if soon:
+        assert (f"\nnote: {soon} rows with an item that their customer had bought before came within an hour of that purchase, and recserve counts each as bought "
+                "again; if they are lines of one order, give all its lines the order's one time, here and in /v1/events, and split again\n") in out
+
+
 def test_a_stale_list_of_items_for_sale(tmp_path, capsys, clock):
     """Items first sold in the export's last 7 days that the list lacks are counted, since the list may be the old one. Others that it
     lacks are items no longer sold, and are not."""

@@ -2452,6 +2452,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Not a gain over 0.4.0 in the rate: on 64 numbers without a window it holds 1,100 on this VM too. In turns at 1,100 its p99 is 15.7 ms against 9.7, and a recommendation takes 2.1 ms of CPU against 1.8 (`bench-results/fast/since-0.4.0/`)
 - What is left, by the profiles of `bench-results/fast/profile-after/`: no part whose removal would gain a request 5%. Not done for that reason: AVX2 for the ANDs of the trees, one read in place of two for the rows of the stream state, fewer sorts of the hits
 
+## D213 The split says when lines of one order look bought again
+- Date: 2026-12-25
+- State: in for 0.5.0
+- An item on two lines of an order, each with its own second, counts as bought again. Of repeat purchases 2.4% (`uci`), 1.9% (X5), 35% (`cosmetics`) and 60% (`electronics`) come the same day, the last two mostly within an hour, under 0.3% within a minute
+- Decision: a note, from 20 rows and a tenth of repeats within an hour
+- Merged times would differ from the gateway's, which keeps live events' own
+
 ## D215 The build says when too few customers bought again for `own` "auto"
 - Date: 2026-12-25
 - State: in for 0.5.0
