@@ -134,3 +134,20 @@ def test_the_made_up_file_is_read_as_the_real_one(tmp_path):
     rows, n = ba_.liquor(tmp_path / ba_.IOWA_FILE)
     assert n > len(rows) > 20_000 and len({u for u, *_ in rows}) == 400
     assert max(t for *_, t in rows) < build_ms("2025-01-01")
+
+
+def test_a_file_that_is_not_the_registered_one(tmp_path, monkeypatch):
+    """X5's and Ta-Feng's files are known by their SHA-256; Iowa's is packed anew each time."""
+    asked = []
+
+    def download(url, path):
+        asked.append(url)
+        path.write_bytes(b"another")
+    monkeypatch.setattr(ba_.urllib.request, "urlretrieve", download)
+    monkeypatch.setattr(ba_, "FILES", {ba_.IOWA: ba_.FILES[ba_.IOWA], ba_.GROCERY: ba_.FILES[ba_.GROCERY]})
+    with pytest.raises(SystemExit, match="ta-feng.zip has SHA-256 .* and D214 names aacd37a0"):
+        ba_.fetched(tmp_path / "data", False)
+    assert asked == [ba_.IOWA_URL, ba_.together.GROCERY_URL]
+    with pytest.raises(SystemExit, match="made-up writes it"):
+        ba_.fetched(tmp_path / "none", True)
+    assert len(asked) == 2
