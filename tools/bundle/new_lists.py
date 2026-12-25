@@ -39,7 +39,10 @@ lists of best sellers.
 Widened after the first table had been read: 30 of the 31 periods took the
 sixth setting, at the edge of the six, and on five of them B 0 found 23% to
 29% more. So BM25 stands in the table twice, by the rule among the six and by
-the same rule among these and own_lists.WIDER. README.md takes the latter.
+the same rule among these and those of own_lists.WIDER with K1 1.2. The others
+of WIDER would give the same lists, since B 0 leaves K1 to count what a
+customer bought more than once, and here nobody has an item twice. README.md
+takes the latter.
 """
 
 import argparse
@@ -63,8 +66,8 @@ import scipy.sparse as sp
 
 MIDDLE = rankers.SIDES["middle"]
 KNOWN = {"Cell_Phones_and_Accessories": "0.0305", "Patio_Lawn_and_Garden": "0.0192", rankers.TOGETHER: "0.0234"}  # confirm.md: without own, after
-BEST, EVERY, SIX, NEAR = "best sellers", "best sellers, every item", "BM25, of six settings", "BM25, of twelve"
-SETTINGS = sh.load(rankers.HERE)[1].BM25 | own_lists.WIDER  # K, K1, B
+BEST, EVERY, SIX, NEAR = "best sellers", "best sellers, every item", "BM25, of six settings", "BM25, of all settings"
+SETTINGS = sh.load(rankers.HERE)[1].BM25 | {n: x for n, x in own_lists.WIDER.items() if x[1] == 1.2}  # K, K1, B
 FIRST = [n for n in SETTINGS if n not in own_lists.WIDER]
 
 
@@ -147,16 +150,12 @@ def best_sellers(e, asked, among=None):
 
 def near(e, k, asked, setting, sellers):
     """The ten items of each request by implicit's BM25 between the items of the k-th export, its empty places filled with those of sellers."""
-    from implicit.nearest_neighbours import BM25Recommender
-
-    neighbours, k1, b = SETTINGS[setting]
     rows = e.export(k)
     items, col = np.unique(e.i[rows], return_inverse=True)
     users, row = np.unique(e.u[rows], return_inverse=True)
-    model = BM25Recommender(K=neighbours, K1=k1, B=b, num_threads=1)
     m = sp.csr_matrix((np.ones(len(row), np.float32), (row, col)), shape=(len(users), len(items)))
     m.sum_duplicates()
-    model.fit(m, show_progress=False)
+    model = own_lists.bm25(m, *SETTINGS[setting])
     past = [e.past(q) for q in asked.tolist()]
     of, x = np.repeat(np.arange(len(asked)), [len(p) for p in past]), np.concatenate([*past, np.zeros(0, int)]).astype(int)
     at = np.searchsorted(items, e.i[x])
@@ -295,8 +294,8 @@ def count(a):
             f"recserve is e0b7800 without `own`, with a bundle built every 28 days. Every list reads the rows before the request alone and leaves out what the customer had. 95% intervals over {sh.RESAMPLES:,} draws of the customers.", "",
             "- **best sellers:** by the customers who bought an item in the 14 days before the request, among the items of the bundle of the day, as the gateway answers a stranger",
             "- **best sellers, every item:** the same with the items first sold since the bundle was built, which recserve cannot show",
-            "- **BM25:** implicit's between items, fitted every 28 days on the rows that the bundle is built of, and asked with what the customer had bought until the request; its empty places get the best sellers. Each 28 days take the setting with the most right items in the 28 days before: of the comparison's six, and of these and six more. The six more were written down after the first had been read: 30 of 31 periods took the sixth, at the edge of the six, and a look at five periods found more beyond it", "",
-            f"The settings, by implicit's K, K1 and B: {'; '.join(f'{n}: ' + ', '.join(f'{v:g}' for v in x) for n, x in SETTINGS.items())}.", "",
+            f"- **BM25:** implicit's between items, fitted every 28 days on the rows that the bundle is built of, and asked with what the customer had bought until the request; its empty places get the best sellers. Each 28 days take the setting with the most right items in the 28 days before: of the comparison's six, and of these and {len(SETTINGS) - len(FIRST)} more. The others were written down after the first had been read: 30 of 31 periods took the sixth, at the edge of the six, and a look at five periods found more beyond it", "",
+            f"The settings: {'; '.join(f'{n}: {own_lists.named(x)}' for n, x in SETTINGS.items())}.", "",
             "| data | customers with | requests | list | right of ten | recserve | recserve over the list |", "|---|---|---:|---|---:|---:|---:|", *rows, "",
             f"BM25's setting by period. {'. '.join(about)}.", "", f"Requests with fewer than ten items: {'; '.join(short)}."]) + "\n")
     print(*rows, sep="\n")

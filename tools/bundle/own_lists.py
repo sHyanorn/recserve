@@ -5,7 +5,7 @@ usage: own_lists.py ask DATA WORK --middle TREE [--case NAME...]
        own_lists.py before WORK
        own_lists.py table WORK OUT --registered COMMIT
        own_lists.py new WORK OUT --registered COMMIT
-       own_lists.py wider WORK OUT --registered COMMIT
+       own_lists.py wider DATA WORK OUT --registered COMMIT
 
 ask builds the bundles and keeps what the gateway answers with `own` "auto",
 three seeds of ALS each: at X5 and Ta-Feng those of rankers_posthoc.py, by the
@@ -23,11 +23,14 @@ without what the customer had. BM25 takes the one of its six settings that has
 the most right items on the 28 days before, of equals the first. It ends if
 the answers do not give the figures of confirm.md again. wider came last: the
 one taken was always the sixth, at the edge of the six, so it counts BM25 once
-more with the six of WIDER beside them, by the same rule, of new items and with
-bought items allowed. The settings of WIDER were written down after new had
-been read, and after a look at some of them on five periods of new_lists.py,
-where they found more. wider ends if the first six do not give the figures of
-new and of confirm-posthoc.md again.
+more with those of WIDER beside them, by the same rule, of new items and with
+bought items allowed. They were written down after new had been read, and after
+a look at some of them on five periods of new_lists.py, where they found more.
+They go to the ends: B to 0, K from 20 to every neighbour, K1 from 0, by which
+a pair counts once, to 100, by which it counts nearly as often as it was
+bought. wider counts X5's customers of D194 too, whose rule has a line on BM25,
+and ends if the first six do not give the figures of new, of
+confirm-posthoc.md and of ../again/confirm.md again.
 
 A list holds ten items: a customer's own by its order, and in the places left
 the best sellers of 14 days. All of it comes from the rows before the request.
@@ -64,7 +67,6 @@ import subprocess
 import sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from unittest import mock
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import again
@@ -81,11 +83,12 @@ HALF_LIVES = (np.inf, 112, 56, 28, 14, 7)  # days; a purchase never fades with t
 POWERS = (0, .1, .2, .3, .5, 1)
 GRID = [(h, p) for h in HALF_LIVES for p in POWERS][1:]  # the first is b
 SIMPLE = ("most", "a", "b")
-WIDER = {7: (50, 1.2, 0), 8: (200, 1.2, 0), 9: (1000, 1.2, 0), 10: (200, 1.2, .1), 11: (200, 100, 0), 12: (1000, 100, 0)}  # K, K1, B of BM25, after the six of shops_systems.py; B ends at 0
+WIDER = dict(enumerate([(k, k1, 0) for k1 in (1.2, 0, 100) for k in (20, 50, 200, 1000, None)] + [(k, 1.2, .1) for k in (200, 1000, None)], 7))  # K, K1, B of BM25, after the six of shops_systems.py; without a K every neighbour
 JUDGED = {name: "middle" for name in again.CONFIRM} | {name: "new" for name in ba.SHOPS}  # whose answers
 KNOWN = {"X5": ("3.0732", "2.9543"), "Ta-Feng": ("0.9441", "0.8223")}  # confirm-posthoc.md: "auto", and what each bought most
 WITHOUT = {"X5": "0.7784", "Ta-Feng": "0.2591"}  # confirm.md: without own, after
 SIX = {("X5", True): "2.6217", ("X5", False): "0.7662", ("Ta-Feng", True): "0.8121", ("Ta-Feng", False): "0.2362"}  # confirm-posthoc.md with bought items allowed, and what new gave
+D194 = {"X5": ("3.0175", "2.5786"), "Ta-Feng": ("0.7962", "0.8121")}  # ../again/confirm.md: "auto" of then, and BM25
 DECIDES = ("tools/bundle/build.py", "tools/bundle/fresh.py", "tools/bundle/split.py", "tools/bundle/uv.lock", "cmd", "internal", "go.mod", "go.sum")  # the answers of here
 
 
@@ -278,6 +281,25 @@ def table(a):
         "| shop | requests | with more than ten own items | with a tie | right, of equals the latest (most) | right, of equals what sold more (a) |", "|---|---:|---:|---:|---:|---:|", *ties])
 
 
+def named(setting):
+    k, k1, b = setting
+    return f"K {k or 'all'}, K1 {k1:g}, B {b:g}"
+
+
+def bm25(m, k, k1, b):
+    """implicit's BM25 fitted on the matrix of customers and items. Without a k it keeps every neighbour, for which implicit's own fit takes the memory of a full matrix."""
+    from implicit.nearest_neighbours import BM25Recommender, NearestNeighboursScorer, bm25_weight
+
+    model = BM25Recommender(K=k or 1, K1=k1, B=b, num_threads=1)
+    if k:
+        model.fit(m, show_progress=False)
+    else:
+        x = bm25_weight(m.T, k1, b).tocsr()
+        model.similarity = (x @ x.T).tocsr().astype(np.float64)
+        model.scorer = NearestNeighboursScorer(model.similarity)
+    return model
+
+
 def unseen(rows, T, asked, how, again_=False):
     """Ten items for each customer asked that they had not bought before T: the best sellers of 14 days, or implicit's BM25 with the setting how, its empty places filled with these. With again_ BM25 may name what they had."""
     shops, theirs = sh.load(HERE)
@@ -286,8 +308,7 @@ def unseen(rows, T, asked, how, again_=False):
         sellers = theirs.best_sellers(x)
         lists = [theirs.filled([], sellers, asked.had[u]) for u in asked.users]
     else:
-        with mock.patch.dict(theirs.BM25, WIDER):
-            got = theirs.bm25(x, how, 1, None, again_)[how]
+        got = theirs.implicit_with(x, again_, lambda m: (bm25(m, *(theirs.BM25 | WIDER)[how]), m))
         lists = [got[u] for u in asked.users]
     if not again_ and (old := [u for u, items in zip(asked.users, lists) if asked.had[u].intersection(items)]):
         sys.exit(f"{how}: the lists of {len(old)} customers hold an item that they had")
@@ -351,7 +372,7 @@ def new(a):
             "| shop | customers with | requests | list | right of ten | of them new | recserve over the list | of new items alone |", "|---|---|---:|---|---:|---:|---:|---:|", *text]) + "\n")
 
 
-WIDE = "## BM25 with twelve settings"
+WIDE = "## BM25 with more settings"
 
 
 def picked(sums, settings):
@@ -364,37 +385,53 @@ def wider(a):
     if WIDE in a.out.read_text():
         sys.exit(f"{a.out} has the section already")
     settings = sh.load(HERE)[1].BM25 | WIDER
-    twelve, six = list(settings), [n for n in settings if n not in WIDER]
-    cases, text, grid = [(name, again_) for name in again.CONFIRM for again_ in (True, False)], [], []
-    with ProcessPoolExecutor(os.cpu_count()) as ex:
-        ours = {(name, again_): ex.submit(without, (a.work, name, "own auto" if again_ else "without own")) for name, again_ in cases}
-        tried = {k: dict(zip(twelve, ex.map(counted, [(a.work, k[0], 0, n, k[1]) for n in twelve]))) for k in cases}
-        sums = {k: {n: x.sum() for n, x in some.items()} for k, some in tried.items()}
-        took = {k: [picked(sums[k], some) for some in (six, twelve)] for k in cases}
-        found = {k: [ex.submit(counted, (a.work, k[0], 1, n, k[1])) for n in some] for k, some in took.items()}
-        for k in cases:
+    six, then = [n for n in settings if n not in WIDER], a.work / "D194"
+    if not (kept := then / "X5" / "lines.csv.gz").exists():
+        again.keep_lines(kept, again.cards(a.data / again.X5_FILE, 0))
+    cases = [(a.work, name, again_) for name in again.CONFIRM for again_ in (True, False)]
+    text, heads, grid, old = [], [], {n: [] for n in settings}, []
+    with ProcessPoolExecutor(a.jobs) as ex:
+        ours = {k: ex.submit(without, (*k[:2], "own auto" if k[2] else "without own")) for k in cases}
+        tried = {k: [ex.submit(counted, (*k[:2], 0, n, k[2])) for n in settings] for k in (*cases, (then, "X5", True))}
+        for k, some in tried.items():
+            work, name, again_ = k
+            some = dict(zip(settings, (x.result() for x in some)))
+            sums = {n: x.sum() for n, x in some.items()}
+            took = [picked(sums, of) for of in (six, settings)]
+            lists = [ex.submit(counted, (work, name, 1, n, again_)) for n in took]
+            lists = [y.result() for y in lists]
+            means = [f"{y.sum(1).mean():.4f}" for y in lists]
+            if again_ and (work == then or name != "X5"):
+                auto, known = D194[name]
+                if means[0] != known:
+                    sys.exit(f"{name} gives {means[0]} by the six, and ../again/confirm.md has {known}")
+                old.append(f"| {name} | {len(lists[0]):,} | {auto} | {' | '.join(f'{m}, {float(auto) / float(m) - 1:+.1%}' for m in means)} |")
+            what = f"{name} | {'bought before or not' if again_ else 'new alone'}"
+            heads.append(f"{name}{', of D194' if work == then else ''}, {'bought before or not' if again_ else 'new alone'}, {len(some[1]):,} customers")
+            for n, cells in grid.items():
+                cells.append(f"{sums[n] / len(some[n]):.4f}{', of the six' * (n == took[0])}{', of all' * (n == took[1])}")
+            if work == then:
+                continue
             users, orders, x = ours[k].result()
-            known = KNOWN[k[0]][0] if k[1] else WITHOUT[k[0]]
-            lists = [y.result() for y in found[k]]
-            if (got := (f"{x.sum(1).mean():.4f}", f"{lists[0].sum(1).mean():.4f}")) != (known, SIX[k]):
-                sys.exit(f"{k} gives {got}, and the records have {known, SIX[k]}")
-            what = f"{k[0]} | {'bought before or not' if k[1] else 'new alone'}"
-            grid.append(f"| {what} | {len(tried[k][1]):,} | " + " | ".join(f"{sums[k][n] / len(tried[k][n]):.4f}" for n in twelve) + " |")
+            known = KNOWN[name][0] if again_ else WITHOUT[name], SIX[name, again_]
+            if (got := (f"{x.sum(1).mean():.4f}", means[0])) != known:
+                sys.exit(f"{what} gives {got}, and the records have {known}")
             for g, (lo, hi) in rankers.GROUPS.items():
                 j = (orders >= lo) & (orders <= hi)
-                for of, n, y in zip(("six", "twelve"), took[k], lists):
+                for of, n, y in zip(("the six", "all"), took, lists):
                     change = "{:+.1%} ({:+.1%} to {:+.1%})".format(*ba.change_of(y[j].sum(1), x[j].sum(1), users[j]))
-                    text.append(f"| {what} | {'one order or more' if g == 'all' else g} | {j.sum():,} | {of}, {n} | {y[j].sum(1).mean():.4f} | {x[j].sum(1).mean():.4f} | {change} |")
-    said = "; ".join(f"{n}: {', '.join(f'{v:g}' for v in x)}" for n, x in settings.items())
+                    text.append(f"| {what} | {'one order or more' if g == 'all' else g} | {j.sum():,} | {of}: {named(settings[n])} | {y[j].sum(1).mean():.4f} | {x[j].sum(1).mean():.4f} | {change} |")
     with a.out.open("a") as f:
         f.write("\n".join([
-            "", WIDE, "", f"`own_lists.py wider` at {commit}, counted after the tables above, in no rule. Of the comparison's six settings the 28 days before took the sixth each time, which stands at the edge of the six. So six more were written down, and the 28 days before take one of the twelve, of equals the first. They were written after the table above had been read, and after a look at some of them on five periods of the Amazon categories, where they found more. "
-            f"recserve is e0b7800, with `own` \"auto\" where bought items are allowed and without `own` where they are not. The rest is as above.", "",
-            f"The settings, by implicit's K, K1 and B: {said}.", "",
-            "| shop | items | customers with | requests | chosen of, setting | BM25, right of ten | recserve | recserve over BM25 |", "|---|---|---|---:|---|---:|---:|---:|", *text, "",
-            "Right items of ten on the 28 days before, by setting:", "",
-            "| shop | items | customers | " + " | ".join(map(str, twelve)) + " |", "|---|---|---:|" + "---:|" * len(twelve), *grid]) + "\n")
-    print(*text, *grid, sep="\n")
+            "", WIDE, "", f"`own_lists.py wider` at {commit}, counted after the tables above, in no rule. Of the comparison's six settings the 28 days before had taken the sixth each time, which stands at the edge of the six. So {len(WIDER)} more were written down, after the tables above had been read and after a look at some of them on five periods of the Amazon categories, where they found more. The 28 days before take one of all {len(settings)}, of equals the first. "
+            "recserve is e0b7800, with `own` \"auto\" where bought items are allowed and without `own` where they are not. The best sellers above are those of the 14 days before the request with every item sold until then, since the bundle was built at that moment.", "",
+            "The settings are implicit's. K is the number of neighbours that an item keeps, and all keeps every one. B 0 takes no account of how much an item sells. K1 0 counts a pair of a customer and an item once, and K1 100 nearly as often as it was bought.", "",
+            "| shop | items | customers with | requests | taken among | BM25, right of ten | recserve | recserve over BM25 |", "|---|---|---|---:|---|---:|---:|---:|", *text, "",
+            "The same for the requests of D194, whose rule asks that `own` \"auto\" by the ranker of then lies above BM25 less 3% at X5. Its answers are deleted, so the change is without an interval.", "",
+            "| shop | requests | `own` \"auto\" of then | BM25 of the six, and the change | of all, and the change |", "|---|---:|---:|---:|---:|", *old, "",
+            "Right items of ten on the 28 days before, and which setting was taken of the six and of all:", "",
+            f"| setting | {' | '.join(heads)} |", "|---|" + "---:|" * len(heads), *(f"| {named(settings[n])} | {' | '.join(cells)} |" for n, cells in grid.items())]) + "\n")
+    print(*text, *old, sep="\n")
 
 
 NAMES = {"most": "most", "a": "a", "b": "b", "c": "c", "picked": "picked", "auto": "`own` \"auto\""}
@@ -411,6 +448,9 @@ if __name__ == "__main__":
     s.add_argument("work", type=pathlib.Path)
     for step in ("table", "new", "wider"):
         s = sub.add_parser(step)
+        if step == "wider":
+            s.add_argument("data", type=pathlib.Path)
+            s.add_argument("--jobs", type=int, default=4, help="how many settings at a time")
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
         s.add_argument("--registered", required=True, metavar="COMMIT")
