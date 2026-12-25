@@ -93,6 +93,15 @@ def test_each_draw_draws_what_it_says():
     assert not np.array_equal(draws.taught(SHOP, way, first, 1)[0], rows) and SHOP["ty"][rows].sum() == SHOP["ty"][np.isin(of, of[rows])].sum()
 
 
+def test_the_members_of_a_small_shop_s_ranker_share_its_requests():
+    """A shop that has 500 requests has no others for the second member; one that has more than teach draws again for each."""
+    of = np.repeat(np.arange(len(SHOP["tn"])), SHOP["tn"])
+    small, large = ([draws.taught(SHOP, way, draws.Seeds(1, 1, 1), k)[0] for k in range(3)] for way in (draws.way_of("500 requests"), draws.Way(most=500)))
+    assert np.array_equal(small[0], large[0])
+    assert len({tuple(rows) for rows in small}) == 3 and len({tuple(np.unique(of[rows])) for rows in small}) == 1 and len(np.unique(of[small[0]])) == 500
+    assert len({tuple(np.unique(of[rows])) for rows in large}) == 3
+
+
 def test_lightgbm_draws_requests_and_features_for_each_tree():
     """About half of the rows stand at a tree's root, another number for each tree, where a draw of rows in place of requests would have the same; and a tree splits by half of the 11 features at most."""
     rows, _ = draws.taught(SHOP, draws.Way(), draws.Seeds(1, 1, 1))
@@ -160,7 +169,7 @@ def test_the_linear_ranker_learns_from_every_candidate_or_from_100_others():
 def test_the_name_of_a_way():
     way = draws.way_of("all others + rows by request 0.5 + features 0.8 + 3 of 100 trees at 0.15")
     assert way == draws.Way(others=draws.EVERY, members=3, trees=100, rate=.15, more={"bagging_by_query": True, "bagging_fraction": .5, "bagging_freq": 1, "feature_fraction": .8})
-    assert draws.way_of("today") == draws.Way() == (build.OTHERS, build.MOST, 1, build.ROUNDS, build.TREES["learning_rate"], {}, draws.EVERY)
+    assert draws.way_of("today") == draws.Way() == (build.OTHERS, build.MOST, 1, build.ROUNDS, build.TREES["learning_rate"], {}, draws.EVERY, draws.EVERY)
     assert all(w.members * w.trees == build.ROUNDS for names in draws.FAMILIES.values() for w in map(draws.way_of, names)) and sum(map(len, draws.FAMILIES.values())) == 15
 
 
@@ -194,17 +203,35 @@ def test_the_interval_holds_the_luck_of_the_draws(monkeypatch, tmp_path):
     assert n == 1000 and change[1] == 0 and np.allclose(luck, [0, .1]) and abs(drawn[:, 1].std() - .1 / 3**.5) < .002 and not drawn[:, 0].any()
 
 
+def below(a):
+    return .1, .2
+
+
+@pytest.mark.parametrize("luck", (0, 40))
+def test_builds_that_differ_only_in_their_draws(monkeypatch, luck):
+    """Two draws of 1,000 customers' right items lie wholly apart in one direction in 2.5% of pairs if only the customers differ, and far more often if a draw moves many customers at once."""
+    rng = np.random.default_rng(0)
+    right = {stem: rng.integers(0, 4, (1000, 24)) + (rng.random((1000, 24)) < rng.random(24) * luck / 100) for stem in [f"{s}-{at}" for s in (1, 2, 3) for at in range(2)]}
+    monkeypatch.setattr(draws, "customers", lambda w, n, some: (np.arange(1000), np.ones(1000, bool)))
+    monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(right[some[0]][:, : len(k)].astype(float), {}))
+    share = draws.nothing((None, "cosmetics"))
+    assert max(share) < .06 if not luck else min(share) > .1
+
+
 def test_what_the_luck_adds_to_an_interval(monkeypatch, tmp_path):
     """By hand: every bundle's ranker finds 90, 100 or 110, so 10% apart; the half that does not choose has 7 bundles and 3 seeds."""
     monkeypatch.setattr(draws, "stems", lambda name, half: [f"{s}-{at}" for s in als_shops.SEEDS[half] for at in range(7 + (not half))])
     monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(None, {"total": np.tile([90, 100, 110], (len(some), 1))}))
+    monkeypatch.setattr(draws, "nothing", below)
     draws.intervals(tmp_path, tmp_path / "intervals.md")
+    assert "in 48% of cases, where it should in 10%" in (tmp_path / "intervals.md").read_text()
     rows = [[c.strip() for c in line.split("|")[1:-1]] for line in (tmp_path / "intervals.md").read_text().splitlines() if line.startswith("| ")]
     one, three, every, shop = rows[1:5]
     assert set(one[2:]) == {"10.0%"} and set(three[2:]) == {f"±{1.96 * 2**.5 * 10 / 21**.5:.1f}%"} and set(shop[2:]) == {f"±{1.96 * 2**.5 * 10 / 3**.5:.1f}%"}
     assert set(every[2:]) == {f"±{1.96 * 2**.5 * 10 / 15**.5:.1f}%"} and three[1] == f"±{1.96 * 2**.5 * 10 / 21**.5 / 7**.5:.1f}%"
-    more = dict(zip(rows[0], rows[-1]))
-    assert rows[-1][0] == "768 rows" and more["electronics"] == f"-2.4% ±1.2%, ±{(1.25**2 + (1.96 * 2**.5 * 10 / 21**.5)**2)**.5:.1f}%, 69%, **no longer certain**"
+    line = next(row for row in rows if row[0] == "768 rows")
+    more = dict(zip(rows[0], line))
+    assert more["electronics"] == f"-2.4% ±1.2%, ±{(1.25**2 + (1.96 * 2**.5 * 10 / 21**.5)**2)**.5:.1f}%, 69%, **no longer certain**"
 
 
 def test_what_a_build_would_take(monkeypatch):
@@ -247,7 +274,7 @@ def test_four_categories_as_one_shop(monkeypatch, tmp_path):
         monkeypatch.setattr(where, what, value)
     monkeypatch.setitem(build.TREES, "min_data_in_leaf", 20)
     monkeypatch.setitem(draws.PARTS, "today", {"most": 60})
-    monkeypatch.setitem(draws.PARTS, "500 requests", {"most": 40})
+    monkeypatch.setitem(draws.PARTS, "500 requests", {"has": 40})
     systems = ["500 requests", "every request"]
     draws.read((draws.UNION, 0, None, None, tmp_path, 1))
     draws.teach((tmp_path, draws.UNION, "1-0", ["today", *systems], range(1, 6), "all"))
@@ -291,7 +318,7 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     monkeypatch.setattr(draws, "stems", lambda name, half: ["1-0"])
     monkeypatch.setitem(draws.PARTS, "200 others", {"others": 20})
     monkeypatch.setattr(draws, "FEW", ("500 requests",))
-    monkeypatch.setitem(draws.PARTS, "500 requests", {"most": 60})
+    monkeypatch.setitem(draws.PARTS, "500 requests", {"has": 60})
     both = "200 others + 3 of 100 trees at 0.15"
     for name in together.CASES:
         draws.teach((tmp_path, name, "1-0", ["200 others", "3 of 100 trees at 0.15", both, "500 requests", f"500 requests + {both}"], range(1, 4), "all"))

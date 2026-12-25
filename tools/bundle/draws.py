@@ -213,12 +213,13 @@ class Way(NamedTuple):
     """What teaches a bundle's ranker, and how; as build.py has it, but for what is given."""
 
     others: float = build.OTHERS  # candidates beside the bought ones of a request
-    most: float = build.MOST  # requests
+    most: float = build.MOST  # requests, of those that the shop has
     members: int = 1  # rankers whose scores are averaged, each of so many trees and taught by draws of its own
     trees: int = build.ROUNDS
     rate: float = build.TREES["learning_rate"]
     more: dict = {}  # LightGBM's own drawing
     linear: float = float("inf")  # others of the linear ranker, which has all
+    has: float = float("inf")  # requests of the bundle's that are the shop's, the same for all members
 
 
 class Seeds(NamedTuple):
@@ -231,7 +232,7 @@ EVERY = float("inf")
 # What a way changes of today's, by its name; the names joined with " + " are a way of their own.
 PARTS = {
     "today": {},
-    **{f"{n:,} requests": {"most": n} for n in (500, 1000, 2500, 10_000)}, "every request": {"most": EVERY},
+    **{f"{n:,} requests": {"has": n, "most": EVERY} for n in (500, 1000, 2500, 10_000)}, "every request": {"most": EVERY},
     "200 others": {"others": 200}, "400 others": {"others": 400}, "all others": {"others": EVERY},
     "rows by request 0.5": {"more": {"bagging_by_query": True, "bagging_fraction": .5, "bagging_freq": 1}},  # above a half LightGBM 4.7.0 mixes up the scores of the rest
     **{f"features {n}": {"more": {"feature_fraction": n}} for n in (.5, .8)},
@@ -260,10 +261,12 @@ def seed_of(seed, member):
 
 def taught(d, way, seeds, member=0, trees=False):
     """The rows that teach a member, and how many each of its requests has: the requests and the others of build.queries_by_model and build.train_ranker, for the same seeds. trees says that trees learn from them, however few they are."""
+    def first(some, n, seed):
+        place = np.empty(could, int)
+        place[np.random.default_rng(seed).permutation(could)] = np.arange(could)
+        return some[np.argsort(place[d["who"][some]])[: min(n, len(some))]]
     could = int(d["could"])
-    place = np.empty(could, int)
-    place[np.random.default_rng(seed_of(seeds.requests, member)).permutation(could)] = np.arange(could)
-    some = np.argsort(place[d["who"]])[: min(way.most, len(d["who"]))]
+    some = first(first(np.arange(len(d["who"])), way.has, seeds.requests), way.most, seed_of(seeds.requests, member))
     rows = np.flatnonzero(np.isin(np.repeat(np.arange(len(d["tn"])), d["tn"]), some))
     y, sizes = d["ty"][rows], d["tn"][np.sort(some)]
     others = way.others if trees or len(sizes) >= build.LEAST else way.linear
@@ -494,6 +497,31 @@ def cells(table, row):
     return out
 
 
+def nothing(a):
+    """How often of two builds that differ only in the draws of their rankers the second has an interval over the customers wholly below 0: of all bundles of a data set, one seed of ALS each in turn, as D164 asks a category, and of its last bundle that does not choose, a mean over the seeds, as D164 asks a shop."""
+    work, name = a
+    rng, last, out = np.random.default_rng(sh.SEED), max(at for at in als_shops.bundles(name, 1, als_shops.STARTS[name])), []
+    turn = [(0, f"1-{at}") if at % 2 == 0 else (1, f"{at // 2 % 3 + 1}-{at}") for at in range(als_shops.STARTS[name])]
+    for some in (turn, [(1, f"{seed}-{last}") for seed in als_shops.SEEDS[1]]):
+        parts = []
+        for half, stem in some:
+            users, hit = customers(work, name, [stem])
+            parts.append((users, whole(found(work, name, "today", [stem], range(1, (DRAWS[name] if half else LUCK) + 1)).right, hit)))
+        who = np.unique(np.concatenate([u for u, _ in parts]), return_inverse=True)[1]
+        ends, below = np.cumsum([0, *(len(u) for u, _ in parts)]), 0
+        by = [np.stack([np.bincount(who[a:b], column, who.max() + 1) for column in x.T], 1) for a, b, (_, x) in zip(ends, ends[1:], parts)]  # right items by customer and draw
+        for _ in range(PAIRS):
+            pairs = [rng.choice(x.shape[1], 2, replace=False) for x in by]
+            one, other = (sum(x[:, p[j]] for x, p in zip(by, pairs)) for j in (0, 1))
+            change = other.sum() / one.sum() - 1
+            below += change + 1.96 * np.sqrt(((other - one - change * one)**2).sum()) / one.sum() < 0
+        out.append(below / PAIRS)
+    return out
+
+
+PAIRS = 2000
+
+
 def intervals(work, out):
     """What the luck of the rankers adds to intervals over the customers alone, where each of two systems has rankers of its own."""
     by = {name: lucks(work, name) for name in together.CASES}
@@ -521,6 +549,12 @@ def intervals(work, out):
                 wide = (width**2 + part**2) ** .5
                 line.append(f"{change:+.1%} ±{width:.1%}, ±{wide:.1%}, {2 * scipy.stats.norm.sf(1.96 * width / wide):.0%}" + (", **no longer certain**" if width < abs(change) <= wide else "") if width else f"{change:+.1%}, the same builds")
             text.append(f"| {row} | " + " | ".join(line) + " |")
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        below = dict(zip(by, ex.map(nothing, [(work, name) for name in by])))
+    category, shop = (np.mean([below[n][j] for n in some]) for j, some in enumerate((together.AMAZON, [n for n in by if n not in together.AMAZON])))
+    text += ["", "## Builds of the same settings under D164's second step", "", f"How often an interval over the customers lies wholly below 0 where the two builds differ only in the draws of their rankers, in {PAIRS:,} pairs of them: it should in 2.5% of cases.", "",
+             "| | " + " | ".join(by) + " |", "|---|" + "---:|" * mean, *(f"| {what} | " + " | ".join(f"{below[n][j]:.1%}" for n in by) + " |" for j, what in enumerate(("all bundles, one ranker each, as a category", f"one bundle, a mean over {seeds} seeds, as a shop"))), "",
+             f"Two categories at the mean of the four, {category:.1%}, and two shops at the mean of the three, {shop:.1%}: one of the four intervals of all customers would refuse a change that is worth nothing in {1 - (1 - category)**2 * (1 - shop)**2:.0%} of cases, where it should in {1 - .975**4:.0%}. The eight intervals of customers with one order or several come on top."]
     sh.write(out, text)
 
 
