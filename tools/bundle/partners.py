@@ -31,7 +31,9 @@ ranker of its own, taught on its own candidates.
 
 import argparse
 import contextlib
+import functools
 import itertools
+import operator
 import os
 import pathlib
 import sys
@@ -418,9 +420,10 @@ FEATURES = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES]
 class Side:
     """A bundle asked where the gateway has the events of state: its vectors, and the tables {name: (how, matrix)} of the same rows."""
 
-    def __init__(self, vecs, reg, state, tables, reading=Reading()):
+    def __init__(self, vecs, reg, state, tables, reading=Reading(), used=2**32 - 1):
         self.vecs, self.v, self.m, self.state = vecs, vecs.astype(np.float64), build.fold_in_matrix(vecs, reg), state
         self.norm, self.some = np.sqrt((self.v * self.v).sum(1)), np.any(vecs != 0, axis=1)
+        self.used = used  # the bits of the sources that a way asks: the candidates of no other are kept
         self.tables, self.reading, self.at, self.read_at = tables, reading, None, None
         self.sums, self.shares, self.more, self.more_shares = np.zeros((4, len(vecs)))
 
@@ -508,7 +511,7 @@ class Side:
             if self.reading.every:
                 out[:, -2], out[:, -1] = np.log1p(cooc[ids] + more[ids]), np.log1p(100 * (share[ids] + more_share[ids]))
             return out.astype(np.float32)
-        ids = np.flatnonzero(bits)
+        ids = np.flatnonzero(bits & self.used)
         by = dots[ids] if dots is not None else np.maximum(np.log1p(cooc[ids]), pop[ids])
         ids = ids[np.argsort(-by, kind="stable")]
         got = ids, bits[ids], columns(ids), seen, columns(seen)
@@ -578,6 +581,10 @@ class Set(NamedTuple):
     reading: Reading = Reading()
     auto: bool = False  # `own` "auto" too
     both: bool = False  # a shop's customers asked for at the start and, once more, at their own moment
+
+    def used(self):
+        """The bits of the sources that its ways ask."""
+        return functools.reduce(operator.or_, (way.sources for way in self.ways.values()), 0)
 
 
 def of_rival(work, name, at):
@@ -665,7 +672,8 @@ def lessons_of(side, users, history, begin, wanted, ways):
     for u in np.random.default_rng(build.SEED).permutation(users).tolist():
         asks += [(u, ts, {w for w in needed if begin[u][w] == ts}) for ts in sorted({begin[u][w] for w in needed})]
     for a in range(0, len(asks), 500):
-        some = [(u, ts, when, *history(u, ts)[:2]) for u, ts, when in asks[a : a + 500]]
+        waiting = {w for n, way in ways.items() if enough[n] < build.MOST for w in way.teach}  # what no way needs any more is not kept
+        some = [(u, ts, when, *history(u, ts)[:2]) for u, ts, when in asks[a : a + 500] if when & waiting]
         for (u, ts, when, h, _), (ids, bits, x, own, own_x) in zip(some, side.ask([(h, ts, t) for _, ts, _, h, t in some])):
             y = np.isin(ids, list(wanted[u]))
             out.append(Lesson((u, ts), when, ids, bits, x, np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(own, h)))]).astype(np.float32), y, np.isin(own, list(wanted[u])), wanted[u]))
@@ -820,9 +828,9 @@ class Bundle:
         with np.load(self.kept) as d:
             return d["older"], d["every"]
 
-    def side(self, tables, reading, live):
-        """What requests read of the bundle, with the events of its period or without."""
-        return Side(self.vectors()[1], build.BASELINE_ALS["regularization"], fresh.State(self.rows if live else self.known, self.ix, YEAR), tables, reading)
+    def side(self, tables, some, live):
+        """What the requests of a set of ways read of the bundle, with the events of its period or without."""
+        return Side(self.vectors()[1], build.BASELINE_ALS["regularization"], fresh.State(self.rows if live else self.known, self.ix, YEAR), tables, some.reading, some.used())
 
 
 def ten(scores, ids):
@@ -837,7 +845,7 @@ def rankers_for(b, some, hows, every_column):
         begin[u] = min(t, begin.get(u, t))
         wanted[u].add(b.ix[i])
     begin = {u: {"moment": t, "start": b.labels[0][2]} for u, t in begin.items()}
-    side = Side(b.vectors()[0], build.BASELINE_ALS["regularization"], fresh.State(b.known, b.ix, YEAR), tables_of(b.train, b.ix, hows), some.reading)
+    side = Side(b.vectors()[0], build.BASELINE_ALS["regularization"], fresh.State(b.known, b.ix, YEAR), tables_of(b.train, b.ix, hows), some.reading, some.used())
     lessons = lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), history, begin, wanted, some.ways)
     return {n: taught(way, every_column, lessons, some.auto and b.case.basket) for n, way in some.ways.items() if not way.by}
 
@@ -856,7 +864,7 @@ def lists(a):
     shown, held = {}, []
     for live in (False, True) if some.both and c.basket else (some.reading.live,):
         asked = Asked(c, at, b.rows, b.ix, live)
-        got, holds_ = answered(asked, b.side(tables, some.reading, live or not c.basket), some, every_column, rankers)
+        got, holds_ = answered(asked, b.side(tables, some, live or not c.basket), some, every_column, rankers)
         shown |= {f"{w}{', at their moment' * (live and some.both)}": x for w, x in got.items()}
         held.append(holds_)
     right = np.stack([[sum(i in w for i in set(row)) for w, row in zip(asked.wanted, x.tolist())] for x in shown.values()], 1)
@@ -881,7 +889,7 @@ def later(a):
         asked = Asked(other.case, at, other.rows, b.ix, True)
         k = [r for r, (u, ts) in enumerate(zip(asked.users, asked.ts)) if ts <= day and not u.startswith("stranger")]
         asked = asked.only(k)
-        return asked, answered(asked, other.side({}, some.reading, True), some, names({}), rankers)[0]
+        return asked, answered(asked, other.side({}, some, True), some, names({}), rankers)[0]
     (asked, true), (same, changed), (_, before) = (shown(*span) for span in ((0, 0), (day, T + SPAN), (day - fresh.DAY, day)))
     assert asked.users == same.users and asked.ts == same.ts
     differ = np.any([(true[w] != changed[w]).any(1) for w in true], 0)
@@ -1134,7 +1142,7 @@ def loss(data, work, out, ex):
     parts = {"neither": (None, 7, 0), "older purchases count half after 120 days": (120, 7, 0), "times the root of 1 + the sales of 7 days": (None, 7, .5), "both": (120, 7, .5)}
     text += ["", "## Older purchases that count for less, and what sells now", "", "A simple way of an independent reader, who found it on the two Amazon categories of D164 after a look at one of their periods: BM25 with K1 1.2, B 0 and every neighbour, each line of the history counting half after 120 days, times the root of 1 + the sales of the last 7 days. `partners.py simple` counts each part by itself, at the period's start and at the customer's own moment, with the sales until then. The rule's setting is the one of "
              f"{len(SIMPLE)} with the most right items in the 28 days before: half-lives of {', '.join(str(h or 'none') for h in HALVES)} days, sales of {', '.join(map(str, SOLD))} days, to the power of {', '.join(f'{q:g}' for q in POWERS)}.", "", f"| | asked for | {' | '.join(parts)} | the rule's setting | BM25 by its rule |", "|---|---|" + "---:|" * len(parts) + "---|---:|"]
-    for n, at in [(n, at) for n in (*MOMENTS, "Cell_Phones_and_Accessories", "Patio_Lawn_and_Garden") for at in MOMENTS.get(n, range(1, periods_of((n, data, work))))]:
+    for n, at in [(n, at) for n in (*MOMENTS, "Cell_Phones_and_Accessories", "Patio_Lawn_and_Garden") for at in MOMENTS.get(n, range(1, periods_of((n, data, work)))) if n in MOMENTS or (work / "rival" / n).exists() and (work / "simple" / n).exists()]:
         with np.load(work / "simple" / n / f"{at}.npz") as d:
             for how in (h for h in ("start", "moment") if h in d.files):
                 taken, right = simple_rival(n, at, work, how)
