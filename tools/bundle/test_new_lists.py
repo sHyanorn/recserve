@@ -155,6 +155,36 @@ def test_the_settings_of_recent_purchases_and_sales():
     assert [w[:3] for w in n.WAYS[::5]] == [(days, k, half) for days in (1095, 365) for k in (None, 20) for half in (None, 30, 120)]
 
 
+def periods_kept(tmp_path, c, users, right):
+    """Files as recents writes them: right[k][way] are the right requests of the k-th 28 days, with the best sellers of 7 days and of 14."""
+    path = tmp_path / "lists" / c
+    path.mkdir(parents=True)
+    for k, some in enumerate(right):
+        x = np.zeros((2, 60, len(users[k])), bool)
+        for way, of in some.items():
+            x[1, way, of] = True
+        x[0, 59] = True  # with the days that the period does not take
+        np.savez(path / f"recent-{k}.npz", fills=[7, 14], user=users[k], right=x)
+    return n.Recents(tmp_path, c, [14] * (len(right) - 1))
+
+
+def test_the_setting_of_recent_purchases_and_sales_comes_from_the_days_before(tmp_path):
+    x = periods_kept(tmp_path, "c", [[0, 1, 2], [0, 0, 1], [2, 2]], [{4: [0, 1], 9: [1, 2], 20: [0]}, {4: [2], 9: [0, 1], 20: [0, 1, 2]}, {9: [1], 20: [0]}])
+    assert x.chosen() == [n.WAYS[4], n.WAYS[20]]  # of equals the first, and never by the period's own requests
+    assert x.right(x.chosen()).tolist() == [False, False, True, True, False]
+    assert x.chosen(half=np.array([False, True, True])) == [n.WAYS[9], n.WAYS[4]]
+    assert x.chosen(n.WAYS[5:15]) == [n.WAYS[9]] * 2
+
+
+def test_a_customer_of_both_categories_is_in_one_half(tmp_path):
+    names = {"c": np.array(["a", "b", "d", "e"]), "d": np.array(["b", "c", "e", "f"])}
+    ways = {c: periods_kept(tmp_path, c, [[0, 1], [3, 2]], [{}, {}]) for c in names}
+    got = n.halves(names, ways)
+    of = {c: dict(zip(names[c].tolist(), got[c].tolist())) for c in names}
+    assert of["c"]["b"] == of["d"]["b"] and of["c"]["e"] == of["d"]["e"]
+    assert sum((of["c"] | of["d"]).values()) == 3  # of six
+
+
 def test_a_list_reads_nothing_from_its_request_on(world):
     rows, e, items = world
     asked = e.requests(1)

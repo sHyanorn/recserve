@@ -402,14 +402,17 @@ def compared(a):
     return out
 
 
-def halves(some, ours):
-    """RECENT with the settings that one half of a category's customers choose, counted on the other: (recserve, RECENT, customers) for either half."""
-    users, out = np.concatenate([u for *_, u in some.parts]), []
-    first = np.random.default_rng(sh.SEED).permutation(1 + max(x.max() for p in some.parts for x in p[1::2])) % 2 == 0
-    for half in (first, ~first):
-        k = ~half[users]
-        out.append((ours[k], some.right(some.chosen(half=half))[k].astype(float), users[k]))
-    return out
+def named_users(a):
+    """The IDs of a category's customers, by the numbers of Events."""
+    data, c = a
+    return np.unique([u for s in ("train", "valid", "test") for u, *_ in build.read_split(data, s, c)])
+
+
+def halves(names, ways):
+    """Two halves of all customers who ask, as the independent reader drew them: whether each of a category's customers is in the first."""
+    asked = np.unique(np.concatenate([names[c][np.unique(np.concatenate([u for p in x.parts for u in p[1::2]]))] for c, x in ways.items()]))
+    first = asked[np.random.default_rng(2026).permutation(len(asked)) % 2 == 0]
+    return {c: np.isin(x, first) for c, x in names.items()}
 
 
 def of_shop(a):
@@ -453,7 +456,7 @@ HEAD = "## The same with a BM25 that weighs recent purchases and sales more"
 FIXED = (1095, None, 120, 7, .5)  # the setting with the most right items of all, known afterwards
 LESS = {"with all three": (lambda w: True, FIXED), "without the sales": (lambda w: not w[3], (1095, None, 120, None, 0)), "without the halving": (lambda w: not w[2], (1095, None, None, 7, .5)),
         "with 20 neighbours in place of all": (lambda w: w[1], (1095, 20, 120, 7, .5)), "without any of the three": (lambda w: w[1] and not w[2] and not w[3], (1095, 20, None, None, 0))}
-SEEN = {}  # the periods that had been looked at before the range of the settings was written
+SEEN = {"Cell_Phones_and_Accessories": (3, 8), "Patio_Lawn_and_Garden": (3,)}  # the periods, from 0, that the reader had looked at before the range of the settings was written
 TEXT = """`new_lists.py count` at {commit}, counted after the tables above, in no rule. An independent reader had found this list on the same requests, with a program of their own; this one was written from their words. The requests, recserve's answers and the other lists are those of the section above, asked and counted again. The 95% intervals are over {draws:,} draws of the customers, each draw's change over its own right items of the list. Above they were over those of the whole sample, which made them too narrow (D267).
 
 - **BM25, recent purchases and sales weighed more:** two items are as near as the sum of w² over the customers who had both in the days before the period, w being ln(items) - ln(1 + the customer's items). That is BM25's weight with B 0 where nobody has an item twice. An item keeps its K nearest, itself one of them, or all. A request at a time t scores an item by (1 + its sales in the days before t) ^ power × the sum of its nearness to each item that the customer had before t, however long ago, times ½ ^ (days since / half-life). What the customer had is left out. The empty places get the best sellers of the days that the period takes, every item. Of equals the item with the higher number, the IDs sorted as text
@@ -470,7 +473,7 @@ def count(a):
         parts = [(a.work, c, k, sorted(set(sold_[c][0][max(k - 1, 0) : k + 1]))) for c, ps in some.items() for k in range(len(ps) + 1)]
         for run in (lists, recents):
             list(ex.map(run, parts))
-        found, ways, took, half, period = {}, {}, {}, [], {}
+        found, ways, took, period = {}, {}, {}, {}
         for c, ps in some.items():
             asked = rankers.of_category(a.work, c, ps, ("middle",))
             ours = np.zeros(len(asked.users))
@@ -483,7 +486,6 @@ def count(a):
             took[c] = ways[c].chosen()
             theirs |= {SOLD: right, RECENT: ways[c].right(took[c])}
             period[c] = np.repeat(np.arange(len(ps)), [len(p[-1]) for p in ways[c].parts])
-            half.append([(x, y, np.array([f"{c} {u}" for u in users])) for x, y, users in halves(ways[c], ours)])
             assert all(len(x) == len(ours) for x in (*theirs.values(), period[c]))
             found[c] = np.array([f"{c} {u}" for u in asked.users]), asked.orders, ours, {what: theirs[what].astype(float) for what in (BEST, EVERY, SOLD, SIX, NEAR, FILLED, RECENT)}
         users, orders, ours, theirs = zip(*found.values())
@@ -497,8 +499,11 @@ def count(a):
                 jobs.append((f"{c} | {'one order or more' if g == 'all' else g} | {k.sum():,}", ours[k], {what: x[k] for what, x in theirs.items()}, users[k]))
         users, _, ours, theirs = found[rankers.TOGETHER]
         unseen = np.concatenate([~np.isin(x, SEEN.get(c, ())) for c, x in period.items()])
-        checks = [(f"the settings chosen by {one} half of the customers, counted on the other", *(np.concatenate(x) for x in zip(*(h[j] for h in half)))) for j, one in enumerate(("one", "the other"))]
-        checks += [(f"without the {sum(map(len, SEEN.values()))} periods seen before", ours[unseen], theirs[RECENT][unseen], users[unseen])] * bool(SEEN)
+        first = halves(dict(zip(some, ex.map(named_users, [(a.data, c) for c in some]))), ways)
+        checks = [(f"without the {sum(map(len, SEEN.values()))} periods seen before", ours[unseen], theirs[RECENT][unseen], users[unseen])]
+        for what, of in (("one half of the customers chooses, counted on the other", first), ("the other half chooses, counted on the first", {c: ~x for c, x in first.items()})):
+            k = np.concatenate([~of[c][np.concatenate([u for *_, u in x.parts])] for c, x in ways.items()])
+            checks.append((what, ours[k], np.concatenate([x.right(x.chosen(half=of[c])) for c, x in ways.items()])[k].astype(float), users[k]))
         checks += [("the best of the 60 settings for all periods, known afterwards", ours, np.concatenate([x.right([FIXED] * len(x.parts)) for x in ways.values()]).astype(float), users)]
         weak = ex.map(compared, [(f"{what} | {len(x):,}", x, {RECENT: y}, u) for what, x, y, u in checks])
         rows = [r for some in ex.map(compared, jobs) for r in some]
@@ -519,7 +524,7 @@ def count(a):
         f.write("\n".join([
             "", HEAD, "", TEXT.format(commit=commit, draws=sh.RESAMPLES), "",
             "| data | customers with | requests | list | right of ten | recserve | recserve over the list |", "|---|---|---:|---|---:|---:|---:|", *rows, "",
-            "What weakens the comparison with the last list, both categories together:", "", "| | requests | right of ten | recserve | recserve over it |", "|---|---:|---:|---:|---:|", *weak, "",
+            "What weakens the comparison with the last list, both categories together. The range of its 60 settings was written after the reader had looked at how long a history helps in three periods, the fourth and the ninth of Cell_Phones_and_Accessories and the fourth of Patio_Lawn_and_Garden. Where a half of the customers chooses the settings, all of them have chosen the days of the best sellers in the empty places.", "", "| | requests | right of ten | recserve | recserve over it |", "|---|---:|---:|---:|---:|", *weak, "",
             f"Right items of each setting in all {sum(len(x.parts) for x in ways.values())} periods. recserve has {int(found[rankers.TOGETHER][2].sum()):,}. The columns are the days and the power of the sales.", "",
             f"| rows of days | K | half-life | {' | '.join(map(sales_of, SALES))} |", "|---:|---:|---:|" + "---:|" * len(SALES),
             *(f"| {days:,} | {k or 'all'} | {half or 'none'} | {' | '.join(f'{total[WAYS.index((days, k, half, *x))]:,}' for x in SALES)} |" for days, k in FITS for half in HALVES), "",
