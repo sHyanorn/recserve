@@ -4,7 +4,8 @@ D239 to D244).
 
 usage: own_auto.py lines WORK [--x5 ZIP] [--grocery DIR] [--case NAME...]
        own_auto.py read|teach WORK [--case NAME...] [--at N...] [--seed N...] [--jobs N]
-       own_auto.py gap WORK OUT
+       own_auto.py small WORK [--jobs N]
+       own_auto.py gap|ways WORK OUT
 
 A study: nothing of the product is changed or read by the product. The cases are
 X5's customers whose ID has a SHA-256 that leaves 0 to 4 when divided by 20,
@@ -20,7 +21,9 @@ gateway do for one period and one seed of ALS: the requests of the period, those
 that teach the bundle built at its start, and today's weights. teach asks the
 customers who teach in other ways, for gap, which takes the difference between
 "auto" and list c of own_lists.py apart, in the last period of X5's remainder 1
-and of Ta-Feng, whose figures own-lists.md has.
+and of Ta-Feng, whose figures own-lists.md has. small does what read does for
+the small shops of D214. ways compares WAYS, ways to order the own items, by
+the rule that D240 gives.
 """
 
 import pathlib
@@ -43,6 +46,7 @@ import time
 import zipfile
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from typing import NamedTuple
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import again
@@ -320,18 +324,9 @@ class Listed:
         best = np.lexsort((np.arange(len(self.own.items)), -self.own.sold))
         self.sellers = best[self.own.sold[best] > 0] + 1  # every one, the best first, by the IDs of read
 
-    def pairs(self, r):
-        """The place in own_lists.py's arrays of each own item of the requests r."""
-        o, users = self.own, np.array([self.own.at[u] for u in r.d["user"].tolist()])
-        want = users[r.of] * len(o.items) + r.d["own"] - 1
-        at = np.searchsorted(key := o.of * len(o.items) + o.item, want)
-        assert (key[at] == want).all()
-        return at
-
     def place(self, r, how):
-        """Of each own item its place, by the lines that the gateway reads."""
-        o, at = self.own, self.pairs(r)
-        item = o.item[at]
+        """Of each own item its place, by the lines that the gateway reads. The IDs of read are those of the same items in the same order."""
+        o, item = self.own, r.d["own"] - 1
         if how == "c":
             half, power = self.how["c"]
             keys = [np.bincount(r.event, .5 ** (r.purchases / half), len(r.of)) * o.share[item] * (1. + o.sold[item]) ** power, o.sold[item]]
@@ -339,14 +334,20 @@ class Listed:
             keys = {"most": [r.n], "a": [r.n, o.sold[item]], "b": [r.n * o.share[item], o.sold[item]]}[how]
         return r.place(*keys, r.last)
 
-    def filled(self, r, shown):
-        """The right new items of lists that hold, after so many own ones, the best sellers that the customer never had."""
-        out, wanted = np.zeros(r.size), r.d["wanted_new"]
+    def filled(self, r, shown, wanted):
+        """How many of the new items that each customer wants stand in lists that hold, after so many own ones, the best sellers that the customer never had."""
+        out = np.zeros(r.size)
         for k in np.flatnonzero(shown < sh.K):
             mine = r.d["own"][r.start[k] : r.start[k] + r.d["n_own"][k]]
             first = self.sellers[: sh.K + len(mine)]
             out[k] = len(set(first[~np.isin(first, mine)][: sh.K - shown[k]].tolist()) & wanted[k])
         return out
+
+
+def wanted_new(asked, listed):
+    """What each customer asked buys and never had, by the IDs of read."""
+    ix = {i: k for k, i in enumerate(listed.own.items.tolist(), 1)}
+    return [{ix[i] for i in asked.bought[u] - asked.had[u] if i in ix} for u in asked.users]
 
 
 def span(x):
@@ -361,14 +362,12 @@ def gap_of(a):
     paths = [work / "read" / name / f"{seed}-1.npz" for seed in SEEDS]
     picked = own_lists.chosen(c.rows, T)[1]
     listed, asked = Listed(c.rows, T, picked), own_lists.Asked(c.rows, T)
-    ix = {i: k for k, i in enumerate(listed.own.items.tolist(), 1)}
-    wanted = [{ix[i] for i in asked.bought[u] - asked.had[u] if i in ix} for u in asked.users]
+    wanted = wanted_new(asked, listed)
 
     @functools.cache
     def requests(path):
         r = Requests(path)
         assert r.d["user"].tolist() == asked.users and (r.d["orders"] == asked.orders).all()
-        r.d["wanted_new"] = wanted
         return r
     whole = asked.right(listed.own.lists(picked, asked.users))
     if (got := f"{whole.sum(1).mean():.4f}") != LIST[name]:
@@ -381,7 +380,7 @@ def gap_of(a):
             places = np.minimum(r.d["n_own"], sh.K) if all_own else places
             right = r.right(place, places)
             if sellers:
-                right[:, 1] = listed.filled(r, places)
+                right[:, 1] = listed.filled(r, places, wanted)
             return right
         return mean_over(paths, run)
     today = lists("auto", False, False)
@@ -450,8 +449,279 @@ def gap(work, out):
                    "## What the weights learn from", "", "The row of weights of today, taught by other requests, orders the own items in the places that \"auto\" gives them. The numbers that it reads stay.", "", f"| shop | taught by | {head}", "|---|---|---:|---:|---:|---|", *(line for _, ways, _ in found for line in ways)])
 
 
-def job(a):
-    return a[0](a[1])
+# Ways to order the own items
+
+
+TIMES, SOLD = F, again.FEATURES.index("window_count")
+MONTHS = (56,)  # days, the half-life that own-lists.md's rule chose for list c at X5 and at Ta-Feng
+
+
+class Numbers:
+    """The numbers that a way may read of the own items of Requests. items is the bundle's: of each item the customers who bought it, and those who did at two moments or more."""
+
+    def __init__(self, r, items):
+        self.r, (customers, twice) = r, items.astype(np.float64).T
+        share = (twice + own_lists.PRIOR * max(twice.sum(), .5) / max(customers.sum(), 1)) / (customers + own_lists.PRIOR)  # own_lists.py's list b; the half is for a shop where nobody bought again
+        self.share, self.faded = np.log(share)[r.d["own"]], functools.cache(self.faded)
+
+    def faded(self, half):
+        """The logarithm of the times bought, where a purchase counts half after each half-life."""
+        return np.log(np.maximum(np.bincount(self.r.event, .5 ** (self.r.purchases / half), len(self.r.of)), 1e-300))
+
+    def of(self, names, half, power):
+        x = self.r.x.astype(np.float64)
+        some = {"the ranker's": lambda: x[:, :F], "times": lambda: x[:, TIMES], "sold": lambda: x[:, SOLD], "share": lambda: self.share, "faded": lambda: self.faded(half),
+                "list c": lambda: self.faded(half) + self.share + power * x[:, SOLD]}
+        return np.column_stack([some[n]() for n in names])
+
+
+class Way(NamedTuple):
+    names: tuple  # the numbers that the row of weights reads
+    settings: tuple = ((math.inf, 0),)  # the half-lives, and for list c the powers of the sales, of which the lessons choose
+    code: int = 0  # the order of what there is to write and to keep, the least first
+
+
+HALVES, FIXED = tuple((h, 0) for h in own_lists.HALF_LIVES), tuple((h, 0) for h in MONTHS)
+TODAY = "today's row"
+WAYS = {
+    TODAY: Way(("the ranker's", "times")),
+    "the repurchase share": Way(("the ranker's", "times", "share"), code=1),
+    "a fading count, 56 days": Way(("the ranker's", "faded"), FIXED, 2),
+    "a fading count, the build's half-life": Way(("the ranker's", "faded"), HALVES, 3),
+    "both, 56 days": Way(("the ranker's", "faded", "share"), FIXED, 4),
+    "both, the build's half-life": Way(("the ranker's", "faded", "share"), HALVES, 5),
+    "list c's three numbers, the build's half-life": Way(("faded", "share", "sold"), HALVES, 6),
+    "list c, only the line learned": Way(("list c",), tuple((h, p) for h in own_lists.HALF_LIVES for p in own_lists.POWERS), 6),
+}
+
+
+def fitted(way, numbers, y):
+    """The setting of a way under which lessons are the likeliest, of equals the first, with its weights and bias."""
+    best = None
+    for setting in way.settings:
+        x = numbers.of(way.names, *setting)
+        w, b = build.fit_logistic(x, y)
+        score = x @ w + b
+        loss = np.logaddexp(0, score).sum() - score[y].sum()
+        if best is None or loss < best[0]:
+            best = loss, setting, w, b
+    return best[1:]
+
+
+def scores_of(way, lessons, asked, y, slope, bias):
+    """The scores of own items by a way that the lessons teach, on the ranker's scale, and the setting that they choose."""
+    setting, w, b = fitted(way, lessons, y)
+    return (asked.of(way.names, *setting) @ w + b - bias) / slope, setting
+
+
+def month_line(r):
+    """build.own_weights' line through the scores of the best new items of requests that were asked at the start of 28 days."""
+    first = (np.arange(len(r.new_of)) - np.searchsorted(r.new_of, r.new_of) < build.RANKED) & (r.d["n_hist"][r.new_of] > 0)
+    return build.line(r.d["new_score"][first].astype(np.float64), r.new_y[first])
+
+
+def counted(path):
+    """Writes, for each request of a file of read or small, the right own items, the right new ones and the own items shown of every way, and what its lessons chose. A shop where nobody who teaches bought an own item again has no own.npy, and every way is as today."""
+    out = path.parents[2] / "ways" / path.parent.relative_to(path.parents[2]) / path.name
+    if out.exists():
+        return
+    r, t = Requests(path), Requests(path, "taught")
+    asked, found = Numbers(r, r.file["items"]), {}
+    if len(r.file["own_npy"]):
+        lessons = Numbers(t, r.file["taught_items"])
+        for name, way in WAYS.items():
+            found[name] = scores_of(way, lessons, asked, t.y, float(r.file["slope"]), float(r.file["bias"]))
+        seed, at = path.stem.split("-")
+        if (before := path.with_name(f"{seed}-{int(at) - 1}.npz")).exists() and path.parts[-3] == "read":
+            m = Requests(before)
+            theirs = Numbers(m, m.file["items"])
+            for name in MONTH:
+                found[f"{name}{TAUGHT_LATER}"] = scores_of(WAYS[name], theirs, asked, m.y, *month_line(m))
+    save = {}
+    for name, (score, setting) in found.items():
+        places = r.places(score)
+        save[f"{name}/right"], save[f"{name}/setting"] = np.column_stack([r.right(r.place(score), places), places]).astype(np.int16), np.array(setting, float)
+    if found:
+        assert np.abs(found[TODAY][0] - r.auto()).max() < 1e-3 * np.abs(r.auto()).max(), "today's row is not own.npy's"
+    together.save(out, user=r.d["user"], orders=r.d["orders"], lessons=len(t.d["ts"]), again=len(np.unique(t.of[t.y])), **save)
+
+
+MONTH, TAUGHT_LATER = (TODAY, "both, the build's half-life"), ", taught by the 28 days before"
+
+
+def rival(a):
+    """List c as own_lists.py has it for a case's period, its half-life and power chosen on the 28 days before: the right own and new items of each request."""
+    name, at, work = a
+    out = work / "list" / name / f"{at}.npz"
+    if out.exists():
+        return
+    c = case(name, work)
+    T = c.starts[at]
+    how, asked = own_lists.chosen(c.rows, T)[1], own_lists.Asked(c.rows, T)
+    together.save(out, user=np.array(asked.users), right=asked.right(own_lists.Own(c.rows, T).lists(how, asked.users)).astype(np.int16), setting=np.array(how, float))
+
+
+# Small shops
+
+
+SIZES, OF, JUDGES = (200, 400, 800, 1600), 12, 1000  # customers of a small shop, how many shops of each size, and the most customers who judge one: D214's
+
+
+def small(a):
+    """D214's small shop: n customers drawn from a shop with all of their orders, and its bundle asked for other customers of the shop who buy in the 28 days from the build and had bought before, with list c of the small shop's own numbers beside it."""
+    name, n, k, work = a
+    out, beside = (work / step / name / f"{n}-{k}.npz" for step in ("small", "list-small"))
+    if out.exists() and beside.exists():
+        return
+    build.SEED, c, rng = k + 1, case(name, work), np.random.default_rng((n, k, 14))
+    T = c.starts[k % len(c.starts)]
+    rows = [r for r in c.rows if T - ba.EXPORT <= r[2] < T + ba.SPAN]
+    users = sorted({u for u, _, t in rows if t < T})
+    if n > len(users) / 2:
+        return
+    mine = set(rng.choice(users, n, replace=False).tolist())
+    export = [r for r in rows if r[0] in mine and r[2] < T]
+    ix = {i: j for j, i in enumerate(sorted({i for _, i, _ in export}), 1)}
+    state = fresh.State(export, ix, c.retention)
+    model, ranker, arrays = bundle_of(export, ix, c, state)
+    judges = rng.permutation([u for u in customers_of(rows, T) if u not in mine])[:JUDGES].tolist()
+    known = set(judges)
+    kept = asked_of([r for r in rows if r[0] in known], judges, T, ix, c, state, model, ranker)
+    together.save(out, **arrays, **kept.arrays("asked"))
+    r, listed, wanted = Requests(out), Listed(export, T, own_lists.chosen(export, T)[1]), {u: set() for u in judges}
+    had = {(u, i) for u, i, t in rows if u in known and t < T}
+    for u, i, t in rows:
+        if t >= T and u in known and (u, i) not in had:
+            wanted[u].add(ix.get(i, 0))
+    places = np.minimum(r.d["n_own"], sh.K)
+    together.save(beside, right=np.column_stack([r.right(listed.place(r, "c"), places)[:, 0], listed.filled(r, places, [wanted[u] for u in judges])]).astype(np.int16), setting=np.array(listed.how["c"], float))
+    print(name, n, k, f"{arrays['model']}, {arrays['teach']} requests teach", flush=True)
+
+
+def smalls(work):
+    return [(name, n, k, work) for name in SHOPS for k in range(OF) for n in SIZES]
+
+
+# The choice
+
+
+SETS = {"X5": X5, GROCERY: (GROCERY,), **{name: (name,) for name in SHOPS}}  # X5's remainders are read as one supermarket
+GROUPS = {"all": (1, 10**9), "one order": (1, 1), "several orders": (2, 10**9)}  # before the request
+C = "list c"
+ALIKE, NEWS = .003, -.05  # when two ways are alike, and the most that a way may lose of the right new items
+
+
+class Found(NamedTuple):
+    """The requests of a set, a mean over the seeds: whose they are, their orders before, their period, and by way the right own items, the right new ones and the own items shown."""
+
+    user: np.ndarray
+    orders: np.ndarray
+    at: np.ndarray
+    ways: dict
+
+
+def ways_of(paths):
+    """{way: a mean over the files, one for each seed, of right and shown}, with the file's users and orders and the settings chosen."""
+    some = [dict(np.load(p)) for p in paths]
+    names = [k.removesuffix("/right") for k in some[0] if k.endswith("/right")]
+    return some[0]["user"], some[0]["orders"], {n: np.mean([d[f"{n}/right"] for d in some], 0) for n in names}, {n: [tuple(d[f"{n}/setting"].tolist()) for d in some] for n in names}
+
+
+def found_of(work, cases):
+    parts, chose = [], defaultdict(list)
+    for name in cases:
+        for at in range(len(case(name, work).starts)):
+            users, orders, ways, settings = ways_of([work / "ways/read" / name / f"{seed}-{at}.npz" for seed in SEEDS])
+            theirs = np.load(work / "list" / name / f"{at}.npz")
+            assert (theirs["user"] == users).all()
+            ways[C] = np.column_stack([theirs["right"], np.zeros(len(users))]).astype(float)
+            parts.append((np.char.add(f"{name} ", users), orders, np.full(len(users), at), ways))
+            for n, x in settings.items():
+                chose[n] += x
+            chose[C].append(tuple(theirs["setting"].tolist()))
+    names = [n for n in parts[0][3] if all(n in p[3] for p in parts)]
+    return Found(*(np.concatenate([p[k] for p in parts]) for k in range(3)), {n: np.concatenate([p[3][n] for p in parts]) for n in names}), chose
+
+
+def changes_of(a):
+    """{way: its change over the first, and over list c, each with its 95% interval}, all on the same draws of the customers."""
+    ways, users = a
+    drawn, names = sh.resampled(list(ways.values()), users), list(ways)
+    out = {}
+    for k, n in enumerate(names):
+        out[n] = [(ways[n].sum() / ways[m].sum() - 1, *np.percentile((drawn[:, k] - drawn[:, names.index(m)]) / ways[m].mean(), [2.5, 97.5]).tolist()) for m in (TODAY, C)]
+    return out
+
+
+def small_found(work):
+    """{shop: the right items of every small shop drawn from it, a row for each and a column for each way}, with how many of its customers taught by an own item bought again, and the ways."""
+    out, names = defaultdict(list), [*WAYS, C]
+    for name, n, k, _ in smalls(work):
+        if (path := work / "ways/small" / name / f"{n}-{k}.npz").exists() and f"{TODAY}/right" in (d := np.load(path)).files:
+            right = [d[f"{way}/right"][:, :2].sum() for way in WAYS] + [np.load(work / "list-small" / name / path.name)["right"].sum()]
+            out[name].append((np.array(right, float), int(d["again"]), len(d["user"])))
+    return out, names
+
+
+def rule(changes, by_period, small, news):
+    """{way: why it is out, nothing if it is not}, and the way that is chosen. changes are {(shop, group): changes_of}, by_period the same of X5's periods, small changes_of over the small shops, news {(shop, way): the change of the right new items}."""
+    out = {}
+    for way in WAYS:
+        out[way] = [f"{shop}, {group}: wholly below today's" for (shop, group), c in (changes | by_period | {("small shops", "all"): small}).items() if c[way][0][2] < 0]
+        out[way] += [f"{shop}: {news[shop, way]:+.1%} right new items" for shop in SETS if news[shop, way] < NEWS]
+    gain = {way: float(np.mean([changes[shop, "all"][way][0][0] for shop in SETS])) for way in WAYS}
+    may = [way for way in WAYS if not out[way]]
+    alike = [way for way in may if gain[way] >= max(gain[w] for w in may) - ALIKE]
+    return out, gain, min(alike, key=lambda way: (WAYS[way].code, -gain[way]))
+
+
+def ways_table(work, out):
+    todo = [p for step in ("read", "small") for p in sorted((work / step).glob("*/*-*.npz"))]
+    if len([p for p in todo if p.parts[-3] == "read"]) != (n := sum(len(case(name, work).starts) for name in CASES) * len(SEEDS)):
+        sys.exit(f"read has not kept all of the {n} files")
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        list(ex.map(counted, todo))
+        list(ex.map(rival, [(name, at, work) for name in CASES for at in range(len(case(name, work).starts))]))
+        found = dict(zip(SETS, ex.map(found_of, [work] * len(SETS), SETS.values())))
+        later = [n for n in found["X5"][0].ways if n.endswith(TAUGHT_LATER)]
+        jobs = {(shop, group): ({n: x[k, :2].sum(1) for n, x in f.ways.items()}, f.user[k]) for shop, (f, _) in found.items() for group, (lo, hi) in GROUPS.items() for k in [(f.orders >= lo) & (f.orders <= hi)]}
+        x5 = found["X5"][0]
+        periods = {("X5", when): ({n: x[k, :2].sum(1) for n, x in x5.ways.items()}, x5.user[k]) for at, when in enumerate(("the 28 days before the last 28", "the last 28 days")) for k in [x5.at == at]}
+        kinds, names = small_found(work)
+        shops = [x for some in kinds.values() for x, *_ in some]
+        smalls_ = {("small shops", what): (dict(zip(names, np.array(some).T)), np.arange(len(some))) for what, some in {"all": shops, **{f"drawn from {name}": [x for x, *_ in some] for name, some in kinds.items()},
+                   **{f"{lo} or more who taught by an own item bought again" if hi > 10**8 else f"{lo} to {hi} who did": [x for some in kinds.values() for x, again_, _ in some if lo <= again_ <= hi] for lo, hi in ((1, 9), (10, 49), (50, 10**9))}}.items()}
+        changes = dict(zip(everything := jobs | periods | smalls_, ex.map(changes_of, everything.values())))
+    news = {(shop, way): f.ways[way][:, 1].mean() / f.ways[TODAY][:, 1].mean() - 1 for shop, (f, _) in found.items() for way in WAYS}
+    small = changes["small shops", "all"]
+    held, gain, pick = rule({k: changes[k] for k in jobs}, {k: changes[k] for k in periods}, small, news)
+    text = ["# Ways to order a customer's own items", "", f"`own_auto.py ways` at {sh.head()}, by the rule of docs/DECISIONS.md, D240, which was pushed before the first of these tables. Right items of ten with `own` \"auto\": a request for each customer who buys in 28 days and had bought before, asked for at their start, by the replay of the builder and the gateway. "
+            f"A mean over {len(SEEDS)} seeds of ALS. 95% intervals over {sh.RESAMPLES:,} draws of the customers. List c is that of [own-lists.md](../rankers/own-lists.md), chosen anew on the 28 days before each period.", "", f"By the rule: **{pick}**.", "",
+            "## The rule", "", "| way | mean change over the five shops | order of code | out because |", "|---|---:|---:|---|", *(f"| {way} | {gain[way]:+.2%} | {WAYS[way].code} | {'; '.join(held[way])} |" for way in WAYS)]
+    for title, against in (("Change over today's", 0), ("Change over list c", 1)):
+        text += ["", f"## {title}", "", "All customers.", "", "| way | " + " | ".join(f"{shop}, {len(f.user):,} requests" for shop, (f, _) in found.items()) + f" | small shops, {len(shops)} |", "|---|" + "---|" * (len(SETS) + 1),
+                 *(f"| {way} | " + " | ".join(span(changes[shop, "all"][way][against]) for shop in SETS) + f" | {span(small[way][against])} |" for way in [*WAYS, C] if way != (TODAY, C)[against])]
+    text += ["", "## Right items, bought before + new, and own items shown", "", "| way | " + " | ".join(SETS) + " |", "|---|" + "---|" * len(SETS),
+             *(f"| {way} | " + " | ".join("{:.4f} + {:.4f}, {:.2f}".format(*f.ways[way].mean(0)) if way != C else "{:.4f} + {:.4f}".format(*f.ways[way].mean(0)) for f, _ in found.values()) + " |" for way in [*WAYS, C])]
+    text += ["", "## Groups", "", "The change over today's.", "", "| shop | customers | requests | " + " | ".join([*list(WAYS)[1:], C]) + " |", "|---|---|---:|" + "---|" * len(WAYS),
+             *(f"| {shop} | {group} | {len(everything[shop, group][1]):,} | " + " | ".join(span(changes[shop, group][way][0]) for way in [*list(WAYS)[1:], C]) + " |" for shop, group in everything if group != "all")]
+    f = {shop: x for shop, (x, _) in found.items()}
+    text += ["", "## Taught by the 28 days before", "", "The customers who bought in the 28 days before a period, asked for at their start with the bundle of then, as lessons in place of the newest file's. X5's and Ta-Feng's last period, and every period of a shop but its first. The change over the same way taught as today.", "", "| way | " + " | ".join(SETS) + " |", "|---|" + "---|" * len(SETS)]
+    for n in later:
+        cells = []
+        for shop in SETS:
+            some = [(p[2][n][:, :2].sum(1), p[2][n.removesuffix(TAUGHT_LATER)][:, :2].sum(1), np.char.add(f"{name} ", p[0])) for name in SETS[shop] for at in range(1, len(case(name, work).starts)) for p in [ways_of([work / "ways/read" / name / f"{seed}-{at}.npz" for seed in SEEDS])]]
+            a, b, users = (np.concatenate(x) for x in zip(*some))
+            cells.append(span(ba.change_of(b, a, users)))
+        text.append(f"| {n.removesuffix(TAUGHT_LATER)} | " + " | ".join(cells) + " |")
+    text += ["", "## What the lessons chose", "", "The half-lives in days, and for list c the power of the sales, with how many bundles took each.", "", "| way | " + " | ".join(SETS) + " |", "|---|" + "---|" * len(SETS)]
+    for way in [*(w for w in WAYS if len(WAYS[w].settings) > 1), C]:
+        cells = []
+        for _, chose in found.values():
+            some = sorted(chose[way], reverse=True)
+            cells.append(", ".join(f"{h:g}{f' and {p:g}' if way in (C, 'list c, only the line learned') else ''}: {some.count((h, p))}" for h, p in dict.fromkeys(some)).replace("inf", "none"))
+        text.append(f"| {way} | " + " | ".join(cells) + " |")
+    sh.write(out, text)
 
 
 def made_of(name, work):
@@ -476,9 +746,13 @@ if __name__ == "__main__":
         s.add_argument("--at", nargs="+", type=int)
         s.add_argument("--seed", nargs="+", type=int, default=SEEDS)
         s.add_argument("--jobs", type=int, default=os.cpu_count())
-    s = sub.add_parser("gap")
+    s = sub.add_parser("small")
     s.add_argument("work", type=pathlib.Path)
-    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--jobs", type=int, default=os.cpu_count())
+    for step in ("gap", "ways"):
+        s = sub.add_parser(step)
+        s.add_argument("work", type=pathlib.Path)
+        s.add_argument("out", type=pathlib.Path)
     a = p.parse_args()
     if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
@@ -492,5 +766,10 @@ if __name__ == "__main__":
         todo = [(n, at, seed, a.work) for seed in a.seed for n in a.case for at in range(len(case(n, a.work).starts)) if a.at is None or at in a.at]
         with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as ex:
             list(ex.map(run, todo))
+    if a.step == "small":
+        with ProcessPoolExecutor(a.jobs) as ex:
+            list(ex.map(small, smalls(a.work)))
     if a.step == "gap":
         gap(a.work, a.out)
+    if a.step == "ways":
+        ways_table(a.work, a.out)

@@ -170,8 +170,7 @@ def test_the_sellers_fill_what_own_items_leave(world):
     for u, i, t in rows:
         if T - 14 * DAY <= t < T:
             sold.setdefault(i, set()).add(u)
-    r.d["wanted_new"] = [set(range(1, len(names) + 1, 2))] * r.size
-    got = listed.filled(r, shown := np.arange(r.size) % 11)
+    got = listed.filled(r, shown := np.arange(r.size) % 11, [set(range(1, len(names) + 1, 2))] * r.size)
     for k, mine in enumerate(np.split(r.d["own"], r.start[1:])):
         had = {names[i - 1] for i in mine}
         first = sorted((i for i in sold if i not in had), key=lambda i: (-len(sold[i]), i))[: 10 - shown[k]]
@@ -188,3 +187,90 @@ def test_x5_is_read_once_for_all_remainders(tmp_path):
 def test_the_choice_of_list_c_reads_no_judged_day(world):
     rows = [r for r in world[0] if r[2] < T] + [r for r in orders(after=7) if r[2] >= T]
     assert own_lists.chosen(rows, T) == own_lists.chosen(world[0], T)
+
+
+def plain_numbers(before, u, i, ts, half):
+    """The share and the fading count by their definitions, from the lines before alone, one customer and one item at a time."""
+    when = {}
+    for v, j, t in set(before):
+        when.setdefault(j, {}).setdefault(v, set()).add(t)
+    pairs = [t for theirs in when.values() for t in theirs.values()]
+    whole = sum(len(t) > 1 for t in pairs) / len(pairs)
+    share = (sum(len(t) > 1 for t in when[i].values()) + 10 * whole) / (len(when[i]) + 10)
+    return np.log(share), np.log(sum(.5 ** ((ts - t) / 86_400_000 / half) for t in when[i][u] if ts - YEAR <= t < ts))
+
+
+def numbers_of(r, items, rows, before, half=7):
+    """Holds share and faded against plain_numbers for every tenth own item."""
+    names, n = [None, *sorted({i for _, i, t in rows if t < T})], o.Numbers(r, items)
+    for k in range(0, len(r.of), 10):
+        q = r.of[k]
+        if r.d["user"][q] != "long":  # whose oldest lines are not read
+            assert np.allclose((n.share[k], n.faded(half)[k]), plain_numbers(before, r.d["user"][q], names[r.d["own"][k]], r.d["ts"][q], half)), (r.d["user"][q], names[r.d["own"][k]])
+
+
+def test_the_share_and_the_fading_count_are_a_plain_loop_s_and_see_nothing_of_what_is_asked_about(world):
+    """Days are 86,400,000 ms, two lines of one order are one purchase, and for what teaches only the files before the labels count."""
+    rows, asked, lessons = world[0], o.Requests(world[1]), o.Requests(world[1], "taught")
+    known, older, _ = cut_of(rows)
+    numbers_of(asked, asked.file["items"], rows, known + known[::5])
+    numbers_of(lessons, lessons.file["taught_items"], rows, older)
+    with pytest.raises(AssertionError):  # the broken variant: shares that count the labels
+        numbers_of(lessons, lessons.file["items"], rows, older)
+    late = o.Requests(world[1], "taught")
+    late.purchases = late.purchases * 86_400_000 / 86_400  # and a time in seconds
+    with pytest.raises(AssertionError):
+        numbers_of(late, late.file["taught_items"], rows, older)
+
+
+def test_a_way_learns_from_lessons_that_end_before_the_period(world, tmp_path, monkeypatch):
+    """Other purchases from T on change no setting, weight or list of a way, only what is right; and today's way is own.npy's."""
+    rows, got = [r for r in world[0] if r[2] < T] + [r for r in orders(after=7) if r[2] >= T], []
+    for k, path in enumerate((world[1], replayed(rows, tmp_path / "b", monkeypatch))):
+        at = tmp_path / f"{k}" / "read/uci/1-0.npz"
+        at.parent.mkdir(parents=True)
+        at.write_bytes(path.read_bytes())
+        o.counted(at)
+        got.append(dict(np.load(tmp_path / f"{k}" / "ways/read/uci/1-0.npz")))
+    a, b = got
+    assert {k.split("/")[0] for k in a if "/" in k} == set(o.WAYS)
+    both = [u in set(b["user"]) for u in a["user"]], [u in set(a["user"]) for u in b["user"]]
+    for name in o.WAYS:
+        assert (a[f"{name}/setting"] == b[f"{name}/setting"]).all()
+        assert (a[f"{name}/right"][both[0], 2] == b[f"{name}/right"][both[1], 2]).all()  # the own items shown
+    assert (a[f"{o.TODAY}/right"][both[0], 0] != b[f"{o.TODAY}/right"][both[1], 0]).any()
+    lessons = o.Requests(world[1], "taught")
+    assert (lessons.d["ts"] < T).all() and max(t for *_, t in cut_of(rows)[2]) < T
+
+
+def test_the_lessons_choose_the_half_life(world):
+    """Labels that hang on purchases which count half after 14 days choose 14 days."""
+    r = o.Requests(world[1])
+    n, rng = o.Numbers(r, r.file["items"]), np.random.default_rng(1)
+    y = rng.random(len(r.of)) < 1 / (1 + np.exp(-(1.5 * n.faded(14) + 1)))
+    assert o.fitted(o.Way(("faded",), o.HALVES), n, y)[0] == (14, 0)
+
+
+def test_a_small_shop_is_judged_by_others(world, tmp_path, monkeypatch):
+    monkeypatch.setattr(o, "case", lambda *_: ba.Case(world[0], [T], True, build.BASELINE_ALS | {"factors": 8}))
+    o.small(("uci", 40, 0, tmp_path))
+    r = o.Requests(tmp_path / "small/uci/40-0.npz")
+    taught = set(o.Requests(tmp_path / "small/uci/40-0.npz", "taught").d["user"])
+    assert r.size > 30 and taught and not taught & set(r.d["user"])
+    assert len(np.load(tmp_path / "list-small/uci/40-0.npz")["right"]) == r.size
+    assert r.file["items"][:, 0].max() <= 40
+
+
+def test_the_rule():
+    """A way is out by one group wholly below today's or by its new items, and of ways that are alike the one with the least code is taken."""
+    ways = list(o.WAYS)
+
+    def ruled(gain, low=(), news=()):
+        changes = {(shop, group): {w: [(gain.get(w, 0.), -.01, -.001 if (shop, group, w) in low else .01), (0, 0, 0)] for w in ways} for shop in o.SETS for group in o.GROUPS}
+        return o.rule(changes, {("X5", "the last 28 days"): changes["X5", "all"]}, changes["uci", "all"], {(shop, w): -.06 if (shop, w) in news else -.04 for shop in o.SETS for w in ways})[2]
+    share, both, c = "the repurchase share", "both, the build's half-life", "list c, only the line learned"
+    assert ruled({share: .02, both: .0229}) == share
+    assert ruled({share: .02, both: .0231}) == both
+    assert ruled({share: .02, both: .0231, c: .05}, low={("uci", "one order", c)}) == both
+    assert ruled({share: .02, both: .0231}, news={("X5", both)}) == share
+    assert ruled({}) == o.TODAY
