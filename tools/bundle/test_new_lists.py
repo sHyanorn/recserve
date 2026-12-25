@@ -87,6 +87,7 @@ def test_the_setting_comes_from_the_days_before():
 
 
 def test_the_settings():
-    assert n.FIRST == [1, 2, 3, 4, 5, 6] and len(n.SETTINGS) == 14
+    assert n.FIRST == [1, 2, 3, 4, 5, 6] and len(n.SETTINGS) == 18
     assert n.SETTINGS[6] == shops_systems.BM25[6] == (200, 1.2, .2)
-    assert {x for x in n.SETTINGS.values() if not x[2]} == {(k, 1.2, 0) for k in (20, 50, 200, 1000, None)}
+    assert {x for x in n.SETTINGS.values() if not x[2]} == {(k, 1.2, 0) for k in (2, 3, 5, 10, 20, 50, 200, 1000, None)}
+    assert n.SETTINGS[7] == (20, 1.2, 0) and n.SETTINGS[24] == (None, 1.2, .1)  # WORK keeps their lists by these numbers
