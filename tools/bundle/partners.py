@@ -60,6 +60,7 @@ SHOPS = (*FILES, *ba.SHOPS)
 AMAZON = (*together.AMAZON, "Cell_Phones_and_Accessories", "Patio_Lawn_and_Garden")
 SETS = (*SHOPS, *AMAZON)
 SEEDS = (1, 2, 3)
+BEST = 0  # in the place of a setting: the best sellers of the 14 days before the period or, at Amazon, the request
 SETTINGS = sh.load(HERE)[1].BM25 | own_lists.WIDER  # K, K1 and B of implicit's BM25, a K of None for every neighbour
 
 
@@ -106,7 +107,7 @@ def lines_of(a):
 
 
 def tried(a):
-    """How many items of implicit's BM25 with each of some settings are right in a period, for each request; WORK keeps them."""
+    """How many items of implicit's BM25 with each of some settings, and with BEST of the best sellers, are right in a period, for each request; WORK keeps them."""
     name, at, settings, data, work = a
     paths = {n: work / "rival" / name / f"{at}-{n}.npy" for n in settings}
     if all(path.exists() for path in paths.values()):
@@ -120,7 +121,7 @@ def tried(a):
         path.parent.mkdir(parents=True, exist_ok=True)
         np.save(path.with_suffix(".new.npy"), right)
         path.with_suffix(".new.npy").rename(path)
-        print(name, at, own_lists.named(SETTINGS[n]), f"{len(right)} requests, {right.mean():.4f}, {time.time() - began:.0f} s", flush=True)
+        print(name, at, own_lists.named(SETTINGS[n]) if n != BEST else "best sellers", f"{len(right)} requests, {right.mean():.4f}, {time.time() - began:.0f} s", flush=True)
 
 
 def of_shop(c, at):
@@ -135,7 +136,7 @@ def of_shop(c, at):
     of, sellers, names = np.array([users[u] for u in x.asked]), theirs.best_sellers(x), list(items)
 
     def right(n):
-        ids, scores = own_lists.bm25(m, *SETTINGS[n]).recommend(of, m[of], N=sh.K, filter_already_liked_items=True)
+        ids, scores = own_lists.bm25(m, *SETTINGS[n]).recommend(of, m[of], N=sh.K, filter_already_liked_items=True) if n != BEST else np.zeros((2, len(of), 0))
         lists = []
         for u, row, score in zip(x.asked, ids, scores):
             shown = [names[i] for i, s in zip(row, score) if i >= 0 and np.isfinite(s) and s > 0 and names[i] not in asked.had[u]]
@@ -151,7 +152,7 @@ def of_category(c, at):
     asked, among = e.requests(at), np.zeros(int(e.i.max()) + 1, bool)
     among[e.i[e.export(at)]] = True
     sellers = new_lists.best_sellers(e, asked, among)
-    return lambda n: (new_lists.near(e, at, asked, n, sellers) == e.i[asked][:, None]).any(1).astype(float)
+    return lambda n: ((new_lists.near(e, at, asked, n, sellers) if n != BEST else sellers) == e.i[asked][:, None]).any(1).astype(float)
 
 
 def settings_of(name):
@@ -202,6 +203,9 @@ def table(rows, ix, how):
 
 
 # What a request reads
+
+
+DAYS = (3, 7, 14, 28)  # of part 3
 
 
 class Reading(NamedTuple):
@@ -380,6 +384,8 @@ WAYS = {
         "BM25's 200 in its order": Way(FIRST_TABLE, by="sum of BM25"),
         "both, no vectors": Way(PAIRS | SELLERS | FIRST_TABLE, ("sum of BM25",), VECTORS),
     }, auto=True),
+    # Part 3: the best sellers of other days than 14, as candidates and in popular_score and window_count.
+    **{f"{d} days": Set({}, {f"{d} days": Way()}, Reading(days=d), True) for d in DAYS if d != 14},
 }
 
 
@@ -631,6 +637,33 @@ def holds(bits, x, want, wanted, tables):
     return out
 
 
+# Part 3: how many days of sales the best sellers are counted over
+
+
+def strangers(a):
+    """The customers of a period without an order before it: each asked for at their first moment, right is what they buy then, among the ten best sellers of so many days that the bundle knows, as the gateway counts them."""
+    name, at, data, work = a
+    out = work / "strangers" / name / f"{at}.npz"
+    if out.exists():
+        return
+    c = case(name, data, work)
+    rows = sorted(c.rows, key=lambda r: (r[2], r[0], r[1]))
+    e = new_lists.Events(rows, c.starts[1:])
+    lo, hi = np.searchsorted(e.t, [e.starts[at], e.starts[at] + SPAN])
+    first_rows = lo + np.flatnonzero(e.before[lo:hi] == 0)
+    _, asked, of = np.unique(e.u[first_rows], return_index=True, return_inverse=True)
+    order = np.argsort(asked)  # by time, as best_sellers wants them
+    asked, of = first_rows[asked[order]], np.argsort(order)[of]
+    among = np.zeros(int(e.i.max()) + 1, bool)
+    among[e.i[e.export(at)]] = True
+    right = np.zeros((len(asked), len(DAYS)))
+    for k, d in enumerate(DAYS):
+        shown = new_lists.best_sellers(e, asked, among, d * fresh.DAY)
+        np.add.at(right[:, k], of, (shown[of] == e.i[first_rows][:, None]).any(1))
+    together.save(out, right=right, users=e.u[asked])
+    print("strangers", name, at, f"{len(asked)} requests, {right.mean(0).round(4).tolist()}", flush=True)
+
+
 # What the runs found
 
 
@@ -651,7 +684,7 @@ def found(work, which, name, ats):
         seeds = [np.load(f) for f in sorted((work / "lists" / which / name).glob(f"*-{at}.npz"))]
         assert seeds and all((d["users"] == seeds[0]["users"]).all() for d in seeds)
         right = {w: np.mean([d["right"][:, k] for d in seeds], 0) for k, w in enumerate(seeds[0]["ways"].tolist())}
-        right["BM25"] = rival(name, at, work)[1]
+        right["BM25"], right["best sellers"] = rival(name, at, work)[1], np.load(work / "rival" / name / f"{at}-{BEST}.npy")
         assert len(right["BM25"]) == len(seeds[0]["users"])
         some.append(Found(seeds[0]["users"], seeds[0]["orders"], right, np.mean([d["held"] for d in seeds], 0), [m for d in seeds for m in d["model"].tolist()]))
     return Found(*(np.concatenate([getattr(f, k) for f in some]) for k in ("users", "orders")), {w: np.concatenate([f.right[w] for f in some]) for w in some[0].right},
@@ -707,7 +740,7 @@ def loss(data, work, out, ex):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Where new items are lost beside BM25 between items, and ways to find them.")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("lines", "rival", "ladder", "lists"):
+    for step in ("lines", "rival", "ladder", "strangers", "lists"):
         s = sub.add_parser(step)
         s.add_argument("data", type=pathlib.Path)
         s.add_argument("work", type=pathlib.Path)
@@ -734,10 +767,12 @@ if __name__ == "__main__":
         periods = dict(zip(a.case, ex.map(periods_of, [(n, a.data, a.work) for n in a.case])))
         if a.step == "ladder":
             list(ex.map(ladder, [(n, at, how, a.data, a.work) for n in a.case for at in a.at or [periods[n] - 1] for how in LADDER]))
+        elif a.step == "strangers":
+            list(ex.map(strangers, [(n, at, a.data, a.work) for n in a.case for at in a.at or range(1, periods[n])]))
         elif a.step == "rival":
             # Every setting on the periods that choose, then the one taken on each that is judged.
             list(ex.map(tried, [(n, at, list(settings_of(n))[j::4], a.data, a.work) for n in a.case for at in a.at or range(periods[n] - 1) for j in range(4)]))
             if not a.at:
-                list(ex.map(tried, [(n, at, [rival(n, at, a.work)[0]], a.data, a.work) for n in a.case for at in range(1, periods[n])]))
+                list(ex.map(tried, [(n, at, [rival(n, at, a.work)[0], BEST], a.data, a.work) for n in a.case for at in range(1, periods[n])]))
         else:
             list(ex.map(lists, [(n, at, seed, a.ways, a.data, a.work) for seed in a.seed for n in a.case for at in a.at or range(1, periods[n])]))
