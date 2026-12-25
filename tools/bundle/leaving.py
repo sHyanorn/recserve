@@ -133,24 +133,39 @@ def choice_of(work, name, k, seed):
     return (*some[0], len(some) == 2) if some else None
 
 
-def served(work, names):
-    """Rows of the right items that D164's gateways showed with a bundle, and those of the first draw of its replay with the same setting."""
-    rows = []
+def strangers(data, work, name, k):
+    """Of the customers whom D164's run asked for in the 28 days of a category's bundle, who all had an event in the year before: how many have none of an item that the bundle knows, and the right ones of the ten best sellers that they get."""
+    if name in SHOPS:
+        return 0, 0
+    rows, first, starts, had = ba.of_category(data, name)
+    b, _ = made_of(name, f"1-{k}", False, data, work)
+    asked = [r for r, h in zip(rows[first:], had) if h and b.T <= r[2] < b.T + ba.SPAN]
+    lost = [(i, ts) for u, i, ts in asked if not len(b.history(u, ts)[0])]
+    return len(lost), sum(b.ix.get(i) in list(b.sources(ts).popular)[: build.RANKED] for i, ts in lost)
+
+
+def served(data, work, names):
+    """Rows of the right items that D164's gateways showed with a bundle, and those of the first draw of its replay with the same setting, which have to be the same but for the strangers."""
+    rows, lost = [], functools.cache(lambda name, k: strangers(data, work, name, k))
     for (name, k, seed), said in reported().items():
-        path = kept_at(work, name, f"{seed}-{1 if name in SHOPS else k}", False)
+        at = 1 if name in SHOPS else int(k)
+        path = kept_at(work, name, f"{seed}-{at}", False)
         if name not in names or not path.exists():
             continue
-        right = np.load(path)["right"][:, 0].astype(int).sum(0)  # [setting, list]
+        d = np.load(path)
+        right, (n_lost, best) = d["right"][:, 0].astype(int).sum(0), lost(name, at)  # [setting, list]
         for side in ("e0b7800", "1baf05a"):
             n = [i for i, (als, _) in enumerate(build.TRIED) if said[side]["ALS: factors, regularization, alpha"] == "{factors}, {regularization}, {alpha:g}".format(**als)][0]
             if side == "1baf05a" and not n:
                 continue  # the same bundle
             theirs = [int(x) for x in (said[side]["right, without own"], said[side]["right, own auto (shops alone)"]) if x]
-            rows.append(f"| {name} | {k if name in CATEGORIES else ''} | {seed} | {'the other' if n else 'the default'} | " + " | ".join(f"{x:,} | {right[n, j]:,}" if x is not None else " | " for j, x in enumerate([*theirs, None][:2])) + " |")
+            if int(said[side]["requests"]) != len(d["user"]) + n_lost or theirs != [int(x) + best for x in right[n, : len(theirs)]]:
+                sys.exit(f"{name} {k}: the replay shows other right items than the gateway")
+            rows.append(f"| {name} | {k if name in CATEGORIES else ''} | {seed} | {'the other' if n else 'the default'} | {int(said[side]['requests']):,} | {n_lost} | {best} | " + " | ".join(f"{x:,} | {right[n, j]:,}" if x is not None else " | " for j, x in enumerate([*theirs, None][:2])) + " |")
     return rows
 
 
-def seen_table(work, out, names):
+def seen_table(data, work, out, names):
     """What each build saw, and what came of it."""
     rows, leads, twice = [], {}, 0
     for (name, k, seed), said in reported().items():
@@ -168,8 +183,8 @@ def seen_table(work, out, names):
                    "The lead is how many more the other setting, 64, 0.01, 40, shows them, also as a share of the default's, and its standard error the root of the sum of the squares of the customers' leads. Every build keeps the setting that it kept in D164, X5's and Ta-Feng's have the same `model_version`, and the last two columns are that run's, of its bundle against the default's.", "",
                    "| data | bundle | seed | customers who choose | requests that teach | right with the default | with the other | lead | | standard error | lead in standard errors | kept | right items in the 28 days, without `own` | with `\"auto\"` |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|", *rows, "",
                    "| data | builds | least lead in standard errors | median | largest | least lead as a share | median | largest |", "|---|---:|---:|---:|---:|---:|---:|---:|", *(f"| {name} | {len(x)} | " + " | ".join(f"{f(z):+.1f}" for f in (min, np.median, max)) + " | " + " | ".join(f"{f(r):+.1%}" for f in (min, np.median, max)) + " |" for name, x in leads.items() for z, r in [zip(*x)]), "",
-                   "## The replay against the gateways", "", "Right items among ten in the 28 days that the bundles of D164's run showed through their gateways, and those that the first draw of the replay counts.", "",
-                   "| data | bundle | seed | setting | without `own`, the gateway | the replay | with `\"auto\"`, the gateway | the replay |", "|---|---:|---:|---|---:|---:|---:|---:|", *served(work, names)])
+                   "## The replay against the gateways", "", "Right items among ten in the 28 days that the bundles of D164's run showed through their gateways, and those that the first draw of the replay counts. A customer who never had an item that the bundle knows gets the best sellers from either setting; the replay leaves them out, and the two differ by the right ones among these alone, or this table would not be written.", "",
+                   "| data | bundle | seed | setting | requests | of them get the best sellers | right among these | without `own`, the gateway | the replay | with `\"auto\"`, the gateway | the replay |", "|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|", *served(data, work, names)])
 
 
 # Builds replayed, on either setting
@@ -847,7 +862,7 @@ if __name__ == "__main__":
     if a.step == "sooner":
         sooner(a.work, a.out, a.way)
     if a.step == "seen" and a.table:
-        seen_table(a.work, a.out, a.set)
+        seen_table(a.data, a.work, a.out, a.set)
     elif a.step == "seen":
         again.orders_of_sets(a.data, a.work, rankers.REST)
         jobs = [(again.written(a.work, rankers.HERE, name, 1)[0] / "split", seed, a.work / "seen" / name / f"{seed}.npz") for name in SHOPS if name in a.set for seed in again.SEEDS]
@@ -858,4 +873,4 @@ if __name__ == "__main__":
             for f in some:
                 f.result()
         if not a.stop:
-            seen_table(a.work, a.out, a.set)
+            seen_table(a.data, a.work, a.out, a.set)

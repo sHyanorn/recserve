@@ -262,3 +262,21 @@ def test_the_order_of_the_vectors_alone():
     assert leaving.plain_of(d) == pytest.approx(np.array([[.5, -.5], [-.25, 1]]))
     leads = np.array([[.1, .1], [.1, 0], [-.1, -.03], [.1, -.06]])
     assert leaving.stops(leads, leads[:, 0] > 0) == [(.75, 2), (.5, 1), (.25, 1)]
+
+
+def test_a_replay_that_is_not_the_gateway_ends_the_run(monkeypatch, tmp_path):
+    """The table of the gateways is written only if each right item and each request is there, those of the strangers beside the replay's."""
+    said = {side: {"ALS: factors, regularization, alpha": als, "requests": "4", "right, without own": right, "right, own auto (shops alone)": ""} for side, als, right in (("e0b7800", "64, 0.05, 1", "3"), ("1baf05a", "64, 0.01, 40", "6"))}
+    monkeypatch.setattr(leaving, "reported", lambda: {("Cell_Phones_and_Accessories", "0", 1): said})
+    monkeypatch.setattr(leaving, "strangers", lambda *_: (1, 1))
+    right = np.zeros((3, 2, 2, 3), np.int8)  # [request, draw, setting, list]
+    right[:, 0, 1], right[:2, 0, 0], right[:, 1] = [2, 2, 2], 1, 5
+    right[0, 0, 1] = 1
+    path = leaving.kept_at(tmp_path, "Cell_Phones_and_Accessories", "1-0", False)
+    path.parent.mkdir(parents=True)
+    np.savez(path, right=right, user=np.arange(3))
+    assert len(leaving.served(None, tmp_path, leaving.CATEGORIES)) == 2
+    for side, what, wrong in (("1baf05a", "right, without own", "7"), ("e0b7800", "right, without own", "2"), ("e0b7800", "requests", "3")):
+        with monkeypatch.context() as m, pytest.raises(SystemExit, match="than the gateway"):
+            m.setitem(said[side], what, wrong)
+            leaving.served(None, tmp_path, leaving.CATEGORIES)
