@@ -467,10 +467,28 @@ def found(work, name, halves):
     return Found(*(np.concatenate([p[j] for p in parts]) for j in range(3)), *({w: np.concatenate([p[j][w] for p in parts]) for w in parts[0][j]} for j in (3, 4)))
 
 
-def change(d, pair, columns=AUTO, among=None):
-    """The change of the right items over today's, with its 95% interval over the customers."""
-    k = np.ones(len(d.user), bool) if among is None else among
-    return ba.change_of(*(d.right[p][k][:, columns].sum(1) for p in (own_pair(TODAY), pair)), d.user[k])
+def changes(d, jobs):
+    """The changes of the right items over today's, each with its 95% interval over the customers, of jobs, {key: (bundle and history, columns, among which requests, None for all)}: ba.change_of's, on the same draws, but all of one group of requests at a time."""
+    groups, out = defaultdict(list), {}
+    for key, (_, _, among) in jobs.items():
+        groups[None if among is None else among.tobytes()].append(key)
+    for keys in groups.values():
+        among = jobs[keys[0]][2]
+        k = np.ones(len(d.user), bool) if among is None else among
+        x = np.stack([d.right[pair][k][:, columns].sum(1) for key in keys for pair, columns in ((own_pair(TODAY), jobs[key][1]), jobs[key][:2])], 1)
+        _, at = np.unique(d.user[k], return_inverse=True)
+        m = np.zeros((at.max() + 1, x.shape[1] + 1))
+        np.add.at(m, at, np.column_stack([x, np.ones(len(x))]))
+        rng, n = np.random.default_rng(sh.SEED), len(m)
+        drawn = np.concatenate([np.stack([np.bincount(rng.integers(0, n, n), minlength=n) for _ in range(PART)]).astype(float) @ m for _ in range(sh.RESAMPLES // PART)])
+        drawn = drawn[:, :-1] / drawn[:, -1:]
+        for j, key in enumerate(keys):
+            a, b = x[:, 2 * j], x[:, 2 * j + 1]
+            out[key] = b.sum() / a.sum() - 1, *np.percentile((drawn[:, 2 * j + 1] - drawn[:, 2 * j]) / a.mean(), [2.5, 97.5]).tolist()
+    return out
+
+
+PART = 200  # draws at a time
 
 
 def own_pair(name):
@@ -489,7 +507,7 @@ def compared(a):
     jobs = {(s, what): (own_pair(s), columns, None) for s in systems for what, columns in (("auto", AUTO), ("alone", ALONE_RIGHT), ("five", FIVE_RIGHT))}
     if more:
         jobs |= {(s, what): (own_pair(s), AUTO, k) for s in systems for what, k in by_lines(d).items() if k.any()}
-    return name, d, {k: change(d, *j) for k, j in jobs.items()}
+    return name, d, changes(d, jobs)
 
 
 def by_lines(d):
@@ -587,7 +605,7 @@ def touched_of(a):
     jobs |= {(pair, what): (pair, columns, None) for n in limits for pair in (f"{TODAY}|{n}", f"{n}|{TODAY}") for what, columns in (("auto", AUTO), ("alone", ALONE_RIGHT))}
     jobs |= {(pair, "over 500 lines"): (pair, AUTO, d.lines > 500) for n in limits for pair in (f"{TODAY}|{n}", f"{n}|{TODAY}")}
     about = [json.loads(str(np.load(f)["about"])) for paths in files(work, name).values() for f in paths]
-    return name, d, {k: change(d, *j) for k, j in jobs.items()}, about
+    return name, d, changes(d, jobs), about
 
 
 def touched(work, out):

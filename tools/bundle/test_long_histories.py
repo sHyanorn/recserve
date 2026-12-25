@@ -183,6 +183,18 @@ def test_no_customer_is_in_both_halves():
     assert [l.half_of(n, 0, "x") for n in l.X5] == [0, 1, 1] and not {0, 1} & set(l.RESTS) and max(l.RESTS) < 5
 
 
+def test_the_changes_are_those_of_each_pair_alone():
+    rng = np.random.default_rng(3)
+    users, right = np.array([f"u{k % 40}" for k in range(120)]), {pair: rng.poisson(2, (120, len(l.COLUMNS))) / 3 for pair in ("500|500", "none|none", "500|none")}
+    d, some = l.Found(users, None, None, right, None), rng.random(120) < .4
+    jobs = {(pair, what): (pair, columns, among) for pair in ("none|none", "500|none") for what, columns, among in (("auto", l.AUTO, None), ("alone", l.ALONE_RIGHT, None), ("some", l.AUTO, some))}
+    got = l.changes(d, jobs)
+    assert got.keys() == jobs.keys()
+    for key, (pair, columns, among) in jobs.items():
+        k = slice(None) if among is None else among
+        assert np.allclose(got[key], ba.change_of(right["500|500"][k][:, columns].sum(1), right[pair][k][:, columns].sum(1), users[k]))
+
+
 def test_the_choice():
     gains = dict.fromkeys(l.SYSTEMS, 0.)
     assert l.chosen_of(gains, {}) == l.TODAY
