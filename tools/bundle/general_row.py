@@ -6,7 +6,7 @@ usage: general_row.py product WORK OUT --old TREE [--jobs N]
        general_row.py border WORK OUT [--jobs N]
 
 WORK is that of small_shops.py, whose draw --from D214 has run for product, and
---from more too for border. TREE is a worktree at OLD, the commit before the
+--from more and --from cuts too for border. TREE is a worktree at OLD, the commit before the
 general weights. product builds ten of D214's small shops, SHOPS, and one
 period of each full shop, FULL, with the builder of TREE and with the one of
 here, and holds own.npy to small_shops.py's weights, with the mean of all five
@@ -222,7 +222,7 @@ def near(path):
 
 def border(work, out, jobs):
     with ProcessPoolExecutor(jobs) as ex:
-        found = [x for x in ex.map(near, ss.kept(work)) if x]
+        found = [x for x in ex.map(near, ss.kept(work) + sorted(p for p in (work / "cuts").glob("*/*.npz") if ".half" not in p.name)) if x]
     lines = []
     for source in dict.fromkeys(x["source"] for x in found):
         for w, title in ss.WHO.items():
@@ -234,7 +234,7 @@ def border(work, out, jobs):
             cell = [ss.Counted(source, "", 0, 0, True, {w: {"drawn": x[w][[1, 2, 3, 0]], "own": x[w][[4, 5, 6, 0]]}}) for x in some]
             change = oa.span(ss.over_shops([cell], w, "own", "drawn")) if len(some) >= 3 else f"{b / a - 1:+.1%}"
             lines.append(f"| {source} | {len(some)} | {title} | {n:,.0f} | {s[0] / n:.4f} + {s[1] / n:.4f}, {s[2] / n:.2f} | {s[3] / n:.4f} + {s[4] / n:.4f}, {s[5] / n:.2f} | {change} | {s[7] / n:.0%} | {s[6] / n:.2f} | {s[8] / n:.2f} | {s[9] / n:.2f} |")
-    sh.write(out, ["# The fiftieth customer who bought an own item again", "", f"`general_row.py border` at {sh.head()}. The small shops of `small_shops.py draw` where {NEAR[0]} to {NEAR[1]} of the customers who taught bought an own item again, each asked by the weights drawn to the general row, which it has up to 49, and by its own alone, which it has from 50 on, both taught by the same orders. Right items of ten: bought before + new, and own items shown.", "",
+    sh.write(out, ["# The fiftieth customer who bought an own item again", "", f"`general_row.py border` at {sh.head()}. The small shops of `small_shops.py draw`, and the larger ones that it cuts, which are asked for their own customers alone, where {NEAR[0]} to {NEAR[1]} of the customers who taught bought an own item again, each asked by the weights drawn to the general row, which it has up to 49, and by its own alone, which it has from 50 on, both taught by the same orders. Right items of ten: bought before + new, and own items shown.", "",
                    "The last two columns say how many of the ten change when one such customer fewer teaches the same kind of weights, a mean over five drawn ones: what a customer more does without the border.", "",
                    "| drawn from | shops | asked | requests | drawn to the general row | its own weights | change at the border | lists that change | items of ten that change | one customer fewer, drawn | one fewer, its own |", "|---|---:|---|---:|---|---|---|---:|---:|---:|---:|", *lines])
 
