@@ -21,6 +21,12 @@ DAY, YEAR = fresh.DAY, together.YEAR
 T = 400 * DAY
 
 
+@pytest.fixture(autouse=True)
+def the_builder_s_seed(monkeypatch):
+    """read and small set the seed of the build, which other files' tests go by."""
+    monkeypatch.setattr(build, "SEED", build.SEED)
+
+
 def orders(seed=5, after=6):
     """Orders of 90 customers who buy some items again and again, to 28 days after T; "long" has 700 lines before it. after draws what is bought from T on."""
     rng, later, rows = np.random.default_rng(seed), np.random.default_rng(after), set()
@@ -43,6 +49,7 @@ def replayed(rows, path, monkeypatch, reach=0, step="read"):
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(build, "SEED", build.SEED)
         rows, path = orders(), tmp_path_factory.mktemp("own_auto")
         replayed(rows, path / o.EARLIER, patch)
         return rows, replayed(rows, path, patch), replayed(rows, path, patch, step="taught")
