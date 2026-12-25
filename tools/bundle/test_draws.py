@@ -327,6 +327,7 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     monkeypatch.setattr(draws, "DRAWS", dict.fromkeys(together.CASES, 3))
     monkeypatch.setattr(draws, "FAMILIES", {"more others": ("200 others",), "several rankers": ("3 of 100 trees at 0.15",)})
     monkeypatch.setattr(draws, "stems", lambda name, half: ["1-0"])
+    monkeypatch.setattr(als_shops, "SEEDS", {0: (1,), 1: (1,)})
     monkeypatch.setitem(draws.PARTS, "200 others", {"others": 20})
     monkeypatch.setattr(draws, "FEW", ("500 requests",))
     monkeypatch.setitem(draws.PARTS, "500 requests", {"has": 60})
@@ -343,3 +344,4 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     draws.count(tmp_path, tmp_path / "counted.md", both)
     text = (tmp_path / "counted.md").read_text()
     assert "takes 85 s where it took 70, and 1.1 GB where it took 1.1: at most 90 s and 1 GB more: **holds**" in text and "The rule says **" in text
+    assert f"| here | {got.mean() * 100:.2f} | " in text
