@@ -1,0 +1,151 @@
+# The candidate for 0.6.0 on unread orders: registration
+
+**A draft. Nothing in it is registered, and nothing that it names has been opened beyond [shape.md](../../bench-results/small-shops/shape.md).** It becomes the registration when a reader who took no part has checked it, section 3 is filled, the PM has said which orders are opened, and section 10 names the commit. After that it does not change. Amendments are appended, dated, to `candidate-060-amendments.md` beside it, each pushed before the run that it governs. The decisions behind it are D245, D250 and D259 to D266.
+
+## 1. Question
+
+Do customers buy more of ten items picked by the candidate for 0.6.0 than of ten picked by 0.5.0, with `"own":"auto"`, and does nobody get worse lists?
+
+## 2. What changes
+
+1. **The repurchase share** (D245). A bundle says of each item how many of its customers bought it a second time, and the weights of a customer's own items read it.
+2. **The general weights below 50** (D259). Where fewer than 50 customers of the newest orders bought an item again, the weights of the own items are drawn to the mean of what five shops taught. They hold a weight for the share, so they cannot go in without it. Every other shop's bundle is the same byte for byte.
+
+## 3. Place for the change of rs-a13
+
+> To be filled: better candidates among items that are new to the customer.
+>
+> - What changes, in one sentence, and its decision
+> - Its lines for the rule in section 6, with whom, which interval and the size from which a loss counts. They need answers without `own`, on X5, Iowa and the small shops
+> - Which lines above and below it takes away: the change gives other answers without `own` and with a number, so the two lines that ask for every answer of 0.5.0 go, and the share's lines on X5 and Iowa then judge both changes together
+> - Its sizes against the luck of a build. A ranker that is taught anew moves a shop's right items by 0.19% to 0.72% from one draw to the next (D221), and a mean over three seeds by 0.6 times that. The share and the general weights leave the ranker as it is, so nothing below allows for it
+> - A new run of `candidate.py draws` with its lines, since each further line can refuse a change that harms nobody
+
+## 4. Orders
+
+| Set | What it is | Terms | What is opened |
+|---|---|---|---|
+| **X5** | A supermarket chain's loyalty cards, 45,786,568 lines ([file and terms](../DECISIONS.md#d194-own-auto-on-a-supermarket-and-on-a-grocery-registered-before-its-run)) | None found, so figures alone are kept and the lines are deleted | Ten shops of about 20,000 customers: those whose ID has a SHA-256 that leaves 5 to 14 when divided by 20. The remainders 15 to 19 stay unread, and the table of customers is not read |
+| **Iowa** | [Iowa Liquor Sales, 2024](https://catalog.data.gov/dataset/iowa-liquor-sales-2024): what liquor stores order from the state, 2,590,975 lines by its description | CC BY 4.0 | All of it. A customer is a store, an order what it orders on one day; a line of 0 bottles or fewer does not count |
+| **`marketplace`** | [eCommerce behavior data from multi category store](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store) by [REES46](https://rees46.com), October 2019 to April 2020, purchases alone | "You can use this dataset for free. Just mention the source of it" | 336 small shops |
+| **`megamarket`** | [MegaMarket](https://www.kaggle.com/datasets/alexxl/megamarket), orders of a Russian marketplace from 2023-01-15 on, about four months | CC BY 4.0 | 320 small shops |
+
+- **The last two passed the shape's rule on three of its four points and failed the fourth** (D262). They are here on the condition that the PM allows it. Without them the general weights have no unread orders to stand on, and section 6 loses their lines and the change waits.
+- **Small shops.** A set's customers are parted at random among its judged periods, and in a period each stands in one shop at most, with all of their orders. `marketplace`: 72 shops of 400 customers and 40 of 800 in each of three periods. `megamarket`: 100 of 200 and 60 of 800 in each of two. A shop that `split.py` refuses is left out and counted, since it gets no bundle.
+- **A customer's day is one order.** All that a customer of the last two sets buys on one UTC day has the moment of the first of it, and an item counts once in it, since their files give each line a second of its own (D262). X5's times are those of the receipts.
+- The items get new IDs, and the lines of one moment an order, both drawn with seed 1.
+- Only sums are published. The downloads and all that is made of them are deleted once the table is on origin.
+
+**Judged days.** X5 and Iowa: the last 28 days of the file. `marketplace`: 28 days each from 2020-02-01, 2020-02-29 and 2020-03-28. `megamarket`: 28 days each from 2023-03-20 and 2023-04-17, the end of the file. Everything is built of the three years before a period. What a rival has to choose it chooses on the 28 days before.
+
+## 5. Sides and measure
+
+- **0.5.0**: builder and gateway of its tag. Until there is one, 12c7fd84644e, which it is made of (D245).
+- **The candidate**: builder and gateway of the registered commit.
+- **The candidate without the general weights**: the builder of 4c061005d0b3, for the lines that ask what these weights change.
+
+README.md's Your own data builds each bundle: `--category Shop --encoder onnx --ranker --stream 14 --recency --retention 365`, `-history-retention 8760h`. Full shops have three seeds of ALS, 1, 2 and 3, and a customer's right items are the mean of the three; a small shop has one.
+
+Each customer who buys in the period and had bought before is asked for once, at its first moment, `k` 10. **Right** is each of the ten items that they buy in the period. An answer with anything in `degraded` ends the run.
+
+- Full shops are asked through each side's own gateway: with `"own":"auto"`, with `own` 5 and without `own`.
+- Small shops are asked for their own customers and for up to 1,000 others, who buy in the same period and stand in no shop. Both are counted by the replay that D247 used, on the shop's own bundle. For the shop's own customers the gateway answers too, and its lists must be those that are counted.
+- The change is the right items of one side over the other's, less 1, with the 2.5th and 97.5th percentiles over 10,000 draws: of the customers in a full shop, and of the shops of each set in a group of small ones, whose change is the mean of the two sets'.
+- **The groups of small shops** go by how many of the customers who teach bought an own item again in the newest file: 1 to 9, and 10 to 49. A set counts in a group with three shops or more.
+
+## 6. The rule
+
+**The candidate goes in if every line holds.** A loss counts from the size that its line names: the whole interval has to lie above that loss, so a harm of that size is refused 39 times in 40, and one that cannot be told from it is refused as well. A line without its customers or shops does not hold.
+
+| | What is counted | On whom | The line | A loss counts from |
+|---|---|---|---|---|
+| 1 | Right items, the candidate over 0.5.0 | X5, all customers | the interval lies above **+0.5%** | a gain of 0.5% is asked for |
+| 2 | the same | X5, customers with one order | above -1.0% | **1.0%** |
+| 3 | the same | X5, several orders | above -0.5% | **0.5%** |
+| 4 | the same | Iowa, all | above -1.0% | **1.0%** |
+| 5 | Right items new to the customer, over 0.5.0 | X5 | above -5% | **5%** |
+| 6 | the same | Iowa | above -5% | **5%** |
+| 7 | Right items, with the general weights over without | 1 to 9, others | above **0** | a gain is asked for |
+| 8 | the same | 1 to 9, its own customers | above **0** | a gain is asked for |
+| 9 | the same | 10 to 49, others | above -3% | **3%** |
+| 10 | the same | 10 to 49, its own | above -3% | **3%** |
+| 11 | Right items new to the customer, with over without | 1 to 9, and 10 to 49 | at most 5% fewer, or two right items more in all for each one lost | **5%** |
+| 12 | Files of the bundle, with over without | each of X5's ten shops, Iowa, and each small shop with 50 or more | none differs in a byte | one byte |
+| 13 | Answers without `own`, and with 5 | X5 and Iowa | every one is 0.5.0's, item by item, scores included | one answer |
+
+**Why these sizes.**
+
+- *0.5% at X5.* The luck of one build moves a shop's right items by 0.19% to 0.72% (D221), so no shop could notice less. As a gain, less than that would not pay for a bundle that an older gateway refuses.
+- *1% for one order and for Iowa.* They have fewer requests, and 1% is what these can tell. It is one right item in 100.
+- *5% of the new items.* D240 and D247 had it. They are what `"auto"` has over a simple list.
+- *3% in small shops with 10 to 49.* Where the change is to help, it helped by 16% and more on read orders, and here by 3% to 5% (D248). A loss of 3% would take back as much from the shops next to them.
+- D247 asked that no interval lie wholly below 0 and named no size. Four lay below by 0.008% to 0.064%, which is one right item in 2,600 requests, and refused the change.
+
+**A group without a line: shops where nobody who taught bought an item again.** `split.py` refuses nearly all of them, since it wants 20 customers who came back ([counts](../../bench-results/small-shops/draws.md)). The table shows them if there are three, and nothing hangs on them.
+
+## 7. How often the rule is right
+
+DRAWS
+
+## 8. What each outcome means
+
+| Outcome | 0.6.0 | README.md, CHANGELOG.md and docs/RUNNING.md |
+|---|---|---|
+| Every line holds | The share and the general weights go in | The gain at X5 and Iowa with its interval, in place of the figures of D241, which flatter. For small shops the gain over 0.5.0 in the two groups, and beside it list a's figure |
+| Lines 1 to 6 and 13 hold, one of 7 to 11 does not | The share alone: `ENOUGH` is 0, and a shop where nobody bought again has no `own.npy`, as in 0.5.0 | The line on small shops goes. The advice to start with a simple list stays |
+| One of lines 1 to 6 does not hold | Neither: the general weights hold a weight for the share. 0.6.0 weighs own items as 0.5.0 does | Both lines go. The table is published, and D245 and D259 say that they were refused |
+| Line 12 or 13 does not hold | Nothing is decided: the program or the product has an error | No figure is published. An amendment says what was found before anything runs again |
+
+- **The advice to a small shop does not depend on the outcome.** On read orders the general weights found 11% to 13% less than list a where 1 to 9 customers bought again, and 2% to 3% less where 10 to 49 did (D248). If it does so here, README.md keeps sending such shops to a simple list first, whatever the rule says, with the new figure. If the candidate is above list a for a shop's own customers in a group, by an interval above 0, the advice can go for that group.
+- A line that fails because its interval is too wide, and one that fails by a loss, have the same outcome. The table says which it was.
+- There is one run, one candidate and no second rule after it. If section 3's change fails alone, its own lines say what becomes of it.
+
+## 9. Beside it, in no line of the rule
+
+For X5 and Iowa, and for the small shops' own customers, on the same requests:
+
+- **Lists a, b and c** of a customer's own items, then best sellers (D164, `own_lists.py`). c takes its half-life and its power on the 28 days before.
+- **BM25** between items with bought items allowed, by the setting of 36 that has the most right items on the 28 days before: the comparison's six and the 30 of `own_lists.py`'s `WIDER`. X5's ten shops are one supermarket, so X5-5 chooses for all ten.
+- **Best sellers**, the same for everybody, of the number of days that has the most right items on the 28 days before: 3, 7, 14 or 28, and further out while the shortest or the longest is taken.
+- For small shops the candidate over 0.5.0, which has neither change.
+
+If a list has more right items than the candidate and the interval leaves out 0, README.md says so beside the candidate's figure.
+
+## 10. Programs and their commit
+
+All in `tools/bundle`: `candidate.py`, which holds the rule in `LINES`, with `build.py`, `split.py`, `general_row.py`, `small_shops.py`, `own_auto.py`, `own_lists.py`, `shape.py`, `shops.py`, `shops_systems.py`, `again.py`, `bundle_age.py`, `short_histories.py`, `own.py`, `fresh.py` and `uv.lock`; `cmd` and `internal` for the gateway. `test_candidate.py` tests the rule, the cutting and the draws.
+
+**Commit: COMMIT.** To be set to the commit that holds section 3 and its programs. `candidate.py orders` refuses to start unless it is on origin and holds these files as they stand.
+
+```bash
+git worktree add OLD 12c7fd84644ec4a5b14b4d08f46d5dabe72fdbe8 && (cd OLD && go build -o bin/ ./cmd/gateway)
+git worktree add BEFORE 4c061005d0b3f62db2062c8bca240a922055600d && (cd BEFORE && go build -o bin/ ./cmd/gateway)
+cd tools/bundle
+uv run --locked --with pyarrow==22.0.0 python -I candidate.py orders WORK --registered COMMIT
+uv run --locked python -I candidate.py ask WORK --old OLD --before BEFORE --jobs 3
+uv run --locked python -I candidate.py table WORK ../../bench-results/candidate-060/confirm.md
+```
+
+WORK says of which commit it was made, and a run of another refuses it. A run that stops goes on where it was, and that is reported.
+
+TIME
+
+## 11. What could go wrong without a message
+
+| Error | How it would show |
+|---|---|
+| A judged day in what a bundle, a weight or a rival's setting is made of | Other purchases on the judged days change nothing but what is right: `test_what_is_bought_in_the_period_changes_only_what_is_right` for the weights and list c, `test_the_rivals_choose_on_the_days_before` for BM25 and the best sellers |
+| A customer in two small shops, or among the others and in a shop | `test_no_customer_stands_in_two_small_shops` |
+| X5's customers who were read, or those who are to stay unread | `FULL` names 5 to 14, `test_a_run_that_is_not_registered_downloads_nothing` holds them apart from 0 to 4, and `own_auto.py` refuses every remainder but these |
+| The lines of one order as several purchases | A customer's day is one order in the two marketplaces (`test_what_a_customer_buys_on_a_day_is_one_order`). X5 gives a receipt one time, and Iowa's times are days |
+| A list that is counted and not served | The gateway answers for each small shop's own customers, and the run does not hold if more than one list in a thousand has other items |
+| A side built of another commit | `ask` ends if a tree is not at its commit or holds a change |
+| Files of a rehearsal taken for the run's | `made-of.json` names the commit, and `table` says at its head which it was |
+
+## 12. Limits
+
+- **X5 is one supermarket in the last 28 days of one file.** Its ten shops share the items and the weeks. A gain there says little of another year.
+- **`marketplace`'s last two periods, from 2020-02-29 to 2020-04-24, lie in the first weeks of the pandemic.** The table gives each set apart, and by period nothing is decided.
+- **A small shop here is a small part of a large one**: it has a marketplace's range, and an item of it has 0.3 to 1.6 orders where a real shop of its size sells fewer items more often.
+- Iowa's customers are stores that restock, and say little of people who buy for themselves.
+- Offline: a customer may have bought an item without being shown it. Only a test with customers shows what a list changes.
