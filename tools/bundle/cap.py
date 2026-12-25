@@ -146,9 +146,12 @@ def times(work, out, data, shops_dir):
 
 
 def lists(a):
-    """als_shops.lists of a way, in effect from the requests that teach on."""
+    """als_shops.lists of a way, in effect from the requests that teach on. rankers.py cuts what its rankers learn from and rank to a number of rows of their own, which is the way's here."""
     way, *_ = a
-    with mock.patch.multiple(build, **WAYS[way]) if WAYS[way] else mock.patch.object(build, "RANKER_ROWS", build.RANKER_ROWS):
+    path = rankers.SETS["path"]
+    rows = WAYS[way].get("RANKER_ROWS", build.RANKER_ROWS)
+    with (mock.patch.multiple(build, **{"RANKER_ROWS": rows, **WAYS[way]}),
+          mock.patch.dict(rankers.SETS, {"path": path | {"as built": path["as built"]._replace(most=rows)}})):
         return als_shops.lists(a)
 
 
@@ -157,6 +160,9 @@ def table(work, out, half):
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         by = list(ex.map(als_shops.found, [(work, ways, [], name, half) for name in together.CASES]))
     change, draws = als_shops.together_([(c, d) for _, o, *_ in by for c, d in [o["all"][2:]]])
+    for j, w in enumerate(ways):
+        if j and not draws[:, j].any():
+            sys.exit(f"{w}: no list differs from those of today, so the way was not in effect")
     parts = {w: judged(change[j], als_shops.ends(draws)[j], {n: als_shops.ends(o["all"][3])[j] for n, o, *_ in by}, half) for j, w in enumerate(ways) if j}
     sh.write(out, [f"# Other candidates for the ranker: the bundles that {('choose', 'did not choose')[half]}", "", f"`cap.py table` at {sh.head()}. Right items of ten per 100 requests, and the change against the limit of {build.RANKER_ROWS} as it is, with its 95% interval over the customers. Each way's ranker is taught on its own candidates.", "",
                    *als_shops.tables([n for n, *_ in by], ["as it is", *ways[1:]], by), "## The rule of D201", "", *(f"- {w}: " + "; ".join(f"{what} **{'holds' if ok else 'does not hold'}**" for what, ok in p) for w, p in parts.items()),

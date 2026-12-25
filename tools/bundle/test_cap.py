@@ -6,6 +6,7 @@ import als_shops
 import bundle_age as ba
 import cap
 import fresh
+import rankers
 import shop_fixture
 import short_histories as sh
 import together
@@ -52,6 +53,8 @@ def test_a_way_holds_where_the_ranker_learns_and_where_it_is_asked(monkeypatch, 
     monkeypatch.setattr(als_shops, "CASE", lambda *_: ba.Case(ROWS, [T], False, build.BASELINE_ALS))
     monkeypatch.setattr(als_shops, "general", lambda *_: build.GENERAL)
     monkeypatch.setattr(build, "RANKER_ROWS", LIMIT)
+    path = rankers.SETS["path"]  # whose rankers have a limit of their own, from when rankers.py was loaded
+    monkeypatch.setitem(rankers.SETS, "path", path | {"as built": path["as built"]._replace(most=LIMIT)})
     sizes, train = {}, build.train_ranker
     for way in cap.WAYS:
         seen = sizes[way] = []
