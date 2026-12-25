@@ -213,6 +213,8 @@ class Reading(NamedTuple):
     seeds: int = build.COOC_SEEDS  # and whose pairs are read
     days: int = 14  # of the best sellers and of window_count
     sales: tuple = ()  # more columns: the sales of so many days
+    live: bool = False  # a shop's customer is asked for at their first moment in the period, with the events until then, and not at its start; right is the same
+    teach: tuple = ("moment",)  # and those who teach at their first moment in the newest file, at its "start", or both
 
 
 NEAR, PAIRS, SELLERS, FIRST_TABLE = 1, 2, 4, 8  # bits: which source names a candidate; the tables' follow
@@ -387,6 +389,9 @@ WAYS = {
         "BM25's 200 in its order": Way(FIRST_TABLE, by="sum of BM25"),
         "both, no vectors": Way(PAIRS | SELLERS | FIRST_TABLE, ("sum of BM25",), VECTORS),
     }, auto=True),
+    # Part 1: the moment at which a shop's customers are asked for and that at which they teach.
+    **{f"asked at {'their moment' if live else 'the start'}, taught at {' and '.join(teach)}": Set(of_rival, {TODAY: Way(), "BM25's score as a feature": Way(more=("sum of BM25",)), "today's candidates in the order of BM25's score": Way(by="sum of BM25")}, Reading(live=live, teach=teach), True)
+       for live, teach in ((True, ("moment",)), (False, ("start",)), (True, ("start",)), (False, ("start", "moment")), (True, ("start", "moment")))},
     # Part 3: the best sellers of other days than 14, as candidates and in popular_score and window_count.
     **{f"{d} days": Set({}, {f"{d} days": Way()}, Reading(days=d), True) for d in DAYS if d != 14},
 }
@@ -406,6 +411,7 @@ def ranker_of(columns):
 
 
 class Lesson(NamedTuple):
+    key: tuple  # the customer and the time
     ids: np.ndarray
     bits: np.ndarray
     x: np.ndarray
@@ -413,19 +419,18 @@ class Lesson(NamedTuple):
     y: np.ndarray
     own_y: np.ndarray
     wanted: set
-    user: str
 
 
 def lessons_of(side, users, history, begin, wanted, ways):
-    """The requests that teach, in the order in which build.ranker_queries draws them, until each way has as many as it learns from."""
-    out, users = [], np.random.default_rng(build.SEED).permutation(users).tolist()
+    """The requests that teach, in the order in which build.ranker_queries draws them, until each way has as many as it learns from. begin gives the times at which a customer is asked for."""
+    out, asks = [], [(u, ts) for u in np.random.default_rng(build.SEED).permutation(users).tolist() for ts in begin[u]]
     ways = {n: way for n, way in ways.items() if not way.by}
     enough = dict.fromkeys(ways, 0)
-    for a in range(0, len(users), 500):
-        some = [(u, history(u, begin[u])[0]) for u in users[a : a + 500]]
-        for (u, h), (ids, bits, x, own, own_x) in zip(some, side.ask([(h, begin[u]) for u, h in some])):
+    for a in range(0, len(asks), 500):
+        some = [(u, ts, history(u, ts)[0]) for u, ts in asks[a : a + 500]]
+        for (u, ts, h), (ids, bits, x, own, own_x) in zip(some, side.ask([(h, ts) for _, ts, h in some])):
             y = np.isin(ids, list(wanted[u]))
-            out.append(Lesson(ids, bits, x, np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(own, h)))]).astype(np.float32), y, np.isin(own, list(wanted[u])), wanted[u], u))
+            out.append(Lesson((u, ts), ids, bits, x, np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(own, h)))]).astype(np.float32), y, np.isin(own, list(wanted[u])), wanted[u]))
             for n, way in ways.items():
                 at = y[way.rows(bits)]
                 enough[n] += bool(at.any() and not at.all())
@@ -453,7 +458,7 @@ def taught(way, every, lessons, auto):
         if len(q.own_x):  # a customer whose history is older than the retention teaches the ranker alone
             asked.append((x, y, q.ids[at], None, q.wanted, q.own_x[:, [*columns, -1]], q.own_y))
         if y.any() and not y.all():
-            queries[q.user] = x, y
+            queries[q.key] = x, y
     with ranker_of([every[c] for c in columns]):
         trees = len(queries) >= build.LEAST
         graph, stats = build.train_ranker([q for _, q in sorted(queries.items())], len(columns), trees)
@@ -464,21 +469,22 @@ def taught(way, every, lessons, auto):
 class Asked:
     """The requests of a period: each one's customer, time, what is right, the history that the gateway reads, and at how many moments the customer had bought."""
 
-    def __init__(self, c, at, rows, ix):
-        T, self.basket = c.starts[at], c.basket
+    def __init__(self, c, at, rows, ix, live=False):
+        T = c.starts[at]
         end = T + SPAN
         history = together.timed([r for r in rows if r[2] < (T if c.basket else end)], ix)
         if c.basket:
-            before, bought = defaultdict(set), defaultdict(set)
+            before, bought, begin = defaultdict(set), defaultdict(set), {}
             for u, i, t in c.rows:
                 if t < T:
                     before[u].add(t)
                 elif t < end:
                     bought[u].add(ix.get(i, 0))
+                    begin.setdefault(u, t)  # the rows are in time order
             self.users = sorted(set(before) & set(bought))
-            self.ts, self.wanted = [T] * len(self.users), [bought[u] - {0} for u in self.users]
+            self.ts, self.wanted = [begin[u] if live else T for u in self.users], [bought[u] - {0} for u in self.users]
             self.orders = np.array([len(before[u]) for u in self.users])
-            self.hists = [history(u, T)[0] if any(t >= T - YEAR for t in before[u]) else np.zeros(0, int) for u in self.users]
+            self.hists = [history(u, T)[0] if any(t >= T - YEAR for t in before[u]) else np.zeros(0, int) for u in self.users]  # nothing is bought between T and a customer's first moment
         else:
             e = new_lists.Events(c.rows, c.starts[1:])
             asked = [c.rows[q] for q in e.requests(at).tolist()]
@@ -529,14 +535,15 @@ def lists(a):
     for u, i, t in b.labels:
         begin[u] = min(t, begin.get(u, t))
         wanted[u].add(b.ix[i])
+    begin = {u: sorted({t if when == "moment" else b.labels[0][2] for when in some.reading.teach}) for u, t in begin.items()}
     side = Side(older, reg, state, {n: table(b.train, b.ix, how) for n, how in hows.items()}, some.reading)
     lessons = lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), history, begin, wanted, some.ways)
     auto = some.auto and c.basket
     every_column = names(hows, some.reading)
     rankers = {n: taught(way, every_column, lessons, auto) for n, way in some.ways.items() if not way.by}
     del lessons, side
-    side = Side(every, reg, state if c.basket else fresh.State(b.rows, b.ix, YEAR), {n: table(b.known, b.ix, how) for n, how in hows.items()}, some.reading)
-    asked = Asked(c, at, b.rows, b.ix)
+    side = Side(every, reg, fresh.State(b.rows, b.ix, YEAR) if some.reading.live or not c.basket else state, {n: table(b.known, b.ix, how) for n, how in hows.items()}, some.reading)
+    asked = Asked(c, at, b.rows, b.ix, some.reading.live)
     asks = [r for r, h in enumerate(asked.hists) if len(h)]
     shown = {(n, how): np.zeros((len(asked.users), sh.K), np.int32) for n, way in some.ways.items() for how in (("new", "auto") if auto and not way.by else ("new",))}
     held = np.zeros((len(asked.users), len(HELD) + len(hows) * len(FIRST)), np.int32)
