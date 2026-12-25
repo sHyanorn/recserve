@@ -506,6 +506,9 @@ def against(a):
     work, name, some, systems, draws = a
     users, hit = customers(work, name, some)
     by = [found(work, name, s, some, draws) for s in systems]
+    for s, f in zip(systems[1:], by[1:]):
+        if ((f.about["graph"] == by[0].about["graph"]) & (f.about["trees"] > 0)).any():
+            sys.exit(f"{s}, {name}: a ranker is that of {systems[0]}, so the way was not in effect")
     x = np.stack([whole(f.right, hit).mean(1) for f in by], 1)
     change, alone = als_shops.drawn(x, users)
     total = np.stack([f.about["total"] for f in by], 2).astype(float)  # [bundle, draw, system]
