@@ -1,9 +1,10 @@
 """What simple lists of a customer's own purchases get beside `own` "auto"
 (docs/DECISIONS.md, D164, "Added after the result"). In no rule of D164.
 
-usage: own_lists.py ask DATA WORK --middle TREE
+usage: own_lists.py ask DATA WORK --middle TREE [--case NAME...]
        own_lists.py before WORK
        own_lists.py table WORK OUT --registered COMMIT
+       own_lists.py new WORK OUT --registered COMMIT
 
 ask builds the bundles and keeps what the gateway answers with `own` "auto",
 three seeds of ALS each: at X5 and Ta-Feng those of rankers_posthoc.py, by the
@@ -14,7 +15,12 @@ None of it enters the repository, and the same command goes on after a stop.
 before counts the lists on the 28 days before the judged ones alone. table
 counts them on the judged days too. It runs only if COMMIT is on origin and
 holds this program as it stands here, and ends if X5 and Ta-Feng do not give
-the figures of confirm-posthoc.md again.
+the figures of confirm-posthoc.md again. new came later: it adds to OUT what
+X5's and Ta-Feng's customers buy of ten items that they never had, asked
+without `own`, beside the best sellers of 14 days and implicit's BM25, both
+without what the customer had. BM25 takes the one of its six settings that has
+the most right items on the 28 days before, of equals the first. It ends if
+the answers do not give the figures of confirm.md again.
 
 A list holds ten items: a customer's own by its order, and in the places left
 the best sellers of 14 days. All of it comes from the rows before the request.
@@ -69,6 +75,7 @@ GRID = [(h, p) for h in HALF_LIVES for p in POWERS][1:]  # the first is b
 SIMPLE = ("most", "a", "b")
 JUDGED = {name: "middle" for name in again.CONFIRM} | {name: "new" for name in ba.SHOPS}  # whose answers
 KNOWN = {"X5": ("3.0732", "2.9543"), "Ta-Feng": ("0.9441", "0.8223")}  # confirm-posthoc.md: "auto", and what each bought most
+WITHOUT = {"X5": "0.7784", "Ta-Feng": "0.2591"}  # confirm.md: without own, after
 DECIDES = ("tools/bundle/build.py", "tools/bundle/fresh.py", "tools/bundle/split.py", "tools/bundle/uv.lock", "cmd", "internal", "go.mod", "go.sum")  # the answers of here
 
 
@@ -220,7 +227,7 @@ def ask(a):
     again.held_to(a.work, {"middle": rankers.SIDES["middle"], "new": git[0], "files": sums})
     again.orders_of_sets(a.data.resolve(), a.work, rankers.REST)
     with ProcessPoolExecutor(os.cpu_count()) as ex:
-        for names in (again.CONFIRM, tuple(ba.SHOPS)):  # X5 and Ta-Feng first, whose figures are known
+        for names in ([n for n in some if n in a.case] for some in (again.CONFIRM, ba.SHOPS)):  # X5 and Ta-Feng first, whose figures are known
             list(ex.map(prepared, [(a.work, name) for name in names]))
             jobs = [(name, at) for name in names for at in ats(a.work, name)]
             list(ex.map(prepared, [(a.work, *j) for j in jobs]))
@@ -250,14 +257,87 @@ def table(a):
         "Each list holds the customer's own items by its order, and in the places left the best sellers of 14 days:", "",
         "- **most:** the times bought, of equals the latest. This is the list of `confirm-posthoc.md`",
         "- **a:** the times bought, of equals the one that more customers bought in the last 14 days",
-        "- **b:** the times bought × the item's repurchase share: (customers who bought it at two or more times + 10 × the shop's share) / (customers who bought it + 10). The shop's share is the same ratio over all items",
-        f"- **c:** b, where a purchase counts half after each half-life, times (1 + the customers of the last 14 days) to a power. {len(GRID)} pairs of a half-life and a power were tried on the 28 days before",
+        "- **b:** the times bought × the item's repurchase share: (customers who bought it at two or more times + 10 × the shop's share) / (customers who bought it + 10). The shop's share is the sum of the former over all items / the sum of the latter over all items. Of equals the one that more customers bought in the last 14 days",
+        f"- **c:** b, where a purchase counts half after each half-life, times (1 + the customers of the last 14 days) to a power, of equals as in b. {len(GRID)} pairs of a half-life and a power were tried on the 28 days before",
         "- **picked:** of these four the one with the most right items on the 28 days before. The rule stands in the program", "",
+        "What is still equal goes by the latest purchase, then the lower ID.", "",
         "New are right items that the customer had never had. The lists show such an item only to customers with fewer than ten own items, and then the same best sellers, so they have the same number of them.", "",
         "| shop | customers with | requests | list | right of ten | of them new | \"auto\" over the list |", "|---|---|---:|---|---:|---:|---:|", *rows, "",
         "## What the 28 days before chose", "", "Right items of ten there, from the rows before their start alone.", "", *choices(a.work, {name: [s[4] for s in some] for name, some in found.items()}), "",
         "## Ties in the list \"most\"", "", "A tie: the customer's tenth and eleventh own items by the times bought were bought equally often, so the order among equals decides which is shown. The last two columns are of the requests with a tie.", "",
         "| shop | requests | with more than ten own items | with a tie | right, of equals the latest (most) | right, of equals what sold more (a) |", "|---|---:|---:|---:|---:|---:|", *ties])
+
+
+def unseen(rows, T, asked, how):
+    """Ten items for each customer asked that they had not bought before T: the best sellers of 14 days, or implicit's BM25 with the setting how, its empty places filled with these."""
+    shops, theirs = sh.load(HERE)
+    x = shops.Input(None, T, [r for r in rows if r[2] < T], asked.users)
+    if how == "best sellers":
+        sellers = theirs.best_sellers(x)
+        lists = [theirs.filled([], sellers, asked.had[u]) for u in asked.users]
+    else:
+        got = theirs.bm25(x, how, 1, None, False)[how]
+        lists = [got[u] for u in asked.users]
+    if old := [u for u, items in zip(asked.users, lists) if asked.had[u].intersection(items)]:
+        sys.exit(f"{how}: the lists of {len(old)} customers hold an item that they had")
+    return lists
+
+
+def counted(a):
+    """The right items of unseen's lists for the 28 days before, at 0, or the judged ones, at 1."""
+    work, name, at, how = a
+    c = again.case(name, HERE, work)
+    T = c.starts[at]
+    rows = [r for r in c.rows if r[2] < T + SPAN]
+    asked = Asked(rows, T)
+    return asked.right(unseen(rows, T, asked, how))
+
+
+def without(a):
+    """The customers of the judged days, their orders, and the right items of the answers without own, a mean over the seeds."""
+    work, name = a
+    c = again.case(name, HERE, work)
+    asked, seeds = Asked(c.rows, c.starts[1]), []
+    for seed in again.SEEDS:
+        d = json.loads((work / "gateway" / name / "1" / f"{seed}.json").read_text())
+        assert d["users"] == asked.users
+        seeds.append(asked.right([[i for i, *_ in items] for items in d[f"{JUDGED[name]}, without own"]]))
+    return np.array(asked.users), asked.orders, np.mean(seeds, 0)
+
+
+NEW = "## Items new to the customer"
+
+
+def new(a):
+    commit = again.registered(a.registered)
+    if NEW in a.out.read_text():
+        sys.exit(f"{a.out} has the section already")
+    settings = list(sh.load(HERE)[1].BM25)
+    text, about = [], []
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        ours = {name: ex.submit(without, (a.work, name)) for name in again.CONFIRM}
+        best = {name: ex.submit(counted, (a.work, name, 1, "best sellers")) for name in again.CONFIRM}
+        tried = {name: list(ex.map(counted, [(a.work, name, 0, n) for n in settings])) for name in again.CONFIRM}
+        setting = {name: settings[int(np.argmax([x.sum() for x in some]))] for name, some in tried.items()}
+        bm25 = {name: ex.submit(counted, (a.work, name, 1, setting[name])) for name in again.CONFIRM}
+        for name in again.CONFIRM:
+            users, orders, x = ours[name].result()
+            if (got := f"{x.sum(1).mean():.4f}") != WITHOUT[name]:
+                sys.exit(f"{name} gives {got} without own, and confirm.md has {WITHOUT[name]}")
+            about.append(f"{setting[name]} at {name}")
+            for g, (lo, hi) in rankers.GROUPS.items():
+                k = (orders >= lo) & (orders <= hi)
+                head = f"| {name} | {'one order or more' if g == 'all' else g} | {k.sum():,} | "
+                for what, y in (("best sellers", best[name].result()), ("BM25", bm25[name].result())):
+                    change = ("{:+.1%} ({:+.1%} to {:+.1%})".format(*ba.change_of(y[k].sum(1), z, users[k])) for z in (x[k].sum(1), x[k, 1]))
+                    text.append(f"{head}{what} | {y[k].sum(1).mean():.4f} | {y[k, 1].mean():.4f} | {' | '.join(change)} |")
+                text.append(f"{head}recserve without `own` | {x[k].sum(1).mean():.4f} | {x[k, 1].mean():.4f} | | |")
+    with a.out.open("a") as f:
+        f.write("\n".join([
+            "", NEW, "", f"`own_lists.py new` at {commit}, counted after the result of D164 and after the tables above, in no rule. The same customers at the same moments, each shown ten items that they had never bought: the best sellers of 14 days, by the customers who bought them; implicit's BM25 with its filter; and what e0b7800 answers without `own`, as in `confirm.md`. "
+            f"BM25 fills its empty places with the best sellers and has the best of its six settings on the 28 days before: {' and '.join(about)}.", "",
+            "recserve reads a customer's newest 500 lines, so a few of its right items had been bought before them. The last column leaves these out.", "",
+            "| shop | customers with | requests | list | right of ten | of them new | recserve over the list | of new items alone |", "|---|---|---:|---|---:|---:|---:|---:|", *text]) + "\n")
 
 
 NAMES = {"most": "most", "a": "a", "b": "b", "c": "c", "picked": "picked", "auto": "`own` \"auto\""}
@@ -269,18 +349,22 @@ if __name__ == "__main__":
     s.add_argument("data", type=pathlib.Path)
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("--middle", type=pathlib.Path, required=True, metavar="TREE")
+    s.add_argument("--case", nargs="+", choices=JUDGED, default=list(JUDGED), metavar="NAME")
     s = sub.add_parser("before")
     s.add_argument("work", type=pathlib.Path)
-    s = sub.add_parser("table")
-    s.add_argument("work", type=pathlib.Path)
-    s.add_argument("out", type=pathlib.Path)
-    s.add_argument("--registered", required=True, metavar="COMMIT")
+    for step in ("table", "new"):
+        s = sub.add_parser(step)
+        s.add_argument("work", type=pathlib.Path)
+        s.add_argument("out", type=pathlib.Path)
+        s.add_argument("--registered", required=True, metavar="COMMIT")
     a = p.parse_args()
     a.work = a.work.resolve()
     if a.step == "ask":
         ask(a)
     elif a.step == "before":
         print(*choices(a.work, every(a.work, before)), sep="\n")
+    elif a.step == "new":
+        new(a)
     elif a.out.exists():
         sys.exit(f"{a.out} exists")
     else:
