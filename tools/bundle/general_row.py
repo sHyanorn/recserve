@@ -260,13 +260,13 @@ def border(work, out, jobs):
 # README.md's made-up shop
 
 
-MOMENTS, NOON = 14, 1_766_692_000_000  # 2025-12-25
+MOMENTS, EXPORTED = 14, 1_766_692_000_000  # how many, and the first, in December 2025
 
 
 def moment(a):
-    """The own items among customer 2000's ten in the made-up shop exported at the time k, a minute later, by the builder before and by that of here, and how many who teach bought an item again."""
+    """The own items among customer 2000's ten in the made-up shop exported at the moment k, asked a minute later, by the builder before and by that of here, and how many who teach bought an item again."""
     k, old, work = a
-    to, now = work / "made-up" / str(k), NOON + k * 7_919_311  # over two hours further each time, to the millisecond
+    to, now = work / "made-up" / str(k), EXPORTED + k * 7_919_311  # over two hours further each time, to the millisecond
     to.mkdir(parents=True, exist_ok=True)
     sample_orders.write_orders(to, now)
     if not (to / "split").exists():
