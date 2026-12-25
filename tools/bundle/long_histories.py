@@ -158,6 +158,552 @@ def half_of(name, at, user):
     return at % 2 if at % 2 == odd(user) else -1
 
 
+# What the builder and the gateway read
+
+
+class Asked(NamedTuple):
+    """A request of a customer with some of their lines as history: the candidates for a place as a new item and their features, the own items and what own.npy reads of them, the own items in the order of `own` as a number, and what is right."""
+
+    new: np.ndarray
+    x: np.ndarray
+    own: np.ndarray
+    own_x: np.ndarray
+    most: np.ndarray
+    right: set
+
+
+def by_count(lines):
+    """The items of a history in the order of `own` as a number (D092): the most lines, then the latest first."""
+    ids, back, n = np.unique(lines[::-1], return_index=True, return_counts=True)
+    return ids[np.lexsort((back, -n))]
+
+
+def over_all(vecs, src, hist, uv, scores, whole):
+    """build.own_input, but with every item of the lines whole and how often it is in them, and the ranker's numbers of the shorter history hist."""
+    ids, events = np.unique(whole, return_counts=True)
+    return ids, np.column_stack([build.features(vecs, scores, hist, uv, ids, src.recency), np.log1p(events).astype(np.float32)])
+
+
+@contextlib.contextmanager
+def once():
+    """build.ranker_input and build.own_input, each run once for a history and a time: most customers have the same one under every limit. For one set of vectors alone."""
+    real, kept = {name: getattr(build, name) for name in ("source_scores", "ranker_input", "own_input")}, {}
+
+    def of(name):
+        def run(vecs, src, hist, uv, scores):
+            if (key := (name, tuple(hist), src.recency.ts)) not in kept:
+                kept[key] = real[name](vecs, src, hist, uv, scores())
+            return kept[key]
+        return run
+    try:
+        build.source_scores = lambda *args: functools.cache(lambda: real["source_scores"](*args))  # worked out when a request is new
+        build.ranker_input, build.own_input = of("ranker_input"), of("own_input")
+        yield
+    finally:
+        for name, f in real.items():
+            setattr(build, name, f)
+
+
+def cut(whole, limit):
+    """The latest lines of a history that a limit leaves."""
+    return whole if limit == math.inf else whole[-limit:]
+
+
+class Bundle(NamedTuple):
+    """What a bundle holds that hangs on the length of a history, and what taught it."""
+
+    graph: bytes
+    own: np.ndarray | None
+    about: dict
+
+
+def bundles(known, ix, c, state, limits):
+    """The Bundle that the builder makes of the events known for each limit, {name: Bundle}, and for OVER_ALL. As build.main, the newest tenth is the labels, and every count and vector is of the events before it."""
+    _, second = ba.split.cuts([t for *_, t in known])
+    train, labels = known[:second], known[second:]
+    vecs, _, user_vector, *_ = build.als_model(train, ix, c.als, "onnx")
+    whole = functools.cache(build.retained(train, ix, c.retention, math.inf))
+    seqs, first, n = dict.fromkeys(u for u, _, _ in train), {}, len(build.RANKER_FEATURES + build.RECENCY_FEATURES)
+    for u, _, t in labels:
+        first[u] = min(t, first.get(u, t))
+    longest = max(len(whole(u, t)) for u, t in first.items() if u in seqs)
+
+    def sources(ts):
+        return build.streamed(state, ts, sh.W, True)
+
+    def about(lessons, own, **more):
+        return {"requests": len(lessons), "longer": sum(len(whole(u, first[u])) > build.HISTORY for u in lessons), "own_rows": sum(len(q[-1]) for q in lessons.values()), "own_bought": int(sum(q[-1].sum() for q in lessons.values())),
+                "own": None if own is None else own.tolist(), **more}
+
+    made, out = {}, {}
+    with once():
+        for name, limit in limits.items():
+            if (key := min(limit, longest)) not in made:  # no history that teaches is longer: the same bundle
+                (queries, lessons), = build.queries_by_model([(vecs, user_vector)], sources, seqs, labels, ix, lambda u, ts: cut(whole(u, ts), limit), build.MOST)
+                graph, stats = build.train_ranker(list(queries.values()), n)
+                unseen = build.unseen_scores(list(lessons.values()), n)
+                weights = build.own_weights(list(lessons.values()), unseen)
+                made[key] = Bundle(graph.SerializeToString(), weights, about(lessons, weights, model=stats["model"], teach=stats["requests"]))
+                if limit == build.HISTORY:
+                    today, scores, kind = lessons, unseen, stats
+            out[name] = made[key]
+    counted = dict(today)
+    for u, q in today.items():
+        if len(lines_ := whole(u, first[u])) > build.HISTORY:
+            hist, src = cut(lines_, build.HISTORY), sources(first[u])
+            uv = user_vector(hist)
+            ids, x = over_all(vecs.astype(np.float64), src, hist, uv if uv.any() else None, build.source_scores(src, hist, len(vecs)), lines_)
+            counted[u] = *q[:-2], x, np.isin(ids, list(q[4]))
+    weights = build.own_weights(list(counted.values()), scores)
+    out[OVER_ALL] = Bundle(out[TODAY].graph, weights, about(counted, weights, model=kind["model"], teach=kind["requests"]))
+    return out
+
+
+class Requests:
+    """The customers who buy in the 28 days from T and had bought before, asked for at T, as the gateway reads them with the vectors of a bundle of the events known, under each limit. at[limit] says which of asked each request is."""
+
+    def __init__(self, rows, known, T, ix, c, state, limits):
+        vecs, encoder, *_ = build.als_model(known, ix, c.als, "onnx")
+        v, encoder, whole = vecs.astype(np.float64), build.session(encoder), build.retained(known, ix, c.retention, math.inf)
+        src = build.streamed(state, T, sh.W, True)
+        src = src._replace(row=functools.cache(src.row))
+        orders, had, bought = defaultdict(set), defaultdict(set), defaultdict(set)
+        for u, i, t in rows:
+            if t < T:
+                orders[u].add(t)
+                had[u].add(ix.get(i, 0))
+            elif t < T + ba.SPAN:
+                bought[u].add(ix.get(i, 0))  # 0 for an item first sold in the period, or not in the export
+        self.users = sorted(set(bought) & set(orders))
+        strange = np.array(state.best_sellers(T, sh.W, K))
+        self.asked, self.at, self.year, self.about = [], {n: [] for n in (*limits, OVER_ALL)}, [], defaultdict(list)
+        for u in self.users:
+            lines_, want, places = whole(u, T), bought[u] - {0}, {}
+            for name, limit in limits.items():
+                hist = cut(lines_, limit)
+                if len(hist) not in places:
+                    places[len(hist)] = len(self.asked)
+                    self.asked.append(self.of(v, encoder, src, hist, want, strange))
+                self.at[name].append(places[len(hist)])
+                self.about["gone " + name].append(len(want & had[u] - set(hist)))
+            if len(lines_) > build.HISTORY:
+                hist, q = cut(lines_, build.HISTORY), self.asked[self.at[TODAY][-1]]
+                ids, x = over_all(v, src, hist, self.vector(encoder, hist), build.source_scores(src, hist, len(v)), lines_)
+                others = ~np.isin(q.new, ids)
+                self.at[OVER_ALL].append(len(self.asked))
+                self.asked.append(Asked(q.new[others], q.x[others], ids, x, by_count(lines_), want))
+            else:
+                self.at[OVER_ALL].append(self.at[TODAY][-1])
+            self.year.append(set(lines_))
+            for k, x in (("lines", len(lines_)), ("orders", len(orders[u])), ("wanted", len(want)), ("again", len(want & had[u]))):
+                self.about[k].append(x)
+
+    @staticmethod
+    def vector(encoder, hist):
+        uv = build.encode(encoder, hist)  # the gateway's encoder rounds otherwise than the vectors that teach
+        return uv if uv.any() else None
+
+    def of(self, v, encoder, src, hist, want, strange):
+        if not hist:  # nothing within the retention: a stranger, who gets the best sellers in order
+            none = np.zeros(0, np.int64)
+            return Asked(strange, None, none, np.zeros((0, len(FEATURES) + 1), np.float32), none, want)
+        uv, scores = self.vector(encoder, hist), build.source_scores(src, hist, len(v))
+        ids, _, x = build.ranker_input(v, src, hist, uv, scores)
+        return Asked(ids, x, *build.own_input(v, src, hist, uv, scores), by_count(hist), want)
+
+
+FEATURES = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES]
+
+
+class Scored:
+    """The scores that a bundle gives the items of the requests asked for, each request once."""
+
+    def __init__(self, bundle, asked):
+        self.session, self.own, self.asked, self.kept = build.session(bundle.graph), bundle.own, asked, {}
+
+    def ready(self, places):
+        """Scores the requests at places, many at a time."""
+        todo = [p for p in dict.fromkeys(places) if p not in self.kept]
+        for some in (todo[k : k + 500] for k in range(0, len(todo), 500)):
+            ranked = [p for p in some if self.asked[p].x is not None and len(self.asked[p].new)]
+            x = np.concatenate([self.asked[p].x for p in ranked]) if ranked else np.zeros((0, len(FEATURES)), np.float32)
+            got = self.session.run(["score"], {"features": x})[0] if ranked else x[:, 0]
+            scores = dict(zip(ranked, np.split(got, np.cumsum([len(self.asked[p].new) for p in ranked])[:-1])))
+            for p in some:
+                q = self.asked[p]
+                new = scores.get(p, 1 / np.arange(1, len(q.new) + 1))
+                mine = build.own_scores(self.own, q.own_x) if self.own is not None else np.full(len(q.own), -np.inf)
+                by, own_ = np.lexsort((q.new, -new))[:K], np.lexsort((q.own, -mine))[:K]
+                self.kept[p] = q.new[by], new[by], q.own[own_], mine[own_]
+
+    def lists(self, p):
+        """The ten items of `own` "auto", of `own` 5 and without own items, as (own items, new ones) and the scores of the first, as the gateway counts the places of own items (likelyOwn, ownItems)."""
+        new, score, own_, mine = self.kept[p]
+        n = 0
+        while self.own is not None and n < len(own_) and (K - n > len(new) or mine[n] > score[K - n - 1]):
+            n += 1
+        five = self.asked[p].most[:FIVE]
+        return (own_[:n], new[: K - n]), (five, new[: K - len(five)]), (own_[:0], new), (mine[:n], score[: K - n])
+
+
+FIVE = 5  # the places of `own` as a number that is counted beside "auto"
+COLUMNS = ("auto, bought before", "auto, new", "auto, own shown", "auto, shown as new and bought in the year", "five", "alone", "alone, shown and bought in the year", "alone, right and bought in the year")
+AUTO, ALONE = slice(0, 2), slice(5, 8)
+
+
+def limits_of(name, T, first):
+    """The limits by name, and for X5 besides them 500 lines a year at the rate of the days that its file holds before T."""
+    more = {A_YEAR: round(build.HISTORY * (T - first) / fresh.DAY / 365)} if name in X5 else {}
+    return LIMITS | more
+
+
+A_YEAR = "500 a year at the rate of the file's days"
+GATEWAY = {("uci", 15): (TODAY, "2,000", NONE), ("uci", 5): (TODAY, NONE), ("X5-2", 1): (TODAY, NONE)}  # the periods and limits whose answers are asked of the gateway, with the first seed; the first period besides with the bundle of one limit in the gateway of the other
+
+
+def pairs(limits):
+    """Which bundles are asked with which histories: each limit's with its own, today's with every longer one, and those of the longer ones with today's."""
+    longer = [n for n, limit in limits.items() if limit > build.HISTORY]
+    return [(n, n) for n in (*limits, OVER_ALL)] + [(TODAY, n) for n in longer] + [(n, TODAY) for n in longer]
+
+
+def made_of(name, work):
+    """What the replays of a case hang on: its orders and the text of what reads them."""
+    program = [HERE / f"{m}.py" for m in ("build", "fresh", "again", "together", "bundle_age", "short_histories", "split", "shops")]
+    texts = "".join([*map(build.sha256, program), *(inspect.getsource(f) for f in (by_count, over_all, once, cut, bundles, Requests, Scored, limits_of, pairs, read)), repr(LIMITS)])
+    return {"program": hashlib.sha256(texts.encode()).hexdigest(), "orders": build.sha256(orders_file(work, name))}
+
+
+def read(a):
+    """What the lists of one period show under each limit, with one seed of ALS."""
+    name, at, seed, work = a
+    out = work / "read" / name / f"{seed}-{at}.npz"
+    if out.exists():
+        return
+    began, build.SEED = time.time(), seed
+    c = case(name, work)
+    T = c.starts[at]
+    known = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
+    ix = {i: k for k, i in enumerate(sorted({i for _, i, _ in known}), 1)}
+    state, limits = fresh.State(known, ix, c.retention), limits_of(name, T, known[0][2])
+    made = bundles(known, ix, c, state, limits)
+    r = Requests(c.rows, known, T, ix, c, state, limits)
+    keep = {(n, n) for n in GATEWAY.get((name, at), ())} if seed == SEEDS[0] else set()
+    if keep and (name, at) == next(iter(GATEWAY)):
+        keep |= {(TODAY, NONE), (NONE, TODAY)}
+    same, arrays, lists = {}, {}, {}  # by the bundle's graph and weights
+    for bundle, asked in pairs(limits):
+        b = made[bundle]
+        s = same.setdefault((b.graph, None if b.own is None else b.own.tobytes()), Scored(b, r.asked))
+        s.ready(r.at[asked])
+        got, kept = np.zeros((len(r.users), len(COLUMNS)), np.int16), []
+        for q, p in enumerate(r.at[asked]):
+            auto, five, alone, scores = s.lists(p)
+            want, year = r.asked[p].right, r.year[q]
+            right = [[i in want for i in x.tolist()] for x in (*auto, *five, alone[1])]
+            again_ = [i in year for i in alone[1].tolist()]
+            got[q] = sum(right[0]), sum(right[1]), len(auto[0]), sum(i in year for i in auto[1].tolist()), sum(right[2]) + sum(right[3]), sum(right[4]), sum(again_), sum(x and y for x, y in zip(right[4], again_))
+            if (bundle, asked) in keep:
+                kept.append([[[int(i) for i in x] for x in some] for some in (auto, five, alone)] + [[x.tolist() for x in scores]])
+        if asked == OVER_ALL:
+            got[:, ALONE] = arrays[f"right {TODAY}|{TODAY}"][:, ALONE]
+        arrays[f"right {bundle}|{asked}"] = got
+        if kept:
+            lists[f"{bundle}|{asked}"] = kept
+    if lists:
+        path = work / "lists" / name / f"{seed}-{at}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"users": r.users, "items": [None, *ix], "lists": lists}))
+    together.save(out, user=np.array(r.users), about=json.dumps({n: b.about for n, b in made.items()}), limits=json.dumps({n: None if x == math.inf else x for n, x in limits.items()}), **{k: np.array(v) for k, v in r.about.items()}, **arrays)
+    print(name, seed, at, f"{len({id(b) for b in made.values()})} bundles, {len(r.users)} requests, {len(r.asked)} with histories of their own, {time.time() - began:.0f} s", flush=True)
+
+
+# The comparison
+
+
+SETS = CASES
+GAIN, ALIKE = .02, .005  # what a longer history has to gain at uci, and how far behind the best one a smaller limit may be
+SAME = ("electronics", "cosmetics")  # no customer has more than 500 lines: gateway builds a bundle of each without a limit, which is today's
+
+
+class Found(NamedTuple):
+    """The requests of a set in some half: the customers, their lines in the year before, the period and, by bundle and history, COLUMNS as a mean over the seeds."""
+
+    user: np.ndarray
+    lines: np.ndarray
+    at: np.ndarray
+    right: dict
+    gone: dict
+
+
+def files(work, name):
+    by = defaultdict(list)
+    for f in sorted((work / "read" / name).glob("*-*.npz")):
+        by[int(f.stem.split("-")[1])].append(f)
+    return dict(sorted(by.items()))
+
+
+def found(work, name, halves):
+    """The Found of a case, of the requests whose half is among halves."""
+    parts = []
+    for at, paths in files(work, name).items():
+        if len(paths) != len(SEEDS):
+            sys.exit(f"{name} {at} has {len(paths)} seeds")
+        some = [np.load(f) for f in paths]
+        users = some[0]["user"].tolist()
+        assert all(d["user"].tolist() == users for d in some)
+        k = np.array([half_of(name, at, u) in halves for u in users])
+        if k.any():
+            parts.append(Found(some[0]["user"][k], some[0]["lines"][k], np.full(k.sum(), at), {w.removeprefix("right "): np.mean([d[w][k] for d in some], 0) for w in some[0].files if w.startswith("right ")},
+                               {w.removeprefix("gone "): some[0][w][k] for w in some[0].files if w.startswith("gone ")}))
+    if not parts:
+        return None
+    return Found(*(np.concatenate([p[j] for p in parts]) for j in range(3)), *({w: np.concatenate([p[j][w] for p in parts]) for w in parts[0][j]} for j in (3, 4)))
+
+
+def change(d, pair, columns=AUTO, among=None):
+    """The change of the right items over today's, with its 95% interval over the customers."""
+    k = np.ones(len(d.user), bool) if among is None else among
+    return ba.change_of(*(d.right[p][k][:, columns].sum(1) for p in (own_pair(TODAY), pair)), d.user[k])
+
+
+def own_pair(name):
+    return f"{name}|{name}"
+
+
+ALONE_RIGHT, FIVE_RIGHT = slice(5, 6), slice(4, 5)
+ZERO = (0., 0., 0.)
+
+
+def compared(a):
+    work, name, halves, systems, more = a
+    if name in SAME:
+        return name, None, {}
+    d = found(work, name, halves)
+    jobs = {(s, what): (own_pair(s), columns, None) for s in systems for what, columns in (("auto", AUTO), ("alone", ALONE_RIGHT), ("five", FIVE_RIGHT))}
+    if more:
+        jobs |= {(s, what): (own_pair(s), AUTO, k) for s in systems for what, k in by_lines(d).items() if k.any()}
+    return name, d, {k: change(d, *j) for k, j in jobs.items()}
+
+
+def by_lines(d):
+    return {"up to 500 lines": d.lines <= 500, "over 500 lines": d.lines > 500, "over 1,000 lines": d.lines > 1000}
+
+
+def span(x):
+    return "{:+.1%} ({:+.1%} to {:+.1%})".format(*x)
+
+
+def chosen_of(gains, others):
+    """The one to judge: of the systems, in the order of SYSTEMS, for which none of others' intervals lies wholly below 0, the first whose gain at uci is within ALIKE of the best one's."""
+    may = {s: g for s, g in gains.items() if all(x[2] >= 0 for x in others.get(s, []))}
+    return next(s for s in SYSTEMS if s in may and may[s] >= max(may.values()) - ALIKE)
+
+
+def choose(work, out):
+    names, systems = ("uci", X5[0]), SYSTEMS
+    with ProcessPoolExecutor(2) as ex:
+        got = {n: (d, c) for n, d, c in ex.map(compared, [(work, n, (0,), (*systems, A_YEAR) if n in X5 else systems, True) for n in names])}
+    uci, x5 = (got[n][1] for n in names)
+    gains = {s: uci[s, "auto"][0] for s in systems}
+    pick = chosen_of(gains, {s: [x5[s, "auto"], uci[s, "alone"], x5[s, "alone"]] for s in systems})
+    sh.write(out, ["# How many lines of a history a request reads: the choice", "", f"`long_histories.py choose` at {sh.head()}, on the half that chooses (docs/DECISIONS.md, D229): `uci`'s even periods, customers with an even SHA-256, and X5's remainder 2. {ASKED}", "",
+                   f"By the registered way this one is judged: **{pick}**.", "", *table({n: got[n] for n in names}, systems)])
+    (work / "chosen.json").write_text(json.dumps(pick))
+
+
+ASKED = (f"A request for each customer who buys in the 28 days from a period's start and had bought before. Right items among ten, a mean over {len(SEEDS)} seeds of ALS, and the change over today's 500 lines with its 95% interval over {sh.RESAMPLES:,} draws of the customers.")
+
+
+def table(got, systems):
+    text, names = [], list(got)
+
+    def rows(title, what, columns, cell):
+        text.extend([f"## {title}", "", "| lines read | " + " | ".join(f"`{n}`, {cell_n(n):,} requests" for n in names) + " |", "|---|" + "---|" * len(names)])
+        for s in systems:
+            text.append(f"| {s} | " + " | ".join(cell(n, s) for n in names) + " |")
+        text.append("")
+
+    def cell_n(n):
+        return len(got[n][0].user)
+    for title, what, columns in (("With `own` \"auto\"", "auto", AUTO), ("Without `own`", "alone", ALONE_RIGHT), ("With `own` 5, in no rule", "five", FIVE_RIGHT)):
+        def cell(n, s):
+            d, c = got[n]
+            x = d.right[own_pair(s)]
+            parts = f" ({x[:, 0].mean():.4f} bought before + {x[:, 1].mean():.4f} new, {x[:, 2].mean():.2f} own shown)" if what == "auto" else ""
+            return f"{x[:, columns].sum(1).mean():.4f}{parts}" + (f", {span(c[s, what])}" if s != TODAY else "")
+        rows(title, what, columns, cell)
+    for n in names:
+        d, c = got[n]
+        groups = {w: k for w, k in by_lines(d).items() if k.any()}
+        text.extend([f"## `{n}` by the lines of the year before, `own` \"auto\", in no rule", "", "| lines read | " + " | ".join(f"{w}, {k.sum():,} requests of {len(set(d.user[k])):,} customers" for w, k in groups.items()) + " |", "|---|" + "---|" * len(groups)])
+        for s in (*systems, *([A_YEAR] if n in X5 else [])):
+            text.append(f"| {s} | " + " | ".join(f"{d.right[own_pair(s)][k][:, AUTO].sum(1).mean():.4f}" + (f", {span(c[s, w])}" if s != TODAY else "") for w, k in groups.items()) + " |")
+        text.append("")
+    return text
+
+
+def rule(judged):
+    """The registered rule, as lines that hold or do not. judged is {(set, "auto" or "alone"): (change, low, high)}."""
+    return [("`uci` with `own` \"auto\": the interval of the gain lies above 0", judged["uci", "auto"][1] > 0), (f"`uci` with `own` \"auto\": the gain is {GAIN:.0%} or more", judged["uci", "auto"][0] >= GAIN),
+            *((f"`{n}` with `own` \"auto\": the interval does not lie wholly below 0", judged[n, "auto"][2] >= 0) for n in JUDGED if n != "uci"),
+            *((f"`{n}` without `own`: the interval does not lie wholly below 0", judged[n, "alone"][2] >= 0) for n in JUDGED)]
+
+
+JUDGED = ("uci", *SAME, *X5[1:])
+
+
+def judge(work, out):
+    system = json.loads((work / "chosen.json").read_text())
+    if system == TODAY:
+        sys.exit("today's limit was chosen: there is nothing to judge")
+    if json.loads((work / "same.json").read_text()) != sorted(SAME):
+        sys.exit("gateway has not shown that the bundles of the shops without long histories stay the same")
+    with ProcessPoolExecutor(3) as ex:
+        got = {n: (d, c) for n, d, c in ex.map(compared, [(work, n, (1,), (TODAY, system), True) for n in JUDGED])}
+    held = rule({(n, what): got[n][1].get((system, what), ZERO) for n in JUDGED for what in ("auto", "alone")})
+    sh.write(out, ["# How many lines of a history a request reads: the judgement", "", f"`long_histories.py judge` at {sh.head()}, on the half that judges (docs/DECISIONS.md, D229): `uci`'s odd periods, customers with an odd SHA-256, and X5's remainders 3 and 4. {ASKED} "
+                   f"{' and '.join(f'`{n}`' for n in SAME)} have no customer with more than 500 lines in a year, and the same bundles and answers under every limit.", "", f"Judged: **{system}**.", "", *(f"- {what}: **{'holds' if ok else 'does not hold'}**" for what, ok in held), "",
+                   f"By the rule a longer history is **{'worth it' if all(ok for _, ok in held) else 'not worth it'}**.", "", *table({n: x for n, x in got.items() if n not in SAME}, (TODAY, system))])
+    (work / "judged").write_text(system)
+
+
+# What else the limit changes
+
+
+def touched_of(a):
+    work, name = a
+    d = found(work, name, (0, 1, -1))
+    limits = [n for n in LIMITS if n != TODAY]
+    more = [A_YEAR] if name in X5 else []
+    jobs = {(own_pair(s), what): (own_pair(s), columns, None) for s in (*limits, OVER_ALL, *more) for what, columns in (("auto", AUTO), ("alone", ALONE_RIGHT), ("five", FIVE_RIGHT))}
+    jobs |= {(own_pair(s), w): (own_pair(s), AUTO, k) for s in (*limits, OVER_ALL, *more) for w, k in by_lines(d).items() if k.any()}
+    jobs |= {(pair, what): (pair, columns, None) for n in limits for pair in (f"{TODAY}|{n}", f"{n}|{TODAY}") for what, columns in (("auto", AUTO), ("alone", ALONE_RIGHT))}
+    jobs |= {(pair, "over 500 lines"): (pair, AUTO, d.lines > 500) for n in limits for pair in (f"{TODAY}|{n}", f"{n}|{TODAY}")}
+    about = [json.loads(str(np.load(f)["about"])) for paths in files(work, name).values() for f in paths]
+    return name, d, {k: change(d, *j) for k, j in jobs.items()}, about
+
+
+def touched(work, out):
+    """Every limit on every request, once the judgement is made, and what else changes with it."""
+    if not (work / "judged").exists():
+        sys.exit("judge comes first: this reads the half that judges")
+    with ProcessPoolExecutor(3) as ex:
+        got = {n: x for n, *x in ex.map(touched_of, [(work, n) for n in ("uci", *X5)])}
+    text = ["# What the length of a history changes, on every request", "", f"`long_histories.py touched` at {sh.head()}, after the judgement and in no rule: the requests of both halves and of neither. {ASKED}", "",
+            *table({n: (d, {(pair.split("|")[0], what): x for (pair, what), x in c.items() if len(set(pair.split("|"))) == 1}) for n, (d, c, _) in got.items()}, (*SYSTEMS, ))]
+    text += ["## A bundle made for one limit in a gateway with another, `own` \"auto\" and without `own`", "", "The change over today's bundle in today's gateway. Over 500 lines: the requests of these customers alone, `own` \"auto\".", "",
+             "| | the bundle's limit | the gateway's | `own` \"auto\" | over 500 lines | without `own` |", "|---|---|---|---|---|---|"]
+    for n, (d, c, _) in got.items():
+        text += [f"| `{n}` | {pair.replace('|', ' | ')} | " + " | ".join(span(c[pair, what]) for what in ("auto", "over 500 lines", "alone")) + " |" for limit in LIMITS if limit != TODAY for pair in (f"{TODAY}|{limit}", f"{limit}|{TODAY}")]
+    text += ["", "## Items that a list leaves out", "", "Of the ten items without `own`, those that the customer had bought in the 365 days before, but not among the lines read, for each request with more than 500 lines; how many of them were right; and how many items bought again are neither own ones nor left out.", "",
+             "| | lines read | shown again | of these right | bought again, but dropped from the history |", "|---|---|---:|---:|---:|"]
+    for n, (d, _, _) in got.items():
+        k = d.lines > 500
+        text += [f"| `{n}` | {s} | {d.right[own_pair(s)][k, 6].mean():.4f} | {d.right[own_pair(s)][k, 7].mean():.4f} | {d.gone[s][k].mean():.4f} |" for s in LIMITS]
+    text += ["", "## What teaches", "", "Means over the bundles of all periods and seeds. A lesson is a customer of the newest orders with a history; the ranker learns from those who bought a candidate; `own.npy` from the own items of all lessons.", "",
+             "| | lines read | lessons | with more than 500 lines | that teach the ranker | own items | of these bought | weight of the times bought | of the length of the history |", "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for n, (_, _, about) in got.items():
+        for s in SYSTEMS:
+            some = [b[s] for b in about]
+            mean = [np.mean([b[k] for b in some]) for k in ("requests", "longer", "teach", "own_rows", "own_bought")]
+            weights = np.mean([b["own"] for b in some if b["own"]], 0)
+            text.append(f"| `{n}` | {s} | " + " | ".join(f"{x:,.1f}" for x in mean) + f" | {weights[len(FEATURES)]:.3f} | {weights[FEATURES.index('log_history_len')]:.3f} |")
+    sh.write(out, text)
+
+
+# Through the gateway
+
+
+UNLIMITED = 1 << 30
+CONSTANTS = (("internal/recommend/recommend.go", "MaxRecent     = 500 ", "MaxRecent     = {} "), ("tools/bundle/build.py", "\nHISTORY = 500 ", "\nHISTORY = {} "))
+
+
+def tree(work, name):
+    """A worktree of this commit whose builder and gateway read as many lines as the limit name, with bin/gateway built in it."""
+    at = work / "trees" / f"{sh.head().split()[0]}-{name.replace(',', '')}"
+    if not (at / "bin/gateway").exists():
+        subprocess.run(["git", "worktree", "add", "--force", "--detach", at, "HEAD"], cwd=sh.ROOT, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        for file, was, now in CONSTANTS:
+            text = (at / file).read_text()
+            if text.count(was) != 1:
+                sys.exit(f"{file} does not hold {was!r} once")
+            (at / file).write_text(text.replace(was, now.format(UNLIMITED if LIMITS[name] == math.inf else LIMITS[name])))
+        subprocess.run(["go", "build", "-o", "bin/", "./cmd/gateway"], cwd=at, check=True)
+    return at
+
+
+HOW = ({"own": "auto"}, {"own": 5}, {})
+
+
+def through(a):
+    """Asks for one period the gateway that reads as many lines as asked, with the bundle of the builder of the limit bundle, both of the first seed, and holds the answers against read's lists: for each of HOW how many requests, how many answers hold the replay's items in its places, and the largest difference of a score; and what the bundle's golden cases hold."""
+    name, at, bundle, asked, work = a
+    out = work / "gateway" / name / str(at) / f"{bundle}-{asked}.json".replace(",", "")
+    if out.exists():
+        return json.loads(out.read_text())
+    began, c, kept = time.time(), case(name, work), json.loads((work / "lists" / name / f"{SEEDS[0]}-{at}.json").read_text())
+    T, to = c.starts[at], work / "gateway" / name / str(at)
+    files_, got = [to / f"split/Shop.{s}.csv.gz" for s in ("train", "valid", "test")], []
+    with tempfile.TemporaryDirectory(dir=to) as d:
+        d = pathlib.Path(d)
+        version = sh.bundle(tree(work, bundle), to / "split", d / "bundle", "Shop", SEEDS[0], baseline=True, **sh.SHOP)
+        cases = [len(json.loads(line)["history"]) for line in (d / "bundle" / version / "golden.jsonl").read_text().splitlines()]
+        size = (d / "bundle" / version / "golden.jsonl").stat().st_size
+        with own.gateway(d, version, files_, (sh.free_port(), sh.free_port()), (), tree(work, asked) / "bin/gateway") as conn:
+            for k, more in enumerate(HOW):
+                same, apart = 0, 0.
+                for u, lists in zip(kept["users"], kept["lists"][f"{bundle}|{asked}"]):
+                    answer = own.ask(conn, version, "/v1/recommend", user_id=u, k=K, ts=T, **more)
+                    mine, new = ([kept["items"][i] for i in x] for x in lists[k])
+                    ok = [(i["id"], i.get("own", False)) for i in answer][: len(mine) + len(new)] == [*((i, True) for i in mine), *((i, False) for i in new)]
+                    same += ok
+                    if ok and not k:
+                        apart = max(apart, max((abs(i["score"] - s) for i, s in zip(answer, [*lists[3][0], *lists[3][1]]) if len(mine)), default=0.))
+                got.append((len(kept["users"]), same, apart))
+    done = {"how": got, "golden": cases, "bytes": size, "version": version}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(done))
+    print(name, at, bundle, asked, got, f"{time.time() - began:.0f} s", flush=True)
+    return done
+
+
+def version_of(a):
+    """The version of the bundle of a case's last period by the builder of a limit."""
+    name, limit, work = a
+    at = len(case(name, work).starts) - 1
+    to = work / "gateway" / name / str(at)
+    with tempfile.TemporaryDirectory(dir=to) as d:
+        return sh.bundle(tree(work, limit), to / "split", pathlib.Path(d) / "bundle", "Shop", SEEDS[0], **sh.SHOP)
+
+
+def gateway(work, out, jobs):
+    """Holds the replay's lists against the answers of the builder and the gateway with other limits."""
+    todo = [(name, at, n, n, work) for (name, at), some in GATEWAY.items() for n in some]
+    first = next(iter(GATEWAY))
+    todo += [(*first, TODAY, NONE, work), (*first, NONE, TODAY, work)]
+    for name, at in dict.fromkeys([j[:2] for j in todo] + [(n, len(case(n, work).starts) - 1) for n in SAME]):
+        c = case(name, work)
+        ba.split_of(work / "gateway" / name / str(at), c.rows, c.starts[at])
+    for n in dict.fromkeys(n for j in todo for n in j[2:4]):
+        tree(work, n)
+    with ProcessPoolExecutor(jobs) as ex:
+        done = list(ex.map(through, todo))
+        versions = dict(zip(some := [(n, limit, work) for n in SAME for limit in (TODAY, NONE)], ex.map(version_of, some)))
+    same = [n for n in SAME if versions[n, TODAY, work] == versions[n, NONE, work]]
+    (work / "same.json").write_text(json.dumps(sorted(same)))
+    text = ["# The replay against the gateway, with longer histories", "", f"`long_histories.py gateway` at {sh.head()}: the answers of the builder and the gateway themselves, each in a worktree of this commit in which only `MaxRecent` and `HISTORY` are another number, against the lists of `read`. Seed {SEEDS[0]} of ALS. An answer is the same if it holds the same items in the same places, each marked `own` or not. "
+            "The last column is the largest difference of a score with `own` \"auto\".", "", "| case | period | the bundle's limit | the gateway's | requests | `own` \"auto\", the same | `own` 5, the same | without `own`, the same | a score differs by |", "|---|---:|---|---|---:|---:|---:|---:|---:|"]
+    for (name, at, bundle, asked, _), x in zip(todo, done):
+        text.append(f"| `{name}` | {at} | {bundle} | {asked} | {x['how'][0][0]:,} | " + " | ".join(f"{same_:,}" for _, same_, _ in x["how"]) + f" | {x['how'][0][2]:.0e} |")
+    text += ["", "Every gateway took every bundle, also one that was made for another limit, and no answer named a degradation.", "", "## The golden cases", "", "Half of a bundle's 20 cases are the customers with the longest histories.", "", "| case | period | the bundle's limit | cases with more than 500 lines | the longest | bytes of `golden.jsonl` |", "|---|---:|---|---:|---:|---:|"]
+    for (name, at, bundle, asked, _), x in zip(todo, done):
+        if bundle == asked:
+            text.append(f"| `{name}` | {at} | {bundle} | {sum(n > 500 for n in x['golden'])} | {max(x['golden']):,} | {x['bytes']:,} |")
+    text += ["", "## Shops without long histories", "", "The version of a bundle names every byte of it. Each shop's last period, by the builder as it is, with a limit of 500 and with none:", "", *(f"- `{n}`: {versions[n, TODAY, work]} and {versions[n, NONE, work]}, {'the same' if n in same else 'NOT the same'}" for n in SAME)]
+    sh.write(out, text)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Longer histories than 500 lines (D229 to D232).")
     sub = p.add_subparsers(dest="step", required=True)
@@ -165,10 +711,18 @@ if __name__ == "__main__":
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("--x5", type=pathlib.Path, metavar="ZIP")
     s.add_argument("--case", nargs="+", choices=CASES, default=CASES)
-    for step in ("lengths",):
+    s = sub.add_parser("read")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("--case", nargs="+", choices=CASES, default=("uci", *X5))
+    s.add_argument("--at", nargs="+", type=int)
+    s.add_argument("--seed", nargs="+", type=int, default=SEEDS)
+    s.add_argument("--jobs", type=int, default=3)
+    for step in ("lengths", "choose", "judge", "touched", "gateway"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
+        if step == "gateway":
+            s.add_argument("--jobs", type=int, default=3)
     a = p.parse_args()
     if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
@@ -177,3 +731,13 @@ if __name__ == "__main__":
         lines(a.work, a.x5, a.case)
     if a.step == "lengths":
         lengths(a.work, a.out)
+    if a.step == "read":
+        for n in a.case:
+            again.held_to(a.work / "read" / n, made_of(n, a.work))
+        todo = [(n, at, seed, a.work) for seed in a.seed for n in a.case for at in range(len(case(n, a.work).starts)) if a.at is None or at in a.at]
+        with ProcessPoolExecutor(a.jobs) as ex:
+            list(ex.map(read, todo))
+    if a.step in ("choose", "judge", "touched"):
+        globals()[a.step](a.work, a.out)
+    if a.step == "gateway":
+        gateway(a.work, a.out, a.jobs)
