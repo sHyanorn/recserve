@@ -4,7 +4,7 @@
 
 recserve recommends items to your shop's customers from the shop's own orders. You build the model files, a **bundle**, from an export. The gateway, a server in Go, serves them over HTTP: send a customer's ID, get items back.
 
-**On a supermarket's past orders, of every 100 items that recserve picked for returning customers, they bought 30 within four weeks; [implicit](https://github.com/benfred/implicit)'s BM25 had 26.** About 29 of the 30 they had bought before. At a grocery BM25 was ahead, 8.1 to 8.0 ([record](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24)).
+**On a supermarket's past orders, of every 100 items that recserve picked for customers who came back within four weeks, they then bought 30. With [implicit](https://github.com/benfred/implicit)'s BM25, which picks similar items, it was 26.** About 29 of the 30 they had bought before. At a grocery BM25 was ahead, 8.1 to 8.0 ([record](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24)).
 
 **It is for** a team with a log of orders that runs its own services. Answers follow each customer's latest purchases, and go on, [less well](#results), when a part fails.
 
@@ -33,7 +33,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
  "arm":"default","ranking":"ranker","model_version":"0ebfcd2fad9a","degraded":[],"coverage":{"shards":2,"answered":2}}
 ```
 
-`"own":true` marks items the customer bought before. Without `own` in the request there are none, as for a shelf "new for you" ([more](docs/RUNNING.md#items-to-buy-again)). A stranger gets the best sellers of 14 days, with `"coverage":null`.
+`"own":true` marks items the customer bought before. Without `own` in the request there are none from the last year, as for a shelf "new for you" ([more](docs/RUNNING.md#items-to-buy-again)). A stranger gets the best sellers of 14 days, with `"coverage":null`.
 
 - **`--timezone`** names the zone of the times in `orders.csv`. The made-up shop writes UTC; put your shop's there, as `Europe/Berlin`. With a wrong zone each purchase that you also send as it happens counts twice. Drop the option if the times carry a zone.
 - **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time. Leave out refunded, cancelled and test orders in the shop's admin, and [take out](tools/bundle/README.md#from-one-csv) postage, manual entries and guests under a shared ID.
@@ -44,7 +44,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
 
 ### Is it better than your best sellers?
 
-At three shops it was: of 100 items new to them, customers with several orders bought 7.6, 2.6 and 0.55, against 5.8, 2.3 and 0.46 of the best sellers ([record](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24), with a candidate of 0.5.0). On a small shop it may not be. [These commands](tools/bundle/README.md#which-bundle-to-serve) count it on yours, for new items alone.
+It was at three shops, whose earlier orders helped choose the method: of 100 items new to them, customers with several orders bought 7.6 (wholesale), 2.6 (cosmetics) and 0.55 (electronics), against 5.8, 2.3 and 0.46 of the best sellers ([record](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24), with a candidate of 0.5.0). For yours, [build a second bundle and count](tools/bundle/README.md#which-bundle-to-serve), new items alone. A small shop often gets no clear answer.
 
 ### Events and items out of stock
 
@@ -68,7 +68,7 @@ bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
 ```
 
-The script checks the export against the last one, builds the new bundle and swaps to it. If a step fails, the old one stays, and the last lines say why. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC 2>&1 | tee weekly.log | tail -n 10`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
+The script checks the export against the last one, builds the new bundle and swaps to it. If a step fails, the old one stays, and the last lines say why. In cron, with your shop's zone: `17 4 * * 1 cd /srv/shop && bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin 2>&1 | tee weekly.log | tail -n 10`. [The same by hand](docs/RUNNING.md#the-next-export-by-hand).
 
 ## In production
 
@@ -82,23 +82,23 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives what goes 
 
 | Question | Result |
 |---|---|
-| Better than a list of what each bought most often? | At [two of three shops](bench-results/again/order-trees.md), all of which helped choose the method. Customers with several orders bought 33 of 100 items against 28 (wholesale), 8.0 against 6.7 (cosmetics), 1.7 against 1.7 (electronics) |
+| Better than a list of what each bought most often? | At [two of three shops](bench-results/again/order-trees.md), all of which helped choose the method. Customers with several orders bought 33 of 100 items against 28 (wholesale, there `uci`), 8.0 against 6.7 (cosmetics), and 1.7 with either (electronics) |
 | Keep half of the places for new items, with `"own":5`? | Only to have new items seen: [the supermarket's](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24) customers bought 23 of 100, 4 of them new to them, and with `"auto"` 30, about 1 of them new |
 | Does following the events help? | Yes: the next item was among the ten in [3.2% of cases](docs/BENCHMARKS.md#m8-2026-11-14-and-15), against 2.0% without, on Amazon's Musical_Instruments |
-| Is an item page better than best sellers? | [At the wholesaler](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23) yes for the rest of the day's order: 12.5 of 100 items bought, against 9.7. For the next purchase no: 5.0 against 7.7, counted afterwards |
+| Is an item page better than best sellers? | [At the wholesaler](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23) yes for the rest of the day's order: 12.5 of 100 items bought, against 9.7. For the next purchase no: 5.0 against 7.7 |
 | How many requests a second can one 4-vCPU machine answer, with p99 within 50 ms? | With the ranker of 0.5.0 [50](docs/BENCHMARKS.md#the-ranker-of-trees-in-serving-2026-12-24) with `--stream` and an event after each request; [200](docs/BENCHMARKS.md#the-ranker-of-trees-in-serving-2026-12-24) without either |
-| Does it keep answering when a part fails? | Yes. With [a replica killed](docs/BENCHMARKS.md#m7-second-set-2026-11-12) no answer was worse. With [Valkey down](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) 99.9% did not know the customer's history. With Kafka down new purchases are refused |
+| Does it keep answering when a part fails? | Yes. With [a replica killed](docs/BENCHMARKS.md#m7-second-set-2026-11-12) no answer was worse; with one slowed by 50 ms, 62% lacked its items. With [Valkey down](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) 99.9% did not know the customer's history. With Kafka down new purchases are refused |
 | How large a shop? | Made up: [1,000,000 items](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) at 1,000 requests a second on 8 vCPUs with `-shard-mode hnsw`; [10,000,000 order lines](docs/RUNNING.md#large-catalogs) in a weekly round of 21 minutes with 32 GB of memory |
 
 ### Should you train a sequence model besides?
 
-**No.** At three shops, with recserve 0.3.0, [one](https://github.com/sHyanorn/seqrec-lab) was no better than the default, but for the cosmetics shop's customers with one order, who bought 1.09 times as much. Gorse beat recserve at that shop ([figures](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24)).
+**No.** At three shops, with recserve 0.3.0, [such a model](https://github.com/sHyanorn/seqrec-lab) found no more than the default, but for the cosmetics shop's customers with a single order: 1.09 times as much. Gorse beat recserve at that shop ([figures](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24)).
 
 ## Limits
 
 - **Sales are not measured.** Customers may have bought those items anyway: only an A/B test shows what a bundle sells.
 - **An item without a purchase** is never recommended: give new arrivals [a shelf of their own](docs/RUNNING.md#new-items).
-- **Through Kafka**, a request may miss an event sent just before it. **A power cut** costs the last second or two of events: [send them again](docs/RUNNING.md#after-a-power-cut).
+- **A power cut** costs the last second or two of events: [send them again](docs/RUNNING.md#after-a-power-cut).
 - **No TLS**, and no authentication on the admin port, 8081, or the replicas: keep those inside your network, and a TLS proxy before the gateway.
 - **Kubernetes:** the manifests, for kind, cover the gateways and the replicas only.
 
