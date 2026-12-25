@@ -150,6 +150,22 @@ def test_the_choice_and_the_check_judge_other_days():
         assert not {k % n for k in numbers if k % 2} & {k % n for k in numbers if not k % 2}
 
 
+def test_a_turning_point_holds_for_every_larger_step():
+    up, touching, down = (.1, .05, .2), (.1, 0., .2), (.1, -.01, .2)
+    assert s.turning([(0, down), (500, up), (1000, touching), (2000, up)]) == 500
+    assert s.turning([(500, up), (1000, down), (2000, up)]) == 2000 and s.turning([(500, up), (1000, down)]) is None
+
+
+def test_a_larger_shop_has_all_the_orders_of_its_customers(monkeypatch):
+    """Drawn until it has as many orders as asked for, and asked for its own customers alone, by what they bought before the build."""
+    monkeypatch.setattr(oa, "case", case_of([r for r in orders() if r[0] != "long"]))
+    c, start, export, who = s.cut_of("uci", 200, 0, None)
+    mine, orders_ = {u for u, *_ in export}, len({(u, t) for u, _, t in export})
+    assert 200 <= orders_ < 230 and len(mine) < 60 and sorted(export) == sorted(r for r in c.rows if r[0] in mine and start - ba.EXPORT <= r[2] < start)
+    users, rows = who["inside"]
+    assert users and set(users) <= mine and {u for u, *_ in rows} == mine and max(t for *_, t in rows) > start
+
+
 def test_new_items_are_not_lost_for_nothing():
     a, b, c = "own items first below 10", "own items first below 50", "list b's order first below 10"
     way, _, new = s.choice([fake(k, good={a: (119, 10), b: (131, 10), c: (103, 19)}) for k in range(0, 8, 2)])
@@ -205,6 +221,8 @@ def test_the_tables_from_end_to_end(tmp_path, monkeypatch):
     for source in ("uci", "X5-0"):
         for n, k in ((30, 0), (35, 0), (40, 0), (30, 1), (35, 1), (40, 1)):
             s.drawn((source, n, k, tmp_path))
+    for k in range(4):
+        s.cut(("electronics", 200, k, tmp_path))
     s.why(tmp_path, tmp_path / "why.md")
     with pytest.raises(SystemExit, match="after.md"):
         s.choose(tmp_path, tmp_path / "ways.md", 1)
