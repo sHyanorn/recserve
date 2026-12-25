@@ -12,7 +12,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 .DEFAULT_GOAL := help
 BENCH   := DATA=$(abspath $(DATA)) VERSION=$(VERSION) REF_FILE=$(REF_FILE)
 .PHONY: synth bench-scale bench-ref bench-sweep bench-profile bench-compare bench-fault bench-hedge bench-swap bench-kind bench-vegeta bench-ann bench-quality bench-bundles bench-exact bench-als-grid valid-reference bench-windows rebuilds bench-read bench-stream bench-r3 bench-retention bench-own bench-own-posthoc bench-pages bench-pages-posthoc bench-sellers bench-new-items report seqrec-bundle
-.PHONY: help build test test-real e2e lint fmt proto data split bundle compare-bundles images infra-up infra-down up down test-alerts kind-up kind-swap kind-check kind-netpol kind-down
+.PHONY: help build test test-real same-answers e2e lint fmt proto data split bundle compare-bundles images infra-up infra-down up down test-alerts kind-up kind-swap kind-check kind-netpol kind-down
 
 help: ## Show available targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -22,6 +22,10 @@ build: ## Build all commands into bin/
 
 test: ## Run all tests with the race detector
 	$(GO) test -race ./...
+
+same-answers: ## Ask BUNDLE, the directory of a bundle with a ranker, 4,000 random requests on the real data (make data), with the shards' coarse scan and the ranker's trees in Go and with a full scan and ONNX Runtime, while events come, and require the same answers to the bit (D210, D211); RECSERVE_ORT_LIB
+	@test -n "$(BUNDLE)" || { echo "set BUNDLE"; exit 1; }
+	RECSERVE_DATA=$(abspath $(DATA)) RECSERVE_BUNDLE=$(abspath $(BUNDLE)) $(GO) test -race -count=1 -v -run '^TestRealDataSameAnswers$$' ./internal/recommend/
 
 test-real: ## Run internal/recommend on the real data (make data) and BUNDLE, a directory made by make bundle with its defaults, since some tests hold that bundle's figures and fail on one with ENCODER, RANKER or STREAM; not TestRealDataQuality, a registered test read; with the race detector it runs past go test's 10 minutes
 	@test -n "$(BUNDLE)" || { echo "set BUNDLE"; exit 1; }

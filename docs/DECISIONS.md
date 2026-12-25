@@ -2194,3 +2194,49 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - The rehearsal's made-up X5 would fail it: `"auto"` had 2.9% fewer right items there (-3.8% to -2.0%), on 1,107 requests and with a linear ranker, which 495 requests taught. The line is not moved for that. The real X5 has about 20,000 customers here, so 5,000 requests should teach and the ranker should be trees. What each build says of its ranker stands in the table of the result
 - Beside it, described and in no rule: `own` 5; `"auto"` by the number of orders; the small shops by how many requests teach; and for each figure a second interval, over 10,000 draws of the items that were bought in place of the customers. Where a few items carry a change that one is wider
 - One run of `rankers.py confirm DATA WORK OUT --old TREE --registered COMMIT`, its table committed as it comes out. One candidate, and no second rule after it. The program refuses to start unless COMMIT is on origin and holds the program, the builder and the gateway as they stand and TREE is 44d18aa. WORK says which commit and which files it was made of, by their SHA-256, and a run with others refuses it. A run that stops goes on where it was, and that is reported. If a column has another name than expected the program stops before it has read a line, and an amendment says what was changed
+
+## D209 What took M6's 550 requests/s: longer vectors and the ranker of trees
+- Date: 2026-12-25
+- Question: M6 held 550 requests/s without a stream window on one 4-vCPU VM in November; 44d18aa and the ranker of trees held 200 on another. Is it the machine, the code or the bundle?
+- Answer: the bundle's vectors and the ranker. On one boot, by the same scripts and in turns ([protocol](BENCHMARK_PROTOCOL.md#versions-in-turns-d209), `bench-results/fast/versions/`), M6's services on M6's bundle hold 550 here with a p99 of 8.4 ms and at most 0.12% degraded. 53c0df5 on its own bundle has 57 ms and 14% to 17% there, and 38 ms and 1.3% to 10.9% at 400
+- At 400 requests/s, the middle of three runs, CPU in ms a recommendation, the four replicas together:
+
+  | Services | Vectors | p99, ms | Degraded, most | Gateway | Shards |
+  |---|---:|---:|---:|---:|---:|
+  | M6 (77069ac) | 64 | 6.4 | 0.01% | 1.47 | 1.52 |
+  | M6 | 256 | 15.6 | 0.36% | 1.55 | 2.84 |
+  | v0.1.0 | 256 | 14.9 | 0.64% | 1.41 | 3.06 |
+  | v0.4.0 | 64 | 7.3 | 0.04% | 1.41 | 1.67 |
+  | v0.4.0 | 256 | 16.3 | 1.78% | 1.34 | 3.01 |
+  | 53c0df5 | 64 | 13.4 | 0.13% | 2.44 | 1.57 |
+  | 53c0df5 | 256 | 38.2 | 10.87% | 2.48 | 3.27 |
+
+- Two commits cost it:
+  1. d0eb293 (2026-11-14, D058) gave Video_Games' vectors 256 numbers in place of 64, chosen for the lists. The shards multiply every row, so they take twice as long. It holds for the two categories that `build.py` names; **a shop's own bundle has 64**
+  2. 17d6a29 (2026-12-24, D160) made the ranker 300 trees, which costs the gateway 1.0 ms a recommendation
+- Nothing else of the code since M6 shows: v0.1.0 to v0.4.0 build one bundle, a8d9c526fb03, byte for byte, and lie within 0.07 ms at the gateway
+- The machine's part: at 550 M6's services take 2.4 to 3.0 ms a recommendation for the gateway and the shards here, where they took 2.1 to 2.3 on M6's VM (`bench-results/m6/sweep-replay-cache-off/`), and hold the rate on both
+- Where 53c0df5's time went (`bench-results/fast/profile/`, its bundles of 256 numbers), in ms a recommendation: without a window at 200 requests/s ONNX Runtime took 1.83 of the gateway's 3.04 for the trees, and `vec.Dot` 2.7 of the four replicas' 3.8. With a window at 100 the trees took 1.92 of 4.09
+
+## D210 The gateway runs the trees itself, checked against ONNX Runtime to the bit
+- Date: 2026-12-25
+- Decision:
+  1. `onnx.Ranker` reads the trees out of `ranker.onnx` at the load and scores a request's rows in Go, if the model is one `TreeEnsembleRegressor` of trees with at most 8 leaves and conditions `x <= t`, as `build.py` writes it. Every other ranker, a shop's linear score of D162 and one of its own among them, runs in ONNX Runtime as before
+  2. It is QuickScorer (Lucchese et al., SIGIR 2015) for small trees. A tree has a byte, a bit for each leaf. A condition that a row fails clears the leaves on its left, and the lowest bit left is the row's leaf. What the conditions of a feature clear is worked out beforehand for each place that a value can take among their numbers, so a row takes one search and one AND of 300 bytes a feature. The leaves are added in float32 in the order of the trees, as ONNX Runtime adds them
+  3. The load compares the two, bit for bit, on rows that hold every number of a condition and the next float32 above it, and on the rows of every golden case. If one score differs, ONNX Runtime goes on running the model, so that the answers never change
+- Rationale: the trees are 300 for each of up to 512 candidates. ONNX Runtime walks each by its branches, which a CPU cannot foretell; a table of masks has none
+- What it brings, in turns with 53c0df5 at 400 requests/s ([protocol](BENCHMARK_PROTOCOL.md#the-faster-ranker-and-shards-in-serving-d212), `bench-results/fast/changes/`): the gateway takes 1.55 ms of CPU a recommendation where it took 2.49 with vectors of 64 numbers, and 1.60 where it took 2.62 with 256. p99 falls from 14.4 to 7.9 ms and from 42.4 to 18.6
+- ONNX Runtime stays: it runs the encoders, the linear rankers and those of others, and it is what the trees are checked against
+- Alternatives: a second file with the trees from `build.py`, which would change the bundle's contract and the build to save the code that reads the ONNX file; fewer trees, which lose right items (D160); AVX2 for the ANDs, whose gain would be under 5% of a recommendation
+- Tests: `TestTreesMatchONNXRuntime`, 60 random ensembles on 1 to 512 rows with the conditions' own numbers, infinite ones and NaN; `TestTreesTakeOnlyTheirOwn`; `TestSameAnswersAsScanAndONNXRuntime` (D211)
+
+## D211 The shards scan a byte a number, and multiply out only what may be among the best
+- Date: 2026-12-25
+- Decision: an exact shard keeps each row a second time in one byte a number, with a scale of its own, and its rows in the order of their length, the longest first. A search takes the inner product of the bytes, adds the most by which rounding can have lowered it, and computes `vec.Dot` only if that reaches the worst of the k best so far. The answer is that of the full scan to the bit
+- Why no row is lost: with q' and r' the rounded vectors, q·r - q'·r' = q·(r - r') + (q - q')·r', which by Cauchy-Schwarz is at most |q||r - r'| + |q - q'||r'|. |r - r'| is measured at the load for each row, and q - q' is at most half a unit in each number. It holds for numbers of either sign. 1e-9 of |q||r| is added for what float64 rounds, which is under 1e-12 of it for vectors of 4,096 numbers. The sum of products cannot leave an int32, since the query's numbers get fewer bits the more there are. A row whose bound equals the worst score is multiplied out, so equals still go by ID, whatever the order of the rows
+- What it brings on top of D210, from the same runs: the four replicas take 1.02 ms a recommendation where they took 1.68 with vectors of 64 numbers, and 1.55 where they took 3.07 with 256. With the gateway and Valkey a recommendation takes 2.9 ms where it took 3.4, and 3.4 where it took 4.9, so the scan stays by the rule of the protocol, which asked for 5%. p99 falls from 7.9 to 5.4 ms and from 18.6 to 7.2
+- Costs: a quarter more memory for the vectors of a replica and of a gateway without replicas, and 16 bytes a row
+- HNSW shards (D073) keep their rows in the order of the IDs and no bytes
+- Alternatives: `vec.Dot32` as the bound, which reads four times the memory; one scale for all rows, whose bounds say little as soon as one row is much longer than the others, as in a bundle of 64 numbers; HNSW, whose answers are not the exact ones (D073)
+- Tests: `TestCoarseLeavesOutNoRow`, `TestNext`, `TestSearchEqualsScan`, property 6 of SPEC §7. `TestSameAnswersAsScanAndONNXRuntime` asks two pipelines, one with the full scan and ONNX Runtime, the same 2,000 random requests, with ties, strangers, unknown items, `exclude`, `own` as a number and "auto", four at once while events come, and wants every bit equal. `make same-answers` asks 4,000 more of a real bundle
+
