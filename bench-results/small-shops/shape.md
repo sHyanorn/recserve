@@ -1,6 +1,6 @@
 # The shape of unread orders, before the first judged day
 
-`shape.py look` at 3f9c580f, by docs/DECISIONS.md, D261, which was pushed before the first download. No line at or after the first judged day is in it, no list was made, and nothing was judged.
+`shape.py look` at 72edae0b with changes, by docs/DECISIONS.md, D261, which was pushed before the first download. No line at or after the first judged day is in it, no list was made, and nothing was judged.
 
 - `marketplace` does not fit: 8 shops with 1 to 9
 - `megamarket` does not fit: 11 shops with 1 to 9
@@ -24,45 +24,45 @@ A line is a customer, an item and a moment, once, and all that a customer buys o
 
 ## Small shops
 
-12 of each size at the first judged day, customers drawn with all of their orders. The columns from the seventh on: who teaches the own items' weights, at the median; the shops by how many of these bought an own item again; the customers of a shop who came back in the last 28 days, on the mean, and the orders in them that hold an item of theirs.
+12 of each size at the first judged day, customers drawn with all of their orders. The columns from the eighth on: who teaches the own items' weights, at the median; the shops by how many of these bought an own item again; the customers of a shop who came back in the last 28 days, on the mean, and the orders in them that hold an item of theirs.
 
-| set | customers | shops | orders | orders of an item | the split takes | who teach | 0 | 1 to 9 | 10 to 49 | 50 or more | came back | with an own item |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| marketplace | 200 | 12 | 396 | 1.3 | 0 | 16 | 0 | 12 | 0 | 0 | 22 | 17.7 |
-| marketplace | 400 | 12 | 814 | 1.4 | 9 | 28 | 0 | 10 | 2 | 0 | 43 | 35.5 |
-| marketplace | 800 | 12 | 1,630 | 1.6 | 12 | 58 | 0 | 0 | 12 | 0 | 88 | 80.7 |
-| marketplace | 1,600 | 12 | 3,311 | 1.8 | 12 | 114 | 0 | 0 | 12 | 0 | 178 | 160.2 |
-| marketplace | 3,200 | 12 | 6,387 | 2.1 | 12 | 221 | 0 | 0 | 1 | 11 | 354 | 321.6 |
-| marketplace | 6,400 | 12 | 12,925 | 2.5 | 12 | 463 | 0 | 0 | 0 | 12 | 719 | 622.2 |
-| megamarket | 200 | 12 | 434 | 0.3 | 9 | 24 | 0 | 12 | 0 | 0 | 53 | 34.2 |
-| megamarket | 400 | 12 | 890 | 0.3 | 12 | 49 | 0 | 2 | 10 | 0 | 104 | 70.6 |
-| megamarket | 800 | 12 | 1,778 | 0.4 | 12 | 105 | 0 | 0 | 12 | 0 | 211 | 145.4 |
-| megamarket | 1,600 | 12 | 3,554 | 0.4 | 12 | 192 | 0 | 0 | 6 | 6 | 423 | 280.8 |
-| megamarket | 3,200 | 12 | 6,996 | 0.4 | 12 | 383 | 0 | 0 | 0 | 12 | 833 | 531.8 |
-| megamarket | 6,400 | 12 | 13,936 | 0.5 | 12 | 770 | 0 | 0 | 0 | 12 | 1644 | 1116.1 |
-| jewelry | 200 | 12 | 366 | 0.8 | 0 | 4 | 4 | 8 | 0 | 0 | 3 | 1.6 |
-| jewelry | 400 | 12 | 716 | 0.9 | 0 | 8 | 3 | 9 | 0 | 0 | 7 | 3.5 |
-| jewelry | 800 | 12 | 1,496 | 1.1 | 0 | 18 | 0 | 12 | 0 | 0 | 14 | 11.8 |
-| jewelry | 1,600 | 12 | 2,990 | 1.3 | 12 | 36 | 0 | 7 | 5 | 0 | 30 | 16.6 |
-| jewelry | 3,200 | 12 | 6,090 | 1.7 | 12 | 70 | 0 | 0 | 12 | 0 | 62 | 40.6 |
-| jewelry | 6,400 | 12 | 11,894 | 2.4 | 12 | 144 | 0 | 0 | 12 | 0 | 117 | 69.8 |
-| events | 200 | 12 | 215 | 1.1 | 0 | 1 | 7 | 5 | 0 | 0 | 1 | 3.5 |
-| events | 400 | 12 | 433 | 1.2 | 0 | 2 | 2 | 10 | 0 | 0 | 3 | 8.8 |
-| events | 800 | 12 | 862 | 1.3 | 0 | 2 | 2 | 10 | 0 | 0 | 5 | 15.9 |
-| events | 1,600 | 12 | 1,732 | 1.5 | 0 | 8 | 0 | 12 | 0 | 0 | 11 | 35.6 |
-| events | 3,200 | 12 | 3,472 | 1.8 | 0 | 13 | 0 | 6 | 6 | 0 | 22 | 68.7 |
-| olist | 200 | 12 | 202 | 1.0 | 0 | 0 | 12 | 0 | 0 | 0 | 0 | 0.0 |
-| olist | 400 | 12 | 408 | 1.0 | 0 | 1 | 12 | 0 | 0 | 0 | 1 | 0.0 |
-| olist | 800 | 12 | 816 | 1.1 | 0 | 1 | 10 | 2 | 0 | 0 | 1 | 0.2 |
-| olist | 1,600 | 12 | 1,632 | 1.1 | 0 | 3 | 9 | 3 | 0 | 0 | 3 | 0.4 |
-| olist | 3,200 | 12 | 3,258 | 1.3 | 0 | 6 | 7 | 5 | 0 | 0 | 6 | 0.9 |
-| olist | 6,400 | 12 | 6,528 | 1.4 | 0 | 12 | 4 | 8 | 0 | 0 | 12 | 1.7 |
-| pakistan | 200 | 12 | 384 | 0.6 | 0 | 7 | 4 | 8 | 0 | 0 | 6 | 3.8 |
-| pakistan | 400 | 12 | 820 | 0.7 | 1 | 14 | 2 | 10 | 0 | 0 | 13 | 9.2 |
-| pakistan | 800 | 12 | 1,592 | 0.7 | 7 | 28 | 1 | 11 | 0 | 0 | 21 | 14.7 |
-| pakistan | 1,600 | 12 | 3,314 | 0.8 | 12 | 61 | 0 | 11 | 1 | 0 | 43 | 32.2 |
-| pakistan | 3,200 | 12 | 6,612 | 0.9 | 12 | 130 | 0 | 3 | 9 | 0 | 89 | 56.8 |
-| pakistan | 6,400 | 12 | 13,248 | 1.1 | 12 | 242 | 0 | 0 | 12 | 0 | 174 | 116.8 |
+| set | customers | shops | orders | orders of an item | the split takes | of these with nobody who bought again | who teach | 0 | 1 to 9 | 10 to 49 | 50 or more | came back | with an own item |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| marketplace | 200 | 12 | 396 | 1.3 | 0 | 0 | 16 | 0 | 12 | 0 | 0 | 22 | 17.7 |
+| marketplace | 400 | 12 | 814 | 1.4 | 9 | 0 | 28 | 0 | 10 | 2 | 0 | 43 | 35.5 |
+| marketplace | 800 | 12 | 1,630 | 1.6 | 12 | 0 | 58 | 0 | 0 | 12 | 0 | 88 | 80.7 |
+| marketplace | 1,600 | 12 | 3,311 | 1.8 | 12 | 0 | 114 | 0 | 0 | 12 | 0 | 178 | 160.2 |
+| marketplace | 3,200 | 12 | 6,387 | 2.1 | 12 | 0 | 221 | 0 | 0 | 1 | 11 | 354 | 321.6 |
+| marketplace | 6,400 | 12 | 12,925 | 2.5 | 12 | 0 | 463 | 0 | 0 | 0 | 12 | 719 | 622.2 |
+| megamarket | 200 | 12 | 434 | 0.3 | 9 | 0 | 24 | 0 | 12 | 0 | 0 | 53 | 34.2 |
+| megamarket | 400 | 12 | 890 | 0.3 | 12 | 0 | 49 | 0 | 2 | 10 | 0 | 104 | 70.6 |
+| megamarket | 800 | 12 | 1,778 | 0.4 | 12 | 0 | 105 | 0 | 0 | 12 | 0 | 211 | 145.4 |
+| megamarket | 1,600 | 12 | 3,554 | 0.4 | 12 | 0 | 192 | 0 | 0 | 6 | 6 | 423 | 280.8 |
+| megamarket | 3,200 | 12 | 6,996 | 0.4 | 12 | 0 | 383 | 0 | 0 | 0 | 12 | 833 | 531.8 |
+| megamarket | 6,400 | 12 | 13,936 | 0.5 | 12 | 0 | 770 | 0 | 0 | 0 | 12 | 1644 | 1116.1 |
+| jewelry | 200 | 12 | 366 | 0.8 | 0 | 0 | 4 | 4 | 8 | 0 | 0 | 3 | 1.6 |
+| jewelry | 400 | 12 | 716 | 0.9 | 0 | 0 | 8 | 3 | 9 | 0 | 0 | 7 | 3.5 |
+| jewelry | 800 | 12 | 1,496 | 1.1 | 0 | 0 | 18 | 0 | 12 | 0 | 0 | 14 | 11.8 |
+| jewelry | 1,600 | 12 | 2,990 | 1.3 | 12 | 0 | 36 | 0 | 7 | 5 | 0 | 30 | 16.6 |
+| jewelry | 3,200 | 12 | 6,090 | 1.7 | 12 | 0 | 70 | 0 | 0 | 12 | 0 | 62 | 40.6 |
+| jewelry | 6,400 | 12 | 11,894 | 2.4 | 12 | 0 | 144 | 0 | 0 | 12 | 0 | 117 | 69.8 |
+| events | 200 | 12 | 215 | 1.1 | 0 | 0 | 1 | 7 | 5 | 0 | 0 | 1 | 3.5 |
+| events | 400 | 12 | 433 | 1.2 | 0 | 0 | 2 | 2 | 10 | 0 | 0 | 3 | 8.8 |
+| events | 800 | 12 | 862 | 1.3 | 0 | 0 | 2 | 2 | 10 | 0 | 0 | 5 | 15.9 |
+| events | 1,600 | 12 | 1,732 | 1.5 | 0 | 0 | 8 | 0 | 12 | 0 | 0 | 11 | 35.6 |
+| events | 3,200 | 12 | 3,472 | 1.8 | 0 | 0 | 13 | 0 | 6 | 6 | 0 | 22 | 68.7 |
+| olist | 200 | 12 | 202 | 1.0 | 0 | 0 | 0 | 12 | 0 | 0 | 0 | 0 | 0.0 |
+| olist | 400 | 12 | 408 | 1.0 | 0 | 0 | 1 | 12 | 0 | 0 | 0 | 1 | 0.0 |
+| olist | 800 | 12 | 816 | 1.1 | 0 | 0 | 1 | 10 | 2 | 0 | 0 | 1 | 0.2 |
+| olist | 1,600 | 12 | 1,632 | 1.1 | 0 | 0 | 3 | 9 | 3 | 0 | 0 | 3 | 0.4 |
+| olist | 3,200 | 12 | 3,258 | 1.3 | 0 | 0 | 6 | 7 | 5 | 0 | 0 | 6 | 0.9 |
+| olist | 6,400 | 12 | 6,528 | 1.4 | 0 | 0 | 12 | 4 | 8 | 0 | 0 | 12 | 1.7 |
+| pakistan | 200 | 12 | 384 | 0.6 | 0 | 0 | 7 | 4 | 8 | 0 | 0 | 6 | 3.8 |
+| pakistan | 400 | 12 | 820 | 0.7 | 1 | 0 | 14 | 2 | 10 | 0 | 0 | 13 | 9.2 |
+| pakistan | 800 | 12 | 1,592 | 0.7 | 7 | 1 | 28 | 1 | 11 | 0 | 0 | 21 | 14.7 |
+| pakistan | 1,600 | 12 | 3,314 | 0.8 | 12 | 0 | 61 | 0 | 11 | 1 | 0 | 43 | 32.2 |
+| pakistan | 3,200 | 12 | 6,612 | 0.9 | 12 | 0 | 130 | 0 | 3 | 9 | 0 | 89 | 56.8 |
+| pakistan | 6,400 | 12 | 13,248 | 1.1 | 12 | 0 | 242 | 0 | 0 | 12 | 0 | 174 | 116.8 |
 
 ## Whether the IDs last
 
