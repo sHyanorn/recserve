@@ -92,6 +92,19 @@ def test_each_draw_draws_what_it_says():
     assert not np.array_equal(draws.taught(SHOP, way, first, 1)[0], rows) and SHOP["ty"][rows].sum() == SHOP["ty"][np.isin(of, of[rows])].sum()
 
 
+def test_lightgbm_draws_requests_and_features_for_each_tree():
+    """About half of the rows stand at a tree's root, another number for each tree, where a draw of rows in place of requests would have the same; and a tree splits by half of the 11 features at most."""
+    rows, _ = draws.taught(SHOP, draws.Way(), draws.Seeds(1, 1, 1))
+    trees = {s: draws.fit(SHOP, draws.way_of(s)._replace(trees=40), draws.Seeds(1, 1, 1)).dump_model()["tree_info"] for s in ("today", "rows by request 0.5", "features 0.5")}
+    counts = {s: [t["tree_structure"]["internal_count"] for t in some] for s, some in trees.items()}
+    assert set(counts["today"]) == {len(rows)} and len(set(counts["rows by request 0.5"])) > 20 and .4 < np.mean(counts["rows by request 0.5"]) / len(rows) < .6
+
+    def splits(node):
+        return {node["split_feature"]} | splits(node["left_child"]) | splits(node["right_child"]) if "split_feature" in node else set()
+    used = [splits(t["tree_structure"]) for t in trees["features 0.5"]]
+    assert max(map(len, used)) <= 6 and len(set.union(*used)) > 6
+
+
 def test_the_mean_of_several_rankers():
     way, seeds = draws.Way(members=3, trees=30, rate=.3), draws.Seeds(1, 1, 1)
     models = [draws.fit(SHOP, way, seeds, k) for k in range(3)]
@@ -157,8 +170,10 @@ def test_the_interval_holds_the_luck_of_the_draws(monkeypatch, tmp_path):
     base = rng.integers(0, 3, 1000)
     totals = {"today": np.array([1000., 1000, 1000]), "all others": np.array([1100., 1000, 900])}
     monkeypatch.setattr(draws, "customers", lambda *_: (users, np.ones(1000, bool)))
-    monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(np.repeat(base[:, None], 3, 1).astype(float), {"total": totals[s][None]} | {x: np.ones((1, 3)) for x in ("requests", "rows", "trees", "leaves", "took")}))
+    monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(np.repeat(base[:, None], 3, 1).astype(float), {"total": totals[s][None], "graph": np.array([[s + str(j) for j in k]])} | {x: np.ones((1, 3)) for x in ("requests", "rows", "trees", "leaves", "took")}))
     _, n, _, change, drawn, luck, _ = draws.against((None, "uci", ["1-0"], ["today", "all others"], range(3)))
+    with pytest.raises(SystemExit, match="not in effect"):
+        draws.against((None, "uci", ["1-0"], ["today", "today"], range(3)))
     assert n == 1000 and change[1] == 0 and np.allclose(luck, [0, .1]) and abs(drawn[:, 1].std() - .1 / 3**.5) < .002 and not drawn[:, 0].any()
 
 
