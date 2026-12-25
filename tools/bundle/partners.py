@@ -1232,7 +1232,7 @@ def spans(a):
     """The changes of some columns over others, each pair by its places in columns, with their 95% intervals over the customers."""
     users, columns, pairs = a
     drawn, mean = sh.resampled(columns, users), [x.mean() for x in columns]
-    return [(mean[k] / mean[j] - 1, *np.percentile((drawn[:, k] - drawn[:, j]) / mean[j], [2.5, 97.5])) if mean[j] else (0., 0., 0.) for j, k in pairs]
+    return [(mean[k] / mean[j] - 1, *np.percentile(drawn[:, k] / drawn[:, j] - 1, [2.5, 97.5])) if mean[j] else (0., 0., 0.) for j, k in pairs]
 
 
 def verdict(gains, ends):

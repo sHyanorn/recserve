@@ -260,7 +260,7 @@ def compared(a):
     head, ours, theirs, users = a
     drawn, out = sh.resampled([ours, *theirs.values()], users), []
     for j, (what, x) in enumerate(theirs.items(), 1):
-        low, high = np.percentile((drawn[:, 0] - drawn[:, j]) / x.mean(), [2.5, 97.5])
+        low, high = np.percentile(drawn[:, 0] / drawn[:, j] - 1, [2.5, 97.5])
         out.append(f"| {head} | {what} | {x.mean():.4f} | {ours.mean():.4f} | {ours.sum() / x.sum() - 1:+.1%} ({low:+.1%} to {high:+.1%}) |")
     return out
 

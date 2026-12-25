@@ -489,3 +489,23 @@ def test_a_line_that_counts_for_less_and_the_week_s_sales(world):
         want = sum((s[i] * .5 ** ((T - at) / DAY / 60) for i, at in zip(h, t)), np.zeros(len(s))) * np.sqrt(1 + week)
         np.testing.assert_allclose(x[:, column], np.log1p(want[ids]), rtol=1e-4)
         np.testing.assert_allclose(own_x[:, column], np.log1p(want[own]), rtol=1e-4)
+
+
+def test_the_interval_of_a_large_change_has_each_draw_s_own_denominator():
+    """A list that finds 1.6 times as much for every customer does so in every draw of them, so its interval has no width; over the mean of all customers in place of the draw's own it had one. And where the change differs between customers it is the interval of the ratio."""
+    import new_lists
+
+    rng = np.random.default_rng(11)
+    users, a = np.array([f"u{k:03d}" for k in range(300)]), np.floor(rng.pareto(1.5, 300) * 3) + 1
+    many = rng.random(300) < .5
+    for b in (1.6 * a, np.where(many, 3 * a, a)):
+        drawn = [(b[k].sum() / a[k].sum() - 1) for k in (rng.integers(0, 300, 300) for _ in range(4000))]
+        want = b.sum() / a.sum() - 1, *np.percentile(drawn, [2.5, 97.5])
+        cell, = new_lists.compared(("head", b, {"list": a}, users))
+        told = [float(x.strip("%+").replace("%", "")) / 100 for x in cell.split("|")[-2].replace("(", "").replace(")", "").replace(" to", "").split()]
+        for got, near in ((ba.change_of(a, b, users), .03), (p.spans((users, [a, b], [(0, 1)]))[0], .03), (told, .035)):
+            np.testing.assert_allclose(got, want, atol=near)
+        if b[0] == 1.6 * a[0] and (b == 1.6 * a).all():
+            np.testing.assert_allclose(ba.change_of(a, b, users), .6, atol=1e-9)
+            np.testing.assert_allclose(p.spans((users, [a, b], [(0, 1)]))[0], .6, atol=1e-9)
+            assert told == [.6, .6, .6]
