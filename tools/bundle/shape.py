@@ -5,6 +5,7 @@ again (docs/DECISIONS.md, D261).
 usage: shape.py fetch WORK [NAME...]
        shape.py look WORK OUT [--jobs N]
        shape.py orders WORK OUT
+       shape.py shared WORK OUT
 
 NAME is one of SETS. fetch downloads a set and keeps of its lines the customer,
 the item and the time, and none at or after the first judged day; `marketplace`
@@ -13,7 +14,8 @@ writes nothing else. It makes no list, fits no vector and judges nothing. WORK
 is that of small_shops.py; the lines of `electronics` and `cosmetics` in it are
 compared by their IDs. orders counts at the shops that were read how many lines
 repeat an item of their customer within one order, and what the builder and the
-split make of them (D263). `megamarket` needs pyarrow: uv run --with pyarrow==22.0.0.
+split make of them (D263). shared asks whether `marketplace` is one of the two
+shops of its vendor that were read, or has customers or items of theirs. `megamarket` needs pyarrow: uv run --with pyarrow==22.0.0.
 OUT must not exist.
 """
 
@@ -405,6 +407,30 @@ def orders(work, out):
                    "| shop | lines | customers who teach the own items' weights | who bought one again | the shop's repurchase share | the split's \"bought again\" |", "|---|---|---:|---:|---:|---:|", *second])
 
 
+# Whether two shops of one vendor are one
+
+
+def shared(work, out):
+    """The customers, the items and the purchases, a customer, an item and a time to the second, that `marketplace` before its first judged day has in common with each of the two."""
+    def digits(x):
+        return f"{min(n := list(map(len, x.tolist())))} to {max(n)}"
+    ours = lines_of(rows_of(work / "unread/marketplace/lines.csv.gz"))
+    rows = [f"| marketplace | {day(ours.t.min())} to {day(ours.t.max())} | {len(ours.users):,} | {len(ours.items):,} | {digits(ours.users)} | {digits(ours.items)} | | | | |"]
+    for name in ("cosmetics", "electronics"):
+        x = lines_of(rows_of(work / name / "lines.csv.gz"))
+        users, items = np.isin(x.users, ours.users), np.isin(x.items, ours.items)
+        both = users[x.u] & items[x.i]
+        theirs = {(u, i, t) for u, i, t in zip(x.users[x.u[both]].tolist(), x.items[x.i[both]].tolist(), x.t[both].tolist())}
+        k = np.isin(ours.users, x.users)[ours.u] & np.isin(ours.items, x.items)[ours.i]
+        same = sum(r in theirs for r in zip(ours.users[ours.u[k]].tolist(), ours.items[ours.i[k]].tolist(), ours.t[k].tolist()))
+        moments = {(u, t) for u, t in zip(x.users[x.u[users[x.u]]].tolist(), x.t[users[x.u]].tolist())}
+        k = np.isin(ours.users, x.users)[ours.u]
+        at = sum(r in moments for r in set(zip(ours.users[ours.u[k]].tolist(), ours.t[k].tolist())))
+        rows.append(f"| {name} | {day(x.t.min())} to {day(x.t.max())} | {len(x.users):,} | {len(x.items):,} | {digits(x.users)} | {digits(x.items)} | {users.sum():,} | {items.sum():,} | {at:,} | {same:,} |")
+    sh.write(out, ["# Whether `marketplace` is a shop that was read", "", f"`shape.py shared` at {sh.head()}. All three are of one vendor, REES46. `marketplace` before its first judged day, the other two before their validation cuts. IDs are compared as they are written.", "",
+                   "| shop | from, to | customers | items | digits of a customer's ID | of an item's | its customers that `marketplace` has | its items that `marketplace` has | moments at which one customer buys in both | purchases that are in both |", "|---|---|---:|---:|---|---|---:|---:|---:|---:|", *rows])
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="The shape of unread orders before the first judged day (D261).")
     sub = p.add_subparsers(dest="step", required=True)
@@ -418,12 +444,17 @@ if __name__ == "__main__":
     s = sub.add_parser("orders")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
+    s = sub.add_parser("shared")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
     a = p.parse_args()
     if a.step == "fetch":
         for name in a.names or SETS:
             fetch(name, a.work.resolve())
     elif a.out.exists():
         sys.exit(f"{a.out} exists")
+    elif a.step == "shared":
+        shared(a.work.resolve(), a.out)
     elif a.step == "orders":
         orders(a.work.resolve(), a.out)
     else:

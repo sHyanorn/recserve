@@ -1,7 +1,7 @@
 """Why `own` "auto" gives too few places to a small shop's own items, and which
 change mends it (docs/DECISIONS.md, D246 to D250).
 
-usage: small_shops.py draw WORK [--jobs N] [--from D214|more|X5|cuts]
+usage: small_shops.py draw WORK [--jobs N] [--from D214|more|X5|cuts|nine]
        small_shops.py why|choose|check|from-050 WORK OUT [--jobs N]
 
 WORK is that of own_auto.py, whose lines has run. draw makes the small shops:
@@ -55,6 +55,7 @@ SHOPS = [(name, n, k) for name in oa.SHOPS for k in range(oa.OF) for n in oa.SIZ
 MORE = [(name, n, k) for name in ("electronics", "cosmetics") for k in range(oa.OF, 3 * oa.OF) for n in oa.SIZES]  # drawn on in the same way, where few teach
 X5 = [(f"X5-{k // 2 % len(oa.X5)}", n, k) for k in range(34) for n in oa.SIZES]  # k even for the 28 days before the last 28, odd for the last
 CUTS = [(name, orders, k) for name in ("electronics", "cosmetics") for orders, of in ((5000, 12), (10_000, 8), (20_000, 6), (40_000, 4)) for k in range(of)]  # larger shops, for from-050 alone
+NINE = [("cosmetics", 800, k) for k in range(3 * oa.OF, 13 * oa.OF)]  # of these many that the split takes have 1 to 9 who teach by an own item bought again; for candidate.py's draws alone
 LISTS = ("most", "a", "b", "c")
 
 
@@ -706,7 +707,7 @@ if __name__ == "__main__":
     s = sub.add_parser("draw")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("--jobs", type=int, default=os.cpu_count())
-    s.add_argument("--from", dest="source", choices=("D214", "more", "X5", "cuts"))
+    s.add_argument("--from", dest="source", choices=("D214", "more", "X5", "cuts", "nine"))
     for step in ("why", "choose", "check", "from-050"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
@@ -729,4 +730,4 @@ if __name__ == "__main__":
             if a.source == "cuts":
                 list(ex.map(cut, [(*s, a.work) for s in CUTS]))
             else:
-                list(ex.map(drawn, [(*s, a.work) for s in {"D214": SHOPS, "more": MORE, "X5": X5, None: SHOPS + MORE + X5}[a.source]]))
+                list(ex.map(drawn, [(*s, a.work) for s in {"D214": SHOPS, "more": MORE, "X5": X5, "nine": NINE, None: SHOPS + MORE + X5}[a.source]]))
