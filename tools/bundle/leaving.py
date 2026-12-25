@@ -691,8 +691,8 @@ def shaped(a):
 
 
 def thinner(shops, column, seed=sh.SEED):
-    """Of small shops, [(data set, requests that teach, numbers, right with the default, with the other)]: the gain of the other setting where the number lies below the median of the shops of the same data set and class of requests, and where it does not, a mean over the data sets, and the difference with its interval over the shops."""
-    rng, sets = np.random.default_rng(seed), []
+    """Of small shops, [(data set, requests that teach, numbers, right with the default, with the other)]: the gain of the other setting where the number lies below the median of the shops of the same data set and class of requests, and where it does not, a mean over the data sets in which it differs, and the difference with its interval over the shops, and how many shops these are."""
+    rng, sets, n = np.random.default_rng(seed), [], 0
     for name in dict.fromkeys(s[0] for s in shops):
         some = [s for s in shops if s[0] == name]
         low = np.zeros(len(some), bool)
@@ -702,6 +702,9 @@ def thinner(shops, column, seed=sh.SEED):
                 at = np.median([some[k][2][column] for k in of])
                 low[of] = [some[k][2][column] < at for k in of]
         x = np.array([s[3:5] for s in some], float)
+        if min(x[low, 0].sum(), x[~low, 0].sum()) == 0:  # the number is the same in all of them, as nothing is where nobody buys again
+            continue
+        n += len(some)
         pick = np.concatenate([[np.arange(len(some))], rng.integers(0, len(some), (sh.RESAMPLES, len(some)))])
         gains = []
         for side in (low, ~low):
@@ -709,7 +712,7 @@ def thinner(shops, column, seed=sh.SEED):
             gains.append(y[:, 1] / np.maximum(y[:, 0], 1) - 1)
         sets.append(gains)
     mean = np.mean(sets, 0)
-    return mean[0, 0], mean[1, 0], mean[0, 0] - mean[1, 0], np.percentile(mean[0, 1:] - mean[1, 1:], [2.5, 97.5]), len(shops)
+    return mean[0, 0], mean[1, 0], mean[0, 0] - mean[1, 0], np.percentile(mean[0, 1:] - mean[1, 1:], [2.5, 97.5]), n
 
 
 def counts(path):
@@ -739,7 +742,7 @@ def shape_table(data, work, out, tsv):
     shops = [(name, known[name, True, stem][0], of[name][True, stem], *known[name, True, stem][3:]) for name in together.CASES for small, stem in stems[name] if small and known[name, True, stem][3]]
     text = ["| data | bundles | " + " | ".join(SHAPE) + " | the other setting always, against the default |", "|---|---:|" + "---:|" * (len(SHAPE) + 1), *(f"| {name} | {n} | {x[0]:.5f} | {x[1]:.1f} | {x[2]:.1f} | {x[3]:.0%} | {gain:+.1%} |" for x, name, gain, n in sorted(rows, key=lambda r: r[0][0]))]
     text += ["", "Rank correlations over these data sets: " + ", ".join(f"{what} {scipy.stats.spearmanr([r[0][k] for r in rows], [r[2] for r in rows])[0]:+.2f}" for k, what in enumerate(SHAPE)) + ".", "", "## Within the data sets", "",
-             "Small shops cut from the seven sets, each compared with those of its own data set that as many requests teach: the gain of the other setting where the number lies below their median, and where it does not, a mean over the data sets, with the 95% interval of the difference over the shops.", "",
+             "Small shops cut from the seven sets, each compared with those of its own data set that as many requests teach: the gain of the other setting where the number lies below their median, and where it does not, a mean over the data sets in which the number differs from shop to shop, with the 95% interval of the difference over the shops.", "",
              "| | shops | below the median | above | difference |", "|---|---:|---:|---:|---|"]
     for title, some in {"all small shops": shops, "1 to 29 requests teach": [s for s in shops if s[1] < FROM], "30 to 499 teach": [s for s in shops if s[1] >= FROM]}.items():
         for k, what in enumerate(SHAPE):

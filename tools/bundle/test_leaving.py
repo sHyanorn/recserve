@@ -242,6 +242,8 @@ def test_the_thinner_shops():
         assert n == 800 and least > .02 and low > high
         *_, (least, most), _ = leaving.thinner(shops, 1)
         assert least < 0 < most
+        # A data set whose shops all have one number says nothing, and does not count.
+        assert leaving.thinner([*shops, *(("r", 50, (1, 1), 1000, 500) for _ in range(9))], 0)[4] == 800
 
 
 def test_the_counts_of_d223(tmp_path):
