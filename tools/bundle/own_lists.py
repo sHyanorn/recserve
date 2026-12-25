@@ -314,6 +314,7 @@ def bm25(m, k, k1, b):
     else:
         x = bm25_weight(m.T, k1, b).tocsr()
         model.similarity = (x @ x.T).tocsr().astype(np.float64)
+        model.similarity.sort_indices()  # as implicit's own, since the order decides between equals
         model.scorer = NearestNeighboursScorer(model.similarity)
     return model
 

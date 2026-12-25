@@ -69,6 +69,17 @@ def test_bm25_is_the_comparison_s(world):
             assert [items[i] for i in got if i >= 0] == want[u]
 
 
+def test_what_a_customer_had_before_the_export_is_left_out_before_the_ten():
+    """b was bought by everybody who bought a, and by the one who asks before the export."""
+    T, items = 2000 * DAY, [f"x{k:02d}" for k in range(12)]
+    rows = [(f"u{k}", i, T - (20 + k) * DAY) for k in range(3) for i in ("a", "b", *items[: 0 if k == 2 else 12])] + [(f"v{k}", f"y{k}", T - 9 * DAY) for k in range(9)]
+    rows += [("w", "b", T - 1500 * DAY), ("w", "a", T - 5 * DAY), ("w", "a", T)]
+    rows.sort(key=lambda r: (r[2], r[0], r[1]))
+    e, names = n.Events(rows, [T, T + ba.SPAN]), sorted({i for _, i, _ in rows})
+    got = [names[i] for i in n.near(e, 1, np.array([len(rows) - 1]), 9)[0].tolist() if i >= 0]
+    assert len(got) == 10 and set(got) < set(items)
+
+
 def test_a_list_reads_nothing_from_its_request_on(world):
     rows, e, items = world
     asked = e.requests(1)
