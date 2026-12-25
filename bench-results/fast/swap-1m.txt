@@ -1,0 +1,16 @@
+model name	: Intel(R) Xeon(R) Processor @ 2.10GHz
+53c0df5 run 1: 3.7 s, 1000000 items, peak 3920 MiB
+104c6a8 run 1: 6.7 s, 1000000 items, peak 3914 MiB
+3672d42 run 1: 4.9 s, 1000000 items, peak 3889 MiB
+53c0df5 run 2: 3.6 s, 1000000 items, peak 3894 MiB
+104c6a8 run 2: 6.6 s, 1000000 items, peak 3938 MiB
+3672d42 run 2: 4.7 s, 1000000 items, peak 4615 MiB
+53c0df5 run 3: 3.4 s, 1000000 items, peak 4122 MiB
+104c6a8 run 3: 6.6 s, 1000000 items, peak 4600 MiB
+3672d42 run 3: 4.9 s, 1000000 items, peak 4615 MiB
+53c0df5 run 4: 3.6 s, 1000000 items, peak 4512 MiB
+104c6a8 run 4: 6.6 s, 1000000 items, peak 4608 MiB
+3672d42 run 4: 4.9 s, 1000000 items, peak 4617 MiB
+53c0df5 run 5: 3.5 s, 1000000 items, peak 4511 MiB
+104c6a8 run 5: 6.7 s, 1000000 items, peak 4622 MiB
+3672d42 run 5: 4.9 s, 1000000 items, peak 3948 MiB
