@@ -123,16 +123,19 @@ These take the place of the `docker run -d` that the split prints. The gateway a
 
 ```bash
 printf %s 'jane2001@example.com' | tr -d ' ' | tr A-Z a-z | sha256sum | cut -c1-64 > id
-curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10}'
+curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":"auto"}'
 ```
 
-The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year.
+The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year.
 
 What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Send a purchase with the order's own time, to the second. The next export then has the same purchase and counts it once; with 11:08:00 for 11:08:36 it counts twice. For WooCommerce that time is `$order->get_date_created()->getTimestamp() * 1000`.
 
 ### The customer's ID
 
 It is the SHA-256 of the e-mail address, in small letters and without blanks around it. The files and the gateway's logs then hold no address. The ID is not anonymous: whoever knows an address can work out its ID. Keep the files and logs as you keep personal data. Send the ID from your server and not from the customer's browser, since the gateway answers whoever asks.
+
+- **On WooCommerce** the theme's PHP runs on your server: let it ask the gateway and write the shelf into the page.
+- **On Shopify** a theme cannot ask. [An app proxy](https://shopify.dev/docs/apps/build/online-store/app-proxies) passes the page's request for `/apps/<path>` on to a server of yours, signed and with the customer who is logged in as `logged_in_customer_id`. That server [checks the signature](https://shopify.dev/docs/apps/build/online-store/app-proxies/authenticate-app-proxies), looks up the customer's e-mail address, works out the ID and asks the gateway. We have not tried this way in a shop.
 
 ## Each week
 
@@ -162,7 +165,8 @@ bash weekly.sh orders.csv --for-sale for-sale.csv --timezone Europe/Berlin
 Each week export both files again, put them in the place of the old ones, and run `bash week.sh`, or let cron do it after something has put the new exports there: `17 4 * * 1 bash /srv/shop/week.sh 2>&1 | tee /srv/shop/week.log`. Cron then mails you all of it, too.
 
 - **Give the same `--without` as on the first day.** If it is missing, the insurance is back and is recommended to everybody. Look at the ten in `week.log` each week.
-- **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer for the seconds in which it loads its files: let your page leave the shelf out then. Purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round.
+- **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer while it loads its files, for about a second in a shop with 6,000 customers and longer in a larger one: let your page leave the shelf out then. Purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round.
+- **Look at the date of the file of products.** The last lines say if the list for sale is that of the last export, letter for letter, and if it has brought back items that were not for sale then. The first is right if nothing was added or taken off, the second if you sell them again. Otherwise export the products again and repeat the round.
 - **To go back to the bundle of the week before:** `mv .env.before .env && docker compose up -d`.
 - **If a file is missing, spoiled or only a part,** the round stops and says why, and the gateway goes on with the bundle it has. That is so too if orders of the last export are missing, or if a fifth or more of what sold in the last 30 days is not in the list for sale.
 - **If orders are gone on purpose,** or many customers sent theirs back after a sale, add `--last ''` at the end of the line with `weekly.sh` for one run. If they are more than a tenth, that run ends with the old bundle and gives the commands that take the new one.

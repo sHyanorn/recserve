@@ -7,12 +7,13 @@ The README has the commands from your own orders to an answer and for each week 
 What [README.md](../README.md#your-own-data)'s commands do:
 
 - **The split** leaves out rows without a customer or with a quantity of 0 or below, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. [Its options](../tools/bundle/README.md#your-own-data) name columns it does not find, your time zone, and the format of times such as 12/1/2010 8:26. Every row left counts as a customer's purchase, and the bundle recommends any item in its files.
-- **The bundle** is made of all three files. Its ranker learns from the newest one, and it follows what sold in the last 14 days, events that arrive while it serves included. That costs speed: one 4-vCPU machine answers 100 requests a second with p99 within 50 ms, an event after each, and 200 with a bundle without `--stream` ([record](BENCHMARKS.md#the-ranker-of-trees-in-serving-2026-12-24)). It can also hold a sequence model that you train on your own orders ([how](../tools/bundle/README.md#a-model-trained-on-your-own-orders)), whose item vectors end with the oldest file.
-- **The build** took 41 and 43 seconds and 1.1 and 1.3 GB of memory for 380,000 rows of two made-up shops, and 92 seconds and 1.6 GB for 950,000 of a third, on a 4-vCPU cloud VM of which it uses one, and three for some ten seconds while the ranker learns ([record](../bench-results/rankers/serving/build-time.md), [larger shops](#large-catalogs)). Before the `<version>` it says how much of what customers bought next the first ten places hold with the ranker and without it, each customer's by a ranker that learned from others alone. If the ranker does worse there, [compare the bundle with it and without it](../tools/bundle/README.md#which-bundle-to-serve) before you leave it out: in a small shop these customers are few.
+- **The bundle** is made of all three files. Its ranker learns from the newest one, and it follows what sold in the last 14 days, events that arrive while it serves included. That costs speed: one 4-vCPU machine answers 550 requests a second with p99 within 50 ms and at most 1% of the answers lacking a part, an event after each, and 1,100 with a bundle without `--stream` ([record](BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25)). It can also hold a sequence model that you train on your own orders ([how](../tools/bundle/README.md#a-model-trained-on-your-own-orders)), whose item vectors end with the oldest file.
+- **The build** took 57 and 72 seconds and 1.0 and 1.1 GB of memory for 380,000 rows of two made-up shops, and 74 seconds and 1.5 GB for 950,000 of a third, on a 4-vCPU cloud VM of which it mostly uses one ([record](../bench-results/als/tried-time.md), [larger shops](#large-catalogs)). Before the `<version>` it says how much of what customers bought next the first ten places hold with the ranker and without it, each customer's by a ranker that learned from others alone. If the ranker does worse there, [compare the bundle with it and without it](../tools/bundle/README.md#which-bundle-to-serve) before you leave it out: in a small shop these customers are few.
+- **The build's options:** `--encoder onnx --ranker` add the two models that read a customer's history and put the items in order. `--stream 14 --recency` follow what sold in the last 14 days and how new each item is. `--retention 365` reads a year of each history, the same span as the gateway's 8760 hours.
 - **`coverage`** tells whether a returning customer is known: their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers of the last 14 days, by the number of customers who bought them. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the bundle was built, and for one whose last event is older than the retention.
 - **`/v1/events`** answers with `accepted`, and with `unknown_items`, how many items of the events the bundle does not hold: they are new since its export, or the call writes their IDs another way. Their events are kept, and count once a bundle holds the items (D032).
 
-**An event must carry the time of its row in the export, to the unit.** An event is its user, item and time (D094): one sent at 08:26:41.512 whose row says 08:26:41 is a second purchase once the export is loaded, and one whose row says 08:26 must be sent as 08:26:00.000. Take the time from the order, in the time zone that the split is given.
+**An event must carry the time of its row in the export, to the unit.** An event is its user, item and time (D094): one sent at 08:26:41.512 whose row says 08:26:41 is a second purchase once the export is loaded, and one whose row says 08:26 must be sent as 08:26:00.000. Take the time from the order, in the time zone that the split is given. `weekly.sh` looks whether the two agree ([more](#when-purchases-count-twice)).
 
 **A gateway's clock may be wrong by minutes** without a customer being offered what they have just bought: an answer to a request without `ts` leaves out all that the customer has bought, whatever the times say (D183). Best sellers go by the clock, and an event more than a day ahead of it is refused, so keep the hosts' clocks set.
 
@@ -39,7 +40,7 @@ This smallest bundle has no ranker. The test file stays out of `-preload` becaus
 What `deploy/weekly.sh` does with a new export, without its checks but the split's. `--last` names the directory of the last export's files: if under 90% of their rows since the new export's first are here again, the split stops and says whether the new export lacks orders or writes the customer, the item or the time another way, with a row of each (D154). It stops too if a day lost half of its customers (D174). Loaded, such orders would count twice. The split takes the new list of the items for sale: with the old one it leaves out every item that is new since. The gateway goes on serving:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split new-orders.csv day2 --for-sale new-for-sale.csv --timezone UTC --last day1
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
 curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
@@ -50,8 +51,20 @@ curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 - **A restarted container serves what its command names.** Keep a new bundle by `docker rm -f recserve` and README.md's `docker run` with `day2` for `day1`, or with `deploy/compose.yaml` as [below](#kafka-and-valkey-in-docker).
 - **`weekly.sh` loads the files once the bundle is built,** so a round that stops before the swap leaves the gateway as it was. If you load them and do not swap, the histories hold the new orders and the old bundle goes on. That is right: the orders happened, customers are no longer offered what they bought in them, and an order loaded again counts once.
 - **If the swap has a warning,** `weekly.sh` swaps back, since nobody watches a job in cron, and ends with status 1 and the commands that take the new bundle all the same. By hand, look at the `warning` yourself.
-- **If the split counts items** that first sold in the last 7 days of the export and are not in the list of the items for sale, look whether the list is as new as the export. `weekly.sh` says it again at its end and goes on, since an item that has sold out looks the same.
-- **`weekly.sh`** takes the split's options after the CSV, and `TAG`, `IMAGE_PREFIX` and `RETENTION` from `.env`, and gives the split the directory of `.env`'s `PRELOAD`, or that of the bundle, as `--last`. If you left orders out on purpose, as after taking guests out, add `--last ''` to that one run. The same export twice ends with status 0 and changes nothing. A gateway of `docker run` that was started again is back on its first bundle and files: the round then stops and prints the two commands that bring back those of `.env`. Each round leaves a directory `week-<time>`: delete the old ones, but keep those that `.env` and `.env.before` name (D157).
+- **Look at the date of the list of the items for sale.** Three signs of an old one are named, and `weekly.sh` says them again at its end: it is the file of the last export, letter for letter, items that first sold in the last 7 days of the export are not in it, or it has brought back items that were not for sale at the last export (D225). The round goes on, since the list may not have changed, and an item can sell out or come back. The last sign also shows once when a right list follows an old one.
+- **`weekly.sh`** takes the split's options after the CSV, and `TAG`, `IMAGE_PREFIX` and `RETENTION` from `.env`, and gives the split the directory of `.env`'s `PRELOAD`, or that of the bundle, as `--last`. If you left orders out on purpose, as after taking guests out, add `--last ''` to that one run. The same export twice ends with status 0 and changes nothing. A gateway of `docker run` that was started again is back on its first bundle and files: the round then stops and prints the two commands that bring back those of `.env`. Each round leaves a directory `week-<time>`, of 130 MB with 3,000,000 order lines and 390 MB with 10,000,000.
+- **To delete old bundles,** while no round runs, delete by name the directories that `for d in week-*/; do grep -qF "$d" .env* || echo "$d"; done` lists: neither `.env` nor a copy of it, as `.env.before`, names them. Keep the one that a gateway of `docker run` was started on, since a restart goes back to it (D198).
+
+### When purchases count twice
+
+A purchase that your shop sends as it happens and that the export gives at another time is two purchases to the gateway. Before it loads an export, `weekly.sh` asks the gateway for the customers of the 200 newest rows since the last export. It says `purchases count twice` if the gateway took five of these purchases or more, and none of them at the export's time (D224). A gateway with `-api-token-file` does not answer it, and it then says nothing. Two causes:
+
+- **The export's zone is wrong,** by hours. Give the next export the right one, once with `--last ''`, since the times of the last export differ: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin --last ''`. East of UTC the export that you have is refused then, as `older than the bundle served`: its last order now counts as an hour or more earlier. Take one that ends after the time in that message, as the next day's.
+- **The shop sends another precision,** as milliseconds or a time of its own where the export has the order's seconds. Send the order's time.
+
+What was loaded with wrong times stays in the histories until the retention ends it. With `deploy/compose.yaml`, [begin empty](#begin-empty) once after the round, and replay what Kafka holds only if the zone was the cause: with the other one Kafka holds the wrong times. A gateway without Valkey is rid of them after a restart on the new files.
+
+If you send views as well, against the [advice](#items-to-buy-again), and purchases not at all, the round says the same of the views.
 
 ## Building and images
 
@@ -92,6 +105,15 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a ret
 - `-shard-mode hnsw` for a large catalog ([Large catalogs](#large-catalogs)).
 - The [alerts](#alerts), and one of your own on the warning a gateway logs when records of the span it reads back, or records it has not read yet, may be deleted: it names the partition and the time from which its state holds every event, which `recserve_stream_complete_from_timestamp_seconds` gives (D062).
 - After a swap or a rollback, the bundle now served, and the newest files, in every gateway's start command (next section).
+
+### Another retention
+
+A bundle is built for one span, in whole days, and a gateway refuses one of another span. So `RETENTION` is a multiple of 24 hours, as `4368h` for 182 days, and bundle, gateway and ingest change together. With `deploy/compose.yaml`, build by hand and then write the new span and the new bundle into `.env` at once:
+
+- `docker compose run --rm bundle split` and `build` as in [The next export by hand](#the-next-export-by-hand), with `--retention 182` in the build
+- `RETENTION=4368h`, `BUNDLE` and `PRELOAD` in `.env`, and `docker compose up -d`
+
+`weekly.sh` then builds for the span that `.env` names.
 
 ## Encoder, ranker, swaps, A/B arms and tracing
 
@@ -174,6 +196,8 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10}'              
 No item is on both, since an answer without `own` holds none of the customer's own. If the first shelf shows the other items of its answer too, send the second request after it with their IDs in `exclude`. Leave the first shelf out for a customer without own items.
 
 The own items still come first with `"auto"`, and since every `score` is then on one scale, a page that wants one list sorts the answer by `score`. Ask for as many items as the shelf shows, or the new ones are hidden behind the own. Build a new bundle each week: at an electronics shop `"auto"` had nothing over `"own":5` with one 28 days old (D193). If the export has no item that a customer bought again, `"auto"` shows none (D190, D191).
+
+**Leave out what nobody buys twice,** such as a coffee grinder, on the page that shows these items: `own` does not know which goods last, and neither does the bundle. Take them from your shop's categories and send their IDs in `exclude`.
 
 Events of every kind count, since a stored history does not hold the kind. If you send views to `/v1/events`, the own items are the ones a customer viewed most: send purchases alone, or leave `own` out. Send each with the time your export will give it: the event and the export's row are then one purchase, and two if the times differ by a millisecond (D094).
 
@@ -274,11 +298,20 @@ A replica has no settings of its own: the gateway tells it which shard of which 
 
 ## Large catalogs
 
-A bundle takes longer to build with more items: 9 minutes and 2.1 GB of memory for 1,000,000 rows on 304,185 items, where 5,000 items took 45 to 82 seconds (D096). That was before a build fitted the vectors twice (D145), which adds 3 to 11 seconds with 5,000 items or fewer and was not measured with more ([record](../bench-results/bundle-age/build-time.md)). It also takes longer with more customers, up to the 5,000 from which the ranker learns at most (D160). On 4 vCPUs and 16 GB, 3,000,000 made-up rows of 97,000 items took 48 minutes and 7.4 GB to build, before the second fit, and the gateway that serves beside it held 2.1 GB after a start and 3.9 GB after a swap. 10,000,000 rows of 290,000 items do not fit: the build runs out of memory (D158).
+**A weekly round needs 8 GB of memory with 3,000,000 order lines and 32 GB with 10,000,000,** for a build beside the gateway that serves. Kafka and Valkey come on top. Measured on made-up orders, on 4 vCPUs, of which a build uses one ([records](../bench-results/big-build/README.md), D195):
 
-If memory runs out in a weekly round, Linux ends the round's container before the gateway that serves. The round then stops with status 1, and the old bundle stays.
+| Order lines | Items | Split | Build | Whole round | The gateway, after its start and at the swap |
+|---|---|---|---|---|---|
+| 3,000,000 | 97,000 | about 1 minute, 1.3 GiB | 4 to 5 minutes, 2.6 GiB | 6 minutes | 2.3 and 3.4 GiB |
+| 10,000,000 | 290,000 | 4 minutes, 4.1 GiB | 14 minutes, 5.2 GiB | 21 minutes | 7.1 and 12.2 GiB |
 
-Each shard is searched exactly by default. The measurements give two sizes. With 25,612 items exact search answers within its deadline: 22,976 item vectors take a median of 1.784 ms on one core ([BENCHMARKS](BENCHMARKS.md#exact-search-over-the-catalog-served)). With 1,000,000 items in two shards at 1,000 requests/s it ran past the vector stage's budget on each of three 8-vCPU machines, and a mean of 99.43% to 99.98% of the answers reported `vector_timeout`; with `-shard-mode hnsw` the same catalog passed ([BENCHMARKS, R1](BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc)). No size between them was measured, so between them watch `vector_timeout` in `recserve_degraded_total`, and use HNSW once it shows at your rate.
+These builds fitted the vectors with one setting of ALS. With the two that a build tries now (D200) the one of 3,000,000 lines took 6 minutes and 3.0 GiB ([record](../bench-results/als/s3)), and the larger was not measured.
+
+The larger round ended on 16 GB too, with little to spare. To [compare two bundles](../tools/bundle/README.md#which-bundle-to-serve) takes a gateway for each, which at 10,000,000 lines are 7 GiB apiece. A build takes longer with more items, with longer histories, and with more customers up to the 5,000 from which the ranker learns at most (D160).
+
+If memory runs out in a weekly round, Linux ends the round's container before the gateway that serves (D158). The round then says so and stops with status 1, and the old bundle stays. Give the machine more, or move the gateway and its round to a larger one.
+
+Each shard is searched exactly by default. The measurements give two sizes. With 25,612 items exact search answers within its deadline: 24,070 item vectors of 64 numbers take a median of 0.196 ms on one core, of 256 numbers 0.481 ([BENCHMARKS](BENCHMARKS.md#exact-search-over-the-catalog-served)). With 1,000,000 items in two shards at 1,000 requests/s it ran past the vector stage's budget on each of three 8-vCPU machines, and a mean of 99.43% to 99.98% of the answers reported `vector_timeout`; with `-shard-mode hnsw` the same catalog passed ([BENCHMARKS, R1](BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc)). No size between them was measured, so between them watch `vector_timeout` in `recserve_degraded_total`, and use HNSW once it shows at your rate.
 
 ```bash
 bin/gateway -bundle data/bundle/<version> -shard-mode hnsw -prepare-timeout 15m \
@@ -326,7 +359,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":1}'    # 
 The gateway answers once `docker compose logs gateway` says `serving`. The other variables of `.env` have defaults, and the head of the file lists them: `RETENTION`, 8760h, for the gateway and ingest alike, which the build's `--retention` must match in days; `KAFKA_RETENTION_HOURS`, two of those spans; and `VALKEY_MEMORY`, 1gb, for 87 bytes per event of one span. All ports are open to this host only.
 
 - **The next export:** run [`weekly.sh`](../README.md#the-next-export) in this directory. It writes the new bundle and its files into `.env`, starts the gateway again with `docker compose up -d --no-deps gateway` and checks that it serves the new bundle. The gateway does not answer while it loads its files, so run it at a quiet hour. A swap by hand needs the same: without it a restart goes back to the bundle before.
-- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml`, change `TAG` if your `.env` has it, and run `docker compose up -d`. From 0.4.0 or before to 0.5.0 the bundle changes [with it](#from-040-to-050).
+- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml`, change `TAG` if your `.env` has it, and run `docker compose up -d`. From 0.4.0 or before to 0.5.0 the bundle changes with it: go by [those commands](#from-040-to-050) alone.
 - **To go back,** keep the new `compose.yaml`, write `TAG=0.3.0`, the version you had, into `.env` and run `docker compose up -d` again ([more](#going-back-to-an-older-version)).
 - Kafka and Valkey keep their data in two volumes. `docker compose down` leaves them, `docker compose down -v` deletes them.
 - The [alerts](#alerts) need Prometheus: with the repository's `deploy` directory in place of the one file, `COMPOSE_PROFILES=app,monitoring` starts it, with Grafana.
@@ -334,22 +367,25 @@ The gateway answers once `docker compose logs gateway` says `serving`. The other
 
 ## From 0.4.0 to 0.5.0
 
-A 0.5.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.5.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once. `weekly.sh` and `compose.yaml` change with the version too: take both from the new version's tag.
+A 0.5.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.5.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once.
 
 ### The new bundle and its gateway
 
-In the directory of `compose.yaml` and `.env`, with your next export, or with the same one again:
+In the directory of `compose.yaml` and `.env`, with your next export, or with the same one again. The first line writes the version that you run into `.env`, if it is not there: without it the new `compose.yaml` would start the new gateway on the old bundle.
 
 ```bash
+grep -q '^TAG=' .env || sed -i '1i TAG=0.4.0' .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/weekly.sh
 TAG=0.5.0 docker compose run --rm bundle split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
 TAG=0.5.0 docker compose run --rm bundle build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
-cp -p .env .env.before
-grep -Ev '^(TAG|BUNDLE|PRELOAD)=' .env.before > .env
+cp -p .env .env.0.4.0
+grep -Ev '^(TAG|BUNDLE|PRELOAD)=' .env.0.4.0 > .env
 printf '%s\n' TAG=0.5.0 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.csv.gz,day2/Shop.valid.csv.gz,day2/Shop.test.csv.gz >> .env
 docker compose up -d
 ```
 
-`<version>` is the last line that the build prints.
+`<version>` is the last line that the build prints. Give the split the options of your other exports too, such as `--timezone`.
 
 - **With several gateways,** give one after another its new image and its new bundle together, as one rollout does in Kubernetes. Until the last is done a customer can get a list from either.
 - **`weekly.sh` is for the weeks after.** If you change `TAG` alone and run it, the old gateway refuses the new bundle, the round ends with status 1, and the old bundle is still served. Set `TAG` back then: a restart would start the new gateway on the old bundle, which it refuses.
@@ -357,12 +393,15 @@ docker compose up -d
 
 ### Back to 0.4.0
 
-The old `.env` names the old image, bundle and files. Take the `weekly.sh` of 0.4.0 back as well:
+`.env.0.4.0` names the old image, bundle and files, and the new `compose.yaml` runs them, also after rounds of `weekly.sh`, as long as you keep the directories that it names:
 
 ```bash
-mv .env.before .env
+cp -p .env.0.4.0 .env
 docker compose up -d
 ```
+
+- **Take `"own":"auto"` out of your page first,** or send a number as `"own":5`: 0.4.0 answers it with 400.
+- **For the week after,** take the `weekly.sh` of 0.4.0 back too: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/deploy/weekly.sh`.
 
 ## Going back to an older version
 
@@ -461,7 +500,7 @@ After either, bring back what is missing: [replay](#replaying-the-histories-afte
 
 ## When the disk is full
 
-Kafka stops, and `/v1/events` answers 503 until there is room, which the alert `EventsRefused` tells. `/v1/recommend` goes on. `docker compose logs kafka` says `Kafka waits for room` with what is free, and it starts by itself at 500 MB. Then ingest and the gateways go on by themselves too. Make room outside the volumes, as with `docker image prune` or by deleting old directories `week-<time>`, and send the events again that were not answered 202.
+Kafka stops, and `/v1/events` answers 503 until there is room, which the alert `EventsRefused` tells. `/v1/recommend` goes on. `docker compose logs kafka` says `Kafka waits for room` with what is free, and it starts by itself at 500 MB. Then ingest and the gateways go on by themselves too. A change of the [items out of stock](#items-out-of-stock) is answered 503 as well, so send the whole list again once there is room. Make room outside the volumes, as with `docker image prune` or by deleting old directories `week-<time>`, and send the events again that were not answered 202.
 
 If the host was also restarted or lost power while the disk was full, the histories can lack a few events that Kafka holds. [Replay](#replaying-the-histories-after-valkey-loses-writes) them once there is room.
 
@@ -542,7 +581,7 @@ With ingest stopped `/v1/events` still answers 202, since Kafka has the events, 
 - Exposure lines are dropped when the writer's queue is full or stdout fails, and lost if the process is killed with lines queued (D049).
 - The rate and in-flight limits are per gateway. kind's values, 1,450 requests/s and 152 in flight, follow from an estimate of one gateway's capacity, made from its CPU per request while it shared three CPUs with the rest of the service (D050).
 - The cost of tracing when on is not measured; Valkey and Kafka calls have no spans of their own (D051).
-- Exact search over the catalog takes a median of 1.784 ms on one core ([BENCHMARKS](BENCHMARKS.md#exact-search-over-the-catalog-served)), from ten runs of 2,000 searches on an Intel Xeon at 2.30 GHz, ranging from 1.663 to 1.890 ms. Items whose vector is zero are left out of the shards (D028).
+- Exact search over the catalog takes a median of 0.196 ms on one core with vectors of 64 numbers and 0.481 with 256 ([BENCHMARKS](BENCHMARKS.md#exact-search-over-the-catalog-served)), from ten runs of 2,000 searches on an Intel Xeon at 2.10 GHz. Items whose vector is zero are left out of the shards (D028).
 - On the 680 held-out users the ranker's recall@10 is 0.091 against 0.026 for retrieval order (D027). In an offline run of the pipeline of 0.1.0 in process, with no stage budgets and with the rerank for diversity that D140 took out, on 43,249 test events and with one bundle trained once, recall@10 is 0.0181, and 0.0050 with the ranker forced to fail, which keeps the retrieval scores: a difference of −0.0131, 95% interval over test events −0.0143 to −0.0119 (BENCHMARKS, M7). Its effect on users is for an A/B experiment to show.
 - M7's quality figures come from bundles trained once and not updated over the test period, July 2022 to September 2023. The target item of 60% of the Video_Games test events, and of 33% of Musical_Instruments', has no train event; on those events every row of M8's first Video_Games test read has recall@10 0.0000 ([its file](../bench-results/m8/Video_Games/read-1.md)).
 - M8's quality figures come from the pipeline in process. Its serving figures come from one boot, with three runs per rate and group in phases 1 and 2, and are not compared with M6's or M7's, which come from the VMs their sections record, another bundle and scenarios that write none or 10% of the events. At 100 recommend requests/s, on both shards, the replicas' CPU per call was higher in each run with the state than in each run without, while every run asked 0.1740 to 0.1742 second replicas per recommendation; the protocol marks this as a measurement anomaly, and its cause is not known. At 200, 400 and 800 recommend requests/s a run had more than 1% of its recommendations degraded, and that reading was not judged (BENCHMARKS, M8, stream state in serving).

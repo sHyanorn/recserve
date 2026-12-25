@@ -27,10 +27,12 @@ with --stop it ends before it counts anything.
 import argparse
 import bisect
 import contextlib
+import csv
 import json
 import math
 import os
 import pathlib
+import shutil
 import sys
 import tempfile
 import time
@@ -446,20 +448,22 @@ def of_category(data, c):
     return rows, first, list(range(start, rows[-1][2] + 1, SPAN)), np.array(had[first:])
 
 
+def split_of(at, rows, T):
+    """The directory in at of the three files that split.py makes of the events of the three years before T, which is there only once they are whole."""
+    if not (at / "split").exists():
+        at.mkdir(parents=True, exist_ok=True)
+        with open(at / "orders.csv", "w", newline="") as f:
+            csv.writer(f).writerows([["customer_id", "item_id", "timestamp"], *(r for r in rows if T - EXPORT <= r[2] < T)])
+        shutil.rmtree(at / "split.new", ignore_errors=True)
+        with open(os.devnull, "w") as f, contextlib.redirect_stdout(f):
+            split.main([str(at / "orders.csv"), str(at / "split.new"), "--category", "Shop"])
+        (at / "split.new").rename(at / "split")
+    return at / "split"
+
+
 def exports(work, c, rows, starts):
-    """The three files of README.md's split for each bundle: the events of the three years before its time."""
-    out = []
-    for k, T in enumerate(starts):
-        at = work / c / f"{k}"
-        if not (at / "split/Shop.test.csv.gz").exists():
-            at.mkdir(parents=True, exist_ok=True)
-            with open(at / "orders.csv", "w") as f:
-                f.write("customer_id,item_id,timestamp\n")
-                f.writelines(f"{u},{i},{t}\n" for u, i, t in rows if T - EXPORT <= t < T)
-            with open(os.devnull, "w") as f, contextlib.redirect_stdout(f):
-                split.main([str(at / "orders.csv"), str(at / "split"), "--category", "Shop"])
-        out.append(at / "split")
-    return out
+    """The three files of README.md's split for each bundle."""
+    return [split_of(work / c / f"{k}", rows, T) for k, T in enumerate(starts)]
 
 
 def confirm(data, work, categories, old):

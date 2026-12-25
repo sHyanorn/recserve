@@ -189,7 +189,7 @@ By [the registration](registration/shop-comparison.md) and [its amendments](regi
 - On the cosmetics and the electronics alone the rule says undecided. It is given because sequence models and BM25 had been scored on a part of the gifts' test period before, by somebody who did not know this comparison. No version of recserve had been.
 - Against recserve with README.md's settings the model had 1.087 times the right items on the cosmetics among customers with one order (1.022 to 1.155), and 1.007 times among those with several (0.957 to 1.060).
 
-**Right items for each customer,** with several orders, then with one. README.md counts those with several orders for 100 items shown, which is ten times these:
+**Right items for each customer,** with several orders, then with one. README.md gives the last row and the best sellers for customers with several orders and 100 items, which is ten times these:
 
 | | Gifts | Cosmetics | Electronics |
 |---|---:|---:|---:|
@@ -232,7 +232,7 @@ By [the registration](registration/shop-comparison.md) and [its amendments](regi
 - 0.4.0 shows no difference on any shop. It was measured at a0093b9, before its release. The code at c191bc8 names the same ten items in the same order for every customer of the period on which the settings were chosen, on all three shops.
 - The candidate, the files of tree 760ea30 (e1d94c5), was chosen with earlier days of these three shops, all before the 28 days on which the settings were chosen. That flatters it. Gorse had more than it on the cosmetics with several orders, by 0.0222 (0.0086 to 0.0364).
 
-**Seconds from the orders to the last answer,** the longest of the main table's runs, on 4 CPUs. README.md gives the longest of the three shops.
+**Seconds from the orders to the last answer,** the longest of the main table's runs, on 4 CPUs.
 
 | | Gifts | Cosmetics | Electronics |
 |---|---:|---:|---:|

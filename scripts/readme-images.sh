@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Runs README.md's Your own data as it stands, with the images
 # recserve/<name>:TAG under the names README.md gives, on two exports of a
-# made-up shop (tools/bundle/sample_orders.py). Customer 1042, whose one order
-# is the first export's newest, must be known and not get the items they had,
-# a stranger must not be known, and the items out of stock must stay out. The
+# made-up shop (tools/bundle/sample_orders.py). Customer 2000, who has bought
+# often, must get items bought before and new ones with "own":"auto", a stranger
+# must not be known, and the items out of stock must stay out. The
 # next export holds a week more, with an item that the new list of items for
 # sale has alone and that every customer bought, which the bundle served does
 # not know: deploy/weekly.sh, whose split finds the last export in the new
@@ -28,7 +28,6 @@ for name in gateway ingest bundle; do
   # Pulled first, and kept under a name of its own: README.md's version can be 0.4.0 too.
   docker pull -q "ghcr.io/shyanorn/recserve-$name:0.4.0"
   docker tag "ghcr.io/shyanorn/recserve-$name:0.4.0" "move/recserve-$name:0.4.0"
-  docker tag "recserve/$name:$tag" "move/recserve-$name:0.5.0"
   docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:${version##*:}"
 done
 dir=$(mktemp -d)
@@ -51,7 +50,7 @@ chmod 755 "$dir" # mktemp makes it 0700, and the gateway reads it as another use
 python3 "$root/tools/bundle/sample_orders.py" "$dir"
 cd "$dir"
 "$root/scripts/readme-check.sh" "$root/README.md" 'Your own data' \
-  '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12" and (startswith("old-") | not))' \
+  '200 .coverage != null and .degraded == [] and (.items | length) == 10 and any(.items[]; .own) and any(.items[]; .own | not) and all(.items[].id; startswith("old-") | not)' \
   '200 .coverage == null and .degraded == [] and (.items | length > 0)' \
   '202 .accepted == 1 and .unknown_items == 0' \
   '200 .items == 2 and .unknown_items == 0' \
@@ -69,7 +68,24 @@ docker rm -f "$by_hand"
   '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12")' \
   '202 .accepted == 1' \
   '200 .degraded == [] and .items[0].id == "sku-25" and .items[0].own'
-bash weekly.sh new-orders.csv --for-sale new-for-sale.csv # it checks itself what the gateway serves after the restart
+# Six customers buy, and the shop sends it as it happens. An export that gives these purchases two hours later has them twice,
+# which weekly.sh says, and one with their own times does not. It checks itself what the gateway serves after the restart.
+at=$(($(date +%s) - 5 * 3600))
+for n in 0 1 2 3 4 5; do
+  curl -fs localhost:8080/v1/events -d "{\"events\":[{\"user_id\":\"200$n\",\"item_id\":\"sku-0$n\",\"ts\":$((at + n))000,\"kind\":\"purchase\"}]}"
+  for late in 0 7200; do echo "4,sku-0$n,,1,$(date -u -d "@$((at + n + late))" '+%F %T'),200$n"; done > bought
+  sed -n 1p bought >> right
+  sed -n 2p bought >> wrong
+done
+for times in wrong right; do
+  cp .env .env.first
+  cat new-orders.csv "$times" > week.csv
+  bash weekly.sh week.csv --for-sale new-for-sale.csv --timezone UTC | tee week.log
+  if grep -q '^warning: purchases count twice. Your shop sent 6 ' week.log; then said=wrong; else said=right; fi
+  [ $said = $times ] || { echo "weekly.sh takes the $times times for the $said ones" >&2; exit 1; }
+  if [ $times = wrong ]; then mv .env.first .env && docker compose up -d; fi # for the next round, as if this one had not been
+  curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
+done
 docker compose restart gateway
 curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
 serves "weekly.sh and a restart"
@@ -85,20 +101,47 @@ for vectors in "--encoder onnx" "--vectors-from export"; do
 done
 (cd model && "$root/scripts/readme-check.sh" "$root/tools/bundle/README.md" 'Which bundle to serve')
 
-# The public images of 0.4.0 serve a shop, docs/RUNNING.md moves it to these images, and back.
+# The public images of 0.4.0 serve a shop by its own page, with the .env that the page makes and nothing more. This tree's
+# page moves it to these images, whose compose.yaml has 0.5.0 for its default as after the release, and back.
 docker compose down -v
-mkdir move && cp orders.csv for-sale.csv new-orders.csv new-for-sale.csv compose.yaml move/ && cd move
-old() { docker run --rm -v "$PWD:/data" move/recserve-bundle:0.4.0 "$@"; }
+mkdir -p move versions/v0.4.0/deploy versions/v0.5.0
+cp orders.csv for-sale.csv new-orders.csv new-for-sale.csv move/
+for file in docs/RUNNING.md deploy/compose.yaml deploy/weekly.sh; do
+  curl -fsSL --retry 5 --create-dirs -o "versions/v0.4.0/$file" "https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/$file"
+done
+ln -s v0.4.0 versions/main # from which the page of 0.4.0 takes its compose.yaml
+cp -r "$root/deploy" versions/v0.5.0/
+sed -i -E 's/:-0\.[0-9]+\.[0-9]+\}/:-0.5.0}/' versions/v0.5.0/deploy/compose.yaml versions/v0.5.0/deploy/weekly.sh
+for name in gateway ingest bundle; do
+  docker tag "move/recserve-$name:0.4.0" "ghcr.io/shyanorn/recserve-$name:0.4.0"
+  docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:0.5.0"
+done
+export VERSIONS=$PWD/versions
+cd move
+old() { docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 "$@"; }
+runs() { # VERSION: of the gateway's image
+  local image
+  image=$(docker inspect -f '{{.Config.Image}}' "$(docker compose ps -q gateway)")
+  [ "$image" = "ghcr.io/shyanorn/recserve-gateway:$1" ] || { echo "$image runs, and want $1" >&2; exit 1; }
+}
 old split orders.csv day1 --for-sale for-sale.csv
-bundle=$(old build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365 | tail -n 1)
-printf '%s\n' COMPOSE_PROFILES=app IMAGE_PREFIX=move/recserve- TAG=0.4.0 "BUNDLE=day1/bundle/$bundle" \
-  PRELOAD=day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz > .env
-docker compose up -d
-curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
+old build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+"$root/scripts/readme-check.sh" "$VERSIONS/v0.4.0/docs/RUNNING.md" 'Kafka and Valkey in Docker' \
+  '200 .coverage != null and .degraded == [] and (.items | length > 0)' \
+  '202 .accepted == 1' \
+  '200 .degraded == [] and .items[0].id == "sku-25" and .items[0].own'
 serves "the start of 0.4.0"
+runs 0.4.0
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'The new bundle and its gateway'
-grep -qx TAG=0.5.0 .env
 serves "the move to 0.5.0"
+runs 0.5.0
+# A round of weekly.sh, which writes .env.before anew, and then the way back.
+{ cat new-orders.csv && echo "4,sku-02,,1,$(date -u '+%F %T'),2001"; } > later.csv
+bash weekly.sh later.csv --for-sale new-for-sale.csv
+serves "a round after the move"
+grep -qx TAG=0.5.0 .env.before
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Back to 0.4.0'
-grep -qx TAG=0.4.0 .env
 serves "the way back to 0.4.0"
+runs 0.4.0
+status=$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":"auto"}')
+[ "$status" = 400 ] || { echo "0.4.0 answers \"own\":\"auto\" with $status, and docs/RUNNING.md says 400" >&2; exit 1; }

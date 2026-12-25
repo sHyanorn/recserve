@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -120,6 +121,8 @@ func TestReadmeImages(t *testing.T) {
 		return "0.5.0"
 	}
 	// A file for a shop comes from the tag of the images it is used with: main moves on before a release.
+	// The way from one version to the next and back names both.
+	both := regexp.MustCompile(`(?s)\n## From ([0-9.]+) to ([0-9.]+)\n.*?\n## `)
 	links := 0
 	for _, path := range append(docs, "../../README.md", "../../tools/bundle/README.md") {
 		text, err := os.ReadFile(path)
@@ -128,6 +131,9 @@ func TestReadmeImages(t *testing.T) {
 		}
 		for _, m := range regexp.MustCompile(`raw\.githubusercontent\.com/sHyanorn/recserve/([^/ ]+)/[^\s)`+"`"+`]*`).FindAllSubmatch(text, -1) {
 			links++
+			if move := both.FindSubmatch(text); move != nil && bytes.Contains(move[0], m[0]) && (string(m[1]) == "v"+string(move[1]) || string(m[1]) == "v"+string(move[2])) {
+				continue
+			}
 			if string(m[1]) != "v"+version(path) {
 				t.Errorf("%s links to %s, want v%s", path, m[0], version(path))
 			}

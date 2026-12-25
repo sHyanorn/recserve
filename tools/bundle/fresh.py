@@ -22,8 +22,8 @@ splits only.
 """
 
 import argparse
-import bisect
 import csv
+import functools
 import gzip
 import hashlib
 import os
@@ -44,6 +44,36 @@ def event_id(user, item, ts):
     return int.from_bytes(hashlib.sha256(b"".join(len(b).to_bytes(4, "little") + b for b in fields)).digest()[:8], "little")
 
 
+def in_order(rows):
+    """The events of rows, (user, item, ts), each once, in the order in which a gateway reads them, by user, time and event ID: the numbers
+    of their users and items and their times, and the items that the numbers stand for."""
+    users, items = {}, {}
+    user = np.fromiter((users.setdefault(u, len(users)) for u, _, _ in rows), np.int64)
+    item = np.fromiter((items.setdefault(i, len(items)) for _, i, _ in rows), np.int64)
+    ts = np.fromiter((t for _, _, t in rows), np.int64)
+    order = np.lexsort((item, ts, user))
+    user, item, ts = user[order], item[order], ts[order]
+    same = (user[1:] == user[:-1]) & (ts[1:] == ts[:-1])
+    once = np.append(True, ~same | (item[1:] != item[:-1]))[: len(user)]
+    user, item, ts, same = user[once], item[once], ts[once], same[once[1:]]
+    # Only events of one user and time need their IDs, which take the longest.
+    tied = np.flatnonzero(np.append(same, False)[: len(user)] | np.append(False, same)[: len(user)])
+    users, items = list(users), list(items)
+    ids = np.fromiter((event_id(users[u], items[i], t) for u, i, t in zip(*(x[tied].tolist() for x in (user, item, ts)))), np.uint64)
+    item[tied] = item[tied][np.lexsort((ids, ts[tied], user[tied]))]
+    return user, item, ts, items
+
+
+def near(user, at, span):
+    """Each event of at with each of the span events before it and after it of its user, as two arrays of places in user, the events'
+    users one after another."""
+    a, b = np.repeat(at, 2 * span), (at[:, None] + np.r_[-span:0, 1 : span + 1]).ravel()
+    there = (b >= 0) & (b < len(user))
+    a, b = a[there], b[there]
+    its = user[a] == user[b]
+    return a[its], b[its]
+
+
 class State:
     """The state of rows (user, raw item, ts) in the internal IDs of item_ix,
     with a retention in ms, None for none. Rows, and previous items, that
@@ -53,48 +83,41 @@ class State:
     def __init__(self, rows, item_ix, retention=None):
         self.n = len(item_ix) + 1
         self.retention = retention
-        by_user = defaultdict(set)
-        for u, raw, ts in rows:
-            by_user[u].add((ts, event_id(u, raw, ts), raw))
-        times, pairs, events = defaultdict(list), defaultdict(list), []
-        for user, evs in enumerate(by_user.values()):
-            evs = sorted(evs)
-            ts_of = [e[0] for e in evs]
-            for j, (ts, _, raw) in enumerate(evs):
-                i = item_ix.get(raw)
-                if i is None:
-                    continue
-                times[i].append(ts)
-                events.append((ts, i, user))
-                lo = max(0, j - PAIR_SPAN) if retention is None else max(bisect.bisect_left(ts_of, ts - retention), j - PAIR_SPAN)
-                for _, _, p in evs[lo:j]:
-                    q = item_ix.get(p)
-                    if q is not None and q != i:
-                        pairs[i].append((ts, q))
-                        pairs[q].append((ts, i))
-        self.times = {i: np.sort(np.array(t, dtype=np.int64)) for i, t in times.items()}
+        self.user, raw, self.ts, items = in_order(rows)
+        self.item = np.array([item_ix.get(i, 0) for i in items], np.int64)[raw]  # 0 for one that item_ix does not know
+        self.by_item = np.argsort(self.item, kind="stable")
+        self.start = np.searchsorted(self.item[self.by_item], np.arange(self.n + 1))
+        self.start[0] = self.start[1]
         self.first_ts = np.full(self.n, NONE, dtype=np.int64)  # each item's first event time
-        for i, t in self.times.items():
-            self.first_ts[i] = t[0]
-        events.sort()
-        self.ev_ts = np.array([e[0] for e in events], dtype=np.int64)
-        self.ev_item = np.array([e[1] for e in events], dtype=np.int64)
-        self.ev_user = np.array([e[2] for e in events], dtype=np.int64)
-        self.pairs = {}  # by item: the pairs' times, the distinct partners, and each pair's place among those
-        for i, ps in pairs.items():
-            ps.sort()
-            self.pairs[i] = (np.array([p[0] for p in ps], dtype=np.int64),
-                             *np.unique(np.array([p[1] for p in ps], dtype=np.int64), return_inverse=True))
+        np.minimum.at(self.first_ts, self.item, self.ts)
+        self.first_ts[0] = NONE
+        by_time = np.argsort(self.ts, kind="stable")
+        by_time = by_time[self.item[by_time] > 0]
+        self.ev_ts, self.ev_item, self.ev_user = self.ts[by_time], self.item[by_time], self.user[by_time]
+        self.pairs = functools.cache(self.pairs)  # those of few items are read, each often
+
+    def of(self, item):
+        """The places of item's events."""
+        return self.by_item[self.start[item] : self.start[item + 1]]
+
+    def pairs(self, item):
+        """item's pairs, None without one: their times, the distinct partners, and each pair's place among those."""
+        a, b = near(self.user, self.of(item), PAIR_SPAN)
+        ts, other = np.maximum(self.ts[a], self.ts[b]), self.item[b]
+        kept = (other > 0) & (other != item)
+        if self.retention is not None:
+            kept &= abs(self.ts[a] - self.ts[b]) <= self.retention
+        order = np.argsort(ts[kept], kind="stable")
+        return (ts[kept][order], *np.unique(other[kept][order], return_inverse=True)) if len(order) else None
 
     def count(self, item, lo, hi):
         """item's events in [lo, hi)."""
-        t = self.times.get(item)
-        return 0 if t is None else int(np.searchsorted(t, hi) - np.searchsorted(t, lo))
+        t = self.ts[self.of(item)]
+        return int(((lo <= t) & (t < hi)).sum())
 
     def first(self, item, ts):
         """The time of item's first event before ts, None without one."""
-        t = self.times.get(item)
-        return int(t[0]) if t is not None and t[0] < ts else None
+        return int(self.first_ts[item]) if self.first_ts[item] < ts else None
 
     def counts(self, ts, w):
         """Every item's events in [ts - w, ts), by internal ID."""
@@ -119,7 +142,7 @@ class State:
     def partners(self, item, ts, n=50):
         """The at most n items paired with item most often before ts, and
         from ts less the retention, ties to the lower ID, and how often."""
-        p = self.pairs.get(item)
+        p = self.pairs(item)
         if p is None:
             return np.zeros((2, 0), np.int64)
         lo = 0 if self.retention is None else np.searchsorted(p[0], ts - self.retention)
