@@ -241,3 +241,15 @@ def test_a_customer_asked_for_at_their_moment_wants_the_same(world):
         if t >= T:
             first.setdefault(u, t)
     assert live.ts == [first[u] for u in live.users]
+
+
+def test_bm25_fitted_each_day_reads_the_rows_before_it(world, tmp_path, monkeypatch):
+    seen, fitted = [], p.fitted
+    monkeypatch.setattr(p, "fitted", lambda rows, day, users, had: seen.append((day, max(t for *_, t in rows), len(users))) or fitted(rows, day, users, had))
+    monkeypatch.setattr(p, "rival", lambda *_: (6, None))
+    (tmp_path / "rival/some").mkdir(parents=True)
+    p.refitted(("some", 1, None, tmp_path))
+    got = np.load(tmp_path / "rival/some/1-daily.npy")
+    asked = own_lists.Asked(world.rows, T)
+    assert len(got) == len(asked.users) == sum(n for *_, n in seen) and got.any()
+    assert all(last < day for day, last, _ in seen) and max(last for _, last, _ in seen) >= T
