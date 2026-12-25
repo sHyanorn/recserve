@@ -162,6 +162,19 @@ def test_the_interval_holds_the_luck_of_the_draws(monkeypatch, tmp_path):
     assert n == 1000 and change[1] == 0 and np.allclose(luck, [0, .1]) and abs(drawn[:, 1].std() - .1 / 3**.5) < .002 and not drawn[:, 0].any()
 
 
+def test_what_the_luck_adds_to_an_interval(monkeypatch, tmp_path):
+    """By hand: every bundle's ranker finds 90, 100 or 110, so 10% apart; the half that does not choose has 7 bundles and 3 seeds."""
+    monkeypatch.setattr(draws, "stems", lambda name, half: [f"{s}-{at}" for s in als_shops.SEEDS[half] for at in range(7 + (not half))])
+    monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(None, {"total": np.tile([90, 100, 110], (len(some), 1))}))
+    draws.intervals(tmp_path, tmp_path / "intervals.md")
+    rows = [[c.strip() for c in line.split("|")[1:-1]] for line in (tmp_path / "intervals.md").read_text().splitlines() if line.startswith("| ")]
+    one, three, every, shop = rows[1:5]
+    assert set(one[2:]) == {"10.0%"} and set(three[2:]) == {f"±{1.96 * 2**.5 * 10 / 21**.5:.1f}%"} and set(shop[2:]) == {f"±{1.96 * 2**.5 * 10 / 3**.5:.1f}%"}
+    assert set(every[2:]) == {f"±{1.96 * 2**.5 * 10 / 15**.5:.1f}%"} and three[1] == f"±{1.96 * 2**.5 * 10 / 21**.5 / 7**.5:.1f}%"
+    more = dict(zip(rows[0], rows[-1]))
+    assert rows[-1][0] == "768 rows" and more["electronics"] == f"-2.4% ±1.2%, ±{(1.25**2 + (1.96 * 2**.5 * 10 / 21**.5)**2)**.5:.1f}%, 69%, **no longer certain**"
+
+
 def test_what_a_build_would_take(monkeypatch):
     monkeypatch.setattr(build, "SEED", 1)
     queries = requests_of(SHOP)
@@ -189,6 +202,24 @@ def test_small_shops(monkeypatch, tmp_path):
     assert len(teach) == 3 and sums.min() > 0 and (sums[:, 0] != sums[:, 1]).any()
     draws.smalls(tmp_path, tmp_path / "small.md", systems[1:])
     assert "| all | 6; 2 | " in (tmp_path / "small.md").read_text()
+
+
+def test_four_categories_as_one_shop(monkeypatch, tmp_path):
+    """Each a part of the shop's customers; together they teach by more requests than build.MOST."""
+    parts = {name: ba.Case([r for r in ROWS if sum(map(ord, r[0])) % 4 == k], [T], False, build.BASELINE_ALS) for k, name in enumerate(together.AMAZON)}
+    monkeypatch.setattr(als_shops, "CASE", lambda name, *_: parts[name])
+    assert draws.case_of(draws.UNION, None, None, None).rows == ROWS
+    for where, what, value in ((build, "MOST", 60), (build, "LEAST", 30), (draws, "UNION_AT", (0,))):
+        monkeypatch.setattr(where, what, value)
+    monkeypatch.setitem(build.TREES, "min_data_in_leaf", 20)
+    monkeypatch.setitem(draws.PARTS, "today", {"most": 60})
+    monkeypatch.setitem(draws.PARTS, "500 requests", {"most": 40})
+    systems = ["500 requests", "every request"]
+    draws.read((draws.UNION, 0, None, None, tmp_path, 1))
+    draws.teach((tmp_path, draws.UNION, "1-0", ["today", *systems], range(1, 6), "all"))
+    draws.requests(tmp_path, tmp_path / "requests.md", systems)
+    text = (tmp_path / "requests.md").read_text()
+    assert "| today, 60 |" in text and "| 500 requests, 40 |" in text and f"| every request, {len(np.load(tmp_path / 'read' / draws.UNION / '1-0.npz')['who'])} |" in text
 
 
 def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
