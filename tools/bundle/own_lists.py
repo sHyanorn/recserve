@@ -1,0 +1,287 @@
+"""What simple lists of a customer's own purchases get beside `own` "auto"
+(docs/DECISIONS.md, D164, "Added after the result"). In no rule of D164.
+
+usage: own_lists.py ask DATA WORK --middle TREE
+       own_lists.py before WORK
+       own_lists.py table WORK OUT --registered COMMIT
+
+ask builds the bundles and keeps what the gateway answers with `own` "auto",
+three seeds of ALS each: at X5 and Ta-Feng those of rankers_posthoc.py, by the
+builder and the gateway of TREE, a worktree at e0b7800 with bin/gateway built
+in it; at the shops that chose the ranker, in every period of bundle_age.py, by
+those of here. DATA gets the downloads of X5 and Ta-Feng, and WORK the rest.
+None of it enters the repository, and the same command goes on after a stop.
+before counts the lists on the 28 days before the judged ones alone. table
+counts them on the judged days too. It runs only if COMMIT is on origin and
+holds this program as it stands here, and ends if X5 and Ta-Feng do not give
+the figures of confirm-posthoc.md again.
+
+A list holds ten items: a customer's own by its order, and in the places left
+the best sellers of 14 days. All of it comes from the rows before the request.
+A purchase is a customer, an item and a moment, however many lines it has. The
+orders of the own items, the first number first:
+
+most  the times bought, then the latest (what confirm-posthoc.md has)
+a     the times bought, then the item's customers in the last 14 days
+b     the times bought x the item's repurchase share, which is (its customers
+      who bought it at two or more moments + 10 x the shop's share) / (its
+      customers + 10); the shop's share is the sum of the former over the sum
+      of the latter, of all items
+c     b, where a purchase counts half after each half-life, x (1 + the item's
+      customers in the last 14 days) to a power
+
+What is equal then goes in b and c by the customers in the last 14 days, and
+in all by the latest purchase, then the lower ID.
+
+THE RULE THAT CHOOSES, written before anything was counted on the judged days.
+On the 28 days before them, with the rows before their start alone, count the
+right items of every list, over all customers who had bought before and buy in
+them. c takes the half-life and the power that have the most, of equals the
+longer half-life, then the lower power. The list picked is the one of the four
+that has the most, of equals the first in the order above. A shop with several
+judged periods chooses for each anew.
+"""
+
+import argparse
+import datetime
+import json
+import os
+import pathlib
+import subprocess
+import sys
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+
+import build  # first: it limits BLAS to one thread before numpy loads
+import again
+import bundle_age as ba
+import fresh
+import rankers
+import short_histories as sh
+
+import numpy as np
+
+HERE, SPAN = rankers.HERE, ba.SPAN
+PRIOR = 10  # customers added to an item's own, at the shop's share
+HALF_LIVES = (np.inf, 112, 56, 28, 14, 7)  # days; a purchase never fades with the first
+POWERS = (0, .1, .2, .3, .5, 1)
+GRID = [(h, p) for h in HALF_LIVES for p in POWERS][1:]  # the first is b
+SIMPLE = ("most", "a", "b")
+JUDGED = {name: "middle" for name in again.CONFIRM} | {name: "new" for name in ba.SHOPS}  # whose answers
+KNOWN = {"X5": ("3.0732", "2.9543"), "Ta-Feng": ("0.9441", "0.8223")}  # confirm-posthoc.md: "auto", and what each bought most
+DECIDES = ("tools/bundle/build.py", "tools/bundle/fresh.py", "tools/bundle/split.py", "tools/bundle/uv.lock", "cmd", "internal", "go.mod", "go.sum")  # the answers of here
+
+
+class Own:
+    """What every customer had bought before T: of each pair of a customer and an item the times and the latest, of each item its customers."""
+
+    def __init__(self, rows, T):
+        u, i, t = zip(*{r for r in rows if r[2] < T})  # each moment once
+        (users, u), (self.items, i), t = np.unique(u, return_inverse=True), np.unique(i, return_inverse=True), np.array(t)
+        self.at, size = {name: k for k, name in enumerate(users.tolist())}, len(self.items)
+        pair, self.pair = np.unique(u * size + i, return_inverse=True)
+        self.of, self.item = np.divmod(pair, size)
+        self.start = np.searchsorted(self.of, np.arange(len(users) + 1))
+        self.days, self.n, self.last = (T - t) / fresh.DAY, np.bincount(self.pair), np.zeros(len(pair), np.int64)
+        np.maximum.at(self.last, self.pair, t)
+        customers, twice = np.bincount(self.item), np.bincount(self.item, self.n > 1)
+        self.share = (twice + PRIOR * twice.sum() / customers.sum()) / (customers + PRIOR)
+        self.sold = np.bincount(np.unique(pair[self.pair[t >= T - sh.W]]) % size, minlength=size)
+        best = np.lexsort((np.arange(size), -self.sold))
+        self.sellers = self.items[best[self.sold[best] > 0][: 2 * sh.K]].tolist()
+
+    def scores(self, how):
+        """What the own items stand by, the first first: how is one of SIMPLE, or c's half-life and power."""
+        sold = self.sold[self.item]
+        if how == "most":
+            return [self.n]
+        if how == "a":
+            return [self.n, sold]
+        if how == "b":
+            return [self.n * self.share[self.item], sold]
+        half, power = how
+        return [np.bincount(self.pair, .5 ** (self.days / half)) * self.share[self.item] * (1. + sold) ** power, sold]
+
+    def lists(self, how, asked):
+        """The ten items of each customer asked."""
+        by, out = np.lexsort((self.item, -self.last, *(-s for s in reversed(self.scores(how))), self.of)), []
+        for k in (self.at[u] for u in asked):
+            mine = self.items[self.item[by[self.start[k] : self.start[k + 1]][: sh.K]]].tolist()
+            out.append(mine + [i for i in self.sellers if i not in mine][: sh.K - len(mine)])
+        return out
+
+    def ties(self, asked):
+        """Of each customer asked the number of own items, and whether the tenth and the eleventh were bought equally often."""
+        n = [np.sort(self.n[self.start[k] : self.start[k + 1]])[::-1] for k in (self.at[u] for u in asked)]
+        return np.array([(len(x), len(x) > sh.K and x[sh.K - 1] == x[sh.K]) for x in n], int)
+
+
+class Asked:
+    """The customers who buy in the 28 days from T and had bought before: what each had and buys, and at how many moments they had bought."""
+
+    def __init__(self, rows, T):
+        self.had, self.bought, moments = defaultdict(set), defaultdict(set), defaultdict(set)
+        for u, i, t in rows:
+            if t < T:
+                self.had[u].add(i)
+                moments[u].add(t)
+            elif t < T + SPAN:
+                self.bought[u].add(i)
+        self.users = sorted(set(self.had) & set(self.bought))
+        self.orders = np.array([len(moments[u]) for u in self.users])
+        self.known = set().union(*self.had.values())
+
+    def right(self, lists):
+        """The right items of each list that the customer had and those new to them. Ends the run at a list without ten different items that had been sold before."""
+        out = []
+        for u, items in zip(self.users, lists, strict=True):
+            if len(items) != sh.K or len(set(items)) < sh.K or not self.known.issuperset(items):
+                sys.exit(f"the list of {u} is not ten items that can be shown: {items}")
+            good = self.bought[u].intersection(items)
+            out.append((len(good & self.had[u]), len(good - self.had[u])))
+        return np.array(out, float)
+
+
+def chosen(rows, T):
+    """THE RULE for the 28 days from T: the list picked, c's half-life and power, and the right items a customer of most, a, b and c on the 28 days before, with their number of customers."""
+    rows = [r for r in rows if r[2] < T]
+    own, asked = Own(rows, T - SPAN), Asked(rows, T - SPAN)
+    found = {how: asked.right(own.lists(how, asked.users)).sum() for how in (*SIMPLE, *GRID)}
+    c = max(GRID, key=found.get)
+    four = {**{how: found[how] for how in SIMPLE}, "c": found[c]}
+    return max(four, key=four.get), c, {how: x / len(asked.users) for how, x in four.items()}, len(asked.users)
+
+
+def before(a):
+    work, name, at = a
+    c = again.case(name, HERE, work)
+    return chosen(c.rows, c.starts[at])
+
+
+def judged(a):
+    """A judged period: the customers, their orders, their ties, the right items of each list and of "auto", and what chosen gives."""
+    work, name, at = a
+    c = again.case(name, HERE, work)
+    T, picked = c.starts[at], before(a)
+    own, asked = Own(c.rows, T), Asked(c.rows, T)
+    right = {how: asked.right(own.lists(how if how != "c" else picked[1], asked.users)) for how in (*SIMPLE, "c")}
+    right["picked"], seeds = right[picked[0]], []
+    for seed in again.SEEDS:
+        d = json.loads((work / "gateway" / name / str(at) / f"{seed}.json").read_text())
+        assert d["users"] == asked.users
+        seeds.append(asked.right([[i for i, *_ in items] for items in d[f"{JUDGED[name]}, own auto"]]))
+    return np.array(asked.users), asked.orders, own.ties(asked.users), right | {"auto": np.mean(seeds, 0)}, picked
+
+
+def every(work, run):
+    """{shop: what run gives for each of its judged periods, the first period first}."""
+    jobs = [(work, name, at) for name in JUDGED for at in ats(work, name)]
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        done = list(ex.map(run, jobs))
+    return {name: [d for j, d in zip(jobs, done) if j[1] == name] for name in JUDGED}
+
+
+def ats(work, name):
+    """The judged periods: of X5 and Ta-Feng the last 28 days, of the others every one."""
+    return [1] if name in again.CONFIRM else list(range(len(again.case(name, HERE, work).starts)))
+
+
+def choices(work, found):
+    """The table of what the 28 days before chose."""
+    text = ["| shop | judged days from | customers in the 28 days before | most | a | b | c | c's half-life in days, and power | picked |", "|---|---|---:|---:|---:|---:|---:|---|---|"]
+    for name, some in found.items():
+        for at, (pick, (half, power), four, n) in zip(ats(work, name), some):
+            day = datetime.datetime.fromtimestamp(again.case(name, HERE, work).starts[at] / 1000, datetime.UTC)
+            text.append(f"| {name} | {day:%Y-%m-%d} | {n:,} | " + " | ".join(f"{x:.4f}" for x in four.values()) + f" | {'none' if half == np.inf else half}, {power:g} | {pick} |")
+    return text
+
+
+def prepared(a):
+    """Writes the rows of a shop, or the three files of a judged period, before two processes read them."""
+    work, name, *at = a
+    if at:
+        again.written(work, HERE, name, *at)
+    else:
+        again.case(name, HERE, work)
+
+
+def ask(a):
+    trees = {"middle": a.middle.resolve(), "new": sh.ROOT}
+    if sh.head(trees["middle"]) != rankers.SIDES["middle"]:
+        sys.exit(f"{a.middle} is not at {rankers.SIDES['middle']}")
+    for tree in trees.values():
+        subprocess.run(["go", "build", "-o", "bin/", "./cmd/gateway"], cwd=tree, check=True)
+    git = [subprocess.run(["git", "-C", sh.ROOT, *args, "--", *DECIDES], check=True, stdout=subprocess.PIPE, text=True).stdout.strip() for args in (("log", "-1", "--format=%h"), ("status", "--porcelain"))]
+    if git[1]:
+        sys.exit(f"not as committed: {git[1]}")
+    sums = again.fetched(a.data.resolve(), False)
+    if missing := [s for s in sums.values() if s not in (sh.ROOT / "bench-results/rankers/confirm.md").read_text()]:
+        sys.exit(f"not the files of confirm.md: {missing}")
+    again.held_to(a.work, {"middle": rankers.SIDES["middle"], "new": git[0], "files": sums})
+    again.orders_of_sets(a.data.resolve(), a.work, rankers.REST)
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        for names in (again.CONFIRM, tuple(ba.SHOPS)):  # X5 and Ta-Feng first, whose figures are known
+            list(ex.map(prepared, [(a.work, name) for name in names]))
+            jobs = [(name, at) for name in names for at in ats(a.work, name)]
+            list(ex.map(prepared, [(a.work, *j) for j in jobs]))
+            list(ex.map(again.through, [(*j, seed, {JUDGED[j[0]]: trees[JUDGED[j[0]]]}, HERE, a.work) for seed in again.SEEDS for j in jobs]))
+
+
+def table(a):
+    commit = again.registered(a.registered)
+    found = every(a.work, judged)
+    rows, ties, joined = [], [], {}
+    for name, some in found.items():
+        users, orders, tied = (np.concatenate([s[k] for s in some]) for k in range(3))
+        right = joined[name] = again.joined([s[3] for s in some])
+        if name in KNOWN and (got := tuple(f"{right[k].sum(1).mean():.4f}" for k in ("auto", "most"))) != KNOWN[name]:
+            sys.exit(f"{name} gives {got}, and confirm-posthoc.md has {KNOWN[name]}")
+        for g, (lo, hi) in rankers.GROUPS.items():
+            k = (orders >= lo) & (orders <= hi)
+            for how, x in right.items():
+                over = "" if how == "auto" else "{:+.1%} ({:+.1%} to {:+.1%})".format(*ba.change_of(x[k].sum(1), right["auto"][k].sum(1), users[k]))
+                rows.append(f"| {name} | {'one order or more' if g == 'all' else g} | {k.sum():,} | {NAMES[how]} | {x[k].sum(1).mean():.4f} | {x[k, 1].mean():.4f} | {over} |")
+        many, tie = tied[:, 0] > sh.K, tied[:, 1] > 0
+        ties.append(f"| {name} | {len(users):,} | {many.sum():,} ({many.mean():.0%}) | {tie.sum():,} ({tie.mean():.0%}) | " + " | ".join(f"{right[how][tie].sum(1).mean():.4f}" for how in ("most", "a")) + " |")
+    sh.write(a.out, [
+        "# Simple lists of a customer's own purchases beside `own` \"auto\"", "",
+        f"`own_lists.py table` as pushed at {commit}, before anything was counted on the judged days but the first list. Asked after D164's result, in no rule of it. The requests are those of `confirm-posthoc.md`: a customer who buys in 28 days and had bought before, asked for at their start. Right is every item of the ten bought in them. "
+        f"At X5 and Ta-Feng \"auto\" is by the builder and the gateway of e0b7800, in the file's last 28 days. `uci`, `electronics` and `cosmetics` chose the ranker, which flatters \"auto\" there; it is by the builder and the gateway of here, in the periods of `../again/order-trees.md`. A mean over {len(again.SEEDS)} seeds of ALS. 95% intervals over {sh.RESAMPLES:,} draws of the customers.", "",
+        "Each list holds the customer's own items by its order, and in the places left the best sellers of 14 days:", "",
+        "- **most:** the times bought, of equals the latest. This is the list of `confirm-posthoc.md`",
+        "- **a:** the times bought, of equals the one that more customers bought in the last 14 days",
+        "- **b:** the times bought × the item's repurchase share: (customers who bought it at two or more times + 10 × the shop's share) / (customers who bought it + 10). The shop's share is the same ratio over all items",
+        f"- **c:** b, where a purchase counts half after each half-life, times (1 + the customers of the last 14 days) to a power. {len(GRID)} pairs of a half-life and a power were tried on the 28 days before",
+        "- **picked:** of these four the one with the most right items on the 28 days before. The rule stands in the program", "",
+        "New are right items that the customer had never had. The lists show such an item only to customers with fewer than ten own items, and then the same best sellers, so they have the same number of them.", "",
+        "| shop | customers with | requests | list | right of ten | of them new | \"auto\" over the list |", "|---|---|---:|---|---:|---:|---:|", *rows, "",
+        "## What the 28 days before chose", "", "Right items of ten there, from the rows before their start alone.", "", *choices(a.work, {name: [s[4] for s in some] for name, some in found.items()}), "",
+        "## Ties in the list \"most\"", "", "A tie: the customer's tenth and eleventh own items by the times bought were bought equally often, so the order among equals decides which is shown. The last two columns are of the requests with a tie.", "",
+        "| shop | requests | with more than ten own items | with a tie | right, of equals the latest (most) | right, of equals what sold more (a) |", "|---|---:|---:|---:|---:|---:|", *ties])
+
+
+NAMES = {"most": "most", "a": "a", "b": "b", "c": "c", "picked": "picked", "auto": "`own` \"auto\""}
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description="Simple lists of a customer's own purchases beside `own` \"auto\".")
+    sub = p.add_subparsers(dest="step", required=True)
+    s = sub.add_parser("ask")
+    s.add_argument("data", type=pathlib.Path)
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("--middle", type=pathlib.Path, required=True, metavar="TREE")
+    s = sub.add_parser("before")
+    s.add_argument("work", type=pathlib.Path)
+    s = sub.add_parser("table")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--registered", required=True, metavar="COMMIT")
+    a = p.parse_args()
+    a.work = a.work.resolve()
+    if a.step == "ask":
+        ask(a)
+    elif a.step == "before":
+        print(*choices(a.work, every(a.work, before)), sep="\n")
+    elif a.out.exists():
+        sys.exit(f"{a.out} exists")
+    else:
+        table(a)
