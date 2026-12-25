@@ -13,7 +13,7 @@ draws.py, choice.py and als_shops.py at 8c27326, and it ends if a way that
 D222's tables have too comes out otherwise. With --seen it says how far a
 lead moves with the luck of a build, and how often the other setting finds more
 in the 28 days after, by the lead that a build saw. With --beside it counts the
-ways of BESIDE, which the rule does not judge. With --rows OUT is a TSV with a
+ways of BESIDE and LUCKS, which the rule does not judge. With --rows OUT is a TSV with a
 line for each bundle and small shop, of counts alone. OUT must not exist.
 """
 
@@ -59,6 +59,7 @@ def seen(right):
 LEADS = {"any lead": Way(), **{f"{c} standard errors": Way(errors=c) for c in (1, 2, 3)}, **{f"{p}%": Way(share=p / 100) for p in (2, 3, 5)}, "2 standard errors and 3%": Way(2, .03)}
 WAYS = {name + (f", from {least} requests" if least else ""): way._replace(least=least) for name, way in LEADS.items() for least in (0, 30)}
 BESIDE = {**{f"{c} standard errors with a luck of 1.4%": Way(errors=c, luck=.014) for c in (1, 2)}, **{f"{p}% by the mean of three draws": Way(share=p / 100, draws=3) for p in (2, 3)}}
+LUCKS = {f"1 standard errors with a luck of {100 * luck:g}%" + (f", from {least} requests" if least else ""): Way(1, 0, least, luck) for luck in (.014, .02, .025, .03) for least in (0, 30) if luck > .014 or least}
 CLASSES = {"1 to 9 teach": (1, 9), "10 to 29 teach": (10, 29), "30 or more teach": (30, math.inf)}
 NEAR = .003  # between the gains of two ways: nearer, the one with less code comes first
 MEAN, SMALL = "the mean of the seven", "small shops"
@@ -196,12 +197,12 @@ def table(by, ways=WAYS):
 
 def beside(work, out):
     """The ways that no rule judges."""
-    halves = {half: columns(work, half, BESIDE) for half in (0, 1)}
-    sh.write(out, ["# Four more ways to ask for a lead", "", f"`leads.py --beside` at {sh.head()}: as [the table of D223's list](leads-wider.md), of ways that its rule does not judge. They were added after that table had been read. All are without the limit of 30 requests.", "",
-                   "- With a luck of 1.4%: the standard error is the root of the square of that over the customers and of the square of 1.4% of the right items on `BASELINE_ALS`. That is the standard deviation of the lead between X5's three builds. At the seven data sets here it is 2.3% to 5.9% ([table](lead-seen.md)).",
+    halves = {half: [(columns(work, half, ways), ways) for ways in (BESIDE, LUCKS)] for half in (0, 1)}
+    sh.write(out, ["# More ways to ask for a lead", "", f"`leads.py --beside` at {sh.head()}: as [the table of D223's list](leads-wider.md), of ways that its rule does not judge. They were added after that table had been read.", "",
+                   "- With a luck of 1.4%, and so on: the standard error is the root of the square of that over the customers and of the square of 1.4% of the right items on `BASELINE_ALS`. 1.4% is the standard deviation of the lead between X5's three builds, and at the seven data sets here it is 2.3% to 5.9% ([table](lead-seen.md)). The other values are there for a study that has yet to measure the one it takes (pm-rs-a10).",
                    "- By the mean of three draws: a build repeats its choice with three draws on the same vectors, and their mean lead decides. Where three draws are at hand they all follow the one decision, so **the intervals do not hold the luck of that decision and are too narrow**. `electronics` has 8 draws and `cosmetics` 24, and there each draw goes with the two after it.", "",
-                   *itertools.chain(*(["## Half " + title, "", *table(halves[half], BESIDE), ""] for half, title in ((0, "0: every other bundle from the first, seed 1 of ALS"), (1, "1: the other bundles, seeds 1 to 3 of ALS")))),
-                   "The mean of the seven, a mean over the halves: " + "; ".join(f"{way} {np.mean([by[MEAN][0][j] for by in halves.values()]):+.2%}" for j, way in enumerate(BESIDE, 1)) + "."])
+                   *itertools.chain(*(["## Half " + title, "", *table(*halves[half][0]), *table(*halves[half][1])[2:], ""] for half, title in ((0, "0: every other bundle from the first, seed 1 of ALS"), (1, "1: the other bundles, seeds 1 to 3 of ALS")))),
+                   "The mean of the seven, a mean over the halves: " + "; ".join(f"{way} {np.mean([some[k][0][MEAN][0][j] for some in halves.values()]):+.2%}" for k, ways in enumerate((BESIDE, LUCKS)) for j, way in enumerate(ways, 1)) + "."])
 
 
 def main(work, out):

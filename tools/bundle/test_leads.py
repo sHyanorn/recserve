@@ -30,6 +30,8 @@ def test_what_the_ways_beside_the_rule_keep():
     kept = {name: way.keeps(saw, 40).tolist() for name, way in leads.BESIDE.items()}
     assert kept == {"1 standard errors with a luck of 1.4%": [True, False, True], "2 standard errors with a luck of 1.4%": [False] * 3, "2% by the mean of three draws": [True] * 3, "3% by the mean of three draws": [False] * 3}
     assert leads.Way(errors=2).keeps(saw, 40).tolist() == [True, False, False] and leads.Way(errors=2, luck=.01).keeps(saw, 40).tolist() == [True, False, False]
+    assert [(way.errors, way.share, way.least, way.luck) for way in leads.LUCKS.values()] == [(1, 0, 30, .014), (1, 0, 0, .02), (1, 0, 30, .02), (1, 0, 0, .025), (1, 0, 30, .025), (1, 0, 0, .03), (1, 0, 30, .03)]
+    assert leads.LUCKS["1 standard errors with a luck of 2.5%, from 30 requests"].keeps(saw, 29).tolist() == [False] * 3 and leads.LUCKS["1 standard errors with a luck of 3%"].keeps(saw, 29).tolist() == [True, False, False]  # above 10.3
     more = np.array([[9, 300, 5], [9, 300, 5], [9, 300, 5], [0, 300, 5]], float)
     assert leads.Way(share=.03, draws=3).keeps(more, 40).tolist() == [True, False, False, False]  # a draw and the two after it
 
@@ -90,7 +92,7 @@ def test_from_the_files_to_the_list(monkeypatch, tmp_path):
 
 
     leads.beside(tmp_path, tmp_path / "beside.md")
-    assert (tmp_path / "beside.md").read_text().count("| 3% by the mean of three draws |") == 2
+    assert (tmp_path / "beside.md").read_text().count("| 3% by the mean of three draws |") == (tmp_path / "beside.md").read_text().count("| 1 standard errors with a luck of 3%, from 30 requests |") == 2
     leads.rows(tmp_path, tmp_path / "rows.tsv")
     head, *some = [line.split("\t") for line in (tmp_path / "rows.tsv").read_text().splitlines()]
     assert len(some) == 2 * (4 + 24) and all(len(line) == len(head) for line in some)
