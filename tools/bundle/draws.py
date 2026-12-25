@@ -3,7 +3,7 @@ what takes that away (docs/DECISIONS.md, D219 to D223).
 
 usage: draws.py read WORK --data DATA --shops DIR --half 0|1 [--case NAME...]
        draws.py teach WORK --half 0|1 --ranker NAME... [--draws N] [--drawn WHAT] [--case NAME...]
-       draws.py luck WORK OUT
+       draws.py luck|intervals WORK OUT
        draws.py choose WORK OUT [--ranker NAME...]
        draws.py count WORK OUT --ranker NAME
        draws.py small WORK --data DATA --shops DIR [--of N]
@@ -19,11 +19,12 @@ with what the PARTS in its name change, several that differ only in what DRAWN
 says, and counts the right ones of the ten items that each shows for the
 latter. Draw 1 of today's is build.py's ranker.
 
-luck says how far the draws of today's ranker lie apart. choose compares the
-ways of FAMILIES, and those of --ranker, on the half that chooses, and count
-one of them on the other, by D219's rule. small, teach-small and smalls do the
-same for small shops, and requests for the four categories as one shop, which
-more requests teach than a build takes. cost times the build of the shop whose
+luck says how far the draws of today's ranker lie apart, and intervals what
+that adds to the intervals of other tables. choose compares the ways of
+FAMILIES, and those of --ranker, on the half that chooses, and count one of
+them on the other, by D219's rule. small, teach-small and smalls do the same
+for small shops, and requests for the four categories as one shop, which more
+requests teach than a build takes. cost times the build of the shop whose
 three files are in WORK/cost/SHOP/split. The same command goes on after a
 stop. OUT must not exist.
 """
@@ -35,6 +36,7 @@ import itertools
 import json
 import os
 import pathlib
+import re
 import resource
 import subprocess
 import sys
@@ -54,6 +56,7 @@ import together
 
 import lightgbm
 import numpy as np
+import scipy.stats
 
 FEATURES = als_shops.FEATURES
 RISING = [int(name in build.RISING) for name in build.RANKER_FEATURES + build.RECENCY_FEATURES]
@@ -436,6 +439,62 @@ def luck(work, out):
                    "| the change without its sign, the median and the largest | " + " | ".join(f"{np.median(abs(p[:, 0])):.1%}, {abs(p[:, 0]).max():.1%}" for *_, p in by) + " | |"])
 
 
+# What that does to the intervals of other tables
+
+
+TABLES = {"counted.md": ("8: 64, 0.01, 4", "the build tries 1, 3"), "limit-counted.md": ("768 rows",)}  # of bench-results/als: rows that D200 and D202 judge
+
+
+def lucks(work, name):
+    """The variance of the right items of one bundle's ranker over its draws, and their mean, of each bundle and seed of ALS: for the half that chooses and for the other."""
+    out = []
+    for half, draws in ((0, LUCK), (1, DRAWS[name])):
+        total = found(work, name, "today", stems(name, half), range(1, draws + 1)).about["total"].astype(float)
+        out.append((total.var(1, ddof=1), total.mean(1)))
+    return out
+
+
+def cells(table, row):
+    """{data set: (change, half of the interval's width)} of a row of one of als_shops.py's tables, the first with that name, which is of all customers."""
+    lines = (sh.ROOT / "bench-results/als" / table).read_text().splitlines()
+    head, line = next(x for x in lines if x.startswith("| | ") and "uci" in x), next(x for x in lines if x.startswith(f"| {row} |"))
+    out = {}
+    for name, cell in zip(head.split("|")[2:-1], line.split("|")[2:-1]):
+        change, low, high = (float(x) for x in re.findall(r"([+-][\d.]+)%", cell))
+        out[name.strip()] = change / 100, (high - low) / 200
+    return out
+
+
+def intervals(work, out):
+    """What the luck of the rankers adds to intervals over the customers alone, where each of two systems has rankers of its own."""
+    by = {name: lucks(work, name) for name in together.CASES}
+    one = {n: (sum(v.sum() for v, _ in x) / sum((m * m).sum() for _, m in x)) ** .5 for n, x in by.items()}  # of a bundle, those with more right items counting more
+    seeds = len(als_shops.SEEDS[1])
+    three = {n: x[1][0].sum() ** .5 / x[1][1].sum() for n, x in by.items()}  # of the half that does not choose, a mean over the seeds
+    every = {n: (x[0][0].sum() + x[1][0].sum() / seeds) ** .5 / (x[0][1].sum() + x[1][1].sum() / seeds) for n, x in by.items()}  # of all bundles, one ranker each
+
+    def half(sd):
+        return 1.96 * 2**.5 * sd
+    names, mean = [als_shops.MEAN, *by], len(by)
+    for some in (three, every):
+        some[als_shops.MEAN] = sum(x**2 for x in some.values()) ** .5 / mean
+    text = ["# What the luck of the rankers adds to an interval over the customers", "", f"`draws.py intervals` at {sh.head()}. The tables of `bench-results` that compare two builds draw the customers, for the rankers that happened to be made. Each side has rankers of its own, so the luck of both is in the difference: its part is 1.96 times the standard deviation that it gives the difference. An interval that holds both is as wide as the root of the sum of the two squares.", "",
+            "| | " + " | ".join(names) + " |", "|---|" + "---:|" * len(names),
+            "| the standard deviation of the right items of one bundle, by the draw of its ranker | | " + " | ".join(f"{x:.1%}" for x in one.values()) + " |",
+            f"| the luck's part of a difference: the bundles that do not choose, a mean over {seeds} seeds, as in D200 and D202 | " + " | ".join(f"±{half(three[n]):.1%}" for n in names) + " |",
+            "| all bundles, one ranker each, as D164 has them for a category | " + " | ".join(f"±{half(every[n]):.1%}" for n in names) + " |",
+            f"| one bundle, a mean over {seeds} seeds, as D164 has it for a shop | | " + " | ".join(f"±{half(x / seeds**.5):.1%}" for x in one.values()) + " |", "",
+            "## The rows that D200 and D202 judge", "", "The change, half the width of its interval over the customers, the same with the luck, and how often such an interval over the customers alone lies wholly on one side of 0 where nothing differs but the draw: it should in 5% of cases.", "", "| | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
+    for table, rows in TABLES.items():
+        for row in rows:
+            line = []
+            for change, width, part in ((*cells(table, row)[n], half(three[n])) for n in names):
+                wide = (width**2 + part**2) ** .5
+                line.append(f"{change:+.1%} ±{width:.1%}, ±{wide:.1%}, {2 * scipy.stats.norm.sf(1.96 * width / wide):.0%}" + (", **no longer certain**" if width < abs(change) <= wide else "") if width else f"{change:+.1%}, the same builds")
+            text.append(f"| {row} | " + " | ".join(line) + " |")
+    sh.write(out, text)
+
+
 # What the ways find against today's
 
 
@@ -631,10 +690,10 @@ def costs(work, out, systems):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="How much of what a ranker finds is the luck of its draw, and what takes that away (D219 to D223).")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("read", "teach", "luck", "choose", "count", "small", "teach-small", "smalls", "requests", "cost", "timed", "costs"):
+    for step in ("read", "teach", "luck", "intervals", "choose", "count", "small", "teach-small", "smalls", "requests", "cost", "timed", "costs"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
-        if step in ("luck", "choose", "count", "smalls", "requests", "costs"):
+        if step in ("luck", "intervals", "choose", "count", "smalls", "requests", "costs"):
             s.add_argument("out", type=pathlib.Path)
         if step in ("read", "teach"):
             s.add_argument("--half", type=int, choices=(0, 1), required=True)
@@ -642,7 +701,7 @@ if __name__ == "__main__":
         if step in ("read", "small"):
             s.add_argument("--data", type=pathlib.Path, required=True)
             s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
-        if step not in ("read", "small", "luck"):
+        if step not in ("read", "small", "luck", "intervals"):
             s.add_argument("--ranker", nargs="+", default=[], metavar="NAME", type=lambda name: way_of(name) and name)
         if step == "teach":
             s.add_argument("--draws", type=int, metavar="N", help="in place of DRAWS")
@@ -656,8 +715,8 @@ if __name__ == "__main__":
     a.work = a.work.resolve()
     if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
-    if a.step == "luck":
-        luck(a.work, a.out)
+    if a.step in ("luck", "intervals"):
+        globals()[a.step](a.work, a.out)
     if a.step in ("choose", "smalls", "requests", "costs"):
         globals()[a.step](a.work, a.out, a.ranker)
     if a.step == "count":
