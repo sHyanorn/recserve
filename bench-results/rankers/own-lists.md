@@ -178,3 +178,56 @@ recserve reads a customer's newest 500 lines, so a few of its right items had be
 | Ta-Feng | one order | 3,051 | best sellers | 0.1931 | 0.1931 | +19.0% (+13.3% to +24.7%) | +19.0% (+13.3% to +24.7%) |
 | Ta-Feng | one order | 3,051 | BM25 | 0.1767 | 0.1767 | +30.1% (+19.6% to +40.7%) | +30.1% (+19.6% to +40.7%) |
 | Ta-Feng | one order | 3,051 | recserve without `own` | 0.2298 | 0.2298 | | |
+
+## Items new to the customer at two Amazon categories
+
+`new_lists.py count` at 6a02dfa0994c4249c5784422f9f463fff8aca62b, counted after the result of D164, in no rule. The two categories had no part in the choice of recserve's method. 0.0% of the requests are for an item that the customer had bought before, which no list here can show. The requests are those of `confirm.md`: 618,967 events of the test files whose customer had one in the 365 days before, each asked for at its time, right if its item is among the ten. recserve is e0b7800 without `own`, with a bundle built every 28 days. Every list reads the rows before the request alone and leaves out what the customer had. 95% intervals over 10,000 draws of the customers.
+
+- **best sellers:** by the customers who bought an item in the 14 days before the request, among the items of the bundle of the day, as the gateway answers a stranger
+- **best sellers, every item:** the same with the items first sold since the bundle was built, which recserve cannot show
+- **BM25:** implicit's between items, fitted every 28 days on the rows that the bundle is built of, and asked with what the customer had bought until the request; its empty places get the best sellers. Each 28 days take the setting with the most right items in the 28 days before: of the comparison's six, and of these and 12 more. The others were written down after the first had been read: 30 of 31 periods took the sixth, at the edge of the six, and a look at five periods found more beyond it
+
+The settings: 1: K 20, K1 1.2, B 0.75; 2: K 50, K1 1.2, B 0.75; 3: K 200, K1 1.2, B 0.75; 4: K 50, K1 100, B 0.8; 5: K 200, K1 100, B 0.8; 6: K 200, K1 1.2, B 0.2; 7: K 20, K1 1.2, B 0; 8: K 50, K1 1.2, B 0; 9: K 200, K1 1.2, B 0; 10: K 1000, K1 1.2, B 0; 11: K all, K1 1.2, B 0; 22: K 200, K1 1.2, B 0.1; 23: K 1000, K1 1.2, B 0.1; 24: K all, K1 1.2, B 0.1; 25: K 2, K1 1.2, B 0; 26: K 3, K1 1.2, B 0; 27: K 5, K1 1.2, B 0; 28: K 10, K1 1.2, B 0.
+
+| data | customers with | requests | list | right of ten | recserve | recserve over the list |
+|---|---|---:|---|---:|---:|---:|
+| Cell_Phones_and_Accessories | one order or more | 232,375 | best sellers | 0.0165 | 0.0305 | +84.5% (+80.0% to +89.0%) |
+| Cell_Phones_and_Accessories | one order or more | 232,375 | best sellers, every item | 0.0177 | 0.0305 | +72.1% (+67.6% to +76.5%) |
+| Cell_Phones_and_Accessories | one order or more | 232,375 | BM25, of six settings | 0.0177 | 0.0305 | +71.8% (+67.9% to +75.9%) |
+| Cell_Phones_and_Accessories | one order or more | 232,375 | BM25, of all settings | 0.0212 | 0.0305 | +43.6% (+40.3% to +46.9%) |
+| Cell_Phones_and_Accessories | several orders | 172,824 | best sellers | 0.0168 | 0.0312 | +85.5% (+80.3% to +90.9%) |
+| Cell_Phones_and_Accessories | several orders | 172,824 | best sellers, every item | 0.0183 | 0.0312 | +71.1% (+66.1% to +76.3%) |
+| Cell_Phones_and_Accessories | several orders | 172,824 | BM25, of six settings | 0.0182 | 0.0312 | +71.9% (+67.3% to +76.6%) |
+| Cell_Phones_and_Accessories | several orders | 172,824 | BM25, of all settings | 0.0212 | 0.0312 | +47.7% (+43.8% to +51.6%) |
+| Cell_Phones_and_Accessories | one order | 59,551 | best sellers | 0.0155 | 0.0282 | +81.4% (+73.9% to +89.0%) |
+| Cell_Phones_and_Accessories | one order | 59,551 | best sellers, every item | 0.0161 | 0.0282 | +75.3% (+67.8% to +82.9%) |
+| Cell_Phones_and_Accessories | one order | 59,551 | BM25, of six settings | 0.0164 | 0.0282 | +71.6% (+63.8% to +79.6%) |
+| Cell_Phones_and_Accessories | one order | 59,551 | BM25, of all settings | 0.0214 | 0.0282 | +31.8% (+26.2% to +37.5%) |
+| Patio_Lawn_and_Garden | one order or more | 386,592 | best sellers | 0.0099 | 0.0192 | +94.3% (+89.5% to +99.1%) |
+| Patio_Lawn_and_Garden | one order or more | 386,592 | best sellers, every item | 0.0110 | 0.0192 | +74.4% (+69.8% to +78.9%) |
+| Patio_Lawn_and_Garden | one order or more | 386,592 | BM25, of six settings | 0.0142 | 0.0192 | +35.2% (+31.8% to +38.7%) |
+| Patio_Lawn_and_Garden | one order or more | 386,592 | BM25, of all settings | 0.0171 | 0.0192 | +12.0% (+9.2% to +14.8%) |
+| Patio_Lawn_and_Garden | several orders | 310,147 | best sellers | 0.0103 | 0.0205 | +98.6% (+93.2% to +104.1%) |
+| Patio_Lawn_and_Garden | several orders | 310,147 | best sellers, every item | 0.0117 | 0.0205 | +74.8% (+69.8% to +80.0%) |
+| Patio_Lawn_and_Garden | several orders | 310,147 | BM25, of six settings | 0.0152 | 0.0205 | +34.6% (+30.9% to +38.2%) |
+| Patio_Lawn_and_Garden | several orders | 310,147 | BM25, of all settings | 0.0176 | 0.0205 | +16.4% (+13.2% to +19.6%) |
+| Patio_Lawn_and_Garden | one order | 76,445 | best sellers | 0.0081 | 0.0139 | +72.0% (+62.3% to +81.8%) |
+| Patio_Lawn_and_Garden | one order | 76,445 | best sellers, every item | 0.0081 | 0.0139 | +71.5% (+61.4% to +81.5%) |
+| Patio_Lawn_and_Garden | one order | 76,445 | BM25, of six settings | 0.0100 | 0.0139 | +39.3% (+30.4% to +48.7%) |
+| Patio_Lawn_and_Garden | one order | 76,445 | BM25, of all settings | 0.0152 | 0.0139 | -8.5% (-14.6% to -2.3%) |
+| the categories together | one order or more | 618,967 | best sellers | 0.0124 | 0.0234 | +89.4% (+86.1% to +92.7%) |
+| the categories together | one order or more | 618,967 | best sellers, every item | 0.0135 | 0.0234 | +73.2% (+70.0% to +76.4%) |
+| the categories together | one order or more | 618,967 | BM25, of six settings | 0.0155 | 0.0234 | +50.9% (+48.3% to +53.5%) |
+| the categories together | one order or more | 618,967 | BM25, of all settings | 0.0187 | 0.0234 | +25.5% (+23.4% to +27.6%) |
+| the categories together | several orders | 482,971 | best sellers | 0.0126 | 0.0243 | +92.4% (+88.6% to +96.2%) |
+| the categories together | several orders | 482,971 | best sellers, every item | 0.0141 | 0.0243 | +73.1% (+69.5% to +76.7%) |
+| the categories together | several orders | 482,971 | BM25, of six settings | 0.0163 | 0.0243 | +49.5% (+46.7% to +52.3%) |
+| the categories together | several orders | 482,971 | BM25, of all settings | 0.0189 | 0.0243 | +28.9% (+26.5% to +31.4%) |
+| the categories together | one order | 135,996 | best sellers | 0.0113 | 0.0202 | +77.6% (+71.5% to +83.6%) |
+| the categories together | one order | 135,996 | best sellers, every item | 0.0116 | 0.0202 | +73.8% (+67.7% to +79.8%) |
+| the categories together | one order | 135,996 | BM25, of six settings | 0.0128 | 0.0202 | +57.4% (+51.5% to +63.4%) |
+| the categories together | one order | 135,996 | BM25, of all settings | 0.0179 | 0.0202 | +12.6% (+8.4% to +16.8%) |
+
+BM25's setting by period. Cell_Phones_and_Accessories, BM25, of six settings: 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2. Cell_Phones_and_Accessories, BM25, of all settings: 26, 26, 27, 9, 26, 24, 27, 8, 25, 10, 9, 10, 9, 22, 8. Patio_Lawn_and_Garden, BM25, of six settings: 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6. Patio_Lawn_and_Garden, BM25, of all settings: 28, 28, 9, 11, 8, 26, 26, 26, 9, 10, 28, 8, 8, 10, 10, 6.
+
+Requests with fewer than ten items: Cell_Phones_and_Accessories best sellers 0.00%, best sellers, every item 0.00%, BM25, of six settings 0.00%, BM25, of all settings 0.00%; Patio_Lawn_and_Garden best sellers 0.00%, best sellers, every item 0.00%, BM25, of six settings 0.00%, BM25, of all settings 0.00%.
