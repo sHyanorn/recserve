@@ -30,7 +30,7 @@ def as_a_small_build(monkeypatch):
 def test_a_draw_is_the_build(monkeypatch, tmp_path):
     """The first draw chooses by the same customers' right items as build.main, and has its ranker and its own.npy, byte for byte."""
     split = ba.split_of(tmp_path / "uci", ROWS, T)
-    monkeypatch.setattr(leaving, "draws_of", lambda *_: 2)
+    monkeypatch.setattr(leaving, "DRAWS", 2)
     leaving.seen((split, 1, tmp_path / "seen/uci/1.npz"))
     leaving.read(("uci", "1-0", False, None, tmp_path))
     d, made = np.load(tmp_path / "sets/uci/1-0.npz"), np.load(tmp_path / "seen/uci/1.npz")
@@ -158,7 +158,7 @@ def test_the_ways():
 
 def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     sets = ("uci", "cosmetics")
-    for where, what, value in ((leaving, "LARGE", sets), (leaving, "BASKETS", sets), (leaving, "SMALL_BASKETS", sets), (leaving, "bundles", lambda name: [(1, 0), (2, 0)] if name == "uci" else [(1, 0)]), (leaving, "draws_of", lambda *_: 2),
+    for where, what, value in ((leaving, "LARGE", sets), (leaving, "BASKETS", sets), (leaving, "SMALL_BASKETS", sets), (leaving, "bundles", lambda name: [(1, 0), (2, 0)] if name == "uci" else [(1, 0)]), (leaving, "DRAWS", 2),
                                (leaving.together, "CASES", sets), (sh, "RESAMPLES", 50), (leaving.als_shops, "STARTS", dict.fromkeys(sets, 2)), (leaving.als_shops, "CASE", lambda *_: ba.Case(ROWS, [T - 5 * fresh.DAY, T], True, build.BASELINE_ALS)),
                                (draws, "generals_but", lambda name: [general for _, general in build.TRIED]), (build, "LEAST", 60)):
         monkeypatch.setattr(where, what, value)

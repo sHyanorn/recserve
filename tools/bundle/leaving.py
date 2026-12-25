@@ -172,7 +172,6 @@ def seen_table(work, out, names):
 
 FEATURES, HERE = draws.FEATURES, rankers.HERE
 LISTS = ("without own", "own auto", "own auto, with the share")
-FEWEST = 3000  # requests of a bundle of D164's categories: the nine with fewer hold 0.9% of the requests and take as long
 NEXT = 100  # between the seeds of two draws, more than any seed of a bundle
 
 
@@ -188,20 +187,13 @@ def case_of(name, data, work):
 
 
 def bundles(name):
-    """Of a data set: the seed of ALS and the number of each bundle. Of the seven sets the bundles that chose in D199, with seed 1, and the others, with the seeds in turn where there are many and with each where there are few; of D164's categories every other from the first with FEWEST requests or more, with the seed that it had."""
+    """Of a data set: the seed of ALS and the number of each bundle. Five seeds for each, so that the luck of ALS's start can be told from that of the draws, and eight for the 28 days of X5 and Ta-Feng that D164 asked for. Of the seven sets every bundle; of D164's categories the first and the seventh, since each takes a quarter of an hour."""
     if name in SHOPS:
-        return [(seed, at) for at in (0, 1) for seed in again.SEEDS]
-    if name in CATEGORIES:
-        asked = {int(k): int(sides["e0b7800"]["requests"]) for (d, k, _), sides in reported().items() if d == name}
-        return [(again.SEEDS[k % len(again.SEEDS)], k) for k in sorted(asked)[::2] if asked[k] >= FEWEST]
-    n = als_shops.STARTS[name]
-    chose, others = (als_shops.bundles(name, half, n) for half in (0, 1))
-    return [(1, at) for at in chose] + ([(seed, at) for at in others for seed in again.SEEDS] if len(others) <= len(again.SEEDS) else [(again.SEEDS[j % len(again.SEEDS)], at) for j, at in enumerate(others)])
+        return [(seed, at) for at, n in ((1, 8), (0, 5)) for seed in range(1, n + 1)]
+    return [(seed, at) for at in ((0, 6) if name in CATEGORIES else range(als_shops.STARTS[name])) for seed in range(1, 6)]
 
 
-def draws_of(name, small=False):
-    """How many draws a bundle gets: three, or as many as give a data set with few bundles 24 in all."""
-    return 3 if small else max(3, math.ceil(24 / len(bundles(name))))
+DRAWS = 3  # of all but ALS's start, for each bundle
 
 
 def requests_of(c, start, end):
@@ -346,7 +338,7 @@ def read(a):
     if small and len(asked[0][0]) >= build.LEAST:  # as the data sets themselves
         return
     read_, taught = time.time() - began, []
-    for k in range(draws_of(name, small)):
+    for k in range(DRAWS):
         build.SEED, some = seed + NEXT * k, []
         for (queries, lessons), general in zip(asked, generals):
             teach, looked = drawn(could, queries, lessons)
@@ -403,9 +395,15 @@ def luck_of(name, some):
     return len(some), np.mean(right), np.mean(lead), np.mean(customers), math.sqrt(np.mean(draw)), math.sqrt(max(np.mean(starts), 0)) if starts else None, min(least), max(most)
 
 
+def loaded(path):
+    """What read kept of a bundle, its first DRAWS draws."""
+    d = dict(np.load(path))
+    return d | {"right": d["right"][:, :DRAWS], "teach": d["teach"][:DRAWS], "customers": d["customers"][:DRAWS], "chose": d["chose"][: d["customers"][:DRAWS].sum()], "plain": d["plain"][: d["customers"][:DRAWS].sum()]}
+
+
 def files_of(work, name):
     """What read kept of a data set's bundles, all of them or the run ends."""
-    return {(seed, at): dict(np.load(kept_at(work, name, f"{seed}-{at}", False))) for seed, at in bundles(name)}
+    return {(seed, at): loaded(kept_at(work, name, f"{seed}-{at}", False)) for seed, at in bundles(name)}
 
 
 def luck(work, out, names):
@@ -413,7 +411,7 @@ def luck(work, out, names):
     rows = []
     for name in names:
         n, right, lead, customers, draw, start, least, most = luck_of(name, files_of(work, name))
-        rows.append(f"| {name} | {n}; {draws_of(name)} | {right:,.0f} | {lead:+.1%} | {customers:.1%} | {draw:.1%} | {'' if start is None else f'{start:.1%}'} | {least:+.1f} to {most:+.1f} |")
+        rows.append(f"| {name} | {n}; {DRAWS} | {right:,.0f} | {lead:+.1%} | {customers:.1%} | {draw:.1%} | {'' if start is None else f'{start:.1%}'} | {least:+.1f} to {most:+.1f} |")
     sh.write(out, ["# What the lead of the other setting hangs on", "", f"`leaving.py luck` at {sh.head()}, on the bundles that `leaving.py read` replays. A build shows the customers of its newest orders ten items by either setting of ALS. The lead is how many more right ones the other setting, 64, 0.01, 40, shows them, here as a share of the default's right items. "
                    "Its standard error over the customers is the root of the sum of the squares of their leads. The draws of one bundle have the same vectors and differ in the customers that are asked, in the halves of these and in what LightGBM draws. The starts are seeds of ALS on the same orders, and what the draws make of their distance is taken off. Nothing here compares ways to choose.", "",
                    "| data | bundles; draws of each | right with the default | mean lead | standard error over the customers | standard deviation over the draws | over the starts of ALS | least and largest lead in standard errors |", "|---|---:|---:|---:|---:|---:|---:|---|", *rows])
