@@ -9,10 +9,11 @@ What [README.md](../README.md#your-own-data)'s commands do:
 - **The split** leaves out rows without a customer or with a quantity of 0 or below, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. A row it cannot read stops it with the file and the line. [Its options](../tools/bundle/README.md#your-own-data) name columns it does not find, your time zone, and the format of times such as 12/1/2010 8:26. Every row left counts as a customer's purchase, and the bundle recommends any item in its files.
 - **The bundle** is made of all three files. Its ranker learns from the newest one, and it follows what sold in the last 14 days, events that arrive while it serves included. That costs speed: with the ranker of 0.5.0 one 4-vCPU machine answers 50 requests a second with p99 within 50 ms, an event after each, where it answers 200 with a bundle without `--stream` ([record](BENCHMARKS.md#the-ranker-of-trees-in-serving-2026-12-24)). It can also hold a sequence model that you train on your own orders ([how](../tools/bundle/README.md#a-model-trained-on-your-own-orders)), whose item vectors end with the oldest file.
 - **The build** took 57 and 72 seconds and 1.0 and 1.1 GB of memory for 380,000 rows of two made-up shops, and 74 seconds and 1.5 GB for 950,000 of a third, on a 4-vCPU cloud VM of which it mostly uses one ([record](../bench-results/als/tried-time.md), [larger shops](#large-catalogs)). Before the `<version>` it says how much of what customers bought next the first ten places hold with the ranker and without it, each customer's by a ranker that learned from others alone. If the ranker does worse there, [compare the bundle with it and without it](../tools/bundle/README.md#which-bundle-to-serve) before you leave it out: in a small shop these customers are few.
+- **The build's options:** `--encoder onnx --ranker` add the two models that read a customer's history and put the items in order. `--stream 14 --recency` follow what sold in the last 14 days and how new each item is. `--retention 365` reads a year of each history, the same span as the gateway's 8760 hours.
 - **`coverage`** tells whether a returning customer is known: their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers of the last 14 days, by the number of customers who bought them. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the bundle was built, and for one whose last event is older than the retention.
 - **`/v1/events`** answers with `accepted`, and with `unknown_items`, how many items of the events the bundle does not hold: they are new since its export, or the call writes their IDs another way. Their events are kept, and count once a bundle holds the items (D032).
 
-**An event must carry the time of its row in the export, to the unit.** An event is its user, item and time (D094): one sent at 08:26:41.512 whose row says 08:26:41 is a second purchase once the export is loaded, and one whose row says 08:26 must be sent as 08:26:00.000. Take the time from the order, in the time zone that the split is given.
+**An event must carry the time of its row in the export, to the unit.** An event is its user, item and time (D094): one sent at 08:26:41.512 whose row says 08:26:41 is a second purchase once the export is loaded, and one whose row says 08:26 must be sent as 08:26:00.000. Take the time from the order, in the time zone that the split is given. `weekly.sh` looks whether the two agree ([more](#when-purchases-count-twice)).
 
 **A gateway's clock may be wrong by minutes** without a customer being offered what they have just bought: an answer to a request without `ts` leaves out all that the customer has bought, whatever the times say (D183). Best sellers go by the clock, and an event more than a day ahead of it is refused, so keep the hosts' clocks set.
 
@@ -39,7 +40,7 @@ This smallest bundle has no ranker. The test file stays out of `-preload` becaus
 What `deploy/weekly.sh` does with a new export, without its checks but the split's. `--last` names the directory of the last export's files: if under 90% of their rows since the new export's first are here again, the split stops and says whether the new export lacks orders or writes the customer, the item or the time another way, with a row of each (D154). It stops too if a day lost half of its customers (D174). Loaded, such orders would count twice. The split takes the new list of the items for sale: with the old one it leaves out every item that is new since. The gateway goes on serving:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split new-orders.csv day2 --for-sale new-for-sale.csv --timezone Europe/Berlin --last day1
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
 curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
@@ -50,9 +51,20 @@ curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 - **A restarted container serves what its command names.** Keep a new bundle by `docker rm -f recserve` and README.md's `docker run` with `day2` for `day1`, or with `deploy/compose.yaml` as [below](#kafka-and-valkey-in-docker).
 - **`weekly.sh` loads the files once the bundle is built,** so a round that stops before the swap leaves the gateway as it was. If you load them and do not swap, the histories hold the new orders and the old bundle goes on. That is right: the orders happened, customers are no longer offered what they bought in them, and an order loaded again counts once.
 - **If the swap has a warning,** `weekly.sh` swaps back, since nobody watches a job in cron, and ends with status 1 and the commands that take the new bundle all the same. By hand, look at the `warning` yourself.
-- **If the split counts items** that first sold in the last 7 days of the export and are not in the list of the items for sale, look whether the list is as new as the export. `weekly.sh` says it again at its end and goes on, since an item that has sold out looks the same.
+- **Look at the date of the list of the items for sale.** Two signs of an old one are named, and `weekly.sh` says them again at its end: items that first sold in the last 7 days of the export and are not in it, and items that it has brought back, which were not for sale at the last export (D225). It goes on, since an item can sell out or come back. A list only one week old may show neither.
 - **`weekly.sh`** takes the split's options after the CSV, and `TAG`, `IMAGE_PREFIX` and `RETENTION` from `.env`, and gives the split the directory of `.env`'s `PRELOAD`, or that of the bundle, as `--last`. If you left orders out on purpose, as after taking guests out, add `--last ''` to that one run. The same export twice ends with status 0 and changes nothing. A gateway of `docker run` that was started again is back on its first bundle and files: the round then stops and prints the two commands that bring back those of `.env`. Each round leaves a directory `week-<time>`, of 130 MB with 3,000,000 order lines and 390 MB with 10,000,000.
 - **To delete old bundles,** while no round runs, delete by name the directories that `for d in week-*/; do grep -qF "$d" .env .env.before || echo "$d"; done` lists: neither `.env` nor `.env.before` names them. Keep the one that a gateway of `docker run` was started on, since a restart goes back to it (D198).
+
+### When purchases count twice
+
+A purchase that your shop sends as it happens and that the export gives at another time is two purchases to the gateway. Before it loads an export, `weekly.sh` asks the gateway for the customers of the 200 newest rows since the last export. It says `purchases count twice` if the gateway took five of these purchases or more, and none of them at the export's time (D224). A gateway with `-api-token-file` does not answer it, and it then says nothing. Two causes:
+
+- **The export's zone is wrong,** by hours. Give the next round the right one, once with `--last ''`, since the times of the last export then differ: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin --last ''`.
+- **The shop sends another precision,** as milliseconds or a time of its own where the export has the order's seconds. Send the order's time.
+
+What was loaded with wrong times stays in the histories until the retention ends it. With `deploy/compose.yaml`, [begin empty](#begin-empty) once after the round, and replay what Kafka holds only if the zone was the cause: with the other one Kafka holds the wrong times. A gateway without Valkey is rid of them after a restart on the new files.
+
+If you send views as well, against the [advice](#items-to-buy-again), and purchases not at all, the round says the same of the views.
 
 ## Building and images
 
@@ -175,6 +187,8 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10}'              
 No item is on both, since an answer without `own` holds none of the customer's own. If the first shelf shows the other items of its answer too, send the second request after it with their IDs in `exclude`. Leave the first shelf out for a customer without own items.
 
 The own items still come first with `"auto"`, and since every `score` is then on one scale, a page that wants one list sorts the answer by `score`. Ask for as many items as the shelf shows, or the new ones are hidden behind the own. Build a new bundle each week: at an electronics shop `"auto"` had nothing over `"own":5` with one 28 days old (D193). If the export has no item that a customer bought again, `"auto"` shows none (D190, D191).
+
+**Leave out what nobody buys twice,** such as a coffee grinder, on the page that shows these items: `own` does not know which goods last, and neither does the bundle. Take them from your shop's categories and send their IDs in `exclude`.
 
 Events of every kind count, since a stored history does not hold the kind. If you send views to `/v1/events`, the own items are the ones a customer viewed most: send purchases alone, or leave `own` out. Send each with the time your export will give it: the event and the export's row are then one purchase, and two if the times differ by a millisecond (D094).
 
@@ -478,7 +492,7 @@ After either, bring back what is missing: [replay](#replaying-the-histories-afte
 
 ## When the disk is full
 
-Kafka stops, and `/v1/events` answers 503 until there is room, which the alert `EventsRefused` tells. `/v1/recommend` goes on. `docker compose logs kafka` says `Kafka waits for room` with what is free, and it starts by itself at 500 MB. Then ingest and the gateways go on by themselves too. Make room outside the volumes, as with `docker image prune` or by deleting old directories `week-<time>`, and send the events again that were not answered 202.
+Kafka stops, and `/v1/events` answers 503 until there is room, which the alert `EventsRefused` tells. `/v1/recommend` goes on. `docker compose logs kafka` says `Kafka waits for room` with what is free, and it starts by itself at 500 MB. Then ingest and the gateways go on by themselves too. A change of the [items out of stock](#items-out-of-stock) is answered 503 as well, so send the whole list again once there is room. Make room outside the volumes, as with `docker image prune` or by deleting old directories `week-<time>`, and send the events again that were not answered 202.
 
 If the host was also restarted or lost power while the disk was full, the histories can lack a few events that Kafka holds. [Replay](#replaying-the-histories-after-valkey-loses-writes) them once there is room.
 

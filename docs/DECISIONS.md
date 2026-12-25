@@ -2330,3 +2330,48 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Each way's ranker is taught anew on the candidates that this way gives to the requests that teach, and each is asked for its own. The same holds for the general weights of the linear ranker
 - The first half chooses: of the ways whose mean gain is above 0 and which have no data set whose interval lies wholly below 0, the one with the higher mean goes to the second half, or none. There it holds if the interval of its mean gain lies above 0 and no data set's interval lies wholly below 0
 - It measures and changes nothing in the product
+
+## D224 weekly.sh asks the gateway whether live purchases stand in the export at another time
+- Date: 2026-12-25
+- State: in for 0.5.0
+- A tester's export gave its times in Berlin's zone and README.md's split had no `--timezone`. All 150 purchases that the shop had sent live and that were looked at stood twice in the histories after the next export, and no step said a word
+- What the API of today tells: an own item's `score` is the number of the customer's events on it, and with `ts` only events before it count. So the gateway says how many events it holds of a customer on an item in all, up to the last export's end, and at the very millisecond of a row. `/v1/admin/preload` answers with the number of rows in the files alone. No new field is needed
+- Decision:
+  1. Before it loads the files, `weekly.sh` takes the 200 newest rows since the last export's end. A row counts if the gateway holds more events of its customer on its item than up to that end: the shop sent a purchase of it. If one row is held at its own time, the two agree and it stops asking
+  2. **Five rows that count and none at its own time** give the warning, the last lines of the round. Such a row needs the same customer, the same item and the same week, so five are no chance, and a shop that sends few of its purchases right has one found among them sooner than five others
+  3. It is a warning and no stop, since a shop that sends views and no purchases gets it too
+  4. The two commands of README.md and that of `weekly.sh` have `--timezone` in sight
+- What it does not find: a customer's ID written another way, since the gateway then holds the purchase for another customer. The shop sees that at once, because its known customers are answered as strangers. Items that the bundle served does not know, and customers with more than 100 different items if this one is not among their first 100. A gateway with `-api-token-file` does not answer
+- To see IDs that differ as well, the gateway would have to count, in the answer of `/v1/admin/preload`, the events that it took live since the last export and how many of them the files hold: a flag for each event of the stream state, a field and its tests. That is for 0.6.0
+- `scripts/readme-images.sh` sends six purchases to the real gateway and gives the round an export with them two hours later, and one with their own times
+
+## D225 The split names what the list of the items for sale has brought back
+- Date: 2026-12-25
+- State: in for 0.5.0
+- With new orders and a list of 45 days before, `weekly.sh` ended with status 0, and 6% of a tester's answers named items that the shop no longer sold
+- Decision: with `--last` and `--for-sale` the split looks for rows of the time that the last export covers whose items are in none of its files. The last list had left these items out and this one has them. It says how many items and names the three with the most such rows, and `weekly.sh` says it again at its end. The round goes on, since an item can come back on sale
+- A list one week old brings back only what was taken off sale in that week. It cannot be told from a list that is right, so the pages say to look at its date
+
+## D226 The split names a column that says refunded, and takes the rows
+- Date: 2026-12-25
+- State: in for 0.5.0
+- Rows of refunded orders counted as purchases in silence, also where a column of the file said so
+- Decision: if the whole cell of a column that the split does not read is refunded, voided, expired, cancelled, failed or test, in any case, alone or after `wc-`, `order` or `fully`, the output names the column, how many rows kept say so, and that they were taken. The first four are what `shopify.py` leaves out, and it counts an order refunded in part as bought, so that is not among them
+- The rows stay. Many shops write the status on the first line of an order alone, so leaving out the rows that say it would keep the order's other lines and look as if all were done
+
+## D227 The way to 0.5.0 leaves a whole .env, and the reason stands last
+- Date: 2026-12-25
+- State: in for 0.5.0
+- docs/RUNNING.md's own `.env` has no `TAG`. After `mv .env.before .env` the new `compose.yaml`, whose default is the new version, started the gateway of 0.5.0 on the bundle of 0.4.0, which it refuses, and restarted it for ever. A tester had 619 of 619 requests fail. CI wrote `TAG=0.4.0` into its `.env` itself and did not see it
+- Decision:
+  1. The way forward writes `TAG=0.4.0` into `.env` first, if none is there, and then takes the new `compose.yaml` and `weekly.sh`. A `.env` made by the page of 0.4.0 has none, so a `TAG` in this version's page alone would not reach the shops that move
+  2. `scripts/readme-images.sh` starts the shop by the page, the `compose.yaml` and the images of 0.4.0, moves it by this tree's page with a `compose.yaml` whose default is 0.5.0, and goes back
+  3. `weekly.sh` shows what the split says on its standard error after the rest of its output, since cron mails the last lines, and README.md's line for cron takes eight
+- The same tester saw requests fail for 0.6 to 0.8 seconds when `weekly.sh` started the gateway again, at a shop with 6,000 customers
+
+## D228 How many orders a small shop needs
+- Date: 2026-12-25
+- State: in for 0.5.0
+- The build needs 20 customers of the newest tenth who had bought in the oldest 80%. A smaller shop was refused without a next step: eight of a tester's eleven made-up shops with 150 customers and 400 orders
+- Of 300 made-up shops of each size the split refuses 34% to 99% with 400 orders and at most 1% with 1,000, at 1.5 to 4 orders a customer ([table](../bench-results/small-shops/orders.md)). The customers known grow in proportion to the orders
+- Decision: README.md says 1,000. The message works it out from the shop's own file, in proportion and a quarter more, since of the shops with just so many half would be refused, and says what to show until then: the best sellers, and to a customer who comes back what they bought most often

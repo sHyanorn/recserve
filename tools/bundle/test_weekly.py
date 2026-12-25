@@ -1,5 +1,6 @@
 """deploy/weekly.sh with a docker and a curl that write down how they are called. scripts/readme-images.sh runs it on the images."""
 
+import gzip
 import json
 import os
 import pathlib
@@ -24,11 +25,11 @@ case "$*" in
 esac
 case "$*" in *" split -h") echo "$HELP"; rm "running/$name"; exit ;; esac
 case "$*" in *" $SLOW "*) while [ -e "running/$name" ]; do sleep 0.05; done; exit 137 ;; esac
-case "$*" in *" $FAIL "*) rm "running/$name"; echo "$FAIL failed" >&2; exit ${STATUS:-1} ;; esac
+case "$*" in *" $FAIL "*) rm "running/$name"; echo "$FAIL failed" >&2; seq 20; exit ${STATUS:-1} ;; esac
 case "$*" in
 *" split "*)
   week=${all#* split * }; week=${week%% *}; mkdir -p "$week"; echo "kept: 9 rows"; echo "$NOTE"; echo "Build the bundle, serve it"
-  printf 'user_id,parent_asin,rating,timestamp\nu,"i,j",1,5\nu,i,1,%s\n' $ENDS | gzip > "$week/Shop.test.csv.gz" ;;
+  printf 'user_id,parent_asin,rating,timestamp\nu,"i,j",1,5\n%su,i,1,%s\n' "$ROWS" $ENDS | gzip > "$week/Shop.test.csv.gz" ;;
 *" build "*) echo "build: a note" >&2; echo $BUILT ;;
 "compose ps "*) echo 0123 ;;
 "compose up "*) echo "$THEN" > served ;;
@@ -40,6 +41,7 @@ echo "curl $*" >> "$LOG"
 case "$*" in
 */metrics) echo "recserve_bundle_info{model_version=\"$(cat served)\"} 1" ;;
 */readyz) ;;
+*/v1/recommend*) [ -z "$TOOK" ] || python3 -c "$TOOK" "$*" ;;
 */preload*) [ "$FAIL" != preload ] || exit 22; echo '{"events":9}' ;;
 */swap*)
   [ "$FAIL" != swap ] || { echo '{"error":"a file is missing"}'; exit 22; }
@@ -69,7 +71,7 @@ def placed(d, **settings):
         (d / "bin" / name).parent.mkdir(exist_ok=True)
         (d / "bin" / name).write_text(text)
         (d / "bin" / name).chmod(0o755)
-    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY),
+    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY), "ROWS": "", "TOOK": "",
            "ANSWER": '{"model_version":"new"}', "TMPDIR": str(d), **settings}
     return {"cwd": d, "env": env}
 
@@ -250,11 +252,43 @@ def test_a_stale_list_is_named_again_at_the_end(tmp_path):
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
 
 
+def test_items_that_the_list_brought_back_are_named_again_at_the_end(tmp_path):
+    note = "note: for-sale.csv has brought back 14 items that were not for sale at the last export"
+    r, _ = weekly(tmp_path, "orders.csv", NOTE=note)
+    assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
+
+
 def test_a_list_that_lacks_items_is_named_when_the_round_fails(tmp_path):
     """The split's last line, which stands after its commands, is shown at a swap back too."""
     note = "warning: for-sale.csv lacks 40 of the 200 items, and 0 of them first sold in the last 7 days"
     r, _ = weekly(tmp_path, "orders.csv", ANSWER=WARNING, NOTE=f"Build the bundle, serve it\n{note}")
     assert r.returncode == 1 and r.stdout.splitlines()[-1] == note and r.stdout.count(note) == 1
+
+
+# A gateway that took a purchase of i by each of c0 to c9 at T + DAY + k hours + SHIFT, and by each at T - DAY from the last export.
+TOOK = """
+import json, re, sys
+ask = json.loads(sys.argv[1].split(" -d ")[1])
+k = int(ask["user_id"][1:])
+held = [%d, *([%d + k * 3600000 + %d] if k < %d else [])]
+n = sum(ts < ask.get("ts", 1 << 60) for ts in held)
+print(json.dumps({"items": [{"id": "x", "score": 9, "own": True}, {"id": "i&j", "score": n, "own": True}, {"id": "y", "score": 0.5}]}, separators=(",", ":")))
+"""
+
+
+@pytest.mark.parametrize("shift, sent, says", [(0, 10, False), (2 * 3_600_000, 10, True), (-512, 10, True), (2 * 3_600_000, 4, False), (0, 0, False)])
+def test_purchases_that_the_export_gives_at_another_time(tmp_path, shift, sent, says):
+    """As when --timezone is missing, or the shop sends milliseconds that its export lacks: each counts twice. It takes five, and none at its own time."""
+    p = placed(tmp_path, TOOK=TOOK % (T - DAY, T + DAY, shift, sent), ROWS="".join(f"c{k},i&j,1,{T + DAY + k * 3_600_000}\n" for k in range(10)))
+    with gzip.open(tmp_path / "day1/Shop.test.csv.gz", "wt") as f:
+        f.write(f"user_id,parent_asin,rating,timestamp\nc0,i&j,1,{T - DAY}\nc1,x,1,{T}\n")
+    r = subprocess.run([SCRIPT, "orders.csv"], **p, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    said = f"warning: purchases count twice. Your shop sent {sent} of the newest ones in orders.csv to the gateway, and each at another time than the export gives, as customer c0, item i&j"
+    assert (r.stdout.splitlines()[-1].startswith(said)) == says and ("count twice" in r.stdout) == says
+    calls = (tmp_path / "log").read_text().splitlines()
+    asked = [i for i, c in enumerate(calls) if "/v1/recommend" in c]
+    assert asked and max(asked) < next(i for i, c in enumerate(calls) if "/preload" in c)  # which adds the export's own
 
 
 def test_what_it_needs(tmp_path):
@@ -281,12 +315,14 @@ def test_compose_starts_the_gateway_again_on_the_new_bundle(tmp_path, then, stat
 
 
 @pytest.mark.parametrize("settings, says", [
-    ({"FAIL": "split"}, ["the split of orders.csv failed", AGAIN]),
+    ({"FAIL": "split"}, ["split failed", "the split of orders.csv failed", AGAIN]),
     ({"ENDS": str(T - DAY)}, ["this export is older than the bundle served", AGAIN]),
     ({"FAIL": "build"}, ["build failed", AGAIN]),
     ({"ANSWER": WARNING}, ["its export lacks some", "so it was taken back", "mv .env.new .env", AGAIN]),
     ({"NOTE": "note: 36 items that first sold in the last 7 days"}, ["The gateway serves week-", "To go back", "note: 36 items"]),
     ({"ANSWER": WARNING, "NOTE": "note: 36 items that first sold in the last 7 days"}, ["its export lacks some", "so it was taken back", "mv .env.new .env", "note: 36 items", AGAIN]),
+    ({"ANSWER": WARNING, "NOTE": "note: 36 items that first sold in the last 7 days\nnote: for-sale.csv has brought back 14 items\nwarning: 9 of them first sold in the last 7 days"},
+     ["its export lacks some", "so it was taken back", "mv .env.new .env", "note: 36 items", "14 items", "warning: 9", AGAIN]),
     ({"FAIL": "build", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["build failed", "note: 36 items", AGAIN]),
     ({"FAIL": "preload", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["note: 36 items", AGAIN]),
     ({"FAIL": "swap", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["the swap to week-", "note: 36 items", AGAIN]),
