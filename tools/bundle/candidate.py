@@ -54,6 +54,7 @@ import shape
 import shops
 import short_histories as sh
 import small_shops as ss
+import together
 
 import numpy as np
 
@@ -327,7 +328,7 @@ def beside(a):
         chosen.write_text(json.dumps(tuned(*case(first, work))))
     rows, T = case(name, work)
     asked_, right = rivals(rows, T, *json.loads(chosen.read_text()))
-    np.savez(out, users=np.array(asked_.users), orders=asked_.orders, **right)
+    together.save(out, users=np.array(asked_.users), orders=asked_.orders, **right)
 
 
 def given(to):
@@ -367,7 +368,7 @@ def small(a):
         save |= {f"inside/{how}": right[how] for how in ("BM25", "best sellers")}
         r, items = oa.Requests(kept, "inside"), [None, *sorted({i for _, i, _ in export})]
         same = [served(to / side, tree, data, seed, users, T, gr.listed(r, rows[side], items)) for side, tree in trees.items()]
-    np.savez(out, again=again_, orders=orders_, same=same or np.zeros((2, 3), int), **save)
+    together.save(out, again=again_, orders=orders_, same=same or np.zeros((2, 3), int), **save)
     print(to.parent.name, to.name, f"{again_} bought again, {time.time() - began:.0f} s", flush=True)
 
 

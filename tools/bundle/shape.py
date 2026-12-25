@@ -424,7 +424,8 @@ def shared(work, out):
     def met(t, days, hours=0):
         """Of the moments t, moved so far, how many are moments of ours, of those that lie in ours' days."""
         t = t + int(days * fresh.DAY + hours * HOUR)
-        return np.isin(t[(t >= seconds[0]) & (t <= seconds[-1])], seconds).mean()
+        t = t[(t >= seconds[0]) & (t <= seconds[-1])]
+        return (seconds[np.searchsorted(seconds, t)] == t).mean()
     rows = [f"| marketplace | {day(ours.t.min())} to {day(ours.t.max())} | {len(ours.users):,} | {len(ours.items):,} | {digits(ours.users)} | {digits(ours.items)} | | | | | | |"]
     moved = []
     for name in ("cosmetics", "electronics"):
