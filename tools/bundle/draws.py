@@ -65,42 +65,93 @@ RISING = [int(name in build.RISING) for name in build.RANKER_FEATURES + build.RE
 # What a bundle's ranker learns from, and what it is asked
 
 
-def lessons_of(train, valid, ix, sources, generals):
+class Made(NamedTuple):
+    """What a build at a time T reads, and what its bundle is asked afterwards."""
+
+    T: int
+    train: list  # the orders of the vectors that teach the ranker
+    valid: list  # the newest tenth, which its labels are of
+    export: list  # both
+    ix: dict
+    sources: object  # of a request at a time
+    history: object  # of a customer at a time
+    requests: list
+
+
+def made(rows, T, requests, history=None):
+    export = [r for r in rows if r[2] < T]
+    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in export}), 1)}
+    state, (train, valid) = fresh.State(rows, ix, together.YEAR), rankers.slices(export)[rankers.CUTS.index(als_shops.NEWEST)]
+    return Made(T, train, valid, export, ix, lambda ts: build.streamed(state, ts, sh.W, True), history or together.timed(rows, ix), requests)
+
+
+def span(c, at):
+    """The time of a bundle of a case, that of the next, and the orders that it reads or its requests do."""
+    T, end = c.starts[at], [*c.starts[1:], c.starts[-1] + ba.SPAN][at]
+    return T, end, [r for r in c.rows if T - ba.EXPORT <= r[2] < end]
+
+
+def bundle_of(name, at, data, shops_dir, work):
+    c = case_of(name, data, shops_dir, work)
+    T, end, rows = span(c, at)
+    return made(rows, T, ba.requests(c, T, end))
+
+
+def shop_of(name, m, k, half, data, shops_dir, work):
+    """A shop of m customers of a case, asked for up to rankers.JUDGES requests of others: in half 1 those of als_shops.small. None if m are too many."""
+    c, ats = als_shops.CASE(name, data, shops_dir, work), als_shops.bundles(name, half, als_shops.STARTS[name])
+    T, end, rows = span(c, ats[k % len(ats)])
+    users, rng = sorted({u for u, _, t in rows if t < T}), np.random.default_rng((m, k))
+    if m > len(users) / 2:
+        return None
+    mine = set(rng.choice(users, m, replace=False).tolist())
+    theirs, had, requests = [r for r in rows if r[0] in mine], {u for u, *_ in rows}, ba.requests(c, T, end)
+    history = together.timed(rows, {i: n for n, i in enumerate(sorted({i for u, i, t in theirs if t < T}), 1)})
+    others = (q for q in (requests[j] for j in rng.permutation(len(requests))) if q[0] not in mine and q[0] in had and len(history(q[0], q[1])[0]))
+    return made(theirs, T, sorted(itertools.islice(others, rankers.JUDGES), key=lambda q: q[1]), history)
+
+
+def models_of(b):
+    """The vectors and the user vector of each of TRIED's settings that teach a build's ranker, with the histories and the customers whom it draws the requests from."""
+    seqs = build.sequences(b.train, b.ix)
+    models = [build.als_model(b.train, b.ix, als, "onnx") for als, _ in build.TRIED]
+    return [(m[0], m[2]) for m in models], seqs, build.retained(b.train, b.ix, together.YEAR), sorted({u for u, *_ in b.valid} & seqs.keys())
+
+
+def lessons_of(b, generals):
     """As build.main asks them with TRIED, the settings' general weights being generals: which setting it keeps, how many customers it draws the requests from, which of these teach, and their requests, every one of them."""
-    seqs, had = build.sequences(train, ix), build.retained(train, ix, together.YEAR)
-    models = [build.als_model(train, ix, als, "onnx") for als, _ in build.TRIED]
-    asked = build.queries_by_model([(m[0], m[2]) for m in models], sources, seqs, valid, ix, had, build.MOST)
+    models, seqs, had, could = models_of(b)
+    asked = build.queries_by_model(models, b.sources, seqs, b.valid, b.ix, had, build.MOST)
     lessons = [list(some.values()) for _, some in asked]
     kept, *_ = build.most_right(lessons, [build.unseen_scores(some, FEATURES, general) for some, general in zip(lessons, generals)])
     teach = asked[kept][0]
     if len(teach) == build.MOST:
-        teach = build.ranker_queries(models[kept][0], sources, seqs, valid, ix, models[kept][2], had)
-    could = sorted({u for u, *_ in valid} & seqs.keys())
+        teach = build.ranker_queries(models[kept][0], b.sources, seqs, b.valid, b.ix, models[kept][1], had)
     return kept, len(could), np.searchsorted(could, list(teach)), list(teach.values())
 
 
-def answered(requests, export, ix, als, history, sources):
-    """Each of requests, (customer, time, items that are right), whose customer has a history: the customer, and of every candidate its features, its ID and whether it is right."""
-    vecs, encoder, *_ = build.als_model(export, ix, als, "onnx")
+def answered(b, als):
+    """Each request, (customer, time, items that are right), whose customer has a history: the customer, and of every candidate its features, its ID and whether it is right."""
+    vecs, encoder, *_ = build.als_model(b.export, b.ix, als, "onnx")
     vecs, encoder, then, out = vecs.astype(np.float64), build.session(encoder), None, []
-    for u, ts, right in requests:
-        h = history(u, ts)[0]
+    for u, ts, right in b.requests:
+        h = b.history(u, ts)[0]
         if not len(h):  # a stranger, who gets the best sellers
             continue
         if ts != then:
-            src, then = sources(ts), ts
+            src, then = b.sources(ts), ts
         uv = build.encode(encoder, h.tolist())
         ids, _, x = build.ranker_input(vecs, src, h, uv if uv.any() else None)
-        out.append((u, x, ids.astype(np.int32), np.isin(ids, [ix[i] for i in right if i in ix])))
+        out.append((u, x, ids.astype(np.int32), np.isin(ids, [b.ix[i] for i in right if i in b.ix])))
     return out
 
 
-def keep(out, train, valid, T, lessons, generals, asked):
+def keep(out, b, lessons, general, asked, **more):
     kept, could, who, teach = lessons
     none = np.zeros((0, FEATURES), np.float32), np.zeros(0, np.int32), np.zeros(0, bool)
-    together.save(out, kept=kept, general=generals[kept], could=could, who=who, **{k: np.concatenate([none[j], *(q[i] for q in teach)]) for k, i, j in (("tx", 0, 0), ("ty", 1, 2))}, tn=np.array([len(q[1]) for q in teach], int),
+    together.save(out, kept=kept, general=general, could=could, who=who, **{k: np.concatenate([none[j], *(q[i] for q in teach)]) for k, i, j in (("tx", 0, 0), ("ty", 1, 2))}, tn=np.array([len(q[1]) for q in teach], int),
                   user=np.array([q[0] for q in asked]), **{k: np.concatenate([none[j], *(q[j + 1] for q in asked)]) for j, k in enumerate(("x", "ids", "y"))}, n=np.array([len(q[2]) for q in asked], int),
-                  times=np.array([train[-1][2], min(t for *_, t in valid), max(t for *_, t in valid), T]))
+                  times=np.array([b.train[-1][2], min(t for *_, t in b.valid), max(t for *_, t in b.valid), b.T]), **more)
 
 
 def case_of(name, data, shops_dir, work):
@@ -120,49 +171,27 @@ def read(a):
     out = work / "read" / name / f"{seed}-{at}.npz"
     if out.exists():
         return
-    c, build.SEED, began = case_of(name, data, shops_dir, work), seed, time.time()
-    T, end = c.starts[at], [*c.starts[1:], c.starts[-1] + ba.SPAN][at]
-    rows = [r for r in c.rows if T - ba.EXPORT <= r[2] < end]
-    export = [r for r in rows if r[2] < T]
-    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in export}), 1)}
-    state, (train, valid) = fresh.State(rows, ix, together.YEAR), rankers.slices(export)[rankers.CUTS.index(als_shops.NEWEST)]
-
-    def sources(ts):
-        return build.streamed(state, ts, sh.W, True)
+    build.SEED, began, b = seed, time.time(), bundle_of(name, at, data, shops_dir, work)
     generals = [general for _, general in build.TRIED]
-    lessons = lessons_of(train, valid, ix, sources, generals)
-    asked = answered(ba.requests(c, T, end), export, ix, build.TRIED[lessons[0]][0], together.timed(rows, ix), sources)
-    keep(out, train, valid, T, lessons, generals, asked)
+    lessons = lessons_of(b, generals)
+    asked = answered(b, build.TRIED[lessons[0]][0])
+    keep(out, b, lessons, generals[lessons[0]], asked)
     print(name, seed, at, f"setting {lessons[0]}, {len(lessons[2])} of {lessons[1]} teach, {len(asked)} asked, {time.time() - began:.0f} s", flush=True)
 
 
 def small(a):
-    """The same of a shop of m customers of a case, asked for up to rankers.JUDGES requests of others, only those that a ranker can get right being kept: the shops of als_shops.small, at the bundles that do not choose."""
+    """The same of a shop of m customers of a case, only the requests that a ranker can get right being kept: the shops of als_shops.small, at the bundles that do not choose."""
     name, m, k, data, shops_dir, work = a
     out = work / "small/read" / name / f"{m}-{k}.npz"
     if out.exists():
         return
-    c, build.SEED, at, began = als_shops.CASE(name, data, shops_dir, work), k + 1, 2 * (k % (als_shops.STARTS[name] // 2)) + 1, time.time()
-    T, end = c.starts[at], [*c.starts[1:], c.starts[-1] + ba.SPAN][at]
-    rows = [r for r in c.rows if T - ba.EXPORT <= r[2] < end]
-    users, rng = sorted({u for u, _, t in rows if t < T}), np.random.default_rng((m, k))
-    if m > len(users) / 2:
+    build.SEED, began, b = k + 1, time.time(), shop_of(name, m, k, 1, data, shops_dir, work)
+    if not b:
         return
-    mine = set(rng.choice(users, m, replace=False).tolist())
-    theirs = [r for r in rows if r[0] in mine]
-    export = [r for r in theirs if r[2] < T]
-    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in export}), 1)}
-    state, (train, valid) = fresh.State(theirs, ix, together.YEAR), rankers.slices(export)[rankers.CUTS.index(als_shops.NEWEST)]
-    history, had, requests = together.timed(rows, ix), {u for u, *_ in rows}, ba.requests(c, T, end)
-    others = (q for q in (requests[j] for j in rng.permutation(len(requests))) if q[0] not in mine and q[0] in had and len(history(q[0], q[1])[0]))
-    some = sorted(itertools.islice(others, rankers.JUDGES), key=lambda q: q[1])
-
-    def sources(ts):
-        return build.streamed(state, ts, sh.W, True)
     generals = generals_but(name)
-    lessons = lessons_of(train, valid, ix, sources, generals)
-    asked = answered(some, export, ix, build.TRIED[lessons[0]][0], history, sources)
-    keep(out, train, valid, T, lessons, generals, [q for q in asked if q[3].any()])
+    lessons = lessons_of(b, generals)
+    asked = answered(b, build.TRIED[lessons[0]][0])
+    keep(out, b, lessons, generals[lessons[0]], [q for q in asked if q[3].any()])
     print(name, m, k, f"{len(lessons[2])} teach, {len(asked)} asked, {time.time() - began:.0f} s", flush=True)
 
 
@@ -229,15 +258,15 @@ def seed_of(seed, member):
     return [seed, member] if member else seed
 
 
-def taught(d, way, seeds, member=0):
-    """The rows that teach a member, and how many each of its requests has: the requests and the others of build.queries_by_model and build.train_ranker, for the same seeds."""
+def taught(d, way, seeds, member=0, trees=False):
+    """The rows that teach a member, and how many each of its requests has: the requests and the others of build.queries_by_model and build.train_ranker, for the same seeds. trees says that trees learn from them, however few they are."""
     could = int(d["could"])
     place = np.empty(could, int)
     place[np.random.default_rng(seed_of(seeds.requests, member)).permutation(could)] = np.arange(could)
     some = np.argsort(place[d["who"]])[: min(way.most, len(d["who"]))]
     rows = np.flatnonzero(np.isin(np.repeat(np.arange(len(d["tn"])), d["tn"]), some))
     y, sizes = d["ty"][rows], d["tn"][np.sort(some)]
-    others = way.others if len(sizes) >= build.LEAST else way.linear
+    others = way.others if trees or len(sizes) >= build.LEAST else way.linear
     if others < EVERY:
         of = np.repeat(np.arange(len(sizes)), sizes)
         order = np.lexsort((np.where(y, -1, np.random.default_rng(seed_of(seeds.others, member)).random(len(y))), of))
@@ -265,7 +294,7 @@ class Averaged:
 
 def fit(d, way, seeds, member=0):
     """One of LightGBM's models, as build.train_ranker makes it."""
-    rows, sizes = taught(d, way, seeds, member)
+    rows, sizes = taught(d, way, seeds, member, True)
     seed = seeds.lightgbm if not member else int(np.random.default_rng([seeds.lightgbm, member]).integers(2**31 - 1))
     data = lightgbm.Dataset(d["tx"][rows].astype(np.float64), d["ty"][rows].astype(int), group=sizes)
     return lightgbm.train({**build.TREES, "learning_rate": way.rate, **way.more, "monotone_constraints": RISING, "seed": seed}, data, way.trees)

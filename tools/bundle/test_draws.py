@@ -198,6 +198,8 @@ def test_what_a_build_would_take(monkeypatch):
     system = "all others + 10 of 30 trees at 0.5"
     assert draws.trainer(draws.way_of(system))(queries, draws.FEATURES)[0] == draws.ranker(SHOP, draws.way_of(system), draws.Seeds(1, 1, 1))[0]
     assert draws.trainer(draws.way_of(system))(queries[:60], draws.FEATURES)[0] == build.train_ranker(queries[:60], draws.FEATURES)[0]
+    # The halves that judge the settings of ALS learn by trees even with fewer than LEAST requests, and then too from 100 others.
+    assert draws.trainer(draws.way_of("today"))(queries[:300], draws.FEATURES, True)[0] == build.train_ranker(queries[:300], draws.FEATURES, True)[0]
 
 
 def test_small_shops(monkeypatch, tmp_path):

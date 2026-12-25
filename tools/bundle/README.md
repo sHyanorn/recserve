@@ -27,6 +27,7 @@ uv run python build_time.py WORK OUT --old TREE  # how long the build takes on m
 uv run --with openpyxl==3.1.5 python als_shops.py -h  # which ALS settings a shop's vectors should have with the ranker of trees, and what a build finds that tries several (D199 to D203)
 uv run --with openpyxl==3.1.5 python cap.py -h  # what the limit of 512 candidates for a request leaves out, and what other candidates give (D201)
 uv run --with openpyxl==3.1.5 python draws.py -h  # how much of what a ranker finds is the luck of the draw that taught it, and what takes that away (D219 to D223)
+uv run --with openpyxl==3.1.5 python choice.py -h  # how often a build keeps the worse of two settings of ALS, and whether a more careful choice finds more (D220 and D222)
 uv run python together.py -h  # what counts of what is bought together are worth, alone and through the ranker, and their check on new data (D150 to D153)
 uv run python verify.py OUT/<version>  # checksums, shapes, the ranker check, golden cases
 uv run pytest                          # verify.py on hand-written bundles; split.py, build.py, the grid and the stream state on small data; testdata.py against the committed files
