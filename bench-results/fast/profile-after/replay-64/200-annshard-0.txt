@@ -1,0 +1,33 @@
+File: annshard
+Build ID: ecc3c4ea30ac801abeffed1ea8dff01e24548b28
+Type: cpu
+Time: 2026-12-25 00:08:07 UTC
+Duration: 30s, Total samples = 1.48s ( 4.93%)
+Showing nodes accounting for 1.15s, 77.70% of 1.48s total
+Showing top 25 nodes out of 233
+      flat  flat%   sum%        cum   cum%
+     0.30s 20.27% 20.27%      0.30s 20.27%  github.com/sHyanorn/recserve/internal/vec.nextAVX2
+     0.25s 16.89% 37.16%      0.25s 16.89%  internal/runtime/syscall/linux.Syscall6
+     0.17s 11.49% 48.65%      0.17s 11.49%  runtime.futex
+     0.08s  5.41% 54.05%      0.13s  8.78%  container/heap.down
+     0.06s  4.05% 58.11%      0.06s  4.05%  github.com/sHyanorn/recserve/internal/vec.dotAVX2
+     0.03s  2.03% 60.14%      0.03s  2.03%  github.com/sHyanorn/recserve/internal/vec.Better (inline)
+     0.03s  2.03% 62.16%      0.03s  2.03%  runtime.(*gcControllerState).releaseNextGCMarkWorker
+     0.02s  1.35% 63.51%      0.02s  1.35%  github.com/sHyanorn/recserve/internal/vec.worstFirst.Swap
+     0.02s  1.35% 64.86%      0.09s  6.08%  google.golang.org/grpc/internal/transport.(*controlBuffer).executeAndPut
+     0.02s  1.35% 66.22%      0.02s  1.35%  runtime.lock2
+     0.02s  1.35% 67.57%      0.02s  1.35%  runtime.mallocgcSmallNoScanSC2
+     0.02s  1.35% 68.92%      0.02s  1.35%  time.runtimeNow
+     0.01s  0.68% 69.59%      0.11s  7.43%  container/heap.Fix
+     0.01s  0.68% 70.27%      0.01s  0.68%  context.(*valueCtx).Err
+     0.01s  0.68% 70.95%      0.15s 10.14%  github.com/sHyanorn/recserve/internal/vec.(*Top).Push
+     0.01s  0.68% 71.62%      0.01s  0.68%  github.com/sHyanorn/recserve/internal/vec.Matrix.Row (inline)
+     0.01s  0.68% 72.30%      0.04s  2.70%  github.com/sHyanorn/recserve/internal/vec.worstFirst.Less
+     0.01s  0.68% 72.97%      0.01s  0.68%  golang.org/x/net/http2.(*Framer).WriteWindowUpdate
+     0.01s  0.68% 73.65%      0.01s  0.68%  golang.org/x/net/http2/hpack.(*headerFieldTable).len (inline)
+     0.01s  0.68% 74.32%      0.77s 52.03%  google.golang.org/grpc.(*Server).handleStream
+     0.01s  0.68% 75.00%      0.08s  5.41%  google.golang.org/grpc.(*serverStream).SendMsg
+     0.01s  0.68% 75.68%      0.01s  0.68%  google.golang.org/grpc/internal/transport.(*bdpEstimator).add
+     0.01s  0.68% 76.35%      0.15s 10.14%  google.golang.org/grpc/internal/transport.(*framer).readFrame
+     0.01s  0.68% 77.03%      0.27s 18.24%  google.golang.org/grpc/internal/transport.(*http2Server).HandleStreams
+     0.01s  0.68% 77.70%      0.01s  0.68%  google.golang.org/grpc/internal/transport.(*http2Server).handlePing.func1

@@ -1,0 +1,128 @@
+File: annshard
+Build ID: ecc3c4ea30ac801abeffed1ea8dff01e24548b28
+Type: cpu
+Time: 2026-12-25 00:09:22 UTC
+Duration: 30s, Total samples = 510ms ( 1.70%)
+Showing nodes accounting for 350ms, 68.63% of 510ms total
+Showing top 120 nodes out of 172
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      130ms 25.49%  google.golang.org/grpc.(*Server).handleRawConn.func1
+         0     0%     0%      130ms 25.49%  google.golang.org/grpc.(*Server).handleStream
+         0     0%     0%      130ms 25.49%  google.golang.org/grpc.(*Server).processRPC
+         0     0%     0%      130ms 25.49%  google.golang.org/grpc.(*Server).serveStreams
+         0     0%     0%      130ms 25.49%  google.golang.org/grpc.(*Server).serveStreams.func2.1
+         0     0%     0%      130ms 25.49%  google.golang.org/grpc/internal/transport.(*http2Server).HandleStreams
+         0     0%     0%      130ms 25.49%  google.golang.org/grpc/internal/transport.(*loopyWriter).run
+         0     0%     0%      130ms 25.49%  google.golang.org/grpc/internal/transport.NewServerTransport.func3
+         0     0%     0%      120ms 23.53%  github.com/sHyanorn/recserve/internal/annshard/annshardpb._AnnShard_Search_Handler
+         0     0%     0%      120ms 23.53%  google.golang.org/grpc.(*Server).wrapUnaryHandler.func1
+         0     0%     0%      120ms 23.53%  syscall.Syscall
+         0     0%     0%      110ms 21.57%  google.golang.org/grpc/internal/transport.(*framer).readFrame
+      90ms 17.65% 17.65%       90ms 17.65%  runtime.futex
+         0     0% 17.65%       90ms 17.65%  runtime.mcall
+      20ms  3.92% 21.57%       90ms 17.65%  runtime.schedule
+         0     0% 21.57%       80ms 15.69%  github.com/sHyanorn/recserve/internal/annshard.(*Server).Search
+         0     0% 21.57%       80ms 15.69%  github.com/sHyanorn/recserve/internal/shard.(*Part).Search
+         0     0% 21.57%       80ms 15.69%  google.golang.org/grpc/internal/transport.(*bufWriter).Flush
+         0     0% 21.57%       80ms 15.69%  google.golang.org/grpc/internal/transport.(*bufWriter).flushKeepBuffer
+         0     0% 21.57%       80ms 15.69%  internal/poll.(*FD).Write
+      80ms 15.69% 37.25%       80ms 15.69%  internal/runtime/syscall/linux.Syscall6
+         0     0% 37.25%       80ms 15.69%  net.(*conn).Write
+         0     0% 37.25%       80ms 15.69%  net.(*netFD).Write
+         0     0% 37.25%       70ms 13.73%  internal/poll.ignoringEINTRIO (inline)
+         0     0% 37.25%       70ms 13.73%  runtime.futexwakeup
+         0     0% 37.25%       70ms 13.73%  runtime.notewakeup
+         0     0% 37.25%       70ms 13.73%  runtime.systemstack
+         0     0% 37.25%       70ms 13.73%  syscall.RawSyscall6
+         0     0% 37.25%       70ms 13.73%  syscall.Write (inline)
+         0     0% 37.25%       70ms 13.73%  syscall.write
+         0     0% 37.25%       60ms 11.76%  golang.org/x/net/http2.(*Framer).ReadFrameForHeader
+         0     0% 37.25%       60ms 11.76%  runtime.findRunnable
+         0     0% 37.25%       50ms  9.80%  github.com/sHyanorn/recserve/internal/vec.(*Coarse).Next
+         0     0% 37.25%       50ms  9.80%  github.com/sHyanorn/recserve/internal/vec.next
+      50ms  9.80% 47.06%       50ms  9.80%  github.com/sHyanorn/recserve/internal/vec.nextAVX2
+         0     0% 47.06%       50ms  9.80%  golang.org/x/net/http2.(*Framer).ReadFrameHeader
+         0     0% 47.06%       50ms  9.80%  golang.org/x/net/http2.(*Framer).readMetaFrame
+         0     0% 47.06%       50ms  9.80%  golang.org/x/net/http2.readFrameHeader
+         0     0% 47.06%       50ms  9.80%  google.golang.org/grpc/internal/transport/readyreader.(*bufReadyReader).Read
+         0     0% 47.06%       50ms  9.80%  google.golang.org/grpc/internal/transport/readyreader.(*nonBlockingReader).ReadOnReady
+         0     0% 47.06%       50ms  9.80%  google.golang.org/grpc/internal/transport/readyreader.NewNonBlocking.func1
+         0     0% 47.06%       50ms  9.80%  google.golang.org/grpc/internal/transport/readyreader.sysRead (inline)
+         0     0% 47.06%       50ms  9.80%  internal/poll.(*FD).RawRead
+         0     0% 47.06%       50ms  9.80%  io.ReadAtLeast
+         0     0% 47.06%       50ms  9.80%  io.ReadFull (inline)
+         0     0% 47.06%       50ms  9.80%  net.(*rawConn).Read
+         0     0% 47.06%       50ms  9.80%  runtime.entersyscall
+         0     0% 47.06%       50ms  9.80%  runtime.entersyscallWakeSysmon
+         0     0% 47.06%       50ms  9.80%  runtime.park_m
+         0     0% 47.06%       50ms  9.80%  runtime.reentersyscall
+         0     0% 47.06%       50ms  9.80%  syscall.Read (inline)
+         0     0% 47.06%       50ms  9.80%  syscall.read
+         0     0% 47.06%       40ms  7.84%  golang.org/x/net/http2.(*Framer).readMetaFrame.func1
+         0     0% 47.06%       40ms  7.84%  golang.org/x/net/http2/hpack.(*Decoder).Write
+         0     0% 47.06%       40ms  7.84%  golang.org/x/net/http2/hpack.(*Decoder).callEmit
+         0     0% 47.06%       40ms  7.84%  golang.org/x/net/http2/hpack.(*Decoder).parseHeaderFieldRepr
+         0     0% 47.06%       40ms  7.84%  google.golang.org/grpc.(*Server).wrapUnaryHandler.func1.1
+         0     0% 47.06%       40ms  7.84%  google.golang.org/grpc.(*serverStream).RecvMsg
+         0     0% 47.06%       40ms  7.84%  google.golang.org/grpc.recv
+         0     0% 47.06%       30ms  5.88%  golang.org/x/net/http2/hpack.(*Decoder).parseFieldIndexed
+         0     0% 47.06%       30ms  5.88%  google.golang.org/grpc/internal/transport.(*controlBuffer).get
+         0     0% 47.06%       30ms  5.88%  runtime.growslice
+         0     0% 47.06%       30ms  5.88%  runtime.mallocgc
+         0     0% 47.06%       30ms  5.88%  runtime.selectgo
+         0     0% 47.06%       20ms  3.92%  github.com/sHyanorn/recserve/internal/vec.Dot
+      20ms  3.92% 50.98%       20ms  3.92%  github.com/sHyanorn/recserve/internal/vec.dotAVX2
+         0     0% 50.98%       20ms  3.92%  google.golang.org/grpc.(*parser).recvMsg
+         0     0% 50.98%       20ms  3.92%  google.golang.org/grpc.recvAndDecompress
+         0     0% 50.98%       20ms  3.92%  google.golang.org/grpc/encoding/proto.(*codecV2).Unmarshal
+         0     0% 50.98%       20ms  3.92%  google.golang.org/grpc/internal/transport.(*Stream).ReadMessageHeader
+         0     0% 50.98%       20ms  3.92%  google.golang.org/grpc/internal/transport.(*controlBuffer).getOnceLocked
+         0     0% 50.98%       20ms  3.92%  google.golang.org/grpc/internal/transport.(*http2Server).operateHeaders
+         0     0% 50.98%       20ms  3.92%  google.golang.org/grpc/internal/transport.(*recvBufferReader).ReadMessageHeader
+         0     0% 50.98%       20ms  3.92%  google.golang.org/grpc/internal/transport.(*recvBufferReader).readMessageHeader
+         0     0% 50.98%       20ms  3.92%  google.golang.org/grpc/internal/transport.(*transportReader).ReadMessageHeader
+         0     0% 50.98%       20ms  3.92%  google.golang.org/protobuf/proto.Unmarshal
+         0     0% 50.98%       20ms  3.92%  google.golang.org/protobuf/proto.UnmarshalOptions.unmarshal
+         0     0% 50.98%       20ms  3.92%  runtime.copystack
+         0     0% 50.98%       20ms  3.92%  runtime.futexsleep
+         0     0% 50.98%       20ms  3.92%  runtime.goexit0
+         0     0% 50.98%       20ms  3.92%  runtime.goschedImpl
+         0     0% 50.98%       20ms  3.92%  runtime.gosched_m
+         0     0% 50.98%       20ms  3.92%  runtime.mPark (inline)
+         0     0% 50.98%       20ms  3.92%  runtime.newstack
+         0     0% 50.98%       20ms  3.92%  runtime.notesleep
+         0     0% 50.98%       20ms  3.92%  runtime.sellock
+         0     0% 50.98%       20ms  3.92%  runtime.startm
+         0     0% 50.98%       20ms  3.92%  runtime.stopm
+         0     0% 50.98%       20ms  3.92%  runtime.wakep
+         0     0% 50.98%       10ms  1.96%  container/heap.Pop
+      10ms  1.96% 52.94%       10ms  1.96%  container/heap.down
+         0     0% 52.94%       10ms  1.96%  context.WithDeadline (inline)
+         0     0% 52.94%       10ms  1.96%  context.WithDeadlineCause
+         0     0% 52.94%       10ms  1.96%  context.WithTimeout
+         0     0% 52.94%       10ms  1.96%  github.com/sHyanorn/recserve/internal/vec.(*Top).Hits
+         0     0% 52.94%       10ms  1.96%  golang.org/x/net/http/httpguts.ValidHeaderFieldValue (inline)
+      10ms  1.96% 54.90%       10ms  1.96%  golang.org/x/net/http/httpguts.isCTL (inline)
+      10ms  1.96% 56.86%       10ms  1.96%  golang.org/x/net/http2.typeFrameParser (inline)
+         0     0% 56.86%       10ms  1.96%  golang.org/x/net/http2/hpack.(*Decoder).parseFieldLiteral
+         0     0% 56.86%       10ms  1.96%  google.golang.org/grpc.(*Server).getCodec
+         0     0% 56.86%       10ms  1.96%  google.golang.org/grpc.getCodec
+         0     0% 56.86%       10ms  1.96%  google.golang.org/grpc/encoding.GetCodec (inline)
+         0     0% 56.86%       10ms  1.96%  google.golang.org/grpc/internal/transport.(*itemList).dequeue
+      10ms  1.96% 58.82%       10ms  1.96%  google.golang.org/grpc/internal/transport.(*loopyWriter).handle
+         0     0% 58.82%       10ms  1.96%  google.golang.org/grpc/internal/transport.(*loopyWriter).processData
+         0     0% 58.82%       10ms  1.96%  google.golang.org/grpc/internal/transport.(*recvBuffer).init (inline)
+         0     0% 58.82%       10ms  1.96%  google.golang.org/grpc/mem.(*Reader).Discard
+         0     0% 58.82%       10ms  1.96%  google.golang.org/grpc/mem.(*buffer).Free
+         0     0% 58.82%       10ms  1.96%  google.golang.org/protobuf/internal/impl.(*MessageInfo).unmarshal
+         0     0% 58.82%       10ms  1.96%  google.golang.org/protobuf/internal/impl.(*MessageInfo).unmarshalPointer
+      10ms  1.96% 60.78%       10ms  1.96%  google.golang.org/protobuf/internal/impl.(*MessageInfo).unmarshalPointerEager
+         0     0% 60.78%       10ms  1.96%  google.golang.org/protobuf/internal/impl.(*messageState).Interface
+      10ms  1.96% 62.75%       10ms  1.96%  google.golang.org/protobuf/internal/impl.(*messageState).protoUnwrap
+      10ms  1.96% 64.71%       10ms  1.96%  internal/abi.(*Type).Pointers (inline)
+         0     0% 64.71%       10ms  1.96%  internal/poll.(*pollDesc).prepare
+         0     0% 64.71%       10ms  1.96%  internal/poll.(*pollDesc).prepareWrite (inline)
+      10ms  1.96% 66.67%       10ms  1.96%  internal/poll.runtime_pollReset
+         0     0% 66.67%       10ms  1.96%  internal/runtime/syscall/linux.EpollWait
+      10ms  1.96% 68.63%       10ms  1.96%  runtime.(*itabTableType).find
+         0     0% 68.63%       10ms  1.96%  runtime.(*mspan).markBitsForIndex (inline)
