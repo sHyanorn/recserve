@@ -6,7 +6,6 @@ import build  # noqa: F401  first: it limits BLAS to one thread before numpy loa
 import bundle_age as ba
 import fresh
 import new_lists as n
-import own_lists
 import shops
 import shops_systems
 from test_bundle_age import shop
@@ -61,8 +60,9 @@ def test_bm25_is_the_comparison_s(world):
     f = n.Events(sorted(asked, key=lambda r: (r[2], r[0], r[1])), STARTS)
     q = np.arange(len(known), len(asked))
     sellers = n.best_sellers(f, q)
-    for setting in (1, 6, 8, 12):
-        with mock.patch.dict(shops_systems.BM25, own_lists.WIDER):
+    for setting in n.SETTINGS:
+        k, *more = n.SETTINGS[setting]
+        with mock.patch.dict(shops_systems.BM25, {setting: (k or len(items), *more)}):  # every neighbour, by implicit's own fit
             want = shops_systems.bm25(shops.Input(None, T, known, users), setting, 1, None, False)[setting]
         for u, got in zip(users, n.near(f, 1, q, setting, sellers).tolist()):
             assert [items[i] for i in got if i >= 0] == want[u]
@@ -87,5 +87,6 @@ def test_the_setting_comes_from_the_days_before():
 
 
 def test_the_settings():
-    assert n.FIRST == [1, 2, 3, 4, 5, 6] and list(n.SETTINGS) == list(range(1, 13))
+    assert n.FIRST == [1, 2, 3, 4, 5, 6] and len(n.SETTINGS) == 14
     assert n.SETTINGS[6] == shops_systems.BM25[6] == (200, 1.2, .2)
+    assert {x for x in n.SETTINGS.values() if not x[2]} == {(k, 1.2, 0) for k in (20, 50, 200, 1000, None)}

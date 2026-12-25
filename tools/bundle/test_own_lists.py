@@ -120,13 +120,14 @@ def test_new_items_alone(world):
         assert not right[:, 0].any() and right[:, 1].any()
 
 
-def test_bm25_with_twelve_settings(world):
+def test_bm25_with_more_settings(world):
     rows, T = world
     asked = o.Asked(rows, T)
     x = shops.Input(None, T, [r for r in rows if r[2] < T], asked.users)
     for n in (6, *o.WIDER):
         lists = o.unseen(rows, T, asked, n, True)
-        with mock.patch.dict(shops_systems.BM25, o.WIDER):
+        k, *more = (shops_systems.BM25 | o.WIDER)[n]
+        with mock.patch.dict(shops_systems.BM25, {n: (k or len(asked.known), *more)}):  # every neighbour, by implicit's own fit
             want = shops_systems.bm25(x, n, 1, None, True)[n]
         assert lists == [want[u] for u in asked.users]
         assert asked.right(lists)[:, 0].any() and not asked.right(o.unseen(rows, T, asked, n))[:, 0].any()
