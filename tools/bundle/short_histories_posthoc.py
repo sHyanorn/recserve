@@ -12,7 +12,7 @@ from collections import defaultdict
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import fresh
-from short_histories import CATEGORIES, SEEDS, resampled, write
+from short_histories import CATEGORIES, SEEDS, ends_of_change, resampled, write
 
 import numpy as np
 
@@ -39,7 +39,7 @@ def main(data, work, out):
                         *((f"{lo} to {hi - 1} lines in the history", (lines >= lo) & (lines < hi)) for lo, hi in ((1, 2), (2, 6), (6, 21), (21, 501))),
                         *((f"day {lo} to {hi} of the test split", (days >= lo) & (days < hi)) for lo, hi in ((0, 28), (28, 91), (91, 182), (182, 500)))):
             drawn = resampled([a[k], b[k]], customers[k])
-            low, high = np.percentile((drawn[:, 1] - drawn[:, 0]) / a[k].mean(), [2.5, 97.5])
+            low, high = ends_of_change(drawn[:, 0], drawn[:, 1])
             text.append(f"| {name} | {k.sum():,} | {1 - known[k].mean():.0%} | {a[k].mean():.4f} | {b[k].mean():.4f} | {b[k].mean() / a[k].mean() - 1:+.1%} | {low:+.1%} to {high:+.1%} |")
     write(out, text)
 

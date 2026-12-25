@@ -741,7 +741,7 @@ def gathered(work, step, name):
 def against_first(x, users):
     """The change of each column against the first, and its 95% interval over the customers."""
     drawn = sh.resampled(list(x.T), users)
-    return x.sum(0) / x[:, 0].sum() - 1, np.percentile((drawn - drawn[:, :1]) / x[:, 0].mean(), [2.5, 97.5], axis=0).T
+    return x.sum(0) / x[:, 0].sum() - 1, sh.ends_of_change(drawn[:, :1], drawn).T
 
 
 ITEMS = ("items sold by the end of the oldest file", "items first sold since")
