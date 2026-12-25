@@ -24,10 +24,12 @@ exported at MOMENTS other times. days learns the weights of MERGED's two shops
 once more with all that a customer buys on one day as one order (D263), and
 says what the general weights would then be. fifty counts what the repurchase
 share does over 0.5.0 where 50 or more customers bought an own item again, by
-STEPS, and needs every step of draw but nine (D274). few builds product's ten small shops with FEW_ARE_DRAWN False, and holds
-their bundles and lists to those of RELEASED, whose worktree TREE then is, and
-one shop of X5 with the builder and the gateway of LAND, a worktree at --land,
-to them too (D273, D278). OUT must not exist.
+STEPS, on the shops of draw, of its --from larger and of its --from cuts
+(D274). few builds product's ten small shops and those with 49 and 50 such
+customers with FEW_ARE_DRAWN False, and holds their bundles and lists to those
+of RELEASED, whose worktree TREE then is, and one shop of X5 by the builder and
+the gateway of LAND, a worktree at --land, to them too (D273, D278). OUT must
+not exist.
 """
 
 import pathlib
@@ -39,6 +41,7 @@ sys.path.insert(0, str(HERE))  # for python -I
 import argparse
 import contextlib
 import gzip
+import json
 import math
 import os
 from concurrent.futures import ProcessPoolExecutor
@@ -332,18 +335,27 @@ def as_released(a):
         version = there[0].parent.name if there else sh.bundle(tree, data, to / str(k) / "bundle", "Shop", seed, **({"sets": sets} if k and sets else {}), **sh.SHOP)
         files.append({p.name: p.read_bytes() for p in (to / str(k) / "bundle" / version).iterdir()})
         got.append(answers_of(to / str(k), tree, version, data, users, T))
-    return name, len({(u, t) for u, _, t in export}), sorted(f for f in files[0].keys() | files[1].keys() if files[0].get(f) != files[1].get(f)), len(got[0]), sum(x == y for x, y in zip(*got, strict=True))
+    manifests = [json.loads(f["manifest.json"]) for f in files]
+    fields = sorted(k for k in manifests[0].keys() | manifests[1].keys() if manifests[0].get(k) != manifests[1].get(k))
+    differ = [f if f != "manifest.json" else f"manifest.json in {', '.join(fields)}" for f in sorted(files[0].keys() | files[1].keys()) if files[0].get(f) != files[1].get(f)]
+    return name, len({(u, t) for u, _, t in export}), differ, len(got[0]), sum(x == y for x, y in zip(*got, strict=True))
 
 
 def few(work, out, old, land, jobs):
     for tree, want in ((old, RELEASED), (land, LAND)):
         if not sh.head(tree).startswith(want):
             sys.exit(f"{tree} is at {sh.head(tree)}, want {want}")
+    taught = {shop: ss.again_of(ss.lessons_of(p)) for shop in ss.SHOPS if (p := work / "drawn" / shop[0] / f"{shop[1]}-{shop[2]}.npz").exists() and "taught/ts" in np.load(p).files}
+    shops_ = dict.fromkeys(ten_of(drawn_shops(work, jobs)) + [next(shop for shop, n in taught.items() if n == want) for want in (49, 50)])
     with ProcessPoolExecutor(jobs) as ex:
-        todo = [(shop, (old, sh.ROOT), {"FEW_ARE_DRAWN": False}, work) for shop in ten_of(drawn_shops(work, jobs))] + [(("X5-0", 1), (old, land), {}, work)]
-        lines = [f"| {name} | {orders:,} | {'here' if sets else LAND} | {', '.join(differ) or 'none'} | {n:,} | {same:,} |" for (_, _, sets, _), (name, orders, differ, n, same) in zip(todo, ex.map(as_released, todo))]
-    sh.write(out, ["# A small shop without the general weights, and the two commits of 0.5.0", "", f"`general_row.py few` at {sh.head()}, beside the builder and the gateway of {RELEASED}, which 0.5.0 is made of. Here is the builder with `FEW_ARE_DRAWN` False and the gateway of this commit, on the ten small shops of [product.md](product.md). {LAND} is what will be released as 0.5.0. The answers are those for the shop's own customers who bought in the 28 days from the build, without `own`, with 5 and with \"auto\", item by item with the scores.", "",
-                   f"| shop | orders | builder and gateway | files of the bundle that differ from {RELEASED}'s | answers | the same |", "|---|---:|---|---|---:|---:|", *lines])
+        todo = [(shop, (old, sh.ROOT), {"FEW_ARE_DRAWN": False}, work) for shop in shops_] + [(("X5-0", 1), (old, land), {}, work)]
+        lines = []
+        for (shop, _, sets, _), (name, orders, differ, n, same) in zip(todo, ex.map(as_released, todo)):
+            if (differ or same < n) and taught.get(shop, 0) < build.ENOUGH:
+                sys.exit(f"{shop}: {differ}, {same} of {n} answers")
+            lines.append(f"| {name} | {orders:,} | {taught.get(shop, '50 or more')} | {'here' if sets else LAND} | {', '.join(differ) or 'none'} | {n:,} | {same:,} |")
+    sh.write(out, ["# A small shop without the general weights, and the two commits of 0.5.0", "", f"`general_row.py few` at {sh.head()}, beside the builder and the gateway of {RELEASED}, which 0.5.0 is made of. Here is the builder with `FEW_ARE_DRAWN` False and the gateway of this commit, on the ten small shops of [product.md](product.md) and on one with 49 customers who bought an own item again and one with 50, from whom on a shop has the share. {LAND} is what will be released as 0.5.0. The answers are those for the shop's own customers who bought in the 28 days from the build, without `own`, with 5 and with \"auto\", item by item with the scores.", "",
+                   f"| shop | orders | who bought an own item again | builder and gateway | files of the bundle that differ from {RELEASED}'s | answers | the same |", "|---|---:|---:|---|---|---:|---:|", *lines])
 
 
 # README.md's made-up shop
