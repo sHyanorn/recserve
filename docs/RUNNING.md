@@ -51,15 +51,15 @@ curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 - **A restarted container serves what its command names.** Keep a new bundle by `docker rm -f recserve` and README.md's `docker run` with `day2` for `day1`, or with `deploy/compose.yaml` as [below](#kafka-and-valkey-in-docker).
 - **`weekly.sh` loads the files once the bundle is built,** so a round that stops before the swap leaves the gateway as it was. If you load them and do not swap, the histories hold the new orders and the old bundle goes on. That is right: the orders happened, customers are no longer offered what they bought in them, and an order loaded again counts once.
 - **If the swap has a warning,** `weekly.sh` swaps back, since nobody watches a job in cron, and ends with status 1 and the commands that take the new bundle all the same. By hand, look at the `warning` yourself.
-- **Look at the date of the list of the items for sale.** Two signs of an old one are named, and `weekly.sh` says them again at its end: items that first sold in the last 7 days of the export and are not in it, and items that it has brought back, which were not for sale at the last export (D225). It goes on, since an item can sell out or come back. A list only one week old may show neither.
+- **Look at the date of the list of the items for sale.** Three signs of an old one are named, and `weekly.sh` says them again at its end: it is the file of the last export, letter for letter, items that first sold in the last 7 days of the export are not in it, or it has brought back items that were not for sale at the last export (D225). The round goes on, since the list may not have changed, and an item can sell out or come back. The last sign also shows once when a right list follows an old one.
 - **`weekly.sh`** takes the split's options after the CSV, and `TAG`, `IMAGE_PREFIX` and `RETENTION` from `.env`, and gives the split the directory of `.env`'s `PRELOAD`, or that of the bundle, as `--last`. If you left orders out on purpose, as after taking guests out, add `--last ''` to that one run. The same export twice ends with status 0 and changes nothing. A gateway of `docker run` that was started again is back on its first bundle and files: the round then stops and prints the two commands that bring back those of `.env`. Each round leaves a directory `week-<time>`, of 130 MB with 3,000,000 order lines and 390 MB with 10,000,000.
-- **To delete old bundles,** while no round runs, delete by name the directories that `for d in week-*/; do grep -qF "$d" .env .env.before || echo "$d"; done` lists: neither `.env` nor `.env.before` names them. Keep the one that a gateway of `docker run` was started on, since a restart goes back to it (D198).
+- **To delete old bundles,** while no round runs, delete by name the directories that `for d in week-*/; do grep -qF "$d" .env* || echo "$d"; done` lists: neither `.env` nor a copy of it, as `.env.before`, names them. Keep the one that a gateway of `docker run` was started on, since a restart goes back to it (D198).
 
 ### When purchases count twice
 
 A purchase that your shop sends as it happens and that the export gives at another time is two purchases to the gateway. Before it loads an export, `weekly.sh` asks the gateway for the customers of the 200 newest rows since the last export. It says `purchases count twice` if the gateway took five of these purchases or more, and none of them at the export's time (D224). A gateway with `-api-token-file` does not answer it, and it then says nothing. Two causes:
 
-- **The export's zone is wrong,** by hours. Give the next export the right one, once with `--last ''`, since the times of the last export differ: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin --last ''`.
+- **The export's zone is wrong,** by hours. Give the next export the right one, once with `--last ''`, since the times of the last export differ: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin --last ''`. East of UTC the export that you have is refused then, as `older than the bundle served`: its last order now counts as an hour or more earlier. Take one that ends after the time in that message, as the next day's.
 - **The shop sends another precision,** as milliseconds or a time of its own where the export has the order's seconds. Send the order's time.
 
 What was loaded with wrong times stays in the histories until the retention ends it. With `deploy/compose.yaml`, [begin empty](#begin-empty) once after the round, and replay what Kafka holds only if the zone was the cause: with the other one Kafka holds the wrong times. A gateway without Valkey is rid of them after a restart on the new files.
@@ -105,6 +105,15 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'       # a ret
 - `-shard-mode hnsw` for a large catalog ([Large catalogs](#large-catalogs)).
 - The [alerts](#alerts), and one of your own on the warning a gateway logs when records of the span it reads back, or records it has not read yet, may be deleted: it names the partition and the time from which its state holds every event, which `recserve_stream_complete_from_timestamp_seconds` gives (D062).
 - After a swap or a rollback, the bundle now served, and the newest files, in every gateway's start command (next section).
+
+### Another retention
+
+A bundle is built for one span, in whole days, and a gateway refuses one of another span. So `RETENTION` is a multiple of 24 hours, as `4368h` for 182 days, and bundle, gateway and ingest change together. With `deploy/compose.yaml`, build by hand and then write the new span and the new bundle into `.env` at once:
+
+- `docker compose run --rm bundle split` and `build` as in [The next export by hand](#the-next-export-by-hand), with `--retention 182` in the build
+- `RETENTION=4368h`, `BUNDLE` and `PRELOAD` in `.env`, and `docker compose up -d`
+
+`weekly.sh` then builds for the span that `.env` names.
 
 ## Encoder, ranker, swaps, A/B arms and tracing
 
@@ -370,8 +379,8 @@ curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/co
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/weekly.sh
 TAG=0.5.0 docker compose run --rm bundle split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
 TAG=0.5.0 docker compose run --rm bundle build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
-cp -p .env .env.before
-grep -Ev '^(TAG|BUNDLE|PRELOAD)=' .env.before > .env
+cp -p .env .env.0.4.0
+grep -Ev '^(TAG|BUNDLE|PRELOAD)=' .env.0.4.0 > .env
 printf '%s\n' TAG=0.5.0 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.csv.gz,day2/Shop.valid.csv.gz,day2/Shop.test.csv.gz >> .env
 docker compose up -d
 ```
@@ -384,16 +393,15 @@ docker compose up -d
 
 ### Back to 0.4.0
 
-`.env.before` names the old image, bundle and files, and the new `compose.yaml` runs them:
+`.env.0.4.0` names the old image, bundle and files, and the new `compose.yaml` runs them, also after rounds of `weekly.sh`, as long as you keep the directories that it names:
 
 ```bash
-mv .env.before .env
+cp -p .env.0.4.0 .env
 docker compose up -d
 ```
 
 - **Take `"own":"auto"` out of your page first,** or send a number as `"own":5`: 0.4.0 answers it with 400.
 - **For the week after,** take the `weekly.sh` of 0.4.0 back too: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/deploy/weekly.sh`.
-- **Once `weekly.sh` of 0.5.0 has run,** `.env.before` names the bundle of the week before, which 0.5.0 built. To keep the way back open for longer, copy it before that: `cp -p .env.before .env.0.4.0`.
 
 ## Going back to an older version
 

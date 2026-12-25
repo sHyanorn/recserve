@@ -903,9 +903,18 @@ def test_items_that_an_old_list_brings_back(weeks, capsys):
     for name, items, says in (("same", [*range(70), 98, 99], None), ("back", [*range(72), 98, 99], ("'i70'", "'i71'"))):
         split.main([written(d, name, rows), str(d / name), "--for-sale", listed(d, items), "--last", str(d / "older")])
         out = capsys.readouterr().out
-        assert ("has brought back" in out) == bool(says)
+        assert ("has brought back" in out) == bool(says) and "is the file of the last export" not in out
         if says:
-            assert re.search(r"note: \S+sale\.csv has brought back 2 items that were not for sale at the last export, as 'i7[01]', 'i7[01]', and", out)
+            assert re.search(r"note: \S+sale\.csv has brought back 2 items that were not for sale at the last export, as 'i7[01]', 'i7[01]': you sell them again, "
+                             r"or one of the two lists, this one or the last, is out of date\.", out) and "recommends them" not in out
+
+
+def test_the_list_of_the_last_export_again(weeks, capsys):
+    """The same file week after week brings nothing back, so its checksum tells. One row more or an export split without a list, as by 0.4.0, says nothing."""
+    d, rows = weeks
+    for name, items, last, says in (("one", range(80), "last", False), ("two", range(80), "one", True), ("three", range(81), "two", False)):
+        split.main([written(d, name, rows), str(d / name), "--for-sale", listed(d, items), "--last", str(d / last)])
+        assert ("sale.csv is the file of the last export, letter for letter. If you have added or taken off items since" in capsys.readouterr().out) == says
 
 
 def listed(d, items):

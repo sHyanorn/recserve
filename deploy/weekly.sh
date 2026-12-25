@@ -47,6 +47,11 @@ serves "$old" || fail "the gateway at localhost:8080 does not serve $old, which 
   $(swap_to "$old")"
 prefix=$(setting IMAGE_PREFIX) tag=$(setting TAG) retention=$(setting RETENTION)
 prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.4.0} retention=${retention:-8760h}
+hours=${retention%h}
+[[ $hours =~ ^[0-9]{1,6}$ ]] && [ $((10#$hours % 24)) = 0 ] ||
+  fail "RETENTION=$retention in .env is no whole number of days in hours, as 8760h is. A bundle is built for whole days, so a gateway with $retention refuses each. Give the gateway, ingest and a new bundle a multiple of 24 hours at once (docs/RUNNING.md, Another retention)"
+span=(--retention $((10#$hours / 24)))
+[ "${span[1]}" != 0 ] || span=() # a gateway that keeps every event takes a bundle built for none
 week=week-$(date +%Y%m%d-%H%M%S)
 last=${held:-${old%/bundle/*}/} # the files of the last export, beside its bundle if .env names none
 last=${last%%,*} last=${last%/*}
@@ -115,6 +120,7 @@ twice() {
 
 csv=$1
 shift
+{ echo > "$out"; } 2> /dev/null || fail "there is no room to write in ${TMPDIR:-/tmp}. Make some, as docs/RUNNING.md, When the disk is full, says"
 remove
 splits() { tools split "$csv" "$week" --last "$last" "$@" 2> "$err"; }
 long splits "$@" > "$out" || {
@@ -127,12 +133,12 @@ long splits "$@" > "$out" || {
 }
 cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
-list=$(grep -E 'first sold in the last 7 days|has brought back' "$out" || true)
+list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases' "$out" || true)
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts)
-[ "$ends" -ge "${newest:-0}" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest")"
+[ "$ends" -ge "${newest:-0}" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
 
-long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker --stream 14 --recency --retention $((${retention%h} / 24)) > "$out" ||
+long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker --stream 14 --recency "${span[@]}" > "$out" ||
   broke $? build
 new=$week/bundle/$(tail -n 1 "$out")
 if [ "${new##*/}" = "${old##*/}" ]; then

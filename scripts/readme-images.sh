@@ -135,6 +135,11 @@ runs 0.4.0
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'The new bundle and its gateway'
 serves "the move to 0.5.0"
 runs 0.5.0
+# A round of weekly.sh, which writes .env.before anew, and then the way back.
+{ cat new-orders.csv && echo "4,sku-02,,1,$(date -u '+%F %T'),2001"; } > later.csv
+bash weekly.sh later.csv --for-sale new-for-sale.csv
+serves "a round after the move"
+grep -qx TAG=0.5.0 .env.before
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Back to 0.4.0'
 serves "the way back to 0.4.0"
 runs 0.4.0

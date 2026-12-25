@@ -2350,14 +2350,15 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - State: in for 0.5.0
 - With new orders and a list of 45 days before, `weekly.sh` ended with status 0, and 6% of a tester's answers named items that the shop no longer sold
 - Decision: with `--last` and `--for-sale` the split looks for rows of the time that the last export covers whose items are in none of its files. The last list had left these items out and this one has them. It says how many items and names the three with the most such rows, and `weekly.sh` says it again at its end. The round goes on, since an item can come back on sale
-- A list one week old brings back only what was taken off sale in that week. It cannot be told from a list that is right, so the pages say to look at its date
+- The same old list a week later brings nothing back, and the right one after it does, since the last export then had the old one. So the message says both: the items are sold again, or one of the two lists is out of date
+- The split writes the SHA-256 of the list beside its files, as `Shop.for-sale.sha256`, and says if the next list is the same file. A shop whose list did not change gets this note too, so it asks and does not stop
 
 ## D226 The split names a column that says refunded, and takes the rows
 - Date: 2026-12-25
 - State: in for 0.5.0
 - Rows of refunded orders counted as purchases in silence, also where a column of the file said so
 - Decision: if the whole cell of a column that the split does not read is refunded, voided, expired, cancelled, failed or test, in any case, alone or after `wc-`, `order` or `fully`, the output names the column, how many rows kept say so, and that they were taken. The first four are what `shopify.py` leaves out, and it counts an order refunded in part as bought, so that is not among them
-- The rows stay. Many shops write the status on the first line of an order alone, so leaving out the rows that say it would keep the order's other lines and look as if all were done
+- `weekly.sh` says it again at its end. The rows stay. Many shops write the status on the first line of an order alone, so leaving out the rows that say it would keep the order's other lines and look as if all were done
 
 ## D227 The way to 0.5.0 leaves a whole .env, and the reason stands last
 - Date: 2026-12-25
@@ -2366,7 +2367,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision:
   1. The way forward writes `TAG=0.4.0` into `.env` first, if none is there, and then takes the new `compose.yaml` and `weekly.sh`. A `.env` made by the page of 0.4.0 has none, so a `TAG` in this version's page alone would not reach the shops that move
   2. `scripts/readme-images.sh` starts the shop by the page, the `compose.yaml` and the images of 0.4.0, moves it by this tree's page with a `compose.yaml` whose default is 0.5.0, and goes back
-  3. `weekly.sh` shows what the split says on its standard error after the rest of its output, since cron mails the last lines, and README.md's line for cron takes eight
+  3. `weekly.sh` shows what the split says on its standard error after the rest of its output, since cron mails the last lines, and README.md's line for cron takes ten. It pipes them through `tee`, since on a full disk `> weekly.log` left an empty file and cron mailed nothing. `weekly.sh` ends at once if its own temporary files find no room
+  4. The way forward keeps the old `.env` as `.env.0.4.0`, since each round of `weekly.sh` writes `.env.before` anew. CI goes back after such a round
+  5. `RETENTION` that is no whole number of days is refused before anything is built: 4380h became `--retention 182`, 4368 hours, which a gateway with 4380 refuses
 - The same tester saw requests fail for 0.6 to 0.8 seconds when `weekly.sh` started the gateway again, at a shop with 6,000 customers
 
 ## D228 How many orders a small shop needs
