@@ -5,6 +5,7 @@ customer who bought an own item again (docs/DECISIONS.md, D259 and D260).
 usage: general_row.py product WORK OUT --old TREE [--jobs N]
        general_row.py border WORK OUT [--jobs N]
        general_row.py never WORK OUT --data DATA
+       general_row.py made-up WORK OUT --old TREE [--jobs N]
 
 WORK is that of small_shops.py, whose draw --from D214 has run for product, and
 --from more and --from cuts too for border. TREE is a worktree at OLD, the commit before the
@@ -15,7 +16,8 @@ shops as the general row in both, and the gateway's lists to the study's.
 border asks the small shops with 40 to 60 such customers by the drawn weights
 and by their own. never asks a large shop in which nobody can buy an item again,
 the reviews of Video_Games in DATA (make data), where any own item takes the
-place of a new one. OUT must not exist.
+place of a new one. made-up asks for customer 2000 of README.md's made-up shop,
+exported at MOMENTS other times. OUT must not exist.
 """
 
 import pathlib
@@ -25,6 +27,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # for python -I
 
 import argparse
+import contextlib
 import gzip
 import math
 import os
@@ -34,6 +37,7 @@ import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
 import own
 import own_auto as oa
+import sample_orders
 import short_histories as sh
 import small_shops as ss
 
@@ -253,6 +257,37 @@ def border(work, out, jobs):
                    "| drawn from | shops | asked | requests | drawn to the general row | its own weights | change at the border | lists that change | items of ten that change | one customer fewer, drawn | one fewer, its own |", "|---|---:|---|---:|---|---|---|---:|---:|---:|---:|", *lines])
 
 
+# README.md's made-up shop
+
+
+MOMENTS, NOON = 14, 1_766_692_000_000  # 2025-12-25
+
+
+def moment(a):
+    """The own items among customer 2000's ten in the made-up shop exported at the time k, a minute later, by the builder before and by that of here, and how many who teach bought an item again."""
+    k, old, work = a
+    to, now = work / "made-up" / str(k), NOON + k * 7_919_311  # over two hours further each time, to the millisecond
+    to.mkdir(parents=True, exist_ok=True)
+    sample_orders.write_orders(to, now)
+    if not (to / "split").exists():
+        with open(os.devnull, "w") as f, contextlib.redirect_stdout(f):
+            ba.split.main([str(to / "orders.csv"), str(to / "split"), "--category", "Shop", "--for-sale", str(to / "for-sale.csv")])
+    out = []
+    for whose, bundle in zip(("old", "new"), pair(to, to / "split", 1, old)[0]):
+        with own.gateway(to / whose, bundle.name, [to / f"split/Shop.{s}.csv.gz" for s in ("train", "valid", "test")], (sh.free_port(), sh.free_port())) as g:
+            out.append(sum(i.get("own", False) for i in own.ask(g, bundle.name, "/v1/recommend", user_id="2000", k=sh.K, ts=now + 60_000, own="auto")))
+    return out
+
+
+def made_up(work, out, old, jobs):
+    if not sh.head(old).startswith(OLD):
+        sys.exit(f"{old} is at {sh.head(old)}, want {OLD}")
+    with ProcessPoolExecutor(jobs) as ex:
+        found = list(ex.map(moment, [(k, old, work) for k in range(MOMENTS)]))
+    sh.write(out, ["# Own items for customer 2000 of README.md's made-up shop", "", f"`general_row.py made-up` at {sh.head()}, beside the builder of {OLD}. The shop of `sample_orders.py`, whose orders are the same each time and end at {MOMENTS} other moments. Of the ten items with `own` \"auto\" those that the customer had bought.", "",
+                   "| export | before | with the general weights |", "|---:|---:|---:|", *(f"| {k + 1} | {a} | {b} |" for k, (a, b) in enumerate(found)), "", "Before {} to {}, now {} to {}.".format(*(f([x[c] for x in found]) for c in (0, 1) for f in (min, max)))])
+
+
 # Where nobody buys again
 
 
@@ -274,12 +309,12 @@ def never(work, out, data):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="The general weights of a small shop's own items (D259, D260).")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("product", "border", "never"):
+    for step in ("product", "border", "never", "made-up"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
         s.add_argument("--jobs", type=int, default=os.cpu_count())
-        if step == "product":
+        if step in ("product", "made-up"):
             s.add_argument("--old", type=pathlib.Path, required=True, metavar="TREE")
         if step == "never":
             s.add_argument("--data", type=pathlib.Path, required=True)
@@ -288,6 +323,8 @@ if __name__ == "__main__":
         sys.exit(f"{a.out} exists")
     if a.step == "product":
         product(a.work.resolve(), a.out, a.old.resolve(), a.jobs)
+    elif a.step == "made-up":
+        made_up(a.work.resolve(), a.out, a.old.resolve(), a.jobs)
     elif a.step == "never":
         never(a.work.resolve(), a.out, a.data.resolve())
     else:
