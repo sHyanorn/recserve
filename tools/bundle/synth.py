@@ -232,7 +232,7 @@ def main(out, n_items, seed=1, vector_seed=1, ranker=False, ranker_from=None, n_
     if ranker_from:
         with open(f"{ranker_from}/manifest.json") as f:
             src = json.load(f)
-        if (src.get("ranker_features") != build.RANKER_FEATURES or src.get("stream")
+        if ([n for n in src.get("ranker_features") or [] if n != build.BOUGHT_AGAIN] != build.RANKER_FEATURES or src.get("stream")
                 or build.sha256(f"{ranker_from}/ranker.onnx") != src["sha256"].get("ranker.onnx")):
             sys.exit(f"{ranker_from} has no ranker over {build.RANKER_FEATURES} without a stream window that matches its manifest")
         with open(f"{ranker_from}/ranker.onnx", "rb") as f:
