@@ -3002,6 +3002,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - A shop with nobody who bought an item again is in no line of the rule. The split refuses such shops. `build.py` gives one the general weights all the same, if it is built without the split
 - The seeds, the parting of the customers and the groups stand in the draft of the registration, section 4 and 5
 
+## D266 `marketplace` is neither `cosmetics` nor `electronics`
+- Date: 2026-12-25
+- Question of the PM: all three are of one vendor, REES46. Are two of them one shop, or do they have customers or items in common, so that orders which chose the general weights would confirm them?
+- Answer ([table](../bench-results/small-shops/one-shop.md), `shape.py shared`), on the months of `marketplace` before its first judged day: **no.**
+  1. `cosmetics` covers the same months. None of its 73,324 customers is among `marketplace`'s 1,260,642, and of its 36,434 items 164 have a number that `marketplace` has too. No purchase is in both
+  2. `electronics` has none either, but its IDs have 19 digits where `marketplace`'s have 9 and fewer, so they could not match if they were the same. So the seconds of the purchases were compared, which do not change when IDs are given anew. In January 2020, which both files have, `marketplace` sells something at 40.5% of the seconds at which `electronics` does, and at 40.3% to 41.1% of the same seconds moved by whole weeks. That is chance. For `cosmetics` it is 30.8%, and 30.0% to 31.6%
+- What this does not show: whether one person buys at two of the shops under two IDs. The vendor gives no way to tell. `megamarket` is another company's
+
 ## D267 The interval of a change is over each draw's own base
 - Date: 2026-12-26
 - State: in for 0.5.0. An independent reader found the fault. What README.md and docs/BENCHMARKS.md say of the lists beside recserve is counted again, from answers made anew. The answers of the registered runs are deleted, so their new intervals below are estimates
