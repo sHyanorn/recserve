@@ -151,7 +151,7 @@ def test_the_ways():
     """X5's three builds of D164: one standard error lets the second leave the default; a share of 2% keeps all of them, and so does the luck in the error."""
     seen = {seed: leaving.Seen(lead, error, right, 5000) for seed, lead, error, right in ((1, -52, 24.7, 3694), (2, 41, 24.0, 3649), (3, -45, 24.0, 3664))}
     kept = {name: [seed for seed, s in seen.items() if way(s)] for name, way in (leaving.WAYS | leaving.BESIDE).items()}
-    assert kept["any lead"] == kept["1 standard error"] == [2] and kept["2 standard errors"] == kept["2%"] == kept["1 with the luck"] == [] and kept["always the other"] == [1, 2, 3]
+    assert kept["any lead"] == kept["1 standard error"] == [2] and kept["2 standard errors"] == kept["2%"] == kept["1 standard error with the luck"] == [] and kept["always the other"] == [1, 2, 3]
     few = leaving.Seen(3, 1.7, 60, 29)
     assert leaving.WAYS["5%"](few) and not leaving.WAYS["5%, from 30 requests"](few) and leaving.WAYS["5%, from 30 requests"](few._replace(teach=30))
     assert not leaving.WAYS["5%"](few._replace(right=61)) and leaving.WAYS["1 standard error"](few) and not leaving.WAYS["2 standard errors and 3%"](few)
@@ -190,13 +190,18 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
         leaving.read(("uci", f"60-{k}", True, None, tmp_path))
     leaving.choose(tmp_path, tmp_path / "out.md")
     text = (tmp_path / "out.md").read_text()
-    assert "It takes: **" in text and text.count("\n| any lead | ") == 3 and "6 of them with fewer" in text
+    assert "- It takes, of the leads with the limit" in text and text.count("\n| any lead | ") == 3 and "6 of them with fewer" in text
     # The figures of a row are the right items of the setting that each draw keeps.
     some = [(d["right"][..., 1].astype(int).sum(0), leaving.WAYS["any lead"], leaving.seen_by(d)) for d in leaving.files_of(tmp_path, "uci").values()]
     want = sum(x[k, int(way(s))] for x, way, seen in some for k, s in enumerate(seen)) / sum(x[:, 0].sum() for x, *_ in some) - 1
     table = text[text.index('## With `own` "auto"') :].splitlines()
     column = next(line for line in table if line.startswith("| a build leaves")).split(" | ").index("uci")
     assert want != 0 and next(line for line in table if line.startswith("| any lead | ")).split(" | ")[column].strip("*").startswith(f"{want:+.1%} (")
+    # And so are those of D214's share: beside the other setting always, both against neither, and the share against the way alone.
+    (alone, both, adds), share = (leaving.of_share((tmp_path, "uci", {"x": leaving.BESIDE["always the other"]}))[k] for k in ("x", None))
+    right = sum(d["right"].astype(int).sum((0, 1)) for d in leaving.files_of(tmp_path, "uci").values())  # [setting, list]
+    for (got, drawn), want in ((alone, right[1, 1] / right[0, 1]), (both, right[1, 2] / right[0, 1]), (adds, right[1, 2] / right[1, 1]), (share, right[0, 2] / right[0, 1])):
+        assert got == pytest.approx(want - 1) and drawn.shape == (50,)
     leaving.luck(tmp_path, tmp_path / "luck.md", names)
     assert (tmp_path / "luck.md").read_text().count("| own auto | ") == 2
     leaving.sooner(tmp_path, tmp_path / "sooner.md", "any lead")
@@ -289,5 +294,5 @@ def test_which_bundles_leave_the_default(monkeypatch):
         return {"customers": np.full(len(leads), 1), "chose": np.array([[20, 20 + lead] for lead in leads], np.int8), "teach": np.full((len(leads), 2), 40)}
     monkeypatch.setattr(leaving, "files_of", lambda _, name: {(1, 1): d(2, -1, 3), (2, 1): d(-2, 1, -1), (1, 0): d(-1, -1, -1)})
     monkeypatch.setattr(leaving, "bundles", lambda name: [(1, 1), (2, 1), (1, 0)])
-    rows = leaving.left(None, leaving.WAYS["any lead"])
-    assert rows[2:4] == ["| X5 | the last | 2 of 3, the build too | 1 of 3 |", "| X5 | those before | 0 of 3 |  |"] and len(rows) == 6
+    rows = leaving.left(None, {"any": leaving.WAYS["any lead"]})
+    assert rows[2:4] == ["| any | X5 | the last | 2 of 3, the build too | 1 of 3 |", "| any | X5 | those before | 0 of 3 |  |"] and len(rows) == 6

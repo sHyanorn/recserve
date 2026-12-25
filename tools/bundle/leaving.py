@@ -33,6 +33,7 @@ import contextlib
 import csv
 import functools
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -484,10 +485,12 @@ class Way(NamedTuple):
 
 LUCK = .014  # the standard deviation of the lead between builds of the same orders, as a share of the default's right items (bench-results/als/leaving-luck.md)
 FROM = 30  # requests
+ERRORS_WITH_LUCK = ("1 standard error with the luck", "2 standard errors with the luck")
 LEADS = {"any lead": Way(), **{f"{p}%": Way(share=p / 100) for p in (2, 3, 5)}, **{f"{c} standard error{'s' if c > 1 else ''}": Way(c) for c in (1, 2, 3)}, "2 standard errors and 3%": Way(2, .03),
-         **{f"{c} with the luck": Way(c, luck=LUCK) for c in (1, 2)}}
+         **{name: Way(c, luck=LUCK) for c, name in enumerate(ERRORS_WITH_LUCK, 1)}}
 WAYS = {name + more: way._replace(least=least) for name, way in LEADS.items() for more, least in (("", 0), (f", from {FROM} requests", FROM))}
 # In no part of the rule: every build on the other setting, and leads that are a mean over several draws.
+SHOWN = ("2%", "3%", *ERRORS_WITH_LUCK)  # whose bundles are named one by one, and which are set beside D214's share
 BESIDE = {"always the other": Way(share=-math.inf), **{f"{p}%, a mean of {DRAWS} draws": Way(share=p / 100, mean=True) for p in (2, 3)}}
 # D223's list, and what lies a step to either side of each on it. Any lead is out there, by uci.
 LIST = {"2%": ("any lead", "3%"), "3%": ("2%", "5%"), "1 standard error": ("any lead", "2 standard errors"), "5%": ("3%",), "2 standard errors": ("1 standard error", "3 standard errors"), "2 standard errors and 3%": ("1 standard error", "3 standard errors"), "3 standard errors": ("2 standard errors",)}
@@ -577,10 +580,16 @@ def of_large(a):
 
 
 def of_share(a):
-    """Of a data set with "auto": the changes of the way alone, of D214's share alone and of both together against neither, and those of the share beside the way against the way alone."""
-    work, name, way = a
-    x = [(s.user, np.stack([s.right[AUTO][:, :, 0], s.right[AUTO][:, :, 1], s.right[SHARE][:, :, 0], s.right[SHARE][:, :, 1]], 2)) for s in sets_of(work, name, {"": way})]
-    return changes(x), changes(x, 1)
+    """Of a data set with "auto": the change of D214's share alone, and for each way those of the way alone, of both together and of the share beside the way, the last against the way alone."""
+    work, name, ways = a
+    sets = sets_of(work, name, ways)
+    x = [(s.user, np.concatenate([s.right[AUTO], s.right[SHARE]], 2)) for s in sets]
+    n, (change, drawn_) = len(ways) + 1, changes(x)
+    out = {None: (change[n], drawn_[:, n])}
+    for j, way in enumerate(ways, 1):
+        (beside,), draw = (v[..., n + j : n + j + 1] for v in changes(x, j))
+        out[way] = ((change[j], drawn_[:, j]), (change[n + j], drawn_[:, n + j]), (beside, draw[:, 0]))
+    return out
 
 
 WITHOUT, AUTO, SHARE = LISTS
@@ -617,16 +626,16 @@ LARGE = (*D164S, *SMALL_BASKETS)
 LOSS = .005  # what a way may lose on the mean of one data set, and stay on the list
 
 
-def left(work, way):
+def left(work, ways):
     """Rows of how many draws of each bundle of X5 and Ta-Feng leave the default, a column for each seed of ALS."""
     names = [name for name in LARGE if name in SHOPS]
     seeds = sorted({seed for name in names for seed, _ in bundles(name)})
-    rows = ["| data | the 28 days | " + " | ".join(f"seed {seed}" for seed in seeds) + " |", "|---|---|" + "---:|" * len(seeds)]
-    for name in names:
+    rows = ["| a lead of | data | the 28 days | " + " | ".join(f"seed {seed}" for seed in seeds) + " |", "|---|---|---|" + "---:|" * len(seeds)]
+    for name, (title, way) in itertools.product(names, ways.items()):
         files = files_of(work, name)
         for at in sorted({at for _, at in files}, reverse=True):
             of = {seed: keeps_of(d, {"": way})[:, 1] for (seed, k), d in files.items() if k == at}
-            rows.append(f"| {name} | {'the last' if at else 'those before'} | " + " | ".join(f"{of[seed].sum()} of {len(of[seed])}{', the build too' if of[seed][0] else ''}" if seed in of else "" for seed in seeds) + " |")
+            rows.append(f"| {title} | {name} | {'the last' if at else 'those before'} | " + " | ".join(f"{of[seed].sum()} of {len(of[seed])}{', the build too' if of[seed][0] else ''}" if seed in of else "" for seed in seeds) + " |")
     return rows
 
 
@@ -659,9 +668,10 @@ def choose(work, out):
         large, small = ex.map(of_large, [(work, name, ways) for name in LARGE]), ex.map(of_small, [(work, name, ways) for name in SMALL_BASKETS])
         large, small, names = list(large), list(small), list(ways)
         by = {way: lines_of(large, small, j) for j, way in enumerate(names, 1)}
-        won = wins(by)
-        shops = [name for name in LARGE if name in BASKETS]
-        shares = list(ex.map(of_share, [(work, name, ways.get(won, Way(math.inf))) for name in shops]))
+        limit = f", from {FROM} requests"
+        won, without_limit = wins({lead: by[lead + limit] for lead in LEADS}), wins(by)
+        shops, shown = [name for name in LARGE if name in BASKETS], {way: ways[way] for way in dict.fromkeys(([won] if won else []) + [*SHOWN, "always the other"])}
+        shares = list(ex.map(of_share, [(work, name, shown) for name in shops]))
 
     def rows(heads, cells):
         return ["| a build leaves the default for a lead of | " + " | ".join(heads) + " |", "|---|" + "---|" * len(heads), *(f"| {way} | " + " | ".join(cells(j, way)) + " |" for j, way in enumerate(names))]
@@ -677,11 +687,13 @@ def choose(work, out):
     text = ["## Without `own`", "", "D164's four sets and their mean are in the rule. The three shops beside them are in D223's.", "", *rows([*lines[WITHOUT], *beside], without), "",
             '## With `own` "auto"', "", f"Where nobody buys again the list is the one without `own`. The small shops are cut from {', '.join(SMALL_BASKETS)}, {over_small(small, AUTO)[0]} of them with fewer than {build.LEAST} requests that teach, {' and '.join(f'{n} where {title}' for title, (n, _) in few.items())}, which are beside the rule.", "", *rows([*lines[AUTO], *(f"small shops, {title}" for title in few)], auto), "",
             "## What the builds keep", "", "Of all choices the share that keep the other setting, and the share that keep the one that finds fewer without `own` in the 28 days.", "", *rows([name for name, *_ in large], lambda j, _: [f"{kept[j]:.0%}, {worse[j]:.0%}" for *_, kept, worse in large]), "",
-            "## What D233's rule makes of it", "", *(f"- {way}: certainly loses at {'; '.join(lost)}" for way in WAYS if (lost := loses(by[way]))), *(f"- {way}: {change:+.2%} on the mean at {where}, {what}" for way in LIST for (where, what), (change, _) in by[way].items() if change <= -LOSS), f"- It takes: **{won or 'none'}**", "",
-            *(["## Which bundles of X5 and Ta-Feng leave the default by it", "", "How many of a bundle's draws keep the other setting. The build is the first draw.", "", *left(work, ways[won]), ""] if won else []),
-            '## The share of an item\'s customers who bought it again, with `own` "auto"', "", f"D214's change alone, on `BASELINE_ALS`; the same beside {won or 'the default'}; and both together against neither.", "", "| | " + " | ".join(shops) + " |", "|---|" + "---|" * len(shops)]
-    for title, base, column in (("the share alone", 0, 2), (f"the share beside {won or 'the default'}", 1, 3), (f"{won or 'the default'} alone", 0, 1), ("both", 0, 3)):
-        text.append(f"| {title} | " + " | ".join(cell(c[column], als_shops.ends(d)[column]) for some in shares for c, d in [some[base]]) + " |")
+            "## What D233's rule makes of it", "", *(f"- {way}: certainly loses at {'; '.join(lost)}" for way in WAYS if (lost := loses(by[way]))), *(f"- {way}: {change:+.2%} on the mean at {where}, {what}" for way in LIST for (where, what), (change, _) in by[way].items() if change <= -LOSS), f"- It takes, of the leads with the limit of {FROM} requests, which point 3 puts there: **{won or 'none'}**; of those without it: {without_limit or 'none'}",
+            *(f"- {way}{limit}: {'out' if loses(by[way + limit]) else 'certainly loses nowhere'}, and {by[way + limit]['the mean', WITHOUT][0] - (by[won + limit]['the mean', WITHOUT][0] if won else 0):+.1%} on the mean of D164's four sets against {won or 'the default, which is what the list leaves'}" for way in ERRORS_WITH_LUCK), "",
+            "## Which bundles of X5 and Ta-Feng leave the default", "", "How many of a bundle's draws keep the other setting. The build is the first draw.", "", *left(work, {way: ways[way] for way in shown if way in WAYS}), "",
+            '## The share of an item\'s customers who bought it again, with `own` "auto"', "", "D214's change alone, on `BASELINE_ALS`; and for some ways to choose the way alone, both together, each against neither, and what the share adds beside the way.", "", "| | " + " | ".join(shops) + " |", "|---|" + "---|" * len(shops),
+            "| the share alone | " + " | ".join(cell(c, als_shops.ends(d[:, None])[0]) for of in shares for c, d in [of[None]]) + " |"]
+    for way in shown:
+        text += [f"| {way}: {title} | " + " | ".join(cell(c, als_shops.ends(d[:, None])[0]) for of in shares for c, d in [of[way][k]]) + " |" for k, title in enumerate(("alone", "both", "what the share adds"))]
     sh.write(out, ["# The lead for which a build leaves the default setting of ALS: D164's four sets, and lists with `own` \"auto\"", "", f"`leaving.py choose` at {sh.head()}, by the rule of D233: right items of ten in the 28 days after a build that may leave `BASELINE_ALS` for 64, 0.01, 40, against one that always keeps it, with the 95% interval over {sh.RESAMPLES:,} draws of the customers and with the luck of ALS's start and of the draws once, for small shops over the shops. "
                    f"In bold where it lies wholly below 0. {len(bundles(SHOPS[0]))} bundles of each of X5 and Ta-Feng, {len(bundles(CATEGORIES[0]))} of each category, {', '.join(f'{len(bundles(name))} of {name}' for name in SMALL_BASKETS)}, each with {DRAWS} draws. All of these orders have been read before, and the figures flatter.", "", *text])
 
