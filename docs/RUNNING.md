@@ -40,7 +40,7 @@ This smallest bundle has no ranker. The test file stays out of `-preload` becaus
 What `deploy/weekly.sh` does with a new export, without its checks but the split's. `--last` names the directory of the last export's files: if under 90% of their rows since the new export's first are here again, the split stops and says whether the new export lacks orders or writes the customer, the item or the time another way, with a row of each (D154). It stops too if a day lost half of its customers (D174). Loaded, such orders would count twice. The split takes the new list of the items for sale: with the old one it leaves out every item that is new since. The gateway goes on serving:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split new-orders.csv day2 --for-sale new-for-sale.csv --timezone Europe/Berlin --last day1
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split new-orders.csv day2 --for-sale new-for-sale.csv --timezone UTC --last day1
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
 curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'

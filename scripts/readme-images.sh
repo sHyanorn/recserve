@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Runs README.md's Your own data as it stands, with the images
 # recserve/<name>:TAG under the names README.md gives, on two exports of a
-# made-up shop (tools/bundle/sample_orders.py). Customer 1042, whose one order
-# is the first export's newest, must be known and not get the items they had,
-# a stranger must not be known, and the items out of stock must stay out. The
+# made-up shop (tools/bundle/sample_orders.py). Customer 2000, who has bought
+# often, must get items bought before and new ones with "own":"auto", a stranger
+# must not be known, and the items out of stock must stay out. The
 # next export holds a week more, with an item that the new list of items for
 # sale has alone and that every customer bought, which the bundle served does
 # not know: deploy/weekly.sh, whose split finds the last export in the new
@@ -50,7 +50,7 @@ chmod 755 "$dir" # mktemp makes it 0700, and the gateway reads it as another use
 python3 "$root/tools/bundle/sample_orders.py" "$dir"
 cd "$dir"
 "$root/scripts/readme-check.sh" "$root/README.md" 'Your own data' \
-  '200 .coverage != null and .degraded == [] and (.items | length > 0) and all(.items[].id; . != "sku-07" and . != "sku-12" and (startswith("old-") | not))' \
+  '200 .coverage != null and .degraded == [] and (.items | length) == 10 and any(.items[]; .own) and any(.items[]; .own | not) and all(.items[].id; startswith("old-") | not)' \
   '200 .coverage == null and .degraded == [] and (.items | length > 0)' \
   '202 .accepted == 1 and .unknown_items == 0' \
   '200 .items == 2 and .unknown_items == 0' \
@@ -73,14 +73,14 @@ docker rm -f "$by_hand"
 at=$(($(date +%s) - 5 * 3600))
 for n in 0 1 2 3 4 5; do
   curl -fs localhost:8080/v1/events -d "{\"events\":[{\"user_id\":\"200$n\",\"item_id\":\"sku-0$n\",\"ts\":$((at + n))000,\"kind\":\"purchase\"}]}"
-  for late in 0 7200; do echo "4,sku-0$n,,1,$(TZ=Europe/Berlin date -d "@$((at + n + late))" '+%F %T'),200$n"; done > bought
+  for late in 0 7200; do echo "4,sku-0$n,,1,$(date -u -d "@$((at + n + late))" '+%F %T'),200$n"; done > bought
   sed -n 1p bought >> right
   sed -n 2p bought >> wrong
 done
 for times in wrong right; do
   cp .env .env.first
   cat new-orders.csv "$times" > week.csv
-  bash weekly.sh week.csv --for-sale new-for-sale.csv --timezone Europe/Berlin | tee week.log
+  bash weekly.sh week.csv --for-sale new-for-sale.csv --timezone UTC | tee week.log
   if grep -q '^warning: purchases count twice. Your shop sent 6 ' week.log; then said=wrong; else said=right; fi
   [ $said = $times ] || { echo "weekly.sh takes the $times times for the $said ones" >&2; exit 1; }
   if [ $times = wrong ]; then mv .env.first .env && docker compose up -d; fi # for the next round, as if this one had not been
