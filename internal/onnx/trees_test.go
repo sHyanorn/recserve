@@ -187,6 +187,14 @@ func TestTreesTakeOnlyTheirOwn(t *testing.T) {
 		change(e)
 		return e.model(features)
 	}
+	// many returns an ensemble of count trees.
+	many := func(count int64) []byte {
+		var e ensemble
+		for tree := range count {
+			e.grow(r, tree, features, 2)
+		}
+		return e.model(features)
+	}
 	score := func(e *ensemble, tree, node, target int64) {
 		e.leafTrees, e.leafIDs, e.leafTargets, e.scores = append(e.leafTrees, tree), append(e.leafIDs, node), append(e.leafTargets, target), append(e.scores, 0.5)
 	}
@@ -202,6 +210,8 @@ func TestTreesTakeOnlyTheirOwn(t *testing.T) {
 		"build.py's":            {onnxtest.Model(t, "stream_ranker.onnx"), 11, true},
 		"a tree of 8 leaves":    {of(8).model(features), features, true},
 		"a tree of 9 leaves":    {of(9).model(features), features, false},
+		"1000 trees":            {many(maxTrees), features, true},
+		"1001 trees":            {many(maxTrees + 1), features, false},
 		"x < t":                 {strict.model(features), features, false},
 		"the mean of the trees": {of(4).model(features, mean), features, false},
 		"two scores for a leaf": {with(func(e *ensemble) { score(e, 0, e.leafIDs[0], 0) }), features, false},

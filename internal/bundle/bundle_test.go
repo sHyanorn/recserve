@@ -540,6 +540,23 @@ func TestLoadStreamRanker(t *testing.T) {
 	}
 }
 
+// The rows of the golden cases take part in the ranker's check against ONNX
+// Runtime (D210), which a closed one refuses.
+func TestGoldenRowsConfirmRanker(t *testing.T) {
+	initORT(t)
+	b, err := Load(writeBundle(t, withStreamRanker(t)), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close() //nolint:errcheck // a test bundle
+	if err := b.Ranker.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.checkGolden(onnxtest.Model(t, "stream_golden.jsonl")); !errors.Is(err, onnx.ErrClosed) {
+		t.Errorf("the golden cases with a closed ranker: %v", err)
+	}
+}
+
 func TestLoadRejectsStream(t *testing.T) {
 	initORT(t)
 	stream := func(v any) editFunc {
