@@ -105,6 +105,7 @@ ROUNDS, OTHERS = 300, 100
 # The linear ranker's: the mean of the weights that seven data sets teach (bench-results/rankers/small.md), and how strongly a shop's are drawn to them.
 GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3], 10
 FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
+AT_MEAN = 10  # customers at the shop's mean that an item's own are joined by, when it is counted how many buy it again (D214)
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
 LEAST_AGAIN = 10  # customers who bought one of their own items again: with fewer, `own` "auto" has too little to learn from (D215)
 
@@ -230,6 +231,22 @@ def cooc_table(seqs, n):
         top = place < COOC_TOP
         cooc_ids[i[top], place[top]], cooc_counts[i[top], place[top]] = j[top], count[top]
     return cooc_ids, cooc_counts
+
+
+def bought_again(rows, item_ix):
+    """again.npy: of each internal ID the logarithm of the share of the item's customers in rows who bought it at a second time, so that two
+    lines of one order are one purchase. AT_MEAN customers at the shop's mean are added to an item's own, so an item without a customer has the
+    mean, as row 0 does (D214)."""
+    users, n = {}, len(item_ix) + 1
+    pair = np.fromiter((users.setdefault(u, len(users)) * n + item_ix[i] for u, i, _ in rows), np.int64, len(rows))
+    ts = np.fromiter((t for *_, t in rows), np.int64, len(rows))
+    order = np.lexsort((ts, pair))
+    pair, ts = pair[order], ts[order]
+    start = np.flatnonzero(np.append(True, pair[1:] != pair[:-1]))  # of the lines of one customer and item
+    again = ts[np.append(start[1:], len(ts)) - 1] != ts[start]
+    customers, repeaters = np.bincount(pair[start] % n, minlength=n), np.bincount(pair[start] % n, again, n)
+    mean = max(repeaters.sum(), .5) / len(start)
+    return np.log((repeaters + AT_MEAN * mean) / (customers + AT_MEAN)).astype(np.float32)
 
 
 def mean_vector(vecs, history, max_len=MAX_SEQ_LEN):
@@ -520,15 +537,17 @@ def ranker_input(vecs, src, hist, uv):
     return ids, score[ids], features(vecs, scores, hist, uv, ids, src.recency)
 
 
-def own_input(vecs, src, hist, uv):
+def own_input(vecs, src, hist, uv, scores=None, again=None):
     """The items of hist, by ID, and what their weights read of each: the
-    ranker's features, then ln(1 + its events in hist) (D191)."""
+    ranker's features, then ln(1 + its events in hist) (D191), and given
+    bought_again's again the item's value there (D214). scores, if given, are
+    source_scores'."""
     ids, events = np.unique(hist, return_counts=True)
-    x = features(vecs, source_scores(src, hist, len(vecs)), hist, uv, ids, src.recency)
-    return ids, np.column_stack([x, np.log1p(events).astype(np.float32)])
+    x = features(vecs, scores or source_scores(src, hist, len(vecs)), hist, uv, ids, src.recency)
+    return ids, np.column_stack([x, np.log1p(events).astype(np.float32), *([] if again is None else [again[ids]])])
 
 
-def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=None, most=math.inf, lessons=None):
+def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=None, most=math.inf, lessons=None, again=None):
     """The ranker's training requests on the later split valid, by user: a request
     at each valid user's first valid event, whose history is the user's
     train events, or history(user, ts) if given, labels its candidates 1 if
@@ -539,8 +558,20 @@ def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=Non
     none, teach a ranker nothing and are left out, and of more than most
     others so many are drawn. Each request is (features, labels, candidates,
     retrieval scores, valid items). lessons, a dict, gets the same of every
-    user with a history that was looked at, and by own_input the features and
-    the labels of the history's items."""
+    user with a history that was looked at, and by own_input, given again, the
+    features and the labels of the history's items."""
+    (queries, looked_at), = queries_by_model([(vecs, user_vector)], sources, seqs, valid, item_ix, history, most, again)
+    if lessons is not None:
+        lessons.update(looked_at)
+    return queries
+
+
+def queries_by_model(models, sources, seqs, valid, item_ix, history=None, most=math.inf, again=None):
+    """ranker_queries' requests, and the lessons, with each of models, which
+    are pairs of item vectors and a user_vector. What does not hang on the
+    vectors is read once for all. The users come in one order, so the lessons
+    of one model are the first of another's that needed more users for most
+    requests."""
     relevant, first = defaultdict(set), {}
     for user, item, ts in valid:
         relevant[user].add(item_ix[item])
@@ -549,19 +580,21 @@ def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=Non
     for user in np.random.default_rng(SEED).permutation(sorted(relevant.keys() & seqs.keys())).tolist():
         if len(queries) == most:
             break
-        hist = seqs[user] if history is None else history(user, first[user])
-        uv = user_vector(hist) if hist else None
-        src, uv = sources(first[user]), uv if np.any(uv) else None
-        src = src._replace(row=functools.cache(src.row))  # read once for the candidates and once for the history's items
-        ids, retrieval, x = ranker_input(vecs, src, hist, uv)
-        y = np.isin(ids, list(relevant[user]))
-        asked = x, y, ids, retrieval, relevant[user]
-        if hist and lessons is not None:
-            own, own_x = own_input(vecs, src, hist, uv)
-            lessons[user] = *asked, own_x, np.isin(own, list(relevant[user]))
-        if y.any() and not y.all():
-            queries[user] = asked
-    return dict(sorted(queries.items()))
+        hist, src = seqs[user] if history is None else history(user, first[user]), sources(first[user])
+        src = src._replace(row=functools.cache(src.row))  # read once for all that follows
+        scores = source_scores(src, hist, len(models[0][0]))
+        for vecs, user_vector, queries, lessons in left:
+            uv = user_vector(hist) if hist else None
+            uv = uv if np.any(uv) else None
+            ids, retrieval, x = ranker_input(vecs, src, hist, uv, scores)
+            y = np.isin(ids, list(relevant[user]))
+            asked = x, y, ids, retrieval, relevant[user]
+            if hist:
+                own, own_x = own_input(vecs, src, hist, uv, scores, again)
+                lessons[user] = *asked, own_x, np.isin(own, list(relevant[user]))
+            if y.any() and not y.all():
+                queries[user] = asked
+    return [(dict(sorted(queries.items())), lessons) for *_, queries, lessons in models]
 
 
 def fit_linear(x, y, sizes, general):
@@ -924,7 +957,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     if stream and retention_days:
         stream["history_retention_ms"] = retention_days * fresh.DAY
     names = RANKER_FEATURES + (RECENCY_FEATURES if recency else [])
-    own = None
+    own = again = None
     retention = None  # that of a gateway serving the ranker, in ms (D081)
     if ranker_from:
         # Another bundle's ranker and stream window, checked against its manifest; its labels' events count as used.
@@ -967,12 +1000,17 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
 
             def sources(ts):
                 return counted
-        lessons = {}
-        queries = ranker_queries(model[0], sources, dict.fromkeys(u for u, _, _ in older), labels, item_ix, model[2], history, MOST, lessons)
-        lessons, trees = list(lessons.values()), len(queries) >= LEAST
-        with ThreadPoolExecutor() as ex:
-            scores = ex.submit(unseen_scores, lessons, len(names), trees)
-            graph, ranker_stats = train_ranker(list(queries.values()), len(names), trees)
+        asked = queries_by_model([(m[0], m[2]) for m in models], sources, dict.fromkeys(u for u, _, _ in older), labels, item_ix, history, MOST,
+                                 bought_again(older, item_ix))  # not of the orders that teach, in which a customer would buy again what they are asked about
+        lessons, kept = [list(some.values()) for _, some in asked], 0
+        with ThreadPoolExecutor(1) as ex:
+            scores = [ex.submit(unseen_scores, some, len(names), general) for some, (_, general) in zip(lessons, tried)]
+            if len(tried) > 1:
+                kept, n_asked, right = most_right(lessons, [some.result() for some in scores])
+                step(f"of what {n_asked} customers of the newest orders bought, the first ten places show "
+                     + " and ".join(f"{found} with {settings_text(als)}" for found, (als, _) in zip(right, tried)) + f": the bundle takes {settings_text(tried[kept][0])}")
+            graph, ranker_stats = train_ranker(list(asked[kept][0].values()), len(names), None, tried[kept][1])
+        lessons, scores = lessons[kept], scores[kept]
         rank, scores = graph.SerializeToString(), scores.result()
         ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores)
         if msg := check_ranker(session(rank), len(names)):
@@ -980,6 +1018,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         if not vectors_from:
             model = model_of(train)
     cooc_ids, cooc_counts, popular = tables_of(train)
+    if own is not None and len(own) > len(names) + 2:  # not another bundle's from before D214
+        again = bought_again(train, item_ix)
     vecs, enc, user_vector, max_len, about = model
     step("computing the cases that check the bundle where it is loaded, and writing it")
     golden_ts = cutoff + 1  # the golden cases read what the bundle used, just after the last event of it
@@ -1021,8 +1061,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         if rank:
             ids, _, x = ranker_input(vecs, golden_src, hist, uv if np.any(uv) else None)
             if own is not None:  # the history's items after the candidates
-                mine, own_x = own_input(vecs, golden_src, hist, uv if np.any(uv) else None)
-                ids, x = np.append(ids, mine), np.concatenate([x, own_x[:, :-1]])
+                mine, own_x = own_input(vecs, golden_src, hist, uv if np.any(uv) else None, None, again)
+                ids, x = np.append(ids, mine), np.concatenate([x, own_x[:, : len(names)]])
                 case["own_scores"] = own_scores(own, own_x).tolist()
             case |= {"candidates": ids.tolist(), "features": x.tolist()}
             if stream:
@@ -1045,6 +1085,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         np.save(f"{d}/first_ts.npy", state.first_ts)
     if own is not None:
         np.save(f"{d}/own.npy", own)
+    if again is not None:
+        np.save(f"{d}/again.npy", again)
     if enc:
         with open(f"{d}/user_encoder.onnx", "wb") as f:
             f.write(enc)

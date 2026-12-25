@@ -125,7 +125,7 @@ var RecencyFeatures = []string{"window_count", "item_age", "pair_share", "neares
 
 // optionalFiles are the files a bundle may have; each is read only if the
 // manifest lists it.
-var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy"}
+var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy"}
 
 // RankerRows is the most candidates of a request that are ranked, those with
 // the highest retrieval scores.
@@ -149,8 +149,13 @@ type Bundle struct {
 	FirstTS []int64
 	// Own weighs the ranker's features of an item of the user's history,
 	// then ln(1 + its events there), and ends with the bias, on the scale
-	// of the ranker's scores (own.npy); nil without the file (D191).
+	// of the ranker's scores (own.npy); nil without the file (D191). With
+	// Again, a weight for the item's value there precedes the bias.
 	Own []float32
+	// Again holds for each internal ID the logarithm of the share of the
+	// item's customers who bought it at a second time (again.npy); nil
+	// without the file, as in the bundles before it (D214).
+	Again []float32
 
 	index map[string]int32
 }
@@ -405,9 +410,17 @@ func (b *Bundle) load(opt Options) error {
 		if b.Ranker == nil {
 			return errors.New("own.npy listed without a ranker")
 		}
-		if b.Own, err = m.ownWeights(data); err != nil {
+		again, ok := files["again.npy"]
+		if ok {
+			if b.Again, err = logShares(again, m.ItemCount); err != nil {
+				return fmt.Errorf("again.npy: %w", err)
+			}
+		}
+		if b.Own, err = m.ownWeights(data, ok); err != nil {
 			return fmt.Errorf("own.npy: %w", err)
 		}
+	} else if _, ok := files["again.npy"]; ok {
+		return errors.New("again.npy listed without own.npy")
 	}
 
 	golden, err := need("golden.jsonl")
@@ -562,18 +575,41 @@ func countArray(data []byte, shape []int) ([]float32, error) {
 }
 
 // ownWeights parses own.npy: a finite float32 for each of the ranker's
-// features, for an item's events and for the bias.
-func (m *Manifest) ownWeights(data []byte) ([]float32, error) {
+// features, for an item's events, with again.npy for its value there, and
+// for the bias.
+func (m *Manifest) ownWeights(data []byte, again bool) ([]float32, error) {
 	a, err := npy.Parse(data)
 	if err != nil {
 		return nil, err
 	}
-	if want := m.featureCount() + 2; a.F32 == nil || !slices.Equal(a.Shape, []int{want}) {
+	want := m.featureCount() + 2
+	if again {
+		want++
+	}
+	if a.F32 == nil || !slices.Equal(a.Shape, []int{want}) {
 		return nil, fmt.Errorf("shape %v, want [%d] float32", a.Shape, want)
 	}
 	for _, v := range a.F32 {
 		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
 			return nil, errors.New("non-finite value")
+		}
+	}
+	return a.F32, nil
+}
+
+// logShares parses again.npy: a float32 per internal ID, each the logarithm
+// of a share above 0.
+func logShares(data []byte, itemCount int) ([]float32, error) {
+	a, err := npy.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if a.F32 == nil || !slices.Equal(a.Shape, []int{itemCount + 1}) {
+		return nil, fmt.Errorf("shape %v, want float32 [%d]", a.Shape, itemCount+1)
+	}
+	for i, v := range a.F32 {
+		if !(v <= 0) || math.IsInf(float64(v), 0) {
+			return nil, fmt.Errorf("item %d has %v, no logarithm of a share", i, v)
 		}
 	}
 	return a.F32, nil
