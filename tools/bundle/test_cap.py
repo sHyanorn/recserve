@@ -85,3 +85,13 @@ def test_the_way_that_goes_on():
     assert cap.goes_on({more: .01, first: .03}, {more, first}) == first
     assert cap.goes_on({more: .03, first: .029}, {more}) == more and cap.goes_on({more: .03, first: .029}, {first}) == first
     assert cap.goes_on({more: .03, first: .029}, set()) is None
+
+
+def test_the_time_is_of_the_rows_of_today_and_of_more(monkeypatch, tmp_path):
+    monkeypatch.setattr(als_shops, "CASE", lambda *_: ba.Case(ROWS, [T], False, build.BASELINE_ALS))
+    monkeypatch.setattr(cap, "LIMIT", LIMIT)
+    monkeypatch.setitem(cap.WAYS, cap.MORE, {"RANKER_ROWS": LIMIT + 10})
+    monkeypatch.setattr(cap, "ASKED", 40)
+    x = cap.timed("uci", None, None, tmp_path)
+    assert x.shape == (40, 4) and x[:, 0].max() == LIMIT and x[:, 1].max() == LIMIT + 10 and (x[:, 0] == np.minimum(x[:, 1], LIMIT)).all() and (x[:, 2:] > 0).all()
+    assert build.RANKER_ROWS != LIMIT + 10

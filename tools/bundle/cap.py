@@ -4,6 +4,7 @@ whether more of them, or others, give better lists (docs/DECISIONS.md, D201).
 usage: cap.py count WORK OUT --data DATA --shops DIR
        cap.py lists WORK --data DATA --shops DIR --half 0|1 [--way WAY...]
        cap.py table WORK OUT --half 0|1
+       cap.py time WORK OUT --data DATA --shops DIR
 
 DATA, DIR, WORK, the bundles and the halves are those of als_shops.py, with
 BASELINE_ALS. count says how many requests have more candidates than the limit
@@ -11,7 +12,8 @@ and how many of those left out the customer went on to buy. lists runs
 als_shops.py's lists for each of WAYS, which take effect where the ranker
 learns and where it is asked alike, so each way's ranker is taught on the
 candidates that it will be asked for. table sets them against the limit as it
-is. The same command goes on after a stop. OUT must not exist.
+is. time says how many more rows the ranker scores with 768, and how much longer
+that takes; nothing else may run meanwhile. The same command goes on after a stop. OUT must not exist.
 """
 
 import argparse
@@ -26,6 +28,7 @@ import build  # first: it limits BLAS to one thread before numpy loads
 import als_shops
 import bundle_age as ba
 import fresh
+import rankers
 import short_histories as sh
 import together
 
@@ -33,6 +36,7 @@ import numpy as np
 
 TODAY, MORE, COUNTS_FIRST = 1, "768 rows", "pairs and best sellers first"  # TODAY is als_shops.py's setting 1
 WAYS = {TODAY: {}, MORE: {"RANKER_ROWS": 768}, COUNTS_FIRST: {"ranker_input": lambda *a: counts_first(*a)}}
+LIMIT = build.RANKER_ROWS  # as it is
 NEAR = .005  # between the mean gains of the two ways: nearer, COUNTS_FIRST goes on, whose lists cost the ranker no more
 SHARE = .05  # of a data set's requests: fewer above the limit everywhere, and nothing more is measured
 RANKER_INPUT = build.ranker_input
@@ -96,6 +100,51 @@ def count(work, out):
                    f"Under {SHARE:.0%} of the requests are above the limit on every data set, so nothing more is measured." if max(over) < SHARE else f"On {sum(x >= SHARE for x in over)} of the seven {SHARE:.0%} of the requests or more are above the limit, so the two ways are measured."])
 
 
+ASKED = 2000  # requests of a data set whose ranking is timed
+
+
+def timed(name, data, shops_dir, work):
+    """The rows of ASKED requests of the first bundle of a case with the limit as it is and with 768, and how long ONNX Runtime takes for either, on one thread as in the gateway, the median of five in turn, in ms. One ranker, taught with 768, scores both."""
+    c, build.SEED, rows = als_shops.CASE(name, data, shops_dir, work), 1, WAYS[MORE]["RANKER_ROWS"]
+    T, end, out = c.starts[0], [*c.starts[1:], c.starts[-1] + ba.SPAN][0], []
+    seen = [r for r in c.rows if T - ba.EXPORT <= r[2] < end]
+    export = [r for r in seen if r[2] < T]
+    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in export}), 1)}
+    state, history, (train, valid) = fresh.State(seen, ix, together.YEAR), together.timed(seen, ix), rankers.slices(export)[rankers.CUTS.index(als_shops.NEWEST)]
+
+    def sources(ts):
+        return build.streamed(state, ts, sh.W, True)
+    with mock.patch.object(build, "RANKER_ROWS", rows):
+        asked, _ = als_shops.lessons_of(train, valid, ix, c.als, sources)
+        sess = build.session(build.train_ranker(list(asked.values()), als_shops.FEATURES)[0].SerializeToString())
+        vecs, _, user_vector, *_ = build.als_model(export, ix, c.als, "onnx")
+        requests = [(h, ts) for u, ts, _ in ba.requests(c, T, end) if len(h := history(u, ts)[0])]
+        for k in np.random.default_rng(1).permutation(len(requests))[:ASKED]:
+            h, ts = requests[k]
+            uv = user_vector(h)
+            x = build.ranker_input(vecs.astype(np.float64), sources(ts), h, uv if uv.any() else None)[2]
+            took = np.empty((5, 2))
+            for r in range(5):
+                for j, some in enumerate((x[: LIMIT], x)):
+                    began = time.perf_counter()
+                    sess.run(["score"], {"features": some})
+                    took[r, j] = (time.perf_counter() - began) * 1000
+            out.append((min(len(x), LIMIT), len(x), *np.median(took, 0)))
+    return np.array(out)
+
+
+def times(work, out, data, shops_dir):
+    rows = []
+    for name in together.CASES:
+        x = timed(name, data, shops_dir, work)
+        over = x[x[:, 1] > LIMIT]
+        cells = [f"{len(some):,} | {some[:, 0].mean():.0f} | {some[:, 1].sum() / some[:, 0].sum():.2f} | {some[:, 2].mean():.2f} ms | {some[:, 3].sum() / some[:, 2].sum() - 1:+.0%}" if len(some) else "0 | | | |" for some in (x, over)]
+        rows.append(f"| {name} | " + " | ".join(cells) + " |")
+        print(rows[-1], flush=True)
+    sh.write(out, ["# What the ranker does for more rows", "", f"`cap.py time` at {sh.head()}: up to {ASKED:,} requests of each data set's first bundle, drawn at random. ONNX Runtime scores the rows of each on one thread, as in the gateway, once up to the {LIMIT} of today and once up to 768, the median of five runs in turn. What the gateway does before, to find the candidates and their features, is not in it.", "",
+                   "| | requests | rows today, the mean | times as many with 768 | time today, the mean | longer with 768 | requests above the limit | rows today | times as many | time today | longer |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|", *rows])
+
+
 def lists(a):
     """als_shops.lists of a way, in effect from the requests that teach on."""
     way, *_ = a
@@ -131,7 +180,7 @@ als_shops.SETTINGS |= {w: als_shops.SETTINGS[TODAY] for w in WAYS}
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="What the limit of candidates leaves out (D201).")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("count", "lists", "table"):
+    for step in ("count", "lists", "table", "time"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         if step != "lists":
@@ -139,7 +188,7 @@ if __name__ == "__main__":
         if step != "table":
             s.add_argument("--data", type=pathlib.Path, required=True)
             s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
-        if step != "count":
+        if step in ("lists", "table"):
             s.add_argument("--half", type=int, choices=(0, 1), required=True)
         if step == "lists":
             s.add_argument("--way", nargs="+", choices=[MORE, COUNTS_FIRST], default=[MORE, COUNTS_FIRST])
@@ -150,6 +199,8 @@ if __name__ == "__main__":
     if a.step == "table":
         sys.exit(table(a.work, a.out, a.half))
     a.data, a.shops = a.data.resolve(), a.shops.resolve()
+    if a.step == "time":
+        sys.exit(times(a.work, a.out, a.data, a.shops))
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         if a.step == "count":
             list(ex.map(left_out, [(name, at, a.data, a.shops, a.work) for name in together.CASES for at in range(als_shops.STARTS[name])]))
