@@ -2590,3 +2590,51 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The build needs 20 customers of the newest tenth who had bought in the oldest 80%. A smaller shop was refused without a next step: eight of a tester's eleven made-up shops with 150 customers and 400 orders
 - Of 300 made-up shops of each size the split refuses 34% to 99% with 400 orders and at most 1% with 1,000, at 1.5 to 4 orders a customer ([table](../bench-results/small-shops/orders.md)). The customers known grow in proportion to the orders
 - Decision: README.md says 1,000. The message works it out from the shop's own file, in proportion and a quarter more, since of the shops with just so many half would be refused, and says what to show until then: the best sellers, and to a customer who comes back what they bought most often
+
+## D239 Where `own` "auto" loses against list c: the order of the own items
+- Date: 2026-12-25
+- State: a study for 0.6.0. Nothing of the product changes with it
+- Question: at X5 a list that counts each purchase half after 56 days and multiplies by the item's repurchase share finds 2.5% more right items than `"auto"` (D164, "Added after the result"). Where are they lost?
+- Answer: **in the order of the own items, and nowhere else** ([table](../bench-results/own-auto/gap.md)). In the very places that `"auto"` gives to own items, list c's order finds 3.0% more right items at X5 (+2.7% to +3.4%) and 3.6% more at Ta-Feng (+2.6% to +4.6%), and the new ones stay. That is more than list c itself finds, 3.1668 against 3.1533 at X5 and 0.9782 against 0.9418 at Ta-Feng
+- One part at a time, right items of ten:
+
+  | | X5 | Ta-Feng |
+  |---|---:|---:|
+  | `"auto"` | 3.0732 | 0.9441 |
+  | its own items in list c's order, the same places | +3.0% | +3.6% |
+  | its own items in all places | -0.5% | -1.3% |
+  | list c's order in all places | +2.6% | +2.1% |
+  | list c on every line of a customer in place of the latest 500 | +0.0003 | +0.0003 |
+
+- **The places cost nothing.** At X5 `"auto"` gives 1.36 of ten places to new items. They bring 0.12 more right new ones and cost 0.11 right own ones, by its own order as by list c's
+- **The limit of 500 lines costs nothing** at these two shops: 45 of X5's 18,969 customers and 5 of Ta-Feng's lose an item by it
+- What the weights learn from explains the smaller part. The same row of weights, in the same places:
+  1. More customers do not help. 2,000 teach X5's row as well as 6,551 or all 11,963 of the newest file do
+  2. Asked at the newest file's start in place of their first purchase in it: +0.5% and +0.3%
+  3. That the vectors had not seen the labels: nothing, -0.1% and +0.0%
+  4. Asked 28 days before the period for what they buy in 28 days, as the judged customers are asked: +1.1% (+0.8% to +1.3%) and +0.9% (+0.2% to +1.5%). The newest file of X5 holds 7 days
+  5. Taught by the other half of the judged customers on the judged days, which no build can do: +1.2% and +3.0%. No lessons get more out of today's numbers than about this
+- So at X5 at least 1.8 of the 3.0 points need numbers that the row does not read. List c has two of them: the share of an item's customers who bought it again, and how long ago each purchase was
+- How it is known that the replay is the product: it gives `"auto"` 3.0732 with 0.1515 new ones and 0.9441 with 0.1004, and list c 3.1533 and 0.9418, the figures of own-lists.md, which the builder and the gateway gave. The program ends if one differs
+
+## D240 Which way orders a customer's own items: the rule, written before the first table that compares ways
+- Date: 2026-12-25
+- State: a study for 0.6.0. Nothing of the product changes with it
+- When this was written, `gap.md` (D239) had been read, and none of the ways below had been counted on any order by this study. `gap.md` holds list c's order in today's places and today's row taught by the 28 days before, in the last period of X5's remainder 1 and of Ta-Feng. Known were also D206's and D214's figures for the repurchase share and D191's for the days since the last purchase
+- The ways, by how much there is to write and to keep, the least first (`WAYS` in `own_auto.py`). Ways 1 to 5 and 8 keep the ranker's eleven numbers, and the line of D191 brings every way to the ranker's scale:
+  1. The repurchase share as one more number (D214). It needs a file with a number for each item
+  2. A fading count in place of ln(1 + the times bought): the logarithm of the times bought, where a purchase counts half after 56 days, which list c's rule chose at X5 and at Ta-Feng. It needs the times of the history at a request
+  3. The same with the half-life, of none, 112, 56, 28, 14 and 7 days, under which the lessons are the likeliest. The bundle has to name it
+  4. The share and the count of 56 days
+  5. The share and the count with the build's half-life
+  6. List c's three numbers alone, by weights: the fading count, the share and the sales of 14 days. Then the own items need nothing of the vectors
+  7. List c itself, its half-life and its power of the sales chosen by the lessons. The line alone is learned
+  8. Way 5 taught by the 28 days before the build: customers asked at their start, by a bundle of the orders before them. A build then fits and teaches twice
+- Rivals: today's row, and list c with the half-life and the power that `own_lists.py` chooses on the 28 days before each period
+- The orders, all read before, so every figure flatters the way that is chosen on them: X5's remainders 0 to 4, each a shop of its own, asked at the last 28 days and at the 28 before; Ta-Feng at the same two; `uci`, `electronics` and `cosmetics` in the periods of D193; and D214's small shops of 200 to 1,600 customers of these three, judged by other customers. Three seeds of ALS, one for a small shop
+- Rule. Right items among ten with `own` "auto", 95% intervals over 10,000 draws of the customers, X5's remainders read as one shop, and over the small shops as they are:
+  1. A way is out if its change over today's row lies wholly below 0 at any of the five shops, for all customers, for those with one order or for those with several; at X5 in either period; or over all small shops
+  2. A way is out if at any of the five shops it shows more than 5% fewer right items that are new to the customer. They are what `"auto"` has over a simple list, and with 5% less X5 keeps 0.14 where list c has 0.03
+  3. Of the ways left the one with the highest mean change over the five shops is taken, or of those within 0.3 points of it the one that stands first above. If all are out, today's row stays
+- Said of the way taken: whether its change over list c lies wholly below 0 at any shop. The aim is nowhere. Missing it does not move the choice and is reported, with the curve of all right items against the new ones
+- Not among the ways: the days since the last purchase beside the count, which D191 tried, and trees, which D206 tried

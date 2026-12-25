@@ -4,6 +4,7 @@ D239 to D244).
 
 usage: own_auto.py lines WORK [--x5 ZIP] [--grocery DIR] [--case NAME...]
        own_auto.py read|teach WORK [--case NAME...] [--at N...] [--seed N...] [--jobs N]
+       own_auto.py read WORK --earlier [--case NAME...] [--seed N...] [--jobs N]
        own_auto.py small WORK [--jobs N]
        own_auto.py gap|ways|curve WORK OUT
 
@@ -18,13 +19,14 @@ OUT must not exist.
 
 lines writes the orders of the cases. read replays what build.py and the
 gateway do for one period and one seed of ALS: the requests of the period, those
-that teach the bundle built at its start, and today's weights. teach asks the
-customers who teach in other ways, for gap, which takes the difference between
-"auto" and list c of own_lists.py apart, in the last period of X5's remainder 1
-and of Ta-Feng, whose figures own-lists.md has. small does what read does for
-the small shops of D214. ways compares WAYS, ways to order the own items, by
-the rule that D240 gives, and curve shows what the one chosen finds as the
-places for own items move.
+that teach the bundle built at its start, and today's weights; with --earlier
+for the 28 days before a case's first period, which teach a way of WAYS. teach
+asks the customers who teach in other ways, for gap, which takes the difference
+between "auto" and list c of own_lists.py apart, in the last period of X5's
+remainder 1 and of Ta-Feng, whose figures own-lists.md has. small does what
+read does for the small shops of D214. ways compares WAYS, ways to order the
+own items, by the rule that D240 gives, and curve shows what the one chosen
+finds as the places for own items move.
 """
 
 import pathlib
@@ -65,6 +67,7 @@ X5 = tuple(f"X5-{rest}" for rest in RESTS)
 CASES = (*X5, GROCERY, *SHOPS)
 SEEDS = again.SEEDS
 F = len(again.FEATURES)  # the ranker's numbers of an item; own.npy reads these and the times bought
+EARLIER = "earlier"  # the directory of WORK for the period before each case's first
 KEEP = 20  # new items kept of a request, the best by the ranker
 
 
@@ -92,7 +95,10 @@ def x5_lines(path, rests):
 
 
 def case(name, work):
-    """again.py's periods of a shop, or the last two periods of 28 days of another set's file."""
+    """again.py's periods of a shop, or the last two periods of 28 days of another set's file; in WORK/earlier the one before the first of these alone."""
+    if work.name == EARLIER:
+        c = case(name, work.parent)
+        return c._replace(starts=[c.starts[0] - ba.SPAN])
     if name in SHOPS:
         return again.case(name, HERE, work)
     rows = again.kept_lines(work / name / "lines.csv.gz")
@@ -480,10 +486,11 @@ class Way(NamedTuple):
     names: tuple  # the numbers that the row of weights reads
     settings: tuple = ((math.inf, 0),)  # the half-lives, and for list c the powers of the sales, of which the lessons choose
     code: int = 0  # the order of what there is to write and to keep, the least first
+    before: bool = False  # taught by the customers who buy in the 28 days before the build, asked at their start, in place of the newest file's
 
 
 HALVES, FIXED = tuple((h, 0) for h in own_lists.HALF_LIVES), tuple((h, 0) for h in MONTHS)
-TODAY = "today's row"
+TODAY, TODAY_BEFORE = "today's row", "today's row, taught by the 28 days before"
 WAYS = {
     TODAY: Way(("the ranker's", "times")),
     "the repurchase share": Way(("the ranker's", "times", "share"), code=1),
@@ -492,7 +499,8 @@ WAYS = {
     "both, 56 days": Way(("the ranker's", "faded", "share"), FIXED, 4),
     "both, the build's half-life": Way(("the ranker's", "faded", "share"), HALVES, 5),
     "list c's three numbers, the build's half-life": Way(("faded", "share", "sold"), HALVES, 6),
-    "list c, only the line learned": Way(("list c",), tuple((h, p) for h in own_lists.HALF_LIVES for p in own_lists.POWERS), 6),
+    "list c, only the line learned": Way(("list c",), tuple((h, p) for h in own_lists.HALF_LIVES for p in own_lists.POWERS), 7),
+    "both, taught by the 28 days before": Way(("the ranker's", "faded", "share"), HALVES, 8, True),
 }
 
 
@@ -509,16 +517,25 @@ def fitted(way, numbers, y):
     return best[1:]
 
 
-def scores_of(way, lessons, asked, y, slope, bias):
-    """The scores of own items by a way that the lessons teach, on the ranker's scale, and the setting that they choose."""
+def scores_of(way, asked, lessons, y, slope, bias):
+    """The scores of the own items asked by a way that the lessons teach, on the ranker's scale, and the setting that they choose."""
     setting, w, b = fitted(way, lessons, y)
     return (asked.of(way.names, *setting) @ w + b - bias) / slope, setting
 
 
-def month_line(r):
-    """build.own_weights' line through the scores of the best new items of requests that were asked at the start of 28 days."""
-    first = (np.arange(len(r.new_of)) - np.searchsorted(r.new_of, r.new_of) < build.RANKED) & (r.d["n_hist"][r.new_of] > 0)
-    return build.line(r.d["new_score"][first].astype(np.float64), r.new_y[first])
+def lessons_of_file(path):
+    """What teaches a way for a file of read or small, by whether the 28 days before teach it: the numbers of own items, whether each was bought, and the slope and the bias of build.own_weights' line through the best new items. The 28 days before are the period before, in read's file of it or in that of read --earlier, and those of a small shop are kept beside it. Where nobody bought an own item again in them, the newest file teaches."""
+    t = Requests(path, "taught")
+    newest = Numbers(t, t.file["taught_items"]), t.y, float(t.file["slope"]), float(t.file["bias"])
+    if path.parts[-3] == "small":
+        m = Requests(path.parents[1].with_name("small-earlier") / path.parent.name / path.name)
+    else:
+        seed, at = path.stem.split("-")
+        m = Requests(path.with_name(f"{seed}-{int(at) - 1}.npz") if int(at) else path.parents[2] / EARLIER / "read" / path.parent.name / path.name)
+    if not m.y.any():
+        return {False: newest, True: newest}
+    first = (np.arange(len(m.new_of)) - np.searchsorted(m.new_of, m.new_of) < build.RANKED) & (m.d["n_hist"][m.new_of] > 0)
+    return {False: newest, True: (Numbers(m, m.file["items"]), m.y, *build.line(m.d["new_score"][first].astype(np.float64), m.new_y[first]))}
 
 
 def counted(path):
@@ -526,28 +543,16 @@ def counted(path):
     out = path.parents[2] / "ways" / path.parent.relative_to(path.parents[2]) / path.name
     if out.exists():
         return
-    r, t = Requests(path), Requests(path, "taught")
-    asked, found = Numbers(r, r.file["items"]), {}
+    r, t, save = Requests(path), Requests(path, "taught"), {}
     if len(r.file["own_npy"]):
-        lessons = Numbers(t, r.file["taught_items"])
-        for name, way in WAYS.items():
-            found[name] = scores_of(way, lessons, asked, t.y, float(r.file["slope"]), float(r.file["bias"]))
-        seed, at = path.stem.split("-")
-        if (before := path.with_name(f"{seed}-{int(at) - 1}.npz")).exists() and path.parts[-3] == "read":
-            m = Requests(before)
-            theirs = Numbers(m, m.file["items"])
-            for name in MONTH:
-                found[f"{name}{TAUGHT_LATER}"] = scores_of(WAYS[name], theirs, asked, m.y, *month_line(m))
-    save = {}
-    for name, (score, setting) in found.items():
-        places = r.places(score)
-        save[f"{name}/right"], save[f"{name}/setting"] = np.column_stack([r.right(r.place(score), places), places]).astype(np.int16), np.array(setting, float)
-    if found:
-        assert np.abs(found[TODAY][0] - r.auto()).max() < 1e-3 * np.abs(r.auto()).max(), "today's row is not own.npy's"
+        asked, lessons = Numbers(r, r.file["items"]), lessons_of_file(path)
+        for name, way in (WAYS | {TODAY_BEFORE: WAYS[TODAY]._replace(before=True)}).items():
+            score, setting = scores_of(way, asked, *lessons[way.before])
+            places = r.places(score)
+            save[f"{name}/right"], save[f"{name}/setting"] = np.column_stack([r.right(r.place(score), places), places]).astype(np.int16), np.array(setting, float)
+            if name == TODAY and np.abs(score - r.auto()).max() > 1e-3 * np.abs(r.auto()).max():
+                sys.exit(f"{path}: today's row is not own.npy's")
     together.save(out, user=r.d["user"], orders=r.d["orders"], lessons=len(t.d["ts"]), again=len(np.unique(t.of[t.y])), **save)
-
-
-MONTH, TAUGHT_LATER = (TODAY, "both, the build's half-life"), ", taught by the 28 days before"
 
 
 def rival(a):
@@ -571,8 +576,8 @@ SIZES, OF, JUDGES = (200, 400, 800, 1600), 12, 1000  # customers of a small shop
 def small(a):
     """D214's small shop: n customers drawn from a shop with all of their orders, and its bundle asked for other customers of the shop who buy in the 28 days from the build and had bought before, with list c of the small shop's own numbers beside it."""
     name, n, k, work = a
-    out, beside = (work / step / name / f"{n}-{k}.npz" for step in ("small", "list-small"))
-    if out.exists() and beside.exists():
+    out, beside, earlier = (work / step / name / f"{n}-{k}.npz" for step in ("small", "list-small", "small-earlier"))
+    if out.exists() and beside.exists() and earlier.exists():
         return
     build.SEED, c, rng = k + 1, case(name, work), np.random.default_rng((n, k, 14))
     T = c.starts[k % len(c.starts)]
@@ -582,13 +587,19 @@ def small(a):
         return
     mine = set(rng.choice(users, n, replace=False).tolist())
     export = [r for r in rows if r[0] in mine and r[2] < T]
-    ix = {i: j for j, i in enumerate(sorted({i for _, i, _ in export}), 1)}
-    state = fresh.State(export, ix, c.retention)
-    model, ranker, arrays = bundle_of(export, ix, c, state)
     judges = rng.permutation([u for u in customers_of(rows, T) if u not in mine])[:JUDGES].tolist()
-    known = set(judges)
-    kept = asked_of([r for r in rows if r[0] in known], judges, T, ix, c, state, model, ranker)
-    together.save(out, **arrays, **kept.arrays("asked"))
+    known, ix = set(judges), {i: j for j, i in enumerate(sorted({i for _, i, _ in export}), 1)}
+
+    def shown(path, export, ix, rows, users, T):
+        """What read keeps, of a bundle of export and requests of users at T."""
+        state = fresh.State(export, ix, c.retention)
+        model, ranker, arrays = bundle_of(export, ix, c, state)
+        together.save(path, **arrays, **asked_of(rows, users, T, ix, c, state, model, ranker).arrays("asked"))
+        return arrays
+    start = T - ba.SPAN
+    before = [r for r in export if r[2] < start]
+    shown(earlier, before, {i: j for j, i in enumerate(sorted({i for _, i, _ in before}), 1)}, export, customers_of(export, start), start)
+    arrays = shown(out, export, ix, [r for r in rows if r[0] in known], judges, T)
     r, listed, wanted = Requests(out), Listed(export, T, own_lists.chosen(export, T)[1]), {u: set() for u in judges}
     had = {(u, i) for u, i, t in rows if u in known and t < T}
     for u, i, t in rows:
@@ -707,14 +718,8 @@ def ways_table(work, out):
     text += ["", "## Groups", "", "The change over today's.", "", "| shop | customers | requests | " + " | ".join([*list(WAYS)[1:], C]) + " |", "|---|---|---:|" + "---|" * len(WAYS),
              *(f"| {shop} | {group} | {len(everything[shop, group][1]):,} | " + " | ".join(span(changes[shop, group][way][0]) for way in [*list(WAYS)[1:], C]) + " |" for shop, group in everything if group != "all")]
     f = {shop: x for shop, (x, _) in found.items()}
-    text += ["", "## Taught by the 28 days before", "", "The customers who bought in the 28 days before a period, asked for at their start with the bundle of then, as lessons in place of the newest file's. X5's and Ta-Feng's last period, and every period of a shop but its first. The change over the same way taught as today.", "", "| way | " + " | ".join(SETS) + " |", "|---|" + "---|" * len(SETS)]
-    for way in MONTH:
-        cells = []
-        for shop in SETS:
-            some = [(p[2][way + TAUGHT_LATER][:, :2].sum(1), p[2][way][:, :2].sum(1), np.char.add(f"{name} ", p[0])) for name in SETS[shop] for at in range(1, len(case(name, work).starts)) for p in [ways_of([work / "ways/read" / name / f"{seed}-{at}.npz" for seed in SEEDS])]]
-            a, b, users = (np.concatenate(x) for x in zip(*some))
-            cells.append(span(ba.change_of(b, a, users)))
-        text.append(f"| {way} | " + " | ".join(cells) + " |")
+    text += ["", "## Taught by the 28 days before", "", "The customers who bought in the 28 days before a period, asked for at their start by a bundle of the orders before them, as lessons in place of the newest file's. The change over the same numbers taught as today, all customers.", "", "| the numbers of | " + " | ".join(SETS) + " |", "|---|" + "---|" * len(SETS),
+             *(f"| {way} | " + " | ".join(span(ba.change_of(f[shop].ways[way][:, :2].sum(1), f[shop].ways[before][:, :2].sum(1), f[shop].user)) for shop in SETS) + " |" for way, before in ((TODAY, TODAY_BEFORE), ("both, the build's half-life", "both, taught by the 28 days before")))]
     text += ["", "## What the lessons chose", "", "The half-lives in days, and for list c the power of the sales, with how many bundles took each.", "", "| way | " + " | ".join(SETS) + " |", "|---|" + "---|" * len(SETS)]
     for way in [*(w for w in WAYS if len(WAYS[w].settings) > 1), C]:
         cells = []
@@ -735,11 +740,11 @@ CURVES = {"X5, the last 28 days": (X5, 1), "X5, the 28 days before": (X5, 0), f"
 def curve_of(a):
     """For a file of read the sums over its requests of the right own items, the right new ones and the own items shown: by today's way and by the one chosen with every shift, and with the own items by either in 0 to 10 places for everybody."""
     path, pick = a
-    r, t = Requests(path), Requests(path, "taught")
-    lessons, asked, slope, bias = Numbers(t, r.file["taught_items"]), Numbers(r, r.file["items"]), float(r.file["slope"]), float(r.file["bias"])
-    out = {}
+    r, lessons, out = Requests(path), lessons_of_file(path), {}
+    asked = Numbers(r, r.file["items"])
     for way in dict.fromkeys((TODAY, pick)):
-        score, _ = scores_of(WAYS[way], lessons, asked, t.y, slope, bias)
+        numbers, y, slope, bias = lessons[WAYS[way].before]
+        score, _ = scores_of(WAYS[way], asked, numbers, y, slope, bias)
         place = r.place(score)
         for shift in SHIFTS:
             places = np.full(r.size, sh.K if shift > 0 else 0) if math.isinf(shift) else r.places(score + shift / slope)
@@ -769,7 +774,7 @@ def made_of(name, work):
     """What the replays of a case hang on: its orders and the text of what reads them."""
     program = [HERE / f"{m}.py" for m in ("build", "fresh", "again", "together", "bundle_age", "short_histories", "split")]
     texts = "".join([*map(build.sha256, program), *map(inspect.getsource, (Kept, lessons_of, kept_lessons, line_of, asked_of, customers_of, items_of, read))])
-    return {"program": hashlib.sha256(texts.encode()).hexdigest(), "orders": build.sha256(work / name / "lines.csv.gz")}
+    return {"program": hashlib.sha256(texts.encode()).hexdigest(), "orders": build.sha256((work.parent if work.name == EARLIER else work) / name / "lines.csv.gz")}
 
 
 if __name__ == "__main__":
@@ -787,6 +792,8 @@ if __name__ == "__main__":
         s.add_argument("--at", nargs="+", type=int)
         s.add_argument("--seed", nargs="+", type=int, default=SEEDS)
         s.add_argument("--jobs", type=int, default=os.cpu_count())
+        if step == "read":
+            s.add_argument("--earlier", action="store_true", help="the 28 days before each case's first period, which teach a way for it")
     s = sub.add_parser("small")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("--jobs", type=int, default=os.cpu_count())
@@ -800,6 +807,8 @@ if __name__ == "__main__":
     a.work = a.work.resolve()
     if a.step == "lines":
         lines(a.work, a.case, a.x5, a.grocery and a.grocery.resolve())
+    if "earlier" in a and a.earlier:
+        a.work = a.work / EARLIER
     if a.step in ("read", "teach"):
         run, kept = (read, "read") if a.step == "read" else (teach, "taught")
         for n in a.case:
