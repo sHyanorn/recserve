@@ -309,6 +309,8 @@ def test_a_drawn_shop_has_customers_of_its_own_drawn_anew():
     x = cell.drawn(rng, 500)
     k = x[:, 0, 0] / 1000
     assert set(k) == {1, 2, 3, 4, 7} and (x[:, 0, 4] == 1000).all() and np.array_equal(x[k < 5, 1, :4], np.repeat(43 * k[k < 5, None], 4, 1)) and not x[k == 7, 1].any()
+    uneven = c.Cell([{"asked": np.full((1000, 4), k), "inside": np.tile([k, 0, 0, 1], (n, 1))} for k, n in ((1, 10), (9, 990))], 43)
+    assert np.allclose(uneven.drawn(rng, 20_000).mean(0), uneven.all / 2, rtol=.05) and uneven.all[1].tolist() == [430, 0, 0, 86, 86]  # a scaled change is worth what it says where shops differ in size
     rows = [{w: rng.poisson(2, (n, 4)).astype(float) for w, n in (("asked", 1000), ("inside", 80))} for _ in range(30)]
     cell = c.Cell(rows, 43)
     y = cell.scaled(cell.all[None], c.NEW, -.05)[0]
