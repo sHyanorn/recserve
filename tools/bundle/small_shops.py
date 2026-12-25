@@ -1,7 +1,7 @@
 """Why `own` "auto" gives too few places to a small shop's own items, and which
 change mends it (docs/DECISIONS.md, D246 to D250).
 
-usage: small_shops.py draw WORK [--jobs N] [--from D214|more|X5]
+usage: small_shops.py draw WORK [--jobs N] [--from D214|more|X5|cuts]
        small_shops.py why|choose|check|from-050 WORK OUT [--jobs N]
 
 WORK is that of own_auto.py, whose lines has run. draw makes the small shops:
@@ -51,6 +51,7 @@ from scipy.special import expit
 SHOPS = [(name, n, k) for name in oa.SHOPS for k in range(oa.OF) for n in oa.SIZES]  # D214's
 MORE = [(name, n, k) for name in ("electronics", "cosmetics") for k in range(oa.OF, 3 * oa.OF) for n in oa.SIZES]  # drawn on in the same way, where few teach
 X5 = [(f"X5-{k // 2 % len(oa.X5)}", n, k) for k in range(34) for n in oa.SIZES]  # k even for the 28 days before the last 28, odd for the last
+CUTS = [(name, orders, k) for name in ("electronics", "cosmetics") for orders, of in ((5000, 12), (10_000, 8), (20_000, 6), (40_000, 4)) for k in range(of)]  # larger shops, for from-050 alone
 LISTS = ("most", "a", "b", "c")
 
 
@@ -80,6 +81,21 @@ def known_customers(export):
     return len({u for u, _, t in export if t >= times[second]} & old)
 
 
+def cut_of(name, orders, k, work, case=None):
+    """The larger shop k: customers drawn from a shop until they have so many orders, with all of theirs, at the period k of those before which the shop has five thirds of that or more. It is asked for its own customers alone. Else as shop_of gives it."""
+    c, rng = (case or oa.case)(name, work), np.random.default_rng((orders, k, 14))
+    before = {T: [r for r in c.rows if T - ba.EXPORT <= r[2] < T] for T in c.starts}
+    may = [T for T, rows in before.items() if len({(u, t) for u, _, t in rows}) >= orders * 5 / 3]
+    T = may[k % len(may)]
+    moments = defaultdict(set)
+    for u, _, t in before[T]:
+        moments[u].add(t)
+    users = rng.permutation(sorted(moments)).tolist()
+    mine = set(users[: int(np.searchsorted(np.cumsum([len(moments[u]) for u in users]), orders)) + 1])
+    ours = [r for r in c.rows if r[0] in mine and T - ba.EXPORT <= r[2] < T + ba.SPAN]
+    return c, T, [r for r in ours if r[2] < T], {"inside": (oa.customers_of(ours, T), ours)}
+
+
 def split_at(export):
     """When the newest file of the three that split.py makes begins."""
     times = sorted(t for *_, t in export)
@@ -102,10 +118,10 @@ def orders_again(rows, start=None):
     return n, with_own, items
 
 
-def drawn(a):
+def drawn(a, step="drawn"):
     name, n, k, work = a
-    out, began = work / "drawn" / name / f"{n}-{k}.npz", time.time()
-    if out.exists() or (shop := shop_of(name, n, k, work)) is None:
+    out, began = work / step / name / f"{n}-{k}.npz", time.time()
+    if out.exists() or (shop := (shop_of if step == "drawn" else cut_of)(name, n, k, work)) is None:
         return
     build.SEED = k + 1
     c, T, export, who = shop
@@ -115,7 +131,7 @@ def drawn(a):
     for name_, (users, rows) in who.items():
         arrays |= oa.asked_of(rows, users, T, ix, c, state, model, ranker).arrays(name_)
     known = known_customers(export)
-    facts = {"orders": len({(u, t) for u, _, t in export}), "customers": n, "known": known, "again_all": np.array(orders_again(export)), "again_first": np.array(orders_again(export, split_at(export))),
+    facts = {"orders": len({(u, t) for u, _, t in export}), "customers": len({u for u, *_ in export}), "known": known, "again_all": np.array(orders_again(export)), "again_first": np.array(orders_again(export, split_at(export))),
              "days": (T - min(t for *_, t in export)) / fresh.DAY, "newest_days": (T - split_at(export)) / fresh.DAY}
     path = out.with_suffix(".half.npz")
     together.save(path, **arrays, **facts)
@@ -355,6 +371,7 @@ class Counted(NamedTuple):
     orders: int
     let_in: bool
     who: dict
+    size: dict = {}
 
 
 def cells_of(shops, least=3):
@@ -539,14 +556,18 @@ def case_kept(name, work):
     return oa.case(name, work)
 
 
+def cut(a):
+    drawn(a, "cuts")
+
+
 def with_050(a):
     """Of a small shop what of_050 needs, or of a file of read: for the customers of WHO the right items of `own` "auto" by the row of 0.5.0, without the share, of list a, of `own` 10, which are the items that the customer bought most often, of equals the latest, before the ranker's new ones, of the answer without `own` and of the best sellers of 14 days that the customer has not bought, as Counted."""
     path, work = a
     name, taught, d = path.parent.name, oa.newest_lessons(path), np.load(path)
-    small = path.parts[-3] == "drawn"
+    small = path.parts[-3] != "read"
     if small:
         n, k = map(int, path.stem.split("-"))
-        _, T, export, asked = shop_of(name, n, k, work, case_kept)
+        _, T, export, asked = {"drawn": shop_of, "cuts": cut_of}[path.parts[-3]](name, n, k, work, case_kept)
     else:
         k = int(path.stem.split("-")[1])
         c = case_kept(name, work)
@@ -566,42 +587,84 @@ def with_050(a):
         some = {"\"auto\"": r.right(r.place(r.auto()), places), "without `own`": r.right(none[r.of], none), "best sellers": np.column_stack([none, listed.filled(r, none, bought)]), "`own` 10": r.right(r.place(r.n, r.last), all_own),
                 "list a": np.column_stack([r.right(listed.place(r, "a"), all_own)[:, 0], listed.filled(r, all_own, bought)])}
         who[w] = {way: np.array([*x.sum(0), 0, r.size]) for way, x in some.items()}
-    return Counted(source_of(name), group_of(again_of(taught)), k, len({(u, t) for u, _, t in export}), known_customers(export) >= build.GOLDEN_CASES, who)
+    orders, again = len({(u, t) for u, _, t in export}), again_of(taught)
+    return Counted(source_of(name), group_of(again), k, orders, known_customers(export) >= build.GOLDEN_CASES, who,
+                   {"orders": orders, "orders of an item": len(set(export)) / len(ix), "orders of a customer": orders / len({u for u, *_ in export}), "customers who taught and bought an own item again": again})
 
 
-ORDERS = ((0, 499), (500, 999), (1000, 1999), (2000, 4999), (5000, 10**9))
+# Where the steps of a size begin, written before the larger shops were counted.
+STEPS = {"orders": (0, 500, 1000, 2000, 5000, 10_000, 20_000, 40_000), "orders of an item": (0, 1.5, 2, 3, 5, 10, 20, 50), "orders of a customer": (0, 1.5, 2, 3, 5, 10),
+         "customers who taught and bought an own item again": (0, 1, 10, 50, 200, 1000)}
+ORDERS = tuple(zip(STEPS["orders"], (*(x - 1 for x in STEPS["orders"][1:]), 10**9)))
+
+
+def turning(steps):
+    """The first of steps, (where it begins, the interval of a change), from which on no interval reaches below 0, or None."""
+    at = None
+    for begins, (_, low, _) in steps:
+        at = (begins if at is None else at) if low >= 0 else None
+    return at
+
+
+def whole_of(some):
+    """The bundles of one period of a full shop, which differ in the seed of ALS, as one shop."""
+    return some[0]._replace(let_in=True, who={"inside": {way: np.mean([x.who["inside"][way] for x in some], 0) for way in some[0].who["inside"]}})
 
 
 def of_050(work, out, jobs):
+    full = {name: [[p for seed in oa.SEEDS if (p := work / "read" / name / f"{seed}-{at}.npz").exists()] for at in range(len(oa.case(name, work).starts))] for name in (*oa.SHOPS, "X5-1", oa.GROCERY)}
+    if holes := [name for name, some in full.items() if any(len(x) < len(oa.SEEDS) for x in some)]:
+        sys.exit(f"read has not kept every bundle of {holes}")
     with ProcessPoolExecutor(jobs) as ex:
         shops = list(ex.map(with_050, [(p, work) for p in kept(work)]))
-        whole = {name: list(ex.map(with_050, [(p, work) for p in sorted((work / "read" / name).glob("*-*.npz"))])) for name in (*oa.SHOPS, oa.GROCERY, "X5-1") if (work / "read" / name).exists()}
-    text = ["# What `own` \"auto\" of 0.5.0 and its answer without `own` get in small shops", "", f"`small_shops.py from-050` at {sh.head()}. **Orders read before, counted after the event** for a question of 0.5.0's README, after the rule of docs/DECISIONS.md, D247, was pushed and before its first table; neither knows of the other. The small shops are all of `draw`, of even and of odd number. "
+        cuts = list(ex.map(with_050, [(p, work) for p in sorted((work / "cuts").glob("*/*.npz")) if ".half" not in p.name]))
+        done = iter(ex.map(with_050, [(p, work) for some in full.values() for paths in some for p in paths]))
+        whole = [whole_of([next(done) for _ in paths]) for some in full.values() for paths in some]
+    small, shops = shops, [*shops, *cuts, *whole]
+    text = ["# What `own` \"auto\" of 0.5.0 and its answer without `own` get in small shops", "", f"`small_shops.py from-050` at {sh.head()}. **Orders read before, counted after the event** for a question of 0.5.0's README, after the rule of docs/DECISIONS.md, D247, was pushed and before its first table; neither knows of the other. "
+            f"The shops: the {len(small)} small ones of `draw`, of even and of odd number; {len(cuts)} larger ones cut from `electronics` and `cosmetics`, about 5,000 (12 from each), 10,000 (8), 20,000 (6) and 40,000 orders (4); and the {len(whole)} periods of the full shops, each one shop here. Cuts of one shop share customers, most of all the larger ones, so their intervals are too narrow, and a cut has a wider range of items than a real shop with as many orders.", "",
             "\"auto\" is by the row of weights of 0.5.0, without the repurchase share. List a is the customer's own items by the times bought, of equals the one that more customers bought in 14 days, and then the best sellers. `own` 10 is what the gateway gives to that number: the customer's own items by the times bought, of equals the latest, and then the ranker's new ones. The best sellers are those of 14 days that the customer has not bought. Right items of ten in the 28 days from the build.", "",
-            f"Its own are the small shop's customers who came back in these days, whom a gateway is asked for. Others are customers of the shop that it was drawn from. 95% intervals over {sh.RESAMPLES:,} draws of the shops. The split takes a shop with 20 customers of the newest tenth who had bought in the oldest 80%."]
+            f"Its own are the shop's customers who came back in these days, whom a gateway is asked for. Others are customers of the shop that a small one was drawn from. 95% intervals over {sh.RESAMPLES:,} draws of the shops. The split takes a shop with 20 customers of the newest tenth who had bought in the oldest 80%."]
+    names = {source: source for source in (*oa.SHOPS, "X5", oa.GROCERY)}
 
-    def table(way, title, groups):
-        others = AGAINST[way]
+    def table(way, title, groups, asked=("inside", "asked"), of_=shops):
+        others, steps = AGAINST[way], defaultdict(list)
         lines = [f"| drawn from | {title} | shops | asked | requests | {' | '.join((way, *others))} | " + " | ".join(f"{way} over {other}" for other in others) + " |", "|---|---|---:|---|---:|---:|" + "---:|" * len(others) + "---|" * len(others)]
-        for source in (*oa.SHOPS, "X5"):
+        for source in names:
             for what, of in groups:
-                some = [x for x in shops if x.source == source and of(x)]
-                for who in ("inside", "asked") if len(some) >= 3 else ():
-                    lines.append(f"| {source} | {what} | {len(some)} | {WHO[who]} | {sum(x.who[who][way][3] for x in some if who in x.who):,.0f} | " + " | ".join(f"{per_request(some, who, n)[:2].sum():.4f}" for n in (way, *others)) + " | " + " | ".join(oa.span(over_shops([some], who, way, other)) for other in others) + " |")
-        return lines
+                for who in asked:
+                    some = [x for x in of_ if x.source == source and of(x) and who in x.who]
+                    if len(some) < 3:
+                        continue
+                    changes = [over_shops([some], who, way, other) for other in others]
+                    steps[source, who].append((what, changes[0]))
+                    lines.append(f"| {source} | {what} | {len(some)} | {WHO[who]} | {sum(x.who[who][way][3] for x in some):,.0f} | " + " | ".join(f"{per_request(some, who, n)[:2].sum():.4f}" for n in (way, *others)) + " | " + " | ".join(map(oa.span, changes)) + " |")
+        return lines, steps
 
     def named(lo, hi):
-        return f"under {hi + 1:,}" if not lo else f"{lo:,} or more" if hi > 10**8 else f"{lo:,} to {hi:,}"
+        return f"under {hi:g}" if not lo else f"{lo:,g} or more" if hi == math.inf else f"{lo:,g} to {hi:,g}"
     by_group = [(group_of(lo), lambda x, g=group_of(lo): x.group == g) for lo, _ in GROUPS]
-    by_size = [("the split refuses it", lambda x: not x.let_in), *((named(lo, hi), lambda x, lo=lo, hi=hi: x.let_in and lo <= x.orders <= hi) for lo, hi in ORDERS)]
-    taken = {g: [x for x in shops if x.group == g] for g, _ in by_group}
-    text += ["", "The split takes " + ", ".join(f"{sum(x.let_in for x in some)} of the {len(some)} shops with {g}" for g, some in taken.items()) + " customers who taught and bought an own item again."]
+    taken = {g: [x for x in small if x.group == g] for g, _ in by_group}
+    text += ["", "Of the small ones the split takes " + ", ".join(f"{sum(x.let_in for x in some)} of the {len(some)} shops with {g}" for g, some in taken.items()) + " customers who taught and bought an own item again."]
+    turns, tables = [], []
     for way, head in zip(AGAINST, ("`own` \"auto\" of 0.5.0 against list a", "The answer without `own` against best sellers")):
-        text += ["", f"## {head}", "", "By how many of the customers who taught bought an own item again:", "", *table(way, "who bought an own item again", by_group), "", "By orders, of the shops that the split takes:", "", *table(way, "orders", by_size)]
-    text += ["", "## The full shops", "", "All customers, every period and seed of ALS that `own_auto.py read` has kept. The orders are the median of the bundles'.", "", "| shop | orders | bundles | " + " | ".join(f"{way} | {other} | change" for way, (other, *_) in AGAINST.items()) + " |", "|---|---:|---:|" + "---:|---:|---|" * 2]
-    for name, some in whole.items():
-        text.append(f"| {name} | {np.median([x.orders for x in some]):,.0f} | {len(some)} | " + " | ".join(" | ".join(f"{per_request(some, 'inside', n)[:2].sum():.4f}" for n in pair) + f" | {oa.span(over_shops([some], 'inside', *pair))}" for way, (other, *_) in AGAINST.items() for pair in [(way, other)]) + " |")
-    text += ["", "The intervals of the full shops are over their bundles, which share customers and orders, so they are too narrow."]
+        tables += ["", f"## {head}", "", "By how many of the customers who taught bought an own item again, of the small shops alone:", "", *table(way, "who bought an own item again", by_group, of_=small)[0]]
+        for size, begins in STEPS.items():
+            groups = [(lo, lambda x, lo=lo, hi=hi, size=size: x.let_in and lo <= x.size[size] < hi) for lo, hi in zip(begins, (*begins[1:], math.inf))]
+            lines, steps = table(way, size, groups, ("inside", "asked") if size == "orders" else ("inside",))
+            text_of = {f"{lo}": named(lo, hi) for lo, hi in zip(begins, (*begins[1:], math.inf))}
+            lines = lines[:2] + ["| " + " | ".join([cells[0], text_of[cells[1]], *cells[2:]]) + " |" for cells in (line.strip("| ").split(" | ") for line in lines[2:])]
+            tables += ["", f"By the {'number of ' if size.startswith('customers') else ''}{size}, of the shops that the split takes:", "", *lines]
+            found = {source: turning(steps[source, "inside"]) for source in names if (source, "inside") in steps}
+            at = [x for x in found.values() if x]
+            turns.append(f"| {way} over {AGAINST[way][0]} | {size} | " + " | ".join("not counted" if source not in found else "none" if found[source] is None else text_of[f"{found[source]}"] + ("" if steps[source, "inside"][0][0] != found[source] else ", its first") for source in names) + f" | {sum(x is None for x in found.values())} | {f'{max(at) / min(at):.1f}' if at else ''} |")
+    text += ["", "## From where on", "", "The first step whose interval lies nowhere below 0, for the shop's own customers, if no later one does either. Its first says that no smaller shop of this source was counted. A step counts with three shops or more. The last column is the largest turning point over the smallest, by where their steps begin.", "",
+             "| what | size | " + " | ".join(names) + " | shops without one | largest over smallest |", "|---|---|" + "---|" * len(names) + "---:|---:|", *turns, *tables,
+             "", "## The full shops", "", "All customers, every period, a mean over three seeds of ALS. The intervals are over the periods, which share customers and orders, so they are too narrow.", "", "| shop | orders, the median of the periods | periods | " + " | ".join(f"{way} | {other} | change" for way, (other, *_) in AGAINST.items()) + " |", "|---|---:|---:|" + "---:|---:|---|" * 2]
+    at = 0
+    for name, some in full.items():
+        mine, at = whole[at : at + len(some)], at + len(some)
+        text.append(f"| {name} | {np.median([x.orders for x in mine]):,.0f} | {len(mine)} | " + " | ".join(" | ".join(f"{per_request(mine, 'inside', n)[:2].sum():.4f}" for n in (way, other)) + f" | {oa.span(over_shops([mine], 'inside', way, other))}" for way, (other, *_) in AGAINST.items()) + " |")
     sh.write(out, text)
 
 
@@ -616,7 +679,7 @@ if __name__ == "__main__":
     s = sub.add_parser("draw")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("--jobs", type=int, default=os.cpu_count())
-    s.add_argument("--from", dest="source", choices=("D214", "more", "X5"))
+    s.add_argument("--from", dest="source", choices=("D214", "more", "X5", "cuts"))
     for step in ("why", "choose", "check", "from-050"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
@@ -636,4 +699,7 @@ if __name__ == "__main__":
         of_050(a.work, a.out, a.jobs)
     if a.step == "draw":
         with ProcessPoolExecutor(a.jobs) as ex:
-            list(ex.map(drawn, [(*s, a.work) for s in {"D214": SHOPS, "more": MORE, "X5": X5, None: SHOPS + MORE + X5}[a.source]]))
+            if a.source == "cuts":
+                list(ex.map(cut, [(*s, a.work) for s in CUTS]))
+            else:
+                list(ex.map(drawn, [(*s, a.work) for s in {"D214": SHOPS, "more": MORE, "X5": X5, None: SHOPS + MORE + X5}[a.source]]))
