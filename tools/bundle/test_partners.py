@@ -298,3 +298,39 @@ def test_the_rule_of_d252():
     gains[p.CODE[1]] = {"X5": .036, "uci": .036}
     assert p.verdict(gains, ends)[1] == p.CODE[-2]
     assert p.verdict({w: {"X5": -.01} for w in p.CODE}, ends)[1] is None
+
+
+def test_the_simple_way_is_bm25_and_what_its_words_say(world, tmp_path, monkeypatch):
+    p.simple(("some", 1, None, tmp_path))
+    with np.load(tmp_path / "simple/some/1.npz") as d:
+        start, moment = d["start"], d["moment"]
+    asked = own_lists.Asked(world.rows, T)
+    setting, = [n for n, s in p.SETTINGS.items() if s == (None, 1.2, 0)]
+    want = asked.right(own_lists.unseen(world.rows, T, asked, setting)).sum(1)
+    got = start[:, p.SIMPLE.index((None, 14, 0))]
+    assert (want == got).mean() > .97 and abs(int(want.sum()) - int(got.sum())) <= .03 * want.sum()  # but for ties
+    assert (start != moment).any()
+    # One customer by a plain loop, with a half-life and the sales of 7 days.
+    ix, known = world.ix, world.known
+    s, state, k = p.table(known, ix, p.How("customer", 1.2, 0)).toarray(), fresh.State(known, ix), p.SIMPLE.index((60, 7, .5))
+    names = [None, *ix]
+    for r, u in list(enumerate(asked.users))[::9]:
+        score = np.zeros(len(names))
+        for v, i, t in set(known):
+            if v == u:
+                score += s[ix[i]] * .5 ** ((T - t) / DAY / 60)
+        score *= np.sqrt(1 + state.counts(T, 7 * DAY))
+        score[[ix[i] for i in asked.had[u]]] = 0
+        top = np.lexsort((np.arange(len(score)), -score))[:10]
+        assert (score[top] > 0).all()
+        assert start[r, k] == len(asked.bought[u] & {names[j] for j in top})
+
+
+def test_the_simple_way_s_setting_comes_from_the_period_before(tmp_path):
+    (tmp_path / "simple/uci").mkdir(parents=True)
+    for at, k in enumerate((5, 9)):
+        right = np.zeros((3, len(p.SIMPLE)), np.int8)
+        right[0, k] = 1
+        np.savez(tmp_path / f"simple/uci/{at}.npz", start=right, moment=right)
+    setting, right = p.simple_rival("uci", 1, tmp_path)
+    assert setting == p.SIMPLE[5] and right.sum() == 0
