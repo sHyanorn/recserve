@@ -123,16 +123,19 @@ These take the place of the `docker run -d` that the split prints. The gateway a
 
 ```bash
 printf %s 'jane2001@example.com' | tr -d ' ' | tr A-Z a-z | sha256sum | cut -c1-64 > id
-curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10}'
+curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":"auto"}'
 ```
 
-The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year.
+The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year.
 
 What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Send a purchase with the order's own time, to the second. The next export then has the same purchase and counts it once; with 11:08:00 for 11:08:36 it counts twice. For WooCommerce that time is `$order->get_date_created()->getTimestamp() * 1000`.
 
 ### The customer's ID
 
 It is the SHA-256 of the e-mail address, in small letters and without blanks around it. The files and the gateway's logs then hold no address. The ID is not anonymous: whoever knows an address can work out its ID. Keep the files and logs as you keep personal data. Send the ID from your server and not from the customer's browser, since the gateway answers whoever asks.
+
+- **On WooCommerce** the theme's PHP runs on your server: let it ask the gateway and write the shelf into the page.
+- **On Shopify** a theme cannot ask. [An app proxy](https://shopify.dev/docs/apps/build/online-store/app-proxies) passes the page's request for `/apps/<path>` on to a server of yours, signed and with the customer who is logged in as `logged_in_customer_id`. That server [checks the signature](https://shopify.dev/docs/apps/build/online-store/app-proxies/authenticate-app-proxies), looks up the customer's e-mail address, works out the ID and asks the gateway. We have not tried this way in a shop.
 
 ## Each week
 
