@@ -69,6 +69,7 @@ def test_who_teaches_and_who_is_asked(shop):
     d, mine = np.load(path), {u for u, *_ in export}
     assert start == T and max(t for *_, t in export) < T and len(mine) <= 40
     others, own = set(d["asked/user"].tolist()), set(d["inside/user"].tolist())
+    assert mine & set(oa.customers_of(c.rows, T))  # who could be drawn among the others
     assert others and own and not others & mine and own <= mine and set(d["taught/user"].tolist()) <= mine
     assert (d["taught/ts"] < T).all() and (d["asked/ts"] == T).all() and (d["inside/ts"] == T).all()
     lines = sorted(export, key=lambda r: r[2])
