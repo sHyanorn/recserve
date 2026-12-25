@@ -118,12 +118,12 @@ class Events:
         return slice(*np.searchsorted(self.t, [self.starts[k] - ba.EXPORT, self.starts[k]]))
 
 
-def best_sellers(e, asked, among=None):
-    """The ten best sellers of the 14 days before each request that its customer had not bought, -1 in a place left empty. asked is in time order; among marks the items that may be shown."""
+def best_sellers(e, asked, among=None, span=sh.W):
+    """The ten best sellers of the 14 days, or of span, before each request that its customer had not bought, -1 in a place left empty. asked is in time order; among marks the items that may be shown."""
     n = int(e.i.max()) + 1
     key, bought = np.arange(n, 0, -1), {}  # the customers x (n + 1), and above them for equals the lower ID
     out, u, i = np.full((len(asked), sh.K), -1), e.u.tolist(), e.i.tolist()
-    starts, ends = (np.searchsorted(e.t, e.t[asked] - d).tolist() for d in (sh.W, 0))
+    starts, ends = (np.searchsorted(e.t, e.t[asked] - d).tolist() for d in (span, 0))
     lo = hi = starts[0]
     for r, (q, a, b) in enumerate(zip(asked.tolist(), starts, ends)):
         for x in range(hi, b):

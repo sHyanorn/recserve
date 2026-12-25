@@ -209,3 +209,23 @@ def test_bm25_s_lists_are_those_of_own_lists(world):
     for n in (6, 11, 17, 24, 27, 30):
         assert lists(n).tolist() == asked.right(own_lists.unseen(world.rows, T, asked, n)).sum(1).tolist()
     assert lists(6).any()
+    assert lists(p.BEST).tolist() == asked.right(own_lists.unseen(world.rows, T, asked, "best sellers")).sum(1).tolist()
+
+
+def test_a_stranger_is_asked_for_at_their_first_moment(rows, tmp_path, monkeypatch):
+    first = [("stranger", "i001", T + 5 * DAY), ("stranger", "i140", T + 5 * DAY), ("stranger", "i002", T + 6 * DAY)]
+    # Five customers buy one item four days before and ten another ten days before, and a hundred a third at that very moment.
+    rows = [r for r in rows if r[2] < T] + first + [(f"n{k}", "i140" if k < 5 else "i001", T + (k >= 5 and -5 or 1) * DAY) for k in range(15)] + [(f"m{k}", "i002", T + 5 * DAY) for k in range(100)]
+    rows.sort(key=lambda r: (r[2], r[0], r[1]))
+    monkeypatch.setattr(p, "case", lambda *_: p.Case(rows, [T - p.SPAN, T], True))
+    p.strangers(("some", 1, None, tmp_path))
+    with np.load(tmp_path / "strangers/some/1.npz") as d:
+        users, right = d["users"], d["right"]
+    who = sorted({u for u, *_ in rows}).index("stranger")
+    known = [r for r in rows if r[2] < T]
+    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in known}), 1)}
+    state, want = fresh.State(rows, ix), {ix["i001"], ix["i140"]}
+    assert right[users.tolist().index(who)].tolist() == [len(want.intersection(state.best_sellers(T + 5 * DAY, d * DAY, 10))) for d in p.DAYS]
+    assert right[users.tolist().index(who)].max() > 0
+    before = {u for u, *_ in known}
+    assert len(users) == len({u for u, *_ in rows} - before)
