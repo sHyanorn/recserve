@@ -108,8 +108,8 @@ def test_customers_are_judged_by_a_ranker_that_did_not_learn_from_them():
         x = rng.random((30, a.FEATURES)).astype(np.float32)
         y = np.arange(30) == (x[:, 3].argmax() if u % 2 else x[:, 3].argmin())
         lessons[u] = x, y, np.arange(1, 31), x[:, 0], {int(np.flatnonzero(y)[0]) + 1}
-    assert a.tried(lessons).sum() < 20
-    assert a.tried({u: q for u, q in lessons.items() if u % 2}).sum() == 100
+    assert a.tried(lessons, len(lessons)).sum() < 20
+    assert a.tried({u: q for u, q in lessons.items() if u % 2}, len(lessons) // 2).sum() == 100
 
 
 def test_a_build_keeps_the_setting_with_the_most_right_items_on_its_own_orders():

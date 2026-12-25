@@ -14,6 +14,7 @@ from collections import Counter
 import build  # first: it limits BLAS to one thread before numpy loads
 import fresh
 import rebuilds
+import shop_fixture
 import testdata
 import verify
 from test_bundle_age import shop
@@ -181,15 +182,14 @@ def test_the_build_says_what_the_ranker_learned_and_is_worth(tmp_path, capsys, m
 
 
 def test_a_request_is_scored_by_a_ranker_that_did_not_learn_from_it(monkeypatch):
-    """Each half of the requests is scored by a ranker of the other half, trees where all of them teach trees, and the shares count
-    the wanted items among the ten best, of equals the lower IDs, of those that teach."""
+    """Each half of the requests is scored by a ranker of the other half, trees where it is told so, and the shares count the
+    wanted items among the ten best, of equals the lower IDs, of those that teach."""
     names = build.RANKER_FEATURES + build.RECENCY_FEATURES
     asked = [(x, y, np.arange(1, 61), -np.arange(60.), {*np.flatnonzero(y) + 1, 99}) for x, y in requests(40, len(names))]
     asked[5] = (asked[5][0], np.zeros(60, bool), *asked[5][2:])  # wants no candidate and teaches nothing
-    monkeypatch.setattr(build, "LEAST", 39)
     learned, train = [], build.train_ranker
     monkeypatch.setattr(build, "train_ranker", lambda some, *a: learned.append((some, a)) or train(some, *a))
-    scores = build.unseen_scores(asked, len(names))
+    scores = build.unseen_scores(asked, len(names), True)
     learned.sort(key=lambda a: -len(a[0]))  # the two learn side by side
     assert [[q[0] is asked[k][0] for q, k in zip(some, half)] for (some, _), half in zip(learned, [range(0, 40, 2), [k for k in range(1, 40, 2) if k != 5]])] == [[True] * 20, [True] * 19]
     assert [a for _, a in learned] == [(len(names), True, None)] * 2
@@ -199,6 +199,42 @@ def test_a_request_is_scored_by_a_ranker_that_did_not_learn_from_it(monkeypatch)
     of = [q for k, q in enumerate(asked[:7]) if k != 5]
     assert got == {"requests": 6, "ranker": round(np.mean([1 - 1 / len(q[4]) for q in of]), 4), "retrieval": round(np.mean([q[1][:10].sum() / len(q[4]) for q in of]), 4)}
     assert build.recalls(asked[5:6], scores[5:6]) == {"requests": 0, "ranker": None, "retrieval": None}
+    # Nothing teaches the trees that score this one, so the general weights do.
+    assert np.allclose(build.unseen_scores(asked[5:6], len(names), True)[0], asked[5][0] @ np.array(build.GENERAL, np.float32), atol=1e-5)
+
+
+def of_shop(d, rows, name, **more):
+    """The bundle that README.md's build makes of the made-up shop's rows, with other options, and its manifest."""
+    shop_fixture.write(d, rows)
+    build.main(str(d), str(d / name), "onnx", True, "Shop", stream_days=14, recency=True, **{"retention_days": 365, **more})
+    return built(d / name)
+
+
+def test_own_items_are_weighed_against_the_ranker_that_serves(tmp_path, monkeypatch):
+    """A customer who comes back after the retention teaches the ranker, but has no history to learn the weights of own items from. With
+    enough requests for trees by the first count and not by the second, trees serve, and the scale of own.npy is that of trees. The file
+    has the weights as they were learned."""
+    kinds, train, learned, weigh = [], build.train_ranker, [], build.own_weights
+
+    def of_kept(m):
+        """The kinds of the two rankers that scored the kept setting's requests, and of the one that serves."""
+        first = 2 * [als for als, _ in build.TRIED].index(m["build"]["als"])
+        return [*kinds[-5:][first : first + 2], kinds[-1]]
+    monkeypatch.setattr(build, "own_weights", lambda *a: learned.append((out := weigh(*a)).copy()) or out)
+    monkeypatch.setattr(build, "train_ranker", lambda *a: kinds.append((out := train(*a))[1]["model"]) or out)
+    _, m = of_shop(tmp_path, shop_fixture.rows(0), "few", retention_days=14)
+    asked, with_history = m["build"]["ranker"]["requests"], m["build"]["ranker"]["held_out"]["requests"]
+    assert with_history < asked and of_kept(m) == ["conditional_logit"] * 3
+    monkeypatch.setattr(build, "LEAST", asked)
+    b, m = of_shop(tmp_path, shop_fixture.rows(0), "enough", retention_days=14)
+    assert m["build"]["ranker"]["requests"] == asked and len(kinds) == 10 and of_kept(m) == ["lightgbm"] * 3 and np.array_equal(np.load(b / "own.npy"), learned[1])
+
+
+def test_a_customer_who_has_bought_everything(tmp_path):
+    """The build has no candidate for them, and goes on."""
+    rows, cut = shop_fixture.rows(0), shop_fixture.START + 90 * shop_fixture.DAY
+    b, m = of_shop(tmp_path, rows + [("all", i, t) for i in {i for _, i, _ in rows} for t in (cut - 1, cut)], "out")
+    assert m["build"]["ranker"]["model"] == "conditional_logit" and (b / "own.npy").exists()
 
 
 @pytest.mark.parametrize("customers, skus, msg", [
@@ -649,21 +685,25 @@ def test_rebuilds_through_the_test_period_and_resume(tmp_path, monkeypatch, caps
 @pytest.mark.parametrize("slope", [4, .3, 0])
 def test_own_items_and_new_ones_score_on_one_scale(slope):
     """A candidate is bought as often as a line through its score says. An own item then scores what a candidate does that is as
-    likely, whatever the slope of the line. Scores that say nothing, or candidates that nobody bought, leave the weights finite."""
-    rng = np.random.default_rng(3)
+    likely, whatever the slope of the line, and the weight is at the feature that decides, window_count. Scores that say nothing,
+    or candidates that nobody bought, leave the weights finite."""
+    rng, k = np.random.default_rng(3), len(build.RANKER_FEATURES) + build.RECENCY_FEATURES.index("window_count")
     lessons, scores = [], []
     for _ in range(3000):
-        s, x = rng.normal(size=10), rng.normal(size=(5, 2)).astype(np.float32)
-        lessons.append((None, rng.random(10) < 1 / (1 + np.exp(2 - slope * s)), x, rng.random(5) < 1 / (1 + np.exp(1 - x[:, 0]))))
+        s, x = rng.normal(size=10), rng.normal(size=(5, 12)).astype(np.float32)
+        lessons.append((None, rng.random(10) < 1 / (1 + np.exp(2 - slope * s)), x, rng.random(5) < 1 / (1 + np.exp(1 - x[:, k]))))
         scores.append(s)
-    x = np.column_stack([np.linspace(-2, 2, 9), np.zeros(9)])
+    x = np.linspace(-2, 2, 9)[:, None] * (np.arange(12) == k)
     own = build.own_weights(lessons, scores)
-    assert own.dtype == np.float32 and own.shape == (3,)
+    assert own.dtype == np.float32 and own.shape == (13,)
     got = build.own_scores(own, x)
     line = build.FLATTEST if slope == 0 else slope
-    assert np.allclose(got * line - 2, x[:, 0] - 1, atol=.25)
+    assert np.allclose(got * line - 2, x[:, k] - 1, atol=.25)
     assert np.isfinite(build.own_weights([(a, np.zeros(10, bool), b, c) for a, _, b, c in lessons], scores)).all()
     assert build.own_weights([(a, y, b, np.zeros(5, bool)) for a, y, b, _ in lessons], scores) is None and build.own_weights([], []) is None
+    # Customers who have bought all that is sold have no candidate, and say nothing of the scale.
+    full = [(None, np.zeros(0, bool), a, b) for _, _, a, b in lessons]
+    assert build.own_weights(full, [np.zeros(0)] * len(full)) is None and np.isfinite(build.own_weights(full + lessons, [np.zeros(0)] * len(full) + scores)).all()
 
 
 def test_the_logistic_regression():

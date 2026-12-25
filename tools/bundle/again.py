@@ -173,7 +173,7 @@ def read(a):
     vecs, _, user_vector, *_ = build.als_model(train, ix, c.als, "onnx")
     queries = build.ranker_queries(vecs, lambda ts: build.streamed(state, ts, sh.W, True), build.sequences(train, ix), labels, ix, user_vector, build.retained(train, ix, c.retention), build.MOST, lessons)
     graph, stats = build.train_ranker(list(queries.values()), len(FEATURES))
-    ranker, scores, begin = build.session(graph.SerializeToString()), build.unseen_scores(list(lessons.values()), len(FEATURES)), {}
+    ranker, scores, begin = build.session(graph.SerializeToString()), build.unseen_scores(list(lessons.values()), len(FEATURES), stats["model"] == "lightgbm"), {}
     for u, _, t in labels:
         begin[u] = min(t, begin.get(u, t))
     taught, about = Kept(), bought_again(train, ix)

@@ -123,7 +123,7 @@ def lessons_of(b, generals):
     models, seqs, had, could = models_of(b)
     asked = build.queries_by_model(models, b.sources, seqs, b.valid, b.ix, had, build.MOST)
     lessons = [list(some.values()) for _, some in asked]
-    kept, *_ = build.most_right(lessons, [build.unseen_scores(some, FEATURES, general) for some, general in zip(lessons, generals)])
+    kept, *_ = build.most_right(lessons, [build.unseen_scores(some, FEATURES, len(queries) >= build.LEAST, general) for some, (queries, _), general in zip(lessons, asked, generals)])
     teach = asked[kept][0]
     if len(teach) == build.MOST:
         teach = build.ranker_queries(models[kept][0], b.sources, seqs, b.valid, b.ix, models[kept][1], had)

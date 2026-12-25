@@ -99,9 +99,9 @@ def lessons_of(train, valid, ix, als, sources, most=float("inf")):
     return asked, lessons
 
 
-def tried(lessons):
-    """How many right items each customer of the lessons would be shown among ten by a ranker that learned from the other half of them."""
-    scores = build.unseen_scores(list(lessons.values()), FEATURES) if lessons else []
+def tried(lessons, teach):
+    """How many right items each customer of the lessons would be shown among ten by a ranker that learned from the other half of them, if so many requests teach the one of all."""
+    scores = build.unseen_scores(list(lessons.values()), FEATURES, teach >= build.LEAST) if lessons else []
     return np.array([y[np.lexsort((ids, -s))[: sh.K]].sum() for (_, y, ids, *_), s in zip(lessons.values(), scores)], int)
 
 
@@ -119,7 +119,7 @@ class Built(rankers.Built):
         together.save(self.to / "weights" / self.stem, weights=weights)
         if len(asked) < build.LEAST and np.isnan(build.GENERAL).any():
             raise Waits
-        together.save(self.to / "own" / self.stem, user=np.array(list(lessons)), right=tried(lessons), teach=len(asked), labels_from=min(t for *_, t in valid))
+        together.save(self.to / "own" / self.stem, user=np.array(list(lessons)), right=tried(lessons, len(asked)), teach=len(asked), labels_from=min(t for *_, t in valid))
         return [(rankers.placed(x), y) for x, y, *_ in asked.values()]
 
 
@@ -406,7 +406,7 @@ def small(a):
         fits, then = Fits(), None
         with mock.patch.object(build, "GENERAL", general(work, n, name)), mock.patch.object(build, "als_vectors", fits):
             asked, lessons = lessons_of(train, valid, ix, SETTINGS[n], sources)
-            own.append(int(tried(lessons).sum()))
+            own.append(int(tried(lessons, len(asked)).sum()))
             graph, _ = build.train_ranker(list(asked.values()), FEATURES)
             vecs, encoder, user_vector, *_ = build.als_model(export, ix, SETTINGS[n], "onnx")
         if wrong := misfits(fits.made, SETTINGS[n], min(t for *_, t in valid), T):
@@ -505,8 +505,8 @@ def timed(at, what, n):
         train, valid, test = (build.read_split(at / "split", s, "Shop") for s in ("train", "valid", "test"))
         ix = {i: k for k, i in enumerate(sorted({i for _, i, _ in train + valid + test}), 1)}
         state, began = fresh.State(train + valid + test, ix, together.YEAR), time.time()
-        _, lessons = lessons_of(train + valid, test, ix, SETTINGS[n], lambda ts: build.streamed(state, ts, sh.W, True), build.MOST)
-        tried(lessons)
+        asked, lessons = lessons_of(train + valid, test, ix, SETTINGS[n], lambda ts: build.streamed(state, ts, sh.W, True), build.MOST)
+        tried(lessons, len(asked))
         took, size = time.time() - began, 0
     print(json.dumps([took, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6, size / 1e6]))
 

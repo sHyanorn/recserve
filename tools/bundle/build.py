@@ -637,7 +637,7 @@ def train_ranker(queries, n_features, trees=None, general=None):
     w = np.array((general or GENERAL)[:n_features])
     if queries:
         x, y, sizes = np.concatenate([q[0] for q in queries]).astype(np.float64), np.concatenate([q[1] for q in queries]), np.array([len(q[1]) for q in queries])
-    if not (len(queries) >= LEAST if trees is None else trees):
+    if not queries or not (len(queries) >= LEAST if trees is None else trees):
         if queries:
             w = fit_linear(x, y, sizes, w)
         return linear_ranker(w, 0), {"model": "conditional_logit", "weights": w.tolist(), **stats}
@@ -653,17 +653,20 @@ def train_ranker(queries, n_features, trees=None, general=None):
     return tree_ranker(fitted), {"model": "lightgbm", "lightgbm": lightgbm.__version__, **TREES, "rounds": ROUNDS, "others": OTHERS, **stats}
 
 
-def unseen_scores(lessons, n_features, general=None):
+def unseen_scores(lessons, n_features, trees, general=None):
     """The score of each candidate of the requests lessons (ranker_queries) by
-    a ranker of the kind that all of them teach, which learned from the other
-    half of them, with train_ranker's general."""
+    a ranker that learned from the other half of them, with train_ranker's
+    general. trees says of which kind, that of the ranker which all requests
+    teach: the lessons leave out those of customers without a history, so
+    their number does not tell."""
     teach = [y.any() and not y.all() for _, y, *_ in lessons]
     scores = [None] * len(lessons)
 
     def by_the_other(half):
-        graph, _ = train_ranker([q for q, t in zip(lessons[1 - half :: 2], teach[1 - half :: 2]) if t], n_features, sum(teach) >= LEAST, general)
+        graph, _ = train_ranker([q for q, t in zip(lessons[1 - half :: 2], teach[1 - half :: 2]) if t], n_features, trees, general)
         sess = session(graph.SerializeToString())
-        return [sess.run(["score"], {"features": x})[0] for x, *_ in lessons[half::2]]
+        # A customer who has bought all that is sold has no candidate, and ONNX Runtime multiplies no empty matrix.
+        return [sess.run(["score"], {"features": x})[0] if len(x) else np.zeros(0, np.float32) for x, *_ in lessons[half::2]]
     with ThreadPoolExecutor() as ex:
         scores[::2], scores[1::2] = ex.map(by_the_other, (0, 1))
     return scores
@@ -712,13 +715,13 @@ def own_weights(lessons, scores):
     items on the scale of the ranker, which gives the lessons' candidates the
     scores scores, so that of two items the one with the higher score is the
     likelier to be bought, or None if nobody in the lessons bought an item
-    again. A logistic regression says how likely an own item is, as a logit.
+    again or has a candidate. A logistic regression says how likely an own item is, as a logit.
     The ranker's scores order the candidates of one request and are no
     logits, so a line through them says how likely the RANKED best of every
     request are, those that own items compete with, and the own items' logits
     are taken back along it (D191)."""
     x, y = (np.concatenate([q[k] for q in lessons]) if lessons else np.zeros(0, bool) for k in (-2, -1))
-    if not y.any() or y.all():
+    if not y.any() or y.all() or not any(map(len, scores)):
         return None
     w, b = fit_logistic(x, y)
     best = [np.argsort(-s, kind="stable")[:RANKED] for s in scores]
@@ -1016,14 +1019,14 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             def sources(ts):
                 return counted
         asked = queries_by_model([(m[0], m[2]) for m in models], sources, dict.fromkeys(u for u, _, _ in older), labels, item_ix, history, MOST)
-        lessons, kept = [list(some.values()) for _, some in asked], 0
+        lessons, trees, kept = [list(some.values()) for _, some in asked], [len(queries) >= LEAST for queries, _ in asked], 0
         with ThreadPoolExecutor(1) as ex:
-            scores = [ex.submit(unseen_scores, some, len(names), general) for some, (_, general) in zip(lessons, tried)]
+            scores = [ex.submit(unseen_scores, some, len(names), kind, general) for some, kind, (_, general) in zip(lessons, trees, tried)]
             if len(tried) > 1:
                 kept, n_asked, right = most_right(lessons, [some.result() for some in scores])
                 step(f"of what {n_asked} customers of the newest orders bought, the first ten places show "
                      + " and ".join(f"{found} with {settings_text(als)}" for found, (als, _) in zip(right, tried)) + f": the bundle takes {settings_text(tried[kept][0])}")
-            graph, ranker_stats = train_ranker(list(asked[kept][0].values()), len(names), None, tried[kept][1])
+            graph, ranker_stats = train_ranker(list(asked[kept][0].values()), len(names), trees[kept], tried[kept][1])
         lessons, scores = lessons[kept], scores[kept]
         rank, scores = graph.SerializeToString(), scores.result()
         ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores)

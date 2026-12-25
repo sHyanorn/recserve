@@ -121,7 +121,7 @@ def attempt(a):
             for d in both:
                 order, some = lessons_in(d, build.SEED)
                 lessons.append(some)
-                scores.append(build.unseen_scores(some, draws.FEATURES, d["general"].tolist()))
+                scores.append(build.unseen_scores(some, draws.FEATURES, len(d["tn"]) >= build.LEAST, d["general"].tolist()))
                 by.append([y[np.lexsort((ids, -s))[: build.RANKED]].sum() for (_, y, ids), s in zip(some, scores[-1])])
         kept, _, right = build.most_right(lessons, scores)
         if [sum(x) for x in by] != right:
@@ -152,7 +152,7 @@ def choices(work, name, stem, half, small, by):
             sys.exit(f"{name} {stem}: two draws of the choice are the same")
         out.append(own)
     both = [np.load(at(work, n, small, half) / "read" / name / f"{stem}.npz") for n in (0, 1)]
-    trees = any(np.isin(d["who"], d["looked"]).sum() >= build.LEAST for d in both)  # with fewer requests of customers with a history the rankers that choose are linear, and the way changes nothing in them
+    trees = any(len(d["tn"]) >= build.LEAST for d in both)  # with fewer the rankers that choose are linear, and the way changes nothing in them
     if by and trees and any(str(a["scores"]) == str(b["scores"]) for a, b in zip(*out)):
         sys.exit(f"{name} {stem}: {by} was not in effect")
     if not small and int(out[0][0]["kept"]) != int(np.load(work / "read" / name / f"{stem}.npz")["kept"]):

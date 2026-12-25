@@ -44,8 +44,8 @@ def test_a_shop_gets_the_setting_that_als_shops_finds_better(tmp_path, monkeypat
         with monkeypatch.context() as patch:
             patch.setattr(build, "GENERAL", general)
             asked, lessons = als_shops.lessons_of(older, newest, ix, als, lambda ts: build.streamed(state, ts, sh.W, True))
-            rights.append(int(als_shops.tried(lessons).sum()))
-            scores = build.unseen_scores(list(lessons.values()), als_shops.FEATURES)
+            rights.append(int(als_shops.tried(lessons, len(asked)).sum()))
+            scores = build.unseen_scores(list(lessons.values()), als_shops.FEATURES, len(asked) >= build.LEAST)
             taught.append((build.train_ranker(list(asked.values()), als_shops.FEATURES)[0].SerializeToString(), build.own_weights(list(lessons.values()), scores)))
     line, = [line for line in said.splitlines() if "the bundle takes" in line]
     assert [int(x) for x in re.findall(r"(\d+) (?:customers|with 64 factors)", line)] == [len(lessons), *rights]
