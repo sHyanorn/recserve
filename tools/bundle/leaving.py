@@ -734,7 +734,7 @@ def sooner(work, out, name):
             leads, keeps = sooner_of((work, data, small, WAYS[name]))
             rows.append(f"| {data}{', small shops' if small else ''} | {len(leads)} | {leads[:, 1].mean():+.1%} | {leads[:, 0].mean():+.1%} | {scipy.stats.spearmanr(*leads.T)[0]:+.2f} | {keeps.sum()} | " + " | ".join(f"{share:.0%}, {lost}" for share, lost in stops(leads, keeps)) + " |")
     sh.write(out, ["# Does the order of the vectors alone say that the other setting will not win?", "", f"`leaving.py sooner` at {sh.head()}, on the builds that `leaving.py read` replays, small shops from {FROM} requests that teach. The candidates of the customers who choose stand in the order in which the vectors give them, before any ranker, and right are those among the first ten. A build that saw the other setting far enough behind there would teach it no rankers, but it has fitted its vectors by then. "
-                   f"Beside each stop are the share of the choices that would end there, and how many of these leave the default for a lead of {name} by the rankers.", "",
+                   f"Beside each stop are the share of the choices that would end there, and how many of these leave the default by the rankers, for \"{name}\".", "",
                    "| data | choices | mean lead by the vectors | by the rankers | rank correlation of the two | choices that leave | " + " | ".join(f"stop at {at:+.0%}" if at else "stop at 0" for at in STOPS) + " |", "|---|---:|---:|---:|---:|---:|" + "---:|" * len(STOPS), *rows])
 
 
