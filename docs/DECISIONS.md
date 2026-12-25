@@ -2862,3 +2862,44 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - To try: the general row (its mean ends [check.md](../bench-results/small-shops/check.md)) only where fewer than 50 who taught bought an own item again, a border of D247's groups. Other shops keep their row to the bit, so full shops lose nothing
 - No second chance under D247, whose answer stays no: unread orders decide, by a rule registered first
 - Missing: the change of `build.py`, and unread orders of shops where few buy again
+
+## D259 A small shop leans on what five shops taught: the general row in the product, below 50
+- Date: 2026-12-25
+- State: for 0.6.0, on the word of unread orders (D250). Nothing of it is in 0.5.0
+- Decision: where fewer than 50 of the customers who teach bought an own item again, `build.py` draws the 13 weights of the own items to `OWN_GENERAL`, the mean of what five shops teach, by a penalty of 10, and with none of them it takes that mean (D247's third way, D248). The bias expects half an item more than was bought. From 50 on nothing changes
+- How it works:
+  1. `fit_logistic` learns the difference to the general weights beside the logits that these give, on the product's own scale. A number that hardly varies in a shop counts as if it varied by 0.1, so that its weight costs something
+  2. A customer is counted once, however many items they bought again
+  3. The general weights are for own items alone. The ranker of new items has its own, `GENERAL`, and does not read them
+  4. A bundle of six features takes their six weights and the two of the times bought and the repurchase share
+  5. The build's last line says how many customers bought an item again and whether that was enough to learn from. It says nothing of how good `"auto"` is, so it stands beside a hint that sends a shop with fewer than 10 of them to a simple list. D215's own words are on no branch of origin yet, so nobody has laid the two side by side
+- Where nobody who had bought before is in the newest file, or none of them has a candidate, there is no scale to stand on, and `own.npy` is left out as before
+- Not changed: the replays of the studies, which call `own_weights` without general weights and get what they got
+
+## D261 Which orders can decide on small shops: what is looked at, written before anything is downloaded
+- Date: 2026-12-25
+- Question: at which shop do few customers buy an item again, and some do, so that the shops cut from it have 0, 1 to 9 and 10 to 49 of the customers that D259 counts?
+- **Candidates,** by their pages alone. None of their lines has been read by this project, but for `electronics` and `cosmetics` of the same vendor, which are other files:
+
+  | name | what it is | terms | the first judged day | periods of 28 days |
+  |---|---|---|---|---:|
+  | `marketplace` | [eCommerce behavior data from multi category store](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store) by [REES46](https://rees46.com), purchases alone, October 2019 to April 2020 | "You can use this dataset for free. Just mention the source of it", as for the two that were read | 2020-02-01 | 3 |
+  | `megamarket` | [MegaMarket](https://www.kaggle.com/datasets/alexxl/megamarket) of Sber, orders alone, four months ([paper](https://dl.acm.org/doi/10.1145/3637528.3671655)) | CC BY 4.0 | 56 days before the file ends | 2 |
+  | `jewelry` | [eCommerce purchase history from jewelry store](https://www.kaggle.com/datasets/mkechinov/ecommerce-purchase-history-from-jewelry-store) by REES46, three years | as `marketplace` | 168 days before the file ends | 6 |
+  | `events` | [eCommerce events history in electronics store](https://www.kaggle.com/datasets/mkechinov/ecommerce-events-history-in-electronics-store) by REES46, purchases alone, five months; it may be the shop of `electronics` | as `marketplace` | 56 days before the file ends | 2 |
+  | `olist` | [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce), a marketplace, two years | CC BY-NC-SA 4.0 | 168 days before the file ends | 6 |
+  | `pakistan` | [Pakistan's Largest E-Commerce Dataset](https://www.kaggle.com/datasets/zusmani/pakistans-largest-ecommerce-dataset), several shops, two years | none named; the page says that it is released | 168 days before the file ends | 6 |
+
+- Left out: H&M's, a competition's; RetailRocket's, which D127 read; Dunnhumby's, T-ECD, Instacart's and Open e-commerce 1.0 for the reasons of D194; the many files on Kaggle that a program made up or that are `uci` again. No more of X5, Iowa or Amazon is opened
+- **What `shape.py` looks at, and nothing else.** It drops a line at or after the first judged day as it reads it, and keeps of the others the customer, the item and the time. When a file ends is read from its description or its last time, which is the one thing taken from the judged days. Of `marketplace` the months from February on are not downloaded
+  1. Lines, orders, customers, items, days; lines without a customer; lines of an item; orders of a customer
+  2. The share of a customer's items that were bought at a second time, and of the orders of customers who had bought before the share that holds an item they had
+  3. Whether IDs last: of the last 28 days the share of customers who had bought before, and the share of lines on items that had sold before; the same for each 28 days, which shows a day at which the IDs change; the largest customer's share of the lines; the customers and items in common with `electronics` and `cosmetics`
+  4. 72 small shops cut as D214's are, of 200, 400, 800, 1,600, 3,200 and 6,400 customers, 12 of each, at the first judged day: how many have 0, 1 to 9, 10 to 49 and 50 or more customers who teach by an own item bought again, whether the split takes them, and how many of their customers came back in the last 28 days. The larger two sizes are new, since a marketplace has more items than a shop
+- No list is made of these orders and none is judged. No vector is fitted to them
+- **A set fits** if all of this holds:
+  1. Its terms let figures be published
+  2. IDs last: of the last 28 days before the first judged day 5% or more of the customers had bought before, and half or more of the lines are on items that had sold before
+  3. Of the 72 shops 12 or more that the split takes have 1 to 9 such customers, and 12 or more have 0 or 10 to 49
+  4. In the shops with 0 and with 1 to 9, 100 or more orders of the last 28 days hold an item that its customer had
+- If several fit, the rule of the registration is on all of them together. If none does, the change waits
