@@ -411,11 +411,17 @@ def orders(work, out):
 
 
 def shared(work, out):
-    """The customers, the items and the purchases, a customer, an item and a time to the second, that `marketplace` before its first judged day has in common with each of the two."""
+    """The customers, the items and the purchases, a customer, an item and a time to the second, that `marketplace` before its first judged day has in common with each of the two. IDs may have been given anew for one of two files of one shop, so it compares the seconds too at which either sells anything: those of one shop would be the same."""
     def digits(x):
         return f"{min(n := list(map(len, x.tolist())))} to {max(n)}"
     ours = lines_of(rows_of(work / "unread/marketplace/lines.csv.gz"))
-    rows = [f"| marketplace | {day(ours.t.min())} to {day(ours.t.max())} | {len(ours.users):,} | {len(ours.items):,} | {digits(ours.users)} | {digits(ours.items)} | | | | |"]
+    seconds = np.unique(ours.t)
+
+    def met(t, by):
+        """Of the moments t, moved by so many days, how many are moments of ours, of those that lie in ours' days."""
+        t = t + by * fresh.DAY
+        return np.isin(t[(t >= seconds[0]) & (t <= seconds[-1])], seconds).mean()
+    rows = [f"| marketplace | {day(ours.t.min())} to {day(ours.t.max())} | {len(ours.users):,} | {len(ours.items):,} | {digits(ours.users)} | {digits(ours.items)} | | | | | | |"]
     for name in ("cosmetics", "electronics"):
         x = lines_of(rows_of(work / name / "lines.csv.gz"))
         users, items = np.isin(x.users, ours.users), np.isin(x.items, ours.items)
@@ -426,9 +432,9 @@ def shared(work, out):
         moments = {(u, t) for u, t in zip(x.users[x.u[users[x.u]]].tolist(), x.t[users[x.u]].tolist())}
         k = np.isin(ours.users, x.users)[ours.u]
         at = sum(r in moments for r in set(zip(ours.users[ours.u[k]].tolist(), ours.t[k].tolist())))
-        rows.append(f"| {name} | {day(x.t.min())} to {day(x.t.max())} | {len(x.users):,} | {len(x.items):,} | {digits(x.users)} | {digits(x.items)} | {users.sum():,} | {items.sum():,} | {at:,} | {same:,} |")
+        rows.append(f"| {name} | {day(x.t.min())} to {day(x.t.max())} | {len(x.users):,} | {len(x.items):,} | {digits(x.users)} | {digits(x.items)} | {users.sum():,} | {items.sum():,} | {at:,} | {same:,} | {met(np.unique(x.t), 0):.1%} | {min(chance := [met(np.unique(x.t), by) for by in (-7, 7, 14)]):.1%} to {max(chance):.1%} |")
     sh.write(out, ["# Whether `marketplace` is a shop that was read", "", f"`shape.py shared` at {sh.head()}. All three are of one vendor, REES46. `marketplace` before its first judged day, the other two before their validation cuts. IDs are compared as they are written.", "",
-                   "| shop | from, to | customers | items | digits of a customer's ID | of an item's | its customers that `marketplace` has | its items that `marketplace` has | moments at which one customer buys in both | purchases that are in both |", "|---|---|---:|---:|---|---|---:|---:|---:|---:|", *rows])
+                   "| shop | from, to | customers | items | digits of a customer's ID | of an item's | its customers that `marketplace` has | its items that `marketplace` has | moments at which one customer buys in both | purchases that are in both | of its moments, those at which `marketplace` sells | the same moments moved by one week back, one on and two on |", "|---|---|---:|---:|---|---|---:|---:|---:|---:|---:|---:|", *rows])
 
 
 if __name__ == "__main__":

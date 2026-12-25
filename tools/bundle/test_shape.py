@@ -91,9 +91,10 @@ def test_repeats_within_an_order_are_told_from_later_ones():
 
 
 def test_what_two_shops_share(tmp_path):
-    one, other = [("a", "x", T), ("b", "y", T + 1), ("c", "z", T + 2)], [("a", "x", T), ("b", "w", T + 1), ("d", "z", T + 5), ("a", "z", T + 9)]
+    one, other = [("a", "x", T), ("b", "y", T + 1), ("c", "z", T + 2), ("c", "z", T + 60 * fresh.DAY)], [("a", "x", T), ("b", "w", T + 1)]
+    other += [("d", "z", T - 5), ("a", "z", T - 9)]
     for name, rows in (("unread/marketplace", one), ("cosmetics", other), ("electronics", [("e", "v", T)])):
         again.keep_lines(tmp_path / name / "lines.csv.gz", rows)
     shape.shared(tmp_path, tmp_path / "out.md")
     cells = {row.split(" | ")[0].strip("| "): row.strip("| ").split(" | ")[6:] for row in (tmp_path / "out.md").read_text().splitlines() if row.startswith("| ")}
-    assert cells["cosmetics"] == ["2", "2", "2", "1"] and cells["electronics"] == ["0"] * 4
+    assert cells["cosmetics"][:5] == ["2", "2", "2", "1", "100.0%"] and cells["electronics"][:5] == ["0"] * 4 + ["100.0%"]
