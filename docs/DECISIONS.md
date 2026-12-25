@@ -2469,7 +2469,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D223 By how much the other setting has to lead before a build leaves `BASELINE_ALS`: a list for 0.6.0, its rule written before the table
 - Date: 2026-12-25
-- State: the rule and, at the end, the list that it gives. No table of the ways below had been made when the rule was pushed (d4532994a01137c5a243bbbdf1d1adb53f16ab4a). The product has not changed
+- State: the rule, a first list, the amendment that sets other ways against each other, and **the list that counts, at the end**. No table of the first ways had been made when the rule was pushed (d4532994a01137c5a243bbbdf1d1adb53f16ab4a), and none of the others when the amendment was (258111cd49239b3e285ac699c80e1b97da0d4022, which has their program, too)
 - Question: D164 refused the build that tries two settings of ALS, since one shop lost. D222 saw that a lead of one standard error leaves no data set certainly behind a build that always keeps `BASELINE_ALS`. Which lead should 0.6.0 try, and with or without D222's limit of 30 requests? This makes a list. What comes of it has to pass the same line on D164's four data sets, which another study asks (pm-rs-a10)
 - Program: `tools/bundle/leads.py`, on the files that the steps of D222 left ([steps](../bench-results/rankers/luck-steps.md)), so on its bundles, small shops, halves and draws. Nothing is taught again
 - The ways: a build takes 64, 0.01, 40 in place of `BASELINE_ALS` if its lead on the newest orders is more than 0, 0.5, 1 or 1.5 standard errors, as D220 counts them, each with and without the condition that 30 requests at least teach the ranker of `BASELINE_ALS`. That makes eight. All are set against a build that always keeps `BASELINE_ALS`, without `own`
@@ -2505,3 +2505,25 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. The rule is the one above, word for word. A share asks for one condition, as a number of standard errors does, and both together for two
   4. Known when this was written: the list above, D222's tables with 0, 1 and 2 standard errors, of which 2 certainly lose nowhere and find 2.7% and 3.8% more on the mean of the seven, and the three leads of X5. Of 3 standard errors and of the shares nothing was known
   5. Beside it, in no part of the rule, two tables that say where a line should be: how far the lead moves between the builds of the three seeds of ALS, by data set and by the requests that teach; and how often the other setting is the better one in the 28 days after, by the lead that a build saw: 0% or less, up to 1%, 2%, 3% and 5%, and more
+- **Added 2026-12-25, the answer to the amended question ([table](../bench-results/als/leads-wider.md)). The list, each without the limit of 30 requests first and with it next: 2%; 3%; 1 standard error; 5%; 2 standard errors; 2 standard errors and 3%; 3 standard errors.** Out are the two with any lead, by `uci` on both halves
+
+  | A build leaves `BASELINE_ALS` for a lead of | mean of the seven, half 0 | half 1 | `uci`, half 0 | half 1 | small shops, half 0 | half 1 | the same with the limit |
+  |---|---|---|---|---|---|---|---|
+  | **2%** | +5.4% | +6.9% | -1.1% (-2.2% to +0.0%) | -0.1% | +2.1% | +2.3% | +2.6%, +2.6% |
+  | **3%** | +5.1% | +6.3% | -0.7% (-1.6% to +0.1%) | 0 | +1.9% | +2.3% | +2.5%, +2.6% |
+  | 1 standard error | +4.7% | +6.0% | -0.7% (-1.8% to +0.3%) | -0.1% | +1.4% | +1.4% | +1.6%, +1.5% |
+  | 5% | +4.6% | +5.4% | 0.0% (-0.2% to +0.2%) | 0 | +1.7% | +2.0% | +2.3%, +2.4% |
+  | 2 standard errors, also with 3% | +2.7% | +3.8% | 0 | 0 | +0.4% | +0.4% | +0.4%, +0.4% |
+  | 3 standard errors | +0.6% | +1.2% | 0 | 0 | 0.0% | 0.0% | 0.0%, 0.0% |
+
+  1. **2% stays in by 0.04 points.** That is how far above 0 the interval of `uci` ends on half 0, where the way finds 1.1% fewer. 1 standard error has 0.04 points there on half 1, with 0.1% fewer
+  2. Without the limit every share certainly loses in the shops with 1 to 9 requests, 2.2% and 1.3% on the two halves, since a lead of one item is a large share of few. The rule does not judge these shops by themselves and has the way without the limit first
+  3. The share of 3% changes nothing beside 2 standard errors. On these data a lead of two standard errors is one of 3% too
+- **How far a lead moves by a build's luck ([table](../bench-results/als/lead-seen.md)):** between the builds of three seeds it has a standard deviation of 3.7% of the right items on `BASELINE_ALS`, 2.3% (`uci`) to 5.9% (Musical_Instruments) by data set. The standard error over the customers is 4.2%, so the luck is about as large, and the two share a part
+  1. Most of it does not come from where ALS starts: draws on the vectors of one seed lie 3.6% apart, by the order of the requests, the halves, the others and LightGBM's seeds
+  2. It hardly hangs on the requests that teach: the rank correlation is -0.01 over 40 bundles, with 3.2% up to 1,000 requests, 4.2% and 4.3% up to 1,500 and 2,000, and 2.3% above
+  3. The standard error gets smaller with the right items that customers find, and the luck does not as much. At `cosmetics` it is 1.8% beside a luck of 3.0%, by one bundle. X5's three leads, -52, +41 and -45 items, have a standard deviation of 52 beside a standard error of 24. So a multiple of the standard error asks least where luck decides most, in a large shop, and a share does not have that fault. But 2% and 3% are less than one standard deviation of the luck, so neither keeps it out
+- **How often the other setting is the better one, by the lead that a build saw** (the same table), over the seven sets: 38% with no lead, 63% up to 1%, 72% up to 2%, 75% up to 3%, 89% up to 5% and 86% above
+  1. The data set says more than the lead. At the four categories the other setting was the better one in every bundle that saw no lead at all, 6.7 bundles, a draw counting its part of one. At `uci` it was so in 19% of those without a lead, none with up to 1%, 14% with 1% to 2%, none with 2% to 3% and a third with 3% to 5%. There no line up to 5% parts the good changes from the bad ones, and a line helps because `uci` seldom gets past it: above 5% it had 0.3 bundles of 32
+  2. In small shops with 1 to 29 requests that teach, a lead above 5% is right in 39% of cases and loses 8.6% on the mean. With 30 or more it is right in 64%. This is what the limit of 30 is for
+- So the list does not say that a shop as X5 is safe. Whether 2% or 3% would have kept X5's losing build from changing is to be read from its right items on `BASELINE_ALS`, of which 41 are the lead
