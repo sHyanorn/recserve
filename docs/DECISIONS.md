@@ -2466,3 +2466,18 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - With the intervals that count nothing twice (D221) both halves say the same, and `uci` still loses on both
 - How it is known that no error without a message made these figures: the first draw of a choice is the build's own, and the table ends if it keeps another setting than the build kept, in any of the 164 bundles. It also ends if two draws of a bundle's choice are the same, or if the three rankers gave one ranker's scores where trees choose. `test_choice.py` brings these three about. A choice is not kept if the customers' right items do not sum up to those that the build counts. The rankers of the 28 days are made and checked as D221 says
 - Limits: the numbers 30 and 100 came from D200's table, and the small shops of the half that is counted are those of that table, so its 0.33% flatters. The shops of the other half are cut from the same data sets, but others
+
+## D223 By how much the other setting has to lead before a build leaves `BASELINE_ALS`: a list for 0.6.0, its rule written before the table
+- Date: 2026-12-25
+- State: the rule. No table of the ways below had been made when it was pushed
+- Question: D164 refused the build that tries two settings of ALS, since one shop lost. D222 saw that a lead of one standard error leaves no data set certainly behind a build that always keeps `BASELINE_ALS`. Which lead should 0.6.0 try, and with or without D222's limit of 30 requests? This makes a list. What comes of it has to pass the same line on D164's four data sets, which another study asks (pm-rs-a10)
+- Program: `tools/bundle/leads.py`, on the files that the steps of D222 left ([steps](../bench-results/rankers/luck-steps.md)), so on its bundles, small shops, halves and draws. Nothing is taught again
+- The ways: a build takes 64, 0.01, 40 in place of `BASELINE_ALS` if its lead on the newest orders is more than 0, 0.5, 1 or 1.5 standard errors, as D220 counts them, each with and without the condition that 30 requests at least teach the ranker of `BASELINE_ALS`. That makes eight. All are set against a build that always keeps `BASELINE_ALS`, without `own`
+- The rule:
+  1. Out is a way with an interval wholly below 0 on either half: at one of the seven data sets, at their mean or at the mean of the small shops. The intervals are those that hold the luck of the draws once (D221)
+  2. Of the others the one comes first that has the highest mean over the two halves of the mean of the seven. Of those within 0.3 points of it the one with the least code does: no condition, then one, a lead or the limit, then both, and of equals the one that finds more. The next one on the list is found in the same way among those that are left, and so on
+  3. If none is left, the answer is none
+- Beside it, in no part of the rule: the small shops by the requests that teach, 1 to 9, 10 to 29, and 30 or more
+- Known when this was written, from D222's tables: with any lead `uci` has 1.5% fewer on one half (0.3% to 2.7%) and 0.4% on the other (0.0% to 0.7%), with the limit of 30 too, so those two ways are out. With one standard error none of the seven, their mean or the small shops certainly loses on either half, and the mean of the seven is 4.7% and 6.0%. Of 0.5 and 1.5 nothing was known but that 0 and 1, and 1 and 2, lie on their sides
+- **The figures will flatter.** Both halves have been read before, the lead of one standard error was read off them, and the best of eight ways owes a part of its place to chance
+- `leads.py` ends if a way that D222's tables have too comes out otherwise there: another change, or an end of an interval more than 0.2 points away
