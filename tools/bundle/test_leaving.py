@@ -178,3 +178,20 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     assert next(line for line in table.splitlines() if line.startswith("| any lead | ")).split(" | ")[3].strip("*").startswith(f"{want:+.1%} (")
     leaving.luck(tmp_path, tmp_path / "luck.md", sets)
     assert (tmp_path / "luck.md").read_text().count("\n| ") == 3
+
+
+def test_nothing_after_the_build_is_read():
+    """The features of a shop's requests, the share of an item among them, are the same whatever is bought from the build on; and those of the lessons whatever is bought from the newest orders on, but for whom they ask and what is right."""
+    later = [(u, "sku-01", t + 1) if t >= T else (u, i, t) for u, i, t in ROWS]
+    c = [ba.Case(rows, [T], True, None) for rows in (ROWS, later)]
+    b = [draws.made(rows.rows, T, leaving.requests_of(rows, T, T + ba.SPAN)) for rows in c]
+    q = [leaving.asked_of(some._replace(requests=[(u, T, {i for _, i, _ in ROWS}) for u in sorted({u for u, *_ in ROWS})]), build.TRIED[1][0], True) for some in b]
+    assert len(q[0].n) > 100 and all(np.array_equal(x, y) for x, y in zip(*q))
+    assert len({*q[0].own_x[:, -1].tolist()}) > 5
+    # Each customer who teaches buys all else besides, right after the first purchase: the share in the lessons does not see it.
+    first = {}
+    for u, _, t in b[0].valid:
+        first[u] = min(t, first.get(u, t))
+    more = b[0]._replace(valid=[*b[0].valid, *((u, i, t) for u, t in first.items() for i in list(b[0].ix)[:9])])
+    one, other = (leaving.lessons_of(some, True)[1][0][1] for some in (b[0], more))
+    assert one.keys() == other.keys() and all(np.array_equal(one[u][-2], other[u][-2]) for u in one) and any(not np.array_equal(one[u][-1], other[u][-1]) for u in one)
