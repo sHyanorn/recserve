@@ -242,3 +242,10 @@ def test_the_thinner_shops():
         assert n == 800 and least > .02 and low > high
         *_, (least, most), _ = leaving.thinner(shops, 1)
         assert least < 0 < most
+
+
+def test_the_counts_of_d223(tmp_path):
+    """A bundle keeps its stem, and a small shop has its half in the number, as read names them."""
+    head = "data_set\thalf\tkind\tstem\tteach\tdraws\tsaw_default_draw_1\tsaw_other_draw_1\tsaw_error_draw_1\tsaw_default_mean\tsaw_other_mean\tsaw_error_mean\trequests\tfound_default_mean\tfound_other_mean\n"
+    (tmp_path / "x.tsv").write_text(head + "uci\t1\tbundle\t3-5\t861\t3\t9\t9\t9\t486\t494.5\t18\t690\t100\t101\n" + "".join(f"uci\t{half}\tsmall shop\t50-7\t12\t3\t9\t9\t9\t4\t5\t1\t88\t10\t{half}\n" for half in (0, 1)))
+    assert leaving.counts(tmp_path / "x.tsv") == {("uci", False, "3-5"): (861, 486, 494.5, 100, 101), ("uci", True, "50-14"): (12, 4, 5, 10, 0), ("uci", True, "50-15"): (12, 4, 5, 10, 1)}

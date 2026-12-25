@@ -5,6 +5,7 @@ usage: leaving.py seen DATA WORK OUT [--set NAME...] [--jobs N] [--stop]
        leaving.py read DATA WORK [--set NAME...] [--small] [--of N] [--jobs N]
        leaving.py luck WORK OUT [--set NAME...]
        leaving.py choose WORK OUT
+       leaving.py shape DATA WORK OUT --counts TSV
 
 seen makes the bundles of D164's last run again, those that tried two settings:
 X5's and Ta-Feng's with three seeds each and those of the two categories. It
@@ -23,7 +24,8 @@ customer of the 28 days after ten items without `own`, with "auto", and with
 "auto" that knows how often an item is bought again (D214). read keeps what
 each customer who chooses and each request gets right on either setting. luck
 says how far builds of the same orders lie apart, and choose what each way to
-leave the default finds, by the rule of D233.
+leave the default finds, by the rule of D233. shape says whether a shop's own
+number tells which setting suits it, with the counts of D223 in TSV.
 """
 
 import argparse
@@ -52,6 +54,7 @@ import short_histories as sh
 import together
 
 import numpy as np
+import scipy.stats
 
 CATEGORIES, SHOPS = ("Cell_Phones_and_Accessories", "Patio_Lawn_and_Garden"), again.CONFIRM  # D164's
 REPORT = sh.ROOT / "bench-results/rankers/confirm-posthoc.tsv"  # what D164's run says of each bundle
@@ -704,6 +707,43 @@ def thinner(shops, column, seed=sh.SEED):
     return mean[0, 0], mean[1, 0], mean[0, 0] - mean[1, 0], np.percentile(mean[0, 1:] - mean[1, 1:], [2.5, 97.5]), len(shops)
 
 
+def counts(path):
+    """What lead-seen.tsv of D223 has: of each bundle and small shop of the seven sets the requests that teach, what the build saw with either setting, a mean over its draws, and what these find in the 28 days without own. {(data set, small, stem of read): (teach, saw default, saw other, found default, found other)}."""
+    out = {}
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f, delimiter="\t"):
+            first, second = map(int, r["stem"].split("-"))
+            small = r["kind"] != "bundle"
+            out[r["data_set"], small, f"{first}-{2 * second + int(r['half']) if small else second}"] = int(r["teach"]), *(float(r[k]) for k in ("saw_default_mean", "saw_other_mean", "found_default_mean", "found_other_mean"))
+    return out
+
+
+def shape_table(data, work, out, tsv):
+    """Whether a shop's own numbers say which setting suits it: by data set, and within the data sets by the small shops."""
+    known = counts(tsv)
+    stems = {name: [(small, stem) for n, small, stem in known if n == name] for name in together.CASES} | {name: [(False, f"{seed}-{at}") for seed, at in bundles(name)] for name in D164S}
+    with ProcessPoolExecutor(2) as ex:
+        of = dict(ex.map(shaped, [(name, some, data, work) for name, some in stems.items()]))
+    rows = []
+    for name in stems:
+        if name in D164S:
+            found = np.sum([d["right"].sum((0, 1), dtype=float)[:, 0] / DRAWS for d in files_of(work, name).values()], 0)
+        else:
+            found = np.sum([v[3:] for (n, small, _), v in known.items() if n == name and not small], 0)
+        rows.append((np.median([x for (small, _), x in of[name].items() if not small], 0), name, found[1] / found[0] - 1, len({stem.split("-")[1] for small, stem in stems[name] if not small})))
+    shops = [(name, known[name, True, stem][0], of[name][True, stem], *known[name, True, stem][3:]) for name in together.CASES for small, stem in stems[name] if small and known[name, True, stem][3]]
+    text = ["| data | bundles | " + " | ".join(SHAPE) + " | the other setting always, against the default |", "|---|---:|" + "---:|" * (len(SHAPE) + 1), *(f"| {name} | {n} | {x[0]:.5f} | {x[1]:.1f} | {x[2]:.1f} | {x[3]:.0%} | {gain:+.1%} |" for x, name, gain, n in sorted(rows, key=lambda r: r[0][0]))]
+    text += ["", "Rank correlations over these data sets: " + ", ".join(f"{what} {scipy.stats.spearmanr([r[0][k] for r in rows], [r[2] for r in rows])[0]:+.2f}" for k, what in enumerate(SHAPE)) + ".", "", "## Within the data sets", "",
+             "Small shops cut from the seven sets, each compared with those of its own data set that as many requests teach: the gain of the other setting where the number lies below their median, and where it does not, a mean over the data sets, with the 95% interval of the difference over the shops.", "",
+             "| | shops | below the median | above | difference |", "|---|---:|---:|---:|---|"]
+    for title, some in {"all small shops": shops, "1 to 29 requests teach": [s for s in shops if s[1] < FROM], "30 to 499 teach": [s for s in shops if s[1] >= FROM]}.items():
+        for k, what in enumerate(SHAPE):
+            low, high, apart, ends, n = thinner(some, k)
+            text.append(f"| {title}, by {what} | {n} | {low:+.1%} | {high:+.1%} | " + ("**{}**" if ends[0] > 0 or ends[1] < 0 else "{}").format(f"{apart:+.1%} ({ends[0]:+.1%} to {ends[1]:+.1%})") + " |")
+    sh.write(out, ["# Does a shop's own number say which setting of ALS suits it?", "", f"`leaving.py shape` at {sh.head()}. " + "; ".join(f"{what} is {how}" for what, how in SHAPE.items() if how).capitalize() + ", on the orders that a build reads, the median of a data set's bundles. The right items of the 28 days, without `own`, are those of [D223's bundles and small shops](lead-seen.tsv) and, of D164's four sets, of `leaving.py read`. "
+                   "The reason to look at density was written down before these figures (docs/DECISIONS.md, D233); the others have none.", "", "## Between the data sets", "", *text])
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="When a build should leave its default setting of ALS (D233 and after).")
     sub = p.add_subparsers(dest="step", required=True)
@@ -728,6 +768,11 @@ if __name__ == "__main__":
     s = sub.add_parser("choose")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
+    s = sub.add_parser("shape")
+    s.add_argument("data", type=pathlib.Path)
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--counts", type=pathlib.Path, required=True, metavar="TSV")
     a = p.parse_args()
     a.work = a.work.resolve()
     if "out" in a and a.out.exists():
@@ -738,6 +783,8 @@ if __name__ == "__main__":
         luck(a.work, a.out, a.set)
     if a.step == "choose":
         choose(a.work, a.out)
+    if a.step == "shape":
+        shape_table(a.data, a.work, a.out, a.counts)
     if a.step == "read":
         again.orders_of_sets(a.data, a.work, rankers.REST)
         names = [n for n in a.set if not a.small or n in together.CASES]
