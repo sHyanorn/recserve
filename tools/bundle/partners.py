@@ -1087,8 +1087,8 @@ def loss(data, work, out, ex):
              f"| | {' | '.join(head)} |", "|---|" + "---:|" * len(got)]
     for k, what in enumerate(("lines of the history", "of these in the latest order", "in the latest three orders", "orders")):
         text.append(f"| {what} | " + " | ".join(f"{np.median(x.result()[:, k]):.0f}" for x in lines.values()) + " |")
-    text += ["", "## The best sellers of so many days", "", "Right items of ten that the customer had not bought.", "", "| | 3 days | 7 | 14 | 28 | 56 | all |", "|---|" + "---:|" * 6]
-    for (n, at), cells in zip(some := [(n, at) for n, ats in MOMENTS.items() for at in ats], ex.map(by_days, [(n, at, data, work) for n, at in some])):
+    text += ["", "## The best sellers of so many days", "", "Right items of ten that the customer had not bought, counted before the period's start.", "", f"| | {' | '.join(map(str, DAYS))} | 56 | all |", "|---|" + "---:|" * (len(DAYS) + 2)]
+    for (n, at), cells in zip(both := [(n, at) for n, ats in MOMENTS.items() for at in ats], ex.map(by_days, [(n, at, data, work) for n, at in both])):
         text.append(f"| {n}, {PERIOD[at]} | " + " | ".join(f"{x:.4f}" for x in cells) + " |")
     cells = defaultdict(list)
     parts = {"neither": (None, 7, 0), "older purchases count half after 120 days": (120, 7, 0), "times the root of 1 + the sales of 7 days": (None, 7, .5), "both": (120, 7, .5)}
@@ -1105,7 +1105,7 @@ def loss(data, work, out, ex):
         text.append(f"| {n}, {len(some)} periods | at the event | " + " | ".join(f"{right[:, SIMPLE.index(k)].mean():.4f}" for k in parts.values()) + f" | {taken.mean():.4f} | {bm25.mean():.4f} |")
     text += ["", "## The moment of the request", "", "A shop's customers are asked for at the start of 28 days, and right is what they buy in these. Those who teach the ranker are asked for at their own first moment in the newest tenth of the events, right before they buy. Here the same customers with the same right items are asked for at their own first moment in the period, and the ranker is taught at the moment, at the start of the newest tenth, or at both. At its own moment BM25, and the best sellers in its empty places, is fitted anew each day; the ranker's bundle is that of the period's start, with the events since in the gateway. Seed 1 of ALS.", "",
              "| | asked for | taught | today's | with BM25's score as a feature | today's candidates by BM25's score | BM25 |", "|---|---|---|---|---|---:|---:|"]
-    for n, at in some:
+    for n, at in both:
         for live, which in [(live, w) for live in (False, True) for w in WAYS if w.startswith(ASKED_AT[live])]:
             if not (path := work / "lists" / which / n / f"1-{at}.npz").exists():
                 continue
@@ -1114,6 +1114,17 @@ def loss(data, work, out, ex):
                 bm25 = np.load(work / "rival" / n / f"{at}-daily.npy")[:, 0] if live else rival(n, at, work)[1]
                 cells = [f"{x.mean():.4f}, {change(bm25, x, d['users'])} over BM25" for x in (right[f"{TODAY}, new"], right["BM25's score as a feature, new"])]
                 text.append(f"| {n}, {PERIOD[at]} | {ASKED_AT[live].removeprefix('asked ')} | {which.split('taught ')[1]} | {' | '.join(cells)} | {right["today's candidates in the order of BM25's score, new"].mean():.4f} | {bm25.mean():.4f} |")
+    text += ["", "## The strongest simple lists at the customer's own moment", "", f"The best sellers of so many days until that moment, of all items sold until then. The rule takes the length with the most right items in the 28 days before, asked for in the same way, and so for the simple way above. recserve is a mean over the seeds of ALS that are named. `partners.py later` holds that no list reads a purchase of its own moment or after it.", "",
+             f"| | {' | '.join(f'{d} days' for d in SPANS)} | recserve, seeds | over the best sellers by the rule | over the simple way by the rule | over BM25 of the day |", "|---|" + "---:|" * len(SPANS) + "---|---|---|---|"]
+    for n, at in both:
+        files = sorted((work / "lists" / f"{ASKED_AT[True]}, taught at moment" / n).glob(f"*-{at}.npz"))
+        with np.load(work / "sellers" / n / f"{at}.npz") as d:
+            by_length, users = d["right"], d["users"]
+        ours = np.mean([(x := np.load(f))["right"][:, x["ways"].tolist().index(f"{TODAY}, new")] for f in files], 0)
+        assert (users == np.load(files[0])["users"]).all()
+        length, sellers = sellers_rival(n, at, work)
+        setting, right = simple_rival(n, at, work, "moment")
+        text.append(f"| {n}, {PERIOD[at]} | {' | '.join(f'{x:.4f}' for x in by_length.mean(0))} | {ours.mean():.4f}, {len(files)} | {length} days: {change(sellers, ours, users)} | {named_simple(setting)}, {right.mean():.4f}: {change(right, ours, users)} | {change(np.load(work / 'rival' / n / f'{at}-daily.npy')[:, 0], ours, users)} |")
     sh.write(out, text)
 
 
