@@ -1,6 +1,8 @@
 """draws.py: today's ranker is build.py's to the byte, each draw changes what it says and nothing else, no other place in the code sets a limit
 again, the mean of several rankers is the mean of their scores, and no request teaches and is asked."""
 
+import contextlib
+
 import build  # first: it limits BLAS to one thread before numpy loads
 import als_shops
 import bundle_age as ba
@@ -193,14 +195,23 @@ def test_the_general_weights_leave_a_data_set_out():
 def test_the_interval_holds_the_luck_of_the_draws(monkeypatch, tmp_path):
     """Two ways whose requests are the same but for one, and whose totals jump from draw to draw."""
     rng, users = np.random.default_rng(0), np.repeat(np.arange(500), 2)
-    base = rng.integers(0, 3, 1000)
+    base, graph = rng.integers(0, 3, 1000), {}
     totals = {"today": np.array([1000., 1000, 1000]), "all others": np.array([1100., 1000, 900])}
+    monkeypatch.setattr(draws, "teaching", lambda *_: np.ones(1, int))
     monkeypatch.setattr(draws, "customers", lambda *_: (users, np.ones(1000, bool)))
-    monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(np.repeat(base[:, None], 3, 1).astype(float), {"total": totals[s][None], "graph": np.array([[s + str(j) for j in k]])} | {x: np.ones((1, 3)) for x in ("requests", "rows", "trees", "leaves", "took")}))
+    monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(np.repeat(base[:, None], 3, 1).astype(float), {"total": totals[s][None], "graph": np.array([[graph.get(s, s) + str(j) for j in k]])} | {x: np.ones((1, 3)) for x in ("requests", "rows", "trees", "leaves", "took")}))
     _, n, _, change, drawn, luck, _ = draws.against((None, "uci", ["1-0"], ["today", "all others"], range(3)))
-    with pytest.raises(SystemExit, match="not in effect"):
-        draws.against((None, "uci", ["1-0"], ["today", "today"], range(3)))
     assert n == 1000 and change[1] == 0 and np.allclose(luck, [0, .1]) and abs(drawn[:, 1].std() - .1 / 3**.5) < .002 and not drawn[:, 0].any()
+
+
+def test_a_way_that_changed_nothing_ends_the_table(monkeypatch):
+    """Today's rankers under the name of another way, and 5,000 requests where all 6,000 should teach. Where 4,000 could teach, every request gives today's ranker by right."""
+    monkeypatch.setattr(draws, "customers", lambda *_: (np.arange(9), np.ones(9, bool)))
+    monkeypatch.setattr(draws, "found", lambda w, n, s, some, k: draws.Found(np.ones((9, 3)), {"total": np.full((1, 3), 9), "graph": np.array([["a", "b", "c"]]), "requests": np.full((1, 3), min(could, 5000))} | {x: np.ones((1, 3)) for x in ("rows", "trees", "leaves", "took")}))
+    monkeypatch.setattr(draws, "teaching", lambda *_: np.array([could]))
+    for could, system, says in ((4000, "all others", "not in effect"), (6000, "all others", "not in effect"), (6000, "every request", "not as many"), (4000, "every request", None)):
+        with pytest.raises(SystemExit, match=says) if says else contextlib.nullcontext():
+            draws.against((None, "uci", ["1-0"], ["today", system], range(3)))
 
 
 def below(a):
