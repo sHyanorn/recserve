@@ -823,7 +823,7 @@ def settle(work, out):
              "## What D235's rule makes of it", ""]
     for how in HOW:
         text += [*(f"- {how}, {lead}: certainly loses at {'; '.join(lost)}" for lead in LEADS if (lost := loses(of[how][lead]))), *(f"- {how}, {lead}: {change:+.2%} on the mean at {where}, {what}" for lead in ORDER for (where, what), (change, _) in of[how][lead].items() if change <= -LOSS), f"- {how}: the first lead that holds is {wins(of[how], ORDER, ()) or 'none'}"]
-    text += [f"- It takes: **{', '.join(won) if won else 'none'}**", "", f"## Which bundles of {' and '.join(last)} leave the default", "", "How many of a bundle's draws keep the other setting. The build is the first draw.", "",
+    text += [f"- It takes: **{', '.join(won) if won else 'none'}**{', which is for later and not for 0.6.0' if won and won[0] == 'nobody buys again' else ''}", "", f"## Which bundles of {' and '.join(last)} leave the default", "", "How many of a bundle's draws keep the other setting. The build is the first draw.", "",
              *left(work, {f"{lead}, {how}": ways[how, lead] for how, lead in dict.fromkeys(([won] if won else []) + [("both lists", "2%"), ("both lists", "3%")])})]
     n = {name: len({at for _, at in bundles(name)}) for name in LARGE}
     sh.write(out, ["# A build that leaves the default setting of ALS only if the lists with `own` \"auto\" gain too", "", f"`leaving.py settle` at {sh.head()}, by the rule of D235: right items of ten in the 28 days after a build that may leave `BASELINE_ALS` for 64, 0.01, 40, against one that always keeps it, with the 95% interval over {sh.RESAMPLES:,} draws of the customers and with the luck of ALS's start and of the draws once, for small shops over the shops. In bold where it lies wholly below 0. "
