@@ -7,6 +7,7 @@ import os
 import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as b
 import fresh
+import new_lists
 import own
 import shop_fixture
 import short_histories as sh
@@ -79,6 +80,15 @@ def test_the_change_and_its_interval():
     assert share == low == high == 0
     share, low, high = b.change_of(a, a * 1.1, users)
     assert abs(share - .1) < 1e-9 and low <= share <= high
+
+
+def test_a_draw_s_change_is_over_its_own_right_items():
+    """A list that finds 1.6 times as much for every customer does so in each draw of them, so its interval has no width, in bundle_age.py and in
+    new_lists.py. Over the mean of all customers, as it was, it had one."""
+    a, users = np.random.default_rng(2).poisson(2, 400).astype(float) ** 2, np.arange(400).astype(str)
+    assert np.allclose(b.change_of(a, 1.6 * a, users), .6)
+    row, = new_lists.compared(("head", 1.6 * a, {"list": a}, users))
+    assert row.endswith("| +60.0% (+60.0% to +60.0%) |")
 
 
 def test_an_export_is_there_whole_or_not_at_all(tmp_path, monkeypatch):

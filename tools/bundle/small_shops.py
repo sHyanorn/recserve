@@ -1,7 +1,7 @@
 """Why `own` "auto" gives too few places to a small shop's own items, and which
 change mends it (docs/DECISIONS.md, D246 to D250).
 
-usage: small_shops.py draw WORK [--jobs N] [--from D214|more|X5|cuts|nine]
+usage: small_shops.py draw WORK [--jobs N] [--from D214|more|X5|cuts|nine|larger]
        small_shops.py why|choose|check|from-050 WORK OUT [--jobs N]
 
 WORK is that of own_auto.py, whose lines has run. draw makes the small shops:
@@ -56,6 +56,7 @@ MORE = [(name, n, k) for name in ("electronics", "cosmetics") for k in range(oa.
 X5 = [(f"X5-{k // 2 % len(oa.X5)}", n, k) for k in range(34) for n in oa.SIZES]  # k even for the 28 days before the last 28, odd for the last
 CUTS = [(name, orders, k) for name in ("electronics", "cosmetics") for orders, of in ((5000, 12), (10_000, 8), (20_000, 6), (40_000, 4)) for k in range(of)]  # larger shops, for from-050 alone
 NINE = [("cosmetics", 800, k) for k in range(3 * oa.OF, 13 * oa.OF)]  # of these many that the split takes have 1 to 9 who teach by an own item bought again; for candidate.py's draws alone
+LARGER = [(name, n, k) for name, n in (("electronics", 20_000), ("cosmetics", 6400)) for k in range(60)]  # in nearly all of these 50 or more do, which the first two periods of `electronics` have too few customers for; for candidate.py and general_row.py's fifty
 LISTS = ("most", "a", "b", "c")
 
 
@@ -352,6 +353,12 @@ def shown_by(r, numbers, row, slope, bias):
         logits = row_of(numbers, w, b)
         places = np.minimum(r.d["n_own"], sh.K) if first else r.places((logits - bias) / slope)
     return np.column_stack([r.right(r.place(logits), places), np.minimum(places, r.d["n_own"])])
+
+
+def by_050(r):
+    """What 0.5.0's row, without the repurchase share, shows each request, as shown_by says it. A bundle without own.npy shows no own item."""
+    places = r.places(r.auto()) if len(r.file["own_npy"]) else np.zeros(r.size, int)
+    return np.column_stack([r.right(r.place(r.auto()), places), np.minimum(places, r.d["n_own"])])
 
 
 def counted(a):
@@ -714,7 +721,7 @@ if __name__ == "__main__":
     s = sub.add_parser("draw")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("--jobs", type=int, default=os.cpu_count())
-    s.add_argument("--from", dest="source", choices=("D214", "more", "X5", "cuts", "nine"))
+    s.add_argument("--from", dest="source", choices=("D214", "more", "X5", "cuts", "nine", "larger"))
     for step in ("why", "choose", "check", "from-050"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
@@ -737,4 +744,4 @@ if __name__ == "__main__":
             if a.source == "cuts":
                 list(ex.map(cut, [(*s, a.work) for s in CUTS]))
             else:
-                list(ex.map(drawn, [(*s, a.work) for s in {"D214": SHOPS, "more": MORE, "X5": X5, "nine": NINE, None: SHOPS + MORE + X5}[a.source]]))
+                list(ex.map(drawn, [(*s, a.work) for s in {"D214": SHOPS, "more": MORE, "X5": X5, "nine": NINE, "larger": LARGER, None: SHOPS + MORE + X5}[a.source]]))

@@ -799,6 +799,38 @@ def test_fifty_who_buy_again_keep_the_bundle(tmp_path, capsys, monkeypatch):
     assert {p.name for p in plain.iterdir() if p.read_bytes() != (few / p.name).read_bytes()} == {"own.npy", "golden.jsonl", "manifest.json"}
 
 
+def test_a_small_shop_without_the_drawn_weights_is_0_5_0_s(tmp_path, capsys, monkeypatch):
+    """With FEW_ARE_DRAWN False fewer than ENOUGH who bought an own item again get what 0.5.0 made of their orders: own.npy as it is learned
+    without general weights and without the repurchase share, no again.npy and no word of it, every other file as it was, and own items that
+    score by it. From ENOUGH on, and with nobody who bought again, the bundle is that of 0.5.0's rule too: the first has the share, the
+    second no own.npy."""
+    lessons, weigh = [], build.own_weights
+    monkeypatch.setattr(build, "own_weights", lambda some, scores, *a: lessons.append((some, scores)) or weigh(some, scores, *a))
+
+    def of(name, enough, drawn):
+        monkeypatch.setattr(build, "ENOUGH", enough)
+        monkeypatch.setattr(build, "FEW_ARE_DRAWN", drawn)
+        return *of_shop(tmp_path, shop_fixture.rows(0), name), capsys.readouterr().err.splitlines()[-1]
+    drawn, m, _ = of("drawn", 10**6, True)
+    few, theirs, said = of("few", 10**6, False)
+    some, scores = lessons[0]
+    n, plain = build.own_again(some), weigh([(*q[:-2], q[-2][:, :-1], q[-1]) for q in some], scores)
+    assert np.load(few / "own.npy").tobytes() == plain.tobytes() and plain.shape == (13,)
+    assert m["ranker_features"] == [*theirs["ranker_features"], build.BOUGHT_AGAIN] and m["sha256"].keys() - theirs["sha256"].keys() == {"again.npy"}
+    assert {f for f, x in theirs["sha256"].items() if m["sha256"][f] != x} == {"own.npy", "golden.jsonl"} and m["build"] == theirs["build"]
+    for a, b in zip(*(map(json.loads, (d / "golden.jsonl").read_text().splitlines()) for d in (few, drawn)), strict=True):
+        own = a["candidates"][-len(a["own_scores"]) :]
+        x = np.column_stack([a["features"][-len(own) :], [math.log1p(a["history"].count(i)) for i in own]])
+        assert np.allclose(a.pop("own_scores"), build.own_scores(plain, x), atol=1e-4) and not np.allclose(b.pop("own_scores"), build.own_scores(plain, x), atol=1e-4) and a == b
+    assert said == f"build: {n} of {len(some)} customers who came back in the newest orders bought an item again; `own` \"auto\" learned from them, and under {10**6} are too few to weigh how often each item is bought again"
+    for drawn_, name in ((True, "large"), (False, "large too")):
+        of(name, n, drawn_)
+    large, too = ({f.name: f.read_bytes() for f in built(tmp_path / name)[0].iterdir()} for name in ("large", "large too"))
+    assert large == too and "again.npy" in large
+    lessons, scores = lessons_with(0)
+    assert weigh(lessons, scores, build.OWN_GENERAL) is None
+
+
 def came_back(rows):
     """Of each customer of the fixture's newest file with a purchase before it, in a year, the items bought before and those bought in it."""
     cut, had, late = shop_fixture.START + 90 * shop_fixture.DAY, defaultdict(set), defaultdict(set)

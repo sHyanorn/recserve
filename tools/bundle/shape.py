@@ -410,18 +410,23 @@ def orders(work, out):
 # Whether two shops of one vendor are one
 
 
+HOUR = 3_600_000
+SHIFTS, WEEKS = [h / 2 for h in range(-28, 29)], (-7, 7, 14)  # hours, and days
+
+
 def shared(work, out):
-    """The customers, the items and the purchases, a customer, an item and a time to the second, that `marketplace` before its first judged day has in common with each of the two. IDs may have been given anew for one of two files of one shop, so it compares the seconds too at which either sells anything: those of one shop would be the same."""
+    """The customers, the items and the purchases, a customer, an item and a time to the second, that `marketplace` before its first judged day has in common with each of the two. IDs may have been given anew for one of two files of one shop, so it compares the seconds too at which either sells anything: those of one shop would be the same. Their clocks may differ, so it moves them by SHIFTS too, and holds each to the same moved by whole weeks besides, which has the day's curve and the week's but no purchase in common."""
     def digits(x):
         return f"{min(n := list(map(len, x.tolist())))} to {max(n)}"
     ours = lines_of(rows_of(work / "unread/marketplace/lines.csv.gz"))
     seconds = np.unique(ours.t)
 
-    def met(t, by):
-        """Of the moments t, moved by so many days, how many are moments of ours, of those that lie in ours' days."""
-        t = t + by * fresh.DAY
+    def met(t, days, hours=0):
+        """Of the moments t, moved so far, how many are moments of ours, of those that lie in ours' days."""
+        t = t + int(days * fresh.DAY + hours * HOUR)
         return np.isin(t[(t >= seconds[0]) & (t <= seconds[-1])], seconds).mean()
     rows = [f"| marketplace | {day(ours.t.min())} to {day(ours.t.max())} | {len(ours.users):,} | {len(ours.items):,} | {digits(ours.users)} | {digits(ours.items)} | | | | | | |"]
+    moved = []
     for name in ("cosmetics", "electronics"):
         x = lines_of(rows_of(work / name / "lines.csv.gz"))
         users, items = np.isin(x.users, ours.users), np.isin(x.items, ours.items)
@@ -432,9 +437,15 @@ def shared(work, out):
         moments = {(u, t) for u, t in zip(x.users[x.u[users[x.u]]].tolist(), x.t[users[x.u]].tolist())}
         k = np.isin(ours.users, x.users)[ours.u]
         at = sum(r in moments for r in set(zip(ours.users[ours.u[k]].tolist(), ours.t[k].tolist())))
-        rows.append(f"| {name} | {day(x.t.min())} to {day(x.t.max())} | {len(x.users):,} | {len(x.items):,} | {digits(x.users)} | {digits(x.items)} | {users.sum():,} | {items.sum():,} | {at:,} | {same:,} | {met(np.unique(x.t), 0):.1%} | {min(chance := [met(np.unique(x.t), by) for by in (-7, 7, 14)]):.1%} to {max(chance):.1%} |")
+        t = np.unique(x.t)
+        rows.append(f"| {name} | {day(x.t.min())} to {day(x.t.max())} | {len(x.users):,} | {len(x.items):,} | {digits(x.users)} | {digits(x.items)} | {users.sum():,} | {items.sum():,} | {at:,} | {same:,} | {met(t, 0):.1%} | {min(chance := [met(t, by) for by in WEEKS]):.1%} to {max(chance):.1%} |")
+        shares = np.array([[met(t, by, hours) for by in (0, *WEEKS)] for hours in SHIFTS])
+        over = shares[:, 0] - shares[:, 1:].max(1)
+        moved.append(f"| {name} | {shares[:, 0].min():.1%} to {shares[:, 0].max():.1%} | {SHIFTS[int(shares[:, 0].argmax())]:+g} | {over.max():+.1%} | {SHIFTS[int(over.argmax())]:+g} | {(over > 0).sum()} of {len(SHIFTS)} | {np.ptp(shares[:, 1:], 1).max():.1%} |")
     sh.write(out, ["# Whether `marketplace` is a shop that was read", "", f"`shape.py shared` at {sh.head()}. All three are of one vendor, REES46. `marketplace` before its first judged day, the other two before their validation cuts. IDs are compared as they are written.", "",
-                   "| shop | from, to | customers | items | digits of a customer's ID | of an item's | its customers that `marketplace` has | its items that `marketplace` has | moments at which one customer buys in both | purchases that are in both | of its moments, those at which `marketplace` sells | the same moments moved by one week back, one on and two on |", "|---|---|---:|---:|---|---|---:|---:|---:|---:|---:|---:|", *rows])
+                   "| shop | from, to | customers | items | digits of a customer's ID | of an item's | its customers that `marketplace` has | its items that `marketplace` has | moments at which one customer buys in both | purchases that are in both | of its moments, those at which `marketplace` sells | the same moments moved by one week back, one on and two on |", "|---|---|---:|---:|---|---|---:|---:|---:|---:|---:|---:|", *rows, "",
+                   "## With clocks that differ", "", f"The same moments moved by {SHIFTS[0]:g} to {SHIFTS[-1]:g} hours, half an hour at a time, each beside the same shift moved by one week back, one on and two on besides. Two files of one shop would meet at one shift in nearly all of their moments, far above the same shift in other weeks. A shift that stands above all three weeks by no more than these differ from one another says nothing: of {len(SHIFTS)} shifts about one in four does so by chance.", "",
+                   "| shop | the share at which `marketplace` sells, over the shifts | highest at, hours | most above the highest of the three weeks | at, hours | shifts above all three weeks | the most that the three weeks differ at one shift |", "|---|---|---:|---:|---:|---:|---:|", *moved])
 
 
 if __name__ == "__main__":

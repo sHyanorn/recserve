@@ -108,6 +108,9 @@ GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3
 # of bought_again. A shop's are drawn to them, as strongly, where fewer than ENOUGH of the customers who teach bought an own item again (D250).
 # A column's spread counts as LEAST_SPREAD at least, since a weight on one that hardly varies would cost nothing.
 OWN_GENERAL, ENOUGH, LEAST_SPREAD = [0.366, 0.010, -0.083, -0.596, 0.261, -0.217, 0.155, -0.193, 0.097, 0.381, 0.336, 1.984, 0.466], 50, .1
+# What a shop with fewer than ENOUGH gets: the weights drawn so, or, where this is False, those of 0.5.0, which its own orders teach alone and
+# without bought_again, so that its bundle is 0.5.0's byte for byte. The orders of docs/registration/candidate-060.md say which (D273).
+FEW_ARE_DRAWN = True
 FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
 AT_MEAN = 10  # customers at the shop's mean that an item's own are joined by, when it is counted how many buy it again (D214)
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
@@ -707,13 +710,16 @@ def own_weights(lessons, scores, general=None):
     Given general, a weight for each column of own_input, fewer than ENOUGH
     who bought an own item again draw these to their orders by a penalty of
     PULL in place of teaching weights of their own, and none at all leave
-    them as they are (D250, D259).
+    them as they are (D250, D259). Unless FEW_ARE_DRAWN they teach weights
+    of their own without the last column, bought_again (D273).
     The ranker's scores order the candidates of one request and are no
     logits, so a line through them says how likely the RANKED best of every
     request are, those that own items compete with, and the own items' logits
     are taken back along it (D191)."""
     x, y = (np.concatenate([q[k] for q in lessons]) if lessons else np.zeros(0, bool) for k in (-2, -1))
     few, taught = general is not None and own_again(lessons) < ENOUGH, y.any() and not y.all()
+    if few and not FEW_ARE_DRAWN:
+        x, few = x[:, :-1], False
     if not any(map(len, scores)) or not few and not taught:
         return None
     if few:
@@ -914,6 +920,8 @@ def own_worth(lessons, own):
         return "nothing in the newest orders tells how to weigh what a customer bought before, so `own` \"auto\" shows none of it"
     n = own_again(lessons)
     said = f"{n or 'none'} of {len(lessons)} customers who came back in the newest orders bought an item again"
+    if n < ENOUGH and not FEW_ARE_DRAWN:
+        return f"{said}; `own` \"auto\" learned from them, and under {ENOUGH} are too few to weigh how often each item is bought again"
     if n < ENOUGH:
         return f"{said}; under {ENOUGH} say too little of what people buy again here, so `own` \"auto\" leans on what five other shops taught"
     return f"{said}, enough for `own` \"auto\" to learn from your orders alone what people buy again here"

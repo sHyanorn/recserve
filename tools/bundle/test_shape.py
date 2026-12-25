@@ -96,5 +96,17 @@ def test_what_two_shops_share(tmp_path):
     for name, rows in (("unread/marketplace", one), ("cosmetics", other), ("electronics", [("e", "v", T)])):
         again.keep_lines(tmp_path / name / "lines.csv.gz", rows)
     shape.shared(tmp_path, tmp_path / "out.md")
-    cells = {row.split(" | ")[0].strip("| "): row.strip("| ").split(" | ")[6:] for row in (tmp_path / "out.md").read_text().splitlines() if row.startswith("| ")}
+    cells = {row.split(" | ")[0].strip("| "): row.strip("| ").split(" | ")[6:] for row in (tmp_path / "out.md").read_text().split("## ")[0].splitlines() if row.startswith("| ")}
     assert cells["cosmetics"][:5] == ["2", "2", "2", "1", "100.0%"] and cells["electronics"][:5] == ["0"] * 4 + ["100.0%"]
+
+
+def test_one_shop_with_two_clocks_is_told(tmp_path):
+    """The purchases of a shop under other IDs and by a clock that is three and a half hours behind meet at that shift, far above the same shift in other weeks. Another shop's do not."""
+    rng = np.random.default_rng(3)
+    seconds, others = (T // 1000 + np.sort(rng.integers(0, 40 * 86_400, 3000)) for _ in range(2))
+    for name, times, letter in (("unread/marketplace", seconds, "u"), ("electronics", seconds - 3 * 3600 - 1800, "v"), ("cosmetics", others, "w")):
+        again.keep_lines(tmp_path / name / "lines.csv.gz", [(f"{letter}{k}", f"{letter}{k % 50}", 1000 * int(t)) for k, t in enumerate(times)])
+    shape.shared(tmp_path, tmp_path / "out.md")
+    cells = {row.split(" | ")[0].strip("| "): row.strip("| ").split(" | ") for row in (tmp_path / "out.md").read_text().split("## With clocks that differ")[1].splitlines() if row.startswith("| ")}
+    (_, _, best, over, at, *_), (_, _, _, chance, *_) = cells["electronics"], cells["cosmetics"]
+    assert (best, at) == ("+3.5", "+3.5") and float(over.strip("+%")) > 98 and float(chance.strip("+%")) < 1

@@ -7,6 +7,8 @@ usage: general_row.py product WORK OUT --old TREE [--jobs N]
        general_row.py never WORK OUT --data DATA
        general_row.py made-up WORK OUT --old TREE [--jobs N]
        general_row.py days WORK OUT [--jobs N]
+       general_row.py fifty WORK OUT [--jobs N]
+       general_row.py few WORK OUT --old TREE [--jobs N]
 
 WORK is that of small_shops.py, whose draw --from D214 has run for product, and
 --from more and --from cuts too for border. TREE is a worktree at OLD, the commit before the
@@ -20,7 +22,12 @@ the reviews of Video_Games in DATA (make data), where any own item takes the
 place of a new one. made-up asks for customer 2000 of README.md's made-up shop,
 exported at MOMENTS other times. days learns the weights of MERGED's two shops
 once more with all that a customer buys on one day as one order (D263), and
-says what the general weights would then be. OUT must not exist.
+says what the general weights would then be. fifty counts what the repurchase
+share does over 0.5.0 where 50 or more customers bought an own item again, by
+STEPS, and needs every step of draw but nine (D274). few builds product's ten small shops with FEW_ARE_DRAWN False, and holds
+their bundles and lists to those of RELEASED, whose worktree TREE then is, and
+one shop of X5 with the builder and the gateway of LAND, a worktree at --land,
+to them too (D273, D278). OUT must not exist.
 """
 
 import pathlib
@@ -50,9 +57,10 @@ import together
 import numpy as np
 
 OLD = "4c06100"  # the last commit without the general weights
+RELEASED, LAND = "12c7fd8", "5a81f93"  # what 0.5.0 is made of, and what will be released as it
 GENERAL = np.array(build.OWN_GENERAL)
 TEN = 10
-FULL = [("uci", 14), ("cosmetics", 1), ("electronics", 5)]  # the last period of each
+FULL = [("uci", 14), ("cosmetics", 1), ("electronics", 5), ("X5-0", 1)]  # the last period of each
 WAY = ss.WAYS["drawn to a general row, 10"]
 NEAR = (40, 60)
 
@@ -95,9 +103,9 @@ def study(path):
 
 
 def listed(r, row, items):
-    """Each request's ten as the gateway orders them, own items first, [(item, whether own)...], by a row of own.npy with the share."""
-    score = ss.row_of(oa.Numbers(r, r.file["items"]), row[:-1], row[-1])
-    place, places = r.place(score), r.places(score)
+    """Each request's ten as the gateway orders them, own items first, [(item, whether own)...], by a row of own.npy with the share, or by none, which shows no own item."""
+    score = ss.row_of(oa.Numbers(r, r.file["items"]), row[:-1], row[-1]) if row is not None else np.zeros(len(r.of))
+    place, places = r.place(score), r.places(score) if row is not None else np.zeros(r.size, int)
     lists = [[None] * n for n in np.minimum(places, r.d["n_own"])]
     for k in np.flatnonzero(place < places[r.of]):
         lists[r.of[k]][place[k]] = (items[r.d["own"][k]], True)
@@ -263,6 +271,81 @@ def border(work, out, jobs):
                    "| drawn from | shops | asked | requests | drawn to the general row | its own weights | change at the border | lists that change | items of ten that change | one customer fewer, drawn | one fewer, its own |", "|---|---:|---|---:|---|---|---|---:|---:|---:|---:|", *lines])
 
 
+# Where the general weights end
+
+
+STEPS = ((50, 99), (100, 199), (200, 10**9))  # who bought an own item again
+
+
+def with_share(path):
+    """Of a small shop with 50 or more what 0.5.0's weights find and what those with the share do, as Counted."""
+    taught = ss.lessons_of(path)
+    again = ss.again_of(taught)
+    if again < build.ENOUGH:
+        return None
+    who = {}
+    with np.load(path) as d:
+        kinds, orders = [w for w in ss.WHO if f"{w}/user" in d.files], int(d["orders"])
+    for w in kinds:
+        r = oa.Requests(path, w)
+        who[w] = {way: np.append(x.sum(0), r.size) for way, x in ((ss.TODAY, ss.by_050(r)), ("share", ss.shown_by(r, oa.Numbers(r, r.file["items"]), ss.row_by(None, taught, None), *taught[2:])))}
+    lo, hi = next(s for s in STEPS if s[0] <= again <= s[1])
+    return ss.Counted(ss.source_of(path.parent.name), f"{lo} to {hi}" if hi < 10**9 else f"{lo} or more", 0, orders, True, who)
+
+
+def fifty(work, out, jobs):
+    with ProcessPoolExecutor(jobs) as ex:
+        found = [x for x in ex.map(with_share, ss.kept(work) + sorted(p for p in (work / "cuts").glob("*/*.npz") if ".half" not in p.name)) if x]
+    lines = []
+    for (source, group), cell in sorted(ss.cells_of(found, 1).items(), key=lambda x: (x[0][0], int(x[0][1].split()[0]))):
+        for w, title in ss.WHO.items():
+            if some := [x for x in cell if w in x.who]:
+                a, b = (ss.per_request(some, w, way) for way in (ss.TODAY, "share"))
+                change = oa.span(ss.over_shops([some], w, "share")) if len(some) >= 3 else f"{b[:2].sum() / a[:2].sum() - 1:+.1%}"
+                lines.append(f"| {source} | {group} | {len(some)} | {np.median([x.orders for x in some]):,.0f} | {title} | {sum(x.who[w]['share'][3] for x in some):,.0f} | {ss.cell_text(a)} | {ss.cell_text(b)} | {change} | {b[1] / a[1] - 1:+.1%} |")
+    sh.write(out, ["# The repurchase share over 0.5.0 where 50 or more customers bought an own item again", "", f"`general_row.py fifty` at {sh.head()}. The small shops of `small_shops.py draw` and the larger ones that it cuts, which are asked for their own customers alone. Both by weights that the shop's own orders teach, 0.5.0's without the share. Right items of ten: bought before + new, and own items shown. 95% intervals over {sh.RESAMPLES:,} draws of the shops, from three shops on.", "",
+                   "| drawn from | who bought an own item again | shops | orders, the median | asked | requests | 0.5.0 | with the share | change | right new items |", "|---|---|---:|---:|---|---:|---|---|---|---:|", *lines])
+
+
+def answers_of(to, tree, version, data, users, T):
+    """What the gateway of tree answers users with a bundle in to, items and scores, without own, with 5 and with \"auto\"."""
+    with own.gateway(to, version, [data / f"Shop.{s}.csv.gz" for s in ("train", "valid", "test")], (sh.free_port(), sh.free_port()), (), tree / "bin/gateway") as g:
+        return [own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **more) for more in ({}, {"own": 5}, {"own": "auto"}) for u in users]
+
+
+def as_released(a):
+    """A shop's bundle by the builder of one tree and by that of another, with sets there, asked by each one's gateway for the shop's own customers: which files differ, and how many answers there are and are the same."""
+    shop, trees, sets, work = a
+    if len(shop) == 3:
+        name, n, k = shop
+        to, seed = work / "few" / name / f"{n}-{k}", k + 1
+        c, T, export, who = ss.shop_of(name, n, k, work)
+        users, refused = who.get("inside", ((), []))[0], int(np.load(work / "drawn" / name / f"{n}-{k}.npz")["known"]) < build.GOLDEN_CASES
+    else:
+        (name, at), seed, refused = shop, 1, False
+        c = oa.case(name, work)
+        T, to, users = c.starts[at], work / "few" / name / f"full-{at}", oa.customers_of(c.rows, c.starts[at])
+        export = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
+    data, files, got = files_of(to, export, T, refused), [], []
+    for k, tree in enumerate(trees):
+        there = sorted((to / str(k) / "bundle").glob("*/manifest.json"))
+        version = there[0].parent.name if there else sh.bundle(tree, data, to / str(k) / "bundle", "Shop", seed, **({"sets": sets} if k and sets else {}), **sh.SHOP)
+        files.append({p.name: p.read_bytes() for p in (to / str(k) / "bundle" / version).iterdir()})
+        got.append(answers_of(to / str(k), tree, version, data, users, T))
+    return name, len({(u, t) for u, _, t in export}), sorted(f for f in files[0].keys() | files[1].keys() if files[0].get(f) != files[1].get(f)), len(got[0]), sum(x == y for x, y in zip(*got, strict=True))
+
+
+def few(work, out, old, land, jobs):
+    for tree, want in ((old, RELEASED), (land, LAND)):
+        if not sh.head(tree).startswith(want):
+            sys.exit(f"{tree} is at {sh.head(tree)}, want {want}")
+    with ProcessPoolExecutor(jobs) as ex:
+        todo = [(shop, (old, sh.ROOT), {"FEW_ARE_DRAWN": False}, work) for shop in ten_of(drawn_shops(work, jobs))] + [(("X5-0", 1), (old, land), {}, work)]
+        lines = [f"| {name} | {orders:,} | {'here' if sets else LAND} | {', '.join(differ) or 'none'} | {n:,} | {same:,} |" for (_, _, sets, _), (name, orders, differ, n, same) in zip(todo, ex.map(as_released, todo))]
+    sh.write(out, ["# A small shop without the general weights, and the two commits of 0.5.0", "", f"`general_row.py few` at {sh.head()}, beside the builder and the gateway of {RELEASED}, which 0.5.0 is made of. Here is the builder with `FEW_ARE_DRAWN` False and the gateway of this commit, on the ten small shops of [product.md](product.md). {LAND} is what will be released as 0.5.0. The answers are those for the shop's own customers who bought in the 28 days from the build, without `own`, with 5 and with \"auto\", item by item with the scores.", "",
+                   f"| shop | orders | builder and gateway | files of the bundle that differ from {RELEASED}'s | answers | the same |", "|---|---:|---|---|---:|---:|", *lines])
+
+
 # README.md's made-up shop
 
 
@@ -378,13 +461,15 @@ def never(work, out, data):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="The general weights of a small shop's own items (D259, D260).")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("product", "border", "never", "made-up", "days"):
+    for step in ("product", "border", "never", "made-up", "days", "fifty", "few"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
         s.add_argument("--jobs", type=int, default=os.cpu_count())
-        if step in ("product", "made-up"):
+        if step in ("product", "made-up", "few"):
             s.add_argument("--old", type=pathlib.Path, required=True, metavar="TREE")
+        if step == "few":
+            s.add_argument("--land", type=pathlib.Path, required=True, metavar="TREE")
         if step == "never":
             s.add_argument("--data", type=pathlib.Path, required=True)
     a = p.parse_args()
@@ -394,6 +479,10 @@ if __name__ == "__main__":
         product(a.work.resolve(), a.out, a.old.resolve(), a.jobs)
     elif a.step == "made-up":
         made_up(a.work.resolve(), a.out, a.old.resolve(), a.jobs)
+    elif a.step == "fifty":
+        fifty(a.work.resolve(), a.out, a.jobs)
+    elif a.step == "few":
+        few(a.work.resolve(), a.out, a.old.resolve(), a.land.resolve(), a.jobs)
     elif a.step == "days":
         days(a.work.resolve(), a.out, a.jobs)
     elif a.step == "never":
