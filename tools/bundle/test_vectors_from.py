@@ -115,8 +115,8 @@ def test_the_ranker_learns_from_what_is_served(tmp_path, monkeypatch):
     """The ranker's requests carry the contract's user vectors: the score of each candidate, its cosine with the customer's last
     item and the length of the history are those of the events of the two older files in the order of docs/EXPORT.md. Of a customer
     with more than 500 events only the latest 500 count, as at a gateway (D126)."""
-    got, queries = [], build.queries_by_model
-    monkeypatch.setattr(build, "queries_by_model", lambda *a: got.extend(queries(*a)) or got)
+    got, queries = {}, build.ranker_queries
+    monkeypatch.setattr(build, "ranker_queries", lambda *a, **k: got.setdefault("queries", queries(*a, **k)))
     many = [("c000", f"sku-{k % 7 + 20:02d}", shop_fixture.START + 20 * shop_fixture.DAY + k * shop_fixture.HOUR) for k in range(400)]
     rows = [*shop_fixture.rows(), *many]
     # The newest file has them take an item new to them, without which they teach nothing.
@@ -124,8 +124,8 @@ def test_the_ranker_learns_from_what_is_served(tmp_path, monkeypatch):
     b = make(tmp_path, sorted(set(rows), key=lambda r: r[2]))
     ids, vectors = (b / "items.ids").read_text().split(), np.load(b / "items.npy").astype(np.float64)
     want = contract(tmp_path, ("train", "valid"))
-    assert len(want["c000"][0]) > 600 and "c000" in got[0][0] and len(got[0][0]) > 100 and len(got) == 1  # nothing else is tried beside an export
-    for user, (x, _, candidates, _, _) in got[0][0].items():
+    assert len(want["c000"][0]) > 600 and "c000" in got["queries"] and len(got["queries"]) > 100
+    for user, (x, _, candidates, _, _) in got["queries"].items():
         raw, uv = want[user][0][-500:], want[user][2]
         last, v = vectors[ids.index(raw[-1]) + 1], vectors[candidates]
         norms = np.linalg.norm(v, axis=1) * np.linalg.norm(last)

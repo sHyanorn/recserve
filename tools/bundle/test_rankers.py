@@ -119,21 +119,18 @@ def test_the_builder_teaches_the_same(monkeypatch):
 @pytest.mark.parametrize("shops, model", [(1, "conditional_logit"), (7, "lightgbm")])
 def test_the_replay_gives_the_gateway_s_lists(tmp_path, monkeypatch, shops, model):
     """On so many of the fixture's shops as one, built from all but the last 10 days: each customer's ten items at each of their
-    events in those days, from the builder and the gateway, are the replay's with the ALS settings that the builder kept (D200)."""
+    events in those days, from the builder and the gateway, are the replay's."""
     rows = sorted({(f"{n}-{u}", i, t) for n in range(shops) for u, i, t in shop_fixture.rows(16 + n)}, key=lambda e: (e[2], e[0], e[1]))
     T = rows[-1][2] - 10 * fresh.DAY
-    (files,) = ba.exports(tmp_path, "C", rows, [T])
-    version = sh.bundle(sh.ROOT, files, tmp_path / "bundle", "Shop", 1, **sh.SHOP)
-    about = json.loads((tmp_path / "bundle" / version / "manifest.json").read_text())["build"]
-    assert about["ranker"]["model"] == model
-    kept, = [(als, general) for als, general in build.TRIED if als == about["als"]]
-    monkeypatch.setattr(together, "case", lambda *_: ba.Case(rows, [T], False, kept[0]))
-    monkeypatch.setattr(build, "GENERAL", kept[1])
+    monkeypatch.setattr(together, "case", lambda *_: ba.Case(rows, [T], False, build.BASELINE_ALS))
     monkeypatch.setitem(r.SETS, "path", {"as built": r.SETS["path"]["as built"]})
     r.path(("shop", 0, None, None, tmp_path, 1, False, "path"))
     d, ids = np.load(tmp_path / "path/shop/1-0.npz"), [None, *sorted({i for _, i, t in rows if t < T})]
     replay = [[ids[n] for n in top if n] for top in d["lists"][:, 0].tolist()]
 
+    (files,) = ba.exports(tmp_path, "C", rows, [T])
+    version = sh.bundle(sh.ROOT, files, tmp_path / "bundle", "Shop", 1, **sh.SHOP)
+    assert json.loads((tmp_path / "bundle" / version / "manifest.json").read_text())["build"]["ranker"]["model"] == model
     events, history = [e for e in rows if e[2] >= T], together.timed(rows, {i: n for n, i in enumerate(ids) if i})
     got = ba.replayed(sh.ROOT, tmp_path, version, own.preloads(files), events, [len(history(u, t)[0]) > 0 for u, _, t in events])
     assert len(got) == len(replay) > 50 and got == replay
