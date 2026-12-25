@@ -655,6 +655,46 @@ def choose(work, out):
                    f"In bold where it lies wholly below 0. {len(bundles(SHOPS[0]))} bundles of each of X5 and Ta-Feng, {len(bundles(CATEGORIES[0]))} of each category, {', '.join(f'{len(bundles(name))} of {name}' for name in SMALL_BASKETS)}, each with {DRAWS} draws. All of these orders have been read before, and the figures flatter.", "", *text])
 
 
+# What a build could know sooner
+
+STOPS = (0, -.02, -.05)  # the lead by the order of the vectors alone at which a build would teach the other setting no rankers
+
+
+def plain_of(d):
+    """Of a bundle's draws: the lead of the other setting as a share of the default's right items, by the rankers and by the order in which the vectors give the candidates, which needs no ranker [draw, 2]."""
+    cuts = np.cumsum(d["customers"])[:-1]
+    by, plain = (np.array([x.sum(0) for x in np.split(d[k].astype(float), cuts)]) for k in ("chose", "plain"))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.stack([x[:, 1] / x[:, 0] - 1 for x in (by, plain)], 1)
+
+
+def stops(leads, keeps):
+    """For each of STOPS the share of choices that stop there, and of those how many would have kept the other setting, of leads [choice, 2] as plain_of has them."""
+    return [((leads[:, 1] <= at).mean(), int((keeps & (leads[:, 1] <= at)).sum())) for at in STOPS]
+
+
+def sooner_of(a):
+    """Of a data set's builds, or its small shops: plain_of of each choice, and whether the way keeps the other setting."""
+    work, name, small, way = a
+    some = [dict(np.load(f)) for f in sorted((work / "small" / name).glob("*.npz"))] if small else files_of(work, name).values()
+    some = [d for d in some if not small or d["teach"][0, 0] >= FROM]
+    leads, keeps = np.concatenate([plain_of(d) for d in some]), np.concatenate([keeps_of(d, {"": way})[:, 1] for d in some])
+    known = np.isfinite(leads).all(1)
+    return leads[known], keeps[known]
+
+
+def sooner(work, out, name):
+    """Whether the order of the vectors alone says that a build will not leave the default."""
+    rows = []
+    for small, names in ((False, LARGE), (True, SMALL_BASKETS)):
+        for data in names:
+            leads, keeps = sooner_of((work, data, small, WAYS[name]))
+            rows.append(f"| {data}{', small shops' if small else ''} | {len(leads)} | {leads[:, 1].mean():+.1%} | {leads[:, 0].mean():+.1%} | {scipy.stats.spearmanr(*leads.T)[0]:+.2f} | {keeps.sum()} | " + " | ".join(f"{share:.0%}, {lost}" for share, lost in stops(leads, keeps)) + " |")
+    sh.write(out, ["# Does the order of the vectors alone say that the other setting will not win?", "", f"`leaving.py sooner` at {sh.head()}, on the builds that `leaving.py read` replays, small shops from {FROM} requests that teach. The candidates of the customers who choose stand in the order in which the vectors give them, before any ranker, and right are those among the first ten. A build that saw the other setting far enough behind there would teach it no rankers, but it has fitted its vectors by then. "
+                   f"Beside each stop are the share of the choices that would end there, and how many of these leave the default for a lead of {name} by the rankers.", "",
+                   "| data | choices | mean lead by the vectors | by the rankers | rank correlation of the two | choices that leave | " + " | ".join(f"stop at {at:+.0%}" if at else "stop at 0" for at in STOPS) + " |", "|---|---:|---:|---:|---:|---:|" + "---:|" * len(STOPS), *rows])
+
+
 # What a shop itself says of the setting that suits it
 
 
@@ -761,7 +801,8 @@ if __name__ == "__main__":
     s.add_argument("out", type=pathlib.Path)
     s.add_argument("--set", nargs="+", choices=(*SHOPS, *CATEGORIES), default=(*SHOPS, *CATEGORIES))
     s.add_argument("--jobs", type=int, default=3)
-    s.add_argument("--stop", action="store_true")
+    s.add_argument("--stop", action="store_true", help="write no table")
+    s.add_argument("--table", action="store_true", help="build nothing, and write the table of what is there")
     s = sub.add_parser("read")
     s.add_argument("data", type=pathlib.Path)
     s.add_argument("work", type=pathlib.Path)
@@ -776,6 +817,10 @@ if __name__ == "__main__":
     s = sub.add_parser("choose")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
+    s = sub.add_parser("sooner")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--way", choices=WAYS, required=True)
     s = sub.add_parser("shape")
     s.add_argument("data", type=pathlib.Path)
     s.add_argument("work", type=pathlib.Path)
@@ -799,7 +844,11 @@ if __name__ == "__main__":
         todo = [(name, stem, a.small, a.data, a.work) for name in names for stem in ([f"{m}-{k}" for m in rankers.SIZES for k in range(2 * a.of)] if a.small else [f"{seed}-{at}" for seed, at in bundles(name)])]
         with ProcessPoolExecutor(a.jobs) as ex:
             list(ex.map(read, todo))
-    if a.step == "seen":
+    if a.step == "sooner":
+        sooner(a.work, a.out, a.way)
+    if a.step == "seen" and a.table:
+        seen_table(a.work, a.out, a.set)
+    elif a.step == "seen":
         again.orders_of_sets(a.data, a.work, rankers.REST)
         jobs = [(again.written(a.work, rankers.HERE, name, 1)[0] / "split", seed, a.work / "seen" / name / f"{seed}.npz") for name in SHOPS if name in a.set for seed in again.SEEDS]
         with ProcessPoolExecutor(a.jobs) as ex:

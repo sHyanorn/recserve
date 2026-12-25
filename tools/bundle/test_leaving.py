@@ -198,6 +198,9 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     assert want != 0 and next(line for line in table if line.startswith("| any lead | ")).split(" | ")[column].strip("*").startswith(f"{want:+.1%} (")
     leaving.luck(tmp_path, tmp_path / "luck.md", names)
     assert (tmp_path / "luck.md").read_text().count("| own auto | ") == 2
+    leaving.sooner(tmp_path, tmp_path / "sooner.md", "any lead")
+    kept = sum(s.lead > 0 for *_, seen in some for s in seen)
+    assert f"| uci | {2 * len(some)} | " in (tmp_path / "sooner.md").read_text() and f" | {kept} | " in next(line for line in (tmp_path / "sooner.md").read_text().splitlines() if line.startswith("| uci | "))
 
 
 def test_nothing_after_the_build_is_read():
@@ -251,3 +254,11 @@ def test_the_counts_of_d223(tmp_path):
     head = "data_set\thalf\tkind\tstem\tteach\tdraws\tsaw_default_draw_1\tsaw_other_draw_1\tsaw_error_draw_1\tsaw_default_mean\tsaw_other_mean\tsaw_error_mean\trequests\tfound_default_mean\tfound_other_mean\n"
     (tmp_path / "x.tsv").write_text(head + "uci\t1\tbundle\t3-5\t861\t3\t9\t9\t9\t486\t494.5\t18\t690\t100\t101\n" + "".join(f"uci\t{half}\tsmall shop\t50-7\t12\t3\t9\t9\t9\t4\t5\t1\t88\t10\t{half}\n" for half in (0, 1)))
     assert leaving.counts(tmp_path / "x.tsv") == {("uci", False, "3-5"): (861, 486, 494.5, 100, 101), ("uci", True, "50-14"): (12, 4, 5, 10, 0), ("uci", True, "50-15"): (12, 4, 5, 10, 1)}
+
+
+def test_the_order_of_the_vectors_alone():
+    """The leads are those of each draw's own customers, by the rankers first, and a stop counts the builds that would have left."""
+    d = {"customers": np.array([2, 3]), "chose": np.array([[1, 2], [1, 1], [2, 1], [1, 1], [1, 1]], np.int8), "plain": np.array([[1, 1], [1, 0], [1, 2], [1, 1], [0, 1]], np.int8)}
+    assert leaving.plain_of(d) == pytest.approx(np.array([[.5, -.5], [-.25, 1]]))
+    leads = np.array([[.1, .1], [.1, 0], [-.1, -.03], [.1, -.06]])
+    assert leaving.stops(leads, leads[:, 0] > 0) == [(.75, 2), (.5, 1), (.25, 1)]
