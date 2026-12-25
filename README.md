@@ -4,15 +4,15 @@
 
 recserve recommends items to your shop's customers from the shop's own orders. You build the model files, a **bundle**, from an export. The gateway, a server in Go, serves them over HTTP: send a customer's ID, get items back.
 
-**recserve is worth it where customers rarely buy the same item twice: at two Amazon categories its picks were bought 1.7 times as often as the best sellers. Where they come back for the same things, as at a supermarket, a [list](bench-results/rankers/own-lists.md) of their own items does as well, and [implicit](https://github.com/benfred/implicit)'s BM25 finds more new ones.**
+**recserve is worth it where customers rarely buy the same item twice: in the reviews of two Amazon categories, taken as orders, its picks came next 1.6 times as often as the best sellers. Where they come back for the same things, as at a supermarket, a [list](bench-results/rankers/own-lists.md) of their own items does as well, and [implicit](https://github.com/benfred/implicit)'s BM25 finds more new ones.** Either shop should start with a [simple list](#your-own-data) while it has fewer than about 10 order lines per item.
 
-| Of 100 items shown, bought | recserve | 14-day best sellers | BM25 | own list |
+| Of 100 items shown, bought | recserve | best sellers | BM25 | own list |
 |---|---:|---:|---:|---:|
 | Supermarket, four weeks | 30.7 | | 26.5 | 31.1 |
 | its new items | 7.8 | 7.7 | 8.1 | |
 | Grocery, four weeks | 9.4 | | 8.1 | 9.4 |
 | its new items | 2.6 | 2.2 | 3.2 | |
-| Amazon, new items, next review | 0.234 | 0.135 | 0.187 | |
+| Amazon, new items, next review | 0.234 | 0.145 | 0.187 | |
 
 **For new items send a second request,** without `own`: of the supermarket's 30.7 only 1.5 are new to the customer ([record](docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25)).
 
@@ -48,7 +48,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
 - **`--timezone`** names the zone of the times in `orders.csv`: UTC for the made-up shop, yours as `Europe/Berlin`. With a wrong one a purchase that you also send as it happens counts twice. Drop it if the times carry a zone.
 - **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time. Leave out refunded, cancelled and test orders in the shop's admin, and [take out](tools/bundle/README.md#from-one-csv) postage, manual entries and shared guest IDs.
 - **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you sell them all.
-- **A small shop** needs about 500 to 1,000 orders; the split says how many. Until then show best sellers, and returning customers what they bought most often, of equals what sold more in the last 14 days.
+- **A small shop** can build from 500 to 1,000 orders on. The split prints rows and items: under about 10 rows per item start with a simple list, what a customer bought most often, of equals the current best seller, then best sellers. Above that, offline, `"own":"auto"` beat it at four of five shops ([record](bench-results/small-shops/from-050.md)).
 - **The build** takes under a minute and 1 GB RAM for 380,000 rows. Copy its options and `Shop` unchanged ([what they do](docs/RUNNING.md#from-your-orders-to-answers)).
 - **A restart forgets** events and items out of stock. To go live, run [compose.yaml](#in-production).
 
@@ -61,7 +61,7 @@ curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku
 curl -s localhost:8081/v1/admin/out-of-stock -d '{"items":["sku-03","sku-24"]}'    # the whole list, in place of the last one
 ```
 
-Send the time as the export will hold it, to the same precision, or the purchase counts twice. `unknown_items` counts items that the bundle lacks: new or mistyped.
+Send the time as the export will hold it, to the same precision, or the purchase counts twice.
 
 ### The next export
 
@@ -88,7 +88,6 @@ Run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, Kafka and Val
 |---|---|
 | Better than a [simple list](bench-results/rankers/own-lists.md) of a customer's purchases? | Not at the supermarket (X5) or the grocery (Ta-Feng, whose orders had been used before). The list above goes by times bought × the share of the item's buyers who bought it again; if older purchases count less it gets 31.5 and 9.4. At three shops used to choose the method recserve is 2.5% to 5.5% above the best list |
 | Better than best sellers elsewhere? | At those three: of 100 new items, customers with several orders bought 7.6 (wholesale), 2.6 (cosmetics) and 0.55 (electronics), against 5.8, 2.3 and 0.46 ([record](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24), older ranker). [Count at yours](tools/bundle/README.md#which-bundle-to-serve) |
-| Keep half of the places for new items, with `"own":5`? | Only to show new items: [the supermarket's](docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25) customers bought 24 of 100, about 4 new to them ([older ranker](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24)) |
 | Does following the events help? | On Amazon's Musical_Instruments, yes: the next item was among the ten in [3.2%](docs/BENCHMARKS.md#m8-2026-11-14-and-15), against 2.4% with weekly bundles. On Video_Games, no: 3.8% either way |
 | Is an [item page](docs/RUNNING.md#item-pages), `/v1/similar`, better than best sellers? | [At the wholesaler](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23) yes for the rest of the day's order: 12.5 of 100 items bought, against 9.7. For the next purchase no: 5.0 against 7.7 |
 | Requests a second on one 4-vCPU machine, p99 within 50 ms, at most 1% of answers lacking a part? | [1,100](docs/BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25) without `--stream`, 550 with it and an event after each request, for 25,612 items |
