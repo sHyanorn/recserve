@@ -61,6 +61,7 @@ SHOPS = (*FILES, *ba.SHOPS)
 AMAZON = (*together.AMAZON, "Cell_Phones_and_Accessories", "Patio_Lawn_and_Garden")
 SETS = (*SHOPS, *AMAZON)
 SEEDS = (1, 2, 3)
+SIX = 6  # settings of BM25 that are fitted anew each day to choose by
 BEST = 0  # in the place of a setting: the best sellers of the 14 days before the period or, at Amazon, the request
 SETTINGS = sh.load(HERE)[1].BM25 | own_lists.WIDER  # K, K1 and B of implicit's BM25, a K of None for every neighbour
 
@@ -154,7 +155,7 @@ def of_shop(c, at):
 
 
 def refitted(a):
-    """BM25's right items where each customer of a shop's period is asked for at their own first moment in it. It is fitted anew each day on the rows before that day, and its empty places get the best sellers of so many days until the moment. The length is that of sellers_rival, and the setting the one with the most right items in the period before for customers asked for in the same way, with the pairs of that period's start and that length, of equals the first."""
+    """BM25's right items where each customer of a shop's period is asked for at their own first moment in it. It is fitted anew each day on the rows before that day, and its empty places get the best sellers of so many days until the moment. The length is that of sellers_rival, and the setting the one with the most right items in the period before for customers asked for in the same way, of equals the first: of the SIX that find the most there with the pairs of that period's start each is fitted anew each day too."""
     name, at, data, work = a
     path = work / "rival" / name / f"{at}-moment.npz"
     if path.exists():
@@ -174,19 +175,28 @@ def refitted(a):
         sellers = new_lists.best_sellers(e, np.array([place[u] for u in by_time]), None, days * fresh.DAY)
         raw = np.unique([r[1] for r in rows])
         return asked, {u: rows[place[u]][2] for u in asked.users}, {u: raw[x[x >= 0]].tolist() for u, x in zip(by_time, sellers)}
-    asked, _, fill = customers(at - 1)
-    T = c.starts[at - 1]
+
+    def each_day(k, settings):
+        """The right items of the settings for the customers of the k-th period, and how many places are filled, each fitted anew each day."""
+        (asked, moment, fill), T = customers(k), c.starts[k]
+        right, filled = {n: np.zeros(len(asked.users)) for n in settings}, dict.fromkeys(settings, 0)
+        for day in range(T, T + SPAN, fresh.DAY):
+            if places_ := [r for r, u in enumerate(asked.users) if day <= moment[u] < day + fresh.DAY]:
+                users = [asked.users[r] for r in places_]
+                lists = fitted([r for r in rows if r[2] < day], day, users, asked.had, {})
+                for n in settings:
+                    shown = lists(n)
+                    whole = [x + list(itertools.islice((i for i in fill[u] if i not in x), sh.K - len(x))) for u, x in zip(users, shown)]
+                    right[n][places_] = [len(asked.bought[u].intersection(x)) for u, x in zip(users, whole)]
+                    filled[n] += sum(sh.K - len(x) for x in shown)
+        return right, filled
+    (asked, _, fill), T = customers(at - 1), c.starts[at - 1]
     lists = fitted([r for r in rows if r[2] < T], T, asked.users, asked.had, fill)
     found = {n: sum(len(asked.bought[u].intersection(x)) for u, x in zip(asked.users, lists(n))) for n in SETTINGS}
+    six = sorted(found, key=lambda n: -found[n])[:SIX]
+    found = {n: x.sum() for n, x in each_day(at - 1, sorted(six))[0].items()}
     n = own_lists.picked(found, list(found))
-    asked, moment, fill = customers(at)
-    T, right, filled = c.starts[at], np.zeros(len(asked.users)), 0
-    for day in range(T, T + SPAN, fresh.DAY):
-        if places_ := [r for r, u in enumerate(asked.users) if day <= moment[u] < day + fresh.DAY]:
-            users, before = [asked.users[r] for r in places_], [r for r in rows if r[2] < day]
-            whole = fitted(before, day, users, asked.had, fill)(n)
-            right[places_] = [len(asked.bought[u].intersection(x)) for u, x in zip(users, whole)]
-            filled += sum(sh.K - len(x) for x in fitted(before, day, users, asked.had, {})(n))
+    right, filled = (x[n] for x in each_day(at, [n]))
     together.save(path, right=right, setting=n, days=days, filled=filled / (sh.K * len(right)))
     print("moment", name, at, own_lists.named(SETTINGS[n]), f"{days} days, {len(right)} requests, {right.mean():.4f}, {filled / (sh.K * len(right)):.0%} filled, {time.time() - began:.0f} s", flush=True)
 
