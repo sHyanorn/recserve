@@ -454,7 +454,7 @@ func withAgain(t testing.TB) editFunc {
 	}
 }
 
-// With again.npy an own item's score reads its value there too (D215); the
+// With again.npy an own item's score reads its value there too (D214); the
 // bundles before it load and score as they did (TestLoadOwn).
 func TestLoadAgain(t *testing.T) {
 	initORT(t)

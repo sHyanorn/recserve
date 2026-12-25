@@ -1,6 +1,6 @@
 """How often an item is bought again, as one more number for a customer's own
 items: is it the study's, how strongly is it drawn to the shop's mean, and does
-it hold on orders that nobody has read (docs/DECISIONS.md, D214 to D218).
+it hold on orders that nobody has read (docs/DECISIONS.md, D214).
 
 usage: bought_again.py lines WORK [--x5 ZIP] [--case NAME...]
        bought_again.py ask WORK --side before|after [--old TREE] [--case NAME...] [--seed N...] [--jobs N]
@@ -32,8 +32,9 @@ replay against the gateway's. small sets the row with the share against the one
 without it in small shops. time asks the two gateways with bin/loadgen, with
 nothing beside it.
 
-confirm applies the rule that D214 registers to orders that had no part in the
-choice, which it downloads into DATA: X5's customers of the 15 other remainders,
+confirm was never run, since outlook says that the number would miss the 2% that
+were asked of it. It applies the rule that D214 gives to orders that had no part
+in the choice, which it downloads into DATA: X5's customers of the 15 other remainders,
 the orders of Iowa's licensed shops in 2024 and Ta-Feng. It runs only if COMMIT
 is on origin and holds the program, the builder and the gateway as they stand
 here; with --stop it ends before it counts. made-up writes files with the names
@@ -434,27 +435,32 @@ def small_table(work, out):
 # What a request takes
 
 
-RATE, WARMUP, SECONDS, ROUNDS = 200, "3s", "15s", 5
+RATE, WARMUP, SECONDS, ROUNDS, BUILDS = 200, "3s", "15s", 5, 3
 
 
 def timed(work, out, old):
     """The latencies of the two gateways with own "auto" on a shop's last period, a request for each line that the customers buy in it, at its time, by bin/loadgen on one CPU and the gateway on the others."""
     cpus = os.cpu_count()
     text = ["# What the number takes at a request", "", f"`bought_again.py time` at {sh.head()}, beside {sh.head(old)}. bin/loadgen at {RATE} requests a second for {SECONDS} after {WARMUP}, `k` 10 and `own` \"auto\", on CPU 0, a gateway on the other {cpus - 1}. "
-            f"A request for each line of the shop's last period, at its time, on the bundle of its start, with the histories in the process and no result cache. In milliseconds, the median of {ROUNDS} rounds, and the lowest to the highest. The gateways take turns.", "", "| shop | gateway | p50 | p99 | bytes of the bundle |", "|---|---|---:|---:|---:|"]
+            f"A request for each line of the shop's last period, at its time, on the bundle of its start, with the histories in the process and no result cache. In milliseconds, the median of {ROUNDS} rounds, and the lowest to the highest. The gateways take turns. A build is the whole of build.py on the shop's three files, in seconds, over {BUILDS} rounds.", "", "| shop | gateway | p50 | p99 | bytes of the bundle | a build |", "|---|---|---:|---:|---:|---:|"]
     trees = {"before": old, "after": sh.ROOT}
     for name in SHOPS:
         c = case(name, work)
         at = len(c.starts) - 1
         prepared((name, at, work))
-        to, found, size = work / "asked" / name / str(at), {tag: [] for tag in trees}, {}
+        to, found, built, size = work / "asked" / name / str(at), {tag: [] for tag in trees}, {tag: [] for tag in trees}, {}
         with tempfile.TemporaryDirectory(dir=to) as d:
             d, versions = pathlib.Path(d), {}
             with build.gzip.open(d / "asked.csv.gz", "wt", newline="") as f:
                 csv.writer(f).writerows([build.COLUMNS, *((u, i, 1, t) for u, i, t in c.rows if c.starts[at] <= t < c.starts[at] + ba.SPAN)])
-            for tag, tree in trees.items():
-                (d / tag).mkdir()
-                versions[tag] = sh.bundle(tree, to / "split", d / tag / "bundle", "Shop", **sh.SHOP)
+            os.sched_setaffinity(0, range(cpus))
+            for turn in range(BUILDS):
+                for tag in list(trees)[:: 1 if turn % 2 else -1]:
+                    began = time.perf_counter()
+                    versions[tag] = sh.bundle(trees[tag], to / "split", d / tag / f"{turn}", "Shop", **sh.SHOP)
+                    built[tag].append(time.perf_counter() - began)
+            for tag in trees:
+                (d / tag / "0").rename(d / tag / "bundle")
                 size[tag] = sum(f.stat().st_size for f in (d / tag / "bundle" / versions[tag]).iterdir())
             os.sched_setaffinity(0, range(1, cpus))  # the gateways', which inherit it
             for turn in range(ROUNDS):
@@ -469,7 +475,7 @@ def timed(work, out, old):
                     found[tag].append(r["latency_us"]["reply"])
         for tag, got in found.items():
             cells = ["{:.2f} ({:.2f} to {:.2f})".format(*(np.array([np.median(x), min(x), max(x)]) / 1000)) for x in ([g[p] for g in got] for p in ("p50", "p99"))]
-            text.append(f"| `{name}` | {tag} | " + " | ".join(cells) + f" | {size[tag]:,} |")
+            text.append(f"| `{name}` | {tag} | " + " | ".join(cells) + f" | {size[tag]:,} | " + "{:.0f} ({:.0f} to {:.0f}) |".format(np.median(built[tag]), min(built[tag]), max(built[tag])))
         print(name, flush=True)
     sh.write(out, text)
 
@@ -592,7 +598,7 @@ def confirm(a):
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="How often an item is bought again, for a customer's own items (D214 to D218).")
+    p = argparse.ArgumentParser(description="How often an item is bought again, for a customer's own items (D214).")
     sub = p.add_subparsers(dest="step", required=True)
     for step in ("lines", "ask", "replay", "strength", "outlook", "held", "small", "time"):
         s = sub.add_parser(step)
