@@ -1,0 +1,258 @@
+"""The general weights of a small shop's own items in the product, beside the
+study that found them, and what changes for a shop that gets its fiftieth
+customer who bought an own item again (docs/DECISIONS.md, D259 and D260).
+
+usage: general_row.py product WORK OUT --old TREE [--jobs N]
+       general_row.py border WORK OUT [--jobs N]
+
+WORK is that of small_shops.py, whose draw --from D214 has run for product, and
+--from more too for border. TREE is a worktree at OLD, the commit before the
+general weights. product builds ten of D214's small shops, SHOPS, and one
+period of each full shop, FULL, with the builder of TREE and with the one of
+here, and holds own.npy to small_shops.py's weights, with the mean of all five
+shops as the general row in both, and the gateway's lists to the study's.
+border asks the small shops with 40 to 60 such customers by the drawn weights
+and by their own. OUT must not exist.
+"""
+
+import pathlib
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # for python -I
+
+import argparse
+import gzip
+import math
+import os
+from concurrent.futures import ProcessPoolExecutor
+
+import build  # first: it limits BLAS to one thread before numpy loads
+import bundle_age as ba
+import own
+import own_auto as oa
+import short_histories as sh
+import small_shops as ss
+
+import numpy as np
+
+OLD = "4c06100"  # the last commit without the general weights
+GENERAL = np.array(build.OWN_GENERAL)
+TEN = 10
+FULL = [("uci", 14), ("cosmetics", 1), ("electronics", 5)]  # the last period of each
+WAY = ss.WAYS["drawn to a general row, 10"]
+NEAR = (40, 60)
+
+
+def kind(a):
+    """Of D214's shop its (source, group), and 2 if the split takes it, 1 if it does not and the build would, 0 if neither: a build needs GOLDEN_CASES customers in the newest file."""
+    path, work = a
+    (n, k), name = map(int, path.stem.split("-")), path.parent.name
+    cell = name, ss.group_of(ss.again_of(ss.lessons_of(path)))
+    if int(np.load(path)["known"]) >= build.GOLDEN_CASES:
+        return cell, 2
+    _, _, export, _ = ss.shop_of(name, n, k, work)
+    return cell, int(len({u for u, _, t in export if t >= ss.split_at(export)}) >= build.GOLDEN_CASES)
+
+
+def drawn_shops(work, jobs):
+    """{(source, group): D214's shops there that can be built, (name, customers, number), in the order of the draw}, and of a cell with some that the split takes these alone."""
+    there = set(ss.kept(work))
+    paths = [p for name, n, k in ss.SHOPS if (p := work / "drawn" / name / f"{n}-{k}.npz") in there]
+    with ProcessPoolExecutor(jobs) as ex:
+        kinds = list(ex.map(kind, [(p, work) for p in paths]))
+    cells = {}
+    for path, (cell, takes) in zip(paths, kinds):
+        cells.setdefault(cell, {2: [], 1: [], 0: []})[takes].append((path.parent.name, *map(int, path.stem.split("-"))))
+    return {cell: some[2] or some[1] for cell, some in sorted(cells.items()) if some[2] or some[1]}
+
+
+def ten_of(cells):
+    """The first shop of each cell in turn, then the second, until there are ten."""
+    order = [shop for at in range(max(map(len, cells.values()))) for cell in cells.values() for shop in cell[at : at + 1]]
+    return order[:TEN]
+
+
+def study(path):
+    """By small_shops.py alone, of a file of draw: how many who taught bought an own item again, and own.npy's row and bias as D259 has them, on the scale of the ranker."""
+    taught = ss.lessons_of(path)
+    again = ss.again_of(taught)
+    w, b, _ = ss.row_by(WAY if again < 50 else None, taught, GENERAL)
+    return again, np.append(w, b - taught[3]) / taught[2]
+
+
+def listed(r, row, items):
+    """Each request's ten as the gateway orders them, own items first, [(item, whether own)...], by a row of own.npy with the share."""
+    score = ss.row_of(oa.Numbers(r, r.file["items"]), row[:-1], row[-1])
+    place, places = r.place(score), r.places(score)
+    lists = [[None] * n for n in np.minimum(places, r.d["n_own"])]
+    for k in np.flatnonzero(place < places[r.of]):
+        lists[r.of[k]][place[k]] = (items[r.d["own"][k]], True)
+    for k, i in zip(r.new_of, r.d["new"]):
+        if len(lists[k]) < sh.K:
+            lists[k].append((items[i], False))
+    return lists
+
+
+def files_of(to, export, T, refused):
+    """The three files that split.py makes of an export, or of one that it refuses, for too few customers who came back, those that it would cut."""
+    if not refused:
+        return ba.split_of(to, export, T)
+    data, rows = to / "split", sorted(export, key=lambda r: r[2])
+    data.mkdir(parents=True, exist_ok=True)
+    first, second = ba.split.cuts([t for *_, t in rows])
+    for name, some in (("train", rows[:first]), ("valid", rows[first:second]), ("test", rows[second:])):
+        with gzip.open(data / f"Shop.{name}.csv.gz", "wt", newline="") as f:
+            f.write("user_id,parent_asin,rating,timestamp\n")
+            f.writelines(f"{u},{i},1,{t}\n" for u, i, t in some)
+    return data
+
+
+def built(a):
+    """Builds a shop with either builder, and says which files differ; of a small one, how far own.npy is from the study's and how many of the gateway's lists are the study's."""
+    shop, old, work = a
+    small = len(shop) == 3
+    if small:
+        name, n, k = shop
+        path, to, seed = work / "drawn" / name / f"{n}-{k}.npz", work / "general" / name / f"{n}-{k}", k + 1
+        c, T, export, who = ss.shop_of(name, n, k, work)
+    else:
+        (name, at), seed = shop, 1
+        c = oa.case(name, work)
+        T, to = c.starts[at], work / "general" / name / f"full-{at}"
+        export = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
+    data, made = files_of(to, export, T, small and int(np.load(path)["known"]) < build.GOLDEN_CASES), {}
+    for whose, tree in (("old", old), ("new", sh.ROOT)):
+        there = sorted((to / whose / "bundle").glob("*/manifest.json"))
+        made[whose] = there[0].parent if there else to / whose / "bundle" / sh.bundle(tree, data, to / whose / "bundle", "Shop", seed, **sh.SHOP)
+    files = [{p.name: p.read_bytes() for p in d.iterdir()} for d in made.values()]
+    differ = sorted(f for f in files[0].keys() | files[1].keys() if files[0].get(f) != files[1].get(f))
+    out = {"shop": name, "orders": len({(u, t) for u, _, t in export}), "customers": n if small else len({u for u, *_ in export}), "differ": differ, "version": made["new"].name}
+    if not small:
+        return out
+    again, want = study(path)
+    got = np.load(made["new"] / "own.npy")
+    out |= {"again": again, "off": float(np.abs(got - want).max() / np.abs(want).max()), "asked": 0, "items": 0, "order": 0, "own": 0}
+    items = [None, *sorted({i for _, i, _ in export})]
+    users = who.get("inside", ((), []))[0]
+    with own.gateway(to / "new", made["new"].name, [data / f"Shop.{s}.csv.gz" for s in ("train", "valid", "test")], (sh.free_port(), sh.free_port())) as g:
+        for u, theirs in zip(users, listed(oa.Requests(path, "inside"), want, items) if users else ()):
+            ours = [(i["id"], i.get("own", False)) for i in own.ask(g, made["new"].name, "/v1/recommend", user_id=u, k=sh.K, ts=T, own="auto")]
+            out["asked"] += 1
+            out["items"] += sorted(ours) == sorted(theirs)
+            out["order"] += ours == theirs
+            out["own"] += sum(o for _, o in ours)
+    return out
+
+
+def product(work, out, old, jobs):
+    if not sh.head(old).startswith(OLD):
+        sys.exit(f"{old} is at {sh.head(old)}, want {OLD}")
+    cells = drawn_shops(work, jobs)
+    ten = ten_of(cells)
+    with ProcessPoolExecutor(jobs) as ex:
+        found = list(ex.map(built, [(shop, old, work) for shop in ten + FULL]))
+    small, full = found[:TEN], found[TEN:]
+    for x in small:
+        may = [] if x["again"] >= build.ENOUGH else ["golden.jsonl", "manifest.json", "own.npy"] + ["again.npy"] * (x["again"] == 0)
+        if x["differ"] != sorted(may):
+            sys.exit(f"{x}: other files differ than {may}")
+    if any(x["differ"] for x in full):
+        sys.exit(f"{full}")
+    sh.write(out, ["# The general weights in the product, beside the study's", "", f"`general_row.py product` at {sh.head()}, beside the builder of {OLD}, the commit before. Ten small shops of D214, the first of each shop that they are drawn from and each group in turn, by the split where it takes one there and else by its cuts, and the last period of each full shop. The general row is the mean of all five shops in both, as the product has it. The gateway of here is asked for the customers of the small shop who bought in the 28 days from the build.", "",
+                   "| drawn from | customers | orders | who bought an own item again | files that differ from the build before | own.npy against the study's, the largest difference over the largest weight | requests | lists with the study's items | in the study's order | own items shown |", "|---|---:|---:|---:|---|---:|---:|---:|---:|---:|",
+                   *(f"| {x['shop']} | {x['customers']:,} | {x['orders']:,} | {x['again']} | {', '.join(x['differ']) or 'none'} | {x['off']:.1e} | {x['asked']:,} | {x['items']:,} | {x['order']:,} | {x['own'] / max(x['asked'], 1):.2f} |" for x in small),
+                   *(f"| all of {x['shop']} | {x['customers']:,} | {x['orders']:,} | 50 or more | {', '.join(x['differ']) or 'none'} | | | | | |" for x in full)])
+
+
+# The border
+
+
+def moved(r, one, other):
+    """Of two rows' lists: how many of each request's ten items the first has and the second lacks."""
+    out = np.zeros(r.size)
+    mine, theirs = (shown(r, row) for row in (one, other))
+    for of, a, b in zip((r.of, r.new_of), mine, theirs):
+        out += np.bincount(of, a & ~b, r.size)
+    return out
+
+
+def shown(r, row):
+    """Which own items and which new ones stand among the ten by a row."""
+    score = ss.row_of(oa.Numbers(r, r.file["items"]), row[:-1], row[-1])
+    places = np.minimum(r.places(score), r.d["n_own"])
+    return r.place(score) < places[r.of], np.arange(len(r.new_of)) - np.searchsorted(r.new_of, r.new_of) < (sh.K - places)[r.new_of]
+
+
+def rows_of(taught, without=None):
+    """The drawn row and the shop's own, on the ranker's scale, by all the lessons or without those of the customer at the place without."""
+    numbers, y, slope, bias = taught
+    x = numbers.of(ss.AUTO, math.inf, 0)
+    if without is not None:
+        keep = numbers.r.of != without
+        x, y = x[keep], y[keep]
+    return [np.append(w, b - bias) / slope for w, b in (ss.drawn_to(x, y, GENERAL, WAY.pull), build.fit_logistic(x, y))]
+
+
+def near(path):
+    """Of a small shop near the border what a request finds and shows by either row, how much of its ten the one has and the other lacks, and how much of it a lesson more moves."""
+    taught = ss.lessons_of(path)
+    again = ss.again_of(taught)
+    if not NEAR[0] <= again <= NEAR[1]:
+        return None
+    drawn, plain = rows_of(taught)
+    who = np.unique(taught[0].r.of[taught[1]])
+    some = np.random.default_rng(1).choice(who, 5, replace=False)
+    less = [rows_of(taught, int(u)) for u in some]
+    out = {"source": ss.source_of(path.parent.name), "again": again}
+    with np.load(path) as d:
+        kinds = [w for w in ss.WHO if f"{w}/user" in d.files]
+    for w in kinds:
+        r = oa.Requests(path, w)
+        numbers = oa.Numbers(r, r.file["items"])
+
+        def right(row):
+            score = ss.row_of(numbers, row[:-1], row[-1])
+            places = r.places(score)
+            return np.append(r.right(r.place(score), places).sum(0), np.minimum(places, r.d["n_own"]).sum())
+        moves = moved(r, drawn, plain)
+        out[w] = np.array([r.size, *right(drawn), *right(plain), moves.sum(), (moves > 0).sum(), *(np.mean([moved(r, a, x[k]).sum() for x in less]) for k, a in enumerate((drawn, plain)))])
+    return out
+
+
+def border(work, out, jobs):
+    with ProcessPoolExecutor(jobs) as ex:
+        found = [x for x in ex.map(near, ss.kept(work)) if x]
+    lines = []
+    for source in dict.fromkeys(x["source"] for x in found):
+        for w, title in ss.WHO.items():
+            some = [x for x in found if x["source"] == source and w in x]
+            if not some:
+                continue
+            n, *s = np.sum([x[w] for x in some], 0)
+            a, b = s[0] + s[1], s[3] + s[4]
+            cell = [ss.Counted(source, "", 0, 0, True, {w: {"drawn": x[w][[1, 2, 3, 0]], "own": x[w][[4, 5, 6, 0]]}}) for x in some]
+            change = oa.span(ss.over_shops([cell], w, "own", "drawn")) if len(some) >= 3 else f"{b / a - 1:+.1%}"
+            lines.append(f"| {source} | {len(some)} | {title} | {n:,.0f} | {s[0] / n:.4f} + {s[1] / n:.4f}, {s[2] / n:.2f} | {s[3] / n:.4f} + {s[4] / n:.4f}, {s[5] / n:.2f} | {change} | {s[7] / n:.0%} | {s[6] / n:.2f} | {s[8] / n:.2f} | {s[9] / n:.2f} |")
+    sh.write(out, ["# The fiftieth customer who bought an own item again", "", f"`general_row.py border` at {sh.head()}. The small shops of `small_shops.py draw` where {NEAR[0]} to {NEAR[1]} of the customers who taught bought an own item again, each asked by the weights drawn to the general row, which it has up to 49, and by its own alone, which it has from 50 on, both taught by the same orders. Right items of ten: bought before + new, and own items shown.", "",
+                   "The last two columns say how many of the ten change when one such customer fewer teaches the same kind of weights, a mean over five drawn ones: what a customer more does without the border.", "",
+                   "| drawn from | shops | asked | requests | drawn to the general row | its own weights | change at the border | lists that change | items of ten that change | one customer fewer, drawn | one fewer, its own |", "|---|---:|---|---:|---|---|---|---:|---:|---:|---:|", *lines])
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description="The general weights of a small shop's own items (D259, D260).")
+    sub = p.add_subparsers(dest="step", required=True)
+    for step in ("product", "border"):
+        s = sub.add_parser(step)
+        s.add_argument("work", type=pathlib.Path)
+        s.add_argument("out", type=pathlib.Path)
+        s.add_argument("--jobs", type=int, default=os.cpu_count())
+        if step == "product":
+            s.add_argument("--old", type=pathlib.Path, required=True, metavar="TREE")
+    a = p.parse_args()
+    if a.out.exists():
+        sys.exit(f"{a.out} exists")
+    if a.step == "product":
+        product(a.work.resolve(), a.out, a.old.resolve(), a.jobs)
+    else:
+        border(a.work.resolve(), a.out, a.jobs)
