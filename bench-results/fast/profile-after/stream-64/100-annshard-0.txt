@@ -1,0 +1,33 @@
+File: annshard
+Build ID: ecc3c4ea30ac801abeffed1ea8dff01e24548b28
+Type: cpu
+Time: 2026-12-25 00:09:22 UTC
+Duration: 30s, Total samples = 510ms ( 1.70%)
+Showing nodes accounting for 460ms, 90.20% of 510ms total
+Showing top 25 nodes out of 172
+      flat  flat%   sum%        cum   cum%
+      90ms 17.65% 17.65%       90ms 17.65%  runtime.futex
+      80ms 15.69% 33.33%       80ms 15.69%  internal/runtime/syscall/linux.Syscall6
+      50ms  9.80% 43.14%       50ms  9.80%  github.com/sHyanorn/recserve/internal/vec.nextAVX2
+      20ms  3.92% 47.06%       20ms  3.92%  github.com/sHyanorn/recserve/internal/vec.dotAVX2
+      20ms  3.92% 50.98%       90ms 17.65%  runtime.schedule
+      10ms  1.96% 52.94%       10ms  1.96%  container/heap.down
+      10ms  1.96% 54.90%       10ms  1.96%  golang.org/x/net/http/httpguts.isCTL
+      10ms  1.96% 56.86%       10ms  1.96%  golang.org/x/net/http2.typeFrameParser
+      10ms  1.96% 58.82%       10ms  1.96%  google.golang.org/grpc/internal/transport.(*loopyWriter).handle
+      10ms  1.96% 60.78%       10ms  1.96%  google.golang.org/protobuf/internal/impl.(*MessageInfo).unmarshalPointerEager
+      10ms  1.96% 62.75%       10ms  1.96%  google.golang.org/protobuf/internal/impl.(*messageState).protoUnwrap
+      10ms  1.96% 64.71%       10ms  1.96%  internal/abi.(*Type).Pointers
+      10ms  1.96% 66.67%       10ms  1.96%  internal/poll.runtime_pollReset
+      10ms  1.96% 68.63%       10ms  1.96%  runtime.(*itabTableType).find
+      10ms  1.96% 70.59%       10ms  1.96%  runtime.(*mspan).writeHeapBitsSmall
+      10ms  1.96% 72.55%       10ms  1.96%  runtime.(*stkframe).argMapInternal
+      10ms  1.96% 74.51%       10ms  1.96%  runtime.(*unwinder).resolveInternal
+      10ms  1.96% 76.47%       10ms  1.96%  runtime.(*waitq).dequeue
+      10ms  1.96% 78.43%       10ms  1.96%  runtime.gcUsesSpanInlineMarkBits
+      10ms  1.96% 80.39%       10ms  1.96%  runtime.getMCache
+      10ms  1.96% 82.35%       10ms  1.96%  runtime.lock2
+      10ms  1.96% 84.31%       10ms  1.96%  runtime.madvise
+      10ms  1.96% 86.27%       10ms  1.96%  runtime.makechan
+      10ms  1.96% 88.24%       10ms  1.96%  runtime.mapaccess2_faststr
+      10ms  1.96% 90.20%       10ms  1.96%  runtime.nanotime1

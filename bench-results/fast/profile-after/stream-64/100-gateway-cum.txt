@@ -1,0 +1,129 @@
+File: gateway
+Build ID: 0c4268490c303926ec843b651808a72ad1430417
+Type: cpu
+Time: 2026-12-25 00:09:22 UTC
+Duration: 30s, Total samples = 10.07s (33.57%)
+Showing nodes accounting for 6.23s, 61.87% of 10.07s total
+Dropped 521 nodes (cum <= 0.05s)
+Showing top 120 nodes out of 259
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      6.52s 64.75%  net/http.(*conn).serve
+         0     0%     0%      5.93s 58.89%  github.com/sHyanorn/recserve/internal/api.(*Server).Handler.func3
+     0.01s 0.099% 0.099%      5.93s 58.89%  net/http.(*ServeMux).ServeHTTP
+         0     0% 0.099%      5.93s 58.89%  net/http.HandlerFunc.ServeHTTP
+         0     0% 0.099%      5.93s 58.89%  net/http.serverHandler.ServeHTTP
+         0     0% 0.099%      5.92s 58.79%  github.com/sHyanorn/recserve/internal/api.(*Server).instrument.func1
+         0     0% 0.099%      5.86s 58.19%  github.com/sHyanorn/recserve/internal/api.(*Server).recommend
+         0     0% 0.099%      5.60s 55.61%  github.com/sHyanorn/recserve/internal/recommend.(*Live).Recommend
+         0     0% 0.099%      5.60s 55.61%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).Recommend
+         0     0% 0.099%      5.50s 54.62%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).compute
+         0     0% 0.099%      4.33s 43.00%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).rank
+     0.01s 0.099%   0.2%      1.57s 15.59%  github.com/sHyanorn/recserve/internal/onnx.(*Ranker).Rank
+     1.29s 12.81% 13.01%      1.56s 15.49%  github.com/sHyanorn/recserve/internal/onnx.(*trees).rank
+     0.18s  1.79% 14.80%      1.35s 13.41%  github.com/sHyanorn/recserve/internal/bundle.(*Bundle).Features
+     0.20s  1.99% 16.78%      1.08s 10.72%  github.com/sHyanorn/recserve/internal/fresh.(*State).Recent
+         0     0% 16.78%      1.08s 10.72%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).recency
+     1.04s 10.33% 27.11%      1.04s 10.33%  internal/runtime/syscall/linux.Syscall6
+         0     0% 27.11%      0.96s  9.53%  syscall.Syscall
+         0     0% 27.11%      0.91s  9.04%  internal/poll.ignoringEINTRIO (inline)
+         0     0% 27.11%      0.85s  8.44%  syscall.RawSyscall6
+     0.03s   0.3% 27.41%      0.79s  7.85%  github.com/sHyanorn/recserve/internal/fresh.before[go.shape.int64]
+     0.63s  6.26% 33.66%      0.76s  7.55%  slices.BinarySearchFunc[go.shape.[]go.shape.int64,go.shape.int64,go.shape.int64]
+     0.01s 0.099% 33.76%      0.75s  7.45%  runtime.mcall
+     0.01s 0.099% 33.86%      0.73s  7.25%  internal/poll.(*FD).Write
+         0     0% 33.86%      0.73s  7.25%  net.(*conn).Write
+         0     0% 33.86%      0.73s  7.25%  net.(*netFD).Write
+         0     0% 33.86%      0.71s  7.05%  syscall.Write (inline)
+         0     0% 33.86%      0.71s  7.05%  syscall.write
+         0     0% 33.86%      0.67s  6.65%  runtime.systemstack
+     0.01s 0.099% 33.96%      0.66s  6.55%  runtime.schedule
+         0     0% 33.96%      0.64s  6.36%  runtime.park_m
+     0.61s  6.06% 40.02%      0.61s  6.06%  runtime.futex
+     0.02s   0.2% 40.22%      0.59s  5.86%  github.com/sHyanorn/recserve/internal/bundle.coocSums
+     0.06s   0.6% 40.81%      0.59s  5.86%  runtime.findRunnable
+     0.04s   0.4% 41.21%      0.56s  5.56%  github.com/sHyanorn/recserve/internal/vec.Dot
+     0.52s  5.16% 46.38%      0.52s  5.16%  github.com/sHyanorn/recserve/internal/vec.dotAVX2
+         0     0% 46.38%      0.51s  5.06%  runtime.futexwakeup
+         0     0% 46.38%      0.51s  5.06%  runtime.notewakeup
+         0     0% 46.38%      0.49s  4.87%  slices.SortFunc[go.shape.[]github.com/sHyanorn/recserve/internal/vec.Hit,go.shape.struct { ID int32; Score float64 }] (inline)
+     0.01s 0.099% 46.47%      0.49s  4.87%  slices.pdqsortCmpFunc[go.shape.struct { ID int32; Score float64 }]
+     0.02s   0.2% 46.67%      0.48s  4.77%  runtime.mallocgc
+         0     0% 46.67%      0.47s  4.67%  sync.(*WaitGroup).Go.func1
+     0.01s 0.099% 46.77%      0.44s  4.37%  bufio.(*Writer).Flush
+         0     0% 46.77%      0.42s  4.17%  github.com/sHyanorn/recserve/internal/annshard.(*Shards).Search.func1.1
+         0     0% 46.77%      0.42s  4.17%  google.golang.org/grpc/internal/transport.(*loopyWriter).run
+         0     0% 46.77%      0.42s  4.17%  google.golang.org/grpc/internal/transport.NewHTTP2Client.func6
+         0     0% 46.77%      0.42s  4.17%  runtime.startm
+         0     0% 46.77%      0.41s  4.07%  github.com/sHyanorn/recserve/internal/annshard.(*replica).search
+         0     0% 46.77%      0.41s  4.07%  net/http.(*response).finishRequest
+         0     0% 46.77%      0.41s  4.07%  runtime.wakep
+         0     0% 46.77%      0.40s  3.97%  github.com/sHyanorn/recserve/internal/annshard/annshardpb.(*annShardClient).Search
+     0.01s 0.099% 46.87%      0.39s  3.87%  google.golang.org/grpc.(*ClientConn).Invoke
+     0.07s   0.7% 47.57%      0.39s  3.87%  runtime.mapassign_fast32
+         0     0% 47.57%      0.38s  3.77%  google.golang.org/grpc.invoke
+         0     0% 47.57%      0.35s  3.48%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).retrievalScores
+         0     0% 47.57%      0.32s  3.18%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).userVector
+         0     0% 47.57%      0.29s  2.88%  github.com/sHyanorn/recserve/internal/bundle.(*Bundle).UserVector
+         0     0% 47.57%      0.29s  2.88%  github.com/sHyanorn/recserve/internal/onnx.(*Encoder).Encode
+     0.01s 0.099% 47.67%      0.28s  2.78%  github.com/sHyanorn/recserve/internal/fresh.(*State).Row
+         0     0% 47.67%      0.28s  2.78%  github.com/sHyanorn/recserve/internal/onnx.run
+         0     0% 47.67%      0.27s  2.68%  github.com/sHyanorn/recserve/internal/bundle.CoocHitsOf
+     0.27s  2.68% 50.35%      0.27s  2.68%  github.com/sHyanorn/recserve/internal/onnx.failed (inline)
+         0     0% 50.35%      0.27s  2.68%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).cooc
+         0     0% 50.35%      0.27s  2.68%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).retrieve.func2
+     0.01s 0.099% 50.45%      0.27s  2.68%  google.golang.org/grpc.(*clientStream).withRetry
+     0.03s   0.3% 50.74%      0.26s  2.58%  github.com/sHyanorn/recserve/internal/fresh.(*live).row
+     0.10s  0.99% 51.74%      0.26s  2.58%  github.com/sHyanorn/recserve/internal/recommend.better
+         0     0% 51.74%      0.26s  2.58%  github.com/yalue/onnxruntime_go.(*DynamicAdvancedSession).RunWithOptions
+         0     0% 51.74%      0.26s  2.58%  google.golang.org/grpc.newClientStream
+         0     0% 51.74%      0.26s  2.58%  net/http.checkConnErrorWriter.Write
+         0     0% 51.74%      0.25s  2.48%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).retrieve
+         0     0% 51.74%      0.25s  2.48%  github.com/yalue/onnxruntime_go.(*DynamicAdvancedSession).RunWithOptions.func1 (inline)
+         0     0% 51.74%      0.25s  2.48%  github.com/yalue/onnxruntime_go._Cfunc_RunOrtSessionWithOptions
+         0     0% 51.74%      0.25s  2.48%  google.golang.org/grpc/internal/transport.(*bufWriter).Flush
+         0     0% 51.74%      0.25s  2.48%  google.golang.org/grpc/internal/transport.(*bufWriter).flushKeepBuffer
+     0.25s  2.48% 54.22%      0.25s  2.48%  runtime.cgocall
+         0     0% 54.22%      0.25s  2.48%  runtime.mapaccess1_fast32
+     0.04s   0.4% 54.62%      0.25s  2.48%  runtime.mapaccess2_fast32
+         0     0% 54.62%      0.25s  2.48%  syscall.Read (inline)
+         0     0% 54.62%      0.25s  2.48%  syscall.read
+     0.01s 0.099% 54.72%      0.24s  2.38%  google.golang.org/grpc.newClientStream.func3
+     0.10s  0.99% 55.71%      0.24s  2.38%  slices.partitionCmpFunc[go.shape.struct { ID int32; Score float64 }]
+     0.01s 0.099% 55.81%      0.23s  2.28%  google.golang.org/grpc.newClientStreamWithParams
+     0.01s 0.099% 55.91%      0.23s  2.28%  internal/poll.(*FD).Read
+         0     0% 55.91%      0.23s  2.28%  net.(*conn).Read
+         0     0% 55.91%      0.23s  2.28%  net.(*netFD).Read
+     0.04s   0.4% 56.31%      0.23s  2.28%  runtime.netpoll
+         0     0% 56.31%      0.22s  2.18%  runtime.newproc
+         0     0% 56.31%      0.22s  2.18%  runtime.newproc.func1
+         0     0% 56.31%      0.21s  2.09%  _.goready.func1
+         0     0% 56.31%      0.21s  2.09%  github.com/twmb/franz-go/pkg/kgo.(*brokerCxn).handleResps
+     0.02s   0.2% 56.50%      0.21s  2.09%  io.ReadAtLeast
+         0     0% 56.50%      0.21s  2.09%  io.ReadFull (inline)
+         0     0% 56.50%      0.21s  2.09%  runtime.goready (inline)
+         0     0% 56.50%      0.21s  2.09%  runtime.ready
+         0     0% 56.50%      0.20s  1.99%  github.com/sHyanorn/recserve/internal/events.(*Tail).Run (inline)
+         0     0% 56.50%      0.20s  1.99%  github.com/sHyanorn/recserve/internal/events.(*Tail).poll
+         0     0% 56.50%      0.20s  1.99%  github.com/twmb/franz-go/pkg/kgo.(*brokerCxn).handleResp
+         0     0% 56.50%      0.20s  1.99%  google.golang.org/grpc.(*csAttempt).newStream
+         0     0% 56.50%      0.20s  1.99%  google.golang.org/grpc.newClientStreamWithParams.func2
+         0     0% 56.50%      0.20s  1.99%  main.(*topicReader).run
+         0     0% 56.50%      0.20s  1.99%  main.follow.func6
+     0.01s 0.099% 56.60%      0.19s  1.89%  google.golang.org/grpc/internal/transport.(*http2Client).NewStream
+     0.02s   0.2% 56.80%      0.19s  1.89%  internal/runtime/maps.(*table).grow
+         0     0% 56.80%      0.19s  1.89%  internal/runtime/maps.(*table).rehash
+         0     0% 56.80%      0.19s  1.89%  internal/runtime/syscall/linux.EpollWait
+         0     0% 56.80%      0.19s  1.89%  math.Log1p (inline)
+     0.18s  1.79% 58.59%      0.19s  1.89%  math.log1p
+     0.01s 0.099% 58.69%      0.19s  1.89%  runtime.mallocgcSmallScanNoHeader
+         0     0% 58.69%      0.18s  1.79%  github.com/twmb/franz-go/pkg/kgo.(*broker).handleReqs
+     0.02s   0.2% 58.89%      0.18s  1.79%  runtime.newobject
+         0     0% 58.89%      0.17s  1.69%  github.com/sHyanorn/recserve/internal/api.ParseRecommend
+         0     0% 58.89%      0.16s  1.59%  github.com/sHyanorn/recserve/internal/api.decode
+     0.12s  1.19% 60.08%      0.16s  1.59%  github.com/sHyanorn/recserve/internal/recommend.(*Pipeline).recency.func4
+         0     0% 60.08%      0.16s  1.59%  github.com/sHyanorn/recserve/internal/recommend.merge
+         0     0% 60.08%      0.16s  1.59%  github.com/twmb/franz-go/pkg/kgo.(*broker).handleReq
+         0     0% 60.08%      0.16s  1.59%  github.com/valkey-io/valkey-go.(*pipe)._background.func1
+         0     0% 60.08%      0.16s  1.59%  github.com/valkey-io/valkey-go.(*pipe)._backgroundWrite
+     0.02s   0.2% 60.28%      0.16s  1.59%  internal/runtime/maps.(*table).reset
+     0.16s  1.59% 61.87%      0.16s  1.59%  internal/runtime/maps.ctrlGroup.matchH2 (inline)
