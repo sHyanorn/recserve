@@ -50,7 +50,7 @@ chmod 755 "$dir" # mktemp makes it 0700, and the gateway reads it as another use
 python3 "$root/tools/bundle/sample_orders.py" "$dir"
 cd "$dir"
 "$root/scripts/readme-check.sh" "$root/README.md" 'Your own data' \
-  '200 .coverage != null and .degraded == [] and (.items | length) == 10 and any(.items[]; .own) and any(.items[]; .own | not) and all(.items[].id; startswith("old-") | not)' \
+  '200 .coverage != null and .degraded == [] and (.items | length) == 10 and any(.items[]; .own) and ([.items[] | .own // false] | . == (sort | reverse)) and all(.items[].id; startswith("old-") | not)' \
   '200 .coverage == null and .degraded == [] and (.items | length > 0)' \
   '202 .accepted == 1 and .unknown_items == 0' \
   '200 .items == 2 and .unknown_items == 0' \
