@@ -2639,3 +2639,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
      By their code the ways stand in the order 1, 2, 3, 7, 4, 5, 8, 6
   4. A loss for certain that is small does not count: a way is out if one of the 25 intervals lies wholly below 0 and the change is -0.5% or lower. A smaller loss for certain is written down and named as one. What is taken stays as above. This comes from the sentence above on what 25 intervals do
   5. For customers asked for at their own moment the best sellers of 1, 2, 3, 7, 14 and 28 days until that moment are rivals too, by the same rule for their days. D251 says why
+- Added 2026-12-25, later the same day and still before any of the ways had been counted by this rule:
+  1. One more way, from what D251 found at Ta-Feng: customers asked for at their own moment get more right items from the best sellers of the day before, 0.4968, than from recserve, 0.4527 with seed 1
+     - **9. That and yesterday's sales.** Way 5, a column from 50 partners and a ranker taught at two moments, with two more columns, ln(1 + the sales of the last day) and of the last two, and with the 100 best sellers of the last day as candidates beside those of 14 days
+     It stands on way 5, since the sales of the last day say something else to a customer who is there than to one who comes in four weeks. What 9 finds beyond 5 is what yesterday's sales are worth. In the order of the code it comes after 5: 1, 2, 3, 7, 4, 5, 9, 8, 6
+  2. What 9 would change: the gateway has these events already. `fresh.State.Recent` counts two spans for each candidate and would count four, the state would keep a second list of best sellers beside that of 14 days, and `features.go`, `build.py`, `verify.py`, the golden cases and SPEC §8 would have two features more. A shop that sends no live events, and builds once a week, has no yesterday, so its gateway would read 0 there where the ranker had learned from counts
+  3. The small question beside it takes its lengths from 1, 2, 3, 7, 14 and 28 days, not from 3 on
+  4. All ways and lengths are counted in one pass, `lists --ways ways`, about five hours on four cores

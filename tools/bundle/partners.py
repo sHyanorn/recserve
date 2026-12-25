@@ -237,11 +237,16 @@ def table(rows, ix, how):
 
 
 def tables_of(rows, ix, hows):
-    """The tables that Side reads, each kind of pairs counted once."""
-    kinds = {how: None for how in dict.fromkeys(h._replace(half=None, sold=False) for h in hows.values())}
-    for how in kinds:
-        kinds[how] = table(rows, ix, how)
-    return {n: (how, kinds[how._replace(half=None, sold=False)]) for n, how in hows.items()}
+    """The tables that Side reads, {name: (how, matrix)}, each count made once."""
+    def kind(how, **more):
+        return how._replace(half=None, sold=False, **more)
+    whole, cut = {}, {}
+    for how in hows.values():
+        if (k := kind(how, most=None)) not in whole:
+            whole[k] = table(rows, ix, k)
+        if kind(how) not in cut:
+            cut[kind(how)] = whole[k] if how.most is None else together.cut(whole[k], how.most)[0].tocsr()
+    return {n: (how, cut[kind(how)]) for n, how in hows.items()}
 
 
 # Older purchases that count for less, times what sells now: a simple way of an independent reader
@@ -354,19 +359,18 @@ def sellers_rival(name, at, work):
 # What a request reads
 
 
-DAYS = (3, 7, 14, 28)  # of part 3
+DAYS = (1, 2, 3, 7, 14, 28)  # of part 3
 
 
 class Reading(NamedTuple):
     latest: int = build.MAX_SEQ_LEN  # lines of the history that the user vector is made of
-    seeds: int = build.COOC_SEEDS  # and whose pairs are counted; the ten latest alone name candidates
     days: int = 14  # of the best sellers and of window_count
-    sales: tuple = ()  # more columns: the sales of so many days
+    lengths: tuple = ()  # more columns and candidates: the sales and the best sellers of so many days
+    every: bool = False  # more columns: the two of the pairs, summed over every line of the history
     live: bool = False  # a shop's customer is asked for at their first moment in the period, with the events until then, and not at its start; right is the same
-    teach: tuple = ("moment",)  # and those who teach at their first moment in the newest file, at its "start", or both
 
 
-NEAR, PAIRS, SELLERS, FIRST_TABLE = 1, 2, 4, 8  # bits: which source names a candidate; the tables' follow
+NEAR, PAIRS, SELLERS, FIRST_LENGTH, FIRST_TABLE = 1, 2, 4, 8, 256  # bits: which source names a candidate; those of the other lengths and of the tables follow theirs
 NAMED = 200  # items that a table names
 FEATURES = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES]
 
@@ -378,18 +382,15 @@ class Side:
         self.vecs, self.v, self.m, self.state = vecs, vecs.astype(np.float64), build.fold_in_matrix(vecs, reg), state
         self.norm, self.some = np.sqrt((self.v * self.v).sum(1)), np.any(vecs != 0, axis=1)
         self.tables, self.reading, self.at, self.read_at = tables, reading, None, None
-        self.sums, self.shares = np.zeros((2, len(vecs)))
+        self.sums, self.shares, self.more, self.more_shares = np.zeros((4, len(vecs)))
 
     def now(self, ts):
         """The counts and the best sellers at ts."""
         if ts != self.at:
             self.counts, self.recent = (self.state.counts(ts, w) for w in (self.reading.days * fresh.DAY, build.RECENT))
-            ids = np.flatnonzero(self.counts)
-            if len(ids) > (most := build.POPULAR_CANDIDATES):
-                ids = ids[self.counts[ids] >= np.partition(self.counts[ids], -most)[-most]]
             self.week = np.sqrt(1 + self.state.counts(ts, 7 * fresh.DAY))
-            self.longer = [self.state.counts(ts, d * fresh.DAY) for d in self.reading.sales]
-            self.popular, self.at = ids[np.lexsort((ids, -self.counts[ids]))[: build.POPULAR_CANDIDATES]], ts
+            self.popular, self.at = best_of(self.counts), ts
+            self.lengths = [(n, best_of(n)) for n in (self.state.counts(ts, d * fresh.DAY) for d in self.reading.lengths)]
 
     def partners(self, item, ts):
         """What the stream state says goes with an item; at the shops every request has one time."""
@@ -421,19 +422,21 @@ class Side:
         self.now(ts)
         said = [s * self.week if how.sold else s for s, (how, _) in zip(said, self.tables.values())]
         n, seen, latest = len(self.v), np.unique(hist), hist[::-1][: build.COOC_SEEDS]
-        cooc, share = self.sums, self.shares  # zeros, and zeros again at the end
-        touched, bits = [], np.zeros(n, np.uint16)
-        for s, seed in enumerate(hist[::-1][: self.reading.seeds].tolist()):
+        cooc, share, more, more_share = self.sums, self.shares, self.more, self.more_shares  # zeros, and zeros again at the end
+        touched, bits = [], np.zeros(n, np.uint32)
+        for s, seed in enumerate(hist[::-1][: build.HISTORY if self.reading.every else build.COOC_SEEDS].tolist()):
             ids, counts = self.partners(seed, ts)
             if len(ids):
-                c = counts / (s + 1) ** .5
-                cooc[ids] += c
-                share[ids] += c / counts.sum()
+                c, near = counts / (s + 1) ** .5, s < build.COOC_SEEDS
+                (cooc if near else more)[ids] += c
+                (share if near else more_share)[ids] += c / counts.sum()
                 touched.append(ids)
-                if s < build.COOC_SEEDS:
+                if near:
                     bits[ids] |= PAIRS
         paired = np.unique(np.concatenate(touched)) if touched else np.zeros(0, np.int64)
         bits[self.popular] |= SELLERS
+        for k, (_, best) in enumerate(self.lengths):
+            bits[best] |= FIRST_LENGTH << k
         if dots is not None:
             pool = np.where(self.some, dots, -np.inf)
             pool[seen] = -np.inf
@@ -443,11 +446,10 @@ class Side:
             s[seen] = 0
             bits[first(np.where(s > 0, s, -np.inf), NAMED)] |= FIRST_TABLE << k
         bits[seen] = bits[0] = 0
-        pop = np.zeros(n)
-        pop[self.popular] = 1 / np.arange(1, len(self.popular) + 1)
+        pop, others = places(self.popular, n), [(counts, places(best, n)) for counts, best in self.lengths]
 
         def columns(ids):
-            out = np.zeros((len(ids), len(FEATURES) + 2 * len(said) + len(self.longer)))
+            out = np.zeros((len(ids), len(FEATURES) + 2 * (len(said) + len(others) + self.reading.every)))
             if dots is not None:
                 out[:, 0] = dots[ids]
             out[:, 1], out[:, 2], out[:, 3], out[:, 5] = np.log1p(cooc[ids]), pop[ids], self.norm[ids], np.log1p(len(hist))
@@ -461,15 +463,33 @@ class Side:
             for k, s in enumerate(said):
                 out[:, len(FEATURES) + 2 * k] = np.log1p(np.maximum(s[ids], 0))
                 out[:, len(FEATURES) + 2 * k + 1] = np.log1p(1000 * np.maximum(s[ids], 0) / (s.sum() or 1))
-            for k, counts in enumerate(self.longer, len(FEATURES) + 2 * len(said)):
-                out[:, k] = np.log1p(counts[ids])
+            for k, (counts, place) in enumerate(others, len(said)):
+                out[:, len(FEATURES) + 2 * k], out[:, len(FEATURES) + 2 * k + 1] = np.log1p(counts[ids]), place[ids]
+            if self.reading.every:
+                out[:, -2], out[:, -1] = np.log1p(cooc[ids] + more[ids]), np.log1p(100 * (share[ids] + more_share[ids]))
             return out.astype(np.float32)
         ids = np.flatnonzero(bits)
         by = dots[ids] if dots is not None else np.maximum(np.log1p(cooc[ids]), pop[ids])
         ids = ids[np.argsort(-by, kind="stable")]
         got = ids, bits[ids], columns(ids), seen, columns(seen)
-        cooc[paired] = share[paired] = 0
+        for x in (cooc, share, more, more_share):
+            x[paired] = 0
         return got
+
+
+def best_of(counts):
+    """The best sellers by counts, ties to the lower ID, as many as the service names."""
+    ids, most = np.flatnonzero(counts), build.POPULAR_CANDIDATES
+    if len(ids) > most:
+        ids = ids[counts[ids] >= np.partition(counts[ids], -most)[-most]]
+    return ids[np.lexsort((ids, -counts[ids]))[:most]]
+
+
+def places(best, n):
+    """popular_score of each of n items for the best sellers best."""
+    out = np.zeros(n)
+    out[best] = 1 / np.arange(1, len(best) + 1)
+    return out
 
 
 def first(score, most):
@@ -486,13 +506,15 @@ def first(score, most):
 
 def names(tables, reading=Reading()):
     """The names of Side's columns."""
-    return [*FEATURES, *(f"{what} of {t}" for t in tables for what in ("sum", "share")), *(f"sales of {d} days" for d in reading.sales)]
+    return [*FEATURES, *(f"{what} of {t}" for t in tables for what in ("sum", "share")), *(f"{what} of {d} days" for d in reading.lengths for what in ("sales", "place")), *(f"{f} of every line" for f in COUNTS * reading.every)]
 
 
 class Way(NamedTuple):
     sources: int = NEAR | PAIRS | SELLERS
     more: tuple = ()  # columns that the ranker reads beside today's, by their names
     without: tuple = ()  # and those of today's that it does not read
+    teach: tuple = ("moment",)  # whether those who teach are asked for at their first moment in the newest file, at its "start", or at both
+    days: int = 14  # of the best sellers that a customer without a history in the retention gets
     by: str = ""  # in place of a ranker of its own: a column to order by, or the way whose ranker it takes
 
     def rows(self, bits):
@@ -505,7 +527,7 @@ class Way(NamedTuple):
 
 VECTORS = ("vector_score", "item_norm", "last_item_cosine", "nearest_cosine")
 COUNTS = ("cooc_count", "pair_share")
-TODAY = "today"
+TODAY, BOTH, LENGTHS = "today", ("start", "moment"), tuple(d for d in DAYS if d != 14)
 
 
 class Set(NamedTuple):
@@ -545,42 +567,48 @@ WAYS = {
         "both, no vectors": Way(PAIRS | SELLERS | FIRST_TABLE, ("sum of BM25",), VECTORS),
     }, auto=True),
     # Part 1: the moment at which a shop's customers are asked for and that at which they teach.
-    **{f"{ASKED_AT[live]}, taught at {' and '.join(teach)}": Set(of_rival, {TODAY: Way(), "BM25's score as a feature": Way(more=("sum of BM25",)), "today's candidates in the order of BM25's score": Way(by="sum of BM25")}, Reading(live=live, teach=teach), True)
+    **{f"{ASKED_AT[live]}, taught at {' and '.join(teach)}": Set(of_rival, {TODAY: Way(teach=teach), "BM25's score as a feature": Way(more=("sum of BM25",), teach=teach), "today's candidates in the order of BM25's score": Way(by="sum of BM25")}, Reading(live=live), True)
        for live, teach in ((False, ("moment",)), (True, ("moment",)), (False, ("start",)), (True, ("start",)), (False, ("start", "moment")), (True, ("start", "moment")))},
-    # Part 2: the ways of D252. Each set has a ranker of its own for today's too, but where that is another set's to the bit.
-    "tables": Set({"50": WHOLE, "200": WHOLE._replace(most=200), "fading": WHOLE._replace(half=120), "simple": How("customer", 1.2, 0, True, 200, 120, True)}, {
+    # The ways of D252, and part 3's: the best sellers of other days than 14, as candidates and in popular_score and window_count.
+    "ways": Set({"50": WHOLE, "200": WHOLE._replace(most=200), "fading": WHOLE._replace(half=120), "simple": How("customer", 1.2, 0, True, 200, 120, True)}, {
         TODAY: Way(),
+        "today's pairs of every line": Way(more=tuple(f"{f} of every line" for f in COUNTS), without=COUNTS),
+        "taught at two moments": Way(teach=BOTH),
         "a column from 50 partners": Way(more=("sum of 50",)),
-        "a column from 200 partners": Way(more=("sum of 200",)),
-        "50 partners in place of today's pairs": Way(NEAR | SELLERS | FIRST_TABLE, ("sum of 50",), COUNTS),
         "a column from 50 partners, older lines counting for less": Way(more=("sum of fading",)),
+        "a column from 200 partners": Way(more=("sum of 200",)),
+        "a column from 50 partners, taught at two moments": Way(more=("sum of 50",), teach=BOTH),
+        "that and yesterday's sales": Way(NEAR | PAIRS | SELLERS | FIRST_LENGTH, ("sum of 50", "sales of 1 days", "sales of 2 days"), teach=BOTH),
         "the simple way as a column and as candidates": Way(NEAR | PAIRS | SELLERS | FIRST_TABLE << 3, ("sum of simple",)),
-    }, auto=True, both=True),
-    "every line": Set({}, {"today's pairs of every line": Way()}, Reading(seeds=build.HISTORY), True, True),
-    "two moments": Set({"50": WHOLE}, {
-        "taught at two moments": Way(),
-        "a column from 50 partners, taught at two moments": Way(more=("sum of 50",)),
-    }, Reading(teach=("start", "moment")), True, True),
-    # Part 3: the best sellers of other days than 14, as candidates and in popular_score and window_count.
-    **{f"{d} days": Set({}, {f"{d} days": Way()}, Reading(days=d), True, True) for d in DAYS if d != 14},
+        "50 partners in place of today's pairs": Way(NEAR | SELLERS | FIRST_TABLE, ("sum of 50",), COUNTS),
+        **{f"{d} days": Way(NEAR | PAIRS | FIRST_LENGTH << k, (f"sales of {d} days", f"place of {d} days"), ("window_count", "popular_score"), days=d) for k, d in enumerate(LENGTHS)},
+    }, Reading(lengths=LENGTHS, every=True), True, True),
 }
 
 
 @contextlib.contextmanager
 def ranker_of(columns):
-    """build.py's functions for a ranker over other columns than its own: those of a table never lower a score as they rise, and a linear ranker's general weight for one is 0."""
+    """build.py's functions for a ranker over other columns than its own: the others never lower a score as they rise. In a linear ranker one that takes the place of a feature has its general weight, and one beside it 0."""
     known = dict(zip(FEATURES, build.GENERAL))
+    known |= {c: known[f] for c in columns for f in [stands_for(c)] if f and f not in columns}
     kept = build.RANKER_FEATURES, build.RECENCY_FEATURES, build.RISING, build.GENERAL
     build.RANKER_FEATURES, build.RECENCY_FEATURES = list(columns), []
-    build.RISING, build.GENERAL = build.RISING | {c for c in columns if c not in known}, [known.get(c, 0.) for c in columns]
+    build.RISING, build.GENERAL = build.RISING | {c for c in columns if c not in FEATURES}, [known.get(c, 0.) for c in columns]
     try:
         yield
     finally:
         build.RANKER_FEATURES, build.RECENCY_FEATURES, build.RISING, build.GENERAL = kept
 
 
+def stands_for(column):
+    """The feature whose place a column can take, None for a table's share."""
+    what, _, of = column.partition(" of ")
+    return column if column in FEATURES else what if of == "every line" else {"sales": "window_count", "place": "popular_score", "sum": "cooc_count"}.get(what)
+
+
 class Lesson(NamedTuple):
     key: tuple  # the customer and the time
+    when: set  # of "start" and "moment" those that this time is
     ids: np.ndarray
     bits: np.ndarray
     x: np.ndarray
@@ -591,26 +619,79 @@ class Lesson(NamedTuple):
 
 
 def lessons_of(side, users, history, begin, wanted, ways):
-    """The requests that teach, in the order in which build.ranker_queries draws them, until each way has as many as it learns from. begin gives the times at which a customer is asked for."""
-    out, asks = [], [(u, ts) for u in np.random.default_rng(build.SEED).permutation(users).tolist() for ts in begin[u]]
+    """The requests that teach, in the order in which build.ranker_queries draws them, until each way has as many as it learns from. begin gives for each customer the times at which they are asked for, {when: time}."""
     ways = {n: way for n, way in ways.items() if not way.by}
-    enough = dict.fromkeys(ways, 0)
+    enough, needed, out, asks = dict.fromkeys(ways, 0), {when for way in ways.values() for when in way.teach}, [], []
+    for u in np.random.default_rng(build.SEED).permutation(users).tolist():
+        asks += [(u, ts, {w for w in needed if begin[u][w] == ts}) for ts in sorted({begin[u][w] for w in needed})]
     for a in range(0, len(asks), 500):
-        some = [(u, ts, *history(u, ts)[:2]) for u, ts in asks[a : a + 500]]
-        for (u, ts, h, _), (ids, bits, x, own, own_x) in zip(some, side.ask([(h, ts, t) for _, ts, h, t in some])):
+        some = [(u, ts, when, *history(u, ts)[:2]) for u, ts, when in asks[a : a + 500]]
+        for (u, ts, when, h, _), (ids, bits, x, own, own_x) in zip(some, side.ask([(h, ts, t) for _, ts, _, h, t in some])):
             y = np.isin(ids, list(wanted[u]))
-            out.append(Lesson((u, ts), ids, bits, x, np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(own, h)))]).astype(np.float32), y, np.isin(own, list(wanted[u])), wanted[u]))
+            out.append(Lesson((u, ts), when, ids, bits, x, np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(own, h)))]).astype(np.float32), y, np.isin(own, list(wanted[u])), wanted[u]))
             for n, way in ways.items():
-                at = y[way.rows(bits)]
-                enough[n] += bool(at.any() and not at.all())
+                if when.intersection(way.teach):
+                    at = y[way.rows(bits)]
+                    enough[n] += bool(at.any() and not at.all())
         if min(enough.values()) >= build.MOST:
             break
     return out
 
 
+class Trees:
+    """The scores of a ranker of build.tree_ranker, quicker than by ONNX Runtime where a request has a few hundred rows (Lucchese et al., QuickScorer, 2015): for each feature a table says which leaves its value leaves open in every tree, and the first leaf that all leave open is the row's."""
+
+    FIRST = np.array([0, *((k & -k).bit_length() - 1 for k in range(1, 256))])
+
+    def __init__(self, graph):
+        a = {x.name: list(x.ints or x.floats or x.strings) for x in graph.graph.node[0].attribute if x.name.startswith(("nodes", "target"))}
+        nodes = {(t, n): k for k, (t, n) in enumerate(zip(a["nodes_treeids"], a["nodes_nodeids"]))}
+        weights = dict(zip(zip(a["target_treeids"], a["target_nodeids"]), a["target_weights"]))
+        self.size = max(a["nodes_treeids"]) + 1
+        self.values, tests = np.zeros((self.size, 8)), []
+
+        def walk(t, n, leaf):
+            """Numbers the leaves below a node from left to right and returns the next number."""
+            k = nodes[t, n]
+            if a["nodes_modes"][k] == b"LEAF":
+                self.values[t, leaf] = weights[t, n]
+                return leaf + 1
+            middle = walk(t, a["nodes_truenodeids"][k], leaf)
+            tests.append((a["nodes_featureids"][k], np.float32(a["nodes_values"][k]), t, 255 & ~((1 << middle) - (1 << leaf))))  # above it none of those to the left is left open
+            return walk(t, a["nodes_falsenodeids"][k], middle)
+        roots = {}
+        for t, n in nodes:
+            roots[t] = min(n, roots.get(t, n))  # build.tree_ranker numbers a tree's root first
+        for t, n in roots.items():
+            assert walk(t, n, 0) <= 8
+        self.tables = []
+        for f in sorted({f for f, *_ in tests}):
+            some = sorted(x[1:] for x in tests if x[0] == f)
+            at = np.unique([x[0] for x in some])
+            table_ = np.full((len(at) + 1, self.size), 255, np.uint8)
+            for value, t, mask in some:
+                table_[np.searchsorted(at, value) + 1, t] &= mask
+            self.tables.append((f, at, np.bitwise_and.accumulate(table_, 0)))
+        self.values = self.values.ravel()
+
+    def __call__(self, x):
+        open_ = np.full((len(x), self.size), 255, np.uint8)
+        for f, at, table_ in self.tables:
+            open_ &= table_[np.searchsorted(at, x[:, f])]
+        return self.values[self.FIRST[open_] + np.arange(0, 8 * self.size, 8)].sum(1)
+
+
+def scorer(graph):
+    """What scores the rows of features by a ranker of build.train_ranker."""
+    if graph.graph.node[0].domain:
+        return Trees(graph)
+    session = build.session(graph.SerializeToString())
+    return lambda x: session.run(["score"], {"features": x})[0]
+
+
 class Taught(NamedTuple):
     columns: list
-    session: object
+    score: object
     own: np.ndarray | None
     model: str
     requests: int
@@ -622,6 +703,8 @@ def taught(way, every, lessons, auto):
     for q in lessons:
         if len(queries) == build.MOST:
             break
+        if not q.when.intersection(way.teach):
+            continue
         at = way.rows(q.bits)
         x, y = q.x[at][:, columns], q.y[at]
         if len(q.own_x):  # a customer whose history is older than the retention teaches the ranker alone
@@ -632,7 +715,7 @@ def taught(way, every, lessons, auto):
         trees = len(queries) >= build.LEAST
         graph, stats = build.train_ranker([q for _, q in sorted(queries.items())], len(columns), trees)
         own = build.own_weights(asked, build.unseen_scores(asked, len(columns), trees)) if auto else None
-    return Taught(columns, build.session(graph.SerializeToString()), own, stats["model"], len(queries))
+    return Taught(columns, scorer(graph), own, stats["model"], len(queries))
 
 
 class Asked:
@@ -713,7 +796,7 @@ def rankers_for(b, some, hows, every_column):
     for u, i, t in b.labels:
         begin[u] = min(t, begin.get(u, t))
         wanted[u].add(b.ix[i])
-    begin = {u: sorted({t if when == "moment" else b.labels[0][2] for when in some.reading.teach}) for u, t in begin.items()}
+    begin = {u: {"moment": t, "start": b.labels[0][2]} for u, t in begin.items()}
     side = Side(b.vectors()[0], build.BASELINE_ALS["regularization"], fresh.State(b.known, b.ix, YEAR), tables_of(b.train, b.ix, hows), some.reading)
     lessons = lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), history, begin, wanted, some.ways)
     return {n: taught(way, every_column, lessons, some.auto and b.case.basket) for n, way in some.ways.items() if not way.by}
@@ -774,8 +857,9 @@ def answered(asked, side, some, every_column, rankers):
     shown = {(n, how): np.zeros((len(asked.users), sh.K), np.int32) for n, way in some.ways.items() for how in (("new", "auto") if auto and not way.by else ("new",))}
     held = np.zeros((len(asked.users), len(HELD) + len(side.tables) * len(FIRST)), np.int32)
     for r in set(range(len(asked.users))) - set(asks):  # nothing within the retention: the best sellers, as a stranger gets them
-        for x in shown.values():
-            x[r] = np.pad(np.array(side.state.best_sellers(asked.ts[r], some.reading.days * fresh.DAY, sh.K), int), (0, sh.K))[: sh.K]
+        best = {d: np.pad(np.array(side.state.best_sellers(asked.ts[r], d * fresh.DAY, sh.K), int), (0, sh.K))[: sh.K] for d in {way.days for way in some.ways.values()}}
+        for (n, _), x in shown.items():
+            x[r] = best[some.ways[n].days]
     for r, (ids, bits, x, own, own_x) in zip(asks, side.ask([(asked.hists[r], asked.ts[r], asked.times[r]) for r in asks])):
         want = np.isin(ids, list(asked.wanted[r]))
         held[r] = holds(bits, x, want, len(asked.wanted[r] - set(own.tolist())), len(side.tables))
@@ -786,7 +870,7 @@ def answered(asked, side, some, every_column, rankers):
                 shown[n, "new"][r] = ten(x[at_, every_column.index(way.by)], ids[at_])
                 continue
             k = rankers[way.by or n]
-            s = k.session.run(["score"], {"features": x[at_][:, k.columns]})[0]
+            s = k.score(x[at_][:, k.columns])
             shown[n, "new"][r] = ten(s, ids[at_])
             if auto and not way.by:
                 mine = build.own_scores(k.own, own_x[:, [*k.columns, -1]]) if k.own is not None else np.zeros(0)  # nobody who taught this one bought again
@@ -1039,7 +1123,7 @@ JUDGED = {"X5, the last 28 days": [(n, 2) for n in X5], "X5, the 28 before": [(n
           **{n: [(n, None)] for n in (*ba.SHOPS, *AMAZON)}}  # the sets that a way may not lose at, None for every judged period
 MEAN = {"X5": ("X5, the last 28 days", "X5, the 28 before"), "Ta-Feng": ("Ta-Feng, the last 28 days", "Ta-Feng, the 28 before"), **{n: (n,) for n in (*ba.SHOPS, *AMAZON)}}  # those that the mean gain gives one weight each
 CODE = ("today's pairs of every line", "taught at two moments", "a column from 50 partners", "a column from 50 partners, older lines counting for less", "a column from 200 partners",
-        "a column from 50 partners, taught at two moments", "the simple way as a column and as candidates", "50 partners in place of today's pairs")  # the least first
+        "a column from 50 partners, taught at two moments", "that and yesterday's sales", "the simple way as a column and as candidates", "50 partners in place of today's pairs")  # the least first
 ASKS = {"new": "without `own`", "auto": '`own` "auto"', "new, at their moment": "without `own`, at their moment", "auto, at their moment": '`own` "auto", at their moment'}
 ALIKE, NOTHING = .003, -.005  # gains within so much are alike, and a loss for certain that is smaller puts no way out
 
@@ -1104,7 +1188,7 @@ def said(change_):
 
 
 def ways(data, work, out, ex, commit):
-    some = ("tables", "every line", "two moments")
+    some = ("ways",)
     periods = dict(zip(SETS, ex.map(periods_of, [(n, data, work) for n in SETS])))
     found = gathered(work, some, periods, ex)
     over, ends, text, against = {}, {w: {} for w in CODE}, {how: [] for how in ASKS}, []
