@@ -22,3 +22,5 @@
 | trees, by request, 1000 requests | 5.79, +15.8% (+10.9% to +20.7%) | 4.68, +18.8% (+12.9% to +24.9%) | 3.39, +18.5% (+13.9% to +23.3%) | 6.02, +20.1% (+16.2% to +24.1%) | 82.99, +1.7% (-0.3% to +3.7%) | 6.03, +11.7% (+6.0% to +17.4%) | 38.63, +10.0% (+6.6% to +13.4%) |
 | linear, by request, 1500 requests | 5.47, +9.4% (+5.5% to +13.2%) | 4.37, +11.0% (+6.8% to +15.3%) | 3.13, +9.4% (+5.9% to +13.0%) | 5.53, +10.4% (+7.6% to +13.3%) | 84.07, +3.0% (+1.4% to +4.6%) | 5.94, +10.0% (+5.4% to +14.8%) | 38.39, +9.3% (+6.7% to +11.9%) |
 | trees, by request, 1500 requests | 5.83, +16.5% (+11.6% to +21.4%) | 4.66, +18.2% (+12.4% to +24.2%) | 3.37, +17.9% (+13.3% to +22.7%) | 6.00, +19.8% (+16.1% to +23.5%) | 83.22, +2.0% (-0.0% to +4.0%) | 6.03, +11.7% (+6.0% to +17.4%) | 38.63, +10.0% (+6.6% to +13.4%) |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

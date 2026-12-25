@@ -21,3 +21,5 @@
 | softmax, cuts 0.5, 0.6, 0.7, 0.8, 0.9 | 4.92, -1.6% (-4.2% to +1.1%) | 4.11, +4.2% (+1.3% to +7.0%) | 3.07, +7.2% (+4.5% to +9.9%) | 5.12, +2.2% (+0.3% to +4.2%) | 81.44, -0.2% (-1.1% to +0.7%) | 5.47, +1.3% (-1.7% to +4.2%) | 34.70, -1.2% (-2.4% to +0.0%) |
 | trees, binary, small and rising, cuts 0.5, 0.6, 0.7, 0.8, 0.9 | 4.90, -2.0% (-5.8% to +1.8%) | 4.23, +7.2% (+2.2% to +12.4%) | 2.98, +4.1% (-0.3% to +8.7%) | 5.24, +4.7% (+1.0% to +8.3%) | 79.06, -3.1% (-5.1% to -1.2%) | 5.89, +9.1% (+5.0% to +13.2%) | 35.00, -0.4% (-2.6% to +1.9%) |
 | trees, lambdarank, small and rising, cuts 0.5, 0.6, 0.7, 0.8, 0.9 | 5.06, +1.1% (-4.1% to +6.3%) | 2.38, -39.7% (-47.6% to -31.9%) | 2.16, -24.3% (-30.1% to -18.4%) | 4.71, -5.9% (-9.9% to -1.9%) | 81.00, -0.7% (-2.4% to +1.0%) | 4.50, -16.6% (-22.5% to -10.7%) | 33.79, -3.8% (-6.7% to -0.8%) |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

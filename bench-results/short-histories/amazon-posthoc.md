@@ -35,3 +35,5 @@ By seed, before and after: 0.0385 and 0.0350, 0.0395 and 0.0363, 0.0373 and 0.03
 | day 28 to 91 of the test split | 8,804 | 27% | 0.0298 | 0.0301 | +0.8% | -6.8% to +8.4% |
 | day 91 to 182 of the test split | 14,401 | 38% | 0.0393 | 0.0348 | -11.5% | -17.1% to -6.1% |
 | day 182 to 500 of the test split | 14,310 | 34% | 0.0449 | 0.0412 | -8.3% | -13.4% to -3.4% |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

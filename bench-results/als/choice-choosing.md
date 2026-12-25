@@ -80,3 +80,5 @@ Added 2026-12-25, in no part of the rule. What a draw changes from customer to c
 - by 3 of 100 trees at 0.15: the two mean gains together -0.01%
 - To the other half goes: **from 30 requests**
 - By the intervals that count nothing twice it would be from 30 requests; a lead of 1 standard errors certainly loses at the mean of the seven, the small shops, Video_Games; a lead of 2 standard errors certainly loses at the mean of the seven, the small shops, Video_Games, Musical_Instruments, Industrial_and_Scientific
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

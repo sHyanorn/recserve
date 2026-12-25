@@ -28,3 +28,5 @@
 | electronics | 2020-08-29 | 12 days | 6,405 | 10,969 | 655 | 852 | +30.1% | +23.6% to +36.5% | 38 to 17 |
 | cosmetics | 2019-11-09 | 2 days | 766 | 5,369 | 1875 | 2106 | +12.3% | +9.5% to +15.2% | 140 to 83 |
 | cosmetics | 2019-12-07 | 7 days | 1,961 | 5,468 | 1674 | 1823 | +8.9% | +5.6% to +12.3% | 97 to 40 |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

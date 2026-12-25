@@ -156,3 +156,5 @@ By itself: small shops drawn from X5, 1 to 499 requests teach: the interval of t
 - Baby_Products.train: SHA-256 `341ab28f153e250ae90ba795a5f4cc9e8b07c6e48823f848d591f9b8cc16e399`
 - Baby_Products.valid: SHA-256 `7fffd5c1ee1094f236e15922ac63d01912a410851bc3a1f73017492377df37a0`
 - Baby_Products.test: SHA-256 `4ff526af29d244f20fa2883b984831b2686b474a09faa61885353afda156bf7d`
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

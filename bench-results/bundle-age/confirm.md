@@ -22,6 +22,8 @@
 | day 168 to 336 | 61,582 | 16,750 | 0.0261 | 0.0366 | +40.6% | +36.0% to +45.3% |
 | day 336 to 500 | 1,011 | 276 | 0.0406 | 0.0432 | +6.5% | -10.4% to +23.2% |
 
+Added 2026-12-26: the intervals of this table are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide: of +28.9% (both categories) about +25.7% to +32.1%. No judgement turns ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).
+
 ## A bundle kept from the first day on
 
 | requests | number | customers | before | after | change | 95% |
@@ -43,6 +45,8 @@
 | day 84 to 168 | 49,067 | 14,784 | 0.0167 | 0.0173 | +3.4% | +0.4% to +6.4% |
 | day 168 to 336 | 61,582 | 16,750 | 0.0161 | 0.0167 | +3.8% | +1.0% to +6.6% |
 | day 336 to 500 | 1,011 | 276 | 0.0373 | 0.0330 | -11.5% | -29.6% to +4.2% |
+
+Added 2026-12-26: the intervals of this table are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide: of +23.8% (21 lines or more) about +12.9% to +34.8%. No judgement turns ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).
 
 ## The rule
 

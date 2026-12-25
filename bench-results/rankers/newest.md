@@ -18,3 +18,5 @@
 | trees, lambdarank, small and rising, 600 rounds, cuts 0.8, 0.9 | 4.74, -5.2% (-10.4% to +0.1%) | 3.37, -14.4% (-21.5% to -7.4%) | 2.25, -21.1% (-26.7% to -15.5%) | 4.96, -0.9% (-4.9% to +3.1%) | 74.66, -8.5% (-10.8% to -6.2%) | 4.70, -13.0% (-18.9% to -7.0%) | 36.25, +3.2% (-0.2% to +6.5%) |
 | trees, lambdarank, small and rising, 600 rounds, every pair, cuts 0.8, 0.9 | 5.27, +5.3% (+0.2% to +10.5%) | 4.26, +8.1% (+2.0% to +14.1%) | 3.23, +12.8% (+7.8% to +17.9%) | 5.59, +11.6% (+7.9% to +15.3%) | 80.26, -1.6% (-3.7% to +0.5%) | 5.28, -2.2% (-7.8% to +3.5%) | 35.74, +1.7% (-1.1% to +4.6%) |
 | logistic, then trees, binary, small and rising, cuts 0.8, 0.9 | 5.39, +7.8% (+4.3% to +11.4%) | 4.49, +13.9% (+9.3% to +18.8%) | 3.13, +9.4% (+5.6% to +13.3%) | 5.32, +6.2% (+3.5% to +9.0%) | 83.73, +2.6% (+1.3% to +3.8%) | 5.71, +5.8% (+2.2% to +9.6%) | 36.60, +4.2% (+2.4% to +5.9%) |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

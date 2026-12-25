@@ -306,3 +306,5 @@ The half-width of the change over the four Amazon categories together, and that 
 |---|---:|---:|---:|---:|---|---:|---:|
 | built every 28 days | 212,559 | +20.4% | 1.9% | 1.5% | lower end above 0% | 2% | 100% |
 | the first one kept | 184,734 | +13.0% | 1.8% | 1.4% | lower end above -5% | 100% | 100% |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

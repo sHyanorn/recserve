@@ -160,3 +160,5 @@ The half-width of the change of `D140, vectors of 100%` on Video_Games and Music
 | built anew, items first sold since the oldest file | 3.9% | 2.8% | upper end not below 0 | 98% |
 | kept, the first 168 days | 3.8% | 2.7% | lower end above -5% | 95% |
 | kept, after them | 4.0% | 2.9% | lower end above -8% | 100% |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

@@ -36,6 +36,8 @@ Before is 44d18aa, and after is e0b7800.
 | Ta-Feng | own auto | several orders | 10,204 | 10,204 | 0.9023 | 1.0704 | +18.6% | +17.6% to +19.7% | +7.2% to +37.9% |
 | Ta-Feng | own auto | one order | 3,051 | 3,051 | 0.4415 | 0.5220 | +18.2% | +15.4% to +21.1% | +2.8% to +44.8% |
 
+Added 2026-12-26: the intervals of this table are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide: of +20.1% (the categories together, all customers) about +18.5% to +21.7%. No judgement turns ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).
+
 The rule, without `own` but where it says `"auto"`:
 
 - the categories together, all customers: the interval lies above 0: **holds**
@@ -89,6 +91,8 @@ Before is e0b7800, and after is 1baf05afa92f6e8d496c5c7fd4d5858f8563e309.
 | Ta-Feng | own auto | one order or more | 13,255 | 13,255 | 0.9441 | 0.9374 | -0.7% | -1.3% to -0.1% | -2.2% to +1.0% |
 | Ta-Feng | own auto | several orders | 10,204 | 10,204 | 1.0704 | 1.0659 | -0.4% | -1.1% to +0.3% | -2.3% to +2.0% |
 | Ta-Feng | own auto | one order | 3,051 | 3,051 | 0.5220 | 0.5077 | -2.7% | -4.5% to -1.0% | -7.6% to +0.8% |
+
+Added 2026-12-26: the intervals of this table are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide: of +21.8% (the categories together, all customers) about +20.5% to +23.1%. No judgement turns ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).
 
 The rule, without `own` but where it says `"auto"`:
 
@@ -144,6 +148,8 @@ Before is 44d18aa, and after is 1baf05afa92f6e8d496c5c7fd4d5858f8563e309.
 | Ta-Feng | own auto | several orders | 10,204 | 10,204 | 0.9023 | 1.0659 | +18.1% | +17.0% to +19.2% | +5.2% to +40.2% |
 | Ta-Feng | own auto | one order | 3,051 | 3,051 | 0.4415 | 0.5077 | +15.0% | +12.1% to +18.0% | +1.7% to +38.0% |
 
+Added 2026-12-26: the intervals of this table are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide: of +46.3% (the categories together, all customers) about +44.1% to +48.4%. No judgement turns ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).
+
 ## The rankers
 
 What each build says of its own (D160, D162): what it is, the factors, the regularization and alpha of ALS, and how many requests taught it.
@@ -166,6 +172,8 @@ Shops of 50, 100, 200, 400, 800, 1600 customers drawn from X5's with all of thei
 | 10 to 99 | 47 | +23.2% | +29.9% | +5.4% | +3.2% to +8.0% |
 | 100 to 499 | 32 | +36.5% | +36.5% | +0.0% | -0.0% to +0.1% |
 | 1 to 499 | 80 | +28.0% | +32.1% | +3.3% | +1.9% to +4.8% |
+
+Added 2026-12-26: these intervals are over the right items of the whole sample, where those of each draw belong. The one change above 10% is of a single shop, so its interval stays. No judgement turns ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).
 
 By itself: small shops drawn from X5, 1 to 499 requests teach: the interval of the ranker drawn to general weights against what the shop alone teaches does not lie wholly below 0: **holds**.
 

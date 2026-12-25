@@ -53,6 +53,8 @@ In no part of the rule: since D164's result the product has this one setting. In
 | a lead of 2 standard errors | +3.8% (+3.0% to +4.6%) | +0.4% (+0.2% to +0.7%) | +5.6% (+3.4% to +7.9%) | +11.4% (+7.6% to +15.2%) | +2.5% (+0.8% to +4.2%) | +3.5% (+1.4% to +5.6%) | +0.0% (+0.0% to +0.0%) | +3.4% (+1.6% to +5.2%) | +0.3% (-0.0% to +0.5%) | +0.0% (+0.0% to +0.0%) | +0.0% (+0.0% to +0.1%) | +0.2% (-0.2% to +0.7%) | +0.5% (+0.1% to +1.0%) | +1.2% (+0.4% to +2.2%) |
 | by 3 of 100 trees at 0.15 | +7.6% (+6.5% to +8.6%) | +2.3% (+1.4% to +3.2%) | +13.6% (+10.2% to +17.1%) | +18.6% (+13.9% to +23.3%) | +6.6% (+3.7% to +9.6%) | +5.6% (+2.8% to +8.1%) | **-0.5% (-1.0% to -0.1%)** | +5.7% (+3.4% to +8.0%) | +3.4% (+2.0% to +4.7%) | **-1.3% (-2.2% to -0.4%)** | -0.9% (-2.3% to +0.5%) | +1.5% (-0.3% to +3.4%) | +6.1% (+3.9% to +8.4%) | +5.2% (+2.7% to +9.1%) |
 
+Added 2026-12-26: the intervals of this table are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide: of +18.1% (Musical_Instruments, today's choice) about +12.9% to +23.2%. The column of small shops had it right. No judgement turns ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).
+
 ## The same intervals without what they count twice
 
 Added 2026-12-25, in no part of the rule. What a draw changes from customer to customer is in the draws of the customers and, above, in the luck as well. Here it counts once. The intervals over the shops never had it twice.
@@ -70,6 +72,8 @@ Added 2026-12-25, in no part of the rule. What a draw changes from customer to c
 | a lead of 1 standard errors, against `BASELINE_ALS` always | +6.0% (+5.1% to +7.0%) | +9.8% (+7.0% to +12.7%) | +15.9% (+11.8% to +20.2%) | +4.9% (+2.6% to +7.2%) | +5.1% (+2.5% to +7.4%) | -0.1% (-0.2% to +0.0%) | +5.2% (+3.0% to +7.4%) | +1.4% (+0.7% to +2.2%) |
 | a lead of 2 standard errors, against `BASELINE_ALS` always | +3.8% (+3.1% to +4.6%) | +5.6% (+3.5% to +7.8%) | +11.4% (+7.8% to +15.0%) | +2.5% (+0.9% to +4.1%) | +3.5% (+1.5% to +5.5%) | +0.0% (+0.0% to +0.0%) | +3.4% (+1.7% to +5.1%) | +0.3% (-0.0% to +0.5%) |
 | by 3 of 100 trees at 0.15, against `BASELINE_ALS` always | +7.6% (+6.5% to +8.6%) | +13.6% (+10.4% to +17.0%) | +18.6% (+14.1% to +23.2%) | +6.6% (+3.8% to +9.5%) | +5.6% (+2.9% to +8.1%) | -0.5% (-0.9% to -0.1%) | +5.7% (+3.4% to +8.0%) | +3.4% (+2.0% to +4.7%) |
+
+Added 2026-12-26: the intervals of this table are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide. The column of small shops had it right. No judgement turns ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).
 
 ## The rule of D220
 

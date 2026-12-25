@@ -50,3 +50,5 @@ How many own items "auto" shows, in percent of the requests:
 
 - X5: the period begins on 2019-02-19; BM25's setting is 2, the best on the 28 days before; the file has SHA-256 `790e58d10c41f19f0e03603b15d605234e79ac16866f0e7aed7d484f3dfe37d2`
 - Ta-Feng: the period begins on 2001-02-01; BM25's setting is 1, the best on the 28 days before; the file has SHA-256 `ade0412dd06e1ea3768caca4e58d5e75ad5bc804e25afa3d7fa4806e9a71c160`
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

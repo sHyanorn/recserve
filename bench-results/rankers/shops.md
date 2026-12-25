@@ -17,3 +17,5 @@ The best sellers are those of the 14 days before, by customers, as a stranger ge
 | uci | 54.02 | +27.69 (+25.83 to +29.58) | +29.78 (+27.76 to +31.84) | 46%, 357 | 35%, 494 | 79%, 52 |
 | electronics | 5.30 | +0.41 (+0.20 to +0.62) | +1.06 (+0.82 to +1.31) | 61%, 377 | 50%, 2658 | 99%, 16 |
 | cosmetics | 29.83 | +2.23 (+1.46 to +3.03) | +5.62 (+4.61 to +6.63) | 65%, 570 | 54%, 2363 | 96%, 20 |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).
