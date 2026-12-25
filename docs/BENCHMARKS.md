@@ -123,12 +123,14 @@ p50 and p99 are those of the run in the middle, degraded the lowest and the high
 | `own` "auto", Ta-Feng | 13,255 | 0.7962 | 0.9441 | +18.6% | +17.6% to +19.6% |
 
 - **The rule for the ranker holds in every part.** Customers with one order and with several gain in each of the four sets (`bench-results/rankers/confirm.md`). `own` 5 was counted in the same run and is in no line of the rule.
-- **Beside two simple lists,** added after the result and in no rule (`confirm-posthoc.md`): "auto" has 17.2% more right items than implicit's BM25 with bought items allowed at X5 (16.6% to 17.9%) and 16.3% more at Ta-Feng (14.9% to 17.6%). Against the ten items that each customer had bought most often it has 14.8% more at Ta-Feng (13.4% to 16.2%), and at X5 only 4.0% more (3.6% to 4.4%). The right items themselves:
+- **A good simple list of a customer's own items does as well at Ta-Feng and slightly better at X5.** Added after the result and in no rule (`own-lists.md`, `confirm-posthoc.md`). The list goes by the times bought × the item's repurchase share: (customers who bought it at two or more times + 10 × the shop's share) / (customers who bought it + 10), the shop's share being the same ratio over all items. Against it "auto" has 1.1% fewer right items at X5 (0.7% to 1.5% fewer), and at Ta-Feng 0.9% more, which may be chance (-0.3% to +2.1%). Against the times bought alone, of equals the latest, it has 4.0% more at X5 (3.6% to 4.4%) and 14.8% more at Ta-Feng (13.4% to 16.2%). Against implicit's BM25 with bought items allowed it has 17.2% (16.6% to 17.9%) and 16.3% more (14.9% to 17.6%). The right items themselves, and those of them new to the customer:
 
-  | All customers | `own` "auto" | What each had bought most often | BM25 |
-  |---|---:|---:|---:|
-  | X5 | 3.0732 | 2.9543 | 2.6217 |
-  | Ta-Feng | 0.9441 | 0.8223 | 0.8121 |
+  | All customers | `own` "auto" | Times bought × repurchase share | Times bought | BM25 |
+  |---|---:|---:|---:|---:|
+  | X5 | 3.0732, 0.1515 new | 3.1070, 0.0308 new | 2.9543, 0.0308 new | 2.6217 |
+  | Ta-Feng | 0.9441, 0.1004 new | 0.9359, 0.0284 new | 0.8223, 0.0284 new | 0.8121 |
+
+- **The strongest list that was tried** lets older purchases count less, with settings chosen on the 28 days before: 3.1533 at X5, where "auto" has 2.5% fewer (2.1% to 2.9% fewer), and 0.9418 at Ta-Feng, level with it. At the three shops that chose the ranker, which flatters "auto", it is above this list by 2.5% (`uci`), 5.3% (`cosmetics`) and 5.5% (`electronics`).
 
 - New items are those that the customer never had, but for customers with more than 500 lines: the gateway reads their newest 500, so an older item can count as new.
 - Offline, on reviews taken as purchases at Amazon. Only an A/B test shows what it is for your users.
