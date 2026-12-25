@@ -25,6 +25,8 @@ uv run --with openpyxl==3.1.5 python rankers.py -h  # where the items that custo
 uv run --with openpyxl==3.1.5 python again.py -h  # which order of a customer's own items and new ones shows a shop's customers most of what they buy, theirs from before included (D190 to D194)
 uv run --with openpyxl==3.1.5 python own_lists.py -h  # what simple lists of a customer's own purchases get beside `own` "auto" (D164)
 uv run --with openpyxl==3.1.5 python own_auto.py -h  # where `own` "auto" loses against the best of those lists, and which change gets it back (D239 to D244)
+uv run --with openpyxl==3.1.5 python share.py -h  # the repurchase share through the builder and the gateway, beside those of 0.5.0 (D245)
+uv run --with openpyxl==3.1.5 python small_shops.py -h  # why `own` "auto" loses against simple lists in small shops, and which change mends it (D246 to D250)
 uv run python build_time.py WORK OUT --old TREE  # how long the build takes on made-up shops, beside the builder of another tree, and how long the gateways take to start and to answer (D147, D150)
 uv run python together.py -h  # what counts of what is bought together are worth, alone and through the ranker, and their check on new data (D150 to D153)
 uv run python verify.py OUT/<version>  # checksums, shapes, the ranker check, golden cases
