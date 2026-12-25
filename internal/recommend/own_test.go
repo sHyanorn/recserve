@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sHyanorn/recserve/internal/bundle"
 	"github.com/sHyanorn/recserve/internal/cache"
+	"github.com/sHyanorn/recserve/internal/onnx"
+	"github.com/sHyanorn/recserve/internal/onnx/onnxtest"
 )
 
 // ownRow gives b weights for own items that a test can work out by hand:
@@ -20,6 +23,16 @@ func ownRow(p *Pipeline, scale, bias float32) {
 	row := make([]float32, nf+2)
 	row[3], row[nf], row[nf+1] = scale, -scale, bias
 	p.Bundle.Own = row
+}
+
+// againRow gives b, whose own items are weighed by ownRow, a share of
+// customers who bought an item again, drawn for each item, and its weight.
+func againRow(b *bundle.Bundle, r *rand.Rand) {
+	b.Again = make([]float32, b.ItemCount+1)
+	for i := range b.Again {
+		b.Again[i] = -4 * r.Float32()
+	}
+	b.Own = slices.Insert(b.Own, nf+1, r.Float32())
 }
 
 // With OwnAuto the ten places hold the likeliest of the user's own items and
@@ -37,6 +50,9 @@ func TestOwnAutoIsAPlainSort(t *testing.T) {
 		}
 		p.rankWith = positionRanker(1, 0) // 0 to 6
 		ownRow(p, r.Float32(), 6*r.Float32())
+		if c%2 == 1 {
+			againRow(p.Bundle, r)
+		}
 		req := Request{User: fmt.Sprint("u", r.IntN(3)), K: MaxK, TS: int64(r.IntN(110)), Exclude: []string{fmt.Sprint("i", 1+r.IntN(p.Bundle.ItemCount))}}
 		if isStranger(t, p, req) {
 			continue
@@ -61,7 +77,11 @@ func TestOwnAutoIsAPlainSort(t *testing.T) {
 				square += float64(x) * float64(x)
 			}
 			w := p.Bundle.Own // in the order of the service's sum, so that ties are ties
-			it.Score = float64(w[nf])*math.Log1p(it.Score) + float64(w[nf+1]) + float64(w[3])*float64(float32(math.Sqrt(square)))
+			it.Score = float64(w[nf])*math.Log1p(it.Score) + float64(w[len(w)-1])
+			if again := p.Bundle.Again; again != nil {
+				it.Score += float64(w[nf+1]) * float64(again[id])
+			}
+			it.Score += float64(w[3]) * float64(float32(math.Sqrt(square)))
 			all = append(all, scored{it, id})
 		}
 		for _, it := range without.Items {
@@ -107,6 +127,77 @@ func TestOwnAutoIsAPlainSort(t *testing.T) {
 	}
 	if shown < 100 || filled < 100 {
 		t.Errorf("%d own items and %d others shown: the cases say little", shown, filled)
+	}
+}
+
+// checkOwnAcrossSwaps asks for own items with OwnAuto while bundles a and b,
+// which hold most items at other places, take turns, and returns the first
+// answer that is not of the version it names, and how many own items the
+// answers showed. broken gives b the shares of a, place by place.
+func checkOwnAcrossSwaps(t *testing.T, broken bool) (int, error) {
+	st := newSwapTest(t, onnxtest.Model(t, "linear_ranker.onnx"), "")
+	t.Cleanup(func() {
+		if err := st.live.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	weigh := func(b *bundle.Bundle, version string) {
+		r := rand.New(rand.NewPCG(15, uint64(version[0])))
+		b.Own = make([]float32, nf+2)
+		b.Own[nf], b.Own[nf+1] = 1, 100 // above every other item
+		againRow(b, r)
+	}
+	for v, ref := range st.refs {
+		weigh(ref.Bundle, v)
+	}
+	r, shown := rand.New(rand.NewPCG(16, 0)), 0
+	for i := range 6 {
+		v := []string{"b", "a"}[i%2]
+		if _, err := st.live.Swap(func() (*Pipeline, error) {
+			p, err := st.prepare(v)()
+			if err == nil {
+				weigh(p.Bundle, v)
+				if broken && v == "b" {
+					p.Bundle.Again = st.refs["a"].Bundle.Again
+				}
+			}
+			return p, err
+		}); err != nil {
+			return shown, err
+		}
+		for range 100 {
+			req := Request{User: fmt.Sprint("u", r.IntN(swapUsers)), K: 10, Own: 10, OwnAuto: true, TS: int64(50 + r.IntN(60))}
+			resp, err := st.live.Recommend(context.Background(), req)
+			if err == nil && resp.ModelVersion != v {
+				err = fmt.Errorf("served by %s, want %s", resp.ModelVersion, v)
+			}
+			if err == nil {
+				err = st.check(req, resp)
+			}
+			if err != nil {
+				return shown, err
+			}
+			for _, it := range resp.Items {
+				if it.Own {
+					shown++
+				}
+			}
+		}
+	}
+	return shown, nil
+}
+
+// An own item is scored by the share that the bundle of the answer has for
+// it, also after a swap to one that numbers the items otherwise.
+func TestOwnAutoAcrossSwaps(t *testing.T) {
+	if err := onnx.Init(onnxtest.Lib(t)); err != nil {
+		t.Fatal(err)
+	}
+	if shown, err := checkOwnAcrossSwaps(t, false); err != nil || shown < 100 {
+		t.Fatalf("%d own items shown: %v", shown, err)
+	}
+	if _, err := checkOwnAcrossSwaps(t, true); err == nil {
+		t.Fatal("broken variant (the shares of the other bundle) passed")
 	}
 }
 

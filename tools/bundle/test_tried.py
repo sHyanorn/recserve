@@ -1,6 +1,7 @@
 """A build with a ranker tries the ALS settings of build.TRIED on the shop's newest orders and keeps the one that shows more right items
 (D200): two shops that take one each, held to als_shops.py, which measured it, and what goes without a trial."""
 
+import functools
 import json
 import pathlib
 import re
@@ -43,6 +44,7 @@ def test_a_shop_gets_the_setting_that_als_shops_finds_better(tmp_path, monkeypat
     for als, general in build.TRIED:
         with monkeypatch.context() as patch:
             patch.setattr(build, "GENERAL", general)
+            patch.setattr(build, "ranker_queries", functools.partial(build.ranker_queries, again=build.bought_again(older, ix)))  # which the measurement did not have
             asked, lessons = als_shops.lessons_of(older, newest, ix, als, lambda ts: build.streamed(state, ts, sh.W, True))
             rights.append(int(als_shops.tried(lessons).sum()))
             scores = build.unseen_scores(list(lessons.values()), als_shops.FEATURES)
