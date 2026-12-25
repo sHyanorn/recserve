@@ -1,0 +1,680 @@
+"""How much of what a ranker finds is the luck of the draw that taught it, and
+what takes that away (docs/DECISIONS.md, D219 to D223).
+
+usage: draws.py read WORK --data DATA --shops DIR --half 0|1 [--case NAME...]
+       draws.py teach WORK --half 0|1 --ranker NAME... [--draws N] [--drawn WHAT] [--case NAME...]
+       draws.py luck WORK OUT
+       draws.py choose WORK OUT [--ranker NAME...]
+       draws.py count WORK OUT --ranker NAME
+       draws.py small WORK --data DATA --shops DIR [--of N]
+       draws.py teach-small WORK --ranker NAME...
+       draws.py smalls|requests|costs WORK OUT --ranker NAME...
+       draws.py cost WORK --shop 31k|3m --ranker NAME... [--rounds N]
+
+DATA, DIR, WORK, the bundles and the halves are those of als_shops.py. read
+keeps, of each bundle on the vectors of the ALS setting that build.py keeps,
+every request that could teach its ranker and every request of its 28 days,
+with their candidates. teach makes rankers from the former, each as today's or
+with what the PARTS in its name change, several that differ only in what DRAWN
+says, and counts the right ones of the ten items that each shows for the
+latter. Draw 1 of today's is build.py's ranker.
+
+luck says how far the draws of today's ranker lie apart. choose compares the
+ways of FAMILIES, and those of --ranker, on the half that chooses, and count
+one of them on the other, by D219's rule. small, teach-small and smalls do the
+same for small shops, and requests for the four categories as one shop, which
+more requests teach than a build takes. cost times the build of the shop whose
+three files are in WORK/cost/SHOP/split. The same command goes on after a
+stop. OUT must not exist.
+"""
+
+import argparse
+import contextlib
+import hashlib
+import itertools
+import json
+import os
+import pathlib
+import resource
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ProcessPoolExecutor
+from typing import NamedTuple
+from unittest import mock
+
+import build  # first: it limits BLAS to one thread before numpy loads
+import als_shops
+import bundle_age as ba
+import fresh
+import rankers
+import short_histories as sh
+import together
+
+import lightgbm
+import numpy as np
+
+FEATURES = als_shops.FEATURES
+RISING = [int(name in build.RISING) for name in build.RANKER_FEATURES + build.RECENCY_FEATURES]
+
+
+# What a bundle's ranker learns from, and what it is asked
+
+
+def lessons_of(train, valid, ix, sources, generals):
+    """As build.main asks them with TRIED, the settings' general weights being generals: which setting it keeps, how many customers it draws the requests from, which of these teach, and their requests, every one of them."""
+    seqs, had = build.sequences(train, ix), build.retained(train, ix, together.YEAR)
+    models = [build.als_model(train, ix, als, "onnx") for als, _ in build.TRIED]
+    asked = build.queries_by_model([(m[0], m[2]) for m in models], sources, seqs, valid, ix, had, build.MOST)
+    lessons = [list(some.values()) for _, some in asked]
+    kept, *_ = build.most_right(lessons, [build.unseen_scores(some, FEATURES, general) for some, general in zip(lessons, generals)])
+    teach = asked[kept][0]
+    if len(teach) == build.MOST:
+        teach = build.ranker_queries(models[kept][0], sources, seqs, valid, ix, models[kept][2], had)
+    could = sorted({u for u, *_ in valid} & seqs.keys())
+    return kept, len(could), np.searchsorted(could, list(teach)), list(teach.values())
+
+
+def answered(requests, export, ix, als, history, sources):
+    """Each of requests, (customer, time, items that are right), whose customer has a history: the customer, and of every candidate its features, its ID and whether it is right."""
+    vecs, encoder, *_ = build.als_model(export, ix, als, "onnx")
+    vecs, encoder, then, out = vecs.astype(np.float64), build.session(encoder), None, []
+    for u, ts, right in requests:
+        h = history(u, ts)[0]
+        if not len(h):  # a stranger, who gets the best sellers
+            continue
+        if ts != then:
+            src, then = sources(ts), ts
+        uv = build.encode(encoder, h.tolist())
+        ids, _, x = build.ranker_input(vecs, src, h, uv if uv.any() else None)
+        out.append((u, x, ids.astype(np.int32), np.isin(ids, [ix[i] for i in right if i in ix])))
+    return out
+
+
+def keep(out, train, valid, T, lessons, generals, asked):
+    kept, could, who, teach = lessons
+    none = np.zeros((0, FEATURES), np.float32), np.zeros(0, np.int32), np.zeros(0, bool)
+    together.save(out, kept=kept, general=generals[kept], could=could, who=who, **{k: np.concatenate([none[j], *(q[i] for q in teach)]) for k, i, j in (("tx", 0, 0), ("ty", 1, 2))}, tn=np.array([len(q[1]) for q in teach], int),
+                  user=np.array([q[0] for q in asked]), **{k: np.concatenate([none[j], *(q[j + 1] for q in asked)]) for j, k in enumerate(("x", "ids", "y"))}, n=np.array([len(q[2]) for q in asked], int),
+                  times=np.array([train[-1][2], min(t for *_, t in valid), max(t for *_, t in valid), T]))
+
+
+def case_of(name, data, shops_dir, work):
+    """A case of together.py, or the four categories as the orders of one shop, whose newest tenth more requests teach from than from any of theirs."""
+    if name != UNION:
+        return als_shops.CASE(name, data, shops_dir, work)
+    some = [als_shops.CASE(n, data, shops_dir, work) for n in together.AMAZON]
+    return some[0]._replace(rows=sorted({r for c in some for r in c.rows}, key=lambda r: (r[2], r[0], r[1])))
+
+
+UNION, UNION_AT = "the four categories", (0, 4, 8)
+
+
+def read(a):
+    """What teaches the ranker of a bundle, and the requests of its 28 days."""
+    name, at, data, shops_dir, work, seed = a
+    out = work / "read" / name / f"{seed}-{at}.npz"
+    if out.exists():
+        return
+    c, build.SEED, began = case_of(name, data, shops_dir, work), seed, time.time()
+    T, end = c.starts[at], [*c.starts[1:], c.starts[-1] + ba.SPAN][at]
+    rows = [r for r in c.rows if T - ba.EXPORT <= r[2] < end]
+    export = [r for r in rows if r[2] < T]
+    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in export}), 1)}
+    state, (train, valid) = fresh.State(rows, ix, together.YEAR), rankers.slices(export)[rankers.CUTS.index(als_shops.NEWEST)]
+
+    def sources(ts):
+        return build.streamed(state, ts, sh.W, True)
+    generals = [general for _, general in build.TRIED]
+    lessons = lessons_of(train, valid, ix, sources, generals)
+    asked = answered(ba.requests(c, T, end), export, ix, build.TRIED[lessons[0]][0], together.timed(rows, ix), sources)
+    keep(out, train, valid, T, lessons, generals, asked)
+    print(name, seed, at, f"setting {lessons[0]}, {len(lessons[2])} of {lessons[1]} teach, {len(asked)} asked, {time.time() - began:.0f} s", flush=True)
+
+
+def small(a):
+    """The same of a shop of m customers of a case, asked for up to rankers.JUDGES requests of others, only those that a ranker can get right being kept: the shops of als_shops.small, at the bundles that do not choose."""
+    name, m, k, data, shops_dir, work = a
+    out = work / "small/read" / name / f"{m}-{k}.npz"
+    if out.exists():
+        return
+    c, build.SEED, at, began = als_shops.CASE(name, data, shops_dir, work), k + 1, 2 * (k % (als_shops.STARTS[name] // 2)) + 1, time.time()
+    T, end = c.starts[at], [*c.starts[1:], c.starts[-1] + ba.SPAN][at]
+    rows = [r for r in c.rows if T - ba.EXPORT <= r[2] < end]
+    users, rng = sorted({u for u, _, t in rows if t < T}), np.random.default_rng((m, k))
+    if m > len(users) / 2:
+        return
+    mine = set(rng.choice(users, m, replace=False).tolist())
+    theirs = [r for r in rows if r[0] in mine]
+    export = [r for r in theirs if r[2] < T]
+    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in export}), 1)}
+    state, (train, valid) = fresh.State(theirs, ix, together.YEAR), rankers.slices(export)[rankers.CUTS.index(als_shops.NEWEST)]
+    history, had, requests = together.timed(rows, ix), {u for u, *_ in rows}, ba.requests(c, T, end)
+    others = (q for q in (requests[j] for j in rng.permutation(len(requests))) if q[0] not in mine and q[0] in had and len(history(q[0], q[1])[0]))
+    some = sorted(itertools.islice(others, rankers.JUDGES), key=lambda q: q[1])
+
+    def sources(ts):
+        return build.streamed(state, ts, sh.W, True)
+    generals = generals_but(name)
+    lessons = lessons_of(train, valid, ix, sources, generals)
+    asked = answered(some, export, ix, build.TRIED[lessons[0]][0], history, sources)
+    keep(out, train, valid, T, lessons, generals, [q for q in asked if q[3].any()])
+    print(name, m, k, f"{len(lessons[2])} teach, {len(asked)} asked, {time.time() - began:.0f} s", flush=True)
+
+
+def generals_but(name):
+    """The general weights of each setting that a build tries, by the six other data sets: the mean of theirs in bench-results/als/general.md."""
+    parts, out = (sh.ROOT / "bench-results/als/general.md").read_text().split("## Setting ")[1:], []
+    for (als, _), part in zip(build.TRIED, parts, strict=True):
+        if "{factors}, {regularization:g}, {alpha:g}".format(**als) != part.split(": ")[1].split(", by data set")[0]:
+            sys.exit(f"general.md has other settings than {als}")
+        by = {row[1].strip(): [float(x) for x in row[2:-1]] for row in (line.split("|") for line in part.splitlines()) if len(row) == FEATURES + 3 and row[1].strip() in together.CASES}
+        out.append(np.mean([w for n, w in by.items() if n != name], 0).tolist())
+    return out
+
+
+# Rankers
+
+
+class Way(NamedTuple):
+    """What teaches a bundle's ranker, and how; as build.py has it, but for what is given."""
+
+    others: float = build.OTHERS  # candidates beside the bought ones of a request
+    most: float = build.MOST  # requests
+    members: int = 1  # rankers whose scores are averaged, each of so many trees and taught by draws of its own
+    trees: int = build.ROUNDS
+    rate: float = build.TREES["learning_rate"]
+    more: dict = {}  # LightGBM's own drawing
+    linear: float = float("inf")  # others of the linear ranker, which has all
+
+
+class Seeds(NamedTuple):
+    requests: int
+    others: int
+    lightgbm: int
+
+
+EVERY = float("inf")
+# What a way changes of today's, by its name; the names joined with " + " are a way of their own.
+PARTS = {
+    "today": {},
+    **{f"{n:,} requests": {"most": n} for n in (500, 1000, 2500, 10_000)}, "every request": {"most": EVERY},
+    "200 others": {"others": 200}, "400 others": {"others": 400}, "all others": {"others": EVERY},
+    **{f"rows by request {n}": {"more": {"bagging_by_query": True, "bagging_fraction": n, "bagging_freq": 1}} for n in (.5, .8)},
+    **{f"features {n}": {"more": {"feature_fraction": n}} for n in (.5, .8)},
+    **{f"{m} of {t} trees at {rate}": {"members": m, "trees": t, "rate": rate} for m, t, rates in ((3, 100, (.1, .15, .2)), (5, 60, (.15, .25, .35)), (10, 30, (.3, .5, .7))) for rate in rates},
+    "linear, 100 others": {"linear": build.OTHERS},
+}
+# D219's ways to take the luck away, those with the least code first: another number, two of LightGBM's own settings, a loop and a merge of the trees.
+FAMILIES = {"more others": ("200 others", "400 others", "all others"), "LightGBM's own drawing": tuple(n for n in PARTS if n.startswith(("rows", "features"))), "several rankers": tuple(n for n in PARTS if " trees at " in n)}
+# What differs from draw to draw.
+DRAWN = {"all": lambda k: Seeds(k, k, k), "the requests": lambda k: Seeds(k, 1, 1), "the others": lambda k: Seeds(1, k, 1), "LightGBM's own": lambda k: Seeds(1, 1, k)}
+
+
+def way_of(system):
+    """The way of a name: today's, with what its parts change."""
+    fields = {}
+    for part in system.split(" + "):
+        for k, v in PARTS[part].items():
+            fields[k] = fields.get(k, {}) | v if k == "more" else v
+    return Way(**fields)
+
+
+def seed_of(seed, member):
+    """The seed of a member: the first has that of build.py."""
+    return [seed, member] if member else seed
+
+
+def taught(d, way, seeds, member=0):
+    """The rows that teach a member, and how many each of its requests has: the requests and the others of build.queries_by_model and build.train_ranker, for the same seeds."""
+    could = int(d["could"])
+    place = np.empty(could, int)
+    place[np.random.default_rng(seed_of(seeds.requests, member)).permutation(could)] = np.arange(could)
+    some = np.argsort(place[d["who"]])[: min(way.most, len(d["who"]))]
+    rows = np.flatnonzero(np.isin(np.repeat(np.arange(len(d["tn"])), d["tn"]), some))
+    y, sizes = d["ty"][rows], d["tn"][np.sort(some)]
+    others = way.others if len(sizes) >= build.LEAST else way.linear
+    if others < EVERY:
+        of = np.repeat(np.arange(len(sizes)), sizes)
+        order = np.lexsort((np.where(y, -1, np.random.default_rng(seed_of(seeds.others, member)).random(len(y))), of))
+        at = np.empty(len(y), int)
+        at[order] = rankers.places_of(sizes)
+        near = at < others + np.bincount(of, y)[of]
+        rows, sizes = rows[near], np.bincount(of[near])
+    return rows, sizes
+
+
+class Averaged:
+    """The mean of the scores of several of LightGBM's models as the one model that build.tree_ranker reads: all of their trees, each leaf over the number of models."""
+
+    def __init__(self, models):
+        self.models = [m.dump_model() for m in models]
+
+    def dump_model(self):
+        def shared(node):
+            if "leaf_value" in node:
+                return node | {"leaf_value": node["leaf_value"] / len(self.models)}
+            return node | {side: shared(node[side]) for side in ("left_child", "right_child")}
+        trees = [t for m in self.models for t in m["tree_info"]]
+        return {"tree_info": [t | {"tree_index": k, "tree_structure": shared(t["tree_structure"])} for k, t in enumerate(trees)], "max_feature_idx": self.models[0]["max_feature_idx"]}
+
+
+def fit(d, way, seeds, member=0):
+    """One of LightGBM's models, as build.train_ranker makes it."""
+    rows, sizes = taught(d, way, seeds, member)
+    seed = seeds.lightgbm if not member else int(np.random.default_rng([seeds.lightgbm, member]).integers(2**31 - 1))
+    data = lightgbm.Dataset(d["tx"][rows].astype(np.float64), d["ty"][rows].astype(int), group=sizes)
+    return lightgbm.train({**build.TREES, "learning_rate": way.rate, **way.more, "monotone_constraints": RISING, "seed": seed}, data, way.trees)
+
+
+def merged(models):
+    return build.tree_ranker(models[0] if len(models) == 1 else Averaged(models))
+
+
+def ranker(d, way, seeds):
+    """The graph of the ranker that build.py would put into the bundle if it taught in this way with these draws, and what is known of it: the requests and rows that taught its members, whether anything of it was drawn, its trees, the most leaves of one, and how many times the least scale of a member's scores the largest has."""
+    rows, sizes = zip(*(taught(d, way, seeds, k) for k in range(way.members)))
+    about = {"requests": sum(map(len, sizes)), "rows": sum(map(len, rows)), "drawn": True, "trees": 0, "leaves": 0, "scales": 1.}
+    if len(sizes[0]) < build.LEAST:
+        w = build.fit_linear(d["tx"][rows[0]].astype(np.float64), d["ty"][rows[0]], sizes[0], d["general"]) if len(sizes[0]) else d["general"]
+        return build.linear_ranker(w, 0), about | {"drawn": len(rows[0]) < len(d["ty"])}
+    models = [fit(d, way, seeds, k) for k in range(way.members)]
+    leaves = [t["num_leaves"] for m in models for t in m.dump_model()["tree_info"]]
+    x, of = d["tx"][: d["tn"][:50].sum()], np.repeat(np.arange(50), d["tn"][:50])
+    spread = [np.mean([s[of == q].std() for q in range(50)]) for m in models for s in [m.predict(x, raw_score=True, num_threads=1)]]
+    return merged(models), about | {"trees": len(leaves), "leaves": max(leaves), "scales": max(spread) / min(spread)}
+
+
+class Asked(NamedTuple):
+    """The requests of a bundle that a ranker could show a right item: the others have none among their candidates."""
+
+    x: np.ndarray
+    ids: np.ndarray
+    y: np.ndarray
+    n: np.ndarray
+
+
+def hits_of(d):
+    return np.add.reduceat(d["y"].astype(int), np.cumsum(d["n"]) - d["n"]) > 0 if len(d["n"]) else np.zeros(0, bool)
+
+
+def asked_of(d):
+    hit = hits_of(d)
+    rows = np.repeat(hit, d["n"])
+    return Asked(d["x"][rows], d["ids"][rows], d["y"][rows], d["n"][hit])
+
+
+def shown(graph, asked):
+    """The rows of the ten items that a ranker shows for each request, as the gateway orders them."""
+    if not len(asked.n):
+        return np.zeros((0, sh.K), int)
+    sess, step = build.session(graph.SerializeToString()), 20_000
+    score = np.concatenate([sess.run(["score"], {"features": asked.x[k : k + step]})[0] for k in range(0, len(asked.x), step)])
+    return ba.best(score, asked.ids, asked.n)
+
+
+def right_of(work, name, system, stem, draw, drawn="all"):
+    return work / "right" / f"{system}, {drawn}".replace(" ", "-") / name / f"{stem}-{draw}.npz"
+
+
+def teach(a):
+    """Makes draws of rankers for one bundle and counts what they show right."""
+    work, name, stem, systems, draws, drawn = a  # work, or its small for the small shops
+    todo = [(s, k) for s in systems for k in draws if not right_of(work, name, s, stem, k, drawn).exists()]
+    if not todo:
+        return
+    began, d = time.time(), dict(np.load(work / "read" / name / f"{stem}.npz"))
+    if not d["times"][0] < d["times"][1] <= d["times"][2] < d["times"][3]:
+        sys.exit(f"{name} {stem}: the vectors have seen what teaches the ranker, or it learns from what it is asked")
+    asked = asked_of(d)
+    for system, k in todo:
+        started = time.time()
+        graph, about = ranker(d, way_of(system), DRAWN[drawn](k))
+        took, top = time.time() - started, shown(graph, asked)
+        together.save(right_of(work, name, system, stem, k, drawn), right=(asked.y[top] & (top >= 0)).sum(1).astype(np.int8), graph=hashlib.sha256(graph.SerializeToString()).hexdigest(),
+                      lists=hashlib.sha256(top.tobytes()).hexdigest(), took=took, **about)
+    if name in als_shops.STARTS and len(stem) < 5:
+        print(name, stem, f"{len(todo)} rankers, {time.time() - began:.0f} s", flush=True)
+
+
+# What the draws find
+
+
+class Found(NamedTuple):
+    """What a ranker finds in some bundles: the right items of each request that has a right candidate, by draw [request, draw], and by bundle what is known of its rankers, {key: [bundle, draw]}, with their right items as total."""
+
+    right: np.ndarray
+    about: dict
+
+
+def stems(name, half):
+    return [f"{seed}-{at}" for seed in als_shops.SEEDS[half] for at in (UNION_AT if name == UNION else als_shops.bundles(name, half, als_shops.STARTS[name]))]
+
+
+def found(work, name, system, some, draws, drawn="all"):
+    rows, about = [], {}
+    for stem in some:
+        files = [dict(np.load(right_of(work, name, system, stem, k, drawn))) for k in draws]
+        rows.append(np.stack([f.pop("right") for f in files], 1))
+        for k in files[0]:
+            about.setdefault(k, []).append([f[k].item() for f in files])
+        about.setdefault("total", []).append(rows[-1].sum(0))
+        if wrong := amiss({k: v[-1] for k, v in about.items()}, way_of(system)):
+            sys.exit(f"{system}, {name} {stem}: {wrong}")
+    return Found(np.concatenate(rows).astype(float), {k: np.array(v) for k, v in about.items()})
+
+
+SCALES = 1.5  # times the least scale of a member's scores that the largest may have
+
+
+def amiss(about, way):
+    """What is wrong with the draws of a ranker for one bundle: two that are the same, though what is drawn differs, other trees than the way's, or members whose scores are not on one scale."""
+    trees = [n for n in about["trees"] if n]
+    if all(about["drawn"]) and len(set(about["graph"])) < len(about["graph"]):
+        return "two draws gave the same ranker"
+    if any(n != way.members * way.trees for n in trees):
+        return f"{trees} trees"
+    if max(about["scales"]) > SCALES:
+        return f"the scores of one member have {max(about['scales']):.2f} times the scale of another's"
+    return None
+
+
+def customers(work, name, some):
+    """The customer of each request of the bundles, and which of the requests found holds."""
+    users, hit = [], []
+    for stem in some:
+        with np.load(work / "read" / name / f"{stem}.npz") as d:
+            users.append(d["user"])
+            hit.append(hits_of({k: d[k] for k in ("n", "y")}))
+    return np.concatenate(users), np.concatenate(hit)
+
+
+def whole(right, hit):
+    out = np.zeros((len(hit), right.shape[1]))
+    out[hit] = right
+    return out
+
+
+LUCK = 10  # draws of today's ranker
+
+
+def luck_of(a):
+    """Of a data set: requests, bundles, the right items by draw for each of what is drawn, the requests that teach, and for all the draws together each pair of rankers' change with its interval over the customers."""
+    work, name = a
+    some, draws = stems(name, 0), range(1, LUCK + 1)
+    users, hit = customers(work, name, some)
+    by = {(s, w): found(work, name, s, some, draws, w) for s, w in KINDS if right_of(work, name, s, some[0], 1, w).exists()}
+    today = by["today", "all"]
+    x = whole(today.right, hit)
+    means, pairs = sh.resampled(list(x.T), users), []
+    for i in range(LUCK):
+        for j in range(i):
+            pairs.append((x[:, i].sum() / x[:, j].sum() - 1, *np.percentile((means[:, i] - means[:, j]) / x[:, j].mean(), [2.5, 97.5])))
+    return name, len(x), len(some), {k: f.about["total"].sum(0) for k, f in by.items()}, today.about["requests"][:, 0], np.array(pairs)
+
+
+KINDS = {("today", "all"): "all of it", ("today", "the others"): "only the 100 others of each request", ("today", "LightGBM's own"): "only LightGBM's own seeds", ("1,000 requests", "the requests"): "if 1,000 requests taught at most: only which"}
+
+
+def luck(work, out):
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        by = list(ex.map(luck_of, [(work, name) for name in together.CASES]))
+    wrong = [((p[:, 1] > 0) | (p[:, 2] < 0)).sum() for *_, p in by]
+    sh.write(out, ["# The luck of the ranker's draw", "", f"`draws.py luck` at {sh.head()}: every other of the bundles built every 28 days, from the first, seed 1 of ALS, on the setting that the build keeps. For each bundle {LUCK} rankers that differ only in what was drawn to teach them.", "",
+                   "The standard deviation of the right items of ten over the ten rankers, as a share of their mean. Each bundle has a draw of its own, so with more bundles the luck evens out.", "",
+                   "| | " + " | ".join(n for n, *_ in by) + " |", "|---|" + "---:|" * len(by),
+                   "| bundles; requests | " + " | ".join(f"{b}; {n:,}" for _, n, b, *_ in by) + " |",
+                   f"| requests that teach a bundle's ranker, the fewest and the most; {build.MOST:,} may | " + " | ".join(f"{t.min():,} to {t.max():,}" for *_, t, _ in by) + " |",
+                   "| right items of ten per 100 requests, the mean | " + " | ".join(f"{r['today', 'all'].mean() / n * 100:.2f}" for _, n, _, r, *_ in by) + " |",
+                   *(f"| drawn: {what} | " + " | ".join(f"{r[k].std(ddof=1) / r[k].mean():.2%}" if k in r else "" for _, _, _, r, *_ in by) + " |" for k, what in KINDS.items()),
+                   "| all of it: the best of the ten over the worst | " + " | ".join(f"{r['today', 'all'].max() / r['today', 'all'].min() - 1:+.1%}" for _, _, _, r, *_ in by) + " |", "",
+                   "## Two rankers of the same settings", "", f"Each pair of the ten, compared as the tables of `bench-results` compare two settings: the change of the right items with its 95% interval over {sh.RESAMPLES:,} draws of the customers. The settings are the same, so an interval that lies wholly on one side of 0 tells of the draw alone.", "",
+                   "| | " + " | ".join(n for n, *_ in by) + " | all |", "|---|" + "---:|" * (len(by) + 1),
+                   "| pairs whose interval lies wholly on one side of 0 | " + " | ".join(f"{w} of {len(p)}" for w, (*_, p) in zip(wrong, by)) + f" | {sum(wrong)} of {sum(len(p) for *_, p in by)} |",
+                   "| half of the interval's width, the median | " + " | ".join(f"{np.median(p[:, 2] - p[:, 1]) / 2:.1%}" for *_, p in by) + " | |",
+                   "| the change without its sign, the median and the largest | " + " | ".join(f"{np.median(abs(p[:, 0])):.1%}, {abs(p[:, 0]).max():.1%}" for *_, p in by) + " | |"])
+
+
+# What the ways find against today's
+
+
+DRAWS = {name: 3 for name in together.CASES} | {"electronics": 8, "cosmetics": 24}  # of each way: as many rankers of a data set as the others have, whose half has eight bundles
+
+
+def against(a):
+    """Of a data set: requests, right items per 100 of each of systems, their changes against the first, the same in each draw of the customers and of the rankers, how far one draw of each lies from the others."""
+    work, name, some, systems, draws = a
+    users, hit = customers(work, name, some)
+    by = [found(work, name, s, some, draws) for s in systems]
+    x = np.stack([whole(f.right, hit).mean(1) for f in by], 1)
+    change, alone = als_shops.drawn(x, users)
+    total = np.stack([f.about["total"] for f in by], 2).astype(float)  # [bundle, draw, system]
+    noise = np.sqrt((total - total[:, :, :1]).var(1, ddof=1).sum(0) / len(draws)) / total[:, :, 0].mean(1).sum()
+    luck = np.sqrt(total.var(1, ddof=1).sum(0)) / total.mean(1).sum(0)
+    return name, len(x), x.mean(0) * 100, change, alone + np.random.default_rng(sh.SEED).normal(size=alone.shape) * noise, luck, {k: np.array([f.about[k].mean() for f in by]) for k in ("requests", "rows", "trees", "leaves", "took")}
+
+
+def compared(work, half, systems):
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        by = list(ex.map(against, [(work, name, stems(name, half), systems, range(1, DRAWS[name] + 1)) for name in together.CASES]))
+    return by, *als_shops.together_([(c, d) for _, _, _, c, d, *_ in by])
+
+
+def rows_of(systems, by, change, draws):
+    """For each system the mean change and those of the data sets, with their intervals, and the luck of one draw."""
+    out = ["| | the mean of the seven | " + " | ".join(n for n, *_ in by) + " |", "|---|" + "---|" * (len(by) + 1), "| requests; draws | | " + " | ".join(f"{n:,}; {DRAWS[name]}" for name, n, *_ in by) + " |"]
+    for j, system in enumerate(systems):
+        cells = [f"{x[j]:.2f}" + (f", {als_shops.cell(c[j], als_shops.ends(d)[j])}" if j else "") for _, _, x, c, d, *_ in by]
+        out.append(f"| {system} | " + (als_shops.cell(change[j], als_shops.ends(draws)[j]) if j else "") + " | " + " | ".join(cells) + " |")
+    return out + ["", "The luck of one draw: the standard deviation of a data set's right items over the draws, and what teaches one bundle's ranker, a mean over the data sets.", "",
+                  "| | " + " | ".join(n for n, *_ in by) + " | requests | rows | trees | seconds to teach |", "|---|" + "---:|" * (len(by) + 4),
+                  *(f"| {system} | " + " | ".join(f"{b[5][j]:.2%}" for b in by) + " | " + " | ".join("{:,.0f}".format(np.mean([b[6][k][j] for b in by])) for k in ("requests", "rows", "trees")) + f" | {np.mean([b[6]['took'][j] for b in by]):.1f} |" for j, system in enumerate(systems))]
+
+
+def code_of(system):
+    """How much code a way takes, of which only the order counts: a family's comes after all that the families before it take together."""
+    return sum(2**k for k, names in enumerate(FAMILIES.values()) if set(names) & set(system.split(" + ")))
+
+
+NEAR = .003  # between the mean gains of two ways: nearer, the one with less code goes on
+
+
+def goes_on(change, lost):
+    """D219's way for the half that does not choose: of those with a mean gain above 0 and no data set that certainly loses, those NEAR the best, and of these the one with the least code. None if there is none."""
+    left = [s for s in change if change[s] > 0 and not lost[s]]
+    return min((s for s in left if change[s] >= max(change[t] for t in left) - NEAR), key=lambda s: (code_of(s), -change[s]), default=None)
+
+
+def together_of(change):
+    """The best way of each family, if it gains, and every two and three of these at once."""
+    best = [max(names, key=change.get) for names in FAMILIES.values()]
+    best = [s for s in best if change[s] > 0]
+    return [" + ".join(some) for k in (2, 3) for some in itertools.combinations(best, k)]
+
+
+def choose(work, out, more):
+    """The half that chooses: the ways one by one, and more, those of together_of."""
+    systems = ["today", *itertools.chain(*FAMILIES.values()), *more]
+    by, change, draws = compared(work, 0, systems)
+    mean, lost = dict(zip(systems[1:], change[1:])), {s: [name for name, _, _, _, d, *_ in by if als_shops.ends(d)[j][1] < 0] for j, s in enumerate(systems) if j}
+    both = together_of({s: mean[s] for s in mean if s not in more})
+    sh.write(out, ["# Ways to take the luck out of the ranker: the bundles that choose", "", f"`draws.py choose` at {sh.head()}: {HOW} Every other bundle from the first, seed 1 of ALS.", "", *rows_of(systems, by, change, draws), "",
+                   "## What D219's rule makes of it", "", "- The best of each family together: " + ("; ".join(both) or "none gains") + ("" if set(both) <= set(more) else ". **Not computed yet**"),
+                   *(f"- {s} certainly loses at {', '.join(v)}" for s, v in lost.items() if v),
+                   *([f"- To the other half goes: **{goes_on(mean, lost) or 'none'}**"] if set(both) <= set(more) else [])])
+
+
+HOW = f"right items of ten per 100 requests, on the setting of ALS that the build keeps, and the change against today's ranker. Each figure is a mean over the draws, which are paired: draw k of a way has the seeds of draw k of today's. The 95% interval is over {sh.RESAMPLES:,} draws of the customers and holds the luck of the rankers' draws too. The mean gives each data set the same weight."
+WORTH = .005  # the least mean gain, below which the luck is small change
+FEW = ("500 requests", "1,000 requests")  # that teach the trees of a small shop
+LIMITS = {"31k": (90., "a build of the shop with 31,572 customers"), "3m": (420., "a build of 3,000,000 lines")}  # seconds
+MORE_MEMORY = 1.  # GB
+
+
+def count(work, out, system):
+    """The half that does not choose, once, and what D219's rule says of the way."""
+    by, change, draws = compared(work, 1, ["today", system])
+    few = {n: compared(work, 1, [n, f"{n} + {system}"]) for n in FEW}
+    tiny, cost = small_change(work, system), costs_of(work, system)
+    parts = [(f"the mean is {WORTH:.1%} or more", change[1] >= WORTH), ("the interval of the mean lies above 0", als_shops.ends(draws)[1][0] > 0),
+             *((f"{name}: the interval does not lie wholly below 0", als_shops.ends(d)[1][1] >= 0) for name, _, _, _, d, *_ in by),
+             *((f"{n} that teach, {als_shops.cell(c[1], als_shops.ends(d)[1])}: the interval of the mean does not lie wholly below 0", als_shops.ends(d)[1][1] >= 0) for n, (_, c, d) in few.items()),
+             (f"small shops, {als_shops.cell(*tiny)}: the interval of the mean does not lie wholly below 0", tiny[1][1] >= 0),
+             ("no request asks more trees or leaves", all(b[6]["trees"][1] <= build.ROUNDS and b[6]["leaves"][1] <= build.TREES["num_leaves"] for b in by)),
+             *((f"{what} takes {now[0]:.0f} s where it took {was[0]:.0f}, and {now[1]:.1f} GB where it took {was[1]:.1f}: at most {LIMITS[k][0]:.0f} s and {MORE_MEMORY:g} GB more", now[0] <= LIMITS[k][0] and now[1] - was[1] <= MORE_MEMORY) for k, (what, was, now) in cost.items())]
+    sh.write(out, ["# Ways to take the luck out of the ranker: the bundles that did not choose", "", f"`draws.py count` at {sh.head()}, once: {HOW} The other bundles, a mean over the seeds 1 to 3 of ALS too, each with draws of its own.", "", *rows_of(["today", system], by, change, draws), "",
+                   *itertools.chain(*(["## " + f"{n} that teach", "", f"As above, but of those that could teach a bundle's ranker {n} are drawn, as a small shop has them.", "", *rows_of([n, f"{n} + {system}"], *few[n]), ""] for n in FEW)),
+                   "## The rule of D219", "", *(f"- {part}: **{'holds' if ok else 'does not hold'}**" for part, ok in parts), "", f"The rule says **{system if all(ok for _, ok in parts) else 'today'}**."])
+
+
+# Small shops
+
+
+def small_sums(work, systems, name):
+    """The shops of a data set: how many requests teach each, and the right items by system, a mean over the draws [shop, system]."""
+    some = [f.stem for f in sorted((work / "small/read" / name).glob("*.npz"))]
+    by = [found(work / "small", name, s, some, range(1, 4)) for s in systems]
+    return by[0].about["requests"][:, 0], np.stack([f.about["total"].mean(1) for f in by], 1)
+
+
+def over_shops(sums):
+    """The change of each column against the first, and its draws of the shops."""
+    rng = np.random.default_rng(sh.SEED)
+    some = sums[rng.integers(0, len(sums), (sh.RESAMPLES, len(sums)))].sum(1)
+    return sums.sum(0) / sums[:, 0].sum() - 1, some / some[:, :1] - 1
+
+
+def small_change(work, system):
+    """In all the small shops the change of a way against today's, a mean over the data sets, and its interval."""
+    change, draws = als_shops.together_([over_shops(small_sums(work, ["today", system], name)[1]) for name in together.CASES])
+    return change[1], als_shops.ends(draws)[1]
+
+
+def smalls(work, out, systems):
+    systems, rows = ["today", *systems], []
+    by = {name: small_sums(work, systems, name) for name in together.CASES}
+    for title, (lo, hi) in {**rankers.CLASSES, "all": (0, EVERY)}.items():
+        some = [sums[(teach >= lo) & (teach <= hi)] for teach, sums in by.values()]
+        n, some = sum(map(len, some)), [x for x in some if len(x) > 2 and x[:, 0].sum()]
+        if some:
+            change, draws = als_shops.together_([over_shops(x) for x in some])
+            rows.append(f"| {title} | {n}; {len(some)} | " + " | ".join(als_shops.cell(change[j], als_shops.ends(draws)[j]) for j in range(1, len(systems))) + " |")
+    sh.write(out, ["# Ways to teach the ranker of a small shop", "", f"`draws.py smalls` at {sh.head()}: shops of {', '.join(map(str, rankers.SIZES))} customers, those of `bench-results/als/small.md`, judged by others' requests. From {build.LEAST} requests on trees learn, below a linear ranker, which has every candidate of a request today, drawn to the general weights of the six other data sets. "
+                   "Right items against today's ranker, each shop a mean over three draws, then a mean over the data sets with more than two shops in the class, with its 95% interval over the shops.", "",
+                   "| requests that teach | shops; data sets | " + " | ".join(systems[1:]) + " |", "|---|---|" + "---|" * (len(systems) - 1), *rows])
+
+
+# More requests than build.MOST
+
+
+def requests(work, out, systems):
+    """What the ranker of the four categories as one shop finds, by how many requests teach it."""
+    some, draws = stems(UNION, 0), range(1, 6)
+    _, n, right, change, drawn, luck, about = against((work, UNION, some, ["today", *systems], draws))
+    could = found(work, UNION, "every request", some, draws).about["requests"][:, 0]
+    sh.write(out, ["# More requests that teach", "", f"`draws.py requests` at {sh.head()}: the orders of the four categories as those of one shop, since none of the seven data sets has more than {build.MOST:,} requests that teach. Its bundles at {len(some)} of the times that choose have {could.min():,} to {could.max():,}, and {n:,} requests ask them. "
+                   f"Today at most {build.MOST:,} teach. A mean over {len(draws)} draws, with the 95% interval over the customers and the draws.", "",
+                   "| requests that teach | right of ten per 100 requests | change against today | the luck of one draw | seconds to teach |", "|---|---:|---|---:|---:|",
+                   *(f"| {s}, {about['requests'][j]:,.0f} | {right[j]:.2f} | {als_shops.cell(change[j], als_shops.ends(drawn)[j]) if j else ''} | {luck[j]:.2%} | {about['took'][j]:.1f} |" for j, s in enumerate(["today", *systems]))])
+
+
+# The time of a build
+
+
+def trainer(way):
+    """build.train_ranker, had it this way of teaching the trees."""
+    was = build.train_ranker
+
+    def train(queries, n_features, trees=None, general=None):
+        if not (len(queries) >= build.LEAST if trees is None else trees):
+            return was(queries, n_features, trees, general)
+        d = {"could": len(queries), "who": np.arange(len(queries)), "tx": np.concatenate([q[0] for q in queries]), "ty": np.concatenate([q[1] for q in queries]), "tn": np.array([len(q[1]) for q in queries])}
+        seeds = Seeds(build.SEED, build.SEED, build.SEED)
+        return merged([fit(d, way, seeds, k) for k in range(way.members)]), {"model": "lightgbm", "rounds": way.members * way.trees, "requests": len(queries), "wanted": int(d["ty"].sum())}
+    return train
+
+
+def timed(split, system):
+    """In a process of its own: README.md's build of the three files in split, had it a way, in seconds and GB."""
+    began = time.time()
+    with tempfile.TemporaryDirectory(dir=split.parent) as d, open(os.devnull, "w") as f, contextlib.redirect_stdout(f), mock.patch.object(build, "train_ranker", trainer(way_of(system))):
+        build.main(str(split), d, "onnx", True, "Shop", stream_days=sh.SHOP["stream_days"], recency=True, retention_days=sh.SHOP["retention_days"])
+    print(json.dumps([time.time() - began, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6]))
+
+
+def cost(work, systems, rounds, shop):
+    """Times the builds of one of the made-up shops of LIMITS, one at a time and in turn: nothing else may run meanwhile."""
+    for k, system in itertools.product(range(rounds), systems):
+        if not (out := work / "cost" / shop / f"{system.replace(' ', '-')}-{k}.json").exists():
+            done = subprocess.run([sys.executable, __file__, "timed", str(work / "cost" / shop / "split"), "--ranker", system], capture_output=True, text=True)
+            if done.returncode:
+                sys.exit(done.stderr)
+            out.write_text(done.stdout.splitlines()[-1])
+            print(shop, system, k, out.read_text(), flush=True)
+
+
+def took(work, shop, system):
+    return np.median([json.loads(f.read_text()) for f in sorted((work / "cost" / shop).glob(f"{system.replace(' ', '-')}-[0-9]*.json"))], 0)
+
+
+def costs_of(work, system):
+    return {shop: (what, took(work, shop, "today"), took(work, shop, system)) for shop, (_, what) in LIMITS.items()}
+
+
+def costs(work, out, systems):
+    rows = [f"| {s} | " + " | ".join("{:.0f} s, {:.2f} GB".format(*took(work, shop, s)) if list((work / "cost" / shop).glob(f"{s.replace(' ', '-')}-[0-9]*.json")) else "" for shop in LIMITS) + " |" for s in ["today", *systems]]
+    sh.write(out, ["# The time of a build with other ways to teach the ranker", "", f"`draws.py cost`, written at {sh.head()}: README.md's build of two made-up shops, {os.cpu_count()} vCPUs with nothing else to do, in turn, the median of {{}} rounds and the most memory.".format(" and ".join(str(len(list((work / "cost" / shop).glob("today-[0-9]*.json")))) for shop in LIMITS)), "",
+                   "| | " + " | ".join(what.removeprefix("a build of ") for _, what in LIMITS.values()) + " |", "|---|" + "---:|" * len(LIMITS), *rows])
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description="How much of what a ranker finds is the luck of its draw, and what takes that away (D219 to D223).")
+    sub = p.add_subparsers(dest="step", required=True)
+    for step in ("read", "teach", "luck", "choose", "count", "small", "teach-small", "smalls", "requests", "cost", "timed", "costs"):
+        s = sub.add_parser(step)
+        s.add_argument("work", type=pathlib.Path)
+        if step in ("luck", "choose", "count", "smalls", "requests", "costs"):
+            s.add_argument("out", type=pathlib.Path)
+        if step in ("read", "teach"):
+            s.add_argument("--half", type=int, choices=(0, 1), required=True)
+            s.add_argument("--case", nargs="+", choices=[*together.CASES, UNION], default=together.CASES)
+        if step in ("read", "small"):
+            s.add_argument("--data", type=pathlib.Path, required=True)
+            s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
+        if step not in ("read", "small", "luck"):
+            s.add_argument("--ranker", nargs="+", default=[], metavar="NAME", type=lambda name: way_of(name) and name)
+        if step == "teach":
+            s.add_argument("--draws", type=int, metavar="N", help="in place of DRAWS")
+            s.add_argument("--drawn", choices=DRAWN, default="all")
+        if step == "small":
+            s.add_argument("--of", type=int, default=16, metavar="N", help="shops of each case and size")
+        if step == "cost":
+            s.add_argument("--rounds", type=int, default=3)
+            s.add_argument("--shop", choices=LIMITS, required=True)
+    a = p.parse_args()
+    a.work = a.work.resolve()
+    if "out" in a and a.out.exists():
+        sys.exit(f"{a.out} exists")
+    if a.step == "luck":
+        luck(a.work, a.out)
+    if a.step in ("choose", "smalls", "requests", "costs"):
+        globals()[a.step](a.work, a.out, a.ranker)
+    if a.step == "count":
+        count(a.work, a.out, *a.ranker)
+    if a.step == "timed":
+        timed(a.work, *a.ranker)
+    if a.step == "cost":
+        cost(a.work, a.ranker, a.rounds, a.shop)
+    if a.step in ("read", "teach", "small", "teach-small"):
+        do = {"read": read, "small": small}.get(a.step, teach)
+        if a.step == "read":
+            todo = [(name, int(stem.split("-")[1]), a.data.resolve(), a.shops.resolve(), a.work, int(stem.split("-")[0])) for name in a.case for stem in stems(name, a.half)]
+        if a.step == "teach":
+            todo = [(a.work, name, stem, a.ranker, range(1, (a.draws or DRAWS.get(name, 5)) + 1), a.drawn) for name in a.case for stem in stems(name, a.half)]
+        if a.step == "small":
+            todo = [(name, m, k, a.data.resolve(), a.shops.resolve(), a.work) for name in together.CASES for m in rankers.SIZES for k in range(a.of)]
+        if a.step == "teach-small":
+            todo = [(a.work / "small", name, f.stem, a.ranker, range(1, 4), "all") for name in together.CASES for f in sorted((a.work / "small/read" / name).glob("*.npz"))]
+        with ProcessPoolExecutor(os.cpu_count()) as ex:
+            list(ex.map(do, todo))
