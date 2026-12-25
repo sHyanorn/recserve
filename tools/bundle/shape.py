@@ -67,11 +67,8 @@ def marketplace(at, keep):
 
 def files_of(at, names):
     """The files of the set's one zip, which must be names, as text."""
-    z, = at.glob("*.zip")
-    with zipfile.ZipFile(z) as z:
-        for name in names:
-            with z.open(name) as f:
-                yield csv.reader(io.TextIOWrapper(f, "utf-8", errors="replace", newline=""))
+    z = zipfile.ZipFile(at / "set.zip")
+    return [csv.reader(io.TextIOWrapper(z.open(name), "utf-8", errors="replace", newline="")) for name in names]
 
 
 def columns(head, *names):
@@ -89,10 +86,11 @@ def events(at, keep):
 
 
 def jewelry(at, keep):
-    """The file has no head: the time, the order, the item, the quantity, the category, its name, the brand, the price, the customer."""
-    for rows in files_of(at, ["jewelry.csv"]):
-        for r in rows:
-            keep(r[8], r[2], shops.ms(r[0].removesuffix(" UTC")))
+    """The file has an empty line for a head: the time, the order, the item, the quantity, the category, its name, the brand, the price, the customer and four of the item's properties. The 5,352 lines of 11 values lack the category's name and the brand, so the customer is the seventh."""
+    rows, = files_of(at, ["jewelry.csv"])
+    assert next(rows) == []
+    for r in rows:
+        keep(r[{13: 8, 11: 6}[len(r)]], r[2], shops.ms(r[0].removesuffix(" UTC")))
 
 
 def olist(at, keep):
@@ -109,11 +107,11 @@ def olist(at, keep):
 
 def pakistan(at, keep):
     """Its times are days."""
-    for rows in files_of(at, ["Pakistan Largest Ecommerce Dataset.csv"]):
-        u, i, t, n = columns([h.strip() for h in next(rows)], "Customer ID", "sku", "created_at", "qty_ordered")
-        for r in rows:
-            if len(r) > u and r[t] and float(r[n] or 0) > 0:
-                keep(r[u].removesuffix(".0"), r[i].strip(), int(datetime.datetime.strptime(r[t], "%m/%d/%Y").replace(tzinfo=datetime.UTC).timestamp() * 1000))
+    rows, = files_of(at, ["Pakistan Largest Ecommerce Dataset.csv"])
+    u, i, t, n = columns([h.strip() for h in next(rows)], "Customer ID", "sku", "created_at", "qty_ordered")
+    for r in rows:
+        if len(r) > u and r[t] and float(r[n] or 0) > 0:
+            keep(r[u].removesuffix(".0"), r[i].strip(), int(datetime.datetime.strptime(r[t], "%m/%d/%Y").replace(tzinfo=datetime.UTC).timestamp() * 1000))
 
 
 def megamarket(at, keep):
@@ -121,9 +119,8 @@ def megamarket(at, keep):
     import pyarrow.compute as pc
     import pyarrow.parquet as pq
 
-    z, = at.glob("*.zip")
     if not (at / "megamarket.parquet").exists():
-        with zipfile.ZipFile(z) as f:
+        with zipfile.ZipFile(at / "set.zip") as f:
             f.extract("megamarket.parquet", at)
     p = pq.ParquetFile(at / "megamarket.parquet")
     for batch in p.iter_batches(1 << 20, columns=["user_id", "item_id", "datetime", "event"]):
