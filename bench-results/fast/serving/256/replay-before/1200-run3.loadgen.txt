@@ -1,2 +1,9 @@
-start 1798175653712
-context canceled
+start 1798175950806
+target 1200/s, achieved 1200/s over 60s after 10s warmup, 64 connections
+recommend_degraded 44480, recommend_ok 27520
+latency (µs)         count      p50      p90      p99    p99.9   p99.99      max
+due to reply         72000    25819    66315   110214   152342   180592   196226
+service time         72000    24639    64529   106242   143559   170772   186845
+send lag             72000      452     1110    19742    45897    58970    61060
+loadgen hiccup       45331      200      831     1178     3421     6096     9096
+valid

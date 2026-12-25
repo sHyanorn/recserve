@@ -1,0 +1,10 @@
+| Rate | Verdict | D005 as written | p50 | p90 | p99 | p99.9 | max | p99 of each run | Degraded, each run | Past budget | Cache hits | annshard-0 ms CPU per recommendation | annshard-1 ms CPU per recommendation | annshard-2 ms CPU per recommendation | annshard-3 ms CPU per recommendation | gateway ms CPU per recommendation | ingest ms CPU per recommendation | kafka ms CPU per recommendation | valkey ms CPU per recommendation | Noisy |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 100 | meets | meets | 3.85 | 4.75 | 6.10 | 7.91 | 12.88 | 6.10 / 6.08 / 6.23 | 0.00 / 0.00 / 0.00% | 0.00% | 0.0% | 0.59 | 0.59 | 0.61 | 0.60 | 2.45 | 0.02 | 0.34 | 0.56 | false / false / false |
+| 200 | meets | meets | 3.40 | 4.36 | 5.71 | 8.55 | 9.78 | 6.51 / 5.66 / 5.71 | 0.00 / 0.00 / 0.01% | 0.01% | 0.0% | 0.50 | 0.50 | 0.50 | 0.51 | 1.99 | 0.01 | 0.17 | 0.30 | false / false / false |
+| 400 | meets | meets | 2.68 | 3.55 | 5.29 | 9.17 | 15.98 | 4.96 / 6.24 / 5.29 | 0.00 / 0.00 / 0.00% | 0.00% | 0.0% | 0.32 | 0.32 | 0.32 | 0.32 | 1.49 | 0.00 | 0.07 | 0.17 | false / false / false |
+| 800 | meets | meets | 3.29 | 7.06 | 14.90 | 23.42 | 38.33 | 14.90 / 12.62 / 15.11 | 0.23 / 0.15 / 0.24% | 0.19% | 0.0% | 0.31 | 0.31 | 0.31 | 0.31 | 1.25 | 0.00 | 0.04 | 0.11 | false / false / false |
+| 1000 | meets | meets | 3.19 | 7.24 | 15.80 | 24.39 | 39.00 | 15.80 / 17.27 / 15.19 | 0.26 / 0.45 / 0.24% | 0.21% | 0.0% | 0.26 | 0.26 | 0.26 | 0.26 | 1.07 | 0.00 | 0.03 | 0.09 | false / false / false |
+| 1050 | meets | meets | 3.95 | 9.67 | 18.98 | 29.18 | 44.50 | 20.19 / 18.98 / 17.30 | 0.65 / 0.67 / 0.42% | 0.56% | 0.0% | 0.26 | 0.26 | 0.27 | 0.27 | 1.05 | 0.00 | 0.03 | 0.08 | false / false / false |
+| 1100 | misses | meets | 4.52 | 11.30 | 22.29 | 35.28 | 62.56 | 18.26 / 22.84 / 22.29 | 0.41 / 1.13 / 1.01% | 0.69% | 0.0% | 0.27 | 0.27 | 0.28 | 0.27 | 1.06 | 0.00 | 0.03 | 0.08 | false / false / false |
+| 1200 | misses | meets | 4.53 | 11.82 | 22.57 | 32.71 | 59.54 | 24.61 / 22.57 / 21.61 | 1.44 / 1.18 / 0.80% | 0.83% | 0.0% | 0.25 | 0.24 | 0.25 | 0.25 | 0.98 | 0.00 | 0.03 | 0.08 | false / false / false |

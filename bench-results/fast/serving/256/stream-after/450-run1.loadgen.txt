@@ -1,0 +1,9 @@
+start 1798182349730
+target 450/s, achieved 450/s over 60s after 10s warmup, 64 connections
+events_ok 27000, recommend_degraded 733, recommend_ok 26267
+latency (µs)         count      p50      p90      p99    p99.9   p99.99      max
+due to reply         54000     4725    12917    29418    49604    81229   145119
+service time         54000     4257    12456    28990    49147    80143   144319
+send lag             54000      410      927     1110     2745     4544     5391
+loadgen hiccup       44735      195      896     1165     2705     4150     4705
+valid
