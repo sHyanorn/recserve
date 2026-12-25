@@ -75,3 +75,25 @@ def test_a_set_fits_by_each_point_of_the_rule():
     assert shape.fits(x, good) == []
     for bad, cuts in (({"periods": [("", 0, 0, .04, .5)]}, good), ({"periods": [("", 0, 0, .05, .4)]}, good), (x, good[1:]), (x, good[:-1]), (x, good[:23] + [good[23] | {"takes": False}]), (x, [c | {"own": 2} for c in good])):
         assert len(shape.fits(bad, cuts)) == 1
+
+
+def test_repeats_within_an_order_are_told_from_later_ones():
+    """Of the lines that repeat an item of their customer, by how long after the last time, and what a day as one order leaves of the share, the hint and who teaches."""
+    minute = 60_000
+    rows = [("a", "x", T), ("a", "x", T + 30_000), ("a", "x", T + 30 * minute), ("a", "x", T + 5 * 60 * minute), ("a", "x", T + 3 * fresh.DAY), ("a", "y", T), ("b", "x", T)]
+    assert shape.repeats(shape.lines_of(rows)) == (4, [1 / 4, 2 / 4, 3 / 4])
+    rows = [(f"u{u}", f"i{(u + k) % 9}", T + (10 * k + u) * fresh.DAY // 4 + twice) for u in range(9) for k in range(8) for twice in (0, 1000)]
+    x = shape.lines_of(rows)
+    _, _, share, hint = shape.taught_by(x)
+    assert share == 1 and hint == .5  # every item comes twice in its order
+    _, again_, share, hint = shape.taught_by(shape.by_day(x)[0])
+    assert again_ == 0 and hint == 0 and share < .01
+
+
+def test_what_two_shops_share(tmp_path):
+    one, other = [("a", "x", T), ("b", "y", T + 1), ("c", "z", T + 2)], [("a", "x", T), ("b", "w", T + 1), ("d", "z", T + 5), ("a", "z", T + 9)]
+    for name, rows in (("unread/marketplace", one), ("cosmetics", other), ("electronics", [("e", "v", T)])):
+        again.keep_lines(tmp_path / name / "lines.csv.gz", rows)
+    shape.shared(tmp_path, tmp_path / "out.md")
+    cells = {row.split(" | ")[0].strip("| "): row.strip("| ").split(" | ")[6:] for row in (tmp_path / "out.md").read_text().splitlines() if row.startswith("| ")}
+    assert cells["cosmetics"] == ["2", "2", "2", "1"] and cells["electronics"] == ["0"] * 4

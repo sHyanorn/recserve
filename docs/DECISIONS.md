@@ -2993,6 +2993,15 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - So a shop whose export gives each line of an order a time of its own gets more own items than its customers buy again, and in 0.6.0 a share that is too high. Shopify's export has one time for an order (`shopify.py` reads `Created at`). A file that a shop writes itself may not, nor may events that are sent line by line
 - Proposed, the least that says so: after line 639 `split.py` counts the rows that repeat an item of their customer within an hour, and if they are many, asks for one time for all lines of an order; one sentence in docs/RUNNING.md says the same of events. The split does not put times together by itself: the gateway takes a purchase that comes as an event for another one if the export has another time (D094). For 0.6.0 a column with the order's number could do it
 
+## D264 `marketplace` and `megamarket` decide on small shops, with shops of other sizes than D261 asked for
+- Date: 2026-12-25
+- The answer of D261 stays as it is: by its rule no set fits (D262). **The PM decided on the same day that the two sets are used, with shops cut to fitting sizes,** since nothing but their shape had been seen
+- When this was changed the following had been seen of the two: [the first table](../bench-results/small-shops/shape-first.md) and [the second](../bench-results/small-shops/shape.md), which count lines, customers, items, who came back and who bought an item again before the first judged day. No list had been made, no vector fitted, and no line of a judged day kept
+- **The sizes:** `marketplace` 400 and 800 customers, `megamarket` 200 and 800. Why: of the sizes in the table these are the smallest at which the split takes 9 of 12 shops or more and nearly all fall into one group, 1 to 9 at the smaller and 10 to 49 at the larger. D261 had spread its 72 shops over six sizes, of which one a set gives 1 to 9
+- **How many of each** comes from orders that were read, by a count that `candidate.py draws` makes: so many that each line of the rule on small shops lets a change that does no harm pass in 99 of 100 draws, and one that asks for a gain the change as it was on the read shops (D265)
+- A shop with nobody who bought an item again is in no line of the rule. The split refuses such shops. `build.py` gives one the general weights all the same, if it is built without the split
+- The seeds, the parting of the customers and the groups stand in the draft of the registration, section 4 and 5
+
 ## D267 The interval of a change is over each draw's own base
 - Date: 2026-12-26
 - State: in for 0.5.0. An independent reader found the fault. What README.md and docs/BENCHMARKS.md say of the lists beside recserve is counted again, from answers made anew. The answers of the registered runs are deleted, so their new intervals below are estimates
