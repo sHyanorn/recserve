@@ -4,11 +4,11 @@
 
 recserve recommends items to your shop's customers from the shop's own orders. You build the model files, a **bundle**, from an export. The gateway, a server in Go, serves them over HTTP: send a customer's ID, get items back.
 
-**On a supermarket's past orders, of every 100 items that recserve picked for customers who came back within four weeks, they then bought 31. A good [simple list](bench-results/rankers/own-lists.md) of each customer's own purchases got at least as many, and [implicit](https://github.com/benfred/implicit)'s BM25, which picks similar items, 26.** At a grocery it was 9.4, 9.4 and 8.1 ([record](docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25)). For repeat purchases alone, the list will do.
+**On a supermarket's past orders, of every 100 items that recserve picked for customers who came back within four weeks, they then bought 31. [implicit](https://github.com/benfred/implicit)'s BM25, which picks similar items, got 26. A [list](bench-results/rankers/own-lists.md) of each customer's own items, by times bought × the share of the item's buyers who bought it again, got 31 too.** At a grocery, whose orders had been used before, it was 9.4, 8.1 and 9.4 ([record](docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25)). For repeat purchases that list will do.
 
-**recserve also finds items new to a customer:** of 100 such, the supermarket's customers bought 7.8 and the grocery's 2.6. One service gives both and follows each purchase, from the first order on.
+**For new items, send a second request,** without `own`: of 100 items they had never had, the supermarket's customers bought 7.8, hardly more than of the best sellers, 7.7. At the grocery 2.6 against 2.2. Of the 31 above only 1.5 are new.
 
-**It is for** a team with a log of orders that runs its own services.
+**It is for** teams that log orders and run their own services.
 
 **Take [Gorse](https://github.com/gorse-io/gorse) instead** for a system that trains itself, reads items' texts and images, and has a dashboard.
 
@@ -40,13 +40,13 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
 - **`--timezone`** names the zone of the times in `orders.csv`: UTC for the made-up shop, yours as `Europe/Berlin`. With a wrong one a purchase that you also send as it happens counts twice. Drop it if the times carry a zone.
 - **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time. Leave out refunded, cancelled and test orders in the shop's admin, and [take out](tools/bundle/README.md#from-one-csv) postage, manual entries and shared guest IDs.
 - **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you sell them all.
-- **A small shop** needs a few hundred to 1,000 orders; the split says how many. Until then show best sellers, and returning customers their own items by times bought × the [share of the item's buyers who bought it again](bench-results/rankers/own-lists.md).
+- **A small shop** needs about 500 to 1,000 orders; the split says how many. Until then show best sellers, and returning customers what they bought most often, of equals what sold more in the last 14 days.
 - **The build** takes under a minute and 1 GB of memory for 380,000 rows. Copy its options and `Shop` unchanged ([what they do](docs/RUNNING.md#from-your-orders-to-answers)).
 - **A restart forgets** events and items out of stock. To go live, run [compose.yaml](#in-production).
 
 ### Is it better than your best sellers?
 
-It was at three shops, whose earlier orders helped choose the method: of 100 items new to them, customers with several orders bought 7.6 (wholesale), 2.6 (cosmetics) and 0.55 (electronics), against 5.8, 2.3 and 0.46 of the best sellers ([record](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24), with an older ranker). [Count at yours](tools/bundle/README.md#which-bundle-to-serve).
+It was at three shops, whose earlier orders helped choose the method: of 100 items new to them, customers with several orders bought 7.6 (wholesale), 2.6 (cosmetics) and 0.55 (electronics), against 5.8, 2.3 and 0.46 of the best sellers ([record](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24), older ranker). [Count at yours](tools/bundle/README.md#which-bundle-to-serve).
 
 ### Events and items out of stock
 
@@ -84,17 +84,14 @@ For an item's page, [`/v1/similar`](docs/RUNNING.md#item-pages) gives what goes 
 
 | Question | Result |
 |---|---|
-| Better than a [simple list](bench-results/rankers/own-lists.md) of a customer's purchases? | At the supermarket (X5) no: customers bought 30.7 of 100 items, of two good lists 31.1 and 31.5, of times bought alone 29.5. At the grocery (Ta-Feng, read before) level, 9.4 each. At the three shops used to choose the method, 2.5% to 5.5% above the best list |
-| Keep half of the places for new items, with `"own":5`? | Only to show new items: [the supermarket's](docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25) customers bought 24 of 100, about 4 new to them ([older ranker](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24)); with `"auto"` 31, 1.5 new (simple lists 0.3) |
+| Better than a [simple list](bench-results/rankers/own-lists.md) of a customer's purchases? | At the supermarket (X5) no: 30.7 of 100 items bought, against 31.1 of the list above and 31.5 if older purchases count less. At the grocery (Ta-Feng) level, 9.4 each. Times bought alone: 29.5 and 8.2. At the three shops used to choose the method, 2.5% to 5.5% above the best list |
+| Keep half of the places for new items, with `"own":5`? | Only to show new items: [the supermarket's](docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25) customers bought 24 of 100, about 4 new to them ([older ranker](docs/BENCHMARKS.md#items-to-buy-again-2026-12-24)) |
 | Does following the events help? | On Amazon's Musical_Instruments, yes: the next item was among the ten in [3.2% of cases](docs/BENCHMARKS.md#m8-2026-11-14-and-15), against 2.4% with weekly bundles alone. On Video_Games, no: 3.8% either way |
 | Is an item page better than best sellers? | [At the wholesaler](docs/BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23) yes for the rest of the day's order: 12.5 of 100 items bought, against 9.7. For the next purchase no: 5.0 against 7.7 |
 | Requests a second on one 4-vCPU machine, p99 within 50 ms, at most 1% of the answers lacking a part? | [1,100](docs/BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25) without `--stream`, 550 with it and an event after each request, in a shop with 25,612 items |
-| Does it keep answering when a part fails? | Yes. With [a replica killed](docs/BENCHMARKS.md#m7-second-set-2026-11-12) no answer was worse; with both replicas of a shard slowed by 50 ms, 62% lacked its items. With [Valkey down](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) 99.9% did not know the customer's history. With Kafka down new purchases are refused |
-| How large a shop? | Made up: [1,000,000 items](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) at 1,000 requests a second on 8 vCPUs with `-shard-mode hnsw`; [10,000,000 order lines](docs/RUNNING.md#large-catalogs) in a weekly round of 21 minutes with 32 GB of memory |
-
-### Should you train a sequence model besides?
-
-**No.** At three shops, with recserve 0.3.0, [such a model](https://github.com/sHyanorn/seqrec-lab) found no more than the default, except 1.09 times as much for the cosmetics shop's customers with one order. Gorse beat recserve there ([figures](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24)).
+| Does it keep answering when a part fails? | With [a replica killed](docs/BENCHMARKS.md#m7-second-set-2026-11-12) no answer was worse; with both replicas of a shard slowed by 50 ms, 62% lacked its items. With [Valkey down](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) 99.9% did not know the customer's history. With Kafka down new purchases are refused |
+| How large a shop? | Made up: [1,000,000 items](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) at 1,000 requests a second on 8 vCPUs with `-shard-mode hnsw`; [10,000,000 order lines](docs/RUNNING.md#large-catalogs) in a weekly round of 21 minutes with 32 GB |
+| Train a [sequence model](https://github.com/sHyanorn/seqrec-lab) besides? | No: at three shops it found no more, but for 9% with one order at the cosmetics shop. There Gorse beat recserve ([figures](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24), 0.3.0) |
 
 ## Limits
 
