@@ -118,6 +118,15 @@ func (t *Top) Push(c Hit) {
 	}
 }
 
+// Worst returns the hit that the next better one replaces, and false while t
+// keeps fewer than k.
+func (t *Top) Worst() (Hit, bool) {
+	if len(t.h) == 0 || len(t.h) < t.k {
+		return Hit{}, false
+	}
+	return t.h[0], true
+}
+
 // Hits returns the kept hits, best first, and empties t.
 func (t *Top) Hits() []Hit {
 	out := make([]Hit, len(t.h))

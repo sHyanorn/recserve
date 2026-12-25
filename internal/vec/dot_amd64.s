@@ -131,3 +131,52 @@ done32:
 	VZEROUPPER
 	MOVSS X0, ret+48(FP)
 	RET
+
+// func nextAVX2(q []int16, rows []int8, sizes []rowSize, unit, least float64) int
+// Y0 holds 8 partial sums of a row.
+TEXT ·nextAVX2(SB), NOSPLIT, $0-96
+	MOVQ q_base+0(FP), SI
+	MOVQ q_len+8(FP), CX
+	MOVQ rows_base+24(FP), DI
+	MOVQ sizes_base+48(FP), BX
+	MOVQ sizes_len+56(FP), R8
+	VMOVSD unit+72(FP), X5
+	VMOVSD least+80(FP), X6
+	XORQ R10, R10
+
+row:
+	CMPQ R10, R8
+	JGE  found
+	VPXOR Y0, Y0, Y0
+	XORQ AX, AX
+
+blocks8x16:
+	VPMOVSXBW (DI)(AX*1), Y1
+	VPMADDWD  (SI)(AX*2), Y1, Y1
+	VPADDD    Y1, Y0, Y0
+	ADDQ $16, AX
+	CMPQ AX, CX
+	JLT  blocks8x16
+
+	VEXTRACTI128 $1, Y0, X1
+	VPADDD  X1, X0, X0
+	VPSHUFD $0x4e, X0, X1
+	VPADDD  X1, X0, X0
+	VPSHUFD $0xb1, X0, X1
+	VPADDD  X1, X0, X0
+	VCVTDQ2PD X0, X0
+	VMULSD X5, X0, X0
+	VMULSD (BX), X0, X0
+	VADDSD 8(BX), X0, X0
+	VUCOMISD X6, X0 // sets the carry if X0 is below X6 or one is no number
+	JCC  found
+	JP   found
+	ADDQ CX, DI
+	ADDQ $16, BX
+	INCQ R10
+	JMP  row
+
+found:
+	VZEROUPPER
+	MOVQ R10, ret+88(FP)
+	RET
