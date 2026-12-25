@@ -91,10 +91,13 @@ admin() { curl -sS --fail-with-body "localhost:8081/v1/admin/$1" -d "$2"; }
 tools() { exec docker run --oom-score-adj 1000 --rm --name weekly-tool -v "$PWD:/data" "${prefix}bundle:$tag" "$@"; }
 
 # Events the gateway holds of a customer on an item, all or those before TS: the score of an own item (docs/openapi.yaml).
-# It fails if the gateway does not answer.
+# It fails if the gateway does not answer. An answer without the history, which took longer to read than a request waits, says nothing: it asks again.
 has() { # CUSTOMER ITEM [TS]
-  local answer
-  answer=$(curl -fs -m 2 localhost:8080/v1/recommend -d "{\"user_id\":\"$1\",\"k\":100,\"own\":100${3:+,\"ts\":$3}}") || return
+  local answer tries=0
+  while answer=$(curl -fs -m 2 localhost:8080/v1/recommend -d "{\"user_id\":\"$1\",\"k\":100,\"own\":100${3:+,\"ts\":$3}}") || return; [[ $answer = *'"history_unavailable"'* ]]; do
+    [ $((tries += 1)) -lt 10 ] || return
+    sleep 0.1
+  done
   answer=${answer#*"{\"id\":\"$2\",\"score\":"}
   if [[ $answer =~ ^([0-9]+),\"own\":true ]]; then echo "${BASH_REMATCH[1]}"; else echo 0; fi
 }

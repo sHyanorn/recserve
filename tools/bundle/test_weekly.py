@@ -340,6 +340,33 @@ def test_a_gateway_that_does_not_answer_about_purchases_is_asked_once(tmp_path):
     assert r.returncode == 0 and "count twice" not in r.stdout and sum("/v1/recommend" in c for c in calls) == 1, r.stderr
 
 
+# Put before TOOK: the first %d answers to a question about every %d. customer come without the history, whose read took too long.
+LATE = """
+import json, os, sys
+k = int(json.loads(sys.argv[1].split(" -d ")[1])["user_id"][1:])
+if open(os.environ["LOG"]).read().splitlines().count("curl " + sys.argv[1]) <= %d and k %% %d == 0:
+    print('{"items":[{"id":"i&j","score":0.5}],"degraded":["history_unavailable"]}')
+    raise SystemExit
+"""
+
+
+@pytest.mark.parametrize("late, every, warns", [(1, 2, True), (99, 1, False)])
+def test_an_answer_without_the_history_is_asked_again(tmp_path, late, every, warns):
+    """It does not say that the gateway holds no purchase. Ten in a row are no answer, and end the questions at the first."""
+    p = placed(tmp_path, TOOK=LATE % (late, every) + TOOK % (T - DAY, T + DAY, 2 * 3_600_000, 10), ROWS="".join(f"c{k},i&j,1,{T + DAY + k * 3_600_000}\n" for k in range(10)))
+    (tmp_path / "bin/sleep").write_text('#!/bin/bash\necho "sleep $*" >> "$LOG"\n')
+    (tmp_path / "bin/sleep").chmod(0o755)
+    with gzip.open(tmp_path / "day1/Shop.test.csv.gz", "wt") as f:
+        f.write(f"user_id,parent_asin,rating,timestamp\nc0,i&j,1,{T - DAY}\nc1,x,1,{T}\n")
+    r = subprocess.run([SCRIPT, "orders.csv"], **p, capture_output=True, text=True)
+    calls = (tmp_path / "log").read_text().splitlines()
+    assert r.returncode == 0 and steps(calls) == ALL, r.stderr
+    if warns:
+        assert r.stdout.splitlines()[-1].startswith("warning: purchases count twice. Your shop sent 10 of the newest ones in orders.csv")
+    else:
+        assert "count twice" not in r.stdout and sum("/v1/recommend" in c for c in calls) == 10 and calls.count("sleep 0.1") == 9
+
+
 def test_what_it_needs(tmp_path):
     r, calls = weekly(tmp_path)
     assert r.returncode == 1 and "usage: weekly.sh CSV" in r.stderr and calls == []
