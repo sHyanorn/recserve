@@ -2934,7 +2934,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Looked at besides: of the lines that repeat an item of their customer, the share that repeat it on the same day
 - The rule of D261 stays word for word, with its sizes and its 12 shops. Its third point counts how many of six sizes chosen beforehand fall into a group, so it says less of a set than of the sizes. If a set fails by that point alone, this is said, and the PM decides whether shops of fitting sizes are cut from it
 
-- Result ([table](../bench-results/small-shops/shape.md)), by the rule to the letter: **no set fits.**
+- Result ([table](../bench-results/small-shops/shape.md); its "with changes" concern `candidate.py` alone), by the rule to the letter: **no set fits.**
 
   | set | customers | items | lines | lines of an item | had bought before, of the last customers | last lines on items sold before | shops of 72 that the split takes with 1 to 9 | why it fails |
   |---|---:|---:|---:|---:|---:|---:|---:|---|

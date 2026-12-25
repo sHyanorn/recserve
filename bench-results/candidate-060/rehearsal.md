@@ -1,6 +1,6 @@
 # The candidate for 0.6.0 on unread orders
 
-`candidate.py table` at f2864acc, **a rehearsal on orders that were read before.** It shows that the program runs, and decides nothing.
+`candidate.py table` at 618ce02f, **a rehearsal on orders that were read before.** It shows that the program runs, and decides nothing.
 
 ## The rule
 
@@ -41,19 +41,19 @@ Right items of ten with `own` "auto", bought before + new, a mean over 3 seeds o
 
 The change by the general weights: the mean over the group's sets, with a 95% interval over draws of each set's shops.
 
-| customers who bought an own item again | asked | over the candidate without them | over 0.5.0 | over list a | over list b | over list c |
-|---|---|---|---|---|---|---|
-| 1 to 9 | others | +7.6% (+2.8% to +12.8%) | +6.7% (+1.9% to +11.4%) | -2.5% (-2.7% to -2.2%) | -2.9% (-3.3% to -2.7%) | -2.9% (-3.3% to -2.7%) |
-| 1 to 9 | its own | +6.2% (+3.0% to +13.3%) | +6.2% (+0.0% to +21.4%) | -5.5% (-22.7% to +9.7%) | -5.5% (-22.7% to +9.7%) | -5.5% (-22.7% to +9.7%) |
-| 10 to 49 | others | +4.6% (+2.3% to +7.6%) | +4.7% (+2.4% to +7.7%) | -2.9% (-6.8% to +0.6%) | -0.8% (-4.6% to +2.8%) | -1.1% (-5.0% to +2.6%) |
-| 10 to 49 | its own | +2.4% (+0.5% to +4.4%) | +1.9% (-0.1% to +4.2%) | -3.6% (-8.5% to +0.5%) | -0.3% (-5.9% to +4.5%) | -1.5% (-7.4% to +3.5%) |
+| customers who bought an own item again | asked | over the candidate without them | over 0.5.0 | over list a | over list b | over list c | the share alone over 0.5.0 |
+|---|---|---|---|---|---|---|---|
+| 1 to 9 | others | +7.6% (+2.8% to +12.8%) | +6.7% (+1.9% to +11.4%) | -2.5% (-2.7% to -2.2%) | -2.9% (-3.3% to -2.7%) | -2.9% (-3.3% to -2.7%) | -0.8% (-4.7% to +6.0%) |
+| 1 to 9 | its own | +6.2% (+3.0% to +13.3%) | +6.2% (+0.0% to +21.4%) | -5.5% (-22.7% to +9.7%) | -5.5% (-22.7% to +9.7%) | -5.5% (-22.7% to +9.7%) | +0.0% (-2.9% to +7.1%) |
+| 10 to 49 | others | +4.6% (+2.3% to +7.6%) | +4.7% (+2.4% to +7.7%) | -2.9% (-6.8% to +0.6%) | -0.8% (-4.6% to +2.8%) | -1.1% (-5.0% to +2.6%) | +0.1% (-0.3% to +0.6%) |
+| 10 to 49 | its own | +2.4% (+0.5% to +4.4%) | +1.9% (-0.1% to +4.2%) | -3.6% (-8.5% to +0.5%) | -0.3% (-5.9% to +4.5%) | -1.5% (-7.4% to +3.5%) | -0.5% (-1.0% to +0.3%) |
 
 What it does to the right items that are new to the customer, and how many more it finds in all for each that it loses:
 
 | customers who bought an own item again | right new items | more in all for each lost |
 |---|---:|---:|
-| 1 to 9 | -0.9% | 23.3 |
 | 10 to 49 | -4.7% | 2.7 |
+| 1 to 9 | -0.9% | 23.3 |
 
 By set, right items of ten, bought before + new, and of the three sides the own items shown:
 
