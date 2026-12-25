@@ -5,7 +5,7 @@ D239 to D244).
 usage: own_auto.py lines WORK [--x5 ZIP] [--grocery DIR] [--case NAME...]
        own_auto.py read|teach WORK [--case NAME...] [--at N...] [--seed N...] [--jobs N]
        own_auto.py small WORK [--jobs N]
-       own_auto.py gap|ways WORK OUT
+       own_auto.py gap|ways|curve WORK OUT
 
 A study: nothing of the product is changed or read by the product. The cases are
 X5's customers whose ID has a SHA-256 that leaves 0 to 4 when divided by 20,
@@ -23,7 +23,8 @@ customers who teach in other ways, for gap, which takes the difference between
 "auto" and list c of own_lists.py apart, in the last period of X5's remainder 1
 and of Ta-Feng, whose figures own-lists.md has. small does what read does for
 the small shops of D214. ways compares WAYS, ways to order the own items, by
-the rule that D240 gives.
+the rule that D240 gives, and curve shows what the one chosen finds as the
+places for own items move.
 """
 
 import pathlib
@@ -695,6 +696,7 @@ def ways_table(work, out):
     news = {(shop, way): f.ways[way][:, 1].mean() / f.ways[TODAY][:, 1].mean() - 1 for shop, (f, _) in found.items() for way in WAYS}
     small = changes["small shops", "all"]
     held, gain, pick = rule({k: changes[k] for k in jobs}, {k: changes[k] for k in periods}, small, news)
+    (work / "chosen.json").write_text(json.dumps(pick))
     text = ["# Ways to order a customer's own items", "", f"`own_auto.py ways` at {sh.head()}, by the rule of docs/DECISIONS.md, D240, which was pushed before the first of these tables. Right items of ten with `own` \"auto\": a request for each customer who buys in 28 days and had bought before, asked for at their start, by the replay of the builder and the gateway. "
             f"A mean over {len(SEEDS)} seeds of ALS. 95% intervals over {sh.RESAMPLES:,} draws of the customers. List c is that of [own-lists.md](../rankers/own-lists.md), chosen anew on the 28 days before each period.", "", f"By the rule: **{pick}**.", "",
             "## The rule", "", "| way | mean change over the five shops | order of code | out because |", "|---|---:|---:|---|", *(f"| {way} | {gain[way]:+.2%} | {WAYS[way].code} | {'; '.join(held[way])} |" for way in WAYS)]
@@ -724,6 +726,46 @@ def ways_table(work, out):
     sh.write(out, text)
 
 
+# All right items against the new ones
+
+
+SHIFTS = (-math.inf, -2, -1, -.5, 0, .5, 1, 2, math.inf)  # logits added to the own items' scores: with the first a list holds none, with the last nothing else while there are any
+CURVES = {"X5, the last 28 days": (X5, 1), "X5, the 28 days before": (X5, 0), f"{GROCERY}, the last 28 days": ((GROCERY,), 1)}
+
+
+def curve_of(a):
+    """For a file of read the sums over its requests of the right own items, the right new ones and the own items shown: by today's way and by the one chosen with every shift, and with the own items by either in 0 to 10 places for everybody."""
+    path, pick = a
+    r, t = Requests(path), Requests(path, "taught")
+    lessons, asked, slope, bias = Numbers(t, r.file["taught_items"]), Numbers(r, r.file["items"]), float(r.file["slope"]), float(r.file["bias"])
+    out = {}
+    for way in dict.fromkeys((TODAY, pick)):
+        score, _ = scores_of(WAYS[way], lessons, asked, t.y, slope, bias)
+        place = r.place(score)
+        for shift in SHIFTS:
+            places = np.full(r.size, sh.K if shift > 0 else 0) if math.isinf(shift) else r.places(score + shift / slope)
+            out[way, shift] = [*r.right(place, places).sum(0), np.minimum(places, r.d["n_own"]).sum()]
+        for k in range(sh.K + 1):
+            out[way, k, "places"] = [*r.right(place, np.full(r.size, k)).sum(0), np.minimum(k, r.d["n_own"]).sum()]
+    return r.size, out
+
+
+def curve(work, out):
+    pick, text = json.loads((work / "chosen.json").read_text()), []
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        for title, (cases, at) in CURVES.items():
+            some = list(ex.map(curve_of, [(work / "read" / name / f"{seed}-{at}.npz", pick) for name in cases for seed in SEEDS]))
+            n = sum(size for size, _ in some)
+            mean = {k: np.sum([x[k] for _, x in some], 0) / n for k in some[0][1]}
+            theirs = np.concatenate([np.load(work / "list" / name / f"{at}.npz")["right"] for name in cases]).mean(0)
+            cell = "{:.4f} | {:.4f} | {:.2f}".format
+            text += ["", f"## {title}", "", f"List c: {theirs.sum():.4f} right items, {theirs[1]:.4f} of them new.", "", "| logits added to an own item's score | " + " | ".join(f"{way}: right of ten | of them new | own items shown" for way in dict.fromkeys((TODAY, pick))) + " |", "|---:|" + "---:|" * 3 * len({TODAY, pick}),
+                     *(f"| {'no own item' if shift == -math.inf else 'own items first' if shift == math.inf else f'{shift:+g}'} | " + " | ".join(cell(mean[way, shift][:2].sum(), *mean[way, shift][1:]) for way in dict.fromkeys((TODAY, pick))) + " |" for shift in SHIFTS), "",
+                     "| places for own items, the same for everybody | " + " | ".join(f"{way}: right of ten | of them new | own items shown" for way in dict.fromkeys((TODAY, pick))) + " |", "|---:|" + "---:|" * 3 * len({TODAY, pick}),
+                     *(f"| {k} | " + " | ".join(cell(mean[way, k, "places"][:2].sum(), *mean[way, k, "places"][1:]) for way in dict.fromkeys((TODAY, pick))) + " |" for k in range(sh.K + 1))]
+    sh.write(out, ["# All right items against the new ones", "", f"`own_auto.py curve` at {sh.head()}: what a list of ten finds when more or fewer of its places go to own items, by today's row of weights and by the way that `ways` chose, **{pick}**. The requests, the seeds and list c are those of ways.md. With 0 logits it is `own` \"auto\".", *text])
+
+
 def made_of(name, work):
     """What the replays of a case hang on: its orders and the text of what reads them."""
     program = [HERE / f"{m}.py" for m in ("build", "fresh", "again", "together", "bundle_age", "short_histories", "split")]
@@ -749,7 +791,7 @@ if __name__ == "__main__":
     s = sub.add_parser("small")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("--jobs", type=int, default=os.cpu_count())
-    for step in ("gap", "ways"):
+    for step in ("gap", "ways", "curve"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
@@ -773,3 +815,5 @@ if __name__ == "__main__":
         gap(a.work, a.out)
     if a.step == "ways":
         ways_table(a.work, a.out)
+    if a.step == "curve":
+        curve(a.work, a.out)
