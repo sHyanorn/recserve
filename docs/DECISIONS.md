@@ -1847,6 +1847,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   1. The 1.6% at X5 is more than the luck of the draw with which a ranker learns, about ±0.7% for one bundle of three and 5,000 requests that teach, as X5's had (D221, on the branch pm-rs-a8). So it counts as a loss
   2. The builder without D200 and with the two repairs of D191 gives the bundles of the middle side, which the first step confirmed. 12 were built again by both, three each of X5, Ta-Feng and the two categories, and each pair has the same `model_version`. So the repairs do not touch the result
   3. Beside two simple lists, right items of ten for all customers with `"auto"` by the ranker of trees. X5: 3.0732, against 2.6217 by BM25 as D194 asked it (+17.2%, +16.6% to +17.9%) and 2.9543 by the ten items that each customer had bought most often (+4.0%, +3.6% to +4.4%). Ta-Feng: 0.9441, against 0.8121 (+16.3%, +14.9% to +17.6%) and 0.8223 (+14.8%, +13.4% to +16.2%), where that of before stood 2.0% below BM25
+- X5's and Ta-Feng's downloads, lines, bundles and answers were deleted once these tables were on origin
 
 ## D170 Shopify's exports of orders and products become the split's two files
 - Date: 2026-12-24
