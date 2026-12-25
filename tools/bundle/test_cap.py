@@ -77,3 +77,11 @@ def test_the_rule():
     assert [ok for _, ok in cap.judged(.01, (-.01, .03), sets, 0)] == [True, True]
     assert [ok for _, ok in cap.judged(.01, (-.01, .03), sets, 1)] == [False, True]
     assert [ok for _, ok in cap.judged(.01, (.001, .03), sets | {"uci": (-.02, -.01)}, 1)] == [True, False]
+
+
+def test_the_way_that_goes_on():
+    more, first = cap.MORE, cap.COUNTS_FIRST
+    assert cap.goes_on({more: .03, first: .026}, {more, first}) == first and cap.goes_on({more: .03, first: .024}, {more, first}) == more
+    assert cap.goes_on({more: .01, first: .03}, {more, first}) == first
+    assert cap.goes_on({more: .03, first: .029}, {more}) == more and cap.goes_on({more: .03, first: .029}, {first}) == first
+    assert cap.goes_on({more: .03, first: .029}, set()) is None
