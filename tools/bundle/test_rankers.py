@@ -11,6 +11,7 @@ import bundle_age as ba
 import fresh
 import own
 import rankers as r
+import rankers_posthoc
 import shop_fixture
 import short_histories as sh
 import together
@@ -228,3 +229,9 @@ def test_the_right_items_of_a_shop_by_customer_and_by_item(tmp_path, monkeypatch
     got = r.of_shop(tmp_path, "X5", ("old", "new"))
     old, new, (share, *_), _ = got.change(r.AUTO, np.ones(2, bool))
     assert got.orders.tolist() == [2, 1] and old.tolist() == [1, 0] and np.allclose(new, [4 / 3, 2 / 3]) and np.isclose(share, 1) and got.rankers["old"][2] == ["conditional_logit", 3]
+
+
+def test_what_a_customer_bought_most():
+    rows = [("u", "once", 5), ("u", "late", 1), ("u", "late", 4), ("u", "early", 1), ("u", "early", 3), ("u", "after", 9), ("v", "b", 2), ("v", "a", 2)]
+    filled = lambda items, sellers, without: (items, sellers, without)
+    assert rankers_posthoc.bought_most(rows, 9, ["x"], filled) == {"u": (["late", "early", "once"], ["x"], ()), "v": (["a", "b"], ["x"], ())}
