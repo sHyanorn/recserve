@@ -2304,7 +2304,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | 3,000,000 | 265,773 | 252 s, 2.6 GiB | 364 s, 3.0 GiB |
   | 10,000,000 | 886,399 | 969 s, 5.3 GiB | 1352 s, 5.9 GiB |
 
-  The fits before the ranker take 42 s more at 3,000,000 lines and 159 at 10,000,000, and the ranker's step 67 and 184. The bundles are of the same size and the gateways answer as fast
+  The fits before the ranker take 42 s more at 3,000,000 lines and 159 at 10,000,000, and the ranker's step 67 and 184. The bundles are of the same size and the gateways answer as fast. A whole round of `weekly.sh` at 3,000,000 lines, on images and beside the gateway that serves, took 529 s, and the gateway answered 515 of 515 requests meanwhile ([record](../bench-results/als/round-s3.txt)). The [round before](../bench-results/big-build/round-s3.txt) took 382 s, on a CPU of 2.8 GHz where this one has 2.1
 - How it is known that nothing misled the figures:
   1. *Vectors of one setting with a ranker of another.* `als_shops.py` notes the settings of every fit of a bundle and stops if one is not the setting's (`misfits`). In the build one `TRIED` entry goes through all steps, and `test_tried.py` holds the vectors, `ranker.onnx` and `own.npy` to those made apart with that setting
   2. *Lessons that their own vectors have seen.* `misfits` also stops unless the newest order of the vectors that teach comes before the first label. The build refuses files that overlap
