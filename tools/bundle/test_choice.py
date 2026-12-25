@@ -101,6 +101,9 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
     together.save(own, **d | {"scores": np.load(choice.own_of(tmp_path, "uci", "1-0", by, 1, False, 0))["scores"]})
     with pytest.raises(SystemExit, match="was not in effect"):
         choice.choices(tmp_path, "uci", "1-0", 0, False, by)
+    with monkeypatch.context() as linear:
+        linear.setattr(build, "LEAST", 10**6)
+        choice.choices(tmp_path, "uci", "1-0", 0, False, by)
     together.save(own, **d | {"scores": np.load(choice.own_of(tmp_path, "uci", "1-0", "today", 2, False, 0))["scores"]})
     with pytest.raises(SystemExit, match="two draws of the choice are the same"):
         choice.choices(tmp_path, "uci", "1-0", 0, False, None)
