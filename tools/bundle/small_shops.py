@@ -306,13 +306,13 @@ def general_rows(work):
 
 
 def lessons_of(path):
-    """newest_lessons', with the line through the ranker's scores laid here, since a file has none where nobody who taught bought an own item again. Elsewhere it must be the file's."""
+    """newest_lessons', with the line through the ranker's scores laid here where nobody who taught bought an own item again, since a file has none there. Elsewhere it is the file's, to which the one laid here comes within 0.1%: of candidates with one score at the tenth place the builder takes the one found first, and a file holds the lower ID first (D214)."""
     numbers, y, *theirs = oa.newest_lessons(path)
     t, top = numbers.r, first_new(numbers.r)
     line = build.line(t.d["new_score"][top], t.new_y[top])
-    if y.any() and not np.allclose(line, theirs, rtol=1e-4, atol=1e-4):
+    if y.any() and not np.allclose(line, theirs, rtol=1e-3, atol=1e-3):
         sys.exit(f"{path}: the line is {line}, and the file has {theirs}")
-    return numbers, y, *line
+    return numbers, y, *(theirs if y.any() else line)
 
 
 def again_of(taught):
@@ -465,8 +465,6 @@ def full_of(a):
     for name in cases:
         for at in range(len(oa.case(name, work).starts)):
             jobs = [job(work, "read", work / "read" / name / f"{seed}-{at}.npz", general) for seed in oa.SEEDS]
-            for x in jobs:
-                counted(x)
             some = [np.load(out) for *_, out in jobs]
             users = np.char.add(f"{name} ", some[0]["asked/user"])
             parts.append((users, some[0]["asked/orders"], np.full(len(users), at), {way: np.mean([d[f"asked {way}"] for d in some], 0) for way in ways}))
@@ -545,6 +543,7 @@ def checked(work, out, jobs):
                 changes[group_of(lo), who] = {other: over_shops(some, who, way, other) for other in everything[1:]}
     general, rows = general_rows(work)
     with ProcessPoolExecutor(jobs) as ex:
+        list(ex.map(counted, [job(work, "read", p, general) for cases in oa.SETS.values() for name in cases for p in sorted((work / "read" / name).glob("*-*.npz"))]))
         full = dict(zip(oa.SETS, ex.map(full_of, [(work, cases, (TODAY, way), general) for cases in oa.SETS.values()])))
         parts = {(shop, group): (orders >= lo) & (orders <= hi) for shop, (_, orders, _, _) in full.items() for group, (lo, hi) in oa.GROUPS.items()}
         parts |= {(shop, when): full[shop][2] == at for shop in ("X5", oa.GROCERY) for at, when in enumerate(("the 28 days before the last 28", "the last 28 days"))}

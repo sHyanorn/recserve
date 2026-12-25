@@ -136,11 +136,11 @@ def test_a_shop_without_a_row_has_a_line(shop, tmp_path):
     with np.load(path) as f:
         d = {k: f[k] for k in f.files}
     *_, slope, bias = s.lessons_of(path)
-    assert np.allclose((slope, bias), (d["slope"], d["bias"]), rtol=1e-5)
+    assert (slope, bias) == (d["slope"], d["bias"])
     nobody = d | {"taught/own_right": np.zeros(len(d["taught/own_right"]), bool), "own_npy": np.zeros(0), "slope": 1., "bias": 0.}
     np.savez(tmp_path / "nobody.npz", **nobody)
     taught, theirs, r = s.lessons_of(tmp_path / "nobody.npz"), oa.newest_lessons(tmp_path / "nobody.npz"), oa.Requests(path)
-    assert taught[2:] == (slope, bias) and theirs[2:] == (1., 0.)
+    assert np.allclose(taught[2:], (slope, bias), rtol=1e-3) and theirs[2:] == (1., 0.)
     row = s.row_by(s.Way(3, pull=10), taught, np.where(np.arange(oa.F + 2) == oa.TIMES, 1., 0.))
     right, wrong = (s.shown_by(r, oa.Numbers(r, r.file["items"]), row, *x[2:])[:, 2] for x in (taught, theirs))
     assert right.tolist() != wrong.tolist()
