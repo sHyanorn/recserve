@@ -1,0 +1,105 @@
+"""own_lists.py: what it says of an item comes from the rows before the request, each purchase once, and its lists are those of a plain loop."""
+
+import build  # noqa: F401  first: it limits BLAS to one thread before numpy loads
+import fresh
+import own_lists as o
+import rankers_posthoc
+import shops
+import shops_systems
+from test_bundle_age import shop
+
+import numpy as np
+import pytest
+
+DAY = fresh.DAY
+
+
+@pytest.fixture(scope="module")
+def world():
+    rows = [r for k, r in enumerate(shop(np.random.default_rng(8))) if int(r[0][1:]) % 2 or k % 12 == 0]  # half of the customers buy little
+    rows += [(u, i, ts + d * DAY) for d in (9, 30) for u, i, ts in rows[::4]]  # bought again
+    return sorted(set(rows), key=lambda r: (r[2], r[0], r[1])), sorted(t for *_, t in rows)[len(rows) * 3 // 4]
+
+
+def test_the_repurchase_share_reads_no_judged_day_and_counts_an_order_once():
+    T = 100 * DAY
+    rows = [("u", "a", 1 * DAY), ("u", "a", 5 * DAY), ("v", "a", 2 * DAY), ("v", "a", 2 * DAY), ("w", "a", 3 * DAY), ("w", "b", 3 * DAY)]
+    judged = [("v", "a", T), ("w", "a", T + DAY), ("w", "b", T + 2 * DAY), ("x", "b", T)]
+    shop_s = 1 / 4  # of the four pairs of a customer and an item u bought a at two moments; v had two lines at one
+    for later in ([], judged):
+        own = o.Own(rows + later, T)
+        assert own.items.tolist() == ["a", "b"]
+        assert np.allclose(own.share, [(1 + 10 * shop_s) / (3 + 10), (0 + 10 * shop_s) / (1 + 10)])
+        assert own.n[own.of == own.at["v"]].tolist() == [1]
+    assert o.Own(rows + judged, T + o.SPAN).share[0] > own.share[0]  # they count once they are past
+
+
+def plain(rows, T, how, asked):
+    """The lists by the definitions, one customer and one item at a time."""
+    past = {r for r in rows if r[2] < T}
+    who, when = {}, {}
+    for u, i, t in past:
+        who.setdefault(i, set()).add(u)
+        when.setdefault((u, i), []).append(t)
+    twice = {i: sum(len(when[u, i]) > 1 for u in us) for i, us in who.items()}
+    whole = sum(twice.values()) / sum(map(len, who.values()))
+    sold = {i: sum(max(when[u, i]) >= T - 14 * DAY for u in us) for i, us in who.items()}
+    sellers = sorted((i for i in who if sold[i]), key=lambda i: (-sold[i], i))
+    out = []
+    for u in asked:
+        def score(i):
+            t = when[u, i]
+            share = (twice[i] + 10 * whole) / (len(who[i]) + 10)
+            if how == "a":
+                return len(t), sold[i], max(t)
+            if how == "b":
+                return round(len(t) * share, 12), sold[i], max(t)
+            half, power = how
+            return round(sum(.5 ** ((T - x) / DAY / half) for x in t) * share * (1 + sold[i]) ** power, 12), sold[i], max(t)
+        mine = sorted(sorted(i for v, i in when if v == u), key=score, reverse=True)[:10]
+        out.append(mine + [i for i in sellers if i not in mine][: 10 - len(mine)])
+    return out
+
+
+def test_the_lists_are_those_of_a_plain_loop(world):
+    rows, T = world
+    own, asked = o.Own(rows, T), o.Asked(rows, T)
+    assert len(asked.users) > 20
+    n = own.ties(asked.users)[:, 0]
+    assert (n > 10).any() and (n < 10).any()
+    known = [r for r in rows if r[2] < T]
+    sellers = shops_systems.best_sellers(shops.Input(None, T, known, []))
+    assert own.sellers == sellers[:20]
+    most = rankers_posthoc.bought_most(known, T, sellers, shops_systems.filled)
+    assert own.lists("most", asked.users) == [most[u] for u in asked.users]
+    for how in ("a", "b", (28, .3), (np.inf, 1)):
+        assert own.lists(how, asked.users) == plain(rows, T, how, asked.users)
+
+
+def test_a_tie_is_between_the_tenth_and_the_eleventh():
+    items = [f"i{k:02d}" for k in range(11)]
+    once = [(u, i, k) for u in "uvw" for k, i in enumerate(items) if u != "w" or k < 10]
+    own = o.Own(once + [("v", i, 50) for i in items[:10]], DAY)
+    assert own.ties(["u", "v", "w"]).tolist() == [[11, 1], [11, 0], [10, 0]]
+
+
+def test_the_choice_reads_no_judged_day(world):
+    rows, T = world
+    got = o.chosen(rows, T)
+    assert got == o.chosen([r for r in rows if r[2] < T], T)
+    before = o.Asked([r for r in rows if r[2] < T], T - o.SPAN)
+    own = o.Own(rows, T - o.SPAN)
+    assert got[2]["b"] == before.right(own.lists("b", before.users)).sum() / len(before.users)
+    assert got[2][got[0]] == max(got[2].values()) and got[1] in o.GRID and "b" not in o.GRID and (np.inf, 0) not in o.GRID
+
+
+def test_a_list_must_hold_ten_items_that_can_be_shown(world):
+    rows, T = world
+    asked = o.Asked(rows, T)
+    lists = o.Own(rows, T).lists("b", asked.users)
+    right = asked.right(lists)
+    u = asked.users[0]
+    assert right[0].sum() == len(set(lists[0]) & asked.bought[u]) and right[0, 1] == len(set(lists[0]) & asked.bought[u] - asked.had[u])
+    for wrong in (["never sold", *lists[0][1:]], lists[0][:9], [lists[0][1], *lists[0][1:]]):
+        with pytest.raises(SystemExit):
+            asked.right([wrong, *lists[1:]])
