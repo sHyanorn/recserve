@@ -2469,7 +2469,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D223 By how much the other setting has to lead before a build leaves `BASELINE_ALS`: a list for 0.6.0, its rule written before the table
 - Date: 2026-12-25
-- State: the rule. No table of the ways below had been made when it was pushed
+- State: the rule and, at the end, the list that it gives. No table of the ways below had been made when the rule was pushed (d4532994a01137c5a243bbbdf1d1adb53f16ab4a). The product has not changed
 - Question: D164 refused the build that tries two settings of ALS, since one shop lost. D222 saw that a lead of one standard error leaves no data set certainly behind a build that always keeps `BASELINE_ALS`. Which lead should 0.6.0 try, and with or without D222's limit of 30 requests? This makes a list. What comes of it has to pass the same line on D164's four data sets, which another study asks (pm-rs-a10)
 - Program: `tools/bundle/leads.py`, on the files that the steps of D222 left ([steps](../bench-results/rankers/luck-steps.md)), so on its bundles, small shops, halves and draws. Nothing is taught again
 - The ways: a build takes 64, 0.01, 40 in place of `BASELINE_ALS` if its lead on the newest orders is more than 0, 0.5, 1 or 1.5 standard errors, as D220 counts them, each with and without the condition that 30 requests at least teach the ranker of `BASELINE_ALS`. That makes eight. All are set against a build that always keeps `BASELINE_ALS`, without `own`
@@ -2481,3 +2481,21 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Known when this was written, from D222's tables: with any lead `uci` has 1.5% fewer on one half (0.3% to 2.7%) and 0.4% on the other (0.0% to 0.7%), with the limit of 30 too, so those two ways are out. With one standard error none of the seven, their mean or the small shops certainly loses on either half, and the mean of the seven is 4.7% and 6.0%. Of 0.5 and 1.5 nothing was known but that 0 and 1, and 1 and 2, lie on their sides
 - **The figures will flatter.** Both halves have been read before, the lead of one standard error was read off them, and the best of eight ways owes a part of its place to chance
 - `leads.py` ends if a way that D222's tables have too comes out otherwise there: another change, or an end of an interval more than 0.2 points away
+- **Added 2026-12-25, the answer ([table](../bench-results/als/leads.md)). The list: a lead of 1 standard error; the same with the limit of 30 requests; 1.5 standard errors; the same with the limit**
+
+  | A build leaves `BASELINE_ALS` for | mean of the seven, half 0 | half 1 | small shops, half 0 | half 1 | out by |
+  |---|---|---|---|---|---|
+  | any lead | +5.6% | +7.4% | +2.1% | +2.3% | `uci`, both halves |
+  | any lead, from 30 requests | +5.6% | +7.4% | +2.7% | +2.7% | `uci`, both halves |
+  | 0.5 standard errors | +5.4% | +6.9% | +1.7% | +1.7% | `uci`, half 0: -1.3% (-2.4% to -0.2%) |
+  | 0.5, from 30 requests | +5.4% | +6.9% | +2.3% | +2.1% | `uci`, half 0: the same |
+  | **1 standard error** | +4.7% (+3.6% to +5.7%) | +6.0% (+5.1% to +7.0%) | +1.4% | +1.4% | |
+  | **1, from 30 requests** | +4.7% | +6.0% | +1.6% | +1.5% | |
+  | **1.5 standard errors** | +4.0% | +5.0% | +1.0% | +0.8% | |
+  | **1.5, from 30 requests** | +4.0% | +5.0% | +1.0% | +0.8% | |
+
+  1. The first on the list still has fewer right items at `uci`, 0.7% on half 0 (1.8% fewer to 0.3% more) and 0.1% on half 1 (0.2% fewer to 0.0%). Neither is certain. A shop as `uci` is what D164's data ask again
+  2. The limit changes nothing at the seven sets, where hundreds of requests teach, so the rule puts the way without it first. It does count in the smallest shops, which the rule does not judge by themselves: with 1 to 9 requests a lead of 1 standard error certainly loses on half 0, 0.8% (0.2% to 1.5%), and with the limit such a shop keeps `BASELINE_ALS`
+  3. Half a standard error more costs 0.9 points of the mean and takes from `uci` what is left of its loss on half 1, and about half of it on half 0
+  4. Lists with `own` "auto" could not be counted: the files of D222 hold what the ranker reads of new items in the 28 days, and nothing of the customers' own
+  5. The ways that D222 has too came out as there
