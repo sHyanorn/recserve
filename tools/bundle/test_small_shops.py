@@ -130,6 +130,25 @@ def test_the_ways(shop):
     assert s.row_by(s.Way(1, 10), nobody, general)[0].tolist() == general.tolist()
 
 
+def test_a_shop_without_a_row_has_a_line(shop, tmp_path):
+    """Where nobody who taught bought an own item again, a file holds no line. It is laid anew, as own.npy's would be, and own items stand on the ranker's scale by it; by the file's they stand elsewhere."""
+    _, path, _ = shop
+    with np.load(path) as f:
+        d = {k: f[k] for k in f.files}
+    *_, slope, bias = s.lessons_of(path)
+    assert np.allclose((slope, bias), (d["slope"], d["bias"]), rtol=1e-5)
+    nobody = d | {"taught/own_right": np.zeros(len(d["taught/own_right"]), bool), "own_npy": np.zeros(0), "slope": 1., "bias": 0.}
+    np.savez(tmp_path / "nobody.npz", **nobody)
+    taught, theirs, r = s.lessons_of(tmp_path / "nobody.npz"), oa.newest_lessons(tmp_path / "nobody.npz"), oa.Requests(path)
+    assert taught[2:] == (slope, bias) and theirs[2:] == (1., 0.)
+    row = s.row_by(s.Way(3, pull=10), taught, np.where(np.arange(oa.F + 2) == oa.TIMES, 1., 0.))
+    right, wrong = (s.shown_by(r, oa.Numbers(r, r.file["items"]), row, *x[2:])[:, 2] for x in (taught, theirs))
+    assert right.tolist() != wrong.tolist()
+    np.savez(tmp_path / "other.npz", **d | {"bias": d["bias"] + 1})
+    with pytest.raises(SystemExit, match="the line is"):
+        s.lessons_of(tmp_path / "other.npz")
+
+
 def fake(number, source="cosmetics", group="1 to 9", good=()):
     """A small shop whose requests find 100 right own items and 20 new ones by every list, and more by the ways of good."""
     return s.Counted(source, group, number, 1000, True, {who: {way: np.array([*good.get(way, (100, 20)), 500, 200]) if good else np.array([100, 20, 500, 200]) for way in (s.TODAY, *s.WAYS, "list a", "list b", "list c")} for who in s.WHO})

@@ -27,6 +27,8 @@ sys.path.insert(0, str(HERE))  # for python -I
 
 import argparse
 import functools
+import hashlib
+import inspect
 import json
 import math
 import os
@@ -36,6 +38,7 @@ from concurrent.futures import ProcessPoolExecutor
 from typing import NamedTuple
 
 import build  # first: it limits BLAS to one thread before numpy loads
+import again
 import bundle_age as ba
 import fresh
 import own_auto as oa
@@ -302,8 +305,18 @@ def general_rows(work):
     return {source: np.mean([w for other, w in rows.items() if other != source], 0) for source in rows}, rows
 
 
+def lessons_of(path):
+    """newest_lessons', with the line through the ranker's scores laid here, since a file has none where nobody who taught bought an own item again. Elsewhere it must be the file's."""
+    numbers, y, *theirs = oa.newest_lessons(path)
+    t, top = numbers.r, first_new(numbers.r)
+    line = build.line(t.d["new_score"][top], t.new_y[top])
+    if y.any() and not np.allclose(line, theirs, rtol=1e-4, atol=1e-4):
+        sys.exit(f"{path}: the line is {line}, and the file has {theirs}")
+    return numbers, y, *line
+
+
 def again_of(taught):
-    """How many of the customers who teach bought an own item again; taught is newest_lessons'."""
+    """How many of the customers who teach bought an own item again; taught is lessons_of'."""
     return len(np.unique(taught[0].r.of[taught[1]]))
 
 
@@ -333,7 +346,7 @@ def counted(a):
     path, general, out = a
     if out.exists():
         return
-    taught, save = oa.newest_lessons(path), {}
+    taught, save = lessons_of(path), {}
     with np.load(path) as d:
         who = {w for w in WHO if f"{w}/user" in d.files}
         save |= {k: d[k] for k in d.files if " list/" in k or k in ("orders", "known")}
@@ -346,6 +359,12 @@ def counted(a):
     together.save(out, again=again_of(taught), **save)
 
 
+def made_of():
+    """What the counts of a step hang on, beside the files that they read."""
+    texts = "".join([build.sha256(HERE / "build.py"), json.dumps({name: list(way) for name, way in WAYS.items()}), str(LEAST_SPREAD), *map(inspect.getsource, (counted, shown_by, row_by, row_of, lessons_of, drawn_to, row_taught, general_rows))])
+    return {"program": hashlib.sha256(texts.encode()).hexdigest()}
+
+
 def job(work, step, path, general):
     return path, general[source_of(path.parent.name)], work / "small-ways" / step / path.parent.name / path.name
 
@@ -353,6 +372,7 @@ def job(work, step, path, general):
 def counted_shops(work, jobs):
     """Every small shop that draw kept, as (source, group, number, orders, let in by the split, {who: {way: right own, right new and own items shown over its requests, and the requests}}), with today's row and list a, b and c among the ways."""
     general = general_rows(work)[0]
+    again.held_to(work / "small-ways", made_of())
     todo = [job(work, "drawn", p, general) for p in kept(work)]
     with ProcessPoolExecutor(jobs) as ex:
         list(ex.map(counted, todo))
