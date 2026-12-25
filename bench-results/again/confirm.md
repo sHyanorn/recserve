@@ -11,6 +11,8 @@
 | Ta-Feng | several orders | 10,204 | 0.7515 | 0.9023 | 0.9188 | +0.1508 (+0.1371 to +0.1648) | -0.0165 (-0.0292 to -0.0036) | -1.8% (-3.2% to -0.4%) |
 | Ta-Feng | one order | 3,051 | 0.3640 | 0.4415 | 0.4556 | +0.0775 (+0.0612 to +0.0943) | -0.0141 (-0.0304 to +0.0023) | -3.1% (-6.7% to +0.5%) |
 
+Added 2026-12-26: the intervals of this table are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide: of +17.0% (X5, all) about +16.4% to +17.8%. No judgement turns ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).
+
 ## The rule
 
 - X5, all customers: "auto" less `own` 5 lies above 0: **holds**

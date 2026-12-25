@@ -49,3 +49,5 @@ A rehearsal of the program on data that had a part in the choice of the change, 
 - holds: built anew, both categories: the interval lies above 0
 - holds: built anew, Musical_Instruments: the interval does not lie wholly below 0
 - holds: kept, both categories: the interval lies above -5%
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

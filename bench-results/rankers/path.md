@@ -183,3 +183,5 @@ The share of all places that the ten commonest items hold, and the number of ite
 | linear, by request | 43.9%, 765 | 58.0%, 378 | 60.4%, 181 | 54.8%, 591 | 25.8%, 403 | 72.4%, 180 | 63.2%, 529 |
 | trees, by request | 41.6%, 1082 | 43.2%, 1399 | 45.6%, 804 | 35.5%, 1240 | 21.9%, 571 | 46.4%, 448 | 61.8%, 1272 |
 | as built | 41.6%, 1082 | 43.2%, 1399 | 45.6%, 804 | 35.5%, 1240 | 21.9%, 571 | 72.7%, 177 | 61.8%, 1272 |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

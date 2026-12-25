@@ -21,3 +21,5 @@
 | softmax, 1000 requests of cuts 0.8, 0.9 | 5.24, +4.7% (+2.0% to +7.5%) | 4.21, +6.9% (+3.5% to +10.4%) | 3.10, +8.5% (+5.7% to +11.4%) | 5.22, +4.3% (+2.3% to +6.4%) | 81.31, -0.4% (-1.3% to +0.6%) | 5.52, +2.3% (-0.7% to +5.3%) | 35.61, +1.4% (+0.2% to +2.6%) |
 | after logistic, 1000 requests of cuts 0.8, 0.9 | 5.54, +10.8% (+6.6% to +15.0%) | 4.13, +4.9% (-0.7% to +10.6%) | 3.20, +12.0% (+7.4% to +16.5%) | 5.41, +7.9% (+4.6% to +11.4%) | 84.15, +3.1% (+1.6% to +4.6%) | 5.44, +0.8% (-4.2% to +5.7%) | 37.74, +7.4% (+5.0% to +9.8%) |
 | rank_xendcg, 1000 requests of cuts 0.8, 0.9 | 5.51, +10.1% (+5.4% to +14.9%) | 4.21, +6.8% (+0.7% to +13.1%) | 3.17, +10.7% (+6.0% to +15.4%) | 5.57, +11.2% (+7.5% to +14.8%) | 83.46, +2.3% (+0.6% to +4.0%) | 5.64, +4.5% (-0.8% to +9.8%) | 37.88, +7.8% (+5.1% to +10.6%) |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

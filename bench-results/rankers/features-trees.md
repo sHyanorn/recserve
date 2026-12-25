@@ -14,3 +14,5 @@
 | rank_xendcg, pair_share and nearest_cosine, sales_decayed | 6.01, +20.0% (+15.1% to +25.1%) | 4.75, +20.4% (+14.3% to +26.7%) | 3.39, +18.5% (+13.8% to +23.2%) | 5.91, +18.0% (+14.4% to +21.7%) | 83.40, +2.2% (+0.2% to +4.1%) | 5.88, +8.9% (+3.2% to +14.5%) | 40.16, +14.3% (+10.8% to +17.9%) |
 | rank_xendcg, pair_share and nearest_cosine, days_since_last | 5.92, +18.3% (+13.2% to +23.2%) | 4.65, +18.1% (+12.2% to +24.1%) | 3.40, +18.8% (+14.1% to +23.5%) | 5.93, +18.4% (+14.6% to +22.1%) | 85.21, +4.4% (+2.3% to +6.5%) | 6.01, +11.4% (+5.8% to +17.1%) | 39.69, +13.0% (+9.4% to +16.6%) |
 | rank_xendcg, pair_share and nearest_cosine, taste | 5.78, +15.6% (+10.6% to +20.5%) | 4.74, +20.3% (+14.5% to +26.2%) | 3.32, +16.2% (+11.4% to +20.9%) | 5.93, +18.3% (+14.7% to +22.0%) | 83.63, +2.5% (+0.5% to +4.4%) | 6.04, +12.0% (+6.3% to +17.7%) | 39.69, +13.0% (+9.5% to +16.5%) |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

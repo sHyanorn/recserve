@@ -38,3 +38,5 @@
 | trees, taste | 5.07, +1.3% (-3.0% to +5.8%) | 4.29, +8.7% (+3.6% to +14.0%) | 2.94, +2.8% (-1.7% to +7.3%) | 5.37, +7.1% (+3.5% to +10.8%) | 78.52, -3.8% (-5.8% to -1.8%) | 5.88, +8.9% (+4.8% to +12.9%) | 35.80, +1.9% (-0.4% to +4.2%) |
 | trees, days_since_last | 4.95, -1.0% (-5.3% to +3.4%) | 4.19, +6.2% (+1.1% to +11.6%) | 2.99, +4.5% (-0.2% to +9.3%) | 5.24, +4.7% (+1.1% to +8.3%) | 79.56, -2.5% (-4.6% to -0.4%) | 5.84, +8.3% (+4.3% to +12.4%) | 35.30, +0.5% (-2.0% to +2.9%) |
 | trees, gap_ratio | 5.06, +1.2% (-3.1% to +5.6%) | 4.30, +9.2% (+4.2% to +14.3%) | 2.96, +3.5% (-1.1% to +8.1%) | 5.35, +6.9% (+3.3% to +10.5%) | 78.39, -3.9% (-6.0% to -1.9%) | 5.89, +9.2% (+5.3% to +13.1%) | 36.08, +2.7% (+0.3% to +5.1%) |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

@@ -36,3 +36,5 @@
 | after logistic, pair_share and nearest_cosine, taste | 5.59, +11.8% (+7.5% to +16.1%) | 4.48, +13.6% (+8.2% to +19.2%) | 3.26, +14.1% (+9.8% to +18.3%) | 5.69, +13.7% (+10.4% to +17.1%) | 85.53, +4.8% (+3.2% to +6.5%) | 5.86, +8.6% (+3.5% to +13.8%) | 38.52, +9.7% (+6.6% to +12.8%) |
 | after logistic, pair_share and nearest_cosine, days_since_last | 5.71, +14.1% (+9.7% to +18.4%) | 4.56, +15.7% (+10.2% to +21.5%) | 3.30, +15.4% (+10.8% to +19.9%) | 5.76, +15.1% (+11.8% to +18.5%) | 85.32, +4.5% (+2.7% to +6.4%) | 5.71, +5.8% (+0.8% to +10.8%) | 38.57, +9.8% (+6.6% to +13.1%) |
 | after logistic, pair_share and nearest_cosine, gap_ratio | 5.72, +14.4% (+10.3% to +18.5%) | 4.56, +15.8% (+10.5% to +21.5%) | 3.31, +15.6% (+11.1% to +20.0%) | 5.73, +14.3% (+11.1% to +17.7%) | 85.35, +4.6% (+2.9% to +6.4%) | 5.78, +7.0% (+1.8% to +12.2%) | 38.39, +9.3% (+6.1% to +12.5%) |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

@@ -51,3 +51,5 @@ A rehearsal of the program on data that had a part in the choice of the change, 
 - holds: built anew, items first sold since the oldest file: the interval does not lie wholly below 0
 - holds: kept, the first 168 days: the interval lies above -5%
 - holds: kept, after them: the interval lies above -8%
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

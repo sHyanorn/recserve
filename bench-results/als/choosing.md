@@ -96,3 +96,5 @@ Each keeps the setting with the most right items on its own newest orders, which
 
 - As the default of every shop: setting 8. Out, for a data set whose interval lies wholly below 0: 2 (uci); 3 (uci); 4 (uci); 5 (uci); 6 (uci); 9 (uci); 10 (uci); 11 (uci); 12 (uci).
 - For a build that tries several: 1, 3.
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

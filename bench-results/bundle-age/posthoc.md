@@ -63,3 +63,5 @@ Before is that gateway with its own builder's bundles, after the same gateway wi
 | kept, both new | 146,012 | 30,384 | 0.0177 | 0.0183 | +3.4% | +1.1% to +5.7% |
 | built anew, new bundle in the old gateway | 146,012 | 30,384 | 0.0242 | 0.0243 | +0.6% | -2.0% to +3.2% |
 | built anew, both new | 146,012 | 30,384 | 0.0242 | 0.0310 | +28.2% | +25.2% to +31.2% |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

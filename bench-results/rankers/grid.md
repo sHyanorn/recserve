@@ -22,3 +22,5 @@
 | trees, rank_xendcg, small, 200 rounds | 4.77, -4.7% (-9.6% to +0.2%) | 3.82, -3.1% (-9.2% to +3.1%) | 2.91, +1.6% (-3.4% to +6.6%) | 5.04, +0.6% (-3.4% to +4.6%) | 81.84, +0.3% (-1.4% to +2.0%) | 5.08, -5.9% (-10.8% to -1.1%) | 35.46, +1.0% (-2.2% to +4.2%) |
 | trees, rank_xendcg, small, 4 leaves | 4.35, -13.1% (-18.0% to -8.5%) | 3.31, -16.0% (-21.7% to -10.2%) | 2.66, -6.9% (-10.8% to -3.1%) | 4.81, -3.9% (-7.4% to -0.4%) | 74.48, -8.7% (-10.5% to -6.9%) | 5.46, +1.2% (-3.4% to +5.7%) | 36.17, +3.0% (+0.6% to +5.3%) |
 | trees, rank_xendcg, small, 2000 in a leaf | 4.70, -6.0% (-10.7% to -1.4%) | 3.48, -11.8% (-17.4% to -6.2%) | 2.72, -4.8% (-8.8% to -0.7%) | 4.62, -7.7% (-11.3% to -4.1%) | 77.32, -5.3% (-7.0% to -3.5%) | 5.20, -3.6% (-8.2% to +1.0%) | 36.23, +3.1% (+0.6% to +5.6%) |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

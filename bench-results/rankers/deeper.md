@@ -15,3 +15,5 @@
 | trees, binary after logistic, 200 rounds, cuts 0.9, 100 others | 5.49, +9.7% (+5.3% to +14.1%) | 4.46, +13.2% (+7.7% to +18.9%) | 3.25, +13.6% (+9.0% to +18.1%) | 5.61, +12.1% (+8.6% to +15.4%) | 84.22, +3.2% (+1.5% to +4.8%) | 5.24, -2.9% (-8.9% to +3.0%) | 37.55, +6.9% (+4.2% to +9.6%) |
 | trees, binary after logistic, 600 rounds, cuts 0.8, 0.9, 100 others | 5.34, +6.7% (+2.2% to +11.1%) | 4.43, +12.5% (+6.4% to +18.7%) | 3.21, +12.3% (+7.6% to +16.8%) | 5.57, +11.2% (+7.6% to +14.9%) | 83.43, +2.2% (+0.6% to +3.9%) | 5.25, -2.7% (-8.2% to +2.6%) | 36.30, +3.3% (+0.4% to +6.3%) |
 | trees, rank_xendcg after softmax, 200 rounds, L2 100, cuts 0.8, 0.9, 100 others | 5.25, +5.0% (-0.4% to +10.4%) | 4.01, +1.8% (-5.0% to +8.6%) | 2.75, -3.7% (-8.8% to +1.5%) | 5.09, +1.7% (-2.3% to +5.8%) | 66.27, -18.8% (-21.6% to -16.0%) | 4.37, -19.1% (-25.7% to -12.7%) | 27.94, -20.5% (-24.8% to -16.2%) |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

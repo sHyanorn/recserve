@@ -13,3 +13,5 @@
 | logistic, then trees, binary | 4.95, -1.1% (-5.9% to +4.0%) | 3.88, -1.5% (-7.3% to +4.6%) | 2.85, -0.3% (-4.9% to +4.3%) | 5.03, +0.5% (-3.1% to +4.3%) | 79.38, -2.7% (-4.5% to -0.9%) | 4.66, -13.6% (-18.9% to -8.4%) | 32.26, -8.2% (-11.5% to -4.9%) |
 | softmax, then trees, lambdarank | 4.36, -12.9% (-18.7% to -7.0%) | 3.57, -9.4% (-16.4% to -2.4%) | 2.47, -13.5% (-19.2% to -8.0%) | 4.40, -12.2% (-16.3% to -8.0%) | 77.22, -5.4% (-7.4% to -3.3%) | 4.06, -24.9% (-30.9% to -19.0%) | 31.25, -11.0% (-15.0% to -7.3%) |
 | softmax, then trees, rank_xendcg | 3.79, -24.2% (-30.0% to -18.4%) | 3.16, -19.7% (-25.9% to -13.7%) | 2.71, -5.2% (-9.7% to -0.6%) | 3.91, -21.9% (-25.9% to -17.8%) | 69.56, -14.8% (-17.1% to -12.4%) | 3.88, -28.2% (-34.3% to -22.2%) | 24.49, -30.3% (-34.0% to -26.7%) |
+
+Added 2026-12-26: the intervals of changes in this file are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).

@@ -12,4 +12,6 @@ The confirmation of D141, `short_histories.py amazon` at 55b77a1 against a0093b9
 | of 6 to 20 lines in the history | 33,774 | 14,182 | 0.0396 | 0.0388 | -2.2% | -5.0% to +0.6% |
 | of more in the history | 8,944 | 1,918 | 0.0559 | 0.0436 | -22.0% | -28.8% to -15.3% |
 
+Added 2026-12-26: the intervals of this table are over the right items of the whole sample. Over those of each draw that of a change c is about √(1 + c) times as wide: of -22.0% (more than 20 lines in the history) about -28.0% to -16.1%. No judgement turns ([D267](../../docs/DECISIONS.md#d267-the-interval-of-a-change-is-over-each-draws-own-base)).
+
 The registered rule: the interval of both categories lies above -3% and that of neither category lies below 0. It does not hold.
