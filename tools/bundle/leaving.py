@@ -78,7 +78,7 @@ def seen(a):
         right = right_of(lessons, scores)
         if right.sum(0).tolist() != got[2]:
             sys.exit(f"{out}: the customers' right items are not those that the build counts")
-        kept.update(kept=got[0], right=right, teach=[sum(y.any() and not y.all() for _, y, *_ in some) for some in lessons])
+        kept.update(kept=got[0], right=right)
         return got
     with tempfile.TemporaryDirectory(dir=split.parent) as d, open(os.devnull, "w") as f, contextlib.redirect_stdout(f), mock.patch.object(build, "most_right", noted):
         build.main(str(split), d, "onnx", True, "Shop", **sh.SHOP)
@@ -109,29 +109,62 @@ def reported():
     return out
 
 
+def choice_of(work, name, k, seed):
+    """What a build of D164 saw: the right items of each customer who chose [customer, setting], and how many requests teach the ranker, as the build made again says or else as the first draw of its replay does, and None if there is neither."""
+    shop = name in SHOPS
+    built, replayed = work / "seen" / name / f"{seed if shop else k}.npz", kept_at(work, name, f"{seed}-{1 if shop else k}", False)
+    some = []
+    if built.exists():
+        d = np.load(built)
+        said = reported()[name, "last 28 days" if shop else str(k), seed]["1baf05a"]
+        if int(said["requests that taught"]) != int(d["ranker"]) or shop and said["model_version (the run kept none; empty where the bundle was not built again)"] != str(d["version"]):
+            sys.exit(f"{name} {k}: this is not D164's bundle")
+        some.append((d["right"].astype(int), int(d["ranker"])))
+    if replayed.exists():
+        d = np.load(replayed)
+        some.append((d["chose"][: d["customers"][0]].astype(int), int(d["teach"][0].max())))
+    if len(some) == 2 and not (np.array_equal(some[0][0], some[1][0])):
+        sys.exit(f"{name} {k}: the replay is not the build")
+    return (*some[0], len(some) == 2) if some else None
+
+
+def served(work, names):
+    """Rows of the right items that D164's gateways showed with a bundle, and those of the first draw of its replay with the same setting."""
+    rows = []
+    for (name, k, seed), said in reported().items():
+        path = kept_at(work, name, f"{seed}-{1 if name in SHOPS else k}", False)
+        if name not in names or not path.exists():
+            continue
+        right = np.load(path)["right"][:, 0].astype(int).sum(0)  # [setting, list]
+        for side in ("e0b7800", "1baf05a"):
+            n = [i for i, (als, _) in enumerate(build.TRIED) if said[side]["ALS: factors, regularization, alpha"] == "{factors}, {regularization}, {alpha:g}".format(**als)][0]
+            if side == "1baf05a" and not n:
+                continue  # the same bundle
+            theirs = [int(x) for x in (said[side]["right, without own"], said[side]["right, own auto (shops alone)"]) if x]
+            rows.append(f"| {name} | {k if name in CATEGORIES else ''} | {seed} | {'the other' if n else 'the default'} | " + " | ".join(f"{x:,} | {right[n, j]:,}" if x is not None else " | " for j, x in enumerate([*theirs, None][:2])) + " |")
+    return rows
+
+
 def seen_table(work, out, names):
     """What each build saw, and what came of it."""
-    said, rows, leads = reported(), [], {}
-    for name in names:
-        for f in sorted((work / "seen" / name).glob("*.npz"), key=lambda f: int(f.stem)):
-            d = dict(np.load(f))
-            shop, k = name in SHOPS, int(f.stem)
-            seed = k if shop else again.SEEDS[k % len(again.SEEDS)]
-            before, tried = (said[name, "last 28 days" if shop else str(k), seed][side] for side in ("e0b7800", "1baf05a"))
-            if tried["ALS: factors, regularization, alpha"] != "{factors}, {regularization}, {alpha:g}".format(**build.TRIED[int(d["kept"])][0]):
-                sys.exit(f"{name} {k}: D164's build kept another setting")
-            if int(tried["requests that taught"]) != int(d["ranker"]) or shop and tried["model_version (the run kept none; empty where the bundle was not built again)"] != str(d["version"]):
-                sys.exit(f"{name} {k}: this is not D164's bundle")
-            lead = d["right"][:, 1] - d["right"][:, 0]
-            leads.setdefault(name, []).append(lead.sum() / error(lead))
-            was, now = (int(r["right, without own"]) for r in (before, tried))
-            auto = [int(r["right, own auto (shops alone)"]) for r in (before, tried)] if shop else None
-            rows.append(f"| {name} | {'' if shop else k} | {seed} | {len(lead):,} | {int(d['teach'][0]):,} | {d['right'][:, 0].sum():,} | {d['right'][:, 1].sum():,} | {lead.sum():+,} | {error(lead):.1f} | **{leads[name][-1]:+.1f}** | {'the other' if d['kept'] else 'the default'} | "
-                        + (f"{now / was - 1:+.1%}" if was else "") + " | " + (f"{auto[1] / auto[0] - 1:+.1%}" if auto else "") + " |")
-    sh.write(out, ["# What the builds of D164 saw when they chose", "", f"`leaving.py seen` at {sh.head()}: the bundles of D164's run that tried two settings of ALS, made again. A build shows each customer of its newest orders ten items by either setting, from rankers that learned from other customers, and D164's kept the setting with more right ones. "
-                   "The lead is how many more the other setting, 64, 0.01, 40, shows them, and its standard error the root of the sum of the squares of the customers' leads. Every build keeps the setting that it kept in D164, X5's and Ta-Feng's have the same `model_version`, and the last two columns are that run's, with the setting kept against the default.", "",
-                   "| data | bundle | seed | customers who choose | requests that teach | right with the default | with the other | lead | standard error | lead in standard errors | kept | right items in the 28 days, without `own` | with `\"auto\"` |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|", *rows, "",
-                   "| data | builds | least lead in standard errors | median | largest |", "|---|---:|---:|---:|---:|", *(f"| {name} | {len(x)} | {min(x):+.1f} | {np.median(x):+.1f} | {max(x):+.1f} |" for name, x in leads.items())])
+    rows, leads, twice = [], {}, 0
+    for (name, k, seed), said in reported().items():
+        if name not in names or not (got := choice_of(work, name, k if name in SHOPS else int(k), seed)):
+            continue
+        (right, teach, both), (before, tried) = got, (said[side] for side in ("e0b7800", "1baf05a"))
+        lead = right[:, 1] - right[:, 0]
+        kept, z, twice = int(lead.sum() > 0), lead.sum() / error(lead), twice + both
+        if tried["ALS: factors, regularization, alpha"] != "{factors}, {regularization}, {alpha:g}".format(**build.TRIED[kept][0]):
+            sys.exit(f"{name} {k}: D164's build kept another setting")
+        leads.setdefault(name, []).append((z, lead.sum() / right[:, 0].sum()))
+        change = [f"{int(tried[c]) / int(before[c]) - 1:+.1%}" if before[c] and int(before[c]) else "" for c in ("right, without own", "right, own auto (shops alone)")]
+        rows.append(f"| {name} | {'' if name in SHOPS else k} | {seed} | {len(lead):,} | {teach:,} | {right[:, 0].sum():,} | {right[:, 1].sum():,} | {lead.sum():+,} | {lead.sum() / right[:, 0].sum():+.1%} | {error(lead):.1f} | **{z:+.1f}** | {'the other' if kept else 'the default'} | {change[0]} | {change[1]} |")
+    sh.write(out, ["# What the builds of D164 saw when they chose", "", f"`leaving.py seen` at {sh.head()}: bundles of D164's run that tried two settings of ALS, made again or replayed by `leaving.py read`, whose first draw is the build; {twice} are both, and the same customer by customer. Those of the categories that are missing were not made again. A build shows each customer of its newest orders ten items by either setting, from rankers that learned from other customers, and D164's kept the setting with more right ones. "
+                   "The lead is how many more the other setting, 64, 0.01, 40, shows them, also as a share of the default's, and its standard error the root of the sum of the squares of the customers' leads. Every build keeps the setting that it kept in D164, X5's and Ta-Feng's have the same `model_version`, and the last two columns are that run's, of its bundle against the default's.", "",
+                   "| data | bundle | seed | customers who choose | requests that teach | right with the default | with the other | lead | | standard error | lead in standard errors | kept | right items in the 28 days, without `own` | with `\"auto\"` |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|", *rows, "",
+                   "| data | builds | least lead in standard errors | median | largest | least lead as a share | median | largest |", "|---|---:|---:|---:|---:|---:|---:|---:|", *(f"| {name} | {len(x)} | " + " | ".join(f"{f(z):+.1f}" for f in (min, np.median, max)) + " | " + " | ".join(f"{f(r):+.1%}" for f in (min, np.median, max)) + " |" for name, x in leads.items() for z, r in [zip(*x)]), "",
+                   "## The replay against the gateways", "", "Right items among ten in the 28 days that the bundles of D164's run showed through their gateways, and those that the first draw of the replay counts.", "",
+                   "| data | bundle | seed | setting | without `own`, the gateway | the replay | with `\"auto\"`, the gateway | the replay |", "|---|---:|---:|---|---:|---:|---:|---:|", *served(work, names)])
 
 
 # Builds replayed, on either setting
