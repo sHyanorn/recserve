@@ -29,7 +29,7 @@ Your lists will change. The gains are from offline checks, each by a rule writte
 
 - **The bundle learns from every order,** the newest included, and one order counts as much as a long history. On two Amazon categories customers were shown 29% more of what they then bought with a bundle built every 28 days, and 5% more with one kept for 14 months. The items of a list are more alike ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/BENCHMARKS.md#a-bundle-of-every-order-2026-12-23)).
 - **What is bought together counts by how often.** On two other Amazon categories that gave 18% more. A grocery had no certain gain ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/BENCHMARKS.md#how-often-items-are-bought-together-2026-12-24)).
-- **A new ranker** puts the items in order. Customers were shown 20% more new items that they then bought on two further Amazon categories, and 13% more at a supermarket, with new bundles ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25)). With one bundle kept for months, two of the three shops that helped choose the ranker gained nothing or [lost up to 2.7%](https://github.com/sHyanorn/recserve/blob/main/bench-results/rankers/path.md#the-first-bundle-kept-to-the-end).
+- **A new ranker** puts the items in order. Customers were shown 20% more new items that they then bought on two further Amazon categories, and 13% more at a supermarket, with new bundles ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25)). At the supermarket that is about level with the best sellers, and a well-set BM25 finds more ([table](https://github.com/sHyanorn/recserve/blob/main/README.md)). With one bundle kept for months, two of the three shops that helped choose the ranker gained nothing or [lost up to 2.7%](https://github.com/sHyanorn/recserve/blob/main/bench-results/rankers/path.md#the-first-bundle-kept-to-the-end).
 
 ### Faster
 
@@ -41,7 +41,9 @@ Your lists will change. The gains are from offline checks, each by a rule writte
 ### Fixed
 
 - **Faults of an export.** Rows with a quantity of 0 no longer count as purchases. The split refuses several items in one cell and a list of items for sale that lacks a fifth of what sold in the last 30 days. It names a column that says refunded or cancelled, and still takes those rows ([rules](https://github.com/sHyanorn/recserve/blob/main/tools/bundle/README.md#from-one-csv)).
-- **A shop that is too small** is told about how many orders it needs.
+- **A shop that is too small** is told about how many orders it needs. Under about 10 order lines per item [a simple list](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#items-to-buy-again) does as well or better.
+- **The build says when too few customers buy again** for `"own":"auto"` to learn from, and what to send in its place.
+- **The split says when lines of one order have times of their own.** An item on two of them counts as bought again.
 - **The last lines of `weekly.sh`** say why it stopped, also when memory ran out.
 - **A replica that comes back** has its first request within 5 seconds, where it took 36 to 58 ([figures](https://github.com/sHyanorn/recserve/blob/main/bench-results/replica-return/README.md)).
 
