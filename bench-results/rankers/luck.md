@@ -1,0 +1,26 @@
+# The luck of the ranker's draw
+
+`draws.py luck` at ffa8877: every other of the bundles built every 28 days, from the first, seed 1 of ALS, on the setting that the build keeps. For each bundle 10 rankers that differ only in what was drawn to teach them.
+
+The standard deviation of the right items of ten over the ten rankers, as a share of their mean. Each bundle has a draw of its own, so with more bundles the luck evens out.
+
+| | Video_Games | Musical_Instruments | Baby_Products | Industrial_and_Scientific | uci | electronics | cosmetics |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| bundles; requests | 8; 17,950 | 8; 18,270 | 8; 45,643 | 8; 30,766 | 8; 6,090 | 3; 19,010 | 1; 5,369 |
+| requests that teach a bundle's ranker, the fewest and the most; 5,000 may | 1,393 to 2,020 | 1,284 to 1,555 | 1,950 to 2,743 | 1,396 to 2,110 | 519 to 1,262 | 427 to 976 | 577 to 577 |
+| right items of ten per 100 requests, the mean | 6.48 | 5.34 | 3.79 | 6.35 | 81.98 | 6.24 | 39.68 |
+| drawn: all of it | 0.94% | 1.27% | 0.95% | 0.58% | 0.67% | 0.88% | 1.66% |
+| drawn: only the 100 others of each request | 0.96% | 0.99% | 0.88% | 0.43% | 0.64% | 0.81% | 1.67% |
+| drawn: only LightGBM's own seeds | 0.84% | 0.76% | 1.24% | 0.46% | 0.42% | 0.87% | 1.03% |
+| drawn: if 1,000 requests taught at most: only which | 1.09% | 1.16% | 1.05% | 0.89% |  |  |  |
+| all of it: the best of the ten over the worst | +3.0% | +3.7% | +3.3% | +1.9% | +2.6% | +2.6% | +4.8% |
+
+## Two rankers of the same settings
+
+Each pair of the ten, compared as the tables of `bench-results` compare two settings: the change of the right items with its 95% interval over 10,000 draws of the customers. The settings are the same, so an interval that lies wholly on one side of 0 tells of the draw alone.
+
+| | Video_Games | Musical_Instruments | Baby_Products | Industrial_and_Scientific | uci | electronics | cosmetics | all |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| pairs whose interval lies wholly on one side of 0 | 2 of 45 | 7 of 45 | 5 of 45 | 2 of 45 | 12 of 45 | 3 of 45 | 24 of 45 | 55 of 315 |
+| half of the interval's width, the median | 2.4% | 2.7% | 2.1% | 1.8% | 1.1% | 2.1% | 1.8% | |
+| the change without its sign, the median and the largest | 1.0%, 3.0% | 1.3%, 3.5% | 0.9%, 3.3% | 0.6%, 1.9% | 0.6%, 2.6% | 1.0%, 2.5% | 2.0%, 4.8% | |
