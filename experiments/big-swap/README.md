@@ -81,3 +81,9 @@ Whether the answers after the load are the same, byte for byte, from two gateway
 ```bash
 python3 experiments/big-swap/same.py <day2's three files, a comma between them> 2000 8080:8081 8090:8091 > $out/same.txt
 ```
+
+The seconds of a swap between two made-up catalogs of 1,000,000 items, `make synth SEED=1`'s, in turn (D211):
+
+```bash
+experiments/big-swap/million.sh data/synth/s1m/bundle 5 53c0df5=<gateway> 104c6a8=<gateway> 3672d42=<gateway> > bench-results/fast/swap-1m.txt
+```
