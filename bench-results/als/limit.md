@@ -2,6 +2,8 @@
 
 `cap.py count` at aa1433b: the requests of all bundles built every 28 days, seed 1 of ALS, `BASELINE_ALS`. A request whose sources name more than 512 candidates keeps those with the highest retrieval score.
 
+`cap.py` was taken out with the builder that tries two settings of ALS. The last commit with both is 8c27326d85dffc29bf90639ff63ed5f8f734adb8.
+
 | | requests | candidates, the median and the most | requests above the limit | candidates left out | of these bought | of those kept bought | of all bought candidates left out | that pairs and best sellers first would keep |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Video_Games | 33,303 | 355, 639 | 7.5% | 87,506 | 46 (0.053%) | 0.083% | 0.4% | 46 |

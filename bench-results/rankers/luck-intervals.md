@@ -2,6 +2,8 @@
 
 `draws.py intervals` at 6fecc9d. The tables of `bench-results` that compare two builds draw the customers, for the rankers that happened to be made. Each side has rankers of its own, so the luck of both is in the difference: its part is 1.96 times the standard deviation that it gives the difference. What a ranker finds more for one customer and less for the next moves its sum too, but the interval over the customers has that already, so it is taken off the luck's part. An interval that holds both is as wide as the root of the sum of the two squares.
 
+`draws.py` was taken out with the builder that tries two settings of ALS. The last commit with both is 8c27326d85dffc29bf90639ff63ed5f8f734adb8. [Its steps](luck-steps.md).
+
 | | the mean of the seven | Video_Games | Musical_Instruments | Baby_Products | Industrial_and_Scientific | uci | electronics | cosmetics |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | the standard deviation of the right items of one bundle, by the draw of its ranker | | 2.0% | 2.9% | 2.4% | 1.5% | 1.3% | 1.3% | 1.2% |

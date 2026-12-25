@@ -2,6 +2,8 @@
 
 `cap.py time` at 2ef5196: up to 2,000 requests of each data set's first bundle, drawn at random. ONNX Runtime scores the rows of each on one thread, as in the gateway, once up to the 512 of today and once up to 768, the median of five runs in turn. What the gateway does before, to find the candidates and their features, is not in it.
 
+`cap.py` was taken out with the builder that tries two settings of ALS. The last commit with both is 8c27326d85dffc29bf90639ff63ed5f8f734adb8.
+
 | | requests | rows today, the mean | times as many with 768 | time today, the mean | longer with 768 | requests above the limit | rows today | times as many | time today | longer |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Video_Games | 2,000 | 339 | 1.00 | 1.51 ms | -1% | 16 | 512 | 1.04 | 2.32 ms | +4% |

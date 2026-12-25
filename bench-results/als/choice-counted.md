@@ -2,6 +2,8 @@
 
 `choice.py count` at 396cecb, once: right items of ten per 100 requests in the 28 days after a build, and the change against today's choice between `BASELINE_ALS` and 64, 0.01, 40, with its 95% interval, over 10,000 draws of the customers and with the luck of the draws, for small shops over the shops. A mean over the draws of the choice and of the ranker. The other bundles, seeds 1 to 3 of ALS. The rankers of the 28 days are today's. The rule judges **from 30 requests** alone; the others stand beside it.
 
+`choice.py` was taken out with the builder that tries two settings of ALS. The last commit with both is 8c27326d85dffc29bf90639ff63ed5f8f734adb8. [Its steps](../rankers/luck-steps.md).
+
 | | the mean of the seven | small shops | Video_Games | Musical_Instruments | Baby_Products | Industrial_and_Scientific | uci | electronics | cosmetics |
 |---|---|---|---|---|---|---|---|---|---|
 | requests; draws | | 949 shops; 3 | 46,059; 3 | 49,245; 3 | 117,459; 3 | 87,027; 3 | 20,268; 3 | 64,386; 8 | 16,404; 24 |

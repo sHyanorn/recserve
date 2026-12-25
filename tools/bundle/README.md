@@ -24,9 +24,6 @@ uv run --with openpyxl==3.1.5 python bundle_age.py -h  # what a bundle's age cos
 uv run --with openpyxl==3.1.5 python rankers.py -h  # where the items that customers buy are lost, what other rankers make of the same candidates, and the check of the ranker of trees on new data (D160 to D164); rankers_posthoc.py asks its answers more
 uv run --with openpyxl==3.1.5 python again.py -h  # which order of a customer's own items and new ones shows a shop's customers most of what they buy, theirs from before included (D190 to D194)
 uv run python build_time.py WORK OUT --old TREE  # how long the build takes on made-up shops, beside the builder of another tree, and how long the gateways take to start and to answer (D147, D150)
-uv run --with openpyxl==3.1.5 python cap.py -h  # what the limit of 512 candidates for a request leaves out, and what other candidates give (D201)
-uv run --with openpyxl==3.1.5 python draws.py -h  # how much of what a ranker finds is the luck of the draw that taught it, and what takes that away (D219 to D223)
-uv run --with openpyxl==3.1.5 python choice.py -h  # how often a build keeps the worse of two settings of ALS, and whether a more careful choice finds more (D220 and D222)
 uv run python together.py -h  # what counts of what is bought together are worth, alone and through the ranker, and their check on new data (D150 to D153)
 uv run python verify.py OUT/<version>  # checksums, shapes, the ranker check, golden cases
 uv run pytest                          # verify.py on hand-written bundles; split.py, build.py, the grid and the stream state on small data; testdata.py against the committed files
