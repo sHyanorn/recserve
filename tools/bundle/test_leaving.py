@@ -107,7 +107,7 @@ def test_what_each_way_keeps_and_finds():
     for d, sign in zip(some, (1, -1)):
         lead = (d["chose"][:400, 1].astype(int) - d["chose"][:400, 0])
         first = leaving.seen_by(d)[0]
-        assert first == (lead.sum(), pytest.approx((lead**2).sum() ** .5), d["chose"][:400, 0].sum(), 600) and np.sign(first.lead) == sign
+        assert first[:4] == (lead.sum(), pytest.approx((lead**2).sum() ** .5), d["chose"][:400, 0].sum(), 600) and np.sign(first.lead) == sign
     s = leaving.set_of(some, ways)
     x = s.right[leaving.AUTO]
     assert x.shape == (600, 2, 3) and s.kept.tolist() == [[True, False]] * 3 + [[False, False]] * 3
@@ -204,6 +204,19 @@ def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
         assert got == pytest.approx(want - 1) and drawn.shape == (50,)
     leaving.luck(tmp_path, tmp_path / "luck.md", names)
     assert (tmp_path / "luck.md").read_text().count("| own auto | ") == 2
+    with pytest.raises(SystemExit, match="nothing is known of the lists with auto of X5 1-0, "):
+        leaving.settle(tmp_path, tmp_path / "settle.md")
+    for name, stem, small in [*((name, f"{seed}-{at}", False) for name in ("X5", "uci") for seed, at in leaving.bundles(name)), *(("uci", f"60-{k}", True) for k in range(6))]:
+        leaving.shown((name, stem, small, None, tmp_path))
+    leaving.settle(tmp_path, tmp_path / "settle.md")
+    text = (tmp_path / "settle.md").read_text()
+    assert "- It takes: **" in text and text.count("| nobody buys again | 3% | ") == 4
+    # Of the lists with the share too the figures are the right items of the setting that a draw keeps.
+    some = [(d["right"][..., 2].astype(int).sum(0), leaving.Both(leaving.WAYS["any lead"]), leaving.seen_by(d)) for d in leaving.files_of(tmp_path, "uci").values()]
+    monkeypatch.setattr(leaving, "BESIDE", {"both": some[0][1]})
+    change = leaving.of_large((tmp_path, "uci", leaving.BESIDE))[2][leaving.SHARE][0]
+    assert change[1] == pytest.approx(sum(x[k, int(way(s))] for x, way, seen in some for k, s in enumerate(seen)) / sum(x[:, 0].sum() for x, *_ in some) - 1)
+    assert any(s.auto.lead != s.lead for *_, seen in some for s in seen) and all(s.again for *_, seen in some for s in seen)
     leaving.sooner(tmp_path, tmp_path / "sooner.md", "any lead")
     kept = sum(s.lead > 0 for *_, seen in some for s in seen)
     assert f"| uci | {2 * len(some)} | " in (tmp_path / "sooner.md").read_text() and f" | {kept} | " in next(line for line in (tmp_path / "sooner.md").read_text().splitlines() if line.startswith("| uci | "))
@@ -333,3 +346,26 @@ def test_what_is_shown_is_the_draw_that_was_read(monkeypatch, tmp_path):
         np.savez(path, **d | {what: d[what] + 1})
         with pytest.raises(SystemExit, match="not the draw that was read"):
             leaving.shown(a)
+
+
+def test_both_lists_or_nobody_buys_again():
+    """Both lists have to lead, where they are one it alone, and the simpler way never leaves the default where somebody bought again."""
+    lead, none = leaving.Seen(30, 5, 1000, 400), leaving.Seen(10, 5, 1000, 400)
+    for way, seen, want in ((leaving.Both, lead, True), (leaving.Both, lead._replace(auto=lead), True), (leaving.Both, lead._replace(auto=none), False), (leaving.Both, none._replace(auto=lead), False), (leaving.Both, none, False),
+                            (leaving.Never, lead, True), (leaving.Never, none, False), (leaving.Never, lead._replace(auto=lead, again=True), False)):
+        assert bool(way(leaving.WAYS["3%, from 30 requests"])(seen)) is want
+
+
+def test_what_d235_takes():
+    """Both lists if their lead holds and brings more to those who buy again, else the simpler way, else nothing."""
+    where = ("the mean of those who buy again", leaving.SHARE)
+
+    def of(both, never=0., lost=()):
+        return {how: {lead: {where: (change, (-1, -.001 if (how, lead) in lost else 1))} for lead in leaving.LEADS} for how, change in zip(leaving.HOW, (both, never))}
+    assert leaving.taken(of(.003)) == ("both lists", "2%")
+    assert leaving.taken(of(.0029)) == ("nobody buys again", "2%")
+    assert leaving.taken(of(.01, lost=[("both lists", "any lead")])) == ("both lists", "3%")  # 2% stands beside a lead that loses
+    every = [("both lists", lead) for lead in leaving.LEADS]
+    assert leaving.taken(of(.01, lost=every)) == ("nobody buys again", "2%")
+    assert leaving.taken(of(.01, lost=[*every, *(("nobody buys again", lead) for lead in leaving.LEADS)])) is None
+    assert leaving.ORDER.keys() == leaving.LEADS.keys() - {"any lead"} and all(set(beside) <= leaving.LEADS.keys() for beside in leaving.ORDER.values())

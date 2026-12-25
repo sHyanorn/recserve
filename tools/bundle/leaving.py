@@ -475,8 +475,10 @@ def luck_of(a):
 
 
 def loaded(path):
-    """What read kept of a bundle, its first DRAWS draws."""
-    d = dict(np.load(path))
+    """What read kept of a bundle, its first DRAWS draws, and what shown kept beside it, if there is something."""
+    d, auto = dict(np.load(path)), path.parents[1].with_name("auto-" + path.parents[1].name) / path.parent.name / path.name
+    if auto.exists():
+        d |= np.load(auto)
     return d | {"right": d["right"][:, :DRAWS], "teach": d["teach"][:DRAWS], "customers": d["customers"][:DRAWS], "chose": d["chose"][: d["customers"][:DRAWS].sum()], "plain": d["plain"][: d["customers"][:DRAWS].sum()]}
 
 
@@ -543,23 +545,28 @@ OUT = ("any lead",)
 
 
 class Seen(NamedTuple):
-    """What a build knows when it chooses: how many more right items the other setting shows, the standard error of that over the customers, the right items of the default, and how many requests teach the default's ranker."""
+    """What a build knows when it chooses: how many more right items the other setting shows, the standard error of that over the customers, the right items of the default, and how many requests teach the default's ranker. With what shown kept also the same of the lists with "auto" and D214's share, and whether anybody who chooses bought an item again."""
 
     lead: float
     error: float
     right: float
     teach: int
+    auto: "Seen | None" = None
+    again: bool = False
 
 
 def seen_by(d):
     """A Seen for each draw of a bundle."""
-    return [Seen(*x, int(t)) for x, t in zip(leads_of(d), d["teach"][:, 0])]
+    some = [Seen(*x, int(t)) for x, t in zip(leads_of(d), d["teach"][:, 0])]
+    if "auto" in d:
+        some = [s._replace(auto=Seen(*x, s.teach), again=bool(own.any())) for s, x, own in zip(some, leads_of(d | {"chose": d["auto"][:, :, 1]}), d["own"][:, 0])]
+    return some
 
 
 def keeps_of(d, ways):
     """Whether each draw of a bundle keeps the other setting, first BASELINE_ALS always, which never does [draw, way]."""
     some = seen_by(d)
-    mean = Seen(*np.mean(some, 0))
+    mean = Seen(*np.mean([s[:4] for s in some], 0))
     return np.array([[False, *(bool(way(mean if way.mean else s)) for way in ways.values())] for s in some])
 
 
@@ -620,7 +627,7 @@ def of_large(a):
     """Of a data set: its requests, by list the changes of the ways and their draws, against BASELINE_ALS always, and how often each way keeps the other setting and how often the one that finds fewer."""
     work, name, ways = a
     sets = sets_of(work, name, ways)
-    out = {what: changes([(s.user, s.right[what]) for s in sets]) for what in (LISTS[:2] if name in BASKETS else LISTS[:1])}
+    out = {what: changes([(s.user, s.right[what]) for s in sets]) for what in (LISTS if name in BASKETS else LISTS[:1])}
     return name, sum(len(s.user) for s in sets), out, *(np.concatenate([getattr(s, k) for s in sets]).mean(0) for k in ("kept", "worse"))
 
 
@@ -645,7 +652,7 @@ def of_small(a):
     work, name, ways = a
     teach, sums = [], {what: [] for what in LISTS}
     for f in sorted((work / "small" / name).glob("*.npz")):
-        d = dict(np.load(f))
+        d = loaded(f)
         keeps = keeps_of(d, ways)
         teach.append(int(d["teach"][0, 0]))
         for k, what in enumerate(LISTS):
@@ -697,10 +704,10 @@ def loses(lines):
     return [f"{where}, {what}" for (where, what), (_, (_, high)) in lines.items() if high < 0]
 
 
-def wins(lines):
-    """The first lead on D223's list that certainly loses nowhere, here or there, as those a step to either side do not, and that loses LOSS on the mean at no data set, given lines_of of each way."""
-    out = {*OUT, *(lead for lead in LEADS if lead in lines and loses(lines[lead]))}
-    return next((lead for lead, beside in LIST.items() if not out & {lead, *beside} and min(change for change, _ in lines[lead].values()) > -LOSS), None)
+def wins(lines, order=LIST, out=OUT):
+    """The first lead of an order, D223's list if no other is given, that certainly loses nowhere, here or there, as those a step to either side do not, and that loses LOSS on the mean at no data set, given lines_of of each way."""
+    out = {*out, *(lead for lead in LEADS if lead in lines and loses(lines[lead]))}
+    return next((lead for lead, beside in order.items() if not out & {lead, *beside} and min(change for change, _ in lines[lead].values()) > -LOSS), None)
 
 
 def cell(change, ends):
@@ -741,6 +748,86 @@ def choose(work, out):
         text += [f"| {way}: {title} | " + " | ".join(cell(c, als_shops.ends(d[:, None])[0]) for of in shares for c, d in [of[way][k]]) + " |" for k, title in enumerate(("alone", "both", "what the share adds"))]
     sh.write(out, ["# The lead for which a build leaves the default setting of ALS: D164's four sets, and lists with `own` \"auto\"", "", f"`leaving.py choose` at {sh.head()}, by the rule of D233: right items of ten in the 28 days after a build that may leave `BASELINE_ALS` for 64, 0.01, 40, against one that always keeps it, with the 95% interval over {sh.RESAMPLES:,} draws of the customers and with the luck of ALS's start and of the draws once, for small shops over the shops. "
                    f"In bold where it lies wholly below 0. {len(bundles(SHOPS[0]))} bundles of each of X5 and Ta-Feng, {len(bundles(CATEGORIES[0]))} of each category, {', '.join(f'{len(bundles(name))} of {name}' for name in SMALL_BASKETS)}, each with {DRAWS} draws. All of these orders have been read before, and the figures flatter.", "", *text])
+
+
+# Ways that know what the lists with "auto" show (D235)
+
+
+class Both(NamedTuple):
+    """The other setting has to lead by a Way on either list, without own and with "auto" and D214's share. Where nobody buys again they are one."""
+
+    way: Way
+    mean = False
+
+    def __call__(self, s):
+        return self.way(s) and self.way(s.auto or s)
+
+
+class Never(NamedTuple):
+    """Only a build of whose newest orders "auto" learns nothing, since nobody there bought an item again, tries the other setting."""
+
+    way: Way
+    mean = False
+
+    def __call__(self, s):
+        return not s.again and self.way(s)
+
+
+HOW = {"both lists": Both, "nobody buys again": Never}
+# D223's list, and the errors with the luck where their means on its seven sets put them by its rule.
+ORDER = {**{lead: LIST[lead] for lead in ("2%", "3%", "1 standard error", "5%")}, ERRORS_WITH_LUCK[0]: ("any lead", ERRORS_WITH_LUCK[1]), **{lead: LIST[lead] for lead in ("2 standard errors", "2 standard errors and 3%")},
+         ERRORS_WITH_LUCK[1]: ERRORS_WITH_LUCK[:1], "3 standard errors": LIST["3 standard errors"]}
+COUNTED = .014  # the luck in the error that D223 has counted on the seven sets with 1 and with 2 standard errors
+MORE = .003  # what the lists with "auto" have to bring over the simpler way
+
+
+def places_of(large, small, j):
+    """What D235's rule reads of way j, as lines_of: every set without own, those whose customers buy again with "auto" and the share, the means of D164's four sets and of these, and the small shops on either list."""
+    found = {(name, what): f[what] for name, _, f, *_ in large for what in f if what != AUTO}
+    found |= {("the mean of D164's", WITHOUT): over_sets([found[name, WITHOUT] for name in D164S]), **{("the mean of those who buy again", what): over_sets([found[name, what] for name in LARGE if name in BASKETS]) for what in (WITHOUT, SHARE)}}
+    found |= {("the small shops", what): over_small([(name, *x) for name, *x in small if name in SMALL_BASKETS], what)[1] for what in (WITHOUT, SHARE)}
+    return {where: (c[j], als_shops.ends(d)[j]) for where, (c, d) in found.items()}
+
+
+def taken(by):
+    """The way that D235 takes, (how, lead), given places_of of each: the first lead of ORDER that holds with both lists if it brings MORE than the simpler way with the lead that this takes, on the mean of the shops who buy again on either list, or else the simpler way, and None if neither holds."""
+    won = {how: wins(by[how], ORDER, ()) for how in HOW}
+    both, never = ((how, won[how]) if won[how] else None for how in HOW)
+    if both and never and max(by[both[0]][both[1]][where][0] - by[never[0]][never[1]][where][0] for where in by[both[0]][both[1]] if where[0] == "the mean of those who buy again") < MORE:
+        return never
+    return both or never
+
+
+def settle(work, out):
+    """The table of D235."""
+    leads = {lead: way._replace(least=FROM, luck=COUNTED if way.luck else 0) for lead, way in LEADS.items()}
+    ways = {(how, lead): make(way) for how, make in {**HOW, "one list, as D233": lambda way: way}.items() for lead, way in leads.items()} | {("always the other", ""): BESIDE["always the other"]}
+    if lacks := [f"{name} {seed}-{at}" for name in LARGE if name in BASKETS for seed, at in bundles(name) if not kept_at(work, name, f"{seed}-{at}", False, "auto-").exists()] + [str(f) for name in SMALL_BASKETS for f in (work / "small" / name).glob("*.npz") if not kept_at(work, name, f.stem, True, "auto-").exists()]:
+        sys.exit(f"nothing is known of the lists with auto of {', '.join(lacks)}")
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        large, small = ex.map(of_large, [(work, name, ways) for name in LARGE]), ex.map(of_small, [(work, name, ways) for name in SMALL_BASKETS])
+        large, small = list(large), list(small)
+        by = {way: places_of(large, small, j) for j, way in enumerate(ways, 1)}
+    of = {how: {lead: by[how, lead] for lead in LEADS} for how in HOW}
+    won, last = taken(of), [name for name in LARGE if name in SHOPS]
+    beside = {name: found[AUTO] for name, _, found, *_ in large if AUTO in found}
+
+    def rows(heads, cells):
+        return ["| what has to lead | by more than | " + " | ".join(heads) + " |", "|---|---|" + "---|" * len(heads), *(f"| {how} | {lead} | " + " | ".join(cells(j, (how, lead))) + " |" for j, (how, lead) in enumerate(ways, 1))]
+    text = []
+    for what, title in ((WITHOUT, "Without `own`"), (SHARE, '`own` "auto" with the share of D214')):
+        places = [where for where in by[next(iter(ways))] if where[1] == what]
+        text += [f"## {title}", "", *rows([where for where, _ in places], lambda _, way: [cell(*by[way][where]) for where in places]), ""]
+    text += ['## `own` "auto" without the share, beside the rule', "", *rows(beside, lambda j, _: [cell(c[j], als_shops.ends(d)[j]) for c, d in beside.values()]), "",
+             "## What the builds keep", "", "Of all choices the share that keep the other setting, and the share that keep the one that finds fewer without `own` in the 28 days.", "", *rows([name for name, *_ in large], lambda j, _: [f"{kept[j - 1]:.0%}, {worse[j - 1]:.0%}" for *_, kept, worse in large]), "",
+             "## What D235's rule makes of it", ""]
+    for how in HOW:
+        text += [*(f"- {how}, {lead}: certainly loses at {'; '.join(lost)}" for lead in LEADS if (lost := loses(of[how][lead]))), *(f"- {how}, {lead}: {change:+.2%} on the mean at {where}, {what}" for lead in ORDER for (where, what), (change, _) in of[how][lead].items() if change <= -LOSS), f"- {how}: the first lead that holds is {wins(of[how], ORDER, ()) or 'none'}"]
+    text += [f"- It takes: **{', '.join(won) if won else 'none'}**", "", f"## Which bundles of {' and '.join(last)} leave the default", "", "How many of a bundle's draws keep the other setting. The build is the first draw.", "",
+             *left(work, {f"{lead}, {how}": ways[how, lead] for how, lead in dict.fromkeys(([won] if won else []) + [("both lists", "2%"), ("both lists", "3%")])})]
+    n = {name: len({at for _, at in bundles(name)}) for name in LARGE}
+    sh.write(out, ["# A build that leaves the default setting of ALS only if the lists with `own` \"auto\" gain too", "", f"`leaving.py settle` at {sh.head()}, by the rule of D235: right items of ten in the 28 days after a build that may leave `BASELINE_ALS` for 64, 0.01, 40, against one that always keeps it, with the 95% interval over {sh.RESAMPLES:,} draws of the customers and with the luck of ALS's start and of the draws once, for small shops over the shops. In bold where it lies wholly below 0. "
+                   f"Every lead asks for {FROM} requests that teach, and the luck in an error is {COUNTED:.1%}. The bundles are those of D233, {', '.join(f'{k} of {name}' for name, k in n.items())}, and {over_small(small, SHARE)[0]} small shops. Where nobody buys again the lists are one, and the four categories of the seven sets have the figures of [D223](leads-wider.md). All of these orders have been read before, and the figures flatter.", "", *text])
 
 
 # What a build could know sooner
@@ -910,6 +997,9 @@ if __name__ == "__main__":
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("out", type=pathlib.Path)
     s.add_argument("--way", choices=WAYS, required=True)
+    s = sub.add_parser("settle")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
     s = sub.add_parser("shape")
     s.add_argument("data", type=pathlib.Path)
     s.add_argument("work", type=pathlib.Path)
@@ -933,6 +1023,8 @@ if __name__ == "__main__":
         todo = [(name, stem, a.small, a.data, a.work) for name in names for stem in ([f"{m}-{k}" for m in rankers.SIZES for k in range(2 * a.of)] if a.small else [f"{seed}-{at}" for seed, at in bundles(name)])]
         with ProcessPoolExecutor(a.jobs) as ex:
             list(ex.map(shown if a.shown else read, todo))
+    if a.step == "settle":
+        settle(a.work, a.out)
     if a.step == "sooner":
         sooner(a.work, a.out, a.way)
     if a.step == "seen" and a.table:
