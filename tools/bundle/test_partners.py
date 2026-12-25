@@ -81,7 +81,7 @@ def test_the_ranker_is_the_one_that_build_teaches(world, monkeypatch):
         queries = build.ranker_queries(vecs, lambda ts: build.streamed(state, ts, 14 * DAY, True), dict.fromkeys(u for u, *_ in b.train), b.labels, b.ix, user_vector, build.retained(b.train, b.ix, p.YEAR), most, theirs)
         lessons = p.lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), together.timed(b.train, b.ix), begin, wanted, {p.TODAY: p.Way()})
         graph, stats = build.train_ranker(list(queries.values()), len(p.FEATURES))
-        got = p.taught(p.Way(), HOWS, lessons, True)
+        got = p.taught(p.Way(), p.names(HOWS), lessons, True)
         assert got.requests == len(queries) and got.model == stats["model"]
         x = np.concatenate([q[0] for q in queries.values()])
         np.testing.assert_allclose(got.session.run(["score"], {"features": x})[0], build.session(graph.SerializeToString()).run(["score"], {"features": x})[0], atol=1e-3)
@@ -92,7 +92,7 @@ def test_the_ranker_is_the_one_that_build_teaches(world, monkeypatch):
 def test_a_way_changes_no_name_for_good_and_a_table_s_column_never_lowers_a_score():
     before = list(build.RANKER_FEATURES), set(build.RISING), list(build.GENERAL)
     way = p.Way(p.ALL, ("sum of all",), p.COUNTS)
-    columns = [p.names(HOWS)[c] for c in way.columns(HOWS)]
+    columns = [p.names(HOWS)[c] for c in way.columns(p.names(HOWS))]
     assert columns == [f for f in p.FEATURES if f not in p.COUNTS] + ["sum of all"]
     rng = np.random.default_rng(3)
     x = rng.random((4000, len(columns))).astype(np.float32)
