@@ -3,7 +3,7 @@ whether more of them, or others, give better lists (docs/DECISIONS.md, D201).
 
 usage: cap.py count WORK OUT --data DATA --shops DIR
        cap.py lists WORK --data DATA --shops DIR --half 0|1 [--way WAY...]
-       cap.py table WORK OUT --half 0|1
+       cap.py table WORK OUT --half 0|1 [--way WAY...]
        cap.py time WORK OUT --data DATA --shops DIR
 
 DATA, DIR, WORK, the bundles and the halves are those of als_shops.py, with
@@ -155,8 +155,8 @@ def lists(a):
         return als_shops.lists(a)
 
 
-def table(work, out, half):
-    ways = list(WAYS)
+def table(work, out, half, ways):
+    ways = [TODAY, *ways]
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         by = list(ex.map(als_shops.found, [(work, ways, [], name, half) for name in together.CASES]))
     change, draws = als_shops.together_([(c, d) for _, o, *_ in by for c, d in [o["all"][2:]]])
@@ -196,14 +196,14 @@ if __name__ == "__main__":
             s.add_argument("--shops", type=pathlib.Path, required=True, metavar="DIR")
         if step in ("lists", "table"):
             s.add_argument("--half", type=int, choices=(0, 1), required=True)
-        if step == "lists":
+        if step in ("lists", "table"):
             s.add_argument("--way", nargs="+", choices=[MORE, COUNTS_FIRST], default=[MORE, COUNTS_FIRST])
     a = p.parse_args()
     a.work = a.work.resolve()
     if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
     if a.step == "table":
-        sys.exit(table(a.work, a.out, a.half))
+        sys.exit(table(a.work, a.out, a.half, a.way))
     a.data, a.shops = a.data.resolve(), a.shops.resolve()
     if a.step == "time":
         sys.exit(times(a.work, a.out, a.data, a.shops))
