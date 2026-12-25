@@ -254,7 +254,7 @@ def test_bm25_at_a_customer_s_moment(world, tmp_path, monkeypatch):
     for u, _, t in world.rows:
         if t >= T:
             first.setdefault(u, t)
-    assert seen[0][0] == T - p.SPAN and seen[0][1] < T - p.SPAN  # the setting is of the period before
+    assert seen[0][0] == T - p.SPAN and min(day for day, *_ in seen) == T - p.SPAN  # the setting is of the period before
     assert all(last < day for day, last, _ in seen) and max(last for _, last, _ in seen) >= T
     assert days == p.SPANS[int(np.load(tmp_path / "sellers/some/0.npz")["right"].sum(0).argmax())]
     # Another way to the same: the rows before the day through own_lists.unseen, and the best sellers at the moment in the places that it leaves.
