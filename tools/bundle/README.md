@@ -24,6 +24,7 @@ uv run --with openpyxl==3.1.5 python bundle_age.py -h  # what a bundle's age cos
 uv run --with openpyxl==3.1.5 python rankers.py -h  # where the items that customers buy are lost, what other rankers make of the same candidates, and the check of the ranker of trees on new data (D160 to D164); rankers_posthoc.py asks its answers more
 uv run --with openpyxl==3.1.5 python again.py -h  # which order of a customer's own items and new ones shows a shop's customers most of what they buy, theirs from before included (D190 to D194)
 uv run --with openpyxl==3.1.5 python own_lists.py -h  # what simple lists of a customer's own purchases get beside `own` "auto" (D164)
+uv run python new_lists.py -h  # what best sellers and BM25 find among items new to the customer at D164's two Amazon categories
 uv run python build_time.py WORK OUT --old TREE  # how long the build takes on made-up shops, beside the builder of another tree, and how long the gateways take to start and to answer (D147, D150)
 uv run python together.py -h  # what counts of what is bought together are worth, alone and through the ranker, and their check on new data (D150 to D153)
 uv run python verify.py OUT/<version>  # checksums, shapes, the ranker check, golden cases
