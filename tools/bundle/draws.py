@@ -715,7 +715,7 @@ def costs_of(work, system):
 
 def costs(work, out, systems):
     rows = [f"| {s} | " + " | ".join("{:.0f} s, {:.2f} GB".format(*took(work, shop, s)) if list((work / "cost" / shop).glob(f"{s.replace(' ', '-')}-[0-9]*.json")) else "" for shop in LIMITS) + " |" for s in ["today", *systems]]
-    sh.write(out, ["# The time of a build with other ways to teach the ranker", "", f"`draws.py cost`, written at {sh.head()}: README.md's build of two made-up shops, {os.cpu_count()} vCPUs with nothing else to do, in turn, the median of {{}} rounds and the most memory.".format(" and ".join(str(len(list((work / "cost" / shop).glob("today-[0-9]*.json")))) for shop in LIMITS)), "",
+    sh.write(out, ["# The time of a build with other ways to teach the ranker", "", f"`draws.py cost`, written at {sh.head()}: README.md's build of two made-up shops, {os.cpu_count()} vCPUs with nothing else to do, in turn, the medians of {{}} rounds.".format(" and ".join(str(len(list((work / "cost" / shop).glob("today-[0-9]*.json")))) for shop in LIMITS)), "",
                    "| | " + " | ".join(what.removeprefix("a build of ") for _, what in LIMITS.values()) + " |", "|---|" + "---:|" * len(LIMITS), *rows])
 
 

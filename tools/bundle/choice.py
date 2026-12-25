@@ -22,7 +22,6 @@ goes on after a stop. OUT must not exist.
 
 import argparse
 import hashlib
-import itertools
 import math
 import os
 import pathlib
