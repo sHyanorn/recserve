@@ -12,9 +12,9 @@ import pytest
 def test_what_a_way_keeps():
     def kept(lead, teach, default=100):
         right = np.array([[0, x] for x in lead] + [[1, 1]] * default, np.int8)
-        return [name for name, way in leads.WAYS.items() if way.keeps(right, teach)]
+        return [name for name, way in leads.WAYS.items() if way.keeps(np.array([leads.seen(right)], float), teach).tolist() == [True]]
     assert list(leads.LEADS) == ["any lead", "1 standard errors", "2 standard errors", "3 standard errors", "2%", "3%", "5%", "2 standard errors and 3%"] and len(leads.WAYS) == 16
-    assert leads.WAYS["2 standard errors and 3%, from 30 requests"] == (2, .03, 30)
+    assert leads.WAYS["2 standard errors and 3%, from 30 requests"] == leads.Way(2, .03, 30)
     assert kept([0, 0], 500) == kept([1, -1], 500) == []
     assert kept([1, 1, -1], 29) == ["any lead"]  # 1 of 1.73 and of 100
     assert kept([1, 1], 29) == ["any lead", "1 standard errors", "2%"]  # 2 of 1.41 and of 100
@@ -22,6 +22,16 @@ def test_what_a_way_keeps():
     assert kept([1] * 5, 5) == ["any lead", "1 standard errors", "2 standard errors", "2%", "3%", "5%", "2 standard errors and 3%"]  # 5 of 2.24
     assert kept([1] * 5, 5, 200) == ["any lead", "1 standard errors", "2 standard errors", "2%"]
     assert kept([1] * 10, 30) == list(leads.WAYS)
+
+
+def test_what_the_ways_beside_the_rule_keep():
+    """Leads of 12, 1 and 8 of 300 items with a standard error of 5, and 1.4% of 300 is 4.2, so 6.5 with the luck; the mean lead is 7, or 2.3%."""
+    saw = np.array([[12, 300, 5], [1, 300, 5], [8, 300, 5]], float)
+    kept = {name: way.keeps(saw, 40).tolist() for name, way in leads.BESIDE.items()}
+    assert kept == {"1 standard errors with a luck of 1.4%": [True, False, True], "2 standard errors with a luck of 1.4%": [False] * 3, "2% by the mean of three draws": [True] * 3, "3% by the mean of three draws": [False] * 3}
+    assert leads.Way(errors=2).keeps(saw, 40).tolist() == [True, False, False] and leads.Way(errors=2, luck=.01).keeps(saw, 40).tolist() == [True, False, False]
+    more = np.array([[9, 300, 5], [9, 300, 5], [9, 300, 5], [0, 300, 5]], float)
+    assert leads.Way(share=.03, draws=3).keeps(more, 40).tolist() == [True, False, False, False]  # a draw and the two after it
 
 
 def test_the_list():
@@ -57,7 +67,7 @@ def test_from_the_files_to_the_list(monkeypatch, tmp_path):
             for k in range(12):
                 made_up(tmp_path, name, half, True, f"50-{k}", rng, (5, 20, 40, 200)[k % 4], (-3, 9)[k % 2])
     # What a way finds is what the setting that it keeps finds: with a lead of one item of 40, one standard error, 2% passes and 3% does not.
-    b = leads.load(tmp_path, "uci", "3-1", 1, False)
+    b = leads.load(tmp_path, "uci", "3-1", 1, False, leads.WAYS)
     default, other = (np.stack([np.load(tmp_path / f"both/{n}/right/today,-all/uci/3-1-{k}.npz")["right"] for k in (1, 2, 3)], 1) for n in (0, 1))
     hit = np.arange(120) % 20 > 0
     ways = ["always", *leads.WAYS]
@@ -66,7 +76,7 @@ def test_from_the_files_to_the_list(monkeypatch, tmp_path):
     assert b.seen.tolist() == [[1, 40, 1]] * 3 and b.found.tolist() == [default.sum() / 3, other.sum() / 3]
     # A half has its own bundles, and the classes their shops.
     by = leads.columns(tmp_path, 1)
-    some = [leads.load(tmp_path, "uci", stem, 1, False).x.mean(1).sum(0) for stem in ("1-1", "2-1", "3-1")]
+    some = [leads.load(tmp_path, "uci", stem, 1, False, leads.WAYS).x.mean(1).sum(0) for stem in ("1-1", "2-1", "3-1")]
     assert by["uci"][0] == pytest.approx(sum(some) / sum(some)[0] - 1) and by["uci"][0][ways.index("3%")] < by["uci"][0][1]
     assert not by["1 to 9 teach"][0].any()  # they lead by less than nothing
     assert not by["10 to 29 teach"][0][2] and by["10 to 29 teach"][0][1] > 0
@@ -77,6 +87,15 @@ def test_from_the_files_to_the_list(monkeypatch, tmp_path):
     leads.what_builds_see(tmp_path, tmp_path / "seen.md")
     text = (tmp_path / "seen.md").read_text()
     assert "| uci | 1 | 600 | 11.55% | 0.00% |" in text and "| all | 2 | 600 | " in text and "| 2% to 3% | 2.0; " in text  # 9, 9 and 1 of 40
+
+
+    leads.beside(tmp_path, tmp_path / "beside.md")
+    assert (tmp_path / "beside.md").read_text().count("| 3% by the mean of three draws |") == 2
+    leads.rows(tmp_path, tmp_path / "rows.tsv")
+    head, *some = [line.split("\t") for line in (tmp_path / "rows.tsv").read_text().splitlines()]
+    assert len(some) == 2 * (4 + 24) and all(len(line) == len(head) for line in some)
+    line = dict(zip(head, next(x for x in some if x[:4] == ["uci", "1", "bundle", "3-1"])))
+    assert [line[k] for k in ("teach", "draws", "saw_default_draw_1", "saw_other_draw_1", "saw_error_mean", "requests")] == ["600", "3", "40", "41", "1.000", "120"] and float(line["found_other_mean"]) == pytest.approx(other.sum() / 3, abs=.001)
 
 
 def bundle(teach, leads_, found=(100., 110.)):

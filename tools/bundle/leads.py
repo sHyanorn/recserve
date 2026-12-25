@@ -1,7 +1,7 @@
 """By how much 64, 0.01, 40 has to lead on a build's own newest orders before
 the build leaves BASELINE_ALS for it (docs/DECISIONS.md, D223).
 
-usage: leads.py WORK OUT [--seen]
+usage: leads.py WORK OUT [--seen | --beside | --rows]
 
 WORK is what the steps of bench-results/rankers/luck-steps.md leave. It holds,
 for every bundle and small shop of either half and every draw, the right items
@@ -12,7 +12,9 @@ here, so this needs no builder that tries two settings. The sums are those of
 draws.py, choice.py and als_shops.py at 8c27326, and it ends if a way that
 D222's tables have too comes out otherwise. With --seen it says how far a
 lead moves with the luck of a build, and how often the other setting finds more
-in the 28 days after, by the lead that a build saw. OUT must not exist.
+in the 28 days after, by the lead that a build saw. With --beside it counts the
+ways of BESIDE, which the rule does not judge. With --rows OUT is a TSV with a
+line for each bundle and small shop, of counts alone. OUT must not exist.
 """
 
 import argparse
@@ -36,11 +38,13 @@ class Way(NamedTuple):
     errors: float = 0  # standard errors, over the customers, that the lead has to be above
     share: float = 0  # part of the right items on BASELINE_ALS that the lead has to reach
     least: int = 0  # requests that have to teach the ranker of BASELINE_ALS
+    luck: float = 0  # part of the right items on BASELINE_ALS that a lead moves by chance from build to build, which the standard error has too
+    draws: int = 1  # of the choice, whose mean lead decides
 
-    def keeps(self, right, teach):
-        """Whether a build leaves BASELINE_ALS, given the right items of each customer of its newest orders on it and on the other setting [customer, setting], and how many requests teach."""
-        lead, default, error = seen(right)
-        return teach >= self.least and lead > self.errors * error and lead >= self.share * default
+    def keeps(self, saw, teach):
+        """Whether a build leaves BASELINE_ALS in each draw of its choice, given what it saw in each [draw, seen] and how many requests teach. A mean is over a draw and those next to it, the first coming after the last."""
+        lead, default, error = np.mean([np.roll(saw, -k, 0) for k in range(self.draws)], 0).T
+        return (teach >= self.least) & (lead > self.errors * np.hypot(error, self.luck * default)) & (lead >= self.share * default)
 
     def code(self):
         return (self.errors > 0) + (self.share > 0) + (self.least > 0)
@@ -54,6 +58,7 @@ def seen(right):
 
 LEADS = {"any lead": Way(), **{f"{c} standard errors": Way(errors=c) for c in (1, 2, 3)}, **{f"{p}%": Way(share=p / 100) for p in (2, 3, 5)}, "2 standard errors and 3%": Way(2, .03)}
 WAYS = {name + (f", from {least} requests" if least else ""): way._replace(least=least) for name, way in LEADS.items() for least in (0, 30)}
+BESIDE = {**{f"{c} standard errors with a luck of 1.4%": Way(errors=c, luck=.014) for c in (1, 2)}, **{f"{p}% by the mean of three draws": Way(share=p / 100, draws=3) for p in (2, 3)}}
 CLASSES = {"1 to 9 teach": (1, 9), "10 to 29 teach": (10, 29), "30 or more teach": (30, math.inf)}
 NEAR = .003  # between the gains of two ways: nearer, the one with less code comes first
 MEAN, SMALL = "the mean of the seven", "small shops"
@@ -64,13 +69,13 @@ MEAN, SMALL = "the mean of the seven", "small shops"
 
 class Bundle(NamedTuple):
     users: np.ndarray  # of each request
-    x: np.ndarray  # right items [request, draw, way], BASELINE_ALS always before the WAYS
+    x: np.ndarray  # right items [request, draw, way], BASELINE_ALS always before the ways
     teach: int
     seen: np.ndarray = None  # what the build saw [draw, seen]
     found: np.ndarray = None  # the right items of the 28 days on either setting, a mean over the draws
 
 
-def load(work, name, stem, half, small):
+def load(work, name, stem, half, small, ways):
     both, tail = work / "both", f"-small-{half}" if small else ""
     own = sorted((both / f"own-{half}{'-small' if small else ''}/today" / name).glob(f"{stem}-*.npz"))
     draws, right = [f.stem.removeprefix(f"{stem}-") for f in own], []
@@ -81,9 +86,8 @@ def load(work, name, stem, half, small):
         x[hit] = np.stack([np.load(both / f"{n}{tail}" / "right/today,-all" / name / f"{stem}-{k}.npz")["right"] for k in draws], 1)
         right.append(x)
     some = [np.load(f) for f in own]
-    kept = [[way.keeps(d["right"], int(d["teach"])) for way in WAYS.values()] for d in some]
-    return Bundle(users, np.stack([right[0], *(np.where(column, right[1], right[0]) for column in np.array(kept).T)], 2), int(some[0]["teach"]),
-                  np.array([seen(d["right"]) for d in some], float), np.array([x.sum() / len(draws) for x in right]))
+    saw, teach = np.array([seen(d["right"]) for d in some], float), int(some[0]["teach"])
+    return Bundle(users, np.stack([right[0], *(np.where(way.keeps(saw, teach), right[1], right[0]) for way in ways.values())], 2), teach, saw, np.array([x.sum() / len(draws) for x in right]))
 
 
 def twice(x, users):
@@ -116,23 +120,23 @@ def together_(by_case):
     return np.mean([c for c, _ in by_case], 0), np.mean([d[rng.permutation(len(d))] for _, d in by_case], 0)
 
 
-def bundles(work, name, half):
-    """The bundles of a data set's half, by name, and its small shops."""
+def bundles(work, name, half, ways=WAYS):
+    """The bundles of a data set's half and its small shops, by name."""
     stems = {small: sorted(f.stem for f in (work / "both" / (f"1-small-{half}" if small else "1") / "read" / name).glob("*.npz")) for small in (False, True)}
     seeds = ("1-",) if half == 0 else ("1-", "2-", "3-")  # of ALS, and every other bundle from the first or from the second
-    return {stem: load(work, name, stem, half, False) for stem in stems[False] if stem.startswith(seeds) and int(stem.split("-")[1]) % 2 == half}, [load(work, name, stem, half, True) for stem in stems[True]]
+    return {stem: load(work, name, stem, half, False, ways) for stem in stems[False] if stem.startswith(seeds) and int(stem.split("-")[1]) % 2 == half}, {stem: load(work, name, stem, half, True, ways) for stem in stems[True]}
 
 
 def of_set(a):
     """A data set's changes and their draws, and of its small shops how many requests teach and what each column finds."""
     some, shops = bundles(*a)
-    return against(list(some.values())), np.array([s.teach for s in shops]), np.array([s.x.mean(1).sum(0) for s in shops])
+    return against(list(some.values())), np.array([s.teach for s in shops.values()]), np.array([s.x.mean(1).sum(0) for s in shops.values()])
 
 
-def columns(work, half):
+def columns(work, half, ways=WAYS):
     """{column of the table: (changes, their draws)}, by way with BASELINE_ALS always before them."""
     with ProcessPoolExecutor(os.cpu_count()) as ex:
-        by = list(ex.map(of_set, [(work, name, half) for name in together.CASES]))
+        by = list(ex.map(of_set, [(work, name, half, ways) for name in together.CASES]))
     out = {MEAN: together_([c for c, *_ in by]), SMALL: together_([over_shops(sums) for *_, sums in by])} | {name: c for name, (c, *_) in zip(together.CASES, by)}
     for title, (lo, hi) in CLASSES.items():
         some = [s for _, teach, sums in by for s in [sums[(teach >= lo) & (teach <= hi)]] if len(s) > 2 and s[:, 0].sum()]
@@ -181,13 +185,23 @@ def misses(table, by):
     return out
 
 
-def table(by):
+def table(by, ways=WAYS):
     def cell(column, j):
         if not column:
             return ""
         text = "{:+.1%} ({:+.1%} to {:+.1%})".format(column[0][j], *ends(column[1])[j])
         return f"**{text}**" if lost(column, j) else text
-    return ["| | " + " | ".join(by) + " |", "|---|" + "---|" * len(by), *(f"| {way} | " + " | ".join(cell(column, j) for column in by.values()) + " |" for j, way in enumerate(WAYS, 1))]
+    return ["| | " + " | ".join(by) + " |", "|---|" + "---|" * len(by), *(f"| {way} | " + " | ".join(cell(column, j) for column in by.values()) + " |" for j, way in enumerate(ways, 1))]
+
+
+def beside(work, out):
+    """The ways that no rule judges."""
+    halves = {half: columns(work, half, BESIDE) for half in (0, 1)}
+    sh.write(out, ["# Four more ways to ask for a lead", "", f"`leads.py --beside` at {sh.head()}: as [the table of D223's list](leads-wider.md), of ways that its rule does not judge. They were added after that table had been read. All are without the limit of 30 requests.", "",
+                   "- With a luck of 1.4%: the standard error is the root of the square of that over the customers and of the square of 1.4% of the right items on `BASELINE_ALS`. That is the standard deviation of the lead between X5's three builds. At the seven data sets here it is 2.3% to 5.9% ([table](lead-seen.md)).",
+                   "- By the mean of three draws: a build repeats its choice with three draws on the same vectors, and their mean lead decides. Where three draws are at hand they all follow the one decision, so **the intervals do not hold the luck of that decision and are too narrow**. `electronics` has 8 draws and `cosmetics` 24, and there each draw goes with the two after it.", "",
+                   *itertools.chain(*(["## Half " + title, "", *table(halves[half], BESIDE), ""] for half, title in ((0, "0: every other bundle from the first, seed 1 of ALS"), (1, "1: the other bundles, seeds 1 to 3 of ALS")))),
+                   "The mean of the seven, a mean over the halves: " + "; ".join(f"{way} {np.mean([by[MEAN][0][j] for by in halves.values()]):+.2%}" for j, way in enumerate(BESIDE, 1)) + "."])
 
 
 def main(work, out):
@@ -241,7 +255,28 @@ def later(some):
 def looked(a):
     work, name = a
     halves = [bundles(work, name, half) for half in (0, 1)]
-    return spread(halves[1][0]), [b for some, _ in halves for b in some.values()], [b for _, shops in halves for b in shops]
+    return spread(halves[1][0]), [b for some, _ in halves for b in some.values()], [b for _, shops in halves for b in shops.values()]
+
+
+def lines(a):
+    """Of a data set's bundles and small shops: the counts, one line each."""
+    work, name = a
+    out = []
+    for half in (0, 1):
+        for kind, some in zip(("bundle", "small shop"), bundles(work, name, half)):
+            for stem, b in some.items():
+                (lead, default, error), first = b.seen.mean(0), b.seen[0]
+                out.append((name, half, kind, stem, b.teach, len(b.seen), f"{first[1]:.0f}", f"{first[1] + first[0]:.0f}", f"{first[2]:.3f}", f"{default:.3f}", f"{default + lead:.3f}", f"{error:.3f}", len(b.users), *(f"{x:.3f}" for x in b.found)))
+    return out
+
+
+LINE = ("data_set", "half", "kind", "stem", "teach", "draws", "saw_default_draw_1", "saw_other_draw_1", "saw_error_draw_1", "saw_default_mean", "saw_other_mean", "saw_error_mean", "requests", "found_default_mean", "found_other_mean")
+
+
+def rows(work, out):
+    with ProcessPoolExecutor(os.cpu_count()) as ex:
+        some = itertools.chain(*ex.map(lines, [(work, name) for name in together.CASES]))
+        out.write_text("".join("\t".join(map(str, line)) + "\n" for line in (LINE, *some)))
 
 
 def what_builds_see(work, out):
@@ -271,8 +306,11 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description="By how much the other setting of ALS has to lead before a build leaves BASELINE_ALS for it (D223).")
     p.add_argument("work", type=pathlib.Path)
     p.add_argument("out", type=pathlib.Path)
-    p.add_argument("--seen", action="store_true", help="what a build sees of the lead, in place of the list")
+    which = p.add_mutually_exclusive_group()
+    which.add_argument("--seen", dest="do", action="store_const", const=what_builds_see, default=main, help="what a build sees of the lead, in place of the list")
+    which.add_argument("--beside", dest="do", action="store_const", const=beside, help="the ways that the rule does not judge")
+    which.add_argument("--rows", dest="do", action="store_const", const=rows, help="the counts of each bundle and small shop, as a TSV")
     a = p.parse_args()
     if a.out.exists():
         sys.exit(f"{a.out} exists")
-    (what_builds_see if a.seen else main)(a.work.resolve(), a.out)
+    a.do(a.work.resolve(), a.out)
