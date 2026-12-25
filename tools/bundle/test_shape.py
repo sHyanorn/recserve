@@ -32,8 +32,25 @@ def test_who_teaches_is_who_teaches_the_builder(shop):  # noqa: F811
     assert shape.teachers(export) == (lessons[0].r.size, ss.again_of(lessons)) and ss.again_of(lessons) > 3
     early = [(u, i, t - 400 * fresh.DAY if t < ss.split_at(export) else t) for u, i, t in export]
     assert shape.teachers(early)[0] == 0
-    ones = shape.cut((export, 15, 1, start))
-    assert ones["orders"] == len({(u, t) for u, _, t in export if u in set(np.random.default_rng((15, 1, 14)).choice(sorted({u for u, *_ in export}), 15, replace=False).tolist())})
+
+
+def test_the_shape_is_a_plain_count(shop):  # noqa: F811
+    """By loops over the lines: the whole set's shares, and a small shop's customers, drawn from their names in order."""
+    _, start, export, _ = ss.shop_of("uci", 40, 0, shop[2])
+    x = shape.lines_of(export)
+    assert [(x.users[u], x.items[i], t) for u, i, t in zip(x.u, x.i, x.t.tolist())] == export and sorted(x.users) == x.users.tolist()
+    got, of_item = shape.whole(x, start), {(u, i): {t for v, j, t in export if (v, j) == (u, i)} for u, i, _ in export}
+    n, with_own, _ = ss.orders_again(export)
+    assert np.isclose(got["own"], with_own / n) and np.isclose(got["again"], np.mean([len(ts) > 1 for ts in of_item.values()])) and got["orders"] == len({(u, t) for u, _, t in export})
+    since = start - shape.SPAN
+    users, before = {u for u, _, t in export if t >= since}, [r for r in export if r[2] < since]
+    lines = [i for _, i, t in export if t >= since]
+    assert np.allclose(got["periods"][0][1:], (len(lines), len(users), len(users & {u for u, *_ in before}) / len(users), np.mean([i in {i for _, i, _ in before} for i in lines])))
+    mine = set(np.random.default_rng((15, 1, 14)).choice(sorted({u for u, *_ in export}), 15, replace=False).tolist())
+    some, c = [r for r in export if r[0] in mine], shape.cut(x, 15, 1, start)
+    assert c["orders"] == len({(u, t) for u, _, t in some}) and (c["teach"], c["again"]) == shape.teachers(some)
+    assert c["back"] == len({u for u, _, t in some if t >= since} & {u for u, _, t in some if t < since})
+    assert c["own"] == len({(u, t) for u, i, t in some if t >= since and any((v, j) == (u, i) and s < t for v, j, s in some)})
 
 
 def test_a_set_fits_by_each_point_of_the_rule():

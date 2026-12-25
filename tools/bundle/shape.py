@@ -21,17 +21,17 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # for python -I
 
 import argparse
-import bisect
+import array
 import csv
 import datetime
+import gzip
 import io
 import json
 import os
 import subprocess
-import time
 import zipfile
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, NamedTuple
 
 import build  # first: it limits BLAS to one thread before numpy loads
@@ -179,27 +179,57 @@ def fetch(name, work):
 
 
 def day(t):
-    return str(np.datetime64(t, "ms").astype("datetime64[D]"))
+    return str(np.datetime64(int(t), "ms").astype("datetime64[D]"))
 
 
-def whole(rows, T):
-    """What D261's points 1 to 3 name of the lines before T, and of each 28 days before it the share of customers who had bought before and of lines on items that had sold before."""
-    moments, first_item, of_item = defaultdict(set), {}, defaultdict(set)
+class Lines(NamedTuple):
+    """The lines of a set in columns: of each the place of its customer in users and of its item in items, both sorted by name, and its time."""
+
+    u: np.ndarray
+    i: np.ndarray
+    t: np.ndarray
+    users: np.ndarray
+    items: np.ndarray
+
+
+def lines_of(rows):
+    codes, columns = ({}, {}), (array.array("i"), array.array("i"), array.array("q"))
     for u, i, t in rows:
-        moments[u].add(t)
-        of_item[u, i].add(t)
-        first_item[i] = min(t, first_item.get(i, t))
-    first = {u: min(ts) for u, ts in moments.items()}
-    lines = Counter(u for u, *_ in rows)
+        columns[0].append(codes[0].setdefault(u, len(codes[0])))
+        columns[1].append(codes[1].setdefault(i, len(codes[1])))
+        columns[2].append(int(t))
+    out, names = [], [np.array(list(c)) for c in codes]
+    for column, some in zip(columns, names):
+        place = np.empty(len(some), np.int64)
+        place[np.argsort(some)] = np.arange(len(some))
+        out.append(place[np.frombuffer(column, np.int32)])
+    return Lines(*out, np.frombuffer(columns[2], np.int64), *map(np.sort, names))
+
+
+def first_of(key, t, n):
+    """The earliest time of each of n keys."""
+    out = np.full(n, np.iinfo(np.int64).max)
+    np.minimum.at(out, key, t)
+    return out
+
+
+def whole(x, T):
+    """What D261's points 1 to 3 name of the lines x before T, and of each 28 days before it the share of customers who had bought before and of lines on items that had sold before."""
+    first, sold = first_of(x.u, x.t, len(x.users)), first_of(x.i, x.t, len(x.items))
+    pairs, pair = np.unique(x.u * len(x.items) + x.i, return_inverse=True)
+    begun = first_of(pair, x.t, len(pairs))
+    order = np.unique(np.stack([x.u, x.t]), axis=1, return_inverse=True)
+    orders, of = order[0], order[1].ravel()
+    late = orders[1] > first[orders[0]]
+    with_own = np.bincount(of, x.t > begun[pair], orders.shape[1]) > 0
     periods, start = [], T - SPAN
-    while start > min(first.values()):
-        some = [r for r in rows if start <= r[2] < start + SPAN]
-        users = {u for u, *_ in some}
-        periods.append((day(start), len(some), len(users), sum(first[u] < start for u in users) / max(len(users), 1), sum(first_item[i] < start for _, i, _ in some) / max(len(some), 1)))
+    while start > first.min():
+        now = (x.t >= start) & (x.t < start + SPAN)
+        users = np.unique(x.u[now])
+        periods.append((day(start), int(now.sum()), len(users), float((first[users] < start).mean()) if len(users) else 0., float((sold[x.i[now]] < start).mean()) if len(users) else 0.))
         start -= SPAN
-    n, with_own, _ = ss.orders_again(rows)
-    return {"lines": len(rows), "orders": sum(map(len, moments.values())), "customers": len(moments), "items": len(first_item), "from": day(min(first.values())), "several": sum(len(ts) > 1 for ts in moments.values()) / len(moments),
-            "again": sum(len(ts) > 1 for ts in of_item.values()) / len(of_item), "own": with_own / max(n, 1), "largest": max(lines.values()) / len(rows), "periods": periods}
+    return {"lines": len(x.t), "orders": orders.shape[1], "customers": len(x.users), "items": len(x.items), "from": day(first.min()), "several": float((np.bincount(orders[0]) > 1).mean()),
+            "again": float((np.bincount(pair[x.t > begun[pair]], minlength=len(pairs)) > 0).mean()), "own": float(with_own[late].mean()), "largest": np.bincount(x.u).max() / len(x.t), "periods": periods}
 
 
 def teachers(export):
@@ -215,35 +245,29 @@ def teachers(export):
     return n, again_
 
 
-def cut(a):
+def cut(x, n, k, T):
     """The small shop k of n customers, drawn as D214's are: its orders, whether the split takes it, who teaches, and of the last 28 days the customers who came back and the orders that hold an item of theirs."""
-    rows, n, k, T = a
-    users = sorted({u for u, *_ in rows})
+    late = x.t >= T - ba.EXPORT
+    users = np.unique(x.u[late])
     if n > len(users) / 2:
         return None
-    mine = set(np.random.default_rng((n, k, 14)).choice(users, n, replace=False).tolist())
-    export = [r for r in rows if r[0] in mine and r[2] >= T - ba.EXPORT]
+    mine = np.zeros(len(x.users), bool)
+    mine[np.random.default_rng((n, k, 14)).choice(users, n, replace=False)] = True
+    late &= mine[x.u]
+    export = list(zip(x.u[late].tolist(), x.i[late].tolist(), x.t[late].tolist()))
     baskets = defaultdict(lambda: defaultdict(set))
     for u, i, t in export:
         baskets[u][t].add(i)
     back = own = 0
     for days in baskets.values():
         had = {i for t, items in days.items() if t < T - SPAN for i in items}
-        late = sorted(t for t in days if t >= T - SPAN)
-        back += bool(had and late)
-        for t in late:
+        last = sorted(t for t in days if t >= T - SPAN)
+        back += bool(had and last)
+        for t in last:
             own += bool(days[t] & had)
             had |= days[t]
     teach, again_ = teachers(export)
     return {"n": n, "orders": sum(map(len, baskets.values())), "items": len({i for _, i, _ in export}), "takes": ss.known_customers(export) >= build.GOLDEN_CASES, "teach": teach, "again": again_, "back": back, "own": own}
-
-
-ROWS = {}
-
-
-def cut_of(a):
-    name, n, k, T = a
-    return cut((ROWS[name], n, k, T))
 
 
 def fits(whole_, cuts):
@@ -255,20 +279,23 @@ def fits(whole_, cuts):
     return [f"{back:.1%} of the last customers had bought before"] * (back < .05) + [f"{known:.0%} of the last lines are on items that had sold before"] * (known < .5) + [f"{few} shops with 1 to 9"] * (few < 12) + [f"{others} with 0 or 10 to 49"] * (others < 12) + [f"{own} orders with an own item"] * (own < 100)
 
 
+def rows_of(path):
+    with gzip.open(path, "rt", newline="") as f:
+        yield from csv.reader(f)
+
+
 def look(work, out, jobs):
     names = [n for n in SETS if (work / "unread" / n / "lines.csv.gz").exists()]
-    known = {n: again.kept_lines(work / n / "lines.csv.gz") for n in ("electronics", "cosmetics")}
-    ids = {n: [{r[c] for r in rows} for c in (0, 1)] for n, rows in known.items()}
+    ids = {n: lines_of(rows_of(work / n / "lines.csv.gz"))[3:] for n in ("electronics", "cosmetics")}
     first, second, third, verdict = [], [], [], []
     for name in names:
-        rows, read = again.kept_lines(work / "unread" / name / "lines.csv.gz"), json.loads((work / "unread" / name / "read.json").read_text())
+        lines, read = lines_of(rows_of(work / "unread" / name / "lines.csv.gz")), json.loads((work / "unread" / name / "read.json").read_text())
         T = read["T"]
-        assert max(t for *_, t in rows) < T
-        x = whole(rows, T)
-        ROWS[name] = rows
-        with ProcessPoolExecutor(jobs) as ex:  # the workers have the rows by the fork
-            cuts = [c for c in ex.map(cut_of, [(name, n, k, T) for n in SIZES for k in range(OF)]) if c]
-        shared = [f"{len(mine & theirs[c]) / len(mine):.0%}" for theirs in ids.values() for c, mine in enumerate(({r[0] for r in rows}, {r[1] for r in rows}))]
+        assert lines.t.max() < T
+        x = whole(lines, T)
+        with ThreadPoolExecutor(jobs) as ex:
+            cuts = [c for c in ex.map(lambda a: cut(lines, *a, T), [(n, k) for n in SIZES for k in range(OF)]) if c]
+        shared = [f"{np.isin(mine, theirs[c]).mean():.0%}" for theirs in ids.values() for c, mine in enumerate((lines.users, lines.items))]
         first.append(f"| {name} | {x['from']} | {day(T)} | {x['lines']:,} | {read.get('without a customer or an item', 0):,} | {x['orders']:,} | {x['customers']:,} | {x['items']:,} | {x['lines'] / x['items']:.1f} | {x['orders'] / x['customers']:.2f} | {x['several']:.1%} | {x['again']:.1%} | {x['own']:.1%} | {x['largest']:.2%} | {' | '.join(shared)} |")
         second += [f"| {name} | {when} | {n:,} | {users:,} | {back:.1%} | {on:.0%} |" for when, n, users, back, on in reversed(x["periods"])]
         for n in SIZES:

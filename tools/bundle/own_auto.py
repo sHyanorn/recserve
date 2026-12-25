@@ -76,7 +76,9 @@ KEEP = 20  # new items kept of a request, the best by the ranker
 
 
 def x5_lines(path, rests):
-    """The lines of X5's customers by the remainder of their ID, each as again.cards gives one: one reading of the file, no line of another remainder kept."""
+    """The lines of X5's customers by the remainder of their ID, each as again.cards gives one: one reading of the file, no line of another remainder kept or counted. It takes RESTS alone."""
+    if sealed := set(rests) - set(RESTS):
+        sys.exit(f"X5's remainders {sorted(sealed)} are for a registered confirmation")
     rows = {rest: {} for rest in rests}
     with zipfile.ZipFile(path) as z:
         name, = [n for n in z.namelist() if n.split("/")[-1] == "purchases.csv"]
