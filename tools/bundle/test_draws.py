@@ -119,7 +119,7 @@ def test_lightgbm_draws_requests_and_features_for_each_tree():
 
 @pytest.mark.parametrize("system", ["today", *draws.FAMILIES["LightGBM's own drawing"]])
 def test_lightgbm_learns_from_the_scores_of_its_trees(system):
-    """LightGBM 4.7.0 gives the requests that a tree did not get scores of other rows if bagging_by_query draws more than half of them, and then ends after some dozen trees without a word. So no way draws more."""
+    """Where bagging_by_query draws more than half of the requests, LightGBM 4.7.0 adds the scores of the others to the first row (its issue 7570), and then ends after some dozen trees without a word. So no way draws more."""
     rows, sizes = draws.taught(SHOP, draws.Way(), draws.Seeds(1, 1, 1))
     x, y, held = SHOP["tx"][rows].astype(float), SHOP["ty"][rows].astype(int), []
     params = {**build.TREES, **draws.way_of(system).more, "monotone_constraints": draws.RISING, "metric": "None", "seed": 1}
