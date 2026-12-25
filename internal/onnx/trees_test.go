@@ -35,6 +35,7 @@ func (e *ensemble) grow(r *rand.Rand, tree int64, features, leaves int) {
 		e.featureIDs, e.at = append(e.featureIDs, 0), append(e.at, 0)
 		e.yes, e.no, e.modes = append(e.yes, 0), append(e.no, 0), append(e.modes, "LEAF")
 		if leaves == 1 {
+			e.at[at] = float32(r.IntN(3)) // says nothing beside the score
 			e.leafTrees, e.leafIDs, e.leafTargets = append(e.leafTrees, tree), append(e.leafIDs, id), append(e.leafTargets, 0)
 			e.scores = append(e.scores, float32(r.NormFloat64()/10))
 			return id
@@ -180,6 +181,15 @@ func TestTreesTakeOnlyTheirOwn(t *testing.T) {
 			strict.modes[i] = "BRANCH_LT"
 		}
 	}
+	// with changes the scores of an ensemble whose tree 0 has the leaf leafIDs[0].
+	with := func(change func(e *ensemble)) []byte {
+		e := of(4)
+		change(e)
+		return e.model(features)
+	}
+	score := func(e *ensemble, tree, node, target int64) {
+		e.leafTrees, e.leafIDs, e.leafTargets, e.scores = append(e.leafTrees, tree), append(e.leafIDs, node), append(e.leafTargets, target), append(e.scores, 0.5)
+	}
 	str := func(num protowire.Number, s string) []byte {
 		return protowire.AppendString(protowire.AppendTag(nil, num, protowire.BytesType), s)
 	}
@@ -194,8 +204,15 @@ func TestTreesTakeOnlyTheirOwn(t *testing.T) {
 		"a tree of 9 leaves":    {of(9).model(features), features, false},
 		"x < t":                 {strict.model(features), features, false},
 		"the mean of the trees": {of(4).model(features, mean), features, false},
-		"a linear score":        {onnxtest.Model(t, "linear_ranker.onnx"), testFeatures, false},
-		"cut off":               {of(4).model(features)[:500], features, false},
+		"two scores for a leaf": {with(func(e *ensemble) { score(e, 0, e.leafIDs[0], 0) }), features, false},
+		"a leaf without a score": {with(func(e *ensemble) {
+			e.leafTrees, e.leafIDs, e.leafTargets, e.scores = e.leafTrees[1:], e.leafIDs[1:], e.leafTargets[1:], e.scores[1:]
+		}), features, false},
+		"a score for a branch": {with(func(e *ensemble) { score(e, 0, 0, 0) }), features, false},
+		"a score for no node":  {with(func(e *ensemble) { score(e, 0, 99, 0) }), features, false},
+		"a score for target 1": {with(func(e *ensemble) { e.leafTargets[0] = 1 }), features, false},
+		"a linear score":       {onnxtest.Model(t, "linear_ranker.onnx"), testFeatures, false},
+		"cut off":              {of(4).model(features)[:500], features, false},
 	} {
 		got, err := readTrees(c.model, c.features)
 		if (err == nil) != c.trees {
@@ -232,5 +249,44 @@ func TestTreesTakeOnlyTheirOwn(t *testing.T) {
 			t.Errorf("tree %d with another score passes: %v", tree, err)
 		}
 		*leaf = was
+	}
+}
+
+// The rows of the check at the load fall into every leaf that a row can fall
+// into, so that a leaf read with another score is found.
+func TestEdgesReachEveryLeaf(t *testing.T) {
+	const features = 3
+	r := rand.New(rand.NewPCG(210, 3))
+	var e ensemble
+	for tree := range int64(100) {
+		e.grow(r, tree, features, maxLeaves)
+	}
+	k, err := readTrees(e.model(features), features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type leaf struct{ tree, leaf int }
+	reached := func(rows []float32) map[leaf]bool {
+		out := map[leaf]bool{}
+		for tree := range k.leaves {
+			one := trees{at: k.at, left: k.left, leaves: make([][maxLeaves]float32, len(k.leaves))}
+			for l := range maxLeaves {
+				one.leaves[tree][l] = float32(l)
+			}
+			for _, l := range one.rank(rows) {
+				out[leaf{tree, int(l)}] = true
+			}
+		}
+		return out
+	}
+	rows := make([]float32, 20000*features)
+	for i := range rows {
+		rows[i] = float32(r.IntN(42)-21) / 7
+	}
+	checked := reached(k.edges())
+	for l := range reached(rows) {
+		if !checked[l] {
+			t.Errorf("no row of the check falls into leaf %d of tree %d", l.leaf, l.tree)
+		}
 	}
 }
