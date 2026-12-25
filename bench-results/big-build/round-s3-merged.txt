@@ -1,0 +1,38 @@
+the gateway's most memory after its start: 2.1 GiB
+new-orders.csv: 3080487 rows; user in 'Customer ID', item in 'StockCode', time in 'InvoiceDate'
+times read as ISO 8601 without a zone, taken as UTC
+note: --timezone, TIMEZONE of make split, names the shop's zone if it is another
+left out: 0 rows without a user
+left out: 0 rows with a quantity of 0 or below in 'Quantity', as cancellations and returns have
+left out: 0 rows of 0 items that new-for-sale.csv does not list
+left out: 107998 rows that repeat another row's user, item and time
+kept: 2972489 rows of 266051 users and 97620 items, 2025-12-24 00:00:00 to 2026-12-23 23:59:59 UTC
+2894980 of the last export's 2894980 rows from 2025-12-24 00:00:00 on, 100.0%, are in this one (merged-1/day1)
+77509 rows are new, the newest of 2026-12-23
+note: new-for-sale.csv is the file of the last export, letter for letter. If you have added or taken off items since, export the list again and repeat this
+note: 235771 of the 333391 items that new-for-sale.csv lists have no row here, so they cannot be recommended: they are new, or never sold, or the two files write their IDs differently
+bought again: 18% of the newest file's rows are an item that their customer had bought before; "own":"auto" in a request gives places to such items, and is worth trying: offline, customers with several orders bought 1.2 to 1.5 times as many of ten items with it as with five places for those, at a wholesaler, a supermarket, a grocery and a cosmetics shop with 5.5% to 45%, and 1.04 times at an electronics shop with 19%
+
+week-20261225-105554/Shop.train.csv.gz: 2377992 rows, the oldest 80.0%, to 2026-10-27 17:51:36
+week-20261225-105554/Shop.valid.csv.gz: 297248 rows, the next 10.0%, to 2026-11-29 17:50:52
+week-20261225-105554/Shop.test.csv.gz: 297249 rows, the newest 10.0%, to 2026-12-23 23:59:59
+To compare two bundles on the newest file, build both with --cutoff 1795974661000, so that neither has seen it.
+
+build: reading the three files
+build: fitting the vectors of 97620 items to 2675240 events
+build: training the ranker
+build: fitting the vectors of 97620 items to 2972489 events
+build: counting what is bought together
+build: computing the cases that check the bundle where it is loaded, and writing it
+build: the ranker is 300 trees; it learned from 5000 requests of the newest orders
+build: of the items that 5000 customers bought next, the first ten places hold 32.8% with a ranker that learned from other customers and 7.8% without it
+{"events":2972489}
+{"model_version":"b23cfa566674","previous":"c6f027e10893","items":97620,"previous_items":97206,"missing_items":527,"newest_event":"2026-12-23T23:59:59Z","prepare_ms":8440.893509,"drain_ms":0.723379}
+The gateway serves week-20261225-105554/bundle/b23cfa566674, and .env names it. A restart must name it too: until then it goes back to merged-1/day1/bundle/c6f027e10893.
+To go back: mv .env.before .env && curl -s localhost:8081/v1/admin/swap -d '{"bundle":"merged-1/day1/bundle/c6f027e10893"}'
+note: new-for-sale.csv is the file of the last export, letter for letter. If you have added or taken off items since, export the list again and repeat this
+weekly.sh ended with status 0 after 315 s
+the gateway's most memory after the round: 3.7 GiB
+answers of the gateway meanwhile, by status: 308 200
+it serves b23cfa566674, and had c6f027e10893
+.env has changed

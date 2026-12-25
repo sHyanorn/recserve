@@ -302,10 +302,10 @@ A replica has no settings of its own: the gateway tells it which shard of which 
 
 | Order lines | Items | Split | Build | Whole round | The gateway, after its start and at the swap |
 |---|---|---|---|---|---|
-| 3,000,000 | 97,000 | about 1 minute, 1.3 GiB | 4 to 5 minutes, 2.6 GiB | 6 minutes | 2.3 and 3.4 GiB |
-| 10,000,000 | 290,000 | 4 minutes, 4.1 GiB | 14 minutes, 5.2 GiB | 21 minutes | 7.1 and 12.2 GiB |
+| 3,000,000 | 97,000 | about 1 minute, 1.3 GiB | 3 to 5 minutes, 2.6 GiB | 5 to 6 minutes | 2.3 and 3.7 GiB |
+| 10,000,000 | 290,000 | 3 to 4 minutes, 4.1 GiB | 10 to 14 minutes, 5.2 GiB | 19 to 21 minutes | 7.3 and 13.0 GiB |
 
-The larger round ended on 16 GB too, with little to spare. To [compare two bundles](../tools/bundle/README.md#which-bundle-to-serve) takes a gateway for each, which at 10,000,000 lines are 7 GiB apiece. A build takes longer with more items, with longer histories, and with more customers up to the 5,000 from which the ranker learns at most (D160).
+The larger round ended on 16 GB too, with 2 GB to spare and nothing else running. To [compare two bundles](../tools/bundle/README.md#which-bundle-to-serve) takes a gateway for each, which at 10,000,000 lines are 7 GiB apiece. A build takes longer with more items, with longer histories, and with more customers up to the 5,000 from which the ranker learns at most (D160).
 
 If memory runs out in a weekly round, Linux ends the round's container before the gateway that serves (D158). The round then says so and stops with status 1, and the old bundle stays. Give the machine more, or move the gateway and its round to a larger one.
 
