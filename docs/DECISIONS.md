@@ -2784,10 +2784,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   4. If one fails, today's row stays. There is no second way after it
 - Said of the way taken: its change over the lists a, b and c in each group, and from how many orders on a shop gets more from it than from list a, beside how many the split needs to let the shop in (D228)
 
-## D249 What 0.5.0's `own` "auto" gets in small shops: from 5,000 orders down a simple list is as good or better at three of four shops
+## D249 What 0.5.0's `own` "auto" gets in small shops: a simple list is as good or better until an item has about 10 order lines
 - Date: 2026-12-25
 - State: facts for the README of 0.5.0, asked for by the PM. Counted after the rule of D247 was pushed and before its first table. Neither knows of the other, and nothing of D247 changes with it
-- Orders read before, counted after the event ([table](../bench-results/small-shops/from-050.md)): the 469 small shops of D247 and the full ones, by the row of weights without the repurchase share. The figures below are of the shops' own customers, for whom a gateway is asked
+- Orders read before, counted after the event ([table](../bench-results/small-shops/from-050.md)): the 469 small shops of D247, 60 larger ones and the full ones, by the row of weights without the repurchase share. The figures below are of the shops' own customers, for whom a gateway is asked
 - **When `"auto"` is no worse than list a,** the customer's own items by the times bought, of equals the one that sells more, then best sellers:
 
   | customers who taught and bought an own item again | `uci` | `electronics` | `cosmetics` | X5 |
@@ -2797,9 +2797,22 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | 10 to 49 | -0.9% (-4.7% to +2.7%) | -5.4% (-9.7% to -0.8%) | -8.6% (-12.2% to -5.5%) | |
   | 50 or more | +2.9% (+2.1% to +3.7%) | | | -0.3% (-0.5% to -0.1%) |
 
-  By orders, of the shops that the split takes: at `uci` from 500 on as good and from 2,000 on better; at X5 1.0% below with 2,000 to 4,999 and level with more; at `electronics` and `cosmetics` below at every size drawn, by 14% and 10% with 2,000 to 4,999. With all of their 91,000 and 56,000 orders `"auto"` is 5.7% and 6.4% above there. Between was not measured
-- **When the answer without `own` beats the best sellers that the customer has not bought:** at `uci` at every size, by 37% to 47%. At `electronics` and `cosmetics` at none up to 4,999 orders, -4.4% (-18.0% to +10.1%) and +0.3% (-4.4% to +5.4%) with 2,000 to 4,999, and by 20% and 22% with all orders. At X5 by 2.5% at most
-- `"own":10`, which a gateway has already, is above `"auto"` where fewer than 10 taught, by 21% at `electronics` and 14% at `cosmetics` for 1 to 9, and as good for 10 to 49. This was read off the table, so no threshold is taken from it
+- **Which size says when.** By the rule at the end of this decision, the order lines of an item, all of the export's over the number of its items, which the split prints both:
+
+  | from where on, by | `uci` | `electronics` | `cosmetics` | X5 | the largest over the smallest |
+  |---|---|---|---|---|---:|
+  | `"auto"` over list a: orders | 2,000 | 40,000 | 10,000 | none | 20 |
+  | **order lines of an item** | 10 | 10 | 5 | none | 2 |
+  | orders of a customer | 3, its first step | none | none | none | |
+  | customers who taught and bought an own item again | 50 | 200 | 50 | none | 4 |
+  | without `own` over best sellers: orders | 1,000 | 40,000 | 10,000 | none | 40 |
+  | **order lines of an item** | 5, its first step | 5 | 5 | none | 1 |
+
+  In the steps from 10 on `"auto"` finds 2.7% to 6.7% more than list a at these three shops, and without `own` a gateway finds 21% to 58% more than the best sellers
+- X5 has no turning point, since its small shops have fewer than 10 order lines of an item, and with 5 to 10 `"auto"` is 0.2% below list a (-0.4% to -0.0%). Its full shop, with 37 and 52, is 1.5% above
+- **Ta-Feng does not follow:** with 20 and 27 order lines of an item `"auto"` is 10.9% below list a in the earlier period, on 64 days of orders, and 2.7% above in the later one. Its two periods are too few for a step. So the size alone does not say it for a shop with a short record
+- Without `own` X5 gains nothing over its best sellers at any size, 2.6% at most
+- `"own":10`, which a gateway has already, is above `"auto"` where fewer than 10 taught, by 21% at `electronics` and 14% at `cosmetics` for 1 to 9, and as good for 10 to 49. `uci` and X5 have no shop with fewer than 10. This was read off the table, so no threshold is taken from it
 - Added 2026-12-25, the rule for the gap between 5,000 and 56,000 orders, written before the larger shops were counted:
   1. 60 larger shops are cut from `electronics` and `cosmetics`, customers drawn with all of their orders until these are 5,000 (12 from each), 10,000 (8), 20,000 (6) and 40,000 (4), at the periods that have five thirds of that or more. They are asked for their own customers. Each period of a full shop counts as one shop beside them
   2. Four sizes of a shop, each in steps fixed now (`STEPS` in `small_shops.py`): its orders, the orders of an item on the mean, the orders of a customer, and the customers who taught and bought an own item again
