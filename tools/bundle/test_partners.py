@@ -349,6 +349,9 @@ def test_who_teaches_when(world):
         u, ts = q.key
         assert q.when == {w for w, t in begin[u].items() if t == ts}
     alone = p.lessons_of(side, users, history, begin, wanted, {"one": p.Way()})
+    few = p.lessons_of(side, users, history, begin, wanted, {"one": p.Way()}, False)
+    assert [q.key for q in few] == [q.key for q in alone if q.y.any()] and len(few) < len(alone)
+    assert p.taught(p.Way(), p.names(HOWS), few, False).requests == p.taught(p.Way(), p.names(HOWS), alone, False).requests
     assert [q.key for q in lessons if "moment" in q.when] == [q.key for q in alone]
     n = {w: p.taught(way, p.names(HOWS), lessons, False).requests for w, way in ways.items()}
     assert n["one"] == p.taught(p.Way(), p.names(HOWS), alone, False).requests and max(n["one"], n["start"]) < n["two"] <= n["one"] + n["start"] and first in {q.key[1] for q in lessons}
