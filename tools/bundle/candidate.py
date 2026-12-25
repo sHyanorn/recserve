@@ -548,7 +548,8 @@ class Cell:
         self.others = np.array([[*x["asked"].sum(0), len(x["asked"])] for x in shops_], float)
         self.own, self.size = np.concatenate(own_), np.array(list(map(len, own_)))
         self.start = np.cumsum(self.size) - self.size
-        self.all = np.stack([self.others.sum(0), np.append(self.own.sum(0), len(self.own))])
+        each = [x.mean(0) for x in own_ if len(x)]
+        self.all = np.stack([self.others.sum(0), back * np.append(np.sum(each, 0), len(each))])  # what drawn gives if it takes every shop once, whose own customers weigh alike then
 
     def drawn(self, rng, n):
         """n shops as news takes a cell's."""
