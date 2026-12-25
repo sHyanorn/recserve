@@ -154,7 +154,7 @@ type Bundle struct {
 	Own []float32
 	// Again holds for each internal ID the logarithm of the share of the
 	// item's customers who bought it at a second time (again.npy); nil
-	// without the file, as in the bundles before it (D214).
+	// without the file, as in the bundles before it (D215).
 	Again []float32
 
 	index map[string]int32
