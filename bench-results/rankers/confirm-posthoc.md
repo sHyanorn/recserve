@@ -36,7 +36,7 @@ The right items of 1baf05a's bundle against e0b7800's of the same seed, all cust
 
 ## Beside two simple lists
 
-Right items of ten, bought before or not, for the requests of `confirm.md`: `own` "auto" by the builder and the gateway of 44d18aa and of e0b7800, a mean over 3 seeds of ALS; implicit's BM25 without its filter as D194 asked it, with the setting of six that did best in the 28 days before; and the ten items that each customer had bought most often, of equals the latest. Both fill their empty places with the best sellers of 14 days.
+Right items of ten, bought before or not, for the requests of `confirm.md`: `own` "auto" by the builder and the gateway of 44d18aa and of e0b7800, a mean over 3 seeds of ALS; implicit's BM25 without its filter as D194 asked it, with the setting of six that did best in the 28 days before; and the ten items that each customer had bought most often, of equals the latest. Both fill their empty places with the best sellers of 14 days. Stronger simple lists of a customer's own items are in [own-lists.md](own-lists.md): at X5 they do as well as "auto" or better.
 
 | shop | list | customers with | requests | the list | "auto", 44d18aa | "auto", e0b7800 | e0b7800 over the list |
 |---|---|---|---:|---:|---:|---:|---:|
