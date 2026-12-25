@@ -1,0 +1,77 @@
+{
+ "split": {
+  "seconds": 272.0,
+  "gib": 4.09,
+  "cpu_seconds": 271.4,
+  "parts": [
+   [
+    "start",
+    272.0,
+    4.09
+   ]
+  ]
+ },
+ "build": {
+  "seconds": 1352.0,
+  "gib": 5.89,
+  "cpu_seconds": 1369.9,
+  "parts": [
+   [
+    "start",
+    1.5,
+    0.13
+   ],
+   [
+    "build: reading the three files",
+    68.1,
+    1.75
+   ],
+   [
+    "build: fitting the vectors of 290230 items to 9048093 events, with 64 factors, regularization 0.05 and alpha 1",
+    147.1,
+    1.87
+   ],
+   [
+    "build: fitting the vectors of 290230 items to 9048093 events, with 64 factors, regularization 0.01 and alpha 40",
+    244.0,
+    3.42
+   ],
+   [
+    "build: training the ranker",
+    574.5,
+    4.15
+   ],
+   [
+    "build: of what 7569 customers of the newest orders bought, the first ten places show 2911 with 64 factors, regularization 0.05 and alpha 1 and 3077 with 64 factors, regularization 0.01 and alpha 40: the bundle takes 64 factors, regularization 0.01 and alpha 40",
+    12.2,
+    4.23
+   ],
+   [
+    "build: fitting the vectors of 290230 items to 10053439 events, with 64 factors, regularization 0.01 and alpha 40",
+    180.7,
+    4.57
+   ],
+   [
+    "build: counting what is bought together",
+    66.8,
+    5.88
+   ],
+   [
+    "build: computing the cases that check the bundle where it is loaded, and writing it",
+    52.0,
+    5.43
+   ],
+   [
+    "build: the ranker is 300 trees; it learned from 5000 requests of the newest orders",
+    0.0,
+    0
+   ],
+   [
+    "build: of the items that 5000 customers bought next, the first ten places hold 18.6% with a ranker that learned from other customers and 18.4% without it",
+    5.1,
+    4.71
+   ]
+  ],
+  "bundle": "a4867067eb9a"
+ }
+}
