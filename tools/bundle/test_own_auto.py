@@ -288,3 +288,16 @@ def test_the_curve_moves_places_alone(world):
     for way in (o.TODAY, "both, the build's half-life"):
         shown = [got[way, shift][2] for shift in o.SHIFTS]
         assert shown == sorted(shown) and shown[0] == 0 and got[way, o.math.inf] == got[way, 10, "places"]
+
+
+def test_another_figure_than_the_gateway_s_ends_the_run():
+    def found(more=0.):
+        out = {}
+        for shop, cases in o.SETS.items():
+            some = [(name, at, list(map(float, o.KNOWN[name])) if name in o.KNOWN and (at or name in o.SHOPS) else [9., 9.]) for name in cases for at in (0, 1)]
+            ways = {way: np.array([[x[k] + more * (name == "uci"), 0, 0] for name, _, x in some]) for k, way in enumerate((o.TODAY, o.C))}
+            out[shop] = o.Found(np.array([f"{name} u" for name, *_ in some]), np.ones(len(some)), np.array([at for _, at, _ in some]), ways)
+        return out
+    o.held(found())
+    with pytest.raises(SystemExit, match="uci"):
+        o.held(found(.0002))
