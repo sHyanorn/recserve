@@ -150,6 +150,19 @@ def test_best_sellers_by_days(world):
     assert week != o.bestsellers(rows, T, asked, 14) and week == o.unseen([r for r in rows if not T - 14 * DAY <= r[2] < T - 7 * DAY], T, types.SimpleNamespace(users=asked.users, had=asked.had), "best sellers")
 
 
+def test_the_places_that_bm25_leaves(world):
+    rows, T = world
+    asked = o.Asked(rows, T)
+    known = [r for r in rows if r[2] < T]
+    top = shops_systems.best_sellers(shops.Input(None, T, known, []))[:10]
+    assert o.bestsellers(rows, T, asked, 14, True) == [top] * len(asked.users)
+    for again_ in (True, False):
+        own = o.alone(rows, T, asked, 25, again_)
+        assert any(len(x) < 10 for x in own) and any(own)
+        assert o.bestsellers(rows, T, asked, 14, again_, own) == o.unseen(rows, T, asked, 25, again_)
+    assert {k: (shops_systems.BM25 | o.WIDER)[n] for k, (n, _) in o.TAKEN.items()} == {("X5", True): (2, 100, 0), ("X5", False): (10, 0, 0), ("Ta-Feng", True): (200, 1.2, .2), ("Ta-Feng", False): (None, 1.2, .1)}
+
+
 def test_the_rule_for_the_days():
     def rule(*periods):
         took, tried = o.windows(lambda d: [p.get(d, 0) for p in periods])

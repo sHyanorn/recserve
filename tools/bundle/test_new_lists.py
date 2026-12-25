@@ -65,7 +65,7 @@ def test_bm25_is_the_comparison_s(world):
         k, *more = n.SETTINGS[setting]
         with mock.patch.dict(shops_systems.BM25, {setting: (k or len(items), *more)}):  # every neighbour, by implicit's own fit
             want = shops_systems.bm25(shops.Input(None, T, known, users), setting, 1, None, False)[setting]
-        for u, got in zip(users, n.near(f, 1, q, setting, sellers).tolist()):
+        for u, got in zip(users, n.filled(n.near(f, 1, q, setting), sellers).tolist()):
             assert [items[i] for i in got if i >= 0] == want[u]
 
 
@@ -79,7 +79,7 @@ def test_a_list_reads_nothing_from_its_request_on(world):
     last = np.array([len(cut) - 1])
     sellers, had = n.best_sellers(e, asked), n.best_sellers(f, last)
     assert sellers[len(asked) // 2].tolist() == had[0].tolist()
-    assert n.near(e, 1, asked, 2, sellers)[len(asked) // 2].tolist() == n.near(f, 1, last, 2, had)[0].tolist()
+    assert n.near(e, 1, asked, 2)[len(asked) // 2].tolist() == n.near(f, 1, last, 2)[0].tolist()
 
 
 def test_the_setting_comes_from_the_days_before():

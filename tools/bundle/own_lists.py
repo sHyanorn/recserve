@@ -7,6 +7,7 @@ usage: own_lists.py ask DATA WORK --middle TREE [--case NAME...]
        own_lists.py new WORK OUT --registered COMMIT
        own_lists.py wider DATA WORK OUT --registered COMMIT
        own_lists.py sellers WORK OUT --registered COMMIT
+       own_lists.py everyone DATA WORK OUT --registered COMMIT
 
 ask builds the bundles and keeps what the gateway answers with `own` "auto",
 three seeds of ALS each: at X5 and Ta-Feng those of rankers_posthoc.py, by the
@@ -40,6 +41,10 @@ more at Amazon: of 3, 7, 14 and 28 days a period takes those with the most
 right items on the 28 days before it, of equals the nearest to 14. If one takes
 the shortest or the longest that was tried, the next of DAYS is tried too, for
 all periods, until none does or DAYS ends.
+
+everyone needs no answers of recserve: it counts the best sellers where a list
+may hold what the customer had, by the same rule, and how many of BM25's places
+the best sellers fill, with the settings that wider took.
 
 A list holds ten items: a customer's own by its order, and in the places left
 the best sellers of 14 days. All of it comes from the rows before the request.
@@ -78,6 +83,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from unittest import mock
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import again
@@ -239,7 +245,7 @@ def prepared(a):
 
 def ask(a):
     trees = {"middle": a.middle.resolve(), "new": sh.ROOT}
-    if sh.head(trees["middle"]) != rankers.SIDES["middle"]:
+    if not sh.head(trees["middle"]).startswith(rankers.SIDES["middle"]):
         sys.exit(f"{a.middle} is not at {rankers.SIDES['middle']}")
     for tree in trees.values():
         subprocess.run(["go", "build", "-o", "bin/", "./cmd/gateway"], cwd=tree, check=True)
@@ -485,11 +491,11 @@ def windows(sums):
             return took, dict(sorted(kept.items()))
 
 
-def bestsellers(rows, T, asked, days):
-    """The ten items that most customers bought in the days before T, of equals the lower ID, without what each customer asked had bought."""
+def bestsellers(rows, T, asked, days, again_=False, lists=None):
+    """The ten items that most customers bought in the days before T, of equals the lower ID, without what each customer asked had bought, but with again_. They follow the items of lists, if there are any."""
     sold = Counter(i for _, i in {(u, i) for u, i, t in rows if T - days * fresh.DAY <= t < T})
     order = sorted(sold, key=lambda i: (-sold[i], i))
-    return [list(itertools.islice((i for i in order if i not in asked.had[u]), sh.K)) for u in asked.users]
+    return [x + list(itertools.islice((i for i in order if i not in x and (again_ or i not in asked.had[u])), sh.K - len(x))) for u, x in zip(asked.users, lists or [[]] * len(asked.users))]
 
 
 def by_days(a):
@@ -531,6 +537,58 @@ def sellers(a):
     print(*text, *grid, sep="\n")
 
 
+ANY = "## Best sellers with bought items allowed, and the places that BM25 leaves"
+TAKEN = {("X5", True): (33, "2.6470"), ("X5", False): (32, "0.8143"), ("Ta-Feng", True): (6, "0.8121"), ("Ta-Feng", False): (24, "0.3188")}  # the settings of wider, and what they gave
+
+
+def alone(rows, T, asked, setting, again_):
+    """BM25's own items for each customer asked, up to ten."""
+    with mock.patch.object(sh.load(HERE)[1], "best_sellers", lambda x: []):
+        return unseen(rows, T, asked, setting, again_)
+
+
+def places(a):
+    """Of X5 or Ta-Feng, with bought items allowed or not: the days that THE RULE takes, the right items a customer of all that were tried on the 28 days before, those of the judged days by 14 and by the days taken, and of BM25 the share of its places left empty and its right items with either in them."""
+    work, name, again_ = a
+    c = again.case(name, HERE, work)
+    asked = [Asked([r for r in c.rows if r[2] < T + SPAN], T) for T in c.starts]
+
+    def right(at, days, lists=None):
+        return asked[at].right(bestsellers(c.rows, c.starts[at], asked[at], days, again_, lists)).sum() / len(asked[at].users)
+    (days,), sums = windows(lambda d: [right(0, d)])
+    x = alone([r for r in c.rows if r[2] < c.starts[1] + SPAN], c.starts[1], asked[1], TAKEN[name, again_][0], again_)
+    return days, {d: v for d, (v,) in sums.items()}, len(asked[1].users), {d: right(1, d) for d in (14, days)}, 1 - np.mean([len(i) for i in x]) / sh.K, {d: right(1, d, x) for d in (14, days)}
+
+
+def everyone(a):
+    commit = again.registered(a.registered)
+    if ANY in a.out.read_text():
+        sys.exit(f"{a.out} has the section already")
+    if missing := [s for s in again.fetched(a.data.resolve(), False).values() if s not in (sh.ROOT / "bench-results/rankers/confirm.md").read_text()]:
+        sys.exit(f"not the files of confirm.md: {missing}")
+    again.orders_of_sets(a.data.resolve(), a.work, rankers.REST)
+    text, grid, left = [], [], []
+    with ProcessPoolExecutor(a.jobs) as ex:
+        some = {(name, again_): ex.submit(places, (a.work, name, again_)) for name in again.CONFIRM for again_ in (True, False)}
+        for (name, again_), y in some.items():
+            days, before_, n, sold, empty, near = y.result()
+            (setting, known), items = TAKEN[name, again_], "bought before or not" if again_ else "new alone"
+            if (got := f"{near[14]:.4f}") != known or not again_ and f"{sold[14]:.4f}" != FOURTEEN[name]:
+                sys.exit(f"{name}, {items}: BM25 gives {got} and the best sellers {sold[14]:.4f}, not as recorded")
+            left.append(f"| {name} | {items} | {named((sh.load(HERE)[1].BM25 | WIDER)[setting])} | {empty:.2%} | {near[14]:.4f} | {days} | {near[days]:.4f} |")
+            if again_:
+                text += [f"| {name} | {n:,} | {d}{', taken' * (d == days)} | {v:.4f} | {KNOWN[name][0]} |" for d, v in sold.items()]
+                grid += [f"| {name} | {d}{', taken' * (d == days)} | {v:.4f} |" for d, v in before_.items()]
+    with a.out.open("a") as f:
+        f.write("\n".join([
+            "", ANY, "", f"`own_lists.py everyone` at {commit}, counted after the tables above, in no rule. The requests are the same, all customers. The best sellers are the same ten for everybody here, bought before or not, and the 28 days before choose their days by the rule above. recserve is `own` \"auto\"; its answers were deleted before this count, so there is no interval.", "",
+            "| shop | requests | days | best sellers, right of ten | recserve |", "|---|---:|---|---:|---:|", *text, "",
+            "On the 28 days before:", "", "| shop | days | right of ten |", "|---|---|---:|", *grid, "",
+            "BM25 fills the places that it leaves empty with best sellers. How many these are with the settings of \"BM25 with more settings\", and what it finds with the best sellers of 14 days, as there, and of the days taken:", "",
+            "| shop | items | setting | places left empty | right of ten, 14 days | days taken | right of ten with these |", "|---|---|---|---:|---:|---:|---:|", *left]) + "\n")
+    print(*text, *grid, *left, sep="\n")
+
+
 NAMES = {"most": "most", "a": "a", "b": "b", "c": "c", "picked": "picked", "auto": "`own` \"auto\""}
 
 if __name__ == "__main__":
@@ -543,11 +601,11 @@ if __name__ == "__main__":
     s.add_argument("--case", nargs="+", choices=JUDGED, default=list(JUDGED), metavar="NAME")
     s = sub.add_parser("before")
     s.add_argument("work", type=pathlib.Path)
-    for step in ("table", "new", "wider", "sellers"):
+    for step in ("table", "new", "wider", "sellers", "everyone"):
         s = sub.add_parser(step)
-        if step == "wider":
+        if step in ("wider", "everyone"):
             s.add_argument("data", type=pathlib.Path)
-        if step in ("wider", "sellers"):
+        if step in ("wider", "sellers", "everyone"):
             s.add_argument("--jobs", type=int, default=4, help="how many parts at a time")
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
@@ -564,6 +622,8 @@ if __name__ == "__main__":
         wider(a)
     elif a.step == "sellers":
         sellers(a)
+    elif a.step == "everyone":
+        everyone(a)
     elif a.out.exists():
         sys.exit(f"{a.out} exists")
     else:
