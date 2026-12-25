@@ -2,6 +2,7 @@
 D233 and after).
 
 usage: leaving.py seen DATA WORK OUT [--set NAME...] [--jobs N] [--stop]
+       leaving.py read DATA WORK [--set NAME...] [--small] [--of N] [--jobs N]
 
 seen makes the bundles of D164's last run again, those that tried two settings:
 X5's and Ta-Feng's with three seeds each and those of the two categories. It
@@ -10,23 +11,38 @@ either setting, so by how many standard errors the other one led. DATA holds the
 files of `rankers.py confirm` and WORK what the step computes; the same command
 goes on after a stop, and with --stop it ends before it counts. OUT must not
 exist.
+
+read replays builds and the lists of their gateways, without a gateway: of the
+seven data sets of draws.py, of D164's four, and with --small of small shops
+cut from the seven. Each bundle has one start of ALS and several draws of all
+that the ranker draws. A draw chooses between the two settings as the build
+does, teaches the ranker and the weights of own items on either, and shows each
+customer of the 28 days after ten items without `own`, with "auto", and with
+"auto" that knows how often an item is bought again (D214). read keeps what
+each customer who chooses and each request gets right on either setting.
 """
 
 import argparse
 import contextlib
 import csv
+import functools
+import hashlib
 import json
+import math
 import os
 import pathlib
 import sys
 import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor
+from typing import NamedTuple
 from unittest import mock
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import again
+import als_shops
 import bundle_age as ba
+import draws
 import rankers
 import short_histories as sh
 import together
@@ -65,10 +81,11 @@ def seen(a):
     with tempfile.TemporaryDirectory(dir=split.parent) as d, open(os.devnull, "w") as f, contextlib.redirect_stdout(f), mock.patch.object(build, "most_right", noted):
         build.main(str(split), d, "onnx", True, "Shop", **sh.SHOP)
         (made,) = pathlib.Path(d).iterdir()
-        about = json.loads((made / "manifest.json").read_text())["build"]
+        manifest = json.loads((made / "manifest.json").read_text())
+        about = manifest["build"]
     if about["als"] != build.TRIED[kept["kept"]][0]:
         sys.exit(f"{out}: the bundle has another setting than the choice")
-    together.save(out, **kept, version=made.name, ranker=about["ranker"]["requests"])
+    together.save(out, **kept, version=made.name, ranker=about["ranker"]["requests"], files=json.dumps(manifest["sha256"]))
     lead = kept["right"][:, 1] - kept["right"][:, 0]
     print(*out.parts[-2:], f"{len(lead)} customers, lead {lead.sum()}, error {error(lead):.1f}, kept {kept['kept']}, {time.time() - began:.0f} s", flush=True)
 
@@ -114,6 +131,215 @@ def seen_table(work, out, names):
                    "| data | builds | least lead in standard errors | median | largest |", "|---|---:|---:|---:|---:|", *(f"| {name} | {len(x)} | {min(x):+.1f} | {np.median(x):+.1f} | {max(x):+.1f} |" for name, x in leads.items())])
 
 
+# Builds replayed, on either setting
+
+
+FEATURES, HERE = draws.FEATURES, rankers.HERE
+LISTS = ("without own", "own auto", "own auto, with the share")
+FEWEST = 3000  # requests of a bundle of D164's categories: those with fewer hold 0.9% of the requests and cost as much to build
+NEXT = 100  # between the seeds of two draws, more than any seed of a bundle
+
+
+@functools.lru_cache(1)
+def case_of(name, data, work):
+    """The orders of a data set and the times of its bundles: of X5 and Ta-Feng the last two periods of 28 days, of which D164 asked for the second."""
+    if name in SHOPS:
+        return again.case(name, HERE, work)
+    if name in CATEGORIES:
+        rows, _, starts, _ = ba.of_category(data, name)
+        return ba.Case(rows, starts, False, build.BASELINE_ALS)
+    return together.case(name, data, HERE, work)
+
+
+def bundles(name):
+    """Of a data set: the seed of ALS and the number of each bundle. Of the seven sets the bundles that chose in D199, with seed 1, and the others, with the seeds in turn where there are many and with each where there are few; of D164's categories those with FEWEST requests or more, with the seed that they had."""
+    if name in SHOPS:
+        return [(seed, at) for at in (0, 1) for seed in again.SEEDS]
+    if name in CATEGORIES:
+        return [(again.SEEDS[int(k) % len(again.SEEDS)], int(k)) for k in dict.fromkeys(b for d, b, _ in reported() if d == name) if int(reported()[name, k, again.SEEDS[int(k) % len(again.SEEDS)]]["e0b7800"]["requests"]) >= FEWEST]
+    n = als_shops.STARTS[name]
+    chose, others = (als_shops.bundles(name, half, n) for half in (0, 1))
+    return [(1, at) for at in chose] + ([(seed, at) for at in others for seed in again.SEEDS] if len(others) <= len(again.SEEDS) else [(again.SEEDS[j % len(again.SEEDS)], at) for j, at in enumerate(others)])
+
+
+def draws_of(name, small=False):
+    """How many draws a bundle gets: three, or as many as give a data set with few bundles 24 in all."""
+    return 3 if small else max(3, math.ceil(24 / len(bundles(name))))
+
+
+def requests_of(c, start, end):
+    """bundle_age.requests, but of a shop every item is right that the customer buys in the period, had before or not, as D194 and D164 count."""
+    if not c.basket:
+        return PLAIN(c, start, end)
+    bought = {}
+    for u, i, t in c.rows:
+        if start <= t < end:
+            bought.setdefault(u, set()).add(i)
+    return [(u, start, items) for u, items in sorted(bought.items())]
+
+
+PLAIN = ba.requests
+
+
+def made_of(name, stem, small, data, work):
+    """What a build of the bundle or the small shop reads and is asked (draws.Made), with the weights that a small shop's linear ranker is drawn to on either setting. None if the shop has too many customers."""
+    first, second = map(int, stem.split("-"))
+    if small:
+        with mock.patch.object(ba, "requests", requests_of):
+            return draws.shop_of(name, first, second // 2, second % 2, data, HERE, work), draws.generals_but(name)
+    c = case_of(name, data, work)
+    T, end, rows = draws.span(c, second)
+    return draws.made(rows, T, requests_of(c, T, end)), [general for _, general in build.TRIED]
+
+
+NOTHING = np.zeros((1, FEATURES), np.float32), np.zeros(1, bool), np.zeros(1, int), np.zeros(1), set(), np.zeros((0, FEATURES + 2), np.float32), np.zeros(0, bool)
+
+
+def lessons_of(b, whole):
+    """The customers whom a build draws its requests from, and with either setting the requests that teach and the lessons, as build.queries_by_model has them, of every one of these customers. Unless whole, a customer who finds nothing that they bought is kept as one wrong candidate, which is as much to a choice and saves the memory."""
+    (models, seqs, had, could), share = draws.models_of(b), build.bought_again(b.train, b.ix)
+    out, by = [({}, {}) for _ in models], {}
+    for r in b.valid:
+        by.setdefault(r[0], []).append(r)
+    for k in range(0, len(could), 2000):
+        some = build.queries_by_model(models, b.sources, seqs, [r for u in could[k : k + 2000] for r in by[u]], b.ix, had, math.inf, share)
+        for (queries, lessons), (asked, looked) in zip(out, some):
+            if not whole and any(q[-1].any() for q in looked.values()):
+                sys.exit("a customer bought an item again where nobody should")
+            queries.update(asked)
+            lessons.update({u: q if whole or q[1].any() else NOTHING for u, q in looked.items()})
+    return could, out
+
+
+def drawn(could, queries, lessons):
+    """The requests that teach and the lessons of a build with build.SEED, which asks the customers in an order of its own until MOST teach."""
+    teach, looked = {}, []
+    for u in np.random.default_rng(build.SEED).permutation(could).tolist():
+        if len(teach) == build.MOST:
+            break
+        if u in lessons:
+            looked.append(lessons[u])
+        if u in queries:
+            teach[u] = queries[u]
+    return [teach[u] for u in sorted(teach)], looked
+
+
+class Asked(NamedTuple):
+    """The requests of customers with a history: whose, and of how many orders. Of those with a right item in reach (hit) the candidates and the own items: their features, whether right, and how many for each request."""
+
+    user: list
+    orders: list
+    hit: np.ndarray
+    x: np.ndarray
+    ids: np.ndarray
+    y: np.ndarray
+    n: np.ndarray
+    own_x: np.ndarray
+    own_y: np.ndarray
+    own_n: np.ndarray
+
+
+def asked_of(b, als, whole):
+    """What the gateway with the bundle of a setting reads for the requests of its 28 days."""
+    vecs, encoder, *_ = build.als_model(b.export, b.ix, als, "onnx")
+    vecs, encoder, share, then, user, orders, hit, out = vecs.astype(np.float64), build.session(encoder), build.bought_again(b.export, b.ix), None, [], [], [], []
+    for u, ts, right in b.requests:
+        h, _, n, _ = b.history(u, ts)
+        if not len(h):  # a stranger, who gets the best sellers
+            continue
+        if ts != then:
+            src, then = b.sources(ts), ts
+        uv = build.encode(encoder, h.tolist())
+        uv, want, scores = uv if uv.any() else None, [b.ix[i] for i in right if i in b.ix], build.source_scores(src, h.tolist(), len(vecs))
+        ids, _, x = build.ranker_input(vecs, src, h.tolist(), uv, scores)
+        y, own = np.isin(ids, want), (np.zeros(0, bool), np.zeros((0, FEATURES + 2), np.float32))
+        if whole:
+            mine, own_x = build.own_input(vecs, src, h.tolist(), uv, scores, share)
+            own = np.isin(mine, want), own_x
+        user.append(u)
+        orders.append(n)
+        hit.append(bool(y.any() or own[0].any()))
+        if hit[-1]:
+            out.append((x, ids.astype(np.int32), y, own[1], own[0]))
+    none = np.zeros((0, FEATURES), np.float32), np.zeros(0, np.int32), np.zeros(0, bool), np.zeros((0, FEATURES + 2), np.float32), np.zeros(0, bool)
+    x, ids, y, own_x, own_y = (np.concatenate([none[j], *(q[j] for q in out)]) for j in range(5))
+    return Asked(user, orders, np.array(hit, bool), x, ids, y, np.array([len(q[2]) for q in out], int), own_x, own_y, np.array([len(q[4]) for q in out], int))
+
+
+def right_lists(q, graph, owns):
+    """The right ones of the ten items that each request of q.hit gets: without own, and with "auto" by each of owns, own.npy's weights, or None if nobody bought again [request, list]."""
+    if not len(q.n):
+        return np.zeros((0, 1 + len(owns)), np.int8)
+    sess = build.session(graph.SerializeToString())
+    score = np.concatenate([sess.run(["score"], {"features": q.x[k : k + 20_000]})[0] for k in range(0, len(q.x), 20_000)])
+    top = ba.best(score, q.ids, q.n)
+    there, out = top >= 0, [(q.y[top] & (top >= 0)).sum(1)]
+    of, new = np.repeat(np.arange(len(q.n)), q.own_n), np.nonzero(there)[0]
+    for w in owns:
+        if w is None:
+            out.append(out[0])
+            continue
+        whose, right = np.concatenate([of, new]), np.concatenate([q.own_y, q.y[top[there]]])
+        by = np.lexsort((-np.concatenate([build.own_scores(w, q.own_x[:, : len(w) - 1]), score[top[there]]]), whose))
+        first = by[np.arange(len(by)) - np.searchsorted(whose[by], whose[by]) < sh.K]
+        out.append(np.bincount(whose[first], right[first], len(q.n)).astype(int))
+    return np.stack(out, 1).astype(np.int8)
+
+
+def kept_at(work, name, stem, small):
+    return work / ("small" if small else "sets") / name / f"{stem}.npz"
+
+
+def read(a):
+    """Replays a bundle of a data set, or a small shop, in all of its draws."""
+    name, stem, small, data, work = a
+    out, (first, second) = kept_at(work, name, stem, small), map(int, stem.split("-"))
+    if out.exists():
+        return
+    began, seed = time.time(), second // 2 + 1 if small else first
+    build.SEED = seed
+    b, generals = made_of(name, stem, small, data, work)
+    if not b:
+        return
+    whole = not name in together.AMAZON + CATEGORIES
+    if not b.train[-1][2] < min(t for *_, t in b.valid) <= max(t for *_, t in b.valid) < b.T <= min(t for _, t, _ in b.requests):
+        sys.exit(f"{name} {stem}: the vectors have seen what teaches the ranker, or it learns from what it is asked")
+    could, asked = lessons_of(b, whole)
+    if small and len(asked[0][0]) >= build.LEAST:  # as the data sets themselves
+        return
+    read_, taught = time.time() - began, []
+    for k in range(draws_of(name, small)):
+        build.SEED, some = seed + NEXT * k, []
+        for (queries, lessons), general in zip(asked, generals):
+            teach, looked = drawn(could, queries, lessons)
+            trees = len(teach) >= build.LEAST
+            scores = build.unseen_scores(looked, FEATURES, trees, general)
+            owns = [build.own_weights([(*q[:-2], q[-2][:, :width], q[-1]) for q in looked], scores) for width in (FEATURES + 1, FEATURES + 2)]
+            some.append((len(teach), looked, scores, build.train_ranker(teach, FEATURES, trees, general)[0], owns))
+        teach, looked, scores, graphs, owns = zip(*some)
+        right = right_of(looked, scores)
+        if [*right.sum(0)] != build.most_right(looked, scores)[2]:
+            sys.exit(f"{name} {stem}: the customers' right items are not those that a build counts")
+        plain = right_of(looked, [[q[3] for q in part] for part in looked])
+        taught.append((teach, right, plain, graphs, owns, hashlib.sha256(b"".join(s.tobytes() for part in scores for s in part)).hexdigest()))
+    if not small and len({t[-1] for t in taught}) < len(taught):
+        sys.exit(f"{name} {stem}: two draws of the choice are the same")
+    del asked, some, looked, scores
+    build.SEED, rights = seed, []
+    for n, (als, _) in enumerate(build.TRIED):
+        q = asked_of(b, als, whole)
+        got = np.zeros((len(q.user), len(taught), len(LISTS)), np.int8)
+        for k, (_, _, _, graphs, owns, _) in enumerate(taught):
+            got[q.hit, k] = right_lists(q, graphs[n], owns[n])
+        rights.append(got)
+    together.save(out, user=np.array(q.user), orders=np.array(q.orders), right=np.stack(rights, 2), teach=np.array([t[0] for t in taught]), customers=np.array([len(t[1]) for t in taught]),
+                  chose=np.concatenate([t[1] for t in taught]).astype(np.int8), plain=np.concatenate([t[2] for t in taught]).astype(np.int8), graphs=np.array([[hashlib.sha256(g.SerializeToString()).hexdigest() for g in t[3]] for t in taught]),
+                  own=np.array([[np.zeros(FEATURES + 3) if of[1] is None else of[1] for of in t[4]] for t in taught], np.float32))
+    if not small or stem.endswith("-0"):
+        leads = ", ".join(f"{(r[:, 1] - r[:, 0]).sum():+d} ({(r[:, 1] - r[:, 0]).sum() / max(error(r[:, 1] - r[:, 0]), 1e-9):+.1f})" for _, r, *_ in taught)
+        print(name, stem, f"{taught[0][0]} teach, {len(q.user)} asked, leads {leads}, read in {read_:.0f} s, {time.time() - began:.0f} s", flush=True)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="When a build should leave its default setting of ALS (D233 and after).")
     sub = p.add_subparsers(dest="step", required=True)
@@ -124,10 +350,23 @@ if __name__ == "__main__":
     s.add_argument("--set", nargs="+", choices=(*SHOPS, *CATEGORIES), default=(*SHOPS, *CATEGORIES))
     s.add_argument("--jobs", type=int, default=3)
     s.add_argument("--stop", action="store_true")
+    s = sub.add_parser("read")
+    s.add_argument("data", type=pathlib.Path)
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("--set", nargs="+", choices=(*together.CASES, *CATEGORIES, *SHOPS), default=(*SHOPS, *together.CASES, *CATEGORIES))
+    s.add_argument("--small", action="store_true")
+    s.add_argument("--of", type=int, default=16, metavar="N", help="small shops of each case and size at the bundles of either half")
+    s.add_argument("--jobs", type=int, default=4)
     a = p.parse_args()
-    a.work = a.work.resolve()
-    if a.out.exists():
+    a.data, a.work = a.data.resolve(), a.work.resolve()
+    if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
+    if a.step == "read":
+        again.orders_of_sets(a.data, a.work, rankers.REST)
+        names = [n for n in a.set if not a.small or n in together.CASES]
+        todo = [(name, stem, a.small, a.data, a.work) for name in names for stem in ([f"{m}-{k}" for m in rankers.SIZES for k in range(2 * a.of)] if a.small else [f"{seed}-{at}" for seed, at in bundles(name)])]
+        with ProcessPoolExecutor(a.jobs) as ex:
+            list(ex.map(read, todo))
     if a.step == "seen":
         again.orders_of_sets(a.data, a.work, rankers.REST)
         jobs = [(again.written(a.work, rankers.HERE, name, 1)[0] / "split", seed, a.work / "seen" / name / f"{seed}.npz") for name in SHOPS if name in a.set for seed in again.SEEDS]
