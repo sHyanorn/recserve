@@ -242,7 +242,7 @@ SIMPLE = [(h, d, q) for h in HALVES for d in SOLD for q in POWERS]  # half-life 
 
 
 def simple(a):
-    """The right items of each of SIMPLE, for each request of a period: BM25 with K1 1.2, B 0 and every neighbour, fitted at the period's start, summed over all that the customer had bought, a line counting half after each half-life, times (1 + the sales of the last days) to a power; the places left empty get the best sellers of those days. A shop's customers are asked for at the start and at their own moment."""
+    """The right items of each of SIMPLE, for each request of a period: BM25 with K1 1.2, B 0 and every neighbour, summed over all that the customer had bought, a line counting half after each half-life, times (1 + the sales of the last days) to a power; the places left empty get the best sellers of those days. The pairs are those before the period, as a bundle's are, and the sales those before the request. A shop's customers are asked for at the start and at their own moment, for which the pairs too are counted anew each day, with the items first sold since."""
     name, at, data, work = a
     out = work / "simple" / name / f"{at}.npz"
     if out.exists():
@@ -250,46 +250,75 @@ def simple(a):
     began, c = time.time(), case(name, data, work)
     T = c.starts[at]
     known, rows = ([r for r in c.rows if T - ba.EXPORT <= r[2] < end] for end in (T, T + SPAN))
-    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in known}), 1)}
-    s, state, lines = table(known, ix, How("customer", 1.2, 0)), fresh.State(rows, ix), defaultdict(list)
-    for u, i, t in sorted(set(rows), key=lambda r: r[2]):
-        lines[u].append((t, ix.get(i, 0)))
-    got, asks = {}, (False, True) if c.basket else (False,)
-    for live in asks:
-        asked, now = Asked(c, at, rows, ix, live), None
-        right = np.zeros((len(asked.users), len(SIMPLE)), np.int8)
+    got = {}
+    for live in (False, True) if c.basket else (False,):
+        ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in (rows if live else known)}), 1)}
+        asked, state, lines = Asked(c, at, rows, ix, live), fresh.State(rows, ix), defaultdict(list)
+        for u, i, t in sorted(set(rows), key=lambda r: r[2]):
+            lines[u].append((t, ix.get(i, 0)))
+        fitted_at, now, right = None, None, np.zeros((len(asked.users), len(SIMPLE)), np.int8)
         for r in sorted(range(len(asked.users)), key=lambda r: asked.ts[r]):
             ts = asked.ts[r]
+            if (day := T + (ts - T) // fresh.DAY * fresh.DAY if live else T) != fitted_at:
+                s, fitted_at = table([q for q in rows if q[2] < day], ix, How("customer", 1.2, 0)), day
             if ts != now:
                 sales, now = [state.counts(ts, d * fresh.DAY) for d in SOLD], ts
                 best = [np.lexsort((np.arange(len(n)), -n))[:1000] for n in sales]
-                best = [b[n[b] > 0] for b, n in zip(best, sales)]
-            past = [(t, i) for t, i in lines[asked.users[r]] if t < ts and i]
-            if not past or not asked.wanted[r]:
-                if not past:  # a stranger to the bundle
-                    for k, (_, d, _) in enumerate(SIMPLE):
-                        right[r, k] = len(asked.wanted[r].intersection(best[SOLD.index(d)][: sh.K].tolist()))
-                continue
-            t, i = map(np.array, zip(*past))
-            seen, of = np.unique(i, return_inverse=True)
-            age = (ts - t) / fresh.DAY
-            weights = np.stack([np.bincount(of, np.ones(len(t)) if h is None else .5 ** (age / h)) for h in HALVES])
-            said = s[seen]
-            cols = np.setdiff1d(np.unique(said.indices), seen)
-            scores = np.asarray((sp.csr_matrix(weights) @ said).tocsc()[:, cols].todense())  # half-lives x items
-            boost = np.stack([(1. + n[cols]) ** q for n in sales for q in POWERS])
-            every = (scores[:, None] * boost[None]).reshape(len(SIMPLE), -1)
-            top = np.argpartition(-every, sh.K, axis=1)[:, : sh.K] if every.shape[1] > sh.K else np.tile(np.arange(every.shape[1]), (len(SIMPLE), 1))
-            for k, places in enumerate(top.tolist()):
-                shown = {int(cols[j]) for j in places if every[k, j] > 0}
-                if len(shown) < sh.K:
-                    fill = (j for j in best[SOLD.index(SIMPLE[k][1])].tolist() if j not in shown and j not in set(seen.tolist()))
-                    shown |= set(itertools.islice(fill, sh.K - len(shown)))
-                right[r, k] = len(asked.wanted[r].intersection(shown))
+                best = [b[n[b] > 0].tolist() for b, n in zip(best, sales)]
+            right[r] = simply([(t, i) for t, i in lines[asked.users[r]] if t < ts and i], ts, s, sales, best, asked.wanted[r])
         got["moment" if live else "start"] = right
     together.save(out, users=np.array(asked.users), **got)
     k = SIMPLE.index((120, 7, .5))
     print("simple", name, at, f"{len(asked.users)} requests, {[(how, *(x.mean(0)[j].round(4).item() for j in (0, k, x.sum(0).argmax()))) for how, x in got.items()]}, {time.time() - began:.0f} s", flush=True)
+
+
+def simply(past, ts, s, sales, best, wanted):
+    """How many of the items wanted each of SIMPLE shows a customer who bought past, (time, item), given the pairs s, and the sales and the best sellers of each of SOLD."""
+    if not wanted:
+        return 0
+    if not past:
+        return [len(wanted.intersection(best[SOLD.index(d)][: sh.K])) for _, d, _ in SIMPLE]
+    t, i = map(np.array, zip(*past))
+    seen, of = np.unique(i, return_inverse=True)
+    age, had = (ts - t) / fresh.DAY, set(seen.tolist())
+    weights = np.stack([np.bincount(of, np.ones(len(t)) if h is None else .5 ** (age / h)) for h in HALVES])
+    said = s[seen]
+    cols = np.setdiff1d(np.unique(said.indices), seen)
+    scores = np.asarray((sp.csr_matrix(weights) @ said).tocsc()[:, cols].todense())  # half-lives x items
+    boost = np.stack([(1. + n[cols]) ** q for n in sales for q in POWERS])
+    every, right = (scores[:, None] * boost[None]).reshape(len(SIMPLE), -1), []
+    top = np.argpartition(-every, sh.K, axis=1)[:, : sh.K] if every.shape[1] > sh.K else np.tile(np.arange(every.shape[1]), (len(SIMPLE), 1))
+    for k, places in enumerate(top.tolist()):
+        shown = {int(cols[j]) for j in places if every[k, j] > 0}
+        if len(shown) < sh.K:
+            shown |= set(itertools.islice((j for j in best[SOLD.index(SIMPLE[k][1])] if j not in shown and j not in had), sh.K - len(shown)))
+        right.append(len(wanted.intersection(shown)))
+    return right
+
+
+SPANS = (1, 2, 3, 7, 14, 28)  # days of the best sellers, for a customer asked for at their own moment
+
+
+def sellers_at(a):
+    """The right items of the ten best sellers of each of SPANS days before the own moment of each customer of a shop's period, of all items sold until then but what the customer had."""
+    name, at, data, work = a
+    out = work / "sellers" / name / f"{at}.npz"
+    if out.exists():
+        return
+    c = case(name, data, work)
+    T, rows = c.starts[at], sorted(c.rows, key=lambda r: (r[2], r[0], r[1]))
+    e, bought, first_row = new_lists.Events(rows, c.starts[1:]), defaultdict(set), {}
+    for q in range(*np.searchsorted(e.t, [T, T + SPAN]).tolist()):
+        if e.before[q] or int(e.u[q]) in first_row:
+            bought[int(e.u[q])].add(int(e.i[q]))
+            first_row.setdefault(int(e.u[q]), q)
+    asked = np.array(sorted(first_row.values()))
+    asked = asked[[e.t[e.past(q)[0]] < T for q in asked.tolist()]]  # who had bought before the period
+    users = [int(e.u[q]) for q in asked]
+    right = np.stack([[len(bought[u].intersection(x)) for u, x in zip(users, new_lists.best_sellers(e, asked, None, d * fresh.DAY).tolist())] for d in SPANS], 1)
+    order = np.argsort(users)  # numbered by name, as the other lists stand
+    together.save(out, users=np.unique([r[0] for r in rows])[np.array(users)[order]], right=right[order])
+    print("sellers", name, at, f"{len(users)} requests, {right.mean(0).round(4).tolist()}", flush=True)
 
 
 def named_simple(setting):
@@ -298,11 +327,18 @@ def named_simple(setting):
 
 
 def simple_rival(name, at, work, how="start"):
-    """The setting of SIMPLE with the most right items in the period before at, of equals the first, and its right items in the period at, asked for as how says."""
+    """The setting of SIMPLE with the most right items in the period before at, asked for in the same way, of equals the first, and its right items in the period at."""
     with np.load(work / "simple" / name / f"{at - 1}.npz") as d:
-        k = int(d["start"].sum(0, dtype=int).argmax())
+        k = int(d[how].sum(0, dtype=int).argmax())
     with np.load(work / "simple" / name / f"{at}.npz") as d:
         return SIMPLE[k], d[how][:, k].astype(float)
+
+
+def sellers_rival(name, at, work):
+    """The same of SPANS, for customers asked for at their own moment."""
+    before, here = (np.load(work / "sellers" / name / f"{k}.npz") for k in (at - 1, at))
+    k = int(before["right"].sum(0).argmax())
+    return SPANS[k], here["right"][:, k].astype(float)
 
 
 # What a request reads
@@ -588,7 +624,7 @@ class Asked:
     """The requests of a period: each one's customer, time, what is right, the history that the gateway reads, and at how many moments the customer had bought."""
 
     def __init__(self, c, at, rows, ix, live=False):
-        T = c.starts[at]
+        T, self.basket = c.starts[at], c.basket
         end = T + SPAN
         history = together.timed([r for r in rows if r[2] < (T if c.basket else end)], ix)
         if c.basket:
@@ -610,19 +646,34 @@ class Asked:
             got = [history(u, t) for u, _, t in asked]
             self.hists, self.orders = [h for h, *_ in got], np.array([len(np.unique(e.t[e.past(q)][e.t[e.past(q)] >= t - YEAR])) for q, t in zip(e.requests(at).tolist(), self.ts)])
 
+    def only(self, k):
+        """The requests k."""
+        self.users, self.ts, self.wanted, self.hists, self.orders = ([x[r] for r in k] for x in (self.users, self.ts, self.wanted, self.hists, self.orders))
+        return self
+
 
 class Bundle:
     """The events of a bundle and the vectors that ALS makes of them, which WORK keeps."""
 
     def __init__(self, name, at, seed, data, work):
-        self.case = c = case(name, data, work)
-        T = c.starts[at]
+        self.kept = work / "vectors" / name / f"{seed}-{at}.npz"
+        self.read(case(name, data, work), at)
+
+    def read(self, c, at):
+        self.case, T = c, c.starts[at]
         self.known = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
         self.rows = [r for r in c.rows if T - ba.EXPORT <= r[2] < T + SPAN]
         _, second = split.cuts([t for *_, t in self.known])
         self.train, self.labels = self.known[:second], self.known[second:]
         self.ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in self.known}), 1)}
-        self.kept = work / "vectors" / name / f"{seed}-{at}.npz"
+
+    def of(self, rows, at):
+        """The same bundle where other things are bought in its period."""
+        other = object.__new__(Bundle)
+        other.kept = self.kept
+        other.read(self.case._replace(rows=rows), at)
+        assert other.known == self.known
+        return other
 
     def vectors(self):
         """Of the two older files, and of all three."""
@@ -631,10 +682,26 @@ class Bundle:
         with np.load(self.kept) as d:
             return d["older"], d["every"]
 
+    def side(self, tables, reading, live):
+        """What requests read of the bundle, with the events of its period or without."""
+        return Side(self.vectors()[1], build.BASELINE_ALS["regularization"], fresh.State(self.rows if live else self.known, self.ix, YEAR), tables, reading)
+
 
 def ten(scores, ids):
     top = ids[np.lexsort((ids, -scores))[: sh.K]]
     return np.pad(top, (0, sh.K - len(top)))
+
+
+def rankers_for(b, some, hows, every_column):
+    """The rankers of a set of ways, taught by a request at each customer's first moment in the newest file, on vectors and tables of the other two."""
+    history, begin, wanted = together.timed(b.train, b.ix), {}, defaultdict(set)
+    for u, i, t in b.labels:
+        begin[u] = min(t, begin.get(u, t))
+        wanted[u].add(b.ix[i])
+    begin = {u: sorted({t if when == "moment" else b.labels[0][2] for when in some.reading.teach}) for u, t in begin.items()}
+    side = Side(b.vectors()[0], build.BASELINE_ALS["regularization"], fresh.State(b.known, b.ix, YEAR), {n: table(b.train, b.ix, how) for n, how in hows.items()}, some.reading)
+    lessons = lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), history, begin, wanted, some.ways)
+    return {n: taught(way, every_column, lessons, some.auto and b.case.basket) for n, way in some.ways.items() if not way.by}
 
 
 def lists(a):
@@ -645,28 +712,14 @@ def lists(a):
         return
     began, build.SEED = time.time(), seed
     some, b = WAYS[which], Bundle(name, at, seed, data, work)
-    c, reg = b.case, build.BASELINE_ALS["regularization"]
-    hows = some.tables(work, name, at) if callable(some.tables) else some.tables
-    older, every = b.vectors()
-    # What teaches: a request at each customer's first moment in the newest file, on vectors and tables of the other two.
-    state, history, begin, wanted = fresh.State(b.known, b.ix, YEAR), together.timed(b.train, b.ix), {}, defaultdict(set)
-    for u, i, t in b.labels:
-        begin[u] = min(t, begin.get(u, t))
-        wanted[u].add(b.ix[i])
-    begin = {u: sorted({t if when == "moment" else b.labels[0][2] for when in some.reading.teach}) for u, t in begin.items()}
-    side = Side(older, reg, state, {n: table(b.train, b.ix, how) for n, how in hows.items()}, some.reading)
-    lessons = lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), history, begin, wanted, some.ways)
-    auto = some.auto and c.basket
+    c, hows = b.case, some.tables(work, name, at) if callable(some.tables) else some.tables
     every_column = names(hows, some.reading)
-    rankers = {n: taught(way, every_column, lessons, auto) for n, way in some.ways.items() if not way.by}
-    del lessons, side
-    tables = {n: table(b.known, b.ix, how) for n, how in hows.items()}
+    rankers, tables = rankers_for(b, some, hows, every_column), {n: table(b.known, b.ix, how) for n, how in hows.items()}
     shown, held = {}, []
     for live in (False, True) if some.both and c.basket else (some.reading.live,):
-        side = Side(every, reg, fresh.State(b.rows, b.ix, YEAR) if live or not c.basket else state, tables, some.reading)
-        asked, asks = Asked(c, at, b.rows, b.ix, live), ", at their moment" * (live and some.both)
-        got, holds_ = answered(asked, side, some, every_column, rankers, auto)
-        shown |= {f"{w}{asks}": x for w, x in got.items()}
+        asked = Asked(c, at, b.rows, b.ix, live)
+        got, holds_ = answered(asked, b.side(tables, some.reading, live or not c.basket), some, every_column, rankers)
+        shown |= {f"{w}{', at their moment' * (live and some.both)}": x for w, x in got.items()}
         held.append(holds_)
     right = np.stack([[sum(i in w for i in set(row)) for w, row in zip(asked.wanted, x.tolist())] for x in shown.values()], 1)
     together.save(out, ways=np.array(list(shown)), right=right.astype(np.int8), shown=np.stack(list(shown.values()), 1), users=np.array(asked.users), orders=asked.orders,
@@ -674,8 +727,34 @@ def lists(a):
     print(which, name, seed, at, f"{len(asked.users)} requests, {sum(map(bool, map(len, asked.hists)))} with a history, {[k.requests for k in rankers.values()]} teach, " + ", ".join(f"{w} {x:.4f}" for w, x in zip(shown, right.mean(0))) + f", {time.time() - began:.0f} s", flush=True)
 
 
-def answered(asked, side, some, every_column, rankers, auto):
+def later(a):
+    """Holds that a list for a customer asked for at their own moment reads nothing from that moment on: at one day of a shop's period every purchase from the day's start on becomes one of another item, and a thousand strangers buy one item in its first millisecond. No list asked for until that millisecond may change. The same done to the day before has to change the lists of the day."""
+    name, at, seed, data, work, *after = a
+    build.SEED = seed
+    some, b = Set({}, {TODAY: Way()}, Reading(live=True), True), Bundle(name, at, seed, data, work)
+    rankers, T, rng = rankers_for(b, some, {}, names({})), b.case.starts[at], np.random.default_rng(7)
+    day = T + (after[0] if after else 10) * fresh.DAY
+
+    def shown(lo, hi):
+        """The lists with the items of the purchases in [lo, hi) drawn anew."""
+        items = sorted(b.ix)
+        rows = [(u, items[rng.integers(len(items))], t) if lo <= t < hi else (u, i, t) for u, i, t in b.case.rows] + [(f"stranger {k}", items[0], lo) for k in range(1000) if hi > lo]
+        other = b.of(sorted(rows, key=lambda r: r[2]), at)
+        asked = Asked(other.case, at, other.rows, b.ix, True)
+        k = [r for r, (u, ts) in enumerate(zip(asked.users, asked.ts)) if ts <= day and not u.startswith("stranger")]
+        asked = asked.only(k)
+        return asked, answered(asked, other.side({}, some.reading, True), some, names({}), rankers)[0]
+    (asked, true), (same, changed), (_, before) = (shown(*span) for span in ((0, 0), (day, T + SPAN), (day - fresh.DAY, day)))
+    assert asked.users == same.users and asked.ts == same.ts
+    differ = np.any([(true[w] != changed[w]).any(1) for w in true], 0)
+    on, control = np.array(asked.ts) == max(asked.ts), np.any([(true[w] != before[w]).any(1) for w in true], 0)
+    print("later", name, at, seed, f"{len(on)} customers asked for until day {(day - T) // fresh.DAY} of the period, {on.sum()} of them at the last moment before the change: {differ.sum()} lists differ; with the day before changed {control[on].sum()} of the {on.sum()} do", flush=True)
+    return len(on), int(on.sum()), int(differ.sum()), int(control[on].sum())
+
+
+def answered(asked, side, some, every_column, rankers):
     """The ten items that each way shows for each request, and what holds says of its candidates."""
+    auto = some.auto and asked.basket
     asks = [r for r, h in enumerate(asked.hists) if len(h)]
     shown = {(n, how): np.zeros((len(asked.users), sh.K), np.int32) for n, way in some.ways.items() for how in (("new", "auto") if auto and not way.by else ("new",))}
     held = np.zeros((len(asked.users), len(HELD) + len(side.tables) * len(FIRST)), np.int32)
@@ -695,7 +774,7 @@ def answered(asked, side, some, every_column, rankers, auto):
             s = k.session.run(["score"], {"features": x[at_][:, k.columns]})[0]
             shown[n, "new"][r] = ten(s, ids[at_])
             if auto and not way.by:
-                mine = build.own_scores(k.own, own_x[:, [*k.columns, -1]]) if k.own is not None else np.zeros(0)
+                mine = build.own_scores(k.own, own_x[:, [*k.columns, -1]]) if k.own is not None else np.zeros(0)  # nobody who taught this one bought again
                 shown[n, "auto"][r] = ten(np.append(s, mine), np.append(ids[at_], own[: len(mine)]))
     return {f"{n}, {how}": x for (n, how), x in shown.items()}, held
 
@@ -1058,7 +1137,7 @@ def ways(data, work, out, ex, commit):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Where new items are lost beside BM25 between items, and ways to find them.")
     sub = p.add_subparsers(dest="step", required=True)
-    for step in ("lines", "rival", "daily", "ladder", "simple", "strangers", "lists"):
+    for step in ("lines", "rival", "daily", "ladder", "simple", "sellers", "later", "strangers", "lists"):
         s = sub.add_parser(step)
         s.add_argument("data", type=pathlib.Path)
         s.add_argument("work", type=pathlib.Path)
@@ -1093,8 +1172,10 @@ if __name__ == "__main__":
             list(ex.map(ladder, [(n, at, how, a.data, a.work) for n in a.case for at in a.at or [periods[n] - 1] for how in LADDER]))
         elif a.step == "daily":
             list(ex.map(refitted, [(n, at, a.data, a.work) for n in a.case if n in SHOPS for at in a.at or range(1, periods[n])]))
-        elif a.step == "simple":
-            list(ex.map(simple, [(n, at, a.data, a.work) for n in a.case for at in a.at or range(periods[n])]))
+        elif a.step in ("simple", "sellers"):
+            list(ex.map({"simple": simple, "sellers": sellers_at}[a.step], [(n, at, a.data, a.work) for n in a.case for at in a.at or range(periods[n]) if a.step == "simple" or n in SHOPS]))
+        elif a.step == "later":
+            list(ex.map(later, [(n, at, 1, a.data, a.work, day) for n in a.case if n in SHOPS for at in a.at or range(1, periods[n]) for day in (3, 10, 20)]))
         elif a.step == "strangers":
             list(ex.map(strangers, [(n, at, a.data, a.work) for n in a.case for at in a.at or range(1, periods[n])]))
         elif a.step == "rival":
