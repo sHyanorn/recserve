@@ -79,7 +79,7 @@ def test_the_ranker_is_the_one_that_build_teaches(world, monkeypatch):
         monkeypatch.setattr(build, "LEAST", trees)
         theirs.clear()
         queries = build.ranker_queries(vecs, lambda ts: build.streamed(state, ts, 14 * DAY, True), dict.fromkeys(u for u, *_ in b.train), b.labels, b.ix, user_vector, build.retained(b.train, b.ix, p.YEAR), most, theirs)
-        lessons = p.lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), together.timed(b.train, b.ix), begin, wanted, {p.TODAY: p.Way()})
+        lessons = p.lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), together.timed(b.train, b.ix), {u: [t] for u, t in begin.items()}, wanted, {p.TODAY: p.Way()})
         graph, stats = build.train_ranker(list(queries.values()), len(p.FEATURES))
         got = p.taught(p.Way(), p.names(HOWS), lessons, True)
         assert got.requests == len(queries) and got.model == stats["model"]
@@ -229,3 +229,15 @@ def test_a_stranger_is_asked_for_at_their_first_moment(rows, tmp_path, monkeypat
     assert right[users.tolist().index(who)].max() > 0
     before = {u for u, *_ in known}
     assert len(users) == len({u for u, *_ in rows} - before)
+
+
+def test_a_customer_asked_for_at_their_moment_wants_the_same(world):
+    c = p.case()
+    at_start, live = (p.Asked(c, 1, world.rows, world.ix, live) for live in (False, True))
+    assert at_start.users == live.users and at_start.wanted == live.wanted and set(at_start.ts) == {T}
+    assert [h.tolist() for h in at_start.hists] == [h.tolist() for h in live.hists]
+    first = {}
+    for u, _, t in world.rows:
+        if t >= T:
+            first.setdefault(u, t)
+    assert live.ts == [first[u] for u in live.users]
