@@ -336,7 +336,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":1}'    # 
 The gateway answers once `docker compose logs gateway` says `serving`. The other variables of `.env` have defaults, and the head of the file lists them: `RETENTION`, 8760h, for the gateway and ingest alike, which the build's `--retention` must match in days; `KAFKA_RETENTION_HOURS`, two of those spans; and `VALKEY_MEMORY`, 1gb, for 87 bytes per event of one span. All ports are open to this host only.
 
 - **The next export:** run [`weekly.sh`](../README.md#the-next-export) in this directory. It writes the new bundle and its files into `.env`, starts the gateway again with `docker compose up -d --no-deps gateway` and checks that it serves the new bundle. The gateway does not answer while it loads its files, so run it at a quiet hour. A swap by hand needs the same: without it a restart goes back to the bundle before.
-- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml`, change `TAG` if your `.env` has it, and run `docker compose up -d`. From 0.4.0 or before to 0.5.0 the bundle changes [with it](#from-040-to-050).
+- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml`, change `TAG` if your `.env` has it, and run `docker compose up -d`. From 0.4.0 or before to 0.5.0 the bundle changes with it: go by [those commands](#from-040-to-050) alone.
 - **To go back,** keep the new `compose.yaml`, write `TAG=0.3.0`, the version you had, into `.env` and run `docker compose up -d` again ([more](#going-back-to-an-older-version)).
 - Kafka and Valkey keep their data in two volumes. `docker compose down` leaves them, `docker compose down -v` deletes them.
 - The [alerts](#alerts) need Prometheus: with the repository's `deploy` directory in place of the one file, `COMPOSE_PROFILES=app,monitoring` starts it, with Grafana.
@@ -344,13 +344,16 @@ The gateway answers once `docker compose logs gateway` says `serving`. The other
 
 ## From 0.4.0 to 0.5.0
 
-A 0.5.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.5.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once. `weekly.sh` and `compose.yaml` change with the version too: take both from the new version's tag.
+A 0.5.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.5.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once.
 
 ### The new bundle and its gateway
 
-In the directory of `compose.yaml` and `.env`, with your next export, or with the same one again:
+In the directory of `compose.yaml` and `.env`, with your next export, or with the same one again. The first line writes the version that you run into `.env`, if it is not there: without it the new `compose.yaml` would start the new gateway on the old bundle.
 
 ```bash
+grep -q '^TAG=' .env || sed -i '1i TAG=0.4.0' .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/weekly.sh
 TAG=0.5.0 docker compose run --rm bundle split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
 TAG=0.5.0 docker compose run --rm bundle build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 cp -p .env .env.before
@@ -359,7 +362,7 @@ printf '%s\n' TAG=0.5.0 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.c
 docker compose up -d
 ```
 
-`<version>` is the last line that the build prints.
+`<version>` is the last line that the build prints. Give the split the options of your other exports too, such as `--timezone`.
 
 - **With several gateways,** give one after another its new image and its new bundle together, as one rollout does in Kubernetes. Until the last is done a customer can get a list from either.
 - **`weekly.sh` is for the weeks after.** If you change `TAG` alone and run it, the old gateway refuses the new bundle, the round ends with status 1, and the old bundle is still served. Set `TAG` back then: a restart would start the new gateway on the old bundle, which it refuses.
@@ -367,12 +370,16 @@ docker compose up -d
 
 ### Back to 0.4.0
 
-The old `.env` names the old image, bundle and files. Take the `weekly.sh` of 0.4.0 back as well:
+`.env.before` names the old image, bundle and files, and the new `compose.yaml` runs them:
 
 ```bash
 mv .env.before .env
 docker compose up -d
 ```
+
+- **Take `"own":"auto"` out of your page first,** or send a number as `"own":5`: 0.4.0 answers it with 400.
+- **For the week after,** take the `weekly.sh` of 0.4.0 back too: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/deploy/weekly.sh`.
+- **Once `weekly.sh` of 0.5.0 has run,** `.env.before` names the bundle of the week before, which 0.5.0 built. To keep the way back open for longer, copy it before that: `cp -p .env.before .env.0.4.0`.
 
 ## Going back to an older version
 
