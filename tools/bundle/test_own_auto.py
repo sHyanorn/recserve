@@ -10,6 +10,10 @@ import own_auto as o
 import own_lists
 import together
 
+import json
+import re
+import shutil
+
 import numpy as np
 import pytest
 
@@ -301,3 +305,48 @@ def test_another_figure_than_the_gateway_s_ends_the_run():
     o.held(found())
     with pytest.raises(SystemExit, match="uci"):
         o.held(found(.0002))
+
+
+class Here:
+    """An executor in this process, where what a test has changed holds."""
+
+    def __init__(self, *_, **__):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    map = staticmethod(lambda run, *some: list(map(run, *some)))
+
+
+def test_the_tables_from_end_to_end(world, tmp_path, monkeypatch):
+    """ways and curve on made-up orders, the same for every shop: each way has its rows, and the way chosen is one that is not out."""
+    rows = world[0]
+    monkeypatch.setattr(o, "case", lambda _, work: ba.Case(rows, [T - 2 * ba.SPAN] if work.name == o.EARLIER else [T - ba.SPAN, T], True, build.BASELINE_ALS | {"factors": 8}))
+    monkeypatch.setattr(o, "ProcessPoolExecutor", Here)
+    monkeypatch.setattr(o, "SIZES", (40,))
+    monkeypatch.setattr(o, "OF", 2)
+    monkeypatch.setattr(o.sh, "RESAMPLES", 50)
+    for seed in o.SEEDS:
+        for name, at, work in (("uci", 0, tmp_path), ("uci", 1, tmp_path), ("uci", 0, tmp_path / o.EARLIER)):
+            o.read((name, at, seed, work))
+    for name in o.CASES:
+        for work in (tmp_path, tmp_path / o.EARLIER):
+            if name != "uci":
+                shutil.copytree(work / "read/uci", work / "read" / name)
+    for job in o.smalls(tmp_path):
+        o.small(job)
+    with pytest.raises(SystemExit, match="own-lists.md"):
+        o.ways_table(tmp_path, tmp_path / "ways.md")
+    r = [o.Requests(tmp_path / f"read/uci/{seed}-1.npz") for seed in o.SEEDS]
+    today = np.mean([x.right(x.place(x.auto()), x.places(x.auto())).sum() / x.size for x in r])
+    monkeypatch.setattr(o, "held", lambda found: None)
+    o.ways_table(tmp_path, tmp_path / "ways.md")
+    o.curve(tmp_path, tmp_path / "curve.md")
+    text, pick = (tmp_path / "ways.md").read_text(), json.loads((tmp_path / "chosen.json").read_text())
+    assert all(text.count(f"\n| {way} | ") >= 3 for way in o.WAYS)
+    assert re.search(rf"\n\| {re.escape(pick)} \| [-+.0-9%]+ \| {o.WAYS[pick].code} \|  \|\n", text)
+    assert f"| +0 | {today:.4f} |" in (tmp_path / "curve.md").read_text()

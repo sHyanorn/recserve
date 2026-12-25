@@ -715,11 +715,11 @@ def ways_table(work, out):
         changes = dict(zip(everything := jobs | periods | smalls_, ex.map(changes_of, everything.values())))
     news = {(shop, way): f.ways[way][:, 1].mean() / f.ways[TODAY][:, 1].mean() - 1 for shop, (f, _) in found.items() for way in WAYS}
     small = changes["small shops", "all"]
-    held, gain, pick = rule({k: changes[k] for k in jobs}, {k: changes[k] for k in periods}, small, news)
+    why, gain, pick = rule({k: changes[k] for k in jobs}, {k: changes[k] for k in periods}, small, news)
     (work / "chosen.json").write_text(json.dumps(pick))
     text = ["# Ways to order a customer's own items", "", f"`own_auto.py ways` at {sh.head()}, by the rule of docs/DECISIONS.md, D240, which was pushed before the first of these tables. Right items of ten with `own` \"auto\": a request for each customer who buys in 28 days and had bought before, asked for at their start, by the replay of the builder and the gateway. "
             f"A mean over {len(SEEDS)} seeds of ALS. 95% intervals over {sh.RESAMPLES:,} draws of the customers. List c is that of [own-lists.md](../rankers/own-lists.md), chosen anew on the 28 days before each period. Where that file has figures, of X5's remainder 1 and Ta-Feng in the last 28 days and of the other three shops, today's row and list c find the same here to the fourth decimal, or the program ends.", "", f"By the rule: **{pick}**.", "",
-            "## The rule", "", "| way | mean change over the five shops | order of code | out because |", "|---|---:|---:|---|", *(f"| {way} | {gain[way]:+.2%} | {WAYS[way].code} | {'; '.join(held[way])} |" for way in WAYS)]
+            "## The rule", "", "| way | mean change over the five shops | order of code | out because |", "|---|---:|---:|---|", *(f"| {way} | {gain[way]:+.2%} | {WAYS[way].code} | {'; '.join(why[way])} |" for way in WAYS)]
     for title, against in (("Change over today's", 0), ("Change over list c", 1)):
         text += ["", f"## {title}", "", "All customers.", "", "| way | " + " | ".join(f"{shop}, {len(f.user):,} requests" for shop, (f, _) in found.items()) + f" | small shops, {len(shops)} |", "|---|" + "---|" * (len(SETS) + 1),
                  *(f"| {way} | " + " | ".join(span(changes[shop, "all"][way][against]) for shop in SETS) + f" | {span(small[way][against])} |" for way in [*WAYS, C] if way != (TODAY, C)[against])]
