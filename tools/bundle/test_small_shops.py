@@ -6,6 +6,7 @@ import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
 import own_auto as oa
 import small_shops as s
+from test_build import lessons_with
 from test_own_auto import Here, T, orders, the_builder_s_seed  # noqa: F401
 
 import json
@@ -75,6 +76,18 @@ def test_who_teaches_and_who_is_asked(shop):
     lines = sorted(export, key=lambda r: r[2])
     first, second = s.split.cuts([t for *_, t in lines])
     assert int(d["known"]) == len({u for u, *_ in lines[second:]} & {u for u, *_ in lines[:first]}) and int(d["orders"]) == len({(u, t) for u, _, t in export})
+
+
+def test_the_product_draws_as_the_study_did():
+    """build.own_weights gives the weights that WAYS' third way with a penalty of 10 gave a small shop, on the scale of the ranker (D248, D259)."""
+    pull = s.WAYS["drawn to a general row, 10"].pull
+    for again in (0, 1, 7, 49):
+        lessons, scores = lessons_with(again)
+        x, y = (np.concatenate([q[k] for q in lessons]) for k in (2, 3))
+        w, b = s.drawn_to(x, y, build.OWN_GENERAL, pull)
+        slope, bias = build.line(np.concatenate(scores), np.concatenate([q[1] for q in lessons]))
+        assert np.allclose(build.own_weights(lessons, scores, build.OWN_GENERAL), np.append(w, b - bias) / slope, rtol=1e-4, atol=1e-4)
+        assert not np.allclose(s.drawn_to(x, y, build.OWN_GENERAL, 100)[0], w, atol=1e-3) or not again
 
 
 def test_the_shares_are_those_of_the_shop_s_own_items(shop):

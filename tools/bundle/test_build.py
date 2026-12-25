@@ -10,7 +10,7 @@ import json
 import math
 import os
 import pathlib
-from collections import Counter
+from collections import Counter, defaultdict
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import fresh
@@ -23,6 +23,8 @@ from test_bundle_age import shop
 import lightgbm
 import numpy as np
 import pytest
+from scipy.optimize import brentq
+from scipy.special import expit
 
 T0 = 1_700_000_000_000  # 2023-11-14 in milliseconds; the splits' times count from it
 CUTOFF = T0 + 13_000
@@ -699,6 +701,110 @@ def test_own_items_and_new_ones_score_on_one_scale(slope):
     # Customers who have bought all that is sold have no candidate, and say nothing of the scale.
     full = [(None, np.zeros(0, bool), a, b) for _, _, a, b in lessons]
     assert build.own_weights(full, [np.zeros(0)] * len(full)) is None and np.isfinite(build.own_weights(full + lessons, [np.zeros(0)] * len(full) + scores)).all()
+
+
+def lessons_with(again, customers=300, seed=5):
+    """Lessons of so many customers, of whom so many bought an own item again, and the scores of their candidates."""
+    rng, lessons, scores = np.random.default_rng(seed), [], []
+    for k in range(customers):
+        x = rng.normal(size=(4, 13)).astype(np.float32) * np.where(np.arange(13) == 3, .02, 1)  # one hardly varies
+        lessons.append((None, rng.random(10) < .1, x, (np.arange(4) == np.argmax(x[:, 11] + rng.normal(size=4))) & (k < again)))
+        scores.append(rng.normal(size=10))
+    return lessons, scores
+
+
+def test_fewer_than_fifty_who_buy_again_draw_the_general_weights():
+    """50 customers who bought an own item again teach own.npy to the bit as where no general weights are given. Fewer draw the general ones by
+    the penalty of the linear ranker, and nobody leaves them as they are. The bias expects half an item more than was bought."""
+    general = np.array(build.OWN_GENERAL)
+    for again in (0, 1, 49, 50, 51):
+        lessons, scores = lessons_with(again)
+        own, plain = build.own_weights(lessons, scores, build.OWN_GENERAL), build.own_weights(lessons, scores)
+        assert build.own_again(lessons) == again and own.dtype == np.float32 and own.shape == (14,)
+        if again >= 50:
+            assert own.tobytes() == plain.tobytes()
+            continue
+        slope, bias = build.line(np.concatenate(scores), np.concatenate([q[1] for q in lessons]))
+        x, y = (np.concatenate([q[k] for q in lessons]).astype(float) for k in (2, 3))
+        assert np.isclose(expit(build.own_scores(own, x) * slope + bias).sum(), again + .5, rtol=1e-3)
+        w = own[:-1] * slope
+        if not again:
+            assert plain is None and np.allclose(w, general, atol=1e-5)
+            continue
+        # Where the drawn weights are the likeliest, what the orders pull at each equals what it costs to leave the general one.
+        b = brentq(lambda b: expit(x @ w + b).sum() - y.sum(), -99, 99)
+        spread = np.maximum(x.std(0), build.LEAST_SPREAD)
+        pull, cost = (y - expit(x @ w + b)) @ (x - x.mean(0)) / spread, build.PULL * (w - general) * spread
+        assert np.abs(cost).max() > 1 and np.allclose(pull, cost, atol=.02), again
+    lessons, scores = lessons_with(0)
+    assert build.own_weights([], [], build.OWN_GENERAL) is None and build.own_weights(lessons, [np.zeros(0)] * 300, build.OWN_GENERAL) is None  # no scale to stand on
+
+
+def general_of_the_record():
+    """{a column of what own.npy weighs: its weight} by the mean of the five shops that ends bench-results/small-shops/check.md."""
+    rows = [[c.strip() for c in line.split("|")[1:-1]] for line in (pathlib.Path(__file__).parent / "../../bench-results/small-shops/check.md").read_text().splitlines() if line.startswith("|")]
+    mean, names = next(r for r in rows if r[0] == "**the mean of the five**"), next(r for r in rows if "vector_score" in r)
+    return dict(zip(names[1:], map(float, mean[1:])))
+
+
+@pytest.mark.parametrize("more", [{"stream_days": 14, "recency": True, "retention_days": 365}, {}])
+def test_a_shop_where_nobody_bought_again_shows_own_items(tmp_path, capsys, monkeypatch, more):
+    """Each general weight of the record stands at its feature's place, by name, in a bundle of eleven features and in one of six, and own items
+    come among the ten best. The general weights are read for own items alone: others leave the ranker, the new items' scores and every other file."""
+    write_own(tmp_path, 25, 30)
+
+    def of(name):
+        build.main(str(tmp_path), str(tmp_path / name), "onnx", True, "Shop", **more)
+        err = capsys.readouterr().err
+        return *built(tmp_path / name), err.splitlines()[-1]
+    d, m, said = of("general")
+    assert said == "build: none of 25 customers who came back in the newest orders bought an item again; under 50 say too little of what people buy again here, so `own` \"auto\" leans on what five other shops taught"
+    weight, share, names = general_of_the_record(), np.load(d / "again.npy"), m["ranker_features"][:-1]
+    assert m["ranker_features"][-1] == build.BOUGHT_AGAIN and len(weight) == 13 and len(names) == (11 if more else 6)
+    ranker, shown, logits, scores = build.session((d / "ranker.onnx").read_bytes()), 0, [], []
+    for c in map(json.loads, (d / "golden.jsonl").read_text().splitlines()):
+        n, x = len(c["own_scores"]), np.array(c["features"], np.float32)
+        for i, features, score in zip(c["candidates"][-n:], x[-n:].tolist(), c["own_scores"]):
+            logits.append(sum(weight[name] * v for name, v in zip(names, features)) + weight["ln(1 + times bought)"] * math.log1p(c["history"].count(i)) + weight["ln(repurchase share)"] * share[i])
+            scores.append(score)
+        shown += sum(s > np.sort(ranker.run(["score"], {"features": x[:-n]})[0])[-10] for s in c["own_scores"])
+    slope, bias = np.polyfit(scores, logits, 1)
+    assert slope > .09 and np.ptp(logits) > .1 and np.allclose(np.array(scores) * slope + bias, logits, atol=1e-3)
+    assert shown > 0
+    monkeypatch.setattr(build, "OWN_GENERAL", build.OWN_GENERAL[::-1])  # as if in another order
+    other, theirs, _ = of("reversed")
+    assert {f for f in m["sha256"] if m["sha256"][f] != theirs["sha256"][f]} == {"own.npy", "golden.jsonl"} and m["build"] == theirs["build"]
+    for a, b in zip(*(map(json.loads, (p / "golden.jsonl").read_text().splitlines()) for p in (d, other))):
+        assert a.pop("own_scores") != b.pop("own_scores") and a == b
+
+
+def test_fifty_who_buy_again_keep_the_bundle(tmp_path, capsys, monkeypatch):
+    """With as many customers who bought an own item again as it takes, no general weight changes a byte of the bundle, and with one fewer
+    own.npy and the golden scores of own items change, and nothing else."""
+    lessons, weigh = [], build.own_weights
+    monkeypatch.setattr(build, "own_weights", lambda some, *a: lessons.append(some) or weigh(some, *a))
+
+    def of(name, enough):
+        monkeypatch.setattr(build, "ENOUGH", enough)
+        d, _ = of_shop(tmp_path, shop_fixture.rows(0), name)
+        return d, capsys.readouterr().err.splitlines()[-1]
+    plain, _ = of("plain", 0)
+    n = build.own_again(lessons[0])
+    assert n == sum(any(i in had for i in first) for had, first in came_back(shop_fixture.rows(0))) > 9
+    same, said = of("enough", n)
+    assert said == f"build: {n} of {len(lessons[0])} customers who came back in the newest orders bought an item again, enough for `own` \"auto\" to learn from your orders alone what people buy again here"
+    assert {p.name: p.read_bytes() for p in plain.iterdir()} == {p.name: p.read_bytes() for p in same.iterdir()}
+    few, said = of("few", n + 1)
+    assert said.startswith(f"build: {n} of {len(lessons[0])} customers") and said.endswith(f"under {n + 1} say too little of what people buy again here, so `own` \"auto\" leans on what five other shops taught")
+    assert {p.name for p in plain.iterdir() if p.read_bytes() != (few / p.name).read_bytes()} == {"own.npy", "golden.jsonl", "manifest.json"}
+
+
+def came_back(rows):
+    """Of each customer of the fixture's newest file with a purchase before it, in a year, the items bought before and those bought in it."""
+    cut, had, late = shop_fixture.START + 90 * shop_fixture.DAY, defaultdict(set), defaultdict(set)
+    for u, i, t in rows:
+        (had if t < cut else late)[u].add(i)
+    return [(had[u], late[u]) for u in had.keys() & late.keys()]
 
 
 def test_the_logistic_regression():

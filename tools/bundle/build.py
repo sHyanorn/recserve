@@ -104,6 +104,10 @@ TREES = {"objective": "rank_xendcg", "num_leaves": 7, "learning_rate": 0.05, "mi
 ROUNDS, OTHERS = 300, 100
 # The linear ranker's: the mean of the weights that seven data sets teach (bench-results/rankers/small.md), and how strongly a shop's are drawn to them.
 GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3], 10
+# The own items': the mean of the weights that five shops teach (bench-results/small-shops/check.md), the last two those of the times bought and
+# of bought_again. A shop's are drawn to them, as strongly, where fewer than ENOUGH of the customers who teach bought an own item again (D250).
+# A column's spread counts as LEAST_SPREAD at least, since a weight on one that hardly varies would cost nothing.
+OWN_GENERAL, ENOUGH, LEAST_SPREAD = [0.366, 0.010, -0.083, -0.596, 0.261, -0.217, 0.155, -0.193, 0.097, 0.381, 0.336, 1.984, 0.466], 50, .1
 FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
 AT_MEAN = 10  # customers at the shop's mean that an item's own are joined by, when it is counted how many buy it again (D214)
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
@@ -601,17 +605,18 @@ def fit_linear(x, y, sizes, general):
     return general + scipy.optimize.minimize(loss, np.zeros(x.shape[1]), jac=True, method="L-BFGS-B").x / std
 
 
-def fit_logistic(x, y):
+def fit_logistic(x, y, base=0, pull=1, least=0):
     """The weights, for the raw columns x, and the bias of a logistic
-    regression, on standardized columns, with an L2 penalty of 1."""
-    x, mean, std = x.astype(np.float64), x.mean(axis=0, dtype=np.float64), x.std(axis=0, dtype=np.float64)
+    regression, on standardized columns, with an L2 penalty of pull, beside
+    the logits base. A column's spread counts as least at least."""
+    x, mean, std = x.astype(np.float64), x.mean(axis=0, dtype=np.float64), np.maximum(x.std(axis=0, dtype=np.float64), least)
     std[std == 0] = 1
     z = (x - mean) / std
 
     def loss(w):
-        s = z @ w[1:] + w[0]
+        s = base + z @ w[1:] + w[0]
         wrong = expit(s) - y
-        return np.logaddexp(0, s).sum() - s[y].sum() + w[1:] @ w[1:] / 2, np.append(wrong.sum(), wrong @ z + w[1:])
+        return np.logaddexp(0, s).sum() - s[y].sum() + pull * (w[1:] @ w[1:]) / 2, np.append(wrong.sum(), wrong @ z + pull * w[1:])
     b, *w = scipy.optimize.minimize(loss, np.zeros(z.shape[1] + 1), jac=True, method="L-BFGS-B").x
     return w / std, b - w @ (mean / std)
 
@@ -688,20 +693,36 @@ def line(scores, labels):
     return slope, level(slope * scores, labels)
 
 
-def own_weights(lessons, scores):
+def own_again(lessons):
+    """How many customers of the lessons bought an item of their history again."""
+    return sum(bool(q[-1].any()) for q in lessons)
+
+
+def own_weights(lessons, scores, general=None):
     """own.npy: the weights and, last, the bias that score a customer's own
     items on the scale of the ranker, which gives the lessons' candidates the
     scores scores, so that of two items the one with the higher score is the
     likelier to be bought, or None if nobody in the lessons bought an item
     again or has a candidate. A logistic regression says how likely an own item is, as a logit.
+    Given general, a weight for each column of own_input, fewer than ENOUGH
+    who bought an own item again draw these to their orders by a penalty of
+    PULL in place of teaching weights of their own, and none at all leave
+    them as they are (D250, D259).
     The ranker's scores order the candidates of one request and are no
     logits, so a line through them says how likely the RANKED best of every
     request are, those that own items compete with, and the own items' logits
     are taken back along it (D191)."""
     x, y = (np.concatenate([q[k] for q in lessons]) if lessons else np.zeros(0, bool) for k in (-2, -1))
-    if not y.any() or y.all() or not any(map(len, scores)):
+    few, taught = general is not None and own_again(lessons) < ENOUGH, y.any() and not y.all()
+    if not any(map(len, scores)) or not few and not taught:
         return None
-    w, b = fit_logistic(x, y)
+    if few:
+        w = np.array(general)
+        if taught:
+            w = w + fit_logistic(x, y, x @ w, PULL, LEAST_SPREAD)[0]
+        b = level(x @ w, y)
+    else:
+        w, b = fit_logistic(x, y)
     best = [np.argsort(-s, kind="stable")[:RANKED] for s in scores]
     s, y = (np.concatenate([v[k] for v, k in zip(some, best)]) for some in (scores, [q[1] for q in lessons]))
     slope, bias = line(s, y)
@@ -887,6 +908,17 @@ def ranker_worth(stats):
     return said
 
 
+def own_worth(lessons, own):
+    """What the build says of the weights own that own_weights learned of the lessons."""
+    if own is None:
+        return "nothing in the newest orders tells how to weigh what a customer bought before, so `own` \"auto\" shows none of it"
+    n = own_again(lessons)
+    said = f"{n or 'none'} of {len(lessons)} customers who came back in the newest orders bought an item again"
+    if n < ENOUGH:
+        return f"{said}; under {ENOUGH} say too little of what people buy again here, so `own` \"auto\" leans on what five other shops taught"
+    return f"{said}, enough for `own` \"auto\" to learn from your orders alone what people buy again here"
+
+
 def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cutoff_at=None, ranker_from=None,
          stream_days=None, recency=False, dataset=None, retention_days=None, vectors_from=None):
     step("reading the three files")
@@ -988,7 +1020,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             scores = ex.submit(unseen_scores, lessons, len(names), trees)
             graph, ranker_stats = train_ranker(list(queries.values()), len(names), trees)
         rank, scores = graph.SerializeToString(), scores.result()
-        ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores)
+        ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores, OWN_GENERAL[: len(names)] + OWN_GENERAL[-2:])
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
         if not vectors_from:
@@ -1117,7 +1149,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     os.chmod(d, 0o755)  # mkdtemp makes it 0700; services read bundles as another user
     os.rename(d, final)
     if ranker:
-        for line in ranker_worth(ranker_stats):
+        for line in [*ranker_worth(ranker_stats), own_worth(lessons, own)]:
             step(line)
     print(version)
 

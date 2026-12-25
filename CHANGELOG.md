@@ -7,6 +7,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 For 0.6.0:
 
 - **`"own":"auto"` knows which items people buy again at all.** A bundle now says for each item how many of its customers bought it a second time. Offline, on orders that chose the change and so flatter it, a supermarket's customers bought 2.3% more of the ten items, a grocery's 3.9%, and those of three other shops 0.1% to 2.6% ([figures](https://github.com/sHyanorn/recserve/blob/main/bench-results/own-auto/ways.md), D241). Answers without `own` and with a number stay as they are. Change the gateway first and the bundle after it: a 0.5.0 gateway refuses the new bundles ([how](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-050-to-060), D245).
+- **`"own":"auto"` works in a small shop.** Where fewer than 50 customers of the newest orders bought an item again, the weights of a customer's own items lean on what five other shops taught, and where nobody did, `"auto"` now shows such items, which it left out before. The build says in one line which it was. Every other shop's bundle stays the same, byte for byte (D259). Not confirmed on new orders yet.
 
 For 0.5.0:
 
