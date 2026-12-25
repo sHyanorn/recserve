@@ -477,7 +477,9 @@ class Way(NamedTuple):
     mean: bool = False  # the lead is a mean over DRAWS draws, for which a build teaches as many times the rankers that choose
 
     def __call__(self, s):
-        return (s.lead > self.errors * math.hypot(s.error, self.luck * s.right) or self.share < 0) and s.lead >= self.share * s.right and s.teach >= self.least
+        if self.share < 0:  # always, also where the default shows nothing right
+            return True
+        return s.lead > self.errors * math.hypot(s.error, self.luck * s.right) and s.lead >= self.share * s.right and s.teach >= self.least
 
 
 LUCK = .014  # the standard deviation of the lead between builds of the same orders, as a share of the default's right items (bench-results/als/leaving-luck.md)

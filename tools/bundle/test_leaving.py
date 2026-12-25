@@ -155,7 +155,8 @@ def test_the_ways():
     few = leaving.Seen(3, 1.7, 60, 29)
     assert leaving.WAYS["5%"](few) and not leaving.WAYS["5%, from 30 requests"](few) and leaving.WAYS["5%, from 30 requests"](few._replace(teach=30))
     assert not leaving.WAYS["5%"](few._replace(right=61)) and leaving.WAYS["1 standard error"](few) and not leaving.WAYS["2 standard errors and 3%"](few)
-    assert not any(way(leaving.Seen(0, 0, 0, 100)) for name, way in leaving.WAYS.items() if name != "x")  # of equals the default stays
+    assert not any(way(leaving.Seen(0, 0, 0, 100)) for way in leaving.WAYS.values())  # of equals the default stays
+    assert leaving.BESIDE["always the other"](leaving.Seen(0, 0, 0, 0))
 
 
 def test_a_mean_of_draws_keeps_one_setting():
