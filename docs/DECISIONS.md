@@ -2638,3 +2638,57 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. Of the ways left the one with the highest mean change over the five shops is taken, or of those within 0.3 points of it the one that stands first above. If all are out, today's row stays
 - Said of the way taken: whether its change over list c lies wholly below 0 at any shop. The aim is nowhere. Missing it does not move the choice and is reported, with the curve of all right items against the new ones
 - Not among the ways: the days since the last purchase beside the count, which D191 tried, and trees, which D206 tried
+- Result, 2026-12-25: **way 1, the repurchase share alone**, +1.90% on the mean of the five shops ([table](../bench-results/own-auto/ways.md)). Every other way is out. Way 8 has the higher mean, +1.94%, and is out on both points: it is below today's row at `electronics`, and it shows 9% to 46% fewer right new items at four shops. The aim is met at four shops and missed at Ta-Feng (D241)
+
+## D241 The repurchase share alone is the way to take; a fading count does harm at three of five shops
+- Date: 2026-12-25
+- State: chosen by D240 for a candidate of 0.6.0, on orders read before. Whether it is registered on unread orders is the PM's to decide. The code is that of D214 on pm-rs-a7
+- The change over today's row, and over list c chosen anew for each period, right items of ten, all customers:
+
+  | | X5 | Ta-Feng | `uci` | `electronics` | `cosmetics` | 134 small shops |
+  |---|---:|---:|---:|---:|---:|---:|
+  | **the share** | +2.3% | +3.9% | +0.6% | +0.1% | +2.6% | +0.1% |
+  | a fading count, the build's half-life | +0.1% | +0.1% | -1.1% | -1.1% | -1.3% | -0.9% |
+  | both, the build's half-life | +2.3% | +4.1% | -0.2% | -0.8% | +1.7% | -0.6% |
+  | list c's three numbers by weights | +3.0% | +4.1% | -2.2% | -1.8% | +0.9% | -0.9% |
+  | list c | +1.8% | +5.7% | -2.5% | -5.2% | -5.1% | +2.8% |
+  | the share over list c | +0.4% | -1.7% | +3.2% | +5.6% | +8.1% | -2.6% |
+
+- The right new items stay with the share: 0.1480 of ten at X5 where today's row has 0.1488, and at the other four shops between 2.5% fewer and 1.6% more
+- **What it lacks against list c at X5, and why** ([by period](../bench-results/own-auto/after.md), [curve](../bench-results/own-auto/curve.md)):
+  1. In the last 28 days it finds 3.1432 and list c 3.1481, 0.2% fewer (0.3% to 0.0%), with 0.1657 right new items for 0.0307. In the 28 days before it finds 1.1% more, with 0.1271 for 0.0451
+  2. That 0.2% is not the price of the new items. With the own items in all places it finds 3.1297, fewer still. What is left lies in the order: 3.0990 right own items there against list c's 3.1174
+  3. So a list with 0.12 more right new items and as many in all is nearly there with the share, and is there with list c's three numbers by weights, 3.1707 with 0.1751 new ones. That way loses 2.2% at `uci` and 1.8% at `electronics`, which the rule does not allow. A build that chooses between the two rows by its own newest file was not tried
+- At Ta-Feng the share is 3.7% above list c in the last 28 days (+2.7% to +4.6%) and 9.3% below it in the 28 before (-10.5% to -8.2%), where the shop has 64 days of orders. Today's row is 13.5% below there
+- Why the fading count fails: the lessons choose a half-life of 112 or 56 days in most bundles outside Ta-Feng, so it makes them likelier, and on the judged days it finds fewer right items at `uci`, `electronics` and `cosmetics`. The lessons are asked at a customer's first purchase in the newest file and the judged ones at a fixed moment, which may be the reason. It was not looked into further
+- Other lessons:
+  1. Way 8's lessons bring 1.1% at X5 and 2.5% at Ta-Feng over the same numbers taught as today, and take 1.6% at `cosmetics`
+  2. The newest file's customers asked at its start: the share gains 0.6 points more at X5's remainder 1 and 0.6 less at Ta-Feng. Looked at after the choice, on these two periods alone
+- **A small shop is where a simple list leads most, and the share does not mend it.** In the 66 small shops where 1 to 9 of the customers who taught bought an own item again, list c finds 29.7% more than `"auto"` (+20.0% to +40.9%). There the number of places is wrong. In the 28 of them drawn from `cosmetics`, `"auto"` shows 3.03 own items where customers have 4.77 to show, and finds 0.3561. The same order with own items in all places finds 0.4364, and list c 0.4640. Own items first where so few teach is a change of its own, and the next thing to try
+- For rs-a10's change: D214 counted the share with a builder that tried two settings of ALS, and here every bundle has the default. At X5-4 both give the same to the fourth decimal in both periods, 3.1033 and 3.1648 in the last 28 days. At X5-2 in the last 28 days D214 has 3.1277 without the share and 3.1634 with it, and the default gives 3.1153 and 3.1718. The likeliest reason is that some of D214's bundles there kept the other setting: it helps today's row and takes from the share. So the two changes have to be counted together
+- What a registration may expect of X5: the gain in the last 28 days is +1.8% to +2.1% at each of the five remainders, and against list c -0.6% to +0.4%
+
+## D242 What the gateway has to know for each way, and what the times of a history cost
+- Date: 2026-12-25
+- The share needs nothing at a request but a file in the bundle, four bytes an item (D214). A request reads the same history, and Valkey holds the same. D214 measured no difference in latency or in the time of a build that stands out of the noise
+- 0.5.0 and 0.6.0 on one Valkey, with the share: nothing in the store changes, so both can read and write it at once. A gateway of 0.5.0 refuses a bundle with the share, since `own.npy` has 14 numbers in place of 13, so the gateways change first and the bundle after them. The way back is a bundle of 0.5.0 and then its gateway
+- The ways with a fading count need the times of the history, which a request does not read today. `Before` of `internal/history` returns the items alone, though both stores have the times: the store in the process in its events, Valkey as the score of each member
+  1. Valkey: no byte more is stored for a line, since the time is there. The answer to a read grows by 20 bytes a line, 16.5 to 26.5 KB for 500 lines, and the read takes 0.06 ms more at 100 lines and 0.34 ms more at 500 at the median ([table](../bench-results/own-auto/times.md)). Nothing would have to be loaded again, and gateways of both versions could share the store
+  2. The code: `Before` returns times too, and its callers with it; `OwnHits` takes them; the golden cases of a bundle hold the times of their histories; the bundle names the half-life; the cache's key takes the times, since it has the items of the history and the time of the request alone. The client's `recent` items, which stand in when the store cannot be read, have no times
+- Decision: the times stay where they are. No way that needs them passed D240
+
+## D243 What could have gone wrong without a message in D239 to D241
+- Date: 2026-12-25
+- The replay is the product's: for X5's remainder 1 and Ta-Feng in the last 28 days and for every period of `uci`, `electronics` and `cosmetics`, today's row and list c find the right items of own-lists.md to the fourth decimal, which the builder and the gateway gave. `gap` and `ways` end if one differs, and `test_another_figure_than_the_gateway_s_ends_the_run` changes one
+- Each error below has a test in `test_own_auto.py` that recounts from the orders in a plain loop, or changes what must not matter:
+
+  | error | the test | how it is brought about |
+  |---|---|---|
+  | the share or the count sees the order that is asked about | `test_no_number_knows_what_is_asked_about`, `test_the_share_and_the_fading_count_are_a_plain_loop_s_and_see_nothing_of_what_is_asked_about` | shares that count the labels, a history that reaches one ms into them, sales of a day later, the times bought one too many |
+  | times in another unit | the second of these, with days of 86,400,000 ms | times in seconds. No builder and gateway share a time here, since no way with times was taken |
+  | two lines of one order as two purchases | `test_two_lines_of_one_order_are_one_purchase` | every third line given twice changes no count |
+  | a customer who teaches and is counted at overlapping times | `test_a_way_learns_from_lessons_that_end_before_the_period`, `test_what_is_bought_in_the_period_changes_only_what_is_right`, `test_a_small_shop_is_judged_by_others` | a bundle built five days into the period |
+  | a half-life chosen on the judged days | the first of these, and `test_the_choice_of_list_c_reads_no_judged_day` | other purchases on the judged days change no half-life, no weight and no list |
+
+- `test_the_tables_from_end_to_end` makes every table on made-up orders. It was written after a name used twice had ended the first run of `ways`, before it had written a table
+- X5's file was read once for the remainders 0 to 4, no line of another was kept, and it was deleted at once. The table of its customers was not opened
