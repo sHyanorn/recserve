@@ -589,11 +589,11 @@ def with_050(a):
         who[w] = {way: np.array([*x.sum(0), 0, r.size]) for way, x in some.items()}
     orders, again = len({(u, t) for u, _, t in export}), again_of(taught)
     return Counted(source_of(name), group_of(again), k, orders, known_customers(export) >= build.GOLDEN_CASES, who,
-                   {"orders": orders, "orders of an item": len(set(export)) / len(ix), "orders of a customer": orders / len({u for u, *_ in export}), "customers who taught and bought an own item again": again})
+                   {"orders": orders, "order lines of an item": len(set(export)) / len(ix), "orders of a customer": orders / len({u for u, *_ in export}), "customers who taught and bought an own item again": again})
 
 
 # Where the steps of a size begin, written before the larger shops were counted.
-STEPS = {"orders": (0, 500, 1000, 2000, 5000, 10_000, 20_000, 40_000), "orders of an item": (0, 1.5, 2, 3, 5, 10, 20, 50), "orders of a customer": (0, 1.5, 2, 3, 5, 10),
+STEPS = {"orders": (0, 500, 1000, 2000, 5000, 10_000, 20_000, 40_000), "order lines of an item": (0, 1.5, 2, 3, 5, 10, 20, 50), "orders of a customer": (0, 1.5, 2, 3, 5, 10),
          "customers who taught and bought an own item again": (0, 1, 10, 50, 200, 1000)}
 ORDERS = tuple(zip(STEPS["orders"], (*(x - 1 for x in STEPS["orders"][1:]), 10**9)))
 
@@ -660,11 +660,14 @@ def of_050(work, out, jobs):
             turns.append(f"| {way} over {AGAINST[way][0]} | {size} | " + " | ".join("not counted" if source not in found else "none" if found[source] is None else text_of[f"{found[source]}"] + ("" if steps[source, "inside"][0][0] != found[source] else ", its first") for source in names) + f" | {sum(x is None for x in found.values())} | {f'{max(at) / min(at):.1f}' if at else ''} |")
     text += ["", "## From where on", "", "The first step whose interval lies nowhere below 0, for the shop's own customers, if no later one does either. Its first says that no smaller shop of this source was counted. A step counts with three shops or more. The last column is the largest turning point over the smallest, by where their steps begin.", "",
              "| what | size | " + " | ".join(names) + " | shops without one | largest over smallest |", "|---|---|" + "---|" * len(names) + "---:|---:|", *turns, *tables,
-             "", "## The full shops", "", "All customers, every period, a mean over three seeds of ALS. The intervals are over the periods, which share customers and orders, so they are too narrow.", "", "| shop | orders, the median of the periods | periods | " + " | ".join(f"{way} | {other} | change" for way, (other, *_) in AGAINST.items()) + " |", "|---|---:|---:|" + "---:|---:|---|" * 2]
-    at = 0
+             "", "## The full shops", "", "All customers, every period, a mean over three seeds of ALS. The intervals are over the periods, which share customers and orders, so they are too narrow. The order lines of an item are all of them over the number of items.", "", "| shop | orders, the median of the periods | order lines of an item | periods | " + " | ".join(f"{way} | {other} | change" for way, (other, *_) in AGAINST.items()) + " |", "|---|---:|---|---:|" + "---:|---:|---|" * 2]
+    at, each = 0, []
     for name, some in full.items():
         mine, at = whole[at : at + len(some)], at + len(some)
-        text.append(f"| {name} | {np.median([x.orders for x in mine]):,.0f} | {len(mine)} | " + " | ".join(" | ".join(f"{per_request(mine, 'inside', n)[:2].sum():.4f}" for n in (way, other)) + f" | {oa.span(over_shops([mine], 'inside', way, other))}" for way, (other, *_) in AGAINST.items()) + " |")
+        lines_ = [x.size["order lines of an item"] for x in mine]
+        each += [f"| {name} | {k + 1} | {x.orders:,} | {lines_[k]:.0f} | " + " | ".join("{:.4f} | {:.4f} | {:+.1%}".format(a := per_request([x], "inside", way)[:2].sum(), b := per_request([x], "inside", other)[:2].sum(), a / b - 1) for way, (other, *_) in AGAINST.items()) + " |" for k, x in enumerate(mine)]
+        text.append(f"| {name} | {np.median([x.orders for x in mine]):,.0f} | {min(lines_):.0f} to {max(lines_):.0f} | {len(mine)} | " + " | ".join(" | ".join(f"{per_request(mine, 'inside', n)[:2].sum():.4f}" for n in (way, other)) + f" | {oa.span(over_shops([mine], 'inside', way, other))}" for way, (other, *_) in AGAINST.items()) + " |")
+    text += ["", "By period:", "", "| shop | period | orders | order lines of an item | " + " | ".join(f"{way} | {other} | change" for way, (other, *_) in AGAINST.items()) + " |", "|---|---:|---:|---:|" + "---:|---:|---:|" * 2, *each]
     sh.write(out, text)
 
 
