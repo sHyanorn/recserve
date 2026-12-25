@@ -62,7 +62,7 @@ REGISTRATION, DRAFT = "docs/registration/candidate-060.md", "**A draft."
 SPAN, SEEDS = ba.SPAN, again.SEEDS
 FULL = {"X5": tuple(f"X5-{rest}" for rest in range(5, 15)), "Iowa": ("Iowa",)}  # the remainders 15 to 19 stay unread
 IOWA = "https://idh-be.iowa.gov/api/v1/datasets/1261/rows.csv"
-SMALL = {"marketplace": ((400, 72), (800, 40)), "megamarket": ((200, 100), (800, 60))}  # the customers of a shop, and how many shops of the size in each period, by shape.md
+SMALL = {"marketplace": ((400, 84), (800, 48)), "megamarket": ((200, 120), (800, 72))}  # the customers of a shop, and how many shops of the size in each period, by shape.md
 REHEARSED = {"X5": ("X5-0",), "Iowa": ("uci",)}, {"electronics": ((1600, 3), (3200, 3)), "cosmetics": ((800, 3), (1600, 3))}
 JUDGES = oa.JUDGES
 OURS, THEIRS, NONE = "the candidate", "0.5.0", "without the general weights"
@@ -88,9 +88,9 @@ class Line(NamedTuple):
 
 
 LINES = (
-    Line("X5", "all", True, .005), Line("X5", "one order", False, .01), Line("X5", "several orders", False, .005), Line("Iowa", "all", False, .01),
-    Line("X5", "new items", False, .05), Line("Iowa", "new items", False, .05),
-    Line("1 to 9", "others", True, 0.), Line("1 to 9", "its own", True, 0.), Line("10 to 49", "others", False, .03), Line("10 to 49", "its own", False, .03),
+    Line("X5", "all", True, .005), Line("X5", "one order", False, .01), Line("X5", "several orders", False, .005), Line("Iowa", "all", False, .02),
+    Line("X5", "new items", False, .05),
+    Line("1 to 9", "others", True, 0.), Line("1 to 9", "its own", True, 0.), Line("10 to 49", "others", False, .02), Line("10 to 49", "its own", False, .02),
 )
 
 
