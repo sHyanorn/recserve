@@ -1,6 +1,6 @@
 # The luck of the ranker's draw
 
-`draws.py luck` at f3f4a12: every other of the bundles built every 28 days, from the first, seed 1 of ALS, on the setting that the build keeps. For each bundle 10 rankers that differ only in what was drawn to teach them.
+`draws.py luck` at 6fecc9d: every other of the bundles built every 28 days, from the first, seed 1 of ALS, on the setting that the build keeps. For each bundle 10 rankers that differ only in what was drawn to teach them.
 
 The standard deviation of the right items of ten over the ten rankers, as a share of their mean. Each bundle has a draw of its own, so with more bundles the luck evens out.
 
@@ -24,10 +24,11 @@ Each pair of the ten, compared as the tables of `bench-results` compare two sett
 | pairs whose interval lies wholly on one side of 0 | 2 of 45 | 7 of 45 | 5 of 45 | 2 of 45 | 12 of 45 | 3 of 45 | 24 of 45 | 55 of 315 |
 | half of the interval's width, the median | 2.4% | 2.7% | 2.1% | 1.8% | 1.1% | 2.1% | 1.8% | |
 | the change without its sign, the median and the largest | 1.0%, 3.0% | 1.3%, 3.5% | 0.9%, 3.3% | 0.6%, 1.9% | 0.6%, 2.6% | 1.0%, 2.5% | 2.0%, 4.8% | |
-| added: the same pairs with the luck in the interval, wholly on one side of 0 | 0 of 45 | 0 of 45 | 2 of 45 | 0 of 45 | 3 of 45 | 0 of 45 | 2 of 45 | 7 of 315 |
+| added: the same pairs with the luck in the interval, wholly on one side of 0 | 2 of 45 | 1 of 45 | 5 of 45 | 0 of 45 | 7 of 45 | 3 of 45 | 3 of 45 | 21 of 315 |
+| added: the same pairs, by the other 8 rankers alone, wholly on one side of 0 | 2 of 45 | 0 of 45 | 3 of 45 | 2 of 45 | 1 of 45 | 1 of 45 | 1 of 45 | 10 of 315 |
 | added: three rankers a side, wholly on one side of 0 | 6% | 14% | 13% | 3% | 27% | 11% | 53% | 18% |
 | added: of these half of the interval's width, the median | 1.4% | 1.6% | 1.2% | 1.0% | 0.7% | 1.2% | 1.0% | |
 
 The pairs of a data set share 10 rankers, so they are not independent: 17% is the share that was counted and has no interval.
 
-The rows that begin with added are of 2026-12-25, after D219's answer, and in no part of its rule. The first puts the luck of both sides into the interval over the customers, as the root of the sum of the two squares, with the variance over the 8 rankers that are not in the pair, bundle by bundle. What two rankers find otherwise from customer to customer is in both parts, so such an interval is rather too wide. The second averages the right items, not the scores, of three rankers on each side, no ranker being on both, and has intervals over the customers alone, for 200 draws of the six. The mean of three takes from the luck and from the width alike, so it does not mend the interval.
+The rows that begin with added are of 2026-12-25, after D219's answer, and in no part of its rule. The first puts the luck of both sides into the interval over the customers, as the root of the sum of the two squares, with the variance over the 8 rankers that are not in the pair, bundle by bundle, less what the interval over the customers holds already: what a ranker finds more for one customer and less for the next. The second has no customers in it: √2 times the standard deviation of the data set's right items over those 8 rankers, by Student's t with 7 degrees of freedom. The third averages the right items, not the scores, of three rankers on each side, no ranker being on both, and has intervals over the customers alone, for 200 draws of the six. The mean of three takes from the luck and from the width alike, so it does not mend the interval.
