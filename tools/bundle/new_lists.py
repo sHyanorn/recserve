@@ -25,6 +25,8 @@ best sellers              the items that most customers bought in the 14 days
                           those in the bundle of the day: what the gateway
                           answers a stranger
 best sellers, every item  the same with the items first sold since the bundle
+best sellers, days chosen  every item, by the days before the request that the
+                          rule of own_lists.py takes for each 28 days
 BM25                      implicit's between items, fitted every 28 days on the
                           rows that the bundle is built of, and asked with what
                           the customer had bought in them and since. Empty
@@ -43,7 +45,7 @@ been taken in others, so K goes down to 2, where one neighbour is left. So BM25 
 the same rule among these and those of own_lists.WIDER with K1 1.2. The others
 of WIDER would give the same lists, since B 0 leaves K1 to count what a
 customer bought more than once, and here nobody has an item twice. README.md
-takes the latter.
+takes the latter, and since the days were chosen the last of the best sellers.
 """
 
 import argparse
@@ -57,6 +59,7 @@ from concurrent.futures import ProcessPoolExecutor
 import build  # first: it limits BLAS to one thread before numpy loads
 import again
 import bundle_age as ba
+import fresh
 import own_lists
 import rankers
 import short_histories as sh
@@ -67,7 +70,7 @@ import scipy.sparse as sp
 
 MIDDLE = rankers.SIDES["middle"]
 KNOWN = {"Cell_Phones_and_Accessories": "0.0305", "Patio_Lawn_and_Garden": "0.0192", rankers.TOGETHER: "0.0234"}  # confirm.md: without own, after
-BEST, EVERY, SIX, NEAR = "best sellers", "best sellers, every item", "BM25, of six settings", "BM25, of all settings"
+BEST, EVERY, SOLD, SIX, NEAR = "best sellers", "best sellers, every item", "best sellers, days chosen", "BM25, of six settings", "BM25, of all settings"
 SETTINGS = sh.load(rankers.HERE)[1].BM25 | {n: x for n, x in own_lists.WIDER.items() if x[1] == 1.2}  # K, K1, B
 FIRST = [n for n in SETTINGS if n not in own_lists.WIDER]
 
@@ -118,12 +121,12 @@ class Events:
         return slice(*np.searchsorted(self.t, [self.starts[k] - ba.EXPORT, self.starts[k]]))
 
 
-def best_sellers(e, asked, among=None):
-    """The ten best sellers of the 14 days before each request that its customer had not bought, -1 in a place left empty. asked is in time order; among marks the items that may be shown."""
+def best_sellers(e, asked, among=None, days=14):
+    """The ten best sellers of the days before each request that its customer had not bought, -1 in a place left empty. asked is in time order; among marks the items that may be shown."""
     n = int(e.i.max()) + 1
     key, bought = np.arange(n, 0, -1), {}  # the customers x (n + 1), and above them for equals the lower ID
     out, u, i = np.full((len(asked), sh.K), -1), e.u.tolist(), e.i.tolist()
-    starts, ends = (np.searchsorted(e.t, e.t[asked] - d).tolist() for d in (sh.W, 0))
+    starts, ends = (np.searchsorted(e.t, e.t[asked] - d).tolist() for d in (days * fresh.DAY, 0))
     lo = hi = starts[0]
     for r, (q, a, b) in enumerate(zip(asked.tolist(), starts, ends)):
         for x in range(hi, b):
@@ -202,6 +205,28 @@ def lists(a):
     print(c, k, f"{len(asked)} requests, {time.time() - began:.0f} s", flush=True)
 
 
+def sold(a):
+    """By 28 days, the ones before the first bundle first: whether each request has its item among the best sellers of the days before it, every item, and how many items it is shown. WORK keeps them."""
+    work, c, days = a
+    out = work / "lists" / c / f"sellers-{days}.npz"
+    if not out.exists():
+        began, e = time.time(), Events.load(work / "lists" / c / "events.npz")
+        asked = [e.requests(k) for k in range(len(e.starts) - 1)]
+        x = [best_sellers(e, q, days=days) for q in asked]
+        together.save(out, at=np.cumsum([len(q) for q in asked])[:-1], right=np.concatenate([(i == e.i[q][:, None]).any(1) for i, q in zip(x, asked)]), shown=np.concatenate([(i >= 0).sum(1) for i in x]))
+        print(c, f"best sellers of {days} days, {time.time() - began:.0f} s", flush=True)
+    with np.load(out) as d:
+        return [np.split(d[k], d["at"]) for k in ("right", "shown")]
+
+
+def by_days(ex, work, c):
+    """The days of the best sellers that the rule of own_lists.py takes for each period of a category, the right items of all that were tried on the 28 days before the periods, summed, and by request whether the lists are right, and how many items they show."""
+    list(ex.map(sold, [(work, c, d) for d in (3, 7, 14, 28)]))
+    took, sums = own_lists.windows(lambda d: [x.sum() for x in ex.submit(sold, (work, c, d)).result()[0][:-1]])
+    kept = {d: sold((work, c, d)) for d in {14, *took}}
+    return took, {d: int(sum(x)) for d, x in sums.items()}, *(np.concatenate([kept[d][j][k] for k, d in enumerate(took, 1)]) for j in range(2)), np.concatenate(kept[14][0][1:])
+
+
 def chosen(right, settings):
     """THE RULE: BM25's setting for each period from the right items of each of the settings in the one before it: [period, setting]."""
     return [settings[int(np.argmax(x))] for x in right[:-1]]
@@ -275,12 +300,18 @@ def count(a):
     with ProcessPoolExecutor(a.jobs) as ex:
         some = dict(zip(rankers.CATEGORIES, ex.map(prepared, [(a.data, a.work, c) for c in rankers.CATEGORIES])))
         list(ex.map(lists, [(a.work, c, k) for c, ps in some.items() for k in range(len(ps) + 1)]))
-        found, about, short = {}, [], []
+        found, about, short, days = {}, [], [], []
         for c, ps in some.items():
             asked = rankers.of_category(a.work, c, ps, ("middle",))
             ours = np.zeros(len(asked.users))
             ours[asked.right[rankers.WITHOUT]["middle"][0]] = 1
             theirs, settings, few = gathered(a.work, c)
+            took, sums, right, shown, fourteen = by_days(ex, a.work, c)
+            if (fourteen != theirs[EVERY]).any():
+                sys.exit(f"{c}: the best sellers of 14 days differ from those of lists")
+            theirs = {what: x for what in (BEST, EVERY, SOLD, SIX, NEAR) for x in [right if what == SOLD else theirs[what]]}
+            few[SOLD] = float((shown < sh.K).mean())
+            days += [f"{c}: {', '.join(map(str, took))}", f"right items of all the periods' 28 days before, by days: {', '.join(f'{d}: {x:,}' for d, x in sums.items())}"]
             assert all(len(x) == len(ours) for x in theirs.values())
             found[c] = np.array([f"{c} {u}" for u in asked.users]), asked.orders, ours, {what: x.astype(float) for what, x in theirs.items()}
             about += [f"{c}, {what}: {', '.join(map(str, took))}" for what, took in settings.items()]
@@ -302,10 +333,11 @@ def count(a):
             f"recserve is e0b7800 without `own`, with a bundle built every 28 days. Every list reads the rows before the request alone and leaves out what the customer had. 95% intervals over {sh.RESAMPLES:,} draws of the customers.", "",
             "- **best sellers:** by the customers who bought an item in the 14 days before the request, among the items of the bundle of the day, as the gateway answers a stranger",
             "- **best sellers, every item:** the same with the items first sold since the bundle was built, which recserve cannot show",
-            f"- **BM25:** implicit's between items, fitted every 28 days on the rows that the bundle is built of, and asked with what the customer had bought until the request; its empty places get the best sellers. Each 28 days take the setting with the most right items in the 28 days before: of the comparison's six, and of these and {len(SETTINGS) - len(FIRST)} more. The others were written down after the first had been read: 30 of 31 periods took the sixth, at the edge of the six, and a look at five periods found more beyond it", "",
+            "- **best sellers, days chosen:** every item, by the days before the request that had the most right items in the 28 days before, of 3, 7, 14 and 28, of equals the nearest to 14; when some period took the shortest or the longest, the next one beyond was tried too. The rule was written after the rows with 14 days had been read and 7 days had been seen to find more, so it is against recserve",
+            f"- **BM25:** implicit's between items, fitted every 28 days on the rows that the bundle is built of, and asked with what the customer had bought until the request; its empty places get the best sellers of the first kind. Each 28 days take the setting with the most right items in the 28 days before: of the comparison's six, and of these and {len(SETTINGS) - len(FIRST)} more. The others were written down after the first had been read: 30 of 31 periods took the sixth, at the edge of the six, and a look at five periods found more beyond it", "",
             f"The settings: {'; '.join(f'{n}: {own_lists.named(x)}' for n, x in SETTINGS.items())}.", "",
             "| data | customers with | requests | list | right of ten | recserve | recserve over the list |", "|---|---|---:|---|---:|---:|---:|", *rows, "",
-            f"BM25's setting by period. {'. '.join(about)}.", "", f"Requests with fewer than ten items: {'; '.join(short)}."]) + "\n")
+            f"The best sellers' days by period. {'; '.join(days)}.", "", f"BM25's setting by period. {'. '.join(about)}.", "", f"Requests with fewer than ten items: {'; '.join(short)}."]) + "\n")
     print(*rows, sep="\n")
 
 
