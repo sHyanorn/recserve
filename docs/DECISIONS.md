@@ -2322,5 +2322,6 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   1. 768 rows
   2. 512 rows, but the items that the pairs and the best sellers name stay before those that the vectors alone name, each kind by u · v
 - Each way's ranker is taught anew on the candidates that this way gives to the requests that teach, and each is asked for its own. The same holds for the general weights of the linear ranker
-- The first half chooses: of the ways whose mean gain is above 0 and which have no data set whose interval lies wholly below 0, the one with the higher mean goes to the second half, or none. There it holds if the interval of its mean gain lies above 0 and no data set's interval lies wholly below 0
+- The first half chooses: of the ways whose mean gain is above 0 and which have no data set whose interval lies wholly below 0, the one with the higher mean goes to the second half, or none. If both ways may go and their mean gains are 0.5 points apart at most, it is the second, which asks the ranker for no more rows (added 2026-12-25, after the count and before any list of the two ways was computed). On the second half it holds if the interval of its mean gain lies above 0 and no data set's interval lies wholly below 0
+- Beside it, in no part of the rule: how many times the rows of today the ranker scores with 768, and how much longer it takes for them
 - It measures and changes nothing in the product

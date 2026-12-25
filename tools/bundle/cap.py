@@ -33,6 +33,7 @@ import numpy as np
 
 TODAY, MORE, COUNTS_FIRST = 1, "768 rows", "pairs and best sellers first"  # TODAY is als_shops.py's setting 1
 WAYS = {TODAY: {}, MORE: {"RANKER_ROWS": 768}, COUNTS_FIRST: {"ranker_input": lambda *a: counts_first(*a)}}
+NEAR = .005  # between the mean gains of the two ways: nearer, COUNTS_FIRST goes on, whose lists cost the ranker no more
 SHARE = .05  # of a data set's requests: fewer above the limit everywhere, and nothing more is measured
 RANKER_INPUT = build.ranker_input
 
@@ -109,12 +110,20 @@ def table(work, out, half):
     change, draws = als_shops.together_([(c, d) for _, o, *_ in by for c, d in [o["all"][2:]]])
     parts = {w: judged(change[j], als_shops.ends(draws)[j], {n: als_shops.ends(o["all"][3])[j] for n, o, *_ in by}, half) for j, w in enumerate(ways) if j}
     sh.write(out, [f"# Other candidates for the ranker: the bundles that {('choose', 'did not choose')[half]}", "", f"`cap.py table` at {sh.head()}. Right items of ten per 100 requests, and the change against the limit of {build.RANKER_ROWS} as it is, with its 95% interval over the customers. Each way's ranker is taught on its own candidates.", "",
-                   *als_shops.tables([n for n, *_ in by], ["as it is", *ways[1:]], by), "## The rule of D201", "", *(f"- {w}: " + "; ".join(f"{what} **{'holds' if ok else 'does not hold'}**" for what, ok in p) for w, p in parts.items())])
+                   *als_shops.tables([n for n, *_ in by], ["as it is", *ways[1:]], by), "## The rule of D201", "", *(f"- {w}: " + "; ".join(f"{what} **{'holds' if ok else 'does not hold'}**" for what, ok in p) for w, p in parts.items()),
+                   *([] if half else [f"- To the other half goes: {goes_on({w: change[j] for j, w in enumerate(ways) if j}, {w for w, p in parts.items() if all(ok for _, ok in p)}) or 'none'}."])])
 
 
 def judged(change, end, sets, half):
     """D201: a gain on the mean, certain on the half that did not choose, and no data set that certainly loses."""
     return [("the interval of the mean lies above 0", end[0] > 0) if half else ("the mean is above 0", change > 0), ("no data set's interval lies wholly below 0", all(high >= 0 for _, high in sets.values()))]
+
+
+def goes_on(change, fit):
+    """D201's way for the half that did not choose: of those that fit the one with the higher mean gain, but COUNTS_FIRST if it is NEAR the other's. None if none fits."""
+    if COUNTS_FIRST in fit and all(change[COUNTS_FIRST] >= change[w] - NEAR for w in fit):
+        return COUNTS_FIRST
+    return max(fit, key=change.get, default=None)
 
 
 als_shops.SETTINGS |= {w: als_shops.SETTINGS[TODAY] for w in WAYS}
