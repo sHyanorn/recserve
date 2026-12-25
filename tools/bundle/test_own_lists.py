@@ -103,3 +103,16 @@ def test_a_list_must_hold_ten_items_that_can_be_shown(world):
     for wrong in (["never sold", *lists[0][1:]], lists[0][:9], [lists[0][1], *lists[0][1:]]):
         with pytest.raises(SystemExit):
             asked.right([wrong, *lists[1:]])
+
+
+def test_new_items_alone(world):
+    rows, T = world
+    asked = o.Asked(rows, T)
+    known = [r for r in rows if r[2] < T]
+    sellers = shops_systems.best_sellers(shops.Input(None, T, known, []))
+    lists = o.unseen(rows, T, asked, "best sellers")
+    assert lists == [[i for i in sellers if i not in asked.had[u]][:10] for u in asked.users]
+    assert any(items != sellers[:10] for items in lists) and lists == o.unseen(known, T, asked, "best sellers")  # nothing of the judged days
+    for items in (lists, o.unseen(rows, T, asked, 1)):
+        right = asked.right(items)
+        assert not right[:, 0].any() and right[:, 1].any()
