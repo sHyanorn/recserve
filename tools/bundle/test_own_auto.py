@@ -346,6 +346,11 @@ def test_the_tables_from_end_to_end(world, tmp_path, monkeypatch):
     monkeypatch.setattr(o, "held", lambda found: None)
     o.ways_table(tmp_path, tmp_path / "ways.md")
     o.curve(tmp_path, tmp_path / "curve.md")
+    for name, _ in o.GAP:
+        for seed in o.SEEDS:
+            o.teach((name, 1, seed, tmp_path))
+    o.after(tmp_path, tmp_path / "after.md")
+    assert "nan" not in (tmp_path / "after.md").read_text() + (tmp_path / "ways.md").read_text()
     text, pick = (tmp_path / "ways.md").read_text(), json.loads((tmp_path / "chosen.json").read_text())
     assert all(text.count(f"\n| {way} | ") >= 3 for way in o.WAYS)
     assert re.search(rf"\n\| {re.escape(pick)} \| [-+.0-9%]+ \| {o.WAYS[pick].code} \|  \|\n", text)
