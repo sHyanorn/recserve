@@ -1,0 +1,9 @@
+start 1798167410322
+target 1100/s, achieved 1100/s over 60s after 10s warmup, 64 connections
+recommend_degraded 276, recommend_ok 65724
+latency (µs)         count      p50      p90      p99    p99.9   p99.99      max
+due to reply         66000     3081     7256    16167    25258    31522    63703
+service time         66000     2630     6807    15745    24801    31193    63288
+send lag             66000      372      919     1167     2283     3757     4617
+loadgen hiccup       43739      234      906     1155     2290     4217     4439
+valid
