@@ -318,8 +318,8 @@ def mean_over(paths, run):
 
 
 GAP = (("X5-1", "X5"), (GROCERY, GROCERY))  # the cases of own-lists.md, by its name
-KNOWN = {name: own_lists.KNOWN[known][0] for name, known in GAP}
-LIST = {"X5-1": "3.1533", GROCERY: "0.9418"}  # c there
+# own-lists.md's right items of all customers for "auto", by the builder and the gateway themselves, and for list c: of X5's remainder 1 and Ta-Feng the last 28 days, of the others every period.
+KNOWN = {"X5-1": ("3.0732", "3.1533"), GROCERY: ("0.9441", "0.9418"), "uci": ("3.1023", "3.0260"), "electronics": ("0.1396", "0.1323"), "cosmetics": ("0.6934", "0.6582")}
 ORDERS = {"most": "most, the times bought", "a": "a, of equals what sells more", "b": "b, × the repurchase share", "c": "c, older purchases count less"}
 
 
@@ -377,8 +377,8 @@ def gap_of(a):
         assert r.d["user"].tolist() == asked.users and (r.d["orders"] == asked.orders).all()
         return r
     whole = asked.right(listed.own.lists(picked, asked.users))
-    if (got := f"{whole.sum(1).mean():.4f}") != LIST[name]:
-        sys.exit(f"{name}: list c gives {got}, and own-lists.md has {LIST[name]}")
+    if (got := f"{whole.sum(1).mean():.4f}") != KNOWN[name][1]:
+        sys.exit(f"{name}: list c gives {got}, and own-lists.md has {KNOWN[name][1]}")
 
     def lists(how, all_own, sellers):
         def run(path):
@@ -391,8 +391,8 @@ def gap_of(a):
             return right
         return mean_over(paths, run)
     today = lists("auto", False, False)
-    if (got := f"{today.sum(1).mean():.4f}") != KNOWN[name]:
-        sys.exit(f"{name}: the replay gives {got}, and own-lists.md has {KNOWN[name]}")
+    if (got := f"{today.sum(1).mean():.4f}") != KNOWN[name][0]:
+        sys.exit(f"{name}: the replay gives {got}, and own-lists.md has {KNOWN[name][0]}")
     users = np.array(asked.users)
 
     def row(first, right, against=today):
@@ -655,6 +655,15 @@ def found_of(work, cases):
     return Found(*(np.concatenate([p[k] for p in parts]) for k in range(3)), {n: np.concatenate([p[3][n] for p in parts]) for n in names}), chose
 
 
+def held(found):
+    """Ends the run if today's row or list c finds others than own-lists.md has."""
+    for name, want in KNOWN.items():
+        shop = next(shop for shop, cases in SETS.items() if name in cases)
+        k = np.char.startswith(found[shop].user, f"{name} ") & (np.isin(name, SHOPS) | (found[shop].at == 1))
+        if (got := tuple(f"{found[shop].ways[way][k, :2].sum(1).mean():.4f}" for way in (TODAY, C))) != want:
+            sys.exit(f"{name}: today's row and list c give {got}, and own-lists.md has {want}")
+
+
 def changes_of(a):
     """{way: its change over the first, and over list c, each with its 95% interval}, all on the same draws of the customers."""
     ways, users = a
@@ -695,6 +704,7 @@ def ways_table(work, out):
         list(ex.map(counted, todo))
         list(ex.map(rival, [(name, at, work) for name in CASES for at in range(len(case(name, work).starts))]))
         found = dict(zip(SETS, ex.map(found_of, [work] * len(SETS), SETS.values())))
+        held({shop: f for shop, (f, _) in found.items()})
         jobs = {(shop, group): ({n: x[k, :2].sum(1) for n, x in f.ways.items()}, f.user[k]) for shop, (f, _) in found.items() for group, (lo, hi) in GROUPS.items() for k in [(f.orders >= lo) & (f.orders <= hi)]}
         x5 = found["X5"][0]
         periods = {("X5", when): ({n: x[k, :2].sum(1) for n, x in x5.ways.items()}, x5.user[k]) for at, when in enumerate(("the 28 days before the last 28", "the last 28 days")) for k in [x5.at == at]}
@@ -708,7 +718,7 @@ def ways_table(work, out):
     held, gain, pick = rule({k: changes[k] for k in jobs}, {k: changes[k] for k in periods}, small, news)
     (work / "chosen.json").write_text(json.dumps(pick))
     text = ["# Ways to order a customer's own items", "", f"`own_auto.py ways` at {sh.head()}, by the rule of docs/DECISIONS.md, D240, which was pushed before the first of these tables. Right items of ten with `own` \"auto\": a request for each customer who buys in 28 days and had bought before, asked for at their start, by the replay of the builder and the gateway. "
-            f"A mean over {len(SEEDS)} seeds of ALS. 95% intervals over {sh.RESAMPLES:,} draws of the customers. List c is that of [own-lists.md](../rankers/own-lists.md), chosen anew on the 28 days before each period.", "", f"By the rule: **{pick}**.", "",
+            f"A mean over {len(SEEDS)} seeds of ALS. 95% intervals over {sh.RESAMPLES:,} draws of the customers. List c is that of [own-lists.md](../rankers/own-lists.md), chosen anew on the 28 days before each period. Where that file has figures, of X5's remainder 1 and Ta-Feng in the last 28 days and of the other three shops, today's row and list c find the same here to the fourth decimal, or the program ends.", "", f"By the rule: **{pick}**.", "",
             "## The rule", "", "| way | mean change over the five shops | order of code | out because |", "|---|---:|---:|---|", *(f"| {way} | {gain[way]:+.2%} | {WAYS[way].code} | {'; '.join(held[way])} |" for way in WAYS)]
     for title, against in (("Change over today's", 0), ("Change over list c", 1)):
         text += ["", f"## {title}", "", "All customers.", "", "| way | " + " | ".join(f"{shop}, {len(f.user):,} requests" for shop, (f, _) in found.items()) + f" | small shops, {len(shops)} |", "|---|" + "---|" * (len(SETS) + 1),
