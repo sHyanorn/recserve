@@ -76,6 +76,8 @@ p50 and p99 are those of the run in the middle, degraded the lowest and the high
   | 0.4.0 | 3.19 | 15.74 | 0.17 to 0.67% | 0.87 | 1.12 |
   | after | 2.33 | 9.68 | 0.03 to 0.18% | 1.03 | 0.69 |
 
+- **A third of the requests at 1,100 never reach the ranker,** 33.3 to 33.4%: their customer has no history, or, for at most 0.4% of all, it was not read in time. At 550 with a window, where each request is followed by an event of its customer, they are 4.6 to 4.7% (`recserve_arm_requests_total` in the `.metrics` of the runs).
+- **What it costs:** the vectors of a shard take 31% more memory with 64 numbers and 27% with 256, and a swap to another bundle of 1,000,000 made-up items takes 4.9 s where it took 3.6, the middle of five (`experiments/big-swap/million.sh`, `bench-results/fast/swap-1m.txt`, D211).
 - **The hour matters on a shared VM:** after had 16.2 ms at 1,100 in the sweep and 9.7 some hours later beside 0.4.0. So compare what ran in turns, or one sweep after the other.
 - Before and after ran one after the other. In turns at 400 requests/s, where a noisy neighbour hits both, p99 fell from 14.4 to 5.4 ms (D210, D211, `bench-results/fast/changes/`).
 
