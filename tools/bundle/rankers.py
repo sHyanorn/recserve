@@ -1050,7 +1050,7 @@ def small_auto(job):
     old, lessons = asked(.8)
     held = np.isin(np.arange(len(old)), np.random.default_rng(build.SEED).choice(len(old), int(len(old) * logistic.RANKER["held_out_share"]), replace=False)) if old else []
     new, later = asked(.9)
-    own = build.own_weights(later, build.unseen_scores(later, len(COLUMNS) + 3))
+    own = build.own_weights(later, build.unseen_scores(later, len(COLUMNS) + 3, len(new) >= build.LEAST))
     if own is None or not old or not any(q[-1].any() for q in lessons):
         return  # nobody bought again: "auto" shows no own item, before or now
     w, b = logistic.fit_ranker([(q[0][:, : len(COLUMNS)], q[1]) for q, out_ in zip(old, held) if not out_])

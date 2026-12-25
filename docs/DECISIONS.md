@@ -1722,7 +1722,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D160 The ranker is trees that learn from the newest orders to order each request's candidates
 - Date: 2026-12-24
-- State: in for 0.5.0 if D164 confirms it
+- State: in 0.5.0, confirmed by D164 on two more categories and on X5's other customers
 - Question: what the customers go on to buy is among the candidates far more often than among the ten that are shown: a perfect ranker of the same candidates would show 5.5 to 8.3 times as many right items (`bench-results/rankers/lost.md`). How much of that does another ranker get?
 - Decision:
   1. `ranker.onnx` holds 300 trees of LightGBM with 7 leaves each, taught by `rank_xendcg` to put the candidates that a customer bought before others of the same request. Before, a logistic regression scored each candidate by itself, whatever stood beside it
@@ -1759,7 +1759,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D161 Three more features: the share of the pairs, the nearest of the latest items, the sales of three days
 - Date: 2026-12-24
-- State: with D160
+- State: in 0.5.0 with D160, confirmed by D164
 - Decision: behind a stream window the ranker reads three features beside the eight of D060 and D150 (SPEC §8, 9 to 11)
   1. `pair_share`: how large a part of what is bought with the latest items the candidate is. `cooc_count` counts the pairs, so a best seller's partners outweigh a slow item's; the share sets every seed on one footing
   2. `nearest_cosine`: how near the candidate is to the nearest of the ten latest items, where `last_item_cosine` knows the last one alone
@@ -1780,7 +1780,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D162 A shop with few customers gets a ranker drawn to general weights
 - Date: 2026-12-24
-- State: with D160
+- State: in 0.5.0 with D160. D164's line for its step for small shops holds
 - Question: from how many requests on is a ranker that a shop teaches better than none, and better than what other shops teach?
 - Decision: with under 500 requests that teach, the ranker is a linear score over the same features. It is the one under which the bought candidates are the likeliest draws of their requests (conditional logit), and its weights are drawn to the mean of those that the seven data sets teach, by an L2 penalty of 10. A shop on whose newest orders nothing teaches gets the general weights as they are. Such a shop's build ended with an error before, and it could take a bundle without a ranker alone
 - What it gives (`bench-results/rankers/small.md`): shops of 50 to 12,800 customers, drawn from the seven data sets with all of their orders, each judged by customers of other shops, the general weights being those of the six other data sets. Right items against the order in which the candidates were found:
@@ -1837,6 +1837,17 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rehearsed from end to end on files that a program made up with the names and the columns of X5's and Ta-Feng's, and on three periods of Baby_Products, which had a part in the choice (`bench-results/rankers/made-up.md`). The program refused a WORK that another commit had made, and a run that was killed after 25, 60 and 120 seconds and started again each time gave the same table to the last byte but for its commit. So did the first step after the merges of D195 and D200. With one builder for the last two sides their answers were the same. The table is of the three sides as they are registered
 - What it takes: three parts at a time on 4 vCPUs, a build of Baby_Products and its 7,073 to 7,907 requests took 104 to 111 s before, 84 to 92 s in the middle and 109 to 127 s after, and the machine used 2.9 GB. Alone on the machine, a build of 3,000,000 lines takes 252 s in the middle and 364 s after (D200). The run has 90 such parts, each with about three times the requests and the items, beside three bundles of each side for X5 and for Ta-Feng and 96 small shops. D153's 180 parts, of categories with 1.8M ratings each, took over six hours, so six to ten are expected here. If the memory does not hold three parts, two go at a time (`--jobs 2`), which changes no figure. The environment ends a task after two hours; the parts that are done stay, and the same command goes on with the others
 - If the first step holds, D160 to D162 go in for 0.5.0, with the two settings of ALS that a build tries if the second holds too. If the second does not hold, D200 stays out: a build has the settings that stood, and what CHANGELOG.md, tools/bundle/README.md and docs/RUNNING.md say of two goes too. If the first does not hold, 0.5.0 keeps the features, the ranker and `own.npy` of 44d18aa, with `level` as 7854b42 has it, and D160 to D162 say that they were refused
+- Result, 2026-12-25: **the first step is confirmed, the second is not.** One run, registered at 1baf05a and done at baf2def, which adds the checksums alone, from 23:44 on 2026-12-24 to 09:01 UTC, three parts at a time and without a stop: `bench-results/rankers/confirm.md`. No answer had anything in `degraded`
+  1. First step, the trees against before: each of its 15 lines holds. Right items without `own`, all customers: both categories together +20.1% (+18.6% to +21.6%), X5 +13.0% (+12.2% to +13.8%), Ta-Feng +16.5% (+14.1% to +18.8%). With `"auto"`: X5 +1.3% (+1.0% to +1.6%), Ta-Feng +18.6% (+17.6% to +19.6%)
+  2. Second step, two settings of ALS against the one that stood: 13 of its 15 lines hold and two of point 2 do not. X5 without `own` has 1.6% fewer right items for all customers (-1.8% to -1.3%) and for those with several orders (-1.9% to -1.3%). Point 1 holds, both categories together +21.8% (+20.6% to +23.0%), and so does point 3, X5 +0.2% (+0.1% to +0.3%) and Ta-Feng -0.7% (-1.3% to -0.1%). Two of X5's three bundles kept the setting that stood and are the middle's. The third alone has 4.7% fewer right items (-5.6% to -3.9%), and with `"auto"` 0.7% more (+0.4% to +1.0%), looked at afterwards (`bench-results/rankers/confirm-posthoc.md`)
+  3. The line for D162 holds: over the 80 small shops where 1 to 499 requests teach, +3.3% (+1.9% to +4.8%)
+  4. All 31 builds of the two categories, all three of Ta-Feng and one of the three of X5 kept 64, 0.01 and 40
+  5. So D160 to D162 go in for 0.5.0 and D200 stays out, and a build has the settings that stood
+- Added after the result, in no rule ([tables](../bench-results/rankers/confirm-posthoc.md), and [a line for each bundle](../bench-results/rankers/confirm-posthoc.tsv)):
+  1. The 1.6% at X5 is more than the luck of the draw with which a ranker learns, about ±0.7% for one bundle of three and 5,000 requests that teach, as X5's had (D221, on the branch pm-rs-a8). So it counts as a loss
+  2. The builder without D200 and with the two repairs of D191 gives the bundles of the middle side, which the first step confirmed. 12 were built again by both, three each of X5, Ta-Feng and the two categories, and each pair has the same `model_version`. So the repairs do not touch the result
+  3. Beside two simple lists, right items of ten for all customers with `"auto"` by the ranker of trees. X5: 3.0732, against 2.6217 by BM25 as D194 asked it (+17.2%, +16.6% to +17.9%) and 2.9543 by the ten items that each customer had bought most often (+4.0%, +3.6% to +4.4%). Ta-Feng: 0.9441, against 0.8121 (+16.3%, +14.9% to +17.6%) and 0.8223 (+14.8%, +13.4% to +16.2%), where that of before stood 2.0% below BM25
+- X5's and Ta-Feng's downloads, lines, bundles and answers were deleted once these tables were on origin
 
 ## D170 Shopify's exports of orders and products become the split's two files
 - Date: 2026-12-24
@@ -2120,6 +2131,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   Of the six groups `"auto"` gains in four, 0.4% to 4.4%, each interval above 0, and is the same in two, +0.0% (-1.3% to +1.3%) and -0.0% (-1.7% to +1.6%). It gains less than the ranker does, +2.5% to +14.8% without `own`, since most of its ten places go to items bought before. Against `own` 5 and BM25 it stays above, but for `electronics`' customers with one order, who get as much as with `own` 5, +0.0006 (-0.0000 to +0.0014)
 - In small shops, where fewer than 500 requests teach and the ranker is the linear one of D162, nothing above says that `"auto"` holds, since trees served in most of those periods. So 80 shops of 200 to 1,600 customers were drawn from the three shops and judged by other customers (bench-results/again/small-shops.md). `"auto"` finds +0.4% (-0.8% to +1.6%) against that of 44d18aa in the 30 from `uci`, +10.1% (+1.7% to +19.5%) in the 31 from `cosmetics` and +12.8% (+2.1% to +22.8%) in the 19 from `electronics`. The last two are wide, since 40 and 27 requests at most taught those shops' rankers. A shop in which nobody buys again is not among them
 - Beside the line (bench-results/again/order-trees.md), on the same requests: the shift alone finds as many right items within 1.1% either way, and the scores taken as logits next to no own item, 0.99 to 1.69 right items at `uci` for 2.05 to 3.27. The line shows as many new items as the shift or up to 0.3 a list more
+- Amended 2026-12-25, after an independent reader of `build.py` found two faults, which 0.4.0 did not have:
+  1. Whether trees or a linear score serve was decided by the requests that teach the ranker, and for `own.npy` once more by those of them whose customer has a history. In a shop with 500 of the first and fewer of the second, where some customers come back after the retention, trees served and the own items stood on the scale of a linear score. It is now decided once
+  2. A customer who has bought all that is sold has no candidate, and the build ended with an error of ONNX Runtime. It now goes on without them
+  Each has a test that fails on the builder of before. Two more hold counts beyond 16 bits and that `own.npy` has the weights that were learned, each at its feature's place, which no test held
 
 ## D192 The published ways, on the same requests
 - Date: 2026-12-24
@@ -2261,7 +2276,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D199 Which ALS settings a shop's vectors should have: the rule, written before the first table
 - Date: 2026-12-24
-- State: the rule. No list with the ranker of trees and other settings than `BASELINE_ALS` had been counted when it was pushed. D200 has what it came to
+- State: the rule. No list with the ranker of trees and other settings than `BASELINE_ALS` had been counted when it was pushed. D200 has what it came to, and D164 did not confirm it. The program below needs a builder that tries two settings, so it was taken out with that. 28a5dc1 has both and runs it again
 - Question: a shop's bundle is built with 64 factors, regularization 0.05 and alpha 1, which nobody chose for shops. With the ranker of D160, is (a) another setting a better default for every shop, or (b) a build better that tries two or three settings and keeps the one that does best on its own newest orders, or (c) neither?
 - Program: `tools/bundle/als_shops.py`. It runs the path of `rankers.py` as it stands, once for each setting: the bundles that the builder makes every 28 days of the seven data sets, the ranker taught anew on the setting's vectors, the same requests for all
 - Two halves: every other bundle from the first, with seed 1 of ALS, chooses. The other bundles, a mean over the seeds 1 to 3, are counted once, after the choice is pushed. Nothing below changes after that
@@ -2282,7 +2297,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D200 A build tries two settings of ALS on the newest orders and keeps the better one
 - Date: 2026-12-24
-- State: in for 0.5.0 if a run on orders that nobody has read confirms it, registered with D164's
+- State: **not confirmed, and not in 0.5.0.** Two lines of D164's second step do not hold, since X5's customers find 1.6% fewer right items with it. A build has `BASELINE_ALS`, or its category's settings. `build.TRIED`, the test of it (`test_tried.py`) and `als_shops.py` are in 28a5dc1, the last commit with them, which runs every step again
 - The answer to D199's question is (b). On the bundles that had not chosen, counted once ([table](../bench-results/als/counted.md)), both candidates pass every line of the rule, and the build that tries two finds 4.2% (3.3% to 5.1%) more than the better default does:
 
   | Right items among ten against `BASELINE_ALS` | mean of the seven | Video_Games | Musical_Instruments | Baby_Products | Industrial_and_Scientific | `uci` | `electronics` | `cosmetics` |
@@ -2299,6 +2314,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   5. The events, the state, the histories and what is bought together are read once. The two settings are asked for the same customer in one pass, which reads the best sellers and the pairs of that customer once
 - **Who gains nothing or loses:**
   1. `uci`: each of its 24 builds keeps `BASELINE_ALS`, so its customers get the same lists as before and its builds take longer
+     - Amended 2026-12-25: this holds for these 24 builds alone. The numbers from which ALS starts hang on the items' IDs, and with the same orders under three other numberings 6 of 48 builds keep 64, 0.01, 40. Their customers find 0.11% fewer right items than with `BASELINE_ALS`, with an interval from -0.41% to +0.18% ([record](../bench-results/als/numbering.md)). A second reader's program, which is not in the repository, had 9 of 48 under numberings of its own, and 0.55% fewer. So that `uci`'s lists stay the same is not safe to say. Why the two differ was not looked into
   2. Of the 120 builds 87 kept the other setting. In their 28 days 76 of these found more right items than `BASELINE_ALS` would have and 10 fewer, six of them of Industrial_and_Scientific, three of Baby_Products and one of Musical_Instruments
   3. Small shops, 949 cut from the seven sets and judged by other customers ([table](../bench-results/als/small.md)): +2.4% (+1.4% to +3.5%), where (a) has +3.0% (+1.5% to +4.5%). With few requests that teach the choice is mostly chance: -0.6% with 1 to 9 and **-2.6% with 10 to 29**, then +1.3%, +6.7% and +6.0% up to 499. It found fewer right items than `BASELINE_ALS` in 9% of the shops, more in 15%, and certainly fewer in 1.7%
 - What it costs, one run each by the versions before and after in turn, on 4 vCPUs with nothing else running ([up to 953,835 rows](../bench-results/als/tried-time.md), [3,000,000 lines](../bench-results/als/s3), all made up):
@@ -2320,7 +2336,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D201 What the limit of 512 candidates leaves out: the rule, written before the count
 - Date: 2026-12-24
-- State: the rule. Nothing had been counted when it was pushed
+- State: the rule. Nothing had been counted when it was pushed. Its program builds on D199's and was taken out with it; 28a5dc1 has both
 - Question: a request with more than 512 candidates keeps those with the highest u · v and drops the others. Fewer rows cost right items (`bench-results/rankers/lighter.md` on pm-rs-a4: 384 rows find 2.9% less, a mean over the seven data sets), so do 512 cost some too? `bench-results/rankers/lost.md` found nothing in more candidates, with the linear ranker of before
 - Program: `tools/bundle/cap.py`, on D199's bundles, halves, seeds and intervals, with `BASELINE_ALS`
 - First the count, over all bundles with seed 1: how many requests have more than 512 candidates, and how many of those left out the customer went on to buy. If under 5% of the requests do on each of the seven data sets, that is the answer and nothing more is measured
