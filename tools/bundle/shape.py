@@ -218,17 +218,18 @@ def whole(x, T):
     first, sold = first_of(x.u, x.t, len(x.users)), first_of(x.i, x.t, len(x.items))
     pairs, pair = np.unique(x.u * len(x.items) + x.i, return_inverse=True)
     begun = first_of(pair, x.t, len(pairs))
-    order = np.unique(np.stack([x.u, x.t]), axis=1, return_inverse=True)
-    orders, of = order[0], order[1].ravel()
-    late = orders[1] > first[orders[0]]
-    with_own = np.bincount(of, x.t > begun[pair], orders.shape[1]) > 0
+    moments, moment = np.unique(x.t, return_inverse=True)
+    orders, of = np.unique(x.u * len(moments) + moment, return_inverse=True)
+    whose = orders // len(moments)
+    late = moments[orders % len(moments)] > first[whose]
+    with_own = np.bincount(of, x.t > begun[pair], len(orders)) > 0
     periods, start = [], T - SPAN
     while start > first.min():
         now = (x.t >= start) & (x.t < start + SPAN)
         users = np.unique(x.u[now])
         periods.append((day(start), int(now.sum()), len(users), float((first[users] < start).mean()) if len(users) else 0., float((sold[x.i[now]] < start).mean()) if len(users) else 0.))
         start -= SPAN
-    return {"lines": len(x.t), "orders": orders.shape[1], "customers": len(x.users), "items": len(x.items), "from": day(first.min()), "several": float((np.bincount(orders[0]) > 1).mean()),
+    return {"lines": len(x.t), "orders": len(orders), "customers": len(x.users), "items": len(x.items), "from": day(first.min()), "several": float((np.bincount(whose) > 1).mean()),
             "again": float((np.bincount(pair[x.t > begun[pair]], minlength=len(pairs)) > 0).mean()), "own": float(with_own[late].mean()), "largest": np.bincount(x.u).max() / len(x.t), "periods": periods}
 
 
