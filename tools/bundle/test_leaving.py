@@ -103,7 +103,7 @@ def bundle(rng, user, better, draws_=3, customers=400, teach=600):
 def test_what_each_way_keeps_and_finds():
     """A way's lists are those of the setting that it keeps, draw by draw, and a set of several seeds has a mean over the draws of each."""
     rng, user = np.random.default_rng(1), np.repeat(np.arange(300), 2)
-    some, ways = [bundle(rng, user, better) for better in (.3, -.3)], {"any lead": lambda s: s.lead > 0, "never": lambda s: False}
+    some, ways = [bundle(rng, user, better) for better in (.3, -.3)], {"any lead": leaving.Way(), "never": leaving.Way(np.inf)}
     for d, sign in zip(some, (1, -1)):
         lead = (d["chose"][:400, 1].astype(int) - d["chose"][:400, 0])
         first = leaving.seen_by(d)[0]
@@ -135,49 +135,69 @@ def test_the_luck_is_in_an_interval_once():
 
 
 def test_the_rule():
-    lines = {("uci", leaving.WITHOUT): (-.004, (-.01, .002)), ("X5", leaving.AUTO): (.01, (0, .02)), ("under 30 requests teach", leaving.WITHOUT): (-.02, (-.05, .01))}
-    assert leaving.loses(lines) == []
-    assert leaving.loses(lines | {("X5", leaving.AUTO): (-.006, (-.02, .01))}) == ["X5, own auto"]
-    assert leaving.loses(lines | {("30 to 499 teach", leaving.WITHOUT): (-.001, (-.002, -.0001))}) == ["30 to 499 teach, without own"]
-    gain, large, none = {"a": .05, "b": .052, "c": .06}, dict.fromkeys("abc", .03), dict.fromkeys("abc", ())
-    assert leaving.wins(gain, large, none) == "c" and leaving.wins(gain, large, none | {"c": ["X5"]}) == "a"
-    assert leaving.wins(gain | {"a": .048}, large, none | {"c": ["X5"]}) == "b" and leaving.wins(gain, dict.fromkeys("abc", .019), none) is None
+    """The first lead of D223's list that does not certainly lose, whose steps to either side do not, and that loses half a point on the mean nowhere."""
+    fine = {("X5", leaving.WITHOUT): (-.004, (-.01, .002)), ("uci", leaving.AUTO): (.01, (0, .02))}
+    lost = fine | {("X5", leaving.WITHOUT): (-.004, (-.01, -.0001))}
+    assert leaving.loses(fine) == [] and leaving.loses(lost) == ["X5, without own"]
+    all_ = dict.fromkeys(leaving.LEADS, fine)
+    assert leaving.wins(all_) == "3%"  # 2% lies beside any lead, which D223 has out
+    assert leaving.wins(all_ | {"2%": lost}) == "5%" and leaving.wins(all_ | {"5%": lost}) == "2 standard errors"
+    assert leaving.wins(all_ | {"3%": fine | {("uci", leaving.AUTO): (-.005, (-.02, .01))}}) == "5%"
+    assert leaving.wins(dict.fromkeys(leaving.LEADS, lost)) is None
+    assert all({lead, *beside} <= leaving.LEADS.keys() for lead, beside in leaving.LIST.items())
 
 
 def test_the_ways():
-    """X5's three builds of D164: one standard error lets the second leave the default, and with the luck of the build in the error none of them."""
+    """X5's three builds of D164: one standard error lets the second leave the default; a share of 2% keeps all of them, and so does the luck in the error."""
     seen = {seed: leaving.Seen(lead, error, right, 5000) for seed, lead, error, right in ((1, -52, 24.7, 3694), (2, 41, 24.0, 3649), (3, -45, 24.0, 3664))}
-    kept = {name: [seed for seed, s in seen.items() if way(s)] for name, way in leaving.WAYS.items()}
-    assert kept["any lead"] == kept["1 standard error"] == kept["1.5 standard errors, from 30 requests"] == [2] and kept["2 standard errors"] == kept["1, with the luck"] == []
-    few = leaving.Seen(3, 1.7, 5, 29)
-    assert leaving.WAYS["1.5 standard errors"](few) and not leaving.WAYS["1.5 standard errors, from 30 requests"](few) and leaving.WAYS["1.5 standard errors, from 30 requests"](few._replace(teach=30))
-    assert not any(way(leaving.Seen(0, 0, 0, 100)) for way in leaving.WAYS.values())  # of equals the default stays
-    code = [(way.errors > 0) + way.luck + (way.least > 0) / 2 for way in leaving.WAYS.values()]
-    assert len(code) == 18 and code == sorted(code)
+    kept = {name: [seed for seed, s in seen.items() if way(s)] for name, way in (leaving.WAYS | leaving.BESIDE).items()}
+    assert kept["any lead"] == kept["1 standard error"] == [2] and kept["2 standard errors"] == kept["2%"] == kept["1 with the luck"] == [] and kept["always the other"] == [1, 2, 3]
+    few = leaving.Seen(3, 1.7, 60, 29)
+    assert leaving.WAYS["5%"](few) and not leaving.WAYS["5%, from 30 requests"](few) and leaving.WAYS["5%, from 30 requests"](few._replace(teach=30))
+    assert not leaving.WAYS["5%"](few._replace(right=61)) and leaving.WAYS["1 standard error"](few) and not leaving.WAYS["2 standard errors and 3%"](few)
+    assert not any(way(leaving.Seen(0, 0, 0, 100)) for name, way in leaving.WAYS.items() if name != "x")  # of equals the default stays
+
+
+def test_a_mean_of_draws_keeps_one_setting():
+    d = bundle(np.random.default_rng(2), np.arange(50), .1)
+    leads = leaving.leads_of(d)
+    line = np.median(leads[:, 0] / leads[:, 2])
+    keeps = leaving.keeps_of(d, {"one": leaving.Way(share=line), "mean": leaving.Way(share=line, mean=True)})
+    assert keeps[:, 1].sum() == 2 and keeps[:, 2].tolist() == [bool(leads[:, 0].sum() >= line * leads[:, 2].sum())] * 3
+
+
+def test_the_parts_of_the_luck():
+    """Figures with a known part for every seed and for each draw."""
+    rng = np.random.default_rng(4)
+    x = 100 + rng.normal(0, 3, (4000, 1)) + rng.normal(0, 2, (4000, 3))
+    mean, draw, start, both = leaving.parts_of(x)
+    assert (mean, draw, start) == (pytest.approx(100, abs=.2), pytest.approx(2, abs=.1), pytest.approx(3, abs=.1)) and both == pytest.approx(13**.5, abs=.1)
+    assert leaving.parts_of(np.array([[1., 3.], [3., 1.]]))[2] == 0
 
 
 def test_from_the_orders_to_the_table(monkeypatch, tmp_path):
-    sets = ("uci", "cosmetics")
-    for where, what, value in ((leaving, "LARGE", sets), (leaving, "BASKETS", sets), (leaving, "SMALL_BASKETS", sets), (leaving, "bundles", lambda name: [(1, 0), (2, 0)] if name == "uci" else [(1, 0)]), (leaving, "DRAWS", 2),
-                               (leaving.together, "CASES", sets), (sh, "RESAMPLES", 50), (leaving.als_shops, "STARTS", dict.fromkeys(sets, 2)), (leaving.als_shops, "CASE", lambda *_: ba.Case(ROWS, [T - 5 * fresh.DAY, T], True, build.BASELINE_ALS)),
-                               (draws, "generals_but", lambda name: [general for _, general in build.TRIED]), (build, "LEAST", 60)):
+    sets, names = {"uci": True, "X5": True, "Cell_Phones_and_Accessories": False}, ("X5", "Cell_Phones_and_Accessories", "uci")
+    for where, what, value in ((leaving, "LARGE", names), (leaving, "D164S", names[:2]), (leaving, "SMALL_BASKETS", ("uci",)), (leaving, "bundles", lambda name: [(1, 0), (2, 0)]), (leaving, "DRAWS", 2), (sh, "RESAMPLES", 50),
+                               (leaving.als_shops, "STARTS", dict.fromkeys(sets, 2)), (leaving.als_shops, "CASE", lambda *_: ba.Case(ROWS, [T - 5 * fresh.DAY, T], True, build.BASELINE_ALS)), (draws, "generals_but", lambda name: [general for _, general in build.TRIED]), (build, "LEAST", 60)):
         monkeypatch.setattr(where, what, value)
+    once = sorted({(u, i): (u, i, t) for u, i, t in reversed(ROWS)}.values(), key=lambda r: r[2])  # nobody buys an item again
+    monkeypatch.setattr(leaving, "case_of", lambda name, *_: ba.Case(ROWS if sets[name] else once, [T], sets[name], build.BASELINE_ALS))
     for name in sets:
         for seed, at in leaving.bundles(name):
             leaving.read((name, f"{seed}-{at}", False, None, tmp_path))
-        for k in range(6):
-            leaving.read((name, f"60-{k}", True, None, tmp_path))
+    for k in range(6):
+        leaving.read(("uci", f"60-{k}", True, None, tmp_path))
     leaving.choose(tmp_path, tmp_path / "out.md")
     text = (tmp_path / "out.md").read_text()
-    assert "It takes: **" in text and text.count("| any lead | ") == 4 and "| 12 shops | " in text and "| 6 shops | 6 shops |" in text
+    assert "It takes: **" in text and text.count("\n| any lead | ") == 3 and "6 of them with fewer" in text
     # The figures of a row are the right items of the setting that each draw keeps.
     some = [(d["right"][..., 1].astype(int).sum(0), leaving.WAYS["any lead"], leaving.seen_by(d)) for d in leaving.files_of(tmp_path, "uci").values()]
     want = sum(x[k, int(way(s))] for x, way, seen in some for k, s in enumerate(seen)) / sum(x[:, 0].sum() for x, *_ in some) - 1
-    assert want != 0
-    table = text[text.index('## With `own` "auto"') :]
-    assert next(line for line in table.splitlines() if line.startswith("| any lead | ")).split(" | ")[3].strip("*").startswith(f"{want:+.1%} (")
-    leaving.luck(tmp_path, tmp_path / "luck.md", sets)
-    assert (tmp_path / "luck.md").read_text().count("\n| ") == 3
+    table = text[text.index('## With `own` "auto"') :].splitlines()
+    column = next(line for line in table if line.startswith("| a build leaves")).split(" | ").index("uci")
+    assert want != 0 and next(line for line in table if line.startswith("| any lead | ")).split(" | ")[column].strip("*").startswith(f"{want:+.1%} (")
+    leaving.luck(tmp_path, tmp_path / "luck.md", names)
+    assert (tmp_path / "luck.md").read_text().count("| own auto | ") == 2
 
 
 def test_nothing_after_the_build_is_read():
