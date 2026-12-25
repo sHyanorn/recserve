@@ -210,6 +210,8 @@ class How(NamedTuple):
     b: float = 0
     weighed: bool = True  # a customer counts for less the more they bought, as in BM25
     most: int | None = None  # partners that an item keeps, None for all
+    half: float | None = None  # what a request reads of it: the days after which a line of its history counts half, None for never
+    sold: bool = False  # and whether the sum is times the root of 1 + the sales of the last 7 days
 
 
 def table(rows, ix, how):
@@ -232,6 +234,14 @@ def table(rows, ix, how):
     s.eliminate_zeros()
     s = sp.csr_matrix((s.data, s.indices + 1, np.append(0, s.indptr)), shape=(n + 1, n + 1))
     return s if how.most is None else together.cut(s, how.most)[0].tocsr()
+
+
+def tables_of(rows, ix, hows):
+    """The tables that Side reads, each kind of pairs counted once."""
+    kinds = {how: None for how in dict.fromkeys(h._replace(half=None, sold=False) for h in hows.values())}
+    for how in kinds:
+        kinds[how] = table(rows, ix, how)
+    return {n: (how, kinds[how._replace(half=None, sold=False)]) for n, how in hows.items()}
 
 
 # Older purchases that count for less, times what sells now: a simple way of an independent reader
@@ -362,7 +372,7 @@ FEATURES = [*build.RANKER_FEATURES, *build.RECENCY_FEATURES]
 
 
 class Side:
-    """A bundle asked where the gateway has the events of state: its vectors, and the tables {name: matrix} of the same rows."""
+    """A bundle asked where the gateway has the events of state: its vectors, and the tables {name: (how, matrix)} of the same rows."""
 
     def __init__(self, vecs, reg, state, tables, reading=Reading()):
         self.vecs, self.v, self.m, self.state = vecs, vecs.astype(np.float64), build.fold_in_matrix(vecs, reg), state
@@ -377,6 +387,7 @@ class Side:
             ids = np.flatnonzero(self.counts)
             if len(ids) > (most := build.POPULAR_CANDIDATES):
                 ids = ids[self.counts[ids] >= np.partition(self.counts[ids], -most)[-most]]
+            self.week = np.sqrt(1 + self.state.counts(ts, 7 * fresh.DAY))
             self.longer = [self.state.counts(ts, d * fresh.DAY) for d in self.reading.sales]
             self.popular, self.at = ids[np.lexsort((ids, -self.counts[ids]))[: build.POPULAR_CANDIDATES]], ts
 
@@ -392,21 +403,23 @@ class Side:
         return build.unit(build.fold_in(self.m, self.vecs, hist, self.reading.latest))
 
     def ask(self, some, batch=100):
-        """For each request (history oldest first, time) its candidates by every source, best retrieval score first, the bits of the sources that name each, its features and the tables' columns; and the same features of the history's own items, by ID."""
+        """For each request (history oldest first, time, the times of the history) its candidates by every source, best retrieval score first, the bits of the sources that name each, its features and the tables' columns; and the same features of the history's own items, by ID."""
         for a in range(0, len(some), batch):
             part = some[a : a + batch]
-            users = np.stack([self.vector(h) for h, _ in part]).astype(np.float64)
+            users = np.stack([self.vector(h) for h, *_ in part]).astype(np.float64)
             dots = users @ self.v.T
-            flat = np.concatenate([h for h, _ in part])
-            of = np.repeat(np.arange(len(part)), [len(h) for h, _ in part])
-            whole = sp.csr_matrix((np.ones(len(flat), np.float32), (of, flat)), shape=(len(part), len(self.v)))
-            whole.sum_duplicates()
-            said = [(whole @ t).toarray() for t in self.tables.values()]
-            for r, (h, ts) in enumerate(part):
+            flat, days = np.concatenate([h for h, *_ in part]), np.concatenate([(ts - np.asarray(t)) / fresh.DAY for _, ts, t in part])
+            of, said = np.repeat(np.arange(len(part)), [len(h) for h, *_ in part]), []
+            for how, partners in self.tables.values():
+                whole = sp.csr_matrix(((np.ones(len(flat)) if how.half is None else .5 ** (days / how.half)).astype(np.float32), (of, flat)), shape=(len(part), len(self.v)))
+                whole.sum_duplicates()
+                said.append((whole @ partners).toarray())
+            for r, (h, ts, _) in enumerate(part):
                 yield self.one(h, ts, dots[r] if users[r].any() else None, [s[r] for s in said])
 
     def one(self, hist, ts, dots, said):
         self.now(ts)
+        said = [s * self.week if how.sold else s for s, (how, _) in zip(said, self.tables.values())]
         n, seen, latest = len(self.v), np.unique(hist), hist[::-1][: build.COOC_SEEDS]
         cooc, share = self.sums, self.shares  # zeros, and zeros again at the end
         touched, bits = [], np.zeros(n, np.uint16)
@@ -535,11 +548,13 @@ WAYS = {
     **{f"{ASKED_AT[live]}, taught at {' and '.join(teach)}": Set(of_rival, {TODAY: Way(), "BM25's score as a feature": Way(more=("sum of BM25",)), "today's candidates in the order of BM25's score": Way(by="sum of BM25")}, Reading(live=live, teach=teach), True)
        for live, teach in ((False, ("moment",)), (True, ("moment",)), (False, ("start",)), (True, ("start",)), (False, ("start", "moment")), (True, ("start", "moment")))},
     # Part 2: the ways of D252. Each set has a ranker of its own for today's too, but where that is another set's to the bit.
-    "tables": Set({"50": WHOLE, "200": WHOLE._replace(most=200)}, {
+    "tables": Set({"50": WHOLE, "200": WHOLE._replace(most=200), "fading": WHOLE._replace(half=120), "simple": How("customer", 1.2, 0, True, 200, 120, True)}, {
         TODAY: Way(),
         "a column from 50 partners": Way(more=("sum of 50",)),
         "a column from 200 partners": Way(more=("sum of 200",)),
         "50 partners in place of today's pairs": Way(NEAR | SELLERS | FIRST_TABLE, ("sum of 50",), COUNTS),
+        "a column from 50 partners, older lines counting for less": Way(more=("sum of fading",)),
+        "the simple way as a column and as candidates": Way(NEAR | PAIRS | SELLERS | FIRST_TABLE << 3, ("sum of simple",)),
     }, auto=True, both=True),
     "every line": Set({}, {"today's pairs of every line": Way()}, Reading(seeds=build.HISTORY), True, True),
     "two moments": Set({"50": WHOLE}, {
@@ -581,8 +596,8 @@ def lessons_of(side, users, history, begin, wanted, ways):
     ways = {n: way for n, way in ways.items() if not way.by}
     enough = dict.fromkeys(ways, 0)
     for a in range(0, len(asks), 500):
-        some = [(u, ts, history(u, ts)[0]) for u, ts in asks[a : a + 500]]
-        for (u, ts, h), (ids, bits, x, own, own_x) in zip(some, side.ask([(h, ts) for _, ts, h in some])):
+        some = [(u, ts, *history(u, ts)[:2]) for u, ts in asks[a : a + 500]]
+        for (u, ts, h, _), (ids, bits, x, own, own_x) in zip(some, side.ask([(h, ts, t) for _, ts, h, t in some])):
             y = np.isin(ids, list(wanted[u]))
             out.append(Lesson((u, ts), ids, bits, x, np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(own, h)))]).astype(np.float32), y, np.isin(own, list(wanted[u])), wanted[u]))
             for n, way in ways.items():
@@ -628,7 +643,7 @@ class Asked:
         end = T + SPAN
         history = together.timed([r for r in rows if r[2] < (T if c.basket else end)], ix)
         if c.basket:
-            before, bought, begin = defaultdict(set), defaultdict(set), {}
+            before, bought, begin, none = defaultdict(set), defaultdict(set), {}, (np.zeros(0, int), np.zeros(0, int))
             for u, i, t in c.rows:
                 if t < T:
                     before[u].add(t)
@@ -638,17 +653,17 @@ class Asked:
             self.users = sorted(set(before) & set(bought))
             self.ts, self.wanted = [begin[u] if live else T for u in self.users], [bought[u] - {0} for u in self.users]
             self.orders = np.array([len(before[u]) for u in self.users])
-            self.hists = [history(u, T)[0] if any(t >= T - YEAR for t in before[u]) else np.zeros(0, int) for u in self.users]  # nothing is bought between T and a customer's first moment
+            self.hists, self.times = zip(*(history(u, T)[:2] if any(t >= T - YEAR for t in before[u]) else none for u in self.users))  # nothing is bought between T and a customer's first moment
         else:
             e = new_lists.Events(c.rows, c.starts[1:])
             asked = [c.rows[q] for q in e.requests(at).tolist()]
             self.users, self.ts, self.wanted = [u for u, *_ in asked], [t for *_, t in asked], [{ix[i]} if i in ix else set() for _, i, _ in asked]
             got = [history(u, t) for u, _, t in asked]
-            self.hists, self.orders = [h for h, *_ in got], np.array([len(np.unique(e.t[e.past(q)][e.t[e.past(q)] >= t - YEAR])) for q, t in zip(e.requests(at).tolist(), self.ts)])
+            self.hists, self.times, self.orders = [h for h, *_ in got], [t for _, t, *_ in got], np.array([len(np.unique(e.t[e.past(q)][e.t[e.past(q)] >= t - YEAR])) for q, t in zip(e.requests(at).tolist(), self.ts)])
 
     def only(self, k):
         """The requests k."""
-        self.users, self.ts, self.wanted, self.hists, self.orders = ([x[r] for r in k] for x in (self.users, self.ts, self.wanted, self.hists, self.orders))
+        self.users, self.ts, self.wanted, self.hists, self.times, self.orders = ([x[r] for r in k] for x in (self.users, self.ts, self.wanted, self.hists, self.times, self.orders))
         return self
 
 
@@ -699,7 +714,7 @@ def rankers_for(b, some, hows, every_column):
         begin[u] = min(t, begin.get(u, t))
         wanted[u].add(b.ix[i])
     begin = {u: sorted({t if when == "moment" else b.labels[0][2] for when in some.reading.teach}) for u, t in begin.items()}
-    side = Side(b.vectors()[0], build.BASELINE_ALS["regularization"], fresh.State(b.known, b.ix, YEAR), {n: table(b.train, b.ix, how) for n, how in hows.items()}, some.reading)
+    side = Side(b.vectors()[0], build.BASELINE_ALS["regularization"], fresh.State(b.known, b.ix, YEAR), tables_of(b.train, b.ix, hows), some.reading)
     lessons = lessons_of(side, sorted(wanted.keys() & {u for u, *_ in b.train}), history, begin, wanted, some.ways)
     return {n: taught(way, every_column, lessons, some.auto and b.case.basket) for n, way in some.ways.items() if not way.by}
 
@@ -714,7 +729,7 @@ def lists(a):
     some, b = WAYS[which], Bundle(name, at, seed, data, work)
     c, hows = b.case, some.tables(work, name, at) if callable(some.tables) else some.tables
     every_column = names(hows, some.reading)
-    rankers, tables = rankers_for(b, some, hows, every_column), {n: table(b.known, b.ix, how) for n, how in hows.items()}
+    rankers, tables = rankers_for(b, some, hows, every_column), tables_of(b.known, b.ix, hows)
     shown, held = {}, []
     for live in (False, True) if some.both and c.basket else (some.reading.live,):
         asked = Asked(c, at, b.rows, b.ix, live)
@@ -761,7 +776,7 @@ def answered(asked, side, some, every_column, rankers):
     for r in set(range(len(asked.users))) - set(asks):  # nothing within the retention: the best sellers, as a stranger gets them
         for x in shown.values():
             x[r] = np.pad(np.array(side.state.best_sellers(asked.ts[r], some.reading.days * fresh.DAY, sh.K), int), (0, sh.K))[: sh.K]
-    for r, (ids, bits, x, own, own_x) in zip(asks, side.ask([(asked.hists[r], asked.ts[r]) for r in asks])):
+    for r, (ids, bits, x, own, own_x) in zip(asks, side.ask([(asked.hists[r], asked.ts[r], asked.times[r]) for r in asks])):
         want = np.isin(ids, list(asked.wanted[r]))
         held[r] = holds(bits, x, want, len(asked.wanted[r] - set(own.tolist())), len(side.tables))
         own_x = np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(own, asked.hists[r])))]).astype(np.float32)
@@ -1023,9 +1038,10 @@ def loss(data, work, out, ex):
 JUDGED = {"X5, the last 28 days": [(n, 2) for n in X5], "X5, the 28 before": [(n, 1) for n in X5], "Ta-Feng, the last 28 days": [("Ta-Feng", 2)], "Ta-Feng, the 28 before": [("Ta-Feng", 1)],
           **{n: [(n, None)] for n in (*ba.SHOPS, *AMAZON)}}  # the sets that a way may not lose at, None for every judged period
 MEAN = {"X5": ("X5, the last 28 days", "X5, the 28 before"), "Ta-Feng": ("Ta-Feng, the last 28 days", "Ta-Feng, the 28 before"), **{n: (n,) for n in (*ba.SHOPS, *AMAZON)}}  # those that the mean gain gives one weight each
-CODE = ("today's pairs of every line", "taught at two moments", "a column from 50 partners", "a column from 200 partners", "a column from 50 partners, taught at two moments", "50 partners in place of today's pairs")  # the least first
+CODE = ("today's pairs of every line", "taught at two moments", "a column from 50 partners", "a column from 50 partners, older lines counting for less", "a column from 200 partners",
+        "a column from 50 partners, taught at two moments", "the simple way as a column and as candidates", "50 partners in place of today's pairs")  # the least first
 ASKS = {"new": "without `own`", "auto": '`own` "auto"', "new, at their moment": "without `own`, at their moment", "auto, at their moment": '`own` "auto", at their moment'}
-ALIKE = .003
+ALIKE, NOTHING = .003, -.005  # gains within so much are alike, and a loss for certain that is smaller puts no way out
 
 
 def seeds_of(name, at):
@@ -1076,8 +1092,8 @@ def spans(a):
 
 
 def verdict(gains, ends):
-    """The rule of D252. gains: {way: the gain at each of MEAN}; ends: {way: {(set, how): the upper end of the interval}}. Returns which ways are out and where, and the one taken, None if none is above 0."""
-    out = {w: [k for k, high in some.items() if high < 0] for w, some in ends.items()}
+    """The rule of D252. gains: {way: the gain at each of MEAN}; ends: {way: {(set, how): the change and the upper end of its interval}}. Returns which ways are out and where, and the one taken, None if none is above 0."""
+    out = {w: [k for k, (change_, high) in some.items() if high < 0 and change_ <= NOTHING] for w, some in ends.items()}
     left = {w: float(np.mean(list(gains[w].values()))) for w in CODE if not out[w]}
     left = {w: g for w, g in left.items() if g > 0}
     return out, next((w for w in CODE if w in left and left[w] >= max(left.values()) - ALIKE), None)
@@ -1099,12 +1115,12 @@ def ways(data, work, out, ex, commit):
         for w, x in zip(CODE, got):
             over[w, which, how] = x[0]
             if how in ("new", "auto"):
-                ends[w][which, how] = x[2]
+                ends[w][which, how] = x[0], x[2]
     # A shop's customers at their own moment, a shop's periods together.
     moments = [name for name in MEAN if name in ("X5", *SHOPS)]
     for name, got in zip(moments, ex.map(spans, [(both[0], [both[2][n, "new, at their moment"] for n in (TODAY, *CODE)], [(0, k) for k in range(1, len(CODE) + 1)]) for both in (pooled(found, MEAN[n]) for n in moments)])):
         for w, x in zip(CODE, got):
-            ends[w][name, "new, at their moment"] = x[2]
+            ends[w][name, "new, at their moment"] = x[0], x[2]
     gains = {w: {} for w in CODE}
     for name, sets in MEAN.items():
         *_, right = pooled(found, sets)
