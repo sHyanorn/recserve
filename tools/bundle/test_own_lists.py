@@ -1,5 +1,7 @@
 """own_lists.py: what it says of an item comes from the rows before the request, each purchase once, and its lists are those of a plain loop."""
 
+from unittest import mock
+
 import build  # noqa: F401  first: it limits BLAS to one thread before numpy loads
 import fresh
 import own_lists as o
@@ -116,3 +118,17 @@ def test_new_items_alone(world):
     for items in (lists, o.unseen(rows, T, asked, 1)):
         right = asked.right(items)
         assert not right[:, 0].any() and right[:, 1].any()
+
+
+def test_bm25_with_twelve_settings(world):
+    rows, T = world
+    asked = o.Asked(rows, T)
+    x = shops.Input(None, T, [r for r in rows if r[2] < T], asked.users)
+    for n in (6, *o.WIDER):
+        lists = o.unseen(rows, T, asked, n, True)
+        with mock.patch.dict(shops_systems.BM25, o.WIDER):
+            want = shops_systems.bm25(x, n, 1, None, True)[n]
+        assert lists == [want[u] for u in asked.users]
+        assert asked.right(lists)[:, 0].any() and not asked.right(o.unseen(rows, T, asked, n))[:, 0].any()
+    assert sorted(shops_systems.BM25) == [1, 2, 3, 4, 5, 6]
+    assert o.picked({1: 3, 2: 5, 3: 5}, (1, 2, 3)) == 2 and o.picked({1: 3, 2: 5, 3: 5}, (1,)) == 1

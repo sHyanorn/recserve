@@ -35,6 +35,11 @@ settings of the comparison of the shops (shops_systems.py) each period of 28
 days takes the one with the most right items in the 28 days before it, fitted
 at their start, of equals the first. README.md takes the better of the two
 lists of best sellers.
+
+Widened after the first table had been read: 30 of the 31 periods took the
+sixth setting, at the edge of the six, and on five of them B 0 found 23% to
+29% more. So BM25 stands in the table twice, by the rule among the six and by
+the same rule among these and own_lists.WIDER. README.md takes the latter.
 """
 
 import argparse
@@ -48,6 +53,7 @@ from concurrent.futures import ProcessPoolExecutor
 import build  # first: it limits BLAS to one thread before numpy loads
 import again
 import bundle_age as ba
+import own_lists
 import rankers
 import short_histories as sh
 import together
@@ -57,8 +63,9 @@ import scipy.sparse as sp
 
 MIDDLE = rankers.SIDES["middle"]
 KNOWN = {"Cell_Phones_and_Accessories": "0.0305", "Patio_Lawn_and_Garden": "0.0192", rankers.TOGETHER: "0.0234"}  # confirm.md: without own, after
-BEST, EVERY, NEAR = "best sellers", "best sellers, every item", "BM25"
-SETTINGS = list(sh.load(rankers.HERE)[1].BM25)
+BEST, EVERY, SIX, NEAR = "best sellers", "best sellers, every item", "BM25, of six settings", "BM25, of twelve"
+SETTINGS = sh.load(rankers.HERE)[1].BM25 | own_lists.WIDER  # K, K1, B
+FIRST = [n for n in SETTINGS if n not in own_lists.WIDER]
 
 
 class Events:
@@ -142,7 +149,7 @@ def near(e, k, asked, setting, sellers):
     """The ten items of each request by implicit's BM25 between the items of the k-th export, its empty places filled with those of sellers."""
     from implicit.nearest_neighbours import BM25Recommender
 
-    neighbours, k1, b = sh.load(rankers.HERE)[1].BM25[setting]
+    neighbours, k1, b = SETTINGS[setting]
     rows = e.export(k)
     items, col = np.unique(e.i[rows], return_inverse=True)
     users, row = np.unique(e.u[rows], return_inverse=True)
@@ -176,7 +183,7 @@ def lists(a):
     asked, among = e.requests(k), np.zeros(int(e.i.max()) + 1, bool)
     among[e.i[e.export(k)]] = True
     got = {BEST: best_sellers(e, asked, among)}
-    got |= {f"{NEAR} {n}": near(e, k, asked, n, got[BEST]) for n in SETTINGS}
+    got |= {f"BM25 {n}": near(e, k, asked, n, got[BEST]) for n in SETTINGS}
     if k:
         got[EVERY] = best_sellers(e, asked)
     for what, x in got.items():
@@ -188,19 +195,19 @@ def lists(a):
     print(c, k, f"{len(asked)} requests, {time.time() - began:.0f} s", flush=True)
 
 
-def chosen(right):
-    """THE RULE: BM25's setting for each period from the right items of each setting in the one before it: [period, setting]."""
-    return [SETTINGS[int(np.argmax(x))] for x in right[:-1]]
+def chosen(right, settings):
+    """THE RULE: BM25's setting for each period from the right items of each of the settings in the one before it: [period, setting]."""
+    return [settings[int(np.argmax(x))] for x in right[:-1]]
 
 
 def gathered(work, c):
-    """{list: whether it is right, by request}, BM25 with the setting that THE RULE takes for each period, those settings, and {list: the share of the requests with fewer than ten items}."""
+    """{list: whether it is right, by request}, BM25 with the setting that THE RULE takes for each period, {BM25's list: those settings}, and {list: the share of the requests with fewer than ten items}."""
     some = []
     while (path := work / "lists" / c / f"{len(some)}.npz").exists():
         with np.load(path) as d:
             some.append({n: (r, s) for n, r, s in zip(d["names"].tolist(), d["right"], d["shown"])})
-    settings = chosen([[d[f"{NEAR} {n}"][0].sum() for n in SETTINGS] for d in some])
-    parts = {BEST: [d[BEST] for d in some[1:]], EVERY: [d[EVERY] for d in some[1:]], NEAR: [d[f"{NEAR} {n}"] for n, d in zip(settings, some[1:])]}
+    settings = {what: chosen([[d[f"BM25 {n}"][0].sum() for n in of] for d in some], of) for what, of in ((SIX, FIRST), (NEAR, list(SETTINGS)))}
+    parts = {what: [d[what] for d in some[1:]] for what in (BEST, EVERY)} | {what: [d[f"BM25 {n}"] for n, d in zip(took, some[1:])] for what, took in settings.items()}
     return {what: np.concatenate([r for r, _ in x]) for what, x in parts.items()}, settings, {what: float((np.concatenate([s for _, s in x]) < sh.K).mean()) for what, x in parts.items()}
 
 
@@ -269,7 +276,7 @@ def count(a):
             theirs, settings, few = gathered(a.work, c)
             assert all(len(x) == len(ours) for x in theirs.values())
             found[c] = np.array([f"{c} {u}" for u in asked.users]), asked.orders, ours, {what: x.astype(float) for what, x in theirs.items()}
-            about.append(f"{c} {', '.join(map(str, settings))}")
+            about += [f"{c}, {what}: {', '.join(map(str, took))}" for what, took in settings.items()]
             short.append(f"{c} {', '.join(f'{what} {x:.2%}' for what, x in few.items())}")
         users, orders, ours, theirs = zip(*found.values())
         found[rankers.TOGETHER] = *(np.concatenate(x) for x in (users, orders, ours)), again.joined(theirs)
@@ -288,9 +295,10 @@ def count(a):
             f"recserve is e0b7800 without `own`, with a bundle built every 28 days. Every list reads the rows before the request alone and leaves out what the customer had. 95% intervals over {sh.RESAMPLES:,} draws of the customers.", "",
             "- **best sellers:** by the customers who bought an item in the 14 days before the request, among the items of the bundle of the day, as the gateway answers a stranger",
             "- **best sellers, every item:** the same with the items first sold since the bundle was built, which recserve cannot show",
-            "- **BM25:** implicit's between items, fitted every 28 days on the rows that the bundle is built of, and asked with what the customer had bought until the request; its empty places get the best sellers. Of six settings each 28 days take the one with the most right items in the 28 days before", "",
+            "- **BM25:** implicit's between items, fitted every 28 days on the rows that the bundle is built of, and asked with what the customer had bought until the request; its empty places get the best sellers. Each 28 days take the setting with the most right items in the 28 days before: of the comparison's six, and of these and six more. The six more were written down after the first had been read: 30 of 31 periods took the sixth, at the edge of the six, and a look at five periods found more beyond it", "",
+            f"The settings, by implicit's K, K1 and B: {'; '.join(f'{n}: ' + ', '.join(f'{v:g}' for v in x) for n, x in SETTINGS.items())}.", "",
             "| data | customers with | requests | list | right of ten | recserve | recserve over the list |", "|---|---|---:|---|---:|---:|---:|", *rows, "",
-            f"BM25's setting by period: {'; '.join(about)}. Requests with fewer than ten items: {'; '.join(short)}."]) + "\n")
+            f"BM25's setting by period. {'. '.join(about)}.", "", f"Requests with fewer than ten items: {'; '.join(short)}."]) + "\n")
     print(*rows, sep="\n")
 
 

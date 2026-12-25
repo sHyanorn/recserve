@@ -1,9 +1,12 @@
 """new_lists.py: its lists are those of a plain loop, of the comparison's program and of the stream state, and read nothing from the request on."""
 
+from unittest import mock
+
 import build  # noqa: F401  first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
 import fresh
 import new_lists as n
+import own_lists
 import shops
 import shops_systems
 from test_bundle_age import shop
@@ -58,8 +61,9 @@ def test_bm25_is_the_comparison_s(world):
     f = n.Events(sorted(asked, key=lambda r: (r[2], r[0], r[1])), STARTS)
     q = np.arange(len(known), len(asked))
     sellers = n.best_sellers(f, q)
-    for setting in (1, 6):
-        want = shops_systems.bm25(shops.Input(None, T, known, users), setting, 1, None, False)[setting]
+    for setting in (1, 6, 8, 12):
+        with mock.patch.dict(shops_systems.BM25, own_lists.WIDER):
+            want = shops_systems.bm25(shops.Input(None, T, known, users), setting, 1, None, False)[setting]
         for u, got in zip(users, n.near(f, 1, q, setting, sellers).tolist()):
             assert [items[i] for i in got if i >= 0] == want[u]
 
@@ -79,4 +83,9 @@ def test_a_list_reads_nothing_from_its_request_on(world):
 
 def test_the_setting_comes_from_the_days_before():
     right = [[5, 7, 7, 0, 0, 0], [9, 1, 1, 1, 1, 1], [0, 0, 0, 0, 0, 9]]
-    assert n.chosen(right) == [2, 1]
+    assert n.chosen(right, n.FIRST) == [2, 1]
+
+
+def test_the_settings():
+    assert n.FIRST == [1, 2, 3, 4, 5, 6] and list(n.SETTINGS) == list(range(1, 13))
+    assert n.SETTINGS[6] == shops_systems.BM25[6] == (200, 1.2, .2)
