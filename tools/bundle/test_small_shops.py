@@ -78,6 +78,22 @@ def test_who_teaches_and_who_is_asked(shop):
     assert int(d["known"]) == len({u for u, *_ in lines[second:]} & {u for u, *_ in lines[:first]}) and int(d["orders"]) == len({(u, t) for u, _, t in export})
 
 
+def test_a_line_of_another_program_ends_the_run_unless_a_tie_explains_it(shop, tmp_path):
+    """A file whose line is not the one that its lessons give is refused, but where two candidates of a lesson have one score at the tenth place and the next, of which the builder may have taken the other."""
+    with np.load(shop[1]) as f:
+        d = {k: f[k] for k in f.files}
+    assert not s.tied(s.oa.Requests(shop[1], "taught"))
+    d["slope"] = d["slope"] * 1.5
+    np.savez(tmp_path / "moved.npz", **d)
+    with pytest.raises(SystemExit, match="the line is"):
+        s.lessons_of(tmp_path / "moved.npz")
+    n = int(d["taught/n_new"][0])
+    assert n > 10
+    d["taught/new_score"][10] = d["taught/new_score"][9]
+    np.savez(tmp_path / "tied.npz", **d)
+    assert s.lessons_of(tmp_path / "tied.npz")[2] == d["slope"]
+
+
 def test_the_product_draws_as_the_study_did():
     """build.own_weights gives the weights that WAYS' third way with a penalty of 10 gave a small shop, on the scale of the ranker (D248, D259)."""
     pull = s.WAYS["drawn to a general row, 10"].pull

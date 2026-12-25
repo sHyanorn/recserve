@@ -312,13 +312,20 @@ def general_rows(work):
 
 
 def lessons_of(path):
-    """newest_lessons', with the line through the ranker's scores laid here where nobody who taught bought an own item again, since a file has none there. Elsewhere it is the file's, to which the one laid here comes within 0.1%: of candidates with one score at the tenth place the builder takes the one found first, and a file holds the lower ID first (D214)."""
+    """newest_lessons', with the line through the ranker's scores laid here where nobody who taught bought an own item again, since a file has none there. Elsewhere it is the file's, to which the one laid here comes within 0.1%: of candidates with one score at the tenth place the builder takes the one found first, and a file holds the lower ID first (D214). Where few teach, one such lesson can move the line much further."""
     numbers, y, *theirs = oa.newest_lessons(path)
     t, top = numbers.r, first_new(numbers.r)
     line = build.line(t.d["new_score"][top], t.new_y[top])
-    if y.any() and not np.allclose(line, theirs, rtol=1e-3, atol=1e-3):
+    if y.any() and not np.allclose(line, theirs, rtol=1e-3, atol=1e-3) and not tied(t):
         sys.exit(f"{path}: the line is {line}, and the file has {theirs}")
     return numbers, y, *(theirs if y.any() else line)
+
+
+def tied(t):
+    """Whether a request of t has two candidates with one score at the tenth place and the next."""
+    place = np.arange(len(t.new_of)) - np.searchsorted(t.new_of, t.new_of)
+    tenth, next_ = ({int(k): s for k, s in zip(t.new_of[place == at], t.d["new_score"][place == at])} for at in (build.RANKED - 1, build.RANKED))
+    return any(next_.get(k) == s for k, s in tenth.items())
 
 
 def again_of(taught):
