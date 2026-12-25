@@ -30,8 +30,8 @@ def orders(seed=5, after=6):
 
 
 def replayed(rows, path, monkeypatch, reach=0, step="read"):
-    """What read or teach keeps of the period from T, or with reach of one that begins so much later."""
-    monkeypatch.setattr(o, "case", lambda *_: ba.Case(rows, [T + reach], True, build.BASELINE_ALS | {"factors": 8}))
+    """What read or teach keeps of the period from T, or with reach of one that begins so much later, and in earlier of the one before T."""
+    monkeypatch.setattr(o, "case", lambda _, work: ba.Case(rows, [T - ba.SPAN if work.name == o.EARLIER else T + reach], True, build.BASELINE_ALS | {"factors": 8}))
     (o.read if step == "read" else o.teach)(("uci", 0, 1, path))
     return path / step / "uci/1-0.npz"
 
@@ -40,6 +40,7 @@ def replayed(rows, path, monkeypatch, reach=0, step="read"):
 def world(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         rows, path = orders(), tmp_path_factory.mktemp("own_auto")
+        replayed(rows, path / o.EARLIER, patch)
         return rows, replayed(rows, path, patch), replayed(rows, path, patch, step="taught")
 
 
@@ -47,9 +48,9 @@ def parts(r, what, by):
     return np.split(r.d[what], np.cumsum(r.d[by])[:-1])
 
 
-def check(rows, r, items, before, bought, at=None):
-    """Every number of an own item that hangs on purchases, against a loop over the lines before, those that may be known, and strictly before the request; and what is right against the lines bought. items are those of the bundle, before T."""
-    names, of = [None, *sorted({i for _, i, t in rows if t < T})], {}
+def check(rows, r, items, before, bought, at=None, whole=T):
+    """Every number of an own item that hangs on purchases, against a loop over the lines before, those that may be known, and strictly before the request; and what is right against the lines bought. items are those of the bundle, of the events before whole."""
+    names, of = [None, *sorted({i for _, i, t in rows if t < whole})], {}
     for u, i, t in before:
         of.setdefault((u, i), set()).add(t)
     for k, i in enumerate(names):
@@ -226,21 +227,20 @@ def test_the_share_and_the_fading_count_are_a_plain_loop_s_and_see_nothing_of_wh
 def test_a_way_learns_from_lessons_that_end_before_the_period(world, tmp_path, monkeypatch):
     """Other purchases from T on change no setting, weight or list of a way, only what is right; and today's way is own.npy's."""
     rows, got = [r for r in world[0] if r[2] < T] + [r for r in orders(after=7) if r[2] >= T], []
-    for k, path in enumerate((world[1], replayed(rows, tmp_path / "b", monkeypatch))):
-        at = tmp_path / f"{k}" / "read/uci/1-0.npz"
-        at.parent.mkdir(parents=True)
-        at.write_bytes(path.read_bytes())
-        o.counted(at)
+    for k, some in enumerate((world[0], rows)):
+        replayed(some, tmp_path / f"{k}" / o.EARLIER, monkeypatch)
+        o.counted(replayed(some, tmp_path / f"{k}", monkeypatch))
         got.append(dict(np.load(tmp_path / f"{k}" / "ways/read/uci/1-0.npz")))
     a, b = got
-    assert {k.split("/")[0] for k in a if "/" in k} == set(o.WAYS)
+    assert {k.split("/")[0] for k in a if "/" in k} == {*o.WAYS, o.TODAY_BEFORE}
     both = [u in set(b["user"]) for u in a["user"]], [u in set(a["user"]) for u in b["user"]]
     for name in o.WAYS:
         assert (a[f"{name}/setting"] == b[f"{name}/setting"]).all()
         assert (a[f"{name}/right"][both[0], 2] == b[f"{name}/right"][both[1], 2]).all()  # the own items shown
     assert (a[f"{o.TODAY}/right"][both[0], 0] != b[f"{o.TODAY}/right"][both[1], 0]).any()
-    lessons = o.Requests(world[1], "taught")
-    assert (lessons.d["ts"] < T).all() and max(t for *_, t in cut_of(rows)[2]) < T
+    before = o.Requests(tmp_path / "0" / o.EARLIER / "read/uci/1-0.npz")
+    assert (o.Requests(world[1], "taught").d["ts"] < T).all() and max(t for *_, t in cut_of(rows)[2]) < T
+    check([r for r in rows if r[2] < T], before, before.file["items"], [r for r in rows if r[2] < T - ba.SPAN], [r for r in rows if T - ba.SPAN <= r[2] < T], T - ba.SPAN, T - ba.SPAN)
 
 
 def test_the_lessons_choose_the_half_life(world):
@@ -258,6 +258,9 @@ def test_a_small_shop_is_judged_by_others(world, tmp_path, monkeypatch):
     taught = set(o.Requests(tmp_path / "small/uci/40-0.npz", "taught").d["user"])
     assert r.size > 30 and taught and not taught & set(r.d["user"])
     assert len(np.load(tmp_path / "list-small/uci/40-0.npz")["right"]) == r.size
+    before = o.Requests(tmp_path / "small-earlier/uci/40-0.npz")
+    assert before.size and set(before.d["ts"]) == {T - ba.SPAN} and not set(before.d["user"]) & set(r.d["user"])
+    o.counted(tmp_path / "small/uci/40-0.npz")
     assert r.file["items"][:, 0].max() <= 40
 
 
