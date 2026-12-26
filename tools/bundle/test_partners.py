@@ -1,5 +1,9 @@
 """partners.py: its replay reads and ranks as build.py does, its tables are implicit's, and nothing at or after a request, or of the days judged, reaches either."""
 
+import itertools
+import math
+from collections import Counter, defaultdict
+
 import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
 import fresh
@@ -152,6 +156,25 @@ def test_a_table_is_implicit_s_bm25(world, k, k1, b):
     # implicit's partners of an item have the same weights, though of equals it may keep another.
     itself = [np.isclose(cut[r + 1][kept[r + 1]].sum(), np.sort(got[r + 1])[::-1][: (want[r] > 0).sum()].sum(), rtol=.2) for r in range(len(want))]
     assert np.mean(itself) > .9
+
+
+@pytest.mark.parametrize("k1, b", [(1.2, .1), (0, 0)])
+def test_a_narrow_table_is_what_plain_loops_count(world, k1, b):
+    """The definition that D257 gives for the product, in plain Python."""
+    ix, bought, sold = world.ix, defaultdict(Counter), Counter()
+    for u, i, _ in world.known:
+        bought[u][ix[i]] += 1
+        sold[ix[i]] += 1
+    mean, said = sum(sold.values()) / len(ix), defaultdict(Counter)
+    for some in bought.values():
+        weight = {i: x * (k1 + 1) / (k1 * (1 - b + b * sold[i] / mean) + x) * (math.log(len(ix)) - math.log(1 + len(some))) for i, x in some.items()}
+        assert k1 or len(set(weight.values())) == 1  # the same however often it was bought
+        for i, j in itertools.permutations(weight, 2):
+            said[i][j] += weight[i] * weight[j]
+    five = p.tables_of(world.known, ix, {"five": p.How("customer", k1, b, True, 5, 120)})["five"][1].toarray()
+    for i in ix.values():
+        np.testing.assert_allclose(np.sort(five[i][five[i] > 0])[::-1], sorted(said[i].values(), reverse=True)[:5], rtol=1e-5)
+        np.testing.assert_allclose(five[i][five[i] > 0], [said[i][j] for j in np.flatnonzero(five[i] > 0).tolist()], rtol=1e-5)
 
 
 def test_the_other_ways_to_count():
