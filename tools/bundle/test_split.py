@@ -479,8 +479,8 @@ def test_the_categories_in_a_cell(cell, names):
 
 @pytest.mark.parametrize("head, row", [
     ("item_id,categories", "{item},{names}"),
-    # WooCommerce's three columns in a German shop, and in an English one among others
-    ("ID,Veröffentlicht,Kategorien", "{item},{published},{names}"),
+    # WooCommerce's four columns in a German shop, and in an English one among others
+    ("ID,Name,Veröffentlicht,Kategorien", '{item},"Thing, boxed",{published},{names}'),
     ("ID,Type,SKU,Name,Published,Categories", "{item},simple,i9,Thing,{published},{names}"),
 ])
 def test_the_categories_of_a_list_for_sale(tmp_path, capsys, clock, head, row):
@@ -500,8 +500,8 @@ def test_the_categories_of_a_list_for_sale(tmp_path, capsys, clock, head, row):
 
 def test_a_list_that_is_not_woocommerce_s(tmp_path, clock):
     export(tmp_path / "e.csv")
-    (tmp_path / "s.csv").write_text("id,name,price\ni1,Red shirt,3\n")
-    with pytest.raises(SystemExit, match="s.csv line 2: 'name' is 'Red shirt'; want 1, 0, -1 or 2, as WooCommerce's export of products has"):
+    (tmp_path / "s.csv").write_text("id,name,color,price\ni1,Shirt,red,3\n")
+    with pytest.raises(SystemExit, match="s.csv line 2: 'color' is 'red'; want 1, 0, -1 or 2, as WooCommerce's export of products has"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
 
 
