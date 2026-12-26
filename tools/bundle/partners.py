@@ -1513,7 +1513,7 @@ if __name__ == "__main__":
         elif a.step == "later":
             list(ex.map(later, [(n, at, 1, a.data, a.work, day) for n in a.case if n in SHOPS for at in a.at or range(1, periods[n]) for day in (3, 10, 20)]))
         elif a.step == "strangers":
-            list(ex.map(strangers, [(n, at, a.data, a.work) for n in a.case for at in a.at or range(1, periods[n])]))
+            list(ex.map(strangers, [(n, at, a.data, a.work) for n in a.case for at in a.at or judged_of(n, periods[n])]))
         elif a.step == "rival":
             # Every setting on the periods that choose, then the one taken on each that is judged.
             list(ex.map(tried, [(n, at, list(settings_of(n))[j::4], a.data, a.work) for n in a.case for at in a.at or range(periods[n] - 1) for j in range(4)]))
