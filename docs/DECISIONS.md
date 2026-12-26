@@ -3016,7 +3016,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Section 8 of the registration reads from the top and leaves no outcome to the PM: undecided where the run is not whole or a program did not do what it says, and then `candidate.py table` ends before it writes and names the line without a figure; both changes; the share for 50 or more; neither. `outcome` in `candidate.py` is this list
 
 ## D274 What the share does over 0.5.0 where 50 or more bought again
-- Date: 2026-12-25
+- Date: 2026-12-26
 - Question of the PM: shops of the two marketplaces with 50 or more were in no line. Does the share lose there, so that 50 is the wrong border?
 - Answer on read orders ([table](../bench-results/small-shops/fifty.md), `general_row.py fifty`), right items of ten over 0.5.0:
 
@@ -3040,11 +3040,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - `test_a_draw_s_change_is_over_its_own_right_items` (`test_bundle_age.py`)
 
 ## D276 How often the new rule is right
-- Date: 2026-12-25
+- Date: 2026-12-26
 - `candidate.py draws` counts the rule of D271 to D273 as D265 counted the first: 1,000 registrations drawn from read orders ([table](../bench-results/small-shops/draws-over-050.md)). New: a small shop's own customers are drawn anew as well as the shops, as the reader did, the lines on one group judge the same shops, and the headline is counted at the number of shops that the sets should give
 - **A change that harms nobody passes all lines that ask for no loss in 98.2% of the draws, the candidate as it was on read orders passes every line in 98.8%, and a loss of a line's size is caught there in 96.2% or more**
 - **For that the shops of 800 customers went from 144 to 450 in each set.** With 140 shops where 10 to 49 bought again ([table](../bench-results/small-shops/draws-140.md)) a harmless change passed everything in 96.6%, but the candidate as it was in 75.6%: over 0.5.0 it stands at -5.1% of the new items there and finds 3.3 more in all for each one lost, and so few shops cannot tell 3.3 from 2. The rule by which D265 set the number, that a line on new items passes both a harmless change and the candidate as it was in 99 of 100 draws, asks for 440. The PM agreed. `marketplace` has room for 164 shops of 800 a period beside the others and gives 150, `megamarket` for 477 and gives 225, since at most half of a period's customers stand in shops
-- Shops of 3,200 customers: the draws ask for 20 of each set with 50 or more, also if both sets scatter as `cosmetics` does. 42 and 40 are cut. The share changes little in the read shops of this kind, which makes their scatter small, so there are twice as many
+- Shops of 3,200 customers: the draws ask for 20 of each set with 50 or more, and in 60 draws without a table no more if both sets scatter as `cosmetics` does. 42 and 40 are cut. The share changes little in the read shops of this kind, which makes their scatter small, so there are twice as many
 - The reader's figures came out again: with a change of the new items that moves by 2% from set to set, a loss of 5% passes in 15% to 17% where 1 to 49 bought again and 140 to 150 shops judge, and a loss of 11% that finds 4.4 more for each in 99.3% without this drift and in 88% to 91% with it. With 440 shops a loss of 5% passes more often, in 27%, since the interval is narrower and the drift is not in it
 
 ## D277 `marketplace` is not `electronics` by another clock either
