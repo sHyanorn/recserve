@@ -214,13 +214,13 @@ def test_the_line_on_new_items_is_d247_s_with_an_interval():
 
 
 def test_a_set_whose_customers_buy_more_does_not_speak_for_the_other():
-    """A change by which one set loses half of its right new items, and finds as many own ones for them, is refused, though the other, whose customers buy seven times as many new ones, loses none."""
+    """A change by which one set loses half of its right new items is refused, whatever it finds for them, though the other, whose customers buy seven times as many new ones, loses none. Of both together it would be a small loss that four right items more in all pay for."""
     for line in (line for line in c.LINES if line.for_each):
-        shops_ = made_up_shops(np.random.default_rng(8), line.of, dict.fromkeys(ss.WHO, (11, 11)), ((40, 22), (300, 155)), ("other",))
+        shops_ = made_up_shops(np.random.default_rng(8), line.of, dict.fromkeys(ss.WHO, (11, 55)), ((40, 22), (300, 155)), ("other",))
         x = c.small_changes(shops_)[line.of, line.who]
         assert abs(x[0] + .25) < .01 and not line.holds(x)
         pooled = [sum(z.who[w][side][1] for z in shops_ for w in ss.WHO) for side in (c.THEIRS, c.OURS)]
-        assert pooled[1] / pooled[0] - 1 > -.1  # over both together it is a small loss
+        assert pooled[1] / pooled[0] - 1 > -.1
         assert line.holds(c.small_changes(made_up_shops(np.random.default_rng(8), line.of, dict.fromkeys(ss.WHO, (0, 0)), ((40, 22), (300, 155))))[line.of, line.who])
 
 
