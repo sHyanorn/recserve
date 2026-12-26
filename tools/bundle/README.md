@@ -27,9 +27,11 @@ uv run --with openpyxl==3.1.5 python own_lists.py -h  # what simple lists of a c
 uv run --with openpyxl==3.1.5 python own_auto.py -h  # where `own` "auto" loses against the best of those lists, and which change gets it back (D239 to D244)
 uv run --with openpyxl==3.1.5 python share.py -h  # the repurchase share through the builder and the gateway, beside those of 0.5.0 (D245)
 uv run --with openpyxl==3.1.5 python small_shops.py -h  # why `own` "auto" loses against simple lists in small shops, and which change mends it (D246 to D250)
+uv run --with openpyxl==3.1.5 python small_column.py -h  # what the column of partners and the best sellers of 7 days do in small shops, and the replay of the sides of 0.6.0's registration (D289, D290)
 uv run --with openpyxl==3.1.5 python general_row.py -h  # the general weights of a small shop's own items in the product beside the study's, what the fiftieth customer who buys again changes, and what a shop gets by the repurchase share alone or by 0.5.0's weights (D259, D260, D273, D274)
 uv run --with openpyxl==3.1.5 --with pyarrow==22.0.0 python shape.py -h  # the shape of orders that nobody here has read, before the first judged day (D261 to D266, D277)
 uv run --with openpyxl==3.1.5 --with pyarrow==22.0.0 python candidate.py -h  # the registered confirmation of 0.6.0's candidate, and how often its rule is right (docs/registration/candidate-060.md)
+uv run --with openpyxl==3.1.5 python partners.py -h  # where new items are lost that BM25 between items finds, the ways to find them, and the simple lists beside them (D251 to D256)
 uv run python new_lists.py -h  # what best sellers and BM25 find among items new to the customer at D164's two Amazon categories
 uv run python build_time.py WORK OUT --old TREE  # how long the build takes on made-up shops, beside the builder of another tree, and how long the gateways take to start and to answer (D147, D150)
 uv run python together.py -h  # what counts of what is bought together are worth, alone and through the ranker, and their check on new data (D150 to D153)
