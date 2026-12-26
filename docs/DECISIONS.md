@@ -2708,3 +2708,16 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   1. The first sentence names its exception, new items at a grocery, where recserve has 18.7% fewer than BM25
   2. The sentence on small shops gives the whole range at the five shops, from -2.9% to +6.4%, in place of "beat it at four of five". Three of the four gains are at shops that helped choose the method
   3. With one of a shard's two replicas killed "1 of 49,500 answers lacked items" stands in place of "no answer was worse". The runs compared no answers. In the fault phases of the three valid ones, F1-run1-a1, run2-a1 and run3-a2 in `bench-results/m7/rerun/faults`, one answer of 3 × 16,500 lacked a shard; before the kill it was four
+
+## D300 The split names days without an order that the shop usually has
+- Date: 2026-12-26
+- State: the rule, written before it was counted
+- Problem: an export that lacked the orders of three days, the last but one of its days, went live with status 0. `--last` sees only the days that the export before had
+- Known when the rule was written: on which days UCI Online Retail II has no order (all Saturdays but two, 24 December to 3 January, Easter and the bank holidays), and that the electronics shop and the cosmetics shop have orders on each day. How often the rule speaks on any of them was not
+- Rule:
+  1. An order is a customer and a time, items no longer for sale included. A day is one of the zone that `--timezone` names
+  2. The days looked at come after the last day of the last export and before the last day of this one. A day is so looked at in one round alone, and a shop that was closed reads of it once. Without a last export they are the last 28 days
+  3. What a weekday usually has is the median of its orders in the 8 weeks before the days looked at. A shop that is closed on Sundays has 0 there. If the export does not reach back so far, nothing is said
+  4. Days without an order that follow one another count as one gap, and days that usually have 0 neither end it nor add to it
+  5. A gap is named if its days usually have 10 orders or more together. By chance alone a gap of 10 orders comes once in 22,000 times
+- What is counted: the rule on each week of the electronics shop, the cosmetics shop and UCI, whole and with customers drawn until 100 and 1,000 orders a week are left, once as they are and once with one, two and three days taken out at each place in the week. The two whole shops of 7,300 and 8,700 orders a week stand for 10,000. Orders that UCI lacks on days when the whole shop has none count apart, as a shop that was closed
