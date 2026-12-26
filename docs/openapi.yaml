@@ -41,7 +41,8 @@ paths:
         stage that runs out of time or fails is skipped or falls back, and the
         response is still 200: `degraded` lists why (SPEC §5, D029). A user
         without a history gets the best sellers in plain order, in every arm
-        (D101).
+        (D101). With `category` all of this is of one category, and one that
+        the bundle does not know is a 404 (D306).
       requestBody:
         required: true
         content:
@@ -64,6 +65,11 @@ paths:
                 coverage: {shards: 2, answered: 1}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
+        "404":
+          description: The bundle does not know the `category`. The error names both.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/Internal"}
         "503":
@@ -434,6 +440,15 @@ components:
             The user's latest item IDs, oldest first, used as the history
             only when the stored one cannot be read. IDs the bundle does not
             know are ignored.
+        category:
+          type: string
+          minLength: 1
+          description: |
+            The one category that every item of the answer is in, own items
+            included, letter for letter as the list for sale names it. One
+            within others is written with them, as `Clothing > Hoodies`, and
+            its items are in `Clothing` too. A category with fewer than `k`
+            items gives those it has (D306, D308).
     RecommendResponse:
       type: object
       additionalProperties: false
@@ -462,7 +477,7 @@ components:
           items: {$ref: "#/components/schemas/DegradationReason"}
           description: What was skipped or fell back, in the order of SPEC §5; empty if nothing.
         coverage:
-          description: The shards searched for vector retrieval and those that answered in time; null when vector retrieval did not run (no user vector, or the encoder failed).
+          description: The shards searched for vector retrieval and those that answered in time; null when vector retrieval did not run (no user vector, or the encoder failed). With `category` its items are searched as one shard (D309).
           type: [object, "null"]
           additionalProperties: false
           required: [shards, answered]

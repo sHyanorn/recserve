@@ -113,6 +113,7 @@ const (
 	srcVector = iota
 	srcCooc
 	srcPopular
+	srcCategory // the best sellers of the request's category
 )
 
 // Request is one recommendation request.
@@ -131,6 +132,9 @@ type Request struct {
 	// and what the customer bought is bought (D183).
 	Now     bool
 	Exclude []string // raw item IDs never to return
+	// Category, if not empty, is the one category that every item of the
+	// answer is in (D306).
+	Category string
 	// Recent is the client's list of the user's latest items, oldest
 	// first, used as the history when the stored one cannot be read.
 	Recent []string
@@ -200,7 +204,7 @@ type Cache interface {
 }
 
 // Coverage counts the shards searched for vector retrieval and those that
-// answered in time.
+// answered in time. A category's items are searched as one (searchCategory).
 type Coverage struct {
 	Shards   int `json:"shards"`
 	Answered int `json:"answered"`
@@ -403,6 +407,10 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (resp Response, e
 	if p.Bundle.Stream != nil && p.Fresh == nil {
 		return Response{}, fmt.Errorf("bundle %s reads the stream state, which the pipeline does not have", p.Bundle.ModelVersion)
 	}
+	in, err := p.category(req.Category)
+	if err != nil {
+		return Response{}, err
+	}
 	var d degradation
 	p.reportBehind(&d)
 	out := p.outOfStock(&d)
@@ -418,9 +426,24 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (resp Response, e
 	// Of this request, also when its response is another's or the cache's.
 	defer func() { resp.HistoryItems, resp.HistoryUnknown = read, read-len(hist) }()
 	if p.Cache == nil || len(d.reasons) > 0 && !p.cacheDegraded {
-		return p.compute(ctx, req, hist, times, out, &d)
+		return p.compute(ctx, req, in, hist, times, out, &d)
 	}
-	return p.cached(ctx, hctx, cancel, p.cacheKey(req, hist, times, out), func() (Response, error) { return p.compute(ctx, req, hist, times, out, &d) })
+	return p.cached(ctx, hctx, cancel, p.cacheKey(req, hist, times, out), func() (Response, error) { return p.compute(ctx, req, in, hist, times, out, &d) })
+}
+
+// ErrUnknownCategory is returned for a category the bundle does not know.
+var ErrUnknownCategory = errors.New("the bundle does not know the category")
+
+// category returns the bundle's category of that name, nil for the empty one.
+func (p *Pipeline) category(name string) (*bundle.Category, error) {
+	in, ok := p.Bundle.Categories[name]
+	switch {
+	case ok || name == "":
+		return in, nil
+	case p.Bundle.Categories == nil:
+		return nil, fmt.Errorf("%w: %q, version %s, which was built from a list without categories", ErrUnknownCategory, name, p.Bundle.ModelVersion)
+	}
+	return nil, fmt.Errorf("%w: %q, version %s", ErrUnknownCategory, name, p.Bundle.ModelVersion)
 }
 
 // unsold is a list of items out of stock in a bundle's internal IDs, those it
@@ -566,11 +589,16 @@ func (p *Pipeline) once(ctx context.Context, key cache.Key, compute func() (Resp
 	}
 }
 
-// compute answers a request from its history, the items hist at times, without
-// the items of out and without the cache. The response holds neither Cached nor CacheErr.
-func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, times []int64, out *unsold, d *degradation) (Response, error) {
+// compute answers a request from its history, the items hist at times, with
+// items of in alone, without those of out and without the cache. The response holds neither Cached nor CacheErr.
+func (p *Pipeline) compute(ctx context.Context, req Request, in *bundle.Category, hist []int32, times []int64, out *unsold, d *degradation) (Response, error) {
 	b := p.Bundle
 	excluded := p.excluding(out, req.Exclude)
+	for _, id := range hist {
+		if !in.Has(id) { // as an own item
+			excluded[id] = true
+		}
+	}
 	seen := maps.Clone(excluded)
 	for _, id := range hist {
 		seen[id] = true
@@ -582,7 +610,7 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, times
 		return Response{}, err
 	}
 	rctx, span := tracer.Start(ctx, "retrieval") // the shard searches' calls are its children
-	results, cov, err := p.retrieve(rctx, req.TS, hist, uv, seen, d)
+	results, cov, err := p.retrieve(rctx, req.TS, in, hist, uv, seen, d)
 	span.End()
 	if err != nil {
 		return Response{}, err
@@ -626,7 +654,7 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, times
 	}
 	picked := scored[:min(req.K-len(own), len(scored))]
 	if results[srcPopular] != nil { // nor would another read answer in time
-		picked = p.fillUp(picked, req.K-len(own), req.TS, seen)
+		picked = p.fillUp(picked, req.K-len(own), req.TS, in, seen)
 	}
 	resp.Items = make([]Item, 0, len(own)+len(picked))
 	for _, h := range own {
@@ -640,11 +668,11 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, times
 }
 
 // fillUp returns picked, or if it holds fewer than k items, picked and
-// behind them the next best sellers at ts that are not in out, up to k: the
+// behind them the next best sellers of in at ts that are not in out, up to k: the
 // sources name PopularTop best sellers, all of which can be out (D105). An
 // item added scores as a best seller does, or as the last of those before it
 // if that is less.
-func (p *Pipeline) fillUp(picked []vec.Hit, k int, ts int64, out map[int32]bool) []vec.Hit {
+func (p *Pipeline) fillUp(picked []vec.Hit, k int, ts int64, in *bundle.Category, out map[int32]bool) []vec.Hit {
 	if len(picked) >= k || p.noNextBest {
 		return picked
 	}
@@ -653,7 +681,7 @@ func (p *Pipeline) fillUp(picked []vec.Hit, k int, ts int64, out map[int32]bool)
 		out[h.ID] = true
 		lowest = min(lowest, h.Score)
 	}
-	for _, h := range p.nextBest(ts, len(out)+k) {
+	for _, h := range p.nextBest(ts, len(out)+k, in) {
 		if len(picked) < k && !out[h.ID] {
 			out[h.ID] = true
 			picked = append(picked, vec.Hit{ID: h.ID, Score: min(h.Score, lowest)})
@@ -700,8 +728,8 @@ func (p *Pipeline) likelyOwn(req Request, hist []int32, times []int64, excluded 
 // cacheKey returns the digest of what a response depends on, given the
 // history: the bundle version, the shard settings, the list of the items out
 // of stock, the arm, the user, k, own, the exclusions as a set and the history
-// items in order, with a table of partners their times too, and with the
-// stream's state the request time and the window. Otherwise the request time
+// items in order, with a table of partners their times too, with the
+// stream's state the request time and the window, and the category. Otherwise the request time
 // only selects the history. The recent items are used only when the history
 // cannot be read, which is never cached.
 func (p *Pipeline) cacheKey(req Request, hist []int32, times []int64, out *unsold) cache.Key {
@@ -726,6 +754,9 @@ func (p *Pipeline) cacheKey(req Request, hist []int32, times []int64, out *unsol
 	}
 	if p.Fresh != nil { // the stream's state is read at the request time
 		b = binary.AppendVarint(binary.AppendVarint(b, req.TS), p.window())
+	}
+	if req.Category != "" {
+		b = appendStr(b, req.Category)
 	}
 	return sha256.Sum256(b)
 }
@@ -829,20 +860,32 @@ func (p *Pipeline) userVector(ctx context.Context, hist []int32, d *degradation)
 // budget and returns their hits, in the order of srcVector, srcCooc and
 // srcPopular, nil for a source that failed, and the coverage of vector
 // retrieval, nil without a user vector. When the stream state's window
-// holds no event before ts, the popular items are the bundle's.
-func (p *Pipeline) retrieve(ctx context.Context, ts int64, hist []int32, uv []float32, seen map[int32]bool, d *degradation) ([][]vec.Hit, *Coverage, error) {
+// holds no event before ts, the popular items are the bundle's. With a category
+// in, each source names items of it alone, as many as of the whole shop: its
+// best sellers follow as srcCategory, and srcPopular, whose scores are a
+// feature of the ranker, keeps those of the whole shop's that are in it.
+func (p *Pipeline) retrieve(ctx context.Context, ts int64, in *bundle.Category, hist []int32, uv []float32, seen map[int32]bool, d *degradation) ([][]vec.Hit, *Coverage, error) {
 	rctx, cancel := within(ctx, p.Budgets.Retrieval)
 	defer cancel()
-	results := make([][]vec.Hit, 3)
-	errs := make([]error, 3)
+	results := make([][]vec.Hit, 4)
+	errs := make([]error, 4)
 	var shardHits [][]vec.Hit
 	var shardErrs []error
 	var wg sync.WaitGroup
 	if uv != nil {
-		wg.Go(func() { shardHits, shardErrs = p.searchShards(rctx, uv, seen) })
+		wg.Go(func() {
+			if in != nil {
+				shardHits, shardErrs = p.searchCategory(rctx, uv, in, seen)
+			} else {
+				shardHits, shardErrs = p.searchShards(rctx, uv, seen)
+			}
+		})
 	}
 	wg.Go(func() { results[srcCooc], errs[srcCooc] = p.cooc(rctx, ts, hist) })
-	wg.Go(func() { results[srcPopular], errs[srcPopular] = p.popular(rctx, ts, len(hist) == 0) })
+	wg.Go(func() { results[srcPopular], errs[srcPopular] = p.popular(rctx, ts, len(hist) == 0, nil) })
+	if in != nil {
+		wg.Go(func() { results[srcCategory], errs[srcCategory] = p.popular(rctx, ts, len(hist) == 0, in) })
+	}
 	wg.Wait()
 	if err := ended(ctx, "retrieval"); err != nil {
 		return nil, nil, err
@@ -850,7 +893,7 @@ func (p *Pipeline) retrieve(ctx context.Context, ts int64, hist []int32, uv []fl
 	for _, s := range []struct {
 		src              int
 		timeout, failure string
-	}{{srcCooc, CoocTimeout, CoocError}, {srcPopular, PopularTimeout, PopularError}} {
+	}{{srcCooc, CoocTimeout, CoocError}, {srcPopular, PopularTimeout, PopularError}, {srcCategory, PopularTimeout, PopularError}} {
 		if err := errs[s.src]; err != nil {
 			results[s.src] = nil
 			d.add(timeoutOr(err, s.timeout, s.failure), err)
@@ -859,6 +902,11 @@ func (p *Pipeline) retrieve(ctx context.Context, ts int64, hist []int32, uv []fl
 	if p.Fresh != nil && errs[srcPopular] == nil && len(results[srcPopular]) == 0 {
 		results[srcPopular] = p.Bundle.PopularHits()
 		d.add(StreamWindowEmpty, nil)
+	}
+	if in != nil {
+		for _, src := range []int{srcCooc, srcPopular} {
+			results[src] = slices.DeleteFunc(results[src], func(h vec.Hit) bool { return !in.Has(h.ID) })
+		}
 	}
 	if uv == nil {
 		return results, nil, nil
@@ -921,6 +969,37 @@ func (p *Pipeline) searchShards(ctx context.Context, uv []float32, seen map[int3
 	}
 	wg.Wait()
 	return hits, errs
+}
+
+// searchCategory is searchShards for the items of in, which it scans in this
+// process: a shard's search leaves out the few items it is sent, and here all
+// but a few would be (D307). An item whose vector is zero is among them, so that
+// a category of VectorTop items or fewer is ranked as a whole.
+func (p *Pipeline) searchCategory(ctx context.Context, uv []float32, in *bundle.Category, seen map[int32]bool) ([][]vec.Hit, []error) {
+	ctx, cancel := within(ctx, p.Budgets.Shard)
+	defer cancel()
+	if err := p.stalled(ctx, stageVector, 0); err != nil {
+		return [][]vec.Hit{nil}, []error{err}
+	}
+	pieces := slices.Collect(slices.Chunk(in.IDs, 2048))
+	hits := make([][]vec.Hit, len(pieces))
+	var wg sync.WaitGroup
+	for i, ids := range pieces {
+		wg.Go(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			top := vec.NewTop(VectorTop)
+			for _, id := range ids {
+				if !seen[id] {
+					top.Push(vec.Hit{ID: id, Score: vec.Dot(uv, p.Bundle.Vectors.Row(id))})
+				}
+			}
+			hits[i] = top.Hits()
+		})
+	}
+	wg.Wait()
+	return [][]vec.Hit{shard.Merge(hits, VectorTop)}, []error{ctx.Err()}
 }
 
 // retrievalScores merges the sources' results and drops seen items. A
@@ -1010,32 +1089,49 @@ func (p *Pipeline) cooc(ctx context.Context, ts int64, hist []int32) ([]vec.Hit,
 	return bundle.CoocHitsOf(hist, func(id int32) []vec.Hit { return p.Fresh.Row(id, ts, bundle.CoocWidth) }), nil
 }
 
-// popular returns the PopularTop most popular items at time ts
+// popular returns the PopularTop most popular items of in at time ts
 // (bundle.PopularHitsOf), from the stream's state if there is one: for a user
 // without a history, and to fill places, by the customers with an event on
 // them, so that no one customer makes the list, and otherwise by their events,
 // which the ranker is trained on (D107).
-func (p *Pipeline) popular(ctx context.Context, ts int64, customers bool) ([]vec.Hit, error) {
+func (p *Pipeline) popular(ctx context.Context, ts int64, customers bool, in *bundle.Category) ([]vec.Hit, error) {
 	if err := p.stalled(ctx, stagePopular, -1); err != nil {
 		return nil, err
 	}
 	if p.Fresh == nil {
-		return p.Bundle.PopularHits(), nil
+		return bundle.PopularHitsOf(only(in, p.Bundle.Popular), bundle.PopularTop), nil
 	}
-	read := p.Fresh.Popular
-	if customers {
-		read = p.Fresh.BestSellers
+	return bundle.PopularHitsOf(p.best(ts, bundle.PopularTop, customers, in), bundle.PopularTop), nil
+}
+
+// best returns the at most n items of in that lead the stream state's window at
+// ts, by the customers with an event on them or by their events.
+func (p *Pipeline) best(ts int64, n int, customers bool, in *bundle.Category) []int32 {
+	if in == nil {
+		return p.Fresh.Best(ts, p.window(), n, customers, nil)
 	}
-	return bundle.PopularHitsOf(read(ts, p.window(), bundle.PopularTop), bundle.PopularTop), nil
+	return p.Fresh.Best(ts, p.window(), n, customers, in.Has)
+}
+
+// only returns those of ids that are in the category.
+func only(in *bundle.Category, ids []int32) []int32 {
+	if in == nil {
+		return ids
+	}
+	return slices.DeleteFunc(slices.Clone(ids), func(id int32) bool { return !in.Has(id) })
 }
 
 // nextBest returns the best sellers at ts by customers, as popular scores
 // them, beyond its PopularTop: the n first of the stream state's window, if there is one,
-// then the bundle's whole list, whose items may be among them.
-func (p *Pipeline) nextBest(ts int64, n int) []vec.Hit {
-	ids := p.Bundle.Popular
+// then the bundle's whole list, whose items may be among them. Of a category
+// they are those in it, then its own whole list.
+func (p *Pipeline) nextBest(ts int64, n int, in *bundle.Category) []vec.Hit {
+	ids := only(in, p.Bundle.Popular)
 	if p.Fresh != nil {
-		ids = slices.Concat(p.Fresh.BestSellers(ts, p.window(), n), ids)
+		ids = slices.Concat(p.best(ts, n, true, in), ids)
+	}
+	if in != nil {
+		ids = slices.Concat(ids, in.Best)
 	}
 	return bundle.PopularHitsOf(ids, len(ids))
 }

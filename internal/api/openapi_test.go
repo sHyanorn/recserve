@@ -147,6 +147,7 @@ func TestOpenAPIContract(t *testing.T) {
 		`{"k":5}`,
 		`{"user_id":"u","k":5,"extra":1}`,
 		`{"user_id":"u","k":5,"ts":0}`,
+		`{"user_id":"u","k":5,"category":""}`,
 		`{"user_id":"u","k":5,"ts":1700000000}`, // seconds
 		`{"user_id":"u","k":5,"recent":["a"` + strings.Repeat(`,"a"`, recommend.MaxRecent) + `]}`,
 		`not json`,
@@ -154,6 +155,7 @@ func TestOpenAPIContract(t *testing.T) {
 		c.do(h, http.MethodPost, rec, body, http.StatusBadRequest)
 	}
 	c.beyondSchema(h, http.MethodPost, rec, `{"user_id":"u","k":5,"own":6}`) // own above k
+	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":5,"category":"Toys"}`, http.StatusNotFound)
 	c.do(h, http.MethodPost, rec, big, http.StatusRequestEntityTooLarge)
 	c.do(h, http.MethodPost, sim, `{"item_id":"a","k":4,"ts":1700000001000,"exclude":["b"]}`, http.StatusOK)
 	c.do(h, http.MethodPost, sim, `{"item_id":"zz","k":4}`, http.StatusNotFound)

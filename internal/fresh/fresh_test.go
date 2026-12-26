@@ -22,6 +22,7 @@ type reader interface {
 	First(item int32, ts int64) (int64, bool)
 	Popular(ts, w int64, n int) []int32
 	BestSellers(ts, w int64, n int) []int32
+	Best(ts, w int64, n int, users bool, in func(int32) bool) []int32
 	Row(item int32, ts int64, n int) []vec.Hit
 }
 
@@ -111,6 +112,15 @@ func (v naive) BestSellers(ts, w int64, n int) []int32 {
 	return ranked(counts, n)
 }
 
+func (v naive) Best(ts, w int64, n int, users bool, in func(int32) bool) []int32 {
+	read := v.Popular
+	if users {
+		read = v.BestSellers
+	}
+	of := slices.DeleteFunc(read(ts, w, testItems), func(id int32) bool { return !in(id) })
+	return of[:min(n, len(of))]
+}
+
 func (v naive) Row(item int32, ts int64, n int) []vec.Hit {
 	counts := map[int32]int{}
 	for k, e := range v.events {
@@ -186,6 +196,12 @@ func compare(got, want reader, ts, w int64) error {
 	}
 	if g, x := got.BestSellers(ts, w, 5), want.BestSellers(ts, w, 5); !slices.Equal(g, x) {
 		return fmt.Errorf("BestSellers(ts=%d, w=%d) = %v, want %v", ts, w, g, x)
+	}
+	odd := func(id int32) bool { return id%2 == 1 }
+	for _, users := range []bool{false, true} {
+		if g, x := got.Best(ts, w, 2, users, odd), want.Best(ts, w, 2, users, odd); !slices.Equal(g, x) {
+			return fmt.Errorf("Best(ts=%d, w=%d, users %v) of the odd items = %v, want %v", ts, w, users, g, x)
+		}
 	}
 	for item := int32(1); item <= testItems; item++ {
 		if g, x := got.Count(item, ts-w, ts), want.Count(item, ts-w, ts); g != x {

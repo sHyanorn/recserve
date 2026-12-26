@@ -358,7 +358,9 @@ type RecommendRequest struct {
 	Own     OwnPlaces `json:"own"`
 	TS      *int64    `json:"ts,omitempty"`
 	Exclude []string  `json:"exclude,omitempty"`
-	Recent  []string  `json:"recent,omitempty"` // the user's latest items, oldest first; the history when the stored one is unavailable
+	// Category, if there, is not empty: a page that has lost its category would show another's items.
+	Category *string  `json:"category,omitempty"`
+	Recent   []string `json:"recent,omitempty"` // the user's latest items, oldest first; the history when the stored one is unavailable
 }
 
 // OwnPlaces is how many of a request's k places go to items of the user's
@@ -406,7 +408,13 @@ func ParseRecommend(r io.Reader, now int64) (recommend.Request, error) {
 	if err != nil {
 		return recommend.Request{}, err
 	}
-	return recommend.Request{User: in.UserID, K: in.K, Own: in.Own.N, OwnAuto: in.Own.Auto, TS: ts, Now: in.TS == nil, Exclude: in.Exclude, Recent: in.Recent}, nil
+	req := recommend.Request{User: in.UserID, K: in.K, Own: in.Own.N, OwnAuto: in.Own.Auto, TS: ts, Now: in.TS == nil, Exclude: in.Exclude, Recent: in.Recent}
+	if in.Category != nil {
+		if req.Category = *in.Category; req.Category == "" {
+			return recommend.Request{}, badRequest(errors.New("category is empty; leave it out for items of the whole shop"))
+		}
+	}
+	return req, nil
 }
 
 // requestTime returns a request's ts, or now if it is absent.
@@ -443,6 +451,9 @@ func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
 	s.historyItems.WithLabelValues(historyKnown).Add(float64(resp.HistoryItems - resp.HistoryUnknown))
 	s.historyItems.WithLabelValues(historyUnknown).Add(float64(resp.HistoryUnknown))
 	s.countLookup(resp)
+	if errors.Is(err, recommend.ErrUnknownCategory) {
+		return httpError{http.StatusNotFound, err}
+	}
 	if err != nil {
 		return err
 	}

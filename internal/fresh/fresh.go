@@ -251,33 +251,36 @@ func (s *State) First(item int32, ts int64) (int64, bool) {
 
 // Popular returns the at most n items with the most events in [ts - w, ts),
 // at least one each, ties to the lower ID: what the ranker is trained on.
-func (s *State) Popular(ts, w int64, n int) []int32 { return s.best(ts, w, n, false) }
+func (s *State) Popular(ts, w int64, n int) []int32 { return s.Best(ts, w, n, false, nil) }
 
 // BestSellers returns the at most n items on which the most users have events
 // in [ts - w, ts), ties to the lower ID, so that one user adds at most one to
 // an item however many events they send (D107).
-func (s *State) BestSellers(ts, w int64, n int) []int32 { return s.best(ts, w, n, true) }
+func (s *State) BestSellers(ts, w int64, n int) []int32 { return s.Best(ts, w, n, true, nil) }
 
-// best is BestSellers if users, otherwise Popular.
-func (s *State) best(ts, w int64, n int, users bool) []int32 {
+// Best is BestSellers if users, otherwise Popular, of the items for which in is
+// true, or of all if it is nil.
+func (s *State) Best(ts, w int64, n int, users bool, in func(int32) bool) []int32 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.live != nil {
-		return s.live.best(s.events, ts-w, ts, n, users)
+		return s.live.best(s.events, ts-w, ts, n, users, in)
 	}
 	lo, hi := s.events.before(ts-w), s.events.before(ts)
-	if p := s.popular.Load(); p != nil && p.lo == lo && p.hi == hi && p.n == n && p.users == users {
+	if p := s.popular.Load(); in == nil && p != nil && p.lo == lo && p.hi == hi && p.n == n && p.users == users {
 		return p.ids
 	}
 	counts, bought := map[int32]int{}, map[purchase]bool{}
 	for e := range s.events.between(ts-w, ts) {
-		if k := (purchase{e.user, e.item}); !users || !bought[k] {
+		if k := (purchase{e.user, e.item}); (in == nil || in(e.item)) && (!users || !bought[k]) {
 			bought[k] = true
 			counts[e.item]++
 		}
 	}
 	ids := top(counts, n)
-	s.popular.Store(&popularList{lo, hi, n, users, ids})
+	if in == nil {
+		s.popular.Store(&popularList{lo, hi, n, users, ids})
+	}
 	return ids
 }
 
