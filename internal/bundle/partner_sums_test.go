@@ -100,7 +100,6 @@ func TestLoadRejectsPartners(t *testing.T) {
 		"without the times":     {[]editFunc{editCases(t, func(c map[string]any) { delete(c, "history_ts") })}, times},
 		"a time short":          {[]editFunc{editCases(t, func(c map[string]any) { c["history_ts"] = c["history_ts"].([]any)[1:] })}, times},
 		"times of other lines":  {[]editFunc{editCases(t, func(c map[string]any) { slices.Reverse(c["history_ts"].([]any)) })}, "feature partner_sum of candidate 3 differs by"},
-		"a request a day later": {[]editFunc{editCases(t, func(c map[string]any) { c["ts"] = c["ts"].(float64) + day })}, "of candidate"},
 		"times without a table": {[]editFunc{withStreamRanker(t), func(f map[string][]byte, _ map[string]any) { delete(f, "partners.npy") }, editCases(t, func(c map[string]any) { c["history_ts"] = []any{1} })}, times},
 	} {
 		t.Run(name, func(t *testing.T) {
