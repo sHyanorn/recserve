@@ -2993,3 +2993,80 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   1. `cosmetics` covers the same months. None of its 73,324 customers is among `marketplace`'s 1,260,642, and of its 36,434 items 164 have a number that `marketplace` has too. No purchase is in both
   2. `electronics` has none either, but its IDs have 19 digits where `marketplace`'s have 9 and fewer, so they could not match if they were the same. So the seconds of the purchases were compared, which do not change when IDs are given anew. In January 2020, which both files have, `marketplace` sells something at 40.5% of the seconds at which `electronics` does, and at 40.3% to 41.1% of the same seconds moved by whole weeks. That is chance. For `cosmetics` it is 30.8%, and 30.0% to 31.6%
 - What this does not show: whether one person buys at two of the shops under two IDs. The vendor gives no way to tell. `megamarket` is another company's
+
+## D271 Every line of 0.6.0's rule is over 0.5.0, and the third side leaves the run
+- Date: 2026-12-25
+- State: the draft of the registration, [candidate-060.md](registration/candidate-060.md). D271 to D278 change it after an independent reader attacked it with made-up changes and draws of their own. No unread order had been opened
+- Found: the lines on small shops held the candidate against the share alone. **A change that finds 9% less than 0.5.0 in small shops passed all 13 lines**
+- Decision of the PM: each line is the candidate over 0.5.0. The candidate without the general weights goes, with its builder and `--before`. So the run can no longer tell what the share does from what the general weights do, and no text may say that a gain comes from the latter
+- **Shops of 3,200 customers are cut as well, and shops with 50 or more who bought again get lines:** others and own customers above -2%, and the new items as in the smaller shops. Both outcomes in which something goes in give such shops the share, and before only X5's shops of 20,000 and Iowa judged it
+- The line that the general weights change no file of a larger shop leaves the run, since it is a fact of the builder: `test_fifty_who_buy_again_keep_the_bundle` and [product.md](../bench-results/small-shops/product.md), now with a shop of X5. In its place the run asserts that 50 or more customers who bought again teach each bundle of X5 and Iowa, or their lines would not judge the share alone
+- 0.5.0's lists in small shops decide now and come from a replay, so the line on the gateway's lists holds both sides to their own builder and gateway
+
+## D272 Iowa's new items get a line at -15%, and the exchange of new items a floor there
+- Date: 2026-12-25
+- D265 had left Iowa's new items without a line, and the draft did not say that the candidate itself stood at -2.53% on `uci`, whose customers stand in for Iowa's. Now the line is there. **It is wide because of what read orders showed:** at -5% it would refuse the candidate and in 46 of 100 draws a change that does nothing. It stops a collapse alone
+- D247's exchange, two right items more in all for each new one lost, had no end: a change that loses all new items could have passed. Now the new items have to stay above -15% whatever comes for them
+
+## D273 If the small shops refuse the general weights, only shops with 50 or more get the share
+- Date: 2026-12-25
+- The draft would have given the share to every shop then. But the share alone passes a test in small shops in none of the reader's draws: `electronics` with 10 to 49 loses 4.9% of its own customers' right items by it
+- Decision of the PM: every other shop gets 0.5.0's weights. The form is built before the results, behind `FEW_ARE_DRAWN` in `build.py`, so that nothing is written after them
+- **Such a shop's bundle is then 0.5.0's, byte for byte, the manifest too** ([table](../bench-results/small-shops/few.md), `general_row.py few`): ten small shops that were read, with 0 to 49 such customers, by the builder and the gateway of 12c7fd8 and by those of here. No file differs, and all 3,456 answers are the same, scores included. A shop with 69 and one with 50 have the share: `again.npy`, `own.npy`, the golden cases, and in the manifest `ranker_features`, the checksums and the version. In CI `test_a_small_shop_without_the_drawn_weights_is_0_5_0_s` holds the same without 0.5.0's builder
+- Section 8 of the registration reads from the top and leaves no outcome to the PM: undecided where the run is not whole or a program did not do what it says, and then `candidate.py table` ends before it writes and names the line without a figure; both changes; the share for 50 or more; neither. `outcome` in `candidate.py` is this list
+
+## D274 What the share does over 0.5.0 where 50 or more bought again
+- Date: 2026-12-25
+- Question of the PM: shops of the two marketplaces with 50 or more were in no line. Does the share lose there, so that 50 is the wrong border?
+- Answer on read orders ([table](../bench-results/small-shops/fifty.md), `general_row.py fifty`), right items of ten over 0.5.0:
+
+  | who bought again | asked | X5 | `cosmetics` | `electronics` | `uci` |
+  |---|---|---|---|---|---|
+  | 50 to 99 | others | **-0.7% (-1.1% to -0.4%)** | +1.0% (+0.7% to +1.4%) | -0.0% (-0.9% to +0.9%) | +0.2% (-0.2% to +0.6%) |
+  | 50 to 99 | its own | +0.6% (+0.2% to +1.2%) | +0.9% (+0.5% to +1.3%) | -0.1% (-0.4% to +0.2%) | +0.7% (-0.2% to +1.7%) |
+  | 100 to 199 | others | -0.1% (-0.4% to +0.1%) | not asked | +0.1% (-0.2% to +0.4%) | +0.4% (+0.1% to +0.8%) |
+  | 100 to 199 | its own | +0.8% (+0.5% to +1.1%) | +1.3% (+0.6% to +2.6%) | -0.1% (-0.2% to -0.0%) | +0.4% (-0.3% to +1.3%) |
+  | 200 or more | others | +0.3% (+0.1% to +0.4%) | not asked | none read | +0.6% (+0.1% to +1.1%) |
+  | 200 or more | its own | +1.2% (+1.0% to +1.4%) | +4.2% (+3.9% to +4.5%) | none read | +0.4% (-0.1% to +0.8%) |
+
+- **Two cells lie wholly below 0.** The others who are asked in X5's 18 shops with 50 to 99 find 0.7% less, and `electronics`' own customers in 18 shops with 100 to 199 one right item in a thousand less. With 50 to 99 the mean of the four sources is +0.1% for others and +0.5% for a shop's own customers, whom the product serves
+- Decision of the PM: **the border stays at 50.** At no source do a shop's own customers with 50 to 99 lose by an interval, 0.7% lies within the -2% of the new lines, and with a border at 100 most shops of 3,200 customers would leave these lines without a shop to judge
+- For this and for the draws of D276, 40 shops of 20,000 customers of `electronics` and 60 of 6,400 of `cosmetics` were drawn, since of the small ones of these two none has 50 (`small_shops.py draw --from larger`)
+
+## D275 The interval of a change is over each draw's own right items
+- Date: 2026-12-25
+- `bundle_age.change_of` and `new_lists.compared` divided what a draw of the customers changes by the mean of the whole sample. A draw with many right items has many before and after, so the interval came out too narrow where the change is large. Now it is `drawn[:, 1] / drawn[:, 0] - 1`, as two studies of the same day have it on their branches
+- On 3,172 requests of `uci` the ends of a change of -2.6% move by 0.02 of a point at most, and those of a change of -50% by 0.5. Tables written before keep what they have. `short_histories.py`, `short_histories_posthoc.py`, `own_auto.py` and `together.py` have the old line for tables that are done
+- `test_a_draw_s_change_is_over_its_own_right_items` (`test_bundle_age.py`)
+
+## D276 How often the new rule is right
+- Date: 2026-12-25
+- `candidate.py draws` counts the rule of D271 to D273 as D265 counted the first: 1,000 registrations drawn from read orders ([table](../bench-results/small-shops/draws-over-050.md)). New: a small shop's own customers are drawn anew as well as the shops, as the reader did, the lines on one group judge the same shops, and the headline is counted at the number of shops that the sets should give
+- **A change that harms nobody passes all lines that ask for no loss in 98.2% of the draws, the candidate as it was on read orders passes every line in 98.8%, and a loss of a line's size is caught there in 96.2% or more**
+- **For that the shops of 800 customers went from 144 to 450 in each set.** With 140 shops where 10 to 49 bought again ([table](../bench-results/small-shops/draws-140.md)) a harmless change passed everything in 96.6%, but the candidate as it was in 75.6%: over 0.5.0 it stands at -5.1% of the new items there and finds 3.3 more in all for each one lost, and so few shops cannot tell 3.3 from 2. The rule by which D265 set the number, that a line on new items passes both a harmless change and the candidate as it was in 99 of 100 draws, asks for 440. The PM agreed. `marketplace` has room for 164 shops of 800 a period beside the others and gives 150, `megamarket` for 477 and gives 225, since at most half of a period's customers stand in shops
+- Shops of 3,200 customers: the draws ask for 20 of each set with 50 or more, also if both sets scatter as `cosmetics` does. 42 and 40 are cut. The share changes little in the read shops of this kind, which makes their scatter small, so there are twice as many
+- The reader's figures came out again: with a change of the new items that moves by 2% from set to set, a loss of 5% passes in 15% to 17% where 1 to 49 bought again and 140 to 150 shops judge, and a loss of 11% that finds 4.4 more for each in 99.3% without this drift and in 88% to 91% with it. With 440 shops a loss of 5% passes more often, in 27%, since the interval is narrower and the drift is not in it
+
+## D277 `marketplace` is not `electronics` by another clock either
+- Date: 2026-12-25
+- Question of the PM: D266 moved the seconds of one shop against those of the other by whole weeks alone. The day's curve of `electronics` runs some hours before that of `cosmetics`, so their clocks may differ, and one shop with two clocks would have gone unseen
+- Answer ([table](../bench-results/small-shops/one-shop.md), `shape.py shared`): **no.** Moved by up to 14 hours, half an hour at a time, `marketplace` sells at 10.8% to 40.9% of the seconds at which `electronics` does. No shift stands above the same shift in all of three other weeks by more than 0.9 points, where these weeks differ from one another by up to 2.8. One shop would stand near 100% at one shift, which `test_one_shop_with_two_clocks_is_told` shows on made-up orders. For `cosmetics` it is 0.1 points of 1.6
+- Read again for it: the purchases of `marketplace` before its first judged day, the same files by their checksums, and nothing else. They are deleted
+
+## D278 What the tests of `candidate.py` see, and that both commits of 0.5.0 are one
+- Date: 2026-12-25
+- The reader broke ten places, one at a time, and `test_candidate.py` saw two. Each has a test now, and the program ends if a side would learn from a judged day:
+
+  | broken | the test |
+  |---|---|
+  | a full shop's bundle made of the judged days | `test_no_side_learns_from_a_judged_day`, by the assertion in `split` |
+  | a small shop's made of the first judged day | the same, by the assertion in `given` |
+  | the others stand in shops; a customer in two periods | `test_no_customer_stands_in_two_small_shops`, as before |
+  | the line on new items counts the others alone | `test_the_line_on_new_items_is_d247_s_with_an_interval` |
+  | small shops against another side | `test_a_small_shop_s_change_is_the_candidate_s_over_0_5_0` |
+  | all right items for the new ones; one seed for three | `test_a_full_shop_s_answers_are_counted_over_every_seed` |
+  | nine of the gateway's lists in ten are enough | `test_the_table_says_what_goes_in_or_nothing` |
+  | a marketplace's day is not one order | `test_a_marketplace_s_day_is_one_order` |
+
+- An eleventh, best sellers whose days are chosen on the orders that they are counted on, touches a rival alone: `test_the_rivals_choose_on_the_days_before`
+- **12c7fd84644e, which stands for 0.5.0 in every table, and 5a81f93fe612, which will be released as it, are one** in what a bundle holds and a gateway answers: for X5's remainder 0 no file differs, and 56,904 of 56,904 answers are the same ([table](../bench-results/small-shops/few.md)). Between them the builder and the split say more to the shop owner, and nothing else of the product changes
