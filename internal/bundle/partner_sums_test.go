@@ -87,13 +87,16 @@ func TestLoadRejectsPartners(t *testing.T) {
 		"numbers alone": {[]editFunc{func(f map[string][]byte, _ map[string]any) {
 			f["partners.npy"] = npy.Encode([]int{13, 2}, make([]float32, 26), nil)
 		}}, "partners.npy: shape [13 2], want 13 rows of pairs"},
-		"not a number":          {[]editFunc{weight(float32(math.NaN()))}, "partners.npy: weight NaN"},
-		"infinite":              {[]editFunc{weight(float32(math.Inf(1)))}, "partners.npy: weight +Inf"},
-		"below 0":               {[]editFunc{weight(-1)}, "partners.npy: weight -1"},
-		"an unknown item":       {[]editFunc{data(func(d []byte) []byte { d[2*16] = 13; return d })}, "partners.npy: ID 13 out of range"},
-		"without its name":      {[]editFunc{names()}, together},
-		"its name alone":        {[]editFunc{func(f map[string][]byte, _ map[string]any) { delete(f, "partners.npy") }}, together},
-		"beside another name":   {[]editFunc{names(PartnerSum, "x")}, "its ranker learned on x, which this gateway does not know, so it was built by a later release"},
+		"not a number":        {[]editFunc{weight(float32(math.NaN()))}, "partners.npy: weight NaN"},
+		"infinite":            {[]editFunc{weight(float32(math.Inf(1)))}, "partners.npy: weight +Inf"},
+		"below 0":             {[]editFunc{weight(-1)}, "partners.npy: weight -1"},
+		"an unknown item":     {[]editFunc{data(func(d []byte) []byte { d[2*16] = 13; return d })}, "partners.npy: ID 13 out of range"},
+		"without its name":    {[]editFunc{names()}, together},
+		"its name alone":      {[]editFunc{func(f map[string][]byte, _ map[string]any) { delete(f, "partners.npy") }}, together},
+		"beside another name": {[]editFunc{names(PartnerSum, "x")}, "its ranker learned on x, which this gateway does not know, so it was built by a later release"},
+		"weighed for own items too": {[]editFunc{func(f map[string][]byte, _ map[string]any) {
+			f["own.npy"] = npy.Encode([]int{14}, make([]float32, 14), nil)
+		}}, "own.npy: shape [14], want [13] float32"},
 		"without the times":     {[]editFunc{editCases(t, func(c map[string]any) { delete(c, "history_ts") })}, times},
 		"a time short":          {[]editFunc{editCases(t, func(c map[string]any) { c["history_ts"] = c["history_ts"].([]any)[1:] })}, times},
 		"times of other lines":  {[]editFunc{editCases(t, func(c map[string]any) { slices.Reverse(c["history_ts"].([]any)) })}, "feature partner_sum of candidate 3 differs by"},
@@ -189,7 +192,7 @@ func BenchmarkPartnerSums(b *testing.B) {
 	}
 }
 
-// The ranker's column is the last one, and the items of the history get it too.
+// The ranker's column is the last one.
 func TestPartnerSumIsTheLastColumn(t *testing.T) {
 	initORT(t)
 	b := load(t, writeBundle(t, withPartners(t)), Options{})

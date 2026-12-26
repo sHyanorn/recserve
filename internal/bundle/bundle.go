@@ -112,6 +112,13 @@ func (m *Manifest) Recency() bool { return len(m.RankerFeatures) > len(RankerFea
 // featureCount is the number of the ranker's input columns.
 func (m *Manifest) featureCount() int { return max(len(RankerFeatures), len(m.RankerFeatures)) }
 
+// ownFeatures is the number of those that own.npy weighs, the ranker's but for
+// PartnerSum: the orders of the customers who teach the weights are in the table
+// themselves, so what they bought before would count for too much (D283).
+func (m *Manifest) ownFeatures() int {
+	return min(m.featureCount(), len(RankerFeatures)+len(RecencyFeatures))
+}
+
 // CoocWidth is the number of co-occurring items stored per item.
 const CoocWidth = 50
 
@@ -158,8 +165,8 @@ type Bundle struct {
 	// built on, up to train_cutoff_ts, math.MaxInt64 for none
 	// (first_ts.npy); nil without the file (D081, amended).
 	FirstTS []int64
-	// Own weighs the ranker's features of an item of the user's history,
-	// then ln(1 + its events there), and ends with the bias, on the scale
+	// Own weighs the ranker's features of an item of the user's history but
+	// for PartnerSum, then ln(1 + its events there), and ends with the bias, on the scale
 	// of the ranker's scores (own.npy); nil without the file (D191). With
 	// Again, a weight for the item's value there precedes the bias.
 	Own []float32
@@ -610,7 +617,7 @@ func (m *Manifest) ownWeights(data []byte) ([]float32, error) {
 	if err != nil {
 		return nil, err
 	}
-	want := m.featureCount() + 2
+	want := m.ownFeatures() + 2
 	if m.ReadsAgain {
 		want++
 	}
