@@ -2,11 +2,11 @@
 
 usage: partner_cost.py requests|cache AT --old TREE [--category C]
 
-AT holds the three files of a shop in split, and in old/bundle and new/bundle the bundle that the builder of TREE, a worktree of 0.5.0 with
-bin/gateway built in it, and the one of here make of them. Both gateways run side by side, with the histories and the shards in their process, and are
-asked in turn, one request after another. requests asks for ASKED customers drawn at random and for the LONGEST with the most lines, just after the
-last event, with the cache off. cache asks for the customers of the newest file three times over with the cache as it is by default, without a time as
-a page asks, and then at one time.
+AT holds the three files of a shop in split, in old/bundle what the builder of TREE makes of them, a worktree of 0.5.0 with bin/gateway built in it,
+and in the bundle of every other directory, such as 5/bundle, what a builder of here does. A gateway for each runs beside the others, with the
+histories and the shards in its process, and they are asked in turn, one request after another. requests asks for ASKED customers drawn at random and
+for the LONGEST with the most lines, just after the last event, with the cache off. cache asks for the customers of the newest file three times over
+with the cache as it is by default, without a time as a page asks, and then at one time.
 """
 
 import argparse
@@ -24,23 +24,23 @@ import short_histories as sh
 import numpy as np
 
 ROUNDS, ASKED, LONGEST, BACK = 3, 2_000, 200, 3_000
-SIDES = ("old", "new")
 
 
-class Pair:
-    """The two gateways on their bundles."""
+class Gateways:
+    """One on each bundle."""
 
     def __init__(self, at, old, category, flags, stack):
-        trees, files = {"old": old, "new": sh.ROOT}, [at / f"split/{category}.{s}.csv.gz" for s in ("train", "valid", "test")]
-        self.version = {s: next((at / s / "bundle").iterdir()).name for s in SIDES}
-        self.ports = {s: (sh.free_port(), sh.free_port()) for s in SIDES}
-        self.c = {s: stack.enter_context(own.gateway(at / s, self.version[s], files, self.ports[s], flags, trees[s] / "bin/gateway")) for s in SIDES}
+        files = [at / f"split/{category}.{s}.csv.gz" for s in ("train", "valid", "test")]
+        self.version = {m.parts[-4]: m.parent.name for m in at.glob("*/bundle/*/manifest.json")}
+        self.sides = ["old", *sorted(self.version.keys() - {"old"}, key=lambda s: (len(s), s))]
+        self.c = {s: stack.enter_context(own.gateway(at / s, self.version[s], files, (sh.free_port(), sh.free_port()), flags, (old if s == "old" else sh.ROOT) / "bin/gateway")) for s in self.sides}
 
     def took(self, users, **more):
-        """The time of each answer in ms, {side: [...]}, either side first at every other customer."""
-        got = {s: [] for s in SIDES}
+        """The time of each answer in ms, {side: [...]}, each side first in its turn."""
+        got = {s: [] for s in self.sides}
         for n, u in enumerate(users):
-            for s in (SIDES, SIDES[::-1])[n % 2]:
+            k = n % len(self.sides)
+            for s in self.sides[k:] + self.sides[:k]:
                 began = time.perf_counter()
                 own.ask(self.c[s], self.version[s], "/v1/recommend", user_id=u, k=10, **more)
                 got[s].append((time.perf_counter() - began) * 1000)
@@ -61,24 +61,24 @@ def requests(at, old, category):
     longest = [u for u, _ in lines.most_common(LONGEST)]
     print(f"{len({i for _, i, _ in rows})} items; lines of a history, at most {build.HISTORY}: " + ", ".join(f"{np.percentile([min(lines[u], build.HISTORY) for u in some], q):.0f} at {q}% of the {what}" for some, what, q in ((drawn, "drawn", 50), (drawn, "drawn", 99), (longest, "longest", 50))))
     with contextlib.ExitStack() as stack:
-        pair = Pair(at, old, category, ("-cache-size", "0"), stack)
-        pair.took(drawn[:300], ts=T)
+        gateways = Gateways(at, old, category, ("-cache-size", "0"), stack)
+        gateways.took(drawn[:300], ts=T)
         for what, users in (("drawn", drawn), ("longest", longest * 3)):
             for how, more in (("without own", {}), ("own auto", {"own": "auto"})):
-                runs = [pair.took(users, ts=T, **more) for _ in range(ROUNDS)]
+                runs = [gateways.took(users, ts=T, **more) for _ in range(ROUNDS)]
                 for q in (50, 99):
-                    print(f"{what}, {how}, p{q}: " + "; ".join(f"{s} " + " / ".join(f"{np.percentile(r[s], q):.2f}" for r in runs) + " ms" for s in SIDES), flush=True)
+                    print(f"{what}, {how}, p{q}: " + "; ".join(f"{s} " + " / ".join(f"{np.percentile(r[s], q):.2f}" for r in runs) + " ms" for s in gateways.sides), flush=True)
 
 
 def cache(at, old, category):
     users = np.random.default_rng(3).permutation(sorted({u for u, *_ in build.read_split(str(at / "split"), "test", category)})).tolist()[:BACK]
     with contextlib.ExitStack() as stack:
-        pair = Pair(at, old, category, (), stack)
+        gateways = Gateways(at, old, category, (), stack)
         for what, more in (("without a time", {}), ("at one time", {"ts": int(time.time() * 1000) // fresh.DAY * fresh.DAY})):
             for visit in ("first", "second", "third"):
-                before = {s: pair.found(s) for s in SIDES}
-                took = pair.took(users, **more)
-                print(f"{what}, {visit} time: " + "; ".join(f"{s} {pair.found(s) - before[s]} of {len(users)} found, p50 {np.median(took[s]):.2f} ms" for s in SIDES), flush=True)
+                before = {s: gateways.found(s) for s in gateways.sides}
+                took = gateways.took(users, **more)
+                print(f"{what}, {visit} time: " + "; ".join(f"{s} {gateways.found(s) - before[s]} of {len(users)} found, p50 {np.median(took[s]):.2f} ms" for s in gateways.sides), flush=True)
 
 
 if __name__ == "__main__":
