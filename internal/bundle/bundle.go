@@ -143,7 +143,7 @@ const PartnerSum = "partner_sum"
 
 // optionalFiles are the files a bundle may have; each is read only if the
 // manifest lists it.
-var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy"}
+var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy", "categories.json"}
 
 // RankerRows is the most candidates of a request that are ranked, those with
 // the highest retrieval scores.
@@ -180,8 +180,27 @@ type Bundle struct {
 	// many to a row as the bundle was built with (partners.npy); nil without
 	// the file, as in the bundles before it (D283).
 	Partners []npy.Pair
+	// Categories holds the shop's categories by name (categories.json); nil
+	// without the file (D306).
+	Categories map[string]*Category
 
 	index map[string]int32
+}
+
+// Category is the items of the bundle that are in one category of the shop.
+// The nil Category is the whole shop.
+type Category struct {
+	Best []int32 // those that the most customers bought first
+	IDs  []int32 // ascending
+}
+
+// Has reports whether the item is in c.
+func (c *Category) Has(id int32) bool {
+	if c == nil {
+		return true
+	}
+	_, ok := slices.BinarySearch(c.IDs, id)
+	return ok
 }
 
 // Options control Load.
@@ -456,6 +475,12 @@ func (b *Bundle) load(opt Options) error {
 		}
 	}
 
+	if data, ok := files["categories.json"]; ok {
+		if b.Categories, err = categories(data, m.ItemCount); err != nil {
+			return fmt.Errorf("categories.json: %w", err)
+		}
+	}
+
 	golden, err := need("golden.jsonl")
 	if err != nil {
 		return err
@@ -649,6 +674,26 @@ func logShares(data []byte, itemCount int) ([]float32, error) {
 		}
 	}
 	return a.F32, nil
+}
+
+// categories parses categories.json: by name, the internal IDs of the items in
+// each category, none twice.
+func categories(data []byte, itemCount int) (map[string]*Category, error) {
+	var best map[string][]int32
+	if err := json.Unmarshal(data, &best); err != nil {
+		return nil, err
+	}
+	out := make(map[string]*Category, len(best))
+	for name, ids := range best {
+		c := &Category{ids, slices.Sorted(slices.Values(ids))}
+		for i, id := range c.IDs {
+			if id < 1 || int(id) > itemCount || i > 0 && id == c.IDs[i-1] {
+				return nil, fmt.Errorf("%q: item %d twice or not in 1..%d", name, id, itemCount)
+			}
+		}
+		out[name] = c
+	}
+	return out, nil
 }
 
 // partnerRows parses partners.npy: a row of as many pairs of an internal ID and

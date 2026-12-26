@@ -957,3 +957,24 @@ func BenchmarkOwnHits(b *testing.B) {
 		})
 	}
 }
+
+// categories.json gives each category its items, those most bought first, and
+// a file that names an item twice or one the bundle lacks is refused.
+func TestLoadCategories(t *testing.T) {
+	with := func(json string) editFunc {
+		return func(f map[string][]byte, _ map[string]any) { f["categories.json"] = []byte(json) }
+	}
+	b := load(t, writeBundle(t, with(`{"Toys": [5, 12, 1], "Toys > Balls": []}`)), Options{})
+	toys, balls := b.Categories["Toys"], b.Categories["Toys > Balls"]
+	if len(b.Categories) != 2 || !slices.Equal(toys.Best, []int32{5, 12, 1}) || balls == nil || balls.Has(5) {
+		t.Errorf("categories %v", b.Categories)
+	}
+	for id := range int32(testItems + 2) {
+		if toys.Has(id) != slices.Contains([]int32{1, 5, 12}, id) {
+			t.Errorf("Toys has item %d: %v", id, toys.Has(id))
+		}
+	}
+	for name, json := range map[string]string{"twice": `{"Toys": [5, 1, 5]}`, "padding": `{"Toys": [0]}`, "beyond": `{"Toys": [13]}`, "names": `{"Toys": ["a"]}`} {
+		t.Run(name, func(t *testing.T) { checkRejected(t, writeBundle(t, with(json)), Options{}, "categories.json: ") })
+	}
+}
