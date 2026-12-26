@@ -5,11 +5,12 @@ usage: partner_lists.py ask WORK --old TREE [--shops NAME...] [--jobs N]
        partner_lists.py replay DATA WORK --study TREE [--shops NAME...] [--jobs N]
        partner_lists.py together WORK --old TREE --valkey HOST:PORT
        partner_lists.py off WORK --before TREE [--shops NAME...] [--jobs N]
-       partner_lists.py small WORK SMALL
+       partner_lists.py small WORK SMALL EVERY
        partner_lists.py table WORK OUT --old TREE [--shops NAME...]
 
-WORK holds the lines of BUNDLES' shops, as the step lines of the study's partners.py writes them. small keeps every fourth customer of uci in
-SMALL, in which fewer than 500 teach and the ranker is linear, for the other steps. ask and together are share.py's, with 0.5.0, a
+WORK holds the lines of BUNDLES' shops, as the step lines of the study's partners.py writes them. small keeps one in EVERY customers of uci in
+SMALL for the other steps: of one in 4 fewer than 500 teach, so that the ranker is linear, and of one in 16 fewer than 50 buy an own item again, so
+that their weights are drawn to the general ones. ask and together are share.py's, with 0.5.0, a
 worktree at OLD with bin/gateway built in it, for what was before: ask builds each bundle with either builder and asks for every customer of the
 period without `own`, with 5 places and with "auto", and then for every customer who had bought nothing before, at their first moment in it;
 together starts both gateways on one Valkey, which it empties before and after. replay gives the lists of partners.py's replay in the worktree at
@@ -133,10 +134,10 @@ def replayed(a):
     print(rounds, name, at, seed, f"{len(got)} requests, {k.model} of {k.requests}", flush=True)
 
 
-def small(work, to):
+def small(work, to, every):
     import again
     rows = again.kept_lines(work / "uci/lines.csv.gz")
-    kept = {u for u in {u for u, *_ in rows} if fresh.event_id(u, "", 0) % 4 == 0}
+    kept = {u for u in {u for u, *_ in rows} if fresh.event_id(u, "", 0) % every == 0}
     again.keep_lines(to / "uci/lines.csv.gz", [r for r in rows if r[0] in kept])
 
 
@@ -234,6 +235,7 @@ if __name__ == "__main__":
         if step in ("small", "table"):
             s.add_argument("out", type=pathlib.Path)
         if not tree:
+            s.add_argument("every", type=int)
             continue
         s.add_argument("--shops", nargs="+", choices=SHOPS, default=SHOPS, metavar="NAME")
         s.add_argument(f"--{tree}", type=pathlib.Path, required=True, metavar="TREE")
@@ -243,7 +245,7 @@ if __name__ == "__main__":
     a = p.parse_args()
     a.work = a.work.resolve()
     if a.step == "small":
-        small(a.work, a.out.resolve())
+        small(a.work, a.out.resolve(), a.every)
         sys.exit()
     some = [b for b in BUNDLES if b[0] in a.shops]
     if a.step == "together":
