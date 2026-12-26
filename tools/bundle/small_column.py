@@ -57,7 +57,8 @@ class Own(NamedTuple):
     reads: bool = True  # and whether they read the column where the ranker does
 
 
-SIDES = {"0.5.0": Own(TODAY, False), "the draft": Own(TODAY, True), "the column alone": Own("the column", False), "both": Own("the column", True)}
+SIDES = {"0.5.0": Own(TODAY, False), "the draft": Own(TODAY, True), "the column alone": Own("the column", False), "both": Own("the column", True),
+         "the column for new items alone": Own("the column", False, False), "both, the column for new items alone": Own("the column", True, False)}
 NEW, AUTO = "without own", "auto"
 DAYS = (14, 7, 3, 28)  # of the best sellers that a customer without an order gets, the product's first
 GROUPS = tuple(ss.group_of(lo) for lo, _ in ss.GROUPS)
@@ -239,10 +240,14 @@ def kept(work):
 ASKED = {"without `own`": (f"{NEW}/the column", (f"{NEW}/{TODAY}",)), "`own` \"auto\"": (f"{AUTO}/both", (f"{AUTO}/0.5.0", f"{AUTO}/the draft"))}  # of each way to ask the list with the column, and what it stands over
 
 
+def over_new(cells, w, way, against):
+    """small_shops.over_shops of the right new items alone."""
+    return ss.over_shops([[x._replace(who={w: {k: np.append([0, v[1]], v[2:]) for k, v in x.who[w].items()}}) for x in cell if w in x.who] for cell in cells], w, way, against)
+
+
 def changes_of(cells, w, way, against):
     """The mean over the cells of the change of all right items and of the right new ones, each with its interval over draws of each cell's shops."""
-    new = [[x._replace(who={w: {k: np.append([0, v[1]], v[2:]) for k, v in x.who[w].items()}}) for x in cell if w in x.who] for cell in cells]
-    return ss.over_shops(cells, w, way, against), ss.over_shops(new, w, way, against)
+    return ss.over_shops(cells, w, way, against), over_new(cells, w, way, against)
 
 
 FORTNIGHT = (0, 100, 250, 500, 1000, 2500)  # orders of a shop in the 14 days before the build, where a row of the table of the best sellers begins

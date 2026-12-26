@@ -442,16 +442,20 @@ def named_simple(setting):
     return f"half-life {half or 'none'}, {days} days, power {power:g}"
 
 
-def simple_rival(name, at, work, how="start"):
-    """The setting with the most right items in the period before at, asked for in the same way, of equals the first, and its right items in the period at. It is of D252's 60, and where one of its three values stands at an end of their list, of the longer list with the step beyond that end."""
-    with np.load(work / "simple" / name / f"{at - 1}.npz") as d:
-        right = d[how].sum(0, dtype=int)
+def simple_pick(right):
+    """The place in SIMPLE of the setting with the most right items, of equals the first. It is of D252's 60, and where one of its three values stands at an end of their list, of the longer list with the step beyond that end."""
     beyond = [set(ends.values()) for ends in STEPS]
 
     def taken():
         return max((k for k, setting in enumerate(SIMPLE) if not any(x in some for x, some in zip(setting, beyond))), key=lambda k: (right[k], -k))
     beyond = [some - {ends.get(x)} for x, some, ends in zip(SIMPLE[taken()], beyond, STEPS)]
-    k = taken()
+    return taken()
+
+
+def simple_rival(name, at, work, how="start"):
+    """The setting that simple_pick takes by the period before at, asked for in the same way, and its right items in the period at."""
+    with np.load(work / "simple" / name / f"{at - 1}.npz") as d:
+        k = simple_pick(d[how].sum(0, dtype=int))
     with np.load(work / "simple" / name / f"{at}.npz") as d:
         return SIMPLE[k], d[how][:, k].astype(float)
 
