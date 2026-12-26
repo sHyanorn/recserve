@@ -626,7 +626,7 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, times
 	}
 	picked := scored[:min(req.K-len(own), len(scored))]
 	if results[srcPopular] != nil { // nor would another read answer in time
-		picked = p.fillUp(picked, req.K-len(own), req.TS, seen)
+		picked = p.fillUp(picked, req.K-len(own), req.TS, seen, stranger)
 	}
 	resp.Items = make([]Item, 0, len(own)+len(picked))
 	for _, h := range own {
@@ -644,7 +644,7 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, times
 // sources name PopularTop best sellers, all of which can be out (D105). An
 // item added scores as a best seller does, or as the last of those before it
 // if that is less.
-func (p *Pipeline) fillUp(picked []vec.Hit, k int, ts int64, out map[int32]bool) []vec.Hit {
+func (p *Pipeline) fillUp(picked []vec.Hit, k int, ts int64, out map[int32]bool, stranger bool) []vec.Hit {
 	if len(picked) >= k || p.noNextBest {
 		return picked
 	}
@@ -653,7 +653,7 @@ func (p *Pipeline) fillUp(picked []vec.Hit, k int, ts int64, out map[int32]bool)
 		out[h.ID] = true
 		lowest = min(lowest, h.Score)
 	}
-	for _, h := range p.nextBest(ts, len(out)+k) {
+	for _, h := range p.nextBest(ts, len(out)+k, stranger) {
 		if len(picked) < k && !out[h.ID] {
 			out[h.ID] = true
 			picked = append(picked, vec.Hit{ID: h.ID, Score: min(h.Score, lowest)})
@@ -725,6 +725,9 @@ func (p *Pipeline) cacheKey(req Request, hist []int32, times []int64, out *unsol
 	}
 	if p.Fresh != nil { // the stream's state is read at the request time
 		b = binary.AppendVarint(binary.AppendVarint(b, req.TS), p.window())
+	}
+	if w := p.newCustomerWindow(); w > 0 {
+		b = binary.AppendVarint(b, w)
 	}
 	return sha256.Sum256(b)
 }
@@ -841,7 +844,7 @@ func (p *Pipeline) retrieve(ctx context.Context, ts int64, hist []int32, uv []fl
 		wg.Go(func() { shardHits, shardErrs = p.searchShards(rctx, uv, seen) })
 	}
 	wg.Go(func() { results[srcCooc], errs[srcCooc] = p.cooc(rctx, ts, hist) })
-	wg.Go(func() { results[srcPopular], errs[srcPopular] = p.popular(rctx, ts, len(hist) == 0) })
+	wg.Go(func() { results[srcPopular], errs[srcPopular] = p.popular(rctx, ts, len(hist) == 0, len(hist) == 0) })
 	wg.Wait()
 	if err := ended(ctx, "retrieval"); err != nil {
 		return nil, nil, err
@@ -1013,28 +1016,39 @@ func (p *Pipeline) cooc(ctx context.Context, ts int64, hist []int32) ([]vec.Hit,
 // (bundle.PopularHitsOf), from the stream's state if there is one: for a user
 // without a history, and to fill places, by the customers with an event on
 // them, so that no one customer makes the list, and otherwise by their events,
-// which the ranker is trained on (D107).
-func (p *Pipeline) popular(ctx context.Context, ts int64, customers bool) ([]vec.Hit, error) {
+// which the ranker is trained on (D107). A stranger, who has no history, gets
+// those of sellers.
+func (p *Pipeline) popular(ctx context.Context, ts int64, customers, stranger bool) ([]vec.Hit, error) {
 	if err := p.stalled(ctx, stagePopular, -1); err != nil {
 		return nil, err
 	}
 	if p.Fresh == nil {
 		return p.Bundle.PopularHits(), nil
 	}
-	read := p.Fresh.Popular
-	if customers {
-		read = p.Fresh.BestSellers
+	if !customers {
+		return bundle.PopularHitsOf(p.Fresh.Popular(ts, p.window(), bundle.PopularTop), bundle.PopularTop), nil
 	}
-	return bundle.PopularHitsOf(read(ts, p.window(), bundle.PopularTop), bundle.PopularTop), nil
+	return bundle.PopularHitsOf(p.sellers(ts, bundle.PopularTop, stranger), bundle.PopularTop), nil
+}
+
+// sellers returns the n best sellers at ts by customers in the stream state's
+// window. For a stranger those in the window that the bundle names for new
+// customers, if it does, stand before them (D285).
+func (p *Pipeline) sellers(ts int64, n int, stranger bool) []int32 {
+	best := p.Fresh.BestSellers(ts, p.window(), n)
+	if w := p.newCustomerWindow(); stranger && w > 0 {
+		best = slices.Concat(p.Fresh.NewCustomerSellers(ts, w, n), best)
+	}
+	return best
 }
 
 // nextBest returns the best sellers at ts by customers, as popular scores
 // them, beyond its PopularTop: the n first of the stream state's window, if there is one,
 // then the bundle's whole list, whose items may be among them.
-func (p *Pipeline) nextBest(ts int64, n int) []vec.Hit {
+func (p *Pipeline) nextBest(ts int64, n int, stranger bool) []vec.Hit {
 	ids := p.Bundle.Popular
 	if p.Fresh != nil {
-		ids = slices.Concat(p.Fresh.BestSellers(ts, p.window(), n), ids)
+		ids = slices.Concat(p.sellers(ts, n, stranger), ids)
 	}
 	return bundle.PopularHitsOf(ids, len(ids))
 }
@@ -1053,6 +1067,15 @@ func (p *Pipeline) window() int64 {
 		return s.PopularWindowMS
 	}
 	return p.FreshWindow
+}
+
+// newCustomerWindow returns the window of the best sellers that the bundle
+// names for customers without a history, 0 for none of their own.
+func (p *Pipeline) newCustomerWindow() int64 {
+	if s := p.Bundle.Stream; s != nil {
+		return s.NewCustomerWindowMS
+	}
+	return 0
 }
 
 // merge returns the union of the sources' hits, each ID once with its best

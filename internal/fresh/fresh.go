@@ -251,19 +251,24 @@ func (s *State) First(item int32, ts int64) (int64, bool) {
 
 // Popular returns the at most n items with the most events in [ts - w, ts),
 // at least one each, ties to the lower ID: what the ranker is trained on.
-func (s *State) Popular(ts, w int64, n int) []int32 { return s.best(ts, w, n, false) }
+func (s *State) Popular(ts, w int64, n int) []int32 { return s.best(ts, w, n, false, 0) }
 
 // BestSellers returns the at most n items on which the most users have events
 // in [ts - w, ts), ties to the lower ID, so that one user adds at most one to
 // an item however many events they send (D107).
-func (s *State) BestSellers(ts, w int64, n int) []int32 { return s.best(ts, w, n, true) }
+func (s *State) BestSellers(ts, w int64, n int) []int32 { return s.best(ts, w, n, true, 0) }
 
-// best is BestSellers if users, otherwise Popular.
-func (s *State) best(ts, w int64, n int, users bool) []int32 {
+// NewCustomerSellers returns what BestSellers does. A state made by NewLive
+// counts them in a window of their own, since reads of two spans in turn would
+// move one window back and forth (D285).
+func (s *State) NewCustomerSellers(ts, w int64, n int) []int32 { return s.best(ts, w, n, true, 1) }
+
+// best is BestSellers if users, otherwise Popular, in the k-th window of live.
+func (s *State) best(ts, w int64, n int, users bool, k int) []int32 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.live != nil {
-		return s.live.best(s.events, ts-w, ts, n, users)
+		return s.live.best(&s.live.windows[k], s.events, ts-w, ts, n, users)
 	}
 	lo, hi := s.events.before(ts-w), s.events.before(ts)
 	if p := s.popular.Load(); p != nil && p.lo == lo && p.hi == hi && p.n == n && p.users == users {

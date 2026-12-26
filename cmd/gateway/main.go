@@ -558,7 +558,7 @@ func preparer(opt bundle.Options, store history.Store, index func(*bundle.Bundle
 				return nil, errors.Join(fmt.Errorf("bundle %s was built for -history-retention %v (its stream history_retention_ms), and the gateway runs with -history-retention %v", b.ModelVersion, built, r), b.Close())
 			}
 			state, release = feed.State(b.SHA256["items.ids"], b.ItemCount, b.Lookup)
-			state.CountWindow(time.Now().UnixMilli(), b.Stream.PopularWindowMS) // else the first requests would wait for it (D176)
+			state.CountWindow(time.Now().UnixMilli(), b.Stream.PopularWindowMS, b.Stream.NewCustomerWindowMS) // else the first requests would wait for it (D176)
 		}
 		s, err := index(b)
 		if err != nil {

@@ -380,6 +380,9 @@ def hours(c):
     (lambda c: None, {"stream": None}, "with a stream window"),
     (lambda c: None, {"stream": {"popular_window_ms": 0}}, "popular_window_ms must be a window above 0"),
     (lambda c: None, {"stream": {"popular_window_ms": 1, "history_retention_ms": "8760h"}}, "history_retention_ms a number"),
+    (lambda c: None, {"stream": {"popular_window_ms": 7, "new_customer_window_ms": 8}}, "new_customer_window_ms must be a window of at most popular_window_ms"),
+    (lambda c: None, {"stream": {"popular_window_ms": 7, "new_customer_window_ms": -1}}, "new_customer_window_ms must be a window of at most popular_window_ms"),
+    (lambda c: None, {"stream": {"popular_window_ms": 7, "new_customer_window_ms": "7"}}, "new_customer_window_ms must be a window of at most popular_window_ms"),
 ])
 def test_rejects_stream(tmp_path, edit, fields, message):
     write_stream_bundle(tmp_path, edit, **fields)

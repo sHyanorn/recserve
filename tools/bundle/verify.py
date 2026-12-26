@@ -200,6 +200,8 @@ def main(d):
     if stream is not None and not (type(stream.get("popular_window_ms")) is int and stream["popular_window_ms"] > 0
                                    and type(stream.get("history_retention_ms", 0)) is int):
         sys.exit(f"stream {stream!r}: popular_window_ms must be a window above 0, and history_retention_ms a number")
+    if stream is not None and not (type(first := stream.get("new_customer_window_ms", 0)) is int and 0 <= first <= stream["popular_window_ms"]):
+        sys.exit(f"stream {stream!r}: new_customer_window_ms must be a window of at most popular_window_ms")
     ranker = "ranker.onnx" in m["sha256"]
     names, reads_again = m.get("ranker_features"), False
     if names and names[-1] == BOUGHT_AGAIN:

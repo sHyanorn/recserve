@@ -101,6 +101,10 @@ const LastWeek = 7 * 24 * time.Hour
 // Stream is the stream state a bundle's sources and ranker read (D060).
 type Stream struct {
 	PopularWindowMS int64 `json:"popular_window_ms"`
+	// NewCustomerWindowMS is the window of the best sellers that a customer
+	// without a history gets, 0 for PopularWindowMS, as in the bundles before
+	// it (D285).
+	NewCustomerWindowMS int64 `json:"new_customer_window_ms,omitempty"`
 	// HistoryRetentionMS is the -history-retention of the gateways the
 	// ranker was trained to be served by, 0 for none (D081, amended).
 	HistoryRetentionMS int64 `json:"history_retention_ms,omitempty"`
@@ -232,6 +236,8 @@ func ReadManifest(dir string) (Manifest, error) {
 		return m, errors.New("manifest: item_count, dim, max_seq_len and model_version are required")
 	case m.Stream != nil && m.Stream.PopularWindowMS <= 0:
 		return m, fmt.Errorf("stream popular_window_ms %d, want a window above 0", m.Stream.PopularWindowMS)
+	case m.Stream != nil && (m.Stream.NewCustomerWindowMS < 0 || m.Stream.NewCustomerWindowMS > m.Stream.PopularWindowMS):
+		return m, fmt.Errorf("stream new_customer_window_ms %d, want a window of at most popular_window_ms, %d", m.Stream.NewCustomerWindowMS, m.Stream.PopularWindowMS)
 	case m.ModelVersion != VersionOf(m.SHA256):
 		// A replica and the gateway given different files under one name
 		// would otherwise serve them as one version (D046).
