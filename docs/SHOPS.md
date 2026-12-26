@@ -88,7 +88,8 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split ord
 ```
 
 - **The item is the product,** all its variations in one, by the number that your page has as `$product->get_id()`.
-- **The customer's ID** is `hash('sha256', strtolower(trim($order->get_billing_email())))`, `$order` being the last order that they paid. The address in their account will not do: anybody can write another person's there, and would see that person's shelf.
+- **The customer's ID,** which [the plugin](#on-the-page) works out for you, is `hash('sha256', strtolower(trim($order->get_billing_email())))`. For somebody who is logged in, `$order` is `wc_get_orders(['customer_id' => get_current_user_id(), 'status' => 'completed', 'limit' => 1])[0] ?? null`, their last order that you have marked as completed. For everybody else, and if there is no such order, send `visitor` as the ID: the answer is the best sellers.
+- **The address in the account does not say who somebody is.** Customers can change it themselves to any other, and WooCommerce does not check it. With an ID made of it they would see what is recommended to somebody else.
 - **An insurance or a fee** that you sell as a product: delete the line with its number from `for-sale.csv`.
 - **Your own test orders** look like real ones in the file: delete them before the export.
 - **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file.
@@ -147,7 +148,7 @@ This is for WooCommerce. One file shows a row of products and sends each purchas
 3. In the admin open Plugins and activate `recserve shelf`.
 4. Open the page that is to have the shelf, as the home page, add the block `Shortcode` and write `[recserve_shelf]` into it. Once on a page is enough.
 
-**When it works,** the page has a row of products under "You may also like…", in the shop's language and with its own prices, buttons and links. The row is as long as those of your shop page. Open the page in a private window for what a visitor gets: the best sellers of 14 days. A customer who is logged in and has paid an order gets products that they have not bought in the last year.
+**When it works,** the page has a row of products under "You may also like…", in the shop's language and with its own prices, buttons and links. The row is as long as those of your shop page. Open the page in a private window for what a visitor gets: the best sellers of 14 days. A customer who is logged in and has an order that you have marked as `Completed` gets products that they have not bought in the last year.
 
 **When it does not,** the place stays empty, and the rest of the page is as it was. If you are logged in as a manager of the shop, a line there says why:
 
@@ -158,7 +159,7 @@ This is for WooCommerce. One file shows a row of products and sends each purchas
 If there is no line either, the browser runs no JavaScript or the plugin is not active.
 
 - **Caches:** you need to set nothing. The page holds an empty place, the same for everybody, and each browser then fetches its own shelf in a request that page caches do not keep. With WP Super Cache 3.1.7, set to keep the pages of customers too, each still got their own.
-- **Somebody who only bought as a guest** gets the best sellers until they have paid an order while logged in.
+- **A customer without a completed order in their account,** as somebody who only bought as a guest, gets the best sellers.
 - **Purchases** go to the gateway when an order becomes `Processing` or `Completed`, with the time that the export has, so that they count once. If the gateway does not answer, the order goes through, a second later at most, and the next export brings the purchase.
 
 ## Each week
