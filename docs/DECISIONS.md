@@ -3499,9 +3499,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - 1,000 registrations were drawn from read orders with the sizes that stand ([draws.md](../bench-results/candidate-060/draws.md)). **Step W takes 10 partners in all of them, and A then holds in 88% or 89%**, by the period of X5 that they are drawn from, or in 86% if every change is worth half of what these orders show. With 5 it would hold in 5% as X5's last 28 days were, and in 98% as the 28 days before: with 5, customers with one order stood at -1.9% there, and A1's gain at +1.4%. With halved changes W takes the worse width in 36 of 1,000 draws from the earlier days, and in none from the last. C holds in 96% or more either way
 - A change that does nothing passes the lines of A that ask for no loss in half of the draws, mostly for the categories. It would not go in anyway, since A asks for a gain
 - **Each line on a loss catches one as large as its size in 95 of 100 draws.** Of nine tenths of it hardly one does, except the categories, which catch 3.6%
-- **Three sizes were moved after a look at read orders.** The first is D292's, for shops with 1 to 9. The others, with 10 partners:
+- **Five sizes were moved after a look at read orders.** The first is D292's, for shops with 1 to 9, and two more, for shops with 10 or more, stand below. The others, with 10 partners:
 
-  | | size | holds as it was | with half of it | a change that does nothing | a loss of 2% |
+  | | size | it holds as it was | with half of it | a change that does nothing | a loss of 2% |
   |---|---|---|---|---|---|
   | Iowa, new items | 2% | 43% | 37% | 31% | 2% |
   | | **5%** | 98% | 98% | 97% | 61% |
@@ -3524,4 +3524,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   The greater stands. The four unread ones are nearer to the first two in size, so it is more likely too wide than too narrow, which makes a line harder to pass
 - X5's ten shops with three seeds have 0.1% to 0.2%, and 0.2% stands. With `"auto"` X5 has 0.01% and Iowa 0.11%
 - **What the draws have otherwise than the table.** They take the same number of own customers from each small shop, the least that `shape.md` lets expect, where the table counts all that come back. So shops with 1 to 9 stand at -1.8% with 10 partners in the draws and at -1.0% as the table counts (D292). Drawn from -1.0% that line holds in 98% in place of 93%, and all of A in 93% in place of 88%. The PM left the program as it is
-- **If the change of new items moves by 2% from one set to the next,** as a standard deviation, a harmless column passes the line at 50 or more in 74% and at 10 to 49 in 86%, and a loss of 5% passes the one at 1 to 9 in 15%. How much it moves nobody knows
+- **The new items of small shops may change otherwise from one set to the next,** and the rate above has no such difference in it. The PM saw that and set a rule before the figure was known: with a difference of 2%, a standard deviation, less than 80% for all of A moves the lines on shops with 10 to 49 and with 50 or more from 2% to 3%, nothing else moves, and nothing moves twice. How often all of A holds with 10 partners, for X5 as in the last 28 days and as in the 28 before:
+
+  | A11 and A12 | the changes | all sets alike | they differ by 2% |
+  |---|---|---|---|
+  | 2% | as it was | 88%; 89% | 66%; 62% |
+  | | half of it | 86%; 87% | 59%; 60% |
+  | **3%** | as it was | 88%; 89% | **74%; 74%** |
+  | | half of it | 86%; 87% | 74%; 76% |
+
+  So both stand at 3%, and A stays below 80% there. What is left is mostly A10, which holds in 81% then, where A11 has 96% and A12 99%. Lines 14 and 15 of C let the same shops lose 5% of their new items with `"auto"`. The price: where 50 or more bought again a loss of 1.5% passes in 79%, and with the difference a loss of 5% passes in 3% to 4%
+- **2% is more than the read sources show.** With 10 partners they differ beyond chance (DerSimonian and Laird) by nothing where 1 to 9 bought again (`electronics` -1.0%, `cosmetics` -0.9%), by 0.04% where 50 or more did (four sources, +0.7% to +2.0%), and by 1.3% where 10 to 49 did (`cosmetics` -0.2%, `electronics` 0.0%, `uci` +3.5%), nearly all of it from ten shops of `uci`. Two to four sources measure this badly. So 88% and 74% are what to expect at best and at worst
