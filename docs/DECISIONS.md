@@ -3352,3 +3352,31 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 - Only that page and the headers were read, on 2026-12-26 at 08:37 UTC, and of the last two at 10:03. The source names no licence (D011), so figures alone are kept
 - Judged is every other of their 28 days, from the first event of the newest file on, for the time, as D252 did with the two largest that it had. The 28 days before each choose the rivals' settings
+
+## D297 How far back the best sellers of a small shop reach: the rule, written before anything new was counted
+- Date: 2026-12-26
+- State: a rule. `tools/bundle/newcomers.py` holds it as code and goes to origin with it. Until then only the numbers of the shops and of the customers to be asked had been looked at (`newcomers.py sizes`), and D289's table was known
+- Question: a customer without an order gets the best sellers of the last 14 days. In a small shop 14 days are few (D289). What should stand first there, and how does the gateway know that a shop is small?
+- **What it may read.** Two things tell it that the 14 days hold too little:
+  - *the tenth item*: fewer than M customers bought the tenth of the best sellers, M from 5, 10, 20 and 40. Added here, as the simpler one. The gateway has this count already, while it counts no orders, and it says how much luck there is in the list whatever the number of items that the shop sells
+  - *the orders*: fewer than N in the 14 days, N from 250, 500, 1,000 and 2,500. An order is a customer and a time
+
+  Both are read at each request, from the live state
+- **What stands first there.** (a) the bundle's list of 30 days, with the live one behind it so that no answer gets shorter. (b) 28 live days. (c) 28 live days, or 56 if by the same border 28 hold too little too. In (b) and (c) the bundle's list stands behind, as today. Three lists and eight borders make 24 ways. By the code they take, the least first: (a), (b), (c), and in each the tenth item before the orders. (a) needs no second window
+- Anywhere else the list is today's, byte for byte
+- **Two kinds of small shops:**
+  - *A part of the customers*: the 689 shops of D289, with one thing mended. Its shops got no new customers after the build, so their live days emptied, which favours longer windows. Here a shop gets the same share of the later new customers as it has of the earlier ones. Asked are new customers of the whole shop who are not its own
+  - *A brand or a category*: all customers of `electronics` or `cosmetics` and the items of one brand or one `category_id`, at each of the 6 and 2 periods. Asked are its own new customers. The split takes about 130 of these, nearly all with 250 orders or more in 14 days
+  - Of both only those that `split.py` takes, since the others get no bundle
+- **Asked and counted:** customers without an order at the shop, at their first moment in the 28 days from the first build. Right is what they buy then, among ten. The bundle is built anew every seven days, so that its list is 0 to 7 days old and it knows the items sold until then. Up to 1,000 customers a shop and half
+- **Two halves.** The shops of the first kind are ordered by the hash of their number within each source and each group of D289's table, and every other one chooses. Brands and categories are ordered by the hash of their names within a source, and every other one chooses with all of its periods. The customers are halved too, by the hash of their ID: a shop asks only those of its half. So the halves share no shop and no request
+- **The gain of a way** at one kind is the mean over the six groups of D289's table of the change over today's list, a group's change being the mean of its sources', those with three shops or more. All shops of a group count, so ways with different borders can be compared
+- **Chosen** on the first half, at each kind: of the ways that lower no group for certain, the one with the highest gain, or of those within 1 point of it the one with the least code, and among its borders the best. A group is lower for certain if its whole interval lies below 0 and its change is -0.5% or less. If the two kinds choose differently, the same is asked of the mean of both gains among the ways that lower no group at either kind
+- **Confirmed** on the second half if both hold at each of the two kinds:
+  1. the shops under the border at their first build, taken together: the whole interval lies above 0
+  2. no group is lower for certain, as above
+- If it is not confirmed, the list stays as it is and no other way is tried
+- 95% intervals over 10,000 draws of each source's shops, each draw over its own base. The periods of one brand or category are drawn together
+- **Beside it, in no rule:** the same with a bundle that is not built again for 28 days; customers with one order, asked at their second, for the fill behind a short list; and what the way does at the whole shops of D254, which are X5, Ta-Feng, `uci`, `electronics` and `cosmetics`. The six categories of reviews that D254 also had are no shops and are not downloaded again
+- Not touched: the candidates and the columns of the ranker, where D254 found no better length
+- What is weak: all orders were read before, and D289 has shown the 28 days on all shops of the first kind, so its second half is not new to the reader. A brand and a category of one source share orders, though not requests. The second kind has few shops under 250 orders
