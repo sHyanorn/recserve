@@ -1,5 +1,9 @@
 """partners.py: its replay reads and ranks as build.py does, its tables are implicit's, and nothing at or after a request, or of the days judged, reaches either."""
 
+import itertools
+import math
+from collections import Counter, defaultdict
+
 import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
 import fresh
@@ -89,6 +93,30 @@ def test_the_ranker_is_the_one_that_build_teaches(world, monkeypatch):
         np.testing.assert_allclose(got.own, build.own_weights(some, build.unseen_scores(some, len(p.FEATURES), trees == 1)), rtol=.05, atol=.05)
 
 
+def test_the_weights_apart_do_not_read_a_way_s_column(world, tmp_path, monkeypatch):
+    b, begin, wanted = world, {}, {}
+    for u, i, t in b.labels:
+        begin[u] = min(t, begin.get(u, t))
+        wanted.setdefault(u, set()).add(b.ix[i])
+    way, every = p.Way(more=("sum of all",)), p.names(HOWS)
+    lessons = p.lessons_of(sides(b)[0], sorted(wanted.keys() & {u for u, *_ in b.train}), together.timed(b.train, b.ix), {u: {"moment": t} for u, t in begin.items()}, wanted, {"a way": way})
+    got = p.taught(way, every, lessons, True)
+    column, rng = every.index("sum of all"), np.random.default_rng(1)
+    for q in lessons:
+        q.own_x[:, column] = rng.random(len(q.own_x))
+    other = p.taught(way, every, lessons, True)
+    assert (got.apart == other.apart).all() and np.abs(got.own - other.own).max() > .01
+    assert len(got.own) == len(p.FEATURES) + 3 and len(got.apart) == len(p.FEATURES) + 2  # the count of purchases and the bias come last
+    # Today's recserve has no such column, so that its lists are the same either way, and those of a way differ.
+    monkeypatch.setitem(p.WAYS, "test", p.Set(HOWS, {p.TODAY: p.Way(), "a way": way}, auto=True, both=True, apart=True))
+    p.lists(("some", 1, 1, "test", None, tmp_path))
+    with np.load(tmp_path / "lists/test/some/1-1.npz") as d:
+        lists = dict(zip(d["ways"].tolist(), d["shown"].transpose(1, 0, 2)))
+    for at in ("", ", at their moment"):
+        assert (lists[f"{p.TODAY}, auto{at}"] == lists[f"{p.TODAY}, {p.APART}{at}"]).all()
+        assert (lists[f"a way, auto{at}"] != lists[f"a way, {p.APART}{at}"]).any()
+
+
 def test_a_way_changes_no_name_for_good_and_a_table_s_column_never_lowers_a_score():
     before = list(build.RANKER_FEATURES), set(build.RISING), list(build.GENERAL)
     way = p.Way(p.ALL, ("sum of all",), p.COUNTS)
@@ -128,6 +156,25 @@ def test_a_table_is_implicit_s_bm25(world, k, k1, b):
     # implicit's partners of an item have the same weights, though of equals it may keep another.
     itself = [np.isclose(cut[r + 1][kept[r + 1]].sum(), np.sort(got[r + 1])[::-1][: (want[r] > 0).sum()].sum(), rtol=.2) for r in range(len(want))]
     assert np.mean(itself) > .9
+
+
+@pytest.mark.parametrize("k1, b", [(1.2, .1), (0, 0)])
+def test_a_narrow_table_is_what_plain_loops_count(world, k1, b):
+    """The definition that D257 gives for the product, in plain Python."""
+    ix, bought, sold = world.ix, defaultdict(Counter), Counter()
+    for u, i, _ in world.known:
+        bought[u][ix[i]] += 1
+        sold[ix[i]] += 1
+    mean, said = sum(sold.values()) / len(ix), defaultdict(Counter)
+    for some in bought.values():
+        weight = {i: x * (k1 + 1) / (k1 * (1 - b + b * sold[i] / mean) + x) * (math.log(len(ix)) - math.log(1 + len(some))) for i, x in some.items()}
+        assert k1 or len(set(weight.values())) == 1  # the same however often it was bought
+        for i, j in itertools.permutations(weight, 2):
+            said[i][j] += weight[i] * weight[j]
+    five = p.tables_of(world.known, ix, {"five": p.How("customer", k1, b, True, 5, 120)})["five"][1].toarray()
+    for i in ix.values():
+        np.testing.assert_allclose(np.sort(five[i][five[i] > 0])[::-1], sorted(said[i].values(), reverse=True)[:5], rtol=1e-5)
+        np.testing.assert_allclose(five[i][five[i] > 0], [said[i][j] for j in np.flatnonzero(five[i] > 0).tolist()], rtol=1e-5)
 
 
 def test_the_other_ways_to_count():
@@ -567,6 +614,7 @@ def results(tmp_path, monkeypatch):
             for seed in p.SEEDS:
                 p.together.save(tmp_path / f"lists/ways/{name}/{seed}-{at}.npz", ways=np.array([f"{w}, {how}" for w, how in cells]), users=users, orders=orders, right=np.stack(list(cells.values()), 1))
                 narrow = {(w, how): first * (x if (name, how) != ("Ta-Feng", "new, at their moment") or w != "10 partners, K1 0 and B 0" else .97) for w, x in zip((p.TODAY, *p.NARROW), (1, 1.22, 1.25, 1.3, 1.24, 1.5)) for how in asks}
+                narrow |= {(w, how): first * (x if name != "uci" else .99) for w, x in (("10 partners", 1.1), ("5 partners", 1.15)) for how in (p.APARTS if name in p.SHOPS else ())}
                 p.together.save(tmp_path / f"lists/loss/{name}/{seed}-{at}.npz", ways=np.array([f"{p.TODAY}, new", "BM25's score as a feature, new"]), users=users, orders=orders, right=np.stack([first, first * 1.5], 1))
                 p.together.save(tmp_path / f"lists/narrow/{name}/{seed}-{at}.npz", ways=np.array([f"{w}, {how}" for w, how in narrow]), users=users, orders=orders, right=np.stack(list(narrow.values()), 1))
             (tmp_path / "rival" / name).mkdir(parents=True, exist_ok=True)
@@ -608,10 +656,25 @@ def test_the_table_of_the_narrower_tables(results):
     said = {w: cells_of(text, "## What the rule says", w)[-1] for w in (p.TAKEN, "20 partners", "10 partners", "10 partners, K1 0 and B 0", "5 partners")}
     assert said == {p.TAKEN: "out", "20 partners": "", "10 partners": "taken", "10 partners, K1 0 and B 0": "out", "5 partners": ""}
     assert "5 partners, K1 0" not in text
+    assert cells_of(text, "## The weights of the customer's own items do not read the column", "cosmetics")[3:] == ["+25.0% (+25.0% to +25.0%)", "+10.0% (+10.0% to +10.0%)"]
+    assert "for certain below today's: uci: -1.0% (-1.0% to -1.0%)." in text
     assert [cells_of(text, "## Where the question comes from", w)[1].split(" ")[0] for w in ("BM25's own table, " + p.own_lists.named(p.SETTINGS[7]), "50 partners, K1 1.2 and B 0.1")] == ["+50.0%", "+10.0%"]
     behind = cells_of(text, "## Where it stays behind for certain", "BM25")
     assert behind[1].count(": -50.0% (-50.0% to -50.0%)") == 13 and behind[2].count("-37.5% (-37.5% to -37.5%)") == 13 and "uci, without `own`: -37.5%" in behind[2]
     assert cells_of(text, "## Where it stays behind for certain", "the best sellers")[1:] == ["nowhere", "nowhere"]
+
+
+def test_the_table_of_ten_partners_stays_in_view_where_five_are_taken(results, monkeypatch):
+    work, ex = results
+    monkeypatch.setattr(p, "ALIKE", .06)  # so that five are as good as ten
+    p.narrower(None, work, work / "narrower.md", ex, "a commit")
+    text = (work / "narrower.md").read_text()
+    assert [cells_of(text, "## What the rule says", w)[-1] for w in ("10 partners", "5 partners")] == ["", "taken"]
+    assert cells_of(text, "## The step from 10 partners to 5", "uci")[1:] == ["-0.8% (-0.8% to -0.8%)"] * 4  # 1.24 / 1.25
+    assert cells_of(text, "## The step from 10 partners to 5", "Baby_Products")[1:] == ["-0.8% (-0.8% to -0.8%)", "", "", ""]
+    assert [x.split(" ")[0] for x in cells_of(text, "## The weights of the customer's own items do not read the column", "cosmetics")[3:]] == ["+24.0%", "+15.0%", "+25.0%", "+10.0%"]
+    assert text.count("for certain below today's: uci: -1.0% (-1.0% to -1.0%).") == 2
+    assert [cells_of(text, "## Where it stays behind for certain", "BM25")[k].count(": -38.0%" if k == 2 else ": -37.5%") for k in (2, 3)] == [13, 13]
 
 
 def test_today_s_lists_must_be_the_same_in_both_runs(results):

@@ -659,6 +659,7 @@ class Set(NamedTuple):
     reading: Reading = Reading()
     auto: bool = False  # `own` "auto" too
     both: bool = False  # a shop's customers asked for at the start and, once more, at their own moment
+    apart: bool = False  # and once more with `own` "auto" where the weights of the customer's own items do not read the ways' own columns
 
     def used(self):
         """The bits of the sources that its ways ask."""
@@ -673,7 +674,9 @@ def of_rival(work, name, at):
 
 WHOLE = How("customer", 1.2, .1, True, 50)  # the pairs in the whole of each customer's history, with the weights of BM25 that shops take
 ALL = NEAR | PAIRS | SELLERS | FIRST_TABLE
+APART = "auto, weighed apart"  # `own` "auto" where the weights of the customer's own items do not read a way's own columns
 ASKED_AT = {False: "asked at the start", True: "asked at their moment"}
+TAKEN = "a column from 50 partners, older lines counting for less"  # by D252
 NARROW = {"20 partners": (20, 1.2, .1), "10 partners": (10, 1.2, .1), "10 partners, K1 0 and B 0": (10, 0, 0), "5 partners": (5, 1.2, .1), "5 partners, K1 0 and B 0": (5, 0, 0)}  # their number, K1 and B
 WAYS = {
     # Part 1: what BM25's own score is worth to the ranker, as candidates and as a feature.
@@ -710,7 +713,7 @@ WAYS = {
         **{f"{d} days": Way(NEAR | PAIRS | FIRST_LENGTH << k, (f"sales of {d} days", f"place of {d} days"), ("window_count", "popular_score"), days=d) for k, d in enumerate(LENGTHS)},
     }, Reading(lengths=LENGTHS, every=True), True, True),
     # The narrower tables of D256, each like the way that D252 took but for its number of partners and its weights.
-    "narrow": Set({w: WHOLE._replace(most=n, half=120, k1=k1, b=b) for w, (n, k1, b) in NARROW.items()}, {TODAY: Way(), **{w: Way(more=(f"sum of {w}",)) for w in NARROW}}, auto=True, both=True),
+    "narrow": Set({TAKEN: WHOLE._replace(half=120), **{w: WHOLE._replace(most=n, half=120, k1=k1, b=b) for w, (n, k1, b) in NARROW.items()}}, {TODAY: Way(), **{w: Way(more=(f"sum of {w}",)) for w in (TAKEN, *NARROW)}}, auto=True, both=True, apart=True),
 }
 
 
@@ -824,8 +827,14 @@ class Taught(NamedTuple):
     columns: list
     score: object
     own: np.ndarray | None
+    apart: np.ndarray | None  # those that do not read the way's own columns
     model: str
     requests: int
+
+
+def without(way, columns):
+    """Of a way's columns and, last, how often the customer had bought the item, those that are today's."""
+    return [*range(columns - len(way.more)), columns]
 
 
 def taught(way, every, lessons, auto):
@@ -845,8 +854,11 @@ def taught(way, every, lessons, auto):
     with ranker_of([every[c] for c in columns]):
         trees = len(queries) >= build.LEAST
         graph, stats = build.train_ranker([q for _, q in sorted(queries.items())], len(columns), trees)
-        own = build.own_weights(asked, build.unseen_scores(asked, len(columns), trees)) if auto else None
-    return Taught(columns, scorer(graph), own, stats["model"], len(queries))
+        own = apart = None
+        if auto:
+            unseen = build.unseen_scores(asked, len(columns), trees)
+            own, apart = (build.own_weights([(*q[:-2], q[-2][:, some], q[-1]) for q in asked], unseen) for some in (slice(None), without(way, len(columns))))
+    return Taught(columns, scorer(graph), own, apart, stats["model"], len(queries))
 
 
 class Asked:
@@ -985,7 +997,7 @@ def answered(asked, side, some, every_column, rankers):
     """The ten items that each way shows for each request, and what holds says of its candidates."""
     auto = some.auto and asked.basket
     asks = [r for r, h in enumerate(asked.hists) if len(h)]
-    shown = {(n, how): np.zeros((len(asked.users), sh.K), np.int32) for n, way in some.ways.items() for how in (("new", "auto") if auto and not way.by else ("new",))}
+    shown = {(n, how): np.zeros((len(asked.users), sh.K), np.int32) for n, way in some.ways.items() for how in ("new", *(("auto", *([APART] * some.apart)) if auto and not way.by else ()))}
     held = np.zeros((len(asked.users), len(HELD) + len(side.tables) * len(FIRST)), np.int32)
     for r in set(range(len(asked.users))) - set(asks):  # nothing within the retention: the best sellers, as a stranger gets them
         best = {d: np.pad(np.array(side.state.best_sellers(asked.ts[r], d * fresh.DAY, sh.K), int), (0, sh.K))[: sh.K] for d in {way.days for way in some.ways.values()}}
@@ -1004,8 +1016,10 @@ def answered(asked, side, some, every_column, rankers):
             s = k.score(x[at_][:, k.columns])
             shown[n, "new"][r] = ten(s, ids[at_])
             if auto and not way.by:
-                mine = build.own_scores(k.own, own_x[:, [*k.columns, -1]]) if k.own is not None else np.zeros(0)  # nobody who taught this one bought again
-                shown[n, "auto"][r] = ten(np.append(s, mine), np.append(ids[at_], own[: len(mine)]))
+                read = own_x[:, [*k.columns, -1]]
+                for how, weights, some_ in ("auto", k.own, slice(None)), *([(APART, k.apart, without(way, len(k.columns)))] * some.apart):
+                    mine = build.own_scores(weights, read[:, some_]) if weights is not None else np.zeros(0)  # nobody who taught this one bought again
+                    shown[n, how][r] = ten(np.append(s, mine), np.append(ids[at_], own[: len(mine)]))
     return {f"{n}, {how}": x for (n, how), x in shown.items()}, held
 
 
@@ -1270,6 +1284,7 @@ MEAN = {"X5": ("X5, the last 28 days", "X5, the 28 before"), "Ta-Feng": ("Ta-Fen
 CODE = ("today's pairs of every line", "taught at two moments", "a column from 50 partners", "a column from 50 partners, older lines counting for less", "a column from 200 partners",
         "a column from 50 partners, taught at two moments", "that and yesterday's sales", "the simple way as a column and as candidates", "50 partners in place of today's pairs")  # the least first
 ASKS = {"new": "without `own`", "auto": '`own` "auto"', "new, at their moment": "without `own`, at their moment", "auto, at their moment": '`own` "auto", at their moment'}
+APARTS = {APART: '`own` "auto"', f"{APART}, at their moment": '`own` "auto", at their moment'}
 RIVALS = ("BM25", "the simple way", "the best sellers")
 POOLED = "a shop's periods together"
 ALIKE, NOTHING = .003, -.005  # gains within so much are alike, and a loss for certain that is smaller puts no way out
@@ -1296,7 +1311,7 @@ def period(a):
         users, orders = ds[0]["users"], ds[0]["orders"]
         assert all((d["users"] == users).all() for d in ds)
         for k, way in enumerate(ds[0]["ways"].tolist()):
-            n, how = next((way.removesuffix(f", {h}"), h) for h in sorted(ASKS, key=len, reverse=True) if way.endswith(f", {h}"))
+            n, how = next((way.removesuffix(f", {h}"), h) for h in sorted((*ASKS, *APARTS), key=len, reverse=True) if way.endswith(f", {h}"))
             got = np.mean([d["right"][:, k] for d in ds], 0)
             assert (right.setdefault((n, how), got) == got).all()  # what two sets have in common is today's recserve
     beside = {"new": (rival(name, at, work)[1], simple_rival(name, at, work)[1], np.load(work / "rival" / name / f"{at}-{BEST}.npy"))}
@@ -1337,7 +1352,6 @@ def verdict(gains, ends):
     return out, next((w for w in CODE if w in left and left[w] >= max(left.values()) - ALIKE), None)
 
 
-TAKEN = "a column from 50 partners, older lines counting for less"  # by D252
 BEYOND = {"10 partners": "5 partners", "10 partners, K1 0 and B 0": "5 partners, K1 0 and B 0"}
 
 
@@ -1436,9 +1450,9 @@ def over_today(some, all_, changes):
     return text
 
 
-def beside_rivals(found, some, taken, ex):
-    """The ways beside the rivals: each over BM25, and today's and the one taken over each rival, by the customer's orders."""
-    shown, hows = (TODAY, *((taken,) if taken else ())), ("new", "new, at their moment")
+def beside_rivals(found, some, named, ex):
+    """The ways beside the rivals: each over BM25, and today's and those named over each rival, by the customer's orders."""
+    shown, hows = (TODAY, *named), ("new", "new, at their moment")
     lines = ["", "## Beside BM25, the simple way and the best sellers", "",
              "BM25 has the setting that the rule takes for each period from the 28 days before, and so has the simple way of an independent reader: older lines of the history that count for less, and sales of the last days. For customers asked for at their own moment BM25 is fitted anew each day and has a setting chosen on requests of the same kind, the simple way's pairs are counted anew each day, and the best sellers, also those in BM25's empty places, are of 1, 2, 3, 7, 14 or 28 days until the moment, whichever found the most in the 28 days before."]
     for how in hows:
@@ -1466,7 +1480,7 @@ def ways(data, work, out, ex, commit):
     gains, ends, changes = judged(found, CODE, ex)
     lost, taken = verdict(gains, ends)
     sh.write(out, ["# Ways to find what BM25 between items finds", "", f"`partners.py ways` at {commit}, by the rule of D252, which was pushed before any of these ways was counted by it. Right items of ten, a request. All of these orders were read before, and most of them chose what stands today, so every figure flatters. 95% intervals over {sh.RESAMPLES:,} draws of the customers; they leave out the luck of a ranker's draw.", "",
-                   "## What the rule says", "", *verdict_table(CODE, gains, ends, lost, {w: "taken" if w == taken else "out" if lost[w] else "" for w in CODE}), *over_today(CODE, CODE, changes), *beside_rivals(found, CODE, taken, ex)[0]])
+                   "## What the rule says", "", *verdict_table(CODE, gains, ends, lost, {w: "taken" if w == taken else "out" if lost[w] else "" for w in CODE}), *over_today(CODE, CODE, changes), *beside_rivals(found, CODE, (taken,) if taken else (), ex)[0]])
 
 
 def asked_why(work, name="X5-1", at=2):
@@ -1482,15 +1496,39 @@ def asked_why(work, name="X5-1", at=2):
     return ["", "## Where the question comes from", "", f"{name}, {PERIOD[at]}, {len(users):,} requests without `own`, today's {right[TODAY].mean():.4f}. BM25's K counts the item itself.", "", "| a column from | over today's |", "|---|---|", *(f"| {n} | {change(right[TODAY], right[w], users)} |" for n, w in cells.items())]
 
 
+def weighed_apart(found, some, ex):
+    """Ways with weights of the customer's own items that do not read the way's column, over today's, beside the way as it was judged; and where they lose 0.5% or more for certain, at the start."""
+    lines, lost = ["", "## The weights of the customer's own items do not read the column", "", "The ranker of new items reads it as before. This was added to D256 before the pass, and no choice reads it."], {w: [] for w in some}
+    for how, apart in zip(("auto", "auto, at their moment"), APARTS):
+        sets = asked_in(found, how)
+        changes = over(sets, (TODAY, how), [(w, h) for w in some for h in (how, apart)], ex)
+        lines += ["", f"### Over today's, {ASKS[how]}", "", f"| | requests | today's | {' | '.join(f'{w}: {x}' for w in some for x in ('they read it', 'they do not'))} |", "|---|---:|---:|" + "---|---|" * len(some),
+                  *(f"| {n} | {len(sets[n][0]):,} | {sets[n][2][TODAY, how].mean():.4f} | {' | '.join(map(said, x))} |" for n, x in changes.items())]
+        if how == "auto":
+            for n, x in changes.items():
+                for w, got in zip(some, x[1::2]):
+                    if got[2] < 0 and got[0] <= NOTHING:
+                        lost[w].append(f"{n}: {said(got)}")
+    return [*lines, *(x for w in some for x in ("", f"{w}, at the start, 0.5% or more for certain below today's: {'; '.join(lost[w]) or 'nowhere'}."))]
+
+
+def stepped(found, ten, five, ex):
+    """The table of 5 partners over the one of 10 from which the rule took the step beyond."""
+    got = {how: over(sets := asked_in(found, how), (ten, how), [(five, how)], ex) for how in ASKS}
+    return ["", "## The step from 10 partners to 5", "", f"{five}, over {ten}, on the same requests. The rule took the step by the mean gain. This section, and what the other sections say of {ten} beside BM25, the simple way, the best sellers and with the other weights, was added after the tables of this page had been read. No choice reads it.", "",
+            f"| | {' | '.join(ASKS.values())} |", "|---|" + "---|" * len(ASKS), *(f"| {n} | " + " | ".join(said(got[how][n][0]) if n in got[how] else "" for how in ASKS) + " |" for n in got["new"])]
+
+
 def narrower(data, work, out, ex, commit):
     periods = dict(zip(SETS, ex.map(periods_of, [(n, data, work) for n in SETS])))
     found, some = gathered(work, ("ways", "narrow"), periods, ex), (TAKEN, *NARROW)
     gains, ends, changes = judged(found, some, ex)
     lost, taken, read = narrower_of(gains, ends)
     read = (TAKEN, *read)
-    lines, behind = beside_rivals(found, read, taken, ex)
+    ten = [w for w, five in BEYOND.items() if five == taken]  # what the step beyond passed over
+    lines, behind = beside_rivals(found, read, (taken, *ten), ex)
     sh.write(out, ["# A narrower table of partners", "", f"`partners.py narrower` at {commit}, by the rule of D256, which was pushed before any of these tables was counted by it, and after the table of D252's ways had been read, so that these figures flatter more than those. Each is a column like the one that D252 took, with fewer partners for an item. Right items of ten, a request. 95% intervals over {sh.RESAMPLES:,} draws of the customers; they leave out the luck of a ranker's draw.", "",
-                   "## What the rule says", "", *verdict_table(read, gains, ends, lost, {w: "taken" if w == taken else "out" if lost[w] else "" for w in read}), *asked_why(work), *behind, *over_today(read, some, changes), *lines])
+                   "## What the rule says", "", *verdict_table(read, gains, ends, lost, {w: "taken" if w == taken else "out" if lost[w] else "" for w in read}), *(x for w in ten for x in stepped(found, w, taken, ex)), *asked_why(work), *behind, *weighed_apart(found, (taken, *ten), ex), *over_today(read, some, changes), *lines])
 
 
 def length_of(changes, gains):
