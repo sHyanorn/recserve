@@ -3091,6 +3091,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-26
 - Found: `small` in `candidate.py` held one making of the lists to the gateways and counted another. With the second broken all tests passed, and so would the line on the gateways' lists
 - Now each side's lists are made once, counted, and for a shop's own customers held to that side's gateway. `test_a_small_shop_is_counted_on_the_lists_that_are_held_to_the_gateways` counts them in a plain loop and fails where the count alone is broken. It also holds them to the replay by which the draws count
+- Counted from the lists, an item that the customer bought more than a year ago is no new one, as the registration has it. The replay took it for one, since a history ends after 365 days. At `uci` that moves 0.012 right items a request from the new to the others and changes no sum. The two marketplaces hold no year
 
 ## D282 How a release without either change is built
 - Date: 2026-12-26

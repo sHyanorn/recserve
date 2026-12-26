@@ -153,7 +153,7 @@ uv run --locked python -I candidate.py table WORK ../../bench-results/candidate-
 
 **Rehearsed** from end to end on read orders, X5-0, `uci` and 28 small shops ([table](../../bench-results/candidate-060/rehearsal.md)): lines 16 to 18 held, and all 4,435 lists of either gateway in the small shops were the ones that are counted. It decides nothing, and has a small part of the shops that lines 7 to 15 need.
 
-**What it takes** by that, on 4 vCPUs and three jobs at a time: 9 minutes for a shop of X5 and a seed, 10 to 25 s for a small shop, 25 minutes for X5-5 to choose among BM25's settings, and about five hours in all. It reads 16.5 GB of `marketplace` as a stream and keeps none of it, and needs 25 GB of disk.
+**What it takes** by that, on 4 vCPUs and three jobs at a time: 9 to 13 minutes for a shop of X5 and a seed, 10 to 25 s for a small shop, 25 minutes for X5-5 to choose among BM25's settings, and about five hours in all. It reads 16.5 GB of `marketplace` as a stream and keeps none of it, and needs 25 GB of disk.
 
 ## 11. What could go wrong without a message
 
