@@ -26,11 +26,11 @@ type stageKey struct{}
 
 type timedStore struct{ history.Store }
 
-func (s timedStore) Before(ctx context.Context, user string, ts int64, n int) ([]string, error) {
+func (s timedStore) Before(ctx context.Context, user string, ts int64, n int) ([]string, []int64, error) {
 	start := time.Now()
-	items, err := s.Store.Before(ctx, user, ts, n)
+	items, times, err := s.Store.Before(ctx, user, ts, n)
 	ctx.Value(stageKey{}).(*stageTimes).history = time.Since(start)
-	return items, err
+	return items, times, err
 }
 
 type timedCache struct{ Cache }

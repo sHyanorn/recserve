@@ -130,7 +130,7 @@ func TestKafkaSameEventTwice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, err := store.Before(ctx, "u", 6, 0); err != nil || !slices.Equal(got, []string{"a"}) {
+	if got, _, err := store.Before(ctx, "u", 6, 0); err != nil || !slices.Equal(got, []string{"a"}) {
 		t.Fatalf("history %v, %v", got, err)
 	}
 }

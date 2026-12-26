@@ -55,11 +55,11 @@ func TestRealDataHistoryLimit(t *testing.T) {
 	}
 	longest := 0
 	for _, r := range requests {
-		all, err := store.Before(context.Background(), r.User, r.TS, 0)
+		all, _, err := store.Before(context.Background(), r.User, r.TS, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		latest, err := store.Before(context.Background(), r.User, r.TS, MaxRecent)
+		latest, _, err := store.Before(context.Background(), r.User, r.TS, MaxRecent)
 		if err != nil {
 			t.Fatal(err)
 		}

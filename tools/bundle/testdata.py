@@ -33,11 +33,23 @@ from fresh.State over STREAM_EVENTS at STREAM_TS, which differ from the
 bundle's own tables. stream_retention_golden.jsonl holds the cases of the
 users RETENTION_USERS at STREAM_TS, read as build.py --retention reads them
 with RETENTION_DAYS days from RETENTION_EVENTS (D081, amended): their
-histories and the state's pairs and rows within the retention. The same
-inputs give the same bytes.
+histories and the state's pairs and rows within the retention.
+
+partners.npy, partner_golden.jsonl and partner_ranker.onnx, stumps over 12
+features, are of a bundle with a table of partners (D283) that a person can
+recompute: PARTNER_EVENTS are of two customers and three of the 12 items, and
+with K1 1 and B 0 a customer with n different items who bought an item c times
+says 2c / (1 + c) · ln(12 / (1 + n)) of it, and a pair weighs the sum of the
+products of what each customer says of both. Customer a says ln 4 of items 1
+and 2, and b ln 3 of 1 and 3 and 4/3 · ln 3 of 2, bought twice. So 1 and 2 weigh
+(ln 4)² + 4/3 · (ln 3)² = 3.5311, 1 and 3 (ln 3)² = 1.2069, and 2 and 3
+4/3 · (ln 3)² = 1.6093. The case is a's at PARTNER_TS, 240 days after item 1 and
+120 after item 2, which count 1/4 and 1/2, so item 3's partner_sum is
+ln(1 + 1.2069 / 4 + 1.6093 / 2) = 0.7450. The same inputs give the same bytes.
 """
 
 import hashlib
+import io
 import json
 import os
 import sys
@@ -45,8 +57,9 @@ import sys
 import numpy as np
 from onnx import TensorProto, helper, numpy_helper
 
+import build
 from build import (COOC_SEEDS, RANKER_FEATURES, fold_in_encoder, fold_in_matrix, linear_ranker, mean_encoder, mean_vector,
-                   model, ranker_input, retained, streamed, tables, top_k, tree_ranker)
+                   model, partner_table, ranker_input, retained, streamed, tables, top_k, tree_ranker, with_partners)
 from fresh import DAY, State
 
 MEAN_ITEMS = 12
@@ -67,6 +80,13 @@ RETENTION_DAYS = 7
 # its events from 3 days on, and b's row of item1 reads the pairs from 3 days on, without item3's at 2 days.
 RETENTION_EVENTS = STREAM_EVENTS + [("a", "item5", 9 * DAY)]
 RETENTION_USERS = ["a", "b"]
+PARTNER_W = STREAM_W + [1.25]
+PARTNER_TS = 400 * DAY
+PARTNER_EVENTS = [("a", "item1", PARTNER_TS - 240 * DAY), ("a", "item2", PARTNER_TS - 120 * DAY),
+                  ("b", "item1", DAY), ("b", "item2", 2 * DAY), ("b", "item3", 3 * DAY), ("b", "item2", 4 * DAY)]
+
+
+IX = {f"item{k}": k for k in range(1, MEAN_ITEMS + 1)}
 
 
 def mean_vectors():
@@ -144,31 +164,47 @@ def slow_ranker():
 
 
 class Stumps:
-    """A LightGBM model of a tree for each of STREAM_W, which adds it where the feature is above a half."""
+    """A LightGBM model of a tree for each of the weights, which adds it where the feature is above a half."""
+
+    def __init__(self, weights=STREAM_W):
+        self.weights = weights
 
     def dump_model(self):
         trees = [{"tree_index": k, "tree_structure": {"split_feature": k, "threshold": 0.5, "left_child": {"leaf_value": 0.0}, "right_child": {"leaf_value": w}}}
-                 for k, w in enumerate(STREAM_W)]
-        return {"max_feature_idx": len(STREAM_W) - 1, "tree_info": trees}
+                 for k, w in enumerate(self.weights)]
+        return {"max_feature_idx": len(self.weights) - 1, "tree_info": trees}
 
 
-def ranker_golden(stream=False, retention=None):
+def partners():
+    """The table of partners.npy, two for each item."""
+    kept = build.PARTNERS, build.PARTNERS_K1, build.PARTNERS_B
+    build.PARTNERS, build.PARTNERS_K1, build.PARTNERS_B = 2, 1, 0
+    try:
+        return partner_table(PARTNER_EVENTS, IX)
+    finally:
+        build.PARTNERS, build.PARTNERS_K1, build.PARTNERS_B = kept
+
+
+def ranker_golden(stream=False, retention=None, table=None):
     """The cases of ranker_golden.jsonl, or of stream_golden.jsonl with
-    stream, or with a retention in ms of stream_retention_golden.jsonl."""
+    stream, or with a retention in ms of stream_retention_golden.jsonl, or
+    with a table of partners of partner_golden.jsonl."""
     vecs = mean_vectors()
     cooc_ids = np.zeros((MEAN_ITEMS + 1, 50), dtype=np.int64)
     cooc_ids[1, :2] = [3, 2]
     cooc_counts = np.zeros(cooc_ids.shape, dtype=np.float32)
     cooc_counts[1, :2] = [5, 2]
     src = tables(cooc_ids, cooc_counts, [3, 1])
-    hists = ([1], [2, 5])
+    hists, ts = ([1], [2, 5]), STREAM_TS if table is None else PARTNER_TS
     if stream:
-        ix = {f"item{k}": k for k in range(1, MEAN_ITEMS + 1)}
-        state = State(RETENTION_EVENTS if retention else STREAM_EVENTS, ix, retention)
-        src = streamed(state, STREAM_TS, STREAM_DAYS * DAY, recency=True)
+        state = State(RETENTION_EVENTS if retention else STREAM_EVENTS if table is None else PARTNER_EVENTS, IX, retention)
+        src = streamed(state, ts, STREAM_DAYS * DAY, recency=True)
         if retention:
-            history = retained(RETENTION_EVENTS, ix, retention)
-            hists = [history(u, STREAM_TS) for u in RETENTION_USERS]
+            history = retained(RETENTION_EVENTS, IX, retention)
+            hists = [history(u, ts) for u in RETENTION_USERS]
+        if table is not None:
+            hist, times = retained(PARTNER_EVENTS, IX)("a", ts, True)
+            hists, src = [hist], with_partners(src, table, hist, times, ts)
     lines = []
     for hist in hists:
         uv = mean_vector(vecs, hist)
@@ -177,9 +213,11 @@ def ranker_golden(stream=False, retention=None):
                 "candidates": ids.tolist(), "features": x.tolist()}
         if stream:
             rows = [src.row(i) for i in hist[::-1][:COOC_SEEDS]]
-            case |= {"ts": STREAM_TS, "cooc_rows": [i.tolist() for i, _ in rows], "cooc_counts": [c.tolist() for _, c in rows], "popular": src.popular,
+            case |= {"ts": ts, "cooc_rows": [i.tolist() for i, _ in rows], "cooc_counts": [c.tolist() for _, c in rows], "popular": src.popular,
                      "window_counts": src.recency.counts[ids].tolist(), "recent_counts": src.recency.recent[ids].tolist(),
-                     "first_ts": [int(t) if t < STREAM_TS else None for t in src.recency.first[ids]]}
+                     "first_ts": [int(t) if t < ts else None for t in src.recency.first[ids]]}
+        if table is not None:
+            case["history_ts"] = times
         lines.append(json.dumps(case) + "\n")
     return "".join(lines).encode()
 
@@ -197,10 +235,14 @@ def main(d):
         "column_ranker.onnx": column_ranker(),
         "slow_ranker.onnx": slow_ranker(),
         "stream_ranker.onnx": tree_ranker(Stumps()),
+        "partner_ranker.onnx": tree_ranker(Stumps(PARTNER_W)),
     }
+    npy = io.BytesIO()
+    np.save(npy, partners())
     files = {name: m.SerializeToString() for name, m in models.items()} | {
         "ranker_golden.jsonl": ranker_golden(), "stream_golden.jsonl": ranker_golden(stream=True),
-        "stream_retention_golden.jsonl": ranker_golden(stream=True, retention=RETENTION_DAYS * DAY)}
+        "stream_retention_golden.jsonl": ranker_golden(stream=True, retention=RETENTION_DAYS * DAY),
+        "partner_golden.jsonl": ranker_golden(stream=True, table=partners()), "partners.npy": npy.getvalue()}
     sums = []
     for name, data in files.items():
         with open(os.path.join(d, name), "wb") as f:

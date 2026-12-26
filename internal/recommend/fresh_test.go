@@ -97,7 +97,7 @@ func TestFreshPointInTime(t *testing.T) {
 	for u := range 15 {
 		user, prev := fmt.Sprint("u", u), 0
 		for ts := range int64(101) { // the user's events at ts are those before ts + 1 and not before ts
-			items, err := h.Before(ctx, user, ts+1, 0)
+			items, _, err := h.Before(ctx, user, ts+1, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -155,18 +155,18 @@ func TestFreshCacheKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hist := []int32{1, 2}
+	hist, times := []int32{1, 2}, []int64{3, 4}
 	at := func(ts int64) Request { return Request{User: "u0", K: 5, TS: ts} }
-	if p.cacheKey(at(5), hist, none) != p.cacheKey(at(6), hist, none) {
+	if p.cacheKey(at(5), hist, times, none) != p.cacheKey(at(6), hist, times, none) {
 		t.Error("without the state, the key depends on the request time")
 	}
 	p.Fresh, p.FreshWindow = fresh.New(10), 7
-	k := p.cacheKey(at(5), hist, none)
-	if k == p.cacheKey(at(6), hist, none) {
+	k := p.cacheKey(at(5), hist, times, none)
+	if k == p.cacheKey(at(6), hist, times, none) {
 		t.Error("with the state, two request times give one key")
 	}
 	p.FreshWindow = 8
-	if k == p.cacheKey(at(5), hist, none) {
+	if k == p.cacheKey(at(5), hist, times, none) {
 		t.Error("with the state, two windows give one key")
 	}
 }

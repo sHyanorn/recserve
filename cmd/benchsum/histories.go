@@ -76,11 +76,11 @@ func checkHistories(ctx context.Context, store history.Store, preload [][]datase
 	}
 	var differ []string
 	for _, u := range slices.Sorted(maps.Keys(users)) {
-		w, err := want.Before(ctx, u, history.MaxTS, 0)
+		w, _, err := want.Before(ctx, u, history.MaxTS, 0)
 		if err != nil {
 			return "", err
 		}
-		g, err := store.Before(ctx, u, history.MaxTS, 0)
+		g, _, err := store.Before(ctx, u, history.MaxTS, 0)
 		if err != nil {
 			return "", fmt.Errorf("history of %s: %w", u, err)
 		}

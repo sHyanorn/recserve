@@ -32,7 +32,7 @@ var nf = len(bundle.RankerFeatures)
 // time that the bundle knows, so that no ranker runs (D101).
 func isStranger(t *testing.T, p *Pipeline, req Request) bool {
 	t.Helper()
-	hist, err := p.History.Before(context.Background(), req.User, req.TS, MaxRecent)
+	hist, _, err := p.History.Before(context.Background(), req.User, req.TS, MaxRecent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +303,7 @@ func TestRankerTruncates(t *testing.T) {
 
 	// The candidates as the pipeline sees them, best retrieval score first.
 	ctx := context.Background()
-	raw, err := store.Before(ctx, "u", req.TS, 0)
+	raw, _, err := store.Before(ctx, "u", req.TS, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

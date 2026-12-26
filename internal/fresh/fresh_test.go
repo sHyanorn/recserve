@@ -42,7 +42,7 @@ func (s inclusive) Row(item int32, ts int64, n int) []vec.Hit { return s.State.R
 // an event is paired with later ones.
 type unbounded struct{ history.Store }
 
-func (h unbounded) Before(ctx context.Context, user string, _ int64, n int) ([]string, error) {
+func (h unbounded) Before(ctx context.Context, user string, _ int64, n int) ([]string, []int64, error) {
 	return h.Store.Before(ctx, user, math.MaxInt64, n)
 }
 

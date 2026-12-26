@@ -469,11 +469,11 @@ func TestIngestKilledAndRestarted(t *testing.T) {
 	eventually(t, 90*time.Second, "a history differs from the one of each event applied once", func() bool {
 		for u := range users {
 			user := fmt.Sprint(prefix, "-", u)
-			w, err := want.Before(ctx, user, history.MaxTS, 0)
+			w, _, err := want.Before(ctx, user, history.MaxTS, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := store.Before(ctx, user, history.MaxTS, 0)
+			got, _, err := store.Before(ctx, user, history.MaxTS, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -502,7 +502,7 @@ func TestIngestStartedAgainAfterAKill(t *testing.T) {
 			t.Fatalf("/v1/events: %d %+v", code, resp)
 		}
 		eventually(t, limit, fmt.Sprintf("event %d is not in the history", n), func() bool {
-			got, err := store.Before(context.Background(), user, history.MaxTS, 0)
+			got, _, err := store.Before(context.Background(), user, history.MaxTS, 0)
 			return err == nil && len(got) == n
 		})
 	}
@@ -897,7 +897,7 @@ func TestValkeyKilledAndReplayed(t *testing.T) {
 		out := make([][]string, users)
 		for u := range out {
 			var err error
-			if out[u], err = store.Before(ctx, fmt.Sprint(prefix, "-", u), history.MaxTS, 0); err != nil {
+			if out[u], _, err = store.Before(ctx, fmt.Sprint(prefix, "-", u), history.MaxTS, 0); err != nil {
 				return nil, err
 			}
 		}
@@ -1063,11 +1063,11 @@ func TestGatewayRestartedKeepsStreamState(t *testing.T) {
 	store := valkeyStore(t)
 	eventually(t, 30*time.Second, "the events did not reach Valkey", func() bool {
 		for u := range 4 {
-			w, err := want.Before(ctx, user(u), history.MaxTS, 0)
+			w, _, err := want.Before(ctx, user(u), history.MaxTS, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := store.Before(ctx, user(u), history.MaxTS, 0)
+			got, _, err := store.Before(ctx, user(u), history.MaxTS, 0)
 			if err != nil || !slices.Equal(got, w) {
 				return false
 			}

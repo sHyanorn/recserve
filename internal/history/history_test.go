@@ -62,7 +62,7 @@ func checkProperty1(newStore func() Store, seed uint64, cases int) error {
 		}
 		for range 20 {
 			ts, n := int64(r.IntN(52)), r.IntN(610)-5
-			got, err := s.Before(ctx, "u", ts, n)
+			got, _, err := s.Before(ctx, "u", ts, n)
 			if err != nil {
 				return err
 			}
@@ -114,11 +114,11 @@ func checkProperty8(newStore func() Store, seed uint64, cases int) error {
 			user := fmt.Sprint("u", u)
 			for ts := range int64(times + 2) {
 				for _, n := range []int{0, 1, 7} {
-					want, err := once.Before(ctx, user, ts, n)
+					want, _, err := once.Before(ctx, user, ts, n)
 					if err != nil {
 						return err
 					}
-					got, err := many.Before(ctx, user, ts, n)
+					got, _, err := many.Before(ctx, user, ts, n)
 					if err != nil {
 						return err
 					}
@@ -136,7 +136,7 @@ func checkProperty8(newStore func() Store, seed uint64, cases int) error {
 // so it also returns the events at the request time.
 type inclusive struct{ Store }
 
-func (s inclusive) Before(ctx context.Context, user string, ts int64, n int) ([]string, error) {
+func (s inclusive) Before(ctx context.Context, user string, ts int64, n int) ([]string, []int64, error) {
 	return s.Store.Before(ctx, user, ts+1, n)
 }
 
@@ -239,7 +239,7 @@ func TestSameTimeOrderIsByEventID(t *testing.T) {
 			}
 		}
 		for n, want := range map[int][]string{0: want, 2: want[len(want)-2:]} {
-			if got, err := s.Before(ctx, "u", 6, n); err != nil || !slices.Equal(got, want) {
+			if got, _, err := s.Before(ctx, "u", 6, n); err != nil || !slices.Equal(got, want) {
 				t.Fatalf("Before(n=%d) = %v, %v, want %v", n, got, err, want)
 			}
 		}
@@ -255,7 +255,7 @@ func TestMaxTS(t *testing.T) {
 			t.Fatal(err)
 		}
 		for ts, want := range map[int64][]string{MaxTS - 1: nil, MaxTS: {"a"}, MaxTS + 1: {"a", "b"}, math.MaxInt64: {"a", "b"}} {
-			if got, err := s.Before(ctx, "u", ts, 0); err != nil || !slices.Equal(got, want) {
+			if got, _, err := s.Before(ctx, "u", ts, 0); err != nil || !slices.Equal(got, want) {
 				t.Fatalf("Before(ts=%d) = %v, %v, want %v", ts, got, err, want)
 			}
 		}
@@ -279,11 +279,11 @@ func TestLargeBatch(t *testing.T) {
 		if err := s.Append(ctx, events); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := s.Before(ctx, "long", 701, 0); err != nil || !slices.Equal(got, naiveBefore(events[:2500], 701, 0)) {
+		if got, _, err := s.Before(ctx, "long", 701, 0); err != nil || !slices.Equal(got, naiveBefore(events[:2500], 701, 0)) {
 			t.Fatalf("the long history has %d events, %v", len(got), err)
 		}
 		for u := range 350 {
-			if got, err := s.Before(ctx, fmt.Sprint("u", u), 4, 0); err != nil || !slices.Equal(got, []string{"a"}) {
+			if got, _, err := s.Before(ctx, fmt.Sprint("u", u), 4, 0); err != nil || !slices.Equal(got, []string{"a"}) {
 				t.Fatalf("user %d: %v, %v", u, got, err)
 			}
 		}
@@ -301,7 +301,7 @@ func TestStoredEventIsNotChanged(t *testing.T) {
 			}
 		}
 		for ts, want := range map[int64][]string{5: nil, 6: {"a"}, 10: {"a"}} {
-			if got, err := s.Before(ctx, "u", ts, 0); err != nil || !slices.Equal(got, want) {
+			if got, _, err := s.Before(ctx, "u", ts, 0); err != nil || !slices.Equal(got, want) {
 				t.Fatalf("Before(ts=%d) = %v, %v, want %v", ts, got, err, want)
 			}
 		}
@@ -315,7 +315,7 @@ func TestUsersAreSeparate(t *testing.T) {
 			t.Fatal(err)
 		}
 		for user, want := range map[string][]string{"a": {"x"}, "c": nil} {
-			got, err := s.Before(ctx, user, 2, 10)
+			got, _, err := s.Before(ctx, user, 2, 10)
 			if err != nil || !slices.Equal(got, want) {
 				t.Fatalf("%s: %v, %v", user, got, err)
 			}
@@ -335,7 +335,7 @@ func TestConcurrentAppendAndRead(t *testing.T) {
 						t.Error(err)
 						return
 					}
-					if _, err := s.Before(ctx, u, int64(i), 50); err != nil {
+					if _, _, err := s.Before(ctx, u, int64(i), 50); err != nil {
 						t.Error(err)
 						return
 					}
@@ -344,7 +344,7 @@ func TestConcurrentAppendAndRead(t *testing.T) {
 		}
 		wg.Wait()
 		for i := range 10 {
-			got, err := s.Before(ctx, fmt.Sprint("u", i), 1<<40, 0)
+			got, _, err := s.Before(ctx, fmt.Sprint("u", i), 1<<40, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -429,7 +429,7 @@ func TestRetention(t *testing.T) {
 		}
 		for ts := int64(0); ts <= 32*second; ts += second / 2 {
 			for _, n := range []int{0, 3, 500} {
-				got, err := s.Before(ctx, "u", ts, n)
+				got, _, err := s.Before(ctx, "u", ts, n)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -458,7 +458,7 @@ func TestRetention(t *testing.T) {
 				}
 			}
 			for _, n := range []int{0, 3} {
-				if got, err := s.Before(ctx, "u", Open(ts), n); err != nil || !slices.Equal(got, naiveBefore(window, MaxTS, n)) {
+				if got, _, err := s.Before(ctx, "u", Open(ts), n); err != nil || !slices.Equal(got, naiveBefore(window, MaxTS, n)) {
 					t.Fatalf("Before(Open(%d), n=%d) = %v, %v, want %v", ts, n, got, err, naiveBefore(window, MaxTS, n))
 				}
 			}

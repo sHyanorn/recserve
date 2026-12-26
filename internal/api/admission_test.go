@@ -26,13 +26,13 @@ type heldStore struct {
 	release chan struct{}
 }
 
-func (s heldStore) Before(ctx context.Context, user string, ts int64, n int) ([]string, error) {
+func (s heldStore) Before(ctx context.Context, user string, ts int64, n int) ([]string, []int64, error) {
 	s.entered <- struct{}{}
 	select {
 	case <-s.release:
 		return s.Store.Before(ctx, user, ts, n)
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	}
 }
 
