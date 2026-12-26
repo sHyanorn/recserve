@@ -322,16 +322,16 @@ FORMS = {"the share from 50 on": {"FEW_ARE_DRAWN": False}, "neither": {"FEW_ARE_
 
 def as_released(a):
     """A shop's bundle by the builder of one tree and by that of another, with sets there, in a directory of its form, asked by each one's gateway for the shop's own customers: which files differ, and how many answers there are and are the same."""
-    shop, trees, form, work = a
-    work, sets = work / "few" / form, FORMS.get(form)
+    shop, trees, form, read = a
+    work, sets = read / "few" / form, FORMS.get(form)
     if len(shop) == 3:
         name, n, k = shop
         to, seed = work / name / f"{n}-{k}", k + 1
-        c, T, export, who = ss.shop_of(name, n, k, a[3])
-        users, refused = who.get("inside", ((), []))[0], int(np.load(a[3] / "drawn" / name / f"{n}-{k}.npz")["known"]) < build.GOLDEN_CASES
+        c, T, export, who = ss.shop_of(name, n, k, read)
+        users, refused = who.get("inside", ((), []))[0], int(np.load(read / "drawn" / name / f"{n}-{k}.npz")["known"]) < build.GOLDEN_CASES
     else:
         (name, at), seed, refused = shop, 1, False
-        c = oa.case(name, a[3])
+        c = oa.case(name, read)
         T, to, users = c.starts[at], work / name / f"full-{at}", oa.customers_of(c.rows, c.starts[at])
         export = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
     data, files, got = files_of(to, export, T, refused), [], []
