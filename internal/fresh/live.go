@@ -96,16 +96,18 @@ func (r *ranking) top(n int, skip map[int32]int32) []int32 {
 }
 
 // CountWindow counts the events in [ts - w, ts), which the first Popular or
-// BestSellers would do, unless a read has counted a window. It counts a
+// BestSellers would do, and those in [ts - first, ts), which the first
+// NewCustomerSellers would do, unless a read has counted a window. It counts a
 // hundredth of the span more at a time, so that an event taken meanwhile waits
 // for one of them and not for all.
-func (s *State) CountWindow(ts, w int64) {
+func (s *State) CountWindow(ts, w, first int64) {
 	if s.live == nil || s.live.moved.Load()+s.live.rebuilt.Load() > 0 {
 		return
 	}
 	const parts = 100
 	for i := range int64(parts) {
 		s.Popular(ts, w*(i+1)/parts, 0)
+		s.NewCustomerSellers(ts, first*(i+1)/parts, 0)
 	}
 }
 
@@ -131,14 +133,13 @@ func (s *State) rank() {
 
 // live is what a state made by NewLive keeps besides the events: each
 // item's ranking over all its pairs, and two rankings of the events in a
-// window [from, to), by events and by users, which a popular read moves to its
-// own window.
+// window, by events and by users, which a popular read moves to its own window:
+// one for Popular and BestSellers and one for NewCustomerSellers.
 type live struct {
 	rows []ranking
 
-	mu       sync.Mutex // guards the window during reads; Add holds the state's write lock
-	from, to int64
-	window   window
+	mu      sync.Mutex // guards the windows during reads; Add holds the state's write lock
+	windows [2]window
 
 	ranked, counted, moved, rebuilt atomic.Uint64
 
@@ -149,9 +150,10 @@ type live struct {
 	shortWalk bool // test only: the broken variant that walks only a row's first n IDs before leaving out later pairs
 }
 
-// window ranks the items of some events by the number of events and by the
-// number of users with one.
+// window ranks the items of the events in [from, to) by the number of events
+// and by the number of users with one.
 type window struct {
+	from, to      int64
 	events, users ranking
 	bought        map[purchase]int32 // a user's events on an item, above 0
 
@@ -176,63 +178,67 @@ func (w *window) add(e stamped, d int32) {
 	}
 }
 
-// add adds e to the window's ranking if it is inside; the state's write
-// lock is held, and State.pair adds its pairs to the rows.
+// add adds e to the rankings of the windows that it is inside; the state's
+// write lock is held, and State.pair adds its pairs to the rows.
 func (l *live) add(e Event) {
-	if l.from <= e.TS && e.TS < l.to && !l.skipLate {
-		l.window.add(stamped{e.TS, e.Item, e.User}, 1)
+	for k := range l.windows {
+		if win := &l.windows[k]; win.from <= e.TS && e.TS < win.to && !l.skipLate {
+			win.add(stamped{e.TS, e.Item, e.User}, 1)
+		}
 	}
 }
 
-// forget takes events, which the state drops, out of the window's ranking.
+// forget takes events, which the state drops, out of the windows' rankings.
 func (l *live) forget(events iter.Seq[stamped]) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for e := range events {
-		if l.from <= e.ts && e.ts < l.to && !l.keepGone {
-			l.window.add(e, -1)
+		for k := range l.windows {
+			if win := &l.windows[k]; win.from <= e.ts && e.ts < win.to && !l.keepGone {
+				win.add(e, -1)
+			}
 		}
 	}
 }
 
 // best returns the at most n items with the most events in [from, to), or if
-// users with the most users, ties to the lower ID. It moves the window's
-// rankings there, event by event, or rebuilds them from the window's events when
+// users with the most users, ties to the lower ID. It moves the rankings of win
+// there, event by event, or rebuilds them from the window's events when
 // that is fewer events to visit.
-func (l *live) best(events series, from, to int64, n int, users bool) []int32 {
+func (l *live) best(win *window, events series, from, to int64, n int, users bool) []int32 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	lo, hi, a, b := events.before(from), events.before(to), events.before(l.from), events.before(l.to)
+	lo, hi, a, b := events.before(from), events.before(to), events.before(win.from), events.before(win.to)
 	if moves := max(a-lo, lo-a) + max(b-hi, hi-b); moves > hi-lo {
 		l.rebuilt.Add(1)
-		l.window = window{events: ranking{appendTies: l.window.events.appendTies}, everyEvent: l.window.everyEvent}
+		*win = window{events: ranking{appendTies: win.events.appendTies}, everyEvent: win.everyEvent}
 		for e := range events.between(from, to) {
-			l.window.add(e, 1)
+			win.add(e, 1)
 		}
 	} else {
 		l.moved.Add(1)
 		// An event enters or leaves the window only between the two lower
-		// bounds or between the two upper ones; min(l.from, from) <= min(l.to, to).
-		r1, r2 := [2]int64{min(l.from, from), max(l.from, from)}, [2]int64{min(l.to, to), max(l.to, to)}
+		// bounds or between the two upper ones; min(win.from, from) <= min(win.to, to).
+		r1, r2 := [2]int64{min(win.from, from), max(win.from, from)}, [2]int64{min(win.to, to), max(win.to, to)}
 		if r2[0] < r1[1] {
 			r1, r2 = [2]int64{r1[0], max(r1[1], r2[1])}, [2]int64{}
 		}
 		for _, r := range [][2]int64{r1, r2} {
 			for e := range events.between(r[0], r[1]) {
-				in, was := from <= e.ts && e.ts < to, l.from <= e.ts && e.ts < l.to
+				in, was := from <= e.ts && e.ts < to, win.from <= e.ts && e.ts < win.to
 				if in && !was {
-					l.window.add(e, 1)
+					win.add(e, 1)
 				} else if was && !in {
-					l.window.add(e, -1)
+					win.add(e, -1)
 				}
 			}
 		}
 	}
-	l.from, l.to = from, to
+	win.from, win.to = from, to
 	if users {
-		return l.window.users.top(n, nil)
+		return win.users.top(n, nil)
 	}
-	return l.window.events.top(n, nil)
+	return win.events.top(n, nil)
 }
 
 // row returns what Row does from item's ranking less the pairs at ts or later
