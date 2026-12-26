@@ -1,13 +1,15 @@
 """The column from an item's partners (docs/DECISIONS.md, D283) through the builder and the gateway: beside the replay of the study that chose
 it, and beside 0.5.0.
 
-usage: partner_lists.py ask WORK --old TREE [--jobs N]
-       partner_lists.py replay DATA WORK --study TREE [--jobs N]
+usage: partner_lists.py ask WORK --old TREE [--shops NAME...] [--jobs N]
+       partner_lists.py replay DATA WORK --study TREE [--shops NAME...] [--jobs N]
        partner_lists.py together WORK --old TREE --valkey HOST:PORT
-       partner_lists.py off WORK --before TREE [--jobs N]
-       partner_lists.py table WORK OUT --old TREE
+       partner_lists.py off WORK --before TREE [--shops NAME...] [--jobs N]
+       partner_lists.py small WORK SMALL
+       partner_lists.py table WORK OUT --old TREE [--shops NAME...]
 
-WORK holds the lines of BUNDLES' shops, as the step lines of the study's partners.py writes them. ask and together are share.py's, with 0.5.0, a
+WORK holds the lines of BUNDLES' shops, as the step lines of the study's partners.py writes them. small keeps every fourth customer of uci in
+SMALL, in which fewer than 500 teach and the ranker is linear, for the other steps. ask and together are share.py's, with 0.5.0, a
 worktree at OLD with bin/gateway built in it, for what was before: ask builds each bundle with either builder and asks for every customer of the
 period without `own`, with 5 places and with "auto", and then for every customer who had bought nothing before, at their first moment in it;
 together starts both gateways on one Valkey, which it empties before and after. replay gives the lists of partners.py's replay in the worktree at
@@ -35,6 +37,7 @@ import numpy as np
 
 STUDY, BEFORE = "872ab2f1", "fb7b4f20"
 BUNDLES = [("Ta-Feng", 0, 1), ("Ta-Feng", 1, 1), *(("uci", at, 1) for at in range(16))]  # and the seed of ALS
+SHOPS = ["Ta-Feng", "uci"]
 WITHOUT, AUTO = "without own", "own auto"
 REPLAYS = REPLAY, ROUNDED = "replay", "replay-rounded"
 
@@ -130,6 +133,13 @@ def replayed(a):
     print(rounds, name, at, seed, f"{len(got)} requests, {k.model} of {k.requests}", flush=True)
 
 
+def small(work, to):
+    import again
+    rows = again.kept_lines(work / "uci/lines.csv.gz")
+    kept = {u for u in {u for u, *_ in rows} if fresh.event_id(u, "", 0) % 4 == 0}
+    again.keep_lines(to / "uci/lines.csv.gz", [r for r in rows if r[0] in kept])
+
+
 def built_off(a):
     """Builds a bundle without the table, and with the builder of before, and returns the names of the files that differ."""
     (name, at, seed), before, work = a
@@ -186,10 +196,11 @@ def table(a):
     import short_histories as sh
     share = shared()
     share.trees(a.old)
+    some = [b for b in BUNDLES if b[0] in a.shops]
     with ProcessPoolExecutor(a.jobs) as ex:
-        found = list(ex.map(compared, [(b, a.work) for b in BUNDLES]))
+        found = list(ex.map(compared, [(b, a.work) for b in some]))
     rows, every = [], defaultdict(Counter)
-    for (name, at, seed), (n, same, kinds, moved, right, (strangers, alike)) in zip(BUNDLES, found):
+    for (name, at, seed), (n, same, kinds, moved, right, (strangers, alike)) in zip(some, found):
         if set(same.values()) != {n} or strangers != alike:
             sys.exit(f"{name} {at} {seed}: of {n} answers those of 0.5.0 are {same}, and of {strangers} to customers who had bought nothing {alike}")
         rows.append(f"| {name} | {at + 1} | {n:,} | {3 * n:,} | " + " | ".join(f"{kinds[key]['the same']:,}" for key in kinds) + f" | {moved:,} | {strangers:,} |")
@@ -215,19 +226,26 @@ def table(a):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="The column from an item's partners through the builder and the gateway (D283).")
     sub = p.add_subparsers(dest="step", required=True)
-    for step, tree in (("ask", "old"), ("replay", "study"), ("together", "old"), ("off", "before"), ("table", "old")):
+    for step, tree in (("ask", "old"), ("replay", "study"), ("together", "old"), ("off", "before"), ("small", None), ("table", "old")):
         s = sub.add_parser(step)
         if step == "replay":
             s.add_argument("data", type=pathlib.Path)
         s.add_argument("work", type=pathlib.Path)
-        if step == "table":
+        if step in ("small", "table"):
             s.add_argument("out", type=pathlib.Path)
+        if not tree:
+            continue
+        s.add_argument("--shops", nargs="+", choices=SHOPS, default=SHOPS, metavar="NAME")
         s.add_argument(f"--{tree}", type=pathlib.Path, required=True, metavar="TREE")
         s.add_argument("--jobs", type=int, default=os.cpu_count())
         if step == "together":
             s.add_argument("--valkey", required=True, metavar="HOST:PORT")
     a = p.parse_args()
     a.work = a.work.resolve()
+    if a.step == "small":
+        small(a.work, a.out.resolve())
+        sys.exit()
+    some = [b for b in BUNDLES if b[0] in a.shops]
     if a.step == "together":
         shared().together(a)
     elif a.step == "table":
@@ -238,11 +256,11 @@ if __name__ == "__main__":
         with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as ex:
             if a.step == "ask":
                 share = shared()
-                list(ex.map(asked, [(b, share.trees(a.old.resolve()), a.work) for b in BUNDLES]))
+                list(ex.map(asked, [(b, share.trees(a.old.resolve()), a.work) for b in some]))
             elif a.step == "replay":
-                list(ex.map(replayed, [(b, rounds, a.study.resolve(), a.data.resolve(), a.work) for rounds in REPLAYS for b in BUNDLES]))
+                list(ex.map(replayed, [(b, rounds, a.study.resolve(), a.data.resolve(), a.work) for rounds in REPLAYS for b in some]))
             else:
-                for b, differ in zip(BUNDLES, ex.map(built_off, [(b, a.before.resolve(), a.work) for b in BUNDLES])):
+                for b, differ in zip(some, ex.map(built_off, [(b, a.before.resolve(), a.work) for b in some])):
                     if differ:
                         sys.exit(f"{b}: without the table and of before differ: {differ}")
-                print(f"{len(BUNDLES)} bundles without the table are those of before, byte for byte")
+                print(f"{len(some)} bundles without the table are those of before, byte for byte")
