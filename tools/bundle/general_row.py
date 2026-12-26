@@ -323,7 +323,7 @@ FORMS = {"the share from 50 on": {"FEW_ARE_DRAWN": False}, "neither": {"FEW_ARE_
 def as_released(a):
     """A shop's bundle by the builder of one tree and by that of another, with sets there, in a directory of its form, asked by each one's gateway for the shop's own customers: which files differ, and how many answers there are and are the same."""
     shop, trees, form, read = a
-    work, sets = read / "few" / form, FORMS.get(form)
+    work, sets = read / "few" / form.replace(" ", "-"), FORMS.get(form)
     if len(shop) == 3:
         name, n, k = shop
         to, seed = work / name / f"{n}-{k}", k + 1
