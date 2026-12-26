@@ -210,11 +210,11 @@ def kind(got, want):
         off = {(i, o) for i, _, o in got} ^ {(i, o) for i, _, o in want}
         near = last is not None and all(abs(s - last) < CLOSE for i, s, o in [*got, *want] if (i, o) in off)
         return "other items, whose scores are within 0.001 of the tenth's" if near else "other items"
+    scores = {i: s for i, s, _ in want}
+    off = any(scores[i] is not None and abs(s - scores[i]) >= CLOSE for i, s, _ in got)
     if [i for i, *_ in got] != [i for i, _, o in sorted(want, key=lambda x: -x[2])]:
-        return "its items in other places"
-    if any(b is not None and abs(a - b) >= CLOSE for (_, a, _), (_, b, _) in zip(got, sorted(want, key=lambda x: -x[2]))):
-        return "its items in its places, a score off by 0.001 or more"
-    return "the same"
+        return "its items in other places, and other scores" if off else "its items and scores in other places"
+    return "its items in its places, a score off by 0.001 or more" if off else "the same"
 
 
 def table(a):
@@ -248,7 +248,7 @@ def table(a):
     sh.write(a.out, ["# The column from an item's partners through the builder and the gateway", "",
                      f"`partner_lists.py table` at {sh.head()}, beside the builder and the gateway of 0.5.0, {share.OLD}, and the replay of `partners.py`. Ten places, for every customer who buys in 28 days and had bought before, asked for at their start.", "",
                      "## Lists beside the replay's", "",
-                     "The same means its items in its places with scores within 0.001; the gateway shows a customer's own items first. The study adds the weights of `partners.npy` up in float32 and the builder in float64, so the column differs in its last digits, "
+                     "The same means its items in its places, and its scores mean within 0.001; the gateway shows a customer's own items first. The study adds the weights of `partners.npy` up in float32 and the builder in float64, so the column differs in its last digits, "
                      "and where a value lies on the edge of two of LightGBM's bins the trees that learn from it are others. With the builder's column the replay has the builder's values there and all else of its own.", "",
                      "| shops | partners | requests | asked | the replay's column | " + " | ".join(names) + " | bundles with a difference |", "|---|---:|---:|---|---|" + "---:|" * (len(names) + 1), *lists, "",
                      "| right items of ten, a request | partners | | 0.5.0 | the gateway | the replay |", "|---|---:|---|---:|---:|---:|", *right, "",
