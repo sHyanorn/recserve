@@ -172,7 +172,7 @@ services:
   # The gateway refuses to start with another retention than ingest's (D082).
   ingest:
     profiles: [app]
-    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}ingest:${TAG:-0.4.0}
+    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}ingest:${TAG:-0.5.0}
     command: [-kafka-brokers=kafka:9092, -valkey-addr=valkey:6379, "-history-retention=${RETENTION:-8760h}"]
     depends_on:
       kafka: {condition: service_healthy}
@@ -182,7 +182,7 @@ services:
   # They look for the bundles where the gateway's is: beside it.
   annshard-0: &annshard
     profiles: [shards]
-    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}annshard:${TAG:-0.4.0}
+    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}annshard:${TAG:-0.5.0}
     command: ["-bundles=/data/${BUNDLE:-}/.."]
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${TRACES:-}
@@ -198,7 +198,7 @@ services:
   # replays, the replicas of the profile shards, and Jaeger.
   gateway:
     profiles: [app]
-    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}gateway:${TAG:-0.4.0}
+    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}gateway:${TAG:-0.5.0}
     command:
       - -bundle=${BUNDLE:-}
       - -preload=${PRELOAD:-}
@@ -228,7 +228,7 @@ services:
   # docker compose run --rm bundle verify "$BUNDLE"
   bundle:
     profiles: [tools]
-    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}bundle:${TAG:-0.4.0}
+    image: ${IMAGE_PREFIX:-ghcr.io/shyanorn/recserve-}bundle:${TAG:-0.5.0}
     network_mode: none
     volumes:
       - ${DATA:-.}:/data

@@ -113,13 +113,6 @@ func TestReadmeImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// docs/SHOPS.md begins with a command that the images of 0.4.0 do not have, so it names 0.5.0 ahead of its release.
-	version := func(path string) string {
-		if v := string(newest[1]); filepath.Base(path) != "SHOPS.md" || v != "0.4.0" {
-			return v
-		}
-		return "0.5.0"
-	}
 	// A file for a shop comes from the tag of the images it is used with: main moves on before a release.
 	// The way from one version to the next and back names both.
 	both := regexp.MustCompile(`(?s)\n## From ([0-9.]+) to ([0-9.]+)\n.*?\n## `)
@@ -134,8 +127,8 @@ func TestReadmeImages(t *testing.T) {
 			if move := both.FindSubmatch(text); move != nil && bytes.Contains(move[0], m[0]) && (string(m[1]) == "v"+string(move[1]) || string(m[1]) == "v"+string(move[2])) {
 				continue
 			}
-			if string(m[1]) != "v"+version(path) {
-				t.Errorf("%s links to %s, want v%s", path, m[0], version(path))
+			if string(m[1]) != "v"+string(newest[1]) {
+				t.Errorf("%s links to %s, want v%s", path, m[0], newest[1])
 			}
 		}
 	}
@@ -152,8 +145,8 @@ func TestReadmeImages(t *testing.T) {
 			t.Errorf("%s names no image with a version", path)
 		}
 		for _, m := range images {
-			if string(m[1]) != version(path) {
-				t.Errorf("%s names %s, want %s", path, m[0], version(path))
+			if string(m[1]) != string(newest[1]) {
+				t.Errorf("%s names %s, want %s", path, m[0], newest[1])
 			}
 		}
 	}

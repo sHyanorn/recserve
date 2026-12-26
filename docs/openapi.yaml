@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: recserve
-  version: 0.4.0
+  version: 0.5.0
   summary: The gateway's HTTP API.
   description: |
     The gateway's HTTP API (docs/SPEC.md §6). Every body is JSON, and every

@@ -83,15 +83,15 @@ uv run python verify.py out/<version>
 [seqrec-lab](https://github.com/sHyanorn/seqrec-lab) trains models that read a customer's purchases in their order, on the oldest of the three files, compares them and writes the one that scored highest as a directory. Begin with the default bundle: on the orders of three shops such a model brought no more of what returning customers bought ([figures](../../docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24)). The build takes it with `--vectors-from` in place of the ALS vectors that it makes itself. The counts, the best sellers and the ranker are made as for every bundle. It takes git and [uv](https://docs.astral.sh/uv/) besides Docker. In the directory of [README.md](../../README.md#your-own-data) with `orders.csv` and `for-sale.csv`, on linux/amd64:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split orders.csv day1 --for-sale for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split orders.csv day1 --for-sale for-sale.csv
 git clone https://github.com/sHyanorn/seqrec-lab
 cd seqrec-lab
 uv sync --locked --extra cpu                             # --extra cu132 with an NVIDIA graphics card
 uv run seqrec compare ../day1/Shop.train.csv.gz          # says first how long it may take
 uv run seqrec export-model ../day1/Shop.train.csv.gz     # its last line names own/Shop.train/export/<model>
 cd ..
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 build day1 day1/bundle --category Shop --vectors-from seqrec-lab/own/Shop.train/export/<model> --ranker --stream 14 --recency --retention 365
-docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.4.0 \
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 build day1 day1/bundle --category Shop --vectors-from seqrec-lab/own/Shop.train/export/<model> --ranker --stream 14 --recency --retention 365
+docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.5.0 \
   -admin-addr :8081 -bundle day1/bundle/<version> -history-retention 8760h \
   -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10}'
@@ -116,10 +116,10 @@ A bundle with a ranker has learned from all three files, so it knows what custom
 **With one bundle,** ask whether it beats the best sellers. Start a gateway on the one built with `--cutoff`, and ask that gateway for every customer of the newest file, or for 20,000 of them drawn at random if it has more (D197), at the time of their first order in it, and for a stranger at the same time, without the items that the customer had. A stranger gets the best sellers:
 
 ```bash
-docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/shyanorn/recserve-gateway:0.4.0 -bundle day1/bundle/<version> \
+docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/shyanorn/recserve-gateway:0.5.0 -bundle day1/bundle/<version> \
   -history-retention 8760h -test-split day1/Shop.test.csv.gz -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz \
   -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
-docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 compare-bundles day1 localhost:8090 --category Shop && docker rm -f bundle-a
+docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 compare-bundles day1 localhost:8090 --category Shop && docker rm -f bundle-a
 ```
 
 It says that the bundle beats the best sellers, that it does worse, or that the file cannot tell, by the 95% interval of the difference and at least six customers for whom the two differ. If it does not beat them, the last line says what you can show today with what you have. The gateway that serves cannot be asked: its bundle has learned from the file (D156).
@@ -127,13 +127,13 @@ It says that the bundle beats the best sellers, that it does worse, or that the 
 **With two bundles** built from the same three files, both with `--cutoff`, start a gateway on each beside the one that serves: `bundle-a` on the kind of bundle that you serve now, `bundle-b` on the other. The third command waits until both have loaded their files, five minutes at most, and asks both:
 
 ```bash
-docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/shyanorn/recserve-gateway:0.4.0 -bundle day1/bundle/<version> \
+docker run -d --name bundle-a -v "$PWD:/data:ro" -p 127.0.0.1:8090:8080 ghcr.io/shyanorn/recserve-gateway:0.5.0 -bundle day1/bundle/<version> \
   -history-retention 8760h -test-split day1/Shop.test.csv.gz -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz \
   -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
-docker run -d --name bundle-b -v "$PWD:/data:ro" -p 127.0.0.1:8091:8080 ghcr.io/shyanorn/recserve-gateway:0.4.0 -bundle day1/bundle/<other version> \
+docker run -d --name bundle-b -v "$PWD:/data:ro" -p 127.0.0.1:8091:8080 ghcr.io/shyanorn/recserve-gateway:0.5.0 -bundle day1/bundle/<other version> \
   -history-retention 8760h -test-split day1/Shop.test.csv.gz -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz \
   -budget-history 0 -budget-encoder 0 -budget-retrieval 0 -budget-shard 0 -budget-ranker 0
-docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 compare-bundles day1 localhost:8090 localhost:8091 --category Shop && docker rm -f bundle-a bundle-b
+docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 compare-bundles day1 localhost:8090 localhost:8091 --category Shop && docker rm -f bundle-a bundle-b
 ```
 
 It counts, of the ten items each customer is shown, those that they buy in that file and never bought before, and gives the difference with its 95% interval over the customers. If the interval holds 0, or fewer than six customers got more or fewer right items from one than from the other, the file cannot tell the bundles apart, and you keep A, the kind you serve, unless B has newer orders or items. Each is set against the best sellers besides. A small shop often gets that answer: with 1,734 customers a loss of 8% showed and one of 2% did not (D123). It understates ALS, whose vectors come from the oldest 90% of the orders here and from all of them in the bundle that you then serve, while those of an exported model end at 80% in both. It gives no verdict if a bundle was built without `--cutoff` or is not in `day1/bundle`, a gateway is not ready in time, a request fails, an answer is degraded, or the two hold different events of a customer, as when one was started without a file. An item that one of the bundles does not know, as one first sold since it was built, is no such difference (D156). The gateways then stay for you to look at: `docker logs bundle-a` says what became of it, and `docker rm -f bundle-a bundle-b` removes them before you start again. Build the kind you keep once more, without `--cutoff`, and serve that. From source it is `make compare-bundles DATA=data/shop CATEGORY=Shop A=localhost:8090 B=localhost:8091` (D127), without `B` for one bundle. With one gateway nothing shows that it was started without one of the files.
@@ -149,8 +149,8 @@ It tells what customers buy anyway. What a bundle sells shows only in an A/B tes
 A shop's bundle is built with 64 factors, a regularization of 0.05 and an alpha of 1. On the orders of a cosmetics shop 256, 0.01 and 100 showed customers with two orders or more 1.125 times the items that they bought next (1.081 to 1.171). With the ranker of trees it gave that shop's customers no more on its earlier orders (+0.1%, -3.0% to +3.3%, [table](../../bench-results/als/choosing.md)). On two other shops the default was the best of six ([record](../../docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24)). The build takes the settings from the name that the three files start with, and `Video_Games` has these. So split the same export once more under that name, and build beside the bundle that you have:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 split orders.csv day1-wide --for-sale for-sale.csv --category Video_Games
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 build day1-wide day1/bundle --category Video_Games --dataset Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split orders.csv day1-wide --for-sale for-sale.csv --category Video_Games
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 build day1-wide day1/bundle --category Video_Games --dataset Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 ```
 
 Then [compare the two](#which-bundle-to-serve), with this one as `bundle-b`. The files of `day1` serve for both, since the split gives the same rows under either name. Serve it if the last lines say `Serve B`, and ask again with the next export, since this file has then made the choice. It takes many returning customers to get that answer: on the cosmetics shop's orders up to 2020-01-03, with 1,541 of them in the newest file, `compare-bundles` could not tell the two apart (1.08 times for these customers, 1.00 to 1.17). `deploy/weekly.sh` builds with the default settings, so make the weekly round [by hand](../../docs/RUNNING.md#the-next-export-by-hand), with `--category Video_Games` in its split, `--category Video_Games --dataset Shop` in its build, and `Video_Games` for `Shop` in the names of the files that it loads.
