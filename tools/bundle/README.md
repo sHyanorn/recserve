@@ -28,7 +28,7 @@ uv run --with openpyxl==3.1.5 python own_auto.py -h  # where `own` "auto" loses 
 uv run --with openpyxl==3.1.5 python share.py -h  # the repurchase share through the builder and the gateway, beside those of 0.5.0 (D245)
 uv run --with openpyxl==3.1.5 python small_shops.py -h  # why `own` "auto" loses against simple lists in small shops, and which change mends it (D246 to D250)
 uv run --with openpyxl==3.1.5 python small_column.py -h  # what the column of partners and the best sellers of 7 days do in small shops, and the replay of the sides of 0.6.0's registration (D289, D290)
-uv run --with openpyxl==3.1.5 python newcomers.py -h  # how far back the best sellers of a customer without an order reach in a small shop (D297)
+uv run --with openpyxl==3.1.5 python newcomers.py -h  # how far back the best sellers of a customer without an order should reach in a small shop, and what D289's small shops lacked (D297 to D299)
 uv run --with openpyxl==3.1.5 python general_row.py -h  # the general weights of a small shop's own items in the product beside the study's, what the fiftieth customer who buys again changes, and what a shop gets by the repurchase share alone or by 0.5.0's weights (D259, D260, D273, D274)
 uv run --with openpyxl==3.1.5 --with pyarrow==22.0.0 python shape.py -h  # the shape of orders that nobody here has read, before the first judged day (D261 to D266, D277)
 uv run --with openpyxl==3.1.5 --with pyarrow==22.0.0 python candidate.py -h  # the registered confirmation of 0.6.0's candidate, and how often its rule is right (docs/registration/candidate-060.md)

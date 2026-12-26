@@ -3301,6 +3301,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Why not 7 days for large shops alone: the shops that take recserve first are mostly small, most large shops gain 0.4% to 4% by it, and a border would need a second window, a switch and a line of the rule
 - **Not looked at, for later:** a number of days that goes by the orders of the shop, or older sales that count for less
 - Limits: a small shop here is a part of a large one, so an item sells less often in it than in a real shop of its size. The border would lie lower there. All orders were read before
+- Added 2026-12-26: **the figures above are too large.** Nobody new bought in these shops after the build. With new customers 7 days still find fewer below 1,000 orders, and 28 days find 1% to 8% more in place of 11% to 27% (D299)
 - What could go wrong without a message: a list that knows a purchase of the moment asked about or a later one. `test_the_sellers_of_a_stranger_stop_at_their_moment` counts the lists in a plain loop
 
 ## D290 What the column does in small shops, and why a customer's own items are not weighed by it
@@ -3380,3 +3381,41 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **Beside it, in no rule:** the same with a bundle that is not built again for 28 days; customers with one order, asked at their second, for the fill behind a short list; and what the way does at the whole shops of D254, which are X5, Ta-Feng, `uci`, `electronics` and `cosmetics`. The six categories of reviews that D254 also had are no shops and are not downloaded again
 - Not touched: the candidates and the columns of the ranker, where D254 found no better length
 - What is weak: all orders were read before, and D289 has shown the 28 days on all shops of the first kind, so its second half is not new to the reader. A brand and a category of one source share orders, though not requests. The second kind has few shops under 250 orders
+
+## D298 The best sellers for customers without an order stay as they are: no way is confirmed in small shops
+- Date: 2026-12-26
+- State: by the rule of D297. Nothing in the product changes, and the registration of 0.6.0 needs no line on it
+- **The choice** ([table](../bench-results/small-shops/newcomers-choice.md), `newcomers.py choose`), on the first half: shops of a part of the customers take 28 or 56 live days where fewer than 20 customers bought the tenth item, +4.8% at the mean of the groups. Shops of a brand or a category take the bundle's list where fewer than 5 did, +0.1%. For both the rule takes **28 live days where fewer than 10 customers bought the tenth item**: +3.0% and +0.1%
+- **The other half does not confirm it** ([table](../bench-results/small-shops/newcomers-check.md), `newcomers.py confirm`):
+
+  | shops of | under the border | the way there | groups lower for certain |
+  |---|---:|---|---|
+  | a part of the customers | 97 of 239 | +8.8% (+5.7% to +12.2%), holds | none, holds |
+  | a brand or a category | 4 of 66 | -1.5% (-6.9% to +1.6%), **does not hold** | none, holds |
+
+- What that says and what it does not: with four shops, all of `electronics`, the second kind could hardly have shown a gain. What shows is that the way does next to nothing where a shop has an assortment of its own: it acts on 10% of the requests from 500 to 999 orders and on next to none above, since there ten items sell to 10 customers in 14 days
+- **A border in orders does not carry over from one kind to the other,** as D289 feared. With 28 live days wherever there are fewer than 1,000 orders, the first kind finds more on the second half: +10.2% (+6.0% to +14.6%) from 100 to 249 orders, +8.3% (+5.3% to +11.4%) from 250 to 499 and +3.4% (+0.1% to +6.9%) from 500 to 999. The second kind finds fewer for certain: -3.9% (-7.4% to -2.6%) from 250 to 499 and -1.2% (-3.9% to -0.1%) from 500 to 999
+- **The bundle's list in place of the live one,** the way with the least code, found more than 28 live days at no border and on neither half, though it is only 0 to 7 days old. By the tenth item at 10 it had -1.8% on the first half of the first kind and +1.8% on the second, where 28 live days had +3.0% and +4.6%
+- **At the whole shops of D254** ([table](../bench-results/small-shops/newcomers-whole.md), `newcomers.py full`) the way would have changed nothing at X5, Ta-Feng, `electronics` and `cosmetics`, whose tenth item 13 customers or more had bought, and 2 of the 2,394 requests at `uci`
+- The fill of a customer with one order, on the second half of the first kind: +8.5% (+3.6% to +14.0%) from 100 to 249 orders, +3.1% (+0.4% to +6.8%) from 250 to 499 and +6.5% (+1.5% to +14.7%) from 500 to 999. It would have needed the same second window
+- Not known: shops under 250 orders with an assortment of their own. Few of those that could be cut here have so few orders, two of them on the second half. Orders of real small shops would say it, and nobody here has any
+- What could go wrong without a message: a choice that sees the other half, and a list that knows its own moment. `test_the_choice_does_not_see_the_other_half` puts other results into the second half and asks for the same table, and `test_what_is_counted_is_a_plain_loop_s` counts every list anew
+
+## D299 The small shops of D289 had no new customers, which made short windows look worse than they are
+- Date: 2026-12-26
+- State: a correction of D289's figures. Its decision stands, by smaller ones. This chose nothing
+- D289 drew a small shop from customers who had bought before the build. In the 28 days after it such a shop has its old customers alone, and at `cosmetics` and `electronics` few come back: from the 15th day on it had 15% to 38% of its orders before. So its live days emptied, and a window that reaches back past the build looked good
+- Asked once more for the same customers, without new customers as there and with the share of them that the shop has of the old ones ([table](../bench-results/small-shops/newcomers-mended.md), `newcomers.py mended`), over the best sellers of 14 days:
+
+  | orders of the shop in 14 days | 7 days, as D289 | with new customers | 28 days, as D289 | with new customers |
+  |---|---|---|---|---|
+  | under 100 | -5.5% (-17.6% to +6.9%) | -8.4% (-13.6% to -4.2%) | -2.7% (-12.2% to +11.5%) | +7.6% (+2.9% to +12.3%) |
+  | 100 to 249 | -11.9% (-16.9% to -6.8%) | -12.4% (-14.8% to -10.1%) | +28.1% (+22.0% to +34.7%) | +7.7% (+5.1% to +10.8%) |
+  | 250 to 499 | -15.7% (-17.7% to -13.2%) | -8.1% (-10.0% to -5.7%) | +18.4% (+13.8% to +23.5%) | +5.2% (+2.3% to +7.4%) |
+  | 500 to 999 | -18.7% (-20.6% to -16.7%) | -8.2% (-9.4% to -7.0%) | +14.4% (+10.8% to +17.9%) | +1.4% (-0.5% to +3.2%) |
+  | 1,000 to 2,499 | -5.4% (-6.1% to -4.8%) | -1.0% (-1.5% to -0.4%) | +2.7% (+1.9% to +3.6%) | +0.6% (+0.0% to +1.3%) |
+  | 2,500 or more | -3.1% (-4.6% to -1.6%) | +1.1% (+0.4% to +1.8%) | -1.1% (-2.5% to +0.3%) | -2.2% (-2.9% to -1.5%) |
+
+- **7 days still find fewer for certain below 2,500 orders,** by 8% to 12% below 1,000, so D289's decision for 14 days holds for the shops that it was made for. In larger ones 7 days now find more, as they did at the whole shops (D254)
+- Whether other studies of small shops have the same gap: D214, D246 to D250 and D290 ask at the start of the period, from a bundle made then and without live days, so nobody new could matter there
+- What could go wrong without a message: a shop that gets too many new customers, or asks its own. `test_a_shop_of_some_customers_goes_on_getting_new_ones` counts both
