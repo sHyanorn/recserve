@@ -12,7 +12,7 @@ small_shops.py and candidate.py from the shops that were read, builds each one's
 rankers, today's and those that read the column from each of WIDTHS partners,
 and keeps for others and for the shop's own customers the right items of ten:
 without own by each ranker, and with `own` "auto" by sides_of. The replay is
-partners.py's, which holds to build.py; the weights of a customer's own items
+partners.py's, which holds to build.py, whose table of partners it reads; the weights of a customer's own items
 are build.own_weights', with the repurchase share and the general weights as
 D214 and D259 have them, and do not read the column (D290). The general weights
 of new items hold none for it, so a shop that teaches nothing does not read it.
@@ -62,7 +62,7 @@ def column(n):
 
 def set_of(widths=WIDTHS):
     """Today's way and one for each of widths: D257's, with K1 and B 0 and a line of the history counting half after 120 days."""
-    return p.Set({str(n): p.WHOLE._replace(most=n, half=120, k1=0, b=0) for n in widths}, {TODAY: p.Way(), **{column(n): p.Way(more=(f"sum of {n}",)) for n in widths}})
+    return p.Set({str(n): p.WHOLE._replace(most=n, half=build.HALF_LIFE, k1=0, b=0) for n in widths}, {TODAY: p.Way(), **{column(n): p.Way(more=(f"sum of {n}",)) for n in widths}})
 
 
 class Own(NamedTuple):
@@ -94,7 +94,18 @@ class Shop:
         self.state = fresh.State(export, self.ix, p.YEAR)
 
     def side(self, vecs, rows, some, state=None):
-        return p.Side(vecs, build.BASELINE_ALS["regularization"], state or self.state, p.tables_of(rows, self.ix, some.tables), some.reading, some.used())
+        return p.Side(vecs, build.BASELINE_ALS["regularization"], state or self.state, {n: (how, table_of(rows, self.ix, how.most)) for n, how in some.tables.items()}, some.reading, some.used())
+
+
+def table_of(rows, ix, width):
+    """build.partner_table's of so many partners as a matrix, in float64, in which build.partner_sums adds it up: a tree can part two values that differ in the last digit of a float32."""
+    kept, build.PARTNERS = build.PARTNERS, width
+    try:
+        table = build.partner_table(rows, ix)
+    finally:
+        build.PARTNERS = kept
+    at = table["id"] > 0
+    return p.sp.csr_matrix((table["weight"][at].astype(np.float64), (np.nonzero(at)[0], table["id"][at])), shape=(len(table), len(table)))
 
 
 def with_share(own, own_x, share):

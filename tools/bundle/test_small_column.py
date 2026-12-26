@@ -51,6 +51,21 @@ def test_the_replay_is_the_study_s(small, monkeypatch, trees, enough):
     assert any(changed) if trees == 1 else all(changed)  # each column does something, but 23 requests make no tree part at that of 5
 
 
+def test_the_column_is_the_one_of_the_product(small, monkeypatch):
+    """The tables are build.py's, which are the study's but for the last digits, and a request reads partner_sums' values of them, to the bit."""
+    (_, start, export, _), _ = small
+    shop, some = s.Shop(export), s.set_of()
+    history, names = s.p.together.timed(export, shop.ix), s.p.names(some.tables)
+    asks = [(*history(u, start)[:1], start, history(u, start)[1]) for u in sorted({u for u, *_ in export})]
+    for n in s.WIDTHS:
+        monkeypatch.setattr(build, "PARTNERS", n)
+        table, at = build.partner_table(export, shop.ix), names.index(f"sum of {n}")
+        np.testing.assert_allclose(s.table_of(export, shop.ix, n).toarray(), s.p.table(export, shop.ix, some.tables[str(n)]).toarray(), rtol=1e-5)
+        for (h, ts, times), (ids, _, x, own, own_x) in zip(asks, shop.side(shop.every, export, some).ask(asks), strict=True):
+            want = build.partner_sums(table, h, times, ts).astype(np.float32) if len(h) else np.zeros(len(table), np.float32)
+            assert np.array_equal(x[:, at], want[ids]) and np.array_equal(own_x[:, at], want[own])
+
+
 def test_a_shop_that_teaches_nothing_does_not_read_the_column(small):
     """The general weights of new items hold none for it, and those of own items are the general ones."""
     (_, _, export, _), _ = small

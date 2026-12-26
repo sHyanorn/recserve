@@ -531,7 +531,7 @@ class Side:
             flat, days = np.concatenate([h for h, *_ in part]), np.concatenate([(ts - np.asarray(t)) / fresh.DAY for _, ts, t in part])
             of, said = np.repeat(np.arange(len(part)), [len(h) for h, *_ in part]), []
             for how, partners in self.tables.values():
-                whole = sp.csr_matrix(((np.ones(len(flat)) if how.half is None else .5 ** (days / how.half)).astype(np.float32), (of, flat)), shape=(len(part), len(self.v)))
+                whole = sp.csr_matrix(((np.ones(len(flat)) if how.half is None else .5 ** (days / how.half)).astype(partners.dtype), (of, flat)), shape=(len(part), len(self.v)))
                 whole.sum_duplicates()
                 whole = (whole @ partners).tocsr()
                 whole.sort_indices()
