@@ -1,6 +1,6 @@
 # The candidate for 0.6.0 on unread orders
 
-`candidate.py table` at 014a39f7, **a rehearsal on orders that were read before.** It shows that the program runs, and decides nothing.
+`candidate.py table` at 3bf8531d, **a rehearsal on orders that were read before.** It shows that the program runs, and decides nothing.
 
 **If it decided: The share goes in where 50 or more customers bought an item again, and every other shop gets 0.5.0's weights (build.py's FEW_ARE_DRAWN is False).**
 
@@ -91,8 +91,6 @@ By set, right items of ten, bought before + new, and of the two sides the own it
 | Iowa | 1,009 | best sellers | 0.7552 + 0.2448 | +200.00% (+177.73% to +225.38%) |
 
 ## The orders
-
-`marketplace` is [eCommerce behavior data from multi category store](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store) by [REES46](https://rees46.com), `megamarket` [MegaMarket](https://www.kaggle.com/datasets/alexxl/megamarket) (CC BY 4.0), and Iowa [Iowa Liquor Sales, 2024](https://catalog.data.gov/dataset/iowa-liquor-sales-2024) (CC BY 4.0).
 
 - `cosmetics`: 12 cut, 4 refused by the split
 - `electronics`: 12 cut
