@@ -36,7 +36,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10,"own":"auto"}' 
 curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'                 # a stranger
 ```
 
-`<version>` is the build's last line. The gateway answers once `docker logs recserve` says `serving`. For customer 2000 of the made-up shop:
+`<version>` is the build's last line. The gateway answers once `docker logs recserve` says `serving`. For customer 2000 of the made-up shop, though your scores will differ:
 
 ```json
 {"items":[{"id":"sku-03","score":-0.6330342702286345,"own":true}, …, {"id":"sku-19","score":-11.172929763793945}, …],
