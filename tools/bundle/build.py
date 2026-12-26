@@ -605,11 +605,11 @@ def ranker_input(vecs, src, hist, uv):
 
 def own_input(vecs, src, hist, uv, scores=None, again=None):
     """The items of hist, by ID, and what their weights read of each: the
-    ranker's features, then ln(1 + its events in hist) (D191), and given
-    bought_again's again the item's value there (D214). scores, if given, are
-    source_scores'."""
+    ranker's features but for PARTNER_SUM, since the orders of those who teach
+    the weights are in the table themselves (D283), then ln(1 + its events in
+    hist) (D191), and given bought_again's again the item's value there (D214)."""
     ids, events = np.unique(hist, return_counts=True)
-    x = features(vecs, scores or source_scores(src, hist, len(vecs)), hist, uv, ids, src.recency)
+    x = features(vecs, source_scores(src, hist, len(vecs)), hist, uv, ids, src.recency and src.recency._replace(partners=None))
     return ids, np.column_stack([x, np.log1p(events).astype(np.float32), *([] if again is None else [again[ids]])])
 
 
@@ -1103,13 +1103,13 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             scores = ex.submit(unseen_scores, lessons, len(names), trees)
             graph, ranker_stats = train_ranker(list(queries.values()), len(names), trees)
         rank, scores = graph.SerializeToString(), scores.result()
-        ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores, OWN_GENERAL[:-2][: len(names)] + [0.] * (PARTNER_SUM in names) + OWN_GENERAL[-2:])
+        ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores, OWN_GENERAL[:-2][: len(names)] + OWN_GENERAL[-2:])
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
         if not vectors_from:
             model = model_of(train)
     cooc_ids, cooc_counts, popular = tables_of(train)
-    if own is not None and len(own) > len(names) + 2:  # not another bundle's from before D214
+    if own is not None and len(own) > len(names) - (PARTNER_SUM in names) + 2:  # not another bundle's from before D214
         again = bought_again(train, item_ix)
     if PARTNER_SUM in names:
         partners = partner_table(train, item_ix)
@@ -1155,8 +1155,9 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             golden_src = stream_src if partners is None else with_partners(stream_src, partners, *(lines := history(str(u), golden_ts, True)), golden_ts)
             ids, _, x = ranker_input(vecs, golden_src, hist, uv if np.any(uv) else None)
             if own is not None:  # the history's items after the candidates
-                mine, own_x = own_input(vecs, golden_src, hist, uv if np.any(uv) else None, None, again)
-                ids, x = np.append(ids, mine), np.concatenate([x, own_x[:, : len(names)]])
+                mine, own_x = own_input(vecs, golden_src, hist, uv if np.any(uv) else None, again)
+                read = [] if partners is None else [golden_src.recency.partners[mine].astype(np.float32)]  # by the ranker alone
+                ids, x = np.append(ids, mine), np.concatenate([x, np.column_stack([own_x[:, : len(names) - len(read)], *read])])
                 case["own_scores"] = own_scores(own, own_x).tolist()
             case |= {"candidates": ids.tolist(), "features": x.tolist()}
             if stream:
