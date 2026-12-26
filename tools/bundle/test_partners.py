@@ -591,7 +591,7 @@ def results(tmp_path, monkeypatch):
             for seed in p.SEEDS:
                 p.together.save(tmp_path / f"lists/ways/{name}/{seed}-{at}.npz", ways=np.array([f"{w}, {how}" for w, how in cells]), users=users, orders=orders, right=np.stack(list(cells.values()), 1))
                 narrow = {(w, how): first * (x if (name, how) != ("Ta-Feng", "new, at their moment") or w != "10 partners, K1 0 and B 0" else .97) for w, x in zip((p.TODAY, *p.NARROW), (1, 1.22, 1.25, 1.3, 1.24, 1.5)) for how in asks}
-                narrow |= {("10 partners", how): first * (1.1 if name != "uci" else .99) for how in (p.APARTS if name in p.SHOPS else ())}
+                narrow |= {(w, how): first * (x if name != "uci" else .99) for w, x in (("10 partners", 1.1), ("5 partners", 1.15)) for how in (p.APARTS if name in p.SHOPS else ())}
                 p.together.save(tmp_path / f"lists/loss/{name}/{seed}-{at}.npz", ways=np.array([f"{p.TODAY}, new", "BM25's score as a feature, new"]), users=users, orders=orders, right=np.stack([first, first * 1.5], 1))
                 p.together.save(tmp_path / f"lists/narrow/{name}/{seed}-{at}.npz", ways=np.array([f"{w}, {how}" for w, how in narrow]), users=users, orders=orders, right=np.stack(list(narrow.values()), 1))
             (tmp_path / "rival" / name).mkdir(parents=True, exist_ok=True)
@@ -639,6 +639,19 @@ def test_the_table_of_the_narrower_tables(results):
     behind = cells_of(text, "## Where it stays behind for certain", "BM25")
     assert behind[1].count(": -50.0% (-50.0% to -50.0%)") == 13 and behind[2].count("-37.5% (-37.5% to -37.5%)") == 13 and "uci, without `own`: -37.5%" in behind[2]
     assert cells_of(text, "## Where it stays behind for certain", "the best sellers")[1:] == ["nowhere", "nowhere"]
+
+
+def test_the_table_of_ten_partners_stays_in_view_where_five_are_taken(results, monkeypatch):
+    work, ex = results
+    monkeypatch.setattr(p, "ALIKE", .06)  # so that five are as good as ten
+    p.narrower(None, work, work / "narrower.md", ex, "a commit")
+    text = (work / "narrower.md").read_text()
+    assert [cells_of(text, "## What the rule says", w)[-1] for w in ("10 partners", "5 partners")] == ["", "taken"]
+    assert cells_of(text, "## The step from 10 partners to 5", "uci")[1:] == ["-0.8% (-0.8% to -0.8%)"] * 4  # 1.24 / 1.25
+    assert cells_of(text, "## The step from 10 partners to 5", "Baby_Products")[1:] == ["-0.8% (-0.8% to -0.8%)", "", "", ""]
+    assert [x.split(" ")[0] for x in cells_of(text, "## The weights of the customer's own items do not read the column", "cosmetics")[3:]] == ["+24.0%", "+15.0%", "+25.0%", "+10.0%"]
+    assert text.count("for certain below today's: uci: -1.0% (-1.0% to -1.0%).") == 2
+    assert [cells_of(text, "## Where it stays behind for certain", "BM25")[k].count(": -38.0%" if k == 2 else ": -37.5%") for k in (2, 3)] == [13, 13]
 
 
 def test_today_s_lists_must_be_the_same_in_both_runs(results):
