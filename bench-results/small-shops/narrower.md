@@ -1,6 +1,6 @@
 # A column of 5 or of 10 partners in small shops
 
-`small_column.py table` at 44c88b5f. 483 of 689 small shops that are drawn from shops read before, those that the split takes, by how many of the customers who teach bought an own item again. The columns are those that D257 leaves to the unread orders, K1 and B 0 and older lines counting for less, and the weights of own items do not read them (D290). The share is the repurchase share with the general weights below 50. Right items of ten in the 28 days from the build. 95% intervals over 10,000 draws of each source's shops, a group's change the mean of its sources'.
+`small_column.py table` at 111df3be. 483 of 689 small shops that are drawn from shops read before, those that the split takes, by how many of the customers who teach bought an own item again. The columns are those that D257 leaves to the unread orders, K1 and B 0 and older lines counting for less, and the weights of own items do not read them (D290). The share is the repurchase share with the general weights below 50. Right items of ten in the 28 days from the build. 95% intervals over 10,000 draws of each source's shops, a group's change the mean of its sources'.
 
 | who bought an own item again | asked | how | the column | over | right items | right new items |
 |---|---|---|---|---|---|---|
@@ -58,6 +58,18 @@
 | 50 or more | its own | `own` "auto", the share too | 5 partners, the share | 0.5.0 with the share | +0.3% (+0.2% to +0.5%) | +2.3% (+0.3% to +4.4%) |
 | 50 or more | its own | `own` "auto", the share too | 10 partners, the share | 0.5.0 | +0.8% (+0.6% to +1.0%) | +2.1% (+0.2% to +4.3%) |
 | 50 or more | its own | `own` "auto", the share too | 10 partners, the share | 0.5.0 with the share | +0.2% (+0.0% to +0.3%) | +0.8% (-1.2% to +3.0%) |
+
+## New items without `own`
+
+As step A of 0.6.0's registration counts them: in a source's shops others and own customers weigh alike, and the change is the mean of the sources'. Once by how many bought an own item again, and once by the kind of the ranker, which is linear where fewer than 500 requests teach it.
+
+| shops | | 5 partners over 0.5.0: both alike | 5 partners over 0.5.0: others | 5 partners over 0.5.0: its own | 10 partners over 0.5.0: both alike | 10 partners over 0.5.0: others | 10 partners over 0.5.0: its own | 10 partners over 5 partners: both alike | 10 partners over 5 partners: others | 10 partners over 5 partners: its own |
+|---|---:|---|---|---|---|---|---|---|---|---|
+| 1 to 9 | 99 | -0.3% (-1.7% to +1.1%) | -0.8% (-1.8% to +0.2%) | +0.2% (-2.2% to +2.5%) | -1.0% (-2.5% to +0.4%) | -0.6% (-1.3% to +0.1%) | -1.3% (-3.9% to +1.3%) | -0.7% (-2.2% to +0.7%) | +0.2% (-0.7% to +1.0%) | -1.5% (-4.0% to +1.0%) |
+| 10 to 49 | 116 | +0.5% (-1.3% to +2.2%) | -2.3% (-4.1% to -0.9%) | +3.1% (+0.4% to +8.6%) | +1.1% (-0.4% to +2.9%) | -1.4% (-2.9% to +0.1%) | +3.5% (+1.0% to +8.2%) | +0.6% (-1.1% to +3.1%) | +1.0% (-0.9% to +3.6%) | +0.4% (-2.7% to +3.8%) |
+| 50 or more | 266 | +1.1% (+0.6% to +1.5%) | +1.0% (+0.4% to +1.5%) | +1.2% (+0.6% to +1.7%) | +1.6% (+1.1% to +2.0%) | +1.5% (+0.9% to +2.0%) | +1.7% (+1.1% to +2.3%) | +0.5% (+0.1% to +0.9%) | +0.5% (+0.0% to +0.9%) | +0.6% (-0.0% to +1.1%) |
+| a linear ranker | 449 | +0.5% (+0.2% to +0.9%) | +0.1% (-0.3% to +0.6%) | +0.9% (+0.3% to +1.4%) | +0.9% (+0.5% to +1.3%) | +0.5% (+0.1% to +0.9%) | +1.2% (+0.6% to +1.7%) | +0.3% (-0.0% to +0.6%) | +0.4% (+0.0% to +0.7%) | +0.3% (-0.2% to +0.8%) |
+| trees | 34 | +1.7% (+1.2% to +2.1%) | +1.6% (+1.1% to +2.1%) | +1.7% (+1.2% to +2.3%) | +3.6% (+3.0% to +4.2%) | +2.9% (+2.3% to +3.6%) | +4.2% (+3.7% to +4.8%) | +1.9% (+1.4% to +2.4%) | +1.3% (+0.8% to +2.0%) | +2.5% (+1.9% to +3.1%) |
 
 ## By source
 
