@@ -59,7 +59,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split day
 - **Test orders** made with Shopify's Test payment gateway are left out. Those made in the test mode of Shopify Payments look like real ones in the file: [delete them](https://help.shopify.com/en/manual/checkout-settings/test-orders/processing-test-order) before the export.
 - **The item is the product,** all its variants in one. A line belongs to the product that has its SKU today, or else to the only one with its name. The last line of the output counts the lines for which there is none, and names the most frequent. If a fifth or more of what sold in the last 30 days has none, products are missing from the file, and the command stops. If you deleted them from the shop, add `--whole-list` to it, to the split after it and to both lines of [each week](#each-week).
 - **The item's ID is the handle,** the last part of the address of the product's page. Your page has it as `{{ product.handle }}` and finds each recommended product by it. A new title leaves the handle [as it is](https://shopify.dev/docs/api/liquid/basics#creating-and-modifying-handles). If you change a handle, do [the week's round](#each-week) the same day: until then the answers hold the old one.
-- **The customer's ID** in your theme is `{{ customer.email | strip | downcase | sha256 }}` ([the filter](https://shopify.dev/docs/api/liquid/filters/sha256)). [More on this ID](#the-customers-id).
+- **The customer's ID** in your theme is `{{ customer.email | strip | downcase | sha256 }}` ([the filter](https://shopify.dev/docs/api/liquid/filters/sha256)). A customer who changes their address there [has to verify the new one](https://help.shopify.com/en/manual/customers/customer-accounts). For the older legacy customer accounts we found nothing from Shopify that says so. [More on this ID](#the-customers-id).
 
 ## WooCommerce
 
@@ -87,7 +87,8 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split ord
 ```
 
 - **The item is the product,** all its variations in one, by the number that your page has as `$product->get_id()`.
-- **The customer's ID** in your theme is `hash('sha256', strtolower(trim(WC()->customer->get_billing_email())))`.
+- **The customer's ID** in your theme is `hash('sha256', strtolower(trim($order->get_billing_email())))`. For somebody who is logged in, `$order` is `wc_get_orders(['customer_id' => get_current_user_id(), 'status' => 'completed', 'limit' => 1])[0] ?? null`, their last order that you have marked as completed. For everybody else, and if there is no such order, send `visitor` as the ID: the answer is the best sellers.
+- **The address in the account does not say who somebody is.** Customers can change it themselves to any other, and WooCommerce does not check it. With an ID made of it they would see what is recommended to somebody else.
 - **An insurance or a fee** that you sell as a product: delete the line with its number from `for-sale.csv`.
 - **Your own test orders** look like real ones in the file: delete them before the export.
 - **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file.

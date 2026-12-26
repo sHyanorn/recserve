@@ -148,7 +148,7 @@ def test_the_page_s_ways_to_a_customer_s_id():
     assert address in command
     assert subprocess.run(["sh", "-c", command], capture_output=True, text=True, check=True).stdout.strip() == shopify.customer(address)
     liquid = re.search(r"\{\{ customer\.email ([^}]*)\}\}", PAGE)[1].replace("|", " ").split()
-    ways = [liquid] + [re.findall(r"\w+", way)[::-1] for way in re.findall(r"hash\('(.*?)\((?:\$a|WC\(\))", PAGE)]
+    ways = [liquid] + [re.findall(r"\w+", way)[::-1] for way in re.findall(r"hash\('(.*?)\((?:\$a|\$order)", PAGE)]
     assert len(ways) == 3
     for way in ways:
         got = address
