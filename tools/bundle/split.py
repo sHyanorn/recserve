@@ -185,6 +185,25 @@ def find_columns(path, head, named):
     return found
 
 
+def list_columns(path, head, item):
+    """The places in head, that of a list for sale, of the item, of WooCommerce's Published and of the categories, None for what it lacks. WooCommerce
+    names the columns of its export of products in the shop's language, so in one of ID, Published and Categories alone they are known by their places."""
+    names = [plain(name) for name in head]
+    places = {name: i for i, name in enumerate(names)}
+    if item is None and names[:1] == ["id"] and "published" in places:
+        return 0, places["published"], places.get("categories")
+    if item is None and names[:1] == ["id"] and 2 <= len(head) <= 3:
+        return 0, 1, 2 if head[2:] else None
+    return find_columns(path, head, {"item": item})["item"], None, places.get("categories")
+
+
+def categories_of(cell):
+    r"""The categories in a cell written as WooCommerce does, 'Clothing > Hoodies, Toys\, Games', and those above them."""
+    cell = re.sub("^'(?=[=+@-])", "", cell)  # which it sets before what a spreadsheet would take for a formula
+    paths = [[part.strip() for part in path.replace("\\,", ",").split(" > ")] for path in re.split(r"(?<!\\),", cell)]
+    return {" > ".join(path[: n + 1]) for path in paths for n in range(len(path))} - {""}
+
+
 def read_time(text, last, fmt=None, zone=datetime.UTC):
     """The time text gives in ms, the form it is in and its day of the month as written, 0 for an epoch time, or None if
     it cannot be read or is not between FIRST and last: a time in the strptime format fmt if one is given, else an
@@ -290,9 +309,14 @@ def left_out(data, category):
     return f"{data}/{category}.left-out.json"
 
 
-def write(paths, files, unlisted, left, listed, summed):
-    """Writes the rows of each file, at left what the build reads of the rows unlisted, if there are any, and at summed the SHA-256 listed, if there is a
-    list; if one fails, those written go too."""
+def categories_file(data, category):
+    """Where the build finds the items of each category that the list for sale names (D308)."""
+    return f"{data}/{category}.categories.json"
+
+
+def write(paths, files, unlisted, left, listed, summed, shown=None, named=None):
+    """Writes the rows of each file, at left what the build reads of the rows unlisted, if there are any, at summed the SHA-256 listed, if there is a
+    list, and at named the items shown in each category, if it has them; if one fails, those written go too."""
     made = []
     try:
         for path, rows in zip(paths, files):
@@ -311,6 +335,10 @@ def write(paths, files, unlisted, left, listed, summed):
             with open(summed, "x") as f:
                 made.append(summed)
                 f.write(listed + "\n")
+        if shown is not None:
+            with open(named, "x") as f:
+                made.append(named)
+                json.dump({name: sorted(items) for name, items in sorted(shown.items())}, f)
     except BaseException:
         for path in made:
             os.remove(path)
@@ -415,7 +443,8 @@ def main(argv):
     p.add_argument("csv", metavar="CSV")
     p.add_argument("data", metavar="DATA", help="the directory of the three files, made if it is not there")
     p.add_argument("--category", default="Shop", help="the name the three files start with, Shop by default")
-    p.add_argument("--for-sale", metavar="FILE", help="a CSV with the item column: rows of items it does not list are left out")
+    p.add_argument("--for-sale", metavar="FILE", help="a CSV with the item column, or WooCommerce's export of products: rows of items it does not list are left out; "
+                   "a column categories names those of each item")
     p.add_argument("--whole-list", action="store_true", help="the --for-sale file is right, though it lacks a fifth or more of the items sold in the last 30 days")
     p.add_argument("--last", metavar="DIR", help="the directory of the last export's three files: ends if under 90%% of their rows are here again, or if a day lost half of its customers; '' compares with none")
     for what in NAMES:
@@ -443,24 +472,31 @@ def main(argv):
             sys.exit(f"{name} {value!r}: want letters, digits and . _ + @ - {also}".rstrip() + ", as the commands printed hold it")
 
     paths = split_files(a.data, a.category)
-    for path in (*paths, left_out(a.data, a.category), list_sum(a.data, a.category)):
+    for path in (*paths, left_out(a.data, a.category), list_sum(a.data, a.category), categories_file(a.data, a.category)):
         if os.path.lexists(path):
             sys.exit(f"{path} exists; want a DATA without it, as nothing is overwritten")
 
-    for_sale, for_sale_blanks, listed = None, 0, None
+    for_sale, for_sale_blanks, listed, shown = None, 0, None, None
     if a.for_sale == "":
         sys.exit("--for-sale names no file; leave it out if every item is still for sale")
     if a.for_sale is not None:
         rows = rows_of(a.for_sale)
         _, head = next(rows)
-        at = find_columns(a.for_sale, head, {"item": a.item_column if a.item_column in head else None})["item"]
-        for_sale = set()
+        at, published, categories = list_columns(a.for_sale, head, a.item_column if a.item_column in head else None)
+        for_sale, shown = set(), None if categories is None else {}
         for n, row in rows:
             if len(row) != len(head):
                 sys.exit(f"{a.for_sale} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
             if wrong := rounded("item", head[at], row[at]):
                 sys.exit(f"{a.for_sale} line {n}: {wrong}")
+            if published is not None and (state := row[published].strip()) != "1":  # but 0 of a private product, -1 of a draft or 2 of one that waits
+                if state not in ("0", "-1", "2"):
+                    sys.exit(f"{a.for_sale} line {n}: {head[published]!r} is {state!r}; want 1, 0, -1 or 2, as WooCommerce's export of products has in "
+                             "the second of its columns ID, Published and Categories")
+                continue
             for_sale.add(row[at].strip())
+            for name in () if categories is None else categories_of(row[categories]):
+                shown.setdefault(name, set()).add(row[at].strip())
             for_sale_blanks += row[at] != row[at].strip()
         with open(a.for_sale, "rb") as f:
             listed = hashlib.file_digest(f, "sha256").hexdigest()
@@ -616,6 +652,10 @@ def main(argv):
         print("left out: no rows by item: without --for-sale, FOR_SALE of make split, every item in the file can be recommended")
     else:
         print(f"left out: {len(gone)} rows of {len(set(gone))} items that {a.for_sale} does not list")
+    if shown is not None:
+        shown = {name: its & sold for name, its in shown.items()}
+        largest = sorted(shown, key=lambda name: (-len(shown[name]), name))[:3]
+        print(f"categories: {len(shown)} in {a.for_sale}" + (f", as {', '.join(f'{name!r} ({len(shown[name])} items)' for name in largest)}" if shown else ""))
     print(f"left out: {repeats} rows that repeat another row's user, item and time")
     users = {u for _, u, _ in rows}
     print(f"kept: {len(rows)} rows of {len(users)} users and {items} items, "
@@ -658,7 +698,7 @@ def main(argv):
               "every user's with the gateway alone, that event's user's with Valkey")
 
     os.makedirs(a.data, exist_ok=True)
-    write(paths, files, unlisted, left_out(a.data, a.category), listed, list_sum(a.data, a.category))
+    write(paths, files, unlisted, left_out(a.data, a.category), listed, list_sum(a.data, a.category), shown, categories_file(a.data, a.category))
     print()
     for path, part, which in zip(paths, files, ("oldest", "next", "newest")):
         print(f"{path}: {len(part)} rows, the {which} {len(part) / len(rows):.1%}, to {iso(part[-1][0])}")

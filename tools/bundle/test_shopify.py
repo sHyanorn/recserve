@@ -59,8 +59,8 @@ def run(tmp_path, monkeypatch, capsys):
         write("products_export.csv", head, products)
         shopify.main(["orders_export.csv", "products_export.csv", "out", *without])
         rows, for_sale = (list(csv.reader(open(f"out/{name}.csv", newline=""))) for name in ("orders", "for-sale"))
-        assert (rows[0], for_sale[0]) == (["customer_id", "item_id", "created_at"], ["item_id"])
-        return [tuple(r) for r in rows[1:]], [h for h, in for_sale[1:]], capsys.readouterr().out
+        assert (rows[0], for_sale[0]) == (["customer_id", "item_id", "created_at"], ["item_id", "categories"])
+        return [tuple(r) for r in rows[1:]], [h for h, _ in for_sale[1:]], capsys.readouterr().out
     monkeypatch.chdir(tmp_path)
     return run
 
@@ -193,6 +193,15 @@ def test_what_is_for_sale(run):
     assert [i for _, i, _ in rows] == ["bed", "parcel", "toy"] and "left out" not in out and "Parcel" not in out
 
 
+def test_a_product_s_categories(run, tmp_path):
+    """Its type and its tags, from its first line, as split.py reads them: a comma parts tags, and is part of a type."""
+    products = [("Dog Bed", "bed", "Active", "BED-S", "S", "", "Beds, Baskets", "sale, dogs"), ("", "bed", "", "BED-M", "M", "", "", ""),
+                ("Rope", "rope", "Active", "", "", "", "", "dogs"), ("Food", "food", "Active", "", "", "", "Food", ""), ("Cup", "cup", "Active", "", "", "", "", "")]
+    run([line()], products=products, head=(*HEAD, "Type", "Tags"))
+    got = {r["item_id"]: split.categories_of(r["categories"]) for r in csv.DictReader(open(tmp_path / "out/for-sale.csv", newline=""))}
+    assert got == {"bed": {"Beds, Baskets", "sale", "dogs"}, "rope": {"dogs"}, "food": {"Food"}, "cup": set()}
+
+
 def test_an_older_products_export(run):
     """The columns under their older names give the same."""
     rows, for_sale, _ = run([line(), later("#1")], head=("Title", "Handle", "Status", "Variant SKU", "Option1 Value", "Published"))
@@ -288,5 +297,10 @@ def test_from_the_exports_to_an_answer(tmp_path, monkeypatch, capsys):
             items = {i["id"] for i in answer["items"]}
             assert len(items) == 10 and items <= {f"thing-{t:02d}" for t in range(31)} and answer["degraded"] == []
             known[address] = answer["coverage"] is not None, items & {"thing-07", "thing-12"}
+            for category, things in (("Toys", range(0, 30, 2)), ("sale", range(0, 30, 5))):
+                c.request("POST", "/v1/recommend", json.dumps({"user_id": shopify.customer(address), "k": 100, "category": category}))
+                of_it = json.loads(c.getresponse().read())
+                had = {"thing-07", "thing-12"} if address.startswith("Jane") else set()
+                assert {i["id"] for i in of_it["items"]} == {f"thing-{t:02d}" for t in things} - had and (of_it["coverage"] is None) == (answer["coverage"] is None)
     assert known["Jane1042@Example.com"] == (True, set()) and not known["nobody@example.com"][0]
     assert not any(b"example.com" in f.read_bytes() for f in tmp_path.rglob("*") if f.is_file() and f.name != "orders_export.csv")

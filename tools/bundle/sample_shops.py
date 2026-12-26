@@ -48,16 +48,18 @@ def write_shopify(d, now=None, new=()):
                           f"{when} +0000", 1, name, sku, ""])
     write(d / "orders_export.csv", ["Name", "Email", "Financial Status", "Payment Method", "Created at", "Lineitem quantity", "Lineitem name",
                                     "Lineitem sku", "Cancelled at"], lines)
-    products = [row for t in range(31) for row in ([f"Thing {t:02d}", f"thing-{t:02d}", "Active", f"T{t:02d}S", "S"], ["", f"thing-{t:02d}", "", f"T{t:02d}L", "L"])]
-    write(d / "products_export.csv", ["Title", "URL handle", "Status", "SKU", "Option1 value"],
-          [*products, ["Parcel Protection", "parcel-protection", "Active", "PARCEL", "1.95"]])
+    products = [row for t in range(31) for row in ([f"Thing {t:02d}", f"thing-{t:02d}", "Active", f"T{t:02d}S", "S", ["Toys", "Books"][t % 2], "sale" * (t % 5 == 0)],
+                                                   ["", f"thing-{t:02d}", "", f"T{t:02d}L", "L", "", ""])]
+    write(d / "products_export.csv", ["Title", "URL handle", "Status", "SKU", "Option1 value", "Type", "Tags"],
+          [*products, ["Parcel Protection", "parcel-protection", "Active", "PARCEL", "1.95", "", ""]])
 
 
 def write_woocommerce(d, now=None, new=()):
-    """orders.csv with the settings of docs/SHOPS.md in Advanced Order Export, and WooCommerce's list of products, one of them a draft."""
+    """orders.csv with the settings of docs/SHOPS.md in Advanced Order Export, and WooCommerce's export of products in a German shop, one of them a draft."""
     write(d / "orders.csv", ["item_id", "customer_id", "created_at"],
           [[100 + t, hashlib.sha256(who.encode()).hexdigest(), when] for (when, who), things in (orders(now) | dict(new)).items() for t in things])
-    write(d / "wc-product-export.csv", ["ID", "Published"], [[100 + t, -1 if t == 5 else 1] for t in range(31)])
+    write(d / "wc-product-export.csv", ["ID", "Veröffentlicht", "Kategorien"],
+          [[100 + t, -1 if t == 5 else 1, ["Toys > Balls\\, Games, Sale", "Books"][t % 2]] for t in range(31)])
 
 
 if __name__ == "__main__":

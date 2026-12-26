@@ -244,6 +244,17 @@ def test_accepts_sources(tmp_path, capsys):
     assert capsys.readouterr().out.startswith("ok:")
 
 
+@pytest.mark.parametrize("text, ok", [('{"A": [12, 1], "A > B": []}', True), ('{"A": [1, 2, 1]}', False), ('{"A": [0]}', False), ('{"A": [13]}', False), ('{"A": ["i1"]}', False)])
+def test_categories(tmp_path, capsys, text, ok):
+    write_bundle(tmp_path)
+    (tmp_path / "categories.json").write_text(text)
+    write_manifest(tmp_path, files=("golden.jsonl", "items.ids", "items.npy", "categories.json"))
+    if ok:
+        verify.main(str(tmp_path))
+    else:
+        assert rejection(tmp_path) == "categories.json: 'A' has an item twice, or ID range"
+
+
 @pytest.mark.parametrize("cooc, popular, message", [
     (COOC[:, :49], POPULAR, "cooc_ids.npy: shape (13, 49), want (13, 50), or ID range"),
     (COOC[:12], POPULAR, "cooc_ids.npy: shape (12, 50), want (13, 50), or ID range"),

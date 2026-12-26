@@ -4,7 +4,8 @@ usage: shopify.py ORDERS PRODUCTS OUT [--whole-list] [--without HANDLE ...]
 
 ORDERS and PRODUCTS are what Export gives on the pages Orders and Products of
 Shopify's admin. Into OUT go orders.csv, a customer, an item and a time per
-row, and for-sale.csv. The customer is the SHA-256 of the e-mail address in
+row, and for-sale.csv, with the product's type and tags as its categories, as
+the export does not hold its collections (D308). The customer is the SHA-256 of the e-mail address in
 small letters. The item is the product, by its handle: that of the line's SKU,
 else the only one with the line's whole name, else, if the products export
 lacks the SKU, the only one with its title. A line without a product keeps its
@@ -31,7 +32,7 @@ import split
 
 # The columns read, the SKU last, and what an older form of the products export calls two of them.
 ORDER = ["Name", "Email", "Financial Status", "Cancelled at", "Payment Method", "Created at", "Lineitem quantity", "Lineitem name", "Lineitem sku"]
-PRODUCT, OPTIONAL = ["URL handle", "Title", "Status", "Option1 value", "SKU"], ["Option2 value", "Option3 value", "Published on online store"]
+PRODUCT, OPTIONAL = ["URL handle", "Title", "Status", "Option1 value", "SKU"], ["Option2 value", "Option3 value", "Published on online store", "Type", "Tags"]
 OLDER = {"handle": "urlhandle", "variantsku": "sku", "published": "publishedononlinestore"}
 # Each Financial Status of Shopify's API: those of an order that its customer still wants, and the others.
 BOUGHT, UNDONE = {"paid", "partially_paid", "partially_refunded", "authorized", "pending"}, {"refunded", "voided", "expired"}
@@ -81,7 +82,7 @@ def main(argv):
         if handle not in titles:  # whose later lines lack title and status
             titles[handle] = r["Title"]
             if r["Status"].lower() == "active" and r["Published on online store"].lower() != "false" and handle not in a.without:
-                for_sale.append(handle)
+                for_sale.append((handle, ", ".join(filter(None, (r["Type"].replace(",", "\\,"), r["Tags"])))))
         options = " / ".join(filter(None, (r[f"Option{i} value"] for i in "123")))
         for name in (key(titles[handle]), key(titles[handle], options)):
             names[name].add(handle)
@@ -132,7 +133,7 @@ def main(argv):
     if not bought:
         sys.exit(f"no purchase of a product in {a.products} is left, so nothing is written")
     os.makedirs(a.out, exist_ok=True)
-    for path, rows in zip(paths, ([("customer_id", "item_id", "created_at"), *out], [("item_id",), *((handle,) for handle in for_sale)])):
+    for path, rows in zip(paths, ([("customer_id", "item_id", "created_at"), *out], [("item_id", "categories"), *for_sale])):
         with open(path, "x", encoding="utf-8", newline="") as f:
             csv.writer(f, lineterminator="\n").writerows(rows)
     print(f"{paths[0]}: {len(out)} rows of {len({who for who, _, _ in out})} customers\n{paths[1]}: {len(for_sale)} of {len(titles)} products")

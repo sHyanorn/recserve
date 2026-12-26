@@ -36,7 +36,7 @@ from fresh import NONE
 TOL = 1e-4
 # Read only when the manifest lists them; one on disk that it does not list
 # rejects the bundle, as in the service.
-OPTIONAL = ("user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy")
+OPTIONAL = ("user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy", "categories.json")
 REQUIRED = ("items.ids", "items.npy", "golden.jsonl")
 COOC_WIDTH = 50
 # The JSON types of the manifest fields the service reads (train_cutoff_ts is
@@ -179,6 +179,11 @@ def main(d):
         cooc_counts = load_npy(d, "cooc_counts.npy", "<f4")
         if cooc_counts.shape != cooc_ids.shape or not (np.isfinite(cooc_counts) & (cooc_counts >= 0)).all():
             sys.exit(f"cooc_counts.npy: shape {cooc_counts.shape}, want {cooc_ids.shape}, or a value that is no count")
+    if "categories.json" in m["sha256"]:
+        with open(f"{d}/categories.json") as f:
+            for name, its in json.load(f).items():
+                if not ints(its) or len(set(its)) < len(its) or its and not 1 <= min(its) <= max(its) <= m["item_count"]:
+                    sys.exit(f"categories.json: {name!r} has an item twice, or ID range")
     if "popular.npy" in m["sha256"]:
         popular = load_npy(d, "popular.npy", "<i8")
         if popular.ndim != 1 or popular.min(initial=1) < 1 or popular.max(initial=0) > m["item_count"]:
