@@ -492,7 +492,7 @@ def table(work, out):
             "## Small shops", "", "The candidate's change: the mean over the group's sets, with a 95% interval over draws of each set's shops.", "", "| customers who bought an own item again | asked | over 0.5.0 | " + " | ".join(f"over {how}" for how in few) + " |", "|---|---|" + "---|" * 4,
             *(f"| {g} | {w} | {oa.span(x[:3])} | " + " | ".join(oa.span(some[g, w]) if (g, w) in some else "" for some in few.values()) + " |" for (g, w), x in changes.items() if g not in full), "", "How many more right items in all it finds for each new one that it loses: " + ("; ".join(f"{g}: {x[4]:.1f}" for (g, w), x in changes.items() if g not in full and w == NEW and x[4] < math.inf) or "it loses none") + ".", "",
             "By set, right items of ten, bought before + new, and of the two sides the own items shown:", "", "| set | who bought an own item again | shops | orders | asked | requests | " + " | ".join((THEIRS, OURS, *LISTS)) + " |", "|---|---|---:|---:|---|---:|" + "---|" * (2 + len(LISTS)), *by_set, "",
-            "## Beside it, in no line of the rule", "", "| shop | requests | list | right of ten | the candidate over it |", "|---|---:|---|---|---|", *beside_, "", "## The orders", "", SOURCES, "",
+            "## Beside it, in no line of the rule", "", "| shop | requests | list | right of ten | the candidate over it |", "|---|---:|---|---|---|", *beside_, "", "## The orders", "", *([] if rehearsal else [SOURCES, ""]),
             *(f"- `{p.parent.name}`: " + ", ".join(f"{n} {what}" for what, n in json.loads(p.read_text()).items()) for p in sorted((work / "small").glob("*/cut.json"))), *(f"- Of {n:,} lists of the gateway of {side} in small shops {items:,} hold the items that are counted, {order:,} in the same order" for side, (n, items, order) in zip((THEIRS, OURS), lists))]
     sh.write(out, text)
 
@@ -629,13 +629,14 @@ def draws(read, out, jobs):
             x = np.concatenate([x for _, x in some])
             full[shop] = np.concatenate([o for o, _ in some]), x, n or len(x) * len(FULL["X5"]) // len(oa.X5)
         shops_ = list(ex.map(read_small, [(p, general_of(ss.source_of(p.parent.name))) for p in ss.kept(read)]))
+        periods = {source: len(oa.case(source, read).starts) for source in ("electronics", "cosmetics")}
         for group, back in COMING_BACK.items():
             small_[group] = []
-            for source in ("electronics", "cosmetics"):
+            for source in periods:
                 some = [x for x in shops_ if x[:3] == (source, group, True)]
                 cell = Cell([who for *_, who, _ in some], back)
                 small_[group].append(cell)
-                by_period = [Cell([who for *_, who, k in some if k % len(oa.case(source, read).starts) == at], back) for at in range(len(oa.case(source, read).starts)) if any(k % len(oa.case(source, read).starts) == at for *_, k in some)]
+                by_period = [Cell(some_, back) for at in range(periods[source]) if (some_ := [who for *_, who, k in some if k % periods[source] == at])]
                 new = [f"{x:+.1%}" for x in (np.mean((c.all[:, 3] / c.all[:, 4])) / np.mean((c.all[:, 1] / c.all[:, 4])) - 1 for c in by_period)]
                 for (w, title), sums in zip(ss.WHO.items(), cell.all):
                     about.append(f"| {source} | {group} | {title} | {len(some)} | {sums[4] / len(some):,.0f} | {sums[2:4].sum() / sums[:2].sum() - 1:+.1%} | {sums[3] / sums[1] - 1:+.1%} | {', '.join(new) if w == 'asked' else ''} |")
