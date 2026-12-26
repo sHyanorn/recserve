@@ -1,8 +1,8 @@
 # The candidate for 0.6.0 on unread orders
 
-`candidate.py table` at 3bf8531d, **a rehearsal on orders that were read before.** It shows that the program runs, and decides nothing.
+`candidate.py table` at 0ba774cc, **a rehearsal on orders that were read before.** It shows that the program runs, and decides nothing.
 
-**If it decided: The share goes in where 50 or more customers bought an item again, and every other shop gets 0.5.0's weights (build.py's FEW_ARE_DRAWN is False).**
+**If it decided: Neither goes in.**
 
 ## The rule
 
@@ -21,10 +21,11 @@
 | 50 or more, others: the interval lies above -2.0% | +0.44% (+0.13% to +0.91%) | holds |
 | 50 or more, its own: the interval lies above -2.0% | +1.06% (-1.34% to +2.96%) | holds |
 | 1 to 9, new items: the interval lies above -5.0%, or above -15% with 2 right items more in all for each one lost | -0.94% (-2.17% to +0.00%) | holds |
-| 10 to 49, new items: the interval lies above -5.0%, or above -15% with 2 right items more in all for each one lost | -3.04% (-7.13% to +0.71%) | **does not hold** |
-| 50 or more, new items: the interval lies above -5.0%, or above -15% with 2 right items more in all for each one lost | -2.88% (-4.94% to -1.05%) | holds |
+| 10 to 49, new items: the interval lies above -5.0%, or above -15% with 2 right items more in all for each one lost | -2.96% (-5.86% to -0.41%) | **does not hold** |
+| 50 or more, new items: the interval lies above -5.0%, or above -15% with 2 right items more in all for each one lost | -3.36% (-5.80% to -1.25%) | **does not hold** |
+| X5: 50 or more customers who bought an item again teach each bundle | 5558 at the least | holds |
+| Iowa: 50 or more customers who bought an item again teach each bundle | 1246 at the least | holds |
 | X5 and Iowa: without `own` and with 5 every answer is 0.5.0's, item by item, scores included | | holds |
-| X5 and Iowa: 50 or more customers who bought an item again teach each bundle | | holds |
 | small shops: the lists of either side's gateway hold the items that are counted, but for one in a thousand | | holds |
 
 ## Full shops
@@ -53,12 +54,12 @@ The candidate's change: the mean over the group's sets, with a 95% interval over
 | 1 to 9 | new items | -0.9% (-2.2% to +0.0%) |  |  |  |
 | 10 to 49 | others | +4.7% (+2.4% to +7.7%) | -2.9% (-6.8% to +0.6%) | -0.8% (-4.6% to +2.8%) | -1.1% (-5.0% to +2.6%) |
 | 10 to 49 | its own | +1.9% (-0.1% to +4.2%) | -3.6% (-8.5% to +0.5%) | -0.3% (-5.9% to +4.5%) | -1.5% (-7.4% to +3.5%) |
-| 10 to 49 | new items | -3.0% (-7.1% to +0.7%) |  |  |  |
+| 10 to 49 | new items | -3.0% (-5.9% to -0.4%) |  |  |  |
 | 50 or more | others | +0.4% (+0.1% to +0.9%) | +3.5% (+1.0% to +6.7%) | +3.8% (+0.6% to +7.8%) | -0.5% (-2.1% to +1.1%) |
 | 50 or more | its own | +1.1% (-1.3% to +3.0%) | +2.3% (-0.4% to +6.1%) | +4.4% (+2.0% to +10.6%) | -0.7% (-3.0% to +3.6%) |
-| 50 or more | new items | -2.9% (-4.9% to -1.1%) |  |  |  |
+| 50 or more | new items | -3.4% (-5.8% to -1.3%) |  |  |  |
 
-How many more right items in all it finds for each new one that it loses: 1 to 9: 22.3; 10 to 49: 3.8; 50 or more: 19.4.
+How many more right items in all it finds for each new one that it loses: 1 to 9: 22.3; 10 to 49: 4.3; 50 or more: 19.4.
 
 By set, right items of ten, bought before + new, and of the two sides the own items shown:
 
@@ -72,7 +73,7 @@ By set, right items of ten, bought before + new, and of the two sides the own it
 | electronics | 1 to 9 | 3 | 2,740 | its own | 435 | 0.1126 + 0.0368, 2.86 | 0.1218 + 0.0368, 3.10 | 0.1241 + 0.0437 | 0.1241 + 0.0437 | 0.1241 + 0.0437 | 0.1195 + 0.0207 | 0.0161 + 0.0552 |
 | electronics | 10 to 49 | 9 | 5,108 | others | 9,000 | 0.0714 + 0.0349, 1.54 | 0.0794 + 0.0342, 1.84 | 0.0831 + 0.0310 | 0.0827 + 0.0310 | 0.0827 + 0.0310 |  |  |
 | electronics | 10 to 49 | 9 | 5,108 | its own | 2,301 | 0.1204 + 0.0352, 2.69 | 0.1247 + 0.0339, 2.97 | 0.1265 + 0.0282 | 0.1247 + 0.0282 | 0.1252 + 0.0282 | 0.1195 + 0.0269 | 0.0113 + 0.0400 |
-| uci | 50 or more | 4 | 2,353 | others | 1,222 | 2.9280 + 0.0507, 8.86 | 2.9435 + 0.0483, 8.90 | 2.8781 + 0.0115 | 2.8699 + 0.0115 | 2.9959 + 0.0115 |  |  |
+| uci | 50 or more | 4 | 2,353 | others | 1,222 | 2.9403 + 0.0385, 8.86 | 2.9558 + 0.0360, 8.90 | 2.8781 + 0.0115 | 2.8699 + 0.0115 | 2.9959 + 0.0115 |  |  |
 | uci | 50 or more | 4 | 2,353 | its own | 260 | 3.2192 + 0.0346, 9.18 | 3.2538 + 0.0346, 9.21 | 3.2038 + 0.0115 | 3.1385 + 0.0115 | 3.3000 + 0.0115 | 2.8346 + 0.0115 | 0.7577 + 0.2192 |
 
 ## Beside it, in no line of the rule
@@ -92,6 +93,7 @@ By set, right items of ten, bought before + new, and of the two sides the own it
 
 ## The orders
 
+- Started: `orders` 1 time, `ask` 1 time
 - `cosmetics`: 12 cut, 4 refused by the split
 - `electronics`: 12 cut
 - `uci`: 4 cut
