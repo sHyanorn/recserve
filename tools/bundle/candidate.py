@@ -884,11 +884,15 @@ def read_full(a):
 
 
 def luck_of(work, name, ats, key, before, after, new=True):
-    """The standard deviation of the change of a shop's right items, or of the new ones, from one list to another between two builds that differ in the seed alone, over the shop's periods."""
+    """The variance of the change of a shop's right items, or of the new ones, from one list to another among builds that differ in the seed alone, a mean over the shop's periods."""
     each = []
     for at in ats:
-        sums = [[(x := f[f"{key}/{side}"])[:, 1].sum() if new else x.sum() for side in (before, after)] for seed in SEEDS for f in [np.load(work / "full-column" / str(sc.PARTNERS) / name / f"{seed}-{at}.npz")]]
-        each.append(np.var([b / a - 1 for a, b in sums], ddof=1))
+        changes = []
+        for seed in SEEDS:
+            with np.load(work / "full-column" / str(sc.PARTNERS) / name / f"{seed}-{at}.npz") as f:
+                a, b = (f[f"{key}/{side}"][:, int(new) :].sum() for side in (before, after))
+            changes.append(b / a - 1)
+        each.append(np.var(changes, ddof=1))
     return float(np.mean(each))
 
 
