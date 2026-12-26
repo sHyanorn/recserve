@@ -111,3 +111,9 @@ def test_the_sellers_of_a_stranger_stop_at_their_moment(small, monkeypatch):
         ts, theirs = T + k * DAY, {i for u, i, _ in strangers if u == f"n{k}"}
         want.append([len(theirs & set(list(dict.fromkeys(best(ts - d * DAY, ts)[:10] + best(T - 30 * DAY, T)))[:10])) for d in s.DAYS])
     assert sorted(got.tolist()) == sorted(want) and got.any() and (got != got[:, :1]).any()
+
+
+def test_the_general_weights_of_a_shop_are_those_of_the_four_others():
+    want = {"cosmetics": .436, "uci": .058}  # of vector_score, by hand from check.md
+    assert all(abs(s.others_of(source)[0] - x) < .001 for source, x in want.items()) and len(s.others_of("X5")) == 13
+    assert np.allclose(np.mean([s.others_of(source) for source in oa.SETS], 0), build.OWN_GENERAL, atol=.001)
