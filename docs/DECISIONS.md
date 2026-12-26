@@ -2707,4 +2707,4 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - A reader who did not know the project then read README.md alone. After it:
   1. The first sentence names its exception, new items at a grocery, where recserve has 18.7% fewer than BM25
   2. The sentence on small shops gives the whole range at the five shops, from -2.9% to +6.4%, in place of "beat it at four of five". Three of the four gains are at shops that helped choose the method
-  3. With one of two index replicas killed "every answer still covered all items" stands in place of "no answer was worse". The runs compared no answers; in each of the three all 16,500 had every shard
+  3. With one of a shard's two replicas killed "1 of 49,500 answers lacked items" stands in place of "no answer was worse". The runs compared no answers. In the fault phases of the three valid ones, F1-run1-a1, run2-a1 and run3-a2 in `bench-results/m7/rerun/faults`, one answer of 3 × 16,500 lacked a shard; before the kill it was four
