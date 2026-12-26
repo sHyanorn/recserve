@@ -340,14 +340,14 @@ def table(work, out, jobs):
     kinds, of_new = ss.cells_of([x._replace(group=x.size["model"]) for x in shops]), ASKED["without `own`"]
     by_kind = [(title, [cell for (_, h), cell in some.items() if h == key]) for title, some, key in (*((g, cells, g) for g in GROUPS), ("a linear ranker", kinds, "conditional_logit"), ("trees", kinds, "lightgbm"))]
     with ProcessPoolExecutor(jobs) as ex:
-        new = [(title, some, [(ex.submit(alike, some, *pair), *(ex.submit(over_new, some, w, *pair) for w in ss.WHO)) for pair in of_new]) for title, some in by_kind if some]
+        new_rows = [(title, some, [(ex.submit(alike, some, *pair), *(ex.submit(over_new, some, w, *pair) for w in ss.WHO)) for pair in of_new]) for title, some in by_kind if some]
         groups = {g: [cell for (_, h), cell in cells.items() if h == g] for g in GROUPS}
         pooled = [(g, w, pair, ex.submit(changes_of, groups[g], w, *pair[1:])) for g in GROUPS if groups[g] for w in ss.WHO for pair in pairs]
         alone = {(cell, w, pair): ex.submit(ss.over_shops, [some], w, *pair[1:]) for cell, some in cells.items() for w in ss.WHO for pair in pairs if pair[2] != SHARE}
         for g, w, (how, way, over), x in pooled:
             all_, new = x.result()
             rows.append(f"| {g} | {ss.WHO[w]} | {how} | {named(way)} | {named(over)} | {oa.span(all_)} | {oa.span(new) if way.startswith(AUTO) else ''} |")
-        new = [f"| {title} | {sum(map(len, some)):,} | " + " | ".join(oa.span(x.result()) for x_ in xs for x in x_) + " |" for title, some, xs in new]
+        new_rows = [f"| {title} | {sum(map(len, some)):,} | " + " | ".join(oa.span(x.result()) for x_ in xs for x in x_) + " |" for title, some, xs in new_rows]
         shown = [pair for pair in pairs if pair[2] != SHARE]
         for (source, g), some in sorted(cells.items(), key=lambda x: (GROUPS.index(x[0][1]), x[0][0])):
             for w, title in ss.WHO.items():
@@ -356,7 +356,7 @@ def table(work, out, jobs):
                     f"{sum(x.who[w][key][:2].sum() for x in some if w in x.who) / n:.4f}" for key in (f"{NEW}/{TODAY}", OLD)) + " | " + " | ".join(oa.span(alone[(source, g), w, pair].result()) for pair in shown) + " |")
     sh.write(out, ["# A column of 5 or of 10 partners in small shops", "", f"`small_column.py table` at {sh.head()}. {len(shops)} of {every} small shops that are drawn from shops read before, those that the split takes, by how many of the customers who teach bought an own item again. The columns are those that D257 leaves to the unread orders, K1 and B 0 and older lines counting for less, and the weights of own items do not read them (D290). The share is the repurchase share with the general weights below {build.ENOUGH}. Right items of ten in the 28 days from the build. 95% intervals over {sh.RESAMPLES:,} draws of each source's shops, a group's change the mean of its sources'.", "",
                    "| who bought an own item again | asked | how | the column | over | right items | right new items |", "|---|---|---|---|---|---|---|", *rows, "", "## New items without `own`", "", f"As step A of 0.6.0's registration counts them: in a source's shops others and own customers weigh alike, and the change is the mean of the sources'. Once by how many bought an own item again, and once by the kind of the ranker, which is linear where fewer than {build.LEAST} requests teach it.", "",
-                   "| shops | | " + " | ".join(f"{named(way)} over {named(over)}: {what}" for way, over in of_new for what in ("both alike", *ss.WHO.values())) + " |", "|---|---:|" + "---|" * 3 * len(of_new), *new, "", "## By source", "",
+                   "| shops | | " + " | ".join(f"{named(way)} over {named(over)}: {what}" for way, over in of_new for what in ("both alike", *ss.WHO.values())) + " |", "|---|---:|" + "---|" * 3 * len(of_new), *new_rows, "", "## By source", "",
                    "| who bought an own item again | drawn from | shops | with trees | requests that teach, the median | orders, the median | asked | requests | 0.5.0 without `own` | with \"auto\" | " + " | ".join(f"{how}: {named(way)} over {named(over)}" for how, way, over in shown) + " |", "|---|---|---:|---:|---:|---:|---|---:|---:|---:|" + "---|" * len(shown), *each, "",
                    "## Full shops", "", f"All customers of a shop, a mean over {len(oa.SEEDS)} seeds of ALS: X5's last 28 days and the 28 before, five shops of its customers together, and the periods of `uci`. 95% intervals over the customers.", "", *full_table(work)])
 
