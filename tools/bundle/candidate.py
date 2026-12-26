@@ -34,6 +34,7 @@ import io
 import json
 import math
 import re
+import shutil
 import subprocess
 import time
 import urllib.request
@@ -376,6 +377,8 @@ def small(a):
         r, items = oa.Requests(kept, "inside"), [None, *sorted({i for _, i, _ in export})]
         same = [served(to / side, tree, data, seed, users, T, gr.listed(r, rows[side], items)) for side, tree in trees.items()]
     together.save(out, again=again_, orders=orders_, same=same or np.zeros((2, 3), int), **save)
+    for side in trees:  # the bundles, five sixths of what a shop takes on the disk
+        shutil.rmtree(to / side, ignore_errors=True)
     print(to.parent.name, to.name, f"{again_} bought again, {time.time() - began:.0f} s", flush=True)
 
 
