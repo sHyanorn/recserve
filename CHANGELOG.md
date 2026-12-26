@@ -13,7 +13,6 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 - **The first split asks about the column of customers** if it holds a few dozen values, or one with most of the rows, as a country's does, and names the column that looks more like customers.
 - **WooCommerce:** docs/SHOPS.md exports the products' names too, and makes the list for sale with another `awk` line. An old list goes on working.
 - **A shelf on a WooCommerce page.** The plugin [deploy/recserve-shelf.php](https://github.com/sHyanorn/recserve/blob/main/deploy/recserve-shelf.php) shows a row of recommended products where you write `[recserve_shelf]`, and sends each paid order to the gateway ([how](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#on-the-page)).
-- **If your theme already asks for WooCommerce customers** by `WC()->customer->get_billing_email()`, as docs/SHOPS.md said, take the address of their last paid order. A customer can write another person's address into their account and then sees that person's shelf.
 
 ## [0.5.0] - 2026-12-31
 
