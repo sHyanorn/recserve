@@ -2704,3 +2704,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - README's first paragraph said that recserve is worth it where customers rarely buy an item twice. That rested on the best sellers and on a BM25 without the two parts of D268
 - Decision: it says that recserve comes close to the best simple method of each shop, that this method differs from shop to shop, and where recserve is behind. By the record it is level with the best list at the two Amazon categories together (D268), within 3% of the best list of own items at X5 and Ta-Feng (D164, `"auto"` against c: -2.5% and +0.3%), and behind BM25 on new items at both, which finds 5% and 23% more
 - docs/BENCHMARKS.md, docs/RUNNING.md and CHANGELOG.md claim no more than that
+- A reader who did not know the project then read README.md alone. After it:
+  1. The first sentence names its exception, new items at a grocery, where recserve has 18.7% fewer than BM25
+  2. The sentence on small shops gives the whole range at the five shops, from -2.9% to +6.4%, in place of "beat it at four of five". Three of the four gains are at shops that helped choose the method
+  3. With one of two index replicas killed "every answer still covered all items" stands in place of "no answer was worse". The runs compared no answers; in each of the three all 16,500 had every shard
