@@ -114,7 +114,7 @@ The third column has no such movement in it. Read shops showed it (section 12), 
 | to be expected of `marketplace`, by shape.md | 150 | 450 | 38 |
 | of `megamarket` | 180 | 450 | 40 |
 
-- There are more shops than asked for. Their number was set when the draws asked for 440 with 10 to 49 (D276, D279), and it stays: more shops refuse a harmless change less often, and catch a loss as often.
+- **200 shops with 10 to 49 would do. 450 are cut to leave room,** since the sets may give fewer than expected. The number is from before D279, when the draws asked for 440 (D276). More shops refuse a harmless change less often, and catch a loss as often.
 - If there are fewer shops, the rule stays. It then refuses a harmless change more often.
 - X5's remainders 0 to 4 stand in for 5 to 14, shops of `electronics` and `cosmetics` for those of the marketplaces, and 1,500 requests of `uci` for Iowa, whose number of stores nobody here has read. With fewer stores its lines refuse a harmless change more often.
 
