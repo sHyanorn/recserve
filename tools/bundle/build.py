@@ -116,9 +116,9 @@ OWN_GENERAL, ENOUGH, LEAST_SPREAD = [0.366, 0.010, -0.083, -0.596, 0.261, -0.217
 # docs/registration/candidate-060.md say which (D273, D282).
 FEW_ARE_DRAWN = True
 FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
-# partners.npy: how many others an item keeps, and K1 and B of the BM25 that weighs them (D252). With 0 partners a bundle has neither the table nor
-# the column of the ranker that reads it, and is the one of before, byte for byte (D284).
-PARTNERS, PARTNERS_K1, PARTNERS_B = 50, 1.2, .1
+# How many others an item keeps in partners.npy (D257). With 0 a bundle has neither the table nor the column of the ranker that reads it, and is the
+# one of before, byte for byte (D284).
+PARTNERS = 5
 HALF_LIFE = 120  # days after which a line of a history counts half in partner_sum (bundle.HalfLife)
 AT_MEAN = 10  # customers at the shop's mean that an item's own are joined by, when it is counted how many buy it again (D214)
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
@@ -269,15 +269,13 @@ PARTNER = np.dtype([("id", "<i4"), ("weight", "<f4")])  # of partners.npy
 
 def partner_table(rows, item_ix, at_once=1 << 24):
     """partners.npy: of each internal ID the PARTNERS others that go with it best in the whole histories of the customers of rows, best first,
-    ties to the lower ID, and what each weighs, 0-padded. The weight of a pair is implicit's BM25 between items: over the customers of both the
-    product of what either says of the customer, with K1 and B for how often the item was bought, and less for one who bought many items (D252)."""
+    ties to the lower ID, and what each weighs, 0-padded: the sum of ln(n / (1 + items))² over the customers of both, items being how many
+    different ones the customer bought (D256). How often they did, and how well an item sells, says nothing."""
     n, users = len(item_ix), {u: k for k, u in enumerate(sorted({u for u, *_ in rows}))}  # in an order that is not the rows'
-    x = sp.csr_matrix((np.ones(len(rows), np.float32), ([item_ix[i] - 1 for _, i, _ in rows], [users[u] for u, *_ in rows])), shape=(n, len(users)))
+    x = sp.csr_matrix((np.ones(len(rows)), ([item_ix[i] - 1 for _, i, _ in rows], [users[u] for u, *_ in rows])), shape=(n, len(users)))
     x.sum_duplicates()
-    bought, items = np.asarray(x.sum(1)).ravel(), np.bincount(x.indices, minlength=len(users))  # of each item, and different items of each customer
-    x.data *= (PARTNERS_K1 + 1) / (PARTNERS_K1 * (1 - PARTNERS_B + PARTNERS_B * np.repeat(bought / bought.mean(), np.diff(x.indptr))) + x.data)
-    x.data *= (np.log(n) - np.log1p(items))[x.indices]
-    x = x.astype(np.float64)
+    items = np.bincount(x.indices, minlength=len(users))
+    x.data = (np.log(n) - np.log1p(items))[x.indices]
     by_customer, out = x.T.tocsr(), np.zeros((n + 1, PARTNERS), PARTNER)
     # Some items at a time, those of at_once pairs of lines, for the memory.
     pairs = np.cumsum(np.bincount(np.repeat(np.arange(n), np.diff(x.indptr)), items[x.indices], n))
@@ -1040,7 +1038,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         stream["history_retention_ms"] = retention_days * fresh.DAY
     names = RANKER_FEATURES + (RECENCY_FEATURES + [PARTNER_SUM] * (PARTNERS > 0) if recency else [])
     own = again = partners = None
-    weighed = {"partners": PARTNERS, "k1": PARTNERS_K1, "b": PARTNERS_B, "half_life_days": HALF_LIFE}
+    weighed = {"partners": PARTNERS, "half_life_days": HALF_LIFE}
     retention = None  # that of a gateway serving the ranker, in ms (D081)
     if ranker_from:
         # Another bundle's ranker and stream window, checked against its manifest; its labels' events count as used.

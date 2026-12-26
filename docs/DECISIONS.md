@@ -3343,9 +3343,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D283 A table of partners in the bundle and the ranker's twelfth column, partner_sum
 - Date: 2026-12-26
-- State: for 0.6.0, on D252's word, whose orders were read before. Not confirmed on unread ones. SPEC §8 has the definition and an example that a person can recompute
-- What it is: `partners.npy` holds for each item the others that go best with it in the whole histories of customers, by BM25's weights. A request adds up what the rows of every line of the history weigh an item, a line counting half for every 120 days of its age, and ln(1 + the sum) is the last column that the ranker reads. It names no candidate
-- `build.py` has the number of partners, K1 and B in one line, `PARTNERS`, `PARTNERS_K1` and `PARTNERS_B`. The gateway takes the number from the file's shape and knows nothing of the other two. The half-life stands in `build.py` and in `internal/bundle/features.go`, and the golden cases refuse a bundle where the two differ
+- State: for 0.6.0, by D252 and with the weights of D257, whose orders were read before. Not confirmed on unread ones, which also decide between 5 partners and 10. SPEC §8 has the definition and an example that a person can recompute
+- What it is: `partners.npy` holds for each item the 5 others that go best with it in the whole histories of customers, a customer counting for less the more different items they bought. A request adds up what the rows of every line of the history weigh an item, a line counting half for every 120 days of its age, and ln(1 + the sum) is the last column that the ranker reads. It names no candidate
+- `PARTNERS` in `build.py` is the number of partners, and nothing else is to change for 10 or for none. The gateway takes the number from the file's shape. D257 has K1 and B of BM25 at 0, which leaves nothing of either in the weight, so they are no constants. The half-life stands in `build.py` and in `internal/bundle/features.go`, and the golden cases refuse a bundle where the two differ
 - Choices, and what stood beside them:
   1. **One file, each place an int32 ID and a float32 weight.** Two files as `cooc_ids.npy` and `cooc_counts.npy` need checks that they come together and fit each other, and int64 IDs make the table half as large again. A row lies in one piece of memory, which is what a request reads
   2. **The table comes with the eleven features alone.** A bundle of six has no stream state, so the cache's key does not hold the request's time, on which the column depends: with it in the key no answer would be found again. D252 tried the way on eleven features, and every command for a shop's own orders gives them
@@ -3354,7 +3354,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   5. **A line that is not before the request counts in full,** as one from a shop's clock that is ahead (D183), and so do the client's `recent` items, which have no times and stand in when the store cannot be read
   6. **The weight of the column in `GENERAL`, from which the linear ranker of a shop with fewer than 500 lessons starts, is 0,** as in the study. The seven data sets taught the others before it was there. A shop's own orders move it from there
   7. **`own.npy` does not weigh it.** The study's own items did. rs-a17 found on small shops of X5, read before, that customers who are not among those of the bundle then get 2.5% fewer right items by `"auto"` for certain: the orders of the customers who teach the weights are in the table, so an item that they bought before looks better there than it is for others. Without the column in these weights the loss is gone. The weights are then those of the builder before, bit for bit, up to the line that takes them to the scale of the ranker's scores, which has to follow the ranker
-- `--ranker-from` takes a ranker that reads the column only where the table is made with the same numbers, which the manifest's `build.partners` names
+- `--ranker-from` takes a ranker that reads the column only where the table is made with as many partners, which the manifest's `build.partners` says
 
 ## D284 The column in the product is the study's, and what 0.5.0 says to it
 - Date: 2026-12-26

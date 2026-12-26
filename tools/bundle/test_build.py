@@ -20,11 +20,9 @@ import testdata
 import verify
 from test_bundle_age import shop
 
-import implicit
 import lightgbm
 import numpy as np
 import pytest
-import scipy.sparse as sp
 from scipy.optimize import brentq
 from scipy.special import expit
 
@@ -882,10 +880,10 @@ def test_the_own_items_features_do_not_see_the_next_hour():
 
 def test_a_lesson_on_own_items_knows_nothing_of_the_purchase(tmp_path, monkeypatch):
     """The rows from which own.npy learns are, to the last bit, those made of the events before a customer's first order in the newest
-    file alone. That order buys items again, several at one time, so a row that counted a line of it would differ."""
+    file alone. That order buys items again, several at one time, and new ones beside them, so a row that counted a line of it would differ."""
     rng = np.random.default_rng(6)
     orders = [(f"u{u}", t) for u in range(30) for t in [*rng.choice(np.arange(1, 1000), 4, replace=False), 1000 + 9 * u, 1500 + 9 * u, 2000 + 9 * u]]
-    rows = [(u, f"i{(int(u[1:]) + k) % 25}", T0 + int(t) * 60_000) for u, t in orders for k in rng.choice(6, 3, replace=False)]  # three of a customer's six items
+    rows = [(u, f"i{(int(u[1:]) + k) % 25}", T0 + int(t) * 60_000) for u, t in orders for k in rng.choice(6 if t < 2000 else 8, 3, replace=False)]  # three of a customer's six items, and of eight at last
     files = {"train": (0, 1000), "valid": (1000, 2000), "test": (2000, 3000)}
     for name, (lo, hi) in files.items():
         with gzip.open(tmp_path / f"T.{name}.csv.gz", "wt") as f:
@@ -900,24 +898,26 @@ def test_a_lesson_on_own_items_knows_nothing_of_the_purchase(tmp_path, monkeypat
     monkeypatch.setattr(build, "ranker_queries", capture)
     build.main(str(tmp_path), str(tmp_path / "b"), "onnx", True, "T", stream_days=1, recency=True, retention_days=3)
     assert len(got["lessons"]) == 30
-    ix, again = got["ix"], 0
+    ix, again, seen = got["ix"], 0, 0
     share, late = (build.bought_again([r for r in rows if r[2] < T0 + end * 60_000], ix) for end in (2000, 3000))
     assert (share[1:] != late[1:]).all()  # the newest file's orders would say more of each item
     pairs, late = (build.partner_table([r for r in rows if r[2] < T0 + end * 60_000], ix) for end in (2000, 3000))
-    assert (pairs["weight"][1:, 0] != late["weight"][1:, 0]).all()
     for user, (candidates, _, _, _, _, x, y) in got["lessons"].items():
         first = min(t for u, _, t in rows if u == user and t >= T0 + 2000 * 60_000)
         before = [r for r in rows if r[2] < first]
         hist, times = build.retained(before, ix, 3 * fresh.DAY)(user, first, True)
         src = build.with_partners(build.streamed(fresh.State(before, ix, 3 * fresh.DAY), first, fresh.DAY, True), pairs, hist, times, first)
         uv = got["user_vector"](hist)
-        assert candidates.shape[1] == 12 and candidates.tobytes() == build.ranker_input(got["vecs"], src, hist, uv)[2].tobytes(), user
+        ids, _, want = build.ranker_input(got["vecs"], src, hist, uv)
+        assert candidates.shape[1] == 12 and candidates.tobytes() == want.tobytes(), user
+        seen += (build.partner_sums(late, hist, times, first)[ids].astype(np.float32) != want[:, 11]).any()
         ids, want = build.own_input(got["vecs"], src, hist, uv, share)
         assert x.dtype == want.dtype and x.tobytes() == want.tobytes(), user
         bought = {ix[i] for u, i, t in rows if u == user and t >= T0 + 2000 * 60_000}
         assert y.tolist() == [i in bought for i in ids.tolist()]
         again += sum(ix[i] in hist for u, i, t in rows if u == user and t == first)
-    assert again > 60  # lines of those orders that buy again
+    assert again > 50  # lines of those orders that buy again
+    assert seen > 20  # lessons that a table with those orders in it would change
 
 
 def test_a_bundle_scores_the_items_of_a_history(tmp_path, capsys):
@@ -1002,33 +1002,28 @@ def test_level():
         assert np.isclose(build.level(scores + far, labels), build.level(scores, labels) - far)
 
 
-def plainly_partnered(rows, ix, most, k1, b):
-    """partners.npy as plain loops make it, {item: [(partner, weight)...]}: implicit's bm25_weight of each customer in each item, and the sums of its products."""
-    count = Counter((u, i) for u, i, _ in rows)
-    bought, items = Counter(i for _, i, _ in rows), Counter(u for u, _ in count)
-    mean, out = len(rows) / len(ix), {}
-
-    def says(u, i):
-        tf = count[u, i]
-        return tf * (k1 + 1) / (k1 * (1 - b + b * bought[i] / mean) + tf) * math.log(len(ix) / (1 + items[u]))
+def plainly_partnered(rows, ix, most):
+    """partners.npy as plain loops make it, {item: [(partner, weight)...]}."""
+    had = {}
+    for u, i, _ in rows:
+        had.setdefault(u, set()).add(i)
+    out = {}
     for i in ix:
-        weighs = {j: sum(says(u, i) * says(u, j) for u in items if count[u, i] and count[u, j]) for j in ix if j != i}
+        weighs = {j: sum(math.log(len(ix) / (1 + len(some))) ** 2 for some in had.values() if i in some and j in some) for j in ix if j != i}
         out[i] = sorted(((ix[j], w) for j, w in weighs.items() if w > 1e-9), key=lambda x: (-round(x[1], 5), x[0]))[:most]
     return out
 
 
-@pytest.mark.parametrize("most,k1,b", [(50, 1.2, .1), (4, 1.2, .5), (3, 0, 0)])
-def test_the_partners_are_a_plain_count(monkeypatch, most, k1, b):
+@pytest.mark.parametrize("most", [3, 10, 50])
+def test_the_partners_are_a_plain_count(monkeypatch, most):
     """Every row holds the partners that plain loops find, with their weights, whatever the order of the rows and however few are counted at a time."""
     monkeypatch.setattr(build, "PARTNERS", most)
-    monkeypatch.setattr(build, "PARTNERS_K1", k1)
-    monkeypatch.setattr(build, "PARTNERS_B", b)
     rng = np.random.default_rng(4)
     rows = [(f"u{u}", f"i{i:02d}", int(t)) for u, i, t in zip(rng.integers(40, size=300), rng.zipf(1.4, 300) % 40, rng.integers(90, size=300))]
     ix = {f"i{i:02d}": i + 1 for i in range(45)}  # some that nobody bought
     got = build.partner_table(rows, ix)
     assert got.dtype == build.PARTNER and got.shape == (46, most) and not got[0]["id"].any()
-    for i, want in plainly_partnered(rows, ix, most, k1, b).items():
+    for i, want in plainly_partnered(rows, ix, most).items():
         row = got[ix[i]]
         n = np.count_nonzero(row["id"])
         assert row["id"][:n].tolist() == [j for j, _ in want] and np.allclose(row["weight"][:n], [w for _, w in want], rtol=1e-5), i
@@ -1036,35 +1031,6 @@ def test_the_partners_are_a_plain_count(monkeypatch, most, k1, b):
     assert got["id"][1:].any(1).sum() > 30
     for other in (build.partner_table(rows[::-1], ix), build.partner_table(rows, ix, at_once=7)):
         assert other.tobytes() == got.tobytes()
-
-
-def test_the_partners_are_implicit_s_bm25():
-    """The weights of the product's setting are those that implicit's own BM25Recommender keeps."""
-    rng = np.random.default_rng(5)
-    rows = [(f"u{u:02d}", f"i{i:02d}", 0) for u, i in zip(rng.integers(50, size=500), rng.zipf(1.3, 500) % 30)]
-    names = sorted({i for _, i, _ in rows})
-    ix, m = {i: n for n, i in enumerate(names, 1)}, np.zeros((50, len(names)))
-    for u, i, _ in rows:
-        m[int(u[1:]), ix[i] - 1] += 1
-    theirs = implicit.nearest_neighbours.BM25Recommender(K=len(names), K1=build.PARTNERS_K1, B=build.PARTNERS_B, num_threads=1)
-    theirs.fit(sp.csr_matrix(m[m.any(1)]), show_progress=False)
-    want, table = theirs.similarity.toarray(), build.partner_table(rows, ix)
-    assert build.PARTNERS >= len(names)
-    for i, row in enumerate(table[1:]):
-        got = np.zeros(len(names))
-        kept = row["id"] > 0
-        got[row["id"][kept] - 1] = row["weight"][kept]
-        assert np.allclose(got, np.where(np.arange(len(names)) == i, 0, want[i]), rtol=1e-5)
-
-
-def test_a_pair_weighs_what_the_specification_says():
-    """SPEC §8's example, whose mean counts the items that nobody bought; an item is no partner of its own."""
-    with pytest.MonkeyPatch.context() as m:
-        m.setattr(build, "PARTNERS_K1", 1.2)
-        m.setattr(build, "PARTNERS_B", .1)
-        m.setattr(build, "PARTNERS", 5)
-        got = build.partner_table([("u1", "1", 1), ("u1", "2", 1), ("u2", "1", 1), ("u2", "3", 1)], {str(i): i for i in range(1, 7)})
-    assert got["id"][1].tolist() == [2, 3, 0, 0, 0] and np.allclose(got["weight"][1], [.4217, .4217, 0, 0, 0], atol=5e-5)
 
 
 def test_partner_sums_are_a_plain_loop(monkeypatch):
@@ -1112,7 +1078,7 @@ def test_own_items_do_not_read_the_partners(tmp_path, capsys, monkeypatch):
     for enough in (0, 10**6):
         monkeypatch.setattr(build, "ENOUGH", enough)
         own = {}
-        for most in (build.PARTNERS or 50, 0):
+        for most in (build.PARTNERS or 5, 0):
             for name, drawn in (("line", line), ("none", lambda scores, labels: (1., 0.))):
                 with monkeypatch.context() as patch:
                     patch.setattr(build, "PARTNERS", most)

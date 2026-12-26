@@ -37,15 +37,14 @@ histories and the state's pairs and rows within the retention.
 
 partners.npy, partner_golden.jsonl and partner_ranker.onnx, stumps over 12
 features, are of a bundle with a table of partners (D283) that a person can
-recompute: PARTNER_EVENTS are of two customers and three of the 12 items, and
-with K1 1 and B 0 a customer with n different items who bought an item c times
-says 2c / (1 + c) · ln(12 / (1 + n)) of it, and a pair weighs the sum of the
-products of what each customer says of both. Customer a says ln 4 of items 1
-and 2, and b ln 3 of 1 and 3 and 4/3 · ln 3 of 2, bought twice. So 1 and 2 weigh
-(ln 4)² + 4/3 · (ln 3)² = 3.5311, 1 and 3 (ln 3)² = 1.2069, and 2 and 3
-4/3 · (ln 3)² = 1.6093. The case is a's at PARTNER_TS, 240 days after item 1 and
-120 after item 2, which count 1/4 and 1/2, so item 3's partner_sum is
-ln(1 + 1.2069 / 4 + 1.6093 / 2) = 0.7450. The same inputs give the same bytes.
+recompute: PARTNER_EVENTS are of three customers and four of the 12 items, and
+a customer with n different items weighs each pair of them by ln(12 / (1 + n))².
+Customer a, of items 1 and 2, and b, of 2, bought twice, and 3 weigh theirs by
+(ln 4)² = 1.9218, and c, of 1, 3 and 4, by (ln 3)² = 1.2069. An item keeps two
+partners, so item 1 keeps 2 and then 3, which weighs as 4 does. The case is a's
+at PARTNER_TS, 240 days after item 1 and 120 after item 2, which count 1/4 and
+1/2, so item 3's partner_sum is ln(1 + 1.2069 / 4 + 1.9218 / 2) = 0.8165. The
+same inputs give the same bytes.
 """
 
 import hashlib
@@ -83,7 +82,8 @@ RETENTION_USERS = ["a", "b"]
 PARTNER_W = STREAM_W + [1.25]
 PARTNER_TS = 400 * DAY
 PARTNER_EVENTS = [("a", "item1", PARTNER_TS - 240 * DAY), ("a", "item2", PARTNER_TS - 120 * DAY),
-                  ("b", "item1", DAY), ("b", "item2", 2 * DAY), ("b", "item3", 3 * DAY), ("b", "item2", 4 * DAY)]
+                  ("b", "item2", DAY), ("b", "item3", 2 * DAY), ("b", "item2", 3 * DAY),
+                  ("c", "item1", DAY), ("c", "item3", 2 * DAY), ("c", "item4", 3 * DAY)]
 
 
 IX = {f"item{k}": k for k in range(1, MEAN_ITEMS + 1)}
@@ -177,12 +177,11 @@ class Stumps:
 
 def partners():
     """The table of partners.npy, two for each item."""
-    kept = build.PARTNERS, build.PARTNERS_K1, build.PARTNERS_B
-    build.PARTNERS, build.PARTNERS_K1, build.PARTNERS_B = 2, 1, 0
+    kept, build.PARTNERS = build.PARTNERS, 2
     try:
         return partner_table(PARTNER_EVENTS, IX)
     finally:
-        build.PARTNERS, build.PARTNERS_K1, build.PARTNERS_B = kept
+        build.PARTNERS = kept
 
 
 def ranker_golden(stream=False, retention=None, table=None):

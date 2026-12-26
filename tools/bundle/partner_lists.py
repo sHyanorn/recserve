@@ -2,21 +2,21 @@
 it, and beside 0.5.0.
 
 usage: partner_lists.py ask WORK --old TREE [--shops NAME...] [--at N...] [--jobs N]
-       partner_lists.py replay DATA WORK --study TREE [--shops NAME...] [--at N...] [--jobs N]
+       partner_lists.py replay WORK DATA [--shops NAME...] [--at N...] [--jobs N]
        partner_lists.py together WORK --old TREE --valkey HOST:PORT
        partner_lists.py off WORK --before TREE [--shops NAME...] [--at N...] [--jobs N]
        partner_lists.py small WORK SMALL EVERY
-       partner_lists.py table WORK OUT --old TREE [--shops NAME...] [--at N...]
+       partner_lists.py table OUT --old TREE TITLE=WORK...
 
-WORK holds the lines of BUNDLES' shops, as the step lines of the study's partners.py writes them. small keeps one in EVERY customers of uci in
-SMALL for the other steps: of one in 4 fewer than 500 teach, so that the ranker is linear, and of one in 32 fewer than 50 buy an own item again, so
-that their weights are drawn to the general ones; the split refuses the earliest periods of these (--at). ask and together are share.py's, with 0.5.0, a
-worktree at OLD with bin/gateway built in it, for what was before: ask builds each bundle with either builder and asks for every customer of the
-period without `own`, with 5 places and with "auto", and then for every customer who had bought nothing before, at their first moment in it;
-together starts both gateways on one Valkey, which it empties before and after. replay gives the lists of partners.py's replay in the worktree at
-STUDY for the same customers. The study weighed own items by the column too; here they are weighed without it, as the product does, and with the
-repurchase share and the general weights, which the study was made without. off builds each bundle without the table, and with the builder of TREE, the last commit
-without it, and ends if a byte differs. table holds the answers against each other and against the replay.
+WORK holds the lines of BUNDLES' shops, as the step lines of partners.py writes them, and what a tree makes of them: a tree with another number of
+PARTNERS needs a WORK of its own. small keeps one in EVERY customers of uci in SMALL for the other steps: of one in 4 fewer than 500 teach, so that
+the ranker is linear, and of one in 32 fewer than 50 buy an own item again, so that their weights are drawn to the general ones; the split refuses
+the earliest periods of these (--at). ask and together are share.py's, with 0.5.0, a worktree at OLD with bin/gateway built in it, for what was
+before: ask builds each bundle with either builder and asks for every customer of the period without `own`, with 5 places and with "auto", and then
+for every customer who had bought nothing before, at their first moment in it; together starts both gateways on one Valkey, which it empties before
+and after. replay gives the lists of partners.py's replay for the same customers, with own items weighed as the product does: by the repurchase share
+and the general weights, which the study was made without, and not by the column. off builds each bundle without the table, and with the builder of
+TREE, the last commit without it, and ends if a byte differs. table holds the answers of each WORK against each other and against the replay.
 """
 
 import pathlib
@@ -36,7 +36,6 @@ import fresh
 
 import numpy as np
 
-STUDY, BEFORE = "872ab2f1", "fb7b4f20"
 BUNDLES = [("Ta-Feng", 0, 1), ("Ta-Feng", 1, 1), *(("uci", at, 1) for at in range(16))]  # and the seed of ALS
 SHOPS = ["Ta-Feng", "uci"]
 WITHOUT, AUTO = "without own", "own auto"
@@ -75,18 +74,31 @@ def asked(a):
     (to / "strangers.json").write_text(json.dumps([len(new), sum(x == y and len(x[0]) == sh.K for x, y in zip(lists["old"], lists["new"]))]))
 
 
+def cells(study, table):
+    """Of the places of the builder's table how many are filled, how many of these hold the study's partner, and how many of the others one that
+    weighs what the study's does; and the most that a weight is off, as a share of it."""
+    theirs = np.zeros_like(table)
+    for i in range(1, len(table)):
+        row = slice(*study.indptr[i : i + 2])
+        best = np.lexsort((study.indices[row], -study.data[row]))
+        theirs["id"][i, : len(best)], theirs["weight"][i, : len(best)] = study.indices[row][best], study.data[row][best]
+    filled, same = table["id"] > 0, table["id"] == theirs["id"]
+    assert (filled == (theirs["id"] > 0)).all()
+    off = np.abs(table["weight"][filled].astype(float) / theirs["weight"][filled] - 1)
+    return int(filled.sum()), int(same[filled].sum()), int((~same[filled] & (off < 1e-6)).sum()), float(off.max())
+
+
 def replayed(a):
     """Keeps the ten items of the replay for each customer of a period, {customer: {how: [[item, score, own]...]}}, best first. ROUNDED takes
     the column's values from the builder in place of the study's, which differ in the last digits of a float32 alone."""
-    (name, at, seed), rounds, study, data, work = a
+    (name, at, seed), rounds, data, work = a
     out = work / rounds / name / f"{seed}-{at}.json"
     if out.exists():
         return
-    sys.path.insert(0, str(study / "tools/bundle"))  # its other modules; build.py and fresh.py are those of here
     import partners as p
 
     build.SEED = seed
-    how = p.How("customer", build.PARTNERS_K1, build.PARTNERS_B, True, build.PARTNERS, build.HALF_LIFE)
+    how = p.How("customer", 0, 0, True, build.PARTNERS, build.HALF_LIFE)
     way = p.Way(more=("sum of partners",))
     some, b = p.Set({"partners": how}, {"it": way}, auto=True), p.Bundle(name, at + 1, seed, data, work)  # its periods begin one earlier
     columns, history = way.columns(p.names(some.tables)), p.together.timed(b.train, b.ix)
@@ -119,7 +131,8 @@ def replayed(a):
     # The requests.
     period, share, got = p.Asked(b.case, at + 1, b.rows, b.ix), build.bought_again(b.known, b.ix), {}
     table = build.partner_table(b.known, b.ix) if table is not None else None
-    side = b.side(p.tables_of(b.known, b.ix, some.tables), some, False)
+    theirs = p.tables_of(b.known, b.ix, some.tables)
+    side = b.side(theirs, some, False)
     asks = [r for r, h in enumerate(period.hists) if len(h)]
     for r in set(range(len(period.users))) - set(asks):  # nothing within the retention: the best sellers, as a stranger gets them
         got[period.users[r]] = dict.fromkeys((WITHOUT, AUTO), [[items[i], None, False] for i in side.state.best_sellers(period.ts[r], 14 * fresh.DAY, p.sh.K)])
@@ -132,6 +145,8 @@ def replayed(a):
         every = {WITHOUT: (s, ids, np.zeros(len(ids), bool)), AUTO: (np.append(s, mine), np.append(ids, own[: len(mine)]), np.append(np.zeros(len(ids), bool), np.ones(len(mine), bool)))}
         got[period.users[r]] = {w: [[items[i[j]], float(v[j]), bool(o[j])] for j in np.lexsort((i, -v))[: p.sh.K]] for w, (v, i, o) in every.items()}
     out.parent.mkdir(parents=True, exist_ok=True)
+    if table is not None:
+        out.with_suffix(".cells").write_text(json.dumps(cells(theirs["partners"][1], table)))
     out.with_suffix(".new").write_text(json.dumps(got))
     out.with_suffix(".new").rename(out)
     print(rounds, name, at, seed, f"{len(got)} requests, {k.model} of {k.requests}", flush=True)
@@ -160,8 +175,9 @@ CLOSE = 1e-3  # between a score of the gateway's and one of the replay's
 
 
 def compared(a):
-    """Of a bundle how many answers of the gateway of now are those of 0.5.0's on its bundle, to the bit, how each list of the bundle of now is
-    beside each replay's, how many lists the column changes, and the right items of ten, all requests together: of 0.5.0, of now and of the replay."""
+    """Of a bundle how many partners an item has, how many requests there are, how each list is beside each replay's, how many lists the column
+    changes, the right items of ten, all requests together, of 0.5.0, of now and of the replay, what cells says, and how many customers had bought
+    nothing. The run ends if the gateway of now answers one request otherwise than 0.5.0 on the bundle of that, or one of these customers."""
     (name, at, seed), work = a
     import own_auto as oa
     d, c = json.loads((work / "share" / name / f"{seed}-{at}" / "answers.json").read_text()), oa.case(name, work)
@@ -171,15 +187,20 @@ def compared(a):
             bought[u].add(i)
     theirs = {rounds: json.loads((work / rounds / name / f"{seed}-{at}.json").read_text()) for rounds in REPLAYS}
     assert all(sorted(x) == d["users"] for x in theirs.values())
-    same = {how: sum(x == y for x, y in zip(side["before"][how], side["the bundle of before, the gateway of now"][how])) for how in side["before"]}
+    if side["before"] != side["the bundle of before, the gateway of now"]:
+        sys.exit(f"{work} {name} {at} {seed}: the gateway of now does not answer as 0.5.0 on its bundle")
     kinds = {(rounds, how): Counter(kind(got, x[u][how]) for u, got in zip(d["users"], side["now"][how])) for rounds, x in theirs.items() for how in (WITHOUT, AUTO)}
     moved = sum([i for i, *_ in x] != [i for i, *_ in y] for x, y in zip(side["before"][WITHOUT], side["now"][WITHOUT]))
 
     def right(lists):
         return sum(len(bought[u].intersection(i for i, *_ in x)) for u, x in zip(d["users"], lists))
     found = {how: (right(side["before"][how]), right(side["now"][how]), right([theirs[REPLAY][u][how] for u in d["users"]])) for how in (WITHOUT, AUTO)}
-    strangers = json.loads((work / "share" / name / f"{seed}-{at}" / "strangers.json").read_text())
-    return len(d["users"]), same, kinds, moved, found, strangers
+    to = work / "share" / name / f"{seed}-{at}"
+    strangers, alike = json.loads((to / "strangers.json").read_text())
+    if strangers != alike:
+        sys.exit(f"{work} {name} {at} {seed}: of {strangers} customers who had bought nothing {alike} get 0.5.0's list")
+    partners = json.loads((to / "new/bundle" / d["bundles"]["new"] / "manifest.json").read_text())["build"]["partners"]["partners"]
+    return partners, len(d["users"]), kinds, moved, found, json.loads((work / ROUNDED / name / f"{seed}-{at}.cells").read_text()), strangers
 
 
 def kind(got, want):
@@ -198,79 +219,81 @@ def kind(got, want):
 
 def table(a):
     import short_histories as sh
-    share = shared()
+    share, groups = shared(), []
     share.trees(a.old)
-    some = [b for b in BUNDLES if b[0] in a.shops and b[1] in a.at]
     with ProcessPoolExecutor(a.jobs) as ex:
-        found = list(ex.map(compared, [(b, a.work) for b in some]))
-    rows, every = [], defaultdict(Counter)
-    for (name, at, seed), (n, same, kinds, moved, right, (strangers, alike)) in zip(some, found):
-        if set(same.values()) != {n} or strangers != alike:
-            sys.exit(f"{name} {at} {seed}: of {n} answers those of 0.5.0 are {same}, and of {strangers} to customers who had bought nothing {alike}")
-        rows.append(f"| {name} | {at + 1} | {n:,} | {3 * n:,} | " + " | ".join(f"{kinds[key]['the same']:,}" for key in kinds) + f" | {moved:,} | {strangers:,} |")
-        for key in kinds:
-            every[key] += kinds[key]
-    n = sum(f[0] for f in found)
-    names = sorted({k for c in every.values() for k in c}, key=lambda k: -sum(c[k] for c in every.values()))
-    right = {how: [f"{sum(f[4][how][k] for f in found) / n:.4f}" for k in range(3)] for how in (WITHOUT, AUTO)}
-    beside = [f"{said}, {how}" for said in ("the replay", "the replay with the builder's column") for how in ("without `own`", "`own` \"auto\"")]
-    kept, versions = a.work / "share" / share.PAIR[0] / f"{share.PAIR[2]}-{share.PAIR[1]}" / "together.json", []
-    if kept.exists():
-        t = json.loads(kept.read_text().replace(str(a.work), "WORK"))
-        versions = ["", "## Two versions at once", "", f"The gateways of 0.5.0 and of here side by side on one Valkey, each with its own builder's bundle of the row {share.PAIR[0]}, {share.PAIR[1] + 1}:", "",
+        for title, work in (x.rsplit("=", 1) for x in a.some):
+            work = pathlib.Path(work).resolve()
+            found = list(ex.map(compared, [(b, work) for b in BUNDLES if (work / "share" / b[0] / f"{b[2]}-{b[1]}/answers.json").exists()]))
+            (partners,), n = {f[0] for f in found}, sum(f[1] for f in found)
+            groups.append((f"| {title} | {partners} |", n, found))
+    names = sorted({k for *_, found in groups for f in found for c in f[2].values() for k in c}, key=lambda k: (k != "the same", k))
+    beside = {(rounds, how): f"{said} | {what}" for how, said in ((WITHOUT, "without `own`"), (AUTO, "`own` \"auto\"")) for rounds, what in ((REPLAY, "the study's"), (ROUNDED, "the builder's"))}
+    lists, right, places, before = [], [], [], []
+    for title, n, found in groups:
+        for key, said in beside.items():
+            every = sum((f[2][key] for f in found), Counter())
+            lists.append(f"{title} {n:,} | {said} | " + " | ".join(f"{every[k]:,}" for k in names) + f" | {sum(f[2][key]['the same'] < f[1] for f in found)} of {len(found)} |")
+        for how, said in ((WITHOUT, "without `own`"), (AUTO, "`own` \"auto\"")):
+            right.append(f"{title} {said} | " + " | ".join(f"{sum(f[4][how][k] for f in found) / n:.4f}" for k in range(3)) + " |")
+        filled, same, tied = (sum(f[5][k] for f in found) for k in range(3))
+        places.append(f"{title} {filled:,} | {same:,} | {tied:,} | {filled - same - tied:,} | {max(f[5][3] for f in found):.1g} |")
+        before.append(f"{title} {3 * n:,} | {sum(f[6] for f in found):,} | {sum(f[3] for f in found):,} of {n:,} |")
+    kept, versions = pathlib.Path(a.some[0].rsplit("=", 1)[1]).resolve(), []
+    if (path := kept / "share" / share.PAIR[0] / f"{share.PAIR[2]}-{share.PAIR[1]}" / "together.json").exists():
+        t = json.loads(path.read_text().replace(str(kept), "WORK"))
+        versions = ["", "## Two versions at once", "", f"The gateways of 0.5.0 and of here side by side on one Valkey, each with its own builder's bundle of the last period of {share.PAIR[0]}:", "",
                     f"- Their {t['alike']:,} answers are those that each gives alone", f"- Of {t['events']:,} events, sent to either in turn, one for each customer, {t['seen']:,} of the {2 * t['events']:,} answers of both to `own` 100 show the item as bought, and the {t['full']:,} others hold 100 items that the customer bought more often", f"- {t['back'].capitalize()}, without a warning", "",
                     f"The gateway of 0.5.0, given the bundle of here, at a swap answers {t['swap'][0]} and goes on with its own:", "", "```", json.dumps(t["swap"][1], ensure_ascii=False), "```", "", "and at its start ends with:", "", "```", t["start"], "```"]
     sh.write(a.out, ["# The column from an item's partners through the builder and the gateway", "",
-                     f"`partner_lists.py table` at {sh.head()}, beside the builder and the gateway of 0.5.0, {share.OLD}, and the replay of `partners.py` at {STUDY}, with {build.PARTNERS} partners, K1 {build.PARTNERS_K1:g} and B {build.PARTNERS_B:g}. Ten places, for every customer who buys in 28 days and had bought before, asked for at their start.{' ' * bool(a.note)}{a.note}", "",
-                     "## Lists beside the replay's", "", f"| of {n:,} | " + " | ".join(beside) + " |", "|---|" + "---:|" * 4, *(f"| {k} | " + " | ".join(f"{c[k]:,}" for c in every.values()) + " |" for k in names), "",
-                     "The same means its items in its places with scores within 0.001. The gateway shows a customer's own items first. The study adds the weights up in float32 and the builder in float64, so the column differs in its last digits, "
-                     "and where a value lies on the edge of two of LightGBM's bins the trees that learn from it are others. The replay with the builder's column has the builder's values there and all else of its own.", "",
-                     "| right items of ten, a request | 0.5.0 | the gateway | the replay |", "|---|---:|---:|---:|", *(f"| {said} | " + " | ".join(right[how]) + " |" for said, how in (("without `own`", WITHOUT), ("`own` \"auto\"", AUTO))), "",
-                     "## Shop by shop", "", "| shop | period | requests | a bundle of 0.5.0: answers of both gateways to the bit the same, without `own`, with 5 and with \"auto\" | " + " | ".join(f"the lists of {x}" for x in beside) + " | lists without `own` that are not 0.5.0's | customers who had bought nothing, each with 0.5.0's list from the bundle of now |", "|---|" + "---:|" * 9, *rows, *versions])
+                     f"`partner_lists.py table` at {sh.head()}, beside the builder and the gateway of 0.5.0, {share.OLD}, and the replay of `partners.py`. Ten places, for every customer who buys in 28 days and had bought before, asked for at their start.", "",
+                     "## Lists beside the replay's", "",
+                     "The same means its items in its places with scores within 0.001; the gateway shows a customer's own items first. The study adds the weights of `partners.npy` up in float32 and the builder in float64, so the column differs in its last digits, "
+                     "and where a value lies on the edge of two of LightGBM's bins the trees that learn from it are others. With the builder's column the replay has the builder's values there and all else of its own.", "",
+                     "| shops | partners | requests | asked | the replay's column | " + " | ".join(names) + " | bundles with a difference |", "|---|---:|---:|---|---|" + "---:|" * (len(names) + 1), *lists, "",
+                     "| right items of ten, a request | partners | | 0.5.0 | the gateway | the replay |", "|---|---:|---|---:|---:|---:|", *right, "",
+                     "## Tables beside the replay's", "", "| shops | partners | places filled | with the study's partner | with one that weighs the same | with another | the most that a weight is off, a share of it |", "|---|---:|---:|---:|---:|---:|---:|", *places, "",
+                     "## Beside 0.5.0", "", "| shops | partners | answers of both gateways to the bundle of 0.5.0, without `own`, with 5 and with \"auto\", all the same to the bit | customers who had bought nothing, all with 0.5.0's list from the bundle of now | lists without `own` of now that have other items or places than 0.5.0's |", "|---|---:|---:|---:|---:|", *before, *versions])
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="The column from an item's partners through the builder and the gateway (D283).")
     sub = p.add_subparsers(dest="step", required=True)
-    for step, tree in (("ask", "old"), ("replay", "study"), ("together", "old"), ("off", "before"), ("small", None), ("table", "old")):
+    for step, names, tree in (("ask", ("work",), "old"), ("replay", ("work", "data"), None), ("together", ("work",), "old"), ("off", ("work",), "before"), ("small", ("work", "out"), None), ("table", ("out",), "old")):
         s = sub.add_parser(step)
-        if step == "replay":
-            s.add_argument("data", type=pathlib.Path)
-        s.add_argument("work", type=pathlib.Path)
-        if step in ("small", "table"):
-            s.add_argument("out", type=pathlib.Path)
-        if step == "table":
-            s.add_argument("--note", default="", help="a sentence on the shops, for the table's head")
-        if not tree:
+        for name in names:
+            s.add_argument(name, type=lambda x: pathlib.Path(x).resolve())
+        if step == "small":
             s.add_argument("every", type=int)
-            continue
-        s.add_argument("--shops", nargs="+", choices=SHOPS, default=SHOPS, metavar="NAME")
-        s.add_argument("--at", nargs="+", type=int, default=range(16), help="the periods, the first 0")
-        s.add_argument(f"--{tree}", type=pathlib.Path, required=True, metavar="TREE")
+        if step == "table":
+            s.add_argument("some", nargs="+", metavar="TITLE=WORK")
+        if step in ("ask", "replay", "off"):
+            s.add_argument("--shops", nargs="+", choices=SHOPS, default=SHOPS, metavar="NAME")
+            s.add_argument("--at", nargs="+", type=int, default=range(16), help="the periods, the first 0")
+        if tree:
+            s.add_argument(f"--{tree}", type=lambda x: pathlib.Path(x).resolve(), required=True, metavar="TREE")
         s.add_argument("--jobs", type=int, default=os.cpu_count())
         if step == "together":
             s.add_argument("--valkey", required=True, metavar="HOST:PORT")
     a = p.parse_args()
-    a.work = a.work.resolve()
     if a.step == "small":
-        small(a.work, a.out.resolve(), a.every)
-        sys.exit()
-    some = [b for b in BUNDLES if b[0] in a.shops and b[1] in a.at]
-    if a.step == "together":
+        small(a.work, a.out, a.every)
+    elif a.step == "together":
         shared().together(a)
     elif a.step == "table":
         if a.out.exists():
             sys.exit(f"{a.out} exists")
         table(a)
     else:
+        some = [b for b in BUNDLES if b[0] in a.shops and b[1] in a.at]
         with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as ex:
             if a.step == "ask":
                 share = shared()
-                list(ex.map(asked, [(b, share.trees(a.old.resolve()), a.work) for b in some]))
+                list(ex.map(asked, [(b, share.trees(a.old), a.work) for b in some]))
             elif a.step == "replay":
-                list(ex.map(replayed, [(b, rounds, a.study.resolve(), a.data.resolve(), a.work) for rounds in REPLAYS for b in some]))
+                list(ex.map(replayed, [(b, rounds, a.data, a.work) for rounds in REPLAYS for b in some]))
             else:
-                for b, differ in zip(some, ex.map(built_off, [(b, a.before.resolve(), a.work) for b in some])):
+                for b, differ in zip(some, ex.map(built_off, [(b, a.before, a.work) for b in some])):
                     if differ:
                         sys.exit(f"{b}: without the table and of before differ: {differ}")
                 print(f"{len(some)} bundles without the table are those of before, byte for byte")
