@@ -90,9 +90,6 @@ COOC_WINDOW = 5  # items within this many positions of each other in a user's se
 COOC_TOP = 50
 POPULAR_DAYS = 30
 POPULAR_TOP = 500
-# Days of the best sellers that a customer without a history gets, which the manifest names where they are fewer than the stream window's (D285).
-# With 14 or more everyone gets those of the stream window, as before.
-NEW_CUSTOMER_DAYS = 7
 MAX_SEQ_LEN = 50
 HISTORY = 500  # a customer's latest events that a gateway reads for a request (recommend.MaxRecent)
 GOLDEN_CASES = 20
@@ -1038,8 +1035,6 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
 
     rank = None
     stream = {"popular_window_ms": stream_days * fresh.DAY} if stream_days else None
-    if stream and NEW_CUSTOMER_DAYS < stream_days:
-        stream["new_customer_window_ms"] = NEW_CUSTOMER_DAYS * fresh.DAY
     if stream and retention_days:
         stream["history_retention_ms"] = retention_days * fresh.DAY
     names = RANKER_FEATURES + (RECENCY_FEATURES + [PARTNER_SUM] * (PARTNERS > 0) if recency else [])

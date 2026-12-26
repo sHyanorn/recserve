@@ -129,9 +129,6 @@ func checkLive(seed uint64, cases int, broken func(*State)) ([4]uint64, error) {
 				if err := compareAll(got, want, ts, w); err != nil {
 					return paths, fmt.Errorf("case %d: %w", c, err)
 				}
-				if g, x := got.NewCustomerSellers(ts, w/2+1, 3), want.BestSellers(ts, w/2+1, 3); !same(g, x) {
-					return paths, fmt.Errorf("case %d: NewCustomerSellers(ts=%d, w=%d) = %v, want %v", c, ts, w/2+1, g, x)
-				}
 			}
 		}
 		a, b, m, rb := got.Paths()
@@ -162,10 +159,9 @@ func TestLiveCatchesBrokenVariants(t *testing.T) {
 			for i := range s.live.rows {
 				s.live.rows[i].appendTies = true
 			}
-			s.live.windows[0].events.appendTies = true
+			s.live.window.events.appendTies = true
 		}},
-		{"counts each event of a user as a user", func(s *State) { s.live.windows[0].everyEvent = true }},
-		{"counts each event of a user as a user of a new customer's list", func(s *State) { s.live.windows[1].everyEvent = true }},
+		{"counts each event of a user as a user", func(s *State) { s.live.window.everyEvent = true }},
 		{"leaves an event added inside the window out of it", func(s *State) { s.live.skipLate = true }},
 		{"walks only a row's first n IDs before leaving out later pairs", func(s *State) { s.live.shortWalk = true }},
 		{"keeps the pairs before ts less the retention in a row", func(s *State) { s.live.noHead = true }},

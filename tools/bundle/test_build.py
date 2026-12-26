@@ -1093,17 +1093,6 @@ def test_without_partners_the_bundle_is_that_of_before(tmp_path, capsys, monkeyp
         assert x == y
 
 
-def test_the_window_for_new_customers_is_in_the_manifest_alone(tmp_path, capsys, monkeypatch):
-    """7 days in a bundle whose stream window is 14, and with NEW_CUSTOMER_DAYS 14 the manifest of before; every other file is the same."""
-    rows, d = shop_fixture.rows(0), {}
-    for days in (7, 14):
-        monkeypatch.setattr(build, "NEW_CUSTOMER_DAYS", days)
-        d[days] = of_shop(tmp_path, rows, f"d{days}")
-    (a, m), (b, n) = d[7], d[14]
-    assert m["stream"].pop("new_customer_window_ms") == 7 * fresh.DAY and m == n and n["stream"]["popular_window_ms"] == 14 * fresh.DAY
-    assert {p.name for p in a.iterdir() if p.read_bytes() != (b / p.name).read_bytes()} == {"manifest.json"}
-
-
 def test_a_ranker_that_reads_partners_goes_to_another_bundle(tmp_path, capsys, monkeypatch):
     """--ranker-from takes a ranker that learned on partner_sum, with a table of the bundle's own events, but not where that table would be made
     with another setting."""

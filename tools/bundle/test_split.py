@@ -93,7 +93,7 @@ def test_the_files_build_a_bundle(tmp_path, capsys):
     (d,) = (tmp_path / "out").iterdir()
     verify.main(str(d))
     m = json.loads((d / "manifest.json").read_text())
-    assert m["item_count"] == 30 and m["stream"] == {"popular_window_ms": 14 * 24 * HOUR, "new_customer_window_ms": 7 * 24 * HOUR, "history_retention_ms": 365 * 24 * HOUR}
+    assert m["item_count"] == 30 and m["stream"] == {"popular_window_ms": 14 * 24 * HOUR, "history_retention_ms": 365 * 24 * HOUR}
     assert (split.COLUMNS, split.GOLDEN_CASES) == (build.COLUMNS, build.GOLDEN_CASES)
 
 
