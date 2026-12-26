@@ -457,7 +457,7 @@ def test_a_loss_of_the_size_is_caught_and_none_passes(monkeypatch):
         found = [c.one_draw((seed, views)) for seed in range(30)]
         for line in lines:
             held = {what: np.mean([some[line, what, None] for some in found]) for what in c.WORTH}
-            assert held["worth nothing"] < .2 and held["the size lost"] < .2 if line.gain else held["worth nothing"] > .8 and held["the size lost"] < .2, (step, line, held)
+            assert held["worth nothing"] < .2 and held["100% of the size lost"] < .2 if line.gain else held["worth nothing"] > .8 and held["100% of the size lost"] < .2, (step, line, held)
         for line in (line for line in lines if line.for_each):
             assert np.mean([some[line, "5% lost", c.DRIFT] for some in found]) > np.mean([some[line, "5% lost", 0.] for some in found])
     lucky = [c.one_draw((seed, [c.View(c.LINES, full(.02), {}, False)])) for seed in range(30)]
@@ -480,5 +480,7 @@ def test_a_drawn_shop_has_customers_of_its_own_drawn_anew():
     assert np.allclose(y[:, 3], .95 * y[:, 1]) and np.allclose(y[:, 2], y[:, 0])
     y = cell.scaled(cell.all[None], c.NEW, c.PAID)[0]
     assert np.allclose(y[:, 2:4].sum(1) - y[:, :2].sum(1), 4.4 * (y[:, 1] - y[:, 3])) and np.allclose(y[:, 3], .89 * y[:, 1])
+    y = cell.scaled(cell.all[None], c.NEW, c.HALF)[0]
+    assert np.allclose(y[:, 2:4], (cell.all[:, :2] + cell.all[:, 2:4]) / 2) and np.allclose(y[:, :2], cell.all[:, :2])
     y = cell.scaled(cell.all[None], "others", -.02)[0]
-    assert np.allclose(y[:, 2:4].sum(1), .98 * y[:, :2].sum(1)) and cell.scaled(x, c.NEW, None) is x
+    assert np.allclose(y[:, 2:4].sum(1), .98 * y[:, :2].sum(1)) and cell.scaled(x, c.NEW, c.AS_IT_WAS) is x
