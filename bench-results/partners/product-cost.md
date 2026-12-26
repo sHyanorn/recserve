@@ -4,13 +4,15 @@ With 5 partners and with 10, on 2026-12-26: one VM with 4 vCPUs of Intel(R) Xeon
 
 ## A request
 
-Under load, by `SCENARIO=stream scripts/bench-versions.sh 550`: Video_Games with 25,612 items and a window of 14 days, built as [BENCHMARKS.md](../../docs/BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25) has it, four shard replicas, Kafka and Valkey on three of the CPUs, 550 requests a second with an event after each, the cache off, three runs of 60 s each. No run was noisy.
+Under load, by `SCENARIO=stream scripts/bench-versions.sh 550`: Video_Games with 25,612 items and a window of 14 days, built as [BENCHMARKS.md](../../docs/BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25) has it, four shard replicas, Kafka and Valkey on three of the CPUs, 550 requests a second with an event after each, the cache off, six runs of 60 s each: three rounds from 0.5.0 to 10 and three more from 10 to 0.5.0. No run was noisy.
 
-| | bundle | p50, the middle run | p99 of each run | degraded, each run | gateway, ms CPU a recommendation |
+| | bundle | p50, the middle run of each three | p99 of each run | degraded, each run | gateway, ms CPU a recommendation, the middle run of each three |
 |---|---|---:|---:|---:|---:|
-| 0.5.0 | 7542f2dd1cf5 | 2.53 ms | 7.87 / 11.71 / 12.03 ms | 0.04 / 0.13 / 0.17% | 1.87 |
-| 5 | e7d0f8595dcc | 2.54 ms | 10.48 / 19.18 / 11.80 ms | 0.13 / 0.56 / 0.12% | 1.91 |
-| 10 | 04fb846fa134 | 2.67 ms | 11.36 / 16.83 / 10.41 ms | 0.12 / 0.35 / 0.12% | 1.94 |
+| 0.5.0 | 7542f2dd1cf5 | 2.53 / 2.49 ms | 7.87 / 11.71 / 12.03 / 9.77 / 8.51 / 12.97 ms | 0.04 / 0.13 / 0.17 / 0.08 / 0.05 / 0.20% | 1.87 / 1.86 |
+| 5 | e7d0f8595dcc | 2.54 / 2.52 ms | 10.48 / 19.18 / 11.80 / 11.27 / 10.11 / 12.77 ms | 0.13 / 0.56 / 0.12 / 0.18 / 0.07 / 0.14% | 1.91 / 1.89 |
+| 10 | 04fb846fa134 | 2.67 / 2.49 ms | 11.36 / 16.83 / 10.41 / 12.34 / 9.66 / 9.61 ms | 0.12 / 0.35 / 0.12 / 0.15 / 0.12 / 0.06% | 1.94 / 1.89 |
+
+The two highest p99 are of two runs one after the other, in the second round.
 
 One request after another, by `partner_cost.py requests`, the three gateways in turn for the same customer, the shards and the histories in the gateway's process, the cache off, three rounds of 2,000 customers drawn at random and of the 200 with the longest histories three times:
 
