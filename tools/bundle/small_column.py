@@ -83,6 +83,17 @@ GROUPS = tuple(ss.group_of(lo) for lo, _ in ss.GROUPS)
 FROM = {"D214": ss.SHOPS, "more": ss.MORE, "X5": ss.X5, "nine": ss.NINE, "larger": ss.LARGER}
 
 
+class Served(p.Side):
+    """A side whose customers' vectors are the gateway's, by the bundle's encoder. It counts in float32, and of items that a customer bought together once the last digit says which comes first."""
+
+    def __init__(self, vecs, *rest):
+        super().__init__(vecs, *rest)
+        self.encoder = build.session(build.unit_encoder(build.fold_in_encoder(vecs, self.m)).SerializeToString())
+
+    def vector(self, hist):
+        return build.encode(self.encoder, hist.tolist())
+
+
 class Shop:
     """The orders of a shop before its build, in time order, and the vectors that ALS makes of the two older files and of all three."""
 
@@ -93,8 +104,8 @@ class Shop:
         self.older, self.every = (build.als_vectors(some, self.ix, build.BASELINE_ALS) for some in (self.train, export))
         self.state = fresh.State(export, self.ix, p.YEAR)
 
-    def side(self, vecs, rows, some, state=None):
-        return p.Side(vecs, build.BASELINE_ALS["regularization"], state or self.state, {n: (how, table_of(rows, self.ix, how.most)) for n, how in some.tables.items()}, some.reading, some.used())
+    def side(self, vecs, rows, some, state=None, of=p.Side):
+        return of(vecs, build.BASELINE_ALS["regularization"], state or self.state, {n: (how, table_of(rows, self.ix, how.most)) for n, how in some.tables.items()}, some.reading, some.used())
 
 
 def table_of(rows, ix, width):
@@ -153,7 +164,7 @@ def taught(b, widths=WIDTHS, general=build.OWN_GENERAL):
 def lists(b, rows, asks, rankers, own, widths=WIDTHS, auto=True, state=None):
     """For asks, (customer of rows, time) each, {(NEW, way) or (AUTO, side): ten items each}, or as many as the shop has for them, without auto the first alone. The gateway has the events of state, or those of the bundle alone."""
     some, sides = set_of(widths), sides_of(widths) if auto else {}
-    history, share, names, side = together.timed(rows, b.ix), build.bought_again(b.known, b.ix), [None, *b.ix], b.side(b.every, b.known, some, state)
+    history, share, names, side = together.timed(rows, b.ix), build.bought_again(b.known, b.ix), [None, *b.ix], b.side(b.every, b.known, some, state, Served)
     past = [history(u, ts)[:2] for u, ts in asks]
     out = {k: [()] * len(asks) for k in (*((NEW, n) for n in some.ways), *((AUTO, s) for s in sides))}
     known = [r for r, (h, _) in enumerate(past) if len(h)]
@@ -171,7 +182,8 @@ def lists(b, rows, asks, rankers, own, widths=WIDTHS, auto=True, state=None):
                 if of.ranker == n:
                     shown[AUTO, name] = (scores, ids[at]) if own[name] is None else (np.append(scores, build.own_scores(own[name], read_by(of, with_share(mine, own_x, share)))), np.append(ids[at], mine))
             for key, x_ in shown.items():
-                out[key][r] = [names[i] for i in p.ten(*x_) if i]
+                ten = [i for i in p.ten(*x_) if i]
+                out[key][r] = [names[i] for i in (sorted(ten, key=lambda i: i not in mine) if key[0] == AUTO else ten)]  # as the gateway shows them, own items first
     return out
 
 

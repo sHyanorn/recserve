@@ -46,7 +46,7 @@ def test_the_replay_is_the_study_s(small, monkeypatch, trees, enough):
         got, r = s.lists(shop, [x for x in theirs if x[2] < start], [(u, start) for u in users], rankers, own), oa.Requests(path, w_)
         want = {(s.AUTO, name): gr.listed(r, row, [None, *shop.ix]) for name, row in rows.items()} | {(s.NEW, s.TODAY): gr.listed(r, None, [None, *shop.ix])}
         for key, lists in want.items():
-            assert [sorted(x) for x in got[key]] == [sorted(i for i, _ in x) for x in lists]
+            assert got[key] == [[i for i, _ in x] for x in lists]  # in the same places too, which between equal items the last digit of the customer's vector decides
         changed += np.array([[a != b_ for a, b_ in zip(got[s.NEW, n], got[s.NEW, m], strict=True)] for n, m in ((s.TODAY, "5 partners"), ("5 partners", "10 partners"))]).sum(1)
     assert any(changed) if trees == 1 else all(changed)  # each column does something, but 23 requests make no tree part at that of 5
 
@@ -64,6 +64,32 @@ def test_the_column_is_the_one_of_the_product(small, monkeypatch):
         for (h, ts, times), (ids, _, x, own, own_x) in zip(asks, shop.side(shop.every, export, some).ask(asks), strict=True):
             want = build.partner_sums(table, h, times, ts).astype(np.float32) if len(h) else np.zeros(len(table), np.float32)
             assert np.array_equal(x[:, at], want[ids]) and np.array_equal(own_x[:, at], want[own])
+
+
+def test_a_list_stands_as_the_gateway_shows_it(small, monkeypatch):
+    """A customer's vector is the one of the bundle's encoder to the bit, which the last digits of the study's are not, since they decide between items that were bought together once. And own items stand before new ones that score higher."""
+    (_, start, export, _), _ = small
+    shop, some = s.Shop(export), s.set_of()
+    vecs, encoder, *_ = build.als_model(export, shop.ix, build.BASELINE_ALS, "onnx")
+    session, history, users = build.session(encoder), s.p.together.timed(export, shop.ix), sorted({u for u, *_ in export})
+    served, study = (shop.side(vecs, export, some, None, of) for of in (s.Served, s.p.Side))
+    past = [history(u, start)[0] for u in users]
+    assert all(np.array_equal(served.vector(h), build.encode(session, h.tolist())) for h in past)
+    assert not all(np.array_equal(study.vector(h), served.vector(h)) for h in past)
+    rankers, own, *_ = s.taught(shop)
+    middle = np.zeros_like(own[s.TODAY])
+    middle[-1] = np.median([np.sort(rankers[s.TODAY].score(x[:, rankers[s.TODAY].columns]))[-5] for *_, x, _, _ in served.ask([(h, start, history(u, start)[1]) for u, h in zip(users, past)])])  # what the fifth new item scores
+    got = s.lists(shop, export, [(u, start) for u in users], rankers, own | {s.TODAY: middle})
+    names, below = [None, *shop.ix], 0
+    for h, items, new in zip(past, got[s.AUTO, s.TODAY], got[s.NEW, s.TODAY], strict=True):
+        had = {names[i] for i in h}
+        mine = [i in had for i in items]
+        assert mine == sorted(mine, reverse=True) and [i for i in items if i not in had] == new[: len(items) - sum(mine)]
+        below += 0 < sum(mine) < len(items)
+    assert below  # of some customers both stand in a list
+    monkeypatch.setattr(s.Served, "vector", lambda *_: 1 / 0)
+    with pytest.raises(ZeroDivisionError):  # the lists are made by it
+        s.lists(shop, export, [(users[0], start)], rankers, own)
 
 
 def test_a_shop_that_teaches_nothing_does_not_read_the_column(small):
