@@ -144,7 +144,7 @@ class Form(NamedTuple):
 
 
 # The luck of rankers taught anew in a change, as a standard deviation: of the right new items of X5's ten shops with three seeds each, of Iowa with three, and of a category with a ranker for each period, and of all right items with "auto" (draws.md).
-LUCK = {"X5": .002, "Iowa": .01, "Amazon": .013, ("X5", AUTO): .0001, ("Iowa", AUTO): .0011}
+LUCK = {"X5": .002, "Iowa": .01, "Amazon": .011, ("X5", AUTO): .0001, ("Iowa", AUTO): .0011}
 
 
 def forms(width):
