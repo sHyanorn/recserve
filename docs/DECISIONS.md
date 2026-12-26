@@ -3468,3 +3468,75 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   4. A swap there takes as long as before, 7.6 to 8.2 s in all nine runs. The most memory in it is 3,736 to 3,783 MiB with 0.5.0, 3,737 to 3,760 with 5 and 3,770 to 3,955 with 10
   5. The result cache finds what it found. Without a time it finds nothing in either version, since the key has the time of the request
 - Neither of the lines at which the PM wanted to be asked is reached, 1 ms at the median and 50 ms at p99, so there is no cache of the sums and no index
+
+## D306 A request for one category
+- Date: 2026-12-26
+- State: for 0.6.0. The PM approved the plan of rs-r23 the same day
+- What it is for: a shop's page of one category needs a shelf from it. `/v1/recommend` knew `exclude` alone, and to ask for 100 items and throw away the others leaves a small category empty (D307)
+- **`"category"` names one category, and every item of the answer is in it.** The history is read as a whole, so a customer's taste counts from all they bought, and an item scores as it does without `category`
+- What the answer is:
+  1. A name that the bundle does not know is a 404 that says so, as an unknown item is on `/v1/similar` (D100). A bundle from a list without categories says that too. A page can then leave its shelf out, and a name that is written wrong shows. An empty name is a 400: a page that has lost its category would otherwise show the whole shop's items
+  2. A category that is on the list, of which nothing can be shown, is an empty list with 200, and one with fewer than `k` items gives those. No other category fills the places
+  3. A customer without a history gets its best sellers: by customers in the stream's window at the request's time, live events included, as for the whole shop (D101, D107), then those of `popular.npy`, then all others by the customers of all time
+  4. `own` by a number and `"auto"` choose among what the customer bought in the category. `exclude`, `recent` and the items out of stock work as before
+- The name `category` is Gorse's ([its API](https://gorse.io/docs/api/restful-api.html)), and a path as `Clothing > Hoodies`, in which an item is at each level, is how Algolia writes levels ([its menu](https://www.algolia.com/doc/api-reference/widgets/hierarchical-menu/js/)) and how WooCommerce exports them. Recombee's filter is an expression ([its API](https://docs.recombee.com/api/recommendations)), more than one category needs
+- Left out of this version: `category` on `/v1/similar`, several categories in one request, categories to leave out, a change of categories between two bundles, and the category in the exposure log
+
+## D307 Each source names items of the category, as many as of a whole shop
+- Date: 2026-12-26
+- Question: the candidates of the whole shop, at most 512, can hold none of a small category. Which sources are asked with the filter, and for how many?
+- Answer: **all of them, with today's numbers:** the 200 items nearest by vectors, all that go with the history, and the 100 best sellers. On Video_Games and Musical_Instruments of Amazon with their own categories, both read before ([table](../bench-results/category/table.md)):
+
+  | items of the category | of the first ten of a ranking of all, before | with `category` | p50 and p99 in ms, before | with `category` |
+  |---|---:|---:|---|---|
+  | 8 to 12 | 0.17, 0.04 | 10.00, 10.00 | 0.95 and 1.56, 1.14 and 2.09 | 0.15 and 0.29, 0.19 and 0.38 |
+  | 80 to 125 | 0.43, 0.51 | 10.00, 10.00 | 1.00 and 1.66, 1.13 and 2.03 | 0.35 and 0.55, 0.40 and 0.66 |
+  | 800 to 1250 | 1.01, 5.32 | 2.03, 9.35 | 1.05 and 1.69, 1.14 and 1.96 | 0.69 and 1.08, 0.79 and 1.31 |
+  | 3000 or more | 3.45, 9.19 | 4.09, 9.61 | 1.17 and 1.81, 1.40 and 2.50 | 1.17 and 2.42, 1.71 and 2.77 |
+
+  "Before" is 100 items asked for and those of other categories thrown away. The first figure is of Video_Games, the second of Musical_Instruments
+- **From 800 items on a ranking of every item is no aim.** Of the items that customers bought in the 28 days after, on the page of the item's category, the ten hold 17.2% with `category` in Video_Games where a ranking of all holds 11.2% and the way before 10.3%, and in Musical_Instruments 19.0%, 19.0% and 15.6%. That fits with how the ranker learned, on what the sources name, at most 512 of a shop's items for a request. More of the nearest, up to 512 candidates, finds nothing more for certain
+- A customer without a history got an empty page from the way before in 95 of the 100 categories of 8 to 12 items
+- **The gateway scans the category's vectors itself,** in pieces side by side, and the shards are not asked. It holds every vector for the ranker's features. A shard is sent the few items to leave out, and here it would be sent all but a few, or a list of the category with each request, or the categories with each bundle. So the replicas and their protocol stay as they are
+- vecindex, the owner's index, is no part of recserve. Its filter takes the same way: up to a limit it scores each allowed row, and searches the graph above it
+
+## D308 The categories come from the list for sale
+- Date: 2026-12-26
+- The file of the items for sale is exported each week already. A column `categories` in it names those of each item, written as WooCommerce writes them: `Clothing > Hoodies, Sale`, with a comma in a name behind a backslash. An item is in each of them and in those above. No other column is read, so no list of before changes what is built
+- **`split` takes WooCommerce's export of products as it is,** with `ID`, `Published` and `Categories`, and the two lines of awk are gone from SHOPS.md: they cut at every comma, and a cell of categories has some. The export names its columns in the shop's language, `Veröffentlicht` in a German one, so in a file of these three alone they are known by their places. What stands in `Published` must be one of WooCommerce's four numbers, so that another file is not taken for one
+- Held to WooCommerce's own code, `WC_CSV_Exporter` of its main branch on this day: `implode_values` puts `, ` between two names and a backslash before a comma in one, and turns `&amp;` into `&`; `format_term_ids` puts ` > ` between levels; `escape_data` puts `'` before a cell that starts with `=`, `+`, `-` or `@`. These functions and WordPress's `get_term_parents_list` were run on made-up names with a comma, `&`, `'`, ` > ` and `-` in front: the line of PHP in SHOPS.md gives for each the name that the split reads
+- **Shopify's export does not say which collections a product is in** ([its help](https://help.shopify.com/en/manual/products/import-export/export-products)), and a shop's pages are collections. `shopify` writes a product's `Type` and `Tags` as its categories, and SHOPS.md tells the shop to give the products of a collection its handle as a tag. `Product Category` is Shopify's own list, for taxes, and no page of a shop
+- In the bundle `categories.json` holds for each name the items, those that the most customers bought first. `popular.npy` could not order them: it has at most 500 items, of the last 30 days. A bundle with the file loads in a gateway of before, which leaves the file unread
+- An item that is new since the bundle, or has changed its category, waits for the next one, as every new item does
+
+## D309 `coverage` with a category counts one shard
+- Date: 2026-12-26
+- Question of the PM: SHOPS.md says that `"coverage":null` means a customer whom the gateway does not know. If no shard is asked for a category it would always be null, and nobody could tell the two apart
+- Decision: the scan of the category is a search like that of a shard, with the same deadline, and is counted as one: `{"shards":1,"answered":1}`. If it runs out of time it is `{"shards":1,"answered":0}` with `vector_timeout`. `null` keeps its meaning, and the sentence in SHOPS.md stays. The other way, to change the sentence, would have left a page without a sign for a category
+
+## D310 What a category costs in a large shop
+- Date: 2026-12-26
+- Question of the PM: with 1,000,000 items and a category of 100,000, what does the scan take? Above 10 ms at the median it needs a limit
+- Answer: **the whole request takes 3.0 ms at the median and 5.9 at p99** with a shop's vectors of 64 numbers, where one without a category takes 3.4 and 11.8. With vectors of 256 it is 7.5 and 10.2 beside 23.1 and 30.1 ([table](../bench-results/category/table.md), made up, without a ranker, whose candidates are as many as in a small shop)
+- The first form took 11.8 and 29.4 ms at the median (same table). It read the whole list of what sold in the window to keep the category's, and scanned on one core. Now the list is read only until 100 of the category are found, and the scan runs in pieces of 2,048 items side by side. So there is no limit. Beyond the deadline of 15 ms `degraded` says `vector_timeout`, and the answer comes from the other sources
+
+## D311 What stays as it is, and what shows each fault
+- Date: 2026-12-26
+- **Requests without `category` are answered as by 082d13d, to the byte:** two times 12,000 answers, 56.7 MB,, on one bundle for each data set, with every option of the API, item pages, strangers, and purchases that came in between ([record](../bench-results/category/same.txt), `same.py`)
+- **A list without the column gives the same bundle:** no file differs between the builder of 082d13d and that of here, the manifest among them, for a made-up shop with a list for sale and for the two bundles of the table
+- A bundle without categories is served as before, which every older test does, and a request with `category` to it is a 404 that says why
+- Each fault was brought about once, and the test named failed:
+
+  | fault | the test |
+  |---|---|
+  | the cache finds the answer of another category; own items, or those that go with the history, of other categories | `TestCategoryIsTheWholeShopsAnswerFiltered` |
+  | best sellers of other categories, or not of the window, or without the category's own list | the same, `TestStrangerGetsTheBestSellersOfTheCategory` |
+  | the state of the live events leaves out the filter | `TestLiveEqualsNew` |
+  | the whole shop's shards are asked, or the scan ends after its first piece | `TestLargeCategory` |
+  | a scan that failed is not reported | `TestCategoryDegrades` |
+  | an unknown category is no 404, or an empty name the whole shop | `TestCategory` |
+  | an item twice in a category, or one that the bundle lacks | `TestLoadCategories`, `test_categories` |
+  | no category above, a comma in a name that parts it, or the `'` kept | `test_the_categories_in_a_cell` |
+  | drafts for sale, the SKU as WooCommerce's item, or a category lost whose items have not sold | `test_the_categories_of_a_list_for_sale` |
+  | a type of Shopify's cut at its comma | `test_a_product_s_categories` |
+  | the items of a category by ID, or counted over orders after the cutoff | `test_the_items_of_a_category` |
