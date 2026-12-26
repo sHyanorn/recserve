@@ -64,7 +64,7 @@ REGISTRATION, DRAFT = "docs/registration/candidate-060.md", "**A draft."
 SPAN, SEEDS = ba.SPAN, again.SEEDS
 FULL = {"X5": tuple(f"X5-{rest}" for rest in range(5, 15)), "Iowa": ("Iowa",)}  # the remainders 15 to 19 stay unread
 IOWA = "https://idh-be.iowa.gov/api/v1/datasets/1261/rows.csv"
-SMALL = {"marketplace": ((400, 84), (800, 48), (3200, 14)), "megamarket": ((200, 120), (800, 72), (3200, 20))}  # the customers of a shop, and how many shops of the size in each period, by shape.md
+SMALL = {"marketplace": ((400, 84), (800, 150), (3200, 14)), "megamarket": ((200, 120), (800, 225), (3200, 20))}  # the customers of a shop, and how many shops of the size in each period, by shape.md
 REHEARSED = {"X5": ("X5-0",), "Iowa": ("uci",)}, {"electronics": ((1600, 3), (3200, 3)), "cosmetics": ((800, 3), (1600, 3)), "uci": ((400, 2),)}  # of the last nearly every shop has 50 or more who bought again
 JUDGES = oa.JUDGES
 OURS, THEIRS = "the candidate", "0.5.0"
@@ -512,8 +512,8 @@ def table(work, out):
 
 DRAWS, RESAMPLED = 1000, 500  # registrations drawn, and of each the draws of its shops for an interval
 COMING_BACK = {"1 to 9": 43, "10 to 49": 88, "50 or more": 354}  # the least that shape.md has of a shop's own customers in 28 days, at the sizes of SMALL
-EXPECTED = {"1 to 9": 150, "10 to 49": 140, "50 or more": 38}  # small shops of a set, the fewer of the two, that shape.md lets expect of SMALL
-TRIED = (10, 20, 38, 60, 80, 100, 125, 140, 150, 200, 300, 450)  # small shops of a set in a group
+EXPECTED = {"1 to 9": 150, "10 to 49": 440, "50 or more": 38}  # small shops of a set, the fewer of the two, that shape.md lets expect of SMALL
+TRIED = (10, 20, 38, 60, 80, 100, 125, 150, 200, 300, 440)  # small shops of a set in a group
 OFTEN = .99  # how often a line on small shops has to let a change without harm pass, and one that asks for a gain the change as it was
 STORES = 1500  # Iowa's shops that order in 28 days, whose number nobody here has read; its catalogue speaks of all that sell liquor
 DRIFT = .02  # how much a change of the new items may differ from one set and its periods to the next, as a standard deviation
