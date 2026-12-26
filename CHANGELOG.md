@@ -5,7 +5,6 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 ## [Unreleased]
 
 - **A shelf on a WooCommerce page.** The plugin [deploy/recserve-shelf.php](https://github.com/sHyanorn/recserve/blob/main/deploy/recserve-shelf.php) shows a row of recommended products where you write `[recserve_shelf]`, and sends each paid order to the gateway ([how](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#on-the-page)).
-- **If your theme already asks for WooCommerce customers** by `WC()->customer->get_billing_email()`, as docs/SHOPS.md said, take the address of their last paid order. A customer can write another person's address into their account and then sees that person's shelf.
 
 ## [0.5.0] - 2026-12-31
 

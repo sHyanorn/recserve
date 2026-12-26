@@ -2720,13 +2720,16 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Limits: without JavaScript there is no shelf. A cache that keeps answers to POST would mix them up
 - Alternatives: writing the shelf into the page with `DONOTCACHEPAGE`. The page would wait up to a second for a slow gateway, and a cache in front of WordPress does not read that constant
 
-## D313 On WooCommerce the customer's ID comes from their last paid order
+## D313 On WooCommerce the customer's ID comes from their last completed order
 - Date: 2026-12-26
-- State: in, after 0.5.0. docs/SHOPS.md gave the address of the account, `WC()->customer->get_billing_email()`
+- State: in for 0.5.0 on the page, and in the plugin after it. docs/SHOPS.md gave the address of the account, `WC()->customer->get_billing_email()`
 - Tried on WooCommerce 11.4.1: a customer wrote another customer's address into Addresses of My account, and it was saved without a question to that address. With the account's address in the plugin the first customer was shown the other's shelf. With `"own":"auto"` it would list what that person bought
-- Decision: the ID is made of the billing address of the last order with a paid status that belongs to the account. That is also the address that the export holds
-- Who wants to see another person's shelf must now place an order in that person's name. With cash on delivery that costs no money at once, but the shop has the order and the person gets its e-mails
-- Cost: somebody who bought as a guest and has paid no order while logged in gets the best sellers
+- Decision: the ID is made of the billing address of the last order of the account with the status `completed`. That is also the address that the export holds
+- Why not any paid order: one with cash on delivery is `processing` at once, and nobody has paid for it. With it the plugin asked for the other person, and with `completed` for a visitor. Somebody in the shop [has to mark an order as completed](https://woocommerce.com/document/managing-orders/troubleshooting-orders/)
+- A new account with the address of somebody who had bought as a guest: WooCommerce let it in without verifying the address, and left the guest's orders where they were, so the shelf was a visitor's. `wc_update_new_customer_past_orders` gives them to the account once the address is verified (`src/Internal/CustomerEmailVerification`), or when a manager clicks `Link previous orders` in the old report of customers, which does not ask if it is. From then on My account itself lists these orders, so the shelf tells no more
+- Limits: an order of downloads alone completes itself when it is paid (`needs_processing` in `includes/class-wc-order.php`). In a shop with free downloads somebody can still place one in another person's name
+- Cost: a customer gets the best sellers until their first order is completed, and for good in a shop that completes none
+- Shopify: a customer who changes their address [is asked to verify the new one](https://help.shopify.com/en/manual/customers/customer-accounts), and signs in with a code sent to it. For the deprecated legacy accounts we found nothing that says so
 
 ## D314 The shelf shows a full row of products new to the customer, within a second
 - Date: 2026-12-26
@@ -2742,6 +2745,6 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-26
 - State: in, after 0.5.0
 - `woocommerce_order_status_changed` sends the order when it comes to a paid status from one that is not. `woocommerce_payment_complete` leaves out what a manager marks as paid, and `woocommerce_order_payment_status_changed` a bank transfer, which comes from `on-hold` (`status_transition` in `includes/class-wc-order.php` of 11.4.1)
-- The time is the order's own. An order placed at the checkout was sent, the customer's next shelf left its product out, and the next export had the same second, so `weekly.sh` found nothing that counts twice
+- The time is the order's own. An order placed at the checkout was sent, the gateway's next answer for this customer left its product out, and the next export had the same second, so `weekly.sh` found nothing that counts twice
 - WordPress has no request that does not wait: with `blocking` false cURL still runs to its end (`Curl.php`, as in D314). So a slow gateway holds the checkout for a second at most. With one that answers after 5 s the change to `Processing` took 1.19 s, and 0.13 s without the plugin
 - CI runs `php -l`. All else in the file is calls of WordPress and WooCommerce. A test with stand-ins would test these, and a real shop in CI needs their servers. `test_shopify.py` holds the one thing that can go wrong without a sign, the ID, against the ID of the exports

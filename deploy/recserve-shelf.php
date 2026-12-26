@@ -33,8 +33,8 @@ add_shortcode('recserve_shelf', function () {
 });
 
 add_action('wc_ajax_recserve_shelf', function () {
-	// The address of the last paid order. Anybody can write another person's address into their account.
-	$orders = is_user_logged_in() ? wc_get_orders(['customer_id' => get_current_user_id(), 'status' => wc_get_is_paid_statuses(), 'limit' => 1]) : [];
+	// The address of the last order that the shop has completed. Anybody can write another person's into their account or a new order.
+	$orders = is_user_logged_in() ? wc_get_orders(['customer_id' => get_current_user_id(), 'status' => 'completed', 'limit' => 1]) : [];
 	// More than a row, since some may be hidden or sold out, and without own: what the customer bought would come first and fill the row.
 	$got = recserve_post('/v1/recommend', ['user_id' => ($orders ? recserve_customer($orders[0]) : '') ?: 'visitor', 'k' => 20]);
 	$products = array_filter(array_map('wc_get_product', array_column($got['items'] ?? [], 'id')), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
