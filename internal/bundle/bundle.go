@@ -166,9 +166,10 @@ type Bundle struct {
 	// (first_ts.npy); nil without the file (D081, amended).
 	FirstTS []int64
 	// Own weighs the ranker's features of an item of the user's history but
-	// for PartnerSum, then ln(1 + its events there), and ends with the bias, on the scale
-	// of the ranker's scores (own.npy); nil without the file (D191). With
-	// Again, a weight for the item's value there precedes the bias.
+	// for PartnerSum, then ln(1 + its events there), and ends with the bias,
+	// on the scale of the ranker's scores (own.npy); nil without the file
+	// (D191). With Again, a weight for the item's value there precedes the
+	// bias.
 	Own []float32
 	// Again holds for each internal ID the logarithm of the share of the
 	// item's customers who bought it at a second time (again.npy); nil
