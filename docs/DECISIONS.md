@@ -3036,7 +3036,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D275 The interval of a change is over each draw's own right items
 - Date: 2026-12-25
 - `bundle_age.change_of` and `new_lists.compared` divided what a draw of the customers changes by the mean of the whole sample. A draw with many right items has many before and after, so the interval came out too narrow where the change is large. Now it is `drawn[:, 1] / drawn[:, 0] - 1`, as two studies of the same day have it on their branches
-- On 3,172 requests of `uci` the ends of a change of -2.6% move by 0.02 of a point at most, and those of a change of -50% by 0.5. Tables written before keep what they have. `short_histories.py`, `short_histories_posthoc.py`, `own_auto.py` and `together.py` have the old line for tables that are done
+- On 3,172 requests of `uci` the ends of a change of -2.6% move by 0.02 of a point at most, and those of a change of -50% by 0.4. Tables written before keep what they have. `short_histories.py`, `short_histories_posthoc.py`, `own_auto.py` and `together.py` have the old line for tables that are done
 - `test_a_draw_s_change_is_over_its_own_right_items` (`test_bundle_age.py`)
 
 ## D276 How often the new rule is right
