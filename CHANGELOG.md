@@ -2,6 +2,11 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **A shelf on a WooCommerce page.** The plugin [deploy/recserve-shelf.php](https://github.com/sHyanorn/recserve/blob/main/deploy/recserve-shelf.php) shows a row of recommended products where you write `[recserve_shelf]`, and sends each paid order to the gateway ([how](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#on-the-page)).
+- **If your theme already asks for WooCommerce customers** by `WC()->customer->get_billing_email()`, as docs/SHOPS.md said, take the address of their last paid order. A customer can write another person's address into their account and then sees that person's shelf.
+
 ## [0.5.0] - 2026-12-31
 
 recserve is a recommendation server that a shop runs itself: it learns from the shop's own orders and answers over HTTP which items to show a customer. 0.5.0 reads the exports of Shopify and WooCommerce and builds the model files of a large shop, its **bundle**, in minutes. In offline checks its lists held more of what customers then bought than those of 0.4.0.

@@ -18,6 +18,7 @@ import split
 import pytest
 
 PAGE = (pathlib.Path(__file__).parents[2] / "docs/SHOPS.md").read_text()
+SHELF = (pathlib.Path(__file__).parents[2] / "deploy/recserve-shelf.php").read_text()
 AT = "2026-03-02 08:26:00 -0500"
 # The products: title, handle, status, SKU, option, in the online store or not. A later line of a product has its handle, SKU and option alone.
 PRODUCTS = [
@@ -142,14 +143,15 @@ def test_a_customer_is_one_person_and_their_address_in_no_file(run, tmp_path):
 
 def test_the_page_s_ways_to_a_customer_s_id():
     """The ways that docs/SHOPS.md gives lead to the ID that shopify.py gives, for an address with capitals and blanks around it
-    too: its command, run as it stands, and its filters for Shopify and its functions for WooCommerce, each by one of the same name here."""
+    too: its command, run as it stands, and its filters for Shopify and its functions for WooCommerce, those of deploy/recserve-shelf.php
+    as well, each by one of the same name here."""
     address, step = " Jane2001@Example.com ", {"strip": str.strip, "trim": str.strip, "downcase": str.lower, "strtolower": str.lower, "sha256": sha}
     command = re.search(r"^(printf .*) > id$", PAGE, re.M)[1].replace("'jane2001@example.com'", f"'{address}'")
     assert address in command
     assert subprocess.run(["sh", "-c", command], capture_output=True, text=True, check=True).stdout.strip() == shopify.customer(address)
     liquid = re.search(r"\{\{ customer\.email ([^}]*)\}\}", PAGE)[1].replace("|", " ").split()
-    ways = [liquid] + [re.findall(r"\w+", way)[::-1] for way in re.findall(r"hash\('(.*?)\((?:\$a|WC\(\))", PAGE)]
-    assert len(ways) == 3
+    ways = [liquid] + [re.findall(r"\w+", way)[::-1] for way in re.findall(r"hash\('(.*?)\((?:\$a|\$order)", PAGE + SHELF)]
+    assert len(ways) == 4
     for way in ways:
         got = address
         for name in way:

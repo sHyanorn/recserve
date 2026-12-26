@@ -1,10 +1,11 @@
 # From a shop's exports to recommendations
 
-Two exports from the admin of Shopify or WooCommerce are enough. You need a machine with linux/amd64 and Docker with Compose, which `docker compose version` shows. Put the files into a directory of their own there and run every command in it. Somebody in the shop must be able to work in a terminal, and to change the code of the theme, which shows what the service answers.
+Two exports from the admin of Shopify or WooCommerce are enough. You need a machine with linux/amd64 and Docker with Compose, which `docker compose version` shows. Put the files into a directory of their own there and run every command in it. Somebody in the shop must be able to work in a terminal. On WooCommerce [a plugin](#on-the-page) shows what the service answers. On Shopify somebody must write that part.
 
 1. Export and prepare the files: [Shopify](#shopify) or [WooCommerce](#woocommerce).
 2. [Build, serve and ask](#build-serve-and-ask).
-3. Do it again [each week](#each-week).
+3. For WooCommerce, put the shelf [on the page](#on-the-page).
+4. Do it again [each week](#each-week).
 
 ## Shopify
 
@@ -87,7 +88,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split ord
 ```
 
 - **The item is the product,** all its variations in one, by the number that your page has as `$product->get_id()`.
-- **The customer's ID** in your theme is `hash('sha256', strtolower(trim(WC()->customer->get_billing_email())))`.
+- **The customer's ID** is `hash('sha256', strtolower(trim($order->get_billing_email())))`, `$order` being the last order that they paid. The address in their account will not do: anybody can write another person's there, and would see that person's shelf.
 - **An insurance or a fee** that you sell as a product: delete the line with its number from `for-sale.csv`.
 - **Your own test orders** look like real ones in the file: delete them before the export.
 - **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file.
@@ -134,8 +135,31 @@ What the split and the build do, and how to send purchases as they happen, is in
 
 It is the SHA-256 of the e-mail address, in small letters and without blanks around it. The files and the gateway's logs then hold no address. The ID is not anonymous: whoever knows an address can work out its ID. Keep the files and logs as you keep personal data. Send the ID from your server and not from the customer's browser, since the gateway answers whoever asks.
 
-- **On WooCommerce** the theme's PHP runs on your server: let it ask the gateway and write the shelf into the page.
+- **On WooCommerce** [a plugin](#on-the-page) asks the gateway from your server.
 - **On Shopify** a theme cannot ask. [An app proxy](https://shopify.dev/docs/apps/build/online-store/app-proxies) passes the page's request for `/apps/<path>` on to a server of yours, signed and with the customer who is logged in as `logged_in_customer_id`. That server [checks the signature](https://shopify.dev/docs/apps/build/online-store/app-proxies/authenticate-app-proxies), looks up the customer's e-mail address, works out the ID and asks the gateway. We have not tried this way in a shop.
+
+## On the page
+
+This is for WooCommerce. One file shows a row of products and sends each purchase to the gateway. It was tried with WordPress 7.2 and WooCommerce 11.4.1, on the themes Twenty Twenty-Five and Storefront.
+
+1. Put [`recserve-shelf.php`](../deploy/recserve-shelf.php) into `wp-content/plugins/` of the shop. There you can switch it off in the admin, which `mu-plugins/` does not allow.
+2. If the gateway runs on another machine, change the address at the top of the file, and `127.0.0.1:8080:8080` in `compose.yaml` to that machine's private address. Let only the shop reach that port, since the gateway answers whoever asks.
+3. In the admin open Plugins and activate `recserve shelf`.
+4. Open the page that is to have the shelf, as the home page, add the block `Shortcode` and write `[recserve_shelf]` into it. Once on a page is enough.
+
+**When it works,** the page has a row of products under "You may also like…", in the shop's language and with its own prices, buttons and links. The row is as long as those of your shop page. Open the page in a private window for what a visitor gets: the best sellers of 14 days. A customer who is logged in and has paid an order gets products that they have not bought in the last year.
+
+**When it does not,** the place stays empty, and the rest of the page is as it was. If you are logged in as a manager of the shop, a line there says why:
+
+- `Failed to connect`: the gateway is stopped, still loads its files, or has another address.
+- `Operation timed out`: it took longer than a second. The page does not wait for it.
+- `2 products to show, and a row has 4`: hidden and sold out products are left out, and a row that is not full is not shown.
+
+If there is no line either, the browser runs no JavaScript or the plugin is not active.
+
+- **Caches:** you need to set nothing. The page holds an empty place, the same for everybody, and each browser then fetches its own shelf in a request that page caches do not keep. With WP Super Cache 3.1.7, set to keep the pages of customers too, each still got their own.
+- **Somebody who only bought as a guest** gets the best sellers until they have paid an order while logged in.
+- **Purchases** go to the gateway when an order becomes `Processing` or `Completed`, with the time that the export has, so that they count once. If the gateway does not answer, the order goes through, a second later at most, and the next export brings the purchase.
 
 ## Each week
 
