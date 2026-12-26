@@ -1436,9 +1436,9 @@ def over_today(some, all_, changes):
     return text
 
 
-def beside_rivals(found, some, taken, ex):
-    """The ways beside the rivals: each over BM25, and today's and the one taken over each rival, by the customer's orders."""
-    shown, hows = (TODAY, *((taken,) if taken else ())), ("new", "new, at their moment")
+def beside_rivals(found, some, named, ex):
+    """The ways beside the rivals: each over BM25, and today's and those named over each rival, by the customer's orders."""
+    shown, hows = (TODAY, *named), ("new", "new, at their moment")
     lines = ["", "## Beside BM25, the simple way and the best sellers", "",
              "BM25 has the setting that the rule takes for each period from the 28 days before, and so has the simple way of an independent reader: older lines of the history that count for less, and sales of the last days. For customers asked for at their own moment BM25 is fitted anew each day and has a setting chosen on requests of the same kind, the simple way's pairs are counted anew each day, and the best sellers, also those in BM25's empty places, are of 1, 2, 3, 7, 14 or 28 days until the moment, whichever found the most in the 28 days before."]
     for how in hows:
@@ -1466,7 +1466,7 @@ def ways(data, work, out, ex, commit):
     gains, ends, changes = judged(found, CODE, ex)
     lost, taken = verdict(gains, ends)
     sh.write(out, ["# Ways to find what BM25 between items finds", "", f"`partners.py ways` at {commit}, by the rule of D252, which was pushed before any of these ways was counted by it. Right items of ten, a request. All of these orders were read before, and most of them chose what stands today, so every figure flatters. 95% intervals over {sh.RESAMPLES:,} draws of the customers; they leave out the luck of a ranker's draw.", "",
-                   "## What the rule says", "", *verdict_table(CODE, gains, ends, lost, {w: "taken" if w == taken else "out" if lost[w] else "" for w in CODE}), *over_today(CODE, CODE, changes), *beside_rivals(found, CODE, taken, ex)[0]])
+                   "## What the rule says", "", *verdict_table(CODE, gains, ends, lost, {w: "taken" if w == taken else "out" if lost[w] else "" for w in CODE}), *over_today(CODE, CODE, changes), *beside_rivals(found, CODE, (taken,) if taken else (), ex)[0]])
 
 
 def asked_why(work, name="X5-1", at=2):
@@ -1482,15 +1482,27 @@ def asked_why(work, name="X5-1", at=2):
     return ["", "## Where the question comes from", "", f"{name}, {PERIOD[at]}, {len(users):,} requests without `own`, today's {right[TODAY].mean():.4f}. BM25's K counts the item itself.", "", "| a column from | over today's |", "|---|---|", *(f"| {n} | {change(right[TODAY], right[w], users)} |" for n, w in cells.items())]
 
 
-def weighed_apart(found, way, ex):
-    """The way that is taken with weights of the customer's own items that do not read its column, over today's, beside the way as it was judged; and where it loses 0.5% or more for certain, at the start."""
-    lines, lost = ["", "## The weights of the customer's own items do not read the column", "", "The ranker of new items reads it as before. This was added to D256 before the pass, and no choice reads it."], []
+def weighed_apart(found, some, ex):
+    """Ways with weights of the customer's own items that do not read the way's column, over today's, beside the way as it was judged; and where they lose 0.5% or more for certain, at the start."""
+    lines, lost = ["", "## The weights of the customer's own items do not read the column", "", "The ranker of new items reads it as before. This was added to D256 before the pass, and no choice reads it."], {w: [] for w in some}
     for how, apart in zip(("auto", "auto, at their moment"), APARTS):
         sets = asked_in(found, how)
-        changes = over(sets, (TODAY, how), [(way, how), (way, apart)], ex)
-        lines += ["", f"### Over today's, {ASKS[how]}", "", f"| | requests | today's | they read it | they do not |", "|---|---:|---:|---|---|", *(f"| {n} | {len(sets[n][0]):,} | {sets[n][2][TODAY, how].mean():.4f} | {said(a)} | {said(b)} |" for n, (a, b) in changes.items())]
-        lost += [f"{n}: {said(b)}" for n, (_, b) in changes.items() if how == "auto" and b[2] < 0 and b[0] <= NOTHING]
-    return [*lines, "", f"At the start, 0.5% or more for certain below today's: {'; '.join(lost) or 'nowhere'}."]
+        changes = over(sets, (TODAY, how), [(w, h) for w in some for h in (how, apart)], ex)
+        lines += ["", f"### Over today's, {ASKS[how]}", "", f"| | requests | today's | {' | '.join(f'{w}: {x}' for w in some for x in ('they read it', 'they do not'))} |", "|---|---:|---:|" + "---|---|" * len(some),
+                  *(f"| {n} | {len(sets[n][0]):,} | {sets[n][2][TODAY, how].mean():.4f} | {' | '.join(map(said, x))} |" for n, x in changes.items())]
+        if how == "auto":
+            for n, x in changes.items():
+                for w, got in zip(some, x[1::2]):
+                    if got[2] < 0 and got[0] <= NOTHING:
+                        lost[w].append(f"{n}: {said(got)}")
+    return [*lines, *(x for w in some for x in ("", f"{w}, at the start, 0.5% or more for certain below today's: {'; '.join(lost[w]) or 'nowhere'}."))]
+
+
+def stepped(found, ten, five, ex):
+    """The table of 5 partners over the one of 10 from which the rule took the step beyond."""
+    got = {how: over(sets := asked_in(found, how), (ten, how), [(five, how)], ex) for how in ASKS}
+    return ["", "## The step from 10 partners to 5", "", f"{five}, over {ten}, on the same requests. The rule took the step by the mean gain. This section, and what the other sections say of {ten} beside BM25, the simple way, the best sellers and with the other weights, was added after the tables of this page had been read. No choice reads it.", "",
+            f"| | {' | '.join(ASKS.values())} |", "|---|" + "---|" * len(ASKS), *(f"| {n} | " + " | ".join(said(got[how][n][0]) if n in got[how] else "" for how in ASKS) + " |" for n in got["new"])]
 
 
 def narrower(data, work, out, ex, commit):
@@ -1499,9 +1511,10 @@ def narrower(data, work, out, ex, commit):
     gains, ends, changes = judged(found, some, ex)
     lost, taken, read = narrower_of(gains, ends)
     read = (TAKEN, *read)
-    lines, behind = beside_rivals(found, read, taken, ex)
+    ten = [w for w, five in BEYOND.items() if five == taken]  # what the step beyond passed over
+    lines, behind = beside_rivals(found, read, (taken, *ten), ex)
     sh.write(out, ["# A narrower table of partners", "", f"`partners.py narrower` at {commit}, by the rule of D256, which was pushed before any of these tables was counted by it, and after the table of D252's ways had been read, so that these figures flatter more than those. Each is a column like the one that D252 took, with fewer partners for an item. Right items of ten, a request. 95% intervals over {sh.RESAMPLES:,} draws of the customers; they leave out the luck of a ranker's draw.", "",
-                   "## What the rule says", "", *verdict_table(read, gains, ends, lost, {w: "taken" if w == taken else "out" if lost[w] else "" for w in read}), *asked_why(work), *behind, *weighed_apart(found, taken, ex), *over_today(read, some, changes), *lines])
+                   "## What the rule says", "", *verdict_table(read, gains, ends, lost, {w: "taken" if w == taken else "out" if lost[w] else "" for w in read}), *(x for w in ten for x in stepped(found, w, taken, ex)), *asked_why(work), *behind, *weighed_apart(found, (taken, *ten), ex), *over_today(read, some, changes), *lines])
 
 
 def length_of(changes, gains):
