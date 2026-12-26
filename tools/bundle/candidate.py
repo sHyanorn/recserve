@@ -112,6 +112,7 @@ COLUMN = (
     Line("Iowa", START, .02),
     Line("Amazon", MEAN, 0., gain=True), *(Line("Amazon", name, .03) for name in CATEGORIES),
     *(Line(group, START, .02) for group in GROUPS),
+    Line("X5", AUTO, .005), Line("Iowa", AUTO, .02), *(Line(group, AUTO, .02) for group in GROUPS),
 )
 LINES = (
     Line("X5", "all", .005, gain=True), Line("X5", "one order", .01), Line("X5", "several orders", .005), Line("X5", NEW, .05),
@@ -138,8 +139,8 @@ class Form(NamedTuple):
         return f"The column {'goes' if self.column else 'does not go'} in. {self.share}"
 
 
-# The luck of rankers taught anew in a change, as a standard deviation of the set's right new items: of X5's ten shops with three seeds each, of Iowa with three, and of a category with a ranker for each period (draws.md).
-LUCK = {"X5": .001, "Iowa": .01, "Amazon": .013}
+# The luck of rankers taught anew in a change, as a standard deviation: of the right new items of X5's ten shops with three seeds each, of Iowa with three, and of a category with a ranker for each period, and of all right items with "auto" (draws.md).
+LUCK = {"X5": .001, "Iowa": .01, "Amazon": .013, ("X5", AUTO): .0005, ("Iowa", AUTO): .003}
 NO_COLUMN = {"PARTNERS": 0}  # build.py's, by which a bundle has neither the column nor its table
 FORMS = {OURS: Form(), ALONE: Form(share=NEITHER), WITHOUT: Form(column=False)}  # of the registered commit's sides; 0.5.0 has a builder of its own
 ASKS = {THEIRS: ("without own", "own 5", "own auto"), OURS: ("without own", "own auto"), ALONE: ("own auto",), WITHOUT: ("without own", "own 5", "own auto")}
@@ -180,6 +181,12 @@ def news(rng, cells, for_each, draws):
 def pairs_of(cell, before, after):
     """A cell of small_shops.Counted as news takes it, of two lists by their names."""
     return np.array([[[*x.who[w][before][:2], *x.who[w][after][:2], x.who[w][after][3]] if w in x.who else [0] * 5 for w in ss.WHO] for x in cell], float)
+
+
+def of_all(x):
+    """Such a cell with every right item in the place of the new ones, so that news gives the change of all."""
+    before, after = x[..., :2].sum(-1), x[..., 2:4].sum(-1)
+    return np.stack([0 * before, before, 0 * after, after, x[..., 4]], -1)
 
 
 # The steps
@@ -708,13 +715,14 @@ def widened(x, luck):
 
 
 def column_changes(found, categories, shops_):
-    """What the lines of step A take: the change of the right new items by the column, without own, with its interval. A full shop's customers, a category's and the small shops of each set are drawn anew, and the mean of the categories is over draws of each."""
+    """What the lines of step A take: the change of the right new items by the column, without own, and with "auto" that of all right items by the column alone, each with its interval. A full shop's customers, a category's and the small shops of each set are drawn anew, and the mean of the categories is over draws of each. In small shops others and own customers weigh alike."""
     out = {}
     for shop, full in found.items():
         for who, how in ((START, "without own"), ("one order", "without own"), (MOMENT, MOMENT)):
             k = of_orders(full.orders, who)
             if k.any():
                 out[shop, who] = widened(ba.change_of(full.right[how, THEIRS][k, 1], full.right[how, OURS][k, 1], full.users[k]), LUCK[shop])
+        out[shop, AUTO] = widened(ba.change_of(*(full.right["own auto", side].sum(1) for side in (THEIRS, ALONE)), full.users), LUCK[shop, AUTO])
     drawn = []
     for name, (users, right) in categories.items():
         means = sh.resampled([right[THEIRS], right[OURS]], users)
@@ -724,7 +732,8 @@ def column_changes(found, categories, shops_):
         change, all_ = (sum(some) / len(drawn) for some in zip(*drawn))
         out["Amazon", MEAN] = widened((change, *np.percentile(all_, [2.5, 97.5])), LUCK["Amazon"] / math.sqrt(len(drawn)))
     for g, some in by_group(shops_):
-        out[g, START] = news(np.random.default_rng(sh.SEED), [pairs_of(cell, f"without own/{THEIRS}", f"without own/{OURS}") for cell in some], ss.FOR_EACH, sh.RESAMPLES)[:3]
+        for how, pairs in ((START, [pairs_of(cell, f"without own/{THEIRS}", f"without own/{OURS}") for cell in some]), (AUTO, [of_all(pairs_of(cell, f"own auto/{THEIRS}", f"own auto/{ALONE}")) for cell in some])):
+            out[g, how] = news(np.random.default_rng(sh.SEED), pairs, ss.FOR_EACH, sh.RESAMPLES)[:3]
     return out
 
 
@@ -932,38 +941,53 @@ def shops_interval(rng, cells):
 
 def of_line(rng, line, cells):
     """What a line on small shops takes of cells of shops, each as news takes it."""
-    if line.who in (NEW, START):
+    if line.who == AUTO:
+        cells = list(map(of_all, cells))
+    if line.who in (NEW, START, AUTO):
         return news(rng, cells, line.for_each or ss.FOR_EACH, RESAMPLED)
     w = list(ss.WHO.values()).index(line.who)
     return shops_interval(rng, [np.stack([x[:, w, :2].sum(1), x[:, w, 2:4].sum(1)], 1) for x in cells])
 
 
+class View(NamedTuple):
+    """What some lines of the rule draw from, by the two lists that they compare."""
+
+    lines: tuple
+    full: dict  # of X5 and Iowa for each way to ask the orders before, the right items by the two lists, how many customers are drawn, and the luck of the rankers in the change
+    small: dict  # of each group a Cell for each of two sources
+    new: bool  # whether the lines are on the new items alone
+
+
 def one_draw(a):
-    """For one registration drawn from the orders read: of each line of a step and each of WORTH whether it holds, and of each on the new items of small shops for each of MOVED, with DRIFT and without. full has of X5 and Iowa for each way to ask the orders before, the right items by the two sides, how many customers are drawn, and the luck of the rankers in the change."""
-    seed, step, full, small_ = a
-    rng, out = np.random.default_rng((60, seed)), {}
-    for shop, hows in full.items():
-        size = next(iter(hows.values()))
-        at, lucky = rng.integers(0, len(size[1]), size[2]), rng.standard_normal()
-        for line in (line for line in RULE[step] if line.of == shop):
-            orders_, x, _, luck = hows.get(line.who, hows[START])
-            only_new = step == "A" or line.who == NEW
-            before, after = (x[:, [1, 3]] if only_new else np.stack([x[:, :2].sum(1), x[:, 2:].sum(1)], 1)).T
-            all_ = of_orders(orders_, line.who)
-            was, k = after[all_].sum() / before[all_].sum() - 1, at[all_[at]]
-            for what, worth in WORTH.items():
-                out[line, what, None] = line.holds(widened(interval(before[k], after[k] * (1 + luck * lucky), was if worth(line) is None else worth(line), 1 + was), LUCK[shop] if step == "A" else 0))
-    if step == "A":
-        out |= category_draw(rng)
-    for group, cells in small_.items():
-        shops_ = [cell.drawn(rng, EXPECTED[group]) for cell in cells]
-        for line in (line for line in RULE[step] if line.of == group):
-            def holds(worth, drift=0.):
-                moved = [np.array([1, 1, 1, 1 + drift * z, 1]) for z in rng.standard_normal(len(cells))]
-                return line.holds(of_line(rng, line, [cell.scaled(x, NEW if line.who == START else line.who, worth) * by for cell, x, by in zip(cells, shops_, moved)]))
-            out |= {(line, what, None): holds(worth(line)) for what, worth in WORTH.items()}
-            if line.who in (NEW, START):
-                out |= {(line, what, drift): holds(worth, drift) for what, worth in MOVED.items() for drift in (0., DRIFT)}
+    """For one registration drawn from the orders read: of each line of the views and each of WORTH whether it holds, and of each on the new items of small shops for each of MOVED, with DRIFT and without. Every view has the same customers and shops."""
+    seed, views = a
+    out = {}
+    for view in views:
+        rng = np.random.default_rng((60, seed))
+        for shop, hows in view.full.items():
+            size = next(iter(hows.values()))
+            at, lucky = rng.integers(0, len(size[1]), size[2]), rng.standard_normal()
+            for line in (line for line in view.lines if line.of == shop):
+                orders_, x, _, luck = hows.get(line.who, hows[START])
+                before, after = (x[:, [1, 3]] if view.new or line.who == NEW else np.stack([x[:, :2].sum(1), x[:, 2:].sum(1)], 1)).T
+                all_ = of_orders(orders_, line.who)
+                was, k = after[all_].sum() / before[all_].sum() - 1, at[all_[at]]
+                known = LUCK[(shop, AUTO) if line.who == AUTO else shop] if line in COLUMN else 0
+                for what, worth in WORTH.items():
+                    out[line, what, None] = line.holds(widened(interval(before[k], after[k] * (1 + luck * lucky), was if worth(line) is None else worth(line), 1 + was), known))
+        if any(line.of == "Amazon" for line in view.lines):
+            out |= category_draw(rng)
+        for group, cells in view.small.items():
+            shops_ = [cell.drawn(rng, EXPECTED[group]) for cell in cells]
+            for line in (line for line in view.lines if line.of == group):
+                new = view.new or line.who == NEW
+
+                def holds(worth, drift=0.):
+                    moved = [np.array([1, 1, 1, 1 + drift * z, 1]) for z in rng.standard_normal(len(cells))]
+                    return line.holds(of_line(rng, line, [cell.scaled(x, NEW if new else line.who, worth) * by for cell, x, by in zip(cells, shops_, moved)]))
+                out |= {(line, what, None): holds(worth(line)) for what, worth in WORTH.items()}
+                if new:
+                    out |= {(line, what, drift): holds(worth, drift) for what, worth in MOVED.items() for drift in (0., DRIFT)}
     return out
 
 
@@ -989,59 +1013,61 @@ def read_small(path):
         return ss.source_of(path.parent.name), ss.group_of(int(f["again"])), int(f["known"]) >= build.GOLDEN_CASES, {w: x for w, x in who.items() if x}, int(path.stem.split("-")[1])
 
 
-# The lists of small_column.py that the steps compare: without own by either ranker, and with "auto" by either side of step C.
-LISTS_OF = {"A": (f"{sc.NEW}/{sc.TODAY}", f"{sc.NEW}/the column"), **{f"C, {'with' if column else 'without'} the column": tuple(f"{sc.AUTO}/{SAME[side]}" for side in compared_by(column)) for column in (True, False)}}
-
-
-def drawn_from(read, step, lists):
-    """What one_draw draws a step from, by the two lists that it compares: X5's last 28 days, the periods of `uci` for Iowa, and the small shops of `electronics` and `cosmetics`; and of X5 and Iowa the luck of the rankers in the change of what the registration has of them."""
+def view_of(read, lines, lists, new=False):
+    """What some lines draw from, by the two lists of small_column.py that they compare: X5's last 28 days, the periods of `uci` for Iowa, and the small shops of `electronics` and `cosmetics`. The luck is that of what the registration has of a shop."""
     def full(names, n, shops_):
         out = {}
-        for how, at_ in ((START, "start"), *([(MOMENT, "moment")] if step == "A" else [])):
-            some = [(name, at) for name, ats in names.items() for at in ats]
-            parts = [read_full((read, *c)) for c in some]
+        for how, at_ in ((START, "start"), *([(MOMENT, "moment")] if new else [])):
+            parts = [read_full((read, name, at)) for name, ats in names.items() for at in ats]
             x = np.concatenate([np.concatenate([right[f"{at_}/{k}"] for k in lists], 1) for _, right in parts])
-            luck = math.sqrt(np.mean([luck_of(read, name, ats, at_, *lists, new=step == "A") for name, ats in names.items()]) / shops_ / len(SEEDS))
+            luck = math.sqrt(np.mean([luck_of(read, name, ats, at_, *lists, new) for name, ats in names.items()]) / shops_ / len(SEEDS))
             out[how] = np.concatenate([o for o, _ in parts]), x, n or len(x) * len(FULL["X5"]) // len(oa.X5), luck
         return out
     big = {"X5": full(dict.fromkeys(oa.X5, (1,)), None, len(FULL["X5"])), "Iowa": full({"uci": range(len(oa.case("uci", read).starts))}, STORES, 1)}
     shops_ = [read_small(q) for q in sorted((read / "small-column" / str(sc.PARTNERS)).glob("*/*.npz"))]
     small_ = {group: [Cell([{w: np.concatenate([x[k] for k in lists], 1) for w, x in who.items()} for source, g, takes, who, _ in shops_ if (source, g, takes) == (name, group, True)], back) for name in ("electronics", "cosmetics")] for group, back in COMING_BACK.items()}
-    return big, small_
+    return View(lines, big, small_, new)
+
+
+def views_of(read):
+    """{a step: what its lines draw from}; step C as it is after either end of step A."""
+    def auto(*sides):
+        return tuple(f"{sc.AUTO}/{SAME[side]}" for side in sides)
+    return {"A": [view_of(read, tuple(line for line in COLUMN if line.who != AUTO), (f"{sc.NEW}/{sc.TODAY}", f"{sc.NEW}/the column"), True), view_of(read, tuple(line for line in COLUMN if line.who == AUTO), auto(THEIRS, ALONE))],
+            **{f"C, with{'' if column else 'out'} the column": [view_of(read, LINES, auto(*compared_by(column)))] for column in (True, False)}}
 
 
 def draws(read, out, jobs):
-    text, found = [], {}
-    for name, lists in LISTS_OF.items():
-        step = name[0]
-        big, small_ = drawn_from(read, step, lists)
+    text, found = [], []
+    for name, views in views_of(read).items():
         with ProcessPoolExecutor(jobs) as ex:
-            some = list(ex.map(one_draw, [(seed, step, big, small_) for seed in range(DRAWS)], chunksize=10))
+            some = list(ex.map(one_draw, [(seed, views) for seed in range(DRAWS)], chunksize=10))
 
         def often(lines, what, how=None):
             return np.mean([all(x[line, what, how] for line in lines) for x in some])
-        lines, harmless = RULE[step], [line for line in RULE[step] if not line.gain]
-        moved = [line for line in lines if line.who == NEW or line.of in GROUPS and line.who == START]
-        found[name] = f"| {name} | {often(harmless, 'worth nothing'):.1%} | {often(lines, 'as it was'):.1%} | {1 - max(often([line], 'the size lost') for line in harmless):.1%} |"
+        of = {line: view for view in views for line in view.lines}
+        lines, harmless = RULE[name[0]], [line for line in RULE[name[0]] if not line.gain]
+        moved = [line for line in lines if line.of in GROUPS and (of[line].new or line.who == NEW)]
+        found.append(f"| {name} | {often(harmless, 'worth nothing'):.1%} | {often(lines, 'as it was'):.1%} | {1 - max(often([line], 'the size lost') for line in harmless):.1%} |")
         text += ["", f"## Step {name}", "", "| line | the change on the orders read | " + " | ".join(WORTH) + " |", "|---|---:|" + "---:|" * len(WORTH),
-                 *(f"| {line} | {was_of(line, step, big, small_)} | " + " | ".join(f"{often([line], what):.1%}" if not line.gain or what in ("as it was", "worth nothing") else "" for what in WORTH) + " |" for line in lines), "",
-                 "The luck of the rankers, a standard deviation of the change: " + ", ".join(f"{shop} {hows[START][3]:.2%}" for shop, hows in big.items()) + ".", "",
+                 *(f"| {line} | {was_of(line, of[line])} | " + " | ".join(f"{often([line], what):.1%}" if not line.gain or what in ("as it was", "worth nothing") else "" for what in WORTH) + " |" for line in lines), "",
+                 "The luck of the rankers in the change, a standard deviation: " + ", ".join(f"{shop}{', all items with `own` \"auto\"' * (not view.new)} {luck:.2%} {how}" for view in views for shop, hows in view.full.items() for how, (*_, luck) in hows.items()) + ".", "",
                  f"The new items of small shops where the change differs by a standard deviation of {DRIFT:.0%} from one set to the next, beside the same without it:", "", "| the change of the new items | " + " | ".join(f"{line.of}, {how}" for line in moved for how in ("no drift", "with it")) + " |", "|---|" + "---:|" * 2 * len(moved),
                  *(f"| {what} | " + " | ".join(f"{often([line], what, drift):.1%}" for line in moved for drift in (0., DRIFT)) + " |" for what in MOVED)]
     sh.write(out, ["# How often the rule of 0.6.0's registration is right", "", f"`candidate.py draws` at {sh.head()}: {DRAWS:,} registrations drawn from orders that were read before. The right items of the change are scaled so that over all of these orders it is worth what the column says, and as many customers and shops are drawn, with replacement, as the registration would have. In a small shop its own customers are drawn anew too. A ranker that is taught anew moves the right items of a full shop and of a category, and the draws have that beside the scatter of the customers.", "",
-                   "| step | a change that harms nobody passes every line that asks for no loss | the change as it was passes every line | a loss of a line's size is caught there, at the least |", "|---|---:|---:|---:|", *found.values(), *text, "",
+                   "| step | a change that harms nobody passes every line that asks for no loss | the change as it was passes every line | a loss of a line's size is caught there, at the least |", "|---|---:|---:|---:|", *found, *text, "",
                    "## What was drawn from", "", f"X5: the last 28 days of the remainders 0 to 4, as many customers as ten remainders would have. Iowa: nobody has read how many shops order there in 28 days. {STORES:,} requests are drawn of every period of `uci`, whose customers are mostly traders too. The categories: the change and the scatter of one of the six read, for {', '.join(f'{n:,} requests of {name}' for name, n in EVENTS.items())}. Small shops: those of `electronics` and `cosmetics` that the split takes, by `small_column.py ask`, whose general weights are the mean of the other full shops', as an unread shop would have them; of each set {', '.join(f'{n} with {group}' for group, n in EXPECTED.items())}."])
 
 
-def was_of(line, step, big, small_):
+def was_of(line, view):
     """The change of a line on the orders read."""
     if line.of == "Amazon":
         return f"{np.mean([x for _, x, _ in READ.values()]):+.2%}"
-    if line.of in big:
-        orders_, x, *_ = big[line.of].get(line.who, big[line.of][START])
+    if line.of in view.full:
+        orders_, x, *_ = view.full[line.of].get(line.who, view.full[line.of][START])
         x = x[of_orders(orders_, line.who)]
-        return f"{x[:, 3].sum() / x[:, 1].sum() - 1 if step == 'A' or line.who == NEW else x[:, 2:].sum() / x[:, :2].sum() - 1:+.2%}"
-    return f"{of_line(np.random.default_rng(0), line, [cell.all[None] for cell in small_[line.of]])[0]:+.2%}"
+        return f"{x[:, 3].sum() / x[:, 1].sum() - 1 if view.new or line.who == NEW else x[:, 2:].sum() / x[:, :2].sum() - 1:+.2%}"
+    return f"{of_line(np.random.default_rng(0), line, [cell.all[None] for cell in view.small[line.of]])[0]:+.2%}"
 
 
 if __name__ == "__main__":

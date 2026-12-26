@@ -319,10 +319,10 @@ def test_the_column_is_judged_on_new_items_over_0_5_0(monkeypatch):
     """Step A's lines read the lists without own of 0.5.0 and of the candidate alone, by a plain sum: at the start, of the customers with one order, at the own moment, at each event of a category, and in small shops of others and own customers alike, either set with the same say. The luck of the rankers makes an interval wider and moves no change."""
     rng = np.random.default_rng(2)
     users, orders_ = np.arange(400).astype(str), rng.integers(1, 4, 400)
-    right = {(how, side): rng.poisson(3, (400, 2)).astype(float) for how in ("without own", c.MOMENT) for side in (c.THEIRS, c.OURS)}
+    right = {(how, side): rng.poisson(3, (400, 2)).astype(float) for how in ("without own", c.MOMENT, "own auto") for side in c.ASKS}
     full = c.Full(users, orders_, right, None, 99)
     events = {name: (np.arange(500).astype(str), {side: rng.integers(0, 2, 500).astype(float) for side in (c.THEIRS, c.OURS)}) for name in c.CATEGORIES}
-    shops_ = [ss.Counted(source, "1 to 9", 0, 0, True, {w: {f"without own/{side}": np.array([50, rng.poisson(m), 0, 100 * n]) for side in (c.THEIRS, c.OURS)} for w, n in (("asked", 10), ("inside", 1))}) for source, m in (("one", 30), ("other", 90)) for _ in range(5)]
+    shops_ = [ss.Counted(source, "1 to 9", 0, 0, True, {w: {f"without own/{side}": np.array([50, rng.poisson(m), 0, 100 * n]) for side in (c.THEIRS, c.OURS)} | {f"own auto/{side}": np.array([*rng.poisson(m, 2), 0, 100 * n]) for side in c.ASKS} for w, n in (("asked", 10), ("inside", 1))}) for source, m in (("one", 30), ("other", 90)) for _ in range(5)]
     got = {}
     for luck in (0., .05):
         monkeypatch.setattr(c, "LUCK", dict.fromkeys(c.LUCK, luck))
@@ -334,8 +334,11 @@ def test_the_column_is_judged_on_new_items_over_0_5_0(monkeypatch):
     assert np.allclose([x["X5", who][0] for who in (c.START, "one order", c.MOMENT)], [change("without own"), change("without own", orders_ == 1), change(c.MOMENT)])
     each = [some[c.OURS].sum() / some[c.THEIRS].sum() - 1 for _, some in events.values()]
     assert np.allclose([x["Amazon", name][0] for name in (*c.CATEGORIES, c.MEAN)], [*each, np.mean(each)])
-    sets = [[sum(z.who[w][f"without own/{side}"][1] for z in shops_ if z.source == source) / n for w, n in (("asked", 10), ("inside", 1))] for source in ("one", "other") for side in (c.THEIRS, c.OURS)]
-    assert np.isclose(x["1 to 9", c.START][0], np.mean([sum(b) / sum(a) - 1 for a, b in (sets[:2], sets[2:])]))
+    for who, how, after, cols in ((c.START, "without own", c.OURS, [1]), (c.AUTO, "own auto", c.ALONE, [0, 1])):
+        sets = [[sum(z.who[w][f"{how}/{side}"][cols].sum() for z in shops_ if z.source == source) / n for w, n in (("asked", 10), ("inside", 1))] for source in ("one", "other") for side in (c.THEIRS, after)]
+        assert np.isclose(x["1 to 9", who][0], np.mean([sum(b) / sum(a) - 1 for a, b in (sets[:2], sets[2:])]))
+    a, b = (right["own auto", side].sum() for side in (c.THEIRS, c.ALONE))  # with "auto" the column alone, without the share
+    assert np.isclose(x["X5", c.AUTO][0], b / a - 1)
     assert x.keys() == {(line.of, line.who) for line in c.COLUMN if line.of not in c.GROUPS[1:]} | {("Iowa", "one order"), ("Iowa", c.MOMENT)}
     for key, (change_, low, high) in got[.05].items():
         assert change_ == x[key][0] and (low < x[key][1] and high > x[key][2] if key[0] not in c.GROUPS else (low, high) == x[key][1:])
@@ -450,13 +453,14 @@ def test_a_loss_of_the_size_is_caught_and_none_passes(monkeypatch):
         return {w: np.concatenate([a, np.maximum(a + (rng.random(a.shape) < .02) * rng.choice((-1, 1), a.shape), 0)], 1).astype(float)[:n] for w, n in (("asked", 400), ("inside", 360))}
     small_ = {group: [c.Cell([shop() for _ in range(50)], back) for _ in range(2)] for group, back in c.COMING_BACK.items()}
     for step, lines in c.RULE.items():
-        found = [c.one_draw((seed, step, full(0.), small_)) for seed in range(30)]
+        views = [c.View(tuple(line for line in lines if (line.who == c.AUTO) == auto), full(0.), small_, step == "A" and not auto) for auto in (False, True)]
+        found = [c.one_draw((seed, views)) for seed in range(30)]
         for line in lines:
             held = {what: np.mean([some[line, what, None] for some in found]) for what in c.WORTH}
             assert held["worth nothing"] < .2 and held["the size lost"] < .2 if line.gain else held["worth nothing"] > .8 and held["the size lost"] < .2, (step, line, held)
         for line in (line for line in lines if line.for_each):
             assert np.mean([some[line, "5% lost", c.DRIFT] for some in found]) > np.mean([some[line, "5% lost", 0.] for some in found])
-    lucky = [c.one_draw((seed, "C", full(.02), {})) for seed in range(30)]
+    lucky = [c.one_draw((seed, [c.View(c.LINES, full(.02), {}, False)])) for seed in range(30)]
     line = next(line for line in c.LINES if (line.of, line.who) == ("X5", "several orders"))
     assert .2 < np.mean([some[line, "worth nothing", None] for some in lucky]) < .8
 
