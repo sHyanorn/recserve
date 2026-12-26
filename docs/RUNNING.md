@@ -232,6 +232,21 @@ The answer is the same for every customer. Name in `exclude` what this customer 
 
 On a wholesale shop's orders, offline, 12.5% of the items so answered were bought the same day as the asked one, against 9.7% of the best sellers. That is what is bought together: for what the shop's customers bought next, after that order, the best sellers did better. Where people buy one item at a time it showed no gain: for Amazon's Musical_Instruments the next item was among the 10 for 3.3% of the customers, and for 3.1% with the best sellers ([BENCHMARKS](BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23)).
 
+## Category pages
+
+`category` in a request keeps the answer to the items of one category:
+
+```bash
+curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"category":"Clothing > Hoodies"}'
+```
+
+- **The categories come from the list for sale:** a column `categories` beside the item, as `"Clothing > Hoodies, Sale"`. A comma parts two of them, and `\,` is a comma in a name. An item is also in each category above its own, here `Clothing`. [WooCommerce's export of products](SHOPS.md#woocommerce) is such a list as it is, and `shopify` writes one from the types and tags of the products.
+- **The answer** is the customer's own, from the whole history, and `own` gives places to what they bought in that category. A stranger gets its best sellers of the last 14 days, then of all time. If fewer than `k` items are left, that is all: none of another category comes in.
+- **A name that the bundle does not know is a 404.** It is compared letter for letter. A category that is on the list, but of which nothing has sold yet, gives an empty list.
+- **A new list takes effect with its bundle,** each week. [Items out of stock](#items-out-of-stock) stay out at once.
+- **`coverage`** is `{"shards":1,"answered":1}` for a customer the gateway knows, since it searches the category itself, and `null` for a stranger, as without `category`.
+- **To ask for 100 items and keep those of the category** finds few of them. In a check on two of Amazon's catalogues a stranger's page stayed empty in 95 of 100 categories of 8 to 12 items ([record](../bench-results/category/table.md)).
+
 ## Items out of stock
 
 Tell the gateway on its admin port what you cannot sell now, and no answer holds it, those of `/v1/similar` and the `own` places included:

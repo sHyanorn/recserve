@@ -46,9 +46,9 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
 `"own":true` marks items the customer bought before. Send `"own":"auto"` if your customers buy the same things again. Without `own`, items bought in the last year are left out ([more](docs/RUNNING.md#items-to-buy-again)). A stranger gets the best sellers of 14 days.
 
 - **`--timezone`** names the zone of the times in `orders.csv`: UTC for the made-up shop, yours as `Europe/Berlin`. With a wrong one a purchase that you also send as it happens counts twice. Drop it if the times carry a zone.
-- **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time, as `customer_id`, `sku` and `created_at`. Leave out refunded, cancelled and test orders in the shop's admin, and [take out](tools/bundle/README.md#from-one-csv) postage, manual entries and shared guest IDs.
-- **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you sell them all.
-- **A small shop** can build from 500 to 1,000 orders on. The split prints rows and items: under about 10 rows per item start with a simple list: what a customer bought most often, ties by current sales, then best sellers. Above that, offline, `"own":"auto"` found from 2.9% fewer to 6.4% more right items than it at five shops ([record](bench-results/small-shops/from-050.md)).
+- **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time. Leave out refunded, cancelled and test orders in the shop's admin, and [take out](tools/bundle/README.md#from-one-csv) postage, manual entries and shared guest IDs.
+- **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you sell them all. With a column `categories` a page can ask for [one category](docs/RUNNING.md#category-pages).
+- **A small shop** needs about 500 to 1,000 orders; the split says how many. Until then show best sellers, and returning customers what they bought most often, of equals what sold more in the last 14 days.
 - **The build** takes under a minute and 1 GB RAM for 380,000 rows. Copy its options and `Shop` unchanged ([what they do](docs/RUNNING.md#from-your-orders-to-answers)).
 - **A restart forgets** events and items out of stock. To go live, run [compose.yaml](#in-production).
 

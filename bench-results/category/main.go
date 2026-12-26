@@ -1,9 +1,11 @@
 // Command category asks how the ten items of a category's page are best found
-// (docs/DECISIONS.md D306). It takes the categories of Amazon's metadata and
+// (docs/DECISIONS.md D307). It takes the categories of Amazon's metadata and
 // asks for customers at the end of a bundle's data. It writes its tables to
 // stdout.
 //
 // usage: category BUNDLE DATA META ORT_LIB
+//
+//	category    alone it times requests in a made-up catalogue of a million items
 //
 // DATA holds the three files of split.py for the category Shop, BUNDLE was built
 // from them as docs/SHOPS.md has it, with --cutoff at the first event of the test
@@ -53,9 +55,9 @@ var sizes = [][2]int{{8, 12}, {80, 125}, {800, 1250}, {3000, math.MaxInt}}
 // The ways to the ten.
 const (
 	every   = iota // every item of the category is ranked
-	sources        // each source with the filter and today's number: the 200 nearest, all bought together, the 100 best sellers
-	filled         // the same, with as many of the nearest as make 512
-	thrown         // today: 100 items of the whole shop, those of other categories thrown away
+	sources        // the product: each source names items of the category alone, as many as of a whole shop
+	filled         // the same sources, with as many of the nearest as make 512
+	thrown         // before: 100 items of the whole shop, those of other categories thrown away
 	sold           // the best sellers of the category in plain order
 	ways
 )
@@ -69,7 +71,7 @@ type world struct {
 	in     map[string][]int32         // the items of each category, ascending
 	names  map[string]map[string]bool // the same by raw ID
 	bought map[string]map[int32]bool  // by customer, within the retention
-	order  []int32                    // every item once: the best sellers of the window, then those of all time
+	order  []int32                    // every item once: the best sellers of the window, those of popular.npy, then those of all time
 }
 
 type purchase struct {
@@ -84,8 +86,14 @@ type question struct {
 }
 
 func main() {
+	if len(os.Args) == 1 {
+		if err := large(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) != 5 {
-		log.Fatal("usage: category BUNDLE DATA META ORT_LIB")
+		log.Fatal("usage: category [BUNDLE DATA META ORT_LIB]")
 	}
 	if err := run(os.Args[1], os.Args[2], os.Args[3], os.Args[4]); err != nil {
 		log.Fatal(err)
@@ -143,21 +151,32 @@ func run(dir, data, meta, ort string) (err error) {
 	}
 	w.state, w.p = state, recommend.New(b, w.h, shards)
 	w.p.Fresh = state
-	w.order = state.BestSellers(w.ts, b.Stream.PopularWindowMS, b.ItemCount)
-	first := map[int32]bool{}
-	for _, id := range w.order {
-		first[id] = true
+	everything := make([]int32, b.ItemCount) // also what sold after the cutoff alone
+	for i := range everything {
+		everything[i] = int32(i + 1)
 	}
-	w.order = append(w.order, slices.DeleteFunc(slices.SortedFunc(maps.Keys(counts), func(a, b int32) int {
+	before := map[int32]bool{}
+	for _, id := range slices.Concat(state.BestSellers(w.ts, b.Stream.PopularWindowMS, b.ItemCount), b.Popular, slices.SortedFunc(slices.Values(everything), func(a, b int32) int {
 		return cmp.Or(cmp.Compare(counts[b], counts[a]), cmp.Compare(a, b))
-	}), func(id int32) bool { return first[id] })...)
+	})) {
+		if !before[id] {
+			before[id] = true
+			w.order = append(w.order, id)
+		}
+	}
 
+	b.Categories = map[string]*bundle.Category{}
+	for name, ids := range w.in {
+		b.Categories[name] = &bundle.Category{IDs: ids, Best: slices.SortedFunc(slices.Values(ids), func(a, b int32) int {
+			return cmp.Or(cmp.Compare(counts[b], counts[a]), cmp.Compare(a, b))
+		})}
+	}
 	fmt.Printf("## %s: %d items, %d categories, vectors of %d, bundle %s\n", strings.TrimSuffix(filepath.Base(meta), ".jsonl.gz"), b.ItemCount, len(w.in), b.Dim, b.ModelVersion)
 	later, err := dataset.Read(filepath.Join(data, "Shop.test.csv.gz"))
 	if err != nil {
 		return err
 	}
-	for _, table := range []func() error{w.same, w.strangers, func() error { return w.found(later) }, scan} {
+	for _, table := range []func() error{w.same, w.strangers, func() error { return w.found(later) }} {
 		if err := table(); err != nil {
 			return err
 		}
@@ -210,8 +229,12 @@ func (w *world) categories(path string) error {
 func (w *world) answer(q question, way int) ([]string, error) {
 	in, out := w.names[q.category], []string(nil)
 	switch way {
-	case thrown:
-		r, err := w.p.Recommend(context.Background(), recommend.Request{User: q.user, K: recommend.MaxK, TS: w.ts, Now: true})
+	case thrown, sources:
+		req := recommend.Request{User: q.user, K: k, Category: q.category, TS: w.ts, Now: true}
+		if way == thrown {
+			req.K, req.Category = recommend.MaxK, ""
+		}
+		r, err := w.p.Recommend(context.Background(), req)
 		if err != nil {
 			return nil, err
 		}
@@ -236,7 +259,7 @@ func (w *world) answer(q question, way int) ([]string, error) {
 	return w.ranked(q, way)
 }
 
-// ranked chooses the candidates and ranks them as recommend.Pipeline does.
+// ranked chooses the candidates of every or filled and ranks them as recommend.Pipeline does.
 func (w *world) ranked(q question, way int) ([]string, error) {
 	ctx, b, in := context.Background(), w.b, w.in[q.category]
 	raw, times, err := w.h.Before(ctx, q.user, history.Open(w.ts), recommend.MaxRecent)
@@ -273,7 +296,7 @@ func (w *world) ranked(q question, way int) ([]string, error) {
 		for _, h := range cooc {
 			take(h.ID, bundle.RankerRows)
 		}
-		top := vec.NewTop(map[int]int{sources: recommend.VectorTop, filled: bundle.RankerRows}[way])
+		top := vec.NewTop(bundle.RankerRows)
 		for _, id := range in {
 			if !seen[id] {
 				top.Push(vec.Hit{ID: id, Score: vec.Dot(uv, b.Vectors.Row(id))})
@@ -340,7 +363,7 @@ func common(a, b []string) (n float64) {
 // same compares each way with the ranking of every item, and times it.
 func (w *world) same() error {
 	fmt.Print("\nOf the ten that come first when every item of the category is ranked, how many a way gives, then a request's p50 and p99 in ms, one after another:\n\n" +
-		"| items of the category | categories | requests | 100 asked for, others thrown away | each source with the filter | the same, filled to 512 | every item ranked |\n|---|---:|---:|---|---|---|---|\n")
+		"| items of the category | categories | requests | 100 asked for, others thrown away | with `category` | the same, filled to 512 | every item ranked |\n|---|---:|---:|---|---|---|---|\n")
 	r := rand.New(rand.NewPCG(306, 1))
 	everybody := slices.Sorted(maps.Keys(w.bought))
 	for _, size := range sizes {
@@ -397,7 +420,7 @@ func (w *world) same() error {
 
 // strangers counts what throwing away leaves a customer without a history.
 func (w *world) strangers() error {
-	fmt.Print("\nA customer without a history, who gets the best sellers of the category in plain order. With 100 asked for and the others thrown away:\n\n" +
+	fmt.Print("\nA customer without a history gets the best sellers of the category in plain order with `category`. With 100 asked for and the others thrown away:\n\n" +
 		"| items of the category | categories | of the ten | categories with an empty page |\n|---|---:|---:|---:|\n")
 	for _, size := range sizes {
 		var same, want float64
@@ -415,6 +438,11 @@ func (w *world) strangers() error {
 			if len(got) == 0 {
 				empty++
 			}
+			if product, err := w.answer(q, sources); err != nil {
+				return err
+			} else if !slices.Equal(product, ten) {
+				return fmt.Errorf("%s: %v, want the best sellers %v", name, product, ten)
+			}
 			same, want = same+common(got, ten), want+float64(len(ten))
 		}
 		fmt.Printf("| %s | %d | %.2f | %d |\n", label(size), len(names), k*same/want, empty)
@@ -425,8 +453,8 @@ func (w *world) strangers() error {
 // found counts, of the items new to customers with a history that they bought in
 // the 28 days after the data, those in the ten of the item's categories.
 func (w *world) found(later []dataset.Row) error {
-	fmt.Printf("\nOf the items new to them that customers with a history bought in the 28 days after, on the page of the item's category, how many are in the ten, in percent, %d drawn for a size. In brackets how many a way has that each source with the filter lacks, and the other way round:\n\n"+
-		"| items of the category | bought | 100 asked for, others thrown away | each source with the filter | the same, filled to 512 | every item ranked | best sellers of the category |\n|---|---:|---:|---:|---:|---:|---:|\n", judged)
+	fmt.Printf("\nOf the items new to them that customers with a history bought in the 28 days after, on the page of the item's category, how many are in the ten, in percent, %d drawn for a size. In brackets how many a way has that `category` lacks, and the other way round:\n\n"+
+		"| items of the category | bought | 100 asked for, others thrown away | with `category` | the same, filled to 512 | every item ranked | best sellers of the category |\n|---|---:|---:|---:|---:|---:|---:|\n", judged)
 	asked := map[purchase]bool{}
 	bought := map[string][]question{}
 	for _, r := range later {
@@ -492,33 +520,78 @@ func (w *world) found(later []dataset.Row) error {
 	return nil
 }
 
-// scan times the nearest of a large category in a catalogue of a million items.
-func scan() error {
-	const items, dim, times = 1_000_000, 64, 100
-	r := rand.New(rand.NewPCG(306, 3))
-	data := make([]float32, items*dim)
-	for i := range data {
-		data[i] = r.Float32() - .5
-	}
-	m, err := vec.NewMatrix(dim, data)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("\nThe %d nearest of a category alone, its items drawn from %d with random vectors of %d, on one core:\n\n| items of the category | p50 ms | p99 ms |\n|---:|---:|---:|\n", recommend.VectorTop, items, dim)
-	for _, n := range []int{1000, 10_000, 100_000} {
-		ids := r.Perm(items)[:n]
-		slices.Sort(ids)
-		var took []float64
-		for i := range int32(times) {
-			start := time.Now()
-			top := vec.NewTop(recommend.VectorTop)
-			for _, id := range ids {
-				top.Push(vec.Hit{ID: int32(id), Score: vec.Dot(m.Row(i), m.Row(int32(id)))})
-			}
-			took = append(took, time.Since(start).Seconds()*1000)
+// large times whole requests with a category in a catalogue of a million items,
+// made up: random vectors, a customer with 20 purchases and 200,000 purchases in
+// the window. There is no ranker, whose candidates are as many as in a small shop.
+func large() error {
+	const items, times = 1_000_000, 200
+	fmt.Printf("\nWhole requests in a made-up catalogue of %d items, without a ranker, %d of each, one after another, p50 and p99 in ms:\n\n"+
+		"| items of the category | vectors of 64 | vectors of 256 |\n|---:|---:|---:|\n", items, times)
+	sizes := []int{0, 1000, 10_000, 100_000}
+	lines := make([]string, len(sizes))
+	for _, dim := range []int{64, 256} {
+		r := rand.New(rand.NewPCG(306, 3))
+		data := make([]float32, (items+1)*dim)
+		for i := dim; i < len(data); i++ {
+			data[i] = r.Float32() - .5
 		}
-		slices.Sort(took)
-		fmt.Printf("| %d | %.2f | %.2f |\n", n, took[times/2], took[times*99/100])
+		m, err := vec.NewMatrix(dim, data)
+		if err != nil {
+			return err
+		}
+		ids := make([]string, items+1)
+		for i := 1; i <= items; i++ {
+			ids[i] = fmt.Sprint("i", i)
+		}
+		b := bundle.New(bundle.Manifest{ModelVersion: "made up", ItemCount: items, Dim: dim, MaxSeqLen: 50}, ids, m, nil, nil, nil)
+		h, state := history.NewMemory(0), fresh.NewLive(items)
+		for u := range times {
+			for n := range 20 {
+				if err := h.Append(context.Background(), []history.Event{{ID: uint64(u*20 + n), User: fmt.Sprint(u), Item: ids[1+r.IntN(items)], TS: int64(n)}}); err != nil {
+					return err
+				}
+			}
+		}
+		for n := range int64(200_000) {
+			state.Add(fresh.Event{Item: int32(1 + min(r.IntN(items), r.IntN(items))), User: uint32(r.IntN(50_000)), TS: n})
+		}
+		shards, err := shard.Build(m, shard.DefaultConfig)
+		if err != nil {
+			return err
+		}
+		p := recommend.New(b, h, shards)
+		p.Fresh, p.FreshWindow = state, 200_000
+		b.Categories = map[string]*bundle.Category{}
+		for i, n := range sizes {
+			req, line := recommend.Request{K: k, TS: 200_000}, "the whole shop"
+			if n > 0 {
+				line = fmt.Sprint(n)
+				req.Category = line
+				c := &bundle.Category{}
+				for _, id := range r.Perm(items)[:n] {
+					c.Best = append(c.Best, int32(id+1))
+				}
+				c.IDs = slices.Sorted(slices.Values(c.Best))
+				b.Categories[line] = c
+			}
+			var took []float64
+			for u := range times {
+				req.User = fmt.Sprint(u)
+				start := time.Now()
+				if resp, err := p.Recommend(context.Background(), req); err != nil || len(resp.Items) != k {
+					return fmt.Errorf("%+v, %w", resp, err)
+				}
+				took = append(took, time.Since(start).Seconds()*1000)
+			}
+			slices.Sort(took)
+			if lines[i] == "" {
+				lines[i] = "| " + line + " |"
+			}
+			lines[i] += fmt.Sprintf(" %.2f, %.2f |", took[times/2], took[times*99/100])
+		}
+	}
+	for _, line := range lines {
+		fmt.Println(line)
 	}
 	return nil
 }
