@@ -15,8 +15,8 @@ import (
 	"github.com/sHyanorn/recserve/internal/vec"
 )
 
-// withPartners makes the bundle testdata.py's with a table of partners: two
-// customers and three of the items, and a request 240 days after a line and
+// withPartners makes the bundle testdata.py's with a table of partners: three
+// customers and four of the items, and a request 240 days after a line and
 // 120 days after another (partner_golden.jsonl).
 func withPartners(t testing.TB) editFunc {
 	ranker, golden, table := onnxtest.Model(t, "partner_ranker.onnx"), onnxtest.Model(t, "partner_golden.jsonl"), onnxtest.Model(t, "partners.npy")
@@ -30,17 +30,17 @@ func withPartners(t testing.TB) editFunc {
 
 // The case that testdata.py gives and a person can recompute: customer a bought
 // item 1 240 days before the request and item 2 120 days before it, which count
-// 1/4 and 1/2, and item 3 weighs (ln 3)² beside item 1 and 4/3 · (ln 3)² beside
-// item 2.
+// 1/4 and 1/2, and item 3 weighs (ln 3)² beside item 1 and (ln 4)² beside item
+// 2. Item 4 weighs as much beside item 1, whose row has no place left for it.
 func TestLoadPartners(t *testing.T) {
 	initORT(t)
 	b := load(t, writeBundle(t, withPartners(t)), Options{})
-	third := math.Pow(math.Log(3), 2)
-	if len(b.Partners) != 13*2 || b.Partners[2*2+1].ID != 3 || math.Abs(float64(b.Partners[2*2+1].Weight)-4./3*third) > 1e-6 {
+	one, two := math.Pow(math.Log(3), 2), math.Pow(math.Log(4), 2)
+	if len(b.Partners) != 13*2 || b.Partners[1*2+1].ID != 3 || b.Partners[2*2+1].ID != 3 || math.Abs(float64(b.Partners[2*2+1].Weight)-two) > 1e-6 {
 		t.Fatalf("partners %v", b.Partners)
 	}
 	sums := b.partnerSums([]int32{3, 4}, []int32{1, 2}, []int64{160 * day, 280 * day}, 400*day)
-	if want := third/4 + 4./3*third/2; math.Abs(sums[3]-want) > 1e-6 || sums[4] != 0 || len(sums) != 2 {
+	if want := one/4 + two/2; math.Abs(sums[3]-want) > 1e-6 || sums[4] != 0 || len(sums) != 2 {
 		t.Errorf("sums %v, want %g for item 3 and 0 for item 4", sums, want)
 	}
 	if b.Ranker.Features != 12 || !b.Recency() {
@@ -167,26 +167,28 @@ func TestPartnerSumsAreAPlainLoop(t *testing.T) {
 // do not hold its rows.
 func BenchmarkPartnerSums(b *testing.B) {
 	for _, items := range []int{25_612, 1_000_000} {
-		r := rand.New(rand.NewPCG(1, 2))
-		bn := pairsOf(r, items, 50)
-		some := func(n int) []int32 {
-			out := make([]int32, n)
-			for i := range out {
-				out[i] = int32(1 + r.IntN(items))
-			}
-			return out
-		}
-		for _, lines := range []int{60, 500} {
-			hists, times, ids := make([][]int32, 200), make([]int64, lines), make([][]int32, 200)
-			for q := range hists {
-				hists[q], ids[q] = some(lines), some(RankerRows)
-			}
-			b.Run(fmt.Sprintf("%d-items/%d-lines", items, lines), func(b *testing.B) {
-				b.ReportAllocs()
-				for q := 0; b.Loop(); q++ {
-					bn.partnerSums(ids[q%200], hists[q%200], times, 300*day)
+		for _, width := range []int{5, 10} {
+			r := rand.New(rand.NewPCG(1, 2))
+			bn := pairsOf(r, items, width)
+			some := func(n int) []int32 {
+				out := make([]int32, n)
+				for i := range out {
+					out[i] = int32(1 + r.IntN(items))
 				}
-			})
+				return out
+			}
+			for _, lines := range []int{60, 500} {
+				hists, times, ids := make([][]int32, 200), make([]int64, lines), make([][]int32, 200)
+				for q := range hists {
+					hists[q], ids[q] = some(lines), some(RankerRows)
+				}
+				b.Run(fmt.Sprintf("%d-items/%d-partners/%d-lines", items, width, lines), func(b *testing.B) {
+					b.ReportAllocs()
+					for q := 0; b.Loop(); q++ {
+						bn.partnerSums(ids[q%200], hists[q%200], times, 300*day)
+					}
+				})
+			}
 		}
 	}
 }
@@ -202,8 +204,8 @@ func TestPartnerSumIsTheLastColumn(t *testing.T) {
 		t.Fatal(err)
 	}
 	x := b.Features([]int32{3, 1}, []int32{1, 2}, uv, nil, nil, rec)
-	pair := math.Pow(math.Log(4), 2) + 4./3*math.Pow(math.Log(3), 2) // of items 1 and 2
-	if want := math.Log1p(pair / 2); len(x) != 24 || math.Abs(float64(x[11])-.744966) > 1e-6 || math.Abs(float64(x[23])-want) > 1e-6 {
-		t.Errorf("rows %v, want .744966 and %g as the last of each", x, want)
+	// Item 1 has nothing from its own line and (ln 4)² from item 2's.
+	if want := math.Log1p(math.Pow(math.Log(4), 2) / 2); len(x) != 24 || math.Abs(float64(x[11])-.816534) > 1e-6 || math.Abs(float64(x[23])-want) > 1e-6 {
+		t.Errorf("rows %v, want .816534 and %g as the last of each", x, want)
 	}
 }
