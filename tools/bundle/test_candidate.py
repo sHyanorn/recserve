@@ -19,16 +19,17 @@ import zipfile
 import numpy as np
 import pytest
 
-GOOD = {(line.of, line.who): (0, line.size + .001 if line.gain else -line.size + .001, 1, -1) for line in c.LINES}
+GOOD = {step: {(line.of, line.who): (0, line.size + .001 if line.gain else -line.size + .001, 1, -1) for line in lines} for step, lines in c.RULE.items()}
 
 
 def test_each_line_of_the_rule_refuses_a_loss_of_its_size():
     """An interval that reaches a line's size fails it, one that lies beyond it holds, and a part without shops does not hold by being left out."""
-    assert all(c.judged(GOOD).values())
-    for line in c.LINES:
-        edge = line.size if line.gain else -line.size
-        for bad in (GOOD | {(line.of, line.who): (0, edge, 1, -1)}, {k: x for k, x in GOOD.items() if k != (line.of, line.who)}):
-            assert [what for what, ok in c.judged(bad).items() if not ok] == [line]
+    for step, good in GOOD.items():
+        assert all(c.judged(step, good).values()) and len(good) == len(c.RULE[step])
+        for line in c.RULE[step]:
+            edge = line.size if line.gain else -line.size
+            for bad in (good | {(line.of, line.who): (0, edge, 1, -1)}, {k: x for k, x in good.items() if k != (line.of, line.who)}):
+                assert [what for what, ok in c.judged(step, bad).items() if not ok] == [line]
     paid = [line for line in c.LINES if line.for_each]
     assert {line.of for line in paid} == {"1 to 9", "10 to 49", "50 or more"}
     for line in paid:  # more than the size may be lost for more right items in all, and never so much as the floor
@@ -36,15 +37,32 @@ def test_each_line_of_the_rule_refuses_a_loss_of_its_size():
 
 
 def test_what_goes_in_by_which_lines_hold():
-    """Both changes if every line holds, the share for larger shops if a line fails on shops where fewer than 50 bought again, neither if one on X5, Iowa or the larger small shops does, whatever the others say."""
-    assert c.outcome(c.judged(GOOD)) == c.BOTH
+    """The column goes in if every line of step A holds, whatever step C says. Of C both changes if every line holds, the share for larger shops if a line fails on shops where fewer than 50 bought again, neither if one on X5, Iowa or the larger small shops does, whatever step A says."""
+    held = {step: c.judged(step, good) for step, good in GOOD.items()}
+    assert c.outcome(held) == c.FORMS[c.OURS] == c.Form(True, c.BOTH)
+    for line in c.COLUMN:
+        assert c.outcome(held | {"A": c.judged("A", GOOD["A"] | {(line.of, line.who): (0, -1, 1, -1)})}) == c.FORMS[c.WITHOUT] == c.Form(False, c.BOTH)
     for line in c.LINES:
-        bad = GOOD | {(line.of, line.who): (0, -1, 1, -1)}
-        assert c.outcome(c.judged(bad)) == (c.LARGE if line.of in ("1 to 9", "10 to 49") else c.NEITHER)
-        assert c.outcome(c.judged(bad | {("X5", "all"): (0, 0, 0)})) == c.NEITHER
-    short = c.judged(GOOD, {"Iowa": 49})
-    assert {line.of for line, ok in short.items() if not ok} == {"Iowa"} and c.outcome(short) == c.NEITHER
-    assert {line.of for line in c.LINES} == {"X5", "Iowa", "1 to 9", "10 to 49", "50 or more"}
+        bad = GOOD["C"] | {(line.of, line.who): (0, -1, 1, -1)}
+        assert c.outcome(held | {"C": c.judged("C", bad)}) == c.Form(True, c.LARGE if line.of in ("1 to 9", "10 to 49") else c.NEITHER)
+        assert c.outcome(held | {"C": c.judged("C", bad | {("X5", "all"): (0, 0, 0)})}) == c.FORMS[c.ALONE]
+    short = c.judged("C", GOOD["C"], {"Iowa": 49})
+    assert {line.of for line, ok in short.items() if not ok} == {"Iowa"} and c.outcome(held | {"C": short}) == c.Form(True, c.NEITHER)
+    assert {line.of for line in c.LINES} == {"X5", "Iowa", "1 to 9", "10 to 49", "50 or more"} and {line.of for line in c.COLUMN} == {line.of for line in c.LINES} | {"Amazon"}
+
+
+def test_every_form_is_the_one_that_its_side_judged():
+    """Each outcome is built as one of the sides was, for a group of small shops and for a full shop, and step C compares two sides that differ in the share and the general weights alone."""
+    for column in (True, False):
+        for share in (c.BOTH, c.LARGE, c.NEITHER):
+            for group in (None, *c.GROUPS):
+                side = c.built_of(c.Form(column, share), group)
+                assert (side in (c.OURS, c.ALONE)) == column and (side in (c.OURS, c.WITHOUT)) == (share == c.BOTH or share == c.LARGE and group not in c.FEW)
+        before, after = c.compared_by(column)
+        assert (before, after) == (c.built_of(c.Form(column, c.NEITHER)), c.built_of(c.Form(column, c.BOTH)))
+    for side, form in c.FORMS.items():
+        assert c.REPLAYED[side].share == (form.share == c.BOTH) and (c.REPLAYED[side].ranker == "the column") == form.column
+    assert c.FORMS[c.OURS].sets() == {}
 
 
 def cuts(tmp_path, monkeypatch, rows=None, sizes=((15, 2), (20, 2))):
@@ -183,17 +201,17 @@ def test_the_draws_have_the_intervals_of_the_table(monkeypatch):
 
 def made_up_shops(rng, group, losing, means=((400, 100), (400, 100)), unchanged=()):
     """Shops of two sets, and in each of its others and of its own customers what 0.5.0 finds, own items and new, by the set's means, and what the candidate does: losing gives by who is asked how many new ones it loses and how many own ones it finds more, but for the sets unchanged."""
-    return [ss.Counted(source, group, 0, 0, True, {w: {c.THEIRS: np.array([a, b, 0, 1000]), c.OURS: np.array([a + found, b - lost, 0, 1000])} for w, some in losing.items() for (lost, found), (a, b) in [((0, 0) if source in unchanged else some, rng.poisson(mean))]})
+    return [ss.Counted(source, group, 0, 0, True, {w: {f"own auto/{c.THEIRS}": np.array([a, b, 0, 1000]), f"own auto/{c.OURS}": np.array([a + found, b - lost, 0, 1000])} for w, some in losing.items() for (lost, found), (a, b) in [((0, 0) if source in unchanged else some, rng.poisson(mean))]})
             for source, mean in zip(("one", "other"), means) for _ in range(60)]
 
 
 def test_a_small_shop_s_change_is_the_candidate_s_over_0_5_0():
     """By who is asked, as a plain sum over the shops has it, and by the sign: a candidate that finds more stands above."""
     shops_ = made_up_shops(np.random.default_rng(4), "1 to 9", {"asked": (0, 40), "inside": (30, 10)})
-    got = c.small_changes(shops_)
+    got = c.small_changes(shops_, c.THEIRS, c.OURS)
     assert got.keys() == {("1 to 9", who) for who in ("others", "its own", c.NEW)}
     for w, title in ss.WHO.items():
-        a, b = ([sum(x.who[w][side][:2].sum() for x in shops_ if x.source == source) for source in ("one", "other")] for side in (c.THEIRS, c.OURS))
+        a, b = ([sum(x.who[w][f"own auto/{side}"][:2].sum() for x in shops_ if x.source == source) for source in ("one", "other")] for side in (c.THEIRS, c.OURS))
         change, low, high = got["1 to 9", title]
         assert np.isclose(change, np.mean(np.array(b) / a) - 1) and low <= change <= high and (low > .06 if w == "asked" else high < -.03)
 
@@ -203,11 +221,11 @@ def test_the_line_on_new_items_is_d247_s_with_an_interval():
     line = next(line for line in c.LINES if line.for_each)
     for others, own_, holds in (((0, 0), (0, 0), True), ((2, 0), (2, 0), True), ((10, 0), (10, 0), False), ((10, 25), (10, 25), False), ((10, 50), (10, 50), True), ((0, 0), (14, 0), False), ((14, 0), (0, 0), False), ((20, 200), (20, 200), False)):
         shops_ = made_up_shops(np.random.default_rng(3), line.of, {"asked": others, "inside": own_}, ((400, 100), (900, 130)))
-        x = c.small_changes(shops_)[line.of, line.who]
+        x = c.small_changes(shops_, c.THEIRS, c.OURS)[line.of, line.who]
         assert line.holds(x) == holds, (others, own_, x)
         new, more = [], []
         for source in ("one", "other"):
-            (a, b), (after, fresh_) = (sum(sum(z.who[w][side][:2] for z in shops_ if z.source == source) for w in ss.WHO) for side in (c.THEIRS, c.OURS))
+            (a, b), (after, fresh_) = (sum(sum(z.who[w][f"own auto/{side}"][:2] for z in shops_ if z.source == source) for w in ss.WHO) for side in (c.THEIRS, c.OURS))
             new.append(fresh_ / b - 1)
             more.append((after + fresh_ - a - b) / b)
         assert np.isclose(x[0], np.mean(new)) and x[1] <= x[0] <= x[2] and (np.isclose(x[4], -np.mean(more) / np.mean(new)) if x[0] < 0 else x[4] == np.inf)
@@ -217,31 +235,36 @@ def test_a_set_whose_customers_buy_more_does_not_speak_for_the_other():
     """A change by which one set loses half of its right new items is refused, whatever it finds for them, though the other, whose customers buy seven times as many new ones, loses none. Of both together it would be a small loss that four right items more in all pay for."""
     for line in (line for line in c.LINES if line.for_each):
         shops_ = made_up_shops(np.random.default_rng(8), line.of, dict.fromkeys(ss.WHO, (11, 55)), ((40, 22), (300, 155)), ("other",))
-        x = c.small_changes(shops_)[line.of, line.who]
+        x = c.small_changes(shops_, c.THEIRS, c.OURS)[line.of, line.who]
         assert abs(x[0] + .25) < .01 and not line.holds(x)
-        pooled = [sum(z.who[w][side][1] for z in shops_ for w in ss.WHO) for side in (c.THEIRS, c.OURS)]
+        pooled = [sum(z.who[w][f"own auto/{side}"][1] for z in shops_ for w in ss.WHO) for side in (c.THEIRS, c.OURS)]
         assert pooled[1] / pooled[0] - 1 > -.1
-        assert line.holds(c.small_changes(made_up_shops(np.random.default_rng(8), line.of, dict.fromkeys(ss.WHO, (0, 0)), ((40, 22), (300, 155))))[line.of, line.who])
+        assert line.holds(c.small_changes(made_up_shops(np.random.default_rng(8), line.of, dict.fromkeys(ss.WHO, (0, 0)), ((40, 22), (300, 155))), c.THEIRS, c.OURS)[line.of, line.who])
 
 
 def test_a_small_shop_is_counted_on_the_lists_that_are_held_to_the_gateways(tmp_path, monkeypatch):
-    """What small counts of a side for a shop's own customers is, by a plain loop over its orders, what the customers buy of the lists that it holds to that side's gateway, whose sides differ. For others it is what the replay counts, by which the draws go."""
+    """What small counts of a side for a shop's own customers is, by a plain loop over its orders, what the customers buy of the lists that it holds to that side's gateway. The sides differ as their forms say: without own by the column alone, and with "auto" each from the others."""
     monkeypatch.setattr(ol, "WIDER", {7: (20, 1.2, 0)})
-    _, got = cuts(tmp_path, monkeypatch, sizes=((30, 1),))
-    held, trees = {}, {c.THEIRS: "old", c.OURS: "new"}
+    monkeypatch.setattr(c.p, "SETTINGS", {n: c.p.SETTINGS[n] for n in (1, 2, 7)})
+    monkeypatch.setattr(build, "SEED", 1)
+    _, got = cuts(tmp_path, monkeypatch, sizes=((60, 1),))
+    held, trees = {}, ("new", "old")
     monkeypatch.setattr(c.ba, "split_of", lambda *_: None)
-    monkeypatch.setattr(c, "served", lambda to, tree, data, seed, users, T, lists: held.update({to.name: (users, lists)}) or np.full(3, len(users)))
-    (name, d), *_ = got.items()
+    monkeypatch.setattr(c, "served", lambda to, tree, data, seed, side, users, T, lists: held.update({side: (tree, users, lists)}) or np.full(3, len(users)))
+    name, d = max(got.items(), key=lambda x: len(x[1]["rows"]))
     c.small((to := tmp_path / "small/made up" / name, trees))
+    assert held.keys() == c.ASKS.keys() and all((tree == "old") == (side == c.THEIRS) for side, (tree, *_) in held.items())
     with np.load(to / "right.npz") as f:
-        for side in trees:
-            users, lists = held[side]
+        for side, (_, users, lists) in held.items():
             had, bought = ({u: {i for v, i, t in d["rows"] if v == u and (t < d["T"]) == before} for u in users} for before in (True, False))
-            shown = [{i for i, _ in x} for x in lists]
-            assert f[f"inside/{side}"].tolist() == [[len(x & bought[u] & had[u]), len((x & bought[u]) - had[u]), sum(own for _, own in many)] for u, x, many in zip(users, shown, lists)]
-        assert f[f"inside/{c.THEIRS}"].sum() > 0 and not np.array_equal(f[f"inside/{c.THEIRS}"], f[f"inside/{c.OURS}"]) and f["same"].tolist() == [[len(users)] * 3] * 2
-        r, taught = c.oa.Requests(to / "kept.npz"), ss.lessons_of(to / "kept.npz")
-        assert np.array_equal(f[f"asked/{c.THEIRS}"], ss.by_050(r)) and np.array_equal(f[f"asked/{c.OURS}"], ss.shown_by(r, c.oa.Numbers(r, r.file["items"]), ss.row_by(c.gr.WAY, taught, c.gr.GENERAL), *taught[2:]))
+            for how, theirs in lists.items():
+                assert f[f"inside/{how}/{side}"].tolist() == [[len(set(x) & bought[u] & had[u]), len((set(x) & bought[u]) - had[u])] for u, x in zip(users, theirs)]
+        assert f[f"inside/own auto/{c.THEIRS}"].sum() > 0 and f["same"].tolist() == [[len(users)] * 3] * len(c.ASKS)
+        assert all(f"inside/without own/{n}" in f.files for n in c.NEW_LISTS) and all(f"inside/own auto/{n}" in f.files for n in c.LISTS)
+    lists = {side: some for side, (*_, some) in held.items()}
+    assert lists[c.THEIRS]["without own"] == lists[c.WITHOUT]["without own"] != lists[c.OURS]["without own"] == lists[c.ALONE]["without own"]
+    auto = [lists[side]["own auto"] for side in c.ASKS]
+    assert all(a != b for k, a in enumerate(auto) for b in auto[:k])
 
 
 def test_an_error_ends_the_run_and_a_break_does_not(tmp_path, monkeypatch):
@@ -263,28 +286,90 @@ def test_an_error_ends_the_run_and_a_break_does_not(tmp_path, monkeypatch):
 
 
 def test_a_full_shop_s_answers_are_counted_over_every_seed(tmp_path):
-    """Its right items are the mean over the seeds, whose lists differ here, as a plain loop has them, the answers that must not change are compared one by one, and the change of the new items is theirs alone."""
+    """The right items of each side and way to ask are the mean over the seeds, whose lists differ here, as a plain loop has them; the answers that must not change are compared one by one, that to a customer without an order too; and the change of the new items is theirs alone."""
     rows = orders(3, 4)
     c.write_lines(tmp_path, "X5-5", rows)
     rows, start = c.case("X5-5", tmp_path)
     had, bought = ({u: {i for v, i, t in rows if v == u and (t < start) == before} for u in {u for u, *_ in rows}} for before in (True, False))
     users, items = sorted(u for u in had if had[u] and bought[u]), sorted({i for _, i, _ in rows})
-    want = {side: np.zeros((len(users), 2)) for side in (c.THEIRS, c.OURS)}
+    want = {(how, side): np.zeros((len(users), 2)) for side, hows in c.ASKS.items() for how in (*hows, *([c.MOMENT] if side in (c.THEIRS, c.OURS) else [])) if how != "own 5"}
     for seed in c.SEEDS:
-        sides = {}
-        for side in want:
-            lists = [np.random.default_rng((seed, k, side == c.OURS)).permutation(items)[:10].tolist() for k in range(len(users))]
-            want[side] += [[len(set(x) & bought[u] & had[u]) / 3, len((set(x) & bought[u]) - had[u]) / 3] for u, x in zip(users, lists)]
-            other = [[["x", .5 if (seed, side, k) == (2, c.OURS, 0) else 1., False]] for k in range(len(users))]  # one score of one seed differs
-            sides[side] = {"own auto": [[(i, 0., True) for i in x] for x in lists], "without own": other, "own 5": other[1:] + other[1:2]}
+        sides = {side: {} for side in c.ASKS}
+        for n, (how, side) in enumerate(want):
+            lists = [np.random.default_rng((seed, k, n)).permutation(items)[:10].tolist() for k in range(len(users))]
+            if (how, side) == ("without own", c.WITHOUT):
+                lists = [[i for i, *_ in x] for x in sides[c.THEIRS]["without own"][:-1]]
+            want[how, side] += [[len(set(x) & bought[u] & had[u]) / 3, len((set(x) & bought[u]) - had[u]) / 3] for u, x in zip(users, lists)]
+            sides[side][how] = lists if how == c.MOMENT else [[(i, 0., True) for i in x] for x in (*lists, items[:10])]
+        for side in (c.THEIRS, c.WITHOUT):
+            sides[side]["own 5"] = [[("x", 1., False)]] * len(users) + [[("x", .5 if (seed, side) == (2, c.WITHOUT) else 1., False)]]  # one score of one seed differs, to a customer without an order
         (at := tmp_path / "full/X5-5" / str(seed)).mkdir(parents=True)
         (at / "answers.json").write_text(json.dumps({"users": users, "sides": sides, "again": 60 + seed}))
     np.savez(tmp_path / "full/X5-5/rivals.npz", **dict.fromkeys(c.LISTS, np.zeros((len(users), 2))))
-    named, before, by, same, least = c.full_of(tmp_path, ["X5-5"])
-    assert named.tolist() == [f"X5-5 {u}" for u in users] and all(np.allclose(by[side], x) for side, x in want.items()) and least == 61
-    assert same == {"of": 6 * len(users), "the same": 6 * len(users) - 1}
-    got, (a, b) = c.full_changes(named, before, by), want.values()
+    np.savez(tmp_path / "full/X5-5/new.npz", **{f"{how}/{n}": np.full(len(users), k) for how in (c.START, c.MOMENT) for k, n in enumerate(c.NEW_LISTS)})
+    x = c.full_of(tmp_path, ["X5-5"])
+    assert x.users.tolist() == [f"X5-5 {u}" for u in users] and x.least == 61 and all(np.allclose(x.right[key], some) for key, some in want.items())
+    assert x.right[c.MOMENT, c.NEW_LISTS[2]].tolist() == [[0, 2]] * len(users)
+    assert x.same == {"of": 6 * (len(users) + 1), "the same": 6 * (len(users) + 1) - 1}
+    got, (a, b) = c.auto_changes(x, c.ALONE, c.OURS), (want["own auto", side] for side in (c.ALONE, c.OURS))
     assert np.isclose(got[c.NEW][0], b[:, 1].sum() / a[:, 1].sum() - 1) and np.isclose(got["all"][0], b.sum() / a.sum() - 1) and abs(got["all"][0] - got[c.NEW][0]) > .01
+
+
+def test_the_column_is_judged_on_new_items_over_0_5_0(monkeypatch):
+    """Step A's lines read the lists without own of 0.5.0 and of the candidate alone, by a plain sum: at the start, of the customers with one order, at the own moment, at each event of a category, and in small shops of others and own customers alike, either set with the same say. The luck of the rankers makes an interval wider and moves no change."""
+    rng = np.random.default_rng(2)
+    users, orders_ = np.arange(400).astype(str), rng.integers(1, 4, 400)
+    right = {(how, side): rng.poisson(3, (400, 2)).astype(float) for how in ("without own", c.MOMENT) for side in (c.THEIRS, c.OURS)}
+    full = c.Full(users, orders_, right, None, 99)
+    events = {name: (np.arange(500).astype(str), {side: rng.integers(0, 2, 500).astype(float) for side in (c.THEIRS, c.OURS)}) for name in c.CATEGORIES}
+    shops_ = [ss.Counted(source, "1 to 9", 0, 0, True, {w: {f"without own/{side}": np.array([50, rng.poisson(m), 0, 100 * n]) for side in (c.THEIRS, c.OURS)} for w, n in (("asked", 10), ("inside", 1))}) for source, m in (("one", 30), ("other", 90)) for _ in range(5)]
+    got = {}
+    for luck in (0., .05):
+        monkeypatch.setattr(c, "LUCK", dict.fromkeys(c.LUCK, luck))
+        got[luck] = c.column_changes({"X5": full, "Iowa": full}, events, shops_)
+
+    def change(how, k=slice(None)):
+        return right[how, c.OURS][k, 1].sum() / right[how, c.THEIRS][k, 1].sum() - 1
+    x = got[0.]
+    assert np.allclose([x["X5", who][0] for who in (c.START, "one order", c.MOMENT)], [change("without own"), change("without own", orders_ == 1), change(c.MOMENT)])
+    each = [some[c.OURS].sum() / some[c.THEIRS].sum() - 1 for _, some in events.values()]
+    assert np.allclose([x["Amazon", name][0] for name in (*c.CATEGORIES, c.MEAN)], [*each, np.mean(each)])
+    sets = [[sum(z.who[w][f"without own/{side}"][1] for z in shops_ if z.source == source) / n for w, n in (("asked", 10), ("inside", 1))] for source in ("one", "other") for side in (c.THEIRS, c.OURS)]
+    assert np.isclose(x["1 to 9", c.START][0], np.mean([sum(b) / sum(a) - 1 for a, b in (sets[:2], sets[2:])]))
+    assert x.keys() == {(line.of, line.who) for line in c.COLUMN if line.of not in c.GROUPS[1:]} | {("Iowa", "one order"), ("Iowa", c.MOMENT)}
+    for key, (change_, low, high) in got[.05].items():
+        assert change_ == x[key][0] and (low < x[key][1] and high > x[key][2] if key[0] not in c.GROUPS else (low, high) == x[key][1:])
+
+
+def test_a_gateway_at_a_customer_s_moment_has_the_orders_until_then_alone():
+    """Every order before the moment that a customer is asked for at has been sent, in calls of 1,000 at most, and none of that moment or after it."""
+    rows = [(f"u{k % 7}", f"i{k}", T + k // 3) for k in range(5000)] + [("late", "i1", T + 4000), ("late", "i2", T + 4001)]
+    first, sent, asked = {}, [], []
+    for u, _, t in rows:
+        first.setdefault(u, t)
+
+    class Gateway:
+        status = 202
+
+        def request(self, _, path, body):
+            some = json.loads(body)["events"]
+            assert path == "/v1/events" and 0 < len(some) <= 1000
+            sent.extend((e["user_id"], e["item_id"], e["ts"]) for e in some)
+
+        def getresponse(self):
+            return self
+
+        def read(self):
+            return b""
+
+    def answer(g, version, path, user_id, k, ts):
+        assert ts == first[user_id] and sent == [r for r in rows if r[2] < ts]
+        asked.append(user_id)
+        return [{"id": f"for {user_id}"}]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(c.own, "ask", answer)
+        assert c.at_moments(Gateway(), "v", rows, ["late", "u3", "u0"]) == [["for late"], ["for u3"], ["for u0"]]
+    assert asked == ["u0", "u3", "late"] and len(sent) == 5000
 
 
 def test_who_taught_a_bundle_is_read_from_what_its_builder_said(tmp_path):
@@ -301,63 +386,79 @@ def finished(monkeypatch, shops_, same=9, least=50):
 
     def full(work, names):
         more = 1.1 if names[0].startswith("X5") else 1
-        return users, np.arange(3000) % 3 + 1, {c.THEIRS: a, c.OURS: a * more} | dict.fromkeys(c.LISTS, a), c.Counter({"the same": same, "of": 9}), least if names[0] == "Iowa" else 99
+        right = {(how, side): a * (more if side == c.OURS or (how, side) == ("own auto", c.WITHOUT) else 1) for how in ("without own", "own auto", c.MOMENT) for side in c.ASKS} | {("own auto", n): a for n in c.LISTS} | {(how, n): a for how in ("without own", c.MOMENT) for n in c.NEW_LISTS}
+        return c.Full(users, np.arange(3000) % 3 + 1, right, c.Counter({"the same": same, "of": 9}), least if names[0] == "Iowa" else 99)
     monkeypatch.setattr(c, "missing", lambda *_: [])
     monkeypatch.setattr(c, "full_of", full)
     monkeypatch.setattr(c, "small_dirs", lambda _: range(len(shops_)))
     monkeypatch.setattr(c, "shop_of", lambda k: shops_[k])
+    monkeypatch.setattr(c, "category_of", lambda *_: (users, {side: a[:, 0] * (1.1 if side == c.OURS else 1) for side in (c.THEIRS, c.OURS)} | {n: a[:, 0] * 1.3 for n in c.NEW_LISTS}))
 
 
 def test_the_table_says_what_goes_in_or_nothing(tmp_path, monkeypatch):
-    """With a small shop's line lost it names the second form, and with too few who taught a bundle of a full shop that neither goes in, for that reason and with the figures. Where the run is not whole, an answer without own is not 0.5.0's, or a gateway's lists are others than those counted, or none, it ends with the line's name, without a figure and without a file."""
+    """With a small shop's line lost it names the second form, with too few who taught a bundle of a full shop that neither goes in, for that reason and with the figures, and with a line on the column lost that it does not, where the share is judged beside 0.5.0's ranker. It names the simple lists that are ahead for certain. Where the run is not whole, an answer without own is not 0.5.0's, or a gateway's lists are others than those counted, or none, it ends with the line's name, without a figure and without a file."""
     rng, out = np.random.default_rng(5), tmp_path / "out.md"
     (tmp_path / "made-of.json").write_text(json.dumps({"registered": "abc"}))
     for step in ("orders", "ask", "ask"):
         c.begun(tmp_path, step)
     monkeypatch.setattr(c.sh, "RESAMPLES", 300)
 
-    def shops_(others, items=(1000, 1000)):
-        lists = [[1000, n, n] for n in items]
-        groups = ("1 to 9", "10 to 49", "50 or more")
-        return [x._replace(size={"same": np.array(lists)}, who={w: d | dict.fromkeys(c.LISTS[:3], np.array([300, 90, 0, 1000])) for w, d in x.who.items()}) for group in groups for x in made_up_shops(rng, group, {"asked": others if group != groups[2] else (0, 0), "inside": (0, 40)})]
-    for others, least, want in (((0, 40), 50, c.BOTH), ((0, -40), 50, c.LARGE), ((0, 40), 49, c.NEITHER)):
-        finished(monkeypatch, shops_(others), least=least)
+    def shops_(others, items=(1000,) * 4, column=1.):
+        """Small shops of which others find so many by the share, and all so many new items by the column."""
+        def lists(d):
+            before, after = (d[f"own auto/{side}"] for side in (c.THEIRS, c.OURS))
+            new = {side: np.array([0, 100 * (column if c.FORMS.get(side, c.Form(False)).column else 1), 0, 1000]) for side in c.ASKS}
+            return {f"own auto/{side}": x for side, x in ((c.THEIRS, before), (c.ALONE, before), (c.WITHOUT, after), (c.OURS, after))} | {f"without own/{side}": x for side, x in new.items()}
+        simple = {f"own auto/{n}": np.array([300, 90, 0, 1000]) for n in c.LISTS} | {f"without own/{n}": np.array([0, 50, 0, 1000]) for n in c.NEW_LISTS}
+        return [x._replace(size={"same": np.array([[1000, n, n] for n in items])}, who={w: lists(d) | (simple if w == "inside" else {}) for w, d in x.who.items()}) for group in c.GROUPS for x in made_up_shops(rng, group, {"asked": others if group != c.GROUPS[2] else (0, 0), "inside": (0, 40)})]
+    for others, least, column, want in (((0, 40), 50, 1, c.Form(True, c.BOTH)), ((0, -40), 50, 1, c.Form(True, c.LARGE)), ((0, 40), 49, 1, c.Form(True, c.NEITHER)), ((0, 40), 50, .9, c.Form(False, c.BOTH))):
+        finished(monkeypatch, shops_(others, column=column), least=least)
         c.table(tmp_path, out)
         text = out.read_text()
         assert f"**{want}.**" in text and "`orders` 1 time, `ask` 2 times" in text and text.count("too few bought again") == (least < 50) * sum(line.of == "Iowa" for line in c.LINES)
+        assert "`own` \"auto\", {1} over {0}.".format(*c.compared_by(want.column)) in text
+        behind = text.split("## Where a simple list is ahead for certain")[1].split("## The orders")[0]
+        assert all(behind.count(f"- {name}, at each event, {n}: -15.38%") == 1 for name in c.CATEGORIES for n in c.NEW_LISTS) and "X5" not in behind
         out.unlink()
     lists, good = "the items that are counted", shops_((0, 40))
-    for bad, same, least, name in ((good, 8, 50, "every answer is 0.5.0's"), (shops_((0, 40), (1000, 998)), 9, 50, lists), (shops_((0, 40), (998, 1000)), 9, 50, lists),
-                                   ([x._replace(size={"same": np.zeros((2, 3), int)}) for x in good], 9, 50, lists)):
+    for bad, same, least, name in ((good, 8, 50, "is 0.5.0's"), *((shops_((0, 40), tuple(998 if k == side else 1000 for k in range(4))), 9, 50, lists) for side in range(4)),
+                                   ([x._replace(size={"same": np.zeros((4, 3), int)}) for x in good], 9, 50, lists)):
         finished(monkeypatch, bad, same, least)
         with pytest.raises(SystemExit, match=name) as end:
             c.table(tmp_path, out)
         assert not out.exists() and "%" not in str(end.value) and "998" not in str(end.value)
     monkeypatch.undo()
-    with pytest.raises(SystemExit, match="not whole.*small/megamarket/cut.json.*full/Iowa/3/answers.json"):
+    with pytest.raises(SystemExit, match="not whole.*small/megamarket/cut.json.*full/Iowa/3/answers.json.*amazon/Toys_and_Games/0/right.npz"):
         c.table(tmp_path, out)
     assert not out.exists()
 
 
 def test_a_loss_of_the_size_is_caught_and_none_passes(monkeypatch):
-    """Of registrations drawn from made-up orders on which a change does nothing at the mean, the lines hold in nearly all where it is worth nothing and in next to none where the size is lost. A change that drifts from set to set passes less often where it does no harm."""
-    monkeypatch.setattr(c, "TRIED", (200,))
+    """Of registrations drawn from made-up orders on which a change does nothing at the mean, the lines of either step hold in nearly all where it is worth nothing and in next to none where the size is lost. A change that drifts from set to set passes less often where it does no harm, and so does one of rankers with luck."""
+    monkeypatch.setattr(c, "EXPECTED", dict.fromkeys(c.GROUPS, 200))
+    monkeypatch.setattr(c, "LUCK", dict.fromkeys(c.LUCK, 0.))
+    monkeypatch.setattr(c, "READ", {"one": (100_000, 0., .001)})
     rng = np.random.default_rng(1)
     a = rng.poisson(3, (30_000, 2)).astype(float)
     x = np.concatenate([a, a + rng.integers(-1, 2, a.shape) * (a > 0)], 1)
-    full = {"X5": (rng.integers(1, 4, len(x)), x, 60_000), "Iowa": (rng.integers(1, 4, len(x)), x, 60_000)}
+
+    def full(luck):
+        return {shop: {how: (rng.integers(1, 4, len(x)), x, 60_000, luck) for how in (c.START, c.MOMENT)} for shop in ("X5", "Iowa")}
 
     def shop():
         a = rng.poisson((.9, .4), (400, 2))
         return {w: np.concatenate([a, np.maximum(a + (rng.random(a.shape) < .02) * rng.choice((-1, 1), a.shape), 0)], 1).astype(float)[:n] for w, n in (("asked", 400), ("inside", 360))}
     small_ = {group: [c.Cell([shop() for _ in range(50)], back) for _ in range(2)] for group, back in c.COMING_BACK.items()}
-    found = [c.one_draw((seed, full, small_, None)) for seed in range(30)]
-    for line in c.LINES:
-        held = {what: np.mean([some[line, what, 200 if line.of in small_ else None] for some in found]) for what in c.WORTH}
-        assert held["worth nothing"] < .2 and held["the size lost"] < .2 if line.gain else held["worth nothing"] > .8 and held["the size lost"] < .2, (line, held)
-    moved = [c.one_draw((seed, {}, small_, dict.fromkeys(small_, 200))) for seed in range(60)]
-    for line in (line for line in c.LINES if line.for_each):
-        assert np.mean([some[line, "5% lost", c.DRIFT] for some in moved]) > np.mean([some[line, "5% lost", 0.] for some in moved])
+    for step, lines in c.RULE.items():
+        found = [c.one_draw((seed, step, full(0.), small_)) for seed in range(30)]
+        for line in lines:
+            held = {what: np.mean([some[line, what, None] for some in found]) for what in c.WORTH}
+            assert held["worth nothing"] < .2 and held["the size lost"] < .2 if line.gain else held["worth nothing"] > .8 and held["the size lost"] < .2, (step, line, held)
+        for line in (line for line in lines if line.for_each):
+            assert np.mean([some[line, "5% lost", c.DRIFT] for some in found]) > np.mean([some[line, "5% lost", 0.] for some in found])
+    lucky = [c.one_draw((seed, "C", full(.02), {})) for seed in range(30)]
+    line = next(line for line in c.LINES if (line.of, line.who) == ("X5", "several orders"))
+    assert .2 < np.mean([some[line, "worth nothing", None] for some in lucky]) < .8
 
 
 def test_a_drawn_shop_has_customers_of_its_own_drawn_anew():
@@ -377,9 +478,3 @@ def test_a_drawn_shop_has_customers_of_its_own_drawn_anew():
     assert np.allclose(y[:, 2:4].sum(1) - y[:, :2].sum(1), 4.4 * (y[:, 1] - y[:, 3])) and np.allclose(y[:, 3], .89 * y[:, 1])
     y = cell.scaled(cell.all[None], "others", -.02)[0]
     assert np.allclose(y[:, 2:4].sum(1), .98 * y[:, :2].sum(1)) and cell.scaled(x, c.NEW, None) is x
-
-
-def test_the_general_weights_of_a_shop_are_those_of_the_four_others():
-    want = {"cosmetics": .436, "uci": .058}  # of vector_score, by hand from check.md
-    assert all(abs(c.general_of(source)[0] - x) < .001 for source, x in want.items()) and len(c.general_of("X5")) == 13
-    assert np.allclose(np.mean([c.general_of(source) for source in c.oa.SETS], 0), build.OWN_GENERAL, atol=.001)
