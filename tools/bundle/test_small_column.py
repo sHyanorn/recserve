@@ -77,13 +77,13 @@ def moved(rows, lo, hi):
 
 def test_nothing_of_the_judged_days_reaches_a_list(small, monkeypatch):
     """Asked for at the start a customer's lists know nothing of the period, and at their own moment nothing from it on; what is bought before it they know."""
-    rows = [r for r in orders() if r[2] < T + ba.SPAN]
+    rows = sorted([*(r for r in orders() if r[2] < T + ba.SPAN), ("gone", "i000", T - 400 * DAY)], key=lambda r: (r[2], r[0], r[1]))
     before = [r for r in rows if r[2] < T]
     shop, asked = s.Shop(before), ol.Asked(rows, T)
     rankers, own, *_ = s.taught(shop)
     first = {u: min(t for v, _, t in rows if v == u and t >= T) for u in asked.users}
     day = sorted(first.values())[len(first) // 2]
-    some = [(u, first[u]) for u in asked.users if first[u] <= day]
+    some = [*((u, first[u]) for u in asked.users if first[u] <= day), ("gone", day)]  # whose orders are older than the retention, and who gets the best sellers
 
     def at_moments(rows_):
         return s.lists(shop, rows_, some, rankers, own, auto=False, state=fresh.State(rows_, shop.ix, s.p.YEAR))
