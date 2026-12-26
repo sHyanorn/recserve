@@ -66,7 +66,8 @@ type Manifest struct {
 	Stream *Stream `json:"stream,omitempty"`
 	// RankerFeatures names the ranker's input columns; it must equal
 	// RankerFeatures when the bundle has ranker.onnx, or with Stream, those
-	// followed by RecencyFeatures, and be absent without ranker.onnx.
+	// followed by RecencyFeatures, and with partners.npy by PartnerSum after
+	// them, and be absent without ranker.onnx.
 	RankerFeatures []string          `json:"ranker_features,omitempty"`
 	SHA256         map[string]string `json:"sha256"`
 	// ReadsAgain says that ranker_features ended with BoughtAgain, which
@@ -109,11 +110,13 @@ type Stream struct {
 func (m *Manifest) Recency() bool { return len(m.RankerFeatures) > len(RankerFeatures) }
 
 // featureCount is the number of the ranker's input columns.
-func (m *Manifest) featureCount() int {
-	if m.Recency() {
-		return len(RankerFeatures) + len(RecencyFeatures)
-	}
-	return len(RankerFeatures)
+func (m *Manifest) featureCount() int { return max(len(RankerFeatures), len(m.RankerFeatures)) }
+
+// ownFeatures is the number of those that own.npy weighs, the ranker's but for
+// PartnerSum: the orders of the customers who teach the weights are in the table
+// themselves, so what they bought before would count for too much (D283).
+func (m *Manifest) ownFeatures() int {
+	return min(m.featureCount(), len(RankerFeatures)+len(RecencyFeatures))
 }
 
 // CoocWidth is the number of co-occurring items stored per item.
@@ -132,9 +135,15 @@ var RankerFeatures = []string{"vector_score", "cooc_count", "popular_score", "it
 // and ln(1 + its events in the RecentSpan before the request time).
 var RecencyFeatures = []string{"window_count", "item_age", "pair_share", "nearest_cosine", "recent_count"}
 
+// PartnerSum follows them in the ranker's input of a bundle with partners.npy
+// (D283): ln(1 + the sum over every entry of the history of what the entry's row
+// there weighs the item, an entry counting half for every HalfLife of its age).
+// A gateway from before that file refuses the bundle by this name.
+const PartnerSum = "partner_sum"
+
 // optionalFiles are the files a bundle may have; each is read only if the
 // manifest lists it.
-var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy"}
+var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy"}
 
 // RankerRows is the most candidates of a request that are ranked, those with
 // the highest retrieval scores.
@@ -156,15 +165,21 @@ type Bundle struct {
 	// built on, up to train_cutoff_ts, math.MaxInt64 for none
 	// (first_ts.npy); nil without the file (D081, amended).
 	FirstTS []int64
-	// Own weighs the ranker's features of an item of the user's history,
-	// then ln(1 + its events there), and ends with the bias, on the scale
-	// of the ranker's scores (own.npy); nil without the file (D191). With
-	// Again, a weight for the item's value there precedes the bias.
+	// Own weighs the ranker's features of an item of the user's history but
+	// for PartnerSum, then ln(1 + its events there), and ends with the bias,
+	// on the scale of the ranker's scores (own.npy); nil without the file
+	// (D191). With Again, a weight for the item's value there precedes the
+	// bias.
 	Own []float32
 	// Again holds for each internal ID the logarithm of the share of the
 	// item's customers who bought it at a second time (again.npy); nil
 	// without the file, as in the bundles before it (D214).
 	Again []float32
+	// Partners holds for each internal ID a row of the items that go with it
+	// in the whole histories of customers, each with its weight, 0-padded, as
+	// many to a row as the bundle was built with (partners.npy); nil without
+	// the file, as in the bundles before it (D283).
+	Partners []npy.Pair
 
 	index map[string]int32
 }
@@ -414,6 +429,13 @@ func (b *Bundle) load(opt Options) error {
 		}
 	}
 
+	if data, ok := files["partners.npy"]; ok != slices.Contains(m.RankerFeatures, PartnerSum) {
+		return fmt.Errorf("partners.npy and %s in ranker_features come together or not at all", PartnerSum)
+	} else if ok {
+		if b.Partners, err = partnerRows(data, m.ItemCount); err != nil {
+			return fmt.Errorf("partners.npy: %w", err)
+		}
+	}
 	if err := b.loadRanker(files["ranker.onnx"]); err != nil {
 		return err
 	}
@@ -484,6 +506,9 @@ func (b *Bundle) loadRanker(model []byte) error {
 		return nil
 	}
 	recency := slices.Concat(RankerFeatures, RecencyFeatures)
+	if b.Partners != nil {
+		recency = append(recency, PartnerSum)
+	}
 	plain, full := slices.Equal(b.RankerFeatures, RankerFeatures), b.Stream != nil && slices.Equal(b.RankerFeatures, recency)
 	if slices.Contains(b.RankerFeatures, "cooc_score") {
 		return errors.New("its ranker learned on cooc_score, so it was built by recserve 0.4.0 or before: build it again from the same export with the recserve-bundle image of this gateway's release (D151)")
@@ -593,7 +618,7 @@ func (m *Manifest) ownWeights(data []byte) ([]float32, error) {
 	if err != nil {
 		return nil, err
 	}
-	want := m.featureCount() + 2
+	want := m.ownFeatures() + 2
 	if m.ReadsAgain {
 		want++
 	}
@@ -626,6 +651,27 @@ func logShares(data []byte, itemCount int) ([]float32, error) {
 	return a.F32, nil
 }
 
+// partnerRows parses partners.npy: a row of as many pairs of an internal ID and
+// a weight for each internal ID.
+func partnerRows(data []byte, itemCount int) ([]npy.Pair, error) {
+	a, err := npy.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if len(a.Pairs) == 0 || len(a.Shape) != 2 || a.Shape[0] != itemCount+1 {
+		return nil, fmt.Errorf("shape %v, want %d rows of pairs of an ID and a weight", a.Shape, itemCount+1)
+	}
+	for _, p := range a.Pairs {
+		if p.ID < 0 || int(p.ID) > itemCount {
+			return nil, fmt.Errorf("ID %d out of range", p.ID)
+		}
+		if !(p.Weight >= 0) || math.IsInf(float64(p.Weight), 0) {
+			return nil, fmt.Errorf("weight %v", p.Weight)
+		}
+	}
+	return a.Pairs, nil
+}
+
 type goldenCase struct {
 	History []int32 `json:"history"`
 	// HistoryRaw, if present, is History in raw item IDs: items.ids must map
@@ -654,6 +700,8 @@ type goldenCase struct {
 	WindowCounts []int     `json:"window_counts,omitempty"`
 	RecentCounts []int     `json:"recent_counts,omitempty"`
 	FirstTS      []*int64  `json:"first_ts,omitempty"`
+	// With partners.npy: the time of each entry of the history.
+	HistoryTS []int64 `json:"history_ts,omitempty"`
 }
 
 // FeatureTolerance bounds the difference between a golden case's features
@@ -773,19 +821,21 @@ func (b *Bundle) checkFeatures(c goldenCase) error {
 			return err
 		}
 	}
+	if (b.Partners == nil) != (c.HistoryTS == nil) || b.Partners != nil && len(c.HistoryTS) != len(c.History) {
+		return errors.New("partners.npy needs history_ts, a time for each entry of the history, and those need partners.npy")
+	}
 	got := b.Features(c.Candidates, c.History, c.UserEmb, cooc, popular, rec)
 	if err := b.Ranker.Confirm(got); err != nil {
 		return err
 	}
 	nf := b.featureCount()
-	names := slices.Concat(RankerFeatures, RecencyFeatures)
 	for i, row := range c.Features {
 		if len(row) != nf {
 			return fmt.Errorf("candidate %d has %d features, want %d", c.Candidates[i], len(row), nf)
 		}
 		for j, want := range row {
 			if d := math.Abs(float64(got[i*nf+j]) - float64(want)); !(d <= FeatureTolerance) {
-				return fmt.Errorf("feature %s of candidate %d differs by %g", names[j], c.Candidates[i], d)
+				return fmt.Errorf("feature %s of candidate %d differs by %g", b.RankerFeatures[j], c.Candidates[i], d)
 			}
 		}
 	}
@@ -846,7 +896,7 @@ func (b *Bundle) streamInputs(c goldenCase) (cooc, popular map[int32]float64, re
 			return nil, nil, nil, fmt.Errorf("item %d's first event is %d in first_ts.npy, %d in the trainer's state", id, b.FirstTS[id], want)
 		}
 	}
-	rec = &Recency{TS: *c.TS, Row: row, Count: func(id int32) int { return c.WindowCounts[at[id]] }, Recent: func(id int32) int { return c.RecentCounts[at[id]] },
+	rec = &Recency{TS: *c.TS, Times: c.HistoryTS, Row: row, Count: func(id int32) int { return c.WindowCounts[at[id]] }, Recent: func(id int32) int { return c.RecentCounts[at[id]] },
 		First: func(id int32) (int64, bool) {
 			if t := c.FirstTS[at[id]]; t != nil {
 				return *t, true

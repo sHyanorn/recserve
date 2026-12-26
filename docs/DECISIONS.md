@@ -3341,6 +3341,64 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - If the registration refuses both, `FEW_ARE_DRAWN` is False and `ENOUGH` is `math.inf` in `build.py`: then no shop has the share, and every one gets 0.5.0's weights
 - **Shown by the builders and the gateways of 12c7fd8 and of here** ([table](../bench-results/small-shops/few.md), `general_row.py few`): on X5's remainder 0, with 50 or more, and on twelve small shops with 0 to 69 such customers no file differs, the manifest among them, and all 60,726 answers are the same, scores included. In CI `test_a_small_shop_without_the_drawn_weights_is_0_5_0_s` holds that form to the bundle without the share
 
+## D283 A table of partners in the bundle and the ranker's twelfth column, partner_sum
+- Date: 2026-12-26
+- State: for 0.6.0, by D252 and with the weights of D257, whose orders were read before. Not confirmed on unread ones, which also decide between 5 partners and 10. SPEC §8 has the definition and an example that a person can recompute
+- What it is: `partners.npy` holds for each item the 5 others that go best with it in the whole histories of customers, a customer counting for less the more different items they bought. A request adds up what the rows of every line of the history weigh an item, a line counting half for every 120 days of its age, and ln(1 + the sum) is the last column that the ranker reads. It names no candidate
+- `PARTNERS` in `build.py` is the number of partners, and nothing else is to change for 10 or for none. The gateway takes the number from the file's shape. D257 has K1 and B of BM25 at 0, which leaves nothing of either in the weight, so they are no constants. The half-life stands in `build.py` and in `internal/bundle/features.go`, and the golden cases refuse a bundle where the two differ
+- Choices, and what stood beside them:
+  1. **One file, each place an int32 ID and a float32 weight.** Two files as `cooc_ids.npy` and `cooc_counts.npy` need checks that they come together and fit each other, and int64 IDs make the table half as large again. A row lies in one piece of memory, which is what a request reads
+  2. **The table comes with the eleven features alone.** A bundle of six has no stream state, so the cache's key does not hold the request's time, on which the column depends: with it in the key no answer would be found again. D252 tried the way on eleven features, and every command for a shop's own orders gives them
+  3. **`history.Before` gives the times always,** not on demand: one way to read a history in place of two, for 0.06 ms at 100 lines and 0.34 ms at 500 on Valkey (D242)
+  4. **The times are in the cache's key** where the bundle has the table. Customer and time of the request nearly say them, but an event that comes late can put another line of the same item in the history
+  5. **A line that is not before the request counts in full,** as one from a shop's clock that is ahead (D183), and so do the client's `recent` items, which have no times and stand in when the store cannot be read
+  6. **The weight of the column in `GENERAL`, from which the linear ranker of a shop with fewer than 500 lessons starts, is 0,** as in the study. The seven data sets taught the others before it was there. A shop's own orders move it from there
+  7. **`own.npy` does not weigh it.** The study's own items did. rs-a17 found on small shops of X5, read before, that customers who are not among those of the bundle then get 2.5% fewer right items by `"auto"` for certain: the orders of the customers who teach the weights are in the table, so an item that they bought before looks better there than it is for others. Without the column in these weights the loss is gone. The weights are then those of the builder before, bit for bit, up to the line that takes them to the scale of the ranker's scores, which has to follow the ranker
+- `--ranker-from` takes a ranker that reads the column only where the table is made with as many partners, which the manifest's `build.partners` says
+
+## D284 The column in the product is the study's, and what 0.5.0 says to it
+- Date: 2026-12-26
+- State: with 5 partners, and with 10 ([table](../bench-results/partners/product.md), `partner_lists.py`). The runs with 10 were made from a tree in which `PARTNERS` is 10 and nothing else is changed
+- **On all 37,417 requests of Ta-Feng's two periods and `uci`'s sixteen the gateway gives the replay's lists, once both read the column in the same digits.** Of the 74,834 lists without `own` and with `"auto"` all but 3 have the same items in the same places with scores within 0.001 with 5 partners, and all but 6 with 10. Of these 9 five differ by two items that score the same to the sixth digit. In the four others an item's `vector_score` lies on the threshold of a split, nearer than a hundred-thousandth of it, and the last digit of the dot product decides between two leaves, which moved a score by up to 0.005 and in one list the tenth item. The trees of these bundles are the replay's, byte for byte
+- **As the study has the digits,** which adds the weights up in float32 where the builder does in float64, lists differ in 5 of the 18 bundles with 5 partners and in 8 with 10, most of them where the trees learned other splits from that difference. Neither side is better: 0.4607 right items of ten and 0.4610 without `own` with 5 partners, 1.6413 and 1.6415 with `"auto"`, and with 10 partners 0.4575 and 0.4574, 1.6407 and 1.6409. The product keeps float64
+- **The tables are the study's.** Of 537,531 places with 5 partners 537,521 hold its partner, and of 1,072,390 with 10 it is 1,072,360. The others hold one that weighs the same, where the study's sums in float32 had parted the two in the last digit. No weight is off by more than two millionths
+- **Shops too small for trees, and for weights of their own,** made of `uci`'s customers, again with the column in the same digits. Of every fourth one the ranker is linear: all 3,290 lists without `own` are the study's with 5 partners and all but one with 10. Of one in 32 between 30 and 43 of those who teach bought an own item again, so their weights are drawn to the general ones (D259): 337 of 342 with 5 partners and 338 with 10. In the others items that score the same to the sixth digit have changed places. With `"auto"` one list of all these differs, by such a pair
+- A customer who had bought nothing gets 0.5.0's list from the bundle of now, scores included, at each of 11,108 first moments in the same periods, with either number
+- **A bundle of 0.5.0 in a gateway of now is answered as 0.5.0 answers it,** to the bit, scores included
+- **A gateway of 0.5.0 refuses the bundle** at its start, and at a swap with 422 while it goes on with its own: "its ranker learned on partner_sum, which this gateway does not know, so it was built by a later release: start the gateway image of that release, or build the bundle again with the recserve-bundle image of this one". `partner_sum` stands before `bought_again` in `ranker_features`, so 0.5.0 names it first. So the gateways change first and the bundle after them ([how](RUNNING.md#from-050-to-060))
+- **If the registration refuses the column,** `PARTNERS` is 0 in `build.py`. Then every file is that of the builder of fb7b4f2, the last commit without the table, the manifest among them: shown on the 18 bundles of the table (`partner_lists.py off`). In CI `test_without_partners_the_bundle_is_that_of_before` holds what is left of the table to nothing
+- What could go wrong without a message, and what shows that it did not. Each was brought about once, and the test named failed:
+
+  | error | the test |
+  |---|---|
+  | a weight read from the row of another item | `TestPartnerSum`, `TestPartnerFeaturesMatchBuild`, and in a bundle whose rows have moved the golden case, in the gateway and in `verify.py` |
+  | the age counted from the bundle's end and not from the request | `TestPartnerSum`, "the same 120 days later" |
+  | the times of other lines, after one of an item that the bundle does not know | `TestPartnerSum`, "an item no longer in the bundle" |
+  | a line counted twice that is in the files and comes as an event too | `TestPartnerSumOfALiveEvent` |
+  | the 501st line | `TestPartnerSum`, "501 lines, the oldest of item 6" |
+  | a line from a clock that is ahead counts for more than one | `TestPartnerSum`, `TestPartnerSumsAreAPlainLoop` |
+  | an item that is out of stock comes back by its column, or a customer without a history is ranked | `TestPartnerSumLetsNoItemIn` |
+  | an answer from the cache for other times | `TestPartnerCacheKey` |
+  | a table of another size, cut short, with an unknown item, or with a weight that is no number, infinite or below 0 | `TestLoadRejectsPartners`, `test_rejects_partners` |
+  | the lessons read a table made of the purchases that they ask about too | `test_a_lesson_on_own_items_knows_nothing_of_the_purchase` |
+  | own items weighed by the column | `TestOwnItemsDoNotReadPartnerSum`, `test_own_items_do_not_read_the_partners` |
+  | a pair that weighs more for what was bought more often, another weight for a customer, or the higher ID first of two that weigh the same | `test_the_partners_are_a_plain_count`, in plain loops |
+
+## D285 A customer without a history keeps the best sellers of 14 days
+- Date: 2026-12-26
+- D252's small question found more with 7 days at 9 of 13 sets and less for certain at none, and 58c4d3f put them in, by a window in the manifest and a second window in the state of the live events
+- The PM took them out the same day: shops of 100 to 999 orders in two weeks, read before, were counted then and get fewer right items by 7 days for certain, 13% to 50% (rs-a17). The commit is reverted as a whole, so the code that answers a customer without a history is that of 0.5.0
+
+## D286 What the column costs
+- Date: 2026-12-26
+- [Table](../bench-results/partners/product-cost.md), and [what the tools printed](../bench-results/partners/product-cost.txt), with 5 partners and with 10, in turn with 0.5.0 on one machine:
+  1. One request after another takes 0.02 to 0.06 ms longer at the median for customers drawn at random and 0.05 to 0.13 ms for the 200 with the longest histories, with 5 as with 10. At 550 requests a second with an event after each the median is 2.49 to 2.53 ms with 0.5.0, 2.52 to 2.54 with 5 and 2.49 to 2.67 with 10. The p99 of six runs is 7.9 to 13.0 ms with 0.5.0, the middle of them 10.7. With 5 it is 10.1 to 12.8 and once 19.2, the middle 11.5, and with 10 it is 9.6 to 12.3 and once 16.8, the middle 10.9. Those two stood one after the other in one round, and all are far from 50
+  2. The table has 1.0 MB with 5 partners and 2.0 with 10 at 25,612 items, 40 and 80 MB at 1,000,000. The bundle grows by 4% and by 7% to 8%, and a gateway holds as much for it
+  3. The table takes 15 to 19 s at 3,000,000 lines, a build makes two, and 10 partners cost it nothing that shows over 5. The builds took 211 and 270 s with 0.5.0, 258 and 269 with 5, 235 and 238 with 10, so one build does not show it. The most memory is the same, 2.6 GiB
+  4. A swap there takes as long as before, 7.6 to 8.2 s in all nine runs. The most memory in it is 3,736 to 3,783 MiB with 0.5.0, 3,737 to 3,760 with 5 and 3,770 to 3,955 with 10
+  5. The result cache finds what it found. Without a time it finds nothing in either version, since the key has the time of the request
+- Neither of the lines at which the PM wanted to be asked is reached, 1 ms at the median and 50 ms at p99, so there is no cache of the sums and no index
+
 ## D289 Customers without an order keep the best sellers of 14 days: 7 days lose in small shops
 - Date: 2026-12-26
 - State: decided by the PM. Nothing of 7 days is in 0.6.0, and its registration has no line on it

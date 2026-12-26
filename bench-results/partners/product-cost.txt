@@ -1,0 +1,110 @@
+What the tools of product-cost.md printed on 2026-12-26. old is 0.5.0, 5a81f93f; 5 and p5 are d659731e; 10 and p10 are it with PARTNERS = 10 in build.py.
+
+== scripts/bench-versions.sh 550, three rounds in this order
+| Images | Bundle | p50 | p99 | p99 of each run | Degraded, each run | Gateway ms CPU per recommendation | Shards | Valkey | Noisy |
+|---|---|---:|---:|---|---|---:|---:|---:|---|
+| old | 7542f2dd1cf5 | 2.53 | 11.71 | 7.87 / 11.71 / 12.03 | 0.04 / 0.13 / 0.17% | 1.87 | 0.81 | 0.15 | false / false / false |
+| p5 | e7d0f8595dcc | 2.54 | 11.8 | 10.48 / 19.18 / 11.8 | 0.13 / 0.56 / 0.12% | 1.91 | 0.78 | 0.15 | false / false / false |
+| p10 | 04fb846fa134 | 2.67 | 11.36 | 11.36 / 16.83 / 10.41 | 0.12 / 0.35 / 0.12% | 1.94 | 0.81 | 0.15 | false / false / false |
+== scripts/bench-versions.sh 550, three more rounds in this order
+| Images | Bundle | p50 | p99 | p99 of each run | Degraded, each run | Gateway ms CPU per recommendation | Shards | Valkey | Noisy |
+|---|---|---:|---:|---|---|---:|---:|---:|---|
+| p10 | 04fb846fa134 | 2.49 | 9.66 | 12.34 / 9.66 / 9.61 | 0.15 / 0.12 / 0.06% | 1.89 | 0.78 | 0.14 | false / false / false |
+| p5 | e7d0f8595dcc | 2.52 | 11.27 | 11.27 / 10.11 / 12.77 | 0.18 / 0.07 / 0.14% | 1.89 | 0.79 | 0.14 | false / false / false |
+| old | 7542f2dd1cf5 | 2.49 | 9.77 | 9.77 / 8.51 / 12.97 | 0.08 / 0.05 / 0.2% | 1.86 | 0.8 | 0.15 | false / false / false |
+
+== partner_cost.py requests, Video_Games
+25612 items; lines of a history, at most 500: 2 at 50% of the drawn, 18 at 99% of the drawn, 18 at 50% of the longest
+drawn, without own, p50: old 1.07 / 1.06 / 1.05 ms; 5 1.09 / 1.08 / 1.08 ms; 10 1.09 / 1.08 / 1.07 ms
+drawn, without own, p99: old 1.75 / 1.71 / 1.74 ms; 5 1.84 / 1.91 / 1.80 ms; 10 1.82 / 1.80 / 1.85 ms
+drawn, own auto, p50: old 1.05 / 1.01 / 1.02 ms; 5 1.08 / 1.04 / 1.05 ms; 10 1.08 / 1.04 / 1.06 ms
+drawn, own auto, p99: old 1.74 / 1.62 / 1.64 ms; 5 1.91 / 1.74 / 1.76 ms; 10 1.90 / 1.75 / 1.77 ms
+longest, without own, p50: old 1.53 / 1.52 / 1.48 ms; 5 1.58 / 1.57 / 1.54 ms; 10 1.59 / 1.58 / 1.54 ms
+longest, without own, p99: old 1.94 / 2.04 / 2.17 ms; 5 2.00 / 2.01 / 1.97 ms; 10 2.06 / 2.09 / 1.94 ms
+longest, own auto, p50: old 1.50 / 1.53 / 1.71 ms; 5 1.61 / 1.64 / 1.81 ms; 10 1.62 / 1.64 / 1.84 ms
+longest, own auto, p99: old 1.97 / 2.20 / 2.55 ms; 5 2.14 / 2.62 / 2.60 ms; 10 2.49 / 2.23 / 2.74 ms
+
+== partner_cost.py requests, Ta-Feng
+22542 items; lines of a history, at most 500: 13 at 50% of the drawn, 128 at 99% of the drawn, 175 at 50% of the longest
+drawn, without own, p50: old 1.76 / 1.61 / 1.59 ms; 5 1.81 / 1.67 / 1.63 ms; 10 1.81 / 1.67 / 1.63 ms
+drawn, without own, p99: old 2.74 / 2.46 / 2.16 ms; 5 2.73 / 2.61 / 2.19 ms; 10 2.85 / 2.52 / 2.25 ms
+drawn, own auto, p50: old 1.71 / 1.78 / 1.88 ms; 5 1.76 / 1.84 / 1.93 ms; 10 1.75 / 1.83 / 1.93 ms
+drawn, own auto, p99: old 2.44 / 2.73 / 2.75 ms; 5 2.52 / 2.75 / 2.93 ms; 10 2.42 / 2.68 / 3.09 ms
+longest, without own, p50: old 1.91 / 2.01 / 1.95 ms; 5 2.02 / 2.12 / 2.05 ms; 10 2.03 / 2.14 / 2.06 ms
+longest, without own, p99: old 2.71 / 2.94 / 2.64 ms; 5 2.80 / 3.03 / 2.63 ms; 10 2.81 / 3.09 / 2.66 ms
+longest, own auto, p50: old 2.20 / 2.20 / 2.13 ms; 5 2.30 / 2.31 / 2.24 ms; 10 2.31 / 2.31 / 2.25 ms
+longest, own auto, p99: old 2.81 / 3.33 / 2.69 ms; 5 3.02 / 3.43 / 2.88 ms; 10 3.03 / 3.19 / 2.90 ms
+
+== go test -run '^$' -bench PartnerSums -benchtime 2s ./internal/bundle
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/recserve/internal/bundle
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPartnerSums/25612-items/5-partners/60-lines-4         	  179516	     12832 ns/op	   18520 B/op	       4 allocs/op
+BenchmarkPartnerSums/25612-items/5-partners/500-lines-4        	   68595	     35681 ns/op	   18520 B/op	       4 allocs/op
+BenchmarkPartnerSums/25612-items/10-partners/60-lines-4        	  164008	     14191 ns/op	   18520 B/op	       4 allocs/op
+BenchmarkPartnerSums/25612-items/10-partners/500-lines-4       	   43147	     55398 ns/op	   18520 B/op	       4 allocs/op
+BenchmarkPartnerSums/1000000-items/5-partners/60-lines-4       	  184904	     12129 ns/op	   18520 B/op	       4 allocs/op
+BenchmarkPartnerSums/1000000-items/5-partners/500-lines-4      	   30204	     76660 ns/op	   18520 B/op	       4 allocs/op
+BenchmarkPartnerSums/1000000-items/10-partners/60-lines-4      	  161516	     14317 ns/op	   18520 B/op	       4 allocs/op
+BenchmarkPartnerSums/1000000-items/10-partners/500-lines-4     	   19424	    123377 ns/op	   18520 B/op	       4 allocs/op
+PASS
+ok  	github.com/sHyanorn/recserve/internal/bundle	18.886s
+
+== partner_cost.py cache
+without a time, first time: old 0 of 3000 found, p50 1.83 ms; 5 0 of 3000 found, p50 1.88 ms; 10 0 of 3000 found, p50 1.88 ms
+without a time, second time: old 0 of 3000 found, p50 1.89 ms; 5 0 of 3000 found, p50 1.93 ms; 10 0 of 3000 found, p50 1.95 ms
+without a time, third time: old 0 of 3000 found, p50 1.90 ms; 5 0 of 3000 found, p50 1.93 ms; 10 0 of 3000 found, p50 1.95 ms
+at one time, first time: old 0 of 3000 found, p50 1.84 ms; 5 0 of 3000 found, p50 1.89 ms; 10 0 of 3000 found, p50 1.89 ms
+at one time, second time: old 3000 of 3000 found, p50 0.18 ms; 5 3000 of 3000 found, p50 0.17 ms; 10 3000 of 3000 found, p50 0.17 ms
+at one time, third time: old 3000 of 3000 found, p50 0.18 ms; 5 3000 of 3000 found, p50 0.17 ms; 10 3000 of 3000 found, p50 0.17 ms
+
+== the bytes of partners.npy and of the whole bundle
+old, Video_Games: 0 of 30653808
+old, made-up shop, day1: 0 of 112746281
+5, Video_Games: 1024648 of 31999456
+5, made-up shop, day1: 3888408 of 117111423
+10, Video_Games: 2049168 of 33032085
+10, made-up shop, day1: 7776688 of 121006833
+
+== build.py --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365, in the order of the runs
+old day1: 270.1 s 2.62 GiB
+5 day1: 268.5 s 2.61 GiB
+10 day1: 234.7 s 2.61 GiB
+10 day2: 237.9 s 2.62 GiB
+5 day2: 257.8 s 2.61 GiB
+old day2: 211.2 s 2.56 GiB
+
+== build.partner_table alone, three times in each run, in the order of the runs: first the made-up shop's day1, then Ta-Feng
+5 partners, 2945736 lines of 97206 items: 17.4 / 16.5 / 15.8 s, 98% of the places filled, 3.9 MB
+5 partners, 618702 lines of 22542 items: 7.3 / 7.4 / 7.4 s, 100% of the places filled, 0.9 MB
+10 partners, 2945736 lines of 97206 items: 17.6 / 19.3 / 19.0 s, 96% of the places filled, 7.8 MB
+10 partners, 618702 lines of 22542 items: 8.9 / 10.6 / 10.8 s, 99% of the places filled, 1.8 MB
+10 partners, 2945736 lines of 97206 items: 15.8 / 16.5 / 18.7 s, 96% of the places filled, 7.8 MB
+10 partners, 618702 lines of 22542 items: 7.1 / 6.9 / 6.9 s, 99% of the places filled, 1.8 MB
+5 partners, 2945736 lines of 97206 items: 16.6 / 17.8 / 15.3 s, 98% of the places filled, 3.9 MB
+5 partners, 618702 lines of 22542 items: 8.4 / 7.8 / 7.9 s, 100% of the places filled, 0.9 MB
+
+== experiments/big-swap/table.py, each cell from the least to the most
+| | old | 5 | 10 |
+|---|---|---|---|
+| the start, s | 13.2 / 13.4 / 13.4 | 12.7 / 13.6 / 14.0 | 12.8 / 13.5 / 13.8 |
+| the preload, s | 4.5 / 4.7 / 4.9 | 4.6 / 4.6 / 4.8 | 4.6 / 4.7 / 4.9 |
+| the swap, s | 7.8 / 7.9 / 8.1 | 7.6 / 7.8 / 8.0 | 7.8 / 7.9 / 8.2 |
+| the ranker before, mean ms | 0.95 / 1.13 / 1.13 | 1.06 / 1.12 / 1.20 | 1.04 / 1.07 / 1.26 |
+| the ranker in the preload, mean ms | 1.05 / 1.16 / 1.18 | 1.16 / 1.16 / 1.18 | 1.16 / 1.19 / 1.24 |
+| the ranker in the swap, mean ms | 1.04 / 1.12 / 1.15 | 1.09 / 1.12 / 1.16 | 1.09 / 1.11 / 1.20 |
+| answers in the preload with something missing, % | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 |
+| answers in the swap with something missing, % | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 |
+| wait of an event in the preload, mean ms | 3.50 / 3.51 / 3.56 | 3.20 / 3.34 / 3.65 | 3.25 / 3.26 / 3.29 |
+| longest wait of an event in the preload, ms | 16.71 / 20.94 / 29.50 | 14.97 / 19.00 / 42.09 | 15.90 / 18.97 / 26.36 |
+| longest wait of an event in the swap, ms | 4.28 / 4.33 / 4.48 | 3.68 / 4.76 / 12.19 | 4.98 / 5.11 / 27.99 |
+| recommend p99 before, ms | 3.71 / 4.70 / 4.79 | 4.17 / 4.40 / 5.15 | 4.07 / 4.10 / 5.69 |
+| recommend p99 in the preload, ms | 5.12 / 6.56 / 7.51 | 5.26 / 5.39 / 5.61 | 5.56 / 5.92 / 6.52 |
+| recommend p99 in the swap, ms | 4.70 / 4.75 / 5.40 | 4.33 / 4.77 / 4.89 | 4.31 / 4.81 / 5.67 |
+| recommend p99 in the 20 s after, ms | 4.26 / 4.51 / 4.72 | 4.41 / 4.76 / 4.87 | 3.96 / 4.22 / 5.13 |
+| recommend, longest in the 20 s after, ms | 7.54 / 7.66 / 15.74 | 8.00 / 10.29 / 14.40 | 5.67 / 5.75 / 8.96 |
+| most memory in the preload, MiB | 3335 / 3387 / 3392 | 3253 / 3347 / 3366 | 3131 / 3350 / 3370 |
+| most memory in the swap, MiB | 3736 / 3748 / 3783 | 3737 / 3743 / 3760 | 3770 / 3796 / 3955 |
+
+Wrong or missing answers: none

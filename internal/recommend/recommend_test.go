@@ -122,7 +122,7 @@ func checkProperty2(seed uint64, cases int, broken bool, rk Ranker, f *fault) er
 			hist := recent
 			if !slices.Contains(resp.Degraded, HistoryUnavailable) {
 				// Everything stored for the user before ts.
-				if hist, err = p.History.Before(ctx, user, ts, 0); err != nil {
+				if hist, _, err = p.History.Before(ctx, user, ts, 0); err != nil {
 					return err
 				}
 			}
@@ -376,10 +376,10 @@ type readCounter struct {
 	read []int
 }
 
-func (s *readCounter) Before(ctx context.Context, user string, ts int64, n int) ([]string, error) {
-	items, err := s.Store.Before(ctx, user, ts, n)
+func (s *readCounter) Before(ctx context.Context, user string, ts int64, n int) ([]string, []int64, error) {
+	items, times, err := s.Store.Before(ctx, user, ts, n)
 	s.read = append(s.read, len(items))
-	return items, err
+	return items, times, err
 }
 
 // A request reads its user's latest MaxRecent events, however many are

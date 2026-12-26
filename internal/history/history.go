@@ -66,10 +66,10 @@ func oldest(ts, retention int64) int64 {
 type Store interface {
 	// Append stores events; events already stored are ignored.
 	Append(ctx context.Context, events []Event) error
-	// Before returns the raw item IDs of the user's last n stored events
-	// with TS < ts, oldest first; all of them if n <= 0. A store with a
-	// retention R returns only events with TS >= ts - R.
-	Before(ctx context.Context, user string, ts int64, n int) ([]string, error)
+	// Before returns the raw item IDs and the times of the user's last n
+	// stored events with TS < ts, oldest first; all of them if n <= 0. A
+	// store with a retention R returns only events with TS >= ts - R.
+	Before(ctx context.Context, user string, ts int64, n int) (items []string, times []int64, err error)
 }
 
 // order sorts events by time, then by ID.
@@ -181,7 +181,7 @@ func since(evs []Event, ts int64) int {
 }
 
 // Before implements Store.
-func (m *Memory) Before(_ context.Context, user string, ts int64, n int) ([]string, error) {
+func (m *Memory) Before(_ context.Context, user string, ts int64, n int) ([]string, []int64, error) {
 	s := &m.shards[m.shard(user)]
 	s.RLock()
 	defer s.RUnlock()
@@ -193,9 +193,9 @@ func (m *Memory) Before(_ context.Context, user string, ts int64, n int) ([]stri
 	if n > 0 {
 		start = max(start, end-n)
 	}
-	out := make([]string, 0, end-start)
+	items, times := make([]string, 0, end-start), make([]int64, 0, end-start)
 	for _, e := range evs[start:end] {
-		out = append(out, e.Item)
+		items, times = append(items, e.Item), append(times, e.TS)
 	}
-	return out, nil
+	return items, times, nil
 }

@@ -346,7 +346,7 @@ func checkProperty2AcrossSwap(t *testing.T, broken bool) error {
 			if err != nil {
 				return err
 			}
-			seen, err := st.store.Before(ctx, req.User, req.TS, 0)
+			seen, _, err := st.store.Before(ctx, req.User, req.TS, 0)
 			if err != nil {
 				return err
 			}

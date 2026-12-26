@@ -14,7 +14,9 @@ again.npy too, and pass its load check (build.check_ranker), and then
 every golden case must give the features of its candidates, which are
 recomputed from the case's history and user vector (build.features), and
 with a stream window from the stream inputs the case carries, whose first
-event times must be first_ts.npy's if the bundle has it. With own.npy the
+event times must be first_ts.npy's if the bundle has it. A bundle with
+partners.npy has build.PARTNER_SUM after the recency features, which is
+recomputed from that table and the times of the case's history. With own.npy the
 candidates end with the history's items, and each of those must get the
 case's own_scores, for which again.npy, if the bundle has it, says how often
 the item is bought again.
@@ -27,14 +29,14 @@ import sys
 
 import numpy as np
 
-from build import (BOUGHT_AGAIN, COOC_SEEDS, FEATURE_TOL, RANKER_FEATURES, RECENCY_FEATURES, Recency, Sources, check_ranker, encode, features,
-                   mean_vector, own_input, own_scores, session, sha256, source_scores, tables, top_k, version_of)
+from build import (BOUGHT_AGAIN, COOC_SEEDS, FEATURE_TOL, PARTNER, PARTNER_SUM, RANKER_FEATURES, RECENCY_FEATURES, Recency, Sources, check_ranker, encode,
+                   features, mean_vector, own_input, own_scores, session, sha256, source_scores, tables, top_k, version_of, with_partners)
 from fresh import NONE
 
 TOL = 1e-4
 # Read only when the manifest lists them; one on disk that it does not list
 # rejects the bundle, as in the service.
-OPTIONAL = ("user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy")
+OPTIONAL = ("user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy")
 REQUIRED = ("items.ids", "items.npy", "golden.jsonl")
 COOC_WIDTH = 50
 # The JSON types of the manifest fields the service reads (train_cutoff_ts is
@@ -45,7 +47,7 @@ MANIFEST_TYPES = {"format_version": int, "model_version": str, "dataset": str, "
                   "metric": str, "normalized": bool, "max_seq_len": int, "pad_id": int, "user_encoder": str,
                   "stream": dict, "ranker_features": list, "sha256": dict}
 GOLDEN_FIELDS = {"history", "history_raw", "user_emb", "top10", "candidates", "features", "own_scores"}
-STREAM_FIELDS = {"ts", "cooc_rows", "cooc_counts", "popular", "window_counts", "recent_counts", "first_ts"}
+STREAM_FIELDS = {"ts", "cooc_rows", "cooc_counts", "popular", "window_counts", "recent_counts", "first_ts", "history_ts"}
 # The service reads golden.jsonl a line at a time with a buffer of this many
 # bytes, which must hold the line and its newline.
 MAX_LINE = 1 << 20
@@ -76,8 +78,8 @@ def load_npy(d, name, descr):
         except ValueError as e:
             sys.exit(f"{name}: {e}")
         data = f.read()
-    if fortran or dtype.str != descr:
-        sys.exit(f"{name}: dtype {dtype.str}{', Fortran order' if fortran else ''}, want {descr} in C order")
+    if fortran or dtype != np.dtype(descr):
+        sys.exit(f"{name}: dtype {dtype if dtype.names else dtype.str}{', Fortran order' if fortran else ''}, want {descr} in C order")
     if len(data) != math.prod(shape) * dtype.itemsize:
         sys.exit(f"{name}: {len(data)} data bytes for shape {shape}")
     return np.frombuffer(data, dtype).reshape(shape)
@@ -202,10 +204,12 @@ def main(d):
     names, reads_again = m.get("ranker_features"), False
     if names and names[-1] == BOUGHT_AGAIN:
         names, reads_again = names[:-1], True
+    if ("partners.npy" in m["sha256"]) != (PARTNER_SUM in (names or [])):
+        sys.exit(f"partners.npy and {PARTNER_SUM} in ranker_features come together or not at all")
     if ranker:
         recency = RANKER_FEATURES + RECENCY_FEATURES
-        if names != RANKER_FEATURES and not (stream and names == recency):
-            sys.exit(f"ranker_features {names}, the service computes {RANKER_FEATURES}, or {recency} with a stream window")
+        if names != RANKER_FEATURES and not (stream and names in (recency, recency + [PARTNER_SUM])):
+            sys.exit(f"ranker_features {names}, the service computes {RANKER_FEATURES}, or {recency} with a stream window, and {PARTNER_SUM} after these")
         with open(f"{d}/ranker.onnx", "rb") as f:
             if msg := check_ranker(session(f.read()), len(names)):
                 sys.exit(f"ranker.onnx: {msg}")
@@ -213,7 +217,7 @@ def main(d):
         sys.exit("ranker_features without ranker.onnx")
     own = None
     if "own.npy" in m["sha256"]:
-        own, want = load_npy(d, "own.npy", "<f4"), len(names or []) + 2 + reads_again
+        own, want = load_npy(d, "own.npy", "<f4"), sum(name != PARTNER_SUM for name in names or []) + 2 + reads_again
         if not ranker or own.shape != (want,) or not np.isfinite(own).all():
             sys.exit(f"own.npy: shape {own.shape}, want {want} finite weights, for a bundle with a ranker")
     again = None
@@ -223,6 +227,13 @@ def main(d):
         again = load_npy(d, "again.npy", "<f4")
         if again.shape != (m["item_count"] + 1,) or not (np.isfinite(again) & (again <= 0)).all():
             sys.exit(f"again.npy: shape {again.shape}, want ({m['item_count'] + 1},), or a value that is no logarithm of a share")
+    partners = None
+    if "partners.npy" in m["sha256"]:
+        partners = load_npy(d, "partners.npy", PARTNER)
+        if partners.ndim != 2 or len(partners) != m["item_count"] + 1 or partners["id"].min(initial=0) < 0 or partners["id"].max(initial=0) > m["item_count"]:
+            sys.exit(f"partners.npy: shape {partners.shape}, want {m['item_count'] + 1} rows, or ID range")
+        if not (np.isfinite(partners["weight"]) & (partners["weight"] >= 0)).all():
+            sys.exit("partners.npy: a value that is no weight")
     first_file = None
     if "first_ts.npy" in m["sha256"]:
         if not (ranker and len(names) > len(RANKER_FEATURES)):
@@ -286,6 +297,10 @@ def main(d):
         src = stream_sources(n, c, cands, len(names) > len(RANKER_FEATURES), first_file) if stream else tables(cooc_ids, cooc_counts, popular)
         if not stream and set(c) & STREAM_FIELDS:
             sys.exit(f"golden {n}: stream inputs without a stream window")
+        times = c.get("history_ts")
+        if (partners is None) != (times is None) or times is not None and not (ints(times) and len(times) == len(h)):
+            sys.exit(f"golden {n}: partners.npy needs history_ts, a time for each entry of the history, and those need partners.npy")
+        src = with_partners(src, partners, h, times, c.get("ts"))
         got = features(vecs, source_scores(src, h, len(vecs)), h, np.array(emb, dtype=np.float32), cands, src.recency)
         diff = float(np.max(np.abs(got.astype(np.float64) - np.array(feats, dtype=np.float32))))
         if not diff <= FEATURE_TOL:

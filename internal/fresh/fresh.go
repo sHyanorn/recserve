@@ -332,11 +332,11 @@ func Events(ctx context.Context, h history.Store, lookup func(raw string) (int32
 		if !ok {
 			continue
 		}
-		earlier, err := h.Before(ctx, r.User, r.TS, 0)
+		earlier, _, err := h.Before(ctx, r.User, r.TS, 0)
 		if err != nil {
 			return nil, err
 		}
-		raw, err := h.Before(ctx, r.User, r.TS+1, 0) // and those at its time
+		raw, _, err := h.Before(ctx, r.User, r.TS+1, 0) // and those at its time
 		if err != nil {
 			return nil, err
 		}

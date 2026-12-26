@@ -154,12 +154,12 @@ type Store struct {
 }
 
 // Before implements history.Store.
-func (s Store) Before(ctx context.Context, user string, ts int64, n int) (items []string, err error) {
+func (s Store) Before(ctx context.Context, user string, ts int64, n int) (items []string, times []int64, err error) {
 	err = s.Breaker.do("history", func() error {
-		items, err = s.Store.Before(ctx, user, ts, n)
+		items, times, err = s.Store.Before(ctx, user, ts, n)
 		return err
 	})
-	return items, err
+	return items, times, err
 }
 
 // Cache is a cache whose reads and writes go through a breaker.
