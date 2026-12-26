@@ -3095,4 +3095,4 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D282 How a release without either change is built
 - Date: 2026-12-26
 - If the registration refuses both, `FEW_ARE_DRAWN` is False and `ENOUGH` is `math.inf` in `build.py`: then no shop has the share, and every one gets 0.5.0's weights
-- `test_a_small_shop_without_the_drawn_weights_is_0_5_0_s` holds that form to the bundle without the share. The comparison with the builder and the gateway of 0.5.0 on read shops (`general_row.py few`) is running as this is written
+- **Shown by the builders and the gateways of 12c7fd8 and of here** ([table](../bench-results/small-shops/few.md), `general_row.py few`): on X5's remainder 0, with 50 or more, and on twelve small shops with 0 to 69 such customers no file differs, the manifest among them, and all 60,726 answers are the same, scores included. In CI `test_a_small_shop_without_the_drawn_weights_is_0_5_0_s` holds that form to the bundle without the share
