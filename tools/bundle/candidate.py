@@ -138,7 +138,6 @@ class Form(NamedTuple):
         return f"The column {'goes' if self.column else 'does not go'} in. {self.share}"
 
 
-OWN_READ = True  # whether the weights of a customer's own items read the column, as build.py has it
 # The luck of rankers taught anew in a change, as a standard deviation of the set's right new items: of X5's ten shops with three seeds each, of Iowa with three, and of a category with a ranker for each period (draws.md).
 LUCK = {"X5": .001, "Iowa": .01, "Amazon": .013}
 NO_COLUMN = {"PARTNERS": 0}  # build.py's, by which a bundle has neither the column nor its table
@@ -508,11 +507,11 @@ def given(to):
     return T, export, {w: x for w, x in (("asked", (sorted(judges), theirs)), ("inside", (oa.customers_of(ours, T), ours))) if x[0]}
 
 
-# How small_column.py replays the sides: the ranker of new items, and whether own items have the share and the general weights.
-REPLAYED = {THEIRS: sc.Own(sc.TODAY, False), WITHOUT: sc.Own(sc.TODAY, True), ALONE: sc.Own("the column", False, OWN_READ), OURS: sc.Own("the column", True, OWN_READ)}
+# How small_column.py replays the sides: the ranker of new items, whether own items have the share and the general weights, and that they do not read the column (D290).
+REPLAYED = {THEIRS: sc.Own(sc.TODAY, False), WITHOUT: sc.Own(sc.TODAY, True), ALONE: sc.Own("the column", False, False), OURS: sc.Own("the column", True, False)}
 
 
-SAME = {THEIRS: "0.5.0", WITHOUT: "the draft", ALONE: "the column alone", OURS: "both"}  # small_column.py's names of the sides
+SAME = {THEIRS: "0.5.0", WITHOUT: "the draft", ALONE: "the column for new items alone", OURS: sc.UNREAD}  # small_column.py's names of the sides
 
 
 def small(a):

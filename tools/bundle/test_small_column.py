@@ -117,3 +117,26 @@ def test_the_general_weights_of_a_shop_are_those_of_the_four_others():
     want = {"cosmetics": .436, "uci": .058}  # of vector_score, by hand from check.md
     assert all(abs(s.others_of(source)[0] - x) < .001 for source, x in want.items()) and len(s.others_of("X5")) == 13
     assert np.allclose(np.mean([s.others_of(source) for source in oa.SETS], 0), build.OWN_GENERAL, atol=.001)
+
+
+def test_own_orders_are_what_sets_a_teacher_s_own_items_apart(small, monkeypatch):
+    """apart reads the column of a customer's own items from a table that their orders are not in, by hand here, and changes nothing else of a lesson. It is lower there, since the orders pair what the customer bought."""
+    (_, _, export, _), _ = small
+    shop, seen = s.Shop(export), {}
+
+    def change(b, lessons, history):
+        seen["before"], seen["after"], seen["history"] = lessons, s.apart(b, lessons, history), history
+        return seen["after"]
+    s.taught(shop, change=change)
+    lower = []
+    for q, r in zip(seen["before"], seen["after"], strict=True):
+        (u, ts), at = q.key, len(s.p.FEATURES)
+        assert r._replace(own_x=0) == q._replace(own_x=0) and np.array_equal(np.delete(q.own_x, at, 1), np.delete(r.own_x, at, 1))
+        ids, times = seen["history"](u, ts)[:2]
+        if not len(ids):
+            continue
+        table = s.p.table([x for x in shop.train if x[0] != u], shop.ix, s.SET.tables["fading"]).toarray()
+        want = [np.log1p(sum(table[i, own] * .5 ** ((ts - t) / DAY / 120) for i, t in zip(ids, times))) for own in np.unique(ids)]
+        np.testing.assert_allclose(r.own_x[:, at], want, rtol=1e-4)
+        lower.append(r.own_x[:, at].mean() < q.own_x[:, at].mean())
+    assert np.mean(lower) > .9
