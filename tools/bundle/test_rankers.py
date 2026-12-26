@@ -130,7 +130,7 @@ def test_the_replay_gives_the_gateway_s_lists(tmp_path, monkeypatch, shops, mode
     replay = [[ids[n] for n in top if n] for top in d["lists"][:, 0].tolist()]
 
     (files,) = ba.exports(tmp_path, "C", rows, [T])
-    version = sh.bundle(sh.ROOT, files, tmp_path / "bundle", "Shop", 1, **sh.SHOP)
+    version = sh.bundle(sh.ROOT, files, tmp_path / "bundle", "Shop", 1, sets={"PARTNERS": 0, "NEW_CUSTOMER_DAYS": 14}, **sh.SHOP)  # the replay is of before both (D283, D285)
     assert json.loads((tmp_path / "bundle" / version / "manifest.json").read_text())["build"]["ranker"]["model"] == model
     events, history = [e for e in rows if e[2] >= T], together.timed(rows, {i: n for n, i in enumerate(ids) if i})
     got = ba.replayed(sh.ROOT, tmp_path, version, own.preloads(files), events, [len(history(u, t)[0]) > 0 for u, _, t in events])
