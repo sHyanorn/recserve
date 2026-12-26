@@ -614,3 +614,10 @@ def test_the_rule_for_a_length():
     assert p.length_of({"1 days": [up, up, flat], "7 days": [up, up, flat]}, gains) == "7 days"
     assert p.length_of({"1 days": [up, up, flat], "7 days": [up, up, down]}, gains) == "1 days"
     assert p.length_of({"1 days": [up, flat, flat], "7 days": [up, up, down]}, gains) is None
+
+
+def test_what_a_table_costs(rows):
+    took, items, held, pairs = p.held_by(rows, p.How("customer", 1.2, .1, True, 5, 120))
+    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in rows}), 1)}
+    s = p.table(rows, ix, p.How("customer", 1.2, .1))
+    assert took > 0 and items == len(ix) and held == np.minimum(np.diff(s.indptr), 5).sum() and pairs == s.nnz * 8 / 1e6

@@ -1,10 +1,11 @@
 """Where recserve loses new items that BM25 between items finds, and ways to
 find them (docs/DECISIONS.md, D251 to D258).
 
-usage: partners.py lines DATA WORK
-       partners.py rival DATA WORK [--case NAME...]
+usage: partners.py lines|rival|sellers|moment|simple|strangers DATA WORK [--case NAME...] [--at N...]
+       partners.py ladder|later DATA WORK [--case NAME...] [--at N...]
        partners.py lists DATA WORK --ways SET [--case NAME...] [--at N...] [--seed N...]
-       partners.py loss DATA WORK OUT
+       partners.py loss|cost DATA WORK OUT
+       partners.py ways|lengths DATA WORK OUT --registered COMMIT
 
 DATA holds the files of make data for the six categories, X5's and Ta-Feng's
 (again.py fetches the two), and WORK keeps what the steps compute, none of
@@ -26,7 +27,12 @@ the most right items in the 28 days before a period, of equals the first. lists
 replays what the builder and the gateway do (Side.ask, held against build.py by
 test_partners.py), with the ways of a set of WAYS beside today's: a way names
 which sources give candidates and which columns the ranker reads, and has a
-ranker of its own, taught on its own candidates.
+ranker of its own, taught on its own candidates. sellers, moment and simple count
+the other rivals, the best sellers of so many days, BM25 fitted anew each day
+and a simple way of an independent reader, the first two at the customer's own
+moment; strangers the customers without an order. loss, ways and lengths write
+the tables from what these steps left in WORK, and cost what a table of partners
+costs a build and a bundle.
 """
 
 import argparse
@@ -36,7 +42,9 @@ import itertools
 import operator
 import os
 import pathlib
+import subprocess
 import sys
+import tempfile
 import time
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -44,6 +52,7 @@ from typing import NamedTuple
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import again
+import build_time
 import bundle_age as ba
 import fresh
 import new_lists
@@ -1411,6 +1420,52 @@ def lengths(data, work, out, ex, commit):
     sh.write(out, [x.replace("| 1 days", "| 1 day") for x in lines])
 
 
+MADE_UP = [*build_time.SHOPS, (5_000_000, 200_000, 1_000_000, 5)]  # rows, customers, items, lines of an order
+COLUMN = ("50", "200", "fading", "simple")  # the tables of D252's ways, of which a bundle would hold one
+
+
+def held_by(rows, how):
+    """The seconds that a build takes longer for a table, which it counts twice, on the older nine tenths of the rows to teach the ranker and on all of them to serve; the items; the partners that their rows hold; and the megabytes of the pairs before the cut."""
+    took = 0
+    for some in (sorted(rows, key=lambda r: r[2])[: len(rows) * 9 // 10], rows):
+        ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in some}), 1)}
+        began = time.perf_counter()
+        whole = table(some, ix, how._replace(most=None, half=None, sold=False))
+        cut = most_of(whole, how.most)
+        took += time.perf_counter() - began
+    return took, len(ix), cut.nnz, (whole.data.nbytes + whole.indices.nbytes) / 1e6
+
+
+def cost(data, work, out):
+    """What a table of partners costs a build and a bundle, alone on the machine."""
+    cpu = next(line.split(":")[1].strip() for line in open("/proc/cpuinfo") if line.startswith("model name"))
+    tables = {n: WAYS["ways"].tables[n] for n in COLUMN if n != "fading"}  # which a request reads otherwise, from the table of 50
+    lines = ["# What a table of partners costs", "", f"`partners.py cost` at {sh.head()}, {os.cpu_count()} vCPUs of {cpu}, one at a time. A build counts the table twice, on the older nine tenths of the rows to teach the ranker and on all to serve; both are in the seconds. The table holds a number of partners for each item, 0 in the places left empty, an int32 and a float32 each, as `cooc_ids.npy` would with int32. "
+             "Made-up shops are those of `build_time.py`, whose build is README.md's.", "", "| shop | rows | items | a build today | " + " | ".join(f"{h.most} partners, B {h.b:g}: longer by | bytes added | places filled | pairs before the cut" for h in tables.values()) + " |", "|---|---:|---:|---:|" + "---:|" * 4 * len(tables)]
+    for shop in ("X5-1", "Ta-Feng", *MADE_UP):
+        if made := not isinstance(shop, str):
+            rows = [(f"c{c}", f"i{i:07d}", t) for c, i, t in build_time.orders(*shop)]
+        else:
+            c = case(shop, data, work)
+            rows = [r for r in c.rows if c.starts[-1] - ba.EXPORT <= r[2] < c.starts[-1]]
+        got, today = [held_by(rows, how) for how in tables.values()], ""
+        if made and shop in build_time.SHOPS:
+            with tempfile.TemporaryDirectory(dir=work) as at:
+                with open(f"{at}/orders.csv", "w") as f:
+                    f.write("customer_id,item_id,timestamp\n")
+                    f.writelines(f"{u},{i},{t}\n" for u, i, t in rows)
+                with open(os.devnull, "w") as f, contextlib.redirect_stdout(f):
+                    split.main([f"{at}/orders.csv", f"{at}/split", "--category", "Shop"])
+                done = subprocess.run([sys.executable, "-c", build_time.TIMED, str(HERE / "build.py"), f"{at}/split", f"{at}/bundle", "--category", "Shop", "--encoder", "onnx", "--ranker", "--stream", "14", "--recency", "--retention", "365"], capture_output=True, text=True, check=True)
+                today = f"{float(done.stderr.splitlines()[-1].split()[0]):.0f} s"
+        items = got[0][1]
+        lines.append(f"| {'made up' if made else shop} | {len(rows):,} | {items:,} | {today} | " + " | ".join(f"{took:.1f} s | {(items + 1) * how.most * 8 / 1e6:.1f} MB | {held / items / how.most:.0%} | {pairs:.0f} MB" for how, (took, _, held, pairs) in zip(tables.values(), got)) + " |")
+        print(lines[-1], flush=True)
+    lines += ["", "| items | " + " | ".join(f"{n} partners" for n in (50, 200)) + " | today's `cooc_ids.npy` and `cooc_counts.npy` |", "|---:|---:|---:|---:|"]
+    lines += [f"| {n:,} | " + " | ".join(f"{(n + 1) * most * 8 / 1e6:,.0f} MB" for most in (50, 200)) + f" | {(n + 1) * build.COOC_TOP * 12 / 1e6:,.0f} MB |" for n in (25_000, 1_000_000)]
+    sh.write(out, lines)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Where new items are lost beside BM25 between items, and ways to find them.")
     sub = p.add_subparsers(dest="step", required=True)
@@ -1425,16 +1480,19 @@ if __name__ == "__main__":
         if step == "lists":
             s.add_argument("--ways", choices=WAYS, required=True, metavar="SET")
             s.add_argument("--seed", nargs="+", type=int, help="of ALS; those of seeds_of by default")
-    for step in ("loss", "ways", "lengths"):
+    for step in ("loss", "ways", "lengths", "cost"):
         s = sub.add_parser(step)
         s.add_argument("data", type=pathlib.Path)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
         s.add_argument("--jobs", type=int, default=os.cpu_count())
-        if step != "loss":
+        if step in ("ways", "lengths"):
             s.add_argument("--registered", required=True, metavar="COMMIT")
     a = p.parse_args()
     a.data, a.work = a.data.resolve(), a.work.resolve()
+    if a.step == "cost":
+        cost(a.data, a.work, a.out)
+        sys.exit()
     with ProcessPoolExecutor(a.jobs) as ex:
         if a.step == "loss":
             loss(a.data, a.work, a.out, ex)
