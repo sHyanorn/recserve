@@ -12,11 +12,13 @@ COMMIT is on origin and holds this program, the builder and the gateway as they
 stand. --rehearse takes orders that were read before, from READ, the WORK of
 own_auto.py: X5-0 and `uci` for the full shops, small shops of `electronics`,
 `cosmetics` and `uci`, and two categories, whose files are in READ/data. ask
-builds the bundles of every side and asks for every list. OLD's tree is that of
-0.5.0, a worktree at its commit with bin/gateway built in it, as here. A run
-that stops goes on where it was. table applies RULE, first COLUMN and then
-LINES beside the ranker that this leaves, and writes everything at once, or
-nothing where the run is not whole or a program did not do what it says. draws
+first asks X5's shops by the column of either width, by which WIDER takes one
+for all that follows, then builds the bundles of every side and asks for every
+list. OLD's tree is that of 0.5.0, a worktree at its commit with bin/gateway
+built in it, as here. A run that stops goes on where it was. table applies RULE,
+WIDER, COLUMN and then LINES beside the ranker that these leave, and writes
+everything at once, or nothing where the run is not whole or a program did not
+do what it says. draws
 says how often the lines catch a harm of the size that they name and let a
 change without harm pass, by draws from what small_column.py's ask and full
 keep in READ. None of what WORK holds enters the repository. OUT must not exist.
@@ -105,6 +107,8 @@ class Line(NamedTuple):
         return f"{self.of}, {self.who}: the interval lies above {self.size if self.gain else -self.size:+.1%}" + (f", or above {-self.floor:+.0%} with {self.for_each} right items more in all for each one lost" if self.for_each else "")
 
 
+WIDTHS = sc.WIDTHS  # the partners of an item that step W chooses between: the first unless the other finds more
+WIDER = Line("X5", f"{WIDTHS[1]} partners over {WIDTHS[0]}", 0., gain=True)
 START, MOMENT, AUTO, MEAN = "at the start", "at their own moment", "with `own` \"auto\"", "the mean"  # how and of whom the lines on the column ask
 GROUPS = ("1 to 9", "10 to 49", "50 or more")
 COLUMN = (
@@ -121,7 +125,7 @@ LINES = (
     Line("50 or more", "others", .02), Line("50 or more", "its own", .02),
     *(Line(group, NEW, ss.LESS, for_each=ss.FOR_EACH, floor=.15) for group in GROUPS),
 )
-RULE = {"A": COLUMN, "C": LINES}
+RULE = {"W": (WIDER,), "A": COLUMN, "C": LINES}
 FEW = "1 to 9", "10 to 49"  # the shops that get the general weights
 BOTH, LARGE, NEITHER = "The share and the general weights go in", "The share goes in where 50 or more customers bought an item again, and every other shop gets 0.5.0's weights", "Neither the share nor the general weights go in"
 
@@ -129,20 +133,23 @@ BOTH, LARGE, NEITHER = "The share and the general weights go in", "The share goe
 class Form(NamedTuple):
     """What a bundle has of the candidate, and as what build.py is set for it."""
 
-    column: bool = True
+    partners: int  # of an item in the table that the column reads, 0 for none
     share: str = BOTH
 
     def sets(self):
-        return ({} if self.column else NO_COLUMN) | {BOTH: {}, LARGE: {"FEW_ARE_DRAWN": False}, NEITHER: {"FEW_ARE_DRAWN": False, "ENOUGH": math.inf}}[self.share]
+        return {"PARTNERS": self.partners} | {BOTH: {}, LARGE: {"FEW_ARE_DRAWN": False}, NEITHER: {"FEW_ARE_DRAWN": False, "ENOUGH": math.inf}}[self.share]
 
     def __str__(self):
-        return f"The column {'goes' if self.column else 'does not go'} in. {self.share}"
+        return f"{f'The column goes in, from {self.partners} partners' if self.partners else 'The column does not go in'}. {self.share}"
 
 
 # The luck of rankers taught anew in a change, as a standard deviation: of the right new items of X5's ten shops with three seeds each, of Iowa with three, and of a category with a ranker for each period, and of all right items with "auto" (draws.md).
 LUCK = {"X5": .001, "Iowa": .01, "Amazon": .013, ("X5", AUTO): .0005, ("Iowa", AUTO): .003}
-NO_COLUMN = {"PARTNERS": 0}  # build.py's, by which a bundle has neither the column nor its table
-FORMS = {OURS: Form(), ALONE: Form(share=NEITHER), WITHOUT: Form(column=False)}  # of the registered commit's sides; 0.5.0 has a builder of its own
+def forms(width):
+    """The sides that the registered commit builds, with the column from width partners; 0.5.0 has a builder of its own."""
+    return {OURS: Form(width), ALONE: Form(width, NEITHER), WITHOUT: Form(0)}
+
+
 ASKS = {THEIRS: ("without own", "own 5", "own auto"), OURS: ("without own", "own auto"), ALONE: ("own auto",), WITHOUT: ("without own", "own 5", "own auto")}
 
 
@@ -159,10 +166,15 @@ def judged(step, changes, short=()):
     return {line: line.of not in short and (line.of, line.who) in changes and line.holds(changes[line.of, line.who]) for line in RULE[step]}
 
 
+def width_by(held):
+    """The width that step W takes, by judged's held of it."""
+    return WIDTHS[all(held.values())]
+
+
 def outcome(held):
     """What goes in by judged's held of each step, as in section 8 of the registration."""
     c = held["C"]
-    return Form(all(held["A"].values()), BOTH if all(c.values()) else LARGE if all(ok for line, ok in c.items() if line.of not in FEW) else NEITHER)
+    return Form(width_by(held["W"]) if all(held["A"].values()) else 0, BOTH if all(c.values()) else LARGE if all(ok for line, ok in c.items() if line.of not in FEW) else NEITHER)
 
 
 def redrawn(rng, x, draws):
@@ -280,7 +292,7 @@ def fetched(path, url):
 
 
 def cut(work, name, x, starts, sizes):
-    """Cuts the small shops of a set's lines x, in columns, for the periods that begin at starts, and writes of each what its job needs. The set's customers are parted among the periods, and in one no customer stands in two shops. A shop has all of its customers' orders of the three years before the period and is asked for its own customers and for up to JUDGES others of its period who stand in no shop. The split has to take it, or it is left out and counted."""
+    """Cuts the small shops of a set's lines x, in columns, for the periods that begin at starts, and writes of each what its job needs. The set's customers are parted among the periods, and in one no customer stands in two shops. A shop has all of its customers' orders of the three years before the period and is asked for its own customers and for up to JUDGES others of its period who stand in no shop, and for as many who never ordered before the period, at their first order in it. The split has to take it, or it is left out and counted."""
     part = np.random.default_rng(60).permutation(len(x.users)) % len(starts)
     n_of = Counter()
     for at, T in enumerate(starts):
@@ -307,10 +319,13 @@ def cut(work, name, x, starts, sizes):
             sys.exit(f"{name}: {taken} customers stand in the shops of the period from {shape.day(T)}, over half of its {len(customers)}")
         rest = customers[taken:]
         rest = rest[after[rest]]
+        strangers = after.copy()
+        strangers[x.u[x.t < T]] = False
         for n, k, mine in shops_:
             to = work / "small" / name / f"{n}-{k}-{at}"
             judges = np.random.default_rng((60, at, n, k)).permutation(rest)[:JUDGES]
-            all_ = shops.inputs(rows(np.concatenate([mine, judges])), math.inf, 1)
+            new = np.random.default_rng((60, at, n, k, 1)).permutation(np.flatnonzero(strangers))[:JUDGES]
+            all_ = shops.inputs(rows(np.concatenate([mine, judges, new])), math.inf, 1)
             own_ = set(map(str, x.users[mine]))
             export = [r for r in all_ if r[0] in own_ and r[2] < T]
             n_of["cut"] += 1
@@ -319,7 +334,7 @@ def cut(work, name, x, starts, sizes):
                 continue
             to.mkdir(parents=True, exist_ok=True)
             with gzip.open(to / "orders.new", "wt") as f:
-                json.dump({"T": int(T), "mine": sorted(own_), "judges": sorted(map(str, x.users[judges])), "rows": all_}, f)
+                json.dump({"T": int(T), "mine": sorted(own_), "judges": sorted(map(str, x.users[judges])), "strangers": sorted(map(str, x.users[new])), "rows": all_}, f)
             (to / "orders.new").rename(to / "orders.json.gz")
     (work / "small" / name).mkdir(parents=True, exist_ok=True)
     (work / "small" / name / "cut.json").write_text(json.dumps(n_of))
@@ -343,10 +358,10 @@ def split(a):
     assert max(t for *_, t in build.read_split(data, "test", "Shop")) < T, "a side would learn from a judged day"  # the newest of the three files
 
 
-def bundled(to, tree, data, seed, side=THEIRS):
-    """The version of the bundle in to that a side's builder, that of tree, makes of the three files in data."""
+def bundled(to, tree, data, seed, side, width):
+    """The version of the bundle in to that a side's builder, that of tree, makes of the three files in data, with the column from width partners where the side has one."""
     there = sorted((to / "bundle").glob("*/manifest.json"))
-    return there[0].parent.name if there else sh.bundle(tree, data, to / "bundle", "Shop", seed, sets=FORMS[side].sets() if side in FORMS else {}, **sh.SHOP)
+    return there[0].parent.name if there else sh.bundle(tree, data, to / "bundle", "Shop", seed, sets=forms(width)[side].sets() if side != THEIRS else {}, **sh.SHOP)
 
 
 def taught_by(to):
@@ -362,26 +377,79 @@ def gateway(to, tree, version, data):
 NOBODY = "nobody has this ID"
 
 
-def asked(a):
-    """A full shop's answers by each side on its own builder's bundle, one seed of ALS, as ASKS has it, for each customer and for one without an order, at the period's start; and by 0.5.0 and the candidate, without own, at each customer's own first moment in the period, before which the gateway gets every order until then."""
+def answered_by(side, width, to, tree, seed, data, rows, T):
+    """A full shop's answers by a side on its own builder's bundle, as ASKS has it, for each customer and for one without an order, at the period's start; and by 0.5.0 and the candidate, without own, at each customer's own first moment in the period, before which the gateway gets every order until then. Of the candidate how many who bought an item again taught the bundle."""
+    users, version = oa.customers_of(rows, T), bundled(to, tree, data, seed, side, width)
+    with gateway(to, tree, version, data) as g:
+        got = {how: [[(i["id"], i["score"], i.get("own", False)) for i in own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **places_of(how))] for u in (*users, NOBODY)] for how in ASKS[side] if seed == SEEDS[0] or how not in ONCE.get(side, ())}
+        if side in (THEIRS, OURS):
+            got[MOMENT] = at_moments(g, version, [r for r in rows if T <= r[2] < T + SPAN], users)
+    said = {"answers": got} | ({"again": taught_by(to)} if side == OURS else {})
+    shutil.rmtree(to, ignore_errors=True)
+    return said
+
+
+def kept_answers(path, d):
+    path.with_suffix(".new").write_text(json.dumps(d))
+    path.with_suffix(".new").rename(path)
+
+
+def widths(a):
+    """The candidate's answers with the column of either width, for a shop of X5 and one seed of ALS."""
     name, seed, trees, work = a
+    to, began = work / "full" / name / str(seed), time.time()
+    if (to / "widths.json").exists():
+        return
+    to.mkdir(parents=True, exist_ok=True)
+    rows, T = case(name, work)
+    kept_answers(to / "widths.json", {n: answered_by(OURS, n, to / f"partners-{n}", trees[False], seed, work / "full" / name / "split", rows, T) for n in WIDTHS})
+    print(name, seed, "either width", f"{time.time() - began:.0f} s", flush=True)
+
+
+def widths_of(work, names):
+    """Of X5's customers whose they are and, by (how, width), the right new items without own, a mean over the seeds, a list with one array for each of names."""
+    users, right = [], {}
+    for name in names:
+        rows, T = case(name, work)
+        asked_ = ol.Asked([r for r in rows if r[2] < T + SPAN], T)
+        users.append(np.char.add(f"{name} ", asked_.users))
+        some = [json.loads((work / "full" / name / str(seed) / "widths.json").read_text()) for seed in SEEDS]
+        for n in WIDTHS:
+            for how in ("without own", MOMENT):
+                right.setdefault((how, n), []).append(np.mean([asked_.right(x if how == MOMENT else ids_of(x))[:, 1] for d in some for x in [d[str(n)]["answers"][how]]], 0))
+    return users, right
+
+
+def width_change(work, names):
+    """What step W's line takes: over X5's customers the change of the right new items without own at the start from the one width to the other."""
+    users, right = widths_of(work, names)
+    return widened(ba.change_of(*(np.concatenate(right["without own", n]) for n in WIDTHS), np.concatenate(users)), LUCK["X5"])
+
+
+def ids_of(answers):
+    """The items of a side's answers, but for the last, which is that of a customer without an order."""
+    return [[i for i, *_ in items] for items in answers[:-1]]
+
+
+def width_of(work, names):
+    """The width that step W takes, which is kept."""
+    if not (path := work / "width.json").exists():
+        path.write_text(json.dumps(width_by(judged("W", {(WIDER.of, WIDER.who): width_change(work, names)}))))
+    return json.loads(path.read_text())
+
+
+def asked(a):
+    """A full shop's answers by each side, one seed of ALS; of X5 the candidate's were asked for by widths."""
+    name, seed, width, trees, work = a
     to, began = work / "full" / name / str(seed), time.time()
     if (to / "answers.json").exists():
         return
-    rows, T = case(name, work)
-    users, data, got = oa.customers_of(rows, T), work / "full" / name / "split", {}
-    for side in ASKS:
-        tree = trees[side == THEIRS]
-        version = bundled(to / side.replace(" ", "-"), tree, data, seed, side)
-        with gateway(to / side.replace(" ", "-"), tree, version, data) as g:
-            got[side] = {how: [[(i["id"], i["score"], i.get("own", False)) for i in own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **places_of(how))] for u in (*users, NOBODY)] for how in ASKS[side] if seed == SEEDS[0] or how not in ONCE.get(side, ())}
-            if side in (THEIRS, OURS):
-                got[side][MOMENT] = at_moments(g, version, [r for r in rows if T <= r[2] < T + SPAN], users)
-    (to / "answers.new").write_text(json.dumps({"users": users, "sides": got, "again": taught_by(to / OURS.replace(" ", "-"))}))
-    (to / "answers.new").rename(to / "answers.json")
-    for side in ASKS:
-        shutil.rmtree(to / side.replace(" ", "-"), ignore_errors=True)
-    print(name, seed, f"{len(users)} requests, {time.time() - began:.0f} s", flush=True)
+    to.mkdir(parents=True, exist_ok=True)
+    (rows, T), data = case(name, work), work / "full" / name / "split"
+    either = json.loads(path.read_text()) if (path := to / "widths.json").exists() else {}
+    got = {side: either[str(width)] if side == OURS and either else answered_by(side, width, to / side.replace(" ", "-"), trees[side == THEIRS], seed, data, rows, T) for side in ASKS}
+    kept_answers(to / "answers.json", {"users": oa.customers_of(rows, T), "sides": {side: x["answers"] for side, x in got.items()}, "again": got[OURS]["again"]})
+    print(name, seed, f"{len(oa.customers_of(rows, T))} requests, {time.time() - began:.0f} s", flush=True)
 
 
 def places_of(how):
@@ -390,21 +458,27 @@ def places_of(how):
 
 
 def at_moments(g, version, rows, users):
-    """The items that a gateway answers each of users without own at the time of their first of rows, the orders of the period in time order. It has every order before that time and none of that time or later."""
-    first, out, sent = {}, {}, 0
+    """The items that a gateway answers each of users without own at the time of their first of rows, the orders of the period in time order."""
+    first = {}
     for u, _, t in rows:
         first.setdefault(u, t)
-    times = [t for *_, t in rows]
-    for u in sorted(users, key=lambda u: (first[u], u)):
-        upto = bisect.bisect_left(times, first[u])
+    return at_times(g, version, rows, [(u, first[u]) for u in users])
+
+
+def at_times(g, version, rows, asks):
+    """The items that a gateway answers asks, (customer, time) each, without own. It has every one of rows, orders in time order, before that time and none of that time or later."""
+    out, sent, times = [()] * len(asks), 0, [t for *_, t in rows]
+    for n in sorted(range(len(asks)), key=lambda n: (asks[n][1], asks[n][0])):
+        u, ts = asks[n]
+        upto = bisect.bisect_left(times, ts)
         for k in range(sent, upto, 1000):
             g.request("POST", "/v1/events", json.dumps({"events": [{"user_id": v, "item_id": i, "ts": t, "kind": "rating"} for v, i, t in rows[k : min(k + 1000, upto)]]}))
             r = g.getresponse()
             if (body := r.read()) and r.status >= 300:
                 sys.exit(f"/v1/events: {r.status} {body}")
         sent = upto
-        out[u] = [i["id"] for i in own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=first[u])]
-    return [out[u] for u in users]
+        out[n] = [i["id"] for i in own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=ts)]
+    return out
 
 
 def counted(asked_, lists):
@@ -507,44 +581,44 @@ def beside_new(a):
 
 
 def given(to):
-    """Of a small shop that cut wrote: the start of its period, its orders before it, and who is asked, others and its own, with all orders of theirs."""
+    """Of a small shop that cut wrote: the start of its period, its orders before it, who is asked, others and its own, with all orders of theirs, and of each customer without an order the time of the first and what it holds."""
     with gzip.open(to / "orders.json.gz", "rt") as f:
         d = json.load(f)
     T, mine, judges = d["T"], set(d["mine"]), set(d["judges"])
     ours, theirs = ([tuple(r) for r in d["rows"] if r[0] in some] for some in (mine, judges))
     export = [r for r in ours if r[2] < T]
     assert max(t for *_, t in export) < T, "a side would learn from a judged day"
-    return T, export, {w: x for w, x in (("asked", (sorted(judges), theirs)), ("inside", (oa.customers_of(ours, T), ours))) if x[0]}
+    first, bought = {}, {}
+    for u, i, t in sorted((tuple(r) for r in d["rows"] if r[0] in set(d["strangers"])), key=lambda r: r[2]):
+        if first.setdefault(u, t) == t:
+            bought.setdefault(u, set()).add(i)
+    return T, export, {w: x for w, x in (("asked", (sorted(judges), theirs)), ("inside", (oa.customers_of(ours, T), ours))) if x[0]}, [(first[u], bought[u]) for u in d["strangers"]]
 
 
-# How small_column.py replays the sides: the ranker of new items, whether own items have the share and the general weights, and that they do not read the column (D290).
-REPLAYED = {THEIRS: sc.Own(sc.TODAY, False), WITHOUT: sc.Own(sc.TODAY, True), ALONE: sc.Own("the column", False, False), OURS: sc.Own("the column", True, False)}
-
-
-SAME = {THEIRS: "0.5.0", WITHOUT: "the draft", ALONE: "the column for new items alone", OURS: sc.UNREAD}  # small_column.py's names of the sides
+def replayed(width):
+    """small_column.py's names of the sides; the weights of own items do not read the column (D290)."""
+    return {THEIRS: sc.TODAY, WITHOUT: f"{sc.TODAY}, the share", ALONE: sc.column(width), OURS: f"{sc.column(width)}, the share"}
 
 
 def small(a):
-    """A small shop's right items by each side's lists, for others and for its own customers, and by the simple ones for its own. Those of the sides are counted on the very lists that each side's builder and gateway have to give its own customers."""
-    to, trees = a
+    """A small shop's right items by each side's lists, for others and for its own customers, and by the simple ones for its own. Those of the sides are counted on the very lists that each side's builder and gateway have to give its own customers. A customer without an order is asked for at the gateways of 0.5.0 and of the candidate."""
+    to, width, trees = a
     out, began = to / "right.npz", time.time()
     if out.exists():
         return
-    (T, export, who), seed, same, save = given(to), int(to.name.split("-")[1]) + 1, dict.fromkeys(ASKS, np.zeros(3, int)), {}
+    (T, export, who, strangers), seed, save, same = given(to), int(to.name.split("-")[1]) + 1, {}, {}
+    names = replayed(width)
     build.SEED = seed
     shop = sc.Shop(export)
-    rankers, own_, again_, *_ = sc.taught(shop, sides=REPLAYED)
-    data = ba.split_of(to, export, T)
+    rankers, own_, again_, *_ = sc.taught(shop, (width,))
+    data, lists = ba.split_of(to, export, T), {side: {} for side in ASKS}
     for w, (users, theirs) in who.items():
         asked_ = ol.Asked(theirs, T)
         assert asked_.users == users
-        got = sc.lists(shop, [r for r in theirs if r[2] < T], [(u, T) for u in users], rankers, own_, sides=REPLAYED)
-        lists = {side: {"own auto": got[sc.AUTO, side], "without own": got[sc.NEW, REPLAYED[side].ranker]} for side in ASKS}
+        got = sc.lists(shop, [r for r in theirs if r[2] < T], [(u, T) for u in users], rankers, own_, (width,))
+        lists = {side: {"own auto": got[sc.AUTO, name], "without own": got[sc.NEW, sc.sides_of()[name].ranker]} for side, name in names.items()}
         save |= {f"{w}/{how}/{side}": counted(asked_, x) for side, some in lists.items() for how, x in some.items()}
         if w == "inside":
-            for side in ASKS:
-                same[side] = served(to / side.replace(" ", "-"), trees[side == THEIRS], data, seed, side, users, T, lists[side])
-                shutil.rmtree(to / side.replace(" ", "-"), ignore_errors=True)  # five sixths of what a shop takes on the disk
             save |= {f"inside/own auto/{how}": x for how, x in rivals(theirs, T, *tuned(theirs, T))[1].items()}
             with tempfile.TemporaryDirectory(dir=to) as at:
                 p.keep_case("shop", pathlib.Path(at), theirs, [T - SPAN, T])
@@ -552,19 +626,26 @@ def small(a):
                     run(("shop", 0, *([list(p.SETTINGS)] if run is p.tried else []), None, pathlib.Path(at)))
                 right = found_new(theirs, T, "shop", pathlib.Path(at), chosen_new(theirs, [T - SPAN, T], "shop", pathlib.Path(at)))[1]
             save |= {f"inside/without own/{how}": np.column_stack([np.zeros(len(users)), x]) for how, x in right.items()}
-    together.save(out, again=again_, orders=len({(u, t) for u, _, t in export}), same=np.stack(list(same.values())), **save)
+    late, own_users = who["inside"][1] if "inside" in who else [], who["inside"][0] if "inside" in who else []
+    late, unknown = [r for r in late if T <= r[2] < T + SPAN], {}
+    for side in ASKS:
+        its = to / side.replace(" ", "-")
+        same[side], unknown[side] = served(its, trees[side == THEIRS], data, seed, side, width, own_users, T, lists[side] if own_users else {}, late, [t for t, _ in strangers] if side in (THEIRS, OURS) else [])
+        shutil.rmtree(its, ignore_errors=True)  # five sixths of what a shop takes on the disk
+    save |= {f"strangers/{side}": np.array([len(good.intersection(x)) for (_, good), x in zip(strangers, unknown[side], strict=True)], float) for side in (THEIRS, OURS)}
+    together.save(out, again=again_, orders=len({(u, t) for u, _, t in export}), same=np.stack([same[side] for side in ASKS]), alike=sum(x == y for x, y in zip(unknown[THEIRS], unknown[OURS])), **save)
     print(to.parent.name, to.name, f"{again_} bought again, {time.time() - began:.0f} s", flush=True)
 
 
-def served(to, tree, data, seed, side, users, T, lists):
-    """Of the lists that a side's builder and gateway give a small shop's customers, as ASKS has it: how many there are, how many hold the items of lists, and how many in the same order."""
-    version, same = bundled(to, tree, data, seed, side), np.zeros(3, int)
+def served(to, tree, data, seed, side, width, users, T, lists, late, moments):
+    """Of the lists that a side's builder and gateway give a small shop's customers, as ASKS has it: how many there are, how many hold the items of lists, and how many in the same order. And what the gateway gives a customer without an order at moments, with the shop's orders of the period, late, until then."""
+    version, same = bundled(to, tree, data, seed, side, width), np.zeros(3, int)
     with gateway(to, tree, version, data) as g:
         for how in (how for how in ASKS[side] if how in lists):
             for u, items in zip(users, lists[how], strict=True):
                 got = [i["id"] for i in own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **places_of(how))]
                 same += 1, sorted(got) == sorted(items), got == items
-    return same
+        return same, at_times(g, version, late, [(NOBODY, t) for t in moments])
 
 
 # The categories
@@ -572,7 +653,7 @@ def served(to, tree, data, seed, side, users, T, lists):
 
 def events_of(a):
     """The right new items of 0.5.0 and of the candidate at each event of a category's period whose customer had one in the 365 days before, asked for at its time, before the gateway gets it; and of D252's rivals, with the settings that the 28 days before take."""
-    name, at, trees, work = a
+    name, at, width, trees, work = a
     to, began = work / "amazon" / name / str(at), time.time()
     if (to / "right.npz").exists():
         return
@@ -583,7 +664,7 @@ def events_of(a):
     assert max(t for *_, t in build.read_split(data, "test", "Shop")) < T, "a side would learn from a judged day"
     for side in (THEIRS, OURS):
         its, tree = to / side.replace(" ", "-"), trees[side == THEIRS]
-        shown = ba.replayed(tree, its, bundled(its, tree, data, seed, side), [data / f"Shop.{s}.csv.gz" for s in ("train", "valid", "test")], events, asks)
+        shown = ba.replayed(tree, its, bundled(its, tree, data, seed, side, width), [data / f"Shop.{s}.csv.gz" for s in ("train", "valid", "test")], events, asks)
         right[side] = np.array([i in x for (_, i, _), x in zip((e for e, ask in zip(events, asks) if ask), shown, strict=True)])
         shutil.rmtree(its, ignore_errors=True)
     beside_ = work / "beside"
@@ -625,13 +706,15 @@ def ask(work, old, jobs):
 
 
 def answered(work, old, jobs):
-    trees, names, (*_, categories) = (sh.ROOT, old), sorted(q.name.removesuffix(".csv.gz") for q in (work / "orders").glob("*.csv.gz")), sets_of(work)
+    trees, names, (full, _, categories) = (sh.ROOT, old), sorted(q.name.removesuffix(".csv.gz") for q in (work / "orders").glob("*.csv.gz")), sets_of(work)
     firsts = [n for n in names if first_of(n) == n]
     with ProcessPoolExecutor(jobs, max_tasks_per_child=4) as ex:
         list(ex.map(split, [(n, work) for n in names]))
-        list(ex.map(asked, [(n, seed, trees, work) for seed in SEEDS for n in names]))
-        list(ex.map(small, [(to, trees) for to in small_dirs(work)]))
-        list(ex.map(events_of, [(c, at, trees, work) for c in categories for at in periods_of(work, c)]))
+        list(ex.map(widths, [(n, seed, trees, work) for seed in SEEDS for n in full["X5"]]))
+        width = width_of(work, full["X5"])
+        list(ex.map(asked, [(n, seed, width, trees, work) for seed in SEEDS for n in names]))
+        list(ex.map(small, [(to, width, trees) for to in small_dirs(work)]))
+        list(ex.map(events_of, [(c, at, width, trees, work) for c in categories for at in periods_of(work, c)]))
         list(ex.map(kept_case, [(n, work) for n in names]))
         list(ex.map(tried, [(n, part, work) for n in firsts for part in range(4)]))
         for some in (firsts, [n for n in names if n not in firsts]):
@@ -660,6 +743,7 @@ def missing(work, full, small_, categories):
     wanted = [work / "small" / name / "cut.json" for name in small_] + [to / "right.npz" for to in small_dirs(work)]
     for name in (n for names in full.values() for n in names):
         wanted += [*(work / "full" / name / f"{what}.npz" for what in ("rivals", "new")), *(work / "full" / name / str(seed) / "answers.json" for seed in SEEDS)]
+    wanted += [work / "full" / name / str(seed) / "widths.json" for name in full["X5"] for seed in SEEDS]
     for name in categories:
         whole = all((work / "data" / f).exists() for f in files_of([name]))
         wanted += [work / "amazon" / name / str(at) / "right.npz" for at in (periods_of(work, name) if whole else (0,))]
@@ -687,7 +771,7 @@ def full_of(work, names):
             least = min(least, d["again"])
             for side, answers in d["sides"].items():
                 for how in {"without own", "own auto", MOMENT} & answers.keys() - set(ONCE.get(side, ())):
-                    lists = answers[how] if how == MOMENT else [[i for i, *_ in items] for items in answers[how][:-1]]  # the last is that of a customer without an order
+                    lists = answers[how] if how == MOMENT else ids_of(answers[how])
                     by.setdefault((how, side), []).append(asked_.right(lists))
             for how in ("without own", "own 5") if seed == SEEDS[0] else ():
                 same["the same"] += sum(x == y for x, y in zip(d["sides"][THEIRS][how], d["sides"][WITHOUT][how], strict=True))
@@ -743,7 +827,7 @@ def column_changes(found, categories, shops_):
 def shop_of(to):
     with np.load(to / "right.npz") as f:
         who = {w: {k.removeprefix(f"{w}/"): np.append(f[k].sum(0), [0, len(f[k])]) for k in f.files if k.startswith(f"{w}/")} for w in ss.WHO}
-        return ss.Counted(to.parent.name, ss.group_of(int(f["again"])), 0, int(f["orders"]), True, {w: x for w, x in who.items() if x}, {"same": f["same"]})
+        return ss.Counted(to.parent.name, ss.group_of(int(f["again"])), 0, int(f["orders"]), True, {w: x for w, x in who.items() if x}, {"same": f["same"], "alike": int(f["alike"]), "strangers": {side: np.array([f[f"strangers/{side}"].sum(), len(f[f"strangers/{side}"])]) for side in (THEIRS, OURS)}})
 
 
 def by_group(shops_):
@@ -765,7 +849,7 @@ def small_changes(shops_, before, after, new=True):
 def built_of(form, group=None):
     """The side whose lists a release has for a group of small shops, or for the full ones: LARGE leaves out the smaller."""
     share = form.share == BOTH or form.share == LARGE and group not in FEW
-    return {(True, True): OURS, (True, False): ALONE, (False, True): WITHOUT, (False, False): THEIRS}[form.column, share]
+    return {(True, True): OURS, (True, False): ALONE, (False, True): WITHOUT, (False, False): THEIRS}[form.partners > 0, share]
 
 
 def finer(x):
@@ -784,12 +868,16 @@ def table(work, out):
         sys.exit(f"The run is not whole, so nothing is decided and no figure is written: {', '.join(holes)}")
     found, shops_, events = {shop: full_of(work, names) for shop, names in full.items()}, [shop_of(to) for to in small_dirs(work)], {name: category_of(work, name) for name in categories}
     same, lists = sum((x.same for x in found.values()), Counter()), np.sum([x.size["same"] for x in shops_], 0)
+    strangers, alike = {side: sum(x.size["strangers"][side] for x in shops_) for side in (THEIRS, OURS)}, sum(x.size["alike"] for x in shops_)
+    either = {(WIDER.of, WIDER.who): width_change(work, full["X5"])}
     programs = {"X5 and Iowa: with the column turned off every answer without `own` and with 5, those to a customer without an order among them, is 0.5.0's, item by item, scores included": 0 < same["of"] == same["the same"],
-                "small shops: the lists of each side's gateway hold the items that are counted, but for one in a thousand": all(0 < .999 * n <= items for n, items, _ in lists)}
+                "small shops: the lists of each side's gateway hold the items that are counted, but for one in a thousand": all(0 < .999 * n <= items for n, items, _ in lists),
+                "small shops: a customer without an order gets 0.5.0's list": 0 < strangers[THEIRS][1] == alike,
+                "the width that was built is the one that step W takes": width_of(work, full["X5"]) == width_by(judged("W", either))}
     if broken := [what for what, ok in programs.items() if not ok]:
         sys.exit(f"This line does not hold, so nothing is decided and no figure is written: {'; '.join(broken)}")
-    changes = {"A": column_changes(found, events, shops_)}
-    held = {"A": judged("A", changes["A"])}
+    changes = {"W": either, "A": column_changes(found, events, shops_)}
+    held = {step: judged(step, some) for step, some in changes.items()}
     before, after = compared_by(all(held["A"].values()))
     changes["C"] = {(shop, who): x for shop, full_ in found.items() for who, x in auto_changes(full_, before, after).items()} | small_changes(shops_, before, after)
     short = {shop: x.least for shop, x in found.items() if x.least < build.ENOUGH}
@@ -838,8 +926,9 @@ def table(work, out):
             if have := [x for x in cell if w in x.who]:
                 by_set.append(f"| {source} | {group} | {len(cell)} | {np.median([x.orders for x in cell]):,.0f} | {title} | {sum(x.who[w][f'own auto/{OURS}'][3] for x in have):,.0f} | " + " | ".join(f"{ss.per_request(have, w, f'without own/{side}')[1]:.4f}" for side in (THEIRS, OURS)) + " | " + " | ".join(right(ss.per_request(have, w, k)) if (k := f"own auto/{n}") in have[0].who[w] else "" for n in (*ASKS, *LISTS)) + " |")
     text = ["# The candidate for 0.6.0 on unread orders", "", f"`candidate.py table` at {sh.head()}, " + ("**a rehearsal on orders that were read before.** It shows that the program runs, and decides nothing." if rehearsal else f"registered at {made['registered']} (docs/registration/candidate-060.md)."), "",
-            f"**{'If it decided: ' if rehearsal else ''}{form}.** build.py is set as {form.sets() or 'it stands'}.", "",
-            "## Step A: the column", "", "New items without `own`, the candidate over 0.5.0. The intervals have the luck of rankers taught anew in them.", "", *lines_table(held["A"], changes["A"]), "",
+            f"**{'If it decided: ' if rehearsal else ''}{form}.** build.py is set as {form.sets()}.", "",
+            "## Step W: how many partners", "", "New items of X5's customers without `own`, asked for at the start.", "", *lines_table(held["W"], either), "", *widths_table(work, full["X5"], found["X5"]), "",
+            "## Step A: the column", "", f"The column from {width_by(held['W'])} partners. New items without `own`, the candidate over 0.5.0. The intervals have the luck of rankers taught anew in them.", "", *lines_table(held["A"], changes["A"]), "",
             "## Step C: the share and the general weights", "", f"`own` \"auto\", {after} over {before}.", "", *lines_table(held["C"], changes["C"], short),
             *(f"| {shop}: 50 or more customers who bought an item again teach each bundle | {x.least} at the least | {'**does not hold**' if shop in short else 'holds'} |" for shop, x in found.items()), "",
             "Beside the lines, the whole candidate over 0.5.0 with `own` \"auto\":", "", "| shop | customers | the change |", "|---|---|---|", *whole, "",
@@ -852,8 +941,20 @@ def table(work, out):
             "## Where a simple list is ahead for certain", "", *([f"- {x}" for x in behind] or ["Nowhere."]), "", "## The orders", "", *([] if rehearsal else [SOURCES, ""]),
             "- Started: " + ", ".join(f"`{step}` {n} time{'s' * (n > 1)}" for step, n in Counter(x.split()[0] for x in (work / "starts.txt").read_text().splitlines()).items()),
             *(f"- `{q.parent.name}`: " + ", ".join(f"{n} {what}" for what, n in json.loads(q.read_text()).items()) for q in sorted((work / "small").glob("*/cut.json"))),
-            *(f"- Of {n:,} lists of the gateway of {side} in small shops {items:,} hold the items that are counted, {order:,} in the same order" for side, (n, items, order) in zip(ASKS, lists))]
+            *(f"- Of {n:,} lists of the gateway of {side} in small shops {items:,} hold the items that are counted, {order:,} in the same order" for side, (n, items, order) in zip(ASKS, lists)),
+            f"- {strangers[THEIRS][1]:,.0f} customers without an order asked in small shops at their first one: {strangers[THEIRS][0] / strangers[THEIRS][1]:.4f} right of ten, by the same lists from either gateway"]
     sh.write(out, text)
+
+
+def widths_table(work, names, full):
+    """X5's right new items without own by the column of either width, at the start and at each customer's own moment, by the orders before. The one that step W leaves out stands nowhere else."""
+    by, rows = {(how, n): np.concatenate(x) for (how, n), x in widths_of(work, names)[1].items()}, []
+    for how, title in (("without own", START), (MOMENT, MOMENT)):
+        for who in (who for who in oa.GROUPS if of_orders(full.orders, who).any()):
+            k = of_orders(full.orders, who)
+            old, *new = full.right[how, THEIRS][k, 1], *(by[how, n][k] for n in WIDTHS)
+            rows.append(f"| {title} | {who} | {k.sum():,} | {old.mean():.4f} | " + " | ".join(f"{x.mean():.4f}, {finer(ba.change_of(old, x, full.users[k]))}" for x in new) + f" | {finer(ba.change_of(*new, full.users[k]))} |")
+    return ["| asked | customers | requests | 0.5.0 | " + " | ".join(f"{n} partners, over 0.5.0" for n in WIDTHS) + " | " + WIDER.who + " |", "|---|---|---:|---:|---|---|---|", *rows]
 
 
 def category_of(work, name):
@@ -874,8 +975,9 @@ PAID = .11, 4.4  # what D248's change lost of the new items where 1 to 9 bought 
 AS_IT_WAS, HALF = "as it was", "half of that"  # on the orders read
 WORTH = {AS_IT_WAS: lambda line: AS_IT_WAS, HALF: lambda line: HALF, "worth nothing": lambda line: 0., **{f"{part:.0%} of the size lost": lambda line, part=part: -part * line.size for part in (.5, .6, .7, .8, .9, 1.)}}  # what a change is worth in the draws, by its line
 MOVED = {"worth nothing": 0., "5% lost": -.05, "10% lost": -.1, "15% lost": -.15, AS_IT_WAS: AS_IT_WAS, "11% lost, 4.4 more in all for each": PAID}  # what the lines on new items are asked with DRIFT and without
-# Of the six categories read (bench-results/partners/ways.md) the requests of the way that D252 took, its change and the half of its interval's width.
-READ = {"Video_Games": (33_814, .056, .0215), "Musical_Instruments": (34_940, .054, .0315), "Baby_Products": (85_517, .063, .0245), "Industrial_and_Scientific": (60_495, .009, .0155), "Cell_Phones_and_Accessories": (123_748, .053, .015), "Patio_Lawn_and_Garden": (209_001, .142, .0235)}
+# Of the six categories read (bench-results/partners/narrower.md) the requests, and by width the change and the half of its interval's width.
+READ = {"Video_Games": (33_814, {5: (.046, .02), 10: (.037, .02)}), "Musical_Instruments": (34_940, {5: (.078, .031), 10: (.069, .0335)}), "Baby_Products": (85_517, {5: (.07, .0215), 10: (.064, .0225)}),
+        "Industrial_and_Scientific": (60_495, {5: (.023, .0145), 10: (.017, .016)}), "Cell_Phones_and_Accessories": (123_748, {5: (.044, .013), 10: (.035, .013)}), "Patio_Lawn_and_Garden": (209_001, {5: (.116, .021), 10: (.121, .022)})}
 # The requests to expect of the four in every other 28 days: of the published ratings of the newest file .41, the least that a category read had.
 EVENTS = {"Grocery_and_Gourmet_Food": 179_000, "Sports_and_Outdoors": 141_000, "Pet_Supplies": 241_000, "Health_and_Household": 375_000}
 
@@ -883,7 +985,7 @@ EVENTS = {"Grocery_and_Gourmet_Food": 179_000, "Sports_and_Outdoors": 141_000, "
 def read_full(a):
     """Of a period of a full shop that small_column.py kept, a mean over the seeds: the orders before, and the right items, own and new, by each list."""
     work, name, at = a
-    some = [np.load(work / "full-column" / str(sc.PARTNERS) / name / f"{seed}-{at}.npz") for seed in SEEDS]
+    some = [np.load(work / "full-column" / sc.ROUND / name / f"{seed}-{at}.npz") for seed in SEEDS]
     return some[0]["orders"], {k: np.mean([f[k] for f in some], 0) for k in some[0].files if "/" in k}
 
 
@@ -893,7 +995,7 @@ def luck_of(work, name, ats, key, before, after, new=True):
     for at in ats:
         changes = []
         for seed in SEEDS:
-            with np.load(work / "full-column" / str(sc.PARTNERS) / name / f"{seed}-{at}.npz") as f:
+            with np.load(work / "full-column" / sc.ROUND / name / f"{seed}-{at}.npz") as f:
                 a, b = (f[f"{key}/{side}"][:, int(new) :].sum() for side in (before, after))
             changes.append(b / a - 1)
         each.append(np.var(changes, ddof=1))
@@ -977,6 +1079,7 @@ class View(NamedTuple):
     full: dict  # of X5 and Iowa for each way to ask the orders before, the right items by the two lists, how many customers are drawn, and the luck of the rankers in the change
     small: dict  # of each group a Cell for each of two sources
     new: bool  # whether the lines are on the new items alone
+    width: int = WIDTHS[0]  # of the column that the categories were read with
 
 
 def one_draw(a):
@@ -993,11 +1096,11 @@ def one_draw(a):
                 before, after = (x[:, [1, 3]] if view.new or line.who == NEW else np.stack([x[:, :2].sum(1), x[:, 2:].sum(1)], 1)).T
                 all_ = of_orders(orders_, line.who)
                 was, k = after[all_].sum() / before[all_].sum() - 1, at[all_[at]]
-                known = LUCK[(shop, AUTO) if line.who == AUTO else shop] if line in COLUMN else 0
+                known = LUCK[(shop, AUTO) if line.who == AUTO else shop] if line in (WIDER, *COLUMN) else 0
                 for what, worth in WORTH.items():
                     out[line, what, None] = line.holds(widened(interval(before[k], after[k] * (1 + luck * lucky), {AS_IT_WAS: was, HALF: was / 2}.get(worth(line), worth(line)), 1 + was), known))
         if any(line.of == "Amazon" for line in view.lines):
-            out |= category_draw(rng)
+            out |= category_draw(rng, view.width)
         for group, cells in view.small.items():
             shops_ = [cell.drawn(rng, EXPECTED[group]) for cell in cells]
             for line in (line for line in view.lines if line.of == group):
@@ -1013,11 +1116,11 @@ def one_draw(a):
     return out
 
 
-def category_draw(rng):
-    """The lines on the four categories: each has the scatter of one of READ for its own number of requests, and the luck of its rankers. The mean is worth what each is."""
+def category_draw(rng, width):
+    """The lines on the four categories with the column from width partners: each has the scatter of one of READ for its own number of requests, and the luck of its rankers. The mean is worth what each is."""
     out, names = {}, [line for line in COLUMN if line.of == "Amazon" and line.who != MEAN]
-    scatter = [READ[name][2] / 1.96 * math.sqrt(READ[name][0] / EVENTS[line.who]) for line, name in zip(names, rng.choice(list(READ), len(names)))]
-    z, lucky, was = rng.standard_normal(len(names)), rng.standard_normal(len(names)), np.array([READ[name][1] for name in rng.choice(list(READ), len(names))])
+    scatter = [READ[name][1][width][1] / 1.96 * math.sqrt(READ[name][0] / EVENTS[line.who]) for line, name in zip(names, rng.choice(list(READ), len(names)))]
+    z, lucky, was = rng.standard_normal(len(names)), rng.standard_normal(len(names)), np.array([READ[name][1][width][0] for name in rng.choice(list(READ), len(names))])
     mean, = (line for line in COLUMN if (line.of, line.who) == ("Amazon", MEAN))
     for what, worth in WORTH.items():
         got = [{AS_IT_WAS: was[k], HALF: was[k] / 2}.get(worth(line), worth(line)) + scatter[k] * z[k] + LUCK["Amazon"] * lucky[k] for k, line in enumerate(names)]
@@ -1035,61 +1138,87 @@ def read_small(path):
         return ss.source_of(path.parent.name), ss.group_of(int(f["again"])), int(f["known"]) >= build.GOLDEN_CASES, {w: x for w, x in who.items() if x}, int(path.stem.split("-")[1])
 
 
-def view_of(read, lines, lists, new=False):
-    """What some lines draw from, by the two lists of small_column.py that they compare: X5's last 28 days, the periods of `uci` for Iowa, and the small shops of `electronics` and `cosmetics`. The luck is that of what the registration has of a shop."""
+PERIODS = {"in the last 28 days": 1, "in the 28 days before": 0}  # of X5 that were read, by their place in own_auto.py's
+
+
+def view_of(read, lines, lists, new=False, at=1, width=WIDTHS[0]):
+    """What some lines draw from, by the two lists of small_column.py that they compare: X5's period at, the periods of `uci` for Iowa, and the small shops of `electronics` and `cosmetics`. The luck is that of what the registration has of a shop."""
     def full(names, n, shops_):
         out = {}
         for how, at_ in ((START, "start"), *([(MOMENT, "moment")] if new else [])):
-            parts = [read_full((read, name, at)) for name, ats in names.items() for at in ats]
+            parts = [read_full((read, name, k)) for name, ats in names.items() for k in ats]
             x = np.concatenate([np.concatenate([right[f"{at_}/{k}"] for k in lists], 1) for _, right in parts])
             luck = math.sqrt(np.mean([luck_of(read, name, ats, at_, *lists, new) for name, ats in names.items()]) / shops_ / len(SEEDS))
             out[how] = np.concatenate([o for o, _ in parts]), x, n or len(x) * len(FULL["X5"]) // len(oa.X5), luck
         return out
-    big = {"X5": full(dict.fromkeys(oa.X5, (1,)), None, len(FULL["X5"])), "Iowa": full({"uci": range(len(oa.case("uci", read).starts))}, STORES, 1)}
-    shops_ = [read_small(q) for q in sorted((read / "small-column" / str(sc.PARTNERS)).glob("*/*.npz"))]
-    small_ = {group: [Cell([{w: np.concatenate([x[k] for k in lists], 1) for w, x in who.items()} for source, g, takes, who, _ in shops_ if (source, g, takes) == (name, group, True)], back) for name in ("electronics", "cosmetics")] for group, back in COMING_BACK.items()}
-    return View(lines, big, small_, new)
+    of = {line.of for line in lines}
+    big = {shop: full(*some) for shop, some in {"X5": (dict.fromkeys(oa.X5, (at,)), None, len(FULL["X5"])), "Iowa": ({"uci": range(len(oa.case("uci", read).starts))}, STORES, 1)}.items() if shop in of}
+    shops_ = [read_small(q) for q in sorted((read / "small-column" / sc.ROUND).glob("*/*.npz"))] if of & set(GROUPS) else []
+    small_ = {group: [Cell([{w: np.concatenate([x[k] for k in lists], 1) for w, x in who.items()} for source, g, takes, who, _ in shops_ if (source, g, takes) == (name, group, True)], back) for name in ("electronics", "cosmetics")] for group, back in COMING_BACK.items() if group in of}
+    return View(lines, big, small_, new, width)
 
 
 def views_of(read):
-    """{a step: what its lines draw from}; step C as it is after either end of step A."""
-    def auto(*sides):
-        return tuple(f"{sc.AUTO}/{SAME[side]}" for side in sides)
-    return {"A": [view_of(read, tuple(line for line in COLUMN if line.who != AUTO), (f"{sc.NEW}/{sc.TODAY}", f"{sc.NEW}/the column"), True), view_of(read, tuple(line for line in COLUMN if line.who == AUTO), auto(THEIRS, ALONE))],
-            **{f"C, with{'' if column else 'out'} the column": [view_of(read, LINES, auto(*compared_by(column)))] for column in (True, False)}}
+    """{a step, by its letter first: what its lines draw from}: W and A as X5 was in either period, A for either width, and C as it is after each end of the two."""
+    def auto(width, *sides):
+        return tuple(f"{sc.AUTO}/{replayed(width)[side]}" for side in sides)
+    out = {}
+    for title, at in PERIODS.items():
+        out["W", title, None] = [view_of(read, (WIDER,), tuple(f"{sc.NEW}/{sc.column(n)}" for n in WIDTHS), True, at)]
+        for n in WIDTHS:
+            out["A", title, n] = [view_of(read, tuple(line for line in COLUMN if line.who != AUTO), (f"{sc.NEW}/{sc.TODAY}", f"{sc.NEW}/{sc.column(n)}"), True, at, n), view_of(read, tuple(line for line in COLUMN if line.who == AUTO), auto(n, THEIRS, ALONE), at=at)]
+    for n in (*WIDTHS, 0):
+        out["C", None, n] = [view_of(read, LINES, auto(n or WIDTHS[0], *compared_by(n > 0)))]
+    return out
 
 
 def draws(read, out, jobs):
-    text, found = [], []
-    for name, views in views_of(read).items():
+    views, some = views_of(read), {}
+    for key, theirs in views.items():
         with ProcessPoolExecutor(jobs) as ex:
-            some = list(ex.map(one_draw, [(seed, views) for seed in range(DRAWS)], chunksize=10))
+            some[key] = list(ex.map(one_draw, [(seed, theirs) for seed in range(DRAWS)], chunksize=10))
 
-        def often(lines, what, how=None):
-            return np.mean([all(x[line, what, how] for line in lines) for x in some])
+    def held(key, lines, what, how=None):
+        """Of each registration drawn whether all of lines hold."""
+        return np.array([all(x[line, what, how] for line in lines) for x in some[key]])
 
-        def caught(line):
-            """The least loss that the line catches in 95% of the draws, of the parts of its size that were tried."""
-            return next((f"{part * line.size:.1%}" for part in (.5, .6, .7, .8, .9, 1.) if often([line], f"{part:.0%} of the size lost") <= .05), f"more than {line.size:.1%}")
-        of = {line: view for view in views for line in view.lines}
-        lines, harmless = RULE[name[0]], [line for line in RULE[name[0]] if not line.gain]
+    def caught(key, line):
+        """The least loss that the line catches in 95% of the draws, of the parts of its size that were tried."""
+        return next((f"{part * line.size:.1%}" for part in (.5, .6, .7, .8, .9, 1.) if held(key, [line], f"{part:.0%} of the size lost").mean() <= .05), f"more than {line.size:.1%}")
+    harmless, first = {step: [line for line in lines if not line.gain] for step, lines in RULE.items()}, []
+    for title in PERIODS:
+        five, ten = (views["W", title, None][0].full["X5"][START][1][:, k].sum() for k in (1, 3))
+        for what in (AS_IT_WAS, HALF):
+            wide = held(("W", title, None), [WIDER], what)
+            passes = [held(("A", title, n), COLUMN, what) for n in WIDTHS]
+            first.append(f"| {title} | {what} | " + " | ".join(f"{x.mean():.1%}" for x in passes) + f" | {wide.sum():,} | {(wide != (ten > five)).sum():,} | {np.where(wide, *passes[::-1]).mean():.1%} |")
+    nothing, last = [held(("W", title, None), [WIDER], "worth nothing").sum() for title in PERIODS], next(iter(PERIODS))
+    text = ["## Steps W and A", "", f"X5's customers are drawn from either period that was read; all else is the same. Step W's choice is wrong where it takes the width that finds fewer on the orders drawn from. Where the two are worth the same it takes {WIDTHS[1]} in {' and '.join(f'{n:,}' for n in nothing)} of {DRAWS:,} draws.", "",
+            "| X5 as it was | the changes | " + " | ".join(f"{n} partners pass A" for n in WIDTHS) + f" | draws in which W takes {WIDTHS[1]} | in which it is wrong | A passes with what W takes |", "|---|---|" + "---:|" * 5, *first, "",
+            "A change that harms nobody passes every line of A that asks for no loss, in the last 28 days: " + ", ".join(f"{held(('A', last, n), harmless['A'], 'worth nothing').mean():.1%} with {n} partners" for n in WIDTHS) + ". A is to ask for a gain, so that a change without one need not pass it.", "",
+            "## Step C", "", "| beside the ranker | the change as it was on these orders passes every line | half of it does | a change that harms nobody passes every line that asks for no loss |", "|---|---:|---:|---:|",
+            *(f"| {f'with the column from {n} partners' if n else 'of 0.5.0'} | " + " | ".join(f"{held(('C', None, n), lines, what).mean():.1%}" for lines, what in ((LINES, AS_IT_WAS), (LINES, HALF), (harmless["C"], "worth nothing"))) + " |" for n in (*WIDTHS, 0))]
+    shown = (AS_IT_WAS, HALF, "worth nothing", "50% of the size lost", "100% of the size lost")
+    for (step, title, n), theirs in views.items():
+        if step == "W":
+            continue
+        key, of = (step, title, n), {line: view for view in theirs for line in view.lines}
+        lines = [line for line in RULE[step] if title in (None, last) or line.of == "X5"]
         moved = [line for line in lines if line.of in GROUPS and (of[line].new or line.who == NEW)]
-        found.append(f"| {name} | " + " | ".join(f"{often(lines, what):.1%}" for what in (AS_IT_WAS, HALF)) + f" | {often(harmless, 'worth nothing'):.1%} |")
-        shown = (AS_IT_WAS, HALF, "worth nothing", "50% of the size lost", "100% of the size lost")
-        text += ["", f"## Step {name}", "", "| line | the change on the orders read | " + " | ".join(shown) + " | a loss that it catches in 95% of the draws |", "|---|---:|" + "---:|" * (len(shown) + 1),
-                 *(f"| {line} | {was_of(line, of[line])} | " + " | ".join(f"{often([line], what):.1%}" if not line.gain or "lost" not in what else "" for what in shown) + f" | {'any' if line.gain else caught(line)} |" for line in lines), "",
-                 "The luck of the rankers in the change, a standard deviation: " + ", ".join(f"{shop}{', all items with `own` \"auto\"' * (not view.new)} {luck:.2%} {how}" for view in views for shop, hows in view.full.items() for how, (*_, luck) in hows.items()) + ".", "",
-                 f"The new items of small shops where the change differs by a standard deviation of {DRIFT:.0%} from one set to the next, beside the same without it:", "", "| the change of the new items | " + " | ".join(f"{line.of}, {how}" for line in moved for how in ("no drift", "with it")) + " |", "|---|" + "---:|" * 2 * len(moved),
-                 *(f"| {what} | " + " | ".join(f"{often([line], what, drift):.1%}" for line in moved for drift in (0., DRIFT)) + " |" for what in MOVED)]
-    sh.write(out, ["# How often the rule of 0.6.0's registration is right", "", f"`candidate.py draws` at {sh.head()}: {DRAWS:,} registrations drawn from orders that were read before. The right items of the change are scaled so that over all of these orders it is worth what the column says, and as many customers and shops are drawn, with replacement, as the registration would have. In a small shop its own customers are drawn anew too. A ranker that is taught anew moves the right items of a full shop and of a category, and the draws have that beside the scatter of the customers.", "",
-                   "| step | the change as it was on these orders passes every line | half of it does | a change that harms nobody passes every line that asks for no loss |", "|---|---:|---:|---:|", *found, "", "A is to ask for a gain, so that a change without one need not pass it.", *text, "",
-                   "## What was drawn from", "", f"X5: the last 28 days of the remainders 0 to 4, as many customers as ten remainders would have. Iowa: nobody has read how many shops order there in 28 days. {STORES:,} requests are drawn of every period of `uci`, whose customers are mostly traders too. The categories: the change and the scatter of one of the six read, for {', '.join(f'{n:,} requests of {name}' for name, n in EVENTS.items())}. Small shops: those of `electronics` and `cosmetics` that the split takes, by `small_column.py ask`, whose general weights are the mean of the other full shops', as an unread shop would have them; of each set {', '.join(f'{n} with {group}' for group, n in EXPECTED.items())}."])
+        text += ["", f"## Step {step}, {f'the column from {n} partners' if n else 'without the column'}{f', X5 as {title}' if title else ''}", "", "| line | the change on the orders read | " + " | ".join(shown) + " | a loss that it catches in 95% of the draws |", "|---|---:|" + "---:|" * (len(shown) + 1),
+                 *(f"| {line} | {was_of(line, of[line])} | " + " | ".join(f"{held(key, [line], what).mean():.1%}" if not line.gain or "lost" not in what else "" for what in shown) + f" | {'any' if line.gain else caught(key, line)} |" for line in lines), "",
+                 "The luck of the rankers in the change, a standard deviation: " + ", ".join(f"{shop}{', all items with `own` \"auto\"' * (not view.new)} {luck:.2%} {how}" for view in theirs for shop, hows in view.full.items() if title in (None, last) or shop == "X5" for how, (*_, luck) in hows.items()) + "."]
+        if moved:
+            text += ["", f"The new items of small shops where the change differs by a standard deviation of {DRIFT:.0%} from one set to the next, beside the same without it:", "", "| the change of the new items | " + " | ".join(f"{line.of}, {how}" for line in moved for how in ("no drift", "with it")) + " |", "|---|" + "---:|" * 2 * len(moved),
+                     *(f"| {what} | " + " | ".join(f"{held(key, [line], what, drift).mean():.1%}" for line in moved for drift in (0., DRIFT)) + " |" for what in MOVED)]
+    sh.write(out, ["# How often the rule of 0.6.0's registration is right", "", f"`candidate.py draws` at {sh.head()}: {DRAWS:,} registrations drawn from orders that were read before. The right items of the change are scaled so that over all of these orders it is worth what the column says, and as many customers and shops are drawn, with replacement, as the registration would have. In a small shop its own customers are drawn anew too. A ranker that is taught anew moves the right items of a full shop and of a category, and the draws have that beside the scatter of the customers.", "", *text, "",
+                   "## What was drawn from", "", f"X5: the remainders 0 to 4, as many customers as ten remainders would have; for step C the last 28 days. Iowa: nobody has read how many shops order there in 28 days. {STORES:,} requests are drawn of every period of `uci`, whose customers are mostly traders too. The categories: the change and the scatter of one of the six read, for {', '.join(f'{n:,} requests of {name}' for name, n in EVENTS.items())}. Small shops: those of `electronics` and `cosmetics` that the split takes, by `small_column.py ask`, whose general weights are the mean of the other full shops', as an unread shop would have them; of each set {', '.join(f'{n} with {group}' for group, n in EXPECTED.items())}."])
 
 
 def was_of(line, view):
     """The change of a line on the orders read."""
     if line.of == "Amazon":
-        return f"{np.mean([x for _, x, _ in READ.values()]):+.2%}"
+        return f"{np.mean([x[view.width][0] for _, x in READ.values()]):+.2%}"
     if line.of in view.full:
         orders_, x, *_ = view.full[line.of].get(line.who, view.full[line.of][START])
         x = x[of_orders(orders_, line.who)]
