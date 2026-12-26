@@ -1,5 +1,5 @@
 """The confirmation of the candidate for 0.6.0 on orders that nobody here has
-read (docs/registration/candidate-060.md, docs/DECISIONS.md, D263 to D278).
+read (docs/registration/candidate-060.md, docs/DECISIONS.md, D263 to D296).
 
 usage: candidate.py orders WORK (--registered COMMIT | --rehearse READ)
        candidate.py ask WORK --old TREE [--jobs N]
@@ -10,15 +10,16 @@ orders downloads the sets of the registration, takes from X5's file the
 remainders of FULL alone, and cuts the small shops. It refuses to start unless
 COMMIT is on origin and holds this program, the builder and the gateway as they
 stand. --rehearse takes orders that were read before, from READ, the WORK of
-own_auto.py and small_shops.py: X5-0 and `uci` for the full shops, and small
-shops of `electronics` and `cosmetics`. ask builds every bundle and asks for
-every list. OLD's tree is that of 0.5.0, a worktree at its commit with
-bin/gateway built in it, as here. A run that stops goes on where it was. table
-applies LINES, the rule, and writes everything at once, or nothing where the
-run is not whole or a program did not do what it says. draws says how often
-LINES catch a harm of the size that they name and let a change without harm
-pass, by draws from orders that were read before. None of what WORK holds
-enters the repository. OUT must not exist.
+own_auto.py: X5-0 and `uci` for the full shops, small shops of `electronics`,
+`cosmetics` and `uci`, and two categories, whose files are in READ/data. ask
+builds the bundles of every side and asks for every list. OLD's tree is that of
+0.5.0, a worktree at its commit with bin/gateway built in it, as here. A run
+that stops goes on where it was. table applies RULE, first COLUMN and then
+LINES beside the ranker that this leaves, and writes everything at once, or
+nothing where the run is not whole or a program did not do what it says. draws
+says how often the lines catch a harm of the size that they name and let a
+change without harm pass, by draws from what small_column.py's ask and full
+keep in READ. None of what WORK holds enters the repository. OUT must not exist.
 """
 
 import pathlib
@@ -222,7 +223,11 @@ def orders(work, commit, read):
     if read:
         again.held_to(work, {"rehearsal": sh.head(), "read": str(read)})
         begun(work, "orders")
-        full, small, _ = REHEARSED
+        full, small, categories = REHEARSED
+        data.mkdir(parents=True, exist_ok=True)
+        for name in files_of(categories):
+            if not (data / name).exists():
+                shutil.copy(read / "data" / name, data / name)
         for name in (n for some in full.values() for n in some):
             if not (work / "orders" / f"{name}.csv.gz").exists():
                 write_lines(work, name, again.kept_lines(read / name / "lines.csv.gz"))
@@ -250,8 +255,12 @@ def orders(work, commit, read):
         if not (work / "small" / name / "cut.json").exists():
             lines, starts = shape.whole_set(name, data)
             cut(work, name, lines, starts, sizes)
-    for name in (f"{c}.{part}.csv.gz" for c in CATEGORIES for part in ("train", "valid", "test")):
+    for name in files_of(CATEGORIES):
         fetched(data / name, AMAZON + name)
+
+
+def files_of(categories):
+    return [f"{c}.{part}.csv.gz" for c in categories for part in ("train", "valid", "test")]
 
 
 def fetched(path, url):
@@ -643,7 +652,7 @@ def missing(work, full, small_, categories):
     for name in (n for names in full.values() for n in names):
         wanted += [*(work / "full" / name / f"{what}.npz" for what in ("rivals", "new")), *(work / "full" / name / str(seed) / "answers.json" for seed in SEEDS)]
     for name in categories:
-        whole = all((work / "data" / f"{name}.{part}.csv.gz").exists() for part in ("train", "valid", "test"))
+        whole = all((work / "data" / f).exists() for f in files_of([name]))
         wanted += [work / "amazon" / name / str(at) / "right.npz" for at in (periods_of(work, name) if whole else (0,))]
     return [str(q.relative_to(work)) for q in wanted if not q.exists()]
 
