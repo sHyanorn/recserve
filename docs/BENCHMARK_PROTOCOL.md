@@ -6,7 +6,7 @@ The results are in [BENCHMARKS.md](BENCHMARKS.md): where this file names "Result
 
 ## Environment record
 
-Every result directory under `bench-results/` holds an `env.txt` with: CPU model, vCPU count, memory, kernel, Go version, ONNX Runtime version, GOMAXPROCS, CPU sets of each process, the commit, and the date. Unless a section says otherwise, results come from one cloud VM; such VMs share physical CPUs with other tenants, so their speed varies from run to run and the noise baseline below is part of every run.
+Every result directory under `bench-results/` holds an `env.txt` with: CPU model, vCPU count, memory, kernel, Go version, ONNX Runtime version, GOMAXPROCS, CPU sets of each process, the commit, and the date. If main's history lacks a commit that a record names, [COMMITS.md](../bench-results/COMMITS.md) has the one with the same files. Unless a section says otherwise, results come from one cloud VM; such VMs share physical CPUs with other tenants, so their speed varies from run to run and the noise baseline below is part of every run.
 
 ## Noise baseline
 
