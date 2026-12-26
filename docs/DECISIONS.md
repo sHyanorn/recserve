@@ -3070,3 +3070,29 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 - An eleventh, best sellers whose days are chosen on the orders that they are counted on, touches a rival alone: `test_the_rivals_choose_on_the_days_before`
 - **12c7fd84644e, which stands for 0.5.0 in every table, and 5a81f93fe612, which will be released as it, are one** in what a bundle holds and a gateway answers: for X5's remainder 0 no file differs, and 56,904 of 56,904 answers are the same ([table](../bench-results/small-shops/few.md)). Between them the builder and the split say more to the shop owner, and nothing else of the product changes
+
+## D279 On the new items either set has the same say
+- Date: 2026-12-26
+- State: D279 to D282 change the draft of 0.6.0's registration after an independent reader's second look, still before any unread order was opened
+- Found: the registration says that a group's change is the mean of the two sets' changes. `news` in `candidate.py` took the mean of the sets' right new items first and divided then, as D247 did, so the set whose customers buy more spoke for both. **A change by which the shops of `electronics` lose half of their right new items, and find four more in all for each, and those of `cosmetics` lose none, passed the line in 94% of our draws where 1 to 9 bought again and in all where 10 to 49 did;** the reader had 98% and all. By the text it loses 25%
+- Decision of the PM: the program does what the text says. The exchange is counted in the same way: in each set the right items more in all beyond two for each new one lost, divided by 0.5.0's right new items there, and then the mean of the two. `test_a_set_whose_customers_buy_more_does_not_speak_for_the_other` has the reader's change, and fails with the old lines
+- Now no draw lets it through. A harmless change passes everything in 98.5% of the draws, the candidate as it was in 99.6%, and a loss of a line's size is caught in 96.2% or more ([table](../bench-results/small-shops/draws-by-set.md)). By the mean of the sets the candidate stands at -4.6% of the new items where 1 to 9 bought again and at -3.7% where 10 to 49 did, and finds 7.6 and 4.6 more in all for each one lost
+- **So the draws ask for fewer shops than D276:** 80 with 1 to 9 and 200 with 10 to 49, where it was 125 and 440. The number stays at 450 of 800 customers in each set: more shops refuse a harmless change less often, and catch a loss as often
+- A change of the new items that moves by 2% from set to set hurts the candidate less than before: the line on 10 to 49 passes it in 96% then, where it was 77%. A loss of 5% passes in 21% to 39% then
+
+## D280 A break goes on, an error does not, and too few who bought again refuse
+- Date: 2026-12-26
+- Found: section 8 called a run that broke off undecided, and section 10 let it go on
+- Decision of the PM: a run that is broken off without an error goes on with the same command, and the table says how often each step was started. After a degraded answer, or another error by which a program ends itself, `ask` leaves `stopped.txt` and no step starts again. An amendment may mend an error of a program, and nothing of `LINES`, the sets, the number of shops and the seeds
+- That 50 or more customers who bought an item again teach each bundle of X5 and Iowa is a fact of the orders, which no program mends. Where it is not so, the lines of that shop do not hold, neither change goes in, and the table has its figures and the reason
+- `test_an_error_ends_the_run_and_a_break_does_not`, `test_the_table_says_what_goes_in_or_nothing`
+
+## D281 In small shops the lists that are checked are the ones that are counted
+- Date: 2026-12-26
+- Found: `small` in `candidate.py` held one making of the lists to the gateways and counted another. With the second broken all tests passed, and so would the line on the gateways' lists
+- Now each side's lists are made once, counted, and for a shop's own customers held to that side's gateway. `test_a_small_shop_is_counted_on_the_lists_that_are_held_to_the_gateways` counts them in a plain loop and fails where the count alone is broken. It also holds them to the replay by which the draws count
+
+## D282 How a release without either change is built
+- Date: 2026-12-26
+- If the registration refuses both, `FEW_ARE_DRAWN` is False and `ENOUGH` is `math.inf` in `build.py`: then no shop has the share, and every one gets 0.5.0's weights
+- `test_a_small_shop_without_the_drawn_weights_is_0_5_0_s` holds that form to the bundle without the share. The comparison with the builder and the gateway of 0.5.0 on read shops (`general_row.py few`) is running as this is written

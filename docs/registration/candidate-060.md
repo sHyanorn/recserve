@@ -1,6 +1,6 @@
 # The candidate for 0.6.0 on unread orders: registration
 
-**A draft. Nothing in it is registered, and nothing that it names has been opened beyond [shape.md](../../bench-results/small-shops/shape.md) and [one-shop.md](../../bench-results/small-shops/one-shop.md).** It becomes the registration when section 3 is filled, a reader who took no part has checked it, and the PM has given the word. After that it does not change. Amendments are appended, dated, to `candidate-060-amendments.md` beside it, each pushed before the run that it governs. Behind it stand D245, D250, D259 to D266 and D271 to D278.
+**A draft. Nothing in it is registered, and nothing that it names has been opened beyond [shape.md](../../bench-results/small-shops/shape.md) and [one-shop.md](../../bench-results/small-shops/one-shop.md).** It becomes the registration when section 3 is filled, a reader who took no part has checked it, and the PM has given the word. After that it does not change. Amendments are appended, dated, to `candidate-060-amendments.md` beside it, each pushed before the run that it governs. Behind it stand D245, D250, D259 to D266 and D271 to D282.
 
 ## 1. Question
 
@@ -17,6 +17,7 @@ Do customers buy more of ten items picked by the candidate for 0.6.0 than of ten
 |---|---|---|
 | The general weights change no byte of a shop with 50 or more | `test_fifty_who_buy_again_keep_the_bundle` | [product.md](../../bench-results/small-shops/product.md), four full shops, one of X5 |
 | A second form is built for an outcome of section 8: with `FEW_ARE_DRAWN` False in `build.py` a shop with fewer than 50 gets 0.5.0's bundle, byte for byte, and one with 50 the share | `test_a_small_shop_without_the_drawn_weights_is_0_5_0_s` | [few.md](../../bench-results/small-shops/few.md), twelve small shops, one with 49 and one with 50 |
+| With `ENOUGH` `math.inf` besides, every shop gets 0.5.0's bundle, byte for byte | the same | few.md, the same shops and one of X5 |
 
 ## 3. Place for the change of rs-a13
 
@@ -56,9 +57,9 @@ Do customers buy more of ten items picked by the candidate for 0.6.0 than of ten
 - README.md's Your own data builds each bundle: `--category Shop --encoder onnx --ranker --stream 14 --recency --retention 365`, `-history-retention 8760h`. X5 and Iowa have three seeds of ALS, 1, 2 and 3, and a customer's right items are the mean of the three. A small shop has one, its number among the shops of its size, from 1.
 - **Asked for** is each customer who buys in the period and had bought before, once, at its first moment, `k` 10. A small shop is asked for its own customers and for up to 1,000 others, who buy in the same period and stand in no shop.
 - **Right** is each of the ten items that they buy in the period, and new those of them that they never bought before.
-- X5 and Iowa are asked through each side's own gateway, and X5's ten shops are counted together. In small shops the replay of D247 counts both sides, and each side's own gateway shows for the shop's own customers that these are the lists that it gives.
+- X5 and Iowa are asked through each side's own gateway, and X5's ten shops are counted together. In small shops the replay of D247 makes both sides' lists. They are counted, and for the shop's own customers held to those that each side's own gateway gives.
 - **The change** is the candidate's right items over 0.5.0's, less 1. Its interval is the 2.5th and 97.5th percentiles over 10,000 draws, each over its own right items: of the customers at X5 and Iowa, of each set's shops in a group of small ones.
-- **The groups of small shops** go by how many of the customers who teach bought an own item again in the newest file: 1 to 9, 10 to 49, 50 or more. A group's change is the mean of the two sets'. A set counts with three shops or more. If only one does, it decides alone.
+- **The groups of small shops** go by how many of the customers who teach bought an own item again in the newest file: 1 to 9, 10 to 49, 50 or more. A group's change is the mean of the two sets' changes, so either has the same say. A set counts with three shops or more. If only one does, it decides alone.
 
 ## 6. The rule
 
@@ -67,21 +68,21 @@ The whole interval has to lie above what a line names. So a loss of that size is
 | | On whom | Right items | The interval lies above |
 |---|---|---|---|
 | 1 | X5, all customers | all | **+0.5%** |
-| 2 | X5, customers with one order | all | -1% |
-| 3 | X5, several orders | all | -0.5% |
+| 2 | X5, customers with one order before the period | all | -1% |
+| 3 | X5, several orders before it | all | -0.5% |
 | 4 | X5 | new | -5% |
 | 5 | Iowa | all | -2% |
 | 6 | Iowa | new | -15% |
 | 7, 8 | Small shops with 1 to 9: others; its own customers | all | **0** |
 | 9, 10 | 10 to 49: others; its own | all | -2% |
 | 11, 12 | 50 or more: others; its own | all | -2% |
-| 13, 14, 15 | 1 to 9; 10 to 49; 50 or more: others and own customers, weighing alike | new | -5%. Or, where more are lost, -15%, if a second interval lies above 0: that of the right items more in all beyond two for each new one lost |
+| 13, 14, 15 | 1 to 9; 10 to 49; 50 or more: others and own customers, weighing alike | new | -5%. Or, where more are lost, -15%, if a second interval lies above 0: that of the right items more in all beyond two for each new one lost, in each set divided by 0.5.0's right new items there, and then the mean of the two sets |
 
-| | The programs | |
-|---|---|---|
-| 16 | X5 and Iowa, without `own` and with 5 | every answer is 0.5.0's, item by item, scores included |
-| 17 | X5's ten shops and Iowa, each seed | 50 or more customers who bought an item again teach the candidate's bundle, or lines 1 to 6 would not judge the share alone |
-| 18 | Small shops, their own customers | of each side's gateway's lists all but one in a thousand hold the items that are counted |
+| | Beside these | | If not |
+|---|---|---|---|
+| 16 | X5 and Iowa, without `own` and with 5 | every answer is 0.5.0's, item by item, scores included | nothing is decided |
+| 17 | X5's ten shops and Iowa, each seed | 50 or more customers who bought an item again teach the candidate's bundle, or its lines would not judge the share alone | lines 1 to 4 do not hold, or 5 and 6: a fact of the orders, which no program mends |
+| 18 | Small shops, their own customers | of each side's gateway's lists all but one in a thousand hold the items that are counted | nothing is decided |
 
 | Size | Why |
 |---|---|
@@ -95,23 +96,25 @@ Shops where nobody who taught bought an item again are in no line. `split.py` re
 
 ## 7. How often the rule is right
 
-1,000 registrations of as many customers and shops, drawn from read orders by `candidate.py draws` ([table](../../bench-results/small-shops/draws-over-050.md)), a small shop's own customers anew too. The change is scaled to be worth nothing, or to lose a size, and keeps its scatter.
+1,000 registrations of as many customers and shops, drawn from read orders by `candidate.py draws` ([table](../../bench-results/small-shops/draws-by-set.md)), a small shop's own customers anew too. The change is scaled to be worth nothing, or to lose a size, and keeps its scatter.
 
-| A change that | does what | how often |
-|---|---|---:|
-| harms nobody | passes all 12 lines that ask for no gain | **98.2%** |
-| is the candidate as it was on read orders | passes all 15 lines | **98.8%** |
-| loses the size of a line | is caught by that line | **96.2% or more** |
-| loses half of it | passes that line | 55% to 100% |
-| has no effect | gets through a line that asks for a gain: 1; 7 and 8 | never; 3% |
+| A change that | does what | how often | if its worth on the new items moves by 2% from set to set |
+|---|---|---:|---:|
+| harms nobody | passes all 12 lines that ask for no gain | **98.5%** | lines 13 to 15, each: 99.4% or more |
+| is the candidate as it was on read orders | passes all 15 lines | **99.6%** | line 14: 96.1%; 13 and 15: 99.8% or more |
+| loses the size of a line | is caught by that line | **96.2% or more** | lines 13, 14 and 15 let 5% through in 21%, 34% and 39% |
+| loses half of it | passes that line | 55% to 100% | |
+| has no effect | gets through a line that asks for a gain: 1; 7 and 8 | never; 3% | |
+
+The third column has no such movement in it. Read shops showed it (section 12), and more shops do not take it away.
 
 | Small shops of each set with | 1 to 9 | 10 to 49 | 50 or more |
 |---|---:|---:|---:|
-| asked for, so that a harmless change passes each line in 99 of 100 draws, and the candidate as it was lines 7, 8 and 13 to 15 | 125 | 440 | 20 |
+| asked for, so that a harmless change passes each line in 99 of 100 draws, and the candidate as it was lines 7, 8 and 13 to 15 | 80 | 200 | 20 |
 | to be expected of `marketplace`, by shape.md | 150 | 450 | 38 |
 | of `megamarket` | 180 | 450 | 40 |
 
-- **It is line 14 that needs so many shops.** On read orders the candidate stood at -5.1% of the new items there and found 3.3 more in all for each one lost. With 140 shops it would pass everything in 75.6% of the draws. A loss of the size is caught as often with either number.
+- There are more shops than asked for. Their number was set when the draws asked for 440 with 10 to 49 (D276, D279), and it stays: more shops refuse a harmless change less often, and catch a loss as often.
 - If there are fewer shops, the rule stays. It then refuses a harmless change more often.
 - X5's remainders 0 to 4 stand in for 5 to 14, shops of `electronics` and `cosmetics` for those of the marketplaces, and 1,500 requests of `uci` for Iowa, whose number of stores nobody here has read. With fewer stores its lines refuse a harmless change more often.
 
@@ -121,10 +124,10 @@ Read from the top; the first that fits counts. Nothing is left to be decided aft
 
 | | Outcome | 0.6.0 | README.md, CHANGELOG.md, docs/RUNNING.md |
 |---|---|---|---|
-| 1 | The run broke off, an answer was degraded, a file could not be had, or one of lines 16 to 18 does not hold | **Nothing is decided.** `table` ends before it writes, and names the line and no figure | Nothing. An amendment says what was found before anything runs again |
+| 1 | An answer was degraded or a program ended with an error, a file could not be had, or line 16 or 18 does not hold | **Nothing is decided.** `table` ends before it writes, and names the line and no figure | Nothing. An amendment says what was found before anything runs again. It may mend an error of a program, and leaves `LINES`, the sets, the number of shops and the seeds as they are |
 | 2 | Every line holds | **The share and the general weights go in** | The gain at X5 and the change at Iowa with their intervals, in place of D241's figures, which flatter. For small shops the change in the three groups, with list a's figure beside it. **No text says that the gain comes from the general weights:** nothing in the run tells the two changes apart |
 | 3 | Lines 1 to 6, 11, 12 and 15 hold, and one on shops with fewer than 50 does not | **The share for shops with 50 or more.** Every other shop gets 0.5.0's weights: `FEW_ARE_DRAWN` is False | The gain at X5, Iowa and small shops with 50 or more. The line on the general weights goes, and D259 says that they were refused |
-| 4 | Otherwise | **Neither.** 0.6.0 weighs own items as 0.5.0 does | Both lines go. The table is published, and D245 and D259 say that they were refused |
+| 4 | Otherwise, also by line 17 | **Neither.** Every shop gets 0.5.0's bundle: `FEW_ARE_DRAWN` is False and `ENOUGH` `math.inf` | Both lines go. The table is published with its figures, and D245 and D259 say that they were refused, and why |
 
 - **The advice to a small shop does not depend on the outcome.** On read orders the general weights found 11% to 13% less than list a where 1 to 9 bought again, and 2% to 3% less where 10 to 49 did (D248). README.md keeps sending such shops to a simple list first, with the new figure. The advice goes for a group whose own customers find more by the candidate than by list a, by an interval above 0.
 - A line that fails because its interval is too wide has the same outcome as one that fails by a loss. The table says which it was.
@@ -146,7 +149,7 @@ uv run --locked python -I candidate.py ask WORK --old OLD --jobs 3
 uv run --locked python -I candidate.py table WORK ../../bench-results/candidate-060/confirm.md
 ```
 
-A run that stops goes on where it was, and that is reported. A WORK that another commit has made is refused.
+**A run that is broken off without an error,** since the machine went or a download did, goes on with the same command where it was, and the table says how often each step was started. After an error no step starts again (`stopped.txt` in WORK). A WORK that another commit has made is refused.
 
 **Rehearsed** from end to end on read orders, X5-0, `uci` and 28 small shops ([table](../../bench-results/candidate-060/rehearsal.md)): lines 16 to 18 held, and all 4,435 lists of either gateway in the small shops were the ones that are counted. It decides nothing, and has a small part of the shops that lines 7 to 15 need.
 
@@ -160,9 +163,9 @@ A run that stops goes on where it was, and that is reported. A WORK that another
 | A customer in two small shops, or among the others and in a shop | `test_no_customer_stands_in_two_small_shops` |
 | X5's customers who were read, or are to stay unread | `test_a_run_that_is_not_registered_downloads_nothing` holds `FULL` apart from them |
 | The lines of one order as several purchases | `test_a_marketplace_s_day_is_one_order`. X5 gives a receipt one time, and Iowa's times are days |
-| The wrong side, half of the customers or one seed counted | `test_a_small_shop_s_change_is_the_candidate_s_over_0_5_0`, `test_the_line_on_new_items_is_d247_s_with_an_interval`, `test_a_full_shop_s_answers_are_counted_over_every_seed` |
-| A list that is counted and not served | Line 18, for either side |
-| A figure where nothing is decided | `test_the_table_says_what_goes_in_or_nothing` |
+| The wrong side, half of the customers, one set or one seed counted | `test_a_small_shop_s_change_is_the_candidate_s_over_0_5_0`, `test_the_line_on_new_items_is_d247_s_with_an_interval`, `test_a_set_whose_customers_buy_more_does_not_speak_for_the_other`, `test_a_full_shop_s_answers_are_counted_over_every_seed` |
+| A list that is counted and not served | Line 18, for either side; `test_a_small_shop_is_counted_on_the_lists_that_are_held_to_the_gateways` |
+| A figure where nothing is decided, or a run that goes on after an error | `test_the_table_says_what_goes_in_or_nothing`, `test_an_error_ends_the_run_and_a_break_does_not` |
 | A column of Iowa's file with another meaning than its name | The names are known from the header alone (D214). `candidate.py` ends if one is missing |
 | A side built of another commit, or a rehearsal's files | `ask` ends if OLD is not at its commit or holds a change, and `table` says at its head whose files it read |
 
@@ -177,6 +180,6 @@ A run that stops goes on where it was, and that is reported. A WORK that another
 **What favours the candidate:**
 
 - The marketplaces have very many items, so a new one is hard to hit, and giving its place to an own item costs less than in a shop with a small range.
-- **The change of the new items moves with the period.** On read shops with 1 to 9 it was -8.7% and -2.3% in the two periods of `cosmetics`. If it moves by 2% from set to set, lines 13 to 15 let a loss of 5% through in 19% to 37% of the draws, where they let 2% to 4% through without that. It works against the candidate too, which line 14 then passes in 77%.
+- **The change of the new items moves with the period.** On read shops with 1 to 9 it was -8.7% and -2.3% in the two periods of `cosmetics`. If it moves by 2% from set to set, lines 13 to 15 let a loss of 5% through in 21% to 39% of the draws, where they let 2% to 4% through without that (section 7).
 
 **Known before the registration:** where 50 to 99 bought again, X5's small shops found 0.7% less by the share for others (-1.1% to -0.4%) and 0.6% more for their own customers. The three other sources show no loss there beyond chance ([table](../../bench-results/small-shops/fifty.md), D274).
