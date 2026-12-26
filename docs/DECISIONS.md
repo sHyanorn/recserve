@@ -3149,7 +3149,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D286 What the column costs
 - Date: 2026-12-26
 - [Table](../bench-results/partners/product-cost.md), with 50 partners, 0.5.0 and now in turn on one machine:
-  1. A request takes 0.04 to 0.10 ms longer at the median, and 0.27 ms where a customer has 175 lines. At 550 requests a second with an event after each the median goes from 2.61 to 2.95 ms and the p99 of three runs from 10.7 to 17.5 to 11.2 to 15.4, so it stays far from 50
+  1. A request takes 0.04 to 0.11 ms longer at the median, and 0.32 to 0.36 ms where a customer has 175 lines. At 550 requests a second with an event after each the median goes from 2.61 to 2.95 ms and the p99 of three runs from 10.7 to 17.5 to 11.2 to 15.4, so it stays far from 50
   2. The bundle grows by 10 MB at 25,612 items, a third, and by 400 MB at 1,000,000, a third as well. A gateway holds as much for it
   3. The build of 3,000,000 lines takes about 36 s longer, a fifth, with two tables of 19 to 21 s each, and 0.1 GiB more. Two builds of the same builder differ by up to 41 s
   4. A swap there takes 0.3 to 0.7 s longer and 60 to 100 MiB more

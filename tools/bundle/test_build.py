@@ -1057,6 +1057,16 @@ def test_the_partners_are_implicit_s_bm25():
         assert np.allclose(got, np.where(np.arange(len(names)) == i, 0, want[i]), rtol=1e-5)
 
 
+def test_a_pair_weighs_what_the_specification_says():
+    """SPEC §8's example, whose mean counts the items that nobody bought; an item is no partner of its own."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(build, "PARTNERS_K1", 1.2)
+        m.setattr(build, "PARTNERS_B", .1)
+        m.setattr(build, "PARTNERS", 5)
+        got = build.partner_table([("u1", "1", 1), ("u1", "2", 1), ("u2", "1", 1), ("u2", "3", 1)], {str(i): i for i in range(1, 7)})
+    assert got["id"][1].tolist() == [2, 3, 0, 0, 0] and np.allclose(got["weight"][1], [.4217, .4217, 0, 0, 0], atol=5e-5)
+
+
 def test_partner_sums_are_a_plain_loop(monkeypatch):
     """Each line of the history adds what its row weighs an item, half for each 120 days between it and the request; a line of the request's
     time or after it counts in full, an item twice in the history counts twice, and the empty places of a row count for nobody."""

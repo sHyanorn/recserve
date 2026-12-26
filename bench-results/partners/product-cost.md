@@ -1,6 +1,6 @@
 # What the column from an item's partners costs
 
-With 50 partners, K1 1.2 and B 0.1, on 2026-12-26: one VM with 4 vCPUs of Intel(R) Xeon(R) Processor @ 2.30GHz, 16 GB, kernel 6.18.44, Go 1.27.5, with nothing else running. **Before** is 0.5.0, 5a81f93f, with the bundle of its builder, **after** 8f69c7c3 with that of its own, in turn. Cells with several numbers have one for each run.
+With 50 partners, K1 1.2 and B 0.1, on 2026-12-26: one VM with 4 vCPUs of Intel(R) Xeon(R) Processor @ 2.30GHz, 16 GB, kernel 6.18.44, Go 1.27.5, with nothing else running. **Before** is 0.5.0, 5a81f93f, with the bundle of its builder, **after** 8f69c7c3 with that of its own, in turn, and in the tables of `partner_cost.py` the same gateway as of 56336653. Cells with several numbers have one for each run.
 
 ## A request
 
@@ -13,26 +13,49 @@ Under load, by `SCENARIO=stream scripts/bench-versions.sh`: Video_Games with 25,
 | 100 | before | 2.85 ms | 4.40 / 4.27 / 4.20 ms | 0.00 / 0.02 / 0.00% | 2.73 |
 | 100 | after | 2.95 ms | 4.21 / 4.55 / 4.30 ms | 0.02 / 0.00 / 0.00% | 2.89 |
 
-One request after another, the two gateways in turn for the same customer, the shards and the histories in the gateway's process, the cache off, three rounds of 4,000 customers drawn at random and of the 200 with the longest histories five times:
+One request after another, by `partner_cost.py requests`, the two gateways in turn for the same customer, the shards and the histories in the gateway's process, the cache off, three rounds of 2,000 customers drawn at random and of the 200 with the longest histories three times:
 
 | shop | history, lines | `own` | p50 before | p50 after | p99 before | p99 after |
 |---|---|---|---:|---:|---:|---:|
-| Video_Games, 25,612 items | half have 2 or fewer, one in 100 more than 18 | none | 1.18 / 1.11 / 1.07 ms | 1.22 / 1.15 / 1.10 ms | 2.11 / 1.88 / 1.83 ms | 2.20 / 1.99 / 1.94 ms |
-| | | "auto" | 1.08 / 1.01 / 0.99 ms | 1.12 / 1.06 / 1.04 ms | 1.88 / 1.68 / 1.68 ms | 2.04 / 1.83 / 1.77 ms |
-| Ta-Feng, 22,542 items | half have 13 or fewer, one in 100 more than 133 | none | 1.53 / 1.55 / 1.68 ms | 1.62 / 1.64 / 1.77 ms | 2.16 / 2.25 / 2.51 ms | 2.26 / 2.34 / 2.66 ms |
-| | | "auto" | 1.84 / 1.78 / 1.57 ms | 1.94 / 1.88 / 1.66 ms | 2.74 / 2.78 / 1.93 ms | 2.95 / 2.94 / 2.11 ms |
-| | the 200 longest, 175 at the middle | none | 1.63 / 1.67 / 1.62 ms | 1.90 / 1.93 / 1.89 ms | 1.88 / 2.17 / 2.39 ms | 2.34 / 2.41 / 2.69 ms |
+| Video_Games, 25,612 items | half have 2 or fewer, one in 100 more than 18 | none | 1.18 / 1.17 / 1.24 ms | 1.23 / 1.21 / 1.29 ms | 2.16 / 2.06 / 2.27 ms | 2.26 / 2.11 / 2.44 ms |
+| | | "auto" | 1.29 / 1.28 / 1.43 ms | 1.34 / 1.33 / 1.49 ms | 2.34 / 2.35 / 2.77 ms | 2.61 / 2.51 / 2.77 ms |
+| Ta-Feng, 22,542 items | half have 13 or fewer, one in 100 more than 128 | none | 1.95 / 1.77 / 1.98 ms | 2.06 / 1.87 / 2.06 ms | 2.98 / 2.77 / 3.01 ms | 3.21 / 2.82 / 3.17 ms |
+| | | "auto" | 1.89 / 2.30 / 2.09 ms | 2.00 / 2.37 / 2.19 ms | 3.01 / 3.49 / 3.31 ms | 3.16 / 3.73 / 3.45 ms |
+| | the 200 longest, 175 at the middle | none | 2.57 / 2.50 / 2.42 ms | 2.93 / 2.82 / 2.77 ms | 3.68 / 3.50 / 4.12 ms | 4.00 / 3.93 / 4.24 ms |
+
+From `tools/bundle`, with `$OLD` a worktree of 5a81f93f with `bin/gateway` built in it, `make build` done here, and `$AT` a directory outside both; the second shop is the directory that `partner_lists.py ask` leaves:
+
+```bash
+bash ../../scripts/data.sh $AT/split
+for side in old new; do
+  [ $side = old ] && tree=$OLD || tree=../..
+  uv run python $tree/tools/bundle/build.py $AT/split $AT/$side/bundle --baseline --encoder onnx --ranker --stream 14 --recency --retention 365
+done
+uv run python partner_cost.py requests $AT --old $OLD --category Video_Games
+uv run python partner_cost.py requests $WORK/share/Ta-Feng/1-1 --old $OLD
+```
 
 The sum alone takes 0.05 ms for a history of 60 lines and 0.26 to 0.38 ms for one of 500, the most that a gateway reads (`go test -bench PartnerSums ./internal/bundle`).
 
 ## The cache
 
-3,000 customers of a made-up shop of 24,520 items, each asked for three times some seconds apart, with the default cache in the gateway's process:
+By `partner_cost.py cache`: 3,000 customers of a made-up shop of 24,520 items, each asked for three times some seconds apart, with the default cache in the gateway's process:
 
 | | found before | found after | p50 before | p50 after |
 |---|---:|---:|---:|---:|
-| without a time, as a page asks | 0 of 3,000 | 0 of 3,000 | 1.87 to 1.90 ms | 1.95 to 1.99 ms |
-| again at the same `ts` | 3,000 of 3,000 | 3,000 of 3,000 | 0.17 to 0.18 ms | 0.17 to 0.18 ms |
+| without a time, as a page asks | 0 of 3,000 | 0 of 3,000 | 2.23 / 1.92 / 2.12 ms | 2.32 / 2.02 / 2.21 ms |
+| at one time, the first visit | 0 of 3,000 | 0 of 3,000 | 2.18 ms | 2.27 ms |
+| the second and the third at that time | 3,000 of 3,000 | 3,000 of 3,000 | 0.19 / 0.20 ms | 0.19 / 0.20 ms |
+
+```bash
+PYTHONPATH=. uv run python ../../experiments/big-swap/gen.py $AT --rows 400000 --items 25000
+uv run python split.py $AT/orders.csv $AT/split --for-sale $AT/for-sale.csv
+for side in old new; do
+  [ $side = old ] && tree=$OLD || tree=../..
+  uv run python $tree/tools/bundle/build.py $AT/split $AT/$side/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+done
+uv run python partner_cost.py cache $AT --old $OLD
+```
 
 A gateway with a stream state has the request's time in the cache's key, in milliseconds, in every release so far (D059), so a customer who comes back is not found with or without the column.
 

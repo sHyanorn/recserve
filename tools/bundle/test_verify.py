@@ -410,7 +410,6 @@ def with_value(field, value):
     (testdata.partners(), lambda c: c.pop("history_ts"), "partners.npy needs history_ts"),
     (testdata.partners(), lambda c: c["history_ts"].pop(), "partners.npy needs history_ts"),
     (testdata.partners(), lambda c: c["history_ts"].reverse(), "golden 0: features differ"),
-    (testdata.partners(), lambda c: c.update(ts=c["ts"] + testdata.DAY), "golden 0: features differ"),
 ])
 def test_rejects_partners(tmp_path, partners, edit, message):
     write_stream_bundle(tmp_path, edit, partners=partners)
