@@ -113,9 +113,9 @@ START, MOMENT, AUTO, MEAN = "at the start", "at their own moment", "with `own` \
 GROUPS = ("1 to 9", "10 to 49", "50 or more")
 COLUMN = (
     Line("X5", START, .01, gain=True), Line("X5", "one order", .02), Line("X5", MOMENT, 0., gain=True),
-    Line("Iowa", START, .02),
-    Line("Amazon", MEAN, 0., gain=True), *(Line("Amazon", name, .03) for name in CATEGORIES),
-    *(Line(group, START, .02) for group in GROUPS),
+    Line("Iowa", START, .05),
+    Line("Amazon", MEAN, 0., gain=True), *(Line("Amazon", name, .04) for name in CATEGORIES),
+    Line("1 to 9", START, .03), Line("10 to 49", START, .02), Line("50 or more", START, .02),
     Line("X5", AUTO, .005), Line("Iowa", AUTO, .02), *(Line(group, AUTO, .02) for group in GROUPS),
 )
 LINES = (
@@ -144,7 +144,9 @@ class Form(NamedTuple):
 
 
 # The luck of rankers taught anew in a change, as a standard deviation: of the right new items of X5's ten shops with three seeds each, of Iowa with three, and of a category with a ranker for each period, and of all right items with "auto" (draws.md).
-LUCK = {"X5": .001, "Iowa": .01, "Amazon": .013, ("X5", AUTO): .0005, ("Iowa", AUTO): .003}
+LUCK = {"X5": .002, "Iowa": .01, "Amazon": .013, ("X5", AUTO): .0001, ("Iowa", AUTO): .0011}
+
+
 def forms(width):
     """The sides that the registered commit builds, with the column from width partners; 0.5.0 has a builder of its own."""
     return {OURS: Form(width), ALONE: Form(width, NEITHER), WITHOUT: Form(0)}
