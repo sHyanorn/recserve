@@ -3411,3 +3411,18 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 - Only that page and the headers were read, on 2026-12-26 at 08:37 UTC, and of the last two at 10:03. The source names no licence (D011), so figures alone are kept
 - Judged is every other of their 28 days, from the first event of the newest file on, for the time, as D252 did with the two largest that it had. The 28 days before each choose the rivals' settings
+
+## D292 The rule of 0.6.0's registration has steps, and the first chooses the width of the column
+- Date: 2026-12-26, before any unread order was opened
+- Agreed with the PM, whose design had a step on the best sellers of 7 days as well, which D289 took out
+- **Step W lets X5's unread customers choose between 5 and 10 partners** (D257): 10 if they find more new items by it, the whole interval above 0, and else 5. Only the one that is taken is judged. The PM set it. X5 alone is asked, since the two differ for certain only where most customers come back often, and no other unread set is such a shop
+- **Step A judges the column, on new items without `own`.** Step C judges the share and the general weights, on `"auto"`, by the 15 lines that stood. Each has its own outcome, and `build.py`'s constants build each release
+- What was changed in the design, and why:
+  1. **C compares what stands beside the ranker that A leaves,** the candidate over the column alone, and not over 0.5.0. Over 0.5.0 what the column does with `"auto"` would count for the share or against it, and the luck of another ranker with it. If A fails C is what it was, over 0.5.0
+  2. **A has lines on `"auto"` too,** the column alone over 0.5.0. If C fails that is the release, and no line would have judged it
+  3. **At X5, Iowa and the categories the intervals of W and A have the luck of a ranker taught anew in them** (D221), as counted on read orders. The interval over the customers alone is too narrow by it: at Iowa, with one bundle for a seed, the luck is as large as the customers' scatter. In C both sides have one ranker, and nothing is added
+  4. **Every other 28 days of a category,** for the time
+- **W chooses on the orders on which A judges X5.** So A's figure there can stand too high. If neither width had a gain above A's 1%, each would pass that line one time in 40, and whichever is taken one time in 20 at the most. The PM and the writer leave it at that. Nothing else of A is asked for the choice
+- **Every small shop is asked for customers without an order too,** at their first one, by the gateways of 0.5.0 and of the candidate. No unread small shops are left for that question afterwards. As long as no step changes their list, both gateways have to give the same one, or nothing is decided
+- What line 16 shows: with `PARTNERS` 0 the answers without `own`, with 5 and to a customer without an order are 0.5.0's, scores included. The full shops are asked for them with the first seed alone, for the time
+- Small shops are counted on `small_column.py`'s replay, which makes all four sides from one reading of a shop. The lines of C were counted on `small_shops.py`'s before. Its lists are held to the gateways of all four sides
