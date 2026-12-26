@@ -2711,7 +2711,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D300 The split names days without an order that the shop usually has
 - Date: 2026-12-26
-- State: the rule, written before it was counted
+- State: in for 0.6.0. The rule was written and pushed before it was counted (0eb4036), and stands as it was
 - Problem: an export that lacked the orders of three days, the last but one of its days, went live with status 0. `--last` sees only the days that the export before had
 - Known when the rule was written: on which days UCI Online Retail II has no order (all Saturdays but two, 24 December to 3 January, Easter and the bank holidays), and that the electronics shop and the cosmetics shop have orders on each day. How often the rule speaks on any of them was not
 - Rule:
@@ -2721,3 +2721,45 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   4. Days without an order that follow one another count as one gap, and days that usually have 0 neither end it nor add to it
   5. A gap is named if its days usually have 10 orders or more together. By chance alone a gap of 10 orders comes once in 22,000 times
 - What is counted: the rule on each week of the electronics shop, the cosmetics shop and UCI, whole and with customers drawn until 100 and 1,000 orders a week are left, once as they are and once with one, two and three days taken out at each place in the week. The two whole shops of 7,300 and 8,700 orders a week stand for 10,000. Orders that UCI lacks on days when the whole shop has none count apart, as a shop that was closed
+- Counted ([table](../bench-results/weekly/report.md#days-without-an-order)): the two shops that never close read it without cause in 2 of 1,226 weeks, both with 100 orders a week. It finds one, two and three missing days in every week of the shops of 1,000 orders and more, and at 100 orders in 59% to 98%, 73% to 100% and 85% to 100%. UCI reads it in 9 of 97 weeks, all with holidays of England
+- It is a warning and no stop, since the split cannot tell a holiday from a loss. It says "no order with a customer", since rows without one do not count: an export whose newest rows had lost their customers was named by this line too
+- Limits: an export that ends some days early has no gap. The last lines give the date of its newest order (D301). A day that lacks only some of its orders is not seen
+- The made-up shops of `sample_orders.py` and `sample_shops.py` had no order between the last export and the last hour of the new one, and would have read the warning. They have some on each day now
+
+## D301 The round ends with a report: the newest order, the share that the lists hold, and three customers
+- Date: 2026-12-26
+- State: in for 0.6.0
+- Problem: an export whose newest week had its customers sorted by themselves went live with status 0. The build said that the first ten places held 4.3%, and nothing said that it was 4.7% the week before
+- Decision: a round that ends with a new bundle says, after the outcome and before the notes:
+  1. The time of the newest order in the export, which shows one that ends early
+  2. The share of what customers bought next that the first ten places hold, by the build of this week and by that of last week, each with the number of customers it was counted on. Both stand in the bundles' manifests as `held_out`. They are two counts on two weeks' orders and not two bundles on the same ones, and the line says so with "last week's round said"
+  3. For three customers who bought in the new week and had bought before, the first five items before the round and now. They are drawn anew each week. The question is that of README.md without `own`
+- The line never stops a round. One should look from a fall of a third on, if both were counted on 800 customers or more. With nothing wrong 74 pairs of weeks at two whole shops had falls of up to 30%, and shops with under 300 customers counted up to 70% ([table](../bench-results/weekly/report.md#how-much-the-share-moves-from-week-to-week)). The line was read off these figures, and the cosmetics shop and the smallest shops are still to be counted
+- README.md's line for cron mails 25 lines, where it mailed 10
+- Limits: the line does not find the sorted column by itself: 4.9% became 4.2%, and with the right file 4.8%. A comparison of both bundles on the same orders would need a second build each week, with `--cutoff` (D154)
+
+## D302 The items' names come from the files that the round has
+- Date: 2026-12-26
+- State: in for 0.6.0
+- Problem: three lists of item IDs tell an owner little, and the three files of the split hold no names
+- Decision: the split reads them where they already are. An export often has a column such as `Description` or `Product name`, and the list for sale a column `Name`. The list's go first. A column called `Name` in the export is not taken, since it may hold a customer's name, or an order's number as at Shopify
+- They go to `Shop.names.tsv` beside the split's files, cut to 25 characters, so that five stand in one line of a mail
+- Shopify's IDs are handles, as `red-wool-scarf`, and need no name. For WooCommerce docs/SHOPS.md has one more column ticked in the export of the products, and the list for sale keeps the name. An item without a name shows its ID
+- Alternatives: names in the bundle (the gateway has no use for them); an export of its own (one more thing to forget each week)
+
+## D303 The first split asks whether the column of customers holds customers
+- Date: 2026-12-26
+- State: in for 0.6.0
+- Problem: in an export whose column of customers held the country the split passed, said that "United Kingdom" had 91.8% of the rows, and took it for the shop's guests
+- Decision: without `--last` the split looks at the column again if it has under 100 values with 50 orders each or more, or one value with over half of the rows. The last line then names the column, how many values and orders it has and the three most frequent, and asks whether these are the customers. The other columns are read once more for one that has more than twice as many values, of which a tenth or more come back at another time, as an order's number does not, and which mostly has one value at a time, as an item or a price has not
+- It warns and does not stop. A wholesaler with 60 customers who order each week looks the same, and works today. An export with fewer than 20 customers who come back is refused as before, and is now told to look at the column where it was told that the shop is too small. With 100 values or more the note on guests under one ID stands beside the warning, since that is the likelier cause
+- Later rounds do not ask: a column that changes from one export to the next stops at `--last` (D154)
+- Checked on UCI with the two columns exchanged: 43 values in 37,387 orders, and `Country` named as the column that has 5,942
+
+## D304 The weekly round goes on starting the gateway again
+- Date: 2026-12-26
+- State: looked at, and left as it is
+- Problem: requests fail for 4.1 to 4.7 seconds in each round with 700,000 order lines ([record](../bench-results/outages/weekly.txt)), though the swap before has put the new bundle into service
+- The way looked at: a gateway that at its start reads `BUNDLE` and `PRELOAD` from the `.env` that the round writes. A container started again would then serve the new bundle without having been made anew, and `weekly.sh` would leave out the start for a container that has the option
+- Why not: it saves those seconds once a week, in the night. In exchange the memory stays where a swap leaves it, 3.9 GB in place of 2.1 with 3,000,000 lines (D158), orders refunded since stay in the histories of a gateway without Valkey, `docker compose up -d` alone no longer goes back to the bundle before, no round tries a start any more, and there is one option and one case more. A page has to leave the shelf out whenever the gateway does not answer, so it does so here too
+- When to look again: if a shop has to take a new bundle by day, or more often than each week

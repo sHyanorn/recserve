@@ -2,6 +2,18 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### New
+
+- **The weekly round ends with a report** that shows whether the lists are good: the newest order, how much of what customers bought next the first ten places hold this week and last, and the lists of three customers before and now, with the items' names. The line for cron in README.md mails 25 lines for it. [What to look for](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#the-last-lines-of-a-round).
+- **Days without an order** since the last export are named, if the shop usually sells on them.
+- **The first split asks about the column of customers** if it holds a few dozen values, or one with most of the rows, as a country's does, and names the column that looks more like customers.
+
+### Changed
+
+- **WooCommerce:** docs/SHOPS.md exports the products' names too, and makes the list for sale with another `awk` line. An old list goes on working.
+
 ## [0.5.0] - 2026-12-31
 
 recserve is a recommendation server that a shop runs itself: it learns from the shop's own orders and answers over HTTP which items to show a customer. 0.5.0 reads the exports of Shopify and WooCommerce and builds the model files of a large shop, its **bundle**, in minutes. In offline checks its lists held more of what customers then bought than those of 0.4.0.

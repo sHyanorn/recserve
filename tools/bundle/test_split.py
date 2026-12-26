@@ -1064,3 +1064,81 @@ def test_nothing_to_compare_with(weeks, capsys):
     split.main([written(d, "old", old), str(d / "old")])
     split.main([written(d, "late", late), str(d / "late"), "--last", str(d / "old")])
     assert f"note: not compared with the last export, since {d}/old has no row from " in capsys.readouterr().out
+
+
+def warned(capsys):
+    return [line for line in capsys.readouterr().out.splitlines() if line.startswith("warning: ") and "has no order" in line]
+
+
+@pytest.mark.parametrize("a_day, closed, gone, says", [
+    (40, (), (), None),
+    (40, (), (4,), "on 2025-12-28, where the shop usually has 40"),
+    (40, (), (5, 4, 3), "from 2025-12-27 to 2025-12-29, where the shop usually has 120"),
+    (40, (3,), (6, 4), "from 2025-12-26 to 2025-12-28, where the shop usually has 80"),  # and closed on the 27th, which joins the two
+    (40, (3,), (), None),
+    (5, (), (4,), None),
+    (5, (), (5, 4), "from 2025-12-27 to 2025-12-28, where the shop usually has 10"),
+    (40, (), (9,), None),  # which the last export lacked too, and its round said so
+], ids=["whole", "a day", "three days", "around a closed day", "a closed day", "a small shop's day", "a small shop's two days", "a day of the last export"])
+def test_days_without_an_order(tmp_path, capsys, clock, a_day, closed, gone, says):
+    """Days since the last export on which the shop usually sells are named once, a weekday on which it is closed is not, nor is what chance can do."""
+    rows = small_shop(a_day, days=120, closed=closed)
+    left = [r for r in rows if not any(day(ago) <= r[2] < day(ago - 1) for ago in gone)]
+    split.main([written(tmp_path, "last", [r for r in left if r[2] < day(7)]), str(tmp_path / "last")])
+    capsys.readouterr()
+    split.main([written(tmp_path, "next", left), str(tmp_path / "next"), "--last", str(tmp_path / "last")])
+    said = warned(capsys)
+    assert [line.split("with a customer ")[1].split(". If")[0] for line in said] == [says] * bool(says)
+
+
+def test_days_without_an_order_are_the_shop_s_own(tmp_path, capsys, clock):
+    """A shop in Tokyo that lacks the 28th of its own days lacks parts of two days of UTC."""
+    rows = [r for r in small_shop(40, days=120) if not day(4) - 9 * HOUR <= r[2] < day(3) - 9 * HOUR]
+    tokyo = [(u, i, ts + 9 * HOUR) for u, i, ts in rows if ts < NOW - 9 * HOUR]
+    for name, zone, says in (("own", "Asia/Tokyo", 1), ("utc", "UTC", 0)):
+        csv_ = written(tmp_path, name, tokyo if zone != "UTC" else rows)
+        split.main([csv_, str(tmp_path / name), "--timezone", zone])
+        assert len(warned(capsys)) == says
+
+
+@pytest.mark.parametrize("column, customers, orders_, warns", [("Country", 30, 1500, True), ("Country", 30, 1470, False), ("Customer ID", 200, 1500, False)],
+                         ids=["a country", "a small shop with good customers", "customers"])
+def test_a_customer_column_that_is_none(tmp_path, capsys, clock, column, customers, orders_, warns):
+    """A few values with fifty orders each may be countries. The split names three, and the column that looks like customers, and goes on."""
+    rng = random.Random(4)
+    rows = []
+    for k in range(orders_):
+        buyer, when = rng.randrange(200), iso(NOW - (orders_ - k) * HOUR)
+        rows += [[k, f"i{i}", f"thing {i}", rng.randrange(900), when, f"b{buyer}", f"land {buyer % customers}"] for i in rng.sample(range(150), 3)]
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([["Invoice", "StockCode", "Description", "Price", "InvoiceDate", "Buyer", column], *rows])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--user-column", column])
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last.startswith("warning: ") == warns
+    if warns:
+        assert "was read from 'Country', which has 30 values in 1500 orders, as 'land " in last and "'Buyer' looks more like them, with 200 values, as 'b" in last
+        assert last.endswith("split again with --user-column Buyer")
+
+
+def test_a_customer_column_of_three_values(tmp_path, clock):
+    """Such an export is refused, as before, but no longer told that the shop is too small."""
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([["customer_id", "item_id", "timestamp"], *([("web", "till", "phone")[k % 3], f"i{k % 30}", NOW - (300 - k) * HOUR] for k in range(300))])
+    with pytest.raises(SystemExit, match=r"the build needs 20\. Look at the column first: the customer was read from 'customer_id', which has 3 values in 300 orders"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+
+
+def test_the_names_of_the_items(tmp_path, clock):
+    """From the export's own column, the newest row's, or from the list for sale, which goes first; cut for a mail. A column called name may hold a customer's."""
+    export(tmp_path / "e.csv", ("user_id", "item_id", "timestamp"), n=300)
+    with open(tmp_path / "e.csv", newline="") as f:
+        head, *rows = csv.reader(f)
+    for head_, name in ((["Name", "Description"], lambda k: ["Jane", f"Thing {k},\n boxed"]), (["Name"], lambda k: ["Jane"])):
+        with open(tmp_path / "named.csv", "w", newline="") as f:
+            csv.writer(f).writerows([[*head, *head_], *([*r, *name(k)] for k, r in enumerate(rows))])
+        with open(tmp_path / "sale.csv", "w", newline="") as f:
+            csv.writer(f).writerows([["item_id", "Name"], ["i1", "Ünique and longer than a line of a mail"], *([f"i{k}", ""] for k in range(30) if k != 1)])
+        out = tmp_path / f"d{len(head_)}"
+        split.main([str(tmp_path / "named.csv"), str(out), "--for-sale", str(tmp_path / "sale.csv")])
+        names = dict(line.split("\t") for line in (out / "Shop.names.tsv").read_text().splitlines())
+        assert names == {"i1": "Ünique and longer than a"} | ({f"i{k}": f"Thing {270 + k}, boxed" for k in range(30) if k != 1} if len(head_) == 2 else {})
