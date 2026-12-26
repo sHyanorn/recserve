@@ -3481,5 +3481,15 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. **At X5, Iowa and the categories the intervals of W and A have the luck of a ranker taught anew in them** (D221), as counted on read orders. The interval over the customers alone is too narrow by it: at Iowa, with one bundle for a seed, the luck is as large as the customers' scatter. In C both sides have one ranker, and nothing is added
   4. **Every other 28 days of a category,** for the time
 - **W chooses on the orders on which A judges X5.** So A's figure there can stand too high. If neither width had a gain above A's 1%, each would pass that line one time in 40, and whichever is taken one time in 20 at the most. The PM and the writer leave it at that. Nothing else of A is asked for the choice
+- **A shop where 1 to 9 bought again may lose 5% of its new items without `own`.** The PM set it before any unread order was opened, and after seeing the read ones. The size was 2% at first and 3% then. On read orders the column from 10 partners stands at -1.0% there (-2.5% to +0.4%) as the table counts it, and at -1.8% where every shop's own customers weigh alike, as in the draws. Which of the two the unread shops will be nearer to nobody can say. Of 1,000 draws the line lets pass:
+
+  | size | a change of -1.0% | of -1.8% | of -3% | of -4% |
+  |---|---|---|---|---|
+  | 3% | 64% | 34% | 4% | 0% |
+  | 4% | 90% | 72% | 26% | 4% |
+  | 5% | 98% | 94% | 65% | 27% |
+
+  So 3% would refuse such a column in one to two of three registrations. What a wrong refusal costs is the whole column, at every shop. What a wrong pass costs is a few new items in a hundred in the smallest shops, where `own` is not asked for, and the table gives that figure. With `"auto"`, the default, a line of 2% of all right items guards the same shops, and line 13 of C allows 5% of their new items as well. If the line holds and its interval lies below 0, the release says how many new items fewer they find
+- **The column is not kept from a kind of small shop.** The PM asked whether it loses where too few orders teach the ranker, and said beforehand that such shops would go without it if the whole interval lay below 0. It does not: in the 449 shops with a linear ranker 10 partners find +0.9% (+0.5% to +1.3%) and 5 find +0.5% (+0.2% to +0.9%), and in the 34 with trees, all of them X5's, +3.6% (+3.0% to +4.2%) and +1.7% (+1.2% to +2.1%) ([table](../bench-results/small-shops/narrower.md))
 - What line 16 shows: with `PARTNERS` 0 the answers without `own`, with 5 and to a customer without an order are 0.5.0's, scores included. The full shops are asked for them with the first seed alone, for the time
 - Small shops are counted on `small_column.py`'s replay, which makes all four sides from one reading of a shop. The lines of C were counted on `small_shops.py`'s before. Its lists are held to the gateways of all four sides
