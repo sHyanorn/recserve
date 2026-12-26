@@ -3281,3 +3281,24 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-26
 - If the registration refuses both, `FEW_ARE_DRAWN` is False and `ENOUGH` is `math.inf` in `build.py`: then no shop has the share, and every one gets 0.5.0's weights
 - **Shown by the builders and the gateways of 12c7fd8 and of here** ([table](../bench-results/small-shops/few.md), `general_row.py few`): on X5's remainder 0, with 50 or more, and on twelve small shops with 0 to 69 such customers no file differs, the manifest among them, and all 60,726 answers are the same, scores included. In CI `test_a_small_shop_without_the_drawn_weights_is_0_5_0_s` holds that form to the bundle without the share
+
+## D289 Customers without an order keep the best sellers of 14 days: 7 days lose in small shops
+- Date: 2026-12-26
+- State: decided by the PM. Nothing of 7 days is in 0.6.0, and its registration has no line on it
+- D252's rule had chosen 7 days on 13 sets, all of them full shops and whole categories: +6.5% at the mean, at none a loss for certain (D254)
+- **In small shops 7 days find fewer for certain** ([table](../bench-results/small-shops/sellers.md), `small_column.py newcomers` and `sellers`). Of the 689 small shops drawn from orders read before the split takes 483. Each was asked for up to 1,000 customers who never had an order, at their first moment, and the list is filled as the gateway fills it, with the bundle's best sellers of 30 days behind those of the window:
+
+  | orders of the shop in 14 days | shops | 7 days over 14 |
+  |---|---:|---|
+  | under 100 | 35 | -6.4% (-16.7% to +5.4%) |
+  | 100 to 249 | 63 | -12.3% (-17.5% to -6.8%) |
+  | 250 to 499 | 113 | -15.1% (-17.8% to -11.7%) |
+  | 500 to 999 | 78 | -19.0% (-21.7% to -16.4%) |
+  | 1,000 to 2,499 | 90 | -5.3% (-6.3% to -4.4%) |
+  | 2,500 or more | 104 | -3.4% (-4.9% to -1.7%) |
+
+- Why: a small shop sells few of each item in a week, so the ten most sold are more luck than in two. The same shops get more from 28 days, +11% to +27% from 100 to 999 orders in 14 days
+- Why not 7 days for large shops alone: the shops that take recserve first are mostly small, a large shop gains 0.4% to 4% by it, and a border would need a second window, a switch and a line of the rule
+- **Not looked at, for later:** a number of days that goes by the orders of the shop, or older sales that count for less
+- Limits: a small shop here is a part of a large one, so an item sells less often in it than in a real shop of its size. The border would lie lower there. All orders were read before
+- What could go wrong without a message: a list that knows a purchase of the moment asked about or a later one. `test_the_sellers_of_a_stranger_stop_at_their_moment` counts the lists in a plain loop
