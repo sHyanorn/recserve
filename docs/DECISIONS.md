@@ -3605,6 +3605,29 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   So both stand at 3%, and A stays below 80% there. What is left is mostly A10, which holds in 81% then, where A11 has 96% and A12 99%. Lines 14 and 15 of C let the same shops lose 5% of their new items with `"auto"`. The price: where 50 or more bought again a loss of 1.5% passes in 79%, and with the difference a loss of 5% passes in 3% to 4%
 - **2% is more than the read sources show.** With 10 partners they differ beyond chance (DerSimonian and Laird) by nothing where 1 to 9 bought again (`electronics` -1.0%, `cosmetics` -0.9%), by 0.04% where 50 or more did (four sources, +0.7% to +2.0%), and by 1.3% where 10 to 49 did (`cosmetics` -0.2%, `electronics` 0.0%, `uci` +3.5%), nearly all of it from ten shops of `uci`. Two to four sources measure this badly. So 74% is more likely too low than too high
 
+## D294 Each place of the program was broken once, and a test sees it
+- Date: 2026-12-26
+- 40 places of `candidate.py` and `small_column.py`, as they stand at 68b7081c, were broken one at a time, and their tests run. **39 failed a test. One changes no figure:** a small shop's replay that is given the orders of the judged period too. A history ends at the moment that is asked for, and `test_nothing_of_the_judged_days_reaches_a_list` holds that later orders change no list
+- **A first round, on the program of d74a382f, found two that no test saw,** and they have a test since: a draw of step A whose interval leaves out the luck of the rankers, and best sellers that count the orders of the very moment. Neither was wrong in the program, so no figure changed. Seven of the 39 places of that round stood in what was asked of customers without an order, or changed when it was taken out. Four places of the kind, where the program has them now, are among the 40
+- The replay changed after that round in two places, the customer's vector by the bundle's encoder and own items first. Both are among the 40
+- By what they stand for:
+
+  | Broken | Seen by |
+  |---|---|
+  | W takes the other width, leaves out the luck, one seed, or the lists at the customers' own moment, or counts own items | `test_step_w_counts_the_new_items_of_either_width_and_keeps_its_choice` |
+  | A bundle, or X5's figures, of the other width; the column where there should be none; the share where it is refused | `test_each_side_is_built_as_its_form_says_and_with_the_width_that_was_taken`, `test_every_form_is_the_one_that_its_side_judged` |
+  | A counts the share or own items, leaves out the luck, one category or a shop's own customers | `test_the_column_is_judged_on_new_items_over_0_5_0` |
+  | C beside another ranker, or with a shop that too few taught; the column in with a line of A lost | `test_every_form_is_the_one_that_its_side_judged`, `test_what_goes_in_by_which_lines_hold`, `test_the_table_says_what_goes_in_or_nothing` |
+  | A gateway of the wrong version at a full shop, a small one or a category | `test_each_side_is_built_as_its_form_says_and_with_the_width_that_was_taken`, `test_a_small_shop_is_counted_on_the_lists_that_are_held_to_the_gateways`, `test_a_category_s_events_are_counted_for_each_side_and_its_rivals_choose_before` |
+  | A gateway that has the orders of the very moment | `test_a_gateway_at_a_customer_s_moment_has_the_orders_until_then_alone` |
+  | A rival that chooses on the judged days, or events of customers without a history | `test_a_category_s_events_are_counted_for_each_side_and_its_rivals_choose_before` |
+  | A table although lists differ, or although W was built otherwise | `test_the_table_says_what_goes_in_or_nothing` |
+  | Draws that judge the other width, call the better one wrong, or leave out how far sets differ | `test_the_draws_choose_a_width_first_and_judge_it_then` |
+  | Draws without the luck | `test_a_loss_of_the_size_is_caught_and_none_passes` |
+  | The study's encoder in the replay, or own items where their score puts them | `test_a_list_stands_as_the_gateway_shows_it` |
+  | Own items that read the column, or their weights without the share | `test_the_replay_is_the_study_s`, `test_a_shop_that_teaches_nothing_does_not_read_the_column` |
+  | A customer without a recent order who is shown what sold at their own moment | `test_nothing_of_the_judged_days_reaches_a_list` |
+
 ## D300 The split names days without an order that the shop usually has
 - Date: 2026-12-26
 - State: in for 0.6.0. The rule was written and pushed before it was counted (0eb4036), and stands as it was
