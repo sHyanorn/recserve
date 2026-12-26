@@ -119,11 +119,18 @@ def outcome(held):
     return LARGE if all(ok for line, ok in held.items() if line.of not in FEW) else NEITHER
 
 
+def redrawn(rng, x, draws):
+    """The sums over the rows of x in each of so many draws of as many rows, with replacement."""
+    n = len(x)
+    times = np.bincount((rng.integers(0, n, (draws, n)) + n * np.arange(draws)[:, None]).ravel(), minlength=draws * n).reshape(draws, n)
+    return (times.astype(float) @ x.reshape(n, -1)).reshape(draws, *x.shape[1:])
+
+
 def news(rng, cells, for_each, draws):
     """The change of a group's right new items with its 95% interval over draws of each cell's shops, the lower end of such an interval of the right items more in all less for_each for each new one lost, and how many more there are for each: all of it on the means over the cells and over both kinds of customers. A cell has for each shop and each kind, in WHO's order, the right own items and new ones by 0.5.0 and by the candidate, and the requests."""
     def of(x):  # the last two axes are the kinds and the columns
         return (x[..., :4] / np.maximum(x[..., 4:], 1)).mean(-2) / len(cells)
-    mean, total = sum(of(x.sum(0)) for x in cells), sum(of(x[rng.integers(0, len(x), (draws, len(x)))].sum(1)) for x in cells)
+    mean, total = sum(of(x.sum(0)) for x in cells), sum(of(redrawn(rng, x, draws)) for x in cells)
     lost, more = (lambda t: t[..., 1] - t[..., 3]), (lambda t: t[..., 2:].sum(-1) - t[..., :2].sum(-1))
     return -lost(mean) / mean[1], *np.percentile(total[:, 3] / total[:, 1] - 1, [2.5, 97.5]), np.percentile(more(total) - for_each * lost(total), 2.5), more(mean) / lost(mean) if lost(mean) > 0 else math.inf
 
@@ -502,7 +509,8 @@ def table(work, out):
 
 DRAWS, RESAMPLED = 1000, 500  # registrations drawn, and of each the draws of its shops for an interval
 COMING_BACK = {"1 to 9": 43, "10 to 49": 88, "50 or more": 354}  # the least that shape.md has of a shop's own customers in 28 days, at the sizes of SMALL
-TRIED = (10, 20, 30, 40, 60, 80, 100, 125, 150, 200, 300)  # small shops of a set in a group
+EXPECTED = {"1 to 9": 150, "10 to 49": 140, "50 or more": 38}  # small shops of a set, the fewer of the two, that shape.md lets expect of SMALL
+TRIED = (10, 20, 38, 60, 80, 100, 125, 140, 150, 200, 300, 450)  # small shops of a set in a group
 OFTEN = .99  # how often a line on small shops has to let a change without harm pass, and one that asks for a gain the change as it was
 STORES = 1500  # Iowa's shops that order in 28 days, whose number nobody here has read; its catalogue speaks of all that sell liquor
 DRIFT = .02  # how much a change of the new items may differ from one set and its periods to the next, as a standard deviation
@@ -583,7 +591,7 @@ def shops_interval(rng, cells):
     """over_shops' interval by RESAMPLED draws: the mean over cells, each [(right items before, after)...]."""
     drawn = change = 0.
     for x in cells:
-        some = x[rng.integers(0, len(x), (RESAMPLED, len(x)))].sum(1)
+        some = redrawn(rng, x, RESAMPLED)
         drawn, change = drawn + (some[:, 1] / np.maximum(some[:, 0], 1) - 1) / len(cells), change + (x[:, 1].sum() / max(x[:, 0].sum(), 1) - 1) / len(cells)
     return change, *np.percentile(drawn, [2.5, 97.5])
 
@@ -648,12 +656,12 @@ def draws(read, out, jobs):
         on_small, harmless = [line for line in LINES if line.of in COMING_BACK], [line for line in LINES if not line.gain]
         needs = {line: ("as it was",) if line.gain else ("worth nothing", "as it was") if line.who == NEW else ("worth nothing",) for line in on_small}
         needed = {group: next((n for n in TRIED if all(often([line], what, {group: n}) >= OFTEN for line in on_small if line.of == group for what in needs[line])), None) for group in COMING_BACK}
-        n = {group: k or TRIED[-1] for group, k in needed.items()}
+        n = EXPECTED
         moved = list(ex.map(one_draw, [(seed, {}, small_, n) for seed in range(DRAWS)], chunksize=10))
     counts = Counter(x[1:3] for x in shops_)
     sh.write(out, ["# How often the rule of 0.6.0's registration is right", "", f"`candidate.py draws` at {sh.head()}: {DRAWS:,} registrations drawn from orders that were read before. The right items of the change are scaled so that over all of these orders it is worth what the column says over 0.5.0, and as many customers and shops are drawn, with replacement, as the registration would have. In a small shop its own customers are drawn anew too. The scatter from customer to customer and from shop to shop stays what it was, and the lines on one group of shops judge the same ones.", "",
                    f"- A change that harms nobody, worth nothing in each line that asks for no loss, passes all {len(harmless)} of these together in **{often(harmless, 'worth nothing', n):.1%}** of the draws", f"- The change as it was on these orders passes all {len(LINES)} lines together in **{often(LINES, 'as it was', n):.1%}**", f"- A change that loses its size in one line is caught there in **{1 - max(often([line], 'the size lost', n) for line in harmless):.1%}** or more", "",
-                   "## Line by line: how often it holds", "", f"With {' and '.join(f'{k} shops of a set with {group}' for group, k in n.items())}. For a line that asks for a gain, worth nothing means that a change without effect gets through it by chance.", "", "| line | the change on the orders read | " + " | ".join(WORTH) + " |", "|---|---:|" + "---:|" * len(WORTH),
+                   "## Line by line: how often it holds", "", f"With as many shops of each set as the registration should have at the least: {', '.join(f'{k} with {group}' for group, k in n.items())}. For a line that asks for a gain, worth nothing means that a change without effect gets through it by chance.", "", "| line | the change on the orders read | " + " | ".join(WORTH) + " |", "|---|---:|" + "---:|" * len(WORTH),
                    *(f"| {line} | {was_of(line, full, small_):+.2%} | " + " | ".join(f"{often([line], what, n):.1%}" if not line.gain or what in ("as it was", "worth nothing") else "" for what in WORTH) + " |" for line in LINES), "",
                    "## If a change of the new items differs from period to period", "", f"The lines on the new items of small shops, where the change is as the row says over many periods and sets and differs by a standard deviation of {DRIFT:.0%} from one set to the next, beside the same without it. The last row is what the general weights did on read orders over the share alone where 1 to 9 bought again (D248).", "",
                    "| the change of the new items | " + " | ".join(f"{line.of}, {how}" for line in on_small if line.who == NEW for how in ("no drift", "with it")) + " |", "|---|" + "---:|" * 2 * len(COMING_BACK), *(f"| {what} | " + " | ".join(f"{np.mean([x[line, what, drift] for x in moved]):.1%}" for line in on_small if line.who == NEW for drift in (0., DRIFT)) + " |" for what in MOVED), "",
