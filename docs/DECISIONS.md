@@ -3097,3 +3097,49 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-26
 - If the registration refuses both, `FEW_ARE_DRAWN` is False and `ENOUGH` is `math.inf` in `build.py`: then no shop has the share, and every one gets 0.5.0's weights
 - **Shown by the builders and the gateways of 12c7fd8 and of here** ([table](../bench-results/small-shops/few.md), `general_row.py few`): on X5's remainder 0, with 50 or more, and on twelve small shops with 0 to 69 such customers no file differs, the manifest among them, and all 60,726 answers are the same, scores included. In CI `test_a_small_shop_without_the_drawn_weights_is_0_5_0_s` holds that form to the bundle without the share
+
+## D283 A table of partners in the bundle and the ranker's twelfth column, partner_sum
+- Date: 2026-12-26
+- State: for 0.6.0, on D252's word, whose orders were read before. Not confirmed on unread ones. SPEC §8 has the definition and an example that a person can recompute
+- What it is: `partners.npy` holds for each item the others that go best with it in the whole histories of customers, by BM25's weights. A request adds up what the rows of every line of the history weigh an item, a line counting half for every 120 days of its age, and ln(1 + the sum) is the last column that the ranker reads. It names no candidate
+- `build.py` has the number of partners, K1 and B in one line, `PARTNERS`, `PARTNERS_K1` and `PARTNERS_B`. The gateway takes the number from the file's shape and knows nothing of the other two. The half-life stands in `build.py` and in `internal/bundle/features.go`, and the golden cases refuse a bundle where the two differ
+- Choices, and what stood beside them:
+  1. **One file, each place an int32 ID and a float32 weight.** Two files as `cooc_ids.npy` and `cooc_counts.npy` need checks that they come together and fit each other, and int64 IDs make the table half as large again. A row lies in one piece of memory, which is what a request reads
+  2. **The table comes with the eleven features alone.** A bundle of six has no stream state, so the cache's key does not hold the request's time, on which the column depends: with it in the key no answer would be found again. D252 tried the way on eleven features, and every command for a shop's own orders gives them
+  3. **`history.Before` gives the times always,** not on demand: one way to read a history in place of two, for 0.06 ms at 100 lines and 0.34 ms at 500 on Valkey (D242)
+  4. **The times are in the cache's key** where the bundle has the table. Customer and time of the request nearly say them, but an event that comes late can put another line of the same item in the history
+  5. **A line that is not before the request counts in full,** as one from a shop's clock that is ahead (D183), and so do the client's `recent` items, which have no times and stand in when the store cannot be read
+  6. **The weight of the column in `GENERAL` and among the general weights of own items is 0.** Both were taught before it was there, and the study had 0 in the first. A shop's own orders move it from there
+- `--ranker-from` takes a ranker that reads the column only where the table is made with the same numbers, which the manifest's `build.partners` names
+
+## D284 The column in the product is the study's, and what 0.5.0 says to it
+- Date: 2026-12-26
+- State: with 50 partners, K1 1.2 and B 0.1, which a second round may still change. The table of `partner_lists.py` is made once they are settled, so the counts here are of a first run
+- **On all 37,417 requests of Ta-Feng's two periods and `uci`'s sixteen the gateway gives the replay's lists, once both read the column in the same digits:** 37,415 of 37,417 without `own` and all of them with `"auto"` have the same items in the same places with scores within 0.001. The study adds the weights up in float32 and the builder in float64. As the study has them, 33,398 lists without `own` are the same, and the others are those of five bundles of `uci` whose trees learned other splits from a column that differs in its last digits. With `"auto"` 19,663 are the same to 0.001 and 17,158 more have the same items in the same places, since the line that takes own items to the ranker's scale is learned from two more rankers
+- **A bundle of 0.5.0 in a gateway of now is answered as 0.5.0 answers it,** to the bit, scores included
+- **A gateway of 0.5.0 refuses the bundle** at its start, and at a swap with 422 while it goes on with its own: "its ranker learned on partner_sum, which this gateway does not know, so it was built by a later release: start the gateway image of that release, or build the bundle again with the recserve-bundle image of this one". `partner_sum` stands before `bought_again` in `ranker_features`, so 0.5.0 names it first. So the gateways change first and the bundle after them ([how](RUNNING.md#from-050-to-060))
+- **If the registration refuses the column,** `PARTNERS` is 0 in `build.py`, and `NEW_CUSTOMER_DAYS` 14 if the window of D285 goes too. Then every file is that of the builder of fb7b4f2, the last commit without either, the manifest among them: shown on the 18 bundles of the table (`partner_lists.py off`). In CI `test_without_partners_the_bundle_is_that_of_before` holds what is left of the table to nothing
+- What could go wrong without a message, and what shows that it did not. The errors in the gateway's reading of the table, of the times and of the file were each brought about once, and the test named failed; those marked with a star were not yet:
+
+  | error | the test |
+  |---|---|
+  | a weight read from the row of another item | `TestPartnerSum`, `TestPartnerFeaturesMatchBuild`, and in a bundle whose rows have moved the golden case, in the gateway and in `verify.py` |
+  | the age counted from the bundle's end and not from the request * | `TestPartnerSum`, "the same 120 days later" |
+  | the times of other lines, after one of an item that the bundle does not know | `TestPartnerSum`, "an item no longer in the bundle" |
+  | a line counted twice that is in the files and comes as an event too * | `TestPartnerSumOfALiveEvent` |
+  | the 501st line | `TestPartnerSum`, "501 lines, the oldest of item 6" |
+  | a line from a clock that is ahead counts for more than one | `TestPartnerSum`, `TestPartnerSumsAreAPlainLoop` |
+  | an item that is out of stock comes back by its column, or a customer without a history is ranked * | `TestPartnerSumLetsNoItemIn` |
+  | an answer from the cache for other times | `TestPartnerCacheKey` |
+  | a table of another size, cut short, with an unknown item, or with a weight that is no number, infinite or below 0 | `TestLoadRejectsPartners`, `test_rejects_partners` |
+  | the lessons read a table that has seen the purchases they ask about * | `test_a_lesson_on_own_items_knows_nothing_of_the_purchase` |
+  | weights that are not BM25's * | `test_the_partners_are_a_plain_count` in plain loops, `test_the_partners_are_implicit_s_bm25` against implicit's own |
+
+## D285 A customer without a history gets the best sellers of 7 days
+- Date: 2026-12-26
+- State: for 0.6.0, on D252's small question. Nothing of it is in 0.5.0
+- Decision: the best sellers of 7 days come first, by customers as before (D107), then those of the stream window of 14 days that are not among them, then the bundle's list. So a week without orders, or a bundle of last week in a gateway without live events, gives what it gave before. The ranker's columns, the candidates of customers with a history, the places that these leave empty and the item pages keep their 14 days
+- **The window is in the manifest,** `stream.new_customer_window_ms`, and not in the gateway. A constant in the gateway would answer a bundle of 0.5.0 otherwise than 0.5.0 does. `NEW_CUSTOMER_DAYS` in `build.py` sets it, and with 14 the manifest is that of before
+- The bundle's own list, `popular.npy`, was never of 14 days. It counts 30, a bundle without a stream window ranks by it, and nothing that D252 counted speaks of it. It stays
+- The state of the live events keeps a second window. One window moved from 14 days to 7 and back would visit the events of a week for each new customer. It costs 0.9 MB at 57,000 events in 14 days, a shop of 3,000,000 lines in two years, and 16 MB at 1,000,000, and an event goes into both
+- The bundle's version names its files and not the manifest. So the cache's key has the window, since a bundle built with 7 days and one with 14 can have one version

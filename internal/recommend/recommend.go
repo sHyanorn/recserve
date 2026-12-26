@@ -700,9 +700,10 @@ func (p *Pipeline) likelyOwn(req Request, hist []int32, times []int64, excluded 
 // cacheKey returns the digest of what a response depends on, given the
 // history: the bundle version, the shard settings, the list of the items out
 // of stock, the arm, the user, k, own, the exclusions as a set and the history
-// items in order, with a table of partners their times too, and with the stream's state the request time and the window. Otherwise the request
-// time only selects the history. The recent items are used only when the
-// history cannot be read, which is never cached.
+// items in order, with a table of partners their times too, and with the
+// stream's state the request time and the windows. Otherwise the request time
+// only selects the history. The recent items are used only when the history
+// cannot be read, which is never cached.
 func (p *Pipeline) cacheKey(req Request, hist []int32, times []int64, out *unsold) cache.Key {
 	b := p.bundleKey(out)
 	// Gateways that share a cache may run other experiments.
