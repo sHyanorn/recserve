@@ -3493,3 +3493,35 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **The column is not kept from a kind of small shop.** The PM asked whether it loses where too few orders teach the ranker, and said beforehand that such shops would go without it if the whole interval lay below 0. It does not: in the 449 shops with a linear ranker 10 partners find +0.9% (+0.5% to +1.3%) and 5 find +0.5% (+0.2% to +0.9%), and in the 34 with trees, all of them X5's, +3.6% (+3.0% to +4.2%) and +1.7% (+1.2% to +2.1%) ([table](../bench-results/small-shops/narrower.md))
 - What line 16 shows: with `PARTNERS` 0 the answers without `own`, with 5 and to a customer without an order are 0.5.0's, scores included. The full shops are asked for them with the first seed alone, for the time
 - Small shops are counted on `small_column.py`'s replay, which makes all four sides from one reading of a shop. The lines of C were counted on `small_shops.py`'s before. Its lists are held to the gateways of all four sides
+
+## D293 The sizes of step A, the luck of its rankers, and how often the rule is right
+- Date: 2026-12-26, before any unread order was opened
+- 1,000 registrations were drawn from read orders with the sizes that stand ([draws.md](../bench-results/candidate-060/draws.md)). **Step W takes 10 partners in all of them, and A then holds in 88% or 89%**, by the period of X5 that they are drawn from, or in 86% if every change is worth half of what these orders show. With 5 it would hold in 5% as X5's last 28 days were, and in 98% as the 28 days before: with 5, customers with one order stood at -1.9% there, and A1's gain at +1.4%. With halved changes W takes the worse width in 36 of 1,000 draws from the earlier days, and in none from the last. C holds in 96% or more either way
+- A change that does nothing passes the lines of A that ask for no loss in half of the draws, mostly for the categories. It would not go in anyway, since A asks for a gain
+- **Each line on a loss catches one as large as its size in 95 of 100 draws.** Of nine tenths of it hardly one does, except the categories, which catch 3.6%
+- **Three sizes were moved after a look at read orders.** The first is D292's, for shops with 1 to 9. The others, with 10 partners:
+
+  | | size | holds as it was | with half of it | a change that does nothing | a loss of 2% |
+  |---|---|---|---|---|---|
+  | Iowa, new items | 2% | 43% | 37% | 31% | 2% |
+  | | **5%** | 98% | 98% | 97% | 61% |
+  | All four categories | 3% | 96% | 83% | 16% | 0% |
+  | | **4%** | 99% | 96% | 55% | 2% |
+
+- **Why Iowa's moved: the ranker.** With three seeds its change of new items has a luck of 1.0%, a standard deviation, so that a line at -2% would refuse most columns that do nothing. The price is that a loss of 2% passes in three of five draws
+- **The luck of a category's rankers is 1.1%,** where the draws had a guess of 1.3% before. It was counted on the six that were read, every other 28 days of each, eight in all, with three seeds of ALS. A category has one ranker for a period, so its luck is the scatter between the seeds in each period, over the eight together:
+
+  | | requests | 5 partners | 10 partners |
+  |---|---|---|---|
+  | Patio_Lawn_and_Garden | 209,001 | 0.64% | 0.71% |
+  | Cell_Phones_and_Accessories | 123,748 | 0.56% | 0.55% |
+  | Baby_Products | 46,067 | 1.11% | 1.16% |
+  | Industrial_and_Scientific | 31,041 | 0.64% | 0.92% |
+  | Musical_Instruments | 18,386 | 1.61% | 1.55% |
+  | Video_Games | 18,202 | 1.03% | 1.40% |
+  | the root of the mean square | | 1.00% | **1.11%** |
+
+  The greater stands. The four unread ones are nearer to the first two in size, so it is more likely too wide than too narrow, which makes a line harder to pass
+- X5's ten shops with three seeds have 0.1% to 0.2%, and 0.2% stands. With `"auto"` X5 has 0.01% and Iowa 0.11%
+- **What the draws have otherwise than the table.** They take the same number of own customers from each small shop, the least that `shape.md` lets expect, where the table counts all that come back. So shops with 1 to 9 stand at -1.8% with 10 partners in the draws and at -1.0% as the table counts (D292). Drawn from -1.0% that line holds in 98% in place of 93%, and all of A in 93% in place of 88%. The PM left the program as it is
+- **If the change of new items moves by 2% from one set to the next,** as a standard deviation, a harmless column passes the line at 50 or more in 74% and at 10 to 49 in 86%, and a loss of 5% passes the one at 1 to 9 in 15%. How much it moves nobody knows
