@@ -105,7 +105,7 @@ func (p *Pipeline) fill(ctx context.Context, req SimilarRequest, item int32, pic
 	}
 	if !pick.full() {
 		p.reportBehind(d)
-		best, err := p.popular(rctx, req.TS, true, false)
+		best, err := p.popular(rctx, req.TS, true)
 		if err != nil {
 			if err := ended(ctx, stagePopular); err != nil {
 				return Response{}, err
@@ -119,7 +119,7 @@ func (p *Pipeline) fill(ctx context.Context, req SimilarRequest, item int32, pic
 			pick.add(h, SourcePopular)
 		}
 		if err == nil && !pick.full() && !p.noNextBest {
-			for _, h := range p.nextBest(req.TS, len(pick.out)+len(pick.taken)+pick.k, false) {
+			for _, h := range p.nextBest(req.TS, len(pick.out)+len(pick.taken)+pick.k) {
 				pick.add(h, SourcePopular)
 			}
 		}

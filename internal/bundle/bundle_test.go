@@ -657,8 +657,6 @@ func TestLoadRejectsStream(t *testing.T) {
 		edits []editFunc
 		want  string
 	}{
-		"a new customer's window longer than the window": {[]editFunc{withStreamRanker(t), stream(map[string]any{"popular_window_ms": 7 * day, "new_customer_window_ms": 7*day + 1})},
-			"stream new_customer_window_ms 604800001, want a window of at most popular_window_ms, 604800000"},
 		"recency without a window": {[]editFunc{withStreamRanker(t), stream(nil)}, "ranker_features"},
 		"no window":                {[]editFunc{withStreamRanker(t), stream(map[string]any{"popular_window_ms": 0})}, "popular_window_ms 0"},
 		"no ts": {[]editFunc{withStreamRanker(t), editCases(t, func(c map[string]any) { delete(c, "ts") })},

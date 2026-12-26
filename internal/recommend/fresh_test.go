@@ -43,7 +43,7 @@ func TestFreshSources(t *testing.T) {
 		}
 		return h
 	}
-	if got, want := hits(p.popular(ctx, 31, false, false)), []vec.Hit{{ID: 5, Score: 1}, {ID: 6, Score: 0.5}}; !slices.Equal(got, want) {
+	if got, want := hits(p.popular(ctx, 31, false)), []vec.Hit{{ID: 5, Score: 1}, {ID: 6, Score: 0.5}}; !slices.Equal(got, want) {
 		t.Errorf("popular at 31 over 15 = %v, want %v (item 4 at 10 is outside)", got, want)
 	}
 	if got, want := hits(p.cooc(ctx, 31, []int32{1})), []vec.Hit{{ID: 6, Score: math.Log1p(1)}}; !slices.Equal(got, want) {
@@ -57,7 +57,7 @@ func TestFreshSources(t *testing.T) {
 		t.Errorf("S1's co-occurrence of 1 = %v, want the bundle's %v", got, want)
 	}
 	p.Fresh = nil
-	if got, want := hits(p.popular(ctx, 31, false, false)), []vec.Hit{{ID: 2, Score: 1}}; !slices.Equal(got, want) {
+	if got, want := hits(p.popular(ctx, 31, false)), []vec.Hit{{ID: 2, Score: 1}}; !slices.Equal(got, want) {
 		t.Errorf("popular without the state = %v, want the bundle's %v", got, want)
 	}
 }
