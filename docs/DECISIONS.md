@@ -3120,21 +3120,22 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **A bundle of 0.5.0 in a gateway of now is answered as 0.5.0 answers it,** to the bit, scores included
 - **A gateway of 0.5.0 refuses the bundle** at its start, and at a swap with 422 while it goes on with its own: "its ranker learned on partner_sum, which this gateway does not know, so it was built by a later release: start the gateway image of that release, or build the bundle again with the recserve-bundle image of this one". `partner_sum` stands before `bought_again` in `ranker_features`, so 0.5.0 names it first. So the gateways change first and the bundle after them ([how](RUNNING.md#from-050-to-060))
 - **If the registration refuses the column,** `PARTNERS` is 0 in `build.py`. Then every file is that of the builder of fb7b4f2, the last commit without the table, the manifest among them: shown on the 18 bundles of the table (`partner_lists.py off`). In CI `test_without_partners_the_bundle_is_that_of_before` holds what is left of the table to nothing
-- What could go wrong without a message, and what shows that it did not. The errors in the gateway's reading of the table, of the times and of the file were each brought about once, and the test named failed; those marked with a star were not yet:
+- What could go wrong without a message, and what shows that it did not. Each was brought about once, and the test named failed:
 
   | error | the test |
   |---|---|
   | a weight read from the row of another item | `TestPartnerSum`, `TestPartnerFeaturesMatchBuild`, and in a bundle whose rows have moved the golden case, in the gateway and in `verify.py` |
-  | the age counted from the bundle's end and not from the request * | `TestPartnerSum`, "the same 120 days later" |
+  | the age counted from the bundle's end and not from the request | `TestPartnerSum`, "the same 120 days later" |
   | the times of other lines, after one of an item that the bundle does not know | `TestPartnerSum`, "an item no longer in the bundle" |
-  | a line counted twice that is in the files and comes as an event too * | `TestPartnerSumOfALiveEvent` |
+  | a line counted twice that is in the files and comes as an event too | `TestPartnerSumOfALiveEvent` |
   | the 501st line | `TestPartnerSum`, "501 lines, the oldest of item 6" |
   | a line from a clock that is ahead counts for more than one | `TestPartnerSum`, `TestPartnerSumsAreAPlainLoop` |
-  | an item that is out of stock comes back by its column, or a customer without a history is ranked * | `TestPartnerSumLetsNoItemIn` |
+  | an item that is out of stock comes back by its column, or a customer without a history is ranked | `TestPartnerSumLetsNoItemIn` |
   | an answer from the cache for other times | `TestPartnerCacheKey` |
   | a table of another size, cut short, with an unknown item, or with a weight that is no number, infinite or below 0 | `TestLoadRejectsPartners`, `test_rejects_partners` |
-  | the lessons read a table that has seen the purchases they ask about * | `test_a_lesson_on_own_items_knows_nothing_of_the_purchase` |
-  | weights that are not BM25's * | `test_the_partners_are_a_plain_count` in plain loops, `test_the_partners_are_implicit_s_bm25` against implicit's own |
+  | the lessons read a table that has seen the purchases they ask about | `test_a_lesson_on_own_items_knows_nothing_of_the_purchase` |
+  | own items weighed by the column | `TestOwnItemsDoNotReadPartnerSum`, `test_own_items_do_not_read_the_partners` |
+  | weights that are not BM25's | `test_the_partners_are_a_plain_count` in plain loops, `test_the_partners_are_implicit_s_bm25` against implicit's own |
 
 ## D285 A customer without a history keeps the best sellers of 14 days
 - Date: 2026-12-26
