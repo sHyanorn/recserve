@@ -8,8 +8,9 @@ import own_lists as ol
 import shape
 import small_shops as ss
 from test_build import lessons_with
-from test_own_auto import T, orders, the_builder_s_seed  # noqa: F401
+from test_own_auto import Here, T, orders, the_builder_s_seed  # noqa: F401
 
+import contextlib
 import csv
 import gzip
 import io
@@ -86,10 +87,11 @@ def test_step_w_counts_the_new_items_of_either_width_and_keeps_its_choice(tmp_pa
         return [*(some := new[u][:many]), *[i for i in items if i not in had[u] | bought[u]][: 10 - len(some)]]
     monkeypatch.setattr(c.sh, "RESAMPLES", 300)
     for more, width in ((0, 5), (3, 10)):
-        widths_kept(tmp_path, "X5-5", lambda n, seed, more=more: {how: [ten(u, 1 + (more + (seed == 1)) * (n == 10)) for u in users] for how in ("without own", c.MOMENT)} | {"own auto": []})
+        widths_kept(tmp_path, "X5-5", lambda n, seed, more=more: {"without own": [ten(u, 1 + (more + (seed == 1)) * (n == 10)) for u in users], c.MOMENT: [ten(u, n == 10) for u in users], "own auto": []})
         want = [sum(len(new[u][: 1 + (more + (seed == 1)) * (n == 10)]) for u in users for seed in c.SEEDS) / 3 for n in c.WIDTHS]
         got, right = c.widths_of(tmp_path, ["X5-5"])
-        assert got[0].tolist() == [f"X5-5 {u}" for u in users] and all(np.isclose(right[how, n][0].sum(), x) for n, x in zip(c.WIDTHS, want) for how in ("without own", c.MOMENT))
+        assert got[0].tolist() == [f"X5-5 {u}" for u in users] and all(np.isclose(right["without own", n][0].sum(), x) for n, x in zip(c.WIDTHS, want))
+        assert [right[c.MOMENT, n][0].sum() for n in c.WIDTHS] == [0, sum(map(bool, new.values()))]
         x = c.width_change(tmp_path, ["X5-5"])
         assert np.isclose(x[0], want[1] / want[0] - 1) and x[1] < x[0] < x[2]
         monkeypatch.setattr(c, "LUCK", c.LUCK | {"X5": 9. if more == 0 else 0.})  # the first gain is within the luck of the rankers
@@ -97,6 +99,62 @@ def test_step_w_counts_the_new_items_of_either_width_and_keeps_its_choice(tmp_pa
         (tmp_path / "width.json").write_text("7")
         assert c.width_of(tmp_path, ["X5-5"]) == 7
         (tmp_path / "width.json").unlink()
+
+
+def test_each_side_is_built_as_its_form_says_and_with_the_width_that_was_taken(tmp_path, monkeypatch):
+    """A shop of X5 is asked with either width first, and what it is judged by later are the answers of the one that was taken; Iowa's shop is built with that one alone. 0.5.0 has its own builder and none of the constants."""
+    built = []
+
+    def bundle(tree, data, out, category, seed, sets, **_):
+        built.append((tree, seed, sets))
+        return len(built) - 1
+    monkeypatch.setattr(c.sh, "bundle", bundle)
+    monkeypatch.setattr(c, "gateway", lambda to, tree, version, data: contextlib.nullcontext(tree))
+    monkeypatch.setattr(c.own, "ask", lambda tree, version, *_, **asked: [{"id": [*built[version], asked.get("own")], "score": 1}] if tree == built[version][0] else None)
+    monkeypatch.setattr(c, "at_moments", lambda tree, version, rows, users: [[built[version][2]]])
+    monkeypatch.setattr(c, "taught_by", lambda to: 60 + built[-1][2]["PARTNERS"])
+    weights = {"FEW_ARE_DRAWN": False, "ENOUGH": c.math.inf}
+    for name in ("X5-5", "Iowa"):
+        c.write_lines(tmp_path, name, orders(3, 4))
+        if name == "X5-5":
+            c.widths((name, 2, ("new", "old"), tmp_path))
+            assert built == [("new", 2, {"PARTNERS": n}) for n in c.WIDTHS]
+        built.append(None)
+        c.asked((name, 2, 10, ("new", "old"), tmp_path))
+        d = json.loads((tmp_path / "full" / name / "2/answers.json").read_text())
+        want = {c.THEIRS: ("old", {}), c.OURS: ("new", {"PARTNERS": 10}), c.ALONE: ("new", {"PARTNERS": 10} | weights), c.WITHOUT: ("new", {"PARTNERS": 0})}
+        assert d["again"] == 70 and d["sides"].keys() == want.keys() and len(built[built.index(None) + 1 :]) == (3 if name == "X5-5" else 4)
+        for side, (tree, sets) in want.items():
+            assert d["sides"][side].keys() == set(c.ASKS[side]) - set(c.ONCE.get(side, ())) | ({c.MOMENT} if side in (c.THEIRS, c.OURS) else set())  # the second seed
+            assert all(x == [[[tree, 2, sets, None if how == "without own" else "auto"], 1, False]] for how, some in d["sides"][side].items() if how != c.MOMENT for x in some) and d["sides"][side].get(c.MOMENT, [[sets]]) == [[sets]]
+        built.clear()
+
+
+def test_a_category_s_events_are_counted_for_each_side_and_its_rivals_choose_before(tmp_path, monkeypatch):
+    """Right is whether the event's own item is among the ten, for the events whose customer had one before; the bundles take the seeds in turn, and a rival's setting is taken on the 28 days before the judged ones."""
+    rows = [(f"u{k % 5}", f"i{k % 3}", T + k * fresh.DAY) for k in range(-60, 90)]
+    had, starts, built, asked = np.arange(150 - 60) % 4 > 0, [T, T + ba.SPAN, T + 2 * ba.SPAN], [], []
+    monkeypatch.setattr(ba, "of_category", lambda *_: (rows, 60, starts, had))
+    monkeypatch.setattr(ba, "split_of", lambda *_: tmp_path)
+    monkeypatch.setattr(build, "read_split", lambda *_: [("u", "i", starts[2] - 1)])
+    monkeypatch.setattr(c, "bundled", lambda its, tree, data, seed, side, width: built.append((tree, seed, side, width)) or side)
+
+    def replayed(tree, its, version, files, events, asks):
+        assert events == [r for r in rows if starts[2] <= r[2] < starts[2] + ba.SPAN]
+        return [["i0"] if version == c.THEIRS else ["i0", "i1"] for ask in asks if ask]
+    monkeypatch.setattr(ba, "replayed", replayed)
+    judged = [r for r, h in zip(rows[60:], had) if h and starts[2] <= r[2] < starts[2] + ba.SPAN]
+    monkeypatch.setattr(c.p, "simple", lambda a: asked.append(("simple", a[1])))
+    monkeypatch.setattr(c.p, "tried", lambda a: asked.append(("tried", a[1], len(a[2]))))
+    monkeypatch.setattr(c.p, "rival", lambda name, k, work: (7, np.full(len(judged), k)))
+    monkeypatch.setattr(c.p, "simple_rival", lambda name, k, work: ("", np.full(len(judged), 10 * k)))
+    monkeypatch.setattr(c.new_lists, "Events", lambda *_: type("E", (), {"i": np.arange(200), "requests": lambda self, k: np.arange(len(judged)) + (k == 3)})())
+    monkeypatch.setattr(c.new_lists, "best_sellers", lambda e, asked_, _, days: np.where((np.arange(len(asked_)) < 5) == (asked_[0] == (days != c.p.SPANS[1])), asked_, -1)[:, None])  # the second of SPANS finds more on the days before and fewer on the judged ones
+    c.events_of(("made up", 2, 10, ("new", "old"), tmp_path))
+    with np.load(tmp_path / "amazon/made up/2/right.npz") as f:
+        assert f["users"].tolist() == [u for u, *_ in judged] and f[c.THEIRS].tolist() == [i == "i0" for _, i, _ in judged] and f[c.OURS].tolist() == [i != "i2" for _, i, _ in judged]
+        assert set(f["BM25"]) == {3} and set(f["the simple way"]) == {30} and f["the best sellers"].sum() == 5
+    assert built == [("old", 2, c.THEIRS, 10), ("new", 2, c.OURS, 10)] and asked == [("simple", 2), ("simple", 3), ("tried", 2, len(c.new_lists.SETTINGS)), ("tried", 3, 1)]
 
 
 def cuts(tmp_path, monkeypatch, rows=None, sizes=((15, 2), (20, 2))):
@@ -540,3 +598,23 @@ def test_a_drawn_shop_has_customers_of_its_own_drawn_anew():
     assert np.allclose(y[:, 2:4], (cell.all[:, :2] + cell.all[:, 2:4]) / 2) and np.allclose(y[:, :2], cell.all[:, :2])
     y = cell.scaled(cell.all[None], "others", -.02)[0]
     assert np.allclose(y[:, 2:4].sum(1), .98 * y[:, :2].sum(1)) and cell.scaled(x, c.NEW, c.AS_IT_WAS) is x
+
+
+def test_the_draws_choose_a_width_first_and_judge_it_then(tmp_path, monkeypatch):
+    """Of ten registrations W takes the wider in six, which passes A in every second, and the narrower passes in the first three: the table has the two alone, how often W is wrong, and what passes if each registration is judged with what W took."""
+    def one_draw(a):
+        seed, step = a
+        took = {"W": seed < 6, 5: seed < 3 or seed == 9, 10: seed % 2 == 0, "C": True}[step]
+        return {(line, what, drift): took for lines in c.RULE.values() for line in lines for what in (*c.WORTH, *c.MOVED) for drift in (None, 0., c.DRIFT)}
+    x = {c.START: (None, np.array([[0, 5, 0, 6]]), 1, 0.)}
+    views = {("W", title, None): "W" for title in c.PERIODS} | {("A", title, n): n for title in c.PERIODS for n in c.WIDTHS} | {("C", None, n): "C" for n in (*c.WIDTHS, 0)}
+    drawn = {key: [type("V", (), {"lines": c.RULE[key[0]], "full": {"X5": x}, "small": {}, "new": True, "width": 5, "step": step})()] for key, step in views.items()}
+    monkeypatch.setattr(c, "views_of", lambda _: drawn)
+    monkeypatch.setattr(c, "one_draw", lambda a: one_draw((a[0], a[1][0].step)))
+    monkeypatch.setattr(c, "was_of", lambda *_: "")
+    monkeypatch.setattr(c, "ProcessPoolExecutor", type("H", (Here,), {"map": staticmethod(lambda run, some, chunksize: list(map(run, some)))}))
+    monkeypatch.setattr(c, "DRAWS", 10)
+    c.draws(tmp_path, tmp_path / "out.md", 1)
+    text = (tmp_path / "out.md").read_text()
+    for title in c.PERIODS:  # W is right to take the wider, which finds 6 to 5; 0, 2 and 4 pass with it, and 9 with the narrower
+        assert f"| {title} | as it was | 40.0% | 50.0% | 6 | 4 | 40.0% |" in text
