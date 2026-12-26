@@ -51,7 +51,7 @@ def shared():
 
 
 def asked(a):
-    """share.py's answers for a bundle's customers, and those of both sides for the customers who had bought nothing before the period: how many moments, and at how many both give the same list, scores included."""
+    """share.py's answers for a bundle's customers, and those of both sides for the customers who had bought nothing before the period: how many moments, and at how many both give the same list, scores included. Two weeks into the period the gateways, which have no event of it, answer from the bundle and say so."""
     share, ((name, at, seed), tree, work) = shared(), a
     share.asked(a)
     to = work / "share" / name / f"{seed}-{at}"
@@ -65,11 +65,14 @@ def asked(a):
     for u, _, t in c.rows:
         first[u] = min(t, first.get(u, t))
     new = sorted((t, u) for u, t in first.items() if T <= t < T + oa.ba.SPAN)
-    lists = {}
-    for whose in ("old", "new"):
+    lists = {"old": [], "new": []}
+    for whose in lists:
         with own.gateway(to / whose, made[whose], [to / f"split/Shop.{s}.csv.gz" for s in ("train", "valid", "test")], (sh.free_port(), sh.free_port()), (), tree[whose] / "bin/gateway") as g:
-            lists[whose] = [own.ask(g, made[whose], "/v1/recommend", user_id=u, k=sh.K, ts=t) for t, u in new]
-    (to / "strangers.json").write_text(json.dumps([len(new), sum(x == y for x, y in zip(lists["old"], lists["new"]))]))
+            for t, u in new:
+                g.request("POST", "/v1/recommend", json.dumps({"user_id": u, "k": sh.K, "ts": t}))
+                answer = json.loads(g.getresponse().read())
+                lists[whose].append((answer["items"], answer["degraded"]))
+    (to / "strangers.json").write_text(json.dumps([len(new), sum(x == y and len(x[0]) == sh.K for x, y in zip(lists["old"], lists["new"]))]))
 
 
 def replayed(a):
