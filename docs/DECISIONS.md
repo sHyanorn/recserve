@@ -3298,7 +3298,25 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | 2,500 or more | 104 | -3.4% (-4.9% to -1.7%) |
 
 - Why: a small shop sells few of each item in a week, so the ten most sold are more luck than in two. The same shops get more from 28 days, +11% to +27% from 100 to 999 orders in 14 days
-- Why not 7 days for large shops alone: the shops that take recserve first are mostly small, a large shop gains 0.4% to 4% by it, and a border would need a second window, a switch and a line of the rule
+- Why not 7 days for large shops alone: the shops that take recserve first are mostly small, most large shops gain 0.4% to 4% by it, and a border would need a second window, a switch and a line of the rule
 - **Not looked at, for later:** a number of days that goes by the orders of the shop, or older sales that count for less
 - Limits: a small shop here is a part of a large one, so an item sells less often in it than in a real shop of its size. The border would lie lower there. All orders were read before
 - What could go wrong without a message: a list that knows a purchase of the moment asked about or a later one. `test_the_sellers_of_a_stranger_stop_at_their_moment` counts the lists in a plain loop
+
+## D291 Four categories of Amazon for the column, chosen by D146's rule
+- Date: 2026-12-26, before anything of the four was opened
+- The rule is D146's, applied a fourth time: of the categories of Amazon Reviews 2023, 5-core, split by time, those nearest to Video_Games by the items and ratings of https://amazon-reviews-2023.github.io/data_processing/5core.html, whose newest file is at least half as large as Video_Games' by its HTTP header, 443,718 bytes. The distance is the root of the sum of the squares of the two logarithms of the ratios
+- Left out are the eight that this repository has read: Video_Games, Musical_Instruments, Baby_Products, Industrial_and_Scientific, Office_Products, Arts_Crafts_and_Sewing, Cell_Phones_and_Accessories and Patio_Lawn_and_Garden
+
+  | | distance | items | ratings | newest file, bytes |
+  |---|---:|---:|---:|---:|
+  | Software | 0.60 | 17.6K | 1.3M | 406,243, too small |
+  | CDs_and_Vinyl | 1.42 | 89.4K | 1.6M | 437,406, too small |
+  | **Grocery_and_Gourmet_Food** | 2.27 | 132.9K | 3.9M | 9,024,433 |
+  | **Sports_and_Outdoors** | 2.32 | 156.2K | 3.5M | 7,013,417 |
+  | **Pet_Supplies** | 2.40 | 114.6K | 5.3M | 12,262,208 |
+  | **Toys_and_Games** | 2.42 | 162.0K | 3.9M | 8,430,030 |
+  | Health_and_Household | 2.94 | 184.3K | 7.2M | |
+
+- Only that page and the headers were read, on 2026-12-26 at 08:37 UTC. The source names no licence (D011), so figures alone are kept
+- Judged is every other of their 28 days, from the first event of the newest file on, for the time, as D252 did with the two largest that it had. The 28 days before each choose the rivals' settings
