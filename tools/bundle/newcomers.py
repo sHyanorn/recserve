@@ -71,6 +71,7 @@ class Shop(NamedTuple):
     T: int
     rows: list
     asked: dict
+    come: set = frozenset()  # its customers whose first order lies in the period, where the shop is drawn
 
 
 def asked_of(rows, T, here=lambda u: True, most=oa.JUDGES):
@@ -97,8 +98,8 @@ def half_of(name):
     return hashlib.sha256(name.encode()).digest()[0] % 2
 
 
-def drawn(name, n, k, work, still=False):
-    """The small shop k of n customers that small_shops.shop_of draws, which goes on getting new customers in the period as the shop does that it is drawn from, by the share of customers that it was given, or if still gets none, as D289 had it. Asked are those who are not its own, the same either way."""
+def drawn(name, n, k, work):
+    """The small shop k of n customers that small_shops.shop_of draws, which goes on getting new customers in the period as the shop does that it is drawn from, by the share of customers that it was given. Asked are those who are not its own."""
     if (shop := ss.shop_of(name, n, k, work, ss.case_kept)) is None:
         return None
     c, T, export, _ = shop
@@ -107,8 +108,8 @@ def drawn(name, n, k, work, still=False):
         first.setdefault(u, t)
     before, later = sum(t < T for t in first.values()), sorted(u for u, t in first.items() if T <= t < T + p.SPAN)
     come = {u for u, x in zip(later, np.random.default_rng((n, k, 18)).random(len(later))) if x < n / before}
-    has = mine if still else mine | come
-    return Shop(T, [r for r in c.rows if r[0] in has and r[2] < T + p.SPAN], asked_of(c.rows, T, lambda u: u not in mine | come))
+    mine |= come
+    return Shop(T, [r for r in c.rows if r[0] in mine and r[2] < T + p.SPAN], asked_of(c.rows, T, lambda u: u not in mine), come)
 
 
 def made_of(name, work):
@@ -451,9 +452,9 @@ def mended(a):
         return
     export, save = [r for r in shop.rows if r[2] < shop.T], {}
     if taken := let_in(export):
-        for how, some in (("still", drawn(name, n, k, work, still=True)), ("goes on", shop)):
-            save[how] = count(some.rows, shop.asked["new"], shop.T, NEVER, COMPARED)["right"]
-            save[f"{how}, orders"] = len({(u, t) for u, _, t in some.rows if shop.T + p.SPAN / 2 <= t < shop.T + p.SPAN})
+        for how, rows in (("still", [r for r in shop.rows if r[0] not in shop.come]), ("goes on", shop.rows)):
+            save[how] = count(rows, shop.asked["new"], shop.T, NEVER, COMPARED)["right"]
+            save[f"{how}, orders"] = len({(u, t) for u, _, t in rows if shop.T + p.SPAN / 2 <= t < shop.T + p.SPAN})
         save["fortnight"] = at_start(shop)[0]
     together.save(out, let_in=taken, **save)
 

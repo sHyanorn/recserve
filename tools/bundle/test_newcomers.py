@@ -71,13 +71,13 @@ def test_a_shop_of_some_customers_goes_on_getting_new_ones(monkeypatch, tmp_path
     many = sorted(rows + [(f"x{k}", "i001", T + k * DAY // 40) for k in range(1000)], key=lambda r: (r[2], r[0], r[1]))
     monkeypatch.setattr(oa, "case", lambda *_: ba.Case(many, [T], True, build.BASELINE_ALS))
     ss.case_kept.cache_clear()
-    shop, still = s.drawn("uci", 40, 0, tmp_path), s.drawn("uci", 40, 0, tmp_path, still=True)
+    shop = s.drawn("uci", 40, 0, tmp_path)
     ss.case_kept.cache_clear()
     own = {u for u, *_ in shop.rows}
     came = {u for u in own if min(t for v, _, t in many if v == u) >= T}
     old = {u for u, _, t in many if t < T}
     assert len(own - came) == 40 and abs(len(came) / 1033 - 40 / len(old)) < .05
-    assert still.rows == [r for r in shop.rows if r[0] not in came] and still.asked == shop.asked  # D289's
+    assert shop.come == came
     assert not own & {u for x in shop.asked.values() for u, *_ in x} and len(shop.asked["new"]) == 1033 - len(came)
 
 
