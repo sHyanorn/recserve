@@ -1,57 +1,73 @@
 # What the column from an item's partners costs
 
-With 50 partners, K1 1.2 and B 0.1, on 2026-12-26: one VM with 4 vCPUs of Intel(R) Xeon(R) Processor @ 2.30GHz, 16 GB, kernel 6.18.44, Go 1.27.5, with nothing else running. **Before** is 0.5.0, 5a81f93f, with the bundle of its builder, **after** 8f69c7c3 with that of its own, in turn, and in the tables of `partner_cost.py` the same gateway as of 56336653. Cells with several numbers have one for each run.
+With 5 partners and with 10, on 2026-12-26: one VM with 4 vCPUs of Intel(R) Xeon(R) Processor @ 2.30GHz, 16 GB, kernel 6.18.44, Go 1.27.5, with nothing else running. **0.5.0** is 5a81f93f with the bundle of its builder, **5** and **10** are d659731e with that of its own, 10 with `PARTNERS = 10` in `build.py` and no other change. The three take turns. Cells with several numbers have one for each run, and [product-cost.txt](product-cost.txt) holds what the tools printed.
 
 ## A request
 
-Under load, by `SCENARIO=stream scripts/bench-versions.sh`: Video_Games with 25,612 items and a window of 14 days, built as [BENCHMARKS.md](../../docs/BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25) has it (7542f2dd1cf5 before, 66d4b92b3200 after), four shard replicas, Kafka and Valkey on three of the CPUs, an event after each request, the cache off, three runs of 60 s each. No run was noisy.
+Under load, by `SCENARIO=stream scripts/bench-versions.sh 550`: Video_Games with 25,612 items and a window of 14 days, built as [BENCHMARKS.md](../../docs/BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25) has it, four shard replicas, Kafka and Valkey on three of the CPUs, 550 requests a second with an event after each, the cache off, three runs of 60 s each. No run was noisy.
 
-| requests/s | | p50, the middle run | p99 of each run | degraded, each run | gateway, ms CPU a recommendation |
-|---:|---|---:|---:|---:|---:|
-| 550 | before | 2.61 ms | 10.73 / 17.50 / 11.28 ms | 0.15 / 0.39 / 0.12% | 1.90 |
-| 550 | after | 2.95 ms | 14.76 / 15.38 / 11.24 ms | 0.20 / 0.26 / 0.08% | 2.01 |
-| 100 | before | 2.85 ms | 4.40 / 4.27 / 4.20 ms | 0.00 / 0.02 / 0.00% | 2.73 |
-| 100 | after | 2.95 ms | 4.21 / 4.55 / 4.30 ms | 0.02 / 0.00 / 0.00% | 2.89 |
+| | bundle | p50, the middle run | p99 of each run | degraded, each run | gateway, ms CPU a recommendation |
+|---|---|---:|---:|---:|---:|
+| 0.5.0 | 7542f2dd1cf5 | 2.53 ms | 7.87 / 11.71 / 12.03 ms | 0.04 / 0.13 / 0.17% | 1.87 |
+| 5 | e7d0f8595dcc | 2.54 ms | 10.48 / 19.18 / 11.80 ms | 0.13 / 0.56 / 0.12% | 1.91 |
+| 10 | 04fb846fa134 | 2.67 ms | 11.36 / 16.83 / 10.41 ms | 0.12 / 0.35 / 0.12% | 1.94 |
 
-One request after another, by `partner_cost.py requests`, the two gateways in turn for the same customer, the shards and the histories in the gateway's process, the cache off, three rounds of 2,000 customers drawn at random and of the 200 with the longest histories three times:
+One request after another, by `partner_cost.py requests`, the three gateways in turn for the same customer, the shards and the histories in the gateway's process, the cache off, three rounds of 2,000 customers drawn at random and of the 200 with the longest histories three times:
 
-| shop | history, lines | `own` | p50 before | p50 after | p99 before | p99 after |
-|---|---|---|---:|---:|---:|---:|
-| Video_Games, 25,612 items | half have 2 or fewer, one in 100 more than 18 | none | 1.18 / 1.17 / 1.24 ms | 1.23 / 1.21 / 1.29 ms | 2.16 / 2.06 / 2.27 ms | 2.26 / 2.11 / 2.44 ms |
-| | | "auto" | 1.29 / 1.28 / 1.43 ms | 1.34 / 1.33 / 1.49 ms | 2.34 / 2.35 / 2.77 ms | 2.61 / 2.51 / 2.77 ms |
-| Ta-Feng, 22,542 items | half have 13 or fewer, one in 100 more than 128 | none | 1.95 / 1.77 / 1.98 ms | 2.06 / 1.87 / 2.06 ms | 2.98 / 2.77 / 3.01 ms | 3.21 / 2.82 / 3.17 ms |
-| | | "auto" | 1.89 / 2.30 / 2.09 ms | 2.00 / 2.37 / 2.19 ms | 3.01 / 3.49 / 3.31 ms | 3.16 / 3.73 / 3.45 ms |
-| | the 200 longest, 175 at the middle | none | 2.57 / 2.50 / 2.42 ms | 2.93 / 2.82 / 2.77 ms | 3.68 / 3.50 / 4.12 ms | 4.00 / 3.93 / 4.24 ms |
+| shop | history, lines | `own` | | 0.5.0 | 5 | 10 |
+|---|---|---|---|---:|---:|---:|
+| Video_Games, 25,612 items | half have 2 or fewer, one in 100 more than 18 | none | p50 | 1.07 / 1.06 / 1.05 ms | 1.09 / 1.08 / 1.08 ms | 1.09 / 1.08 / 1.07 ms |
+| | | | p99 | 1.75 / 1.71 / 1.74 ms | 1.84 / 1.91 / 1.80 ms | 1.82 / 1.80 / 1.85 ms |
+| | | "auto" | p50 | 1.05 / 1.01 / 1.02 ms | 1.08 / 1.04 / 1.05 ms | 1.08 / 1.04 / 1.06 ms |
+| | | | p99 | 1.74 / 1.62 / 1.64 ms | 1.91 / 1.74 / 1.76 ms | 1.90 / 1.75 / 1.77 ms |
+| | the 200 longest, 18 at the middle | none | p50 | 1.53 / 1.52 / 1.48 ms | 1.58 / 1.57 / 1.54 ms | 1.59 / 1.58 / 1.54 ms |
+| | | | p99 | 1.94 / 2.04 / 2.17 ms | 2.00 / 2.01 / 1.97 ms | 2.06 / 2.09 / 1.94 ms |
+| | | "auto" | p50 | 1.50 / 1.53 / 1.71 ms | 1.61 / 1.64 / 1.81 ms | 1.62 / 1.64 / 1.84 ms |
+| | | | p99 | 1.97 / 2.20 / 2.55 ms | 2.14 / 2.62 / 2.60 ms | 2.49 / 2.23 / 2.74 ms |
+| Ta-Feng, 22,542 items | half have 13 or fewer, one in 100 more than 128 | none | p50 | 1.76 / 1.61 / 1.59 ms | 1.81 / 1.67 / 1.63 ms | 1.81 / 1.67 / 1.63 ms |
+| | | | p99 | 2.74 / 2.46 / 2.16 ms | 2.73 / 2.61 / 2.19 ms | 2.85 / 2.52 / 2.25 ms |
+| | | "auto" | p50 | 1.71 / 1.78 / 1.88 ms | 1.76 / 1.84 / 1.93 ms | 1.75 / 1.83 / 1.93 ms |
+| | | | p99 | 2.44 / 2.73 / 2.75 ms | 2.52 / 2.75 / 2.93 ms | 2.42 / 2.68 / 3.09 ms |
+| | the 200 longest, 175 at the middle | none | p50 | 1.91 / 2.01 / 1.95 ms | 2.02 / 2.12 / 2.05 ms | 2.03 / 2.14 / 2.06 ms |
+| | | | p99 | 2.71 / 2.94 / 2.64 ms | 2.80 / 3.03 / 2.63 ms | 2.81 / 3.09 / 2.66 ms |
+| | | "auto" | p50 | 2.20 / 2.20 / 2.13 ms | 2.30 / 2.31 / 2.24 ms | 2.31 / 2.31 / 2.25 ms |
+| | | | p99 | 2.81 / 3.33 / 2.69 ms | 3.02 / 3.43 / 2.88 ms | 3.03 / 3.19 / 2.90 ms |
 
-From `tools/bundle`, with `$OLD` a worktree of 5a81f93f with `bin/gateway` built in it, `make build` done here, and `$AT` a directory outside both; the second shop is the directory that `partner_lists.py ask` leaves:
+From `tools/bundle`, with `$OLD` a worktree of 5a81f93f and `$TEN` one of here in which `PARTNERS` is 10, `bin/gateway` built in `$OLD` and here, and `$AT` a directory outside all three. For the second shop `$AT` holds what `partner_lists.py ask` leaves in `share/Ta-Feng/1-1`: its `split`, its `old`, and its `new` as `5` and that of `$TEN` as `10`:
 
 ```bash
 bash ../../scripts/data.sh $AT/split
-for side in old new; do
-  [ $side = old ] && tree=$OLD || tree=../..
+for side in old 5 10; do
+  case $side in old) tree=$OLD;; 5) tree=../..;; 10) tree=$TEN;; esac
   uv run python $tree/tools/bundle/build.py $AT/split $AT/$side/bundle --baseline --encoder onnx --ranker --stream 14 --recency --retention 365
 done
 uv run python partner_cost.py requests $AT --old $OLD --category Video_Games
-uv run python partner_cost.py requests $WORK/share/Ta-Feng/1-1 --old $OLD
 ```
 
-The sum alone takes 0.05 ms for a history of 60 lines and 0.26 to 0.38 ms for one of 500, the most that a gateway reads (`go test -bench PartnerSums ./internal/bundle`).
+The sum alone, by `go test -bench PartnerSums ./internal/bundle`:
+
+| items | lines | 5 | 10 |
+|---:|---:|---:|---:|
+| 25,612 | 60 | 0.013 ms | 0.014 ms |
+| 25,612 | 500, the most that a gateway reads | 0.036 ms | 0.055 ms |
+| 1,000,000 | 60 | 0.012 ms | 0.014 ms |
+| 1,000,000 | 500 | 0.077 ms | 0.123 ms |
 
 ## The cache
 
-By `partner_cost.py cache`: 3,000 customers of a made-up shop of 24,520 items, each asked for three times some seconds apart, with the default cache in the gateway's process:
+By `partner_cost.py cache`: 3,000 customers of a made-up shop of 24,520 items, each asked for three times some seconds apart, with the default cache in the gateway's process. With each bundle the gateway found the same:
 
-| | found before | found after | p50 before | p50 after |
+| | found | p50, 0.5.0 | 5 | 10 |
 |---|---:|---:|---:|---:|
-| without a time, as a page asks | 0 of 3,000 | 0 of 3,000 | 2.23 / 1.92 / 2.12 ms | 2.32 / 2.02 / 2.21 ms |
-| at one time, the first visit | 0 of 3,000 | 0 of 3,000 | 2.18 ms | 2.27 ms |
-| the second and the third at that time | 3,000 of 3,000 | 3,000 of 3,000 | 0.19 / 0.20 ms | 0.19 / 0.20 ms |
+| without a time, as a page asks | 0 of 3,000 | 1.83 / 1.89 / 1.90 ms | 1.88 / 1.93 / 1.93 ms | 1.88 / 1.95 / 1.95 ms |
+| at one time, the first visit | 0 of 3,000 | 1.84 ms | 1.89 ms | 1.89 ms |
+| the second and the third at that time | 3,000 of 3,000 | 0.18 / 0.18 ms | 0.17 / 0.17 ms | 0.17 / 0.17 ms |
 
 ```bash
 PYTHONPATH=. uv run python ../../experiments/big-swap/gen.py $AT --rows 400000 --items 25000
 uv run python split.py $AT/orders.csv $AT/split --for-sale $AT/for-sale.csv
-for side in old new; do
-  [ $side = old ] && tree=$OLD || tree=../..
+for side in old 5 10; do
+  case $side in old) tree=$OLD;; 5) tree=../..;; 10) tree=$TEN;; esac
   uv run python $tree/tools/bundle/build.py $AT/split $AT/$side/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 done
 uv run python partner_cost.py cache $AT --old $OLD
@@ -61,37 +77,41 @@ A gateway with a stream state has the request's time in the cache's key, in mill
 
 ## A bundle
 
-`partners.npy` has (items + 1) · P · 8 bytes, whatever the orders.
+`partners.npy` has (items + 1) · P · 8 bytes, whatever the orders, and a gateway holds as many for it:
 
-| items | 5 partners | 10 | 20 | 50 | the whole bundle before |
+| items | `partners.npy`, 5 | 10 | the whole bundle, 0.5.0 | 5 | 10 |
 |---:|---:|---:|---:|---:|---:|
-| 25,612 | 1.0 MB | 2.0 MB | 4.1 MB | 10.2 MB | 31.1 MB |
-| 97,206 | 3.9 MB | 7.8 MB | 15.6 MB | 38.9 MB | 113 MB |
-| 1,000,000 | 40 MB | 80 MB | 160 MB | 400 MB | about 1,160 MB, at the bytes an item of the row above |
-
-A gateway holds as many bytes for it, and twice that for a moment while it loads. With 1,000,000 items and 50 partners the checksum takes 0.4 s more and reading and checking the table 0.5 to 0.6 s.
+| 25,612 | 1.0 MB | 2.0 MB | 30.7 MB | 32.0 MB | 33.0 MB |
+| 97,206 | 3.9 MB | 7.8 MB | 112.7 MB | 117.1 MB | 121.0 MB |
+| 1,000,000, worked out | 40 MB | 80 MB | about 1,160 MB, at the bytes an item of the row above | 1,200 MB | 1,240 MB |
 
 ## A build
 
-README.md's build of a made-up shop, 2,945,736 lines of 97,206 items in day1 and 2,972,489 of 97,620 in day2, before and after in turn and then after and before:
+README.md's build of a made-up shop, 2,945,736 lines of 97,206 items in day1 and 2,972,489 of 97,620 in day2, one after another, day1 from 0.5.0 to 10 and day2 from 10 to 0.5.0:
 
 | | day1 | day2 | most memory |
 |---|---:|---:|---:|
-| before | 214 s | 173 s | 2.61 / 2.61 GiB |
-| after | 239 s | 220 s | 2.75 / 2.67 GiB |
+| 0.5.0 | 270 s | 211 s | 2.62 / 2.56 GiB |
+| 5 | 269 s | 258 s | 2.61 / 2.61 GiB |
+| 10 | 235 s | 238 s | 2.61 / 2.62 GiB |
 
-The table alone takes 19 to 21 s there, and the build makes two, one for the lessons and one to serve. At Ta-Feng, 618,702 lines of which each customer has many, one takes 9 s. 73% of its places are filled in the made-up shop and 94% at Ta-Feng.
+Two builds of 0.5.0 lie 59 s apart, further than the versions do, so what the table takes is timed alone. A build makes two, one for the lessons, from nine tenths of the lines, and one to serve. Six runs of the one to serve:
+
+| | 5 | 10 |
+|---|---:|---:|
+| the made-up shop, day1 | 15.3 to 17.8 s | 15.8 to 19.3 s |
+| Ta-Feng, 618,702 lines of 22,542 items, where each customer has many | 7.3 to 8.4 s | 6.9 to 10.8 s |
 
 ## A swap
 
 By `experiments/big-swap/run.sh` on the same shop, from day1's bundle to day2's under load, three runs each, from the least to the most:
 
-| | before | after |
-|---|---:|---:|
-| the swap | 7.9 / 8.5 / 8.9 s | 8.6 / 8.8 / 9.4 s |
-| most memory in it | 3,703 / 3,761 / 3,809 MiB | 3,805 / 3,849 / 3,868 MiB |
-| the start | 13.2 / 14.3 / 15.1 s | 14.2 / 14.2 / 14.5 s |
-| recommend p99 in the swap | 4.90 / 5.45 / 5.98 ms | 5.54 / 5.60 / 5.77 ms |
-| longest wait of an event in it | 6.99 / 7.23 / 17.66 ms | 6.54 / 7.14 / 13.18 ms |
+| | 0.5.0 | 5 | 10 |
+|---|---:|---:|---:|
+| the swap | 7.8 / 7.9 / 8.1 s | 7.6 / 7.8 / 8.0 s | 7.8 / 7.9 / 8.2 s |
+| most memory in it | 3,736 / 3,748 / 3,783 MiB | 3,737 / 3,743 / 3,760 MiB | 3,770 / 3,796 / 3,955 MiB |
+| the start | 13.2 / 13.4 / 13.4 s | 12.7 / 13.6 / 14.0 s | 12.8 / 13.5 / 13.8 s |
+| recommend p99 in the swap | 4.70 / 4.75 / 5.40 ms | 4.33 / 4.77 / 4.89 ms | 4.31 / 4.81 / 5.67 ms |
+| longest wait of an event in it | 4.28 / 4.33 / 4.48 ms | 3.68 / 4.76 / 12.19 ms | 4.98 / 5.11 / 27.99 ms |
 
 No answer was wrong or missing.
