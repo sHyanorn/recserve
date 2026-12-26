@@ -115,7 +115,7 @@ COLUMN = (
     Line("X5", START, .01, gain=True), Line("X5", "one order", .02), Line("X5", MOMENT, 0., gain=True),
     Line("Iowa", START, .05),
     Line("Amazon", MEAN, 0., gain=True), *(Line("Amazon", name, .04) for name in CATEGORIES),
-    Line("1 to 9", START, .05), Line("10 to 49", START, .02), Line("50 or more", START, .02),
+    Line("1 to 9", START, .05), Line("10 to 49", START, .03), Line("50 or more", START, .03),
     Line("X5", AUTO, .005), Line("Iowa", AUTO, .02), *(Line(group, AUTO, .02) for group in GROUPS),
 )
 LINES = (
@@ -956,7 +956,7 @@ DRIFT = .02  # how much a change of the new items may differ from one set and it
 PAID = .11, 4.4  # what D248's change lost of the new items where 1 to 9 bought again, and found in all for each
 AS_IT_WAS, HALF = "as it was", "half of that"  # on the orders read
 WORTH = {AS_IT_WAS: lambda line: AS_IT_WAS, HALF: lambda line: HALF, "worth nothing": lambda line: 0., **{f"{part:.0%} of the size lost": lambda line, part=part: -part * line.size for part in (.5, .6, .7, .8, .9, 1.)}}  # what a change is worth in the draws, by its line
-MOVED = {"worth nothing": 0., "5% lost": -.05, "10% lost": -.1, "15% lost": -.15, AS_IT_WAS: AS_IT_WAS, "11% lost, 4.4 more in all for each": PAID}  # what the lines on new items are asked with DRIFT and without
+MOVED = {"worth nothing": 0., "5% lost": -.05, "10% lost": -.1, "15% lost": -.15, AS_IT_WAS: AS_IT_WAS, HALF: HALF, "11% lost, 4.4 more in all for each": PAID}  # what the lines on new items are asked with DRIFT and without
 # Of the six categories read (bench-results/partners/narrower.md) the requests, and by width the change and the half of its interval's width.
 READ = {"Video_Games": (33_814, {5: (.046, .02), 10: (.037, .02)}), "Musical_Instruments": (34_940, {5: (.078, .031), 10: (.069, .0335)}), "Baby_Products": (85_517, {5: (.07, .0215), 10: (.064, .0225)}),
         "Industrial_and_Scientific": (60_495, {5: (.023, .0145), 10: (.017, .016)}), "Cell_Phones_and_Accessories": (123_748, {5: (.044, .013), 10: (.035, .013)}), "Patio_Lawn_and_Garden": (209_001, {5: (.116, .021), 10: (.121, .022)})}
@@ -1168,15 +1168,17 @@ def draws(read, out, jobs):
         """The least loss that the line catches in 95% of the draws, of the parts of its size that were tried."""
         return next((f"{part * line.size:.1%}" for part in (.5, .6, .7, .8, .9, 1.) if held(key, [line], f"{part:.0%} of the size lost").mean() <= .05), f"more than {line.size:.1%}")
     harmless, first = {step: [line for line in lines if not line.gain] for step, lines in RULE.items()}, []
+    moving = [line for line in COLUMN if line.of in GROUPS and line.who != AUTO]
     for title in PERIODS:
         five, ten = (views["W", title, None][0].full["X5"][START][1][:, k].sum() for k in (1, 3))
         for what in (AS_IT_WAS, HALF):
             wide = held(("W", title, None), [WIDER], what)
             passes = [held(("A", title, n), COLUMN, what) for n in WIDTHS]
-            first.append(f"| {title} | {what} | " + " | ".join(f"{x.mean():.1%}" for x in passes) + f" | {wide.sum():,} | {(wide != (ten > five)).sum():,} | {np.where(wide, *passes[::-1]).mean():.1%} |")
+            apart = [held(("A", title, n), [line for line in COLUMN if line not in moving], what) & held(("A", title, n), moving, what, DRIFT) for n in WIDTHS]
+            first.append(f"| {title} | {what} | " + " | ".join(f"{x.mean():.1%}" for x in passes) + f" | {wide.sum():,} | {(wide != (ten > five)).sum():,} | {np.where(wide, *passes[::-1]).mean():.1%} | {np.where(wide, *apart[::-1]).mean():.1%} |")
     nothing, last = [held(("W", title, None), [WIDER], "worth nothing").sum() for title in PERIODS], next(iter(PERIODS))
     text = ["## Steps W and A", "", f"X5's customers are drawn from either period that was read; all else is the same. Step W's choice is wrong where it takes the width that finds fewer on the orders drawn from. Where the two are worth the same it takes {WIDTHS[1]} in {' and '.join(f'{n:,}' for n in nothing)} of {DRAWS:,} draws.", "",
-            "| X5 as it was | the changes | " + " | ".join(f"{n} partners pass A" for n in WIDTHS) + f" | draws in which W takes {WIDTHS[1]} | in which it is wrong | A passes with what W takes |", "|---|---|" + "---:|" * 5, *first, "",
+            "| X5 as it was | the changes | " + " | ".join(f"{n} partners pass A" for n in WIDTHS) + f" | draws in which W takes {WIDTHS[1]} | in which it is wrong | A passes with what W takes | and where the new items of small shops change otherwise by {DRIFT:.0%} from set to set |", "|---|---|" + "---:|" * 6, *first, "",
             "A change that harms nobody passes every line of A that asks for no loss, in the last 28 days: " + ", ".join(f"{held(('A', last, n), harmless['A'], 'worth nothing').mean():.1%} with {n} partners" for n in WIDTHS) + ". A is to ask for a gain, so that a change without one need not pass it.", "",
             "## Step C", "", "| beside the ranker | the change as it was on these orders passes every line | half of it does | a change that harms nobody passes every line that asks for no loss |", "|---|---:|---:|---:|",
             *(f"| {f'with the column from {n} partners' if n else 'of 0.5.0'} | " + " | ".join(f"{held(('C', None, n), lines, what).mean():.1%}" for lines, what in ((LINES, AS_IT_WAS), (LINES, HALF), (harmless["C"], "worth nothing"))) + " |" for n in (*WIDTHS, 0))]
