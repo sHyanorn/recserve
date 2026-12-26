@@ -93,6 +93,7 @@ import rankers
 import short_histories as sh
 
 import numpy as np
+import scipy.sparse as sp
 
 HERE, SPAN = rankers.HERE, ba.SPAN
 PRIOR = 10  # customers added to an item's own, at the shop's share
@@ -304,16 +305,19 @@ def named(setting):
     return f"K {k or 'all'}, K1 {k1:g}, B {b:g}"
 
 
-def bm25(m, k, k1, b):
-    """implicit's BM25 fitted on the matrix of customers and items. Without a k it keeps every neighbour, for which implicit's own fit takes the memory of a full matrix."""
+def bm25(m, k, k1, b, of=None):
+    """implicit's BM25 fitted on the matrix of customers and items. Without a k it keeps every neighbour, for which implicit's own fit takes the memory of a full matrix; with of only those of these items."""
     from implicit.nearest_neighbours import BM25Recommender, NearestNeighboursScorer, bm25_weight
 
     model = BM25Recommender(K=k or 1, K1=k1, B=b, num_threads=1)
     if k:
         model.fit(m, show_progress=False)
     else:
-        x = bm25_weight(m.T, k1, b).tocsr()
-        model.similarity = (x @ x.T).tocsr().astype(np.float64)
+        x = some = bm25_weight(m.T, k1, b).tocsr()
+        if of is not None:
+            kept = np.repeat(np.isin(np.arange(x.shape[0]), of), np.diff(x.indptr))
+            some = sp.csr_matrix((x.data[kept], x.indices[kept], np.append(0, np.cumsum(kept))[x.indptr]), shape=x.shape)
+        model.similarity = (some @ x.T).tocsr().astype(np.float64, copy=False)
         model.scorer = NearestNeighboursScorer(model.similarity)
     return model
 

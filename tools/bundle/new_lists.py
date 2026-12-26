@@ -74,6 +74,7 @@ KNOWN = {"Cell_Phones_and_Accessories": "0.0305", "Patio_Lawn_and_Garden": "0.01
 BEST, EVERY, SOLD, SIX, NEAR = "best sellers", "best sellers, every item", "best sellers, days chosen", "BM25, of six settings", "BM25, of all settings"
 FILLED = "BM25, filled by the days chosen"
 SETTINGS = sh.load(rankers.HERE)[1].BM25 | {n: x for n, x in own_lists.WIDER.items() if x[1] == 1.2}  # K, K1, B
+PART = 1000  # requests asked at once with every neighbour
 FIRST = [n for n in SETTINGS if n not in own_lists.WIDER]
 
 
@@ -171,14 +172,15 @@ def near(e, k, asked, setting):
     users, row = np.unique(e.u[rows], return_inverse=True)
     m = sp.csr_matrix((np.ones(len(row), np.float32), (row, col)), shape=(len(users), len(items)))
     m.sum_duplicates()
-    model = own_lists.bm25(m, *SETTINGS[setting])
     past = [e.past(q) for q in asked.tolist()]
     of, x = np.repeat(np.arange(len(asked)), [len(p) for p in past]), np.concatenate([*past, np.zeros(0, int)]).astype(int)
     at = np.searchsorted(items, e.i[x])
     kept = (e.t[x] >= e.starts[k] - ba.EXPORT) & (items[np.minimum(at, len(items) - 1)] == e.i[x])
     had = sp.csr_matrix((np.ones(kept.sum(), np.float32), (of[kept], at[kept])), shape=(len(asked), len(items)))
     had.sum_duplicates()
-    ids, scores = model.recommend(np.arange(len(asked)), had, N=sh.K, filter_already_liked_items=True)
+    k_, *more = SETTINGS[setting]
+    parts = np.array_split(np.arange(len(asked)), 1 if k_ else len(asked) // PART + 1)  # with every neighbour a few requests at a time, each with those of its own items, for the memory
+    ids, scores = (np.concatenate(x) for x in zip(*(own_lists.bm25(m, k_, *more, None if k_ else had[some].indices).recommend(np.arange(len(some)), had[some], N=sh.K, filter_already_liked_items=True) for some in parts)))
     out = np.full((len(asked), sh.K), -1)
     for r, (p, row, score) in enumerate(zip(past, ids, scores)):
         mine = set(e.i[p].tolist())

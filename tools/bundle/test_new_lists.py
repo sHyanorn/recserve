@@ -65,7 +65,10 @@ def test_bm25_is_the_comparison_s(world):
         k, *more = n.SETTINGS[setting]
         with mock.patch.dict(shops_systems.BM25, {setting: (k or len(items), *more)}):  # every neighbour, by implicit's own fit
             want = shops_systems.bm25(shops.Input(None, T, known, users), setting, 1, None, False)[setting]
-        for u, got in zip(users, n.filled(n.near(f, 1, q, setting), sellers).tolist()):
+        near = n.near(f, 1, q, setting)
+        with mock.patch.object(n, "PART", 7):  # a few requests at a time change nothing
+            assert np.array_equal(n.near(f, 1, q, setting), near) and len(q) > 14
+        for u, got in zip(users, n.filled(near, sellers).tolist()):
             assert [items[i] for i in got if i >= 0] == want[u]
 
 

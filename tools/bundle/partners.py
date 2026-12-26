@@ -263,12 +263,9 @@ class How(NamedTuple):
     sold: bool = False  # and whether the sum is times the root of 1 + the sales of the last 7 days
 
 
-def table(rows, ix, how):
-    """What each item, a row, says of the others, by internal ID: implicit's BM25 between items but for the item itself, which implicit keeps among its K."""
+def weighed(rows, ix, how):
+    """How much a customer, or an order, of the rows says of each item, a row: x of the table x @ x.T."""
     who, n = {}, len(ix)
-    if how.of == "places":
-        s = together.positions(rows, ix, defaultdict(lambda: 1))
-        return s if how.most is None else together.cut(s, how.most)[0].tocsr()
     at = np.array([(who.setdefault(u if how.of != "order" else (u, t), len(who)), ix[i] - 1) for u, i, t in rows])
     x = sp.csr_matrix((np.ones(len(at), np.float32), (at[:, 0], at[:, 1])), shape=(len(who), n))
     x.sum_duplicates()
@@ -277,12 +274,33 @@ def table(rows, ix, how):
     x.data *= (how.k1 + 1) / (how.k1 * (1 - how.b + how.b * np.repeat(bought / bought.mean(), np.diff(x.indptr))) + x.data)
     if how.weighed:
         x.data *= (np.log(n) - np.log1p(lines))[x.indices]
-    x = x.astype(np.float32)
+    return x.astype(np.float32)
+
+
+def table(rows, ix, how):
+    """What each item, a row, says of the others, by internal ID: implicit's BM25 between items but for the item itself, which implicit keeps among its K."""
+    if how.of == "places":
+        s = together.positions(rows, ix, defaultdict(lambda: 1))
+        return s if how.most is None else together.cut(s, how.most)[0].tocsr()
+    x, n = weighed(rows, ix, how), len(ix)
     s = (x @ x.T).tocsr()
     s.setdiag(0)
     s.eliminate_zeros()
     s = sp.csr_matrix((s.data, s.indices + 1, np.append(0, s.indptr)), shape=(n + 1, n + 1))
     return s if how.most is None else together.cut(s, how.most)[0].tocsr()
+
+
+class Pairs:
+    """The rows of table's matrix with every partner, each made when it is read: of a large category all of them take more memory than a machine has."""
+
+    def __init__(self, rows, ix, how):
+        self.x = weighed(rows, ix, how)
+        self.by_customer = self.x.T.tocsr()
+
+    def __getitem__(self, items):
+        s = (self.x[items - 1] @ self.by_customer).tocsr()
+        kept = (s.indices != np.repeat(items - 1, np.diff(s.indptr))) & (s.data != 0)
+        return sp.csr_matrix((s.data[kept], s.indices[kept] + 1, np.append(0, np.cumsum(kept))[s.indptr]), shape=(len(items), self.x.shape[0] + 1))
 
 
 def most_of(m, k, rows=2000):
@@ -368,7 +386,7 @@ def simple(a):
         for r in sorted(range(len(asked.users)), key=lambda r: asked.ts[r]):
             ts = asked.ts[r]
             if (day := T + (ts - T) // fresh.DAY * fresh.DAY if live else T) != fitted_at:
-                s, fitted_at = table([q for q in rows if q[2] < day], ix, How("customer", 1.2, 0)), day
+                s, fitted_at = Pairs([q for q in rows if q[2] < day], ix, How("customer", 1.2, 0)), day
             if ts != now:
                 now = ts
                 for x in sales:
