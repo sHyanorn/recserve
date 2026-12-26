@@ -13,9 +13,15 @@ import (
 	"github.com/valkey-io/valkey-go"
 )
 
-// naiveBefore is the reference for property 1: the last n distinct events
-// with TS < ts (all of them if n <= 0).
+// naiveBefore is the reference for property 1: the items of the last n distinct
+// events with TS < ts (all of them if n <= 0).
 func naiveBefore(events []Event, ts int64, n int) []string {
+	items, _ := naiveLines(events, ts, n)
+	return items
+}
+
+// naiveLines returns naiveBefore's items and the times of their events.
+func naiveLines(events []Event, ts int64, n int) (items []string, times []int64) {
 	var all []Event
 	seen := map[uint64]bool{}
 	for _, e := range events {
@@ -25,16 +31,15 @@ func naiveBefore(events []Event, ts int64, n int) []string {
 		}
 	}
 	slices.SortFunc(all, order)
-	var out []string
 	for _, e := range all {
 		if e.TS < ts {
-			out = append(out, e.Item)
+			items, times = append(items, e.Item), append(times, e.TS)
 		}
 	}
 	if n <= 0 {
-		return out
+		return items, times
 	}
-	return out[max(0, len(out)-n):]
+	return items[max(0, len(items)-n):], times[max(0, len(items)-n):]
 }
 
 // checkProperty1 drives a store with random events, repeated deliveries and
@@ -62,12 +67,12 @@ func checkProperty1(newStore func() Store, seed uint64, cases int) error {
 		}
 		for range 20 {
 			ts, n := int64(r.IntN(52)), r.IntN(610)-5
-			got, _, err := s.Before(ctx, "u", ts, n)
+			got, times, err := s.Before(ctx, "u", ts, n)
 			if err != nil {
 				return err
 			}
-			if want := naiveBefore(sent, ts, n); !slices.Equal(got, want) {
-				return fmt.Errorf("case %d: Before(ts=%d, n=%d) = %v, want %v", c, ts, n, got, want)
+			if want, at := naiveLines(sent, ts, n); !slices.Equal(got, want) || !slices.Equal(times, at) {
+				return fmt.Errorf("case %d: Before(ts=%d, n=%d) = %v at %v, want %v at %v", c, ts, n, got, times, want, at)
 			}
 		}
 	}
