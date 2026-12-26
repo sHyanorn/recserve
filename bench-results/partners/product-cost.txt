@@ -1,11 +1,18 @@
 What the tools of product-cost.md printed on 2026-12-26. old is 0.5.0, 5a81f93f; 5 and p5 are d659731e; 10 and p10 are it with PARTNERS = 10 in build.py.
 
-== scripts/bench-versions.sh 550
+== scripts/bench-versions.sh 550, three rounds in this order
 | Images | Bundle | p50 | p99 | p99 of each run | Degraded, each run | Gateway ms CPU per recommendation | Shards | Valkey | Noisy |
 |---|---|---:|---:|---|---|---:|---:|---:|---|
 | old | 7542f2dd1cf5 | 2.53 | 11.71 | 7.87 / 11.71 / 12.03 | 0.04 / 0.13 / 0.17% | 1.87 | 0.81 | 0.15 | false / false / false |
 | p5 | e7d0f8595dcc | 2.54 | 11.8 | 10.48 / 19.18 / 11.8 | 0.13 / 0.56 / 0.12% | 1.91 | 0.78 | 0.15 | false / false / false |
 | p10 | 04fb846fa134 | 2.67 | 11.36 | 11.36 / 16.83 / 10.41 | 0.12 / 0.35 / 0.12% | 1.94 | 0.81 | 0.15 | false / false / false |
+== scripts/bench-versions.sh 550, three more rounds in this order
+| Images | Bundle | p50 | p99 | p99 of each run | Degraded, each run | Gateway ms CPU per recommendation | Shards | Valkey | Noisy |
+|---|---|---:|---:|---|---|---:|---:|---:|---|
+| p10 | 04fb846fa134 | 2.49 | 9.66 | 12.34 / 9.66 / 9.61 | 0.15 / 0.12 / 0.06% | 1.89 | 0.78 | 0.14 | false / false / false |
+| p5 | e7d0f8595dcc | 2.52 | 11.27 | 11.27 / 10.11 / 12.77 | 0.18 / 0.07 / 0.14% | 1.89 | 0.79 | 0.14 | false / false / false |
+| old | 7542f2dd1cf5 | 2.49 | 9.77 | 9.77 / 8.51 / 12.97 | 0.08 / 0.05 / 0.2% | 1.86 | 0.8 | 0.15 | false / false / false |
+
 == partner_cost.py requests, Video_Games
 25612 items; lines of a history, at most 500: 2 at 50% of the drawn, 18 at 99% of the drawn, 18 at 50% of the longest
 drawn, without own, p50: old 1.07 / 1.06 / 1.05 ms; 5 1.09 / 1.08 / 1.08 ms; 10 1.09 / 1.08 / 1.07 ms
