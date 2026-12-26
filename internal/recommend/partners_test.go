@@ -217,7 +217,8 @@ func TestPartnerFeaturesMatchBuild(t *testing.T) {
 	}
 	b.Partners = table.Pairs
 	rows := []dataset.Row{{User: "a", Item: "item1", TS: 160 * oneDay}, {User: "a", Item: "item2", TS: 280 * oneDay},
-		{User: "b", Item: "item1", TS: oneDay}, {User: "b", Item: "item2", TS: 2 * oneDay}, {User: "b", Item: "item3", TS: 3 * oneDay}, {User: "b", Item: "item2", TS: 4 * oneDay}}
+		{User: "b", Item: "item2", TS: oneDay}, {User: "b", Item: "item3", TS: 2 * oneDay}, {User: "b", Item: "item2", TS: 3 * oneDay},
+		{User: "c", Item: "item1", TS: oneDay}, {User: "c", Item: "item3", TS: 2 * oneDay}, {User: "c", Item: "item4", TS: 3 * oneDay}}
 	store := storeWith(t, events(rows)...)
 	s, err := streamState(b, store, rows)
 	if err != nil {
