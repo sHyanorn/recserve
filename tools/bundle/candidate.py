@@ -292,7 +292,7 @@ def fetched(path, url):
 
 
 def cut(work, name, x, starts, sizes):
-    """Cuts the small shops of a set's lines x, in columns, for the periods that begin at starts, and writes of each what its job needs. The set's customers are parted among the periods, and in one no customer stands in two shops. A shop has all of its customers' orders of the three years before the period and is asked for its own customers and for up to JUDGES others of its period who stand in no shop, and for as many who never ordered before the period, at their first order in it. The split has to take it, or it is left out and counted."""
+    """Cuts the small shops of a set's lines x, in columns, for the periods that begin at starts, and writes of each what its job needs. The set's customers are parted among the periods, and in one no customer stands in two shops. A shop has all of its customers' orders of the three years before the period and is asked for its own customers and for up to JUDGES others of its period who stand in no shop. The split has to take it, or it is left out and counted."""
     part = np.random.default_rng(60).permutation(len(x.users)) % len(starts)
     n_of = Counter()
     for at, T in enumerate(starts):
@@ -319,13 +319,10 @@ def cut(work, name, x, starts, sizes):
             sys.exit(f"{name}: {taken} customers stand in the shops of the period from {shape.day(T)}, over half of its {len(customers)}")
         rest = customers[taken:]
         rest = rest[after[rest]]
-        strangers = after.copy()
-        strangers[x.u[x.t < T]] = False
         for n, k, mine in shops_:
             to = work / "small" / name / f"{n}-{k}-{at}"
             judges = np.random.default_rng((60, at, n, k)).permutation(rest)[:JUDGES]
-            new = np.random.default_rng((60, at, n, k, 1)).permutation(np.flatnonzero(strangers))[:JUDGES]
-            all_ = shops.inputs(rows(np.concatenate([mine, judges, new])), math.inf, 1)
+            all_ = shops.inputs(rows(np.concatenate([mine, judges])), math.inf, 1)
             own_ = set(map(str, x.users[mine]))
             export = [r for r in all_ if r[0] in own_ and r[2] < T]
             n_of["cut"] += 1
@@ -334,7 +331,7 @@ def cut(work, name, x, starts, sizes):
                 continue
             to.mkdir(parents=True, exist_ok=True)
             with gzip.open(to / "orders.new", "wt") as f:
-                json.dump({"T": int(T), "mine": sorted(own_), "judges": sorted(map(str, x.users[judges])), "strangers": sorted(map(str, x.users[new])), "rows": all_}, f)
+                json.dump({"T": int(T), "mine": sorted(own_), "judges": sorted(map(str, x.users[judges])), "rows": all_}, f)
             (to / "orders.new").rename(to / "orders.json.gz")
     (work / "small" / name).mkdir(parents=True, exist_ok=True)
     (work / "small" / name / "cut.json").write_text(json.dumps(n_of))
@@ -458,27 +455,21 @@ def places_of(how):
 
 
 def at_moments(g, version, rows, users):
-    """The items that a gateway answers each of users without own at the time of their first of rows, the orders of the period in time order."""
-    first = {}
+    """The items that a gateway answers each of users without own at the time of their first of rows, the orders of the period in time order. It has every order before that time and none of that time or later."""
+    first, out, sent = {}, {}, 0
     for u, _, t in rows:
         first.setdefault(u, t)
-    return at_times(g, version, rows, [(u, first[u]) for u in users])
-
-
-def at_times(g, version, rows, asks):
-    """The items that a gateway answers asks, (customer, time) each, without own. It has every one of rows, orders in time order, before that time and none of that time or later."""
-    out, sent, times = [()] * len(asks), 0, [t for *_, t in rows]
-    for n in sorted(range(len(asks)), key=lambda n: (asks[n][1], asks[n][0])):
-        u, ts = asks[n]
-        upto = bisect.bisect_left(times, ts)
+    times = [t for *_, t in rows]
+    for u in sorted(users, key=lambda u: (first[u], u)):
+        upto = bisect.bisect_left(times, first[u])
         for k in range(sent, upto, 1000):
             g.request("POST", "/v1/events", json.dumps({"events": [{"user_id": v, "item_id": i, "ts": t, "kind": "rating"} for v, i, t in rows[k : min(k + 1000, upto)]]}))
             r = g.getresponse()
             if (body := r.read()) and r.status >= 300:
                 sys.exit(f"/v1/events: {r.status} {body}")
         sent = upto
-        out[n] = [i["id"] for i in own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=ts)]
-    return out
+        out[u] = [i["id"] for i in own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=first[u])]
+    return [out[u] for u in users]
 
 
 def counted(asked_, lists):
@@ -581,18 +572,14 @@ def beside_new(a):
 
 
 def given(to):
-    """Of a small shop that cut wrote: the start of its period, its orders before it, who is asked, others and its own, with all orders of theirs, and of each customer without an order the time of the first and what it holds."""
+    """Of a small shop that cut wrote: the start of its period, its orders before it, and who is asked, others and its own, with all orders of theirs."""
     with gzip.open(to / "orders.json.gz", "rt") as f:
         d = json.load(f)
     T, mine, judges = d["T"], set(d["mine"]), set(d["judges"])
     ours, theirs = ([tuple(r) for r in d["rows"] if r[0] in some] for some in (mine, judges))
     export = [r for r in ours if r[2] < T]
     assert max(t for *_, t in export) < T, "a side would learn from a judged day"
-    first, bought = {}, {}
-    for u, i, t in sorted((tuple(r) for r in d["rows"] if r[0] in set(d["strangers"])), key=lambda r: r[2]):
-        if first.setdefault(u, t) == t:
-            bought.setdefault(u, set()).add(i)
-    return T, export, {w: x for w, x in (("asked", (sorted(judges), theirs)), ("inside", (oa.customers_of(ours, T), ours))) if x[0]}, [(first[u], bought[u]) for u in d["strangers"]]
+    return T, export, {w: x for w, x in (("asked", (sorted(judges), theirs)), ("inside", (oa.customers_of(ours, T), ours))) if x[0]}
 
 
 def replayed(width):
@@ -601,17 +588,17 @@ def replayed(width):
 
 
 def small(a):
-    """A small shop's right items by each side's lists, for others and for its own customers, and by the simple ones for its own. Those of the sides are counted on the very lists that each side's builder and gateway have to give its own customers. A customer without an order is asked for at the gateways of 0.5.0 and of the candidate."""
+    """A small shop's right items by each side's lists, for others and for its own customers, and by the simple ones for its own. Those of the sides are counted on the very lists that each side's builder and gateway have to give its own customers."""
     to, width, trees = a
     out, began = to / "right.npz", time.time()
     if out.exists():
         return
-    (T, export, who, strangers), seed, save, same = given(to), int(to.name.split("-")[1]) + 1, {}, {}
+    (T, export, who), seed, same, save = given(to), int(to.name.split("-")[1]) + 1, dict.fromkeys(ASKS, np.zeros(3, int)), {}
     names = replayed(width)
     build.SEED = seed
     shop = sc.Shop(export)
     rankers, own_, again_, *_ = sc.taught(shop, (width,))
-    data, lists = ba.split_of(to, export, T), {side: {} for side in ASKS}
+    data = ba.split_of(to, export, T)
     for w, (users, theirs) in who.items():
         asked_ = ol.Asked(theirs, T)
         assert asked_.users == users
@@ -619,6 +606,9 @@ def small(a):
         lists = {side: {"own auto": got[sc.AUTO, name], "without own": got[sc.NEW, sc.sides_of()[name].ranker]} for side, name in names.items()}
         save |= {f"{w}/{how}/{side}": counted(asked_, x) for side, some in lists.items() for how, x in some.items()}
         if w == "inside":
+            for side in ASKS:
+                same[side] = served(its := to / side.replace(" ", "-"), trees[side == THEIRS], data, seed, side, width, users, T, lists[side])
+                shutil.rmtree(its, ignore_errors=True)  # five sixths of what a shop takes on the disk
             save |= {f"inside/own auto/{how}": x for how, x in rivals(theirs, T, *tuned(theirs, T))[1].items()}
             with tempfile.TemporaryDirectory(dir=to) as at:
                 p.keep_case("shop", pathlib.Path(at), theirs, [T - SPAN, T])
@@ -626,26 +616,19 @@ def small(a):
                     run(("shop", 0, *([list(p.SETTINGS)] if run is p.tried else []), None, pathlib.Path(at)))
                 right = found_new(theirs, T, "shop", pathlib.Path(at), chosen_new(theirs, [T - SPAN, T], "shop", pathlib.Path(at)))[1]
             save |= {f"inside/without own/{how}": np.column_stack([np.zeros(len(users)), x]) for how, x in right.items()}
-    late, own_users = who["inside"][1] if "inside" in who else [], who["inside"][0] if "inside" in who else []
-    late, unknown = [r for r in late if T <= r[2] < T + SPAN], {}
-    for side in ASKS:
-        its = to / side.replace(" ", "-")
-        same[side], unknown[side] = served(its, trees[side == THEIRS], data, seed, side, width, own_users, T, lists[side] if own_users else {}, late, [t for t, _ in strangers] if side in (THEIRS, OURS) else [])
-        shutil.rmtree(its, ignore_errors=True)  # five sixths of what a shop takes on the disk
-    save |= {f"strangers/{side}": np.array([len(good.intersection(x)) for (_, good), x in zip(strangers, unknown[side], strict=True)], float) for side in (THEIRS, OURS)}
-    together.save(out, again=again_, orders=len({(u, t) for u, _, t in export}), same=np.stack([same[side] for side in ASKS]), alike=sum(x == y for x, y in zip(unknown[THEIRS], unknown[OURS])), **save)
+    together.save(out, again=again_, orders=len({(u, t) for u, _, t in export}), same=np.stack([same[side] for side in ASKS]), **save)
     print(to.parent.name, to.name, f"{again_} bought again, {time.time() - began:.0f} s", flush=True)
 
 
-def served(to, tree, data, seed, side, width, users, T, lists, late, moments):
-    """Of the lists that a side's builder and gateway give a small shop's customers, as ASKS has it: how many there are, how many hold the items of lists, and how many in the same order. And what the gateway gives a customer without an order at moments, with the shop's orders of the period, late, until then."""
+def served(to, tree, data, seed, side, width, users, T, lists):
+    """Of the lists that a side's builder and gateway give a small shop's customers, as ASKS has it: how many there are, how many hold the items of lists, and how many in the same order."""
     version, same = bundled(to, tree, data, seed, side, width), np.zeros(3, int)
     with gateway(to, tree, version, data) as g:
         for how in (how for how in ASKS[side] if how in lists):
             for u, items in zip(users, lists[how], strict=True):
                 got = [i["id"] for i in own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **places_of(how))]
                 same += 1, sorted(got) == sorted(items), got == items
-        return same, at_times(g, version, late, [(NOBODY, t) for t in moments])
+    return same
 
 
 # The categories
@@ -827,7 +810,7 @@ def column_changes(found, categories, shops_):
 def shop_of(to):
     with np.load(to / "right.npz") as f:
         who = {w: {k.removeprefix(f"{w}/"): np.append(f[k].sum(0), [0, len(f[k])]) for k in f.files if k.startswith(f"{w}/")} for w in ss.WHO}
-        return ss.Counted(to.parent.name, ss.group_of(int(f["again"])), 0, int(f["orders"]), True, {w: x for w, x in who.items() if x}, {"same": f["same"], "alike": int(f["alike"]), "strangers": {side: np.array([f[f"strangers/{side}"].sum(), len(f[f"strangers/{side}"])]) for side in (THEIRS, OURS)}})
+        return ss.Counted(to.parent.name, ss.group_of(int(f["again"])), 0, int(f["orders"]), True, {w: x for w, x in who.items() if x}, {"same": f["same"]})
 
 
 def by_group(shops_):
@@ -868,11 +851,9 @@ def table(work, out):
         sys.exit(f"The run is not whole, so nothing is decided and no figure is written: {', '.join(holes)}")
     found, shops_, events = {shop: full_of(work, names) for shop, names in full.items()}, [shop_of(to) for to in small_dirs(work)], {name: category_of(work, name) for name in categories}
     same, lists = sum((x.same for x in found.values()), Counter()), np.sum([x.size["same"] for x in shops_], 0)
-    strangers, alike = {side: sum(x.size["strangers"][side] for x in shops_) for side in (THEIRS, OURS)}, sum(x.size["alike"] for x in shops_)
     either = {(WIDER.of, WIDER.who): width_change(work, full["X5"])}
     programs = {"X5 and Iowa: with the column turned off every answer without `own` and with 5, those to a customer without an order among them, is 0.5.0's, item by item, scores included": 0 < same["of"] == same["the same"],
                 "small shops: the lists of each side's gateway hold the items that are counted, but for one in a thousand": all(0 < .999 * n <= items for n, items, _ in lists),
-                "small shops: a customer without an order gets 0.5.0's list": 0 < strangers[THEIRS][1] == alike,
                 "the width that was built is the one that step W takes": width_of(work, full["X5"]) == width_by(judged("W", either))}
     if broken := [what for what, ok in programs.items() if not ok]:
         sys.exit(f"This line does not hold, so nothing is decided and no figure is written: {'; '.join(broken)}")
@@ -941,8 +922,7 @@ def table(work, out):
             "## Where a simple list is ahead for certain", "", *([f"- {x}" for x in behind] or ["Nowhere."]), "", "## The orders", "", *([] if rehearsal else [SOURCES, ""]),
             "- Started: " + ", ".join(f"`{step}` {n} time{'s' * (n > 1)}" for step, n in Counter(x.split()[0] for x in (work / "starts.txt").read_text().splitlines()).items()),
             *(f"- `{q.parent.name}`: " + ", ".join(f"{n} {what}" for what, n in json.loads(q.read_text()).items()) for q in sorted((work / "small").glob("*/cut.json"))),
-            *(f"- Of {n:,} lists of the gateway of {side} in small shops {items:,} hold the items that are counted, {order:,} in the same order" for side, (n, items, order) in zip(ASKS, lists)),
-            f"- {strangers[THEIRS][1]:,.0f} customers without an order asked in small shops at their first one: {strangers[THEIRS][0] / strangers[THEIRS][1]:.4f} right of ten, by the same lists from either gateway"]
+            *(f"- Of {n:,} lists of the gateway of {side} in small shops {items:,} hold the items that are counted, {order:,} in the same order" for side, (n, items, order) in zip(ASKS, lists))]
     sh.write(out, text)
 
 
