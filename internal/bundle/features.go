@@ -120,13 +120,17 @@ var ageUnit = float64(24 * time.Hour / time.Millisecond)
 // empty for a source that was skipped. Each value is computed in float64 and
 // rounded to float32.
 func (b *Bundle) Features(cands, hist []int32, uv []float32, cooc, popular map[int32]float64, rec *Recency) []float32 {
+	return b.features(cands, hist, uv, cooc, popular, rec, b.featureCount())
+}
+
+// features returns the first nf columns of Features.
+func (b *Bundle) features(cands, hist []int32, uv []float32, cooc, popular map[int32]float64, rec *Recency, nf int) []float32 {
 	seeds := latest(hist)
 	norms := make([]float64, len(seeds))
 	for s, id := range seeds {
 		norms[s] = math.Sqrt(vec.Dot(b.Vectors.Row(id), b.Vectors.Row(id)))
 	}
 	histLen := math.Log1p(float64(len(hist)))
-	nf := b.featureCount()
 	recency := nf > len(RankerFeatures)
 	var shares map[int32]float64
 	if recency {
@@ -135,7 +139,7 @@ func (b *Bundle) Features(cands, hist []int32, uv []float32, cooc, popular map[i
 		seeds = seeds[:min(1, len(seeds))]
 	}
 	var partners map[int32]float64
-	if b.Partners != nil {
+	if b.Partners != nil && nf == b.featureCount() {
 		partners = b.partnerSums(cands, hist, rec.Times, rec.TS)
 	}
 	out := make([]float32, len(cands)*nf)
@@ -200,8 +204,9 @@ func (b *Bundle) partnerSums(ids, hist []int32, times []int64, ts int64) map[int
 
 // OwnHits returns the items of hist, each once, scored by own.npy on the
 // scale of the ranker's scores, so that of two items, own or not, the one
-// with the higher score is the likelier to be bought (D191). The arguments
-// are those of Features.
+// with the higher score is the likelier to be bought (D191). It weighs the
+// ranker's features but for PartnerSum (D283). The arguments are those of
+// Features.
 func (b *Bundle) OwnHits(hist []int32, uv []float32, cooc, popular map[int32]float64, rec *Recency) []vec.Hit {
 	events := map[int32]int{}
 	var ids []int32
@@ -210,8 +215,8 @@ func (b *Bundle) OwnHits(hist []int32, uv []float32, cooc, popular map[int32]flo
 			ids = append(ids, id)
 		}
 	}
-	nf := b.featureCount()
-	features := b.Features(ids, hist, uv, cooc, popular, rec)
+	nf := b.ownFeatures()
+	features := b.features(ids, hist, uv, cooc, popular, rec, nf)
 	bias := float64(b.Own[len(b.Own)-1])
 	out := make([]vec.Hit, len(ids))
 	for i, id := range ids {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"testing"
@@ -160,24 +161,32 @@ func TestPartnerSumLetsNoItemIn(t *testing.T) {
 	}
 }
 
-// own.npy weighs partner_sum of the customer's own items by the same lines.
-func TestPartnerSumOfOwnItems(t *testing.T) {
+// own.npy does not weigh partner_sum: the customer's own items score as they
+// would with no partner in the table, though items 1 and 2 weigh 32 beside each
+// other, and the weight behind those of the eleven features is that of how often
+// each was bought.
+func TestOwnItemsDoNotReadPartnerSum(t *testing.T) {
 	const ts = 1000 * oneDay
-	p, _ := partnered(t, storeWith(t, bought("u", "item1", ts-120*oneDay), bought("u", "item2", ts-1)))
-	p.Bundle.Own = make([]float32, 14)
-	p.Bundle.Own[11] = 1
-	resp, err := p.Recommend(context.Background(), Request{User: "u", K: 10, Own: 10, OwnAuto: true, TS: ts})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]float64{}
-	for _, i := range resp.Items {
-		if i.Own {
-			got[i.ID] = math.Expm1(i.Score)
+	p, _ := partnered(t, storeWith(t, bought("u", "item1", ts-120*oneDay), bought("u", "item1", ts-2), bought("u", "item2", ts-1)))
+	p.Bundle.Own = []float32{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 100, 0}
+	own := func() map[string]float64 {
+		t.Helper()
+		resp, err := p.Recommend(context.Background(), Request{User: "u", K: 10, Own: 10, OwnAuto: true, TS: ts})
+		if err != nil {
+			t.Fatal(err)
 		}
+		got := map[string]float64{}
+		for _, i := range resp.Items {
+			if i.Own {
+				got[i.ID] = i.Score
+			}
+		}
+		return got
 	}
-	if len(got) != 2 || math.Abs(got["item1"]-32) > 1e-4 || math.Abs(got["item2"]-32./2) > 1e-4 {
-		t.Errorf("own items %v, want item 1 with 32, beside a line of now, and item 2 with 16, beside one of 120 days ago", got)
+	got := own()
+	clear(p.Bundle.Partners)
+	if want := own(); len(got) != 2 || !maps.Equal(got, want) || got["item1"] < 100*math.Log(3) || got["item2"] > 100*math.Log(3) {
+		t.Errorf("own items %v, without a partner %v; want the same, item 1 with 100 ln 3 and more", got, want)
 	}
 }
 

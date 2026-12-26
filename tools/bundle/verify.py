@@ -217,7 +217,7 @@ def main(d):
         sys.exit("ranker_features without ranker.onnx")
     own = None
     if "own.npy" in m["sha256"]:
-        own, want = load_npy(d, "own.npy", "<f4"), len(names or []) + 2 + reads_again
+        own, want = load_npy(d, "own.npy", "<f4"), sum(name != PARTNER_SUM for name in names or []) + 2 + reads_again
         if not ranker or own.shape != (want,) or not np.isfinite(own).all():
             sys.exit(f"own.npy: shape {own.shape}, want {want} finite weights, for a bundle with a ranker")
     again = None

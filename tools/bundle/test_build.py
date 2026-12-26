@@ -905,12 +905,14 @@ def test_a_lesson_on_own_items_knows_nothing_of_the_purchase(tmp_path, monkeypat
     assert (share[1:] != late[1:]).all()  # the newest file's orders would say more of each item
     pairs, late = (build.partner_table([r for r in rows if r[2] < T0 + end * 60_000], ix) for end in (2000, 3000))
     assert (pairs["weight"][1:, 0] != late["weight"][1:, 0]).all()
-    for user, (*_, x, y) in got["lessons"].items():
+    for user, (candidates, _, _, _, _, x, y) in got["lessons"].items():
         first = min(t for u, _, t in rows if u == user and t >= T0 + 2000 * 60_000)
         before = [r for r in rows if r[2] < first]
         hist, times = build.retained(before, ix, 3 * fresh.DAY)(user, first, True)
         src = build.with_partners(build.streamed(fresh.State(before, ix, 3 * fresh.DAY), first, fresh.DAY, True), pairs, hist, times, first)
-        ids, want = build.own_input(got["vecs"], src, hist, got["user_vector"](hist), share)
+        uv = got["user_vector"](hist)
+        assert candidates.shape[1] == 12 and candidates.tobytes() == build.ranker_input(got["vecs"], src, hist, uv)[2].tobytes(), user
+        ids, want = build.own_input(got["vecs"], src, hist, uv, share)
         assert x.dtype == want.dtype and x.tobytes() == want.tobytes(), user
         bought = {ix[i] for u, i, t in rows if u == user and t >= T0 + 2000 * 60_000}
         assert y.tolist() == [i in bought for i in ids.tolist()]
@@ -924,7 +926,7 @@ def test_a_bundle_scores_the_items_of_a_history(tmp_path, capsys):
     write_splits(tmp_path)
     build.main(str(tmp_path), str(tmp_path / "a"), "onnx", True, "T", stream_days=1, recency=True)
     a, m = built(tmp_path / "a")
-    assert np.load(a / "own.npy").shape == (15,)
+    assert np.load(a / "own.npy").shape == (14,)
     case = json.loads((a / "golden.jsonl").read_text().split("\n")[0])
     mine = sorted(set(case["history"]))
     assert case["candidates"][-len(mine):] == mine and len(case["own_scores"]) == len(mine)
@@ -936,7 +938,7 @@ def test_a_bundle_scores_the_items_of_a_history(tmp_path, capsys):
         names = (d / "items.ids").read_text().split()
         assert np.allclose(np.load(d / "again.npy"), counted([r for r in events if r[2] < end], names), atol=1e-6)
     for name, change, msg in (("own.npy", lambda x: x * 2, "own_scores differ"), ("again.npy", lambda x: np.roll(x, 1), "own_scores differ"),  # the second as if of other items
-                              ("again.npy", lambda x: x[1:], "again.npy: shape"), ("again.npy", lambda x: -x, "no logarithm of a share"), ("own.npy", lambda x: x[1:], "own.npy: shape .14,., want 15 finite")):
+                              ("again.npy", lambda x: x[1:], "again.npy: shape"), ("again.npy", lambda x: -x, "no logarithm of a share"), ("own.npy", lambda x: x[1:], "own.npy: shape .13,., want 14 finite")):
         kept = np.load(a / name)
         np.save(a / name, change(kept))
         m["sha256"][name] = build.sha256(a / name)
@@ -948,7 +950,7 @@ def test_a_bundle_scores_the_items_of_a_history(tmp_path, capsys):
         m["sha256"][name] = build.sha256(a / name)
     m |= {"model_version": build.version_of(m["sha256"]), "ranker_features": m["ranker_features"][:-1]}
     (a / "manifest.json").write_text(json.dumps(m))
-    with pytest.raises(SystemExit, match="own.npy: shape .15,., want 14 finite"):
+    with pytest.raises(SystemExit, match="own.npy: shape .14,., want 13 finite"):
         verify.main(str(a))
 
 
@@ -1091,6 +1093,23 @@ def test_without_partners_the_bundle_is_that_of_before(tmp_path, capsys, monkeyp
         assert x.pop("history_ts") and x.pop("own_scores") != y.pop("own_scores")
         x["features"] = [f[:11] for f in x["features"]]
         assert x == y
+
+
+def test_own_items_do_not_read_the_partners(tmp_path, capsys, monkeypatch):
+    """The weights of own items are learned as without the table: own.npy is the same to the byte but for the line that takes them to the scale of the
+    ranker, whose scores the column changes. So it is where a shop's own orders teach the weights and where the general ones are drawn to them."""
+    rows, line = shop_fixture.rows(0), build.line
+    for enough in (0, 10**6):
+        monkeypatch.setattr(build, "ENOUGH", enough)
+        own = {}
+        for most in (build.PARTNERS or 50, 0):
+            for name, drawn in (("line", line), ("none", lambda scores, labels: (1., 0.))):
+                with monkeypatch.context() as patch:
+                    patch.setattr(build, "PARTNERS", most)
+                    patch.setattr(build, "line", drawn)
+                    own[most > 0, name] = (of_shop(tmp_path, rows, f"{enough}-{most}-{name}")[0] / "own.npy").read_bytes()
+        assert own[True, "none"] == own[False, "none"] and own[True, "line"] != own[False, "line"]
+        assert len({len(x) for x in own.values()}) == 1
 
 
 def test_a_ranker_that_reads_partners_goes_to_another_bundle(tmp_path, capsys, monkeypatch):
