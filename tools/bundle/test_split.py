@@ -464,6 +464,47 @@ def test_a_failed_write_leaves_nothing(tmp_path, clock, monkeypatch, module, nam
     assert list((tmp_path / "d").iterdir()) == []
 
 
+@pytest.mark.parametrize("cell, names", [
+    ("Clothing > Hoodies, Sale", {"Clothing", "Clothing > Hoodies", "Sale"}),
+    (r"Toys\, Games > Balls, Toys", {"Toys, Games", "Toys, Games > Balls", "Toys"}),  # a comma in a name
+    ("'-20%, 'Tis the season", {"-20%", "'Tis the season"}),  # what WooCommerce guards from a spreadsheet, and what it does not
+    ("A>B,C", {"A>B", "C"}),
+    ("", set()),
+])
+def test_the_categories_in_a_cell(cell, names):
+    """As WC_CSV_Exporter writes them: ', ' between two, a comma in a name behind a backslash, ' > ' between a category and the one in it, and a ' before
+    a cell that starts with =, +, - or @."""
+    assert split.categories_of(cell) == names
+
+
+@pytest.mark.parametrize("head, row", [
+    ("item_id,categories", "{item},{names}"),
+    # WooCommerce's three columns in a German shop, and in an English one among others
+    ("ID,Veröffentlicht,Kategorien", "{item},{published},{names}"),
+    ("ID,Type,SKU,Name,Published,Categories", "{item},simple,i9,Thing,{published},{names}"),
+])
+def test_the_categories_of_a_list_for_sale(tmp_path, capsys, clock, head, row):
+    """The build gets the items of each category that have a row here, a category whose items have none keeps its name, and a product of WooCommerce's
+    that is not published is not for sale."""
+    export(tmp_path / "e.csv")
+    names = {"i1": '"Clothing > Hoodies, Sale"', "i2": "Clothing", "new": "Hats"}
+    lines = [row.format(item=item, published=1, names=names.get(item, "")) for item in [*(f"i{k}" for k in range(27)), "new"]]
+    if "{published}" in row:
+        lines += [row.format(item=f"i{27 + k}", published=state, names='"Clothing, Drafts"') for k, state in enumerate((-1, 0, 2))]
+    (tmp_path / "s.csv").write_text("\n".join([head, *lines]) + "\n")
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
+    assert json.loads((tmp_path / "d/Shop.categories.json").read_text()) == {"Clothing": ["i1", "i2"], "Clothing > Hoodies": ["i1"], "Hats": [], "Sale": ["i1"]}
+    assert f"\ncategories: 4 in {tmp_path}/s.csv, as 'Clothing' (2 items), 'Clothing > Hoodies' (1 items), 'Sale' (1 items)\n" in capsys.readouterr().out
+    assert {i for part in splits(tmp_path / "d") for _, i, _ in part} == {f"i{k}" for k in range(27)}
+
+
+def test_a_list_that_is_not_woocommerce_s(tmp_path, clock):
+    export(tmp_path / "e.csv")
+    (tmp_path / "s.csv").write_text("id,name,price\ni1,Red shirt,3\n")
+    with pytest.raises(SystemExit, match="s.csv line 2: 'name' is 'Red shirt'; want 1, 0, -1 or 2, as WooCommerce's export of products has"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
+
+
 def test_the_items_for_sale(tmp_path, capsys, clock):
     """Without the file every item stays, and the output says so; a broken line of the file is refused."""
     export(tmp_path / "e.csv")

@@ -37,9 +37,11 @@ for shop in 'Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|ton
   "$root/scripts/readme-check.sh" "$page" "$section"
   blocks yaml > compose.yaml
   "$root/scripts/readme-check.sh" "$page" 'Build, serve and ask' "$known $ids"
+  # The category Toys has the things with an even number in both shops.
+  "$root/scripts/readme-check.sh" "$page" 'The page of a category' '200 .coverage != null and .degraded == [] and (.items | length) > 5 and all(.items[].id; ltrimstr("thing-") | tonumber % 2 == 0)'
   "$root/scripts/readme-check.sh" "$page" 'Each week'
-  # WooCommerce's two lines take the place of the last three of Shopify's five.
-  blocks sh | sed "s#/srv/shop#$PWD#" | if [ "$name" = shopify ]; then sed -n 1,5p; else sed -n '1,2p;6,7p'; fi > week.sh
+  # WooCommerce's line takes the place of the last three of Shopify's five.
+  blocks sh | sed "s#/srv/shop#$PWD#" | if [ "$name" = shopify ]; then sed -n 1,5p; else sed -n '1,2p;6p'; fi > week.sh
   mv next/* .
   bash week.sh
   docker restart "$(docker compose ps -q gateway)"
