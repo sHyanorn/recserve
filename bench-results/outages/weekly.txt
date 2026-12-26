@@ -1,0 +1,8 @@
+# How long requests fail while weekly.sh starts the gateway again on the new bundle, 2026-12-26.
+# deploy/compose.yaml and weekly.sh at 55b89f8 on one 4-vCPU cloud VM; the shop is UCI Online Retail II, its dates moved to today:
+# 711,153 order lines in the week's three files, 5,836 customers, 3,317 items. One request after another, 0.05 s apart.
+# From the first request that failed to the last:
+round 1: 4.1 s, 49 requests
+round 2: 4.7 s, 71 requests
+round 3: 4.3 s, 67 requests
+# A first start on the same machine with 699,371 lines read the files in 2.5 s, 3.1 to 3.6 µs a line whatever the file's size, and served 1.3 s later.
