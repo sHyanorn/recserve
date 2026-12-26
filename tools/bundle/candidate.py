@@ -108,9 +108,9 @@ FEW = "1 to 9", "10 to 49"  # the shops that get the general weights
 BOTH, LARGE, NEITHER = "The share and the general weights go in", "The share goes in where 50 or more customers bought an item again, and every other shop gets 0.5.0's weights (build.py's FEW_ARE_DRAWN is False)", "Neither goes in"
 
 
-def judged(changes):
-    """Of each line whether it holds, by changes, {(of, who): what holds takes}. One without its customers or shops does not."""
-    return {line: (line.of, line.who) in changes and line.holds(changes[line.of, line.who]) for line in LINES}
+def judged(changes, short=()):
+    """Of each line whether it holds, by changes, {(of, who): what holds takes}. One without its customers or shops does not, and none on the full shops short, of which a bundle was taught by fewer than ENOUGH who bought an item again: it would not judge the share alone."""
+    return {line: line.of not in short and (line.of, line.who) in changes and line.holds(changes[line.of, line.who]) for line in LINES}
 
 
 def outcome(held):
@@ -128,17 +128,29 @@ def redrawn(rng, x, draws):
 
 
 def news(rng, cells, for_each, draws):
-    """The change of a group's right new items with its 95% interval over draws of each cell's shops, the lower end of such an interval of the right items more in all less for_each for each new one lost, and how many more there are for each: all of it on the means over the cells and over both kinds of customers. A cell has for each shop and each kind, in WHO's order, the right own items and new ones by 0.5.0 and by the candidate, and the requests."""
+    """The change of a group's right new items with its 95% interval over draws of each cell's shops, the lower end of such an interval of the right items more in all less for_each for each new one lost, and how many more there are for each. In a cell others and own customers weigh alike, and what is found more in all is told by 0.5.0's right new items there; of the cells' figures it is the mean, so that a set whose customers buy more has no more say. A cell has for each shop and each kind of customers, in WHO's order, the right own items and new ones by 0.5.0 and by the candidate, and the requests."""
     def of(x):  # the last two axes are the kinds and the columns
-        return (x[..., :4] / np.maximum(x[..., 4:], 1)).mean(-2) / len(cells)
-    mean, total = sum(of(x.sum(0)) for x in cells), sum(of(redrawn(rng, x, draws)) for x in cells)
-    lost, more = (lambda t: t[..., 1] - t[..., 3]), (lambda t: t[..., 2:].sum(-1) - t[..., :2].sum(-1))
-    return -lost(mean) / mean[1], *np.percentile(total[:, 3] / total[:, 1] - 1, [2.5, 97.5]), np.percentile(more(total) - for_each * lost(total), 2.5), more(mean) / lost(mean) if lost(mean) > 0 else math.inf
+        own_before, new_before, own_after, new_after = np.moveaxis((x[..., :4] / np.maximum(x[..., 4:], 1)).mean(-2), -1, 0)
+        return np.stack([new_after / new_before - 1, (own_after + new_after - own_before - new_before) / new_before])
+    (change, more), (changes, mores) = (sum(some) / len(cells) for some in ([of(x.sum(0)) for x in cells], [of(redrawn(rng, x, draws)) for x in cells]))
+    return change, *np.percentile(changes, [2.5, 97.5]), np.percentile(mores + for_each * changes, 2.5), -more / change if change < 0 else math.inf
 
 
 def pairs_of(cell):
     """A cell of small_shops.Counted as news takes it."""
     return np.array([[[*x.who[w][THEIRS][:2], *x.who[w][OURS][:2], x.who[w][OURS][3]] if w in x.who else [0] * 5 for w in ss.WHO] for x in cell], float)
+
+
+# The steps
+
+
+def begun(work, step):
+    """Notes that a step of the run starts, once more where it was broken off. After an error of the run itself, such as a degraded answer, none does: what comes next is an amendment."""
+    if (work / "stopped.txt").exists():
+        sys.exit(f"An answer or a program of this run failed ({work / 'stopped.txt'}), so nothing is decided and no figure is written.")
+    if step:
+        with open(work / "starts.txt", "a") as f:
+            f.write(f"{step} {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n")
 
 
 # The orders
@@ -168,6 +180,7 @@ def orders(work, commit, read):
     data = work / "data"
     if read:
         again.held_to(work, {"rehearsal": sh.head(), "read": str(read)})
+        begun(work, "orders")
         full, small = REHEARSED
         for name in (n for some in full.values() for n in some):
             if not (work / "orders" / f"{name}.csv.gz").exists():
@@ -181,6 +194,7 @@ def orders(work, commit, read):
     if DRAFT in subprocess.run(["git", "-C", sh.ROOT, "show", f"{commit}:{REGISTRATION}"], check=True, stdout=subprocess.PIPE, text=True).stdout:
         sys.exit(f"{REGISTRATION} is still a draft at {commit}")
     again.held_to(work, {"registered": commit})
+    begun(work, "orders")
     data.mkdir(parents=True, exist_ok=True)
     wanted = [n for n in FULL["X5"] if not (work / "orders" / f"{n}.csv.gz").exists()]
     if wanted:
@@ -350,8 +364,13 @@ def given(to):
     return T, export, {w: x for w, x in (("asked", (sorted(judges), theirs)), ("inside", (oa.customers_of(ours, T), ours))) if x[0]}
 
 
+def found(asked_, lists):
+    """Of lists as a gateway gives them, [(item, whether own)...] for each customer, the right items that the customer had, the right new ones and the own items shown."""
+    return np.column_stack([counted(asked_, [[i for i, _ in x] for x in lists]), [sum(own_ for _, own_ in x) for x in lists]])
+
+
 def small(a):
-    """A small shop's right items by the weights of 0.5.0 and of the candidate and by the simple lists, for others and for its own customers. Its bundle by either side's builder, and that side's gateway's lists for its own customers beside those that are counted."""
+    """A small shop's right items by 0.5.0's lists, the candidate's and the simple ones, for others and for its own customers. Those of the two sides are counted on the very lists that each side's builder and gateway have to give its own customers."""
     to, trees = a
     out, began = to / "right.npz", time.time()
     if out.exists():
@@ -359,24 +378,22 @@ def small(a):
     (T, export, who), seed, kept = given(to), int(to.name.split("-")[1]) + 1, to / "kept.npz"
     if not kept.exists():
         ss.keep(kept, seed, ba.Case([], [], True, build.BASELINE_ALS), T, export, who)
-    taught, save = ss.lessons_of(kept), {}
     again_, row = gr.study(kept)
     with np.load(kept) as f:
-        save |= {k.replace(" list/", "/list "): f[k] for k in f.files if k.endswith((" list/a", " list/b", " list/c"))}
+        save = {k.replace(" list/", "/list "): f[k] for k in f.files if k.endswith((" list/a", " list/b", " list/c"))}
         rows, orders_ = {THEIRS: np.insert(f["own_npy"], -1, 0) if len(f["own_npy"]) else None, OURS: row}, int(f["orders"])  # 0.5.0's has no weight for the share
-    for w in who:
-        r = oa.Requests(kept, w)
-        save[f"{w}/{THEIRS}"] = ss.by_050(r)
-        save[f"{w}/{OURS}"] = ss.shown_by(r, oa.Numbers(r, r.file["items"]), ss.row_by(gr.WAY if again_ < build.ENOUGH else None, taught, gr.GENERAL), *taught[2:])
-    same, data = [], ba.split_of(to, export, T)
-    if "inside" in who:
-        users, ours = who["inside"]
-        asked_, right = rivals(ours, T, *tuned(ours, T))
+    same, data, items = dict.fromkeys(trees, np.zeros(3, int)), ba.split_of(to, export, T), [None, *sorted({i for _, i, _ in export})]
+    for w, (users, theirs) in who.items():
+        r, asked_ = oa.Requests(kept, w), ol.Asked(theirs, T)
         assert asked_.users == users
-        save |= {f"inside/{how}": right[how] for how in ("BM25", "best sellers")}
-        r, items = oa.Requests(kept, "inside"), [None, *sorted({i for _, i, _ in export})]
-        same = [served(to / side, tree, data, seed, users, T, gr.listed(r, rows[side], items)) for side, tree in trees.items()]
-    together.save(out, again=again_, orders=orders_, same=same or np.zeros((2, 3), int), **save)
+        for side, tree in trees.items():
+            lists = gr.listed(r, rows[side], items)
+            save[f"{w}/{side}"] = found(asked_, lists)
+            if w == "inside":
+                same[side] = served(to / side, tree, data, seed, users, T, lists)
+        if w == "inside":
+            save |= {f"inside/{how}": x for how, x in rivals(theirs, T, *tuned(theirs, T))[1].items() if how in ("BM25", "best sellers")}
+    together.save(out, again=again_, orders=orders_, same=[same[THEIRS], same[OURS]], **save)
     for side in trees:  # the bundles, five sixths of what a shop takes on the disk
         shutil.rmtree(to / side, ignore_errors=True)
     print(to.parent.name, to.name, f"{again_} bought again, {time.time() - began:.0f} s", flush=True)
@@ -400,6 +417,15 @@ def ask(work, old, jobs):
     if not (at := sh.head(old)).startswith(OLD[: len(at)]) or " " in at:
         sys.exit(f"{old} is at {at}, want {OLD}")
     subprocess.run(["go", "build", "-o", "bin/", "./cmd/gateway"], cwd=sh.ROOT, check=True)
+    begun(work, "ask")
+    try:
+        answered(work, old, jobs)
+    except SystemExit as end:  # an error, as a degraded answer is; a run that is broken off leaves none
+        (work / "stopped.txt").write_text(f"{end}\n")
+        raise
+
+
+def answered(work, old, jobs):
     trees, names = {THEIRS: old, OURS: sh.ROOT}, sorted(p.name.removesuffix(".csv.gz") for p in (work / "orders").glob("*.csv.gz"))
     firsts = [n for n in names if any(n == some[0] for some in (*FULL.values(), *REHEARSED[0].values()))]
     with ProcessPoolExecutor(jobs, max_tasks_per_child=4) as ex:
@@ -467,6 +493,7 @@ def small_changes(shops_, against=THEIRS):
 
 
 def table(work, out):
+    begun(work, None)
     made = json.loads((work / "made-of.json").read_text())
     rehearsal = "rehearsal" in made
     full, small_ = REHEARSED if rehearsal else (FULL, SMALL)
@@ -475,7 +502,6 @@ def table(work, out):
     found, shops_ = {shop: full_of(work, names) for shop, names in full.items()}, [shop_of(to) for to in small_dirs(work)]
     same, lists = sum((alike for *_, alike, _ in found.values()), Counter()), np.sum([x.size["same"] for x in shops_], 0)
     programs = {"X5 and Iowa: without `own` and with 5 every answer is 0.5.0's, item by item, scores included": 0 < same["of"] == same["the same"],
-                "X5 and Iowa: 50 or more customers who bought an item again teach each bundle": min(least for *_, least in found.values()) >= build.ENOUGH,
                 "small shops: the lists of either side's gateway hold the items that are counted, but for one in a thousand": all(0 < .999 * n <= items for n, items, _ in lists)}
     if broken := [what for what, ok in programs.items() if not ok]:
         sys.exit(f"This line does not hold, so nothing is decided and no figure is written: {'; '.join(broken)}")
@@ -489,7 +515,8 @@ def table(work, out):
             rows.append(f"| {shop} | {who} | {k.sum():,} | " + " | ".join("{:.4f} + {:.4f}".format(*by[side][k].mean(0)) for side in (THEIRS, OURS)) + f" | {finer(x)} |")
         for how in LISTS:
             beside_.append(f"| {shop} | {len(users):,} | {how} | " + "{:.4f} + {:.4f}".format(*by[how].mean(0)) + f" | {finer(ba.change_of(by[how].sum(1), by[OURS].sum(1), users))} |")
-    held, few = judged(changes), {how: small_changes(shops_, how) for how in LISTS[:3]}
+    short = {shop: least for shop, (*_, least) in found.items() if least < build.ENOUGH}
+    held, few = judged(changes, short), {how: small_changes(shops_, how) for how in LISTS[:3]}
     by_set = []
     for (source, group), cell in sorted(ss.cells_of(shops_, 1).items(), key=lambda x: (x[0][0], [ss.group_of(lo) for lo, _ in ss.GROUPS].index(x[0][1]))):
         for w, title in ss.WHO.items():
@@ -497,12 +524,14 @@ def table(work, out):
                 by_set.append(f"| {source} | {group} | {len(cell)} | {np.median([x.orders for x in cell]):,.0f} | {title} | {sum(x.who[w][OURS][3] for x in have):,.0f} | " + " | ".join("" if k not in have[0].who[w] else (ss.cell_text if k not in LISTS else "{0[0]:.4f} + {0[1]:.4f}".format)(ss.per_request(have, w, k)) for k in (THEIRS, OURS, *LISTS)) + " |")
     text = ["# The candidate for 0.6.0 on unread orders", "", f"`candidate.py table` at {sh.head()}, " + ("**a rehearsal on orders that were read before.** It shows that the program runs, and decides nothing." if rehearsal else f"registered at {made['registered']} (docs/registration/candidate-060.md)."), "",
             f"**{'If it decided: ' if rehearsal else ''}{outcome(held)}.**", "", "## The rule", "", "| line | the change over 0.5.0 | |", "|---|---|---|",
-            *(f"| {line} | {finer(changes[line.of, line.who]) if (line.of, line.who) in changes else 'nobody to count'} | {'holds' if ok else '**does not hold**'} |" for line, ok in held.items()), *(f"| {what} | | holds |" for what in programs), "",
+            *(f"| {line} | {finer(changes[line.of, line.who]) if (line.of, line.who) in changes else 'nobody to count'} | {'holds' if ok else '**does not hold**' + (', since too few bought again' if line.of in short else '')} |" for line, ok in held.items()),
+            *(f"| {shop}: 50 or more customers who bought an item again teach each bundle | {least} at the least | {'**does not hold**' if shop in short else 'holds'} |" for shop, (*_, least) in found.items()), *(f"| {what} | | holds |" for what in programs), "",
             "## Full shops", "", f"Right items of ten with `own` \"auto\", bought before + new, a mean over {len(SEEDS)} seeds of ALS, by each side's own builder and gateway. 95% intervals over {sh.RESAMPLES:,} draws of the customers.", "", "| shop | customers | requests | 0.5.0 | the candidate | change |", "|---|---|---:|---|---|---|", *rows, "",
             "## Small shops", "", "The candidate's change: the mean over the group's sets, with a 95% interval over draws of each set's shops.", "", "| customers who bought an own item again | asked | over 0.5.0 | " + " | ".join(f"over {how}" for how in few) + " |", "|---|---|" + "---|" * 4,
             *(f"| {g} | {w} | {oa.span(x[:3])} | " + " | ".join(oa.span(some[g, w]) if (g, w) in some else "" for some in few.values()) + " |" for (g, w), x in changes.items() if g not in full), "", "How many more right items in all it finds for each new one that it loses: " + ("; ".join(f"{g}: {x[4]:.1f}" for (g, w), x in changes.items() if g not in full and w == NEW and x[4] < math.inf) or "it loses none") + ".", "",
             "By set, right items of ten, bought before + new, and of the two sides the own items shown:", "", "| set | who bought an own item again | shops | orders | asked | requests | " + " | ".join((THEIRS, OURS, *LISTS)) + " |", "|---|---|---:|---:|---|---:|" + "---|" * (2 + len(LISTS)), *by_set, "",
             "## Beside it, in no line of the rule", "", "| shop | requests | list | right of ten | the candidate over it |", "|---|---:|---|---|---|", *beside_, "", "## The orders", "", *([] if rehearsal else [SOURCES, ""]),
+            "- Started: " + ", ".join(f"`{step}` {n} time{'s' * (n > 1)}" for step, n in Counter(x.split()[0] for x in (work / "starts.txt").read_text().splitlines()).items()),
             *(f"- `{p.parent.name}`: " + ", ".join(f"{n} {what}" for what, n in json.loads(p.read_text()).items()) for p in sorted((work / "small").glob("*/cut.json"))), *(f"- Of {n:,} lists of the gateway of {side} in small shops {items:,} hold the items that are counted, {order:,} in the same order" for side, (n, items, order) in zip((THEIRS, OURS), lists))]
     sh.write(out, text)
 

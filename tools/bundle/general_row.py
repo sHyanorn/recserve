@@ -26,10 +26,10 @@ says what the general weights would then be. fifty counts what the repurchase
 share does over 0.5.0 where 50 or more customers bought an own item again, by
 STEPS, on the shops of draw, of its --from larger and of its --from cuts
 (D274). few builds product's ten small shops and those with 49 and 50 such
-customers with FEW_ARE_DRAWN False, and holds their bundles and lists to those
-of RELEASED, whose worktree TREE then is, and one shop of X5 by the builder and
-the gateway of LAND, a worktree at --land, to them too (D273, D278). OUT must
-not exist.
+customers by FORMS, and one shop of X5 by the second of them, and holds their
+bundles and lists to those of RELEASED, whose worktree TREE then is, and that
+shop of X5 by the builder and the gateway of LAND, a worktree at --land, to
+them too (D273, D278, D282). OUT must not exist.
 """
 
 import pathlib
@@ -316,18 +316,23 @@ def answers_of(to, tree, version, data, users, T):
         return [own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **more) for more in ({}, {"own": 5}, {"own": "auto"}) for u in users]
 
 
+# How build.py is set where the registration refuses the general weights, and where it refuses the share too.
+FORMS = {"the share from 50 on": {"FEW_ARE_DRAWN": False}, "neither": {"FEW_ARE_DRAWN": False, "ENOUGH": math.inf}}
+
+
 def as_released(a):
-    """A shop's bundle by the builder of one tree and by that of another, with sets there, asked by each one's gateway for the shop's own customers: which files differ, and how many answers there are and are the same."""
-    shop, trees, sets, work = a
+    """A shop's bundle by the builder of one tree and by that of another, with sets there, in a directory of its form, asked by each one's gateway for the shop's own customers: which files differ, and how many answers there are and are the same."""
+    shop, trees, form, work = a
+    work, sets = work / "few" / form, FORMS.get(form)
     if len(shop) == 3:
         name, n, k = shop
-        to, seed = work / "few" / name / f"{n}-{k}", k + 1
-        c, T, export, who = ss.shop_of(name, n, k, work)
-        users, refused = who.get("inside", ((), []))[0], int(np.load(work / "drawn" / name / f"{n}-{k}.npz")["known"]) < build.GOLDEN_CASES
+        to, seed = work / name / f"{n}-{k}", k + 1
+        c, T, export, who = ss.shop_of(name, n, k, a[3])
+        users, refused = who.get("inside", ((), []))[0], int(np.load(a[3] / "drawn" / name / f"{n}-{k}.npz")["known"]) < build.GOLDEN_CASES
     else:
         (name, at), seed, refused = shop, 1, False
-        c = oa.case(name, work)
-        T, to, users = c.starts[at], work / "few" / name / f"full-{at}", oa.customers_of(c.rows, c.starts[at])
+        c = oa.case(name, a[3])
+        T, to, users = c.starts[at], work / name / f"full-{at}", oa.customers_of(c.rows, c.starts[at])
         export = [r for r in c.rows if T - ba.EXPORT <= r[2] < T]
     data, files, got = files_of(to, export, T, refused), [], []
     for k, tree in enumerate(trees):
@@ -348,14 +353,14 @@ def few(work, out, old, land, jobs):
     taught = {shop: ss.again_of(ss.lessons_of(p)) for shop in ss.SHOPS if (p := work / "drawn" / shop[0] / f"{shop[1]}-{shop[2]}.npz").exists() and "taught/ts" in np.load(p).files}
     shops_ = dict.fromkeys(ten_of(drawn_shops(work, jobs)) + [next(shop for shop, n in taught.items() if n == want) for want in (49, 50)])
     with ProcessPoolExecutor(jobs) as ex:
-        todo = [(shop, (old, sh.ROOT), {"FEW_ARE_DRAWN": False}, work) for shop in shops_] + [(("X5-0", 1), (old, land), {}, work)]
+        todo = [(shop, (old, sh.ROOT), form, work) for form in FORMS for shop in shops_] + [(("X5-0", 1), (old, sh.ROOT), "neither", work), (("X5-0", 1), (old, land), LAND, work)]
         lines = []
-        for (shop, _, sets, _), (name, orders, differ, n, same) in zip(todo, ex.map(as_released, todo)):
-            if (differ or same < n) and taught.get(shop, 0) < build.ENOUGH:
+        for (shop, _, form, _), (name, orders, differ, n, same) in zip(todo, ex.map(as_released, todo)):
+            if (differ or same < n) and not (form == "the share from 50 on" and taught[shop] >= build.ENOUGH):
                 sys.exit(f"{shop}: {differ}, {same} of {n} answers")
-            lines.append(f"| {name} | {orders:,} | {taught.get(shop, '50 or more')} | {'here' if sets else LAND} | {', '.join(differ) or 'none'} | {n:,} | {same:,} |")
-    sh.write(out, ["# A small shop without the general weights, and the two commits of 0.5.0", "", f"`general_row.py few` at {sh.head()}, beside the builder and the gateway of {RELEASED}, which 0.5.0 is made of. Here is the builder with `FEW_ARE_DRAWN` False and the gateway of this commit, on the ten small shops of [product.md](product.md) and on one with 49 customers who bought an own item again and one with 50, from whom on a shop has the share. {LAND} is what will be released as 0.5.0. The answers are those for the shop's own customers who bought in the 28 days from the build, without `own`, with 5 and with \"auto\", item by item with the scores.", "",
-                   f"| shop | orders | who bought an own item again | builder and gateway | files of the bundle that differ from {RELEASED}'s | answers | the same |", "|---|---:|---:|---|---|---:|---:|", *lines])
+            lines.append(f"| {name} | {orders:,} | {taught.get(shop, '50 or more')} | {form} | {', '.join(differ) or 'none'} | {n:,} | {same:,} |")
+    sh.write(out, ["# A small shop without the general weights, and the two commits of 0.5.0", "", f"`general_row.py few` at {sh.head()}, beside the builder and the gateway of {RELEASED}, which 0.5.0 is made of. Beside them the builder and the gateway of this commit with `FEW_ARE_DRAWN` False, by which a shop has the share from 50 customers on who bought an item again, and with `ENOUGH` `math.inf` too, by which none has it. They are counted on the ten small shops of [product.md](product.md) and on one with 49 customers who bought an own item again and one with 50, and neither on a shop of X5. {LAND} is what will be released as 0.5.0. The answers are those for the shop's own customers who bought in the 28 days from the build, without `own`, with 5 and with \"auto\", item by item with the scores.", "",
+                   f"| shop | orders | who bought an own item again | built as | files of the bundle that differ from {RELEASED}'s | answers | the same |", "|---|---:|---:|---|---|---:|---:|", *lines])
 
 
 # README.md's made-up shop
