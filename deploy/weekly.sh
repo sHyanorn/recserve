@@ -121,6 +121,22 @@ twice() {
     "export gives, as $first. See whether --timezone names your shop's zone and whether both times go to the second (docs/RUNNING.md, When purchases count twice)"
 }
 
+# The report at the end of a round (D301, D302). held is how much of what customers bought next the first ten places hold, by a bundle's build.
+held() {
+  awk -F '[:,]' '/"held_out"/ { on = 1 } on && /"requests"/ { n = $2 + 0 } on && /"ranker"/ { if ($2 !~ /null/) printf "%.1f%%, counted on %d customers", 100 * $2, n; exit }' "$1/manifest.json"
+}
+# Three customers of the new week who had bought in the weeks before, drawn anew each time.
+some() {
+  zcat "$week/Shop.test.csv.gz" | sed 1d | grep -v '["\\]' |
+    awk -F, -v since="${newest:-0}" '$4 <= since { had[$1]; next } $1 in had { print $1; delete had[$1] }' | shuf -n 3
+}
+# The first five items of a customer's list, by name if the split found names.
+shown() { # CUSTOMER
+  curl -fsS -m 5 localhost:8080/v1/recommend -d "{\"user_id\":\"$1\",\"k\":5}" | grep -o '"id":"[^"]*"' | cut -d '"' -f 4 |
+    awk -F '\t' -v names="$week/Shop.names.tsv" 'BEGIN { while ((getline < names) > 0) name[$1] = $2 } { printf "%s%s", sep, $1 in name ? name[$1] : $1; sep = "; " }' ||
+    echo "no answer"
+}
+
 csv=$1
 shift
 { echo > "$out"; } 2> /dev/null || fail "there is no room to write in ${TMPDIR:-/tmp}. Make some, as docs/RUNNING.md, When the disk is full, says"
@@ -136,7 +152,7 @@ long splits "$@" > "$out" || {
 }
 cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
-list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases|categories of the last export' "$out" || true)
+list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases|has no order' "$out" || true)
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts)
 [ "$ends" -ge "${newest:-0}" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
@@ -151,6 +167,9 @@ fi
 
 grep -Ev '^(BUNDLE|PRELOAD)=' .env > "$out" || true
 printf '%s\n' "BUNDLE=$new" "PRELOAD=$files" >> "$out"
+readarray -t customers < <(some)
+before=()
+for customer in "${customers[@]}"; do before+=("$(shown "$customer")"); done
 note=$(twice)
 list+=${note:+${list:+$'\n'}$note}
 loaded="New orders that it has loaded are right to stay. "
@@ -181,3 +200,9 @@ else
   echo "The gateway serves $new, and .env names it. A restart must name it too: until then it goes back to $old."
 fi
 echo "To go back: $back"
+now=$(held "$new") last=$(held "$old")
+[ -z "$now" ] || now=" Of what customers bought next, the first ten places hold $now; last week's round said ${last:-nothing}."
+echo "The newest order in $csv is of $(day "$ends").$now"
+for i in "${!customers[@]}"; do
+  printf '%s\n' "Customer ${customers[i]}, who bought this week:" "  before: ${before[i]}" "  now:    $(shown "${customers[i]}")"
+done

@@ -55,6 +55,24 @@ curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 - **`weekly.sh`** takes the split's options after the CSV, and `TAG`, `IMAGE_PREFIX` and `RETENTION` from `.env`, and gives the split the directory of `.env`'s `PRELOAD`, or that of the bundle, as `--last`. If you left orders out on purpose, as after taking guests out, add `--last ''` to that one run. The same export twice ends with status 0 and changes nothing. A gateway of `docker run` that was started again is back on its first bundle and files: the round then stops and prints the two commands that bring back those of `.env`. Each round leaves a directory `week-<time>`, of 130 MB with 3,000,000 order lines and 390 MB with 10,000,000.
 - **To delete old bundles,** while no round runs, delete by name the directories that `for d in week-*/; do grep -qF "$d" .env* || echo "$d"; done` lists: neither `.env` nor a copy of it, as `.env.before`, names them. Keep the one that a gateway of `docker run` was started on, since a restart goes back to it (D198).
 
+### The last lines of a round
+
+A round of `weekly.sh` that takes a new bundle ends with a report, which README.md's line for cron mails whole. Here the figures and the warning are those of a wholesaler, UCI Online Retail II, and the customer, one of the three, is one of a made-up shop:
+
+```
+The newest order in new-orders.csv is of 2026-12-25 12:50:00 UTC. Of what customers bought next, the first ten places hold 4.8%, counted on 1331 customers; last week's round said 4.9%, counted on 1327 customers.
+Customer 2012, who bought this week:
+  before: Thing 00; Thing 14; Thing 25; Thing 26; Thing 11
+  now:    Thing 00; Thing 06; Thing 26; Thing 13; Thing 14
+warning: new-orders.csv has no order with a customer from 2026-12-21 to 2026-12-23, where the shop usually has 272. If the shop was closed then, all is well. If not, export again and repeat this
+```
+
+- **The newest order** should be as new as your export. An older one means that the export ends early.
+- **The share** tells how good the lists are: each round's build counts it on its own newest orders, so the two are not of the same customers. Look closer if it fell by a third or more, as from 6% to 4%, and both were counted on 800 customers or more: with nothing wrong the largest fall was 8% at a wholesaler and 30% at an electronics shop. Counted on under 300 customers it fell by up to 70% by chance, and says little ([table](../bench-results/weekly/report.md#how-much-the-share-moves-from-week-to-week)). A smaller fall can still have a cause, and this line cannot tell.
+- **The three customers** are drawn anew each week from those who bought in it and had bought before. The lists are the first five places of an answer without `own`, before the round and now. They change as sales do. Look whether the items fit your shop and the season. An item has its name if the export has a column such as `Description` or `Product name`, or the list for sale one called `Name`. Otherwise its ID stands there.
+- **Days without an order** are named if the shop usually has 10 or more on them together. A weekday on which you never sell is not. A holiday is, once ([how often](../bench-results/weekly/report.md)). If the orders are missing, export again and repeat the round.
+- **Every other note** above them comes from the split, [as here](#the-next-export-by-hand).
+
 ### When purchases count twice
 
 A purchase that your shop sends as it happens and that the export gives at another time is two purchases to the gateway. Before it loads an export, `weekly.sh` asks the gateway for the customers of the 200 newest rows since the last export. It says `purchases count twice` if the gateway took five of these purchases or more, and none of them at the export's time (D224). A gateway with `-api-token-file` does not answer it, and it then says nothing. Two causes:
