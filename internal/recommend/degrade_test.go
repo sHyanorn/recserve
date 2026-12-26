@@ -157,7 +157,7 @@ func want(t *testing.T, p *Pipeline, f *fault, req Request) Response {
 	}
 	if f.fails(stagePopular, -1) {
 		d.add(f.reason, nil)
-	} else if results[srcPopular], err = q.popular(ctx, 0, len(hist) == 0); err != nil {
+	} else if results[srcPopular], err = q.popular(ctx, 0, len(hist) == 0, len(hist) == 0); err != nil {
 		t.Fatal(err)
 	}
 	scored := q.retrievalScores(results, uv, seen)
@@ -188,7 +188,7 @@ func want(t *testing.T, p *Pipeline, f *fault, req Request) Response {
 		}
 	}
 	if !f.fails(stagePopular, -1) { // the places left (D105)
-		picked = q.fillUp(picked, req.K, 0, seen)
+		picked = q.fillUp(picked, req.K, 0, seen, len(hist) == 0)
 	}
 	for _, h := range picked {
 		resp.Items = append(resp.Items, Item{ID: b.IDs[h.ID], Score: h.Score})

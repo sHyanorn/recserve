@@ -103,7 +103,8 @@ func TestKnownUsersAnswerAsBefore(t *testing.T) {
 // count of the customers with an event in the window gives them, and then the bundle's list, or that
 // alone without a stream state or an event in the window: the ranker runs in no
 // arm, and the answer says so. The same holds for one whose items the bundle
-// does not know.
+// does not know. Where the bundle names a shorter window for new customers, the
+// best sellers in that one stand before those of the window (D285).
 func TestStrangerGetsTheBestSellers(t *testing.T) {
 	strangerCases(t, func(p *Pipeline, r *rand.Rand, sold []fresh.Event) {
 		p.rankWith = rankFunc(func(context.Context, []float32) ([]float32, error) {
@@ -117,16 +118,12 @@ func TestStrangerGetsTheBestSellers(t *testing.T) {
 		}
 		for i := range 10 {
 			ts := int64(1 + r.IntN(110))
-			n := customers(sold, len(b.IDs), ts-20, ts)
-			var best []int32
-			for most := slices.Max(n); most > 0; most-- {
-				for id, k := range n {
-					if k == most {
-						best = append(best, int32(id))
-					}
-				}
-			}
+			best := ranked(customers(sold, len(b.IDs), ts-20, ts))
 			empty := p.Fresh != nil && len(best) == 0
+			if b.Stream = nil; p.Fresh != nil && i%2 == 1 {
+				b.Stream = &bundle.Stream{PopularWindowMS: 20, NewCustomerWindowMS: 7}
+				best = slices.Concat(ranked(customers(sold, len(b.IDs), ts-7, ts)), best)
+			}
 			best = append(best, b.Popular...)
 			exclude := []string{b.IDs[1+r.IntN(b.ItemCount)], "nothing"}
 			for _, id := range best[:r.IntN(len(best)+1)] { // the first of them, all at times
@@ -149,6 +146,65 @@ func TestStrangerGetsTheBestSellers(t *testing.T) {
 			}
 		}
 	})
+}
+
+// ranked returns the IDs with a count in n above 0, the highest first.
+func ranked(n []int) (best []int32) {
+	for most := slices.Max(n); most > 0; most-- {
+		for id, k := range n {
+			if k == most {
+				best = append(best, int32(id))
+			}
+		}
+	}
+	return best
+}
+
+// The window for new customers is theirs alone: a customer with an event the
+// bundle knows, and an item page, read as without it. A cache keeps the answers
+// of both apart, since the bundle's version does not name the window.
+func TestNewCustomersWindowIsTheirsAlone(t *testing.T) {
+	both := 0
+	strangerCases(t, func(p *Pipeline, r *rand.Rand, sold []fresh.Event) {
+		if p.Fresh == nil {
+			return
+		}
+		p.Cache = memoryCache()
+		ask := func(user string, ts int64) (out [2][]Item) {
+			t.Helper()
+			for i, w := range []int64{0, 7} {
+				p.Bundle.Stream = &bundle.Stream{PopularWindowMS: 20, NewCustomerWindowMS: w}
+				resp, err := p.Recommend(context.Background(), Request{User: user, K: 5, TS: ts})
+				if err != nil {
+					t.Fatal(err)
+				}
+				out[i] = resp.Items
+				page, err := p.Similar(context.Background(), SimilarRequest{Item: "i1", K: 5, TS: ts})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if user != "nobody" {
+					out[i] = append(out[i], page.Items...)
+				}
+			}
+			return out
+		}
+		for u := range 5 {
+			ts := int64(50 + r.IntN(50))
+			if err := p.History.Append(context.Background(), []history.Event{{ID: 1, User: fmt.Sprint("u", u), Item: "i2", TS: 1}}); err != nil {
+				t.Fatal(err)
+			}
+			if got := ask(fmt.Sprint("u", u), ts); !slices.Equal(got[0], got[1]) {
+				t.Fatalf("a customer with a history gets %v and %v", got[0], got[1])
+			}
+			if got := ask("nobody", ts); !slices.Equal(got[0], got[1]) {
+				both++
+			}
+		}
+	})
+	if both < 50 {
+		t.Errorf("%d answers to new customers changed with their window", both)
+	}
 }
 
 // With the best sellers out of stock, an answer is filled with the next best
