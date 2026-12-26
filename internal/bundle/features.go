@@ -14,6 +14,7 @@ const (
 	CoocSeeds  = 10                                           // latest history entries used as co-occurrence seeds
 	PopularTop = 100                                          // most popular items retrieved
 	RecentSpan = int64(3 * 24 * time.Hour / time.Millisecond) // the span before a request that recent_count counts, in ms
+	HalfLife   = 120 * 24 * time.Hour / time.Millisecond      // the age at which a line of a history counts half in partner_sum, in ms (D283)
 )
 
 // CoocHits returns the co-occurrence candidates of hist, oldest first, from
@@ -95,9 +96,11 @@ func BestScores(hits []vec.Hit) map[int32]float64 {
 // Recency is what a request's RecencyFeatures read from the stream state at
 // its time TS (D060, D160): an item's co-occurrence row, its events in the
 // window before TS and in the RecentSpan before TS, and the time of its first
-// event before TS, false if it has none.
+// event before TS, false if it has none; and what PartnerSum reads beside the
+// table, the time of each entry of the history, nil where they are not known.
 type Recency struct {
 	TS     int64
+	Times  []int64
 	Row    func(id int32) []vec.Hit
 	Count  func(id int32) int
 	Recent func(id int32) int
@@ -111,7 +114,7 @@ var ageUnit = float64(24 * time.Hour / time.Millisecond)
 // Features returns the ranker's input for cands, one row per candidate,
 // the columns of the bundle's ranker_features: RankerFeatures (docs/SPEC.md
 // §8), then RecencyFeatures if the bundle's ranker takes them, which rec
-// must then give. hist is the history, oldest first, uv the user vector or
+// must then give, and PartnerSum if the bundle has a table of partners. hist is the history, oldest first, uv the user vector or
 // nil, and cooc and popular hold each candidate's best score from those
 // sources (BestScores), empty for a source that was skipped. Each value is
 // computed in float64 and rounded to float32.
@@ -129,6 +132,10 @@ func (b *Bundle) Features(cands, hist []int32, uv []float32, cooc, popular map[i
 		shares = coocSums(hist, rec.Row, total)
 	} else {
 		seeds = seeds[:min(1, len(seeds))]
+	}
+	var partners map[int32]float64
+	if b.Partners != nil {
+		partners = b.partnerSums(cands, hist, rec.Times, rec.TS)
 	}
 	out := make([]float32, len(cands)*nf)
 	for i, id := range cands {
@@ -159,8 +166,35 @@ func (b *Bundle) Features(cands, hist []int32, uv []float32, cooc, popular map[i
 			f[6], f[7] = float32(math.Log1p(float64(rec.Count(id)))), float32(age)
 			f[8], f[9], f[10] = float32(math.Log1p(100*shares[id])), float32(nearest), float32(math.Log1p(float64(rec.Recent(id))))
 		}
+		if partners != nil {
+			f[nf-1] = float32(math.Log1p(partners[id]))
+		}
 	}
 	return out
+}
+
+// partnerSums returns for each of ids the sum, over the entries of hist, of
+// what the entry's row of the table of partners weighs it. An entry at one of
+// times counts half for every HalfLife between it and ts, and in full if it is
+// not before ts or, with times nil, always.
+func (b *Bundle) partnerSums(ids, hist []int32, times []int64, ts int64) map[int32]float64 {
+	sums := make(map[int32]float64, len(ids))
+	for _, id := range ids {
+		sums[id] = 0
+	}
+	width := len(b.Partners) / (b.ItemCount + 1)
+	for n, line := range hist {
+		counts := 1.
+		if times != nil {
+			counts = math.Exp2(-float64(max(0, ts-times[n])) / float64(HalfLife))
+		}
+		for _, p := range b.Partners[int(line)*width : (int(line)+1)*width] {
+			if sum, asked := sums[p.ID]; asked {
+				sums[p.ID] = sum + counts*float64(p.Weight)
+			}
+		}
+	}
+	return sums
 }
 
 // OwnHits returns the items of hist, each once, scored by own.npy on the

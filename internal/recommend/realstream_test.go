@@ -165,7 +165,7 @@ func BenchmarkRealStreamReads(b *testing.B) {
 	var times []int64
 	seeds := 0
 	for _, e := range sb.valid {
-		raw, err := sb.rd.store.Before(context.Background(), e.User, e.TS, 0)
+		raw, _, err := sb.rd.store.Before(context.Background(), e.User, e.TS, 0)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -363,7 +363,7 @@ func TestRealStreamLiveEqualsScan(t *testing.T) {
 		if r := rows[j]; r.User != e.User || r.Item != e.Item || r.TS != e.TS {
 			t.Fatalf("event %d: row %v, event %v", j, r, e)
 		}
-		raw, err := sb.rd.store.Before(context.Background(), e.User, e.TS, 0)
+		raw, _, err := sb.rd.store.Before(context.Background(), e.User, e.TS, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

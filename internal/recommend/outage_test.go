@@ -100,7 +100,7 @@ func checkProperty10(t *testing.T, blackhole, broken bool) error {
 	back := func() {
 		proxy.Pass()
 		for ok := 0; ok < 50; ok++ {
-			_, herr := store.Before(ctx, user, healthy.TS, 0)
+			_, _, herr := store.Before(ctx, user, healthy.TS, 0)
 			_, _, cerr := vc.Get(ctx, cache.Key{})
 			if herr != nil || cerr != nil {
 				ok = 0

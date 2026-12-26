@@ -153,7 +153,7 @@ func (v *Valkey) Append(ctx context.Context, events []Event) error {
 }
 
 // Before implements Store.
-func (v *Valkey) Before(ctx context.Context, user string, ts int64, n int) ([]string, error) {
+func (v *Valkey) Before(ctx context.Context, user string, ts int64, n int) ([]string, []int64, error) {
 	// Exclusive upper bound. Past MaxTS a float64 no longer tells times
 	// apart, and every stored event is earlier.
 	below := "(" + strconv.FormatInt(ts, 10)
@@ -164,29 +164,30 @@ func (v *Valkey) Before(ctx context.Context, user string, ts int64, n int) ([]st
 	if v.retention > 0 {
 		from = strconv.FormatInt(oldest(ts, v.retention), 10)
 	}
-	var out []string
+	var out []valkey.ZScore
 	err := v.c.Do(ctx, func(c valkey.Client) (err error) {
 		z := c.B().Zrange().Key(v.prefix + user)
 		var cmd valkey.Completed
 		if n > 0 { // the last n: read downwards, then turn around
-			cmd = z.Min(below).Max(from).Byscore().Rev().Limit(0, int64(n)).Build()
+			cmd = z.Min(below).Max(from).Byscore().Rev().Limit(0, int64(n)).Withscores().Build()
 		} else {
-			cmd = z.Min(from).Max(below).Byscore().Build()
+			cmd = z.Min(from).Max(below).Byscore().Withscores().Build()
 		}
-		out, err = c.Do(ctx, cmd).AsStrSlice()
+		out, err = c.Do(ctx, cmd).AsZScores()
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("valkey zrange: %w", err)
+		return nil, nil, fmt.Errorf("valkey zrange: %w", err)
 	}
 	if n > 0 {
 		slices.Reverse(out)
 	}
-	for i, m := range out {
-		if len(m) < idLen {
-			return nil, fmt.Errorf("history of %q holds the malformed member %q", user, m)
+	items, times := make([]string, len(out)), make([]int64, len(out))
+	for i, z := range out {
+		if len(z.Member) < idLen {
+			return nil, nil, fmt.Errorf("history of %q holds the malformed member %q", user, z.Member)
 		}
-		out[i] = m[idLen:]
+		items[i], times[i] = z.Member[idLen:], int64(z.Score) // exact up to MaxTS
 	}
-	return out, nil
+	return items, times, nil
 }

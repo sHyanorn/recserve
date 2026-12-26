@@ -37,9 +37,9 @@ func (s *lateStore) Append(ctx context.Context, events []history.Event) error {
 }
 
 // Before implements history.Store.
-func (s *lateStore) Before(ctx context.Context, user string, ts int64, n int) ([]string, error) {
+func (s *lateStore) Before(ctx context.Context, user string, ts int64, n int) ([]string, []int64, error) {
 	if !s.caughtUp.Load() {
-		return nil, errLate
+		return nil, nil, errLate
 	}
 	return s.Store.Before(ctx, user, ts, n)
 }
@@ -87,7 +87,7 @@ func checkValkey(ctx context.Context, v *history.Valkey, kafka bool) error {
 	defer cancel()
 	if !kafka {
 		// A read, since PING fails with writes when Valkey cannot save a snapshot.
-		_, err := v.Before(ctx, "", 0, 1)
+		_, _, err := v.Before(ctx, "", 0, 1)
 		return err
 	}
 	return v.CheckRetention(ctx)

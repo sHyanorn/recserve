@@ -62,7 +62,7 @@ func checkSlowSetup(t *testing.T, client func(addr string) (*valkeyclient.Client
 	request := func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), budget)
 		defer cancel()
-		if _, err := store.Before(ctx, user, 10, 0); err != nil {
+		if _, _, err := store.Before(ctx, user, 10, 0); err != nil {
 			return fmt.Errorf("history read: %w", err)
 		}
 		if _, _, err := results.Get(ctx, key); err != nil {

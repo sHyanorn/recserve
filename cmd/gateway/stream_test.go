@@ -341,7 +341,7 @@ func TestFollowDirect(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	items, err := store.Before(context.Background(), "u", 6, 0)
+	items, _, err := store.Before(context.Background(), "u", 6, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -61,7 +61,7 @@ func TestOwnAutoIsAPlainSort(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		hist, err := p.History.Before(ctx, req.User, req.TS, 0)
+		hist, _, err := p.History.Before(ctx, req.User, req.TS, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

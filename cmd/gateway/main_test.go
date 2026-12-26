@@ -537,7 +537,7 @@ func TestOpenStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a closed port: %v", err)
 	}
-	if _, err := s.Before(context.Background(), "nobody", 1, 0); !errors.Is(err, valkeyclient.ErrNoConnection) {
+	if _, _, err := s.Before(context.Background(), "nobody", 1, 0); !errors.Is(err, valkeyclient.ErrNoConnection) {
 		t.Fatalf("a read with a closed port: %v", err)
 	}
 	closeStore()
@@ -546,7 +546,7 @@ func TestOpenStore(t *testing.T) {
 		t.Fatalf("valkey: %T, %v", s, err)
 	}
 	defer closeStore()
-	if got, err := s.Before(context.Background(), "nobody", 1, 0); err != nil || len(got) != 0 {
+	if got, _, err := s.Before(context.Background(), "nobody", 1, 0); err != nil || len(got) != 0 {
 		t.Fatalf("Before = %v, %v", got, err)
 	}
 }
@@ -603,8 +603,8 @@ func TestOpenProducer(t *testing.T) {
 
 type downStore struct{ history.Store }
 
-func (downStore) Before(context.Context, string, int64, int) ([]string, error) {
-	return nil, errors.New("down")
+func (downStore) Before(context.Context, string, int64, int) ([]string, []int64, error) {
+	return nil, nil, errors.New("down")
 }
 
 // The breaker of guard opens after breaker.Gateway.MinCalls failed history
@@ -618,7 +618,7 @@ func TestGuard(t *testing.T) {
 		t.Fatalf("no cache became %T", c)
 	}
 	for i := range breaker.Gateway.MinCalls + 1 {
-		_, err := store.Before(context.Background(), "u", 1, 0)
+		_, _, err := store.Before(context.Background(), "u", 1, 0)
 		if open := errors.Is(err, breaker.ErrOpen); open != (i == breaker.Gateway.MinCalls) {
 			t.Fatalf("read %d: %v", i, err)
 		}
