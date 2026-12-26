@@ -69,9 +69,10 @@ def retained(rows, item_ix, retention):
     for v in by_user.values():
         v.sort()
 
-    def history(user, ts):
+    def history(user, ts, times=False):
         v = by_user.get(user, [])
-        return [i for _, _, i in v[bisect.bisect_left(v, (ts - retention,)) : bisect.bisect_left(v, (ts,))]]
+        v = v[bisect.bisect_left(v, (ts - retention,)) : bisect.bisect_left(v, (ts,))]
+        return ([i for *_, i in v], [t for t, *_ in v]) if times else [i for *_, i in v]
     return history
 
 
@@ -131,9 +132,9 @@ def fill(slot, data):
             made["asked"] = True
             return history
 
-        def golden(user, ts):
+        def golden(user, ts, times=False):
             h = history(user, ts)
-            return h if made["known"][h[-build.MAX_SEQ_LEN:]].any() else []
+            return history(user, ts, times) if made["known"][h[-build.MAX_SEQ_LEN:]].any() else []
         return golden
 
     build.als_vectors = vectors
