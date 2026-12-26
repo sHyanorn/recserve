@@ -94,7 +94,7 @@ func popularityRanks(b *bundle.Bundle, h history.Store, s *fresh.State, w int64,
 	g.SetLimit(runtime.GOMAXPROCS(0))
 	for i, e := range events {
 		g.Go(func() error {
-			raw, err := h.Before(ctx, e.User, e.TS, 0)
+			raw, _, err := h.Before(ctx, e.User, e.TS, 0)
 			if err != nil {
 				return err
 			}

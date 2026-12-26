@@ -18,6 +18,7 @@ def test_the_replay_s_row_and_shares_are_the_builder_s(tmp_path, monkeypatch, ca
     o.read(("uci", 0, 1, tmp_path))
     path = tmp_path / "read/uci/1-0.npz"
     monkeypatch.setattr(build, "BASELINE_ALS", als)
+    monkeypatch.setattr(build, "PARTNERS", 0)  # the replay is of before the table (D283)
     monkeypatch.setattr(build, "ENOUGH", 0)  # the replay's row is that of a shop which teaches its own (D259)
     ba.split_of(tmp_path, rows, start)
     build.main(str(tmp_path / "split"), str(tmp_path / "b"), "onnx", True, "Shop", **sh.SHOP)

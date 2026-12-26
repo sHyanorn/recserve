@@ -32,7 +32,9 @@ request's time, and with --recency also on RECENCY_FEATURES; each
 golden case carries the stream inputs of its features. A bundle whose
 ranker takes item_age also carries first_ts.npy, each item's first event
 time up to the cutoff, which the service's item_age reads with the stream
-state's. With --retention DAYS the ranker's requests and the golden cases
+state's, and partners.npy, the items that go with each item in the whole
+histories of the customers, which the ranker's last feature reads for every
+line of a request's history (partner_table, D283). With --retention DAYS the ranker's requests and the golden cases
 read as a gateway with -history-retention of DAYS days does, whose value
 the manifest records: a request's history holds the latest HISTORY events
 from its time less DAYS days, and the stream state pairs and reads as
@@ -102,8 +104,9 @@ FEATURE_TOL = 1e-6  # largest accepted difference between the service's features
 TREES = {"objective": "rank_xendcg", "num_leaves": 7, "learning_rate": 0.05, "min_data_in_leaf": 500, "lambda_l2": 1.0,
          "num_threads": 1, "deterministic": True, "force_row_wise": True, "verbose": -1}
 ROUNDS, OTHERS = 300, 100
-# The linear ranker's: the mean of the weights that seven data sets teach (bench-results/rankers/small.md), and how strongly a shop's are drawn to them.
-GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3], 10
+# The linear ranker's: the mean of the weights that seven data sets teach (bench-results/rankers/small.md), with 0 for partner_sum, which came
+# after them, and how strongly a shop's are drawn to them.
+GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3, 0.0], 10
 # The own items': the mean of the weights that five shops teach (bench-results/small-shops/check.md), the last two those of the times bought and
 # of bought_again. A shop's are drawn to them, as strongly, where fewer than ENOUGH of the customers who teach bought an own item again (D250).
 # A column's spread counts as LEAST_SPREAD at least, since a weight on one that hardly varies would cost nothing.
@@ -113,6 +116,10 @@ OWN_GENERAL, ENOUGH, LEAST_SPREAD = [0.366, 0.010, -0.083, -0.596, 0.261, -0.217
 # docs/registration/candidate-060.md say which (D273, D282).
 FEW_ARE_DRAWN = True
 FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
+# partners.npy: how many others an item keeps, and K1 and B of the BM25 that weighs them (D252). With 0 partners a bundle has neither the table nor
+# the column of the ranker that reads it, and is the one of before, byte for byte (D284).
+PARTNERS, PARTNERS_K1, PARTNERS_B = 50, 1.2, .1
+HALF_LIFE = 120  # days after which a line of a history counts half in partner_sum (bundle.HalfLife)
 AT_MEAN = 10  # customers at the shop's mean that an item's own are joined by, when it is counted how many buy it again (D214)
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
 
@@ -200,7 +207,7 @@ def retained(rows, item_ix, retention=None, latest=HISTORY):
     """history(user, ts): the user's latest events of rows before ts, and
     with a retention from ts - retention on, as internal item IDs in the
     order in which a gateway reads a history, by time and then event ID,
-    each event once (SPEC §8)."""
+    each event once (SPEC §8). history(user, ts, True) gives their times too."""
     by_user = defaultdict(list)
     for row in rows:
         by_user[row[0]].append(row)
@@ -209,10 +216,11 @@ def retained(rows, item_ix, retention=None, latest=HISTORY):
     def events(user):
         return sorted({(ts, fresh.event_id(user, item, ts), item_ix[item]) for _, item, ts in by_user.get(user, ())})
 
-    def history(user, ts):
+    def history(user, ts, times=False):
         v = events(user)
         start, end = bisect.bisect_left(v, (ts - retention,)) if retention else 0, bisect.bisect_left(v, (ts,))
-        return [i for _, _, i in v[max(start, end - latest) : end]]
+        v = v[max(start, end - latest) : end]
+        return ([i for *_, i in v], [t for t, *_ in v]) if times else [i for *_, i in v]
     return history
 
 
@@ -254,6 +262,45 @@ def bought_again(rows, item_ix):
     customers, repeaters = np.bincount(pair[start] % n, minlength=n), np.bincount(pair[start] % n, again, n)
     mean = max(repeaters.sum(), .5) / len(start)
     return np.log((repeaters + AT_MEAN * mean) / (customers + AT_MEAN)).astype(np.float32)
+
+
+PARTNER = np.dtype([("id", "<i4"), ("weight", "<f4")])  # of partners.npy
+
+
+def partner_table(rows, item_ix, at_once=1 << 24):
+    """partners.npy: of each internal ID the PARTNERS others that go with it best in the whole histories of the customers of rows, best first,
+    ties to the lower ID, and what each weighs, 0-padded. The weight of a pair is implicit's BM25 between items: over the customers of both the
+    product of what either says of the customer, with K1 and B for how often the item was bought, and less for one who bought many items (D252)."""
+    n, users = len(item_ix), {u: k for k, u in enumerate(sorted({u for u, *_ in rows}))}  # in an order that is not the rows'
+    x = sp.csr_matrix((np.ones(len(rows), np.float32), ([item_ix[i] - 1 for _, i, _ in rows], [users[u] for u, *_ in rows])), shape=(n, len(users)))
+    x.sum_duplicates()
+    bought, items = np.asarray(x.sum(1)).ravel(), np.bincount(x.indices, minlength=len(users))  # of each item, and different items of each customer
+    x.data *= (PARTNERS_K1 + 1) / (PARTNERS_K1 * (1 - PARTNERS_B + PARTNERS_B * np.repeat(bought / bought.mean(), np.diff(x.indptr))) + x.data)
+    x.data *= (np.log(n) - np.log1p(items))[x.indices]
+    x = x.astype(np.float64)
+    by_customer, out = x.T.tocsr(), np.zeros((n + 1, PARTNERS), PARTNER)
+    # Some items at a time, those of at_once pairs of lines, for the memory.
+    pairs = np.cumsum(np.bincount(np.repeat(np.arange(n), np.diff(x.indptr)), items[x.indices], n))
+    for a, b in itertools.pairwise(np.unique([0, *np.searchsorted(pairs, np.arange(at_once, pairs[-1], at_once)), n])):
+        s = (x[a:b] @ by_customer).tocoo()
+        i, j, weight = s.row + a, s.col, s.data.astype(np.float32)
+        kept = (i != j) & (weight > 0)
+        i, j, weight = i[kept], j[kept], weight[kept]
+        order = np.lexsort((j, -weight, i))
+        i, j, weight = i[order], j[order], weight[order]
+        place = np.arange(len(i)) - np.searchsorted(i, i)
+        top = place < PARTNERS
+        out["id"][i[top] + 1, place[top]], out["weight"][i[top] + 1, place[top]] = j[top] + 1, weight[top]
+    return out
+
+
+def partner_sums(table, hist, times, ts):
+    """partner_sum of each internal ID for a request at ts whose history is the items hist at times: ln(1 + what the rows of all of its lines in
+    table, partner_table's, weigh the item), a line counting half for every HALF_LIFE days of its age (SPEC §8)."""
+    rows, counts = table[hist], .5 ** (np.maximum(ts - np.array(times, np.int64), 0) / (HALF_LIFE * fresh.DAY))
+    sums = np.bincount(rows["id"].ravel(), (rows["weight"] * counts[:, None]).ravel(), len(table))
+    sums[0] = 0  # the empty places of a row
+    return np.log1p(sums)
 
 
 def mean_vector(vecs, history, max_len=MAX_SEQ_LEN):
@@ -360,10 +407,11 @@ def unit_encoder(encoder):
 RANKER_FEATURES = ["vector_score", "cooc_count", "popular_score", "item_norm", "last_item_cosine", "log_history_len"]
 # The features that may follow them with a stream window (D060, D160).
 RECENCY_FEATURES = ["window_count", "item_age", "pair_share", "nearest_cosine", "recent_count"]
+PARTNER_SUM = "partner_sum"  # follows both where the bundle has partners.npy (D283); an older gateway refuses it as it does the next one
 BOUGHT_AGAIN = "bought_again"  # follows them in the manifest where own.npy weighs again.npy too; an older gateway refuses the bundle by it and says what to do (D245)
 RECENT = 3 * fresh.DAY  # the span before a request that recent_count counts (bundle.RecentSpan)
 # The features whose rise never lowers a score of the trees.
-RISING = {"vector_score", "cooc_count", "popular_score", "last_item_cosine", "window_count", "pair_share", "nearest_cosine", "recent_count"}
+RISING = {"vector_score", "cooc_count", "popular_score", "last_item_cosine", "window_count", "pair_share", "nearest_cosine", "recent_count", "partner_sum"}
 # The most candidates of a request that the service ranks (bundle.RankerRows).
 RANKER_ROWS = 512
 
@@ -451,12 +499,14 @@ def check_ranker(sess, n_features):
 
 class Recency(NamedTuple):
     """What the recency features read of every item at the time ts: its count
-    in the window, that in RECENT and its first event time, fresh.NONE for none."""
+    in the window, that in RECENT and its first event time, fresh.NONE for none;
+    and for a ranker that reads it, partner_sums for the request's history."""
 
     ts: int
     counts: np.ndarray
     recent: np.ndarray
     first: np.ndarray
+    partners: np.ndarray | None = None
 
 
 class Sources(NamedTuple):
@@ -483,6 +533,11 @@ def streamed(state, ts, w, recency=False):
     return Sources(lambda i: state.partners(i, ts, COOC_TOP), state.popular(ts, w, POPULAR_CANDIDATES), rec)
 
 
+def with_partners(src, table, *lines):
+    """The sources src, and what the table of partner_table, if it is not None, says of a request's lines, the arguments of partner_sums after the first."""
+    return src if table is None else src._replace(recency=src.recency._replace(partners=partner_sums(table, *lines)))
+
+
 def source_scores(src, hist, n):
     """The co-occurrence and popularity scores for hist, oldest first, and the
     pair_share of each of n internal IDs (SPEC §8)."""
@@ -499,12 +554,12 @@ def source_scores(src, hist, n):
 
 def features(vecs, scores, hist, uv, ids, recency=None):
     """The ranker's input for the candidates ids (SPEC §8, in the order of
-    RANKER_FEATURES, then RECENCY_FEATURES given recency, a Sources'),
-    computed in float64 and rounded to float32; scores are source_scores',
+    RANKER_FEATURES, then RECENCY_FEATURES given recency, a Sources', and
+    PARTNER_SUM if that has it), computed in float64 and rounded to float32; scores are source_scores',
     and uv is the user vector or None."""
     v, (cooc, pop, share) = vecs[ids].astype(np.float64), scores
     norm = np.sqrt((v * v).sum(axis=1))
-    out = np.zeros((len(ids), len(RANKER_FEATURES) + (len(RECENCY_FEATURES) if recency else 0)))
+    out = np.zeros((len(ids), len(RANKER_FEATURES) + (len(RECENCY_FEATURES) + (recency.partners is not None) if recency else 0)))
     if uv is not None:
         out[:, 0] = v @ uv.astype(np.float64)
     out[:, 1], out[:, 2], out[:, 3], out[:, 5] = cooc[ids], pop[ids], norm, np.log1p(len(hist))
@@ -516,6 +571,8 @@ def features(vecs, scores, hist, uv, ids, recency=None):
         f = np.minimum(recency.first[ids], recency.ts)
         out[:, 6], out[:, 7] = np.log1p(recency.counts[ids]), np.where(f < recency.ts, np.log1p((recency.ts - f) / fresh.DAY), 0)
         out[:, 8], out[:, 9], out[:, 10] = share[ids], cosines.max(axis=1), np.log1p(recency.recent[ids])
+        if recency.partners is not None:
+            out[:, 11] = recency.partners[ids]
     return out.astype(np.float32)
 
 
@@ -554,7 +611,7 @@ def own_input(vecs, src, hist, uv, again=None):
     return ids, np.column_stack([x, np.log1p(events).astype(np.float32), *([] if again is None else [again[ids]])])
 
 
-def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=None, most=math.inf, lessons=None, again=None):
+def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=None, most=math.inf, lessons=None, again=None, partners=None):
     """The ranker's training requests on the later split valid, by user: a request
     at each valid user's first valid event, whose history is the user's
     train events, or history(user, ts) if given, labels its candidates 1 if
@@ -566,7 +623,8 @@ def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=Non
     others so many are drawn. Each request is (features, labels, candidates,
     retrieval scores, valid items). lessons, a dict, gets the same of every
     user with a history that was looked at, and by own_input, given again, the
-    features and the labels of the history's items."""
+    features and the labels of the history's items. Given partners, the table of
+    partner_table, the features end with PARTNER_SUM; history then gives times too."""
     relevant, first = defaultdict(set), {}
     for user, item, ts in valid:
         relevant[user].add(item_ix[item])
@@ -579,6 +637,8 @@ def ranker_queries(vecs, sources, seqs, valid, item_ix, user_vector, history=Non
         uv = user_vector(hist) if hist else None
         src, uv = sources(first[user]), uv if np.any(uv) else None
         src = src._replace(row=functools.cache(src.row))  # read once for the candidates and once for the history's items
+        if partners is not None:
+            src = with_partners(src, partners, *history(user, first[user], True), first[user])
         ids, retrieval, x = ranker_input(vecs, src, hist, uv)
         y = np.isin(ids, list(relevant[user]))
         asked = x, y, ids, retrieval, relevant[user]
@@ -646,7 +706,7 @@ def train_ranker(queries, n_features, trees=None):
     place[order] = np.arange(len(y)) - np.repeat(np.cumsum(sizes) - sizes, sizes)
     rows = place < OTHERS + np.bincount(of, y)[of]
     data = lightgbm.Dataset(x[rows], y[rows].astype(int), group=np.bincount(of[rows]))
-    rising = [int(name in RISING) for name in (RANKER_FEATURES + RECENCY_FEATURES)[:n_features]]
+    rising = [int(name in RISING) for name in (RANKER_FEATURES + RECENCY_FEATURES + [PARTNER_SUM])[:n_features]]
     fitted = lightgbm.train({**TREES, "monotone_constraints": rising, "seed": SEED}, data, ROUNDS)
     return tree_ranker(fitted), {"model": "lightgbm", "lightgbm": lightgbm.__version__, **TREES, "rounds": ROUNDS, "others": OTHERS, **stats}
 
@@ -977,21 +1037,25 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     stream = {"popular_window_ms": stream_days * fresh.DAY} if stream_days else None
     if stream and retention_days:
         stream["history_retention_ms"] = retention_days * fresh.DAY
-    names = RANKER_FEATURES + (RECENCY_FEATURES if recency else [])
-    own = again = None
+    names = RANKER_FEATURES + (RECENCY_FEATURES + [PARTNER_SUM] * (PARTNERS > 0) if recency else [])
+    own = again = partners = None
+    weighed = {"partners": PARTNERS, "k1": PARTNERS_K1, "b": PARTNERS_B, "half_life_days": HALF_LIFE}
     retention = None  # that of a gateway serving the ranker, in ms (D081)
     if ranker_from:
         # Another bundle's ranker and stream window, checked against its manifest; its labels' events count as used.
         with open(f"{ranker_from}/manifest.json") as f:
             src = json.load(f)
         names, stream = [n for n in src.get("ranker_features") or [] if n != BOUGHT_AGAIN], src.get("stream")
-        if (names not in (RANKER_FEATURES, RANKER_FEATURES + RECENCY_FEATURES) or (names != RANKER_FEATURES and not stream)
+        full = RANKER_FEATURES + RECENCY_FEATURES
+        if (names not in (RANKER_FEATURES, full, full + [PARTNER_SUM] * (PARTNERS > 0)) or (names != RANKER_FEATURES and not stream)
                 or sha256(f"{ranker_from}/ranker.onnx") != src["sha256"].get("ranker.onnx")):
             sys.exit(f"{ranker_from} has no ranker over {RANKER_FEATURES}, or those and {RECENCY_FEATURES} with a stream window, that matches its manifest")
         if (theirs := src.get("build", {}).get("vectors", {}).get("from")) != (ours := model[-1].get("vectors", {}).get("from")):
             sys.exit(f"the ranker of {ranker_from} learned on the vectors of {theirs or 'ALS'}, and these are of {ours or 'ALS'}; train one with --ranker")
         if src.get("build", {}).get("user_vector_length") != model[-1].get("user_vector_length"):
             sys.exit(f"the ranker of {ranker_from} learned on user vectors of another length, as those of recserve 0.3.0 and before; train one with --ranker")
+        if PARTNER_SUM in names and (theirs := src["build"].get("partners")) != weighed:
+            sys.exit(f"the ranker of {ranker_from} learned on a table of partners made with {theirs}, and this one is made with {weighed}; train one with --ranker")
         retention = stream and stream.get("history_retention_ms")
         with open(f"{ranker_from}/ranker.onnx", "rb") as f:
             rank = f.read()
@@ -1022,14 +1086,17 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             def sources(ts):
                 return counted
         lessons = {}
+        if PARTNER_SUM in names:
+            step("weighing which items go together")
+            partners = partner_table(older, item_ix)
         queries = ranker_queries(model[0], sources, dict.fromkeys(u for u, _, _ in older), labels, item_ix, model[2], history, MOST, lessons,
-                                 bought_again(older, item_ix))  # not of the orders that teach, in which a customer would buy again what they are asked about
+                                 bought_again(older, item_ix), partners)  # neither of the orders that teach, in which a customer would buy again what they are asked about
         lessons, trees = list(lessons.values()), len(queries) >= LEAST
         with ThreadPoolExecutor() as ex:
             scores = ex.submit(unseen_scores, lessons, len(names), trees)
             graph, ranker_stats = train_ranker(list(queries.values()), len(names), trees)
         rank, scores = graph.SerializeToString(), scores.result()
-        ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores, OWN_GENERAL[: len(names)] + OWN_GENERAL[-2:])
+        ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores, OWN_GENERAL[:-2][: len(names)] + [0.] * (PARTNER_SUM in names) + OWN_GENERAL[-2:])
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
         if not vectors_from:
@@ -1037,15 +1104,17 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     cooc_ids, cooc_counts, popular = tables_of(train)
     if own is not None and len(own) > len(names) + 2:  # not another bundle's from before D214
         again = bought_again(train, item_ix)
+    if PARTNER_SUM in names:
+        partners = partner_table(train, item_ix)
     vecs, enc, user_vector, max_len, about = model
     step("computing the cases that check the bundle where it is loaded, and writing it")
     golden_ts = cutoff + 1  # the golden cases read what the bundle used, just after the last event of it
     if rank and stream:
         w = stream["popular_window_ms"]
-        golden_src = streamed(state, golden_ts, w, len(names) > len(RANKER_FEATURES))
+        stream_src = streamed(state, golden_ts, w, len(names) > len(RANKER_FEATURES))
         golden_counts = {"window_counts": state.counts(golden_ts, w), "recent_counts": state.counts(golden_ts, RECENT)}
     elif rank:
-        golden_src = tables(cooc_ids, cooc_counts, popular)
+        stream_src = tables(cooc_ids, cooc_counts, popular)
 
     # The golden histories: the events of train of each user of test that a request at the cases' time reads, if they give a user vector.
     hists = {u: h for u in {u for u, _, _ in test} if (h := history(u, golden_ts)) and vecs[h[-max_len:]].any()}
@@ -1076,6 +1145,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             uv = got
         case = {"history": hist, "user_emb": uv.tolist(), "top10": top_k(vecs, uv, set(hist), RANKED)}
         if rank:
+            golden_src = stream_src if partners is None else with_partners(stream_src, partners, *(lines := history(str(u), golden_ts, True)), golden_ts)
             ids, _, x = ranker_input(vecs, golden_src, hist, uv if np.any(uv) else None)
             if own is not None:  # the history's items after the candidates
                 mine, own_x = own_input(vecs, golden_src, hist, uv if np.any(uv) else None, again)
@@ -1087,6 +1157,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
                 case |= {"ts": golden_ts, "cooc_rows": [i.tolist() for i, _ in rows], "cooc_counts": [c.tolist() for _, c in rows],
                          "popular": golden_src.popular, **{k: v[ids].tolist() for k, v in golden_counts.items()},
                          "first_ts": [int(t) if t < golden_ts else None for t in state.first_ts[ids]]}
+            if partners is not None:
+                case["history_ts"] = lines[1]
         golden.append(case)
 
     os.makedirs(out, exist_ok=True)
@@ -1104,6 +1176,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         np.save(f"{d}/own.npy", own)
     if again is not None:
         np.save(f"{d}/again.npy", again)
+    if partners is not None:
+        np.save(f"{d}/partners.npy", partners)
     if enc:
         with open(f"{d}/user_encoder.onnx", "wb") as f:
             f.write(enc)
@@ -1124,6 +1198,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     build = {"seed": SEED, **about, "cooc_window": COOC_WINDOW, "popular_days": POPULAR_DAYS}
     if rank:
         build["ranker"] = ranker_stats
+    if partners is not None:
+        build["partners"] = weighed
     if cutoff_at is not None:
         build["cutoff"] = cutoff_at
     manifest = {

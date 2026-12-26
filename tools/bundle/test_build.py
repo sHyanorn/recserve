@@ -20,9 +20,11 @@ import testdata
 import verify
 from test_bundle_age import shop
 
+import implicit
 import lightgbm
 import numpy as np
 import pytest
+import scipy.sparse as sp
 from scipy.optimize import brentq
 from scipy.special import expit
 
@@ -188,7 +190,7 @@ def test_the_build_says_what_the_ranker_learned_and_is_worth(tmp_path, capsys, m
 def test_a_request_is_scored_by_a_ranker_that_did_not_learn_from_it(monkeypatch):
     """Each half of the requests is scored by a ranker of the other half, trees where it is told so, and the shares count the
     wanted items among the ten best, of equals the lower IDs, of those that teach."""
-    names = build.RANKER_FEATURES + build.RECENCY_FEATURES
+    names = build.RANKER_FEATURES + build.RECENCY_FEATURES + [build.PARTNER_SUM]
     asked = [(x, y, np.arange(1, 61), -np.arange(60.), {*np.flatnonzero(y) + 1, 99}) for x, y in requests(40, len(names))]
     asked[5] = (asked[5][0], np.zeros(60, bool), *asked[5][2:])  # wants no candidate and teaches nothing
     learned, train = [], build.train_ranker
@@ -317,7 +319,7 @@ def requests(n, features):
 def test_trees_from_enough_requests_on():
     """From LEAST requests on the ranker is trees, whose graph scores as LightGBM does, finds what a request wants and never
     lowers a score where a RISING feature rises; the same requests give the same bytes. With one request less it is linear."""
-    names = build.RANKER_FEATURES + build.RECENCY_FEATURES
+    names = build.RANKER_FEATURES + build.RECENCY_FEATURES + [build.PARTNER_SUM]
     asked = list(requests(build.LEAST, len(names)))
     trained, train = [], lightgbm.train
     with pytest.MonkeyPatch.context() as m:
@@ -556,13 +558,13 @@ def test_stream_rankers_and_a_rebuild_with_one(tmp_path, capsys):
     assert "stream" not in m1
     assert m6["stream"] == m8["stream"] == {"popular_window_ms": 86_400_000}
     assert m6["ranker_features"] == [*build.RANKER_FEATURES, build.BOUGHT_AGAIN]
-    assert m8["ranker_features"] == [*build.RANKER_FEATURES, *build.RECENCY_FEATURES, build.BOUGHT_AGAIN]
+    assert m8["ranker_features"] == [*build.RANKER_FEATURES, *build.RECENCY_FEATURES, build.PARTNER_SUM, build.BOUGHT_AGAIN]
     # B1 with another ranker: the same vectors and tables, and the same events used.
     for name in ("items.npy", "cooc_ids.npy", "popular.npy", "user_encoder.onnx"):
         assert (s8 / name).read_bytes() == (s6 / name).read_bytes() == (b1 / name).read_bytes()
     assert m1["train_cutoff_ts"] == m6["train_cutoff_ts"] == m8["train_cutoff_ts"]
     w1, w6, w8 = (m["build"]["ranker"]["weights"] for m in (m1, m6, m8))
-    assert len(w1) == len(w6) == 6 and len(w8) == 11 and w1 != w6
+    assert len(w1) == len(w6) == 6 and len(w8) == 12 and w1 != w6
 
     # Every golden case reads the stream state of the splits' events up to the cutoff, just after it.
     rows = [r for split in ("train", "valid", "test") for r in build.read_split(str(tmp_path), split, "T")]
@@ -759,8 +761,8 @@ def test_a_shop_where_nobody_bought_again_shows_own_items(tmp_path, capsys, monk
         return *built(tmp_path / name), err.splitlines()[-1]
     d, m, said = of("general")
     assert said == "build: none of 25 customers who came back in the newest orders bought an item again; under 50 say too little of what people buy again here, so `own` \"auto\" leans on what five other shops taught"
-    weight, share, names = general_of_the_record(), np.load(d / "again.npy"), m["ranker_features"][:-1]
-    assert m["ranker_features"][-1] == build.BOUGHT_AGAIN and len(weight) == 13 and len(names) == (11 if more else 6)
+    weight, share, names = general_of_the_record() | {build.PARTNER_SUM: 0}, np.load(d / "again.npy"), m["ranker_features"][:-1]
+    assert m["ranker_features"][-1] == build.BOUGHT_AGAIN and len(weight) == 14 and len(names) == (12 if more else 6)
     ranker, shown, logits, scores = build.session((d / "ranker.onnx").read_bytes()), 0, [], []
     for c in map(json.loads, (d / "golden.jsonl").read_text().splitlines()):
         n, x = len(c["own_scores"]), np.array(c["features"], np.float32)
@@ -805,6 +807,7 @@ def test_a_small_shop_without_the_drawn_weights_is_0_5_0_s(tmp_path, capsys, mon
     score by it. From ENOUGH on, and with nobody who bought again, the bundle is that of 0.5.0's rule too: the first has the share, the
     second no own.npy."""
     lessons, weigh = [], build.own_weights
+    monkeypatch.setattr(build, "PARTNERS", 0)
     monkeypatch.setattr(build, "own_weights", lambda some, scores, *a: lessons.append((some, scores)) or weigh(some, scores, *a))
 
     def of(name, enough, drawn):
@@ -890,9 +893,9 @@ def test_a_lesson_on_own_items_knows_nothing_of_the_purchase(tmp_path, monkeypat
             f.writelines(f"{u},{i},5.0,{t}\n" for u, i, t in rows if lo <= (t - T0) // 60_000 < hi)
     got, queries = {}, build.ranker_queries
 
-    def capture(vecs, sources, seqs, labels, item_ix, user_vector, history, most, lessons, again):
+    def capture(vecs, sources, seqs, labels, item_ix, user_vector, history, most, lessons, again, partners):
         got.update(vecs=vecs, ix=item_ix, user_vector=user_vector, lessons=lessons)
-        return queries(vecs, sources, seqs, labels, item_ix, user_vector, history, most, lessons, again)
+        return queries(vecs, sources, seqs, labels, item_ix, user_vector, history, most, lessons, again, partners)
 
     monkeypatch.setattr(build, "ranker_queries", capture)
     build.main(str(tmp_path), str(tmp_path / "b"), "onnx", True, "T", stream_days=1, recency=True, retention_days=3)
@@ -900,11 +903,13 @@ def test_a_lesson_on_own_items_knows_nothing_of_the_purchase(tmp_path, monkeypat
     ix, again = got["ix"], 0
     share, late = (build.bought_again([r for r in rows if r[2] < T0 + end * 60_000], ix) for end in (2000, 3000))
     assert (share[1:] != late[1:]).all()  # the newest file's orders would say more of each item
+    pairs, late = (build.partner_table([r for r in rows if r[2] < T0 + end * 60_000], ix) for end in (2000, 3000))
+    assert (pairs["weight"][1:, 0] != late["weight"][1:, 0]).all()
     for user, (*_, x, y) in got["lessons"].items():
         first = min(t for u, _, t in rows if u == user and t >= T0 + 2000 * 60_000)
         before = [r for r in rows if r[2] < first]
-        hist = build.retained(before, ix, 3 * fresh.DAY)(user, first)
-        src = build.streamed(fresh.State(before, ix, 3 * fresh.DAY), first, fresh.DAY, True)
+        hist, times = build.retained(before, ix, 3 * fresh.DAY)(user, first, True)
+        src = build.with_partners(build.streamed(fresh.State(before, ix, 3 * fresh.DAY), first, fresh.DAY, True), pairs, hist, times, first)
         ids, want = build.own_input(got["vecs"], src, hist, got["user_vector"](hist), share)
         assert x.dtype == want.dtype and x.tobytes() == want.tobytes(), user
         bought = {ix[i] for u, i, t in rows if u == user and t >= T0 + 2000 * 60_000}
@@ -919,7 +924,7 @@ def test_a_bundle_scores_the_items_of_a_history(tmp_path, capsys):
     write_splits(tmp_path)
     build.main(str(tmp_path), str(tmp_path / "a"), "onnx", True, "T", stream_days=1, recency=True)
     a, m = built(tmp_path / "a")
-    assert np.load(a / "own.npy").shape == (14,)
+    assert np.load(a / "own.npy").shape == (15,)
     case = json.loads((a / "golden.jsonl").read_text().split("\n")[0])
     mine = sorted(set(case["history"]))
     assert case["candidates"][-len(mine):] == mine and len(case["own_scores"]) == len(mine)
@@ -931,7 +936,7 @@ def test_a_bundle_scores_the_items_of_a_history(tmp_path, capsys):
         names = (d / "items.ids").read_text().split()
         assert np.allclose(np.load(d / "again.npy"), counted([r for r in events if r[2] < end], names), atol=1e-6)
     for name, change, msg in (("own.npy", lambda x: x * 2, "own_scores differ"), ("again.npy", lambda x: np.roll(x, 1), "own_scores differ"),  # the second as if of other items
-                              ("again.npy", lambda x: x[1:], "again.npy: shape"), ("again.npy", lambda x: -x, "no logarithm of a share"), ("own.npy", lambda x: x[1:], "own.npy: shape .13,., want 14 finite")):
+                              ("again.npy", lambda x: x[1:], "again.npy: shape"), ("again.npy", lambda x: -x, "no logarithm of a share"), ("own.npy", lambda x: x[1:], "own.npy: shape .14,., want 15 finite")):
         kept = np.load(a / name)
         np.save(a / name, change(kept))
         m["sha256"][name] = build.sha256(a / name)
@@ -943,7 +948,7 @@ def test_a_bundle_scores_the_items_of_a_history(tmp_path, capsys):
         m["sha256"][name] = build.sha256(a / name)
     m |= {"model_version": build.version_of(m["sha256"]), "ranker_features": m["ranker_features"][:-1]}
     (a / "manifest.json").write_text(json.dumps(m))
-    with pytest.raises(SystemExit, match="own.npy: shape .14,., want 13 finite"):
+    with pytest.raises(SystemExit, match="own.npy: shape .15,., want 14 finite"):
         verify.main(str(a))
 
 
@@ -975,6 +980,7 @@ def test_a_bundle_from_before_the_share_goes_on(tmp_path, monkeypatch, capsys):
     write_splits(tmp_path)
     with monkeypatch.context() as patch:
         patch.setattr(build, "bought_again", lambda *_: None)
+        patch.setattr(build, "PARTNERS", 0)
         build.main(str(tmp_path), str(tmp_path / "a"), "onnx", True, "T", stream_days=1, recency=True)
     a, _ = built(tmp_path / "a")
     build.main(str(tmp_path), str(tmp_path / "b"), "onnx", False, "T", cutoff_at=CUTOFF, ranker_from=str(a))
@@ -992,3 +998,113 @@ def test_level():
         assert np.isfinite(build.level(scores, one))
     for far in (-1000, 1000):  # as a few requests that a line parts can give
         assert np.isclose(build.level(scores + far, labels), build.level(scores, labels) - far)
+
+
+def plainly_partnered(rows, ix, most, k1, b):
+    """partners.npy as plain loops make it, {item: [(partner, weight)...]}: implicit's bm25_weight of each customer in each item, and the sums of its products."""
+    count = Counter((u, i) for u, i, _ in rows)
+    bought, items = Counter(i for _, i, _ in rows), Counter(u for u, _ in count)
+    mean, out = len(rows) / len(ix), {}
+
+    def says(u, i):
+        tf = count[u, i]
+        return tf * (k1 + 1) / (k1 * (1 - b + b * bought[i] / mean) + tf) * math.log(len(ix) / (1 + items[u]))
+    for i in ix:
+        weighs = {j: sum(says(u, i) * says(u, j) for u in items if count[u, i] and count[u, j]) for j in ix if j != i}
+        out[i] = sorted(((ix[j], w) for j, w in weighs.items() if w > 1e-9), key=lambda x: (-round(x[1], 5), x[0]))[:most]
+    return out
+
+
+@pytest.mark.parametrize("most,k1,b", [(50, 1.2, .1), (4, 1.2, .5), (3, 0, 0)])
+def test_the_partners_are_a_plain_count(monkeypatch, most, k1, b):
+    """Every row holds the partners that plain loops find, with their weights, whatever the order of the rows and however few are counted at a time."""
+    monkeypatch.setattr(build, "PARTNERS", most)
+    monkeypatch.setattr(build, "PARTNERS_K1", k1)
+    monkeypatch.setattr(build, "PARTNERS_B", b)
+    rng = np.random.default_rng(4)
+    rows = [(f"u{u}", f"i{i:02d}", int(t)) for u, i, t in zip(rng.integers(40, size=300), rng.zipf(1.4, 300) % 40, rng.integers(90, size=300))]
+    ix = {f"i{i:02d}": i + 1 for i in range(45)}  # some that nobody bought
+    got = build.partner_table(rows, ix)
+    assert got.dtype == build.PARTNER and got.shape == (46, most) and not got[0]["id"].any()
+    for i, want in plainly_partnered(rows, ix, most, k1, b).items():
+        row = got[ix[i]]
+        n = np.count_nonzero(row["id"])
+        assert row["id"][:n].tolist() == [j for j, _ in want] and np.allclose(row["weight"][:n], [w for _, w in want], rtol=1e-5), i
+        assert not row["id"][n:].any() and not row["weight"][n:].any() and ix[i] not in row["id"]
+    assert got["id"][1:].any(1).sum() > 30
+    for other in (build.partner_table(rows[::-1], ix), build.partner_table(rows, ix, at_once=7)):
+        assert other.tobytes() == got.tobytes()
+
+
+def test_the_partners_are_implicit_s_bm25():
+    """The weights of the product's setting are those that implicit's own BM25Recommender keeps."""
+    rng = np.random.default_rng(5)
+    rows = [(f"u{u:02d}", f"i{i:02d}", 0) for u, i in zip(rng.integers(50, size=500), rng.zipf(1.3, 500) % 30)]
+    names = sorted({i for _, i, _ in rows})
+    ix, m = {i: n for n, i in enumerate(names, 1)}, np.zeros((50, len(names)))
+    for u, i, _ in rows:
+        m[int(u[1:]), ix[i] - 1] += 1
+    theirs = implicit.nearest_neighbours.BM25Recommender(K=len(names), K1=build.PARTNERS_K1, B=build.PARTNERS_B, num_threads=1)
+    theirs.fit(sp.csr_matrix(m[m.any(1)]), show_progress=False)
+    want, table = theirs.similarity.toarray(), build.partner_table(rows, ix)
+    assert build.PARTNERS >= len(names)
+    for i, row in enumerate(table[1:]):
+        got = np.zeros(len(names))
+        kept = row["id"] > 0
+        got[row["id"][kept] - 1] = row["weight"][kept]
+        assert np.allclose(got, np.where(np.arange(len(names)) == i, 0, want[i]), rtol=1e-5)
+
+
+def test_partner_sums_are_a_plain_loop(monkeypatch):
+    """Each line of the history adds what its row weighs an item, half for each 120 days between it and the request; a line of the request's
+    time or after it counts in full, an item twice in the history counts twice, and the empty places of a row count for nobody."""
+    rng, day = np.random.default_rng(6), fresh.DAY
+    table = np.zeros((30, 5), build.PARTNER)
+    table["id"][1:], table["weight"][1:] = rng.integers(0, 30, (29, 5)), rng.random((29, 5))
+    table["weight"][table["id"] == 0] = 0
+    ts = 1_000 * day
+    hist, times = rng.integers(1, 30, 40).tolist(), (ts - rng.integers(-90 * day, 400 * day, 40)).tolist()
+    want = np.zeros(30)
+    for i, t in zip(hist, times):
+        for j, w in table[i].tolist():
+            want[j] += w * math.pow(2, -max(ts - t, 0) / day / 120)
+    want[0] = 0
+    assert any(t > ts for t in times) and np.allclose(build.partner_sums(table, hist, times, ts), np.log1p(want), atol=1e-6)
+    later = build.partner_sums(table, [3], [ts], ts + 120 * day)  # of one line the half after 120 days
+    assert np.allclose(np.expm1(later) * 2, np.expm1(build.partner_sums(table, [3], [ts], ts))) and later.any()
+    assert not build.partner_sums(table, [], [], ts).any()
+
+
+def test_without_partners_the_bundle_is_that_of_before(tmp_path, capsys, monkeypatch):
+    """With PARTNERS 0 nothing is left of the table: the files, the columns, the fields of a golden case and of the manifest are those of before
+    it, and what does not learn from the column is the same to the byte. That the whole bundle is, the tool partner_lists.py holds against
+    the builder of before."""
+    rows, d = shop_fixture.rows(0), {}
+    for name, most in (("with", build.PARTNERS), ("without", 0)):
+        monkeypatch.setattr(build, "PARTNERS", most)
+        d[name] = of_shop(tmp_path, rows, name)
+    (a, m), (b, n) = d["with"], d["without"]
+    assert m["ranker_features"] == [*n["ranker_features"][:-1], build.PARTNER_SUM, build.BOUGHT_AGAIN]
+    assert m["sha256"].keys() - n["sha256"].keys() == {"partners.npy"} and m["build"].keys() - n["build"].keys() == {"partners"}
+    assert {f for f in n["sha256"] if m["sha256"][f] != n["sha256"][f]} == {"ranker.onnx", "own.npy", "golden.jsonl"}
+    for x, y in zip(*(map(json.loads, (p / "golden.jsonl").read_text().splitlines()) for p in (a, b)), strict=True):
+        assert x.pop("history_ts") and x.pop("own_scores") != y.pop("own_scores")
+        x["features"] = [f[:11] for f in x["features"]]
+        assert x == y
+
+
+def test_a_ranker_that_reads_partners_goes_to_another_bundle(tmp_path, capsys, monkeypatch):
+    """--ranker-from takes a ranker that learned on partner_sum, with a table of the bundle's own events, but not where that table would be made
+    with another setting."""
+    write_splits(tmp_path)
+    build.main(str(tmp_path), str(tmp_path / "a"), "onnx", True, "T", stream_days=1, recency=True)
+    a, _ = built(tmp_path / "a")
+    build.main(str(tmp_path), str(tmp_path / "b"), "onnx", False, "T", cutoff_at=CUTOFF, ranker_from=str(a))
+    b, m = built(tmp_path / "b")
+    names = (b / "items.ids").read_text().split()
+    events = [r for s in ("train", "valid", "test") for r in build.read_split(str(tmp_path), s, "T") if r[2] < CUTOFF]
+    assert m["ranker_features"][-2:] == [build.PARTNER_SUM, build.BOUGHT_AGAIN]
+    assert np.load(b / "partners.npy").tobytes() == build.partner_table(events, {i: n for n, i in enumerate(names, 1)}).tobytes() != np.load(a / "partners.npy").tobytes()
+    monkeypatch.setattr(build, "PARTNERS", 7)
+    with pytest.raises(SystemExit, match="learned on a table of partners made with .*'partners': .*, and this one is made with .*'partners': 7,"):
+        build.main(str(tmp_path), str(tmp_path / "c"), "onnx", False, "T", cutoff_at=CUTOFF, ranker_from=str(a))

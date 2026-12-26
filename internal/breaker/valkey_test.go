@@ -29,7 +29,7 @@ func TestHistoryReadsBackSoonAfterValkey(t *testing.T) {
 	read := func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
 		defer cancel()
-		_, err := store.Before(ctx, "u", 1, 10)
+		_, _, err := store.Before(ctx, "u", 1, 10)
 		return err
 	}
 	// The client holds its connections once reads are served. A read past

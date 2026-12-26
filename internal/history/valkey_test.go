@@ -59,7 +59,7 @@ func TestValkeyRefusesTimeBeyondMaxTS(t *testing.T) {
 			t.Fatalf("ts %d was stored", ts)
 		}
 	}
-	if got, err := s.Before(ctx, "u", 10, 0); err != nil || len(got) != 0 {
+	if got, _, err := s.Before(ctx, "u", 10, 0); err != nil || len(got) != 0 {
 		t.Fatalf("a refused batch stored %v, %v", got, err)
 	}
 }

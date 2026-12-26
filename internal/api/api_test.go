@@ -559,7 +559,7 @@ func TestEventsThroughKafka(t *testing.T) {
 	if len(ids) != 1 || !ids[history.EventID("u", "a", 1_700_000_000_500)] {
 		t.Fatalf("event IDs %v", ids)
 	}
-	if got, err := s.History.Before(context.Background(), "u", 1_700_000_001_000, 0); err != nil || len(got) != 0 {
+	if got, _, err := s.History.Before(context.Background(), "u", 1_700_000_001_000, 0); err != nil || len(got) != 0 {
 		t.Fatalf("the gateway wrote the history itself: %v, %v", got, err)
 	}
 
@@ -572,8 +572,8 @@ func TestEventsThroughKafka(t *testing.T) {
 // failingStore stores events but cannot read them.
 type failingStore struct{ history.Store }
 
-func (failingStore) Before(context.Context, string, int64, int) ([]string, error) {
-	return nil, errors.New("store down")
+func (failingStore) Before(context.Context, string, int64, int) ([]string, []int64, error) {
+	return nil, nil, errors.New("store down")
 }
 
 // blockingStore reads nothing until the request's context ends.
@@ -582,10 +582,10 @@ type blockingStore struct {
 	entered chan struct{}
 }
 
-func (s blockingStore) Before(ctx context.Context, _ string, _ int64, _ int) ([]string, error) {
+func (s blockingStore) Before(ctx context.Context, _ string, _ int64, _ int) ([]string, []int64, error) {
 	close(s.entered)
 	<-ctx.Done()
-	return nil, ctx.Err()
+	return nil, nil, ctx.Err()
 }
 
 // degradedServer returns a server over testServer's bundle and store h,

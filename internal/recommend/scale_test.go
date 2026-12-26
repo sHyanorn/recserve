@@ -231,7 +231,7 @@ func TestScaleRecall(t *testing.T) {
 	test = test[:min(n, len(test))]
 	var qs []recallQuery
 	for _, r := range test {
-		raw, err := rd.store.Before(ctx, r.User, r.TS, 0)
+		raw, _, err := rd.store.Before(ctx, r.User, r.TS, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

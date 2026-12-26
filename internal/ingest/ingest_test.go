@@ -92,7 +92,7 @@ func drained(t *testing.T, brokers []string, topic string, store history.Store) 
 	produce(t, brokers, records...)
 	deadline := time.Now().Add(60 * time.Second)
 	for p := 0; p < Partitions; {
-		items, err := store.Before(context.Background(), tag+strconv.Itoa(p), 2, 0)
+		items, _, err := store.Before(context.Background(), tag+strconv.Itoa(p), 2, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,11 +151,11 @@ func (w *workload) diff(t *testing.T, store history.Store) string {
 	}
 	for _, u := range w.users {
 		for _, q := range [][2]int64{{history.MaxTS + 1, 0}, {25, 0}, {40, 3}} {
-			got, err := store.Before(ctx, u, q[0], int(q[1]))
+			got, _, err := store.Before(ctx, u, q[0], int(q[1]))
 			if err != nil {
 				t.Fatal(err)
 			}
-			exp, err := want.Before(ctx, u, q[0], int(q[1]))
+			exp, _, err := want.Before(ctx, u, q[0], int(q[1]))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -410,7 +410,7 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (resp Response, e
 	hctx, cancel := within(ctx, p.Budgets.History)
 	defer cancel()
 	_, span := tracer.Start(ctx, stageHistory)
-	hist, read, err := p.history(ctx, hctx, req, &d)
+	hist, times, read, err := p.history(ctx, hctx, req, &d)
 	span.End()
 	if err != nil {
 		return Response{}, err
@@ -418,9 +418,9 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (resp Response, e
 	// Of this request, also when its response is another's or the cache's.
 	defer func() { resp.HistoryItems, resp.HistoryUnknown = read, read-len(hist) }()
 	if p.Cache == nil || len(d.reasons) > 0 && !p.cacheDegraded {
-		return p.compute(ctx, req, hist, out, &d)
+		return p.compute(ctx, req, hist, times, out, &d)
 	}
-	return p.cached(ctx, hctx, cancel, p.cacheKey(req, hist, out), func() (Response, error) { return p.compute(ctx, req, hist, out, &d) })
+	return p.cached(ctx, hctx, cancel, p.cacheKey(req, hist, times, out), func() (Response, error) { return p.compute(ctx, req, hist, times, out, &d) })
 }
 
 // unsold is a list of items out of stock in a bundle's internal IDs, those it
@@ -566,9 +566,9 @@ func (p *Pipeline) once(ctx context.Context, key cache.Key, compute func() (Resp
 	}
 }
 
-// compute answers a request from its history, without the items of out and
-// without the cache. The response holds neither Cached nor CacheErr.
-func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, out *unsold, d *degradation) (Response, error) {
+// compute answers a request from its history, the items hist at times, without
+// the items of out and without the cache. The response holds neither Cached nor CacheErr.
+func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, times []int64, out *unsold, d *degradation) (Response, error) {
 	b := p.Bundle
 	excluded := p.excluding(out, req.Exclude)
 	seen := maps.Clone(excluded)
@@ -600,7 +600,7 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, out *
 		var ranked []vec.Hit
 		var dropped int
 		if err == nil {
-			ranked, dropped, err = p.rank(kctx, rk, scored, results, req.TS, hist, uv)
+			ranked, dropped, err = p.rank(kctx, rk, scored, results, req.TS, hist, times, uv)
 		}
 		span.End()
 		cancel()
@@ -620,7 +620,7 @@ func (p *Pipeline) compute(ctx context.Context, req Request, hist []int32, out *
 		own = ownItems(hist, excluded, req.Own)
 	case b.Own == nil && p.ranker() != nil: // nobody bought an item again
 	case resp.Ranking == RankedByRanker:
-		own = p.likelyOwn(req, hist, excluded, uv, results, scored)
+		own = p.likelyOwn(req, hist, times, excluded, uv, results, scored)
 	default: // retrieval scores say nothing of how likely an item is
 		own = ownItems(hist, excluded, min(req.Own, req.K/2))
 	}
@@ -686,8 +686,8 @@ func ownItems(hist []int32, excluded map[int32]bool, n int) []vec.Hit {
 // likelyOwn returns the items of hist, without those in excluded, that are
 // among the req.K likeliest of them and of ranked, the ranker's candidates,
 // best first, and at most req.Own of them (D191).
-func (p *Pipeline) likelyOwn(req Request, hist []int32, excluded map[int32]bool, uv []float32, results [][]vec.Hit, ranked []vec.Hit) []vec.Hit {
-	own := p.Bundle.OwnHits(hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(req.TS, hist))
+func (p *Pipeline) likelyOwn(req Request, hist []int32, times []int64, excluded map[int32]bool, uv []float32, results [][]vec.Hit, ranked []vec.Hit) []vec.Hit {
+	own := p.Bundle.OwnHits(hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(req.TS, hist, times))
 	own = slices.DeleteFunc(own, func(h vec.Hit) bool { return excluded[h.ID] })
 	slices.SortFunc(own, better)
 	n := 0
@@ -700,10 +700,10 @@ func (p *Pipeline) likelyOwn(req Request, hist []int32, excluded map[int32]bool,
 // cacheKey returns the digest of what a response depends on, given the
 // history: the bundle version, the shard settings, the list of the items out
 // of stock, the arm, the user, k, own, the exclusions as a set and the history
-// items in order, and with the stream's state the request time and the window. Otherwise the request
+// items in order, with a table of partners their times too, and with the stream's state the request time and the window. Otherwise the request
 // time only selects the history. The recent items are used only when the
 // history cannot be read, which is never cached.
-func (p *Pipeline) cacheKey(req Request, hist []int32, out *unsold) cache.Key {
+func (p *Pipeline) cacheKey(req Request, hist []int32, times []int64, out *unsold) cache.Key {
 	b := p.bundleKey(out)
 	// Gateways that share a cache may run other experiments.
 	b = appendStr(appendStr(b, req.Arm.Name), string(req.Arm.Mode))
@@ -717,6 +717,11 @@ func (p *Pipeline) cacheKey(req Request, hist []int32, out *unsold) cache.Key {
 	b = binary.AppendUvarint(b, uint64(len(hist)))
 	for _, id := range hist {
 		b = binary.LittleEndian.AppendUint32(b, uint32(id))
+	}
+	if p.Bundle.Partners != nil {
+		for _, ts := range times {
+			b = binary.AppendVarint(b, ts)
+		}
 	}
 	if p.Fresh != nil { // the stream's state is read at the request time
 		b = binary.AppendVarint(binary.AppendVarint(b, req.TS), p.window())
@@ -757,9 +762,10 @@ func appendSet(b []byte, raws []string) []byte {
 // history returns the user's latest MaxRecent stored events before req.TS,
 // with req.Now those after it too, or, if they cannot be read within hctx,
 // the request's context bounded by the history budget, req.Recent, as the
-// bundle's internal IDs, and their number: the store holds raw item IDs, and
-// those the bundle does not know are counted and left out.
-func (p *Pipeline) history(ctx, hctx context.Context, req Request, d *degradation) (known []int32, read int, err error) {
+// bundle's internal IDs, with their times, nil for those of req.Recent, and
+// their number: the store holds raw item IDs, and those the bundle does not
+// know are counted and left out.
+func (p *Pipeline) history(ctx, hctx context.Context, req Request, d *degradation) (known []int32, times []int64, read int, err error) {
 	err = p.stalled(hctx, stageHistory, -1)
 	var raw []string
 	if err == nil {
@@ -767,16 +773,23 @@ func (p *Pipeline) history(ctx, hctx context.Context, req Request, d *degradatio
 		if req.Now {
 			ts = history.Open(ts)
 		}
-		raw, err = p.History.Before(hctx, req.User, ts, MaxRecent)
+		raw, times, err = p.History.Before(hctx, req.User, ts, MaxRecent)
 	}
 	if err != nil {
 		if err := ended(ctx, stageHistory); err != nil {
-			return nil, 0, err
+			return nil, nil, 0, err
 		}
 		d.add(HistoryUnavailable, err)
-		raw = req.Recent
+		return internalIDs(p.Bundle, req.Recent), nil, len(req.Recent), nil
 	}
-	return internalIDs(p.Bundle, raw), len(raw), nil
+	known = make([]int32, 0, len(raw))
+	for i, r := range raw {
+		if id, ok := p.Bundle.Lookup(r); ok {
+			times[len(known)] = times[i]
+			known = append(known, id)
+		}
+	}
+	return known, times[:len(known)], len(raw), nil
 }
 
 // internalIDs maps raw item IDs to b's internal IDs, in order, leaving out
@@ -935,7 +948,7 @@ func (p *Pipeline) retrievalScores(results [][]vec.Hit, uv []float32, seen map[i
 // rank scores the candidates of a request at ts with rk: the
 // bundle.RankerRows best by retrieval score, whose scores become rk's; the
 // rest are dropped, and their number returned.
-func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, results [][]vec.Hit, ts int64, hist []int32, uv []float32) ([]vec.Hit, int, error) {
+func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, results [][]vec.Hit, ts int64, hist []int32, times []int64, uv []float32) ([]vec.Hit, int, error) {
 	cands := slices.Clone(scored)
 	slices.SortFunc(cands, better)
 	dropped := max(0, len(cands)-bundle.RankerRows)
@@ -944,7 +957,7 @@ func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, result
 	for i, c := range cands {
 		ids[i] = c.ID
 	}
-	features := p.Bundle.Features(ids, hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(ts, ids))
+	features := p.Bundle.Features(ids, hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(ts, ids, times))
 	scores, err := rk.Rank(ctx, features)
 	if err != nil {
 		return nil, 0, err
@@ -958,16 +971,16 @@ func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, result
 	return cands, dropped, nil
 }
 
-// recency returns what the bundle's RecencyFeatures of ids read at ts, nil if
-// its ranker takes none.
-func (p *Pipeline) recency(ts int64, ids []int32) *bundle.Recency {
+// recency returns what the bundle's RecencyFeatures of ids read at ts, and the
+// times of the history for its PartnerSum, nil if its ranker takes none.
+func (p *Pipeline) recency(ts int64, ids []int32, times []int64) *bundle.Recency {
 	if !p.Bundle.Recency() {
 		return nil
 	}
 	recent := p.Fresh.Recent(ids, [2]int64{ts - p.window(), ts - bundle.RecentSpan}, ts)
 	// An item's first event is the earlier of its first in the bundle's data
 	// and in the state (D081, amended).
-	return &bundle.Recency{TS: ts, Row: func(id int32) []vec.Hit { return p.Fresh.Row(id, ts, bundle.CoocWidth) },
+	return &bundle.Recency{TS: ts, Times: times, Row: func(id int32) []vec.Hit { return p.Fresh.Row(id, ts, bundle.CoocWidth) },
 		Count: func(id int32) int { return recent[id].Counts[0] }, Recent: func(id int32) int { return recent[id].Counts[1] },
 		First: func(id int32) (int64, bool) {
 			first := recent[id].First

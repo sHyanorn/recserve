@@ -31,9 +31,9 @@ type server struct {
 
 func (s *server) Append(context.Context, []history.Event) error { s.calls++; return s.err }
 
-func (s *server) Before(context.Context, string, int64, int) ([]string, error) {
+func (s *server) Before(context.Context, string, int64, int) ([]string, []int64, error) {
 	s.calls++
-	return []string{"a"}, s.err
+	return []string{"a"}, []int64{0}, s.err
 }
 
 func (s *server) Get(context.Context, cache.Key) (int, bool, error) {
@@ -52,7 +52,7 @@ func TestBreaker(t *testing.T) {
 	b := New(Settings{Window: time.Hour, MinCalls: 6, FailureRate: 0.5, Open: openFor}, func(from, to string) { changes = append(changes, from+">"+to) })
 	store, c := Store{srv, b}, Cache[int]{srv, b}
 
-	if items, err := store.Before(ctx, "u", 1, 0); err != nil || len(items) != 1 {
+	if items, _, err := store.Before(ctx, "u", 1, 0); err != nil || len(items) != 1 {
 		t.Fatalf("closed: %v, %v", items, err)
 	}
 	if v, ok, err := c.Get(ctx, cache.Key{}); err != nil || !ok || v != 7 {
@@ -66,7 +66,7 @@ func TestBreaker(t *testing.T) {
 	for _, excluded := range []error{context.Canceled, fmt.Errorf("%w: %w", valkeyclient.ErrConnecting, context.DeadlineExceeded), errUnreachable} {
 		srv.err = excluded
 		for range 5 {
-			if _, err := store.Before(ctx, "u", 1, 0); !errors.Is(err, excluded) {
+			if _, _, err := store.Before(ctx, "u", 1, 0); !errors.Is(err, excluded) {
 				t.Fatal(err)
 			}
 		}
@@ -86,11 +86,11 @@ func TestBreaker(t *testing.T) {
 	// The failure that makes 6 calls ended, 3 of them failed, of the store
 	// and the cache together, opens it.
 	srv.err = down
-	if _, err := store.Before(ctx, "u", 1, 0); !errors.Is(err, down) {
+	if _, _, err := store.Before(ctx, "u", 1, 0); !errors.Is(err, down) {
 		t.Fatal(err)
 	}
 	reached := srv.calls
-	if _, err := store.Before(ctx, "u", 1, 0); !errors.Is(err, ErrOpen) {
+	if _, _, err := store.Before(ctx, "u", 1, 0); !errors.Is(err, ErrOpen) {
 		t.Fatalf("open: %v", err)
 	}
 	if _, _, err := c.Get(ctx, cache.Key{}); !errors.Is(err, ErrOpen) {
@@ -110,16 +110,16 @@ func TestBreaker(t *testing.T) {
 	// After the open time one call tries the server; a failure opens the
 	// breaker again, a success closes it.
 	time.Sleep(openFor + 10*time.Millisecond)
-	if _, err := store.Before(ctx, "u", 1, 0); !errors.Is(err, down) {
+	if _, _, err := store.Before(ctx, "u", 1, 0); !errors.Is(err, down) {
 		t.Fatalf("the trial call: %v", err)
 	}
-	if _, err := store.Before(ctx, "u", 1, 0); !errors.Is(err, ErrOpen) {
+	if _, _, err := store.Before(ctx, "u", 1, 0); !errors.Is(err, ErrOpen) {
 		t.Fatalf("after a failed trial: %v", err)
 	}
 	time.Sleep(openFor + 10*time.Millisecond)
 	srv.err = nil
 	for range 2 {
-		if _, err := store.Before(ctx, "u", 1, 0); err != nil {
+		if _, _, err := store.Before(ctx, "u", 1, 0); err != nil {
 			t.Fatalf("after the server is back: %v", err)
 		}
 	}
@@ -175,7 +175,7 @@ func TestMetrics(t *testing.T) {
 		t.Fatalf("state %s, want closed", s)
 	}
 
-	history := func() error { _, err := store.Before(ctx, "u", 1, 0); return err }
+	history := func() error { _, _, err := store.Before(ctx, "u", 1, 0); return err }
 	get := func() error { _, _, err := c.Get(ctx, cache.Key{}); return err }
 	put := func() error { return c.Put(ctx, cache.Key{}, 1) }
 	timeout := fmt.Errorf("read: %w", context.DeadlineExceeded)
@@ -303,7 +303,7 @@ func TestHalfOpenExcludedTrial(t *testing.T) {
 				srv := &server{err: errors.New("down")}
 				b := New(Settings{Window: time.Hour, MinCalls: 1, FailureRate: 0.5, Open: openFor}, nil)
 				store := Store{srv, b}
-				history := func() error { _, err := store.Before(ctx, "u", 1, 0); return err }
+				history := func() error { _, _, err := store.Before(ctx, "u", 1, 0); return err }
 				if err := history(); err == nil || b.cb.State() != gobreaker.StateOpen {
 					t.Fatalf("after a failure: %v, state %v, want open", err, b.cb.State())
 				}

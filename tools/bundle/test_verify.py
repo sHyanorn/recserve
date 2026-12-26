@@ -10,7 +10,7 @@ import pytest
 import fresh
 import testdata
 import verify
-from build import (RANKER_FEATURES, RECENCY_FEATURES, fold_in, fold_in_encoder, fold_in_matrix, mean_vector, sha256,
+from build import (PARTNER_SUM, RANKER_FEATURES, RECENCY_FEATURES, fold_in, fold_in_encoder, fold_in_matrix, mean_vector, sha256,
                    top_k, version_of)
 
 IDS = [f"i{k}" for k in range(1, 13)]
@@ -310,23 +310,26 @@ def stream_first_ts():
     return np.where(first < testdata.STREAM_TS, first, fresh.NONE)
 
 
-def write_stream_bundle(d, edit=lambda c: None, first=None, **fields):
+def write_stream_bundle(d, edit=lambda c: None, first=None, partners=None, **fields):
     """testdata.py's bundle with a stream window of 7 days and the linear ranker over the eight features, its
-    golden cases (stream_golden.jsonl) changed by edit, with first as first_ts.npy, the manifest changed by
-    fields."""
-    vecs = testdata.mean_vectors()
-    cases = [json.loads(line) for line in testdata.ranker_golden(stream=True).decode().splitlines()]
+    golden cases (stream_golden.jsonl) changed by edit, with first as first_ts.npy, or that of
+    partner_golden.jsonl with the table partners, the manifest changed by fields."""
+    vecs, table = testdata.mean_vectors(), None if partners is None else testdata.partners()
+    cases = [json.loads(line) for line in testdata.ranker_golden(stream=True, table=table).decode().splitlines()]
     for c in cases:
         edit(c)
     write_bundle(d, golden=cases, ids=[f"item{k}" for k in range(1, 13)], vectors=vecs)
     np.save(d / "popular.npy", np.array([3, 1], dtype=np.int64))
-    (d / "ranker.onnx").write_bytes(testdata.tree_ranker(testdata.Stumps()).SerializeToString())
+    (d / "ranker.onnx").write_bytes(testdata.tree_ranker(testdata.Stumps() if partners is None else testdata.Stumps(testdata.PARTNER_W)).SerializeToString())
     files = ("golden.jsonl", "items.ids", "items.npy", "popular.npy", "ranker.onnx")
+    if partners is not None:
+        np.save(d / "partners.npy", partners)
+        files += ("partners.npy",)
     if first is not None:
         np.save(d / "first_ts.npy", first)
         files += ("first_ts.npy",)
     m = {"stream": {"popular_window_ms": testdata.STREAM_DAYS * 86_400_000},
-         "ranker_features": RANKER_FEATURES + RECENCY_FEATURES, "max_seq_len": 50} | fields
+         "ranker_features": RANKER_FEATURES + RECENCY_FEATURES + [PARTNER_SUM] * (partners is not None), "max_seq_len": 50} | fields
     write_manifest(d, files=files, **m)
 
 
@@ -381,3 +384,47 @@ def hours(c):
 def test_rejects_stream(tmp_path, edit, fields, message):
     write_stream_bundle(tmp_path, edit, **fields)
     assert message in rejection(tmp_path)
+
+
+def test_accepts_partners(tmp_path, capsys):
+    write_stream_bundle(tmp_path, partners=testdata.partners())
+    verify.main(str(tmp_path))
+    assert capsys.readouterr().out == "ok: 1 golden cases, 12 items, user encoder mean, ranker yes\n"
+
+
+def with_value(field, value):
+    t = testdata.partners()
+    t[field][2, 1] = value
+    return t
+
+
+@pytest.mark.parametrize("partners,edit,message", [
+    (np.roll(testdata.partners(), 1, 0), lambda c: None, "golden 0: features differ"),  # each row that of the item before
+    (with_value("weight", np.nan), lambda c: None, "partners.npy: a value that is no weight"),
+    (with_value("weight", np.inf), lambda c: None, "partners.npy: a value that is no weight"),
+    (with_value("weight", -1), lambda c: None, "partners.npy: a value that is no weight"),
+    (with_value("id", 13), lambda c: None, "partners.npy: shape (13, 2), want 13 rows, or ID range"),
+    (testdata.partners()[1:], lambda c: None, "partners.npy: shape (12, 2), want 13 rows"),
+    (testdata.partners()[:, 0], lambda c: None, "partners.npy: shape (13,), want 13 rows"),
+    (testdata.partners()["weight"], lambda c: None, "partners.npy: dtype <f4, want"),
+    (testdata.partners(), lambda c: c.pop("history_ts"), "partners.npy needs history_ts"),
+    (testdata.partners(), lambda c: c["history_ts"].pop(), "partners.npy needs history_ts"),
+    (testdata.partners(), lambda c: c["history_ts"].reverse(), "golden 0: features differ"),
+    (testdata.partners(), lambda c: c.update(ts=c["ts"] + testdata.DAY), "golden 0: features differ"),
+])
+def test_rejects_partners(tmp_path, partners, edit, message):
+    write_stream_bundle(tmp_path, edit, partners=partners)
+    assert message in rejection(tmp_path)
+
+
+def test_rejects_partners_cut_short_or_without_their_name(tmp_path):
+    write_stream_bundle(tmp_path, partners=testdata.partners())
+    m = json.loads((tmp_path / "manifest.json").read_text())
+    write_manifest(tmp_path, files=tuple(m["sha256"]), **{k: m[k] for k in ("stream", "max_seq_len")}, ranker_features=m["ranker_features"][:-1])
+    assert rejection(tmp_path) == "partners.npy and partner_sum in ranker_features come together or not at all"
+    write_manifest(tmp_path, files=tuple(f for f in m["sha256"] if f != "partners.npy"), **{k: m[k] for k in ("stream", "max_seq_len", "ranker_features")})
+    assert rejection(tmp_path) == "partners.npy is in the directory but not in the manifest"
+    whole = (tmp_path / "partners.npy").read_bytes()
+    (tmp_path / "partners.npy").write_bytes(whole[:-4])
+    write_manifest(tmp_path, files=tuple(m["sha256"]), **{k: m[k] for k in ("stream", "max_seq_len", "ranker_features")})
+    assert rejection(tmp_path) == "partners.npy: 204 data bytes for shape (13, 2)"
