@@ -559,6 +559,10 @@ def test_a_loss_of_the_size_is_caught_and_none_passes(monkeypatch):
     lucky = [c.one_draw((seed, [c.View(c.LINES, full(.02), {}, False)])) for seed in range(30)]
     line = next(line for line in c.LINES if (line.of, line.who) == ("X5", "several orders"))
     assert .2 < np.mean([some[line, "worth nothing", None] for some in lucky]) < .8
+    gain = {"X5": {c.START: (np.ones(len(a)), np.concatenate([a, a * 1.02], 1), 60_000, 0.)}}
+    for luck, holds in ((0., True), (.02, False)):  # step W, and A as well, have the luck in the interval that is judged, as the table does
+        monkeypatch.setattr(c, "LUCK", dict.fromkeys(c.LUCK, luck))
+        assert c.one_draw((0, [c.View((c.WIDER,), gain, {}, True)]))[c.WIDER, c.AS_IT_WAS, None] == holds
 
 
 def test_a_drawn_shop_has_customers_of_its_own_drawn_anew():
