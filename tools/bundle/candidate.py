@@ -146,6 +146,9 @@ FORMS = {OURS: Form(), ALONE: Form(share=NEITHER), WITHOUT: Form(column=False)} 
 ASKS = {THEIRS: ("without own", "own 5", "own auto"), OURS: ("without own", "own auto"), ALONE: ("own auto",), WITHOUT: ("without own", "own 5", "own auto")}
 
 
+ONCE = {THEIRS: ("own 5",), WITHOUT: ("without own", "own 5")}  # what the full shops are asked for with the first seed alone: it shows that without the column nothing changes, and is counted for nothing else
+
+
 def compared_by(column):
     """The two sides whose lists step C compares: with the column if step A has taken it, so that the lines judge the share and the general weights alone."""
     return (ALONE, OURS) if column else (THEIRS, WITHOUT)
@@ -371,7 +374,7 @@ def asked(a):
         tree = trees[side == THEIRS]
         version = bundled(to / side.replace(" ", "-"), tree, data, seed, side)
         with gateway(to / side.replace(" ", "-"), tree, version, data) as g:
-            got[side] = {how: [[(i["id"], i["score"], i.get("own", False)) for i in own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **places_of(how))] for u in (*users, NOBODY)] for how in ASKS[side]}
+            got[side] = {how: [[(i["id"], i["score"], i.get("own", False)) for i in own.ask(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **places_of(how))] for u in (*users, NOBODY)] for how in ASKS[side] if seed == SEEDS[0] or how not in ONCE.get(side, ())}
             if side in (THEIRS, OURS):
                 got[side][MOMENT] = at_moments(g, version, [r for r in rows if T <= r[2] < T + SPAN], users)
     (to / "answers.new").write_text(json.dumps({"users": users, "sides": got, "again": taught_by(to / OURS.replace(" ", "-"))}))
@@ -664,7 +667,7 @@ def missing(work, full, small_, categories):
 
 
 class Full(NamedTuple):
-    """A full shop's requests: whose they are, their orders before, and by (how, list) the right items that the customer had and the new ones, a mean over the seeds; how many of the answers without own and with 5 are 0.5.0's without the column; and the fewest customers who bought an item again and taught one of the candidate's bundles."""
+    """A full shop's requests: whose they are, their orders before, and by (how, list) the right items that the customer had and the new ones, a mean over the seeds; how many of the first seed's answers without own and with 5 are 0.5.0's without the column; and the fewest customers who bought an item again and taught one of the candidate's bundles."""
 
     users: np.ndarray
     orders: np.ndarray
@@ -683,10 +686,10 @@ def full_of(work, names):
             assert d["users"] == asked_.users
             least = min(least, d["again"])
             for side, answers in d["sides"].items():
-                for how in {"without own", "own auto", MOMENT} & answers.keys():
+                for how in {"without own", "own auto", MOMENT} & answers.keys() - set(ONCE.get(side, ())):
                     lists = answers[how] if how == MOMENT else [[i for i, *_ in items] for items in answers[how][:-1]]  # the last is that of a customer without an order
                     by.setdefault((how, side), []).append(asked_.right(lists))
-            for how in ("without own", "own 5"):
+            for how in ("without own", "own 5") if seed == SEEDS[0] else ():
                 same["the same"] += sum(x == y for x, y in zip(d["sides"][THEIRS][how], d["sides"][WITHOUT][how], strict=True))
                 same["of"] += len(asked_.users) + 1
         by = {key: np.mean(x, 0) for key, x in by.items()}
