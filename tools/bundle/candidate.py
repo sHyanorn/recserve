@@ -115,7 +115,7 @@ COLUMN = (
     Line("X5", START, .01, gain=True), Line("X5", "one order", .02), Line("X5", MOMENT, 0., gain=True),
     Line("Iowa", START, .05),
     Line("Amazon", MEAN, 0., gain=True), *(Line("Amazon", name, .04) for name in CATEGORIES),
-    Line("1 to 9", START, .03), Line("10 to 49", START, .02), Line("50 or more", START, .02),
+    Line("1 to 9", START, .05), Line("10 to 49", START, .02), Line("50 or more", START, .02),
     Line("X5", AUTO, .005), Line("Iowa", AUTO, .02), *(Line(group, AUTO, .02) for group in GROUPS),
 )
 LINES = (

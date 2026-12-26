@@ -2,6 +2,7 @@
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
+import candidate
 import fresh
 import general_row as gr
 import own_auto as oa
@@ -155,6 +156,20 @@ def test_the_sellers_of_a_stranger_stop_at_their_moment(small, monkeypatch):
         ts, theirs = T + k * DAY, {i for u, i, _ in strangers if u == f"n{k}"}
         want.append([len(theirs & set(list(dict.fromkeys(best(ts - d * DAY, ts)[:10] + best(T - 30 * DAY, T)))[:10])) for d in s.DAYS])
     assert sorted(got.tolist()) == sorted(want) and got.any() and (got != got[:, :1]).any()
+
+
+def test_new_items_are_counted_as_step_a_counts_them():
+    """The change of alike is candidate.py's, which judges by it, and its interval near it: both draw a source's shops, each with numbers of its own."""
+    rng, ways = np.random.default_rng(3), ("before", "after")
+    shops = [ss.Counted("", "", 0, 0, True, {w: {k: np.array([0, rng.poisson(m), rng.integers(50, 200)]) for k, m in zip(ways, (30, 27))} for w in list(ss.WHO)[: 1 + (k % 5 > 0)]}) for k in range(60)]
+    for x in shops:
+        for some in x.who.values():
+            some["after"][2] = some["before"][2]  # the same requests by either list
+    cells = [shops[:20], shops[20:]]
+    want = candidate.news(np.random.default_rng(1), [np.array([[[*x.who[w]["before"][:2], *x.who[w]["after"]] if w in x.who else [0] * 5 for w in ss.WHO] for x in cell], float) for cell in cells], 2, 10_000)
+    got = s.alike(cells, "after", "before")
+    np.testing.assert_allclose(got[0], want[0], rtol=1e-12)
+    np.testing.assert_allclose(got[1:], want[1:3], atol=.004)
 
 
 def test_the_general_weights_of_a_shop_are_those_of_the_four_others():

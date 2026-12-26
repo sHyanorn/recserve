@@ -295,6 +295,16 @@ def over_new(cells, w, way, against):
     return ss.over_shops([[x._replace(who={w: {k: np.append([0, v[1]], v[2:]) for k, v in x.who[w].items()}}) for x in cell if w in x.who] for cell in cells], w, way, against)
 
 
+def alike(cells, way, against):
+    """The change of the right new items as step A of 0.6.0's registration counts it, others and own customers weighing alike in a cell: the mean over the cells, with its interval over draws of each cell's shops."""
+    rng, drawn, change = np.random.default_rng(sh.SEED), 0., 0.
+    for cell in cells:
+        x = np.array([[(*(x.who[w][k][1] for k in (against, way)), x.who[w][way][2]) if w in x.who else (0, 0, 0) for w in ss.WHO] for x in cell], float)
+        for_all, some = (y[..., 1] / y[..., 0] - 1 for y in ((z[..., :2] / np.maximum(z[..., 2:], 1)).mean(-2) for z in (x.sum(0), x[rng.integers(0, len(x), (sh.RESAMPLES, len(x)))].sum(1))))
+        drawn, change = drawn + some / len(cells), change + for_all / len(cells)
+    return change, *np.percentile(drawn, [2.5, 97.5])
+
+
 def changes_of(cells, w, way, against):
     """The mean over the cells of the change of all right items and of the right new ones, each with its interval over draws of each cell's shops."""
     return ss.over_shops(cells, w, way, against), over_new(cells, w, way, against)
@@ -327,13 +337,17 @@ def table(work, out, jobs):
     shops, every = kept(work)
     cells, rows, each = ss.cells_of(shops), [], []
     pairs = [(how, *pair) for how, some in ASKED.items() for pair in some]
+    kinds, of_new = ss.cells_of([x._replace(group=x.size["model"]) for x in shops]), ASKED["without `own`"]
+    by_kind = [(title, [cell for (_, h), cell in some.items() if h == key]) for title, some, key in (*((g, cells, g) for g in GROUPS), ("a linear ranker", kinds, "conditional_logit"), ("trees", kinds, "lightgbm"))]
     with ProcessPoolExecutor(jobs) as ex:
+        new = [(title, some, [(ex.submit(alike, some, *pair), *(ex.submit(over_new, some, w, *pair) for w in ss.WHO)) for pair in of_new]) for title, some in by_kind if some]
         groups = {g: [cell for (_, h), cell in cells.items() if h == g] for g in GROUPS}
         pooled = [(g, w, pair, ex.submit(changes_of, groups[g], w, *pair[1:])) for g in GROUPS if groups[g] for w in ss.WHO for pair in pairs]
         alone = {(cell, w, pair): ex.submit(ss.over_shops, [some], w, *pair[1:]) for cell, some in cells.items() for w in ss.WHO for pair in pairs if pair[2] != SHARE}
         for g, w, (how, way, over), x in pooled:
             all_, new = x.result()
             rows.append(f"| {g} | {ss.WHO[w]} | {how} | {named(way)} | {named(over)} | {oa.span(all_)} | {oa.span(new) if way.startswith(AUTO) else ''} |")
+        new = [f"| {title} | {sum(map(len, some)):,} | " + " | ".join(oa.span(x.result()) for x_ in xs for x in x_) + " |" for title, some, xs in new]
         shown = [pair for pair in pairs if pair[2] != SHARE]
         for (source, g), some in sorted(cells.items(), key=lambda x: (GROUPS.index(x[0][1]), x[0][0])):
             for w, title in ss.WHO.items():
@@ -341,7 +355,8 @@ def table(work, out, jobs):
                 each.append(f"| {g} | {source} | {len(some)} | {sum(x.size['model'] == 'lightgbm' for x in some)} | {np.median([x.size['teach'] for x in some]):.0f} | {np.median([x.orders for x in some]):,.0f} | {title} | {n:,} | " + " | ".join(
                     f"{sum(x.who[w][key][:2].sum() for x in some if w in x.who) / n:.4f}" for key in (f"{NEW}/{TODAY}", OLD)) + " | " + " | ".join(oa.span(alone[(source, g), w, pair].result()) for pair in shown) + " |")
     sh.write(out, ["# A column of 5 or of 10 partners in small shops", "", f"`small_column.py table` at {sh.head()}. {len(shops)} of {every} small shops that are drawn from shops read before, those that the split takes, by how many of the customers who teach bought an own item again. The columns are those that D257 leaves to the unread orders, K1 and B 0 and older lines counting for less, and the weights of own items do not read them (D290). The share is the repurchase share with the general weights below {build.ENOUGH}. Right items of ten in the 28 days from the build. 95% intervals over {sh.RESAMPLES:,} draws of each source's shops, a group's change the mean of its sources'.", "",
-                   "| who bought an own item again | asked | how | the column | over | right items | right new items |", "|---|---|---|---|---|---|---|", *rows, "", "## By source", "",
+                   "| who bought an own item again | asked | how | the column | over | right items | right new items |", "|---|---|---|---|---|---|---|", *rows, "", "## New items without `own`", "", f"As step A of 0.6.0's registration counts them: in a source's shops others and own customers weigh alike, and the change is the mean of the sources'. Once by how many bought an own item again, and once by the kind of the ranker, which is linear where fewer than {build.LEAST} requests teach it.", "",
+                   "| shops | | " + " | ".join(f"{named(way)} over {named(over)}: {what}" for way, over in of_new for what in ("both alike", *ss.WHO.values())) + " |", "|---|---:|" + "---|" * 3 * len(of_new), *new, "", "## By source", "",
                    "| who bought an own item again | drawn from | shops | with trees | requests that teach, the median | orders, the median | asked | requests | 0.5.0 without `own` | with \"auto\" | " + " | ".join(f"{how}: {named(way)} over {named(over)}" for how, way, over in shown) + " |", "|---|---|---:|---:|---:|---:|---|---:|---:|---:|" + "---|" * len(shown), *each, "",
                    "## Full shops", "", f"All customers of a shop, a mean over {len(oa.SEEDS)} seeds of ALS: X5's last 28 days and the 28 before, five shops of its customers together, and the periods of `uci`. 95% intervals over the customers.", "", *full_table(work)])
 
