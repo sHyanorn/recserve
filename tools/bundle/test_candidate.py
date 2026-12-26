@@ -161,7 +161,6 @@ def cuts(tmp_path, monkeypatch, rows=None, sizes=((15, 2), (20, 2))):
     monkeypatch.setattr(c, "JUDGES", 25)
     monkeypatch.setattr(build, "GOLDEN_CASES", 5)
     rows = rows or [(f"{seed} {u}", i, t) for seed in range(1, 5) for u, i, t in orders(seed, seed + 9)]
-    rows = rows + [(f"new {k}", rows[k + more][1], T - ba.SPAN + (k + more) * fresh.DAY + k) for k in range(50) for more in (0, 0, 3)]  # of whom each has a first order in one period
     c.cut(tmp_path, "made up", shape.lines_of(rows), [T - ba.SPAN, T], sizes)
     out = {}
     for path in sorted(tmp_path.glob("small/made up/*/orders.json.gz")):
@@ -183,8 +182,6 @@ def test_no_customer_stands_in_two_small_shops(tmp_path, monkeypatch):
         assert sorted(theirs) == sorted((u, t) for u, _, t in rows if u in d["mine"] and t < d["T"] + ba.SPAN)
         assert not {i for _, i, _ in d["rows"]} & {i for _, i, _ in rows}
         assert ss.known_customers([tuple(r) for r in d["rows"] if r[0] in d["mine"] and r[2] < d["T"]]) >= 5
-        before = {u for u, _, t in rows if t < d["T"]}
-        assert d["strangers"] and not before & set(d["strangers"]) and all(d["T"] <= t < d["T"] + ba.SPAN for u, _, t in d["rows"] if u in d["strangers"])
     with pytest.raises(SystemExit, match="over half of its"):
         cuts(tmp_path, monkeypatch, rows, ((100, 1),))
 
@@ -199,12 +196,9 @@ def test_no_side_learns_from_a_judged_day(tmp_path, monkeypatch):
     """What a bundle is made of, of a full shop and of a small one, holds every order of its customers before the period and none from its first moment on, though there are some on its first day."""
     rows, got = cuts(tmp_path, monkeypatch)
     for name, d in got.items():
-        start, export, who, strangers = c.given(tmp_path / "small/made up" / name)
+        start, export, who = c.given(tmp_path / "small/made up" / name)
         assert start == d["T"] and sorted(export) == sorted((u, i, t) for u, i, t in d["rows"] if u in d["mine"] and t < start)
         assert who["asked"][0] == d["judges"] and set(who["inside"][0]) <= set(d["mine"]) and max(t for *_, t in who["inside"][1]) >= start
-        for u, (t, bought) in zip(d["strangers"], strangers, strict=True):  # their first order, and what it holds
-            theirs = [(t_, i) for v, i, t_ in d["rows"] if v == u]
-            assert t == min(theirs)[0] and bought == {i for t_, i in theirs if t_ == t}
     assert any(start <= t < start + fresh.DAY for d in got.values() for start in [d["T"]] for u, _, t in d["rows"] if u in d["mine"])
     rows = [(u, i, t + 20_000 * fresh.DAY) for u, i, t in rows]  # to 2024, since the split takes no time in 1970
     c.write_lines(tmp_path, "X5-5", rows)
@@ -348,13 +342,7 @@ def test_a_small_shop_is_counted_on_the_lists_that_are_held_to_the_gateways(tmp_
     _, got = cuts(tmp_path, monkeypatch, sizes=((60, 1),))
     held, trees = {}, ("new", "old")
     monkeypatch.setattr(c.ba, "split_of", lambda *_: None)
-    late, some = {}, sorted({i for d in got.values() for _, i, _ in d["rows"]})
-
-    def served(to, tree, data, seed, side, width, users, T, lists, rows, moments):
-        assert width == 10
-        held[side], late[side] = (tree, users, lists), (rows, moments)
-        return np.full(3, len(users)), [some[:: 1 + (k % 3 == 0 and side == c.OURS)] for k in range(len(moments))]
-    monkeypatch.setattr(c, "served", served)
+    monkeypatch.setattr(c, "served", lambda to, tree, data, seed, side, width, users, T, lists: held.update({side: (tree, users, lists)}) or np.full(3, len(users) if width == 10 else 0))
     name, d = max(got.items(), key=lambda x: len(x[1]["rows"]))
     c.small((to := tmp_path / "small/made up" / name, 10, trees))
     assert held.keys() == c.ASKS.keys() and all((tree == "old") == (side == c.THEIRS) for side, (tree, *_) in held.items())
@@ -363,12 +351,6 @@ def test_a_small_shop_is_counted_on_the_lists_that_are_held_to_the_gateways(tmp_
             had, bought = ({u: {i for v, i, t in d["rows"] if v == u and (t < d["T"]) == before} for u in users} for before in (True, False))
             for how, theirs in lists.items():
                 assert f[f"inside/{how}/{side}"].tolist() == [[len(set(x) & bought[u] & had[u]), len((set(x) & bought[u]) - had[u])] for u, x in zip(users, theirs)]
-        for side in (c.THEIRS, c.OURS):  # the customers without an order are asked at both, with the shop's orders of the period and no one else's
-            rows, moments = late[side]
-            assert rows == [(u, i, t) for u, i, t in d["rows"] if u in d["mine"] and t >= d["T"]] and len(moments) == len(d["strangers"]) > 5
-            theirs = [{i for v, i, t in d["rows"] if v == u and t == ts} for u, ts in zip(d["strangers"], moments)]
-            assert f[f"strangers/{side}"].tolist() == [len(good & set(some[:: 1 + (k % 3 == 0 and side == c.OURS)])) for k, good in enumerate(theirs)]
-        assert f["alike"] == len(moments) - (len(moments) + 2) // 3 and not late[c.ALONE][1] and not late[c.WITHOUT][1]
         assert f[f"inside/own auto/{c.THEIRS}"].sum() > 0 and f["same"].tolist() == [[len(users)] * 3] * len(c.ASKS)
         assert all(f"inside/without own/{n}" in f.files for n in c.NEW_LISTS) and all(f"inside/own auto/{n}" in f.files for n in c.LISTS)
     lists = {side: some for side, (*_, some) in held.items()}
@@ -518,14 +500,14 @@ def test_the_table_says_what_goes_in_or_nothing(tmp_path, monkeypatch):
         c.begun(tmp_path, step)
     monkeypatch.setattr(c.sh, "RESAMPLES", 300)
 
-    def shops_(others, items=(1000,) * 4, column=1., alike=50):
+    def shops_(others, items=(1000,) * 4, column=1.):
         """Small shops of which others find so many by the share, and all so many new items by the column."""
         def lists(d):
             before, after = (d[f"own auto/{side}"] for side in (c.THEIRS, c.OURS))
             new = {side: np.array([0, 100 * (column if side in (c.OURS, c.ALONE) else 1), 0, 1000]) for side in c.ASKS}
             return {f"own auto/{side}": x for side, x in ((c.THEIRS, before), (c.ALONE, before), (c.WITHOUT, after), (c.OURS, after))} | {f"without own/{side}": x for side, x in new.items()}
         simple = {f"own auto/{n}": np.array([300, 90, 0, 1000]) for n in c.LISTS} | {f"without own/{n}": np.array([0, 50, 0, 1000]) for n in c.NEW_LISTS}
-        return [x._replace(size={"same": np.array([[1000, n, n] for n in items]), "alike": alike, "strangers": {side: np.array([20., 50.]) for side in (c.THEIRS, c.OURS)}}, who={w: lists(d) | (simple if w == "inside" else {}) for w, d in x.who.items()}) for group in c.GROUPS for x in made_up_shops(rng, group, {"asked": others if group != c.GROUPS[2] else (0, 0), "inside": (0, 40)})]
+        return [x._replace(size={"same": np.array([[1000, n, n] for n in items])}, who={w: lists(d) | (simple if w == "inside" else {}) for w, d in x.who.items()}) for group in c.GROUPS for x in made_up_shops(rng, group, {"asked": others if group != c.GROUPS[2] else (0, 0), "inside": (0, 40)})]
     for others, least, column, wider, want in (((0, 40), 50, 1, .02, c.Form(10, c.BOTH)), ((0, -40), 50, 1, -.02, c.Form(5, c.LARGE)), ((0, 40), 49, 1, .02, c.Form(10, c.NEITHER)), ((0, 40), 50, .9, .02, c.Form(0, c.BOTH))):
         finished(monkeypatch, shops_(others, column=column), least=least, wider=wider)
         c.table(tmp_path, out)
@@ -537,7 +519,7 @@ def test_the_table_says_what_goes_in_or_nothing(tmp_path, monkeypatch):
         out.unlink()
     lists, good = "the items that are counted", shops_((0, 40))
     for bad, same, least, name in ((good, 8, 50, "is 0.5.0's"), *((shops_((0, 40), tuple(998 if k == side else 1000 for k in range(4))), 9, 50, lists) for side in range(4)),
-                                   ([x._replace(size=x.size | {"same": np.zeros((4, 3), int)}) for x in good], 9, 50, lists), (shops_((0, 40), alike=49), 9, 50, "without an order"), (good, 9, 51, "step W takes")):
+                                   ([x._replace(size={"same": np.zeros((4, 3), int)}) for x in good], 9, 50, lists), (good, 9, 51, "step W takes")):
         finished(monkeypatch, bad, same, least)
         if least == 51:
             monkeypatch.setattr(c, "width_of", lambda *_: 5)
