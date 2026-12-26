@@ -187,13 +187,13 @@ def find_columns(path, head, named):
 
 def list_columns(path, head, item):
     """The places in head, that of a list for sale, of the item, of WooCommerce's Published and of the categories, None for what it lacks. WooCommerce
-    names the columns of its export of products in the shop's language, so in one of ID, Published and Categories alone they are known by their places."""
+    names the columns of its export of products in the shop's language, so in one of ID, Name, Published and Categories alone they are known by their places."""
     names = [plain(name) for name in head]
     places = {name: i for i, name in enumerate(names)}
     if item is None and names[:1] == ["id"] and "published" in places:
         return 0, places["published"], places.get("categories")
-    if item is None and names[:1] == ["id"] and 2 <= len(head) <= 3:
-        return 0, 1, 2 if head[2:] else None
+    if item is None and names[:1] == ["id"] and len(head) == 4:
+        return 0, 2, 3
     return find_columns(path, head, {"item": item})["item"], None, places.get("categories")
 
 
@@ -492,7 +492,7 @@ def main(argv):
             if published is not None and (state := row[published].strip()) != "1":  # but 0 of a private product, -1 of a draft or 2 of one that waits
                 if state not in ("0", "-1", "2"):
                     sys.exit(f"{a.for_sale} line {n}: {head[published]!r} is {state!r}; want 1, 0, -1 or 2, as WooCommerce's export of products has in "
-                             "the second of its columns ID, Published and Categories")
+                             "the third of its columns ID, Name, Published and Categories")
                 continue
             for_sale.add(row[at].strip())
             for name in () if categories is None else categories_of(row[categories]):
