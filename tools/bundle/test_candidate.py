@@ -15,7 +15,12 @@ import csv
 import gzip
 import io
 import json
+import sys
+import threading
+import time
 import zipfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -156,6 +161,26 @@ def test_a_category_s_events_are_counted_for_each_side_and_its_rivals_choose_bef
         assert f["users"].tolist() == [u for u, *_ in judged] and f[c.THEIRS].tolist() == [i == "i0" for _, i, _ in judged] and f[c.OURS].tolist() == [i != "i2" for _, i, _ in judged]
         assert set(f["BM25"]) == {3} and set(f["the simple way"]) == {30} and f["the best sellers"].sum() == 5
     assert built == [("old", 2, c.THEIRS, 10), ("new", 2, c.OURS, 10)] and asked == [("simple", 2), ("simple", 3), ("tried", 2, len(c.new_lists.SETTINGS)), ("tried", 3, 1)]
+
+
+def test_categories_run_beside_each_other_as_far_as_the_memory_goes(monkeypatch):
+    """The largest first, each once, never more at a time than jobs or than there is room for, but one that is larger than the room alone; and an error of one ends the run."""
+    monkeypatch.setattr(c, "ProcessPoolExecutor", lambda jobs, max_tasks_per_child: ThreadPoolExecutor(jobs))
+    needs, lock, running, seen = {"huge": 12, **{f"large {k}": 6 for k in range(3)}, **{f"small {k}": 2 for k in range(7)}}, threading.Lock(), [], []
+
+    def run(x):
+        with lock:
+            running.append(x)
+            seen.append(sorted(running))
+        time.sleep(.02)
+        with lock:
+            running.remove(x)
+    c.fitting(run, needs, 10, 3)
+    assert seen[0] == ["huge"] and Counter(x for some in seen for x in some).keys() == needs.keys() and len(seen) == len(needs)
+    assert all(len(some) <= 3 and (sum(map(needs.get, some)) <= 10 or some == ["huge"]) for some in seen)
+    assert any(len(some) == 3 for some in seen) and seen[1][0].startswith("large")
+    with pytest.raises(SystemExit, match="degraded"):
+        c.fitting(lambda x: sys.exit("degraded"), needs, 10, 3)
 
 
 def cuts(tmp_path, monkeypatch, rows=None, sizes=((15, 2), (20, 2))):
