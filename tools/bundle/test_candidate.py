@@ -588,11 +588,11 @@ def test_a_drawn_shop_has_customers_of_its_own_drawn_anew():
 
 
 def test_the_draws_choose_a_width_first_and_judge_it_then(tmp_path, monkeypatch):
-    """Of ten registrations W takes the wider in six, which passes A in every second, and the narrower passes in the first three: the table has the two alone, how often W is wrong, and what passes if each registration is judged with what W took."""
+    """Of ten registrations W takes the wider in six, which passes A in every second, and the narrower passes in the first three: the table has the two alone, how often W is wrong, and what passes if each registration is judged with what W took. One of those is lost if the new items of small shops change otherwise from set to set, and those lines alone are asked so."""
     def one_draw(a):
         seed, step = a
         took = {"W": seed < 6, 5: seed < 3 or seed == 9, 10: seed % 2 == 0, "C": True}[step]
-        return {(line, what, drift): took for lines in c.RULE.values() for line in lines for what in (*c.WORTH, *c.MOVED) for drift in (None, 0., c.DRIFT)}
+        return {(line, what, drift): took and not (drift == c.DRIFT and (seed == 2 or line.of not in c.GROUPS)) for lines in c.RULE.values() for line in lines for what in (*c.WORTH, *c.MOVED) for drift in (None, 0., c.DRIFT)}
     x = {c.START: (None, np.array([[0, 5, 0, 6]]), 1, 0.)}
     views = {("W", title, None): "W" for title in c.PERIODS} | {("A", title, n): n for title in c.PERIODS for n in c.WIDTHS} | {("C", None, n): "C" for n in (*c.WIDTHS, 0)}
     drawn = {key: [type("V", (), {"lines": c.RULE[key[0]], "full": {"X5": x}, "small": {}, "new": True, "width": 5, "step": step})()] for key, step in views.items()}
@@ -604,4 +604,4 @@ def test_the_draws_choose_a_width_first_and_judge_it_then(tmp_path, monkeypatch)
     c.draws(tmp_path, tmp_path / "out.md", 1)
     text = (tmp_path / "out.md").read_text()
     for title in c.PERIODS:  # W is right to take the wider, which finds 6 to 5; 0, 2 and 4 pass with it, and 9 with the narrower
-        assert f"| {title} | as it was | 40.0% | 50.0% | 6 | 4 | 40.0% |" in text
+        assert f"| {title} | as it was | 40.0% | 50.0% | 6 | 4 | 40.0% | 30.0% |" in text
