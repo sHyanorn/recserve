@@ -3,7 +3,7 @@
 usage: sample_shops.py DIR    writes the files of write_shopify into DIR/shopify, as they were a week ago, and those of now into
                               DIR/shopify/next, and those of write_woocommerce into DIR/woocommerce
 
-In that week customer 1043, who is new, bought two things. The shop is that of sample_orders.py. Its customer 2001 is jane2001@example.com, and sku-07 is Thing 07, in two sizes.
+In that week customer 1043, who is new, bought two things, and one customer a day bought one. The shop is that of sample_orders.py. Its customer 2001 is jane2001@example.com, and sku-07 is Thing 07, in two sizes.
 """
 
 import csv
@@ -58,13 +58,13 @@ def write_woocommerce(d, now=None, new=()):
     """orders.csv with the settings of docs/SHOPS.md in Advanced Order Export, and WooCommerce's export of products in a German shop, one of them a draft."""
     write(d / "orders.csv", ["item_id", "customer_id", "created_at"],
           [[100 + t, hashlib.sha256(who.encode()).hexdigest(), when] for (when, who), things in (orders(now) | dict(new)).items() for t in things])
-    write(d / "wc-product-export.csv", ["ID", "Name", "Veröffentlicht", "Kategorien"],
-          [[100 + t, f"Thing {t:02d}, boxed", -1 if t == 5 else 1, ["Toys > Balls\\, Games, Sale", "Books"][t % 2]] for t in range(31)])
+    write(d / "wc-product-export.csv", ["ID", "Name", "Published"], [[100 + t, f"Thing {t:02d}, boxed", -1 if t == 5 else 1] for t in range(31)])
 
 
 if __name__ == "__main__":
     for shop, export in (("shopify", write_shopify), ("woocommerce", write_woocommerce)):
         (d := pathlib.Path(sys.argv[1], shop, "next")).mkdir(parents=True)
         now = int(time.time() * 1000)
-        for at, new in ((d.parent, {}), (d, {(iso(now - HOUR), "jane1043@example.com"): [20, 21]})):
+        week = {(iso(now - HOUR - k * 24 * HOUR), f"jane{2000 + k}@example.com"): [20 + k] for k in range(1, 7)}
+        for at, new in ((d.parent, {}), (d, week | {(iso(now - HOUR), "jane1043@example.com"): [20, 21]})):
             export(at, now - 7 * 24 * HOUR, new)

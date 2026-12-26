@@ -19,6 +19,8 @@ the commands that build a bundle from them and serve it, those of the images
 if RECSERVE_IMAGES names them, as in the image of the bundle tools (D096).
 It ends if FILE lacks a fifth of the items sold in the last 30 days, which is
 right only with --whole-list, or if an item is several in one cell (D174).
+Of each item that has a name, in FILE or in a column of CSV, it writes that to
+C.names.tsv, for the report of weekly.sh (D302).
 With --last DIR, which holds the three files of the last export, it counts how
 many of their rows from this export's first on are here again, and ends if they
 are under LEAST, or if a day lost half of its customers, or days together that
@@ -42,6 +44,7 @@ import math
 import os
 import re
 import shlex
+import statistics
 import sys
 import time
 from collections import Counter
@@ -60,6 +63,7 @@ CUSTOMERS = 20  # of a day in the last export, or of days together, from which o
 # The share of what sold in the last 30 days from which on a list for sale is taken for a part of one, here and in shopify.py: a whole one lacked 0% and
 # 1%, three quarters of one 23% to 25%. Under SOLD things sold it decides nothing (D173, D174).
 LACKS, SOLD = 0.2, 10
+WEEKS, USUAL = 8, 10  # days without an order are named if the same weekdays of so many weeks before have so many orders together (D300)
 DAY = 86_400_000
 
 # The names a column is found by, compared without case, spaces and punctuation.
@@ -75,6 +79,11 @@ NAMES = {
 # What a cell says of an order that its customer did not keep, in shopify.py's words and those of other shops: refunded in part is not among them (D226).
 UNDONE = {pre + word for pre in ("", "wc-", "order ", "fully ", "fully_")
           for word in ("refunded", "voided", "expired", "cancelled", "canceled", "failed", "test")} | {"test order"}
+# The columns that hold an item's name; one called name alone may hold a customer's or an order's in the export, and only the list's is taken (D302).
+TITLES = {"description", "title", "itemname", "itemtitle", "itemdescription", "productname", "producttitle", "productdescription"}
+# A column with fewer customers than FEW, each with OFTEN orders on the mean or more, or one with over half of the rows, may be a country's or a till's (D303).
+FEW, OFTEN = 100, 50
+LONG = 25  # characters of a name, so that five of them stand in one line of a mail
 # A quantity, and one with a minus before it, U+2212 too, or after it, as SAP writes it, or in brackets, as accountants do.
 NUMBER = r"[0-9.,]*[0-9][0-9.,]*"
 MINUS = re.compile(rf"[-\u2212]\s*{NUMBER}|{NUMBER}\s*[-\u2212]|\(\s*{NUMBER}\s*\)")
@@ -276,6 +285,66 @@ def lines_of_one_order(rows):
     return again, soon
 
 
+def customers_elsewhere(path, head, at, others):
+    """The column of others in the CSV at path that looks most like the customers', with how many values it has and three of them, or None: one with
+    more values than the column at, a tenth of them at two times or more, and few in the rows of one time, where an order has one customer and many items."""
+    first, back, together, rows_at = {i: {} for i in others}, {i: set() for i in others}, {i: set() for i in others}, Counter()
+    lines, read = rows_of(path), set()
+    next(lines)
+    for _, row in lines:
+        when = row[at["time"]]
+        rows_at[when] += 1
+        read.add(row[at["user"]])
+        for i in others:
+            if (value := row[i].strip()).lower() not in NO_ID:
+                if first[i].setdefault(value, when) != when:
+                    back[i].add(value)
+                together[i].add((when, value))
+    more = rows_at.total() - len(rows_at)  # the rows beside the first of each time
+    found = [(len(first[i]), i) for i in others if len(first[i]) > 2 * len(read) and 10 * len(back[i]) >= len(first[i]) and 2 * (len(together[i]) - len(rows_at)) < more]
+    if not found:
+        return None
+    n, i = max(found)
+    return head[i], n, list(first[i])[:3]
+
+
+def no_customers(path, head, at, others, rows):
+    """What to say if the customers of rows, (time, user, item) in order, look like none, or None (D303)."""
+    users, orders = Counter(user for _, user, _ in rows), sum(1 for _ in itertools.groupby(rows, key=lambda row: row[:2]))
+    most, count = users.most_common(1)[0]
+    if not (len(users) < FEW and orders >= OFTEN * len(users) or 2 * count > len(rows)):
+        return None
+    said = (f"the customer was read from {head[at['user']]!r}, which has {len(users)} values in {orders} orders, as "
+            f"{', '.join(repr(user) for user, _ in users.most_common(3))}, and {most!r} has {count / len(rows):.1%} of the rows. Are these your customers?")
+    if other := customers_elsewhere(path, head, at, others):
+        name, n, some = other
+        said += f" {name!r} looks more like them, with {n} values, as {', '.join(map(repr, some))}: if it holds them, split again with --user-column {shlex.quote(name)}"
+    return said
+
+
+def gaps(orders, after, zone):
+    """The gaps of days without one of orders, (time, user), that the shop usually has, each as its days and what these usually have, together USUAL or
+    more: the median of the same weekday in the WEEKS before. Looked at are the days between that of the time after, or the 28th before the last, and
+    the last. Days that usually have none, as Sundays, neither end a gap nor add to it (D300)."""
+    def day(ts):
+        return (EPOCH + datetime.timedelta(milliseconds=ts)).astimezone(zone).toordinal()
+    had = Counter(day(ts) for ts, _ in orders)
+    end = max(had)
+    start = end - 28 if after is None else day(after) + 1
+    if min(had) > start - 7 * WEEKS:
+        return []
+    usual = [statistics.median(had[start + k - 7 * w] for w in range(1, WEEKS + 1)) for k in range(7)]
+    found, gap = [], {}
+    for d in range(start, end):
+        if had[d]:
+            gap = {}
+        elif n := usual[(d - start) % 7]:
+            if not gap:
+                found.append(gap)
+            gap[datetime.date.fromordinal(d)] = n
+    return [gap for gap in found if sum(gap.values()) >= USUAL]
+
+
 def split_files(data, category):
     return [f"{data}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
 
@@ -316,19 +385,19 @@ def list_sum(data, category):
     return f"{data}/{category}.for-sale.sha256"
 
 
+def names_of(data, category):
+    """Where weekly.sh finds the items' names (D302)."""
+    return f"{data}/{category}.names.tsv"
+
+
 def left_out(data, category):
     """Where the build finds the number of rows that the list for sale left out (D174)."""
     return f"{data}/{category}.left-out.json"
 
 
-def categories_file(data, category):
-    """Where the build finds the items of each category that the list for sale names (D308)."""
-    return f"{data}/{category}.categories.json"
-
-
-def write(paths, files, unlisted, left, listed, summed, shown=None, named=None):
+def write(paths, files, unlisted, left, listed, summed, names, named):
     """Writes the rows of each file, at left what the build reads of the rows unlisted, if there are any, at summed the SHA-256 listed, if there is a
-    list, and at named the items shown in each category, if it has them; if one fails, those written go too."""
+    list, and at named the names, a dict by item, if there are any; if one fails, those written go too."""
     made = []
     try:
         for path, rows in zip(paths, files):
@@ -347,10 +416,10 @@ def write(paths, files, unlisted, left, listed, summed, shown=None, named=None):
             with open(summed, "x") as f:
                 made.append(summed)
                 f.write(listed + "\n")
-        if shown is not None:
-            with open(named, "x") as f:
+        if names:
+            with open(named, "x", encoding="utf-8") as f:
                 made.append(named)
-                json.dump({name: sorted(items) for name, items in sorted(shown.items())}, f)
+                f.writelines(f"{item}\t{name[:LONG].rstrip()}\n" for item, name in names.items())
     except BaseException:
         for path in made:
             os.remove(path)
@@ -364,7 +433,7 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
     missing leave no new row there, whatever their customers buy again. It ends too if a day of CUSTOMERS or more lost half of them, or days that
     have as many together. The row of an item no longer for sale is here if its order has such an item: an export may write a deleted one
     another way. Last it names the items that the list, the file listed, has brought back: those of rows from before the last export's end that its
-    files do not have, as an old list does (D225)."""
+    files do not have, as an old list does (D225). It returns the time of the last export's newest row, or None if there was nothing to compare."""
     paths = [f"{d}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
     if missing := [p for p in paths if not os.path.exists(p)]:
         print(f"note: not compared with the last export, since there is no {missing[0]}")
@@ -417,7 +486,7 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
             some = ", ".join(map(repr, sorted(back, key=lambda item: (-back[item], item))[:3]))
             print(f"note: {listed} has brought back {len(back)} items that were not for sale at the last export, as {some}: you sell them again, or one of the "
                   "two lists, this one or the last, is out of date. Look at the date of this one")
-        return
+        return end
 
     end = max(before)[0]
     other = [row for row in here.difference(before) if row[0] <= end]
@@ -484,18 +553,20 @@ def main(argv):
             sys.exit(f"{name} {value!r}: want letters, digits and . _ + @ - {also}".rstrip() + ", as the commands printed hold it")
 
     paths = split_files(a.data, a.category)
-    for path in (*paths, left_out(a.data, a.category), list_sum(a.data, a.category), categories_file(a.data, a.category)):
+    for path in (*paths, left_out(a.data, a.category), list_sum(a.data, a.category), names_of(a.data, a.category)):
         if os.path.lexists(path):
             sys.exit(f"{path} exists; want a DATA without it, as nothing is overwritten")
 
-    for_sale, for_sale_blanks, listed, shown = None, 0, None, None
+    for_sale, for_sale_blanks, listed = None, 0, None
+    names, listed_names = {}, {}  # by item, those of the export and of the list
     if a.for_sale == "":
         sys.exit("--for-sale names no file; leave it out if every item is still for sale")
     if a.for_sale is not None:
         rows = rows_of(a.for_sale)
         _, head = next(rows)
-        at, published, categories = list_columns(a.for_sale, head, a.item_column if a.item_column in head else None)
-        for_sale, shown = set(), None if categories is None else {}
+        at = find_columns(a.for_sale, head, {"item": a.item_column if a.item_column in head else None})["item"]
+        for_sale = set()
+        title = next((i for i, name in enumerate(head) if plain(name) in TITLES | {"name"} and i != at), None)
         for n, row in rows:
             if len(row) != len(head):
                 sys.exit(f"{a.for_sale} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
@@ -510,6 +581,8 @@ def main(argv):
             for name in () if categories is None else categories_of(row[categories]):
                 shown.setdefault(name, set()).add(row[at].strip())
             for_sale_blanks += row[at] != row[at].strip()
+            if title is not None and (name := " ".join(row[title].split())):
+                listed_names[row[at].strip()] = name
         with open(a.for_sale, "rb") as f:
             listed = hashlib.file_digest(f, "sha256").hexdigest()
 
@@ -519,6 +592,7 @@ def main(argv):
     col = find_columns(a.csv, head, {"user": a.user_column, "item": a.item_column, "time": a.time_column, "quantity": a.quantity_column})
     quantity, numbers = col.get("quantity"), False
     others, undone = [i for i in range(len(head)) if i not in col.values()], {}  # the columns not read, and what they say of orders undone
+    title = next((i for i in others if plain(head[i]) in TITLES), None)
     total = no_user = returned = repeats = blanks = last_day = 0
     unread = []  # the lines kept whose quantity is no number, each with what it holds
     gone, form, kept, unlisted = [], None, set(), set()  # unlisted: the rows of items not for sale
@@ -579,6 +653,8 @@ def main(argv):
         elif quantity is not None and not number:
             unread.append((n, count))
         kept.add((ts, user, item))
+        if title is not None and (name := " ".join(row[title].split())):
+            names[item] = name
         for i in others:
             if (cell := row[i].strip()).lower() in UNDONE:
                 undone.setdefault(i, Counter())[cell] += 1
@@ -615,11 +691,12 @@ def main(argv):
     returning = {user for ts, user, _ in files[0] if ts > last - RETENTION_DAYS * DAY}
     newest = [user for _, user, _ in files[2] if user in returning]
     known = set(newest)
+    unlike = None if a.last else no_customers(a.csv, head, col, others, rows)
     if len(known) < GOLDEN_CASES:
         between, orders = (last - files[1][0][0]) // DAY, len({row[:2] for row in rows})
         sys.exit(f"{a.csv}: {len(known)} users of the newest 10% have events in the oldest 80% within the {RETENTION_DAYS} days "
                  f"up to {iso(last)}; the build needs {GOLDEN_CASES}"
-                 + (f". The rows between them span {between} days: export fewer years" if between > RETENTION_DAYS // 2 else
+                 + (f". Look at the column first: {unlike}" if unlike else f". The rows between them span {between} days: export fewer years" if between > RETENTION_DAYS // 2 else
                     f". The shop has too few orders yet: these are {orders:,}, and with customers who come back as often it takes "
                     # A quarter more than in proportion, since half of the shops with just so many are refused too (D228).
                     f"about {math.ceil(orders * 1.25 * GOLDEN_CASES / len(known) / 100) * 100 if known else 1000:,}. Until then show the best sellers, and to "
@@ -675,18 +752,16 @@ def main(argv):
     if double := sum(n > 1 for n in Counter(u.lower() for u in users).values()):
         print(f"note: {double} users are here under two IDs or more that differ in capital letters alone, and each ID counts as a user of its own; "
               "if each is one person, write the IDs in small letters, here and in the requests")
+    before = None
     if a.last:
-        compare_with_last(a.last, a.category, kept, unlisted, for_sale or (), times[0], a.for_sale)
+        before = compare_with_last(a.last, a.category, kept, unlisted, for_sale or (), times[0], a.for_sale)
         if listed and os.path.exists(path := list_sum(a.last, a.category)) and open(path).read().strip() == listed:
             print(f"note: {a.for_sale} is the file of the last export, letter for letter. If you have added or taken off items since, export the list again and "
                   "repeat this")
-        if os.path.exists(path := categories_file(a.last, a.category)):
-            with open(path) as f:
-                last = json.load(f)
-            if 2 * len(lost := sorted(set(last) - set(shown or ()))) > len(last):  # as without the column, with an empty one, or in another language
-                print(f"warning: {len(lost)} of the {len(last)} categories of the last export are not in {a.for_sale or 'this one'}, as "
-                      f"{', '.join(map(repr, lost[:3]))}: once this bundle is served, a request for one of them gets a 404. If you have not renamed them, tick "
-                      "Categories in WooCommerce's export of products, or bring back the column categories, and repeat this")
+    since = min(before or end, end - 28 * DAY) - (7 * WEEKS + 60) * DAY  # what gaps reads, and more, in case the shop was closed for weeks
+    if away := gaps({row[:2] for row in itertools.chain(kept, unlisted) if row[0] > since}, before, zone):
+        some = ", and ".join(f"{'on' if len(gap) == 1 else f'from {min(gap)} to'} {max(gap)}, where the shop usually has {sum(gap.values()):.0f}" for gap in away[:3])
+        print(f"warning: {a.csv} has no order with a customer {some}. If the shop was closed then, all is well. If not, export again and repeat this")
     new = sum(ts > end - 7 * DAY for ts in sold_first.values())
     if new and 10 * len(lacks) < sells:
         # A list left from the export before takes every new item out of the bundle. An item that has sold out since looks the same.
@@ -706,7 +781,7 @@ def main(argv):
         print(f"note: {soon} of the {repeating} rows with an item that their customer had bought before came within an hour of that purchase, and recserve counts "
               "each as bought again; if they are lines of one order, give all its lines the order's one time, here and in /v1/events, and split again")
     most, count = Counter(user for _, user, _ in rows).most_common(1)[0]
-    if count > GUESTS * len(rows):
+    if count > GUESTS * len(rows) and not (unlike and len(users) < FEW):
         print(f"note: customer {most!r} has {count} of the {len(rows)} rows kept, {count / len(rows):.1%}; if that is what your shop writes "
               "for guests, take those rows out first, since guests under one ID count as one customer")
     if a.time_format is not None and {"%d", "%m"} <= set(re.findall("%.", a.time_format)) and last_day <= 12:
@@ -721,7 +796,8 @@ def main(argv):
               "every user's with the gateway alone, that event's user's with Valkey")
 
     os.makedirs(a.data, exist_ok=True)
-    write(paths, files, unlisted, left_out(a.data, a.category), listed, list_sum(a.data, a.category), shown, categories_file(a.data, a.category))
+    write(paths, files, unlisted, left_out(a.data, a.category), listed, list_sum(a.data, a.category),
+          {**names, **{item: name for item, name in listed_names.items() if item in sold}}, names_of(a.data, a.category))
     print()
     for path, part, which in zip(paths, files, ("oldest", "next", "newest")):
         print(f"{path}: {len(part)} rows, the {which} {len(part) / len(rows):.1%}, to {iso(part[-1][0])}")
@@ -739,6 +815,8 @@ def main(argv):
         # The last line, and with the words by which weekly.sh finds what it shows at its end.
         print(f"\n{'note' if a.whole_list else 'warning'}: {short}{new} of them first sold in the last 7 days. The bundle does not hold them, so nobody "
               "is shown them" + ("" if a.whole_list else ". Is the list whole, and as new as the export? If so, add --whole-list"))
+    if unlike:
+        print(f"\nwarning: {unlike}")
 
 
 if __name__ == "__main__":

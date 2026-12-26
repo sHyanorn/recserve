@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import signal
 import subprocess
 import time
@@ -259,7 +260,8 @@ def test_items_that_the_list_brought_back_are_named_again_at_the_end(tmp_path):
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
 
 
-@pytest.mark.parametrize("note", ["note: for-sale.csv is the file of the last export, letter for letter", "note: 12 rows were taken as purchases, though 'Status' has 'refunded' (12)"])
+@pytest.mark.parametrize("note", ["note: for-sale.csv is the file of the last export, letter for letter", "note: 12 rows were taken as purchases, though 'Status' has 'refunded' (12)",
+                                  "warning: orders.csv has no order with a customer on 2026-12-20, where the shop usually has 70"])
 def test_other_notes_of_the_split_are_named_again_at_the_end(tmp_path, note):
     r, _ = weekly(tmp_path, "orders.csv", NOTE=note)
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
@@ -409,3 +411,48 @@ def test_the_last_lines_hold_the_outcome_and_the_reason(tmp_path, settings, says
     p = subprocess.run([SCRIPT, "orders.csv"], **placed(tmp_path, **settings), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     mailed = "\n".join(p.stdout.splitlines()[-lines:])
     assert all(s in mailed for s in says), mailed
+
+
+# A gateway whose list for a customer is five items, those of the bundle that it serves.
+LISTS = """
+import json, sys
+ask = json.loads(sys.argv[1].split(" -d ")[1])
+if ask["user_id"] == "c9": raise SystemExit(28)
+print(json.dumps({"items": [{"id": f"{open('served').read().strip()}-{k}", "score": k} for k in range(ask["k"])]}, separators=(",", ":")))
+"""
+
+
+def test_the_report_at_the_end(tmp_path):
+    """After the outcome and before the notes, all in what README.md's line for cron mails: the newest order, what the first ten places hold by each round's own count, and the lists before and now of customers who bought in the week and
+    had bought before: c1 to c9 have, new has not, and old did not buy in the week."""
+    rows = [("old", T - 5)] + [(f"c{k}", T - 4) for k in range(1, 10)] + [(f"c{k}", T + 5) for k in range(1, 10)] + [("new", T + 6)]
+    p = placed(tmp_path, TOOK=LISTS, ROWS="".join(f"{u},i,1,{ts}\n" for u, ts in rows))
+    for bundle, held, customers in (("old", 0.047, 1327), ("new", 0.0432, 1360)):
+        (tmp_path / bundle).write_text(json.dumps({"build": {"ranker": {"held_out": {"requests": customers, "ranker": held, "retrieval": 0.9}, "ranker": 7}}}, indent=2))
+    manifest = tmp_path / "day1/bundle/old/manifest.json"
+    manifest.write_text(json.dumps(json.loads(manifest.read_text()) | json.loads((tmp_path / "old").read_text()), indent=2))
+    build = """*" build "*) mkdir -p "$(ls -d week-*)/bundle/new"; cp new "$(ls -d week-*)/bundle/new/manifest.json"; printf 'new-1\\tThing\\n' > "$(ls -d week-*)/Shop.names.tsv";"""
+    (tmp_path / "bin/docker").write_text(DOCKER.replace('*" build "*)', build))
+    notes = ["note: 36 items that first sold in the last 7 days", "note: for-sale.csv has brought back 14 items", "note: 5 rows were taken as purchases",
+             "warning: orders.csv has no order with a customer on 2026-12-20", "warning: 9 of them first sold in the last 7 days"]
+    p["env"]["NOTE"] = "\n".join(notes)
+    seen = set()
+    for _ in range(4):
+        (tmp_path / ".env").write_text(ENV)
+        (tmp_path / "served").write_text("old")
+        for week in tmp_path.glob("week-*"):
+            shutil.rmtree(week)
+        r = subprocess.run([SCRIPT, "orders.csv"], **p, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        said, *lists = r.stdout.splitlines()[-15:-5]
+        mailed = r.stdout.splitlines()[-int(re.search(r"tail -n ([0-9]+)`", README)[1]):]
+        assert mailed[-5:] == notes and any(line.startswith("The gateway serves week-") for line in mailed)
+        assert said == ("The newest order in orders.csv is of 2026-09-28 14:13:20 UTC. Of what customers bought next, the first ten places hold 4.3%, counted on "
+                        "1360 customers; last week's round said 4.7%, counted on 1327 customers.")
+        who = [re.fullmatch("Customer (c[1-9]), who bought this week:", line)[1] for line in lists[::3]]
+        assert len(set(who)) == 3
+        for customer, before, now in zip(who, lists[1::3], lists[2::3]):
+            assert (before, now) == (("  before: no answer", "  now:    no answer") if customer == "c9" else
+                                     ("  before: old-0; old-1; old-2; old-3; old-4", "  now:    new-0; Thing; new-2; new-3; new-4"))
+        seen |= set(who)
+    assert len(seen) > 3
