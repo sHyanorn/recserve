@@ -26,6 +26,7 @@ uv run --with openpyxl==3.1.5 python again.py -h  # which order of a customer's 
 uv run --with openpyxl==3.1.5 python own_lists.py -h  # what simple lists of a customer's own purchases get beside `own` "auto" (D164)
 uv run --with openpyxl==3.1.5 python own_auto.py -h  # where `own` "auto" loses against the best of those lists, and which change gets it back (D239 to D244)
 uv run --with openpyxl==3.1.5 python share.py -h  # the repurchase share through the builder and the gateway, beside those of 0.5.0 (D245)
+uv run --with openpyxl==3.1.5 python partner_lists.py -h  # the ranker's column from an item's partners through the builder and the gateway, beside the study's replay and 0.5.0 (D283, D284)
 uv run --with openpyxl==3.1.5 python small_shops.py -h  # why `own` "auto" loses against simple lists in small shops, and which change mends it (D246 to D250)
 uv run --with openpyxl==3.1.5 python general_row.py -h  # the general weights of a small shop's own items in the product beside the study's, what the fiftieth customer who buys again changes, and what a shop gets by the repurchase share alone or by 0.5.0's weights (D259, D260, D273, D274)
 uv run --with openpyxl==3.1.5 --with pyarrow==22.0.0 python shape.py -h  # the shape of orders that nobody here has read, before the first judged day (D261 to D266, D277)
