@@ -1,16 +1,16 @@
 """The column from an item's partners (docs/DECISIONS.md, D283) through the builder and the gateway: beside the replay of the study that chose
 it, and beside 0.5.0.
 
-usage: partner_lists.py ask WORK --old TREE [--shops NAME...] [--jobs N]
-       partner_lists.py replay DATA WORK --study TREE [--shops NAME...] [--jobs N]
+usage: partner_lists.py ask WORK --old TREE [--shops NAME...] [--at N...] [--jobs N]
+       partner_lists.py replay DATA WORK --study TREE [--shops NAME...] [--at N...] [--jobs N]
        partner_lists.py together WORK --old TREE --valkey HOST:PORT
-       partner_lists.py off WORK --before TREE [--shops NAME...] [--jobs N]
+       partner_lists.py off WORK --before TREE [--shops NAME...] [--at N...] [--jobs N]
        partner_lists.py small WORK SMALL EVERY
-       partner_lists.py table WORK OUT --old TREE [--shops NAME...]
+       partner_lists.py table WORK OUT --old TREE [--shops NAME...] [--at N...]
 
 WORK holds the lines of BUNDLES' shops, as the step lines of the study's partners.py writes them. small keeps one in EVERY customers of uci in
-SMALL for the other steps: of one in 4 fewer than 500 teach, so that the ranker is linear, and of one in 16 fewer than 50 buy an own item again, so
-that their weights are drawn to the general ones. ask and together are share.py's, with 0.5.0, a
+SMALL for the other steps: of one in 4 fewer than 500 teach, so that the ranker is linear, and of one in 32 fewer than 50 buy an own item again, so
+that their weights are drawn to the general ones; the split refuses the earliest periods of these (--at). ask and together are share.py's, with 0.5.0, a
 worktree at OLD with bin/gateway built in it, for what was before: ask builds each bundle with either builder and asks for every customer of the
 period without `own`, with 5 places and with "auto", and then for every customer who had bought nothing before, at their first moment in it;
 together starts both gateways on one Valkey, which it empties before and after. replay gives the lists of partners.py's replay in the worktree at
@@ -200,7 +200,7 @@ def table(a):
     import short_histories as sh
     share = shared()
     share.trees(a.old)
-    some = [b for b in BUNDLES if b[0] in a.shops]
+    some = [b for b in BUNDLES if b[0] in a.shops and b[1] in a.at]
     with ProcessPoolExecutor(a.jobs) as ex:
         found = list(ex.map(compared, [(b, a.work) for b in some]))
     rows, every = [], defaultdict(Counter)
@@ -214,17 +214,19 @@ def table(a):
     names = sorted({k for c in every.values() for k in c}, key=lambda k: -sum(c[k] for c in every.values()))
     right = {how: [f"{sum(f[4][how][k] for f in found) / n:.4f}" for k in range(3)] for how in (WITHOUT, AUTO)}
     beside = [f"{said}, {how}" for said in ("the replay", "the replay with the builder's column") for how in ("without `own`", "`own` \"auto\"")]
-    t = json.loads((a.work / "share" / share.PAIR[0] / f"{share.PAIR[2]}-{share.PAIR[1]}" / "together.json").read_text().replace(str(a.work), "WORK"))
+    kept, versions = a.work / "share" / share.PAIR[0] / f"{share.PAIR[2]}-{share.PAIR[1]}" / "together.json", []
+    if kept.exists():
+        t = json.loads(kept.read_text().replace(str(a.work), "WORK"))
+        versions = ["", "## Two versions at once", "", f"The gateways of 0.5.0 and of here side by side on one Valkey, each with its own builder's bundle of the row {share.PAIR[0]}, {share.PAIR[1] + 1}:", "",
+                    f"- Their {t['alike']:,} answers are those that each gives alone", f"- Of {t['events']:,} events, sent to either in turn, one for each customer, {t['seen']:,} of the {2 * t['events']:,} answers of both to `own` 100 show the item as bought, and the {t['full']:,} others hold 100 items that the customer bought more often", f"- {t['back'].capitalize()}, without a warning", "",
+                    f"The gateway of 0.5.0, given the bundle of here, at a swap answers {t['swap'][0]} and goes on with its own:", "", "```", json.dumps(t["swap"][1], ensure_ascii=False), "```", "", "and at its start ends with:", "", "```", t["start"], "```"]
     sh.write(a.out, ["# The column from an item's partners through the builder and the gateway", "",
-                     f"`partner_lists.py table` at {sh.head()}, beside the builder and the gateway of 0.5.0, {share.OLD}, and the replay of `partners.py` at {STUDY}, with {build.PARTNERS} partners, K1 {build.PARTNERS_K1:g} and B {build.PARTNERS_B:g}. Ten places, for every customer who buys in 28 days and had bought before, asked for at their start.", "",
+                     f"`partner_lists.py table` at {sh.head()}, beside the builder and the gateway of 0.5.0, {share.OLD}, and the replay of `partners.py` at {STUDY}, with {build.PARTNERS} partners, K1 {build.PARTNERS_K1:g} and B {build.PARTNERS_B:g}. Ten places, for every customer who buys in 28 days and had bought before, asked for at their start.{a.note}", "",
                      "## Lists beside the replay's", "", f"| of {n:,} | " + " | ".join(beside) + " |", "|---|" + "---:|" * 4, *(f"| {k} | " + " | ".join(f"{c[k]:,}" for c in every.values()) + " |" for k in names), "",
                      "The same means its items in its places with scores within 0.001. The gateway shows a customer's own items first. The study adds the weights up in float32 and the builder in float64, so the column differs in its last digits, "
-                     "and where a value lies on the edge of two of LightGBM's bins the trees that learn from it are others. With the builder's values in the replay this is gone.", "",
+                     "and where a value lies on the edge of two of LightGBM's bins the trees that learn from it are others. The replay with the builder's column has the builder's values there and all else of its own.", "",
                      "| right items of ten, a request | 0.5.0 | the gateway | the replay |", "|---|---:|---:|---:|", *(f"| {said} | " + " | ".join(right[how]) + " |" for said, how in (("without `own`", WITHOUT), ("`own` \"auto\"", AUTO))), "",
-                     "## Shop by shop", "", "| shop | period | requests | a bundle of 0.5.0: answers of both gateways to the bit the same, without `own`, with 5 and with \"auto\" | " + " | ".join(f"the lists of {x}" for x in beside) + " | lists without `own` that are not 0.5.0's | customers who had bought nothing, each with 0.5.0's list from the bundle of now |", "|---|" + "---:|" * 9, *rows, "",
-                     "## Two versions at once", "", f"The gateways of 0.5.0 and of here side by side on one Valkey, each with its own builder's bundle of the row {share.PAIR[0]}, {share.PAIR[1] + 1}:", "",
-                     f"- Their {t['alike']:,} answers are those that each gives alone", f"- Of {t['events']:,} events, sent to either in turn, one for each customer, {t['seen']:,} of the {2 * t['events']:,} answers of both to `own` 100 show the item as bought, and the {t['full']:,} others hold 100 items that the customer bought more often", f"- {t['back'].capitalize()}, without a warning", "",
-                     f"The gateway of 0.5.0, given the bundle of here, at a swap answers {t['swap'][0]} and goes on with its own:", "", "```", json.dumps(t["swap"][1], ensure_ascii=False), "```", "", "and at its start ends with:", "", "```", t["start"], "```"])
+                     "## Shop by shop", "", "| shop | period | requests | a bundle of 0.5.0: answers of both gateways to the bit the same, without `own`, with 5 and with \"auto\" | " + " | ".join(f"the lists of {x}" for x in beside) + " | lists without `own` that are not 0.5.0's | customers who had bought nothing, each with 0.5.0's list from the bundle of now |", "|---|" + "---:|" * 9, *rows, *versions])
 
 
 if __name__ == "__main__":
@@ -237,10 +239,13 @@ if __name__ == "__main__":
         s.add_argument("work", type=pathlib.Path)
         if step in ("small", "table"):
             s.add_argument("out", type=pathlib.Path)
+        if step == "table":
+            s.add_argument("--note", default="", type=" {}".format, help="a sentence on the shops, for the table's head")
         if not tree:
             s.add_argument("every", type=int)
             continue
         s.add_argument("--shops", nargs="+", choices=SHOPS, default=SHOPS, metavar="NAME")
+        s.add_argument("--at", nargs="+", type=int, default=range(16), help="the periods, the first 0")
         s.add_argument(f"--{tree}", type=pathlib.Path, required=True, metavar="TREE")
         s.add_argument("--jobs", type=int, default=os.cpu_count())
         if step == "together":
@@ -250,7 +255,7 @@ if __name__ == "__main__":
     if a.step == "small":
         small(a.work, a.out.resolve(), a.every)
         sys.exit()
-    some = [b for b in BUNDLES if b[0] in a.shops]
+    some = [b for b in BUNDLES if b[0] in a.shops and b[1] in a.at]
     if a.step == "together":
         shared().together(a)
     elif a.step == "table":
