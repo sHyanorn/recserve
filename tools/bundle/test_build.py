@@ -984,6 +984,26 @@ def counted(rows, names):
     return [math.log(mean), *(math.log((len(again) + 10 * mean) / (len(all_) + 10)) for all_, again in of.values())]
 
 
+def test_the_items_of_a_category(tmp_path, capsys):
+    """categories.json holds the items that split.py wrote for each category, the ones with the most customers up to the cutoff first, by a plain count,
+    and verify.py accepts it. Nothing else of the bundle changes, and without the file of split.py there is none."""
+    write_splits(tmp_path)
+    events = [r for s in ("train", "valid", "test") for r in build.read_split(str(tmp_path), s, "T") if r[2] < CUTOFF]
+    build.main(str(tmp_path), str(tmp_path / "a"), "mean", False, "T", cutoff_at=CUTOFF)
+    a, without = built(tmp_path / "a")
+    ids = (a / "items.ids").read_text().split()
+    shown = {"Toys": ids[::-2], "Toys > Balls, Games": ids[3:5], "none": []}
+    (tmp_path / "T.categories.json").write_text(json.dumps(shown))
+    build.main(str(tmp_path), str(tmp_path / "b"), "mean", False, "T", cutoff_at=CUTOFF)
+    b, m = built(tmp_path / "b")
+    got = json.loads((b / "categories.json").read_text())
+    customers = {i: len({u for u, j, _ in events if j == i}) for i in ids}
+    assert len(set(customers.values())) > 1 and {name: [ids[i - 1] for i in its] for name, its in got.items()} == {
+        name: sorted(its, key=lambda i: (-customers[i], ids.index(i))) for name, its in shown.items()}
+    assert {k: v for k, v in m["sha256"].items() if k != "categories.json"} == without["sha256"]
+    verify.main(str(b))
+
+
 def test_bought_again_is_a_plain_count():
     """Two lines of one order are one purchase, a line given twice is one, and an item without a customer has the shop's mean."""
     ix = {"a": 1, "b": 2, "c": 3, "never sold": 4}
