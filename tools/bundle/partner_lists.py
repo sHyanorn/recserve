@@ -92,8 +92,9 @@ def replayed(a):
     table = build.partner_table(b.known, b.ix) if table is not None else None
     side = b.side(p.tables_of(b.known, b.ix, some.tables), some, False)
     asks = [r for r, h in enumerate(period.hists) if len(h)]
-    for r in set(range(len(period.users))) - set(asks):  # nothing within the retention: the best sellers, as a stranger gets them
-        got[period.users[r]] = dict.fromkeys((WITHOUT, AUTO), [[items[i], None, False] for i in side.state.best_sellers(period.ts[r], 14 * fresh.DAY, p.sh.K)])
+    for r in set(range(len(period.users))) - set(asks):  # nothing within the retention: the best sellers, as a stranger gets them (D285)
+        best = [i for days in (build.NEW_CUSTOMER_DAYS, 14) for i in side.state.best_sellers(period.ts[r], days * fresh.DAY, 2 * p.sh.K)]
+        got[period.users[r]] = dict.fromkeys((WITHOUT, AUTO), [[items[i], None, False] for i in list(dict.fromkeys(best))[: p.sh.K]])
     for r, (ids, bits, x, own, own_x) in zip(asks, side.ask([(period.hists[r], period.ts[r], period.times[r]) for r in asks])):
         rows, lines = way.rows(bits), (period.hists[r], period.times[r], period.ts[r])
         rounded(x, ids, *lines)
@@ -110,11 +111,11 @@ def replayed(a):
 
 
 def built_off(a):
-    """Builds a bundle with PARTNERS 0 and with the builder of before, and returns the names of the files that differ."""
+    """Builds a bundle without the table and the window for new customers, and with the builder of before, and returns the names of the files that differ."""
     (name, at, seed), before, work = a
     import short_histories as sh
     to, made = work / "share" / name / f"{seed}-{at}", {}
-    for whose, tree, sets in (("off", sh.ROOT, {"PARTNERS": 0}), ("before", before, {})):
+    for whose, tree, sets in (("off", sh.ROOT, {"PARTNERS": 0, "NEW_CUSTOMER_DAYS": 14}), ("before", before, {})):
         there = sorted((to / whose / "bundle").glob("*/manifest.json"))
         made[whose] = to / whose / "bundle" / (there[0].parent.name if there else sh.bundle(tree, to / "split", to / whose / "bundle", "Shop", seed, sets=sets, **sh.SHOP))
     a, b = ({f.name: f.read_bytes() for f in made[w].iterdir()} for w in made)
