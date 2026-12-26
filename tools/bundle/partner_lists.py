@@ -221,7 +221,7 @@ def table(a):
                     f"- Their {t['alike']:,} answers are those that each gives alone", f"- Of {t['events']:,} events, sent to either in turn, one for each customer, {t['seen']:,} of the {2 * t['events']:,} answers of both to `own` 100 show the item as bought, and the {t['full']:,} others hold 100 items that the customer bought more often", f"- {t['back'].capitalize()}, without a warning", "",
                     f"The gateway of 0.5.0, given the bundle of here, at a swap answers {t['swap'][0]} and goes on with its own:", "", "```", json.dumps(t["swap"][1], ensure_ascii=False), "```", "", "and at its start ends with:", "", "```", t["start"], "```"]
     sh.write(a.out, ["# The column from an item's partners through the builder and the gateway", "",
-                     f"`partner_lists.py table` at {sh.head()}, beside the builder and the gateway of 0.5.0, {share.OLD}, and the replay of `partners.py` at {STUDY}, with {build.PARTNERS} partners, K1 {build.PARTNERS_K1:g} and B {build.PARTNERS_B:g}. Ten places, for every customer who buys in 28 days and had bought before, asked for at their start.{a.note}", "",
+                     f"`partner_lists.py table` at {sh.head()}, beside the builder and the gateway of 0.5.0, {share.OLD}, and the replay of `partners.py` at {STUDY}, with {build.PARTNERS} partners, K1 {build.PARTNERS_K1:g} and B {build.PARTNERS_B:g}. Ten places, for every customer who buys in 28 days and had bought before, asked for at their start.{' ' * bool(a.note)}{a.note}", "",
                      "## Lists beside the replay's", "", f"| of {n:,} | " + " | ".join(beside) + " |", "|---|" + "---:|" * 4, *(f"| {k} | " + " | ".join(f"{c[k]:,}" for c in every.values()) + " |" for k in names), "",
                      "The same means its items in its places with scores within 0.001. The gateway shows a customer's own items first. The study adds the weights up in float32 and the builder in float64, so the column differs in its last digits, "
                      "and where a value lies on the edge of two of LightGBM's bins the trees that learn from it are others. The replay with the builder's column has the builder's values there and all else of its own.", "",
@@ -240,7 +240,7 @@ if __name__ == "__main__":
         if step in ("small", "table"):
             s.add_argument("out", type=pathlib.Path)
         if step == "table":
-            s.add_argument("--note", default="", type=" {}".format, help="a sentence on the shops, for the table's head")
+            s.add_argument("--note", default="", help="a sentence on the shops, for the table's head")
         if not tree:
             s.add_argument("every", type=int)
             continue
