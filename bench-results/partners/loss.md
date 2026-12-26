@@ -1,6 +1,6 @@
 # Where BM25's right new items are lost
 
-`partners.py loss` at e80e12e, from what its steps `rival`, `ladder` and `lists --ways loss` computed. The requests, the bundles and what is right are in the program's head. X5-1 and Ta-Feng: the last 28 days of the file, whose figures `own-lists.md` has. `uci`: its 16 periods of 28 days before the validation cut. Right items of ten new to the customer, a mean over 3 seeds of ALS. 95% intervals over 10,000 draws of the customers. BM25 has the setting that the rule of `own_lists.py wider` takes for each period from the 28 days before.
+`partners.py loss` at 2782a69, from what its steps `rival`, `ladder` and `lists --ways loss` computed. The requests, the bundles and what is right are in the program's head. X5-1 and Ta-Feng: the last 28 days of the file, whose figures `own-lists.md` has. `uci`: its 16 periods of 28 days before the validation cut. Right items of ten new to the customer, a mean over 3 seeds of ALS. 95% intervals over 10,000 draws of the customers. BM25 has the setting that the rule of `own_lists.py wider` takes for each period from the 28 days before.
 
 ## What the sources hold
 
@@ -215,18 +215,20 @@ Right items of ten that the customer had not bought, counted before the period's
 
 ## Older purchases that count for less, and what sells now
 
-A simple way of an independent reader, who found it on the two Amazon categories of D164 after a look at one of their periods: BM25 with K1 1.2, B 0 and every neighbour, each line of the history counting half after 120 days, times the root of 1 + the sales of the last 7 days. `partners.py simple` counts each part by itself, at the period's start and at the customer's own moment, with the sales until then. The rule's setting is the one of 60 with the most right items in the 28 days before: half-lives of none, 240, 120, 60, 30 days, sales of 7, 14, 28 days, to the power of 0, 0.25, 0.5, 1.
+A simple way of an independent reader, who found it on the two Amazon categories of D164 after a look at one of their periods: BM25 with K1 1.2, B 0 and every neighbour, each line of the history counting half after 120 days, times the root of 1 + the sales of the last 7 days. `partners.py simple` counts each part by itself, at the period's start and at the customer's own moment, with the sales until then. The rule's setting is the one of 60 with the most right items in the 28 days before: half-lives of none, 240, 120, 60 and 30 days, sales of 7, 14 and 28 days, to the power of 0, 0.25, 0.5 and 1. Where a value at an end of its list is taken the list goes on by one step, to 15 days, 3 or 56 days or the power 2, and the setting is chosen again.
 
 | | asked for | neither | older purchases count half after 120 days | times the root of 1 + the sales of 7 days | both | the rule's setting | BM25 by its rule |
 |---|---|---:|---:|---:|---:|---|---:|
-| Ta-Feng, the 28 days before the last | at the start | 0.1521 | 0.1514 | 0.1886 | 0.1881 | 0.1880, half-life 60, 7 days, power 0.5 | 0.1777 |
-| Ta-Feng, the 28 days before the last | at their moment | 0.2033 | 0.2023 | 0.3084 | 0.3088 | 0.3215, half-life 60, 7 days, power 1 | 0.3042 |
+| Ta-Feng, the 28 days before the last | at the start | 0.1521 | 0.1514 | 0.1886 | 0.1881 | 0.1869, half-life none, 3 days, power 1 | 0.1777 |
+| Ta-Feng, the 28 days before the last | at their moment | 0.2033 | 0.2023 | 0.3084 | 0.3088 | 0.3549, half-life 60, 3 days, power 2 | 0.3042 |
 | Ta-Feng, the last 28 days | at the start | 0.3307 | 0.3304 | 0.2991 | 0.2988 | 0.2991, half-life none, 7 days, power 0.5 | 0.3188 |
-| Ta-Feng, the last 28 days | at their moment | 0.3415 | 0.3421 | 0.3949 | 0.3959 | 0.4144, half-life 240, 7 days, power 1 | 0.4701 |
-| X5-1, the 28 days before the last | at the start | 0.8970 | 0.8967 | 0.9015 | 0.9018 | 0.9015, half-life 120, 7 days, power 1 | 0.9009 |
-| X5-1, the 28 days before the last | at their moment | 0.9327 | 0.9325 | 0.9452 | 0.9454 | 0.9494, half-life 60, 7 days, power 1 | 0.9385 |
-| X5-1, the last 28 days | at the start | 0.7834 | 0.7832 | 0.7795 | 0.7794 | 0.7794, half-life 120, 7 days, power 0.5 | 0.8143 |
-| X5-1, the last 28 days | at their moment | 0.7837 | 0.7838 | 0.7828 | 0.7831 | 0.7794, half-life 120, 7 days, power 1 | 0.8155 |
+| Ta-Feng, the last 28 days | at their moment | 0.3415 | 0.3421 | 0.3949 | 0.3959 | 0.4823, half-life 30, 3 days, power 2 | 0.4701 |
+| X5-1, the 28 days before the last | at the start | 0.8970 | 0.8967 | 0.9015 | 0.9018 | 0.9054, half-life 30, 3 days, power 1 | 0.9009 |
+| X5-1, the 28 days before the last | at their moment | 0.9327 | 0.9325 | 0.9452 | 0.9454 | 0.9502, half-life 240, 3 days, power 0.5 | 0.9385 |
+| X5-1, the last 28 days | at the start | 0.7834 | 0.7832 | 0.7795 | 0.7794 | 0.7804, half-life 120, 3 days, power 0.5 | 0.8143 |
+| X5-1, the last 28 days | at their moment | 0.7837 | 0.7838 | 0.7828 | 0.7831 | 0.7828, half-life none, 3 days, power 1 | 0.8155 |
+| Cell_Phones_and_Accessories, 15 periods | at the event | 0.0213 | 0.0241 | 0.0266 | 0.0297 | 0.0297 | 0.0212 |
+| Patio_Lawn_and_Garden, 16 periods | at the event | 0.0171 | 0.0183 | 0.0186 | 0.0203 | 0.0203 | 0.0171 |
 
 ## The moment of the request
 
@@ -260,7 +262,7 @@ The best sellers of so many days until that moment, of all items sold until then
 
 | | 1 days | 2 days | 3 days | 7 days | 14 days | 28 days | recserve, seeds | over the best sellers by the rule | over the simple way by the rule | over BM25 of the day |
 |---|---:|---:|---:|---:|---:|---:|---|---|---|---|
-| Ta-Feng, the 28 days before the last | 0.3351 | 0.3348 | 0.3329 | 0.3019 | 0.2782 | 0.2177 | 0.3246, 3 | 1 days: -3.1% (-5.9% to -0.2%) | half-life 60, 7 days, power 1, 0.3215: +1.0% (-2.2% to +4.1%) | K 2, K1 0, B 0, 49% of the places filled, 0.3042: +6.7% (+3.4% to +10.2%) |
-| Ta-Feng, the last 28 days | 0.4968 | 0.4797 | 0.4601 | 0.4198 | 0.3627 | 0.2779 | 0.4504, 3 | 1 days: -9.3% (-11.3% to -7.3%) | half-life 240, 7 days, power 1, 0.4144: +8.7% (+6.4% to +11.1%) | K 2, K1 1.2, B 0, 46% of the places filled, 0.4701: -4.2% (-6.3% to -2.0%) |
-| X5-1, the 28 days before the last | 0.9388 | 0.9448 | 0.9434 | 0.9444 | 0.9373 | 0.9376 | 0.8874, 1 | 28 days: -5.4% (-6.5% to -4.3%) | half-life 60, 7 days, power 1, 0.9494: -6.5% (-7.6% to -5.5%) | K all, K1 0, B 0, 0% of the places filled, 0.9385: -5.4% (-6.5% to -4.4%) |
-| X5-1, the last 28 days | 0.7562 | 0.7579 | 0.7610 | 0.7610 | 0.7684 | 0.7721 | 0.7931, 1 | 2 days: +4.7% (+3.7% to +5.6%) | half-life 120, 7 days, power 1, 0.7794: +1.8% (+0.8% to +2.7%) | K 10, K1 0, B 0, 0% of the places filled, 0.8155: -2.7% (-3.7% to -1.8%) |
+| Ta-Feng, the 28 days before the last | 0.3351 | 0.3348 | 0.3329 | 0.3019 | 0.2782 | 0.2177 | 0.3246, 3 | 1 days: -3.1% (-5.9% to -0.2%) | half-life 60, 3 days, power 2, 0.3549: -8.5% (-11.0% to -6.0%) | K 2, K1 0, B 0, 49% of the places filled, 0.3042: +6.7% (+3.4% to +10.2%) |
+| Ta-Feng, the last 28 days | 0.4968 | 0.4797 | 0.4601 | 0.4198 | 0.3627 | 0.2779 | 0.4504, 3 | 1 days: -9.3% (-11.3% to -7.3%) | half-life 30, 3 days, power 2, 0.4823: -6.6% (-8.3% to -4.9%) | K 2, K1 1.2, B 0, 46% of the places filled, 0.4701: -4.2% (-6.3% to -2.0%) |
+| X5-1, the 28 days before the last | 0.9388 | 0.9448 | 0.9434 | 0.9444 | 0.9373 | 0.9376 | 0.8874, 1 | 28 days: -5.4% (-6.5% to -4.3%) | half-life 240, 3 days, power 0.5, 0.9502: -6.6% (-7.7% to -5.6%) | K all, K1 0, B 0, 0% of the places filled, 0.9385: -5.4% (-6.5% to -4.4%) |
+| X5-1, the last 28 days | 0.7562 | 0.7579 | 0.7610 | 0.7610 | 0.7684 | 0.7721 | 0.7931, 1 | 2 days: +4.7% (+3.7% to +5.6%) | half-life none, 3 days, power 1, 0.7828: +1.3% (+0.4% to +2.3%) | K 10, K1 0, B 0, 0% of the places filled, 0.8155: -2.7% (-3.7% to -1.8%) |
