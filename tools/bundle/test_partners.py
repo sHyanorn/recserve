@@ -566,6 +566,9 @@ def results(tmp_path, monkeypatch):
                 cells["7 days", how] = first * (1.02 if name != "cosmetics" else 1)
             for seed in p.SEEDS:
                 p.together.save(tmp_path / f"lists/ways/{name}/{seed}-{at}.npz", ways=np.array([f"{w}, {how}" for w, how in cells]), users=users, orders=orders, right=np.stack(list(cells.values()), 1))
+                narrow = {(w, how): first * (x if (name, how) != ("Ta-Feng", "new, at their moment") or w != "10 partners, K1 0 and B 0" else .97) for w, x in zip((p.TODAY, *p.NARROW), (1, 1.22, 1.25, 1.3, 1.24, 1.5)) for how in asks}
+                p.together.save(tmp_path / f"lists/loss/{name}/{seed}-{at}.npz", ways=np.array([f"{p.TODAY}, new", "BM25's score as a feature, new"]), users=users, orders=orders, right=np.stack([first, first * 1.5], 1))
+                p.together.save(tmp_path / f"lists/narrow/{name}/{seed}-{at}.npz", ways=np.array([f"{w}, {how}" for w, how in narrow]), users=users, orders=orders, right=np.stack(list(narrow.values()), 1))
             (tmp_path / "rival" / name).mkdir(parents=True, exist_ok=True)
             for n in (p.BEST, *p.settings_of(name)):
                 np.save(tmp_path / f"rival/{name}/{at}-{n}.npy", first * (.5 if n == p.BEST else 2. if n == 7 else .9))
@@ -595,6 +598,46 @@ def test_the_table_of_the_ways(results):
     row = next(line for line in text.split("By the customer's orders")[1].splitlines() if line.startswith("| uci | without `own` | all |")).split("|")
     assert [x.strip() for x in row[-7:-1]] == ["-50.0% (-50.0% to -50.0%)", "+0.0% (+0.0% to +0.0%)", "+100.0% (+100.0% to +100.0%)", "-45.0% (-45.0% to -45.0%)", "+10.0% (+10.0% to +10.0%)", "+120.0% (+120.0% to +120.0%)"]
     assert len({line.count("|") for line in text.split("By the customer's orders")[1].splitlines() if line.startswith("|")}) == 1
+
+
+def test_the_table_of_the_narrower_tables(results):
+    """Ten partners win, and ten of the other weights are out, so that of the two tables of five one is read and the other is not named."""
+    work, ex = results
+    p.narrower(None, work, work / "narrower.md", ex, "a commit")
+    text = (work / "narrower.md").read_text()
+    said = {w: cells_of(text, "## What the rule says", w)[-1] for w in (p.TAKEN, "20 partners", "10 partners", "10 partners, K1 0 and B 0", "5 partners")}
+    assert said == {p.TAKEN: "out", "20 partners": "", "10 partners": "taken", "10 partners, K1 0 and B 0": "out", "5 partners": ""}
+    assert "5 partners, K1 0" not in text
+    assert [cells_of(text, "## Where the question comes from", w)[1].split(" ")[0] for w in ("BM25's own table, " + p.own_lists.named(p.SETTINGS[7]), "50 partners, K1 1.2 and B 0.1")] == ["+50.0%", "+10.0%"]
+    behind = cells_of(text, "## Where it stays behind for certain", "BM25")
+    assert behind[1].count(": -50.0% (-50.0% to -50.0%)") == 13 and behind[2].count("-37.5% (-37.5% to -37.5%)") == 13 and "uci, without `own`: -37.5%" in behind[2]
+    assert cells_of(text, "## Where it stays behind for certain", "the best sellers")[1:] == ["nowhere", "nowhere"]
+
+
+def test_today_s_lists_must_be_the_same_in_both_runs(results):
+    work, ex = results
+    f = work / "lists/narrow/uci/1-1.npz"
+    with np.load(f) as d:
+        d = dict(d)
+    d["right"][0, 0] += 1
+    p.together.save(f, **d)
+    with pytest.raises(AssertionError):
+        p.period((work, "uci", 1, ("ways", "narrow")))
+
+
+def test_the_rule_for_a_narrower_table():
+    def told(**mean):
+        gains = {w: {"a": mean.get(k, 0.)} for k, w in dict(taken=p.TAKEN, twenty="20 partners", ten="10 partners", even="10 partners, K1 0 and B 0", five="5 partners", five_even="5 partners, K1 0 and B 0").items()}
+        return gains, {w: {("a", "new"): (.01, .02)} for w in gains}
+    gains, ends = told(taken=.046, twenty=.048, ten=.044, even=.04, five=.09)
+    assert p.narrower_of(gains, ends)[1:] == ("20 partners", ["20 partners", "10 partners", "10 partners, K1 0 and B 0"])  # ten are 0.4 points below the best
+    assert p.narrower_of(*told(taken=.046, twenty=.02))[1] == p.TAKEN
+    assert p.narrower_of(*told(taken=.046, twenty=.06, ten=.058))[1] == "20 partners"  # more than 0.3 points above, so it is the best alone
+    gains, ends = told(taken=.046, ten=.047, even=.048, five=.09, five_even=.0465)
+    out, taken, read = p.narrower_of(gains, ends)  # of ten and ten the better one, and then five of the same weights, within 0.3 points
+    assert taken == "5 partners, K1 0 and B 0" and "5 partners" not in read
+    ends[taken]["a", "auto"] = -.01, -.001
+    assert p.narrower_of(gains, ends)[1] == "10 partners, K1 0 and B 0"
 
 
 def test_the_table_of_the_lengths(results):

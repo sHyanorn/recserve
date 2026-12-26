@@ -104,7 +104,7 @@ func TestPartnersSumsAreThoseOfAPlainLoop(t *testing.T) {
 // its rows.
 func BenchmarkPartners(b *testing.B) {
 	for _, items := range []int{25_612, 1_000_000} {
-		for _, width := range []int{50, 200} {
+		for _, width := range []int{5, 10, 20, 50, 200} {
 			if items*width > 100_000_000 {
 				continue // 1.6 GB
 			}
