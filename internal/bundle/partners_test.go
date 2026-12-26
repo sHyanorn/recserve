@@ -17,18 +17,22 @@ type partners struct {
 	weights []float32
 }
 
-// sums gives each of ids ln(1 + what the rows of every line of hist weigh it).
-// place holds a 0 for each item, and does again at the end.
-func (p partners) sums(hist, ids, place []int32) []float32 {
+// halfLife is the days after which a line of the history counts half.
+const halfLife = 120
+
+// sums gives each of ids ln(1 + what the rows of every line of hist weigh it),
+// where a line of so many days ago counts half after each halfLife. place
+// holds a 0 for each item, and does again at the end.
+func (p partners) sums(hist []int32, days []float64, ids, place []int32) []float32 {
 	total := make([]float64, len(ids)+1)
 	for k, id := range ids {
 		place[id] = int32(k + 1)
 	}
-	for _, line := range hist {
-		at := int(line) * p.width
+	for n, line := range hist {
+		at, counts := int(line)*p.width, math.Exp2(-days[n]/halfLife)
 		weights := p.weights[at : at+p.width]
 		for j, id := range p.ids[at : at+p.width] {
-			total[place[id]] += float64(weights[j]) // place 0 takes those that are not asked for
+			total[place[id]] += counts * float64(weights[j]) // place 0 takes those that are not asked for
 		}
 	}
 	out := make([]float32, len(ids))
@@ -55,6 +59,14 @@ func someItems(r *rand.Rand, items, n int) []int32 {
 	return out
 }
 
+func someDays(r *rand.Rand, n int) []float64 {
+	out := make([]float64, n)
+	for i := range out {
+		out[i] = r.Float64() * 365
+	}
+	return out
+}
+
 func TestPartnersSumsAreThoseOfAPlainLoop(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	const items = 300
@@ -64,13 +76,14 @@ func TestPartnersSumsAreThoseOfAPlainLoop(t *testing.T) {
 		for i := range hist {
 			hist[i] = int32(1 + r.IntN(items)) // an item may stand in it twice
 		}
-		got := p.sums(hist, ids, place)
+		days := someDays(r, len(hist))
+		got := p.sums(hist, days, ids, place)
 		for k, id := range ids {
 			var want float64
-			for _, line := range hist {
+			for n, line := range hist {
 				for j := range p.width {
 					if at := int(line)*p.width + j; p.ids[at] == id {
-						want += float64(p.weights[at])
+						want += float64(p.weights[at]) * math.Pow(.5, days[n]/120)
 					}
 				}
 			}
@@ -98,15 +111,15 @@ func BenchmarkPartners(b *testing.B) {
 			r := rand.New(rand.NewPCG(1, 2))
 			p, place := somePartners(r, items, width), make([]int32, items+1)
 			for _, lines := range []int{60, 500} {
-				hists, ids := make([][]int32, 200), make([][]int32, 200)
+				hists, days, ids := make([][]int32, 200), make([][]float64, 200), make([][]int32, 200)
 				for q := range hists {
-					hists[q] = someItems(r, items, lines)
+					hists[q], days[q] = someItems(r, items, lines), someDays(r, lines)
 					ids[q] = append(someItems(r, items, 512), hists[q]...)
 				}
 				b.Run(fmt.Sprintf("%d-items/%d-partners/%d-lines", items, width, lines), func(b *testing.B) {
 					b.ReportAllocs()
 					for q := 0; b.Loop(); q++ {
-						p.sums(hists[q%200], ids[q%200], place)
+						p.sums(hists[q%200], days[q%200], ids[q%200], place)
 					}
 				})
 			}
