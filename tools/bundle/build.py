@@ -109,7 +109,8 @@ GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3
 # A column's spread counts as LEAST_SPREAD at least, since a weight on one that hardly varies would cost nothing.
 OWN_GENERAL, ENOUGH, LEAST_SPREAD = [0.366, 0.010, -0.083, -0.596, 0.261, -0.217, 0.155, -0.193, 0.097, 0.381, 0.336, 1.984, 0.466], 50, .1
 # What a shop with fewer than ENOUGH gets: the weights drawn so, or, where this is False, those of 0.5.0, which its own orders teach alone and
-# without bought_again, so that its bundle is 0.5.0's byte for byte. The orders of docs/registration/candidate-060.md say which (D273).
+# without bought_again, so that its bundle is 0.5.0's byte for byte, and with ENOUGH math.inf every shop's is. The orders of
+# docs/registration/candidate-060.md say which (D273, D282).
 FEW_ARE_DRAWN = True
 FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
 AT_MEAN = 10  # customers at the shop's mean that an item's own are joined by, when it is counted how many buy it again (D214)
@@ -921,7 +922,7 @@ def own_worth(lessons, own):
     n = own_again(lessons)
     said = f"{n or 'none'} of {len(lessons)} customers who came back in the newest orders bought an item again"
     if n < ENOUGH and not FEW_ARE_DRAWN:
-        return f"{said}; `own` \"auto\" learned from them, and under {ENOUGH} are too few to weigh how often each item is bought again"
+        return f"{said}; `own` \"auto\" learned from them" + (f", and under {ENOUGH} are too few to weigh how often each item is bought again" if ENOUGH < math.inf else "")
     if n < ENOUGH:
         return f"{said}; under {ENOUGH} say too little of what people buy again here, so `own` \"auto\" leans on what five other shops taught"
     return f"{said}, enough for `own` \"auto\" to learn from your orders alone what people buy again here"

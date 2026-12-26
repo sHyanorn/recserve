@@ -823,6 +823,8 @@ def test_a_small_shop_without_the_drawn_weights_is_0_5_0_s(tmp_path, capsys, mon
         x = np.column_stack([a["features"][-len(own) :], [math.log1p(a["history"].count(i)) for i in own]])
         assert np.allclose(a.pop("own_scores"), build.own_scores(plain, x), atol=1e-4) and not np.allclose(b.pop("own_scores"), build.own_scores(plain, x), atol=1e-4) and a == b
     assert said == f"build: {n} of {len(some)} customers who came back in the newest orders bought an item again; `own` \"auto\" learned from them, and under {10**6} are too few to weigh how often each item is bought again"
+    everywhere, _, said = of("0.5.0 everywhere", math.inf, False)  # the form in which neither change goes in
+    assert {f.name: f.read_bytes() for f in everywhere.iterdir()} == {f.name: f.read_bytes() for f in few.iterdir()} and said.endswith("bought an item again; `own` \"auto\" learned from them")
     for drawn_, name in ((True, "large"), (False, "large too")):
         of(name, n, drawn_)
     large, too = ({f.name: f.read_bytes() for f in built(tmp_path / name)[0].iterdir()} for name in ("large", "large too"))
