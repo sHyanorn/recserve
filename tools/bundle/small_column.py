@@ -3,6 +3,7 @@ orders and whose ranker is mostly a linear one (docs/DECISIONS.md, D289).
 
 usage: small_column.py ask|newcomers WORK [--from SOURCE...] [--jobs N]
        small_column.py full WORK [--case NAME...] [--at N...] [--seed N...] [--jobs N]
+       small_column.py events WORK [--case NAME...] [--jobs N]
        small_column.py table|sellers WORK OUT [--jobs N]
 
 WORK is that of own_auto.py, whose lines has run. ask draws the small shops of
@@ -14,7 +15,8 @@ to build.py; the weights of a customer's own items are build.own_weights',
 with the repurchase share and the general weights as D214 and D259 have them.
 The general weights hold none for the column, neither for new items nor for own
 ones, so a shop that teaches nothing does not read it. full does the same for
-all customers of the full shops, at the start and at each one's own moment.
+all customers of the full shops, at the start and at each one's own moment, and
+events, without own, at each event of categories whose files are in WORK/data.
 table writes the change of each group of shops, by D279's mean of the shops they
 are drawn from, and of the full ones, and teaches the shops of CAUSE once more
 from tables without the orders of the customer who teaches. newcomers counts
@@ -259,6 +261,13 @@ def full(a):
     print(name, seed, at, f"{model} of {teach}, {again} bought again, {len(asked.users)} requests, " + ", ".join(f"{k} {x.sum(1).mean():.4f}" for k, x in save.items()) + f", {time.time() - began:.0f} s", flush=True)
 
 
+def events(a):
+    """partners.py's lists at each event of a period of a category that was read, without own, by today's ranker and by the one that reads the column."""
+    name, at, seed, work = a
+    p.WAYS["column"] = SET
+    p.lists((name, at, seed, "column", work / "data", work))
+
+
 def newcomers(a):
     """A small shop's best sellers of each of DAYS for up to oa.JUDGES customers who buy in the period in the shop that it was drawn from and never did before: each asked for at their first moment, right is what they buy then. As the gateway fills a stranger's list, the items that most customers bought in the days before come first and those of the bundle's 30 days after them."""
     name, n, k, work = a
@@ -398,6 +407,10 @@ if __name__ == "__main__":
     s.add_argument("--at", nargs="+", type=int)
     s.add_argument("--seed", nargs="+", type=int, default=oa.SEEDS)
     s.add_argument("--jobs", type=int, default=os.cpu_count())
+    s = sub.add_parser("events")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("--case", nargs="+", choices=p.AMAZON, default=["Video_Games", "Musical_Instruments"], metavar="NAME")
+    s.add_argument("--jobs", type=int, default=os.cpu_count())
     for step in ("table", "sellers"):
         s = sub.add_parser(step)
         s.add_argument("work", type=pathlib.Path)
@@ -417,3 +430,6 @@ if __name__ == "__main__":
             list(ex.map(full, [(n, at, seed, a.work) for n in a.case for at in a.at or range(len(oa.case(n, a.work).starts)) for seed in a.seed]))
     if a.step == "sellers":
         sellers(a.work, a.out)
+    if a.step == "events":
+        with ProcessPoolExecutor(a.jobs) as ex:
+            list(ex.map(events, [(n, at, seed, a.work) for n in a.case for at in range(1, p.periods_of((n, a.work / "data", a.work)), 2) for seed in p.SEEDS]))

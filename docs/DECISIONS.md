@@ -3303,6 +3303,35 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Limits: a small shop here is a part of a large one, so an item sells less often in it than in a real shop of its size. The border would lie lower there. All orders were read before
 - What could go wrong without a message: a list that knows a purchase of the moment asked about or a later one. `test_the_sellers_of_a_stranger_stop_at_their_moment` counts the lists in a plain loop
 
+## D290 What the column does in small shops, and why a customer's own items are not weighed by it
+- Date: 2026-12-26
+- State: for 0.6.0. The PM decided that `own.npy` does not read the column, and D283 has it so in the product
+- D252 had looked at full shops alone. Here are the 483 small shops, drawn from orders read before, that the split takes ([table](../bench-results/small-shops/column.md), `small_column.py`), with a table of partners made of their own few orders and mostly a linear ranker. The general weights are those that the other full shops teach
+- **Without `own` the column does no harm that shows at any size, and good where 50 or more bought an own item again:**
+
+  | customers who taught and bought an own item again | others | its own customers |
+  |---|---|---|
+  | 1 to 9 | -0.4% (-1.0% to +0.1%) | +0.5% (-1.3% to +2.3%) |
+  | 10 to 49 | -0.2% (-1.2% to +0.9%) | +3.2% (-1.5% to +5.4%) |
+  | 50 or more | +1.3% (+0.8% to +1.9%) | +0.8% (+0.1% to +1.5%) |
+
+  So a small shop with 50 or more may expect about 1%, where a full shop had 4.6% at the mean (D253), and a smaller one neither good nor harm
+- **With `"auto"` it lost for certain where the weights of own items read it as well,** as the study had it: 1.4% (1.0% to 1.9%) over the draft for others in shops with 50 or more, and 2.7% (2.3% to 3.0%) in those of X5. The shop's own customers lost nothing. The size of a shop says nothing of it, so no border would mend it
+- **The reason: whoever teaches these weights has their own orders in the table.** These pair what the customer bought with what else they bought, so the column stands higher at the own items of the customers who teach than at those of a customer whose orders are not in it, and the weights ask too much of it. Of new items this cannot be said, since nobody's orders pair what they bought with what they did not
+- Shown by teaching once more from tables without the orders of the customer who teaches, and nothing else changed (`cause`), in shops of 400 customers. The change over the draft:
+
+  | | own items read the column | the same, taught apart | they do not read it |
+  |---|---|---|---|
+  | X5, five shops, others | -2.4% (-2.9% to -2.0%) | +0.8% (+0.4% to +1.2%) | +0.5% (+0.2% to +0.8%) |
+  | X5, its own customers | +0.4% (-0.0% to +0.8%) | -0.2% (-0.9% to +0.5%) | +0.1% (-0.3% to +0.5%) |
+  | `uci`, three shops, others | -0.9% (-1.7% to -0.1%) | -0.3% (-1.0% to +0.5%) | +0.1% (-0.1% to +0.3%) |
+  | `uci`, its own customers | -0.2% (-2.0% to +1.6%) | -2.0% (-4.1% to +0.0%) | +0.1% (+0.0% to +0.3%) |
+
+- Decision: the ranker of new items reads the column and `own.npy` does not. Then no group of small shops loses with `"auto"`, others or own customers. At the full shops, whose customers are all in the table, it costs 0.12% (0.06% to 0.17%) at X5 and nothing that shows at `uci`, +0.09% (-0.10% to +0.28%). The PM had said beforehand that 0.5% for certain would have changed it
+- Not taken: teaching apart. It does as well and needs a table for each of up to 5,000 customers who teach, or a correction for each, in every build
+- Others here are customers of the shop that the small one was drawn from. In a real shop they are those who come after the build, until the next one
+- What could go wrong without a message: a replay that is not the product. `test_the_replay_is_the_study_s` holds the lists without the column to `small_shops.py`'s, and `test_own_orders_are_what_sets_a_teacher_s_own_items_apart` the lessons of `cause` to a table made by hand
+
 ## D291 Four categories of Amazon for the column, chosen by D146's rule
 - Date: 2026-12-26, before anything of the four was opened
 - The rule is D146's, applied a fourth time: of the categories of Amazon Reviews 2023, 5-core, split by time, those nearest to Video_Games by the items and ratings of https://amazon-reviews-2023.github.io/data_processing/5core.html, whose newest file is at least half as large as Video_Games' by its HTTP header, 443,718 bytes. The distance is the root of the sum of the squares of the two logarithms of the ratios
