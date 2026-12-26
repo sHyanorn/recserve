@@ -114,10 +114,11 @@ var ageUnit = float64(24 * time.Hour / time.Millisecond)
 // Features returns the ranker's input for cands, one row per candidate,
 // the columns of the bundle's ranker_features: RankerFeatures (docs/SPEC.md
 // §8), then RecencyFeatures if the bundle's ranker takes them, which rec
-// must then give, and PartnerSum if the bundle has a table of partners. hist is the history, oldest first, uv the user vector or
-// nil, and cooc and popular hold each candidate's best score from those
-// sources (BestScores), empty for a source that was skipped. Each value is
-// computed in float64 and rounded to float32.
+// must then give, and PartnerSum if the bundle has a table of partners. hist
+// is the history, oldest first, uv the user vector or nil, and cooc and
+// popular hold each candidate's best score from those sources (BestScores),
+// empty for a source that was skipped. Each value is computed in float64 and
+// rounded to float32.
 func (b *Bundle) Features(cands, hist []int32, uv []float32, cooc, popular map[int32]float64, rec *Recency) []float32 {
 	seeds := latest(hist)
 	norms := make([]float64, len(seeds))
