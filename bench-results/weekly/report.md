@@ -28,10 +28,17 @@ An export at the end of each week, split and built as README.md does, without a 
 | shop | orders a week | customers counted on | pairs of weeks | share | largest fall | falls of over a fifth | of over a third |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | UCI, whole | 349 | 886 to 1,404 | 52 | 4.1% to 6.3% | 8% | 0 | 0 |
-| electronics, whole, to 8 November | 8,689 | 828 to 2,667 | 22 | 10.8% to 25.4% | 30% | 2 | 0 |
+| cosmetics, whole | 7,340 | 1,476 to 3,777 | 12 | 5.3% to 6.9% | 12% | 0 | 0 |
+| electronics, whole | 8,689 | 828 to 2,667 | 24 | 10.8% to 25.4% | 30% | 2 | 0 |
+| UCI, first draw | 100 | 282 to 435 | 52 | 3.1% to 5.8% | 14% | 0 | 0 |
+| UCI, second draw | 100 | 274 to 439 | 52 | 3.4% to 5.3% | 14% | 0 | 0 |
+| cosmetics, first draw | 1,000 | 189 to 467 | 12 | 4.7% to 6.5% | 22% | 1 | 0 |
+| cosmetics, second draw | 1,000 | 198 to 476 | 12 | 3.6% to 6.6% | 35% | 2 | 1 |
 | electronics, first draw | 1,000 | 70 to 253 | 24 | 7.3% to 25.4% | 60% | 7 | 2 |
 | electronics, second draw | 1,000 | 69 to 253 | 24 | 3.5% to 26.6% | 70% | 9 | 2 |
+| electronics, first draw | 100 | 4 to 24 | 18 | 0% to 50% | 100% | 11 | 9 |
+| electronics, second draw | 100 | 5 to 18 | 18 | 0% to 25% | 100% | 8 | 5 |
 
-The cosmetics shop, the last weeks of the electronics shop and the shops of 100 orders a week were not counted through when this was written.
+A pair whose first week has a share of 0 has no fall and is left out. One export of the last shop was refused, since it had too few orders yet.
 
-The line to look from, a fall of a third with 800 customers or more, was read off this table and not set before it. An export whose newest week had its customers sorted by themselves gave 4.2% on 1,360 customers, where the right one gave 4.8% on 1,331 and the week before 4.9% on 1,327: a fall of 14%, larger than any of UCI's own and far under that line.
+The line to look from, a fall of a third with 800 customers or more, was read off this table and not set before it. It was drawn when the cosmetics shop and the shops of 100 orders were still to be counted, and they left it where it was. An export whose newest week had its customers sorted by themselves gave 4.2% on 1,360 customers, where the right one gave 4.8% on 1,331 and the week before 4.9% on 1,327: a fall of 14%, larger than any of UCI's own and far under that line.
