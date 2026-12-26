@@ -1,0 +1,57 @@
+<?php
+/**
+ * Plugin Name: recserve shelf
+ * Description: The shortcode [recserve_shelf] shows a row of products that recserve recommends. Each paid order goes to recserve.
+ * Plugin URI: https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#on-the-page
+ * Requires Plugins: woocommerce
+ * Requires PHP: 7.4
+ * License: MIT
+ */
+
+defined('ABSPATH') || exit;
+
+// The gateway's address, as this server reaches it.
+const RECSERVE_GATEWAY = 'http://localhost:8080';
+
+// The gateway's answer, or why there is none as its 'error'. WordPress takes no limit below a second.
+function recserve_post($path, $body) {
+	$got = wp_remote_post(RECSERVE_GATEWAY . $path, ['timeout' => 1, 'headers' => ['Content-Type' => 'application/json'], 'body' => wp_json_encode($body)]);
+	return is_wp_error($got) ? ['error' => $got->get_error_message()] : (array) json_decode(wp_remote_retrieve_body($got), true);
+}
+
+// The customer's ID as the export has it, or '' for an order without an e-mail address.
+function recserve_customer($order) {
+	return $order->get_billing_email() ? hash('sha256', strtolower(trim($order->get_billing_email()))) : '';
+}
+
+// The page holds an empty place, the same for everybody, so that a cache may keep it. The browser then asks for the shelf by POST.
+add_shortcode('recserve_shelf', function () {
+	return '<div id="recserve-shelf" class="woocommerce"></div>' . wp_get_inline_script_tag(
+		'fetch(' . wp_json_encode(WC_AJAX::get_endpoint('recserve_shelf')) . ', {method: "POST"}).then(r => r.ok ? r.text() : "")'
+		. '.then(shelf => { document.getElementById("recserve-shelf").innerHTML = shelf; });'
+	);
+});
+
+add_action('wc_ajax_recserve_shelf', function () {
+	// The address of the last paid order. Anybody can write another person's address into their account.
+	$orders = is_user_logged_in() ? wc_get_orders(['customer_id' => get_current_user_id(), 'status' => wc_get_is_paid_statuses(), 'limit' => 1]) : [];
+	// More than a row, since some may be hidden or sold out, and without own: what the customer bought would come first and fill the row.
+	$got = recserve_post('/v1/recommend', ['user_id' => ($orders ? recserve_customer($orders[0]) : '') ?: 'visitor', 'k' => 20]);
+	$products = array_filter(array_map('wc_get_product', array_column($got['items'] ?? [], 'id')), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
+	$row = wc_get_default_products_per_row();
+	if (count($products) >= $row) {
+		wc_get_template('single-product/up-sells.php', ['upsells' => array_slice($products, 0, $row)]);
+	} elseif (current_user_can('manage_woocommerce')) {
+		echo '<p>No shelf. Only managers of the shop see this line. ' . esc_html($got['error'] ?? count($products) . ' products to show, and a row has ' . $row) . '</p>';
+	}
+});
+
+// A purchase, with the time that the export has. Sent twice it counts once.
+add_action('woocommerce_order_status_changed', function ($id, $from, $to, $order) {
+	if (in_array($to, wc_get_is_paid_statuses(), true) && !in_array($from, wc_get_is_paid_statuses(), true) && recserve_customer($order)) {
+		recserve_post('/v1/events', ['events' => array_map(fn($item) => [
+			'user_id' => recserve_customer($order), 'item_id' => (string) $item->get_product_id(),
+			'ts' => $order->get_date_created()->getTimestamp() * 1000, 'kind' => 'purchase',
+		], array_values($order->get_items()))]);
+	}
+}, 10, 4);

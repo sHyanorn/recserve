@@ -3598,3 +3598,40 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | a type of Shopify's cut at its comma | `test_a_product_s_categories` |
   | no warning of categories that are gone, or one that `weekly.sh` does not show | `test_most_categories_are_gone` |
   | the items of a category by ID, or counted over orders after the cutoff | `test_the_items_of_a_category` |
+
+## D312 The shelf for WooCommerce is one plugin with a shortcode, and the browser fetches it after the page
+- Date: 2026-12-26
+- State: in, after 0.5.0
+- Decision:
+  1. `deploy/recserve-shelf.php` goes into `wp-content/plugins/`. The owner sees it in the admin and can switch it off there, and `Requires Plugins` keeps it from running without WooCommerce. Files in `mu-plugins/` run always and [cannot be switched off in the admin](https://developer.wordpress.org/advanced-administration/plugins/mu-plugins/)
+  2. The shortcode `[recserve_shelf]` works in a page and in a template of a block theme. A hook of the product page would leave out the home page
+  3. It writes an empty place and one line of JavaScript, which asks the shop by POST at `?wc-ajax=recserve_shelf`. WooCommerce answers that path with headers against caching and `DONOTCACHEPAGE` (`wc_ajax_headers` in `includes/class-wc-ajax.php` of [11.4.1](https://downloads.wordpress.org/plugin/woocommerce.11.4.1.zip)). So a page that a cache keeps holds nothing of any customer, whatever the cache is set to, and the page does not wait for the gateway
+- Measured on WordPress 7.2 with WooCommerce 11.4.1: with WP Super Cache 3.1.7 set to keep the pages of customers who are logged in too, the kept pages had the same empty place, and two customers and a visitor each got their own shelf. With a gateway that answers after 5 s the page came as fast as one without the shelf, and the place stayed empty after 1.1 s
+- Limits: without JavaScript there is no shelf. A cache that keeps answers to POST would mix them up
+- Alternatives: writing the shelf into the page with `DONOTCACHEPAGE`. The page would wait up to a second for a slow gateway, and a cache in front of WordPress does not read that constant
+
+## D313 On WooCommerce the customer's ID comes from their last paid order
+- Date: 2026-12-26
+- State: in, after 0.5.0. docs/SHOPS.md gave the address of the account, `WC()->customer->get_billing_email()`
+- Tried on WooCommerce 11.4.1: a customer wrote another customer's address into Addresses of My account, and it was saved without a question to that address. With the account's address in the plugin the first customer was shown the other's shelf. With `"own":"auto"` it would list what that person bought
+- Decision: the ID is made of the billing address of the last order with a paid status that belongs to the account. That is also the address that the export holds
+- Who wants to see another person's shelf must now place an order in that person's name. With cash on delivery that costs no money at once, but the shop has the order and the person gets its e-mails
+- Cost: somebody who bought as a guest and has paid no order while logged in gets the best sellers
+
+## D314 The shelf shows a full row of products new to the customer, within a second
+- Date: 2026-12-26
+- State: in, after 0.5.0
+- Decision:
+  1. The request has no `own`. The file asks for 20 products to have a full row when some are hidden or sold out, and the customer's own products come first in an answer. For a customer of the made-up shop 13 of the 20 were their own with `"auto"`, so the row would have held nothing else. A shop whose customers buy the same again can give these a shelf of their own ([RUNNING.md](RUNNING.md#items-to-buy-again))
+  2. A product is shown if WooCommerce says `is_visible()` and `is_in_stock()`. The row has as many as the shop's own (`wc_get_default_products_per_row`). With fewer there is no shelf
+  3. WooCommerce's template `single-product/up-sells.php` shows them, so a theme that has its own is followed, and the heading is in the shop's language
+  4. The gateway has one second. WordPress takes no less with cURL (`max($options['timeout'], 1)` in `wp-includes/Requests/src/Transport/Curl.php` of [7.2](https://downloads.wordpress.org/release/wordpress-7.2.zip)). The page does not wait for it, but a PHP process does
+  5. A manager of the shop sees in the place why there is no shelf. Everybody else sees nothing
+
+## D315 The plugin sends an order once it is paid, and CI only reads its syntax
+- Date: 2026-12-26
+- State: in, after 0.5.0
+- `woocommerce_order_status_changed` sends the order when it comes to a paid status from one that is not. `woocommerce_payment_complete` leaves out what a manager marks as paid, and `woocommerce_order_payment_status_changed` a bank transfer, which comes from `on-hold` (`status_transition` in `includes/class-wc-order.php` of 11.4.1)
+- The time is the order's own. An order placed at the checkout was sent, the customer's next shelf left its product out, and the next export had the same second, so `weekly.sh` found nothing that counts twice
+- WordPress has no request that does not wait: with `blocking` false cURL still runs to its end (`Curl.php`, as in D314). So a slow gateway holds the checkout for a second at most. With one that answers after 5 s the change to `Processing` took 1.19 s, and 0.13 s without the plugin
+- CI runs `php -l`. All else in the file is calls of WordPress and WooCommerce. A test with stand-ins would test these, and a real shop in CI needs their servers. `test_shopify.py` holds the one thing that can go wrong without a sign, the ID, against the ID of the exports
