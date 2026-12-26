@@ -70,7 +70,7 @@ SPAN, SEEDS = ba.SPAN, again.SEEDS
 FULL = {"X5": tuple(f"X5-{rest}" for rest in range(5, 15)), "Iowa": ("Iowa",)}  # the remainders 15 to 19 stay unread
 IOWA = "https://idh-be.iowa.gov/api/v1/datasets/1261/rows.csv"
 AMAZON = "https://mcauleylab.ucsd.edu/public_datasets/data/amazon_2023/benchmark/5core/timestamp/"
-CATEGORIES = ("Grocery_and_Gourmet_Food", "Sports_and_Outdoors", "Pet_Supplies", "Toys_and_Games")  # by D146's rule once more (D290)
+CATEGORIES = ("Grocery_and_Gourmet_Food", "Sports_and_Outdoors", "Pet_Supplies", "Health_and_Household")  # by D146's rule once more (D291)
 EVERY = 2  # of a category's 28 days one in so many is judged, from the first on, for the time
 SMALL = {"marketplace": ((400, 84), (800, 150), (3200, 14)), "megamarket": ((200, 120), (800, 225), (3200, 20))}  # the customers of a shop, and how many shops of the size in each period, by shape.md
 REHEARSED = {"X5": ("X5-0",), "Iowa": ("uci",)}, {"electronics": ((1600, 3), (3200, 3)), "cosmetics": ((800, 3), (1600, 3)), "uci": ((400, 2),)}, ("Video_Games", "Musical_Instruments")  # of the last small ones nearly every shop has 50 or more who bought again
@@ -792,6 +792,7 @@ def table(work, out):
     short = {shop: x.least for shop, x in found.items() if x.least < build.ENOUGH}
     held["C"] = judged("C", changes["C"], short)
     form, behind = outcome(held), []
+    whole = [f"| {shop} | {who} | {finer(x)} |" for (shop, who), x in ({(shop, who): x for shop, full_ in found.items() for who, x in auto_changes(full_, THEIRS, OURS).items()} | small_changes(shops_, THEIRS, OURS)).items()]
 
     def right(x):
         return "{:.4f} + {:.4f}".format(*x)
@@ -838,6 +839,7 @@ def table(work, out):
             "## Step A: the column", "", "New items without `own`, the candidate over 0.5.0. The intervals have the luck of rankers taught anew in them.", "", *lines_table(held["A"], changes["A"]), "",
             "## Step C: the share and the general weights", "", f"`own` \"auto\", {after} over {before}.", "", *lines_table(held["C"], changes["C"], short),
             *(f"| {shop}: 50 or more customers who bought an item again teach each bundle | {x.least} at the least | {'**does not hold**' if shop in short else 'holds'} |" for shop, x in found.items()), "",
+            "Beside the lines, the whole candidate over 0.5.0 with `own` \"auto\":", "", "| shop | customers | the change |", "|---|---|---|", *whole, "",
             "The run itself: " + "; ".join(f"{what}: holds" for what in programs) + ".", "",
             "## New items, beside the strongest simple lists", "", f"Right new items of ten without `own`, a mean over {len(SEEDS)} seeds of ALS at X5 and Iowa. After each simple list's figure stands the candidate over it. Each has the setting that the 28 days before take. 95% intervals over {sh.RESAMPLES:,} draws of the customers, or of the small shops of each set.", "",
             "| shop | asked | customers | requests | 0.5.0 | the candidate | change | " + " | ".join(NEW_LISTS) + " |", "|---|---|---|---:|---:|---:|---|" + "---|" * len(NEW_LISTS), *new, "",
@@ -871,7 +873,7 @@ MOVED = {"worth nothing": 0., "5% lost": -.05, "10% lost": -.1, "15% lost": -.15
 # Of the six categories read (bench-results/partners/ways.md) the requests of the way that D252 took, its change and the half of its interval's width.
 READ = {"Video_Games": (33_814, .056, .0215), "Musical_Instruments": (34_940, .054, .0315), "Baby_Products": (85_517, .063, .0245), "Industrial_and_Scientific": (60_495, .009, .0155), "Cell_Phones_and_Accessories": (123_748, .053, .015), "Patio_Lawn_and_Garden": (209_001, .142, .0235)}
 # The requests to expect of the four in every other 28 days: of the published ratings of the newest file .41, the least that a category read had.
-EVENTS = {"Grocery_and_Gourmet_Food": 179_000, "Sports_and_Outdoors": 141_000, "Pet_Supplies": 241_000, "Toys_and_Games": 180_000}
+EVENTS = {"Grocery_and_Gourmet_Food": 179_000, "Sports_and_Outdoors": 141_000, "Pet_Supplies": 241_000, "Health_and_Household": 375_000}
 
 
 def read_full(a):
