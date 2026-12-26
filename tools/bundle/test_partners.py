@@ -550,7 +550,7 @@ def results(tmp_path, monkeypatch):
     """Files as the steps write them, for every set, with 60 customers a period and three periods each, and changes put in."""
     from concurrent.futures import ThreadPoolExecutor
 
-    rng, names, some = np.random.default_rng(3), [w for w in p.WAYS["ways"].ways], {}
+    rng, names = np.random.default_rng(3), list(p.WAYS["ways"].ways)
     monkeypatch.setattr(p, "periods_of", lambda _: 3)
     monkeypatch.setattr(p.sh, "RESAMPLES", 300)
     for name in p.SETS:
