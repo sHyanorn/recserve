@@ -29,6 +29,7 @@ import os
 import time
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from typing import NamedTuple
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import fresh
@@ -46,8 +47,17 @@ PARTNERS = 50  # of an item in the table, as D252 took them
 COLUMN, TODAY = "sum of fading", p.TODAY
 WAYS = {TODAY: p.Way(), "the column": p.Way(more=(COLUMN,))}
 SET = p.Set({"fading": p.WHOLE._replace(most=PARTNERS, half=120)}, WAYS)
-# With `own` "auto": the ranker, and whether the own items' weights have the share and, below build.ENOUGH, the general weights.
-SIDES = {"0.5.0": (TODAY, False), "the draft": (TODAY, True), "the column alone": ("the column", False), "both": ("the column", True)}
+
+
+class Own(NamedTuple):
+    """How a side orders the customer's own items with `own` "auto"."""
+
+    ranker: str  # whose scores of new items they stand among
+    share: bool  # whether their weights have the share and, below build.ENOUGH, the general weights
+    reads: bool = True  # and whether they read the column where the ranker does
+
+
+SIDES = {"0.5.0": Own(TODAY, False), "the draft": Own(TODAY, True), "the column alone": Own("the column", False), "both": Own("the column", True)}
 NEW, AUTO = "without own", "auto"
 DAYS = (14, 7, 3, 28)  # of the best sellers that a customer without an order gets, the product's first
 GROUPS = tuple(ss.group_of(lo) for lo, _ in ss.GROUPS)
@@ -74,8 +84,15 @@ def general_of(columns, general):
     return [known.get(c, 0.) for c in columns] + list(general[-2:])
 
 
+def read_by(side, x):
+    """The columns of with_share's that the weights of a side read."""
+    keep = np.ones(x.shape[1], bool)
+    keep[-1], keep[len(p.FEATURES) : -2] = side.share, side.reads
+    return x[:, keep]
+
+
 def with_share(own, own_x, columns, share):
-    """What own.npy reads of the own items: a ranker's columns, the times bought, which stand last, and the share."""
+    """What is known of the own items: a ranker's columns, those of today first, the times bought, which stand last in own_x, and the share."""
     return np.column_stack([own_x[:, [*columns, -1]], share[own]]).astype(np.float32)
 
 
@@ -104,9 +121,9 @@ def taught(b, some=SET, sides=SIDES, general=build.OWN_GENERAL):
             graph, stats = build.train_ranker([q for _, q in sorted(queries.items())], len(columns), trees)
             scores = build.unseen_scores(asked, len(columns), trees)
         rankers[n] = p.Taught(columns, p.scorer(graph), None, stats["model"], len(queries))
-        for name, (theirs, share_too) in sides.items():
-            if theirs == n:
-                own[name] = build.own_weights(asked, scores, general_of([every[c] for c in columns], general)) if share_too else build.own_weights([(*q[:-2], q[-2][:, :-1], q[-1]) for q in asked], scores)
+        for name, of in sides.items():
+            if of.ranker == n:
+                own[name] = build.own_weights([(*q[:-2], read_by(of, q[-2]), q[-1]) for q in asked], scores, general_of([c for c in (every[c] for c in columns) if of.reads or c in p.FEATURES], general) if of.share else None)
     return rankers, own, build.own_again(asked), stats["model"], len(queries)
 
 
@@ -126,10 +143,9 @@ def lists(b, rows, asks, rankers, own, some=SET, sides=SIDES, state=None):
             at, k = way.rows(bits), rankers[n]
             scores = k.score(x[at][:, k.columns]) if len(at) else np.zeros(0)
             shown = {(NEW, n): (scores, ids[at])}
-            for name, (theirs, share_too) in sides.items():
-                if theirs == n:
-                    its = with_share(mine, own_x, k.columns, share)
-                    shown[AUTO, name] = (scores, ids[at]) if own[name] is None else (np.append(scores, build.own_scores(own[name], its if share_too else its[:, :-1])), np.append(ids[at], mine))
+            for name, of in sides.items():
+                if of.ranker == n:
+                    shown[AUTO, name] = (scores, ids[at]) if own[name] is None else (np.append(scores, build.own_scores(own[name], read_by(of, with_share(mine, own_x, k.columns, share)))), np.append(ids[at], mine))
             for key, x_ in shown.items():
                 out[key][r] = [names[i] for i in p.ten(*x_) if i]
     return out
@@ -229,6 +245,29 @@ def changes_of(cells, w, way, against):
     return ss.over_shops(cells, w, way, against), ss.over_shops(new, w, way, against)
 
 
+FORTNIGHT = (0, 100, 250, 500, 1000, 2500)  # orders of a shop in the 14 days before the build, where a row of the table of the best sellers begins
+
+
+def sellers_of(path):
+    """A shop that newcomers kept, as small_shops.Counted: the right items of each of DAYS as new ones, by how many orders it had in 14 days, and whether the split takes it."""
+    with np.load(path) as f:
+        lo = max(x for x in FORTNIGHT if x <= int(f["fortnight"]))
+        return ss.Counted(ss.source_of(path.parent.name), lo, 0, int(f["fortnight"]), int(f["known"]) >= build.GOLDEN_CASES, {"asked": {d: np.array([0, n, 0, len(f["right"])]) for d, n in zip(DAYS, f["right"].sum(0))}} if len(f["right"]) else {})
+
+
+def sellers_table(work):
+    """What the best sellers of other days than 14 find for customers without an order, by a shop's orders in 14 days: the mean over the sources, and each source."""
+    cells = ss.cells_of([x for f in sorted((work / "small-column/newcomers").glob("*/*.npz")) for x in [sellers_of(f)] if x.let_in and x.who])
+    rows = []
+    for k, lo in enumerate(FORTNIGHT):
+        some = {source: cell for (source, h), cell in sorted(cells.items()) if h == lo}
+        for name, group in [("**all**", list(some.values())), *((source, [cell]) for source, cell in some.items())]:
+            if group:
+                shops = [x for cell in group for x in cell]
+                rows.append(f"| {f'{lo:,} to {FORTNIGHT[k + 1] - 1:,}' if lo != FORTNIGHT[-1] else f'{lo:,} or more'} | {name} | {len(shops)} | {sum(x.who['asked'][14][3] for x in shops):,} | {sum(x.who['asked'][14][1] for x in shops) / sum(x.who['asked'][14][3] for x in shops):.4f} | " + " | ".join(oa.span(ss.over_shops(group, "asked", d, 14)) for d in DAYS[1:]) + " |")
+    return ["| orders of the shop in 14 days | drawn from | shops | requests | 14 days, right of ten | " + " | ".join(f"{d} days" for d in DAYS[1:]) + " |", "|---|---|---:|---:|---:|" + "---|" * (len(DAYS) - 1), *rows]
+
+
 def table(work, out, jobs):
     shops, every = kept(work)
     cells, rows, each = ss.cells_of(shops), [], []
@@ -248,7 +287,7 @@ def table(work, out, jobs):
                     "{:.4f} | {}".format(sum(x.who[w][over[-1]][:2].sum() for x in some if w in x.who) / n, oa.span(alone[(source, g), w, how].result()[0])) for how, (_, over) in ASKED.items()) + " |")
     sh.write(out, ["# The column of partners in small shops", "", f"`small_column.py table` at {sh.head()}. {len(shops)} of {every} small shops that are drawn from shops read before, those that the split takes, by how many of the customers who teach bought an own item again. The column is that of {PARTNERS} partners, older lines counting for less (D252). The draft is the candidate of docs/registration/candidate-060.md without it. Right items of ten in the 28 days from the build. 95% intervals over {sh.RESAMPLES:,} draws of each source's shops, a group's change the mean of its sources'.", "",
                    "| who bought an own item again | asked | how | the column over | right items | right new items |", "|---|---|---|---|---|---|", *rows, "", "## By source", "", "With `own` \"auto\" over the draft.", "",
-                   "| who bought an own item again | drawn from | shops | with trees | requests that teach, the median | orders, the median | asked | requests | " + " | ".join(f"{how}, without the column | with it" for how in ASKED) + " |", "|---|---|---:|---:|---:|---:|---|---:|" + "---:|---|" * len(ASKED), *each])
+                   "| who bought an own item again | drawn from | shops | with trees | requests that teach, the median | orders, the median | asked | requests | " + " | ".join(f"{how}, without the column | with it" for how in ASKED) + " |", "|---|---|---:|---:|---:|---:|---|---:|" + "---:|---|" * len(ASKED), *each, "", "## Customers without an order", "", f"Customers who buy in the 28 days from the build in the shop that the small one was drawn from, and never did before, up to {oa.JUDGES:,} for each. Each is asked for at their first moment, and right is what they buy then, among the ten that most customers of the small shop bought in so many days until then, with the bundle's best sellers of {build.POPULAR_DAYS} days behind them where these are fewer, as the gateway has it.", "", *sellers_table(work)])
 
 
 if __name__ == "__main__":

@@ -39,6 +39,7 @@ import argparse
 import contextlib
 import functools
 import itertools
+import json
 import operator
 import os
 import pathlib
@@ -84,6 +85,8 @@ class Case(NamedTuple):
 
 
 def case(name, data, work):
+    if (given := work / name / "starts.json").exists():  # a shop that another program wrote, as keep_case does
+        return Case(again.kept_lines(work / name / "lines.csv.gz"), json.loads(given.read_text()), True)
     if name in FILES:
         rows = again.kept_lines(work / name / "lines.csv.gz")
         end = (max(t for *_, t in rows) // fresh.DAY + 1) * fresh.DAY  # the end of the file's last day
@@ -93,6 +96,12 @@ def case(name, data, work):
         return Case(c.rows, [c.starts[0] - SPAN, *c.starts], True)
     rows, _, starts, _ = ba.of_category(data, name)
     return Case(rows, [starts[0] - SPAN, *starts], False)
+
+
+def keep_case(name, work, rows, starts):
+    """Writes a shop's orders as case reads them, in time order, and where its periods begin."""
+    again.keep_lines(work / name / "lines.csv.gz", rows)
+    (work / name / "starts.json").write_text(json.dumps(list(map(int, starts))))
 
 
 def periods_of(a):
@@ -166,13 +175,13 @@ def of_shop(c, at):
 
 
 def refitted(a):
-    """BM25's right items where each customer of a shop's period is asked for at their own first moment in it. It is fitted anew each day on the rows before that day, and its empty places get the best sellers of so many days until the moment. The length is that of sellers_rival, and the setting the one with the most right items in the period before for customers asked for in the same way, of equals the first: of the SIX that find the most there with the pairs of that period's start each is fitted anew each day too."""
-    name, at, data, work = a
+    """BM25's right items where each customer of a shop's period is asked for at their own first moment in it. It is fitted anew each day on the rows before that day, and its empty places get the best sellers of so many days until the moment. The length is that of sellers_rival, and the setting the one with the most right items in the period before for customers asked for in the same way, of equals the first: of the SIX that find the most there with the pairs of that period's start each is fitted anew each day too. Given both, as another shop chose them, none is chosen."""
+    name, at, data, work, *given = a
     path = work / "rival" / name / f"{at}-moment.npz"
     if path.exists():
         return
     began, c = time.time(), case(name, data, work)
-    days = sellers_rival(name, at, work)[0]
+    n, days = given or (None, sellers_rival(name, at, work)[0])
     rows = sorted(c.rows, key=lambda r: (r[2], r[0], r[1]))
     e = new_lists.Events(rows, c.starts[1:])
 
@@ -201,12 +210,13 @@ def refitted(a):
                     right[n][places_] = [len(asked.bought[u].intersection(x)) for u, x in zip(users, whole)]
                     filled[n] += sum(sh.K - len(x) for x in shown)
         return right, filled
-    (asked, _, fill), T = customers(at - 1), c.starts[at - 1]
-    lists = fitted([r for r in rows if r[2] < T], T, asked.users, asked.had, fill)
-    found = {n: sum(len(asked.bought[u].intersection(x)) for u, x in zip(asked.users, lists(n))) for n in SETTINGS}
-    six = sorted(found, key=lambda n: -found[n])[:SIX]
-    found = {n: x.sum() for n, x in each_day(at - 1, sorted(six))[0].items()}
-    n = own_lists.picked(found, list(found))
+    if n is None:
+        (asked, _, fill), T = customers(at - 1), c.starts[at - 1]
+        lists = fitted([r for r in rows if r[2] < T], T, asked.users, asked.had, fill)
+        found = {n: sum(len(asked.bought[u].intersection(x)) for u, x in zip(asked.users, lists(n))) for n in SETTINGS}
+        six = sorted(found, key=lambda n: -found[n])[:SIX]
+        found = {n: x.sum() for n, x in each_day(at - 1, sorted(six))[0].items()}
+        n = own_lists.picked(found, list(found))
     right, filled = (x[n] for x in each_day(at, [n]))
     together.save(path, right=right, setting=n, days=days, filled=filled / (sh.K * len(right)))
     print("moment", name, at, own_lists.named(SETTINGS[n]), f"{days} days, {len(right)} requests, {right.mean():.4f}, {filled / (sh.K * len(right)):.0%} filled, {time.time() - began:.0f} s", flush=True)
