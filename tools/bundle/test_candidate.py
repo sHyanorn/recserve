@@ -292,17 +292,17 @@ def test_a_full_shop_s_answers_are_counted_over_every_seed(tmp_path):
     rows, start = c.case("X5-5", tmp_path)
     had, bought = ({u: {i for v, i, t in rows if v == u and (t < start) == before} for u in {u for u, *_ in rows}} for before in (True, False))
     users, items = sorted(u for u in had if had[u] and bought[u]), sorted({i for _, i, _ in rows})
-    want = {(how, side): np.zeros((len(users), 2)) for side, hows in c.ASKS.items() for how in (*hows, *([c.MOMENT] if side in (c.THEIRS, c.OURS) else [])) if how != "own 5"}
+    want = {(how, side): np.zeros((len(users), 2)) for side, hows in c.ASKS.items() for how in (*hows, *([c.MOMENT] if side in (c.THEIRS, c.OURS) else [])) if how != "own 5" and (how, side) != ("without own", c.WITHOUT)}
     for seed in c.SEEDS:
         sides = {side: {} for side in c.ASKS}
         for n, (how, side) in enumerate(want):
             lists = [np.random.default_rng((seed, k, n)).permutation(items)[:10].tolist() for k in range(len(users))]
-            if (how, side) == ("without own", c.WITHOUT):
-                lists = [[i for i, *_ in x] for x in sides[c.THEIRS]["without own"][:-1]]
             want[how, side] += [[len(set(x) & bought[u] & had[u]) / 3, len((set(x) & bought[u]) - had[u]) / 3] for u, x in zip(users, lists)]
             sides[side][how] = lists if how == c.MOMENT else [[(i, 0., True) for i in x] for x in (*lists, items[:10])]
-        for side in (c.THEIRS, c.WITHOUT):
-            sides[side]["own 5"] = [[("x", 1., False)]] * len(users) + [[("x", .5 if (seed, side) == (2, c.WITHOUT) else 1., False)]]  # one score of one seed differs, to a customer without an order
+        if seed == 1:
+            for side in (c.THEIRS, c.WITHOUT):
+                sides[side]["own 5"] = [[("x", 1., False)]] * len(users) + [[("x", .5 if side == c.WITHOUT else 1., False)]]  # one score differs, to a customer without an order
+            sides[c.WITHOUT]["without own"] = sides[c.THEIRS]["without own"]
         (at := tmp_path / "full/X5-5" / str(seed)).mkdir(parents=True)
         (at / "answers.json").write_text(json.dumps({"users": users, "sides": sides, "again": 60 + seed}))
     np.savez(tmp_path / "full/X5-5/rivals.npz", **dict.fromkeys(c.LISTS, np.zeros((len(users), 2))))
@@ -310,7 +310,7 @@ def test_a_full_shop_s_answers_are_counted_over_every_seed(tmp_path):
     x = c.full_of(tmp_path, ["X5-5"])
     assert x.users.tolist() == [f"X5-5 {u}" for u in users] and x.least == 61 and all(np.allclose(x.right[key], some) for key, some in want.items())
     assert x.right[c.MOMENT, c.NEW_LISTS[2]].tolist() == [[0, 2]] * len(users)
-    assert x.same == {"of": 6 * (len(users) + 1), "the same": 6 * (len(users) + 1) - 1}
+    assert x.same == {"of": 2 * (len(users) + 1), "the same": 2 * (len(users) + 1) - 1} and ("without own", c.WITHOUT) not in x.right
     got, (a, b) = c.auto_changes(x, c.ALONE, c.OURS), (want["own auto", side] for side in (c.ALONE, c.OURS))
     assert np.isclose(got[c.NEW][0], b[:, 1].sum() / a[:, 1].sum() - 1) and np.isclose(got["all"][0], b.sum() / a.sum() - 1) and abs(got["all"][0] - got[c.NEW][0]) > .01
 
