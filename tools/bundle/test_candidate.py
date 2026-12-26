@@ -65,6 +65,7 @@ def test_every_form_is_the_one_that_its_side_judged():
     for width in c.WIDTHS:
         for side, form in c.forms(width).items():
             own = c.sc.sides_of()[c.replayed(width)[side]]
+            assert all(hasattr(build, name) for name in form.sets())  # a constant that build.py has not would change nothing
             assert own.share == (form.share == c.BOTH) and own.ranker == (f"{width} partners" if form.partners else c.sc.TODAY) and form.sets()["PARTNERS"] == form.partners in (0, width)
 
 
