@@ -3469,6 +3469,19 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   5. The result cache finds what it found. Without a time it finds nothing in either version, since the key has the time of the request
 - Neither of the lines at which the PM wanted to be asked is reached, 1 ms at the median and 50 ms at p99, so there is no cache of the sums and no index
 
+## D300 The split names days without an order that the shop usually has
+- Date: 2026-12-26
+- State: the rule, written before it was counted
+- Problem: an export that lacked the orders of three days, the last but one of its days, went live with status 0. `--last` sees only the days that the export before had
+- Known when the rule was written: on which days UCI Online Retail II has no order (all Saturdays but two, 24 December to 3 January, Easter and the bank holidays), and that the electronics shop and the cosmetics shop have orders on each day. How often the rule speaks on any of them was not
+- Rule:
+  1. An order is a customer and a time, items no longer for sale included. A day is one of the zone that `--timezone` names
+  2. The days looked at come after the last day of the last export and before the last day of this one. A day is so looked at in one round alone, and a shop that was closed reads of it once. Without a last export they are the last 28 days
+  3. What a weekday usually has is the median of its orders in the 8 weeks before the days looked at. A shop that is closed on Sundays has 0 there. If the export does not reach back so far, nothing is said
+  4. Days without an order that follow one another count as one gap, and days that usually have 0 neither end it nor add to it
+  5. A gap is named if its days usually have 10 orders or more together. By chance alone a gap of 10 orders comes once in 22,000 times
+- What is counted: the rule on each week of the electronics shop, the cosmetics shop and UCI, whole and with customers drawn until 100 and 1,000 orders a week are left, once as they are and once with one, two and three days taken out at each place in the week. The two whole shops of 7,300 and 8,700 orders a week stand for 10,000. Orders that UCI lacks on days when the whole shop has none count apart, as a shop that was closed
+
 ## D306 A request for one category
 - Date: 2026-12-26
 - State: for 0.6.0. The PM approved the plan of rs-r23 the same day
