@@ -146,6 +146,8 @@ def test_a_table_is_implicit_s_bm25(world, k, k1, b):
     np.fill_diagonal(want, 0)
     got = p.table(world.known[::-1], world.ix, p.How("customer", k1, b, True, None)).toarray()
     assert not got[0].any() and not got[:, 0].any()
+    some = np.arange(1, len(got), 3)
+    assert np.array_equal(p.Pairs(world.known[::-1], world.ix, p.How("customer", k1, b, True, None))[some].toarray(), got[some])
     if k is None:
         np.testing.assert_allclose(got[1:, 1:], want, rtol=1e-4, atol=1e-6)
         return
