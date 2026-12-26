@@ -431,7 +431,7 @@ def test_the_table_says_what_goes_in_or_nothing(tmp_path, monkeypatch):
             c.table(tmp_path, out)
         assert not out.exists() and "%" not in str(end.value) and "998" not in str(end.value)
     monkeypatch.undo()
-    with pytest.raises(SystemExit, match="not whole.*small/megamarket/cut.json.*full/Iowa/3/answers.json.*amazon/Toys_and_Games/0/right.npz"):
+    with pytest.raises(SystemExit, match="not whole.*small/megamarket/cut.json.*full/Iowa/3/answers.json.*amazon/Health_and_Household/0/right.npz"):
         c.table(tmp_path, out)
     assert not out.exists()
 

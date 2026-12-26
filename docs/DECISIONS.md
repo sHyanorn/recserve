@@ -3315,8 +3315,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | **Grocery_and_Gourmet_Food** | 2.27 | 132.9K | 3.9M | 9,024,433 |
   | **Sports_and_Outdoors** | 2.32 | 156.2K | 3.5M | 7,013,417 |
   | **Pet_Supplies** | 2.40 | 114.6K | 5.3M | 12,262,208 |
-  | **Toys_and_Games** | 2.42 | 162.0K | 3.9M | 8,430,030 |
-  | Health_and_Household | 2.94 | 184.3K | 7.2M | |
+  | Toys_and_Games | 2.42 | 162.0K | 3.9M | 8,430,030, read |
+  | **Health_and_Household** | 2.94 | 184.3K | 7.2M | 18,970,128 |
+  | Beauty_and_Personal_Care | 2.96 | 207.6K | 6.6M | 19,665,169 |
 
-- Only that page and the headers were read, on 2026-12-26 at 08:37 UTC. The source names no licence (D011), so figures alone are kept
+- **Toys_and_Games is passed over.** The repository seqrec-lab downloaded the whole of it on 2026-12-18, timed its models on it and counted its validation set. Nothing was chosen for recserve by it, but nobody could say that no one here has read it. The other three and Health_and_Household stand in no file on any branch of seqrec-lab
+
+- Only that page and the headers were read, on 2026-12-26 at 08:37 UTC, and of the last two at 10:03. The source names no licence (D011), so figures alone are kept
 - Judged is every other of their 28 days, from the first event of the newest file on, for the time, as D252 did with the two largest that it had. The 28 days before each choose the rivals' settings
