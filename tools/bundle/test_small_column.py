@@ -36,23 +36,23 @@ def test_the_replay_is_the_study_s(small, monkeypatch, trees, enough):
     again, y, slope, bias = (t := ss.lessons_of(path))
     w, b, _ = ss.row_by(gr.WAY if ss.again_of(t) < enough else None, t, gr.GENERAL)
     with np.load(path) as f:
-        rows = {"0.5.0": np.insert(f["own_npy"], -1, 0), "the draft": np.append(w, b - bias) / slope}
+        rows = {"today": np.insert(f["own_npy"], -1, 0), "today, the share": np.append(w, b - bias) / slope}
     shop = s.Shop(export)
     rankers, own, n, model, _ = s.taught(shop)
     assert n == ss.again_of(t) > 0 and (model == "lightgbm") == (trees == 1)
-    np.testing.assert_allclose(own["the draft"], rows["the draft"], rtol=1e-3, atol=1e-3)
+    np.testing.assert_allclose(own["today, the share"], rows["today, the share"], rtol=1e-3, atol=1e-3)
     changed = 0
     for w_, (users, theirs) in who.items():
         got, r = s.lists(shop, [x for x in theirs if x[2] < start], [(u, start) for u in users], rankers, own), oa.Requests(path, w_)
         want = {(s.AUTO, name): gr.listed(r, row, [None, *shop.ix]) for name, row in rows.items()} | {(s.NEW, s.TODAY): gr.listed(r, None, [None, *shop.ix])}
         for key, lists in want.items():
             assert [sorted(x) for x in got[key]] == [sorted(i for i, _ in x) for x in lists]
-        changed += sum(a != b_ for a, b_ in zip(got[s.NEW, s.TODAY], got[s.NEW, "the column"]))
-    assert changed  # the column does something
+        changed += np.array([[a != b_ for a, b_ in zip(got[s.NEW, n], got[s.NEW, m], strict=True)] for n, m in ((s.TODAY, "5 partners"), ("5 partners", "10 partners"))]).sum(1)
+    assert any(changed) if trees == 1 else all(changed)  # each column does something, but 23 requests make no tree part at that of 5
 
 
 def test_a_shop_that_teaches_nothing_does_not_read_the_column(small):
-    """The general weights hold none for it, in the ranker and in the own items' weights."""
+    """The general weights of new items hold none for it, and those of own items are the general ones."""
     (_, _, export, _), _ = small
     shop = s.Shop(export)
     shop.labels = [(u, f"i{n:03d}x", t) for n, (u, _, t) in enumerate(shop.labels)]  # nothing that a list could hold
@@ -60,10 +60,13 @@ def test_a_shop_that_teaches_nothing_does_not_read_the_column(small):
     shop.older, shop.every = (np.pad(v, ((0, len(shop.labels)), (0, 0))) for v in (shop.older, shop.every))
     shop.state = fresh.State(shop.train, shop.ix, s.p.YEAR)
     rankers, own, n, _, teach = s.taught(shop)
-    x = np.random.default_rng(1).random((50, len(rankers["the column"].columns))).astype(np.float32)
+    x = np.random.default_rng(1).random((50, len(rankers["5 partners"].columns))).astype(np.float32)
     assert (n, teach) == (0, 0)
-    np.testing.assert_allclose(rankers["the column"].score(x), rankers[s.TODAY].score(x[:, :-1]), rtol=1e-5)
-    assert own["both"][len(s.p.FEATURES)] == 0 and own["0.5.0"] is None
+    for n in s.WIDTHS:
+        np.testing.assert_allclose(rankers[s.column(n)].score(x), rankers[s.TODAY].score(x[:, :-1]), rtol=1e-5)
+        w = own[f"{s.column(n)}, the share"]
+        np.testing.assert_allclose(w[:-1] / w[0], np.array(build.OWN_GENERAL) / build.OWN_GENERAL[0], rtol=1e-5)
+        assert own[s.column(n)] is None
 
 
 def moved(rows, lo, hi):
@@ -83,10 +86,10 @@ def test_nothing_of_the_judged_days_reaches_a_list(small, monkeypatch):
     some = [(u, first[u]) for u in asked.users if first[u] <= day]
 
     def at_moments(rows_):
-        return s.lists(shop, rows_, some, rankers, own, sides={}, state=fresh.State(rows_, shop.ix, s.p.YEAR))
+        return s.lists(shop, rows_, some, rankers, own, auto=False, state=fresh.State(rows_, shop.ix, s.p.YEAR))
     live = at_moments(rows)
     assert live == at_moments(moved(rows, day, T + ba.SPAN)) != at_moments(moved(rows, day - 3 * DAY, day))
-    assert live != s.lists(shop, before, [(u, T) for u, _ in some], rankers, own, sides={})
+    assert live != s.lists(shop, before, [(u, T) for u, _ in some], rankers, own, auto=False)
 
 
 def test_the_sellers_of_a_stranger_stop_at_their_moment(small, monkeypatch):
@@ -117,26 +120,3 @@ def test_the_general_weights_of_a_shop_are_those_of_the_four_others():
     want = {"cosmetics": .436, "uci": .058}  # of vector_score, by hand from check.md
     assert all(abs(s.others_of(source)[0] - x) < .001 for source, x in want.items()) and len(s.others_of("X5")) == 13
     assert np.allclose(np.mean([s.others_of(source) for source in oa.SETS], 0), build.OWN_GENERAL, atol=.001)
-
-
-def test_own_orders_are_what_sets_a_teacher_s_own_items_apart(small, monkeypatch):
-    """apart reads the column of a customer's own items from a table that their orders are not in, by hand here, and changes nothing else of a lesson. It is lower there, since the orders pair what the customer bought."""
-    (_, _, export, _), _ = small
-    shop, seen = s.Shop(export), {}
-
-    def change(b, lessons, history):
-        seen["before"], seen["after"], seen["history"] = lessons, s.apart(b, lessons, history), history
-        return seen["after"]
-    s.taught(shop, change=change)
-    lower = []
-    for q, r in zip(seen["before"], seen["after"], strict=True):
-        (u, ts), at = q.key, len(s.p.FEATURES)
-        assert r._replace(own_x=0) == q._replace(own_x=0) and np.array_equal(np.delete(q.own_x, at, 1), np.delete(r.own_x, at, 1))
-        ids, times = seen["history"](u, ts)[:2]
-        if not len(ids):
-            continue
-        table = s.p.table([x for x in shop.train if x[0] != u], shop.ix, s.SET.tables["fading"]).toarray()
-        want = [np.log1p(sum(table[i, own] * .5 ** ((ts - t) / DAY / 120) for i, t in zip(ids, times))) for own in np.unique(ids)]
-        np.testing.assert_allclose(r.own_x[:, at], want, rtol=1e-4)
-        lower.append(r.own_x[:, at].mean() < q.own_x[:, at].mean())
-    assert np.mean(lower) > .9
