@@ -45,7 +45,7 @@ import time
 import urllib.request
 import zipfile
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from typing import NamedTuple
 
 import build  # first: it limits BLAS to one thread before numpy loads
@@ -674,6 +674,23 @@ def periods_of(work, name):
     return range(0, len(ba.of_category(work / "data", name)[2]), EVERY)
 
 
+TAKES, SPARE = 60, 2.5e9  # bytes of memory: of a category's period for each byte of its three files, by the read ones (D295), and what is left to all else
+
+
+def fitting(f, needs, room, jobs):
+    """Runs f on each of needs, {what it is given: the memory that it takes}, up to jobs at once in a process of its own each, the largest first and beside it those that fit in room with it. One that fits in none runs alone."""
+    waiting, running = sorted(needs, key=needs.get, reverse=True), {}
+    with ProcessPoolExecutor(jobs, max_tasks_per_child=1) as ex:
+        while waiting or running:
+            for x in list(waiting):
+                if not running or len(running) < jobs and sum(running.values()) + needs[x] <= room:
+                    waiting.remove(x)
+                    running[ex.submit(f, x)] = needs[x]
+            for done in wait(running, return_when=FIRST_COMPLETED).done:
+                del running[done]
+                done.result()
+
+
 def small_dirs(work):
     return sorted(p.parent for p in (work / "small").glob("*/*/orders.json.gz"))
 
@@ -699,7 +716,8 @@ def answered(work, old, jobs):
         width = width_of(work, full["X5"])
         list(ex.map(asked, [(n, seed, width, trees, work) for seed in SEEDS for n in names]))
         list(ex.map(small, [(to, width, trees) for to in small_dirs(work)]))
-        list(ex.map(events_of, [(c, at, width, trees, work) for c in categories for at in periods_of(work, c)]))
+        size = {c: sum(q.stat().st_size for q in (work / "data").glob(f"{c}.*.csv.gz")) for c in categories}
+        fitting(events_of, {(c, at, width, trees, work): size[c] * TAKES for c in categories for at in periods_of(work, c)}, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") - SPARE, jobs)
         list(ex.map(kept_case, [(n, work) for n in names]))
         list(ex.map(tried, [(n, part, work) for n in firsts for part in range(4)]))
         for some in (firsts, [n for n in names if n not in firsts]):
