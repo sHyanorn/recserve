@@ -660,6 +660,7 @@ def of_rival(work, name, at):
 WHOLE = How("customer", 1.2, .1, True, 50)  # the pairs in the whole of each customer's history, with the weights of BM25 that shops take
 ALL = NEAR | PAIRS | SELLERS | FIRST_TABLE
 ASKED_AT = {False: "asked at the start", True: "asked at their moment"}
+NARROW = {"20 partners": (20, 1.2, .1), "10 partners": (10, 1.2, .1), "10 partners, K1 0 and B 0": (10, 0, 0), "5 partners": (5, 1.2, .1), "5 partners, K1 0 and B 0": (5, 0, 0)}  # their number, K1 and B
 WAYS = {
     # Part 1: what BM25's own score is worth to the ranker, as candidates and as a feature.
     "loss": Set(of_rival, {
@@ -694,6 +695,8 @@ WAYS = {
         "50 partners in place of today's pairs": Way(NEAR | SELLERS | FIRST_TABLE, ("sum of 50",), COUNTS),
         **{f"{d} days": Way(NEAR | PAIRS | FIRST_LENGTH << k, (f"sales of {d} days", f"place of {d} days"), ("window_count", "popular_score"), days=d) for k, d in enumerate(LENGTHS)},
     }, Reading(lengths=LENGTHS, every=True), True, True),
+    # The narrower tables of D256, each like the way that D252 took but for its number of partners and its weights.
+    "narrow": Set({w: WHOLE._replace(most=n, half=120, k1=k1, b=b) for w, (n, k1, b) in NARROW.items()}, {TODAY: Way(), **{w: Way(more=(f"sum of {w}",)) for w in NARROW}}, auto=True, both=True),
 }
 
 
@@ -1254,6 +1257,7 @@ CODE = ("today's pairs of every line", "taught at two moments", "a column from 5
         "a column from 50 partners, taught at two moments", "that and yesterday's sales", "the simple way as a column and as candidates", "50 partners in place of today's pairs")  # the least first
 ASKS = {"new": "without `own`", "auto": '`own` "auto"', "new, at their moment": "without `own`, at their moment", "auto, at their moment": '`own` "auto", at their moment'}
 RIVALS = ("BM25", "the simple way", "the best sellers")
+POOLED = "a shop's periods together"
 ALIKE, NOTHING = .003, -.005  # gains within so much are alike, and a loss for certain that is smaller puts no way out
 
 
@@ -1279,7 +1283,8 @@ def period(a):
         assert all((d["users"] == users).all() for d in ds)
         for k, way in enumerate(ds[0]["ways"].tolist()):
             n, how = next((way.removesuffix(f", {h}"), h) for h in sorted(ASKS, key=len, reverse=True) if way.endswith(f", {h}"))
-            right[n, how] = np.mean([d["right"][:, k] for d in ds], 0)
+            got = np.mean([d["right"][:, k] for d in ds], 0)
+            assert (right.setdefault((n, how), got) == got).all()  # what two sets have in common is today's recserve
     beside = {"new": (rival(name, at, work)[1], simple_rival(name, at, work)[1], np.load(work / "rival" / name / f"{at}-{BEST}.npy"))}
     if name in SHOPS:
         beside["new, at their moment"] = moment_rival(name, at, work)[-1], simple_rival(name, at, work, "moment")[1], sellers_rival(name, at, work)[1]
@@ -1318,6 +1323,29 @@ def verdict(gains, ends):
     return out, next((w for w in CODE if w in left and left[w] >= max(left.values()) - ALIKE), None)
 
 
+TAKEN = "a column from 50 partners, older lines counting for less"  # by D252
+BEYOND = {"10 partners": "5 partners", "10 partners, K1 0 and B 0": "5 partners, K1 0 and B 0"}
+
+
+def narrower_of(gains, ends):
+    """The rule of D256, with gains and ends as verdict has them. Returns which are out and where, the one taken, and the ways that the rule read: those of 5 partners alone after one of 10."""
+    out = {w: [k for k, (change_, high) in some.items() if high < 0 and change_ <= NOTHING] for w, some in ends.items()}
+    gain = {w: float(np.mean(list(g.values()))) for w, g in gains.items()}
+
+    def pick(some):
+        left = [TAKEN, *(w for w in some if not out[w])]
+        best = max(left, key=gain.get)
+        if gain[best] > gain[TAKEN] + ALIKE:
+            return best
+        return min((w for w in left if gain[w] >= gain[best] - ALIKE), key=lambda w: (NARROW[w][0] if w in NARROW else WHOLE.most, -gain[w]))
+    read = [w for w in NARROW if w not in BEYOND.values()]
+    taken = pick(read)
+    if taken in BEYOND:
+        read.append(BEYOND[taken])
+        taken = pick(read)
+    return out, taken, read
+
+
 def said(change_):
     return "{:+.1%} ({:+.1%} to {:+.1%})".format(*change_)
 
@@ -1350,48 +1378,105 @@ def table_of_gains(gains):
     return [f"| | {' | '.join(MEAN)} | mean |", "|---|" + "---:|" * (len(MEAN) + 1), *(f"| {w} | " + " | ".join(f"{x:+.1%}" for x in (*g.values(), np.mean(list(g.values())))) + " |" for w, g in gains.items())]
 
 
-def ways(data, work, out, ex, commit):
-    periods = dict(zip(SETS, ex.map(periods_of, [(n, data, work) for n in SETS])))
-    found = gathered(work, ("ways",), periods, ex)
-    ends, text = {w: {} for w in CODE}, []
-    asked = {how: {n: x for n, x in found.items() if (TODAY, how) in x[2]} for how in ASKS}
-    for how, sets in asked.items():
-        changes = over(sets, (TODAY, how), [(w, how) for w in CODE], ex)
-        text += ["", f"## Over today's, {ASKS[how]}", "", *table_of(sets, (TODAY, how), CODE, changes, "today's")]
+def asked_in(found, how):
+    """The sets whose customers are asked for so."""
+    return {n: x for n, x in found.items() if (TODAY, how) in x[2]}
+
+
+def judged(found, some, ex):
+    """What D252 judges some ways by, over today's: {way: its gain at each of MEAN}, {way: {(set, how): the change and the upper end of its interval}}, and the changes for {how: sets} with, at the customer's moment, a shop's periods together under the key POOLED."""
+    ends, changes = {w: {} for w in some}, {}
+    for how in ASKS:
+        sets = asked_in(found, how)
+        changes[how] = sets, over(sets, (TODAY, how), [(w, how) for w in some], ex)
+        judge = changes[how][1]
         if how == "new, at their moment":  # a shop's periods together
             shops = {n: pooled(found, w) for n, w in MEAN.items() if n in ("X5", *SHOPS)}
-            changes = over(shops, (TODAY, how), [(w, how) for w in CODE], ex)
-            text += ["", "A shop's periods together, as the rule reads them:", "", *table_of(shops, (TODAY, how), CODE, changes, "today's")]
+            changes[POOLED] = shops, (judge := over(shops, (TODAY, how), [(w, how) for w in some], ex))
         if how != "auto, at their moment":
-            for n, x in changes.items():
-                for w, (change_, _, high) in zip(CODE, x):
+            for n, x in judge.items():
+                for w, (change_, _, high) in zip(some, x):
                     ends[w][n, how] = change_, high
-    gains = {w: g for (w, _), g in gains_of(found, (TODAY, "new"), [(w, "new") for w in CODE]).items()}
-    lost, taken = verdict(gains, ends)
-    small = {w: [k for k, (change_, high) in some.items() if high < 0 and change_ > NOTHING] for w, some in ends.items()}
+    return {w: g for (w, _), g in gains_of(found, (TODAY, "new"), [(w, "new") for w in some]).items()}, ends, changes
 
-    def places(some):
-        return "; ".join(f"{n}, {ASKS[how]}: {ends[w][n, how][0]:+.1%}" for n, how in some) or "none"
-    lines = ["# Ways to find what BM25 between items finds", "", f"`partners.py ways` at {commit}, by the rule of D252, which was pushed before any of these ways was counted by it. Right items of ten, a request. All of these orders were read before, and most of them chose what stands today, so every figure flatters. 95% intervals over {sh.RESAMPLES:,} draws of the customers; they leave out the luck of a ranker's draw.", "",
-             "## What the rule says", "", "| way | mean gain | a loss for certain at | one of less than 0.5% at | |", "|---|---:|---|---|---|"]
-    for w in CODE:
-        lines.append(f"| {w} | {np.mean(list(gains[w].values())):+.1%} | {places(lost[w])} | {places(small[w])} | {'taken' if w == taken else 'out' if lost[w] else ''} |")
-    lines += ["", "The gain without `own` at each set, of which the mean is taken:", "", *table_of_gains(gains), *text]
-    # Beside the rivals: every way over BM25, and today's and the one taken over each rival, by the customer's orders.
-    shown = (TODAY, *((taken,) if taken else ()))
-    lines += ["", "## Beside BM25, the simple way and the best sellers", "",
-              "BM25 has the setting that the rule takes for each period from the 28 days before, and so has the simple way of an independent reader: older lines of the history that count for less, and sales of the last days. For customers asked for at their own moment BM25 is fitted anew each day and has a setting chosen on requests of the same kind, the simple way's pairs are counted anew each day, and the best sellers, also those in BM25's empty places, are of 1, 2, 3, 7, 14 or 28 days until the moment, whichever found the most in the 28 days before."]
-    for how in ("new", "new, at their moment"):
-        lines += ["", f"### Every way over BM25, {ASKS[how]}", "", *table_of(asked[how], ("BM25", how), (TODAY, *CODE), over(asked[how], ("BM25", how), [(w, how) for w in (TODAY, *CODE)], ex), "BM25")]
-    jobs, parts = [(how, n, g) for how in ("new", "new, at their moment") for n in asked[how] for g in rankers.GROUPS], []
+
+def verdict_table(some, gains, ends, lost, words):
+    """The rows of what a rule says: words are what it calls each way."""
+    small = {w: [k for k, (change_, high) in ends[w].items() if high < 0 and change_ > NOTHING] for w in some}
+
+    def places(w, keys):
+        return "; ".join(f"{n}, {ASKS[how]}: {ends[w][n, how][0]:+.1%}" for n, how in keys) or "none"
+    return ["| way | mean gain | a loss for certain at | one of less than 0.5% at | |", "|---|---:|---|---|---|",
+            *(f"| {w} | {np.mean(list(gains[w].values())):+.1%} | {places(w, lost[w])} | {places(w, small[w])} | {words[w]} |" for w in some),
+            "", "The gain without `own` at each set, of which the mean is taken:", "", *table_of_gains({w: gains[w] for w in some})]
+
+
+def over_today(some, all_, changes):
+    """The tables of some of the ways that judged was given as all_, over today's."""
+    text = []
+    for how in ASKS:
+        for key in (how, *([POOLED] if how == "new, at their moment" else [])):
+            sets, got = changes[key]
+            text += ["", *([f"## Over today's, {ASKS[how]}"] if key == how else ["A shop's periods together, as the rule reads them:"]), "",
+                     *table_of(sets, (TODAY, how), some, {n: [x[all_.index(w)] for w in some] for n, x in got.items()}, "today's")]
+    return text
+
+
+def beside_rivals(found, some, taken, ex):
+    """The ways beside the rivals: each over BM25, and today's and the one taken over each rival, by the customer's orders."""
+    shown, hows = (TODAY, *((taken,) if taken else ())), ("new", "new, at their moment")
+    lines = ["", "## Beside BM25, the simple way and the best sellers", "",
+             "BM25 has the setting that the rule takes for each period from the 28 days before, and so has the simple way of an independent reader: older lines of the history that count for less, and sales of the last days. For customers asked for at their own moment BM25 is fitted anew each day and has a setting chosen on requests of the same kind, the simple way's pairs are counted anew each day, and the best sellers, also those in BM25's empty places, are of 1, 2, 3, 7, 14 or 28 days until the moment, whichever found the most in the 28 days before."]
+    for how in hows:
+        sets = asked_in(found, how)
+        lines += ["", f"### Every way over BM25, {ASKS[how]}", "", *table_of(sets, ("BM25", how), (TODAY, *some), over(sets, ("BM25", how), [(w, how) for w in (TODAY, *some)], ex), "BM25")]
+    jobs, parts = [(how, n, g) for how in hows for n in asked_in(found, how) for g in rankers.GROUPS], []
     for how, n, g in jobs:
         users, orders, right = found[n]
         k = (orders >= rankers.GROUPS[g][0]) & (orders <= rankers.GROUPS[g][1])
         parts.append((users[k], [right[w, how][k] for w in (*RIVALS, *shown)], [(j, len(RIVALS) + i) for i in range(len(shown)) for j in range(len(RIVALS))]))
     lines += ["", "### By the customer's orders", "", f"| | asked | customers with | requests | {' | '.join((*RIVALS, *shown))} | " + " | ".join(f"{n} over {r}" for n in shown for r in RIVALS) + " |", "|---|---|---|---:|" + "---:|" * (len(RIVALS) + len(shown)) + "---|" * len(RIVALS) * len(shown)]
+    behind = {w: {r: [] for r in RIVALS} for w in shown}
     for (how, n, g), (users, columns, _), got in zip(jobs, parts, ex.map(spans, parts)):
         lines.append(f"| {n} | {ASKS[how]} | {g} | {len(users):,} | " + " | ".join(f"{x.mean():.4f}" for x in columns) + " | " + " | ".join(map(said, got)) + " |")
-    sh.write(out, lines)
+        if g == "all":
+            for (w, r), x in zip(((w, r) for w in shown for r in RIVALS), got):
+                if x[2] < 0:
+                    behind[w][r].append(f"{n}, {ASKS[how]}: {said(x)}")
+    return lines, ["", "## Where it stays behind for certain", "", "All customers of a set together:", "", f"| over | {' | '.join(shown)} |", "|---|" + "---|" * len(shown), *(f"| {r} | " + " | ".join("; ".join(behind[w][r]) or "nowhere" for w in shown) + " |" for r in RIVALS)]
+
+
+def ways(data, work, out, ex, commit):
+    periods = dict(zip(SETS, ex.map(periods_of, [(n, data, work) for n in SETS])))
+    found = gathered(work, ("ways",), periods, ex)
+    gains, ends, changes = judged(found, CODE, ex)
+    lost, taken = verdict(gains, ends)
+    sh.write(out, ["# Ways to find what BM25 between items finds", "", f"`partners.py ways` at {commit}, by the rule of D252, which was pushed before any of these ways was counted by it. Right items of ten, a request. All of these orders were read before, and most of them chose what stands today, so every figure flatters. 95% intervals over {sh.RESAMPLES:,} draws of the customers; they leave out the luck of a ranker's draw.", "",
+                   "## What the rule says", "", *verdict_table(CODE, gains, ends, lost, {w: "taken" if w == taken else "out" if lost[w] else "" for w in CODE}), *over_today(CODE, CODE, changes), *beside_rivals(found, CODE, taken, ex)[0]])
+
+
+def asked_why(work, name="X5-1", at=2):
+    """What D256 starts from: a column from BM25's own table, which D251 tried, beside those of D252, with one seed and on the same requests."""
+    right, seed = {}, seeds_of(name, at)[0]
+    for which in ("loss", "ways"):
+        with np.load(work / "lists" / which / name / f"{seed}-{at}.npz") as d:
+            got = {w.removesuffix(", new"): d["right"][:, k] for k, w in enumerate(d["ways"].tolist()) if w.endswith(", new")}
+            assert (right.setdefault(TODAY, got[TODAY]) == got[TODAY]).all()
+            right.update(got)
+            users = d["users"]
+    cells = {f"BM25's own table, {own_lists.named(SETTINGS[rival(name, at, work)[0]])}": "BM25's score as a feature", **{f"{n} partners, K1 1.2 and B 0.1": f"a column from {n} partners" for n in (50, 200)}}
+    return ["", "## Where the question comes from", "", f"{name}, {PERIOD[at]}, {len(users):,} requests without `own`, today's {right[TODAY].mean():.4f}. BM25's K counts the item itself.", "", "| a column from | over today's |", "|---|---|", *(f"| {n} | {change(right[TODAY], right[w], users)} |" for n, w in cells.items())]
+
+
+def narrower(data, work, out, ex, commit):
+    periods = dict(zip(SETS, ex.map(periods_of, [(n, data, work) for n in SETS])))
+    found, some = gathered(work, ("ways", "narrow"), periods, ex), (TAKEN, *NARROW)
+    gains, ends, changes = judged(found, some, ex)
+    lost, taken, read = narrower_of(gains, ends)
+    read = (TAKEN, *read)
+    lines, behind = beside_rivals(found, read, taken, ex)
+    sh.write(out, ["# A narrower table of partners", "", f"`partners.py narrower` at {commit}, by the rule of D256, which was pushed before any of these tables was counted by it, and after the table of D252's ways had been read, so that these figures flatter more than those. Each is a column like the one that D252 took, with fewer partners for an item. Right items of ten, a request. 95% intervals over {sh.RESAMPLES:,} draws of the customers; they leave out the luck of a ranker's draw.", "",
+                   "## What the rule says", "", *verdict_table(read, gains, ends, lost, {w: "taken" if w == taken else "out" if lost[w] else "" for w in read}), *asked_why(work), *behind, *over_today(read, some, changes), *lines])
 
 
 def length_of(changes, gains):
@@ -1421,7 +1506,7 @@ def lengths(data, work, out, ex, commit):
 
 
 MADE_UP = [*build_time.SHOPS, (5_000_000, 200_000, 1_000_000, 5)]  # rows, customers, items, lines of an order
-COLUMN = ("50", "200", "fading", "simple")  # the tables of D252's ways, of which a bundle would hold one
+WIDTHS = 50, 20, 10, 5  # the partners of an item in a table that a bundle would hold
 
 
 def held_by(rows, how):
@@ -1439,16 +1524,16 @@ def held_by(rows, how):
 def cost(data, work, out):
     """What a table of partners costs a build and a bundle, alone on the machine."""
     cpu = next(line.split(":")[1].strip() for line in open("/proc/cpuinfo") if line.startswith("model name"))
-    tables = {n: WAYS["ways"].tables[n] for n in COLUMN if n != "fading"}  # which a request reads otherwise, from the table of 50
+    tables = [WHOLE._replace(most=n) for n in WIDTHS]
     lines = ["# What a table of partners costs", "", f"`partners.py cost` at {sh.head()}, {os.cpu_count()} vCPUs of {cpu}, one at a time. A build counts the table twice, on the older nine tenths of the rows to teach the ranker and on all to serve; both are in the seconds. The table holds a number of partners for each item, 0 in the places left empty, an int32 and a float32 each, as `cooc_ids.npy` would with int32. "
-             "Made-up shops are those of `build_time.py`, whose build is README.md's.", "", "| shop | rows | items | a build today | " + " | ".join(f"{h.most} partners, B {h.b:g}: longer by | bytes added | places filled | pairs before the cut" for h in tables.values()) + " |", "|---|---:|---:|---:|" + "---:|" * 4 * len(tables)]
+             "Made-up shops are those of `build_time.py`, whose build is README.md's.", "", "| shop | rows | items | a build today | " + " | ".join(f"{h.most} partners: longer by | bytes added | places filled | pairs before the cut" for h in tables) + " |", "|---|---:|---:|---:|" + "---:|" * 4 * len(tables)]
     for shop in ("X5-1", "Ta-Feng", *MADE_UP):
         if made := not isinstance(shop, str):
             rows = [(f"c{c}", f"i{i:07d}", t) for c, i, t in build_time.orders(*shop)]
         else:
             c = case(shop, data, work)
             rows = [r for r in c.rows if c.starts[-1] - ba.EXPORT <= r[2] < c.starts[-1]]
-        got, today = [held_by(rows, how) for how in tables.values()], ""
+        got, today = [held_by(rows, how) for how in tables], ""
         if made and shop in build_time.SHOPS:
             with tempfile.TemporaryDirectory(dir=work) as at:
                 with open(f"{at}/orders.csv", "w") as f:
@@ -1459,10 +1544,10 @@ def cost(data, work, out):
                 done = subprocess.run([sys.executable, "-c", build_time.TIMED, str(HERE / "build.py"), f"{at}/split", f"{at}/bundle", "--category", "Shop", "--encoder", "onnx", "--ranker", "--stream", "14", "--recency", "--retention", "365"], capture_output=True, text=True, check=True)
                 today = f"{float(done.stderr.splitlines()[-1].split()[0]):.0f} s"
         items = got[0][1]
-        lines.append(f"| {'made up' if made else shop} | {len(rows):,} | {items:,} | {today} | " + " | ".join(f"{took:.1f} s | {(items + 1) * how.most * 8 / 1e6:.1f} MB | {held / items / how.most:.0%} | {pairs:.0f} MB" for how, (took, _, held, pairs) in zip(tables.values(), got)) + " |")
+        lines.append(f"| {'made up' if made else shop} | {len(rows):,} | {items:,} | {today} | " + " | ".join(f"{took:.1f} s | {(items + 1) * how.most * 8 / 1e6:.1f} MB | {held / items / how.most:.0%} | {pairs:.0f} MB" for how, (took, _, held, pairs) in zip(tables, got)) + " |")
         print(lines[-1], flush=True)
-    lines += ["", "| items | " + " | ".join(f"{n} partners" for n in (50, 200)) + " | today's `cooc_ids.npy` and `cooc_counts.npy` |", "|---:|---:|---:|---:|"]
-    lines += [f"| {n:,} | " + " | ".join(f"{(n + 1) * most * 8 / 1e6:,.0f} MB" for most in (50, 200)) + f" | {(n + 1) * build.COOC_TOP * 12 / 1e6:,.0f} MB |" for n in (25_000, 1_000_000)]
+    lines += ["", "| items | " + " | ".join(f"{n} partners" for n in WIDTHS) + " | today's `cooc_ids.npy` and `cooc_counts.npy` |", "|---:|" + "---:|" * len(WIDTHS) + "---:|"]
+    lines += [f"| {n:,} | " + " | ".join(f"{(n + 1) * most * 8 / 1e6:,.0f} MB" for most in WIDTHS) + f" | {(n + 1) * build.COOC_TOP * 12 / 1e6:,.0f} MB |" for n in (25_000, 1_000_000)]
     sh.write(out, lines)
 
 
@@ -1480,13 +1565,13 @@ if __name__ == "__main__":
         if step == "lists":
             s.add_argument("--ways", choices=WAYS, required=True, metavar="SET")
             s.add_argument("--seed", nargs="+", type=int, help="of ALS; those of seeds_of by default")
-    for step in ("loss", "ways", "lengths", "cost"):
+    for step in ("loss", "ways", "narrower", "lengths", "cost"):
         s = sub.add_parser(step)
         s.add_argument("data", type=pathlib.Path)
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
         s.add_argument("--jobs", type=int, default=os.cpu_count())
-        if step in ("ways", "lengths"):
+        if step in ("ways", "narrower", "lengths"):
             s.add_argument("--registered", required=True, metavar="COMMIT")
     a = p.parse_args()
     a.data, a.work = a.data.resolve(), a.work.resolve()
@@ -1497,8 +1582,8 @@ if __name__ == "__main__":
         if a.step == "loss":
             loss(a.data, a.work, a.out, ex)
             sys.exit()
-        if a.step in ("ways", "lengths"):
-            {"ways": ways, "lengths": lengths}[a.step](a.data, a.work, a.out, ex, again.registered(a.registered))
+        if a.step in ("ways", "narrower", "lengths"):
+            {"ways": ways, "narrower": narrower, "lengths": lengths}[a.step](a.data, a.work, a.out, ex, again.registered(a.registered))
             sys.exit()
         if a.step == "lines":
             list(ex.map(lines_of, [(n, a.data, a.work) for n in a.case if n in SHOPS]))

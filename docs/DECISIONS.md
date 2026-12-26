@@ -2683,9 +2683,94 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. The length of the best sellers is judged twice over the 13 sets: as a list for customers without an order, and in the ranker, without `own` and at the start. Most is seven of them. If several lengths pass, the one with the highest mean gain over the eleven sets is proposed. `partners.py lengths` writes both, apart from the ways
   3. What had been seen by then: the program prints a run's means when it ends. Those of three of X5's periods and of two of Patio_Lawn_and_Garden had been read in its log, for the ways and the lengths alike. What puts a way out and which is taken stands as it was pushed
 
+## D253 What the ways of D252 find
+- Date: 2026-12-26
+- State: a finding on orders that were read before. Nothing in the product changes. [Tables](../bench-results/partners/ways.md), by `tools/bundle/partners.py ways`
+- **Answer.** Way 7 is taken, a column from 50 partners in which a line of the history counts half after 120 days. It finds 4.6% more new items than today's recserve, a mean over eleven sets, and at none of the 25 places of the rule fewer for certain. It does not reach what the study was to reach: four sets of requests stay below BM25 for certain
+- What the rule says:
+
+  | way | mean gain | |
+  |---|---:|---|
+  | 7. a column from 50 partners, older lines counting for less | +4.6% | taken |
+  | 5. a column from 50 partners, taught at two moments | +4.2% | passes |
+  | 3. a column from 50 partners | +4.1% | passes |
+  | 4. a column from 200 partners | +3.8% | passes |
+  | 9. that and yesterday's sales | +3.4% | out: -3.2% at Ta-Feng, the 28 days before the last |
+  | 8. the simple way as a column and as candidates | +2.4% | out: -1.1% at Ta-Feng, the last 28 days, and -1.2% at `cosmetics` at the customer's moment |
+  | 2. taught at two moments | +0.4% | out: -0.7% at `uci` and -1.7% at Ta-Feng at the customer's moment |
+  | 1. today's pairs of every line | +0.3% | out: -1.5% at Industrial_and_Scientific |
+  | 6. 50 partners in place of today's pairs | -1.0% | out: -2.8% to -11.0% at four categories |
+
+- Without `own`, asked for at the start at a shop and at each event at Amazon. The last two columns are the way over BM25 for customers with several orders and with one:
+
+  | | today | the way | BM25 | the way over today | today over BM25 | the way over BM25 | several orders | one order |
+  |---|---:|---:|---:|---|---:|---|---|---|
+  | X5, the last 28 days | 0.7801 | 0.8080 | 0.8255 | +3.6% (+3.3% to +3.8%) | -5.5% | -2.1% (-2.6% to -1.7%) | -2.7% (-3.2% to -2.3%) | +12.2% (+9.6% to +15.1%) |
+  | X5, the 28 before | 0.8625 | 0.9026 | 0.8975 | +4.7% (+4.4% to +5.0%) | -3.9% | +0.6% (+0.1% to +1.0%) | +0.7% (+0.2% to +1.2%) | -1.1% (-2.4% to +0.3%) |
+  | Ta-Feng, the last 28 days | 0.2591 | 0.2673 | 0.3188 | +3.2% (+2.2% to +4.2%) | -18.7% | -16.2% (-18.5% to -13.8%) | -19.9% (-22.4% to -17.5%) | +3.3% (-4.1% to +11.2%) |
+  | Ta-Feng, the 28 before | 0.1667 | 0.1813 | 0.1777 | +8.8% (+6.9% to +10.8%) | -6.2% | +2.0% (-2.5% to +6.9%) | +5.9% (+0.3% to +11.6%) | -8.3% (-16.0% to +0.4%) |
+  | uci | 0.8811 | 0.8878 | 0.5496 | +0.8% (+0.2% to +1.4%) | +60.3% | +61.5% (+56.1% to +67.3%) | +71.5% (+65.0% to +78.1%) | +21.9% (+15.3% to +28.8%) |
+  | electronics | 0.0636 | 0.0650 | 0.0571 | +2.1% (+1.0% to +3.3%) | +11.5% | +13.9% (+10.3% to +17.7%) | +14.6% (+9.8% to +19.7%) | +13.1% (+7.9% to +18.5%) |
+  | cosmetics | 0.3626 | 0.3674 | 0.3459 | +1.3% (+0.3% to +2.4%) | +4.8% | +6.2% (+3.7% to +8.8%) | +6.7% (+2.6% to +10.9%) | +5.9% (+2.8% to +9.3%) |
+  | Video_Games | 0.0607 | 0.0641 | 0.0451 | +5.6% (+3.5% to +7.8%) | +34.8% | +42.3% (+35.4% to +49.8%) | +47.8% (+39.8% to +56.6%) | +21.3% (+9.2% to +34.8%) |
+  | Musical_Instruments | 0.0432 | 0.0455 | 0.0345 | +5.4% (+2.3% to +8.6%) | +25.0% | +31.7% (+23.3% to +41.1%) | +35.7% (+26.2% to +46.2%) | +9.3% (-4.7% to +26.3%) |
+  | Baby_Products | 0.0344 | 0.0365 | 0.0223 | +6.3% (+3.9% to +8.8%) | +53.7% | +63.4% (+55.9% to +71.3%) | +67.6% (+59.4% to +76.2%) | +29.7% (+13.3% to +48.7%) |
+  | Industrial_and_Scientific | 0.0581 | 0.0586 | 0.0367 | +0.9% (-0.7% to +2.4%) | +58.6% | +59.9% (+53.3% to +67.2%) | +65.8% (+58.5% to +73.8%) | +17.3% (+5.3% to +30.9%) |
+  | Cell_Phones_and_Accessories | 0.0309 | 0.0325 | 0.0210 | +5.3% (+3.8% to +6.8%) | +46.7% | +54.5% (+49.2% to +60.1%) | +61.0% (+54.5% to +68.1%) | +37.6% (+29.3% to +46.5%) |
+  | Patio_Lawn_and_Garden | 0.0192 | 0.0219 | 0.0172 | +14.2% (+11.9% to +16.6%) | +11.4% | +27.2% (+23.4% to +31.2%) | +31.6% (+27.4% to +36.0%) | +6.3% (-1.9% to +15.3%) |
+
+- The same at the shops, asked for at the customer's own moment, where BM25 has a setting chosen for that moment and is fitted anew each day:
+
+  | | today | the way | BM25 | the way over today | today over BM25 | the way over BM25 | several orders | one order |
+  |---|---:|---:|---:|---|---:|---|---|---|
+  | X5, the last 28 days | 0.7962 | 0.8223 | 0.8269 | +3.3% (+3.0% to +3.5%) | -3.7% | -0.6% (-1.0% to -0.1%) | -1.2% (-1.7% to -0.7%) | +14.5% (+11.7% to +17.4%) |
+  | X5, the 28 before | 0.8849 | 0.9207 | 0.9444 | +4.0% (+3.7% to +4.3%) | -6.3% | -2.5% (-3.0% to -2.1%) | -2.1% (-2.6% to -1.6%) | -8.6% (-10.1% to -7.1%) |
+  | Ta-Feng, the last 28 days | 0.4504 | 0.4632 | 0.4701 | +2.8% (+1.9% to +3.7%) | -4.2% | -1.5% (-3.7% to +0.8%) | -0.9% (-3.5% to +1.7%) | -3.3% (-7.3% to +0.8%) |
+  | Ta-Feng, the 28 before | 0.3246 | 0.3342 | 0.3042 | +3.0% (+1.8% to +4.1%) | +6.7% | +9.9% (+6.5% to +13.5%) | +14.1% (+9.8% to +18.8%) | +0.6% (-4.5% to +6.0%) |
+  | uci | 0.9491 | 0.9529 | 0.5561 | +0.4% (-0.1% to +0.9%) | +70.7% | +71.4% (+65.6% to +77.6%) | +83.7% (+76.6% to +91.1%) | +23.0% (+16.7% to +29.8%) |
+  | electronics | 0.0769 | 0.0785 | 0.0703 | +2.1% (+1.0% to +3.1%) | +9.3% | +11.6% (+8.2% to +15.0%) | +22.0% (+16.6% to +27.6%) | +1.0% (-2.9% to +5.2%) |
+  | cosmetics | 0.3976 | 0.4000 | 0.3759 | +0.6% (-0.4% to +1.6%) | +5.8% | +6.4% (+4.0% to +8.9%) | +10.1% (+5.8% to +14.6%) | +4.1% (+1.2% to +7.1%) |
+
+- Where it stays below BM25 for certain: X5's last 28 days, -2.1% where today has -5.5%, Ta-Feng's last 28 days, -16.2% where today has -18.7%, and at the customer's moment both periods of X5, -0.6% and -2.5% where today has -3.7% and -6.3%. No other way is above BM25 at these four
+- Other rivals. At Ta-Feng's last 28 days, asked for at the customer's moment, the best sellers of one day stay ahead: the way has 6.8% fewer (4.6% to 8.9%). At X5's earlier period they have about as many as the way, which has 0.6% fewer (0.1% to 1.1%). Beside the simple way of the independent reader the way has 1.5% to 99.1% more at the start at every set but Ta-Feng's last 28 days, -10.6%, and the 28 before, -3.0% and not for certain. At the customer's moment it has fewer at Ta-Feng, -4.0% and -5.8%, and at X5's earlier period, -1.6%
+- With `"auto"` it changes little: from -0.2% at Ta-Feng's earlier period, not for certain, to +0.9% at `electronics`
+- What the older lines are worth: at the shops the way gains 0 to 0.6 points less than way 3, which counts all lines alike. What puts it ahead is Amazon, with 3.6 points more at Patio_Lawn_and_Garden and 3.2 at Video_Games
+- What it costs a request, a bundle and a build is measured together with the narrower tables of D256
+- What was seen before this table: D252 says which means had been read in the log. After it was pushed and before the table was made all of the log's means of the ways were read. The rule was not touched
+- Limits: every one of these orders was read before, and the independent reader's half-life of 120 days comes from two of the six categories, Cell_Phones_and_Accessories and Patio_Lawn_and_Garden, so its gain flatters there. The intervals draw the customers alone and leave out the luck of a ranker's draw. Ta-Feng's last 28 days follow a feast (D251)
+
+## D254 The best sellers of how many days
+- Date: 2026-12-26
+- State: a finding on orders that were read before, by the rule of D252. Nothing in the product changes. [Tables](../bench-results/partners/lengths.md), by `tools/bundle/partners.py lengths`
+- **Answer.** For customers without an order, 7 days are proposed in place of 14. In the ranker 14 days stay
+- Customers without an order, asked for at their first moment: 7 days find more than 14 at nine of the 13 sets, as many at two and fewer at two, `uci` and Baby_Products, neither for certain. The mean over the eleven sets is +6.5%. Certain gains are +23.2% at Ta-Feng's last 28 days, +4.1% at `electronics`, +2.2% at `cosmetics` and +0.6% at X5's last 28 days. The nearest to a loss is `uci`, -2.0% (-4.1% to +0.1%)
+- 3 days have a mean of +6.9%, and are out by `uci`, -6.2%, and X5's 28 days before the last, -0.8%. 1 and 2 days are out by the same two and by others, 28 days by six sets
+- In the ranker, in place of 14 days as candidates, in `popular_score` and in `window_count`: no length has a mean gain, 7 days with -0.7% the nearest, and each has fewer for certain at four sets or more
+- What 7 days for customers without an order would change: `recommend.go` asks `fresh.State.BestSellers` for the window of the ranker, and the state keeps one window ranked. A second length needs a second one
+- Limits: each of the six categories has 1,383 to 5,146 such customers, who find 0.03 right items of ten or fewer, so that the intervals of 7 days are 35 to 82 points wide there
+
 ## D255 The interval of a change divides each draw by its own denominator
 - Date: 2026-12-25
 - `bundle_age.change_of`, `new_lists.compared` and `partners.spans` gave the 95% interval of a change, b over a less 1, as the percentiles of (b's mean in a draw less a's) over a's mean among all customers. An independent reader found that this is too narrow for a large change: where the draw has customers who find more by both, the numerator grows and the denominator did not. Now it is b's mean in the draw over a's in the same draw, less 1
 - For a change near 0 the two are nearly the same. For recserve over the best sellers at the two Amazon categories the reader has +57.4% to +65.3% where it was +58.1% to +64.4%
 - Test: `test_the_interval_of_a_large_change_has_each_draw_s_own_denominator`, on a list that finds 1.6 times as much for every customer, whose interval has no width, and on one whose change differs between customers. It fails with the lines of before
 - What this branch had written with the old lines is nothing: its first table comes after this. The same line stands in `short_histories.py`, `short_histories_posthoc.py` and `together.py`, which wrote the records of D141, D150 and D153, and is left as it was
+
+## D256 A narrower table of partners: the rule, written after D253's table and before any of these was counted
+- Date: 2026-12-26
+- State: the rule of a second round. It comes after the table of D253 had been read, on the same orders, so what it finds flatters more than D253 does. The rule of D252 and what it took stand as they are
+- Question: is a column from 50 partners too wide? D253's way 7 halves the distance to BM25 at X5 and does not close it
+- Why it might be:
+  1. On the same requests of X5's part 1 in the last 28 days and with the same seed, BM25's score as a column brings +6.9% from a table of 9 partners with K1 0 and B 0 (D251, where it is +6.3% over three seeds), and the columns of D252 with K1 1.2 and B 0.1 bring +3.1% from 50 partners and +2.3% from 200. `partners.py narrower` writes this out. One shop and one period, and K1 and B differ too
+  2. From before D253: the setting that BM25 takes from the 28 days before is often narrower than 50. K counts the item itself. For X5's ten parts and periods it is K 10 with K1 0 and B 0 at four, K 20 at one, K 200 at one and K 1000 with K1 1.2 and B 0.1 at four, and for Ta-Feng K 5 at the earlier period and every partner at the last. So it is no rule that narrow is better
+- The ways, each like way 7 but for the table: one column, ln(1 + the sum), a line of the history counts half after 120 days, no candidates
+  1. **20 partners**, K1 1.2 and B 0.1
+  2. **10 partners**, K1 1.2 and B 0.1
+  3. **10 partners, K1 0 and B 0**
+- Out is a way by D252's 25 intervals, with its -0.5%, each over today's recserve
+- Taken is, of these three and way 7, by the mean gain over D252's eleven sets, without `own` and at the start: the highest, if it is more than 0.3 points above way 7. If it is not, the one with the smallest table of those within 0.3 points of the highest, and of two tables of one size the one with the higher gain
+- One step beyond, once: if one of 10 partners is taken, the table of 5 partners with the same K1 and B comes to the others and the rule is applied again. If 20 partners or way 7 is taken, that is the end. The program counts all five tables in one pass, and `partners.py narrower` names those of 5 partners only where the rule asks for them. The log's means are not read before that table is made
+- What is said of the one taken: its change over BM25, the simple way and the best sellers at each set, at the start and at the customer's own moment, and by name every place where it stays behind for certain
+- The same recserve of today is counted again in this pass, and the program stops if one of its lists has another number of right items than in D253's
+- No other way is added
+- Program: `partners.py lists --ways narrow` and `partners.py narrower`. The project manager of this work asked for the second reason, the step to 5 partners and the list of the places behind
