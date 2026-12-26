@@ -71,12 +71,13 @@ def test_a_shop_of_some_customers_goes_on_getting_new_ones(monkeypatch, tmp_path
     many = sorted(rows + [(f"x{k}", "i001", T + k * DAY // 40) for k in range(1000)], key=lambda r: (r[2], r[0], r[1]))
     monkeypatch.setattr(oa, "case", lambda *_: ba.Case(many, [T], True, build.BASELINE_ALS))
     ss.case_kept.cache_clear()
-    shop = s.drawn("uci", 40, 0, tmp_path)
+    shop, still = s.drawn("uci", 40, 0, tmp_path), s.drawn("uci", 40, 0, tmp_path, still=True)
     ss.case_kept.cache_clear()
     own = {u for u, *_ in shop.rows}
     came = {u for u in own if min(t for v, _, t in many if v == u) >= T}
     old = {u for u, _, t in many if t < T}
     assert len(own - came) == 40 and abs(len(came) / 1033 - 40 / len(old)) < .05
+    assert still.rows == [r for r in shop.rows if r[0] not in came] and still.asked == shop.asked  # D289's
     assert not own & {u for x in shop.asked.values() for u, *_ in x} and len(shop.asked["new"]) == 1033 - len(came)
 
 
@@ -104,13 +105,13 @@ def test_a_draw_takes_the_periods_of_one_brand_together():
     """Three units that change alike have an interval without width, whatever their periods do, and two are too few to say."""
     way = s.Way("bundle", "tenth", 5)
     some = [shop(0, np.array([10]), np.array([b]), unit=u) for u in "abc" for b in (5, 19)]
-    assert s.change_of(some, way) == pytest.approx((.2, .2, .2)) and s.change_of(some[:4], way) is None
+    assert s.change_of(some, way.right) == pytest.approx((.2, .2, .2)) and s.change_of(some[:4], way.right) is None
 
 
 def test_a_group_s_change_is_the_mean_of_its_sources():
     way = s.Way("bundle", "tenth", 5)
     some = [shop(0, np.array([was]), np.array([now]), source, u) for source, was, now in (("uci", 100, 110), ("X5", 1000, 1300)) for u in "abc"]
-    assert s.change_of(some, way) == pytest.approx((.2, .2, .2))
+    assert s.change_of(some, way.right) == pytest.approx((.2, .2, .2))
 
 
 def test_the_way_acts_under_its_least_and_nowhere_else():

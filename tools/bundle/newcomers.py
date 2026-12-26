@@ -1,9 +1,9 @@
 """How long the best sellers of a customer without an order reach back in a
 small shop (docs/DECISIONS.md, D297 to D299).
 
-usage: newcomers.py sizes WORK [--jobs N]
-       newcomers.py count|full WORK [--jobs N]
+usage: newcomers.py sizes|count WORK [--jobs N]
        newcomers.py choose|confirm WORK OUT
+       newcomers.py mended|full WORK OUT [--jobs N]
 
 WORK is that of own_auto.py, whose lines has run. A small shop is made in two
 ways: of a part of the customers of a shop that was read, as small_shops.py and
@@ -16,8 +16,9 @@ rule can read: the orders of the window and the customers of its tenth item. The
 bundle is built anew every seven days, so that its list is up to a week old. The
 shops and the customers who are asked are in two halves. choose takes a way and
 a border on the first by D297's rule, and confirm holds them on the second,
-which it opens only after choose has written OUT. full says what the rule does
-at the whole shops. None of what WORK holds enters the repository. OUT must not
+which it opens only after choose has written OUT. mended asks D289's shops with
+and without the new customers that they lacked. full says what the rule does at
+the whole shops. None of what WORK holds enters the repository. OUT must not
 exist.
 """
 
@@ -96,8 +97,8 @@ def half_of(name):
     return hashlib.sha256(name.encode()).digest()[0] % 2
 
 
-def drawn(name, n, k, work):
-    """The small shop k of n customers that small_shops.shop_of draws, which goes on getting new customers in the period as the shop does that it is drawn from, by the share of customers that it was given. Asked are those who are not its own."""
+def drawn(name, n, k, work, still=False):
+    """The small shop k of n customers that small_shops.shop_of draws, which goes on getting new customers in the period as the shop does that it is drawn from, by the share of customers that it was given, or if still gets none, as D289 had it. Asked are those who are not its own, the same either way."""
     if (shop := ss.shop_of(name, n, k, work, ss.case_kept)) is None:
         return None
     c, T, export, _ = shop
@@ -105,8 +106,9 @@ def drawn(name, n, k, work):
     for u, _, t in c.rows:
         first.setdefault(u, t)
     before, later = sum(t < T for t in first.values()), sorted(u for u, t in first.items() if T <= t < T + p.SPAN)
-    mine |= {u for u, x in zip(later, np.random.default_rng((n, k, 18)).random(len(later))) if x < n / before}
-    return Shop(T, [r for r in c.rows if r[0] in mine and r[2] < T + p.SPAN], asked_of(c.rows, T, lambda u: u not in mine))
+    come = {u for u, x in zip(later, np.random.default_rng((n, k, 18)).random(len(later))) if x < n / before}
+    has = mine if still else mine | come
+    return Shop(T, [r for r in c.rows if r[0] in has and r[2] < T + p.SPAN], asked_of(c.rows, T, lambda u: u not in mine | come))
 
 
 def made_of(name, work):
@@ -187,22 +189,22 @@ def best(customers, n, but=()):
     return [i for i in at[np.argsort(-key[at])].tolist() if key[i] > 0]
 
 
-def count(rows, asked, T, every=WEEK):
-    """For asked in time order, (_, moment, had, bought) each, with a bundle made at T and again after every: the right items of ten by each of LISTS, the orders of 14 and of 28 days, and how many customers bought the tenth item of each. The gateway knows the items that the newest bundle knows."""
+def count(rows, asked, T, every=WEEK, days=DAYS):
+    """For asked in time order, (_, moment, had, bought) each, with a bundle made at T and again after every: the right items of ten by the list of each of days and by the bundle's, the orders of the first two of days, and how many customers bought the tenth item of each. The gateway knows the items that the newest bundle knows."""
     right, orders, tenth = [], [], []
     for at in range(T, T + p.SPAN, every):
         ix = {i: n for n, i in enumerate(sorted({i for _, i, t in rows if t < at}), 1)}
-        events = [(u, ix[i], t) for u, i, t in rows if i in ix and at - DAYS[-1] * DAY <= t < at + every]
+        events = [(u, ix[i], t) for u, i, t in rows if i in ix and at - max(days) * DAY <= t < at + every]
         moments = np.sort([t for _, t in {(u, t) for u, _, t in events}])
-        windows, popular = [Window(events, len(ix), d) for d in DAYS], best(Window(events, len(ix), build.POPULAR_DAYS).at(at), build.POPULAR_TOP)
+        windows, popular = [Window(events, len(ix), d) for d in days], best(Window(events, len(ix), build.POPULAR_DAYS).at(at), build.POPULAR_TOP)
         for _, ts, had, bought in asked:
             if at <= ts < at + every:
                 now, out = [w.at(ts) for w in windows], {ix[i] for i in had if i in ix}
                 live, bundled, good = [best(x, sh.K, out) for x in now], [i for i in popular if i not in out], {ix.get(i, -1) for i in bought - had}
                 right.append([len(good.intersection(list(dict.fromkeys(some))[: sh.K])) for some in (*(x + bundled for x in live), bundled + live[0])])
-                orders.append([np.searchsorted(moments, ts) - np.searchsorted(moments, ts - d * DAY) for d in DAYS[:2]])
+                orders.append([np.searchsorted(moments, ts) - np.searchsorted(moments, ts - d * DAY) for d in days[:2]])
                 tenth.append([tenth_of(x) for x in now[:2]])
-    return {k: np.array(x, np.int64).reshape(-1, n) for k, x, n in (("right", right, len(LISTS)), ("orders", orders, 2), ("tenth", tenth, 2))}
+    return {k: np.array(x, np.int64).reshape(-1, n) for k, x, n in (("right", right, len(days) + 1), ("orders", orders, 2), ("tenth", tenth, 2))}
 
 
 def tenth_of(customers):
@@ -328,12 +330,12 @@ def shops_of(work, kind, half):
     return out
 
 
-def change_of(shops, way, who="new", how="week"):
-    """The change of the right items by way over the 14 days, the mean of the sources', with its 95% interval over draws of each source's shops, each draw over its own base; None if no source has three."""
+def change_of(shops, right, who="new", how="week"):
+    """The change of the right items, which right gives of a shop's requests, over those by the 14 days, the mean of the sources', with its 95% interval over draws of each source's shops, each draw over its own base; None if no source has three."""
     by = defaultdict(lambda: defaultdict(lambda: np.zeros(2)))
     for x in shops:
         some = x.who[who, how]
-        by[x.source][x.unit] += some["right"][:, 0].sum(), way.right(some).sum()
+        by[x.source][x.unit] += some["right"][:, 0].sum(), right(some).sum()
     cells = [np.array(list(units.values())) for _, units in sorted(by.items()) if len(units) >= 3]
     cells = [x for x in cells if x[:, 0].sum()]
     if not cells:
@@ -347,7 +349,7 @@ def change_of(shops, way, who="new", how="week"):
 
 def by_group(shops, way, **how):
     """{group: its change}."""
-    found = {lo: change_of([x for x in shops if x.group == lo], way, **how) for lo in sc.FORTNIGHT}
+    found = {lo: change_of([x for x in shops if x.group == lo], way.right, **how) for lo in sc.FORTNIGHT}
     return {lo: x for lo, x in found.items() if x}
 
 
@@ -415,7 +417,7 @@ def confirm(work, out):
     for kind in KINDS:
         shops = shops_of(work, kind, 1)
         few = under(shops, way)
-        whole, changes = change_of(few, way), by_group(shops, way)
+        whole, changes = change_of(few, way.right), by_group(shops, way)
         lost = loses(changes)
         held.append((f"Shops of {KINDS[kind]} under the border, {len(few)} of {len(shops)}: {oa.span(whole)}", whole[1] > 0))
         held.append((f"Groups of these shops that are lower for certain by {LOSS:.1%} or more: {', '.join(map(group_text, lost)) or 'none'}", not lost))
@@ -426,13 +428,54 @@ def confirm(work, out):
                 if cell:
                     asked = [x.who["new", "week"] for x in cell]
                     n = sum(len(x["right"]) for x in asked)
-                    rows.append(f"| {KINDS[kind]} | {group_text(lo)} | {source} | {len(cell)} | {n:,} | {sum((x[way.by][:, 0] < way.least).sum() for x in asked) / n:.0%} | {sum(x['right'][:, 0].sum() for x in asked) / n:.4f} | " + " | ".join(oa.span(x) if x else "" for x in (change_of(cell, way), change_of(cell, way, how="never"), change_of(cell, way, who="one"))) + " |")
+                    rows.append(f"| {KINDS[kind]} | {group_text(lo)} | {source} | {len(cell)} | {n:,} | {sum((x[way.by][:, 0] < way.least).sum() for x in asked) / n:.0%} | {sum(x['right'][:, 0].sum() for x in asked) / n:.4f} | " + " | ".join(oa.span(x) if x else "" for x in (change_of(cell, way.right), change_of(cell, way.right, how="never"), change_of(cell, way.right, who="one"))) + " |")
         others[kind] = {w: by_group(shops, w) for w in WAYS}
     sh.write(out, ["# The best sellers for customers without an order: the other half", "", f"`newcomers.py confirm` at {sh.head()}, by the rule of D297, on the shops and the customers that had no part in the choice. The way: {text_of(way)}.", "", ABOUT, "",
                    f"**{'Confirmed' if all(ok for _, ok in held) else 'Not confirmed'}.**", "", *(f"- {line}: {'holds' if ok else 'does not hold'}" for line, ok in held), "", "## By the shop's orders in the 14 days before its first build", "",
                    "Acts is the share of the requests at which the way shows another list than the 14 days. A bundle that stays is built once, so that its list is up to 28 days old. One order: customers with one order at the shop, asked at their second, for what fills a list behind the ranker's.", "",
                    "| shops of | orders in 14 days | drawn from | shops | requests | acts | 14 days, right of ten | the way | the same, a bundle that stays | one order |", "|---|---|---|---:|---:|---:|---:|---|---|---|", *rows, "",
                    "## Every way on this half", "", "This decided nothing.", "", *ways_table(others)])
+
+
+# What D289's shops lacked
+
+
+COMPARED = (14, 7, 28)  # days, the list of today first
+
+
+def mended(a):
+    """A small shop of D289 with a bundle that stays, as D289 asked it, without new customers and with them: what the best sellers of COMPARED find for the same customers."""
+    name, n, k, work = a
+    out = path_of(work, "mended", name, f"{n}-{k}")
+    if out.exists() or (shop := drawn(name, n, k, work)) is None:
+        return
+    export, save = [r for r in shop.rows if r[2] < shop.T], {}
+    if taken := let_in(export):
+        for how, some in (("still", drawn(name, n, k, work, still=True)), ("goes on", shop)):
+            save[how] = count(some.rows, shop.asked["new"], shop.T, NEVER, COMPARED)["right"]
+            save[f"{how}, orders"] = len({(u, t) for u, _, t in some.rows if shop.T + p.SPAN / 2 <= t < shop.T + p.SPAN})
+        save["fortnight"] = at_start(shop)[0]
+    together.save(out, let_in=taken, **save)
+
+
+def mended_table(work, out):
+    shops, orders = {"still": [], "goes on": []}, defaultdict(lambda: defaultdict(list))
+    for path in sorted((work / "newcomers/mended").glob("*/*.npz")):
+        with np.load(path) as f:
+            if f["let_in"] and len(f["still"]):
+                source, lo = ss.source_of(path.parent.name), group_of(int(f["fortnight"]))
+                for how, some in shops.items():
+                    some.append(Asked(source, lo, f"{path.parent.name}/{path.stem}", int(f["fortnight"]), 0, {("new", "week"): {"right": f[how]}}))
+                    orders[lo, source][how].append(int(f[f"{how}, orders"]) / int(f["fortnight"]))
+    rows = []
+    for lo in sc.FORTNIGHT:
+        for source in ("**all**", *sorted({s for lo_, s in orders if lo_ == lo})):
+            cells = {how: [x for x in some if x.group == lo and source in ("**all**", x.source)] for how, some in shops.items()}
+            left = [np.mean([np.mean(orders[lo, s][how]) for s in ([source] if source != "**all**" else sorted({x.source for x in cells[how]}))]) for how in shops]
+            rows.append(f"| {group_text(lo)} | {source} | {len(cells['still'])} | " + " | ".join(f"{x:.0%}" for x in left) + " | " + " | ".join(oa.span(x) if (x := change_of(cells[how], lambda f, at=at: f["right"][:, at])) else "" for at in (1, 2) for how in shops) + " |")
+    sh.write(out, ["# What the small shops of D289 lacked: new customers", "", f"`newcomers.py mended` at {sh.head()}. D289 drew a small shop's customers from those who had bought before the build, so in the 28 days after it nobody new bought there, and its live days emptied. Here each of its shops that the split takes is asked for the same customers twice: as D289 had it, and with the share of the later new customers that it has of the earlier ones. The bundle is built once, as there. This chose nothing.", "",
+                   f"Orders later: those of the 15th to the 28th day after the build, as a share of those of the 14 days before it, the mean of the shops. Changes are over the best sellers of 14 live days. 95% intervals over {sh.RESAMPLES:,} draws of each source's shops, a group's change the mean of its sources', those with three shops or more.", "",
+                   "| orders in 14 days | drawn from | shops | orders later, D289 | with new customers | 7 days, D289 | with new customers | 28 days, D289 | with new customers |", "|---|---|---:|---:|---:|---|---|---|---|", *rows])
 
 
 # The whole shops
@@ -465,14 +508,15 @@ def full_table(work, out):
 
 if __name__ == "__main__":
     q = argparse.ArgumentParser(description="The best sellers of how many days for customers without an order (D297).")
-    q.add_argument("step", choices=("sizes", "count", "choose", "confirm", "full"))
+    q.add_argument("step", choices=("sizes", "count", "choose", "confirm", "mended", "full"))
     q.add_argument("work", type=pathlib.Path)
     q.add_argument("out", type=pathlib.Path, nargs="?")
     q.add_argument("--jobs", type=int, default=os.cpu_count())
     a = q.parse_args()
     a.work = a.work.resolve()
-    if a.step in ("choose", "confirm", "full") and (a.out is None or a.out.exists()):
+    if a.step in ("choose", "confirm", "mended", "full") and (a.out is None or a.out.exists()):
         sys.exit(f"{a.out} exists" if a.out else "OUT is missing")
+    drawn_ = sorted((*shop, a.work) for some in sc.FROM.values() for shop in some)
     made = [(name, what, at, a.work) for name in SOURCES for what in MADE for at in range(SOURCES[name])]
     with ProcessPoolExecutor(a.jobs) as ex:
         if a.step == "sizes":
@@ -481,7 +525,10 @@ if __name__ == "__main__":
                 print(name, what, at, ", ".join(f"{group_text(lo)}: {n} shops, {asked:,} asked" for lo, (n, asked) in found.items()), flush=True)
         if a.step == "count":
             list(ex.map(made_of, SOURCES, [a.work] * len(SOURCES)))
-            list(ex.map(counted, [("items", *x) for x in made] + sorted(("customers", *shop, a.work) for some in sc.FROM.values() for shop in some)))
+            list(ex.map(counted, [("items", *x) for x in made] + [("customers", *x) for x in drawn_]))
+        if a.step == "mended":
+            list(ex.map(mended, drawn_))
+            mended_table(a.work, a.out)
         if a.step == "full":
             list(ex.map(full, [(name, at, a.work) for names in oa.SETS.values() for name in names for at in range(len(oa.case(name, a.work).starts))]))
             full_table(a.work, a.out)
