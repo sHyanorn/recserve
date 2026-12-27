@@ -101,7 +101,8 @@ def case(name, data, work):
 def keep_case(name, work, rows, starts):
     """Writes a shop's orders as case reads them, in time order, and where its periods begin."""
     again.keep_lines(work / name / "lines.csv.gz", rows)
-    (work / name / "starts.json").write_text(json.dumps(list(map(int, starts))))
+    (work / name / "starts.new").write_text(json.dumps(list(map(int, starts))))
+    (work / name / "starts.new").rename(work / name / "starts.json")
 
 
 def periods_of(a):

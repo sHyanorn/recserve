@@ -15,7 +15,10 @@ import csv
 import gzip
 import io
 import json
+import re
+import subprocess
 import sys
+import time
 import zipfile
 from concurrent.futures import Future
 
@@ -40,19 +43,22 @@ def test_each_line_of_the_rule_refuses_a_loss_of_its_size():
 
 
 def test_what_goes_in_by_which_lines_hold():
-    """The column goes in with the width of step W if every line of step A holds, whatever step C says. Of C both changes if every line holds, the share for larger shops if a line fails on shops where fewer than 50 bought again, neither if one on X5, Iowa or the larger small shops does, whatever step A says."""
+    """The column goes in with the width of step W if every line of step A holds, those with "auto" too, whatever step C says. Of C both changes if every line holds, those on the whole candidate too, the share for larger shops if a line fails on shops where fewer than 50 bought again, neither if one on X5, Iowa or the larger small shops does, whatever step A says."""
     held = {step: c.judged(step, good) for step, good in GOOD.items()}
     for low, width in ((.001, 10), (0, 5), (-.1, 5)):  # an interval that reaches 0 leaves the narrower
         wide = held | {"W": c.judged("W", {(c.WIDER.of, c.WIDER.who): (.2, low, .4)})}
         assert c.outcome(wide) == c.forms(width)[c.OURS] == c.Form(width, c.BOTH)
-        for line in c.COLUMN:
-            assert c.outcome(wide | {"A": c.judged("A", GOOD["A"] | {(line.of, line.who): (0, -1, 1, -1)})}) == c.forms(width)[c.WITHOUT] == c.Form(0, c.BOTH)
-    for line in c.LINES:
-        bad = GOOD["C"] | {(line.of, line.who): (0, -1, 1, -1)}
-        assert c.outcome(held | {"C": c.judged("C", bad)}) == c.Form(10, c.LARGE if line.of in ("1 to 9", "10 to 49") else c.NEITHER)
-        assert c.outcome(held | {"C": c.judged("C", bad | {("X5", "all"): (0, 0, 0)})}) == c.forms(10)[c.ALONE]
-    short = c.judged("C", GOOD["C"], {"Iowa": 49})
-    assert {line.of for line, ok in short.items() if not ok} == {"Iowa"} and c.outcome(held | {"C": short}) == c.Form(10, c.NEITHER)
+        for step in ("A", c.A_AUTO):
+            for line in c.RULE[step]:
+                assert c.outcome(wide | {step: c.judged(step, GOOD[step] | {(line.of, line.who): (0, -1, 1, -1)})}) == c.forms(width)[c.WITHOUT] == c.Form(0, c.BOTH)
+    for step in ("C", c.C_WHOLE):
+        for line in c.RULE[step]:
+            bad = held | {step: c.judged(step, GOOD[step] | {(line.of, line.who): (0, -1, 1, -1)})}
+            assert c.outcome(bad) == c.Form(10, c.LARGE if line.of in ("1 to 9", "10 to 49") else c.NEITHER)
+            assert c.outcome(bad | {"C": c.judged("C", GOOD["C"] | {("X5", "all"): (0, 0, 0)})}) == c.forms(10)[c.ALONE]
+        short = c.judged(step, GOOD[step], {"Iowa": 49})
+        assert {line.of for line, ok in short.items() if not ok} == {"Iowa"} and c.outcome(held | {step: short}) == c.Form(10, c.NEITHER)
+    assert [line for line in c.LINES if line.gain] == [c.LINES[k - 1] for k in (1, 7, 8)] and c.WHOLE == (*c.LINES[1:6], *c.LINES[8:])
     assert {line.of for line in c.LINES} == {"X5", "Iowa", "1 to 9", "10 to 49", "50 or more"} and {line.of for line in c.COLUMN} == {line.of for line in c.LINES} | {"Amazon"}
 
 
@@ -186,7 +192,7 @@ class Pool:
 def test_categories_run_beside_each_other_as_far_as_the_memory_goes(monkeypatch):
     """The largest first, each once, never more at a time than jobs or than there is room for, but one that is larger than the room alone; and an error of one ends the run."""
     beside, ran, needs = [], [], {"small 0": 2, "huge": 12, "large 0": 6, "small 1": 2, "large 1": 6, "small 2": 2, "small 3": 2, "small 4": 2}
-    monkeypatch.setattr(c, "ProcessPoolExecutor", Pool)
+    monkeypatch.setattr(c, "workers", Pool)
 
     def wait(running, return_when):  # the one that began first ends first
         beside.append([x.what for x in running])
@@ -538,6 +544,100 @@ def test_an_error_ends_the_run_and_a_break_does_not(tmp_path, monkeypatch):
     assert not (tmp_path / "x5.json.gz").exists()
 
 
+KILLED = """
+import json, pathlib, shutil, subprocess, sys, time, types
+sys.path.insert(0, {tools!r})
+import own
+
+
+def one(a):
+    \"\"\"A result as a small shop's is made: a builder that takes its time, a gateway beside what is asked of it, and the figures of what the builder wrote.\"\"\"
+    import numpy as np
+    k, work = a
+    if (out := work / f"{{k}}.npz").exists():
+        return
+    shutil.rmtree(to := work / f"its-{{k}}", ignore_errors=True)
+    to.mkdir()
+    subprocess.run(own.tied([sys.executable, "-S", "-c", "import sys, time\\nfor n in range(20):\\n    print(n, file=open(sys.argv[1], 'a'))\\n    time.sleep(.01)", to / "bundle"]), check=True)
+    gateway = subprocess.Popen(own.tied(["/bin/sleep", "600"]))
+    time.sleep(.1)
+    np.savez(to / "right.npz", right=np.loadtxt(to / "bundle") * k)
+    (to / "right.npz").rename(out)
+    gateway.terminate()
+    gateway.wait()
+    shutil.rmtree(to)
+
+
+if __name__ == "__main__":
+    import candidate as c
+    work = pathlib.Path(sys.argv[1])
+
+    def answered(work, old, jobs):
+        assert not c.left_in(work), "a second set of processes"
+        print("goes on", flush=True)
+        with c.workers(jobs, 2) as ex:  # so that some are started by the pool's own thread
+            list(ex.map(one, [(k, work) for k in range(20)]))
+        c.fitting(one, {{(k, work): 1 for k in range(20, 32)}}, 2, jobs)
+    c.answered, c.begun, c.sh.head, c.subprocess = answered, lambda *_: None, lambda *_: c.OLD, types.SimpleNamespace(run=lambda *_, **__: None)
+    c.ask(work, work, 3)
+"""
+
+
+def test_a_run_that_is_killed_goes_on_alone(tmp_path, monkeypatch):
+    """Ten times the main process is killed where it stands and the same command started at once. No worker, builder or gateway of a killed one is there when the next goes on, and at the end every result is the one of a run in one go. While one runs a second ask and orders end with its name and have touched nothing, and figures reads what is there."""
+    (script := tmp_path / "killed.py").write_text(KILLED.format(tools=str(c.HERE)))
+
+    def begun(work):
+        run = subprocess.Popen([sys.executable, script, work], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        assert run.stdout.readline() == "goes on\n", run.stderr.read()
+        return run
+
+    def results(work):
+        return {q.name: c.digest(q) for q in work.glob("*.npz")}
+    whole, broken = tmp_path / "whole", tmp_path / "broken"
+    for work in (whole, broken):
+        work.mkdir()
+    run = begun(whole)
+    assert run.wait() == 0 and len(want := results(whole)) == 32 and not c.left_in(whole)
+    rng, seen = np.random.default_rng(7), []
+    for _ in range(10):
+        run = begun(broken)
+        time.sleep(rng.uniform(.3, 1))
+        seen.append(len(c.left_in(broken)))
+        run.kill()
+        if rng.random() < .5:  # the kernel ends what it had started, before a next one looks for it
+            run.wait()
+            until = time.time() + 5
+            while c.left_in(broken) and time.time() < until:
+                time.sleep(.01)
+            assert not c.left_in(broken)
+    assert max(seen) > 3, seen  # the three workers, and a builder or a gateway of theirs
+    assert 0 < len(results(broken)) < 32, "it was killed too late"
+    run = begun(broken)
+    held = f"held by process {run.pid}, `ask` since .*Nothing was touched"
+    second = subprocess.run([sys.executable, script, broken], capture_output=True, text=True)
+    assert second.returncode == 1 and re.search(held, second.stderr) and not second.stdout
+    (broken / "made-of.json").write_text(made := json.dumps({"rehearsal": "abc", "read": str(tmp_path), "part": "health"}))
+    monkeypatch.setattr(c.sh, "head", lambda *_: "abc")
+    with pytest.raises(SystemExit, match=held):
+        c.orders(broken, "health", None, tmp_path)
+    for name, text in (("starts.txt", "orders begins 2027-01-01T00:00:00Z\n"), ("downloads.json", "{}")):
+        (broken / name).write_text(text)
+    monkeypatch.setattr(c, "results", lambda *_: [broken / f"{k}.npz" for k in range(33)])
+    c.figures(broken, tmp_path / "beside.gz")
+    assert 0 < len(c.read_part(tmp_path / "beside.gz")["results"]) < 33 and run.poll() is None, "it was over too soon"
+    assert run.wait() == 0 and results(broken) == want and not c.left_in(broken)
+    assert not (broken / "stopped.txt").exists() and (broken / "made-of.json").read_text() == made
+
+
+def test_a_process_whose_parent_is_gone_does_not_start():
+    """What starts a worker, a gateway or a builder may have ended before the kernel was told to end it with it."""
+    for args in ([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(c.HERE)!r}); import own; own.tie(1); print('on')"], [*c.own.tied(["/bin/echo", "on"])[:5], "1", "/bin/echo", "on"]):
+        done = subprocess.run(args, capture_output=True, text=True)
+        assert done.returncode == 1 and not done.stdout
+    assert subprocess.run(c.own.tied(["/bin/echo", "on"]), capture_output=True, text=True).stdout == "on\n"
+
+
 def test_the_parts_have_every_set_of_the_registration_once():
     """And a rehearsal's have others, all of which were read before."""
     for part in c.PARTS.values():
@@ -703,8 +803,8 @@ def test_who_taught_a_bundle_is_read_from_what_its_builder_said(tmp_path):
         assert c.taught_by(tmp_path) == again
 
 
-def finished(work, shops_, same=9, least=50, wider=.02, built=None):
-    """The files of the four parts of a run: the wider column finds so much more at X5, every customer of X5 finds a tenth more by the candidate and Iowa's as much, of 9 answers without own so many are the same, and so many customers taught the bundle of which the fewest did. What step W does not take would change every line of the small shops and the categories."""
+def finished(work, shops_, same=9, least=50, wider=.02, built=None, one=1000, x5=lambda right, one: None):
+    """The files of the four parts of a run, of whose 3,000 customers so many had one order, with what x5 makes of X5's right items: the wider column finds so much more at X5, every customer of X5 finds a tenth more by the candidate and Iowa's as much, of 9 answers without own so many are the same, and so many customers taught the bundle of which the fewest did. What step W does not take would change every line of the small shops and the categories."""
     users, a = np.arange(3000).astype(str), np.random.default_rng(0).poisson(3, (3000, 2)).astype(float)
     took = built or (10 if wider > 0 else 5)
 
@@ -715,7 +815,10 @@ def finished(work, shops_, same=9, least=50, wider=.02, built=None):
             return 1.1 * (1 + wider * key.endswith(", 10 partners") * (how != c.MOMENT))  # step W reads the start alone
         names = c.sides_at(c.WIDTHS) if shop == "Iowa" else [n for n in c.sides_at(c.WIDTHS) if n != c.named(c.ALONE, 15 - took)]
         right = {(how, n): a * more(how, n) for how in ("without own", "own auto", c.MOMENT) for n in names} | {("own auto", n): a for n in c.LISTS} | {(how, n): a for how in ("without own", c.MOMENT) for n in c.NEW_LISTS}
-        return c.told(c.Full(users, np.arange(3000) % 3 + 1, right, c.Counter({"the same": same, "of": 9}), least if shop == "Iowa" else 99))
+        orders_ = np.where(users.astype(int) < one, 1, 2 + users.astype(int) % 2)
+        if shop == "X5":
+            x5(right, orders_ == 1)
+        return c.told(c.Full(users, orders_, right, c.Counter({"the same": same, "of": 9}), least if shop == "Iowa" else 99))
 
     def category(name):
         return c.told_category(users, {c.THEIRS: a[:, 0], c.named(c.OURS, took): a[:, 0] * 1.1, c.named(c.OURS, 15 - took): a[:, 0] * .1} | {n: a[:, 0] * 1.3 for n in c.NEW_LISTS})
@@ -755,7 +858,7 @@ def test_the_table_says_what_goes_in_or_nothing(tmp_path, monkeypatch):
         files = finished(tmp_path, shops_(others, column=column), least=least, wider=wider)
         c.table(out, files[::-1])  # in any order
         text = out.read_text()
-        assert f"**{want}.**" in text and text.count("`orders` 1 time, `ask` 2 times, from 2027-01-01T00:00:00Z to 2027-01-01T04:00:00Z") == 4 and text.count("too few bought again") == (least < 50) * sum(line.of == "Iowa" for line in c.LINES)
+        assert f"**{want}.**" in text and text.count("`orders` 1 time, `ask` 2 times, from 2027-01-01T00:00:00Z to 2027-01-01T04:00:00Z") == 4 and text.count("too few bought again") == (least < 50) * sum(line.of == "Iowa" for line in (*c.LINES, *c.WHOLE))
         assert "`own` \"auto\", {1} over {0}.".format(*c.compared_by(want.partners > 0)) in text and f"The column from {10 if wider > 0 else 5} partners." in text and "| at the start | one order | 1,000 |" in text
         behind = text.split("## Where a simple list is ahead for certain")[1].split("## The orders")[0]
         assert all(behind.count(f"- {name}, at each event, {n}: -15.38%") == 1 for name in c.CATEGORIES for n in c.NEW_LISTS) and "X5" not in behind
@@ -770,6 +873,45 @@ def test_the_table_says_what_goes_in_or_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(c, "LUCK", c.LUCK | {"X5": 9.})  # the wider one's gain is within the luck of the rankers, so W takes the other
     with pytest.raises(SystemExit, match="step W takes"):
         c.table(out, finished(tmp_path, good))
+
+
+def test_the_whole_candidate_loses_nothing_with_auto_that_no_line_sees(tmp_path, monkeypatch):
+    """Four candidates of a reader's that every line of before takes, both changes of them, while the whole of them loses with "auto" against 0.5.0: 43% of the new items in small shops, 3.0% of all right items in those with 10 or more, 18% of those of X5's customers with one order, and 31% of X5's new items. None of them goes in whole. The fifth loses in both steps what each allows by itself, and the lines on the whole candidate alone stop it."""
+    out = tmp_path / "out.md"
+    monkeypatch.setattr(c.again, "registered", lambda commit: commit)
+    monkeypatch.setattr(c.sh, "RESAMPLES", 300)
+
+    def shops_(alone, ours, groups):
+        """Small shops whose lists with "auto" have so many own items and new ones, by the column alone and by the whole candidate, for 1,000 and 100 by 0.5.0, in groups; the others find a tenth more by the share."""
+        def lists(m, bad):
+            auto = {c.THEIRS: (1000, 100), c.WITHOUT: (1100, 100), c.ALONE: alone if bad else (1000, 100), c.OURS: ours if bad else (1100, 100)}
+            return {f"own auto/{side}": [x * m, y * m, 0, 1000] for side, (x, y) in auto.items()} | {f"without own/{side}": [0, 100 * m, 0, 1000] for side in c.ASKS} | {f"own auto/{n}": [300, 90, 0, 1000] for n in c.LISTS} | {f"without own/{n}": [0, 50, 0, 1000] for n in c.NEW_LISTS}
+        return [{"set": name, "group": group, "orders": 100, "same": {side: [1000] * 3 for side in c.ASKS}, "who": {w: lists(m, group in groups) for w in ("asked", "inside")}} for name in c.SMALL for group in c.GROUPS for m in (1, 2, 3)]
+
+    def x5(alone, ours, of=lambda one: slice(None)):
+        """X5's right items with "auto", for all or some customers so many times 0.5.0's own and new ones, by the column alone and by the whole candidate."""
+        def change(right, one):
+            for (how, n), x in right.items():
+                if how == "own auto" and n.startswith((c.ALONE, c.OURS)):
+                    x[of(one)] = right[how, c.THEIRS][of(one)] * (alone if n.startswith(c.ALONE) else ours)
+        return change
+    good = shops_((1000, 100), (1100, 100), ())
+    both = c.Form(10, c.BOTH)
+    for some, how, lost, want in ((shops_((1033, 67), (1093, 57), c.GROUPS), {}, "1 to 9 | new items | -43.00%", c.Form(0, c.BOTH)),
+                                  (shops_((985, 98.5), (970, 97), c.GROUPS[1:]), {}, "10 to 49 | others | -3.00%", c.Form(10, c.NEITHER)),
+                                  (good, {"one": 30, "x5": x5(.825, .82, lambda one: one)}, "X5 | one order | -18.00%", c.Form(0, c.BOTH)),
+                                  (good, {"x5": x5((1.3, .719), (1.5, .69))}, "X5 | new items | -31.00%", c.Form(0, c.BOTH)),
+                                  (good, {"one": 30, "x5": x5(.985, .977, lambda one: one)}, "X5 | one order | -2.30%", c.Form(10, c.NEITHER))):
+        files = finished(tmp_path, some, **how)
+        c.table(out, files)
+        text = out.read_text()
+        assert f"**{want}.**" in text and f"| {lost}" in text
+        out.unlink()
+        with monkeypatch.context() as patch:
+            patch.setattr(c, "RULE", c.RULE | {c.A_AUTO: (), c.C_WHOLE: ()})
+            c.table(out, files)
+        assert f"**{both}.**" in out.read_text()
+        out.unlink()
 
 
 def test_a_run_is_judged_with_each_part_once_and_all_of_one_commit(tmp_path, monkeypatch):
@@ -851,27 +993,27 @@ def test_a_loss_of_the_size_is_caught_and_none_passes(monkeypatch):
     x = np.concatenate([a, a + rng.integers(-1, 2, a.shape) * (a > 0)], 1)
 
     def full(luck):
-        return {shop: {how: (rng.integers(1, 4, len(x)), x, 60_000, luck) for how in (c.START, c.MOMENT)} for shop in ("X5", "Iowa")}
+        return {shop: {how: (rng.integers(1, 4, len(x)), x, 60_000, {False: luck, True: 0.}) for how in (c.START, c.MOMENT)} for shop in ("X5", "Iowa")}
 
     def shop():
         a = rng.poisson((.9, .4), (400, 2))
         return {w: np.concatenate([a, np.maximum(a + (rng.random(a.shape) < .02) * rng.choice((-1, 1), a.shape), 0)], 1).astype(float)[:n] for w, n in (("asked", 400), ("inside", 360))}
     small_ = {group: [c.Cell([shop() for _ in range(50)], back) for _ in range(2)] for group, back in c.COMING_BACK.items()}
     for step, lines in c.RULE.items():
-        views = [c.View(tuple(line for line in lines if (line.who == c.AUTO) == auto), full(0.), small_ if step != "W" else {}, step != "C" and not auto) for auto in (False, True)]
+        views = [c.View(step, tuple(line for line in lines if (line.who == c.AUTO) == auto), full(0.), small_ if step != "W" else {}, step in ("W", "A") and not auto) for auto in (False, True)]
         found = [c.one_draw((seed, views)) for seed in range(30)]
         for line in lines:
-            held = {what: np.mean([some[line, what, None] for some in found]) for what in c.WORTH}
+            held = {what: np.mean([some[step, line, what, None] for some in found]) for what in c.WORTH}
             assert held["worth nothing"] < .2 and held["100% of the size lost"] < .2 if line.gain else held["worth nothing"] > .8 and held["100% of the size lost"] < .2, (step, line, held)
         for line in (line for line in lines if line.for_each):
-            assert np.mean([some[line, "5% lost", c.DRIFT] for some in found]) > np.mean([some[line, "5% lost", 0.] for some in found])
-    lucky = [c.one_draw((seed, [c.View(c.LINES, full(.02), {}, False)])) for seed in range(30)]
+            assert np.mean([some[step, line, "5% lost", c.DRIFT] for some in found]) > np.mean([some[step, line, "5% lost", 0.] for some in found])
+    lucky = [c.one_draw((seed, [c.View("C", c.LINES, full(.02), {}, False)])) for seed in range(30)]
     line = next(line for line in c.LINES if (line.of, line.who) == ("X5", "several orders"))
-    assert .2 < np.mean([some[line, "worth nothing", None] for some in lucky]) < .8
-    gain = {"X5": {c.START: (np.ones(len(a)), np.concatenate([a, a * 1.02], 1), 60_000, 0.)}}
+    assert .2 < np.mean([some["C", line, "worth nothing", None] for some in lucky]) < .8
+    gain = {"X5": {c.START: (np.ones(len(a)), np.concatenate([a, a * 1.02], 1), 60_000, {True: 0.})}}
     for luck, holds in ((0., True), (.02, False)):  # step W, and A as well, have the luck in the interval that is judged, as the table does
         monkeypatch.setattr(c, "LUCK", dict.fromkeys(c.LUCK, luck))
-        assert c.one_draw((0, [c.View((c.WIDER,), gain, {}, True)]))[c.WIDER, c.AS_IT_WAS, None] == holds
+        assert c.one_draw((0, [c.View("W", (c.WIDER,), gain, {}, True)]))["W", c.WIDER, c.AS_IT_WAS, None] == holds
 
 
 def test_a_drawn_shop_has_customers_of_its_own_drawn_anew():
@@ -896,20 +1038,47 @@ def test_a_drawn_shop_has_customers_of_its_own_drawn_anew():
 
 
 def test_the_draws_choose_a_width_first_and_judge_it_then(tmp_path, monkeypatch):
-    """Of ten registrations W takes the wider in six, which passes A in every second, and the narrower passes in the first three: the table has the two alone, how often W is wrong, and what passes if each registration is judged with what W took. One of those is lost if the new items of small shops change otherwise from set to set, and those lines alone are asked so."""
+    """Of ten registrations W takes the wider in six. The table has how often A passes with either width, how often W is wrong, and in how many A, C and both pass with what W took, by all lines and by those of before alone. Where the new items of small shops change otherwise from set to set, those lines alone are asked so."""
+    lost = {"W": {6, 7, 8, 9}, ("A", 5): {3, 4, 5, 6, 7, 8}, ("A", 10): {1, 3, 5, 7, 9}, c.A_AUTO: {4}, "C": {1}, c.C_WHOLE: {0}}
+    drifting = {"A": {2}, c.A_AUTO: set(), "C": set(), c.C_WHOLE: {9}}
+
     def one_draw(a):
-        seed, step = a
-        took = {"W": seed < 6, 5: seed < 3 or seed == 9, 10: seed % 2 == 0, "C": True}[step]
-        return {(line, what, drift): took and not (drift == c.DRIFT and (seed == 2 or line.of not in c.GROUPS)) for lines in c.RULE.values() for line in lines for what in (*c.WORTH, *c.MOVED) for drift in (None, 0., c.DRIFT)}
-    x = {c.START: (None, np.array([[0, 5, 0, 6]]), 1, 0.)}
-    views = {("W", title, None): "W" for title in c.PERIODS} | {("A", title, n): n for title in c.PERIODS for n in c.WIDTHS} | {("C", None, n): "C" for n in (*c.WIDTHS, 0)}
-    drawn = {key: [type("V", (), {"lines": c.RULE[key[0]], "full": {"X5": x}, "small": {}, "new": True, "width": 5, "step": step})()] for key, step in views.items()}
-    monkeypatch.setattr(c, "views_of", lambda _: drawn)
-    monkeypatch.setattr(c, "one_draw", lambda a: one_draw((a[0], a[1][0].step)))
+        seed, theirs = a
+        return {(v.step, line, what, drift): seed not in lost.get((v.step, v.width), lost.get(v.step, ())) and not (drift == c.DRIFT and (seed in drifting[v.step] or line.of not in c.GROUPS))
+                for v in theirs if v.step != "W" for line in v.lines for what in (*c.WORTH, *c.MOVED) for drift in (None, 0., c.DRIFT)} | {("W", c.WIDER, what, None): seed not in lost["W"] for what in c.WORTH}
+    x = {c.START: (None, np.array([[0, 5, 0, 6]]), 1, {True: 0.})}
+
+    def views(step, n):
+        return [c.View(k, c.RULE[k], {"X5": x}, {}, True, n) for k in ("W", "A", c.A_AUTO, "C", c.C_WHOLE) if k[0] == step and (k != c.C_WHOLE or n)]
+    monkeypatch.setattr(c, "views_of", lambda _: {(step, title, n): views(step, n) for title in c.PERIODS for step, some in (("W", (None,)), ("A", c.WIDTHS), ("C", (*c.WIDTHS, 0))) for n in some})
+    monkeypatch.setattr(c, "one_draw", one_draw)
     monkeypatch.setattr(c, "was_of", lambda *_: "")
     monkeypatch.setattr(c, "ProcessPoolExecutor", type("H", (Here,), {"map": staticmethod(lambda run, some, chunksize: list(map(run, some)))}))
     monkeypatch.setattr(c, "DRAWS", 10)
     c.draws(tmp_path, tmp_path / "out.md", 1)
     text = (tmp_path / "out.md").read_text()
-    for title in c.PERIODS:  # W is right to take the wider, which finds 6 to 5; 0, 2 and 4 pass with it, and 9 with the narrower
-        assert f"| {title} | as it was | 40.0% | 50.0% | 6 | 4 | 40.0% | 30.0% |" in text
+    for title in c.PERIODS:  # W is right to take the wider, which finds 6 to 5; 0 and 2 pass A with it, and 9 with the narrower
+        for what in (c.AS_IT_WAS, c.HALF):
+            assert f"| {title} | {what} | 40.0% | 40.0% | 6 | 4 | 30.0% | 80.0% | 20.0% | 20.0% | 70.0% | 0.0% |" in text
+            assert f"| {title} | {what} | 40.0% | 90.0% | 40.0% |" in text
+        assert all(f"| with the column from {n} partners | {title} | 80.0% | 80.0% | 80.0% |" in text for n in c.WIDTHS) and f"| of 0.5.0 | {title} | 90.0% | 90.0% | 90.0% |" in text
+    assert text.count("| the whole over 0.5.0: X5, new items: the interval lies above -5.0% |") == 4 and text.count("| the column alone with `own` \"auto\": Iowa, new items: the interval lies above -15.0% |") == 2
+
+
+def test_two_steps_are_drawn_from_the_same_customers_and_shops():
+    """Whatever lines a view has before, each shop and each group of the next view are drawn as in the first, so that a loss that two steps see is one loss."""
+    rng, drawn = np.random.default_rng(1), []
+
+    class Seen(c.Cell):
+        def drawn(self, rng, n):
+            drawn.append(super().drawn(rng, n))
+            return drawn[-1]
+    x = np.repeat(rng.poisson(3, (500, 4)), 1, 0).astype(float)
+    full = {shop: {c.START: (rng.integers(1, 4, 500), x, 400, {False: 0., True: 0.})} for shop in ("X5", "Iowa")}
+    small_ = {group: [Seen([{w: rng.poisson(2, (50, 4)).astype(float) for w in ("asked", "inside")} for _ in range(5)], 40) for _ in range(2)] for group in c.GROUPS}
+    line = c.Line("X5", "all", .001)
+    views = [c.View("C", c.LINES, full, small_, False), c.View(c.C_WHOLE, (line, *c.WHOLE), full, small_, False), c.View("C", c.LINES[-1:], {}, {c.GROUPS[-1]: small_[c.GROUPS[-1]]}, False)]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(c, "LUCK", dict.fromkeys(c.LUCK, 0.) | {("X5", c.AUTO, "all"): 0.})
+        c.one_draw((3, views))
+    assert len(drawn) == 14 and all(np.array_equal(a, b) for a, b in zip([*drawn[:6], *drawn[4:6]], drawn[6:])) and not np.array_equal(drawn[0], drawn[2])

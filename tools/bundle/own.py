@@ -16,6 +16,7 @@ tables to OUT, which must not exist, and the answers to WORK.
 import argparse
 import contextlib
 import csv
+import ctypes
 import datetime
 import hashlib
 import http.client
@@ -23,6 +24,7 @@ import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -91,6 +93,27 @@ def build(work, events, start, days=14):
     return out.split()[-1]
 
 
+TIED = """
+import ctypes, os, signal, sys
+ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+if os.getppid() != int(sys.argv[1]):
+    sys.exit("whoever started this has ended")
+os.execv(sys.argv[2], sys.argv[2:])
+"""
+
+
+def tie(parent):
+    """Has the kernel kill this process when the thread that started it ends, however it ends. parent is the process of that thread, which may be gone by now."""
+    ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+    if os.getppid() != parent:
+        os._exit(1)
+
+
+def tied(args):
+    """The command args as tie has a process of our own: a run that is killed leaves no gateway and no builder behind, which would go on in the same directory."""
+    return [sys.executable, "-I", "-S", "-c", TIED, str(os.getpid()), *map(str, args)]
+
+
 @contextlib.contextmanager
 def gateway(work, version, files, ports=PORTS, flags=(), binary=HERE / "../../bin/gateway"):
     """A connection to a gateway on the bundle, ready, with the files
@@ -101,9 +124,9 @@ def gateway(work, version, files, ports=PORTS, flags=(), binary=HERE / "../../bi
     lib = pathlib.Path(onnxruntime.__file__).parent / "capi" / f"libonnxruntime.so.{onnxruntime.__version__}"
     budgets = [a for b in ("history", "encoder", "retrieval", "shard", "ranker") for a in (f"-budget-{b}", "0")]
     with open(work / "gateway.log", "w") as log:
-        process = subprocess.Popen([binary, "-addr", f"127.0.0.1:{ports[0]}", "-admin-addr", f"127.0.0.1:{ports[1]}",
-                                    "-bundle", work / "bundle" / version, "-history-retention", "8760h", "-ort-lib", lib,
-                                    "-preload", ",".join(map(str, files)), *budgets, *flags], stdout=log, stderr=log)
+        process = subprocess.Popen(tied([binary, "-addr", f"127.0.0.1:{ports[0]}", "-admin-addr", f"127.0.0.1:{ports[1]}",
+                                         "-bundle", work / "bundle" / version, "-history-retention", "8760h", "-ort-lib", lib,
+                                         "-preload", ",".join(map(str, files)), *budgets, *flags]), stdout=log, stderr=log)
     try:
         c = http.client.HTTPConnection("127.0.0.1", ports[0])
         while True:
