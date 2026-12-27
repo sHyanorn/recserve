@@ -67,7 +67,7 @@ A customer without an order gets the same ten as from 0.5.0 (D289).
 - **Asked for** is each customer who buys in the period and had bought before, once, at its start, `k` 10. X5's and Iowa's are asked for once more, without `own`, at their own first moment in it, when the gateway has every order before that. A small shop is asked for its own customers and for up to 1,000 others, who buy in the same period and stand in no shop. A category is asked before each event whose customer had one in the 365 days before.
 - **Right** is each of the ten items that they buy in the period, or for a category the event's item, and new those of them that they never bought before.
 - Each side's gateway is asked. In small shops `small_column.py`'s replay is counted, and its lists for the shop's own customers are held to the gateways'.
-- **The change** is one side's right items over another's, less 1. Its interval is the 2.5th and 97.5th percentiles over 10,000 draws of the customers, or of each set's shops in a group of small ones. X5's ten shops are counted together. W, A and lines 19 to 23 compare two rankers, so at X5, Iowa and the categories the interval has the luck of a ranker taught anew in it, as counted on read orders, by the root of the sum of squares.
+- **The change** is one side's right items over another's, less 1. Its interval is the 2.5th and 97.5th percentiles over 10,000 draws of the customers, or of each set's shops in a group of small ones. X5's ten shops are counted together. W, A and lines 19 to 23 compare two rankers, so at X5, Iowa and the categories their intervals have the luck of a ranker taught anew, as counted on read orders, by the root of the sum of squares. Lines 1 to 6 compare lists of one ranker, and each small shop has rankers of its own, so nothing is added there.
 - **The groups of small shops** go by how many of the customers who teach bought an own item again in the newest file: 1 to 9, 10 to 49, 50 or more. A group's change is the mean of the two sets' changes. A set counts with three shops or more. If only one does, it decides alone.
 
 ## 6. The rule
@@ -90,7 +90,8 @@ The whole interval has to lie above what a line names. So a loss of that size is
 | A13, A14 | the column alone with `"auto"`: X5; Iowa | -0.5%; -2% |
 | A15 to A17 | the same in small shops with 1 to 9; 10 to 49; 50 or more | -2% |
 | A18 | the same at X5, customers with one order before the period | -2% |
-| A19, A20 | the same, new items: X5; Iowa | -5%; -15% |
+| A19 | the same at X5, new items | -5% |
+| A20 | the same at Iowa, new items | shown, and judges nothing |
 | A21 to A23 | the same, new items: small shops with 1 to 9; 10 to 49; 50 or more | -5% |
 
 **Step C,** `"auto"`:
@@ -105,14 +106,16 @@ The whole interval has to lie above what a line names. So a loss of that size is
 | 9 to 12 | 10 to 49: others; its own. 50 or more: others; its own | all | -2% |
 | 13, 14, 15 | 1 to 9; 10 to 49; 50 or more: others and own customers, weighing alike | new | -5%. Or, where more are lost, -15%, if a second interval lies above 0: that of the right items more in all beyond two for each new one lost, in each set divided by the right new items without the change there, and then the mean of the two sets |
 
-**Lines 19 to 30** ask what 2 to 6 and 9 to 15 do, in their order and with their sizes, of the whole candidate over 0.5.0.
+**Lines 19 to 30** ask what 2 to 6 and 9 to 15 do, in their order and with their sizes, of the whole candidate over 0.5.0. Of them 23, Iowa's new items, is shown and judges nothing.
 
 **They and A18 to A23 were added on 2026-12-27, before any order here was opened, after a reader had made four candidates that every other line took and that lost with `"auto"` over 0.5.0:** 43% of the new items in small shops, 3.0% of all right ones in shops with 10 or more, 18% at X5's customers with one order, 31% of X5's new items. `"auto"` is what a shop asks for, and no line asked it of the whole candidate. The sizes are C's. [narrower.md](../../bench-results/small-shops/narrower.md) had been read by then: where 10 to 49 bought again, with 10 partners, others find 3.0% fewer new items by the column alone (-7.2% to -0.1%) and 6.5% fewer by the whole candidate (-9.9% to -3.8%).
+
+**A20 and 23 were to ask for -15% and judge nothing since the draws were seen.** A change that does nothing passes either in two of three draws, so they cannot tell good from bad: a ranker taught anew moves these items by 5%, a standard deviation. With `"auto"` they are 2% of `uci`'s right ones, so that 15% of them are 0.3% of all, which A14 and 22 guard. X5 stands for the new items of large shops. This moves how often A holds from 39% to 73% and C from 47% to 98%.
 
 | | Beside these | | If not |
 |---|---|---|---|
 | 16 | X5 and Iowa, without the column, first seed | every answer without `own`, with 5 and to a customer without an order is 0.5.0's, scores included | nothing is decided |
-| 17 | X5's ten shops and Iowa, each seed | 50 or more customers who bought an item again teach the candidate's bundle | lines 1 to 4 and 19 to 21 do not hold, or 5, 6, 22 and 23 |
+| 17 | X5's ten shops and Iowa, each seed | 50 or more customers who bought an item again teach the candidate's bundle | lines 1 to 4 and 19 to 21 do not hold, or 5, 6 and 22 |
 | 18 | Small shops, their own customers | of each side's gateway's lists all but one in a thousand hold the items that are counted | nothing is decided |
 
 | Size | Why |
@@ -152,7 +155,7 @@ If an answer was degraded, a program ended with an error, a file could not be ha
 | A | Every line holds | **the column goes in,** with W's width | `PARTNERS` 5 or 10 |
 | A | One does not | **it stays out** | `PARTNERS` 0 |
 | C | Every line holds | **the share and the general weights go in** | |
-| C | Lines 1 to 6, 11, 12, 15, 19 to 23, 26, 27 and 30 hold, and one on shops with fewer than 50 does not | **the share for shops with 50 or more.** Every other shop gets 0.5.0's weights | `FEW_ARE_DRAWN` False |
+| C | Lines 1 to 6, 11, 12, 15, 19 to 22, 26, 27 and 30 hold, and one on shops with fewer than 50 does not | **the share for shops with 50 or more.** Every other shop gets 0.5.0's weights | `FEW_ARE_DRAWN` False |
 | C | Otherwise, also by line 17 | **neither** | `FEW_ARE_DRAWN` False, `ENOUGH` `math.inf` |
 
 - **If A10 holds and its whole interval lies below 0 the column goes in all the same,** and CHANGELOG.md and README.md say how many new items fewer such shops find by it. Neither calls it harmless.
