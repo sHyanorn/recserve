@@ -769,6 +769,10 @@ func behind(b *bundle.Bundle, held func(from, to int64) int) string {
 // the gateway does not serve.
 const startChunk = 100_000
 
+// waiting is how many appends of startChunk events may wait for the store at a
+// start, so that what waits stays small beside the stream state (D335).
+const waiting = 8
+
 // queue is a store that takes the events of Append later, in their order.
 type queue struct {
 	history.Store
@@ -776,7 +780,7 @@ type queue struct {
 }
 
 func (q queue) Append(_ context.Context, events []history.Event) error {
-	q.todo <- events
+	q.todo <- slices.Clone(events) // events is a part of its file's, which would all stay in memory
 	return nil
 }
 
@@ -785,7 +789,7 @@ func (q queue) Append(_ context.Context, events []history.Event) error {
 // -preload files so while the gateway makes the stream state and the bundle
 // of them, and it serves once both are done (D324).
 func inBackground(store history.Store) (history.Store, func() error) {
-	q, done := queue{store, make(chan []history.Event, 1000)}, make(chan error, 1)
+	q, done := queue{store, make(chan []history.Event, waiting)}, make(chan error, 1)
 	go func() {
 		var err error
 		for events := range q.todo {

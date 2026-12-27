@@ -1288,17 +1288,19 @@ def test_rounds_from_events(tmp_path, clock, capsys):
 
 
 def test_an_order_paid_after_the_export(live):
-    """It comes as an event with a time before the export's end. It counts once, whether the export has it or not, and also if the export gives no seconds."""
+    """It comes as an event with a time before the export's end. It counts once, whether the export has it or not, and also if the export gives no seconds. The
+    same purchase a minute and a half later is another one."""
     d, rows = live
     before, after = ([r for r in rows if (r[2] < day(7)) is so] for so in (True, False))
     lacked, held = ("c1", "i1", day(8) + 12_000), before[-40]
+    again = (*held[:2], held[2] + 90_000)
     minutes = [(u, i, ts // 60_000 * 60_000) for u, i, ts in before]
     split.main([written(d, "minutes", minutes), str(d / "minutes"), "--timezone", "UTC"])
     for name, export_ in (("last", before), ("minutes", minutes)):
         with open(sent(d, [r for r in rows if r[2] >= day(14)]), "a", newline="") as f:
-            csv.writer(f).writerows([(NOW, u, i, ts) for u, i, ts in (lacked, held)])
+            csv.writer(f).writerows([(NOW, u, i, ts) for u, i, ts in (lacked, held, again)])
         split.main([str(d / "sent.csv"), str(d / f"of-{name}"), "--last", str(d / name), "--since", (d / name / "Shop.exported").read_text().split()[0]])
-        assert sorted(r for part in splits(d / f"of-{name}") for r in part) == sorted({*export_, *after, lacked})
+        assert sorted(r for part in splits(d / f"of-{name}") for r in part) == sorted({*export_, *after, lacked, again})
 
 
 @pytest.mark.parametrize("zone, change, says", [
@@ -1421,10 +1423,25 @@ def test_an_export_says_where_events_begin(tmp_path, clock, times, args, there):
     assert (tmp_path / "d/Shop.exported").exists() is there
 
 
+def to_the_minute(rows):
+    return [(u, i, ts // 60_000 * 60_000) for u, i, ts in rows]
+
+
+@pytest.mark.parametrize("shown", [list, to_the_minute], ids=["seconds", "no seconds"])
 @pytest.mark.parametrize("share", [0.02, 0.1])
-def test_an_export_after_weeks_of_events(tmp_path, clock, share):
-    """It lacks the orders that were sent back since, which the events had, and is taken."""
+def test_an_export_after_weeks_of_events(tmp_path, clock, capsys, share, shown):
+    """It lacks the orders that were sent back since, which the events had, and is taken, also from a plugin that writes no seconds."""
     rows = small_shop(10, days=120)
-    split.main([written(tmp_path, "last", [r for r in rows if r[2] < day(28)]), str(tmp_path / "last"), "--timezone", "UTC"])
+    split.main([written(tmp_path, "last", shown([r for r in rows if r[2] < day(28)])), str(tmp_path / "last"), "--timezone", "UTC"])
     from_events(tmp_path, "events", "last", [r for r in rows if r[2] >= day(35)])
-    split.main([written(tmp_path, "next", sent_back(rows, 28, share)), str(tmp_path / "next"), "--last", str(tmp_path / "events"), "--timezone", "UTC"])
+    capsys.readouterr()
+    this = shown(sent_back(rows, 28, share))
+    split.main([written(tmp_path, "next", this), str(tmp_path / "next"), "--last", str(tmp_path / "events"), "--timezone", "UTC"])
+    assert {r for part_ in splits(tmp_path / "next") for r in part_} == set(this) and "no row is new" in capsys.readouterr().out
+
+
+def test_an_export_that_loses_its_seconds(live):
+    """Rows that both are from exports are held to the second: loaded, each would count twice (D154)."""
+    d, rows = live
+    with pytest.raises(SystemExit, match="writes the time another way"):
+        split.main([written(d, "next", to_the_minute(rows)), str(d / "next"), "--last", str(d / "last"), "--timezone", "UTC"])

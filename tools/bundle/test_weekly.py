@@ -152,6 +152,12 @@ def test_a_power_cut_costs_no_bundle_that_env_names(tmp_path):
     assert calls.index(synced[0]) > max(i for i, c in enumerate(calls) if "/swap" in c)
 
 
+def test_an_export_without_seconds_that_ends_as_the_bundle_does(tmp_path):
+    """After rounds from events the bundle's newest order has its seconds, and this export's the minute."""
+    r, calls = weekly(tmp_path, "orders.csv", ENDS=str(T - 59_000))
+    assert r.returncode == 0 and steps(calls) == ALL, r.stderr
+
+
 @pytest.mark.parametrize("last, settings, says", [
     (None, {"SERVED": "another"}, "does not serve day1/bundle/old, which .env names"),
     ("split", {"FAIL": "split"}, "split failed"),

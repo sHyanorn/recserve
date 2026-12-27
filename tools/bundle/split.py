@@ -530,7 +530,7 @@ def rows_since(path, d, category, since, now):
         print(f"warning: in the {min(days, 7):.0f} days up to {iso(now - 7 * ago * DAY)[:10]} {came_in[ago] or 'no'} purchases came, and your shop usually has {usual:.0f} a week. "
               "Either it sold less, as after a holiday, or it did not send all: look at its plugin. Make a new export: orders that are missing come with it alone")
     print(f"purchases: {came_since} came since the last export, which ended on {iso(since)[:10]}, {7 * came_since / days:.0f} a week. The export has {month / 4:.0f} "
-          f"a week in its last 4, and {found} of the {rows} in its last came as events too. Events lack refunds and what was typed in by hand, and {len(new)} items are "
+          f"a week in its last 4, and {found} of the {rows} in its last came as events too. Events lack refunds, later changes of an order and what was sold elsewhere, and {len(new)} items are "
           f"new since, without a name or a category: make a new export by {iso(since + 28 * DAY)[:10]}")
     if odd or unlisted:
         print(f"left out: {odd} purchases without a customer or an item, or with a time over 30 days before the last export's end, and {unlisted} of items that "
@@ -544,7 +544,8 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
     missing leave no new row there, whatever their customers buy again. It ends too if a day of CUSTOMERS or more lost half of them, or days that
     have as many together. The row of an item no longer for sale is here if its order has such an item: an export may write a deleted one
     another way. Last it names the items that the list, the file listed, has brought back: those of rows from before the last export's end that its
-    files do not have, as an old list does (D225). It returns the time of the last export's newest row, or None if there was nothing to compare."""
+    files do not have, as an old list does (D225). A row that came as an event has its seconds, and is here if this export has it within a minute, since one
+    without seconds is common (D334). It returns the time of the last export's newest row, or None if there was nothing to compare."""
     paths = [f"{d}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
     if missing := [p for p in paths if not os.path.exists(p)]:
         print(f"note: not compared with the last export, since there is no {missing[0]}")
@@ -561,6 +562,19 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
         return
     here, deleted = kept | unlisted, {row[:2] for row in unlisted}
     lost = [row for row in before if row not in here and (row[:2] not in deleted or row[2] in for_sale)]
+    seconds = {}  # the times of the rows after the end of the last export that this one may have without seconds
+    if os.path.exists(path := exported(d, category)):
+        with open(path) as f:
+            end = int(f.read().split()[0])
+        for ts, *key in lost:
+            if ts > end:
+                seconds.setdefault(tuple(key), []).append(ts)
+    same = {}
+    for ts, *key in here if seconds else ():
+        if near(ts, seconds.get(tuple(key), ())):
+            same.setdefault(tuple(key), []).append(ts)
+    if same:
+        lost = [row for row in lost if not near(row[0], same.get(row[1:], ()))]
     share = 1 - len(lost) / len(before)
     found = f"{len(before) - len(lost)} of the last export's {len(before)} rows from {iso(since)} on, {math.floor(1000 * share) / 10}%, are in this one"
     had, away = (Counter(ts // DAY for ts, _, _ in rows) for rows in (before, lost))
@@ -588,7 +602,7 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
         if len(then) >= CUSTOMERS and 2 * len(then & now) <= len(then):
             thin.append((these, len(then & now), len(then)))
     if share >= LEAST and not thin:
-        new = kept.difference(before)
+        new = {row for row in kept.difference(before) if row[0] not in same.get(row[1:], ())}
         print(f"{found} ({d})", *[gone] * bool(lost), f"{len(new)} rows are new, the newest of {iso(max(new)[0])[:10]}" if new else
               "no row is new: is this the last export again?", sep="\n")
         first, end = min(before)[0], max(before)[0]

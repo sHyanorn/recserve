@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -46,7 +47,7 @@ func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	var err error
 	if *purchases > 0 {
-		err = writePurchases(log, *brokers, time.UnixMilli(*purchases))
+		err = writePurchases(log, *brokers, *purchases, os.Stdout)
 	} else {
 		err = run(log, *brokers, *valkeyAddr, *group, *addr, *sessionTimeout, *retention)
 	}
@@ -56,10 +57,12 @@ func main() {
 	}
 }
 
-func writePurchases(log *slog.Logger, brokers string, since time.Time) error {
+// writePurchases is -purchases with since, in milliseconds since the Unix
+// epoch, and out for the standard output.
+func writePurchases(log *slog.Logger, brokers string, since int64, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), purchasesLimit)
 	defer cancel()
-	return events.WritePurchases(ctx, strings.Split(brokers, ","), events.Topic, since, os.Stdout, log)
+	return events.WritePurchases(ctx, strings.Split(brokers, ","), events.Topic, time.UnixMilli(since), out, log)
 }
 
 func run(log *slog.Logger, brokers, valkeyAddr, group, addr string, sessionTimeout, retention time.Duration) error {

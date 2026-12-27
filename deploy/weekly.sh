@@ -168,7 +168,7 @@ sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps
 list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases|came since the last export|your shop usually has|has no order|categories of the last export' "$out" || true)
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts)
-[ "$ends" -ge "${newest:-0}" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
+[ "$ends" -gt $((${newest:-0} - 60000)) ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
 
 long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker --stream 14 --recency "${span[@]}" > "$out" ||
   broke $? build

@@ -136,6 +136,32 @@ func TestStartWithoutValkey(t *testing.T) {
 	}
 }
 
+// A gateway that starts on a Valkey without the -preload files serves once
+// Valkey has all of them (D324). The customer who has item3 comes last.
+func TestTheFirstAnswerHasThePreloadedHistory(t *testing.T) {
+	user := fmt.Sprintf("first-%016x", rand.Uint64())
+	rows := make([]history.Event, 300_000, 300_001)
+	for i := range rows {
+		rows[i] = history.Event{User: fmt.Sprint(user, "-", i%30_000), Item: "item1", TS: 1_700_000_000_000 + int64(i)}
+	}
+	url, _, done := runOnValkey(t, slog.New(slog.DiscardHandler), infratest.ValkeyAddr(t), "", writeSplit(t, append(rows, history.Event{User: user, Item: "item3", TS: 1_700_000_300_000})...))
+	code, out := post(t, url+"/v1/recommend", fmt.Sprintf(`{"user_id":%q,"k":12,"ts":1700000400000}`, user))
+	if code != http.StatusOK || len(out["degraded"].([]any)) != 0 {
+		t.Fatalf("recommend: %d %v", code, out)
+	}
+	for _, it := range out["items"].([]any) {
+		if it.(map[string]any)["id"] == "item3" {
+			t.Errorf("the first answer offers item3, which the -preload file holds: %v", out["items"])
+		}
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The checks of a start are made once Valkey is back: a gateway with another
 // -history-retention than ingest's then stops with the error it stops with at
 // a start with Valkey (D082), having read no history.
@@ -401,6 +427,42 @@ type heldStore struct {
 
 func (s heldStore) Append(ctx context.Context, events []history.Event) error {
 	return errors.Join(<-s.let, s.Store.Append(ctx, events))
+}
+
+// What waits for Valkey at a start has a bound, or it holds as much memory as
+// the shop has orders, and is a copy, which does not keep its file's events
+// (D335).
+func TestWhatWaitsForValkeyIsBounded(t *testing.T) {
+	memory, let, added := history.NewMemory(0), make(chan error), make(chan bool, 3*waiting)
+	store, stored := inBackground(heldStore{memory, let})
+	file := make([]history.Event, 3*waiting)
+	for i := range file {
+		file[i] = history.Event{ID: uint64(i), User: "u", Item: "i", TS: int64(i + 1)}
+	}
+	go func() {
+		defer close(added)
+		for i := range file {
+			if err := store.Append(t.Context(), file[i:i+1]); err != nil {
+				t.Error(err)
+			}
+			file[i].User = "another" // what is appended is no part of the file any more
+			added <- true
+		}
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if n := len(added); n != waiting+1 { // and the one that the store is taking
+		t.Errorf("%d appends wait, want %d", n, waiting+1)
+	}
+	close(let)
+	for n := 0; n < 3*waiting; n++ {
+		<-added
+	}
+	if err := stored(); err != nil {
+		t.Fatal(err)
+	}
+	if items, _, err := memory.Before(t.Context(), "u", 1000, 1000); err != nil || len(items) != len(file) {
+		t.Errorf("the store has %d of %d events: %v", len(items), len(file), err)
+	}
 }
 
 // A start goes on while Valkey takes the -preload files, and serves once it
