@@ -59,7 +59,7 @@ def test_what_goes_in_by_which_lines_hold():
             assert c.outcome(bad | {"C": c.judged("C", GOOD["C"] | {("X5", "all"): (0, 0, 0)})}) == c.forms(10)[c.ALONE]
         short = c.judged(step, GOOD[step], {"Iowa": 49})
         assert {line.of for line, ok in short.items() if not ok} == {"Iowa"} and c.outcome(held | {step: short}) == c.Form(10, c.NEITHER)
-    assert [line for line in c.LINES if line.gain] == [c.LINES[k - 1] for k in (1, 7, 8)] and c.WHOLE == (*c.LINES[1:6], *c.LINES[8:])
+    assert [line for line in c.LINES if line.gain] == [c.LINES[k - 1] for k in (1, 7, 8)] and c.WHOLE == (*c.LINES[1:5], *c.LINES[8:]) and c.LINES[5] == c.SHOWN and c.SHOWN not in c.ALONE_TOO
     assert {line.of for line in c.LINES} == {"X5", "Iowa", "1 to 9", "10 to 49", "50 or more"} and {line.of for line in c.COLUMN} == {line.of for line in c.LINES} | {"Amazon"}
 
 
@@ -814,7 +814,7 @@ def test_the_column_is_judged_on_new_items_over_0_5_0(monkeypatch):
 def test_the_lines_over_0_5_0_with_auto_have_the_luck_of_two_rankers(monkeypatch):
     """Each compares 0.5.0 with the side that it is given, on all right items by the orders before and on the new ones, as a plain sum has it. At a full shop the interval has the luck of the rankers where the column makes them two, and in a small one it has none."""
     monkeypatch.setattr(c.sh, "RESAMPLES", 300)
-    assert all((line.of, c.AUTO, line.who) in c.LUCK for line in (*c.ALONE_TOO, *c.WHOLE) if line.of not in c.GROUPS)
+    assert all((line.of, c.AUTO, line.who) in c.LUCK for line in (*c.ALONE_TOO, *c.WHOLE, c.SHOWN) if line.of not in c.GROUPS)
     rng = np.random.default_rng(2)
     users, orders_, a = np.arange(400).astype(str), rng.integers(1, 4, 400), rng.poisson(3, (400, 2)).astype(float)
     sides = {c.THEIRS: a, c.ALONE: a * (1.01, .9), c.WITHOUT: a * 1.1, c.OURS: a * (1.2, .8)}
@@ -927,7 +927,7 @@ def test_the_table_says_what_goes_in_or_nothing(tmp_path, monkeypatch):
         files = finished(tmp_path, shops_(others, column=column), least=least, wider=wider)
         c.table(out, files[::-1])  # in any order
         text = out.read_text()
-        assert f"**{want}.**" in text and text.count("`orders` 1 time, `ask` 2 times, from 2027-01-01T00:00:00Z to 2027-01-01T04:00:00Z") == 4 and text.count("too few bought again") == (least < 50) * sum(line.of == "Iowa" for line in (*c.LINES, *c.WHOLE))
+        assert f"**{want}.**" in text and text.count("`orders` 1 time, `ask` 2 times, from 2027-01-01T00:00:00Z to 2027-01-01T04:00:00Z") == 4 and text.count("too few bought again") == (least < 50) * sum(line.of == "Iowa" for line in (*c.LINES, *c.WHOLE)) and len(re.findall(r"\| Iowa, new items \| .* \| shown, and judges nothing \|", text)) == 2
         assert "`own` \"auto\", {1} over {0}.".format(*c.compared_by(want.partners > 0)) in text and f"The column from {10 if wider > 0 else 5} partners." in text and "| at the start | one order | 1,000 |" in text
         behind = text.split("## Where a simple list is ahead for certain")[1].split("## The orders")[0]
         assert all(behind.count(f"- {name}, at each event, {n}: -15.38%") == 1 for name in c.CATEGORIES for n in c.NEW_LISTS) and "X5" not in behind
@@ -1068,7 +1068,7 @@ def test_a_loss_of_the_size_is_caught_and_none_passes(monkeypatch):
         a = rng.poisson((.9, .4), (400, 2))
         return {w: np.concatenate([a, np.maximum(a + (rng.random(a.shape) < .02) * rng.choice((-1, 1), a.shape), 0)], 1).astype(float)[:n] for w, n in (("asked", 400), ("inside", 360))}
     small_ = {group: [c.Cell([shop() for _ in range(50)], back) for _ in range(2)] for group, back in c.COMING_BACK.items()}
-    for step, lines in c.RULE.items():
+    for step, lines in (c.RULE | {k: (*c.RULE[k], c.SHOWN) for k in (c.A_AUTO, c.C_WHOLE)}).items():
         views = [c.View(step, tuple(line for line in lines if (line.who == c.AUTO) == auto), full(0.), small_ if step != "W" else {}, step in ("W", "A") and not auto) for auto in (False, True)]
         found = [c.one_draw((seed, views)) for seed in range(30)]
         for line in lines:
@@ -1098,7 +1098,7 @@ def test_the_draws_compare_what_the_table_does(monkeypatch):
     assert views.keys() == {(step, title, n) for title in c.PERIODS for step, some in (("W", (None,)), ("A", (5, 10)), ("C", (5, 10, 0))) for n in some}
     for (first, title, n), theirs in views.items():
         for step in {step for step, *_ in theirs}:
-            assert sorted(line for k, lines, *_ in theirs if k == step for line in lines) == sorted(c.RULE[step])
+            assert sorted((line for k, lines, *_ in theirs if k == step for line in lines), key=str) == sorted((*c.RULE[step], *[c.SHOWN] * (step in (c.A_AUTO, c.C_WHOLE))), key=str)
         for step, lines, lists, new, at in theirs:
             assert at == c.PERIODS[title]
             if step in ("W", "A") and new:
@@ -1131,18 +1131,19 @@ def test_a_drawn_shop_has_customers_of_its_own_drawn_anew():
 
 
 def test_the_draws_choose_a_width_first_and_judge_it_then(tmp_path, monkeypatch):
-    """Of ten registrations W takes the wider in six. The table has how often A passes with either width, how often W is wrong, and in how many A, C and both pass with what W took, by all lines and by those of before alone. Where the new items of small shops change otherwise from set to set, those lines alone are asked so."""
+    """Of ten registrations W takes the wider in six. The table has how often A passes with either width, how often W is wrong, and in how many A, C and both pass with what W took, by all lines, by those of before alone, and with the two that are shown and judge nothing. Where the new items of small shops change otherwise from set to set, those lines alone are asked so."""
     lost = {"W": {6, 7, 8, 9}, ("A", 5): {3, 4, 5, 6, 7, 8}, ("A", 10): {1, 3, 5, 7, 9}, c.A_AUTO: {4}, "C": {1}, c.C_WHOLE: {0}}
+    shown = {c.A_AUTO: {2}, c.C_WHOLE: {9}}  # on the line that judges nothing
     drifting = {"A": {2}, c.A_AUTO: set(), "C": set(), c.C_WHOLE: {9}}
 
     def one_draw(a):
         seed, theirs = a
-        return {(v.step, line, what, drift): seed not in lost.get((v.step, v.width), lost.get(v.step, ())) and not (drift == c.DRIFT and (seed in drifting[v.step] or line.of not in c.GROUPS))
+        return {(v.step, line, what, drift): seed not in lost.get((v.step, v.width), lost.get(v.step, ())) and not (line == c.SHOWN and seed in shown.get(v.step, ())) and not (drift == c.DRIFT and (seed in drifting[v.step] or line.of not in c.GROUPS))
                 for v in theirs if v.step != "W" for line in v.lines for what in (*c.WORTH, *c.MOVED) for drift in (None, 0., c.DRIFT)} | {("W", c.WIDER, what, None): seed not in lost["W"] for what in c.WORTH}
     x = {c.START: (None, np.array([[0, 5, 0, 6]]), 1, {True: 0.})}
 
     def views(step, n):
-        return [c.View(k, c.RULE[k], {"X5": x}, {}, True, n) for k in ("W", "A", c.A_AUTO, "C", c.C_WHOLE) if k[0] == step and (k != c.C_WHOLE or n)]
+        return [c.View(k, (*c.RULE[k], *[c.SHOWN] * (k in shown)), {"X5": x}, {}, True, n) for k in ("W", "A", c.A_AUTO, "C", c.C_WHOLE) if k[0] == step and (k != c.C_WHOLE or n)]
     monkeypatch.setattr(c, "views_of", lambda _: {(step, title, n): views(step, n) for title in c.PERIODS for step, some in (("W", (None,)), ("A", c.WIDTHS), ("C", (*c.WIDTHS, 0))) for n in some})
     monkeypatch.setattr(c, "one_draw", one_draw)
     monkeypatch.setattr(c, "was_of", lambda *_: "")
@@ -1153,9 +1154,9 @@ def test_the_draws_choose_a_width_first_and_judge_it_then(tmp_path, monkeypatch)
     for title in c.PERIODS:  # W is right to take the wider, which finds 6 to 5; 0 and 2 pass A with it, and 9 with the narrower
         for what in (c.AS_IT_WAS, c.HALF):
             assert f"| {title} | {what} | 40.0% | 40.0% | 6 | 4 | 30.0% | 80.0% | 20.0% | 20.0% | 70.0% | 0.0% |" in text
-            assert f"| {title} | {what} | 40.0% | 90.0% | 40.0% |" in text
+            assert f"| {title} | {what} | 40.0% | 90.0% | 40.0% | 20.0% | 70.0% | 0.0% |" in text
         assert all(f"| with the column from {n} partners | {title} | 80.0% | 80.0% | 80.0% |" in text for n in c.WIDTHS) and f"| of 0.5.0 | {title} | 90.0% | 90.0% | 90.0% |" in text
-    assert text.count("| the whole over 0.5.0: X5, new items: the interval lies above -5.0% |") == 4 and text.count("| the column alone with `own` \"auto\": Iowa, new items: the interval lies above -15.0% |") == 2
+    assert text.count("| the whole over 0.5.0: X5, new items: the interval lies above -5.0% |") == 4 and text.count("| the column alone with `own` \"auto\": Iowa, new items: the interval lies above -15.0%, shown alone |") == 2
 
 
 def test_two_steps_are_drawn_from_the_same_customers_and_shops():
