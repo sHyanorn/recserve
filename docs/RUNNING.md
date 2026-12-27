@@ -447,7 +447,7 @@ docker compose up -d
 
 ## From 0.5.0 to 0.6.0
 
-First the gateway, then the bundle. A 0.6.0 gateway serves the bundle that you have, so take the new version as [above](#kafka-and-valkey-in-docker), and the next round of `weekly.sh` builds one of 0.6.0. The gateways of both versions can share one Valkey meanwhile, and nothing has to be loaded again.
+First the gateway, then the bundle. A 0.6.0 gateway serves the bundle that you have, so take the new version as [above](#kafka-and-valkey-in-docker), and with it the new `weekly.sh`, whose next round builds one of 0.6.0. The old `weekly.sh` goes on with the bundle tools of 0.5.0 if `.env` has no `TAG`, and says nothing of it. The gateways of both versions can share one Valkey meanwhile, and nothing has to be loaded again.
 
 A 0.5.0 gateway refuses a bundle that 0.6.0 built. If `weekly.sh` ends with these words, the old gateway still runs, and serves its bundle as before: run `docker compose up -d`, then `weekly.sh` again.
 
