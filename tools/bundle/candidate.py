@@ -318,9 +318,9 @@ def left_in(work):
     return sorted(out)
 
 
-def workers(jobs, tasks):
-    """A pool of processes that end with this one, each after so many tasks."""
-    return ProcessPoolExecutor(jobs, max_tasks_per_child=tasks, initializer=own.tie, initargs=(os.getpid(),))
+def workers(jobs):
+    """A pool of processes that end with this one, a new one for each task, which gives its memory back. With two tasks or more for each the pool of Python 3.13.14 and before starts no other when all have ended, and waits forever."""
+    return ProcessPoolExecutor(jobs, max_tasks_per_child=1, initializer=own.tie, initargs=(os.getpid(),))
 
 
 def begun(work, step):
@@ -861,7 +861,7 @@ TAKES, SPARE = 60, 2.5e9  # bytes of memory: of a category's period for each byt
 def fitting(f, needs, room, jobs):
     """Runs f on each of needs, {what it is given: the memory that it takes}, up to jobs at once in a process of its own each, the largest first and beside it those that fit in room with it. One that fits in none runs alone."""
     waiting, running = sorted(needs, key=needs.get, reverse=True), {}
-    with workers(jobs, 1) as ex:
+    with workers(jobs) as ex:
         while waiting or running:
             for x in list(waiting):
                 if not running or len(running) < jobs and sum(running.values()) + needs[x] <= room:
@@ -895,7 +895,7 @@ def ask(work, old, jobs):
 def answered(work, old, jobs):
     trees, names, (full, _, categories) = (sh.ROOT, old), sorted(q.name.removesuffix(".csv.gz") for q in (work / "orders").glob("*.csv.gz")), sets_of(work)
     firsts = [n for n in names if first_of(n) == n]
-    with workers(jobs, 4) as ex:
+    with workers(jobs) as ex:
         list(ex.map(split, [(n, work) for n in names]))
         list(ex.map(kept_case, [(n, work) for n in names]))
         choosing = [ex.submit(rivals_of, (n, work)) for n in firsts]  # beside the sides, since it takes hours in one process

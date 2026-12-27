@@ -215,7 +215,7 @@ uv run --locked python -I candidate.py table ../../bench-results/candidate-060/c
 
 ## 12. Limits
 
-- **X5 is one supermarket in one file's last 28 days.** Its ten shops share items and weeks.
+- **X5 is one supermarket in one file's last 28 days.** Its shops share items and weeks.
 - `marketplace`'s last two periods lie early in the pandemic.
 - **A small shop here is a part of a large one.** Its items have 0.3 to 2.1 orders each, where a real shop of its size sells fewer items more often.
 - Offline: a customer may have bought an item unshown.

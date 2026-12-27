@@ -172,8 +172,8 @@ def test_a_category_s_events_are_counted_for_each_side_and_its_rivals_choose_bef
 class Pool:
     """An executor that runs a task as it is submitted; what its tasks are is kept with them."""
 
-    def __init__(self, jobs, max_tasks_per_child):
-        assert max_tasks_per_child == 1  # what a period took is given back before the next one
+    def __init__(self, jobs):
+        pass
 
     def __enter__(self):
         return self
@@ -582,7 +582,7 @@ if __name__ == "__main__":
     def answered(work, old, jobs):
         assert not c.left_in(work), "a second set of processes"
         print("goes on", flush=True)
-        with c.workers(jobs, 2) as ex:  # so that some are started by the pool's own thread
+        with c.workers(jobs) as ex:  # all but the first are started by the pool's own thread
             list(ex.map(one, [(k, work) for k in range(20)]))
         c.fitting(one, {{(k, work): 1 for k in range(20, 32)}}, 2, jobs)
     c.answered, c.begun, c.sh.head, c.subprocess = answered, lambda *_: None, lambda *_: c.OLD, types.SimpleNamespace(run=lambda *_, **__: None)
@@ -608,6 +608,14 @@ def test_a_bundle_that_was_broken_off_is_made_anew(tmp_path, monkeypatch):
     assert [c.bundled(tmp_path, "tree", "data", 1, c.OURS, 10) for _ in range(3)] == ["v2"] * 3 and built == [c.Form(10).sets()]
 
 
+def test_a_pool_starts_a_process_for_each_task(monkeypatch):
+    """Two tasks for one would leave Python 3.13.14's pool without any after the first few."""
+    asked = []
+    monkeypatch.setattr(c, "ProcessPoolExecutor", lambda *_, **how: asked.append(how))
+    c.workers(3)
+    assert asked == [{"max_tasks_per_child": 1, "initializer": c.own.tie, "initargs": (os.getpid(),)}]
+
+
 def test_a_run_that_is_killed_goes_on_alone(tmp_path, monkeypatch):
     """Ten times the main process is killed where it stands and the same command started at once. No worker, builder or gateway of a killed one is there when the next goes on, and at the end every result is the one of a run in one go. While one runs a second ask and orders end with its name and have touched nothing, and figures reads what is there."""
     (script := tmp_path / "killed.py").write_text(KILLED.format(tools=str(c.HERE)))
@@ -623,7 +631,7 @@ def test_a_run_that_is_killed_goes_on_alone(tmp_path, monkeypatch):
     for work in (whole, broken):
         work.mkdir()
     run = begun(whole)
-    assert run.wait() == 0 and len(want := results(whole)) == 32 and not c.left_in(whole)
+    assert run.wait(120) == 0 and len(want := results(whole)) == 32 and not c.left_in(whole)
     rng, seen = np.random.default_rng(7), []
     for _ in range(10):
         run = begun(broken)
@@ -651,7 +659,7 @@ def test_a_run_that_is_killed_goes_on_alone(tmp_path, monkeypatch):
     monkeypatch.setattr(c, "results", lambda *_: [broken / f"{k}.npz" for k in range(33)])
     c.figures(broken, tmp_path / "beside.gz")
     assert 0 < len(c.read_part(tmp_path / "beside.gz")["results"]) < 33 and run.poll() is None, "it was over too soon"
-    assert run.wait() == 0 and results(broken) == want and not c.left_in(broken)
+    assert run.wait(120) == 0 and results(broken) == want and not c.left_in(broken)
     assert not (broken / "stopped.txt").exists() and (broken / "made-of.json").read_text() == made
 
 
