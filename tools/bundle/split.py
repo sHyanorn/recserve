@@ -712,6 +712,8 @@ def main(argv):
         sys.exit(f"{a.csv}: {len(known)} users of the newest 10% have events in the oldest 80% within the {RETENTION_DAYS} days "
                  f"up to {iso(last)}; the build needs {GOLDEN_CASES}"
                  + (f". Look at the column first: {unlike}" if unlike else f". The rows between them span {between} days: export fewer years" if between > RETENTION_DAYS // 2 else
+                    f". Nobody came back in {orders:,} orders, so look whether each has its own customer. If one column was sorted by itself, export again"
+                    if not known and orders >= 1000 else
                     f". The shop has too few orders yet: these are {orders:,}, and with customers who come back as often it takes "
                     # A quarter more than in proportion, since half of the shops with just so many are refused too (D228).
                     f"about {math.ceil(orders * 1.25 * GOLDEN_CASES / len(known) / 100) * 100 if known else 1000:,}. Until then show the best sellers, and to "

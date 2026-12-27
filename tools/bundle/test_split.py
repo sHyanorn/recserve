@@ -1081,6 +1081,14 @@ def test_the_last_export_had_its_customers_mixed_up(tmp_path, clock):
     assert "\n### When the last export was wrong\n" in (pathlib.Path(__file__).parents[2] / "docs/RUNNING.md").read_text()
 
 
+def test_a_first_export_with_its_customers_sorted(tmp_path, clock):
+    """Each customer's rows then lie together in time, so nobody comes back, and it is not for want of orders."""
+    rows = sorted(orders(random.Random(8), 120), key=lambda r: r[2])
+    wrong = [(u, i, ts) for (_, i, ts), u in zip(rows, sorted(u for u, *_ in rows))]
+    with pytest.raises(SystemExit, match=r": 0 users of .*; the build needs 20\. Nobody came back in \d,\d+ orders, so look whether each has its own customer\. "):
+        split.main([written(tmp_path, "first", wrong), str(tmp_path / "first")])
+
+
 def small_shop(a_day, days=730, seed=5, closed=()):
     """Rows of a shop with that many orders a day, each of one to three items, by 25 customers for each of them, who return."""
     rng = random.Random(seed)

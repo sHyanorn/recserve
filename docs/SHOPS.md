@@ -140,12 +140,15 @@ It is the SHA-256 of the e-mail address, in small letters and without blanks aro
 
 ## On the page
 
-This is for WooCommerce. One file shows a row of products and sends each purchase to the gateway. It was tried with WordPress 7.2 and WooCommerce 11.4.1, on the themes Twenty Twenty-Five and Storefront.
+This is for WooCommerce. One file shows a row of products and sends each purchase to the gateway. It was tried with WordPress 7.2 and WooCommerce 11.4.1, on the themes Ipsum, Twenty Twenty-Five and Storefront.
 
 1. Put [`recserve-shelf.php`](../deploy/recserve-shelf.php) into `wp-content/plugins/` of the shop. There you can switch it off in the admin, which `mu-plugins/` does not allow.
 2. If the gateway runs on another machine, change the address at the top of the file, and `127.0.0.1:8080:8080` in `compose.yaml` to that machine's private address. Let only the shop reach that port, since the gateway answers whoever asks.
 3. In the admin open Plugins and activate `recserve shelf`.
 4. Open the page that is to have the shelf, as the home page, add the block `Shortcode` and write `[recserve_shelf]` into it. Once on a page is enough.
+5. For the pages of the categories open Appearance, Editor, Templates, `Product Catalog`, and add the same block under the products. This template also makes the page of the shop. A classic theme, as Storefront, has no such editor: there open Products, Categories, and write `[recserve_shelf]` into the `Description` of each category.
+
+**On the page of a category** the shelf is of that category, and on every other page of the whole shop. `[recserve_shelf category="Clothing > Hoodies"]` shows that category on any page: write it with those above it, as in the export of the products, but a comma without `\`. `[recserve_shelf category=""]` shows the whole shop on the page of a category too.
 
 **When it works,** the page has a row of products under "You may also like…", in the shop's language and with its own prices, buttons and links. The row is as long as those of your shop page. Open the page in a private window for what a visitor gets: the best sellers of 14 days. A customer who is logged in and has an order that you have marked as `Completed` gets products that they have not bought in the last year.
 
@@ -153,7 +156,8 @@ This is for WooCommerce. One file shows a row of products and sends each purchas
 
 - `Failed to connect`: the gateway is stopped, still loads its files, or has another address.
 - `Operation timed out`: it took longer than a second. The page does not wait for it.
-- `2 products to show, and a row has 4`: hidden and sold out products are left out, and a row that is not full is not shown.
+- `2 products to show, and a row has 4`: hidden and sold out products are left out, and a row that is not full is not shown. A small category may have no more.
+- `the bundle does not know the category`: it is written another way, or it is new since the last round.
 
 If there is no line either, the browser runs no JavaScript or the plugin is not active.
 
@@ -169,10 +173,7 @@ Name the category in the request, and every product in the answer is in it:
 curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":"auto","category":"Toys"}'
 ```
 
-- **On WooCommerce** the name is the category with those above it, as `Clothing > Hoodies`, and `Clothing` alone holds the hoodies too. On the category's page this line gives it:
-  ```php
-  $category = html_entity_decode(substr(get_term_parents_list(get_queried_object_id(), 'product_cat', ['separator' => ' > ', 'link' => false]), 0, -3), ENT_QUOTES);
-  ```
+- **On WooCommerce** [the plugin](#on-the-page) does it. The name is the category with those above it, as `Clothing > Hoodies`, and `Clothing` alone holds the hoodies too.
 - **On Shopify** a category is a product's `Type` or one of its `Tags`, since the export does not say [which collections a product is in](https://help.shopify.com/en/manual/products/import-export/export-products). Give the products of a collection its handle as a tag, `hoodies` for `/collections/hoodies`. On the collection's page the name is then `{{ collection.handle }}`.
 - **A category with fewer products** than you ask for gives those it has, and none of another.
 - **The status 404** says that the bundle does not know the name: it is written another way, capital letters count, or the category is new since the last round. Leave the shelf out then.

@@ -25,18 +25,23 @@ function recserve_customer($order) {
 }
 
 // The page holds an empty place, the same for everybody, so that a cache may keep it. The browser then asks for the shelf by POST.
-add_shortcode('recserve_shelf', function () {
+// On the page of a category the shelf is of that category. category="Clothing > Hoodies" names another, and category="" the whole shop.
+add_shortcode('recserve_shelf', function ($given) {
+	$category = html_entity_decode($given['category'] ?? (is_product_category() ? substr(get_term_parents_list(get_queried_object_id(), 'product_cat', ['separator' => ' > ', 'link' => false]), 0, -3) : ''), ENT_QUOTES);
 	return '<div id="recserve-shelf" class="woocommerce"></div>' . wp_get_inline_script_tag(
-		'fetch(' . wp_json_encode(WC_AJAX::get_endpoint('recserve_shelf')) . ', {method: "POST"}).then(r => r.ok ? r.text() : "")'
+		'fetch(' . wp_json_encode(WC_AJAX::get_endpoint('recserve_shelf')) . ', {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . '})}).then(r => r.ok ? r.text() : "")'
 		. '.then(shelf => { document.getElementById("recserve-shelf").innerHTML = shelf; });'
 	);
 });
+// In a page WordPress makes the quotes of a shortcode with > in it curly before it reads the shortcode, so this one is read first.
+add_filter('render_block_core/shortcode', fn($html) => has_shortcode($html, 'recserve_shelf') ? do_shortcode($html) : $html);
 
 add_action('wc_ajax_recserve_shelf', function () {
 	// The address of the last order that the shop has completed. Anybody can write another person's into their account or a new order.
 	$orders = is_user_logged_in() ? wc_get_orders(['customer_id' => get_current_user_id(), 'status' => 'completed', 'limit' => 1]) : [];
 	// More than a row, since some may be hidden or sold out, and without own: what the customer bought would come first and fill the row.
-	$got = recserve_post('/v1/recommend', ['user_id' => ($orders ? recserve_customer($orders[0]) : '') ?: 'visitor', 'k' => 20]);
+	$got = recserve_post('/v1/recommend', ['user_id' => ($orders ? recserve_customer($orders[0]) : '') ?: 'visitor', 'k' => 20]
+		+ array_filter(['category' => filter_input(INPUT_POST, 'category')])); // false if somebody sends a list
 	$products = array_filter(array_map('wc_get_product', array_column($got['items'] ?? [], 'id')), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
 	$row = wc_get_default_products_per_row();
 	if (count($products) >= $row) {

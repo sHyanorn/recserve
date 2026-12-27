@@ -3659,3 +3659,17 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: both wait `FetchWait`, 500 ms, which is the default of Kafka's own Java client. An idle consumer then sends two requests a second
 - `scripts/readme-check.sh` stays as it is, since the event is there before it asks
 - `TestAnEventAfterARestartIsAppliedAtOnce` brings the first way about each time and fails with 5 seconds. The second has no test, since it cannot be brought about at will
+
+## D318 On the page of a category the plugin's shelf is of that category
+- Date: 2026-12-27
+- State: in for 0.6.0
+- Decision:
+  1. `[recserve_shelf]` on the page of a category asks for items of it, without a word from the owner. `category="Clothing > Hoodies"` names another, and `category=""` is the whole shop
+  2. The browser sends the category with its request, so the page still holds nothing of a customer and a cache may keep it. Anybody can ask for any category, as on the shop's own pages
+  3. `filter_input` gives the category as it was sent. It is false for a list, `category[]=x`, and the shelf is then of the whole shop
+  4. A category that the bundle does not know gives no shelf, and a manager of the shop reads why
+- Tried on WordPress 7.2 with WooCommerce 11.4.1, and with a category named `Hats, Caps & Scarves`:
+  - WordPress keeps `&amp;` in a category's name and WooCommerce's export has `&`, so the plugin turns it back
+  - In a page `category="Clothing > Hoodies"` reached the plugin as `”Clothing`: WordPress makes straight quotes curly in all text but shortcodes, and does not see a shortcode in one with a `>`. In a template it reads the shortcode first. So the plugin has the block `Shortcode` read at once if it holds this shortcode
+  - Block themes make the pages of the categories and that of the shop from one template, `Product Catalog`. In Storefront a shortcode in the description of a category is read, and in a block theme it is not
+- Alternative: the category's slug, as WooCommerce's own shortcodes take it. The bundle knows the names, and an owner reads these in the export too
