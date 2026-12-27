@@ -949,11 +949,16 @@ def test_the_table_says_what_goes_in_or_nothing(tmp_path, monkeypatch):
         c.table(out, files[::-1])  # in any order
         text = out.read_text()
         assert f"**{want}.**" in text and text.count("`orders` 1 time, `ask` 2 times, from 2027-01-01T00:00:00Z to 2027-01-01T04:00:00Z") == 4 and text.count("too few bought again") == (least < 50) * sum(line.of == "Iowa" for line in (*c.LINES, *c.WHOLE))
+        assert "what had been found on it: no part." in text
         assert "`own` \"auto\", {1} over {0}.".format(*c.compared_by(want.partners > 0)) in text and f"The column from {10 if wider > 0 else 5} partners." in text and "| at the start | one order | 1,000 |" in text
         behind = text.split("## Where a simple list is ahead for certain")[1].split("## The orders")[0]
         assert all(behind.count(f"- {name}, at each event, {n}: -15.38%") == 1 for name in c.CATEGORIES for n in c.NEW_LISTS) and "X5" not in behind
         out.unlink()
     lists, good = "the items that are counted", shops_((0, 40))
+    x5, small_, health, pet = finished(tmp_path, good)
+    c.table(out, (x5, small_, health, changed(pet, lambda d: d["before"].append({"steps": d["steps"], "results": 7}))))  # begun anew with --first
+    assert "what had been found on it: **`pet`, 7 results**." in (text := out.read_text()) and text.count("whose 7 results came out the same") == 1
+    out.unlink()
     for bad, same, built, name in ((good, 8, None, "is 0.5.0's"), *((shops_((0, 40), tuple(998 if k == side else 1000 for k in range(4))), 9, None, lists) for side in range(4)),
                                    ([x | {"same": dict.fromkeys(c.ASKS, [0, 0, 0])} for x in good], 9, None, lists), (good, 9, 5, "step W takes")):
         files = finished(tmp_path, bad, same, built=built)
