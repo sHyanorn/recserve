@@ -32,6 +32,7 @@ import json
 import os
 import pathlib
 import pickle
+import signal
 import socket
 import subprocess
 import sys
@@ -86,6 +87,8 @@ def bundle(tree, data, out, category, seed=1, raw=False, sets={}, **more):
     """The version of the bundle that the builder of tree makes of the three files in data; raw leaves the user vectors as long as they are, and sets gives constants of build.py other values. What the builder said is in out's said.txt."""
     a = {"tools": str(tree / "tools/bundle"), "data": str(data), "out": str(out), "category": category, "seed": seed, "raw": raw, "set": sets, "more": more}
     done = subprocess.run(own.tied([sys.executable, "-c", BUILDER, json.dumps(a)]), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if done.returncode == -signal.SIGKILL:
+        raise own.Killed(f"the builder: {a}")
     if done.returncode:
         sys.exit(f"{a}: {done.stderr}")
     pathlib.Path(out, "said.new").write_text(done.stderr)

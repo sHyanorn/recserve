@@ -93,6 +93,10 @@ def build(work, events, start, days=14):
     return out.split()[-1]
 
 
+class Killed(Exception):
+    """A process of ours was ended by SIGKILL, as the kernel does where the memory is out. That is a run broken off, and no error of a program."""
+
+
 TIED = """
 import ctypes, os, signal, sys
 ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
@@ -142,6 +146,12 @@ def gateway(work, version, files, ports=PORTS, flags=(), binary=HERE / "../../bi
                 sys.exit(f"the gateway stopped: {work / 'gateway.log'}")
             time.sleep(0.2)
         yield c
+    except (OSError, http.client.HTTPException, SystemExit) as end:
+        with contextlib.suppress(subprocess.TimeoutExpired):  # its connections end a moment before it has
+            process.wait(0 if isinstance(end, SystemExit) else 5)
+        if process.returncode == -signal.SIGKILL:
+            raise Killed(f"the gateway: {work / 'gateway.log'}") from end
+        raise
     finally:
         process.terminate()
         process.wait()

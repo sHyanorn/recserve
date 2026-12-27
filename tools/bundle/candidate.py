@@ -52,6 +52,7 @@ import bisect
 import contextlib
 import csv
 import fcntl
+import functools
 import gzip
 import hashlib
 import io
@@ -69,6 +70,7 @@ import zipfile
 from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
+from multiprocessing.context import SpawnContext
 from typing import NamedTuple
 
 import build  # first: it limits BLAS to one thread before numpy loads
@@ -318,9 +320,48 @@ def left_in(work):
     return sorted(out)
 
 
+class Kept(SpawnContext):
+    """Starts processes as a pool does, and keeps them, to see how each has ended."""
+
+    def __init__(self):
+        super().__init__()
+        self.all = []
+
+    def Process(self, *args, **more):
+        self.all.append(started := super().Process(*args, **more))
+        return started
+
+
+@contextlib.contextmanager
 def workers(jobs):
-    """A pool of processes that end with this one, a new one for each task, which gives its memory back. With two tasks or more for each the pool of Python 3.13.14 and before starts no other when all have ended, and waits forever."""
-    return ProcessPoolExecutor(jobs, max_tasks_per_child=1, initializer=own.tie, initargs=(os.getpid(),))
+    """A pool of processes that end with this one, a new one for each task, which gives its memory back. With two tasks or more for each the pool of Python 3.13.14 and before starts no other when all have ended, and waits forever. Where one of them was killed it says so, and not that the pool is broken, as it does where one ended by itself. The pool ends the others by SIGTERM then."""
+    how = Kept()
+    try:
+        with ProcessPoolExecutor(jobs, how, max_tasks_per_child=1, initializer=own.tie, initargs=(os.getpid(),)) as ex:
+            yield ex
+    except BrokenProcessPool as end:
+        ended = {x.exitcode for x in how.all} - {0, None}
+        if -signal.SIGKILL in ended and ended <= {-signal.SIGKILL, -signal.SIGTERM}:
+            raise own.Killed("a worker") from end
+        raise
+
+
+def stop(work, what):
+    """Writes down the error that ends a run, after which no step starts: the first one, and whole."""
+    if not (work / "stopped.txt").exists():
+        (new := work / f"stopped-{os.getpid()}.new").write_text(f"{what}\n")
+        new.rename(work / "stopped.txt")
+
+
+def guarded(f, work, a):
+    """f's work on a in a process of the pool. It writes an error down itself, where it happens. The main process hears of it only when the tasks beside it have ended, which takes hours, and may be killed by then, and the next start would go on as if nothing had been."""
+    try:
+        return f(a)
+    except own.Killed:
+        raise
+    except (SystemExit, Exception) as end:
+        stop(work, f"{type(end).__name__}: {end}")
+        raise
 
 
 def begun(work, step):
@@ -885,29 +926,32 @@ def ask(work, old, jobs):
         try:
             answered(work, old, jobs)
             at_time(work, "ask ends")
-        except BrokenProcessPool:  # a worker was killed, for its memory perhaps, which is no error of the run
+        except own.Killed:  # a run that is broken off leaves nothing behind
             raise
-        except (SystemExit, Exception) as end:  # an error, as a degraded answer is; a run that is broken off leaves none
-            (work / "stopped.txt").write_text(f"{type(end).__name__}: {end}\n")
+        except (SystemExit, Exception) as end:  # an error, as a degraded answer is, or a worker's own end
+            stop(work, f"{type(end).__name__}: {end}")
             raise
 
 
 def answered(work, old, jobs):
     trees, names, (full, _, categories) = (sh.ROOT, old), sorted(q.name.removesuffix(".csv.gz") for q in (work / "orders").glob("*.csv.gz")), sets_of(work)
     firsts = [n for n in names if first_of(n) == n]
+
+    def safe(f):
+        return functools.partial(guarded, f, work)
     with workers(jobs) as ex:
-        list(ex.map(split, [(n, work) for n in names]))
-        list(ex.map(kept_case, [(n, work) for n in names]))
-        choosing = [ex.submit(rivals_of, (n, work)) for n in firsts]  # beside the sides, since it takes hours in one process
-        list(ex.map(widths, [(n, seed, trees, work) for seed in SEEDS for n in full.get("X5", ())]))
+        list(ex.map(safe(split), [(n, work) for n in names]))
+        list(ex.map(safe(kept_case), [(n, work) for n in names]))
+        choosing = [ex.submit(safe(rivals_of), (n, work)) for n in firsts]  # beside the sides, since it takes hours in one process
+        list(ex.map(safe(widths), [(n, seed, trees, work) for seed in SEEDS for n in full.get("X5", ())]))
         wide = (width_of(work, full["X5"]),) if "X5" in full else WIDTHS
-        list(ex.map(asked, [(n, seed, wide, trees, work) for seed in SEEDS for n in names]))
-        list(ex.map(small, [(to, trees) for to in small_dirs(work)]))
+        list(ex.map(safe(asked), [(n, seed, wide, trees, work) for seed in SEEDS for n in names]))
+        list(ex.map(safe(small), [(to, trees) for to in small_dirs(work)]))
         size = {c: sum(q.stat().st_size for q in (work / "data").glob(f"{c}.*.csv.gz")) for c in categories}
-        fitting(events_of, {(c, at, trees, work): size[c] * TAKES for c in categories for at in periods_of(work, c)}, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") - SPARE, jobs)
+        fitting(safe(events_of), {(c, at, trees, work): size[c] * TAKES for c in categories for at in periods_of(work, c)}, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") - SPARE, jobs)
         for x in choosing:
             x.result()
-        list(ex.map(rivals_of, [(n, work) for n in names if n not in firsts]))
+        list(ex.map(safe(rivals_of), [(n, work) for n in names if n not in firsts]))
 
 
 def rivals_of(a):
@@ -1124,7 +1168,7 @@ def figures(work, out, first=None):
         if there["made of"] != d["made of"]:
             sys.exit(f"{first.name} is of {there['made of']}, and this part of {d['made of']}")
         if other := [name for kind in ("downloads", "results") for name, sha in there[kind].items() if d[kind].get(name, sha) != sha]:
-            (work / "stopped.txt").write_text(f"not as on the machine before: {', '.join(other)}\n")
+            stop(work, f"not as on the machine before: {', '.join(other)}")
             sys.exit(f"These are not as on the machine before, so nothing is decided and no figure is written: {', '.join(other)}")
         d["before"] = [*there["before"], {"steps": there["steps"], "results": len(there["results"])}]
     if len(d["results"]) == len(wanted):
