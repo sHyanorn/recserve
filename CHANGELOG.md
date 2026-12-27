@@ -6,7 +6,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ### Before you upgrade
 
-- **Change the gateway first and the bundle after it.** A 0.6.0 gateway serves the bundle that you have as before, and the next round of the new `weekly.sh` builds a new one. The old `weekly.sh` may go on building those of 0.5.0. A 0.5.0 gateway refuses the new bundles ([how](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-050-to-060), D245).
+- **Change the gateway first and the bundle after it,** by [the commands for your shop](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-050-to-060) (D328). A 0.6.0 gateway serves the bundle that you have as before, and the next round of the new `weekly.sh` builds a new one, which a 0.5.0 gateway refuses (D245). If your `compose.yaml` is that of docs/SHOPS.md, keep it.
 - **WooCommerce:** tick `Name` and `Categories` too in the export of the products, and give the split that file as it is. The `awk` line is gone. An old `for-sale.csv` goes on working, without names and categories ([steps](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#woocommerce)).
 
 ### New

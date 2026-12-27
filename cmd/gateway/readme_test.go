@@ -115,20 +115,23 @@ func TestReadmeImages(t *testing.T) {
 	}
 	// A file for a shop comes from the tag of the images it is used with: main moves on before a release.
 	// The way from one version to the next and back names both.
-	both := regexp.MustCompile(`(?s)\n## From ([0-9.]+) to ([0-9.]+)\n.*?\n## `)
+	both := regexp.MustCompile(`^From ([0-9.]+) to ([0-9.]+)\n`)
 	links := 0
 	for _, path := range append(docs, "../../README.md", "../../tools/bundle/README.md") {
 		text, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range regexp.MustCompile(`raw\.githubusercontent\.com/sHyanorn/recserve/([^/ ]+)/[^\s)`+"`"+`]*`).FindAllSubmatch(text, -1) {
-			links++
-			if move := both.FindSubmatch(text); move != nil && bytes.Contains(move[0], m[0]) && (string(m[1]) == "v"+string(move[1]) || string(m[1]) == "v"+string(move[2])) {
-				continue
-			}
-			if string(m[1]) != "v"+string(newest[1]) {
-				t.Errorf("%s links to %s, want v%s", path, m[0], newest[1])
+		for _, section := range bytes.Split(text, []byte("\n## ")) {
+			move := both.FindSubmatch(section)
+			for _, m := range regexp.MustCompile(`raw\.githubusercontent\.com/sHyanorn/recserve/([^/ ]+)/[^\s)`+"`"+`]*`).FindAllSubmatch(section, -1) {
+				links++
+				if move != nil && (string(m[1]) == "v"+string(move[1]) || string(m[1]) == "v"+string(move[2])) {
+					continue
+				}
+				if string(m[1]) != "v"+string(newest[1]) {
+					t.Errorf("%s links to %s, want v%s", path, m[0], newest[1])
+				}
 			}
 		}
 	}

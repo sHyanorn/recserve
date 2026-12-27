@@ -447,15 +447,47 @@ docker compose up -d
 
 ## From 0.5.0 to 0.6.0
 
-First the gateway, then the bundle. A 0.6.0 gateway serves the bundle that you have, so take the new version as [above](#kafka-and-valkey-in-docker), and with it the new `weekly.sh`, whose next round builds one of 0.6.0. The old `weekly.sh` goes on with the bundle tools of 0.5.0 if `.env` has no `TAG`, and says nothing of it. The gateways of both versions can share one Valkey meanwhile, and nothing has to be loaded again.
+A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. Nothing has to be loaded again, and gateways of both versions can share one Valkey meanwhile.
 
-A 0.5.0 gateway refuses a bundle that 0.6.0 built. If `weekly.sh` ends with these words, the old gateway still runs, and serves its bundle as before: run `docker compose up -d`, then `weekly.sh` again.
+### With the compose.yaml of SHOPS.md
+
+It has the gateway alone. Keep it, since the one in `deploy/` would start Kafka and Valkey and leave the gateway at 0.5.0:
+
+```bash
+sed -i 's/^TAG=.*/TAG=0.6.0/' .env
+sed -i 's/recserve-bundle:0.5.0/recserve-bundle:0.6.0/' week.sh    # changes a line on Shopify alone
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
+docker compose up -d
+```
+
+On WooCommerce the old lines of `week.sh` go on working. For the shelf of a category, take the new line from [SHOPS.md](SHOPS.md#each-week), and tick `Name` and `Categories` too in the export of the products.
+
+### With deploy/compose.yaml
+
+It runs Kafka and Valkey too. Take the new one:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
+sed -i 's/^TAG=.*/TAG=0.6.0/' .env    # changes nothing if .env has no TAG
+docker compose up -d
+```
+
+### With docker run
+
+Take the new `weekly.sh`, run `docker rm -f recserve`, and start the image of 0.6.0 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
+
+### If a round is refused
+
+If `weekly.sh` ends with these words, the gateway is still that of 0.5.0, and serves its bundle as before. Run the commands for your shop, then `weekly.sh` again.
 
 ```
 its ranker learned on partner_sum, which this gateway does not know, so it was built by a later release: start the gateway image of that release, or build the bundle again with the recserve-bundle image of this one
 ```
 
-To go back to 0.5.0, write a bundle that 0.5.0 built and its files into `BUNDLE` and `PRELOAD` of `.env` before you change `TAG`.
+### Back to 0.5.0
+
+Write a bundle that 0.5.0 built into `BUNDLE` of `.env`, and `TAG=0.5.0`. Leave `PRELOAD`, so that the gateway still knows last week's orders. Then run `docker compose up -d`, and take the `weekly.sh` of 0.5.0 back.
 
 ## Going back to an older version
 
