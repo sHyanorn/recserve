@@ -40,3 +40,17 @@ The same shop, with 2% of the orders sent back: one round from events, and one f
 | 26 | 8.18 | 0.650 | 0.584 | 21.1% |
 
 A new item has no name and no category until an export brings them.
+
+## Orders that never came as events
+
+One round four weeks after the last export, as in the first line above, where a share of the orders since then, drawn at random, never came, as those by telephone.
+
+| orders that never came | same items of ten | right items of ten: export | events |
+|---:|---:|---:|---:|
+| 10% | 7.94 | 0.650 | 0.621 |
+| 25% | 6.98 | 0.650 | 0.629 |
+| 50% | 5.90 | 0.650 | 0.636 |
+| 75% | 5.12 | 0.650 | 0.689 |
+
+- With half of the orders missing 5.9 of the ten items are those of the export. The bundle of an export a week before has 6.2 of them (round 4 above), so such a round is no nearer to the export than the bundle that it takes the place of.
+- The right items do not show it. A customer is still offered what they bought in an order that never came, and that counts as right if they buy it again.
