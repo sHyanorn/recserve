@@ -1,5 +1,6 @@
 """The confirmation of the candidate for 0.6.0 on orders that nobody here has
-read (docs/registration/candidate-060.md, docs/DECISIONS.md, D263 to D296).
+read (docs/registration/candidate-060-2.md, docs/DECISIONS.md, D263 to D296
+and D339).
 
 usage: candidate.py orders WORK --part PART (--registered COMMIT | --rehearse READ)
        candidate.py ask WORK --old TREE [--jobs N]
@@ -12,9 +13,9 @@ on as many machines. orders downloads the sets of a part, takes from X5's file
 the remainders of FULL alone, and cuts the small shops. It refuses to start
 unless COMMIT is on origin and holds this program, the builder and the gateway
 as they stand, and so do the steps after it. --rehearse takes orders that were
-read before, from READ, the WORK of own_auto.py: X5-0 and `uci` for the full
-shops, small shops of `electronics`, `cosmetics` and `uci`, and two categories,
-whose files are in READ/data. ask builds the bundles of every side and asks for
+read before, from READ, the WORK of own_auto.py: X5-0 for the full shops, small
+shops of `electronics`, `cosmetics` and `uci`, and two categories, whose files
+are in READ/data. ask builds the bundles of every side and asks for
 every list. Of X5 it asks first with the column of either width, by which WIDER
 takes one for what follows there; the other parts do not wait for it and ask
 with either. OLD's tree is that of 0.5.0, a worktree at its commit with
@@ -50,12 +51,10 @@ sys.path.insert(0, str(HERE))  # for python -I
 import argparse
 import bisect
 import contextlib
-import csv
 import fcntl
 import functools
 import gzip
 import hashlib
-import io
 import json
 import math
 import os
@@ -66,7 +65,6 @@ import subprocess
 import tempfile
 import time
 import urllib.request
-import zipfile
 from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
@@ -92,23 +90,22 @@ import together
 import numpy as np
 
 OLD = "12c7fd84644e"  # what 0.5.0 is made of
-REGISTRATION, DRAFT = "docs/registration/candidate-060.md", "**A draft."
+REGISTRATION, DRAFT = "docs/registration/candidate-060-2.md", "**A draft."
 SPAN, SEEDS = ba.SPAN, again.SEEDS
-FULL = {"X5": tuple(f"X5-{rest}" for rest in range(5, 15)), "Iowa": ("Iowa",)}  # the remainders 15 to 19 stay unread
-IOWA = "https://idh-be.iowa.gov/api/v1/datasets/1261/rows.csv"
+FULL = {"X5": tuple(f"X5-{rest}" for rest in range(5, 15))}  # the remainders 15 to 19 stay unread
 AMAZON = "https://mcauleylab.ucsd.edu/public_datasets/data/amazon_2023/benchmark/5core/timestamp/"
 CATEGORIES = ("Grocery_and_Gourmet_Food", "Sports_and_Outdoors", "Pet_Supplies", "Health_and_Household")  # by D146's rule once more (D291)
 EVERY = 2  # of a category's 28 days one in so many is judged, from the first on, for the time
 SMALL = {"marketplace": ((400, 84), (800, 150), (3200, 14)), "megamarket": ((200, 120), (800, 225), (3200, 20))}  # the customers of a shop, and how many shops of the size in each period, by shape.md
 PARTS = {  # full shops, small ones and categories that one machine asks for, and what a rehearsal has in their place
     "x5": ({"X5": FULL["X5"]}, {}, ()),
-    "small": ({"Iowa": FULL["Iowa"]}, SMALL, ()),
+    "small": ({}, SMALL, ()),
     "health": ({}, {}, ("Health_and_Household", "Sports_and_Outdoors")),
     "pet": ({}, {}, ("Pet_Supplies", "Grocery_and_Gourmet_Food")),
 }
 REHEARSED = {
     "x5": ({"X5": ("X5-0",)}, {}, ()),
-    "small": ({"Iowa": ("uci",)}, {"electronics": ((1600, 3), (3200, 3)), "cosmetics": ((800, 3), (1600, 3)), "uci": ((400, 2),)}, ()),  # of the last nearly every shop has 50 or more who bought again
+    "small": ({}, {"electronics": ((1600, 3), (3200, 3)), "cosmetics": ((800, 3), (1600, 3)), "uci": ((400, 2),)}, ()),  # of the last nearly every shop has 50 or more who bought again
     "health": ({}, {}, ("Video_Games",)),
     "pet": ({}, {}, ("Musical_Instruments",)),
 }
@@ -125,7 +122,7 @@ JUDGES = oa.JUDGES
 THEIRS, OURS, ALONE, WITHOUT = "0.5.0", "the candidate", "the column alone", "without the column"  # the sides of the run
 LISTS = ("list a", "list b", "list c", "BM25", "best sellers")
 SOURCES = ("`marketplace` is [eCommerce behavior data from multi category store](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store) by [REES46](https://rees46.com), "
-           "`megamarket` [MegaMarket](https://www.kaggle.com/datasets/alexxl/megamarket) (CC BY 4.0), and Iowa [Iowa Liquor Sales, 2024](https://catalog.data.gov/dataset/iowa-liquor-sales-2024) (CC BY 4.0). The categories are of [Amazon Reviews 2023](https://amazon-reviews-2023.github.io), 5-core.")
+           "and `megamarket` [MegaMarket](https://www.kaggle.com/datasets/alexxl/megamarket) (CC BY 4.0). The categories are of [Amazon Reviews 2023](https://amazon-reviews-2023.github.io), 5-core.")
 
 
 # The rule
@@ -158,21 +155,19 @@ START, MOMENT, AUTO, MEAN = "at the start", "at their own moment", "with `own` \
 GROUPS = ("1 to 9", "10 to 49", "50 or more")
 COLUMN = (
     Line("X5", START, .01, gain=True), Line("X5", "one order", .02), Line("X5", MOMENT, 0., gain=True),
-    Line("Iowa", START, .05),
     Line("Amazon", MEAN, 0., gain=True), *(Line("Amazon", name, .04) for name in CATEGORIES),
     Line("1 to 9", START, .05), Line("10 to 49", START, .03), Line("50 or more", START, .03),
-    Line("X5", AUTO, .005), Line("Iowa", AUTO, .02), *(Line(group, AUTO, .02) for group in GROUPS),
+    Line("X5", AUTO, .005), *(Line(group, AUTO, .02) for group in GROUPS),
 )
 LINES = (
     Line("X5", "all", .005, gain=True), Line("X5", "one order", .01), Line("X5", "several orders", .005), Line("X5", NEW, .05),
-    Line("Iowa", "all", .02), Line("Iowa", NEW, .15),
     Line("1 to 9", "others", 0., gain=True), Line("1 to 9", "its own", 0., gain=True), Line("10 to 49", "others", .02), Line("10 to 49", "its own", .02),
     Line("50 or more", "others", .02), Line("50 or more", "its own", .02),
     *(Line(group, NEW, ss.LESS, for_each=ss.FOR_EACH, floor=.15) for group in GROUPS),
 )
-# What nothing above asks, by a reader's counterexamples (D293): "auto" is what a shop asks for, and there the column alone moves the new items, and the losses that the one step and the other allow add up. The sizes are those of LINES, but for Iowa's new items: they are few, and a ranker taught anew moves them by 5%, so that a change that does nothing would pass at 15% in two of three draws alone.
-ALONE_TOO = (Line("X5", "one order", .02), Line("X5", NEW, .05), Line("Iowa", NEW, .3), *(Line(group, NEW, .05) for group in GROUPS))
-WHOLE = tuple(line._replace(size=.3) if (line.of, line.who) == ("Iowa", NEW) else line for line in LINES if not line.gain)
+# What nothing above asks, by a reader's counterexamples (D293): "auto" is what a shop asks for, and there the column alone moves the new items, and the losses that the one step and the other allow add up. The sizes are those of LINES.
+ALONE_TOO = (Line("X5", "one order", .02), Line("X5", NEW, .05), *(Line(group, NEW, .05) for group in GROUPS))
+WHOLE = tuple(line for line in LINES if not line.gain)
 A_AUTO, C_WHOLE = "A, with auto", "C, over 0.5.0"
 RULE = {"W": (WIDER,), "A": COLUMN, A_AUTO: ALONE_TOO, "C": LINES, C_WHOLE: WHOLE}  # a step holds by all of its lines, and A_AUTO is A's and C_WHOLE C's
 FEW = "1 to 9", "10 to 49"  # the shops that get the general weights
@@ -192,9 +187,9 @@ class Form(NamedTuple):
         return f"{f'The column goes in, from {self.partners} partners' if self.partners else 'The column does not go in'}. {self.share}"
 
 
-# The luck of rankers taught anew in a change, as a standard deviation: of the right new items of X5's ten shops with three seeds each, of Iowa with three, and of a category with a ranker for each period, and of all right items with "auto" (draws.md).
-LUCK = {"X5": .002, "Iowa": .01, "Amazon": .011, ("X5", AUTO): .0001, ("Iowa", AUTO): .0011,
-        ("X5", AUTO, "one order"): .001, ("X5", AUTO, "several orders"): .0002, ("X5", AUTO, NEW): .005, ("Iowa", AUTO, "all"): .002, ("Iowa", AUTO, NEW): .05}  # the last for ALONE_TOO and WHOLE
+# The luck of rankers taught anew in a change, as a standard deviation: of the right new items of X5's ten shops with three seeds each, and of a category with a ranker for each period, and of all right items with "auto" (draws.md).
+LUCK = {"X5": .002, "Amazon": .011, ("X5", AUTO): .0001,
+        ("X5", AUTO, "one order"): .001, ("X5", AUTO, "several orders"): .0002, ("X5", AUTO, NEW): .005}  # the last for ALONE_TOO and WHOLE
 
 
 def forms(width):
@@ -397,18 +392,6 @@ def lines_of(work, name):
     return again.kept_lines(work / "orders" / f"{name}.csv.gz")
 
 
-def iowa(path):
-    """A line for a shop that orders a product on a day, without those of no bottle. The answer is a zip of parts, each with the names of its columns in its first line."""
-    rows = {}
-    with zipfile.ZipFile(path) as z:
-        for part in sorted(z.namelist()):
-            with z.open(part) as f:
-                lines = csv.reader(io.TextIOWrapper(f, "utf-8-sig", newline=""))
-                u, i, t, n = shape.columns(next(lines), "store_no", "item_no", "ordered_on", "sales_bottles")
-                rows |= dict.fromkeys((r[u], r[i], shops.ms(r[t][:10])) for r in lines if r[u] and r[i] and float(r[n] or 0) > 0)
-    return rows
-
-
 def orders(work, part, commit, read):
     if not read:
         commit = again.registered(commit)
@@ -453,9 +436,6 @@ def downloaded(work, full, small_, categories):
         for rest, rows in oa.x5_rows(data / again.X5_FILE, [int(n.split("-")[1]) for n in wanted]).items():
             write_lines(work, f"X5-{rest}", rows)
         (data / again.X5_FILE).unlink()
-    if "Iowa" in full and not (work / "orders/Iowa.csv.gz").exists():
-        fetched(work, "iowa.zip", IOWA, held_by)
-        write_lines(work, "Iowa", iowa(data / "iowa.zip"))
     for name, sizes in small_.items():
         if not (work / "small" / name / "cut.json").exists():
             lines, starts = shape.whole_set(name, data)
@@ -477,27 +457,16 @@ def downloads_of(part, rehearsal):
     full, small_, categories = (REHEARSED if rehearsal else PARTS)[part]
     if rehearsal:
         return {*files_of(categories), *(f"{name}/lines.csv.gz" for name in small_), *(f"{n}/lines.csv.gz" for some in full.values() for n in some)}
-    return {*files_of(categories), *([again.X5_FILE] if "X5" in full else []), *(["iowa.zip"] if "Iowa" in full else []), *(MONTHS if "marketplace" in small_ else []), *(["megamarket.zip"] if "megamarket" in small_ else [])}
+    return {*files_of(categories), *([again.X5_FILE] if "X5" in full else []), *(MONTHS if "marketplace" in small_ else []), *(["megamarket.zip"] if "megamarket" in small_ else [])}
 
 
-def fetched(work, name, url, sha=build.sha256):
+def fetched(work, name, url):
     path = work / "data" / name
     got = path if path.exists() else path.with_suffix(".part")
     if got != path:
         urllib.request.urlretrieve(url, got)
-    noted(work, name, sha(got))
+    noted(work, name, build.sha256(got))
     got.rename(path)
-
-
-def held_by(path):
-    """The SHA-256 of what the parts of a zip hold, one after the other. Iowa's server names no length and keeps no copy, so it seems to make its zip anew for each request, and a zip has the time in it."""
-    h = hashlib.sha256()
-    with zipfile.ZipFile(path) as z:
-        for part in sorted(z.namelist()):
-            with z.open(part) as f:
-                while some := f.read(1 << 20):
-                    h.update(some)
-    return h.hexdigest()
 
 
 def noted(work, name, sha):
@@ -1216,7 +1185,7 @@ def table(out, files):
     found, events = of["full"], of["categories"]
     shops_ = [ss.Counted(x["set"], x["group"], 0, x["orders"], True, {w: {k: np.array(y) for k, y in some.items()} for w, some in x["who"].items()}, x["same"]) for d in parts.values() for y in d["small"] for x in [judged_by(y, width)]]
     same, lists = sum((Counter(x["same"]) for x in found.values()), Counter()), np.sum([[x.size[side] for side in ASKS] for x in shops_], 0)
-    programs = {"X5 and Iowa: with the column turned off every answer without `own` and with 5, those to a customer without an order among them, is 0.5.0's, item by item, scores included": 0 < same["of"] == same["the same"],
+    programs = {"X5: with the column turned off every answer without `own` and with 5, those to a customer without an order among them, is 0.5.0's, item by item, scores included": 0 < same["of"] == same["the same"],
                 "small shops: the lists of each side's gateway hold the items that are counted, but for one in a thousand": all(0 < .999 * n <= items for n, items, _ in lists),
                 "the width that was built is the one that step W takes": ALONE in found["X5"]["asked"]["all"]["right"]["own auto"]}
     if broken := [what for what, ok in programs.items() if not ok]:
@@ -1267,7 +1236,7 @@ def table(out, files):
         for w, title in ss.WHO.items():
             if have := [x for x in cell if w in x.who]:
                 by_set.append(f"| {source} | {group} | {len(cell)} | {np.median([x.orders for x in cell]):,.0f} | {title} | {sum(x.who[w][f'own auto/{OURS}'][3] for x in have):,.0f} | " + " | ".join(f"{ss.per_request(have, w, f'without own/{side}')[1]:.4f}" for side in (THEIRS, OURS)) + " | " + " | ".join(right(ss.per_request(have, w, k)) if (k := f"own auto/{n}") in have[0].who[w] else "" for n in (*ASKS, *LISTS)) + " |")
-    text = ["# The candidate for 0.6.0 on unread orders", "", f"`candidate.py table` at {sh.head()}, " + ("**a rehearsal on orders that were read before.** It shows that the program runs, and decides nothing." if rehearsal else f"registered at {made['registered']} (docs/registration/candidate-060.md)."), "",
+    text = ["# The candidate for 0.6.0 on unread orders", "", f"`candidate.py table` at {sh.head()}, " + ("**a rehearsal on orders that were read before.** It shows that the program runs, and decides nothing." if rehearsal else f"registered at {made['registered']} ({REGISTRATION})."), "",
             f"**{'If it decided: ' if rehearsal else ''}{form}.** build.py is set as {form.sets()}.", "",
             "## Step W: how many partners", "", "New items of X5's customers without `own`, asked for at the start.", "", *lines_table(held["W"], either), "", *widths_table(wide), "",
             "## Step A: the column", "", f"The column from {width} partners. New items without `own`, the candidate over 0.5.0. The intervals have the luck of rankers taught anew in them.", "", *lines_table(held["A"], changes["A"]), "",
@@ -1277,7 +1246,7 @@ def table(out, files):
             f"The whole of what C is to put in, {after}, over 0.5.0" + (", with the luck of rankers taught anew in the intervals:" if after == OURS else ":"), "", *lines_table(held[C_WHOLE], changes[C_WHOLE], short), "",
             "Beside the lines, the whole candidate over 0.5.0 with `own` \"auto\":", "", "| shop | customers | the change |", "|---|---|---|", *beside_lines, "",
             "The run itself: " + "; ".join(f"{what}: holds" for what in programs) + ". Begun anew after a machine was lost, and held by `--first` to what had been found on it: " + (", ".join(f"**`{part}`, {sum(x['results'] for x in d['before']):,} results**" for part, d in parts.items() if d["before"]) or "no part") + ".", "",
-            "## New items, beside the strongest simple lists", "", f"Right new items of ten without `own`, a mean over {len(SEEDS)} seeds of ALS at X5 and Iowa. After each simple list's figure stands the candidate over it. Each has the setting that the 28 days before take. 95% intervals over {sh.RESAMPLES:,} draws of the customers, or of the small shops of each set.", "",
+            "## New items, beside the strongest simple lists", "", f"Right new items of ten without `own`, a mean over {len(SEEDS)} seeds of ALS at X5. After each simple list's figure stands the candidate over it. Each has the setting that the 28 days before take. 95% intervals over {sh.RESAMPLES:,} draws of the customers, or of the small shops of each set.", "",
             "| shop | asked | customers | requests | 0.5.0 | the candidate | change | " + " | ".join(NEW_LISTS) + " |", "|---|---|---|---:|---:|---:|---|" + "---|" * len(NEW_LISTS), *new, "",
             "## Full shops with `own` \"auto\"", "", "Right items of ten, bought before + new. The last column is what goes in over 0.5.0, or over the simple list of the row.", "", "| shop | customers | requests | " + " | ".join(ASKS) + " | what goes in |", "|---|---|---:|" + "---|" * (len(ASKS) + 1), *auto, "",
             "## Small shops with `own` \"auto\"", "", "What goes in: the mean over the group's sets, with a 95% interval over draws of each set's shops.", "", "| customers who bought an own item again | asked | over 0.5.0 | " + " | ".join(f"over {how}" for how in LISTS) + " |", "|---|---|---|" + "---|" * len(LISTS), *small_rows, "",
@@ -1310,7 +1279,6 @@ def category_of(work, name):
 DRAWS, RESAMPLED = 1000, 500  # registrations drawn, and of each the draws of its shops for an interval
 COMING_BACK = {"1 to 9": 43, "10 to 49": 88, "50 or more": 354}  # the least that shape.md has of a shop's own customers in 28 days, at the sizes of SMALL
 EXPECTED = {"1 to 9": 150, "10 to 49": 440, "50 or more": 38}  # small shops of a set, the fewer of the two, that shape.md lets expect of SMALL
-STORES = 1500  # Iowa's shops that order in 28 days, whose number nobody here has read; its catalogue speaks of all that sell liquor
 DRIFT = .02  # how much a change of the new items may differ from one set and its periods to the next, as a standard deviation
 PAID = .11, 4.4  # what D248's change lost of the new items where 1 to 9 bought again, and found in all for each
 AS_IT_WAS, HALF = "as it was", "half of that"  # on the orders read
@@ -1418,7 +1386,7 @@ class View(NamedTuple):
 
     step: str
     lines: tuple
-    full: dict  # of X5 and Iowa for each way to ask the orders before, the right items by the two lists, how many customers are drawn, and the luck of the rankers in the change of all right items and in that of the new ones
+    full: dict  # of X5 for each way to ask the orders before, the right items by the two lists, how many customers are drawn, and the luck of the rankers in the change of all right items and in that of the new ones
     small: dict  # of each group a Cell for each of two sources
     new: bool  # whether the lines are on the new items alone
     width: int = WIDTHS[0]  # of the column that the categories were read with
@@ -1430,7 +1398,7 @@ def one_draw(a):
     out = {}
     for view in views:
         for shop, hows in view.full.items():
-            rng = np.random.default_rng((60, seed, ("X5", "Iowa").index(shop)))
+            rng = np.random.default_rng((60, seed, 0))
             size = next(iter(hows.values()))
             at, lucky = rng.integers(0, len(size[1]), size[2]), rng.standard_normal()
             for line in (line for line in view.lines if line.of == shop):
@@ -1486,17 +1454,17 @@ PERIODS = {"in the last 28 days": 1, "in the 28 days before": 0}  # of X5 that w
 
 
 def view_of(read, step, lines, lists, new=False, at=1, width=WIDTHS[0]):
-    """What some lines of a step draw from, by the two lists of small_column.py that they compare: X5's period at, the periods of `uci` for Iowa, and the small shops of `electronics` and `cosmetics`. The luck is that of what the registration has of a shop."""
-    def full(names, n, shops_):
+    """What some lines of a step draw from, by the two lists of small_column.py that they compare: X5's period at, and the small shops of `electronics` and `cosmetics`. The luck is that of what the registration has of a shop."""
+    def full(names, shops_):
         out = {}
         for how, at_ in ((START, "start"), *([(MOMENT, "moment")] if new else [])):
             parts = [read_full((read, name, k)) for name, ats in names.items() for k in ats]
             x = np.concatenate([np.concatenate([right[f"{at_}/{k}"] for k in lists], 1) for _, right in parts])
             lucks = {of_new: math.sqrt(np.mean([luck_of(read, name, ats, at_, *lists, of_new) for name, ats in names.items()]) / shops_ / len(SEEDS)) for of_new in {new, True}}
-            out[how] = np.concatenate([o for o, _ in parts]), x, n or len(x) * len(FULL["X5"]) // len(oa.X5), lucks
+            out[how] = np.concatenate([o for o, _ in parts]), x, len(x) * len(FULL["X5"]) // len(oa.X5), lucks
         return out
     of = {line.of for line in lines}
-    big = {shop: full(*some) for shop, some in {"X5": (dict.fromkeys(oa.X5, (at,)), None, len(FULL["X5"])), "Iowa": ({"uci": range(len(oa.case("uci", read).starts))}, STORES, 1)}.items() if shop in of}
+    big = {"X5": full(dict.fromkeys(oa.X5, (at,)), len(FULL["X5"]))} if "X5" in of else {}
     shops_ = [read_small(q) for q in sorted((read / "small-column" / sc.ROUND).glob("*/*.npz"))] if of & set(GROUPS) else []
     small_ = {group: [Cell([{w: np.concatenate([x[k] for k in lists], 1) for w, x in who.items()} for source, g, takes, who, _ in shops_ if (source, g, takes) == (name, group, True)], back) for name in ("electronics", "cosmetics")] for group, back in COMING_BACK.items() if group in of}
     return View(step, lines, big, small_, new, width)
@@ -1575,7 +1543,7 @@ def draws(read, out, jobs):
             text += ["", f"The new items of small shops where the change differs by a standard deviation of {DRIFT:.0%} from one set to the next, beside the same without it:", "", "| the change of the new items | " + " | ".join(f"{group.get(k, '')}{line.of}, {how}" for k, line in moved for how in ("no drift", "with it")) + " |", "|---|" + "---:|" * 2 * len(moved),
                      *(f"| {what} | " + " | ".join(rate(held(key, [x], what, drift)) for x in moved for drift in (0., DRIFT)) + " |" for what in MOVED)]
     sh.write(out, ["# How often the rule of 0.6.0's registration is right", "", f"`candidate.py draws` at {sh.head()}: {DRAWS:,} registrations drawn from orders that were read before. The right items of the change are scaled so that over all of these orders it is worth what the column says, and as many customers and shops are drawn, with replacement, as the registration would have. In a small shop its own customers are drawn anew too. A ranker that is taught anew moves the right items of a full shop and of a category, and the draws have that beside the scatter of the customers.", "", *text, "",
-                   "## What was drawn from", "", f"X5: the remainders 0 to 4, as many customers as ten remainders would have. Iowa: nobody has read how many shops order there in 28 days. {STORES:,} requests are drawn of every period of `uci`, whose customers are mostly traders too. The categories: the change and the scatter of one of the six read, for {', '.join(f'{n:,} requests of {name}' for name, n in EVENTS.items())}. Small shops: those of `electronics` and `cosmetics` that the split takes, by `small_column.py ask`, whose general weights are the mean of the other full shops', as an unread shop would have them; of each set {', '.join(f'{n} with {group}' for group, n in EXPECTED.items())}."])
+                   "## What was drawn from", "", f"X5: the remainders 0 to 4, as many customers as ten remainders would have. The categories: the change and the scatter of one of the six read, for {', '.join(f'{n:,} requests of {name}' for name, n in EVENTS.items())}. Small shops: those of `electronics` and `cosmetics` that the split takes, by `small_column.py ask`, whose general weights are the mean of the other full shops', as an unread shop would have them; of each set {', '.join(f'{n} with {group}' for group, n in EXPECTED.items())}."])
 
 
 def was_of(line, view):
@@ -1590,7 +1558,7 @@ def was_of(line, view):
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="The confirmation of the candidate for 0.6.0 (docs/registration/candidate-060.md).")
+    p = argparse.ArgumentParser(description=f"The confirmation of the candidate for 0.6.0 ({REGISTRATION}).")
     sub = p.add_subparsers(dest="step", required=True)
     s = sub.add_parser("orders")
     s.add_argument("work", type=pathlib.Path)
