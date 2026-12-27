@@ -127,16 +127,17 @@ Shops where nobody who taught bought an item again are in no line; `split.py` re
 
 ## 7. How often the rule is right
 
-Of 1,000 registrations drawn from read orders, with as many customers and shops as here, every line of a step holds in ([table](../../bench-results/candidate-060/draws.md), D293):
+Of 1,000 registrations drawn from read orders, with as many customers and shops as here, every line of a step holds in ([table](../../bench-results/candidate-060/draws-2.md), D293, D339):
 
 | Change | A, 5 partners | A, 10 partners | C | A and C | the same, small shops differ by 2% |
 |---|---|---|---|---|---|
-| as on read orders, X5 as in the last 28 days; the 28 before | 5%; 97% | **73%; 73%** | **98%; 98%** | **72%; 72%** | 56%; 56% |
-| half of it | 0%; 91% | 81%; 81% | 61%; 62% | 52%; 53% | 37%; 38% |
+| as on read orders, X5 as in the last 28 days; the 28 before | 5%; 99% | **75%; 75%** | **99%; 99%** | **74%; 74%** | 58%; 58% |
+| half of it | 0%; 94% | 83%; 83% | 61%; 62% | 54%; 55% | 39%; 39% |
 
+- **Iowa could only refuse a change, so without it one goes in more easily.** With Iowa's seven lines both held in 72%, and in 52% with halved changes. A reader's own draws give 70% with them and 73% without, and 51% and 55%.
 - **W takes 10 in every draw,** but with halved changes in 964 of 1,000 from the earlier days.
-- **Without A18 to A23 and 19 to 30** both hold in 87%, and in 81% with halved changes. A21 costs most and holds in 78%. With halved changes it is 28, in 62%.
-- A change that does nothing passes A's lines on a loss in 51% and C's in 89%, and fails those on a gain.
+- **Without A18 to A23 and 19 to 30** both hold in 90%, and in 84% with halved changes. A21 costs most and holds in 78%. With halved changes it is 28, in 62%.
+- A change that does nothing passes A's lines on a loss in 54% and C's in 91%, with Iowa's in 51% and 89%, and fails those on a gain.
 - **The 2% are a standard deviation,** for small shops' new items. Read sources differ by 0.0% beyond chance, by 1.3% where 10 to 49 bought again.
 
 ## 8. What each outcome means
@@ -174,7 +175,7 @@ If an answer was degraded, a program ended with an error, a file cannot be had a
 | PART | Sets | Downloads | Hours | Memory; disk |
 |---|---|---:|---:|---:|
 | `x5` | X5's ten shops | 0.6 GB | 12-15 | 5; 10 GB |
-| `small` | both marketplaces | 17.8 GB | 5-8 | 5; 10 GB |
+| `small` | both marketplaces | 19.1 GB | 5-8 | 5; 10 GB |
 | `health` | Health_and_Household, Sports_and_Outdoors | 0.2 GB | 12-13 | 14; 5 GB |
 | `pet` | Pet_Supplies, Grocery_and_Gourmet_Food | 0.2 GB | 6-7 | 14; 5 GB |
 
