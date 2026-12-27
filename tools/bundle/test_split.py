@@ -1319,11 +1319,9 @@ def test_events_that_do_not_follow_the_export(live, zone, change, says):
 
 
 @pytest.mark.parametrize("a_day, days, quiet, stops, names", [
-    (10, 400, 0, None, False), (10, 400, 3, None, True), (10, 60, 3, None, True), (10, 400, 7, "in the last 7 days no purchases came, and your shop usually has ", None),
-    (10, 60, 7, "in the last 7 days no purchases came, and your shop usually has ", None),
-    (2, 400, 7, "no purchase has come for 7 days, and your shop usually has 14 orders in such a time", True), (1, 400, 9, None, False)])
+    (10, 400, 0, None, False), (10, 400, 6, None, True), (10, 60, 6, None, True), (10, 400, 7, 70, True), (10, 60, 7, 70, True), (2, 400, 7, 14, True), (1, 400, 9, None, False)])
 def test_a_shop_that_sends_no_more(tmp_path, clock, capsys, a_day, days, quiet, stops, names):
-    """After 7 days without an order in which the shop usually has 10 orders or 20 lines the round stops, in a shop of some weeks too. Fewer are named, and in
+    """After 7 days without an order in which the shop usually has 10 orders the round stops, in a shop of some weeks too. Fewer are named, and in
     a shop with few orders neither."""
     rows = [r for r in small_shop(a_day, days=days) if r[2] < day(quiet)]
     if a_day < 10:
@@ -1331,11 +1329,11 @@ def test_a_shop_that_sends_no_more(tmp_path, clock, capsys, a_day, days, quiet, 
     split.main([written(tmp_path, "last", [r for r in rows if r[2] < day(12)]), str(tmp_path / "last"), "--timezone", "UTC"])
     capsys.readouterr()
     if stops:
-        with pytest.raises(SystemExit, match=stops):
+        with pytest.raises(SystemExit, match=f"no purchase has come for 7 days, and your shop usually has {stops} orders in such a time"):
             from_events(tmp_path, "next", "last", [r for r in rows if r[2] >= day(20)])
     else:
         from_events(tmp_path, "next", "last", [r for r in rows if r[2] >= day(20)])
-    assert names is None or bool(warned(capsys)) is names
+    assert bool(warned(capsys)) is names
     assert (tmp_path / "next").exists() is (stops is None)
 
 
@@ -1346,24 +1344,27 @@ def part(rows, share, seed=4):
     return [r for r in rows if some[r[0], r[2]]]
 
 
-@pytest.mark.parametrize("a_day, days, ago, older, before, sent_, since, stops", [
-    (30, 90, 10, 1, 1, 1, 1, False), (30, 90, 10, 1, 1, 1, 0.1, True), (30, 90, 3, 1, 1, 1, 0.1, True), (30, 90, 2, 1, 1, 1, 0.1, False), (30, 90, 5, 1, 1, 1, 0.38, False),
-    (30, 90, 10, 1, 0.2, 1, 0.2, False), (30, 90, 10, 0.2, 1, 1, 0.2, False), (30, 90, 10, 1, 1, 0.6, 0.24, False), (60, 26, 10, 1, 1, 1, 0.22, True), (1, 400, 10, 1, 1, 1, 0.1, False)],
-    ids=["all come", "one in ten comes", "the same after 3 days", "and after 2", "4 in 10 after 5 days", "the shop sells less since the export's last week",
+@pytest.mark.parametrize("a_day, days, ago, older, before, sent_, since, until, warns", [
+    (30, 90, 10, 1, 1, 1, 1, 0, False), (30, 90, 10, 1, 1, 1, 0.1, 0, True), (30, 90, 3, 1, 1, 1, 0.1, 0, True), (30, 90, 2, 1, 1, 1, 0.1, 0, False), (30, 90, 5, 1, 1, 1, 0.6, 0, False),
+    (30, 90, 15, 1, 1, 1, 0.1, 7, True), (30, 90, 10, 1, 0.2, 1, 0.2, 0, False), (30, 90, 10, 0.2, 1, 1, 0.3, 0, False), (30, 90, 10, 1, 1, 0.6, 0.42, 0, False),
+    (60, 26, 10, 1, 1, 1, 0.35, 0, True), (1, 400, 10, 1, 1, 1, 0.1, 0, False)],
+    ids=["all come", "one in ten comes", "the same after 3 days", "and after 2", "6 in 10 after 5 days", "one in ten came in the week before", "the shop sells less since the export's last week",
          "that week was a sale", "4 in 10 by telephone", "an export of 16 days", "a small shop"])
-def test_far_fewer_purchases_than_usual(tmp_path, clock, a_day, days, ago, older, before, sent_, since, stops):
-    """A usual week is the export's last one or the mean of its last four, the smaller of them, and of these what comes as events alone.
-    What came before the last 7 days does not count."""
+def test_far_fewer_purchases_than_usual(tmp_path, clock, capsys, a_day, days, ago, older, before, sent_, since, until, warns):
+    """A usual week is the export's last one or the mean of its last four, the smaller of them, and of these what comes as events alone. Each week since the export
+    is held against it, and the round goes on."""
     rows = small_shop(a_day, days=days)
     old, late, new = [r for r in rows if r[2] < day(ago + 7)], part([r for r in rows if day(ago + 7) <= r[2] < day(ago)], before), [r for r in rows if r[2] >= day(ago)]
     split.main([written(tmp_path, "last", part(old, older) + late), str(tmp_path / "last"), "--timezone", "UTC"])
-    came = part(late, sent_) + [r for r in new if r[2] < day(7)] + (part([r for r in new if r[2] >= day(7)], since) or new[:1])
-    if stops:
-        with pytest.raises(SystemExit, match=r"in the last \d days \d+ purchases came, and your shop usually has \d+ a week. Either it sells less, .* or it does not send all"):
-            from_events(tmp_path, "next", "last", came)
-    else:
-        from_events(tmp_path, "next", "last", came)
-    assert (tmp_path / "next").exists() is not stops
+    lost = [r for r in new if day(until + 7) <= r[2] < day(until)]
+    came = part(late, sent_) + [r for r in new if r not in set(lost)] + (part(lost, since) or lost[:1])
+    capsys.readouterr()
+    from_events(tmp_path, "next", "last", came)
+    said = [line for line in capsys.readouterr().out.splitlines() if "your shop usually has" in line]
+    assert (tmp_path / "next").exists() and len(said) == warns
+    if warns:
+        assert re.match(rf"warning: in the {min(ago, 7)} days up to {iso(day(until))[:10]} \d+ purchases came, and your shop usually has \d+ a week. Either it sold less, .* or it did not "
+                        "send all.* Make a new export: orders that are missing come with it alone", said[0])
 
 
 @pytest.mark.parametrize("zone", ["America/New_York", "America/Los_Angeles", "Asia/Tokyo", "Australia/Melbourne", "UTC"])

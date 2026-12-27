@@ -84,10 +84,15 @@ The round stops with status 1, and the old bundle stays, if it cannot know that 
 | `only 12 came as events, and half is the least` | Of the order lines in the last 7 days of the export under half came as events too. The others may be of days before the shop began to send, or of another way to order, as by telephone, or Kafka lost its data, or a customer or an item is written another way |
 | `may be deleted from Kafka` | `KAFKA_RETENTION_HOURS` is shorter than the time since a week before the export's end |
 | `no purchase has come since the last export` | None at all |
-| `in the last 7 days 30 purchases came, and your shop usually has 276 a week` | Under a third of a usual week, once the export is 3 days old. A usual week is the last one of the export, or the mean of its last four if that is less, and of it what came as events. The shop sells less, as after a holiday, or it does not send all. A new export settles both. A shop with under 20 order lines a week is not judged |
-| `no purchase has come for 9 days` | The same for a smaller shop: 7 days or more without one, in which it usually has 10 orders or more |
+| `no purchase has come for 9 days` | 7 days or more up to now without one, in which the shop usually has 10 orders or more |
 
-Days without an order are [named](#the-last-lines-of-a-round), and the round goes on. A loss of less than two thirds of the purchases stops nothing: look at the numbers a week in the report.
+**If only a part of the purchases comes, the round goes on and warns.** Look for this in its last lines:
+
+```
+warning: in the 7 days up to 2026-12-27 22 purchases came, and your shop usually has 274 a week. Either it sold less, as after a holiday, or it did not send all: look at its plugin. Make a new export: orders that are missing come with it alone
+```
+
+It comes if a week since the export had under half of a usual one, and stays each week until a new export. A usual week is the last one of the export, or the mean of its last four if that is less. A quiet week with nothing wrong is warned of too, as the one after Christmas ([how often](../bench-results/weekly/quiet.md#fewer-purchases-than-usual)). A loss of less than half may not be: hold the purchases a week in the report against those of the export. Under 20 order lines a week nothing is said. Days without any order are [named](#the-last-lines-of-a-round) besides.
 
 **If half of your orders or more never pass the web shop,** as those by telephone or in a store, go on with an export each week. The round would stop each time, since the shop sends only the others.
 

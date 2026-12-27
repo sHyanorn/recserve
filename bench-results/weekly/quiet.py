@@ -1,7 +1,7 @@
 """Counts the tables of quiet.md, beside this file: how often a round says or stops something though no order is missing.
 
 usage: quiet.py young WORK    the days without an order that a shop of 1 to 8 weeks is told of (D330), 3 minutes on 4 CPUs
-       quiet.py fewer WORK    the rounds from events that fewer purchases stop (D331), 1 minute
+       quiet.py fewer WORK    the rounds from events that are warned of fewer purchases (D331), 1 minute
        quiet.py made OLD      2,600 made-up shops, a round from an export and four from events each, by this split.py and by the one at OLD, 8 minutes
 
 Run it in tools/bundle: uv run --with openpyxl==3.1.5 python ../../bench-results/weekly/quiet.py young WORK
@@ -63,7 +63,7 @@ def young(job):
 
 
 def fewer(job):
-    """For a round some days after an export: the rounds judged, and what came in each as a share of what is usual."""
+    """For a round some days after an export: the rounds judged, and what came in the last 7 days, and in the least of the weeks since, as a share of what is usual."""
     work, shop, part, size, seed = job
     times = np.sort(np.array([ts for _, _, ts in rows_of(work, part, size, seed)[1]]))
     first, last, found = times[0], times[-1] // DAY, collections.defaultdict(list)
@@ -78,7 +78,8 @@ def fewer(job):
                 continue
             now = (day + after) * DAY
             days = max((now - since) / DAY, 1)
-            found[after].append(between(max(since, now - 7 * DAY), now) * 7 / min(days, 7) / usual)
+            weeks = [between(max(since, now - 7 * (k + 1) * DAY), now - 7 * k * DAY) * 7 / min(days, 7) / usual for k in range(max(int(days // 7), 1))]
+            found[after].append((weeks[0], min(weeks)))
     return shop, size, found
 
 
@@ -147,11 +148,11 @@ def made(job):
                     with contextlib.redirect_stdout(said):
                         module.main([csv_, out, *options])
                 except SystemExit as e:
-                    end.append(str(e).replace(d, ""))
+                    end.append(str(e).replace(f"{d}/{name}", "round "))
                     break
                 files = {p.name: p.read_bytes() for p in sorted(pathlib.Path(out).iterdir())}
                 files["Shop.exported"] = files["Shop.exported"].split()[0]
-                end.append((files, "has no order with a customer" in said.getvalue()))
+                end.append((files, "has no order with a customer" in said.getvalue() or "your shop usually has" in said.getvalue()))
             ends.append(end)
     return lost, ends
 
@@ -196,23 +197,25 @@ def main(what, work):
         print("| mean of the shops | |" + "".join(f" {shares([of(w, shop) for shop in SHOPS]):.2%} |" for w in range(1, 9)))
         return
     levels = (1 / 2, 1 / 3, 1 / 4)
-    for title, afters in (("7, 14, 21 and 28", (7, 14, 21, 28)), *((str(n), (n,)) for n in (1, 2, 3, 4, 5, 6, 7, 14, 21, 28))):
-        def of(level, shop, size=None, afters=afters):
-            some = [x for name, n, found in got if name == shop and size in (None, n) for after in afters for x in found[after]]
-            return sum(0 < x < level for x in some), len(some), sum(x == 0 for x in some)  # a round without any is stopped by D322
-        if len(afters) > 1:
-            print(f"Rounds {title} days after the export:\n\n| shop | orders a week | rounds | none at all | under 1/2 | under 1/3 | under 1/4 |\n|---|---:|---:|---:|---:|---:|---:|")
-            for shop, size in sizes:
-                some = [of(level, shop, size) for level in levels]
-                print(f"| {shop} | {size or 'whole'} | {some[0][1]:,} | {some[0][2]} | " + " | ".join(str(n) for n, _, _ in some) + " |")
-            print("| mean of the shops | | | | " + " | ".join(f"{shares([of(level, shop)[:2] for shop in SHOPS]):.2%}" for level in levels) + " |")
-            print("\n| days after the export | under 1/2 | under 1/3 | under 1/4 |\n|---:|---:|---:|---:|")
-            lost = [(share, [of(split.SENT / share, shop) for shop in SHOPS]) for share in (0.1, 0.2, 0.3, 0.5, 0.7)]
-            losses = "\n\n| share of the orders that comes | rounds stopped |\n|---:|---:|\n" + "\n".join(
-                f"| {share:.0%} | {shares([(n + none, all_) for n, all_, none in some]):.1%} |" for share, some in lost)
-        else:
-            print(f"| {title} | " + " | ".join(f"{shares([of(level, shop)[:2] for shop in SHOPS]):.2%}" for level in levels) + " |")
-    print("\n" + losses.strip())
+
+    def of(shop, afters, level, size=None, least=0):
+        """How many rounds have a share under level in the last 7 days, or with least 1 in the least of the weeks, of so many, and in how many nothing came, which D322 stops."""
+        some = [x for name, n, found in got if name == shop and size in (None, n) for after in afters for x in found[after]]
+        return sum(0 < x[least] < level for x in some), len(some), sum(x[0] == 0 for x in some)
+    weekly = (7, 14, 21, 28)
+    print("| shop | orders a week | rounds | none at all | under 1/2 | under 1/3 | under 1/4 |\n|---|---:|---:|---:|---:|---:|---:|")
+    for shop, size in sizes:
+        some = [of(shop, weekly, level, size) for level in levels]
+        print(f"| {shop} | {size or 'whole'} | {some[0][1]:,} | {some[0][2]} | " + " | ".join(f"{n} ({n / m:.1%})" for n, m, _ in some) + " |")
+    for shop in SHOPS:
+        print(f"| {shop} | all sizes | | | " + " | ".join(f"{shares([of(shop, weekly, level)[:2]]):.2%}" for level in levels) + " |")
+    print("\n| days after the export |" + "".join(f" {shop} |" for shop in SHOPS) + "\n|---:|" + "---:|" * len(SHOPS))
+    for after in (1, 2, 3, 4, 5, 6, *weekly):
+        print(f"| {after} |" + "".join(f" {shares([of(shop, (after,), split.SENT, least=1)[:2]]):.1%} |" for shop in SHOPS))
+    print("\n| share of the orders that comes | rounds warned or stopped |\n|---:|---:|")
+    for share in (0.1, 0.2, 0.3, 0.5, 0.7):
+        some = [of(shop, weekly, split.SENT / share) for shop in SHOPS]
+        print(f"| {share:.0%} | {shares([(n + none, m) for n, m, none in some]):.0%} |")
 
 
 if __name__ == "__main__":
