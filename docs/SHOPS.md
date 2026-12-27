@@ -147,7 +147,7 @@ This is for WooCommerce. One file shows a row of products and sends each purchas
 1. Put [`recserve-shelf.php`](../deploy/recserve-shelf.php) into `wp-content/plugins/` of the shop. There you can switch it off in the admin, which `mu-plugins/` does not allow.
 2. If the gateway runs on another machine, change the address at the top of the file, and `127.0.0.1:8080:8080` in `compose.yaml` to that machine's private address. Let only the shop reach that port, since the gateway answers whoever asks.
 3. In the admin open Plugins and activate `recserve shelf`.
-4. Open the page that is to have the shelf, as the home page, add the block `Shortcode` and write `[recserve_shelf]` into it, and nothing else. Once on a page is enough.
+4. Open the page that is to have the shelf, as the home page, add the block `Shortcode` and write `[recserve_shelf]` into it, and nothing else. A page can have several, each in a block of its own.
 5. For the pages of the categories open Appearance, Editor, Templates, `Product Catalog`, and add the same block under the products. This template also makes the page of the shop. A classic theme, as Storefront, has no such editor: there open Products, Categories, and write `[recserve_shelf]` into the `Description` of each category.
 
 **On the page of a category** the shelf is of that category, and on every other page of the whole shop. `[recserve_shelf category="Clothing > Hoodies"]` shows that category on any page: write it with those above it, as in the export of the products, but a comma without `\`. `[recserve_shelf category=""]` shows the whole shop on the page of a category too.

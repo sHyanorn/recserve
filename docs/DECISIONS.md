@@ -3711,3 +3711,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - A category's name with a shortcode in it runs in one place, a block widget of a classic theme on that category's page, since WordPress reads widgets after the plugin. Only who may edit the shop's categories can write it, and by default they may write pages too, so nothing is done
 - Alternative: the filter reads only `recserve_shelf` in any block. A review could then still put shelves into the page, each of which asks the gateway
 - D315 stands: CI reads the file's syntax alone
+
+## D327 Each shelf on a page has an id of its own
+- Date: 2026-12-27
+- State: in for 0.6.0
+- Found: every shelf wrote into the first element with the id `recserve-shelf`. With two on a page the second place was empty in each of 12 loads, and in 2 of them the shelf of the second heading stood under the first
+- Decision: `wp_unique_id('recserve-shelf-')` gives the id, and the script names it. It holds if a cache keeps the page, and if another plugin moves the script or holds it back, which `document.currentScript` does not
+- 12 loads each as WordPress gives the page, with the scripts moved to its end in turned order, and with the scripts held until the mouse moves: both shelves stood under their own heading each time. So did they in Twenty Twenty-Five, in Storefront and in a page kept by WP Super Cache 3.1.7
+- To see it: `curl -s <page> | grep -o 'id="recserve-shelf[^"]*"\|ById([^)]*)'` gives each id once in an element and once in a script
