@@ -22,7 +22,7 @@ A customer without an order gets the same ten as from 0.5.0 (D289).
 |---|---|---|---|
 | **W** | without `own` | at X5 alone, the column from 10 partners over the one from 5 | with which width all that follows is built |
 | **A** | without `own`; with `"auto"` for harm alone | the candidate over 0.5.0; with `"auto"` the column alone over 0.5.0 | the column |
-| **C** | `"own":"auto"` | the share and the general weights over the same bundle without them: beside the ranker with the column if A has taken it, and else beside 0.5.0's | the share and the general weights |
+| **C** | `"own":"auto"` | the share and the general weights over the same bundle without them: beside the ranker with the column if A has taken it, and else beside 0.5.0's. **For harm alone the whole candidate over 0.5.0,** without the column if A has refused it | the share and the general weights |
 
 - **Why W.** Over eleven read sets 5 partners find 4.7% more new items and 10 find 4.5%, but at X5 10 find more for certain (D257). **A most likely refuses 5** (section 7).
 - **The width that W leaves out is judged nowhere,** also if the other fails A. W chooses on the orders on which A1 to A3 judge, so A1 lets a gain that is not there pass one time in 20 at the most.
@@ -67,7 +67,7 @@ A customer without an order gets the same ten as from 0.5.0 (D289).
 - **Asked for** is each customer who buys in the period and had bought before, once, at its start, `k` 10. X5's and Iowa's are asked for once more, without `own`, at their own first moment in it, when the gateway has every order before that. A small shop is asked for its own customers and for up to 1,000 others, who buy in the same period and stand in no shop. A category is asked before each event whose customer had one in the 365 days before.
 - **Right** is each of the ten items that they buy in the period, or for a category the event's item, and new those of them that they never bought before.
 - Each side's gateway is asked. In small shops `small_column.py`'s replay is counted, and its lists for the shop's own customers are held to the gateways'.
-- **The change** is one side's right items over another's, less 1. Its interval is the 2.5th and 97.5th percentiles over 10,000 draws of the customers, or of each set's shops in a group of small ones. X5's ten shops are counted together. W and A compare two rankers, so at X5, Iowa and the categories the interval has the luck of a ranker taught anew in it, as counted on read orders, by the root of the sum of squares.
+- **The change** is one side's right items over another's, less 1. Its interval is the 2.5th and 97.5th percentiles over 10,000 draws of the customers, or of each set's shops in a group of small ones. X5's ten shops are counted together. W, A and lines 19 to 23 compare two rankers, so at X5, Iowa and the categories the interval has the luck of a ranker taught anew in it, as counted on read orders, by the root of the sum of squares.
 - **The groups of small shops** go by how many of the customers who teach bought an own item again in the newest file: 1 to 9, 10 to 49, 50 or more. A group's change is the mean of the two sets' changes. A set counts with three shops or more. If only one does, it decides alone.
 
 ## 6. The rule
@@ -76,7 +76,7 @@ The whole interval has to lie above what a line names. So a loss of that size is
 
 **Step W.** X5, new items without `own`, at the start, 10 partners over 5: above **0**, and the column is made from 10. Else it is made from 5.
 
-**Step A,** new items without `own`, and in A13 to A17 all right items with `"auto"`:
+**Step A,** new items without `own`, in A13 to A18 all right items with `"auto"`, and in A19 to A23 new items with it:
 
 | | On whom | The interval lies above |
 |---|---|---|
@@ -89,6 +89,9 @@ The whole interval has to lie above what a line names. So a loss of that size is
 | A10; A11, A12 | small shops with 1 to 9; 10 to 49, 50 or more: others and own customers, weighing alike | -5%; -3% |
 | A13, A14 | the column alone with `"auto"`: X5; Iowa | -0.5%; -2% |
 | A15 to A17 | the same in small shops with 1 to 9; 10 to 49; 50 or more | -2% |
+| A18 | the same at X5, customers with one order before the period | -2% |
+| A19, A20 | the same, new items: X5; Iowa | -5%; -15% |
+| A21 to A23 | the same, new items: small shops with 1 to 9; 10 to 49; 50 or more | -5% |
 
 **Step C,** `"auto"`:
 
@@ -102,10 +105,14 @@ The whole interval has to lie above what a line names. So a loss of that size is
 | 9 to 12 | 10 to 49: others; its own. 50 or more: others; its own | all | -2% |
 | 13, 14, 15 | 1 to 9; 10 to 49; 50 or more: others and own customers, weighing alike | new | -5%. Or, where more are lost, -15%, if a second interval lies above 0: that of the right items more in all beyond two for each new one lost, in each set divided by the right new items without the change there, and then the mean of the two sets |
 
+**Lines 19 to 30** ask what 2 to 6 and 9 to 15 do, in their order and with their sizes, of the whole candidate over 0.5.0.
+
+**They and A18 to A23 were added on 2026-12-27, before any order here was opened, after a reader had made four candidates that every other line took and that lost with `"auto"` over 0.5.0:** 43% of the new items in small shops, 3.0% of all right ones in shops with 10 or more, 18% at X5's customers with one order, 31% of X5's new items. `"auto"` is what a shop asks for, and no line asked it of the whole candidate. The sizes are C's. [narrower.md](../../bench-results/small-shops/narrower.md) had been read by then: where 10 to 49 bought again, with 10 partners, others find 3.0% fewer new items by the column alone (-7.2% to -0.1%) and 6.5% fewer by the whole candidate (-9.9% to -3.8%).
+
 | | Beside these | | If not |
 |---|---|---|---|
 | 16 | X5 and Iowa, without the column, first seed | every answer without `own`, with 5 and to a customer without an order is 0.5.0's, scores included | nothing is decided |
-| 17 | X5's ten shops and Iowa, each seed | 50 or more customers who bought an item again teach the candidate's bundle | lines 1 to 4 do not hold, or 5 and 6 |
+| 17 | X5's ten shops and Iowa, each seed | 50 or more customers who bought an item again teach the candidate's bundle | lines 1 to 4 and 19 to 21 do not hold, or 5, 6, 22 and 23 |
 | 18 | Small shops, their own customers | of each side's gateway's lists all but one in a thousand hold the items that are counted | nothing is decided |
 
 | Size | Why |
@@ -125,15 +132,16 @@ Shops where nobody who taught bought an item again are in no line; `split.py` re
 
 Of 1,000 registrations drawn from read orders, with as many customers and shops as here, every line of a step holds in ([table](../../bench-results/candidate-060/draws.md), D293):
 
-| Change | A, 5 partners | A, 10 partners | the same, small shops differ by 2% | C |
-|---|---|---|---|---|
-| as on read orders, X5 as in the last 28 days; the 28 before | 5%; 98% | 88%; 89% | **74%; 74%** | 99% |
-| half of it | 0%; 94% | 86%; 87% | 74%; 76% | 96% |
+| Change | A, 5 partners | A, 10 partners | C | A and C | the same, small shops differ by 2% |
+|---|---|---|---|---|---|
+| as on read orders, X5 as in the last 28 days; the 28 before | 4%; 74% | **39%; 39%** | **47%; 47%** | **32%; 32%** | 24%; 24% |
+| half of it | 0%; 67% | 49%; 49% | 35%; 36% | 28%; 29% | 19%; 20% |
 
 - **W takes 10 in every draw** as the orders were. With halved changes it takes the worse width in 36 of 1,000 from the earlier days.
-- A change that does nothing passes A's lines on a loss in half of the draws and C's in 98%. Those on a gain stop it.
-- **Where A fails with 10 it is mostly by A10,** which holds in 93%. Drawn from the study's -1.0% it holds in 98%, and A in 93% (D293).
-- **The 2% are a standard deviation of A10 to A12's change from set to set.** Read sources differ by 0.0% beyond chance, by 1.3% where 10 to 49 bought again.
+- **Without A18 to A23 and 19 to 30** A held in 88%, C in 99% and both in 87%, and in 85%, 95% and 81% with halved changes. **Four of the 18 lines make the difference:** A20 and 23, on Iowa's new items, hold in 53% and 48%, A21 in 78%, and 28 in 62% with halved changes. The rest hold in 99% or more.
+- **At Iowa a change that does nothing passes A20 and 23 in two of three draws.** New items are 2% of `uci`'s right ones with `"auto"`, and a ranker taught anew moves them by 5%, a standard deviation.
+- A change that does nothing passes A's lines on a loss in 36% and C's in 60%. Those on a gain stop it.
+- **The 2% are a standard deviation of the change of small shops' new items from set to set.** Read sources differ by 0.0% beyond chance, by 1.3% where 10 to 49 bought again.
 
 ## 8. What each outcome means
 
@@ -144,7 +152,7 @@ If an answer was degraded, a program ended with an error, a file could not be ha
 | A | Every line holds | **the column goes in,** with W's width | `PARTNERS` 5 or 10 |
 | A | One does not | **it stays out** | `PARTNERS` 0 |
 | C | Every line holds | **the share and the general weights go in** | |
-| C | Lines 1 to 6, 11, 12 and 15 hold, and one on shops with fewer than 50 does not | **the share for shops with 50 or more.** Every other shop gets 0.5.0's weights | `FEW_ARE_DRAWN` False |
+| C | Lines 1 to 6, 11, 12, 15, 19 to 23, 26, 27 and 30 hold, and one on shops with fewer than 50 does not | **the share for shops with 50 or more.** Every other shop gets 0.5.0's weights | `FEW_ARE_DRAWN` False |
 | C | Otherwise, also by line 17 | **neither** | `FEW_ARE_DRAWN` False, `ENOUGH` `math.inf` |
 
 - **If A10 holds and its whole interval lies below 0 the column goes in all the same,** and CHANGELOG.md and README.md say how many new items fewer such shops find by it. Neither calls it harmless.
@@ -172,6 +180,7 @@ All in `tools/bundle`: `candidate.py`, and what it imports, `build.py`, `split.p
 | `pet` | Pet_Supplies, Grocery_and_Gourmet_Food | 0.2 GB | 6-7 | 14; 5 GB |
 
 ```bash
+git fetch --depth 1 origin 12c7fd84644ec4a5b14b4d08f46d5dabe72fdbe8
 git worktree add OLD 12c7fd84644ec4a5b14b4d08f46d5dabe72fdbe8 && (cd OLD && go build -o bin/ ./cmd/gateway)
 cd tools/bundle
 uv run --locked --with pyarrow==22.0.0 python -I candidate.py orders WORK --part PART --registered COMMIT

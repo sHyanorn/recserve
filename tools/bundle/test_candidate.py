@@ -15,6 +15,7 @@ import csv
 import gzip
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -551,15 +552,15 @@ import own
 
 
 def one(a):
-    \"\"\"A result as a small shop's is made: a builder that takes its time, a gateway beside what is asked of it, and the figures of what the builder wrote.\"\"\"
+    \"\"\"A result as a small shop's is made: a gateway, a builder that takes its time, and the figures of what the builder wrote.\"\"\"
     import numpy as np
     k, work = a
     if (out := work / f"{{k}}.npz").exists():
         return
     shutil.rmtree(to := work / f"its-{{k}}", ignore_errors=True)
     to.mkdir()
-    subprocess.run(own.tied([sys.executable, "-S", "-c", "import sys, time\\nfor n in range(20):\\n    print(n, file=open(sys.argv[1], 'a'))\\n    time.sleep(.01)", to / "bundle"]), check=True)
     gateway = subprocess.Popen(own.tied(["/bin/sleep", "600"]))
+    subprocess.run(own.tied([sys.executable, "-S", "-c", "import sys, time\\nfor n in range(20):\\n    print(n, file=open(sys.argv[1], 'a'))\\n    time.sleep(.01)", to / "bundle"]), check=True)
     time.sleep(.1)
     np.savez(to / "right.npz", right=np.loadtxt(to / "bundle") * k)
     (to / "right.npz").rename(out)
@@ -581,6 +582,24 @@ if __name__ == "__main__":
     c.answered, c.begun, c.sh.head, c.subprocess = answered, lambda *_: None, lambda *_: c.OLD, types.SimpleNamespace(run=lambda *_, **__: None)
     c.ask(work, work, 3)
 """
+
+
+def test_a_bundle_that_was_broken_off_is_made_anew(tmp_path, monkeypatch):
+    """What the builder said is written last: a bundle with it is taken as it is, and one without it is thrown away, whole or not, since nobody could say who taught it."""
+    built = []
+
+    def bundle(tree, data, out, category, seed, sets, **_):
+        assert not out.exists()
+        (out / "v2").mkdir(parents=True)
+        (out / "v2/manifest.json").write_text("{}")
+        (out / "said.txt").write_text("build: none")
+        built.append(sets)
+        return "v2"
+    monkeypatch.setattr(c.sh, "bundle", bundle)
+    for name in ("tmp1", "v1"):
+        (tmp_path / "bundle" / name).mkdir(parents=True)
+        (tmp_path / "bundle" / name / "manifest.json").write_text("{}")
+    assert [c.bundled(tmp_path, "tree", "data", 1, c.OURS, 10) for _ in range(3)] == ["v2"] * 3 and built == [c.Form(10).sets()]
 
 
 def test_a_run_that_is_killed_goes_on_alone(tmp_path, monkeypatch):
@@ -636,6 +655,34 @@ def test_a_process_whose_parent_is_gone_does_not_start():
         done = subprocess.run(args, capture_output=True, text=True)
         assert done.returncode == 1 and not done.stdout
     assert subprocess.run(c.own.tied(["/bin/echo", "on"]), capture_output=True, text=True).stdout == "on\n"
+
+
+def test_builders_and_gateways_end_with_the_run(tmp_path, monkeypatch):
+    started = []
+
+    def start(args, **_):
+        started.append(args)
+        raise InterruptedError
+    monkeypatch.setattr(subprocess, "run", start)
+    monkeypatch.setattr(subprocess, "Popen", start)
+    with pytest.raises(InterruptedError):
+        c.sh.bundle(tmp_path, "data", tmp_path, "Shop")
+    with pytest.raises(InterruptedError), c.gateway(tmp_path, tmp_path, "v", tmp_path):
+        pass
+    first = c.own.tied(["it"])[:-1]
+    assert [args[:len(first)] for args in started] == [first] * 2 and [args[len(first)] for args in started] == [sys.executable, str(tmp_path / "bin/gateway")]
+
+
+def test_what_is_left_of_a_step_is_found_by_what_it_worked_in(tmp_path):
+    """A process of another step for this WORK is, but none for another one, and none that this process started: Python has one of its own beside its workers."""
+    at = {**os.environ, c.TAG: str(tmp_path)}
+    with subprocess.Popen(["/bin/sleep", "60"], env=at) as mine, subprocess.Popen(["/bin/sh", "-c", "/bin/sleep 60 & echo $!; wait"], env=at, stdout=subprocess.PIPE, text=True) as shell:
+        theirs = int(shell.stdout.readline())
+        try:
+            assert c.left_in(tmp_path) == [theirs] and not c.left_in(tmp_path / "other") and not c.left_in(tmp_path.parent)
+        finally:
+            for pid in (theirs, mine.pid, shell.pid):
+                os.kill(pid, 9)
 
 
 def test_the_parts_have_every_set_of_the_registration_once():
@@ -762,6 +809,28 @@ def test_the_column_is_judged_on_new_items_over_0_5_0(monkeypatch):
     assert x.keys() == {(line.of, line.who) for line in c.COLUMN if line.of not in c.GROUPS[1:]} | {("Iowa", "one order"), ("Iowa", c.MOMENT)}
     for key, (change_, low, high) in got[.05].items():
         assert change_ == x[key][0] and (low < x[key][1] and high > x[key][2] if key[0] not in c.GROUPS else (low, high) == x[key][1:])
+
+
+def test_the_lines_over_0_5_0_with_auto_have_the_luck_of_two_rankers(monkeypatch):
+    """Each compares 0.5.0 with the side that it is given, on all right items by the orders before and on the new ones, as a plain sum has it. At a full shop the interval has the luck of the rankers where the column makes them two, and in a small one it has none."""
+    monkeypatch.setattr(c.sh, "RESAMPLES", 300)
+    assert all((line.of, c.AUTO, line.who) in c.LUCK for line in (*c.ALONE_TOO, *c.WHOLE) if line.of not in c.GROUPS)
+    rng = np.random.default_rng(2)
+    users, orders_, a = np.arange(400).astype(str), rng.integers(1, 4, 400), rng.poisson(3, (400, 2)).astype(float)
+    sides = {c.THEIRS: a, c.ALONE: a * (1.01, .9), c.WITHOUT: a * 1.1, c.OURS: a * (1.2, .8)}
+    found = {shop: c.told(c.Full(users, orders_, {("own auto", side): x for side, x in sides.items()}, c.Counter(), 99)) for shop in ("X5", "Iowa")}
+    shops_ = [ss.Counted(source, "1 to 9", 0, 0, True, {w: {f"own auto/{side}": np.array([*x[k::5].sum(0), 0, 80]) for side, x in sides.items()} for w in ss.WHO}) for source in ("one", "other") for k in range(5)]
+    for after in (c.ALONE, c.WITHOUT, c.OURS):
+        got = {}
+        for luck in (0., .05):
+            monkeypatch.setattr(c, "LUCK", dict.fromkeys(c.LUCK, luck))
+            got[luck] = c.over_released(found, shops_, after)
+        x = got[0.]
+        assert np.isclose(x["X5", "one order"][0], sides[after][orders_ == 1].sum() / a[orders_ == 1].sum() - 1) and np.isclose(x["Iowa", c.NEW][0], sides[after][:, 1].sum() / a[:, 1].sum() - 1) and np.isclose(x["1 to 9", c.NEW][0], sides[after][:, 1].sum() / a[:, 1].sum() - 1, atol=.02)
+        assert {(line.of, line.who) for line in (*c.ALONE_TOO, *c.WHOLE) if line.of not in c.GROUPS[1:]} <= x.keys()
+        for of, who in x:
+            wider = got[.05][of, who][1] < x[of, who][1] - .01
+            assert wider == (after != c.WITHOUT and (of, c.AUTO, who) in c.LUCK), (after, of, who)
 
 
 def test_a_gateway_at_a_customer_s_moment_has_the_orders_until_then_alone():
@@ -1010,10 +1079,34 @@ def test_a_loss_of_the_size_is_caught_and_none_passes(monkeypatch):
     lucky = [c.one_draw((seed, [c.View("C", c.LINES, full(.02), {}, False)])) for seed in range(30)]
     line = next(line for line in c.LINES if (line.of, line.who) == ("X5", "several orders"))
     assert .2 < np.mean([some["C", line, "worth nothing", None] for some in lucky]) < .8
+    for step in (c.A_AUTO, c.C_WHOLE):  # the new items have a luck of their own, and the interval that is judged has it too
+        news, = (line for line in c.RULE[step] if (line.of, line.who) == ("X5", c.NEW))
+        for lucks, known, holds in (({False: 9., True: 0.}, 0., True), ({False: 0., True: 0.}, 9., False)):
+            monkeypatch.setattr(c, "LUCK", dict.fromkeys(c.LUCK, known))
+            view = c.View(step, (news,), {"X5": {c.START: (np.ones(len(a)), np.concatenate([a, a], 1), 60_000, lucks)}}, {}, False)
+            assert {c.one_draw((seed, [view]))[step, news, "worth nothing", None] for seed in range(9)} == {holds}
     gain = {"X5": {c.START: (np.ones(len(a)), np.concatenate([a, a * 1.02], 1), 60_000, {True: 0.})}}
     for luck, holds in ((0., True), (.02, False)):  # step W, and A as well, have the luck in the interval that is judged, as the table does
         monkeypatch.setattr(c, "LUCK", dict.fromkeys(c.LUCK, luck))
         assert c.one_draw((0, [c.View("W", (c.WIDER,), gain, {}, True)]))["W", c.WIDER, c.AS_IT_WAS, None] == holds
+
+
+def test_the_draws_compare_what_the_table_does(monkeypatch):
+    """Each line of the rule is drawn once in each step, from the two sides that the table compares for it, with the column from the width that is named, and X5 as it was in the period that is."""
+    monkeypatch.setattr(c, "view_of", lambda read, step, lines, lists, new=False, at=1, width=5: (step, lines, lists, new, at))
+    views = c.views_of("read")
+    assert views.keys() == {(step, title, n) for title in c.PERIODS for step, some in (("W", (None,)), ("A", (5, 10)), ("C", (5, 10, 0))) for n in some}
+    for (first, title, n), theirs in views.items():
+        for step in {step for step, *_ in theirs}:
+            assert sorted(line for k, lines, *_ in theirs if k == step for line in lines) == sorted(c.RULE[step])
+        for step, lines, lists, new, at in theirs:
+            assert at == c.PERIODS[title]
+            if step in ("W", "A") and new:
+                assert lists == tuple(f"{c.sc.NEW}/{x}" for x in ((c.sc.column(5), c.sc.column(10)) if step == "W" else (c.sc.TODAY, c.sc.column(n)))) and c.AUTO not in {line.who for line in lines}
+            else:
+                of = {"A": (c.THEIRS, c.ALONE), c.A_AUTO: (c.THEIRS, c.ALONE), "C": (c.ALONE, c.OURS) if n else (c.THEIRS, c.WITHOUT), c.C_WHOLE: (c.THEIRS, c.OURS)}[step]
+                assert lists == tuple(f"{c.sc.AUTO}/{c.replayed(n or 5)[side]}" for side in of)
+        assert {step for step, *_ in theirs} == {"W": {"W"}, "A": {"A", c.A_AUTO}, "C": {"C", c.C_WHOLE} if n else {"C"}}[first]
 
 
 def test_a_drawn_shop_has_customers_of_its_own_drawn_anew():
@@ -1067,7 +1160,7 @@ def test_the_draws_choose_a_width_first_and_judge_it_then(tmp_path, monkeypatch)
 
 def test_two_steps_are_drawn_from_the_same_customers_and_shops():
     """Whatever lines a view has before, each shop and each group of the next view are drawn as in the first, so that a loss that two steps see is one loss."""
-    rng, drawn = np.random.default_rng(1), []
+    rng, drawn, asked = np.random.default_rng(1), [], []
 
     class Seen(c.Cell):
         def drawn(self, rng, n):
@@ -1080,5 +1173,7 @@ def test_two_steps_are_drawn_from_the_same_customers_and_shops():
     views = [c.View("C", c.LINES, full, small_, False), c.View(c.C_WHOLE, (line, *c.WHOLE), full, small_, False), c.View("C", c.LINES[-1:], {}, {c.GROUPS[-1]: small_[c.GROUPS[-1]]}, False)]
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(c, "LUCK", dict.fromkeys(c.LUCK, 0.) | {("X5", c.AUTO, "all"): 0.})
+        patch.setattr(c, "interval", lambda before, after, *_: asked.append(before.sum()) or (0, -1, 1))
         c.one_draw((3, views))
+    assert len(asked) == 2 * 6 * len(c.WORTH) and asked[:len(asked) // 2] == asked[len(asked) // 2:]
     assert len(drawn) == 14 and all(np.array_equal(a, b) for a, b in zip([*drawn[:6], *drawn[4:6]], drawn[6:])) and not np.array_equal(drawn[0], drawn[2])
