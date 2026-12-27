@@ -455,7 +455,7 @@ It has the gateway alone. Keep it, since the one in `deploy/` would start Kafka 
 
 ```bash
 sed -i 's/^TAG=.*/TAG=0.6.0/' .env
-sed -i 's/recserve-bundle:0.5.0/recserve-bundle:0.6.0/' week.sh    # changes a line on Shopify alone
+sed -i 's/recserve-bundle:0.5.0/recserve-bundle:0.6.0/' week.sh    # on Shopify alone
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
 docker compose up -d
 ```
