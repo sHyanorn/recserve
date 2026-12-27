@@ -2462,7 +2462,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D214 How often an item is bought again, one more number for a customer's own items: built, not asked for on new orders, and kept for a candidate of several changes
 - Date: 2026-12-25
-- State: on branch pm-rs-a7 and in no release. The PM decided on 2026-12-25 neither to register a confirmation nor to run one
+- State: for 0.6.0 (D245). On 2026-12-25 the PM had decided neither to register a confirmation nor to run one. `bought_again.py`, which made the tables below, and its test are in 7d252e5: they need the study's `own_rankers.py` and the build that tries two settings of ALS
 - Question: the row of weights of D191 knows how often a customer bought an item and how it sells, and not whether people buy it again at all. D206 found that one number says so and carries nearly all of the gain of three: the share of the item's customers who bought it at a second time. What does it take to serve it, and is it worth it alone?
 - Answer: **alone it is not enough.** On the 28 days that a confirmation would have asked for, the last of X5's file, it brings 1.53% more right items where 2% were asked for (`bench-results/bought-again/outlook.md`; `own` "auto", ten places, three seeds of ALS, customers of the remainders 2, 3 and 4, whom the study had read):
 
@@ -2506,10 +2506,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D215 The build says when too few customers bought again for `own` "auto"
 - Date: 2026-12-25
 - State: in for 0.5.0
-- Found: in 202 small shops where 1 to 9 customers of the newest orders bought one of their items again, `"auto"` found 18% (`electronics`) and 20% (`cosmetics`) fewer right items than a list of what each customer bought most, and `"own":10` 21% and 14% more than `"auto"` (bench-results/small-shops/from-050.md on pm-rs-a12)
+- Found: in 202 small shops where 1 to 9 customers of the newest orders bought one of their items again, `"auto"` found 18% (`electronics`) and 20% (`cosmetics`) fewer right items than a list of what each customer bought most, and `"own":10` 21% and 14% more than `"auto"` (bench-results/small-shops/from-050.md)
 - Decision: below 10 the build says so, and to send `"own":10` if customers do buy again
 - The 10 was read off that table and checked nowhere else. No small shop of `uci` or X5, where much is bought again, fell below it
-- 0.6.0 is to mend the cause (D246 on pm-rs-a12)
+- 0.6.0 mends the cause (D246), and its build no longer says this (D316)
 
 ## D219 How to take the luck of its draw out of the ranker: the rule, written before the first table that compares
 - Date: 2026-12-25
@@ -2853,7 +2853,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D249 What 0.5.0's `own` "auto" gets in small shops: a simple list is as good or better until an item has about 10 order lines
 - Date: 2026-12-25
-- State: facts for the README of 0.5.0, asked for by the PM. Counted after the rule of D247 (on pm-rs-a12 at 64655b3, lands with 0.6.0) was pushed and before its first table. Neither knows of the other, and nothing of D247 changes with it
+- State: facts for the README of 0.5.0, asked for by the PM. Counted after the rule of D247 was pushed and before its first table. Neither knows of the other, and nothing of D247 changes with it
 - Orders read before, counted after the event ([table](../bench-results/small-shops/from-050.md)): the 469 small shops of D247, 60 larger ones and the full ones, by the row of weights without the repurchase share. The figures below are of the shops' own customers, for whom a gateway is asked
 - **When `"auto"` is no worse than list a,** the customer's own items by the times bought, of equals the one that sells more, then best sellers:
 
@@ -2882,7 +2882,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - `"own":10`, which a gateway has already, is above `"auto"` where fewer than 10 taught, by 21% at `electronics` and 14% at `cosmetics` for 1 to 9, and as good for 10 to 49. `uci` and X5 have no shop with fewer than 10. This was read off the table, so no threshold is taken from it
 - Added 2026-12-25, the rule for the gap between 5,000 and 56,000 orders, written before the larger shops were counted:
   1. 60 larger shops are cut from `electronics` and `cosmetics`, customers drawn with all of their orders until these are 5,000 (12 from each), 10,000 (8), 20,000 (6) and 40,000 (4), at the periods that have five thirds of that or more. They are asked for their own customers. Each period of a full shop counts as one shop beside them
-  2. Four sizes of a shop, each in steps fixed now (`STEPS` in `small_shops.py`, on pm-rs-a12 at 64655b3, lands with 0.6.0): its orders, the orders of an item on the mean, the orders of a customer, and the customers who taught and bought an own item again
+  2. Four sizes of a shop, each in steps fixed now (`STEPS` in `small_shops.py`): its orders, the orders of an item on the mean, the orders of a customer, and the customers who taught and bought an own item again
   3. The turning point of a source is the first step whose 95% interval lies nowhere below 0, if no later step's does either. A step counts with three shops or more
   4. The size that says most is the one with the fewest sources without a turning point, and of these the one whose turning points lie nearest, the largest over the smallest
 
@@ -3133,7 +3133,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. A customer is counted once, however many items they bought again
   3. The general weights are for own items alone. The ranker of new items has its own, `GENERAL`, and does not read them
   4. A bundle of six features takes their six weights and the two of the times bought and the repurchase share
-  5. The build's last line says how many customers bought an item again and whether that was enough to learn from. It says nothing of how good `"auto"` is, so it stands beside a hint that sends a shop with fewer than 10 of them to a simple list. D215's own words are on no branch of origin yet, so nobody has laid the two side by side
+  5. The build's last line says how many customers bought an item again and whether that was enough to learn from. It says nothing of how good `"auto"` is, and D316 says what became of D215's line
 - Where nobody who had bought before is in the newest file, or none of them has a candidate, there is no scale to stand on, and `own.npy` is left out as before
 - **A large shop in which nobody can buy again gets nothing but new items, as before** ([table](../bench-results/small-shops/never.md), `general_row.py never`): on the reviews of Video_Games none of 1,627 lists shows an own item, since the bias expects half an item bought again of all 3,481 customers who teach. Before D259 no bundle of such a shop had `own.npy`
 - **In a shop as small as README.md's made-up one nearly all of the ten can be own items.** Customer 2000 gets 7 to 10 of them where they got 5 to 8, in 14 exports of the shop that end at other moments ([table](../bench-results/small-shops/made-up.md), `general_row.py made-up`). `scripts/readme-images.sh` asked for a new item among the ten and failed once in CI, so it asks now that the own ones come first
@@ -3638,3 +3638,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The time is the order's own. An order placed at the checkout was sent, the gateway's next answer for this customer left its product out, and the next export had the same second, so `weekly.sh` found nothing that counts twice
 - WordPress has no request that does not wait: with `blocking` false cURL still runs to its end (`Curl.php`, as in D314). So a slow gateway holds the checkout for a second at most. With one that answers after 5 s the change to `Processing` took 1.19 s, and 0.13 s without the plugin
 - CI runs `php -l`. All else in the file is calls of WordPress and WooCommerce. A test with stand-ins would test these, and a real shop in CI needs their servers. `test_shopify.py` holds the one thing that can go wrong without a sign, the ID, against the ID of the exports
+
+## D316 The build says one thing of a shop's `own` "auto"
+- Date: 2026-12-27
+- State: in for 0.6.0
+- Found when the branches came together: with fewer than 10 customers who bought an own item again the build would have ended with two lines. 0.5.0's says that `"auto"` has too little to learn from, and to send `"own":10` (D215). 0.6.0's says that it leans on what five other shops taught (D259)
+- Decision: the second alone. The first is not true of a shop with the general weights
+- What it costs: on the shops of even number, which chose D248's way, where 1 to 9 bought again, the customer's own items first found 1.3% to 7.2% more right items than `"auto"` with the general weights, and up to 49% fewer new ones ([table](../bench-results/small-shops/ways.md))
+- D215's line stays for the form without general weights (`FEW_ARE_DRAWN`, D273), which the registered orders may still choose. There it stands in place of 0.6.0's
+- `test_the_build_says_when_too_few_customers_bought_again` holds it

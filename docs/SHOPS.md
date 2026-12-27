@@ -79,18 +79,17 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split day
 
 The first line of the file has the three names, and each other line an ID of 64 characters, a number and a time.
 
-**The products:** open Products, All Products, click Export, choose the columns `ID`, `Name` and `Published` and all product types but `Product variations`, and click `Generate CSV`. Save the file as `wc-product-export.csv`. Then run this, with [your shop's time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones):
+**The products:** open Products, All Products, click Export, choose the columns `ID`, `Name`, `Published` and `Categories` and all product types but `Product variations`, and click `Generate CSV`. Save the file as `wc-product-export.csv`. The products that are published are for sale. Then run this, with [your shop's time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones):
 
 ```bash
 chmod 755 .
-awk -F, 'BEGIN { print "item_id,name,published" } $NF + 0 == 1' wc-product-export.csv > for-sale.csv    # the published products
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split orders.csv day1 --for-sale for-sale.csv --timezone Europe/Berlin
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split orders.csv day1 --for-sale wc-product-export.csv --timezone Europe/Berlin
 ```
 
 - **The item is the product,** all its variations in one, by the number that your page has as `$product->get_id()`.
 - **The customer's ID,** which [the plugin](#on-the-page) works out for you, is `hash('sha256', strtolower(trim($order->get_billing_email())))`. For somebody who is logged in, `$order` is `wc_get_orders(['customer_id' => get_current_user_id(), 'status' => 'completed', 'limit' => 1])[0] ?? null`, their last order that you have marked as completed. For everybody else, and if there is no such order, send `visitor` as the ID: the answer is the best sellers.
 - **The address in the account does not say who somebody is.** Customers can change it themselves to any other, and WooCommerce does not check it. With an ID made of it they would see what is recommended to somebody else.
-- **An insurance or a fee** that you sell as a product: delete the line with its number from `for-sale.csv`.
+- **An insurance or a fee** that you sell as a product: delete the line with its number from `wc-product-export.csv`.
 - **Your own test orders** look like real ones in the file: delete them before the export.
 - **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file.
 
@@ -162,6 +161,23 @@ If there is no line either, the browser runs no JavaScript or the plugin is not 
 - **A customer without a completed order in their account,** as somebody who only bought as a guest, gets the best sellers.
 - **Purchases** go to the gateway when an order becomes `Processing` or `Completed`, with the time that the export has, so that they count once. If the gateway does not answer, the order goes through, a second later at most, and the next export brings the purchase.
 
+## The page of a category
+
+Name the category in the request, and every product in the answer is in it:
+
+```bash
+curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":"auto","category":"Toys"}'
+```
+
+- **On WooCommerce** the name is the category with those above it, as `Clothing > Hoodies`, and `Clothing` alone holds the hoodies too. On the category's page this line gives it:
+  ```php
+  $category = html_entity_decode(substr(get_term_parents_list(get_queried_object_id(), 'product_cat', ['separator' => ' > ', 'link' => false]), 0, -3), ENT_QUOTES);
+  ```
+- **On Shopify** a category is a product's `Type` or one of its `Tags`, since the export does not say [which collections a product is in](https://help.shopify.com/en/manual/products/import-export/export-products). Give the products of a collection its handle as a tag, `hoodies` for `/collections/hoodies`. On the collection's page the name is then `{{ collection.handle }}`.
+- **A category with fewer products** than you ask for gives those it has, and none of another.
+- **The status 404** says that the bundle does not know the name: it is written another way, capital letters count, or the category is new since the last round. Leave the shelf out then.
+- **A product that changes its category** changes it here with the next round.
+
 ## Each week
 
 Take [`weekly.sh`](../README.md#the-next-export) once, into the same directory:
@@ -183,8 +199,7 @@ bash weekly.sh "$in/orders.csv" --for-sale "$in/for-sale.csv"
 For WooCommerce, this line takes the place of the last three:
 
 ```sh
-awk -F, 'BEGIN { print "item_id,name,published" } $NF + 0 == 1' wc-product-export.csv > for-sale.csv
-bash weekly.sh orders.csv --for-sale for-sale.csv --timezone Europe/Berlin
+bash weekly.sh orders.csv --for-sale wc-product-export.csv --timezone Europe/Berlin
 ```
 
 Each week export both files again, put them in the place of the old ones, and run `bash week.sh`, or let cron do it after something has put the new exports there: `17 4 * * 1 bash /srv/shop/week.sh 2>&1 | tee /srv/shop/week.log`. Cron then mails you all of it, too.

@@ -183,7 +183,7 @@ def refitted(a):
         for q in range(*np.searchsorted(e.t, [T, T + SPAN]).tolist()):
             place.setdefault(rows[q][0], q)
         by_time = sorted(asked.users, key=lambda u: place[u])
-        sellers = new_lists.best_sellers(e, np.array([place[u] for u in by_time]), None, days * fresh.DAY)
+        sellers = new_lists.best_sellers(e, np.array([place[u] for u in by_time]), None, days)
         raw = np.unique([r[1] for r in rows])
         return asked, {u: rows[place[u]][2] for u in asked.users}, {u: raw[x[x >= 0]].tolist() for u, x in zip(by_time, sellers)}
 
@@ -223,7 +223,7 @@ def of_category(c, at):
     asked, among = e.requests(at), np.zeros(int(e.i.max()) + 1, bool)
     among[e.i[e.export(at)]] = True
     sellers = new_lists.best_sellers(e, asked, among)
-    return lambda n: ((new_lists.near(e, at, asked, n, sellers) if n != BEST else sellers) == e.i[asked][:, None]).any(1).astype(float)
+    return lambda n: ((new_lists.filled(new_lists.near(e, at, asked, n), sellers) if n != BEST else sellers) == e.i[asked][:, None]).any(1).astype(float)
 
 
 def settings_of(name):
@@ -421,7 +421,7 @@ def sellers_at(a):
     asked = np.array(sorted(first_row.values()))
     asked = asked[[e.t[e.past(q)[0]] < T for q in asked.tolist()]]  # who had bought before the period
     users = [int(e.u[q]) for q in asked]
-    right = np.stack([[len(bought[u].intersection(x)) for u, x in zip(users, new_lists.best_sellers(e, asked, None, d * fresh.DAY).tolist())] for d in SPANS], 1)
+    right = np.stack([[len(bought[u].intersection(x)) for u, x in zip(users, new_lists.best_sellers(e, asked, None, d).tolist())] for d in SPANS], 1)
     order = np.argsort(users)  # numbered by name, as the other lists stand
     together.save(out, users=np.unique([r[0] for r in rows])[np.array(users)[order]], right=right[order])
     print("sellers", name, at, f"{len(users)} requests, {right.mean(0).round(4).tolist()}", flush=True)
@@ -1106,7 +1106,7 @@ def strangers(a):
     among[e.i[e.export(at)]] = True
     right = np.zeros((len(asked), len(DAYS)))
     for k, d in enumerate(DAYS):
-        shown = new_lists.best_sellers(e, asked, among, d * fresh.DAY)
+        shown = new_lists.best_sellers(e, asked, among, d)
         np.add.at(right[:, k], of, (shown[of] == e.i[first_rows][:, None]).any(1))
     together.save(out, right=right, users=e.u[asked])
     print("strangers", name, at, f"{len(asked)} requests, {right.mean(0).round(4).tolist()}", flush=True)

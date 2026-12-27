@@ -122,7 +122,7 @@ PARTNERS = 5
 HALF_LIFE = 120  # days after which a line of a history counts half in partner_sum (bundle.HalfLife)
 AT_MEAN = 10  # customers at the shop's mean that an item's own are joined by, when it is counted how many buy it again (D214)
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
-LEAST_AGAIN = 10  # customers who bought one of their own items again: with fewer, `own` "auto" has too little to learn from (D215)
+LEAST_AGAIN = 10  # customers who bought an own item again: with fewer, and FEW_ARE_DRAWN False, `own` "auto" has too little to learn from (D215)
 
 
 # The earliest time a split file may hold, 1e11 ms, in 1973. A time in seconds, 1.7e9 in 2023, is below it, and
@@ -601,7 +601,7 @@ def ranker_input(vecs, src, hist, uv):
     return ids, score[ids], features(vecs, scores, hist, uv, ids, src.recency)
 
 
-def own_input(vecs, src, hist, uv, scores=None, again=None):
+def own_input(vecs, src, hist, uv, again=None):
     """The items of hist, by ID, and what their weights read of each: the
     ranker's features but for PARTNER_SUM, since the orders of those who teach
     the weights are in the table themselves (D283), then ln(1 + its events in
@@ -960,16 +960,11 @@ def step(what):
     print(f"build: {what}", file=sys.stderr, flush=True)
 
 
-def ranker_worth(stats, again):
-    """What the build says of the ranker with the figures stats of train_ranker and recalls: what it is, who taught it, and what it finds.
-    again says of each customer who teaches `own` "auto" whether they bought one of their own items again; if too few did, one more line says so."""
-    few = []
-    if sum(again) < LEAST_AGAIN:
-        few.append(f'of {len(again)} customers who came back in the newest orders, {sum(again)} bought one of their own items again, too few for "own":"auto" '
-                   'to learn from: if your customers do buy the same things again, send "own":10 in its place')
+def ranker_worth(stats):
+    """What the build says of the ranker with the figures stats of train_ranker and recalls: what it is, who taught it, and what it finds."""
     n, a, b = stats["held_out"].values()
     if not stats["requests"]:
-        return ["the ranker has the general weights, since no customer of the newest orders bought a candidate that it could learn from, so what it is worth here is not known", *few]
+        return ["the ranker has the general weights, since no customer of the newest orders bought a candidate that it could learn from, so what it is worth here is not known"]
     what = f"{stats['rounds']} trees" if stats["model"] == "lightgbm" else f"a linear score, drawn to general weights since under {LEAST} requests teach it"
     said = [f"the ranker is {what}; it learned from {stats['requests']} requests of the newest orders"]
     if n:
@@ -977,15 +972,17 @@ def ranker_worth(stats, again):
         if a < b:
             said.append("the ranker does worse than none on these customers, by chance if they are few: before you serve this bundle, "
                         "ask compare-bundles whether it beats the best sellers")
-    return said + few
+    return said
 
 
 def own_worth(lessons, own):
     """What the build says of the weights own that own_weights learned of the lessons."""
-    if own is None:
-        return "nothing in the newest orders tells how to weigh what a customer bought before, so `own` \"auto\" shows none of it"
     n = own_again(lessons)
     said = f"{n or 'none'} of {len(lessons)} customers who came back in the newest orders bought an item again"
+    if n < LEAST_AGAIN and not FEW_ARE_DRAWN:
+        return f'{said}, too few for "own":"auto" to learn from: if your customers do buy the same things again, send "own":10 in its place'
+    if own is None:
+        return "nothing in the newest orders tells how to weigh what a customer bought before, so `own` \"auto\" shows none of it"
     if n < ENOUGH and not FEW_ARE_DRAWN:
         return f"{said}; `own` \"auto\" learned from them" + (f", and under {ENOUGH} are too few to weigh how often each item is bought again" if ENOUGH < math.inf else "")
     if n < ENOUGH:
