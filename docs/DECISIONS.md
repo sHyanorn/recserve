@@ -3695,6 +3695,8 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   1. The filter reads no shortcode but the shelf's
   2. In the content of a page, a synced pattern in it too, it reads the shelf in any block. The block still has the text that the owner wrote, and WordPress reads the other shortcodes after it, once
   3. Everywhere else it reads the block only if its text is the shelf's shortcode, once or several times
+  4. While it reads, WordPress knows the shelf's shortcode alone, as `WP_Embed` does it for its own, and all of them again after it, also if something throws
+  5. The shortcode gives back what stands between `[recserve_shelf]` and `[/recserve_shelf]`. Where a page builder shows a template within the content of a page, a visitor hid the reviews between two of theirs with such a pair
 - Tried on WordPress 7.2 with WooCommerce 11.4.1, in a page, in a synced pattern in a page, in a template, in a template part and in a synced pattern in a template:
 
 | The block holds | Before | Now |
@@ -3711,10 +3713,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. The POST field `category` with a shortcode, a script, quotes, broken UTF-8, a null byte, a list and 300,000 letters. The shelf stays empty, or is of the whole shop for a list, and a manager of the shop reads the text escaped
   3. A product's title with a shortcode stands in the shelf as text
   4. `product_cat` in the address of any page
+- Where the content of a page shows a template with reviews, as by a page builder or a template part, a visitor can add shelves to the page and choose their category. The plugin runs nothing else there. If the template is shown before WordPress reads the shortcodes of the content, WordPress runs all those of the review, with the plugin or without it
 - A category's name with a shortcode in it runs in one place, a block widget of a classic theme on that category's page, since WordPress reads widgets after the plugin. Only who may edit the shop's categories can write it, and by default they may write pages too, so nothing is done
 - Alternatives:
   - Only the third rule, in a page too. With `[box]…[/box]` of another plugin around a shelf of `Toys > Balls, Games` it then asked for the category `”Toys`, and the place stays empty
   - Only the first rule. A review in a template could then still put shelves into the page, each of which asks the gateway
+  - `preg_replace_callback` with `do_shortcode_tag` in place of `do_shortcode`. It leaves out how WordPress guards a shortcode inside a tag: where the content of a page shows a template, a review with `<a href="#" title='[recserve_shelf category="&#039; onmouseover=alert(1) x=&#039;"]'>` ran its script in the browser
+  - `current_priority()` of `the_content`, to leave out templates that a page builder shows by a shortcode. It gives the priority of the outermost content, so a product's description that `[product_page]` shows lost the category of a shelf in a box
   - To write `&gt;` into the shortcode and leave the reading to WordPress. The `>` of a tag that a visitor writes into a review could be taken for one of the shortcode, and the tag would stay open
 - D315 stands: CI reads the file's syntax alone
 
@@ -3725,6 +3730,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: `wp_unique_id('recserve-shelf-')` gives the id, and the script names it. It holds if a cache keeps the page, and if another plugin moves the script or holds it back, which `document.currentScript` does not
 - 12 loads each as WordPress gives the page, with the scripts moved to its end in turned order, and with the scripts held until the mouse moves: both shelves stood under their own heading each time. So did they in Twenty Twenty-Five, in Storefront and in a page kept by WP Super Cache 3.1.7
 - To see it: `curl -s <page> | grep -o 'id="recserve-shelf[^"]*"\|ById([^)]*)'` gives each id once in an element and once in a script
+- Known, and left as it is: the numbers begin anew with each request. A shelf that AJAX brings in from another page can have the id of one that is there, and both then write into the first place
 
 ## D328 The way from 0.5.0 to 0.6.0 is given for each kind of shop
 - Date: 2026-12-27
