@@ -3,6 +3,7 @@
 usage: events.py rounds WORK SHOP...    a shop is uci, 8 minutes, or X5-0 to X5-4, 10 to 15 minutes each on 4 CPUs
        events.py long WORK              one round of uci from events, 4, 13 and 26 weeks after the last export, 3 minutes
        events.py unsent WORK            the same after 4 weeks in which 10%, 25%, 50% and 75% of the orders never came as events, 4 minutes
+       events.py half WORK SHOP...      the same with 40% and 50%, two draws each, beside the bundle of the week before, 5 minutes for uci and 20 for a part of X5
 
 Run it in tools/bundle after make build: uv run --with openpyxl==3.1.5 python ../../bench-results/weekly/events.py rounds WORK uci
 
@@ -130,21 +131,23 @@ def next_week(rows, at):
 def late(job):
     """The files of one round from events, weeks after the last export, and of one from an export, both a week before the shop's end. 2% of the orders were sent
     back, and a share of the others was unsent."""
-    work, weeks, unsent = job
-    d = work / f"long-{weeks}-{unsent:g}"
+    work, weeks, unsent, *more = job
+    shop, seed = more or ("uci", 2)
+    d = work / f"long-{shop}-{weeks}-{unsent:g}-{seed}"
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir()
-    rows = sorted(lines(work, "uci"), key=lambda row: row[2])
+    rows = sorted(lines(work, shop), key=lambda row: row[2])
     at = rows[-1][2] + 1 - 7 * DAY
     orders = sorted({(u, ts) for u, _, ts in rows})
     back = set(random.Random(1).sample(orders, round(.02 * len(orders))))
     kept = [row for row in rows if (row[0], row[2]) not in back]
     round_(d, "last", [row for row in kept if row[2] < at - 7 * weeks * DAY], at - 7 * weeks * DAY)
     since = int((d / "last" / "Shop.exported").read_text().split()[0])
-    lost = set(random.Random(2).sample(orders, round(unsent * len(orders)))) if unsent else set()
+    lost = set(random.Random(seed).sample(orders, round(unsent * len(orders)))) if unsent else set()
     # What came before the last export's end is whole, so that the split goes on where it would stop.
     round_(d, "events", [row for row in rows if since - 7 * DAY <= row[2] < at and (row[2] <= since or (row[0], row[2]) not in lost)], at, "last", since)
-    round_(d, "export", [row for row in kept if row[2] < at], at, "events")
+    round_(d, "export", [row for row in kept if row[2] < at], at, "events" if unsent < 0.4 else None)
+    round_(d, "before", [row for row in kept if row[2] < at - 7 * DAY], at - 7 * DAY)
     known, week = {i for _, i, ts in kept if ts <= since}, [i for _, i, ts in kept if at - 7 * DAY <= ts < at]
     return d, at, sum(i not in known for i in week) / len(week)
 
@@ -160,6 +163,23 @@ def long(work, *cases):
         bought, users = next_week(rows, at)
         a, b = (lists(d / how, version[d / how], users, at) for how in ("export", "events"))
         print(f"| {weeks} | {unsent:.0%} | {alike(a, b):.2f} | {right(a, users, bought):.3f} | {right(b, users, bought):.3f} | {new:.1%} |", flush=True)
+
+
+def half(work, *names):
+    work = pathlib.Path(work).resolve()
+    print("| shop | orders that never came | draw | same items of ten as the export | right items of ten |\n|---|---:|---:|---:|---:|")
+    for shop in names:
+        rows, cases = lines(work, shop), [(share, seed) for share in (0.4, 0.5) for seed in (2, 3)]
+        with concurrent.futures.ThreadPoolExecutor(3) as ex, concurrent.futures.ProcessPoolExecutor(2) as split_:
+            found = [(d, at) for d, at, _ in split_.map(late, [(work, 4, share, shop, seed) for share, seed in cases])]
+            one, at = found[0]
+            version = dict(ex.map(built, [one / "export", one / "before", *(d / "events" for d, _ in found)]))
+        bought, users = next_week(rows, at)
+        want = lists(one / "export", version[one / "export"], users, at)
+        for what, draw, d in (("none, the export", "", one / "export"), ("none, the export of a week before", "", one / "before"),
+                              *((f"{share:.0%}", seed, d / "events") for (share, seed), (d, _) in zip(cases, found))):
+            got = lists(d, version[d], users, at)
+            print(f"| {shop} | {what} | {draw} | {alike(want, got):.2f} | {right(got, users, bought):.3f} |", flush=True)
 
 
 def main(work, *names):
@@ -197,5 +217,7 @@ if __name__ == "__main__":
     what, *rest = sys.argv[1:]
     if what == "rounds":
         main(*rest)
+    elif what == "half":
+        half(*rest)
     else:
         long(*rest, *([(4, 0), (13, 0), (26, 0)] if what == "long" else [(4, .1), (4, .25), (4, .5), (4, .75)]))
