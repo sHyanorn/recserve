@@ -338,7 +338,7 @@ def test_iowa_s_lines(tmp_path):
 
 
 def test_iowa_s_file_is_the_same_by_what_its_zip_holds(tmp_path, monkeypatch):
-    """The server makes the zip for each request, with other times in it. One with another line is another file, and one that came in part is not kept, so that the next start takes it again."""
+    """A zip that is made anew for a request has other times in it, and is the same file. One with another line is another file, and one that came in part is not kept, so that the next start takes it again."""
     def served(line, year, end=None):
         def retrieve(url, path):
             whole = io.BytesIO()
