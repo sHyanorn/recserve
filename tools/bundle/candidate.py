@@ -343,7 +343,7 @@ def orders(work, part, commit, read):
             write_lines(work, f"X5-{rest}", rows)
         (data / again.X5_FILE).unlink()
     if "Iowa" in full and not (work / "orders/Iowa.csv.gz").exists():
-        fetched(work, "iowa.zip", IOWA)
+        fetched(work, "iowa.zip", IOWA, held_by)
         write_lines(work, "Iowa", iowa(data / "iowa.zip"))
     for name, sizes in small_.items():
         if not (work / "small" / name / "cut.json").exists():
@@ -370,12 +370,24 @@ def downloads_of(part, rehearsal):
     return {*files_of(categories), *([again.X5_FILE] if "X5" in full else []), *(["iowa.zip"] if "Iowa" in full else []), *(MONTHS if "marketplace" in small_ else []), *(["megamarket.zip"] if "megamarket" in small_ else [])}
 
 
-def fetched(work, name, url):
+def fetched(work, name, url, sha=build.sha256):
     path = work / "data" / name
-    if not path.exists():
-        urllib.request.urlretrieve(url, path.with_suffix(".part"))
-        path.with_suffix(".part").rename(path)
-    noted(work, name, build.sha256(path))
+    got = path if path.exists() else path.with_suffix(".part")
+    if got != path:
+        urllib.request.urlretrieve(url, got)
+    noted(work, name, sha(got))
+    got.rename(path)
+
+
+def held_by(path):
+    """The SHA-256 of what the parts of a zip hold, one after the other. Iowa's server makes its zip anew for each request, and a zip has the time in it."""
+    h = hashlib.sha256()
+    with zipfile.ZipFile(path) as z:
+        for part in sorted(z.namelist()):
+            with z.open(part) as f:
+                while some := f.read(1 << 20):
+                    h.update(some)
+    return h.hexdigest()
 
 
 def noted(work, name, sha):
