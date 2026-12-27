@@ -1,6 +1,6 @@
 # The candidate for 0.6.0 on unread orders: registration
 
-**A draft. Nothing in it is registered, and nothing that it names has been opened beyond [shape.md](../../bench-results/small-shops/shape.md) and [one-shop.md](../../bench-results/small-shops/one-shop.md).** It becomes the registration when a reader who took no part has checked it and the PM has given the word, and does not change after that. Amendments go, dated, to `candidate-060-amendments.md`, each pushed before the run that it governs. Behind it stand D245, D250 to D257, D259 to D266, D271 to D282 and D289 to D295.
+**A draft. Nothing in it is registered, and nothing that it names has been opened beyond [shape.md](../../bench-results/small-shops/shape.md) and [one-shop.md](../../bench-results/small-shops/one-shop.md).** It becomes the registration when a reader who took no part has checked it and the PM has given the word, and does not change after that. Amendments go, dated, to `candidate-060-amendments.md`, each pushed before the run that it governs. Behind it stand D245, D250 to D257, D259 to D266, D271 to D282 and D289 to D296.
 
 ## 1. Question
 
@@ -24,9 +24,10 @@ A customer without an order gets the same ten as from 0.5.0 (D289).
 | **A** | without `own`; with `"auto"` for harm alone | the candidate over 0.5.0; with `"auto"` the column alone over 0.5.0 | the column |
 | **C** | `"own":"auto"` | the share and the general weights over the same bundle without them: beside the ranker with the column if A has taken it, and else beside 0.5.0's | the share and the general weights |
 
-- **Why W.** Over eleven read sets 5 partners find 4.7% more new items and 10 find 4.5%, but at X5 10 find more for certain (D257). Most customers come back often there, as in no other unread set. **If W takes 5, A most likely refuses it** (section 7).
+- **Why W.** Over eleven read sets 5 partners find 4.7% more new items and 10 find 4.5%, but at X5 10 find more for certain (D257). **A most likely refuses 5** (section 7).
 - **The width that W leaves out is judged nowhere,** also if the other fails A. W chooses on the orders on which A1 to A3 judge, so A1 lets a gain that is not there pass one time in 20 at the most.
-- **What is to be expected.** The study's gain flatters, since it chose way and width on the orders that it counts. X5 stood at +6.5% and +5.7% in two periods with 10 partners and at +1.4% and +4.1% with 5; other customers of the same shops and weeks should be near. The six categories had +1.7% to +12.1% with 10. Small shops had little, with 10: -1.0% (-2.5% to +0.4%) where 1 to 9 bought again, +1.1% (-0.4% to +2.9%) where 10 to 49 did and +1.6% (+1.1% to +2.0%) from 50 on ([table](../../bench-results/small-shops/narrower.md)).
+- **All sets but X5 are asked with either width,** so that no part of the run waits for W (section 10). `table` counts the lines of A and C with W's width alone. The other's figures enter no line and change no rule, size or text.
+- **What is to be expected.** The study chose way and width on the orders that it counts, so its gain flatters. X5 stood at +6.5% and +5.7% in two periods with 10 partners and at +1.4% and +4.1% with 5. With 10 six categories had +1.7% to +12.1%, and small shops -1.0% where 1 to 9 bought again to +1.6% from 50 on ([table](../../bench-results/small-shops/narrower.md)).
 
 ## 4. Orders
 
@@ -45,20 +46,20 @@ A customer without an order gets the same ten as from 0.5.0 (D289).
 | `marketplace` | 2020-02-01, 2020-02-29, 2020-03-28 | 84 of 400, 150 of 800, 14 of 3,200 |
 | `megamarket` | 2023-03-20, 2023-04-17, the end of the file | 120 of 200, 225 of 800, 20 of 3,200 |
 
-- **The categories were chosen by D146's rule once more,** without those that were read. Toys_and_Games stood third and is passed over, since seqrec-lab had read it (D291).
+- **The categories were chosen by D146's rule once more,** without those read before (D291).
 - Everything is built of the three years before a period.
 - **The two marketplaces failed one of the four points of the shape's rule,** a count of shops (D262). The PM allowed them with other sizes when only their shape had been seen (D264).
 - **Small shops.** A set's customers are parted at random among its periods, and in a period each stands in one shop at most, with all of their orders (`cut`, seed 60). A shop that `split.py` refuses is left out and counted.
 - **What a customer of the two marketplaces buys on one UTC day is one order,** and an item counts once in it, since its lines have seconds of their own (D262).
-- **`marketplace` is of the vendor of `cosmetics` and `electronics`,** which helped to make the general weights. It shares no customer with them ([table](../../bench-results/small-shops/one-shop.md), D266, D277).
-- Items get new IDs, and the lines of one moment an order, both drawn with seed 1. The downloads and all that is made of them are deleted once the table is on origin.
+- **`marketplace` is of the vendor of `cosmetics` and `electronics`,** which helped to make the general weights. They share no customer ([table](../../bench-results/small-shops/one-shop.md), D266, D277).
+- Items get new IDs, and the lines of one moment an order, both drawn with seed 1. The downloads and what is made of them are deleted once the table is on origin.
 
 ## 5. Sides and measure
 
 | Side | Builder and gateway | Asked |
 |---|---|---|
-| **0.5.0** | 12c7fd84644e. 5a81f93fe612, which will be released as it, makes the same bundle and gives the same answers ([table](../../bench-results/small-shops/few.md)) | without `own`, `own` 5, `"auto"` |
-| **The candidate** | the registered commit, whose product is 082d13da's, with `PARTNERS` as W has it, and at X5 with either width | without `own`, `"auto"` |
+| **0.5.0** | 12c7fd84644e. 5a81f93fe612, to be released as it, makes the same bundle and answers ([table](../../bench-results/small-shops/few.md)) | without `own`, `own` 5, `"auto"` |
+| **The candidate** | the registered commit, whose product is 082d13da's, with `PARTNERS` 5 and 10 | without `own`; `"auto"`, at X5 with W's width alone |
 | **The column alone** | the same with `FEW_ARE_DRAWN` False and `ENOUGH` `math.inf` | `"auto"` |
 | **Without the column** | the same with `PARTNERS` 0 | without `own`, `own` 5, `"auto"` |
 
@@ -113,7 +114,7 @@ The whole interval has to lie above what a line names. So a loss of that size is
 | +0.5% at X5 in C | Less does not pay for a bundle that an older gateway refuses |
 | 1% and 2% at X5's customers with one order, 2% at Iowa and in small shops | What so many requests can tell |
 | 5% at Iowa and 4% at a category in A | They stood at 2% and 3% before the luck of the rankers was counted, 1.0% and 1.1% (D293) |
-| **5% at shops with 1 to 9 in A** | **Widened from 2% to 3% and then to 5% after a look at read orders** (D292). There 10 partners stand at -1.0%, or at -1.8% with each shop's own customers alike. A line at -3% would refuse such a column in one to two of three draws, one at -4% in 10% to 28%, this one in 2% to 7%. The price: it lets a loss of 4% pass in 27% and one of 3% in 65%. A15 guards the same shops with `"auto"` |
+| **5% at shops with 1 to 9 in A** | **Widened from 2% to 3% and then to 5% after a look at read orders** (D292). There 10 partners stand at -1.0%, or at -1.8% with each shop's own customers alike. A line at -4% would refuse that in 10% to 28% of the draws, this one in 2% to 7%. It lets a loss of 4% pass in 27% and one of 3% in 65%. A15 guards the same shops with `"auto"` |
 | 3% at shops with 10 or more in A | It stood at 2%, by which the draws lost A too often if the change differs from set to set (D293). Lines 14 and 15 allow 5% |
 | 5% of the new items, two for one | D240's and D247's. The general weights give places of new items to own ones: on read orders 11% of the right new ones where 1 to 9 bought again, for 4.4 more in all for each (D248) |
 | **15% of Iowa's new items** | **Wide because of what read orders showed.** On `uci`, mostly traders too, new items are 2% of the right ones, and a line at -5% would refuse a change that does nothing in 46 of 100 draws. |
@@ -129,14 +130,14 @@ Of 1,000 registrations drawn from read orders, with as many customers and shops 
 | as on read orders, X5 as in the last 28 days; the 28 before | 5%; 98% | 88%; 89% | **74%; 74%** | 99% |
 | half of it | 0%; 94% | 86%; 87% | 74%; 76% | 96% |
 
-- **W takes 10 in every draw** as the orders were. With halved changes it takes the worse width in 36 of 1,000 from the earlier days. With 5 X5's customers with one order found 1.9% less in the last 28 days, and all only 1.4% more.
-- A change that does nothing passes A's lines on a loss in half of the draws and C's in 98%. The lines on a gain stop it.
-- **Where A fails with 10 it is mostly by A10,** which holds in 93%. The draws take the same number of own customers from each small shop, where the table counts all who come back. Drawn from the table's -1.0% A10 holds in 98% and A in 93%.
-- **The 2% are a standard deviation of A10 to A12's change from one set to the next.** Read sources differ by less beyond chance: 0.0% where 1 to 9 or 50 and more bought again, and 1.3% where 10 to 49 did, nearly all by ten shops of `uci`.
+- **W takes 10 in every draw** as the orders were. With halved changes it takes the worse width in 36 of 1,000 from the earlier days.
+- A change that does nothing passes A's lines on a loss in half of the draws and C's in 98%. Those on a gain stop it.
+- **Where A fails with 10 it is mostly by A10,** which holds in 93%. Drawn from the study's -1.0% it holds in 98%, and A in 93% (D293).
+- **The 2% are a standard deviation of A10 to A12's change from set to set.** Read sources differ by 0.0% beyond chance, by 1.3% where 10 to 49 bought again.
 
 ## 8. What each outcome means
 
-If an answer was degraded, a program ended with an error, a file could not be had, or line 16 or 18 does not hold, **nothing is decided at all.** `table` ends before it writes, and names the line and no figure. An amendment says what was found before anything runs again. It may mend a program, and changes no rule, set, number of shops or seed. Else each step has its own outcome, and of C the first that fits counts:
+If an answer was degraded, a program ended with an error, a file could not be had, a part that begins anew finds something else than before, or line 16 or 18 does not hold, **nothing is decided at all,** and `table` names the line and no figure. An amendment says what was found before anything runs again. It may mend a program, and changes no rule, set, number of shops or seed. Else the first outcome that fits a step counts:
 
 | Step | Outcome | 0.6.0 | `build.py` |
 |---|---|---|---|
@@ -147,9 +148,9 @@ If an answer was degraded, a program ended with an error, a file could not be ha
 | C | Otherwise, also by line 17 | **neither** | `FEW_ARE_DRAWN` False, `ENOUGH` `math.inf` |
 
 - **If A10 holds and its whole interval lies below 0 the column goes in all the same,** and CHANGELOG.md and README.md say how many new items fewer such shops find by it. Neither calls it harmless.
-- **README.md, CHANGELOG.md and docs/RUNNING.md** give for what goes in the change with its interval at X5, Iowa, the categories and small shops. None says which of the share and the general weights a gain comes from. For what stays out the line goes, the table is published, and D245, D252 and D259 say why.
+- **README.md, CHANGELOG.md and docs/RUNNING.md** give the change of what goes in with its interval for each set. None says which of the share and the general weights a gain comes from. For what stays out the line goes, and D245, D252 and D259 say why.
 - **README.md keeps sending a small shop to a simple list first** until a group's own customers find more by what goes in than by list a, by an interval above 0. On read orders they found less where fewer than 50 bought again (D248).
-- A line that fails by a wide interval has the outcome of one that fails by a loss. There is one run and no second rule after it.
+- A wide interval fails a line as a loss does. There is one run, and no second rule.
 
 ## 9. Beside it, in no line of the rule
 
@@ -159,21 +160,33 @@ If an answer was degraded, a program ended with an error, a file could not be ha
 
 ## 10. Programs and their commit
 
-All in `tools/bundle`: `candidate.py`, and what it imports, `build.py`, `split.py`, `uv.lock`; `cmd` and `internal` for the gateway. **The commit** is the one that takes the first line of this file away. `orders` refuses one that is not on origin, one whose programs are not those that stand here, and one at which this file still says that it is a draft.
+All in `tools/bundle`: `candidate.py`, and what it imports, `build.py`, `split.py`, `uv.lock`; `cmd` and `internal` for the gateway. **The commit** is the one that takes the first line of this file away. `orders` refuses one that is not on origin or has other programs than stand here, and one at which this file is a draft.
+
+**Four machines run four parts at once** (D296), each with 4 vCPUs and 16 GB:
+
+| PART | Sets | Downloads | Hours | Memory; disk |
+|---|---|---:|---:|---:|
+| `x5` | X5's ten shops | 0.6 GB | 12-15 | 5; 10 GB |
+| `small` | Iowa, both marketplaces | 16.5 GB and two files | 7-12 | 5; 10 GB |
+| `health` | Health_and_Household, Sports_and_Outdoors | 0.2 GB | 12-13 | 14; 5 GB |
+| `pet` | Pet_Supplies, Grocery_and_Gourmet_Food | 0.2 GB | 6-7 | 14; 5 GB |
 
 ```bash
 git worktree add OLD 12c7fd84644ec4a5b14b4d08f46d5dabe72fdbe8 && (cd OLD && go build -o bin/ ./cmd/gateway)
 cd tools/bundle
-uv run --locked --with pyarrow==22.0.0 python -I candidate.py orders WORK --registered COMMIT
+uv run --locked --with pyarrow==22.0.0 python -I candidate.py orders WORK --part PART --registered COMMIT
 uv run --locked python -I candidate.py ask WORK --old OLD --jobs 3
-uv run --locked python -I candidate.py table WORK ../../bench-results/candidate-060/confirm.md
+uv run --locked python -I candidate.py figures WORK ../../bench-results/candidate-060/PART.json.gz
+
+# once, with the four files
+uv run --locked python -I candidate.py table ../../bench-results/candidate-060/confirm.md ../../bench-results/candidate-060/{x5,small,health,pet}.json.gz
 ```
 
-**A run that is broken off without an error** goes on with the same command. After an error no step starts again (`stopped.txt` in WORK).
+- **A part's file** holds its commit, the SHA-256 of its downloads, the times of its steps and figures, but no customer, item or order. `table` writes nothing unless each part is there once, whole, of one commit and with its own sets and files.
+- **What is broken off without an error** goes on with the same command. After an error no step starts again (`stopped.txt` in WORK).
+- **If a machine is lost with its WORK** its part begins anew, and the table says so. `figures` before the end writes the SHA-256 of each result so far, and with `--first` and the last such file the new machine must find the same.
 
-**Rehearsed** from end to end on X5-0, `uci`, two read categories and 24 small shops, the downloads aside ([table](../../bench-results/candidate-060/rehearsal.md), D295). Lines 16 to 18 held. Four faults that would have stopped the run are mended.
-
-**What it takes** on 4 vCPUs with 16 GB: about 7.5 hours for X5 and Iowa, 5 to 8 for the small shops, 13 to 17 for the categories and 6 to 7 for X5's and Iowa's rivals, so 32 to 40 and the downloads. It needs 30 GB of disk.
+**Rehearsed** on X5-0, `uci`, two read categories and 24 small shops, the downloads aside, [in one go](../../bench-results/candidate-060/rehearsal.md) and [in four parts](../../bench-results/candidate-060/rehearsal-in-parts.md), with the same figures (D295, D296). Lines 16 to 18 held.
 
 ## 11. What could go wrong without a message
 
@@ -182,25 +195,24 @@ uv run --locked python -I candidate.py table WORK ../../bench-results/candidate-
 | A judged day in a bundle, a weight or a rival's setting | The program ends: `test_no_side_learns_from_a_judged_day`, `test_nothing_of_the_judged_days_reaches_a_list`, `test_the_rivals_choose_on_the_days_before` |
 | An order of a customer's own moment or a later one | `test_a_gateway_at_a_customer_s_moment_has_the_orders_until_then_alone` |
 | A customer in two small shops, or among the others and in a shop | `test_no_customer_stands_in_two_small_shops` |
-| X5's customers who were read, or are to stay unread | `test_a_run_that_is_not_registered_downloads_nothing` |
+| X5's customers who were read, or are to stay unread | `test_orders_takes_the_files_of_its_part_and_no_other` |
 | The lines of one order as several | `test_a_marketplace_s_day_is_one_order`. X5's receipt has one time, Iowa's a day |
 | The wrong side, customers, set or seed counted | `test_the_column_is_judged_on_new_items_over_0_5_0`, `test_a_small_shop_s_change_is_the_candidate_s_over_0_5_0`, `test_the_line_on_new_items_is_d247_s_with_an_interval`, `test_a_full_shop_s_answers_are_counted_over_every_seed` |
-| Another width than W takes, another ranker in C than A has left, or a release that is no side of the run | `table` counts W again and ends if they differ; `test_step_w_counts_the_new_items_of_either_width_and_keeps_its_choice`, `test_every_form_is_the_one_that_its_side_judged` |
-| A list that is counted and not served | Line 18, for each side; `test_a_small_shop_is_counted_on_the_lists_that_are_held_to_the_gateways` |
+| Another width than W takes, another ranker in C than A has left, or a release that is no side of the run | `test_step_w_counts_the_new_items_of_either_width_and_keeps_its_choice`, `test_the_width_that_step_w_leaves_out_is_gone_before_a_line_is_counted`, `test_every_form_is_the_one_that_its_side_judged` |
+| A list that is counted and not served | Line 18; `test_a_small_shop_is_counted_on_the_lists_that_are_held_to_the_gateways` |
 | A figure where nothing is decided, or a run that goes on after an error | `test_the_table_says_what_goes_in_or_nothing`, `test_an_error_ends_the_run_and_a_break_does_not` |
 | A column of Iowa's file with another meaning than its name | It would not: the names are known from the header alone (D214) |
 
 ## 12. Limits
 
 - **X5 is one supermarket in one file's last 28 days.** Its ten shops share the items and the weeks.
-- **`marketplace`'s last two periods lie in the first weeks of the pandemic.** The table gives each set apart.
+- **`marketplace`'s last two periods lie in the first weeks of the pandemic.**
 - **A small shop here is a part of a large one.** An item of it has 0.3 to 2.1 orders, where a real shop of its size sells fewer items more often.
-- Iowa's customers are stores that restock.
-- Offline: a customer may have bought an item without being shown it.
+- Offline: a customer may have bought an item unshown.
 
 **What favours the candidate:**
 
 - The marketplaces have very many items, so a new one is hard to hit, and its place costs less than with a small range.
 - **The change of the new items moves with the period.** By the share it was -8.7% and -2.3% in two periods of `cosmetics` where 1 to 9 bought again. If it moves by 2% from set to set, a loss of 5% passes A10 in 15% of the draws and lines 13 to 15 in 19% to 38%.
 
-**Known before:** where 50 to 99 bought again, X5's small shops found 0.7% less by the share for others (-1.1% to -0.4%) and 0.6% more for their own customers. Three other sources show none ([table](../../bench-results/small-shops/fifty.md), D274).
+**Known before:** where 50 to 99 bought again, X5's small shops found 0.7% less by the share for others and 0.6% more for their own customers. Three other sources show none ([table](../../bench-results/small-shops/fifty.md), D274).
