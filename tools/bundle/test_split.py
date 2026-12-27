@@ -479,7 +479,7 @@ def test_the_categories_in_a_cell(cell, names):
 
 @pytest.mark.parametrize("head, row", [
     ("item_id,categories", "{item},{names}"),
-    # WooCommerce's four columns in a German shop, and in an English one among others
+    # WooCommerce's four columns in a French shop, and in an English one among others
     ("ID,Name,Veröffentlicht,Kategorien", '{item},"Thing, boxed",{published},{names}'),
     ("ID,Type,SKU,Name,Published,Categories", "{item},simple,i9,Thing,{published},{names}"),
 ])
@@ -496,6 +496,8 @@ def test_the_categories_of_a_list_for_sale(tmp_path, capsys, clock, head, row):
     assert json.loads((tmp_path / "d/Shop.categories.json").read_text()) == {"Clothing": ["i1", "i2"], "Clothing > Hoodies": ["i1"], "Hats": [], "Sale": ["i1"]}
     assert f"\ncategories: 4 in {tmp_path}/s.csv, as 'Clothing' (2 items), 'Clothing > Hoodies' (1 items), 'Sale' (1 items)\n" in capsys.readouterr().out
     assert {i for part in splits(tmp_path / "d") for _, i, _ in part} == {f"i{k}" for k in range(27)}
+    if title := re.search("Thing(, boxed)?", row):
+        assert sorted((tmp_path / "d/Shop.names.tsv").read_text().splitlines()) == sorted(f"i{k}\t{title[0]}" for k in range(27))
 
 
 @pytest.mark.parametrize("head, names, gone", [
@@ -1060,6 +1062,23 @@ def test_days_that_lost_their_customers(tmp_path, clock, customers, gone, stops)
                     rf"its days, as {iso(day(40))[:10]}, with {customers - gone} of {customers} left. ", said)
     assert f" are gone: {gone + 79} of {iso(day(40))[:10]}. If you left orders out" in said and "add --last '' to this one run" in said and not (d / "next").exists()
     split.main([csv_, str(d / "next"), "--last", str(d / "before"), "--last", ""])
+
+
+def test_the_last_export_had_its_customers_mixed_up(tmp_path, clock):
+    """Its newest week had them sorted by themselves, and this one is right. The split shows an order of both, and says that the last one may be wrong."""
+    rows = sorted(orders(random.Random(8), 120), key=lambda r: r[2])
+    last = [r for r in rows if r[2] < day(7)]
+    k = sum(ts < day(14) for *_, ts in last)
+    wrong = last[:k] + [(u, i, ts) for (_, i, ts), u in zip(last[k:], sorted(u for u, *_ in last[k:]))]
+    split.main([written(tmp_path, "last", wrong), str(tmp_path / "last")])
+    with pytest.raises(SystemExit) as stopped:
+        split.main([written(tmp_path, "next", rows), str(tmp_path / "next"), "--last", str(tmp_path / "last")])
+    said = str(stopped.value)
+    had, item, when, has = re.search(r"half of the customers or more are gone from 7 of its days, .* Most of them are here with another customer\. The last export had customer "
+                                     r"'(\w+)', item '(\w+)', ([\d: .-]+); this one has customer '(\w+)', item '\2', \3\. Look that order up in your shop\. If this export "
+                                     r"is right, the last one was wrong, .*, When the last export was wrong, .* add --last '' to this one run", said).groups()
+    assert (has, item, when) in {(u, i, iso(ts)) for u, i, ts in rows} and had != has
+    assert "\n### When the last export was wrong\n" in (pathlib.Path(__file__).parents[2] / "docs/RUNNING.md").read_text()
 
 
 def small_shop(a_day, days=730, seed=5, closed=()):
