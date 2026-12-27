@@ -1,6 +1,6 @@
 # How often a round warns though no order is missing
 
-Counted on 2026-12-27 for D330, D331 and D336 by [quiet.py](quiet.py), whose head says how to run it. How the numbers would be chosen was committed before (9a5185e). The shops are UCI Online Retail II, a wholesaler, the electronics and the cosmetics shop of [shops.py](../../tools/bundle/shops.py), and five parts of X5, a supermarket. All of these orders have been read before, for other questions. A smaller shop is one of these with customers drawn, each with all of their orders, until it has so many orders a week: 5 draws of 1,000 and 20 of 100 for each shop, and for X5 as many over its five parts. UCI has 349 orders a week, so there is no draw of 1,000.
+Counted on 2026-12-27 for D330, D331, D336 and D337 by [quiet.py](quiet.py), whose head says how to run it. How the numbers would be chosen was committed before (9a5185e). The shops are UCI Online Retail II, a wholesaler, the electronics and the cosmetics shop of [shops.py](../../tools/bundle/shops.py), and five parts of X5, a supermarket. All of these orders have been read before, for other questions. A smaller shop is one of these with customers drawn, each with all of their orders, until it has so many orders a week: 5 draws of 1,000 and 20 of 100 for each shop, and for X5 as many over its five parts. UCI has 349 orders a week, so there is no draw of 1,000.
 
 ## Days without an order in a young shop
 
@@ -77,6 +77,26 @@ The same rounds of 7 to 28 days, with the count of what came in the last 7 days 
 | 30% | 88% |
 | 50% | 32% |
 | 70% | 9% |
+
+## Shops that send six orders in ten
+
+`quiet.py stops`, for D337: rounds 7, 14, 21 and 28 days after an export at the end of each week from the fifth on, and the share of them that the split stops. "Under half" is the stop of D321, `half is the least`, and "none came" that of D322. The others of the ten orders are drawn by the order, or by the customer, all of whose orders are then missing.
+
+| shop | orders a week | rounds | all: under half | none came | 6 in 10 orders: under half | none came | 6 in 10 customers: under half | none came |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| uci | whole | 394 | 0.0% | 1.0% | 0.0% | 1.0% | 0.0% | 1.0% |
+| uci | 100 | 7,880 | 0.0% | 1.0% | 7.7% | 1.0% | 11.6% | 1.0% |
+| electronics | whole | 154 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| electronics | 1000 | 770 | 0.0% | 0.0% | 0.0% | 0.0% | 0.5% | 0.0% |
+| electronics | 100 | 3,080 | 0.0% | 0.0% | 7.2% | 0.0% | 9.0% | 0.0% |
+| cosmetics | whole | 58 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| cosmetics | 1000 | 290 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| cosmetics | 100 | 1,160 | 0.0% | 0.0% | 6.3% | 0.0% | 10.3% | 0.0% |
+| X5 | whole | 190 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| X5 | 1000 | 190 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| X5 | 100 | 760 | 0.0% | 0.0% | 7.0% | 0.0% | 4.2% | 0.0% |
+
+The rounds were counted by the two rules, and 293 of those at 100 orders a week went through `split.py` itself, which said the same each time. The four rounds after one export stop together, since D321 looks at the export's last week alone. UCI's 1% is Christmas.
 
 ## Whether purchases count twice
 
