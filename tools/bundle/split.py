@@ -668,6 +668,13 @@ def main(argv):
         if listed and os.path.exists(path := list_sum(a.last, a.category)) and open(path).read().strip() == listed:
             print(f"note: {a.for_sale} is the file of the last export, letter for letter. If you have added or taken off items since, export the list again and "
                   "repeat this")
+        if os.path.exists(path := categories_file(a.last, a.category)):
+            with open(path) as f:
+                last = json.load(f)
+            if 2 * len(lost := sorted(set(last) - set(shown or ()))) > len(last):  # as without the column, with an empty one, or in another language
+                print(f"warning: {len(lost)} of the {len(last)} categories of the last export are not in {a.for_sale or 'this one'}, as "
+                      f"{', '.join(map(repr, lost[:3]))}: once this bundle is served, a request for one of them gets a 404. If you have not renamed them, tick "
+                      "Categories in WooCommerce's export of products, or bring back the column categories, and repeat this")
     new = sum(ts > end - 7 * DAY for ts in sold_first.values())
     if new and 10 * len(lacks) < sells:
         # A list left from the export before takes every new item out of the bundle. An item that has sold out since looks the same.
