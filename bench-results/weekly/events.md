@@ -93,6 +93,20 @@ The same round with 40% and with half of the orders missing, two draws each, bes
 | uci | 40% | 3 | 6.19 | 0.617 |
 | uci | 50% | 2 | 5.90 | 0.636 |
 | uci | 50% | 3 | 6.14 | 0.638 |
+| X5-0 | none, the export |  | 10.00 | 0.318 |
+| X5-0 | none, the export of a week before |  | 4.76 | 0.299 |
+| X5-0 | 40% | 2 | 7.20 | 0.326 |
+| X5-0 | 40% | 3 | 7.42 | 0.338 |
+| X5-0 | 50% | 2 | 7.04 | 0.345 |
+| X5-0 | 50% | 3 | 7.25 | 0.356 |
+| X5-1 | none, the export |  | 10.00 | 0.296 |
+| X5-1 | none, the export of a week before |  | 5.49 | 0.284 |
+| X5-1 | 40% | 2 | 7.29 | 0.318 |
+| X5-1 | 40% | 3 | 7.14 | 0.331 |
+| X5-1 | 50% | 2 | 7.11 | 0.346 |
+| X5-1 | 50% | 3 | 7.10 | 0.352 |
+
+With half of the orders missing such a round is as near to the export as the bundle of the week before at UCI, and nearer at X5.
 
 ## Time and memory
 
