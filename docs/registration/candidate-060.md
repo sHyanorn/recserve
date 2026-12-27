@@ -31,7 +31,7 @@ A customer without an order gets the same ten as from 0.5.0 (D289).
 
 | Set | What it is | Terms | What is opened |
 |---|---|---|---|
-| **X5** | A supermarket chain's loyalty cards, 45,786,568 lines ([file and terms](../DECISIONS.md#d194-own-auto-on-a-supermarket-and-on-a-grocery-registered-before-its-run)) | None found, so figures alone are kept | Ten shops of about 20,000 customers: those whose ID has a SHA-256 that leaves 5 to 14 when divided by 20. The table of customers is not read |
+| **X5** | A supermarket chain's loyalty cards, 45,786,568 lines ([file and terms](../DECISIONS.md#d194-own-auto-on-a-supermarket-and-on-a-grocery-registered-before-its-run)) | None found, so figures alone are kept | Ten shops of about 20,000 customers: those whose ID has a SHA-256 that leaves 5 to 14 when divided by 20. 15 to 19 and the table of customers stay unread |
 | **Iowa** | [Iowa Liquor Sales, 2024](https://catalog.data.gov/dataset/iowa-liquor-sales-2024): what liquor stores order from the state, 2,590,975 lines by its description | CC BY 4.0 | All of it. A customer is a store, an order what it orders on one day; a line of 0 bottles or fewer does not count |
 | **`marketplace`** | [eCommerce behavior data from multi category store](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store) by [REES46](https://rees46.com), October 2019 to April 2020, purchases alone | "You can use this dataset for free. Just mention the source of it" | 744 small shops |
 | **`megamarket`** | [MegaMarket](https://www.kaggle.com/datasets/alexxl/megamarket), orders of a Russian marketplace from 2023-01-15 on, about four months | CC BY 4.0 | 730 small shops |
@@ -65,7 +65,7 @@ A customer without an order gets the same ten as from 0.5.0 (D289).
 - **Asked for** is each customer who buys in the period and had bought before, once, at its start, `k` 10. X5's and Iowa's are asked for once more, without `own`, at their own first moment in it, when the gateway has every order before that. A small shop is asked for its own customers and for up to 1,000 others, who buy in the same period and stand in no shop. A category is asked before each event whose customer had one in the 365 days before.
 - **Right** is each of the ten items that they buy in the period, or for a category the event's item, and new those of them that they never bought before.
 - Each side's gateway is asked. In small shops `small_column.py`'s replay is counted, and its lists for the shop's own customers are held to the gateways'.
-- **The change** is one side's right items over another's, less 1. Its interval is the 2.5th and 97.5th percentiles over 10,000 draws of the customers, or of each set's shops in a group of small ones. X5's ten shops are counted together. Where the sides have two rankers, in W, A and 19 to 23, the interval at X5, Iowa and the categories has the luck of a ranker taught anew too, by the root of the sum of squares, as counted on read orders (section 6). Nothing is added to 1 to 6, which have one, nor in small shops, where each has its own.
+- **The change** is one side's right items over another's, less 1. Its interval is the 2.5th and 97.5th percentiles over 10,000 draws of the customers, or of each set's shops in a group of small ones. X5's ten shops are counted together. Where the sides have two rankers, in W, A and 19 to 23, the interval at X5, Iowa and the categories has the luck of a ranker taught anew too, by the root of the sum of squares, as counted on read orders. Nothing is added to 1 to 6, which have one, nor in small shops, where each has its own.
 - **The groups of small shops** go by how many of the customers who teach bought an own item again in the newest file: 1 to 9, 10 to 49, 50 or more. A group's change is the mean of the two sets' changes. A set counts with three shops or more. If only one does, it decides alone.
 
 ## 6. The rule
@@ -123,7 +123,7 @@ The whole interval has to lie above what a line names. So a loss of that size is
 | **5% at shops with 1 to 9 in A** | **Widened from 2% to 3% and then to 5% after a look at read orders** (D292), where 10 partners stand at -1.0%. It lets a loss of 4% pass in 27% of the draws and one of 3% in 65%. A15 and A21 guard the same shops with `"auto"` |
 | 3% at shops with 10 or more in A | It stood at 2%, which lost A too often where sets differ (D293) |
 | 5% of the new items, two for one | D240's and D247's. On read orders the general weights cost 11% of the right new items where 1 to 9 bought again, for 4.4 more in all for each (D248) |
-| **15% of Iowa's new items** | **Wide because of what read orders showed.** On `uci`, mostly traders too, new items are 2% of the right ones, and a line at -5% would refuse a change that does nothing in 46 of 100 draws. |
+| **15% of Iowa's new items** | **Wide because of what read orders showed.** On `uci` new items are 2% of the right ones, and a line at -5% would refuse a change that does nothing in 46 of 100 draws. |
 
 Shops where nobody who taught bought an item again are in no line; `split.py` refuses nearly all.
 
