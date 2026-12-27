@@ -165,7 +165,7 @@ long splits "$@" > "$out" || {
 }
 cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
-list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases|came since the last export|has no order|categories of the last export' "$out" || true)
+list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases|came since the last export|your shop usually has|has no order|categories of the last export' "$out" || true)
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts)
 [ "$ends" -ge "${newest:-0}" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"

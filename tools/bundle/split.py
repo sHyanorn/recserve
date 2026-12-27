@@ -68,9 +68,9 @@ CUSTOMERS = 20  # of a day in the last export, or of days together, from which o
 # 1%, three quarters of one 23% to 25%. Under SOLD things sold it decides nothing (D173, D174).
 LACKS, SOLD = 0.2, 10
 WEEKS, USUAL = 8, 10  # days without an order are named if the same weekdays of so many weeks before, or of as many as there are, have so many orders together (D300, D330)
-# A round from events stops if under SENT of a usual week's order lines came in the last 7 days, once the export is SOONEST days old. A shop with under
-# FEW_LINES in a usual week is not judged (D331).
-SENT, SOONEST, FEW_LINES = 1 / 3, 3, 20
+# A round from events warns if under SENT of a usual week's order lines came in a week since the export, or since then if that is SOONEST days ago or more. A
+# shop with under FEW_LINES in a usual week is not judged (D331).
+SENT, SOONEST, FEW_LINES = 1 / 2, 3, 20
 MINUTE, HOUR, DAY = 60_000, 3_600_000, 86_400_000
 
 # The names a column is found by, compared without case, spaces and punctuation.
@@ -478,7 +478,7 @@ def rows_since(path, d, category, since, now):
                     month += ts > since - 28 * DAY
                     if ts > since - 7 * DAY:
                         week.setdefault(key, []).append(ts)
-    sent, came_since, lately, odd, unlisted, new = {}, 0, 0, 0, 0, set()
+    sent, came_since, came_in, odd, unlisted, new = {}, 0, Counter(), 0, 0, set()  # came_in: those of each week back from now
     lines = rows_of(path)
     next(lines)
     for n, (came, user, item, ts) in lines:
@@ -496,7 +496,7 @@ def rows_since(path, d, category, since, now):
             times = bought.get(key, ())
             if not near(ts, (t for t in times if t <= since)):
                 came_since += 1
-                lately += int(came) > now - 7 * DAY
+                came_in[(now - int(came)) // (7 * DAY)] += 1
                 if key[1] not in known:
                     new.add(key[1])
             if not near(ts, times):
@@ -525,9 +525,10 @@ def rows_since(path, d, category, since, now):
     days = max((now - since) / DAY, 1)
     # A usual week, of what comes as events: the export's last one, or the mean of its last four if that is less, as after a holiday (D331).
     usual = min(rows, month / min(4, max((since - first) / DAY / 7, 1))) * found / rows
-    if days >= SOONEST and usual >= FEW_LINES and lately * 7 / min(days, 7) < SENT * usual:
-        sys.exit(f"in the last {min(days, 7):.0f} days {lately or 'no'} purchases came, and your shop usually has {usual:.0f} a week. Either it sells less, as after a "
-                 f"holiday, or it does not send all: look at its plugin. For either {then}")
+    ago = min(range(max(int(days // 7), 1)), key=lambda k: (came_in[k], k))  # the week in which the fewest came
+    if days >= SOONEST and usual >= FEW_LINES and came_in[ago] * 7 / min(days, 7) < SENT * usual:
+        print(f"warning: in the {min(days, 7):.0f} days up to {iso(now - 7 * ago * DAY)[:10]} {came_in[ago] or 'no'} purchases came, and your shop usually has {usual:.0f} a week. "
+              "Either it sold less, as after a holiday, or it did not send all: look at its plugin. Make a new export: orders that are missing come with it alone")
     print(f"purchases: {came_since} came since the last export, which ended on {iso(since)[:10]}, {7 * came_since / days:.0f} a week. The export has {month / 4:.0f} "
           f"a week in its last 4, and {found} of the {rows} in its last came as events too. Events lack refunds and what was typed in by hand, and {len(new)} items are "
           f"new since, without a name or a category: make a new export by {iso(since + 28 * DAY)[:10]}")

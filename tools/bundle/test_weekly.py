@@ -238,14 +238,14 @@ def shop_that_sends(d):
 def test_a_round_without_an_export(tmp_path):
     """The purchases come from Kafka, from a week before the last export's end on, and the round goes on as with one."""
     shop_that_sends(tmp_path)
-    note = "purchases: 43 came since the last export, which ended on 2026-09-21"
+    note = "purchases: 43 came since the last export, which ended on 2026-09-21\nwarning: in the 7 days up to 2026-09-28 43 purchases came, and your shop usually has 276 a week"
     r, calls = weekly(tmp_path, NOTE=note)
     assert r.returncode == 0 and steps(calls) == ALL, r.stderr
     read, split = (next(c for c in calls if n in c) for n in (" -purchases=", " split "))
     assert read == f"docker compose --progress quiet run --rm --no-deps -T --name weekly-tool ingest -kafka-brokers=kafka:9092 -purchases={T - 7 * DAY}"
     week = next(p for p in split.split() if p.startswith("week-") and not p.endswith(".csv"))
     assert calls.index(read) < calls.index(split) and split.endswith(f" split {week}.csv {week} --last day1 --since {T} --timezone Australia/Melbourne")
-    assert r.stdout.splitlines()[-1] == note and not (tmp_path / f"{week}.csv").exists()
+    assert r.stdout.splitlines()[-2:] == note.splitlines() and not (tmp_path / f"{week}.csv").exists()
 
 
 def test_purchases_that_cannot_be_read(tmp_path):
