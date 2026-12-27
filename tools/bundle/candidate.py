@@ -68,6 +68,7 @@ import urllib.request
 import zipfile
 from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 from typing import NamedTuple
 
 import build  # first: it limits BLAS to one thread before numpy loads
@@ -167,10 +168,9 @@ LINES = (
     Line("50 or more", "others", .02), Line("50 or more", "its own", .02),
     *(Line(group, NEW, ss.LESS, for_each=ss.FOR_EACH, floor=.15) for group in GROUPS),
 )
-# What nothing above asks, by a reader's counterexamples (D293): "auto" is what a shop asks for, and there the column alone moves the new items, and the losses that the one step and the other allow add up. The sizes are those of LINES. Iowa's new items are counted and shown for both, and judge nothing: a change that does nothing would pass in two of three draws alone.
-SHOWN = Line("Iowa", NEW, .15)
-ALONE_TOO = (Line("X5", "one order", .02), Line("X5", NEW, .05), *(Line(group, NEW, .05) for group in GROUPS))
-WHOLE = tuple(line for line in LINES if not line.gain and line != SHOWN)
+# What nothing above asks, by a reader's counterexamples (D293): "auto" is what a shop asks for, and there the column alone moves the new items, and the losses that the one step and the other allow add up. The sizes are those of LINES, but for Iowa's new items: they are few, and a ranker taught anew moves them by 5%, so that a change that does nothing would pass at 15% in two of three draws alone.
+ALONE_TOO = (Line("X5", "one order", .02), Line("X5", NEW, .05), Line("Iowa", NEW, .3), *(Line(group, NEW, .05) for group in GROUPS))
+WHOLE = tuple(line._replace(size=.3) if (line.of, line.who) == ("Iowa", NEW) else line for line in LINES if not line.gain)
 A_AUTO, C_WHOLE = "A, with auto", "C, over 0.5.0"
 RULE = {"W": (WIDER,), "A": COLUMN, A_AUTO: ALONE_TOO, "C": LINES, C_WHOLE: WHOLE}  # a step holds by all of its lines, and A_AUTO is A's and C_WHOLE C's
 FEW = "1 to 9", "10 to 49"  # the shops that get the general weights
@@ -192,7 +192,7 @@ class Form(NamedTuple):
 
 # The luck of rankers taught anew in a change, as a standard deviation: of the right new items of X5's ten shops with three seeds each, of Iowa with three, and of a category with a ranker for each period, and of all right items with "auto" (draws.md).
 LUCK = {"X5": .002, "Iowa": .01, "Amazon": .011, ("X5", AUTO): .0001, ("Iowa", AUTO): .0011,
-        ("X5", AUTO, "one order"): .001, ("X5", AUTO, "several orders"): .0002, ("X5", AUTO, NEW): .005, ("Iowa", AUTO, "all"): .002, ("Iowa", AUTO, NEW): .05}  # the last for ALONE_TOO, WHOLE and SHOWN
+        ("X5", AUTO, "one order"): .001, ("X5", AUTO, "several orders"): .0002, ("X5", AUTO, NEW): .005, ("Iowa", AUTO, "all"): .002, ("Iowa", AUTO, NEW): .05}  # the last for ALONE_TOO and WHOLE
 
 
 def forms(width):
@@ -885,8 +885,10 @@ def ask(work, old, jobs):
         try:
             answered(work, old, jobs)
             at_time(work, "ask ends")
-        except SystemExit as end:  # an error, as a degraded answer is; a run that is broken off leaves none
-            (work / "stopped.txt").write_text(f"{end}\n")
+        except BrokenProcessPool:  # a worker was killed, for its memory perhaps, which is no error of the run
+            raise
+        except (SystemExit, Exception) as end:  # an error, as a degraded answer is; a run that is broken off leaves none
+            (work / "stopped.txt").write_text(f"{type(end).__name__}: {end}\n")
             raise
 
 
@@ -1102,9 +1104,8 @@ def finer(x):
     return "{:+.2%} ({:+.2%} to {:+.2%})".format(*x)
 
 
-def lines_table(held, changes, short=(), shown=()):
-    return ["| line | the change | |", "|---|---|---|", *(f"| {line} | {finer(changes[line.of, line.who]) if (line.of, line.who) in changes else 'nobody to count'} | {'holds' if ok else '**does not hold**' + (', since too few bought again' if line.of in short else '')} |" for line, ok in held.items()),
-            *(f"| {line.of}, {line.who} | {finer(changes[line.of, line.who]) if (line.of, line.who) in changes else 'nobody to count'} | shown, and judges nothing |" for line in shown)]
+def lines_table(held, changes, short=()):
+    return ["| line | the change | |", "|---|---|---|", *(f"| {line} | {finer(changes[line.of, line.who]) if (line.of, line.who) in changes else 'nobody to count'} | {'holds' if ok else '**does not hold**' + (', since too few bought again' if line.of in short else '')} |" for line, ok in held.items())]
 
 
 def read_part(path):
@@ -1226,12 +1227,12 @@ def table(out, files):
             f"**{'If it decided: ' if rehearsal else ''}{form}.** build.py is set as {form.sets()}.", "",
             "## Step W: how many partners", "", "New items of X5's customers without `own`, asked for at the start.", "", *lines_table(held["W"], either), "", *widths_table(wide), "",
             "## Step A: the column", "", f"The column from {width} partners. New items without `own`, the candidate over 0.5.0. The intervals have the luck of rankers taught anew in them.", "", *lines_table(held["A"], changes["A"]), "",
-            "With `own` \"auto\", the column alone over 0.5.0:", "", *lines_table(held[A_AUTO], changes[A_AUTO], shown=(SHOWN,)), "",
+            "With `own` \"auto\", the column alone over 0.5.0:", "", *lines_table(held[A_AUTO], changes[A_AUTO]), "",
             "## Step C: the share and the general weights", "", f"`own` \"auto\", {after} over {before}.", "", *lines_table(held["C"], changes["C"], short),
             *(f"| {shop}: 50 or more customers who bought an item again teach each bundle | {x['least']} at the least | {'**does not hold**' if shop in short else 'holds'} |" for shop, x in found.items()), "",
-            f"The whole of what C is to put in, {after}, over 0.5.0" + (", with the luck of rankers taught anew in the intervals:" if after == OURS else ":"), "", *lines_table(held[C_WHOLE], changes[C_WHOLE], short, (SHOWN,)), "",
+            f"The whole of what C is to put in, {after}, over 0.5.0" + (", with the luck of rankers taught anew in the intervals:" if after == OURS else ":"), "", *lines_table(held[C_WHOLE], changes[C_WHOLE], short), "",
             "Beside the lines, the whole candidate over 0.5.0 with `own` \"auto\":", "", "| shop | customers | the change |", "|---|---|---|", *beside_lines, "",
-            "The run itself: " + "; ".join(f"{what}: holds" for what in programs) + ".", "",
+            "The run itself: " + "; ".join(f"{what}: holds" for what in programs) + ". Begun anew after a machine was lost, and held by `--first` to what had been found on it: " + (", ".join(f"**`{part}`, {sum(x['results'] for x in d['before']):,} results**" for part, d in parts.items() if d["before"]) or "no part") + ".", "",
             "## New items, beside the strongest simple lists", "", f"Right new items of ten without `own`, a mean over {len(SEEDS)} seeds of ALS at X5 and Iowa. After each simple list's figure stands the candidate over it. Each has the setting that the 28 days before take. 95% intervals over {sh.RESAMPLES:,} draws of the customers, or of the small shops of each set.", "",
             "| shop | asked | customers | requests | 0.5.0 | the candidate | change | " + " | ".join(NEW_LISTS) + " |", "|---|---|---|---:|---:|---:|---|" + "---|" * len(NEW_LISTS), *new, "",
             "## Full shops with `own` \"auto\"", "", "Right items of ten, bought before + new. The last column is what goes in over 0.5.0, or over the simple list of the row.", "", "| shop | customers | requests | " + " | ".join(ASKS) + " | what goes in |", "|---|---|---:|" + "---|" * (len(ASKS) + 1), *auto, "",
@@ -1466,9 +1467,9 @@ def views_of(read):
         out["W", title, None] = [view_of(read, "W", (WIDER,), tuple(f"{sc.NEW}/{sc.column(n)}" for n in WIDTHS), True, at)]
         for n in WIDTHS:
             out["A", title, n] = [view_of(read, "A", tuple(line for line in COLUMN if line.who != AUTO), (f"{sc.NEW}/{sc.TODAY}", f"{sc.NEW}/{sc.column(n)}"), True, at, n), view_of(read, "A", tuple(line for line in COLUMN if line.who == AUTO), auto(n, THEIRS, ALONE), at=at),
-                                  view_of(read, A_AUTO, (*ALONE_TOO, SHOWN), auto(n, THEIRS, ALONE), at=at)]
+                                  view_of(read, A_AUTO, ALONE_TOO, auto(n, THEIRS, ALONE), at=at)]
         for n in (*WIDTHS, 0):
-            out["C", title, n] = [view_of(read, "C", LINES, auto(n or WIDTHS[0], *compared_by(n > 0)), at=at), *([view_of(read, C_WHOLE, (*WHOLE, SHOWN), auto(n, THEIRS, OURS), at=at)] if n else [])]
+            out["C", title, n] = [view_of(read, "C", LINES, auto(n or WIDTHS[0], *compared_by(n > 0)), at=at), *([view_of(read, C_WHOLE, WHOLE, auto(n, THEIRS, OURS), at=at)] if n else [])]
     return out
 
 
@@ -1478,9 +1479,9 @@ def draws(read, out, jobs):
         with ProcessPoolExecutor(jobs) as ex:
             some[key] = list(ex.map(one_draw, [(seed, theirs) for seed in range(DRAWS)], chunksize=10))
 
-    def asks(key, steps=None, shown=False):
-        """The (step, line) of RULE that a key of views asks, or those of steps alone, and with shown the one that is only shown as well."""
-        return [(view.step, line) for view in views[key] for line in view.lines if (steps is None or view.step in steps) and (shown or line in RULE[view.step])]
+    def asks(key, steps=None):
+        """The (step, line) that a key of views asks, or those of steps alone."""
+        return [(view.step, line) for view in views[key] for line in view.lines if steps is None or view.step in steps]
 
     def held(key, lines, what, how=None):
         """Of each registration drawn whether all of lines hold, each with its step; with how for those on the new items of small shops."""
@@ -1499,21 +1500,20 @@ def draws(read, out, jobs):
         for what in (AS_IT_WAS, HALF):
             wide = held(("W", title, None), [("W", WIDER)], what)
 
-            def took(step, how=None, steps=None, shown=False, what=what, title=title, wide=wide):
+            def took(step, how=None, steps=None, what=what, title=title, wide=wide):
                 """Whether a step holds with the width that W takes."""
-                return np.where(wide, *(held((step, title, n), asks((step, title, n), steps, shown), what, how) for n in WIDTHS[::-1]))
+                return np.where(wide, *(held((step, title, n), asks((step, title, n), steps), what, how) for n in WIDTHS[::-1]))
             a, c, a_moved, c_moved = (took(step, how) for how in (None, DRIFT) for step in "AC")
             first.append(f"| {title} | {what} | " + " | ".join(rate(held(("A", title, n), asks(("A", title, n)), what)) for n in WIDTHS) + f" | {wide.sum():,} | {(wide != (ten > five)).sum():,} | " + " | ".join(map(rate, (a, c, a & c, a_moved, c_moved, a_moved & c_moved))) + " |")
             a, c = took("A", steps=("A",)), took("C", steps=("C",))
-            more_a, more_c = took("A", shown=True), took("C", shown=True)
-            before.append(f"| {title} | {what} | " + " | ".join(map(rate, (a, c, a & c, more_a, more_c, more_a & more_c))) + " |")
+            before.append(f"| {title} | {what} | " + " | ".join(map(rate, (a, c, a & c))) + " |")
 
     def harmless(key):
         return rate(held(key, [(step, line) for step, line in asks(key) if not line.gain], "worth nothing"))
     nothing, drifting = [held(("W", title, None), [("W", WIDER)], "worth nothing").sum() for title in PERIODS], f"the new items of small shops change otherwise by {DRIFT:.0%} from set to set"
     text = ["## The steps together", "", f"X5's customers are drawn from either period that was read; all else is the same. Step W's choice is wrong where it takes the width that finds fewer on the orders drawn from. Where the two are worth the same it takes {WIDTHS[1]} in {' and '.join(f'{n:,}' for n in nothing)} of {DRAWS:,} draws. A and C pass with the width that W takes, C beside the ranker with the column.", "",
             "| X5 as it was | the changes | " + " | ".join(f"{n} partners pass A" for n in WIDTHS) + f" | draws in which W takes {WIDTHS[1]} | in which it is wrong | A passes | C passes | both do | A, where {drifting} | C | both |", "|---|---|" + "---:|" * 10, *first, "",
-            "The same by the lines that stood before, without A18 to A23 and C19 to C30, and with all of these, also the two on Iowa's new items that are shown and judge nothing, A20 and C23:", "", "| X5 as it was | the changes | A passes, before | C | both | A passes, with A20 and C23 | C | both |", "|---|---|" + "---:|" * 6, *before, "",
+            "The same without the lines that ask for the whole candidate and for new items with `own` \"auto\", A18 to A23 and C19 to C30:", "", "| X5 as it was | the changes | A passes | C passes | both do |", "|---|---|---:|---:|---:|", *before, "",
             "A change that harms nobody passes every line of A that asks for no loss, in the last 28 days: " + ", ".join(f"{harmless(('A', last, n))} with {n} partners" for n in WIDTHS) + ". A is to ask for a gain, so that a change without one need not pass it.", "",
             "## Step C", "", "| beside the ranker | X5 as it was | the change as it was on these orders passes every line | half of it does | a change that harms nobody passes every line that asks for no loss |", "|---|---|---:|---:|---:|",
             *(f"| {f'with the column from {n} partners' if n else 'of 0.5.0'} | {title} | " + " | ".join(rate(held(("C", title, n), asks(("C", title, n)), what)) for what in (AS_IT_WAS, HALF)) + f" | {harmless(('C', title, n))} |" for n in (*WIDTHS, 0) for title in PERIODS)]
@@ -1525,7 +1525,7 @@ def draws(read, out, jobs):
         lines = [x for x in of if title == last or x[1].of == "X5"]
         moved = [x for x in lines if x in moving]
         text += ["", f"## Step {step}, {f'the column from {n} partners' if n else 'without the column'}, X5 as {title}", "", "| line | the change on the orders read | " + " | ".join(shown) + " | a loss that it catches in 95% of the draws |", "|---|---:|" + "---:|" * (len(shown) + 1),
-                 *(f"| {group.get(x[0], '')}{x[1]}{', shown alone' * (x[1] not in RULE[x[0]])} | {was_of(x[1], of[x])} | " + " | ".join(rate(held(key, [x], what)) if not x[1].gain or "lost" not in what else "" for what in shown) + f" | {'any' if x[1].gain else caught(key, x)} |" for x in lines), "",
+                 *(f"| {group.get(x[0], '')}{x[1]} | {was_of(x[1], of[x])} | " + " | ".join(rate(held(key, [x], what)) if not x[1].gain or "lost" not in what else "" for what in shown) + f" | {'any' if x[1].gain else caught(key, x)} |" for x in lines), "",
                  "The luck of the rankers in the change, a standard deviation: " + ", ".join(f"{group.get(view.step, '')}{shop} {luck:.2%} {how}, {'the new items' if of_new else 'all items'}" for view in theirs for shop, hows in view.full.items() if title == last or shop == "X5" for how, (*_, lucks) in hows.items() for of_new, luck in lucks.items()) + "."]
         if moved:
             text += ["", f"The new items of small shops where the change differs by a standard deviation of {DRIFT:.0%} from one set to the next, beside the same without it:", "", "| the change of the new items | " + " | ".join(f"{group.get(k, '')}{line.of}, {how}" for k, line in moved for how in ("no drift", "with it")) + " |", "|---|" + "---:|" * 2 * len(moved),
