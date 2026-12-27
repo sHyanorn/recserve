@@ -6,6 +6,7 @@
 #   BUNDLE=day1/bundle/<version>
 #
 #   weekly.sh CSV [OPTION...]    the options are split's, as --for-sale for-sale.csv
+#   weekly.sh                    no export: the last round's orders and the purchases that Kafka has since the last export (D320)
 #
 # It splits CSV into a new directory and checks that the orders of the last
 # export are in it again, builds, loads the files into the gateway at localhost,
@@ -38,7 +39,7 @@ day() { date -u -d "@$(($1 / 1000))" '+%F %T UTC'; }
 these() { echo "{\"files\":[\"${1//,/\",\"}\"]}"; }
 swap_to() { echo "curl -s localhost:8081/v1/admin/swap -d '{\"bundle\":\"$1\"}'"; }
 
-[ $# -gt 0 ] && [ -f .env ] || fail 'usage: weekly.sh CSV [OPTION of split...], beside a .env with BUNDLE=<the directory of the bundle served>'
+[[ ${1-csv} != -* ]] && [ -f .env ] || fail 'usage: weekly.sh [CSV [OPTION of split...]], beside a .env with BUNDLE=<the directory of the bundle served>'
 old=$(setting BUNDLE)
 [ -d "$old" ] || fail ".env gives BUNDLE=$old, which is no directory here; want that of the bundle served, as day1/bundle/<version>"
 held=$(setting PRELOAD)
@@ -72,7 +73,7 @@ finish() {
     while kill -0 "$child" 2> /dev/null; do remove; sleep 0.2; done
   fi
   remove
-  rm -f "$out" "$err"
+  rm -f "$out" "$err" "$week.csv"
   [ -z "$list" ] || echo "$list"
   [ $status = 0 ] && return
   case $(served 2> /dev/null) in
@@ -137,10 +138,22 @@ shown() { # CUSTOMER
     echo "no answer"
 }
 
-csv=$1
-shift
 { echo > "$out"; } 2> /dev/null || fail "there is no room to write in ${TMPDIR:-/tmp}. Make some, as docs/RUNNING.md, When the disk is full, says"
 remove
+if [ $# = 0 ]; then
+  csv=$week.csv
+  [ -f compose.yaml ] && [ "$(docker compose ps -q kafka 2> /dev/null)" ] ||
+    fail "without an export the orders come from the Kafka of deploy/compose.yaml, and it does not run here. Name an export, as weekly.sh new-orders.csv"
+  since=$(cat "$last/Shop.exported" 2> /dev/null) ||
+    fail "$last/Shop.exported is missing, so nobody knows which purchases the last export lacks. An older version has split it, its times have no zone and --timezone did not name it, or it ends after this machine's clock, as with a wrong --timezone. Run one round with a new export and your shop's zone, as weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Australia/Melbourne"
+  purchases() { exec docker compose --progress quiet run --rm --no-deps -T --name weekly-tool ingest -kafka-brokers=kafka:9092 "-purchases=$((since - 7 * 86400000))"; } # split looks at the week before too
+  long purchases > "$csv" ||
+    fail "the purchases cannot be read from Kafka, as said above. If it has deleted some, run one round with a new export, as weekly.sh new-orders.csv with its options"
+  set -- --since "$since"
+else
+  csv=$1
+  shift
+fi
 splits() { tools split "$csv" "$week" --last "$last" "$@" 2> "$err"; }
 long splits "$@" > "$out" || {
   status=$?
@@ -152,7 +165,7 @@ long splits "$@" > "$out" || {
 }
 cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
-list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases|has no order|categories of the last export' "$out" || true)
+list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases|came since the last export|has no order|categories of the last export' "$out" || true)
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts)
 [ "$ends" -ge "${newest:-0}" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
