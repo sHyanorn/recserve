@@ -171,7 +171,7 @@ func run(dir, data, meta, ort string) (err error) {
 			return cmp.Or(cmp.Compare(counts[b], counts[a]), cmp.Compare(a, b))
 		})}
 	}
-	fmt.Printf("## %s: %d items, %d categories, vectors of %d, bundle %s\n", strings.TrimSuffix(filepath.Base(meta), ".jsonl.gz"), b.ItemCount, len(w.in), b.Dim, b.ModelVersion)
+	fmt.Printf("## %s: %d items, %d categories, vectors of %d, bundle %s\n", strings.TrimSuffix(strings.TrimPrefix(filepath.Base(meta), "meta_"), ".jsonl.gz"), b.ItemCount, len(w.in), b.Dim, b.ModelVersion)
 	later, err := dataset.Read(filepath.Join(data, "Shop.test.csv.gz"))
 	if err != nil {
 		return err

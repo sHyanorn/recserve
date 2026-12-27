@@ -3508,6 +3508,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **Shopify's export does not say which collections a product is in** ([its help](https://help.shopify.com/en/manual/products/import-export/export-products)), and a shop's pages are collections. `shopify` writes a product's `Type` and `Tags` as its categories, and SHOPS.md tells the shop to give the products of a collection its handle as a tag. `Product Category` is Shopify's own list, for taxes, and no page of a shop
 - In the bundle `categories.json` holds for each name the items, those that the most customers bought first. `popular.npy` could not order them: it has at most 500 items, of the last 30 days. A bundle with the file loads in a gateway of before, which leaves the file unread
 - An item that is new since the bundle, or has changed its category, waits for the next one, as every new item does
+- **A week whose list has lost the categories** would turn every category's page into a 404 without a word. So the split with `--last` warns if more than half of the last export's names are gone, and `weekly.sh` shows the line at its end. That one condition covers a column that is not there, an empty one, and names in another language. It is no stop: a shop may rename its categories
 
 ## D309 `coverage` with a category counts one shard
 - Date: 2026-12-26
@@ -3522,7 +3523,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D311 What stays as it is, and what shows each fault
 - Date: 2026-12-26
-- **Requests without `category` are answered as by 082d13d, to the byte:** two times 12,000 answers, 56.7 MB,, on one bundle for each data set, with every option of the API, item pages, strangers, and purchases that came in between ([record](../bench-results/category/same.txt), `same.py`)
+- **Requests without `category` are answered as by 082d13d, to the byte:** two times 12,000 answers, 56.7 MB, on one bundle for each data set, with every option of the API, item pages, strangers, and purchases that came in between ([record](../bench-results/category/same.txt), `same.py`)
 - **A list without the column gives the same bundle:** no file differs between the builder of 082d13d and that of here, the manifest among them, for a made-up shop with a list for sale and for the two bundles of the table
 - A bundle without categories is served as before, which every older test does, and a request with `category` to it is a 404 that says why
 - Each fault was brought about once, and the test named failed:
@@ -3539,4 +3540,5 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | no category above, a comma in a name that parts it, or the `'` kept | `test_the_categories_in_a_cell` |
   | drafts for sale, the SKU as WooCommerce's item, or a category lost whose items have not sold | `test_the_categories_of_a_list_for_sale` |
   | a type of Shopify's cut at its comma | `test_a_product_s_categories` |
+  | no warning of categories that are gone, or one that `weekly.sh` does not show | `test_most_categories_are_gone` |
   | the items of a category by ID, or counted over orders after the cutoff | `test_the_items_of_a_category` |

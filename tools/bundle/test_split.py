@@ -498,6 +498,30 @@ def test_the_categories_of_a_list_for_sale(tmp_path, capsys, clock, head, row):
     assert {i for part in splits(tmp_path / "d") for _, i, _ in part} == {f"i{k}" for k in range(27)}
 
 
+@pytest.mark.parametrize("head, names, gone", [
+    ("item_id", [], 4),  # the column is not there
+    ("item_id,categories", ["", ""], 4),  # or empty
+    ("item_id,categories", ["Kleidung > Pullover", "Sale"], 3),  # or in another language
+    ("item_id,categories", ["Clothing", "Sale"], 0),  # two of four, which is no more than half
+])
+def test_most_categories_are_gone(tmp_path, capsys, clock, head, names, gone):
+    """If more than half of the last export's categories are gone, the split says what a request for one will get, in a line that weekly.sh shows at its end."""
+    export(tmp_path / "e.csv")
+
+    def said(out, head, names, *more):
+        (tmp_path / "s.csv").write_text("\n".join([head, *(f"i{k}{',' * head.count(',')}{names[k] if k < len(names) else ''}" for k in range(30))]) + "\n")
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / out), "--for-sale", str(tmp_path / "s.csv"), *more])
+        return [line for line in capsys.readouterr().out.splitlines() if line.startswith("warning: ")]
+    assert said("last", "item_id,categories", ["Clothing > Hoodies", "Sale", "Hats"]) == []
+    lines = said("new", head, names, "--last", str(tmp_path / "last"))
+    assert len(lines) == (gone > 0)
+    if gone:
+        assert lines[0].startswith(f"warning: {gone} of the 4 categories of the last export are not in {tmp_path}/s.csv, as 'Clothing', 'Clothing > Hoodies', 'Hats': once "
+                                   "this bundle is served, a request for one of them gets a 404. ")
+        assert "tick Categories in WooCommerce's export of products" in lines[0]
+        assert re.search(re.search(r"^list=\$\(grep -E '([^']*)'", (ROOT / "deploy/weekly.sh").read_text(), re.M)[1], lines[0])
+
+
 def test_a_list_that_is_not_woocommerce_s(tmp_path, clock):
     export(tmp_path / "e.csv")
     (tmp_path / "s.csv").write_text("id,name,color,price\ni1,Shirt,red,3\n")
