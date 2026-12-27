@@ -3686,3 +3686,28 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   5. From 0.5.0 to 0.6.0 the old `weekly.sh` went on building bundles of 0.5.0 without a word. With the new one the way went through, and back to 0.5.0 too
 - As the pages say: the names in the last lines, letters like ü in names and categories, a category new this week, a category with fewer products than a row, a purchase in the next answer for its customer
 - Not walked: Shopify, since a shop there needs an account. `scripts/shops-images.sh` runs its commands on made-up files
+
+## D326 The plugin reads a block that holds the shelf's shortcode alone, and no other
+- Date: 2026-12-27
+- State: in for 0.6.0, in place of the last sentence on the block in D318
+- Found: a visitor could run any shortcode of the shop. In a template WordPress reads the shortcodes first and the blocks after them, so a block `Shortcode` with `[product_page id="1000"]` already holds that product's reviews when the plugin's filter gets it. With `[recserve_shelf] [products ids="1300"]` in a review the filter read the block again, and product 1300 was on the page. In a page the same review ran if the block held `[product_page id="1000"] [recserve_shelf]`
+- Decision: the filter reads the block if its text is the shelf's shortcode, once or several times, and leaves every other block to WordPress
+- Tried on WordPress 7.2 with WooCommerce 11.4.1, in a page, in a synced pattern in a page, in a template, in a template part and in a synced pattern in a template:
+
+| The block holds | Before | Now |
+|---|---|---|
+| `[product_page id="1000"]` | the review ran in a template and a template part | the review is text |
+| that and `[recserve_shelf]` | the review ran everywhere but in the pattern in a template | the review is text, and the shelf is there. In the pattern in a template neither is read |
+| `[recserve_shelf]`, or two with a category with `>` | a shelf for each | the same |
+| `[recserve_shelf]` and a shortcode of the owner | both read | the same. In the pattern in a template neither is read |
+
+- To see it: `wp comment create --comment_post_ID=1000 --comment_type=review --comment_approved=1 --comment_content='[recserve_shelf] [products ids="1300"]'`, then `wp post create --post_type=page --post_status=publish --post_name=both --post_title=Both --post_content='<!-- wp:shortcode -->[product_page id="1000"] [recserve_shelf]<!-- /wp:shortcode -->'`, and look in the page `/both/` for the name of product 1300
+- What it costs: WordPress reads no shortcode of a synced pattern in a template, so there the shelf must be alone in its block, as docs/SHOPS.md says. In a page a category with `>` in quotes needs that too
+- Other ways by which a visitor's text could come to the shelf, none of which ran anything:
+  1. A review that closes the shelf's shortcode around another one, escapes it, hides brackets or a script in its category, or brings a block `Shortcode` of its own, on `[product_page]` and on a shortcode that prints the review and nothing else. The last can put a shelf where the review stands, and nothing besides
+  2. The POST field `category` with a shortcode, a script, quotes, broken UTF-8, a null byte, a list and 300,000 letters. The shelf stays empty, or is of the whole shop for a list, and a manager of the shop reads the text escaped
+  3. A product's title with a shortcode stands in the shelf as text
+  4. `product_cat` in the address of any page
+- A category's name with a shortcode in it runs in one place, a block widget of a classic theme on that category's page, since WordPress reads widgets after the plugin. Only who may edit the shop's categories can write it, and by default they may write pages too, so nothing is done
+- Alternative: the filter reads only `recserve_shelf` in any block. A review could then still put shelves into the page, each of which asks the gateway
+- D315 stands: CI reads the file's syntax alone
