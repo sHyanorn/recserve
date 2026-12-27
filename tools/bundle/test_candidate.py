@@ -218,9 +218,9 @@ def test_a_period_of_a_category_takes_memory_by_the_size_of_its_files(tmp_path, 
 
 
 def test_the_steps_of_a_part_wait_for_what_they_read(tmp_path, monkeypatch):
-    """The first of X5's shops chooses the rivals' settings before another reads them, and step W is taken before a side is asked for by its width; Iowa and the small shops do not wait for it and have both."""
+    """The first of X5's shops begins to choose the rivals' settings beside the sides and has chosen them before another reads them, and step W is taken before a side is asked for by its width; Iowa and the small shops do not wait for it and have both."""
     done = []
-    monkeypatch.setattr(c, "ProcessPoolExecutor", lambda *_, **__: contextlib.nullcontext(type("P", (), {"map": staticmethod(map), "submit": staticmethod(lambda f, a: done.append((f(a), "")[1]) or type("Done", (), {"result": lambda _: None})())})()))
+    monkeypatch.setattr(c, "ProcessPoolExecutor", lambda *_, **__: contextlib.nullcontext(type("P", (), {"map": staticmethod(map), "submit": staticmethod(lambda f, a: done.append(("submit", a[0])) or type("Done", (), {"result": lambda _: f(a)})())})()))
     for name in ("split", "kept_case", "widths", "asked", "small", "tried", "beside", "beside_new"):
         monkeypatch.setattr(c, name, lambda a, name=name: done.append((name, *a[:-1])))
     monkeypatch.setattr(c, "width_of", lambda *_: done.append(("width of",)) or 5)
@@ -232,9 +232,9 @@ def test_the_steps_of_a_part_wait_for_what_they_read(tmp_path, monkeypatch):
         c.answered(tmp_path, "old", 3)
         for q in (tmp_path / "orders").iterdir():
             q.unlink()
-        first, steps = names[0], [x for x in done if x]
+        first, steps = names[0], [*done]
         done.clear()
-        assert steps.index(("kept_case", names[-1])) < min(k for k, x in enumerate(steps) if x[0] == "tried") and [x for x in steps if x[0] == "tried"] == [("tried", first, k) for k in range(4)]
+        assert steps.index(("kept_case", names[-1])) + 1 == steps.index(("submit", first)) < min(k for k, x in enumerate(steps) if x[0] in ("widths", "asked")) and [x for x in steps if x[0] == "tried"] == [("tried", first, k) for k in range(4)]
         assert {x[2] for x in steps if x[0] == "asked"} == set(c.SEEDS) and {x[3] for x in steps if x[0] == "asked"} == {(5,) if part == "x5" else c.WIDTHS}
         if part == "x5":
             assert max(k for k, x in enumerate(steps) if x[0] == "widths") < steps.index(("width of",)) < min(k for k, x in enumerate(steps) if x[0] == "asked")
@@ -501,8 +501,10 @@ def test_a_file_that_was_read_before_is_the_same_file_still(tmp_path, monkeypatc
             with pytest.raises(SystemExit, match="a.csv has SHA-256"):
                 c.fetched(tmp_path, "a.csv", "url")
         (tmp_path / "data/a.csv").unlink()
-    with pytest.raises(SystemExit, match="retailhero"):
-        c.noted(tmp_path, c.again.X5_FILE, "0" * 64)
+    (tmp_path / "new").mkdir()
+    for work in (tmp_path, tmp_path / "new"):  # taken before, and for the first time
+        with pytest.raises(SystemExit, match="retailhero"):
+            c.noted(work, c.again.X5_FILE, "0" * 64)
     assert json.loads((tmp_path / "downloads.json").read_text()).keys() == {c.again.X5_FILE, "a.csv"}
 
 
@@ -645,7 +647,7 @@ def finished(work, shops_, same=9, least=50, wider=.02, built=None):
         def more(how, key):
             if shop == "Iowa" or not key.startswith((c.OURS, c.WITHOUT)) or key == c.WITHOUT and how != "own auto":
                 return 1
-            return 1.1 * (1 + wider * key.endswith(", 10 partners"))
+            return 1.1 * (1 + wider * key.endswith(", 10 partners") * (how != c.MOMENT))  # step W reads the start alone
         names = c.sides_at(c.WIDTHS) if shop == "Iowa" else [n for n in c.sides_at(c.WIDTHS) if n != c.named(c.ALONE, 15 - took)]
         right = {(how, n): a * more(how, n) for how in ("without own", "own auto", c.MOMENT) for n in names} | {("own auto", n): a for n in c.LISTS} | {(how, n): a for how in ("without own", c.MOMENT) for n in c.NEW_LISTS}
         return c.told(c.Full(users, np.arange(3000) % 3 + 1, right, c.Counter({"the same": same, "of": 9}), least if shop == "Iowa" else 99))
@@ -700,6 +702,9 @@ def test_the_table_says_what_goes_in_or_nothing(tmp_path, monkeypatch):
         with pytest.raises(SystemExit, match=name) as end:
             c.table(out, files)
         assert not out.exists() and "%" not in str(end.value) and "998" not in str(end.value)
+    monkeypatch.setattr(c, "LUCK", c.LUCK | {"X5": 9.})  # the wider one's gain is within the luck of the rankers, so W takes the other
+    with pytest.raises(SystemExit, match="step W takes"):
+        c.table(out, finished(tmp_path, good))
 
 
 def test_a_run_is_judged_with_each_part_once_and_all_of_one_commit(tmp_path, monkeypatch):
