@@ -3497,7 +3497,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The line never stops a round. One should look from a fall of a third on, if both were counted on 800 customers or more. With nothing wrong 88 pairs of weeks at three whole shops had falls of up to 30%, and shops with 70 to 500 customers counted up to 70% ([table](../bench-results/weekly/report.md#how-much-the-share-moves-from-week-to-week)). The line was read off these figures and not set before them
 - README.md's line for cron mails 25 lines, where it mailed 10
 - Limits: the line does not find the sorted column by itself: 4.9% became 4.2%, and with the right file 4.8%. A comparison of both bundles on the same orders would need a second build each week, with `--cutoff` (D154)
-- What becomes of such an export: with 10 orders a day or more the next right one stops at `--last` at 29 of 30 made-up shops, since days have lost half of their customers. The wrong bundle is served until somebody runs that round again with `--last ''`, and the last lines do not say that the export before may be the wrong one. With 7 a day or fewer no round names it ([table](../bench-results/weekly/report.md#the-round-after-an-export-with-its-customers-sorted))
+- What becomes of such an export: with 10 orders a day or more the next right one stops at `--last` at 29 of 30 made-up shops, since days have lost half of their customers. The wrong bundle is served until somebody runs that round again with `--last ''`. The split's last line says since 2026-12-27 that the export before may be the wrong one, shows an order as each of the two has it, and names the section of docs/RUNNING.md with what to do then (`test_the_last_export_had_its_customers_mixed_up`). With 7 a day or fewer no round names it ([table](../bench-results/weekly/report.md#the-round-after-an-export-with-its-customers-sorted))
 
 ## D302 The items' names come from the files that the round has
 - Date: 2026-12-26
@@ -3505,7 +3505,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Problem: three lists of item IDs tell an owner little, and the three files of the split hold no names
 - Decision: the split reads them where they already are. An export often has a column such as `Description` or `Product name`, and the list for sale a column `Name`. The list's go first. A column called `Name` in the export is not taken, since it may hold a customer's name, or an order's number as at Shopify
 - They go to `Shop.names.tsv` beside the split's files, cut to 25 characters, so that five stand in one line of a mail
-- Shopify's IDs are handles, as `red-wool-scarf`, and need no name. For WooCommerce docs/SHOPS.md has one more column ticked in the export of the products, and the list for sale keeps the name. An item without a name shows its ID
+- Shopify's IDs are handles, as `red-wool-scarf`, and need no name. For WooCommerce docs/SHOPS.md has one more column ticked in the export of the products. Its columns are named in the shop's language, so `list_columns` knows the four that the page names by their places (D308). An item without a name shows its ID
 - Alternatives: names in the bundle (the gateway has no use for them); an export of its own (one more thing to forget each week)
 
 ## D303 The first split asks whether the column of customers holds customers

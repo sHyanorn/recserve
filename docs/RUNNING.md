@@ -84,6 +84,15 @@ What was loaded with wrong times stays in the histories until the retention ends
 
 If you send views as well, against the [advice](#items-to-buy-again), and purchases not at all, the round says the same of the views.
 
+### When the last export was wrong
+
+If somebody sorts one column of an export by itself, each order gets another customer, and a round can take that file. The next round then stops. It says that the two exports have different customers, and shows an order of both. Look that order up in your shop.
+
+- **This export is right:** run the round again with `--last ''` at the end of its line. With `deploy/compose.yaml`, [begin empty](#begin-empty) once after it, and replay what Kafka holds: the orders of the wrong file stay in the histories until the retention ends them. A gateway without Valkey is rid of them after a restart on the new files.
+- **The last one was right:** export again, since this one is wrong. The gateway goes on with the bundle it has.
+
+A shop with fewer than about 8 orders a day gets no such stop ([table](../bench-results/weekly/report.md#the-round-after-an-export-with-its-customers-sorted)).
+
 ## Building and images
 
 Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests of its images for linux/amd64, tagged with its version: `ghcr.io/shyanorn/recserve-gateway`, `recserve-annshard`, `recserve-ingest` and `recserve-bundle`. The commands in this file that start `bin/gateway`, `bin/annshard` or `bin/ingest` take the same flags after `docker run ... IMAGE`. In a container `localhost` is the container itself: where they say `localhost:6379`, give the address at which the container reaches Valkey, as `valkey:6379` for a container of that name on the same Docker network.

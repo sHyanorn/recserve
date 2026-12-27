@@ -514,20 +514,25 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
         return f"customer {row[1]!r}, item {row[2]!r}, {iso(row[0])}" + (f".{row[0] % 1000:03d}" if row[0] % 1000 else "")
     want = f", and want {LEAST:.0%} or more: "
     k, again = max(((k, found_without(k)) for k in range(3)), key=lambda x: len(x[1]))
+    both, look = None, ""  # a row as either export has it, if most of those gone are here written another way
+    if 2 * len(again) > len(lost):
+        row = again[0]
+        this = min((r for r in other if but(r, k) == but(row, k)), key=lambda r: (abs(r[0] - row[0]), r))
+        both = f"The last export had {told(row)}; this one has {told(this)}"
+        if k == 1:
+            look = ("Look that order up in your shop. If this export is right, the last one was wrong, as after somebody sorted one of its columns, and "
+                    "docs/RUNNING.md, When the last export was wrong, says what to do. ")
     if share >= LEAST:
         want = ", but "
         these, left, of = thin[0]
         dates = [iso(day * DAY)[:10] for day in (these[0], these[-1])]
         why = (f"half of the customers or more are gone from {sum(len(days) for days, _, _ in thin)} of its days, as {' to '.join(sorted(set(dates)))}, "
-               f"with {left} of {of} left. {gone}")
-    elif 2 * len(again) > len(lost):
-        row = again[0]
-        this = min((r for r in other if but(r, k) == but(row, k)), key=lambda r: (abs(r[0] - row[0]), r))
-        why = (f"this one writes {('the time', 'the customer', 'the item')[k]} another way. The last export had {told(row)}; "
-               f"this one has {told(this)}. Loaded, each such order would count twice or its customer be a stranger")
+               f"with {left} of {of} left. {gone}" + (f". Most of them are here with another customer. {both}" if look else ""))
+    elif both:
+        why = f"this one writes {('the time', 'the customer', 'the item')[k]} another way. {both}. Loaded, each such order would count twice or its customer be a stranger"
     else:
         why = f"this one lacks orders, as {told(lost[-1])}. {gone}"
-    sys.exit(f"{found}{want}{why}. If you left orders out or changed them on purpose, add --last '' to this one run ({d})")
+    sys.exit(f"{found}{want}{why}. {look}If you left orders out or changed them on purpose, add --last '' to this one run ({d})")
 
 
 def main(argv):
