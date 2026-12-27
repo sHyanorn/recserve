@@ -1,7 +1,5 @@
 # The candidate for 0.6.0 on unread orders: registration
 
-**A draft.** It becomes the registration when a reader who took no part has checked it and the PM has given the word. The commit that registers it takes this line away.
-
 Nothing that it names has been opened beyond [shape.md](../../bench-results/small-shops/shape.md) and [one-shop.md](../../bench-results/small-shops/one-shop.md). Behind it stand D245, D250 to D257, D259 to D266, D271 to D282 and D289 to D296.
 
 ## 1. Question
@@ -58,7 +56,7 @@ A customer without an order gets the same ten as from 0.5.0 (D289).
 
 | Side | Builder and gateway | Asked |
 |---|---|---|
-| **0.5.0** | 12c7fd84644e. 03446768f5c0, the release, makes the same gateway and the same bundles to the byte (D296) | without `own`, `own` 5, `"auto"` |
+| **0.5.0** | 12c7fd84644e. 03446768f5c0, to be released as 0.5.0, makes the same gateway and the same bundles to the byte (D296) | without `own`, `own` 5, `"auto"` |
 | **The candidate** | the registered commit, whose product is 082d13da's, with `PARTNERS` 5 and 10 | without `own`; `"auto"`, at X5 with W's width alone |
 | **The column alone** | the same with `FEW_ARE_DRAWN` False and `ENOUGH` `math.inf` | `"auto"` |
 | **Without the column** | the same with `PARTNERS` 0 | without `own`, `own` 5, `"auto"` |
