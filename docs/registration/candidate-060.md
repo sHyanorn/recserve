@@ -72,7 +72,7 @@ A customer without an order gets the same ten as from 0.5.0 (D289).
 
 The whole interval has to lie above what a line names. So a loss of that size is refused 39 times in 40, and one that cannot be told from it as well. A line without its customers or shops fails. Each line on a loss catches one as large as its size in 95 of 100 draws, at the categories one of 3.6%, but 4 in 76 to 89 and 6 in 92, since the seeds move new items in C too.
 
-**Steps W and A,** new items without `own`, in A13 to A18 all right items with `"auto"`, and in A19 to A23 new items with it. If W does not hold the column is made from 5. The luck is a standard deviation, and none stands where none is added:
+**Steps W and A,** new items without `own`, in A13 to A18 all right items with `"auto"`, and in A19 to A23 new items with it. If W does not hold the column is made from 5. The luck is a standard deviation:
 
 | | On whom | The interval lies above | Luck |
 |---|---|---:|---:|
@@ -121,7 +121,7 @@ The whole interval has to lie above what a line names. So a loss of that size is
 | 1% and 2% at X5's customers with one order, 2% at Iowa and in small shops | What so many requests can tell |
 | 5% at Iowa and 4% at a category in A | They stood at 2% and 3% before the luck of the rankers was counted (D293) |
 | **5% at shops with 1 to 9 in A** | **Widened from 2% to 3% and then to 5% after a look at read orders** (D292), where 10 partners stand at -1.0%. It lets a loss of 4% pass in 27% of the draws and one of 3% in 65%. A15 and A21 guard the same shops with `"auto"` |
-| 3% at shops with 10 or more in A | It stood at 2%, by which the draws lost A too often if the change differs from set to set (D293). |
+| 3% at shops with 10 or more in A | It stood at 2%, which lost A too often where sets differ (D293) |
 | 5% of the new items, two for one | D240's and D247's. On read orders the general weights cost 11% of the right new items where 1 to 9 bought again, for 4.4 more in all for each (D248) |
 | **15% of Iowa's new items** | **Wide because of what read orders showed.** On `uci`, mostly traders too, new items are 2% of the right ones, and a line at -5% would refuse a change that does nothing in 46 of 100 draws. |
 
@@ -133,13 +133,13 @@ Of 1,000 registrations drawn from read orders, with as many customers and shops 
 
 | Change | A, 5 partners | A, 10 partners | C | A and C | the same, small shops differ by 2% |
 |---|---|---|---|---|---|
-| as on read orders, X5 as in the last 28 days; the 28 before | 5%; 97% | **73%; 73%** | **98%; 98%** | **73%; 73%** | 57%; 57% |
-| half of it | 0%; 91% | 81%; 81% | 61%; 62% | 52%; 53% | 38%; 38% |
+| as on read orders, X5 as in the last 28 days; the 28 before | 5%; 97% | **73%; 73%** | **98%; 98%** | **72%; 72%** | 56%; 56% |
+| half of it | 0%; 91% | 81%; 81% | 61%; 62% | 52%; 53% | 37%; 38% |
 
 - **W takes 10 in every draw,** but with halved changes in 964 of 1,000 from the earlier days.
-- **Without A18 to A23 and 19 to 30** both hold in 87%, and in 81% with halved changes. A21 costs most, and holds in 78%. With halved changes it is 28, in 62%.
+- **Without A18 to A23 and 19 to 30** both hold in 87%, and in 81% with halved changes. A21 costs most and holds in 78%. With halved changes it is 28, in 62%.
 - A change that does nothing passes A's lines on a loss in 51% and C's in 89%, and fails those on a gain.
-- **The 2% are a standard deviation of the change of small shops' new items from set to set.** Read sources differ by 0.0% beyond chance, by 1.3% where 10 to 49 bought again.
+- **The 2% are a standard deviation,** for small shops' new items. Read sources differ by 0.0% beyond chance, by 1.3% where 10 to 49 bought again.
 
 ## 8. What each outcome means
 
@@ -156,11 +156,11 @@ If an answer was degraded, a program ended with an error, a file could not be ha
 - **If A10, one of A18 to A23 or one of 19 to 30 holds and its whole interval lies below 0 the change goes in all the same,** and CHANGELOG.md and README.md say how many items fewer are found by it. Neither calls it harmless.
 - **README.md, CHANGELOG.md and docs/RUNNING.md** give the change of what goes in with its interval for each set. None says which of the share and the general weights a gain comes from. For what stays out the line goes, and D245, D252 and D259 say why.
 - **README.md keeps sending a small shop to a simple list first** until a group's own customers find more by what goes in than by list a, by an interval above 0.
-- There is one run, and no second rule after it.
+- There is one run, and no second rule.
 
 ## 9. Beside it, in no line of the rule
 
-- **On the lists of A**, new items alone: **BM25** between items, by the best of 36 settings, 20 at the categories; **the simple way** of D252; and the **best sellers**. Each has the setting that the 28 days before take, asked in the same way (`partners.py`). At the customers' own moment BM25 and the simple way count anew each day. X5-5 chooses for X5.
+- **On the lists of A**, new items alone: **BM25** between items, by the best of 36 settings, 20 at the categories; **the simple way** of D252; and the **best sellers**. Each has the setting that the 28 days before take, asked in the same way. At the customers' own moment BM25 and the simple way count anew each day. X5-5 chooses for X5.
 - **On the lists of C**, bought items allowed: **lists a, b and c** of a customer's own items, then best sellers (D164), BM25 and the best sellers.
 - That 0.6.0 lies below the strongest of these at no shop is an aim. Nothing goes in or stays out by it. **The table names every place where one is ahead for certain, and README.md says it too.** On read orders BM25 was ahead at X5 of 5 partners by 2.5% to 3.8% in three of four places, and of 10 by 1.8% in one (D257).
 
@@ -195,7 +195,8 @@ uv run --locked python -I candidate.py table ../../bench-results/candidate-060/c
 - **What is broken off or killed** goes on with the same command, and loses what was under way: a period of Health_and_Household is kept once it is whole, after an hour or two. Where `orders` or `ask` still runs in WORK, a second one ends at once. After an error of `ask` no step starts again (`stopped.txt` in WORK).
 - **If a machine is lost with its WORK** its part begins anew. `figures` may run beside `ask`, and writes the SHA-256 of each result so far to a new file. With `--first` and the last such file the new machine must find the same, and the table says which part that was.
 
-**Rehearsed** on X5-0, `uci`, two read categories and 24 small shops, the downloads aside, [in one go](../../bench-results/candidate-060/rehearsal.md) and [in four parts](../../bench-results/candidate-060/rehearsal-in-parts.md), with the same figures (D295, D296). 
+**Rehearsed** on X5-0, `uci`, two read categories and 24 small shops, the downloads aside, [in one go](../../bench-results/candidate-060/rehearsal.md) and [in four parts](../../bench-results/candidate-060/rehearsal-in-parts.md), with the same figures (D295, D296).
+
 ## 11. What could go wrong without a message
 
 | Error | How it would show |
@@ -214,9 +215,9 @@ uv run --locked python -I candidate.py table ../../bench-results/candidate-060/c
 
 ## 12. Limits
 
-- **X5 is one supermarket in one file's last 28 days.** Its ten shops share the items and the weeks.
+- **X5 is one supermarket in one file's last 28 days.** Its ten shops share items and weeks.
 - `marketplace`'s last two periods lie early in the pandemic.
-- **A small shop here is a part of a large one.** An item of it has 0.3 to 2.1 orders, where a real shop of its size sells fewer items more often.
+- **A small shop here is a part of a large one.** Its items have 0.3 to 2.1 orders each, where a real shop of its size sells fewer items more often.
 - Offline: a customer may have bought an item unshown.
 
 **What favours the candidate:**
