@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"regexp"
 	"strconv"
@@ -35,6 +36,22 @@ func TestWritePurchases(t *testing.T) {
 	}
 	if came, err := strconv.ParseInt(m[1], 10, 64); err != nil || came < now.UnixMilli() || came > time.Now().UnixMilli() {
 		t.Errorf("came at %s, want a time from %d on", m[1], now.UnixMilli())
+	}
+}
+
+var errFull = errors.New("no space left on device")
+
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errFull }
+
+// A disk that fills while the purchases are written is an error: the file
+// would lack the last of them.
+func TestWritePurchasesToAFullDisk(t *testing.T) {
+	brokers := fakeCluster(t, "events", 1)
+	produceValues(t, brokers, "events", `{"user_id":"u","item_id":"i","ts":1700000000000,"kind":"purchase"}`)
+	if err := WritePurchases(t.Context(), brokers, "events", time.Now().Add(-time.Hour), fullDisk{}, slog.New(slog.DiscardHandler)); !errors.Is(err, errFull) {
+		t.Errorf("got %v, want %v", err, errFull)
 	}
 }
 

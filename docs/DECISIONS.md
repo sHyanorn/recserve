@@ -1208,6 +1208,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D104 A bundle says where its data ends, and a swap to older data warns
 - Date: 2026-12-23
+- Amended by D334: the warning comes if it ends a minute or more before
 - Decision: `newest_event`, the date of the manifest's `newest_event_ts` (D095), stands in the answer to a swap, in its log line and in the line `serving` of a start. `recserve_bundle_newest_event_timestamp_seconds` gives it for the bundle that is served. A swap to a bundle whose data ends before that of the bundle it replaces is made, and its answer and the log have a `warning` with both dates. The alert `BundleDataOld` fires on a bundle whose data is more than 14 days old, a number that the operator changes in the rule
 - Rationale: An export cut to its first 60% went through split, build and swap with a 200 and `missing_items` alone to show it, and a gateway restarted after a swap serves the bundle its command names, which only the version told. The end of the data is known, so both can be said. Prometheus's rule is the place for the number, since the shop's own rhythm of exports decides it, and a flag would only pass it on. 14 days are the stream window of README.md's build, and twice a weekly export
 - Limits: A cut that keeps the newest rows is not seen. A swap back warns too. A bundle built before 0.2.0 does not say where its data ends, so it has no metric and neither warning nor alert. The date is that of the newest event kept by the split, so a single event of tomorrow hides an old export
@@ -3712,8 +3713,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. The shop began to send after the export: few are found. The purchases between the two are in neither
   3. The two write a customer or an item in another way: none is found
   4. The zone is wrong: the same customers and items are found at times that all differ by the same quarters of an hour, up to 14 hours. The message gives the hours. East of UTC the purchases of these hours after the export would be lost, and west of it they would count twice
-  5. Most orders are typed in by hand: events alone would lack them each week
+  5. Most orders never pass the web shop, as those by telephone that are kept elsewhere: events alone would lack them each week. An order that is typed into WooCommerce is sent by the plugin like any other
 - **Why half:** a shop that sends its orders finds all of them (320 of 320 lines of the made-up shop, 11,589 of 11,589 of UCI), and one whose Kafka is new or whose zone is wrong finds none, so any share between tells these apart. What decides is a shop that takes a part of its orders by telephone. With half of the orders missing for four weeks 5.9 of ten items are those of an export, and the bundle of an export a week before has 6.2 ([table](../bench-results/weekly/events.md#orders-that-never-came-as-events)). So from there on a round from events is no nearer to the export than no round at all. With a quarter missing it is 7.0. A shop below half goes on with an export each week, and the message and docs/RUNNING.md say so. The right items were no help: they stay level, since items from an order that never came may still be shown and are often bought again
+- A second reader counted the same on other weeks and draws, items of ten that are those of the export. At UCI 5.9 to 6.3 with 40% of the orders missing, 5.8 to 6.1 with half, and 5.8 with the bundle of the week before. At X5's remainders 0 and 1 they are 7.0 to 7.6, 6.9 to 7.3, and 4.3 to 4.5. So at half a round from events is still as near to the export as the bundle of the week before, or nearer, and a stop above half would keep the worse one. [Counted again](../bench-results/weekly/events.md#four-and-five-in-ten-missing) at UCI it is 6.2 to 6.4, 5.9 to 6.1 and 6.2
 - `ingest -purchases` also fails if Kafka has deleted records since a week before E, as far as its offsets show (D062)
 - No `Shop.exported` is written, and the round then stops, if the times have no zone and `--timezone` does not name it, or if the export ends over an hour after the clock, as one of Melbourne read as UTC does. Directories of 0.6.0 have none either, so one export comes first
 - **An event that no row can hold** is left out and counted: one without a customer or an item, or with a time over 30 days before E. The gateway takes a time in 1980, and Kafka keeps it for two years, so to refuse it as in an export would stop each round until the next one
@@ -3746,6 +3748,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Problem: a gateway of `deploy/compose.yaml` that was killed did not answer for 4.3 seconds with 752,174 order lines of UCI Online Retail II, 5,831 customers
 - Where they went, as the median of six kills ([record](../bench-results/outages/start.txt)): 0.3 s until Docker has started the container again, 2.5 s for the `-preload` files, 0.15 s for 42,016 events of Kafka, and 1.4 s for the bundle and its stream tables
 - More than half was for the files, and most of that was waiting: the gateway wrote 100,000 events to Valkey, waited for its answer, added them to the stream state, and took the next. A profile has 0.9 s of its own work in that part
+- Amended by D335: the queue has a bound
 - Decision: at a start with Valkey the events go into a queue, and one goroutine writes them in their order while the stream state and the bundle are made (`inBackground`). The gateway serves once Valkey has all of them, and ends with its error as before. It now takes 2.9 s, and the files 1.2 s. With 1,992,408 lines of X5 it takes 11.4 s where it took 16.0, and the files 3.2 s where they took 7.8
 - Not touched: a gateway without Valkey, whose histories are its own memory, the late load once Valkey can be reached (D097), and `/v1/admin/preload`, which answers when the store has the events
 - What is left is the gateway's own work on one core: 1.2 s for the files and 1.3 s for the bundle, and at X5, whose customers have 100 lines each, 7.6 s for the bundle. In UCI's profile five sixths of the bundle's part are the pairs and lists of the stream state. Neither has a simple mend that was seen. To leave the files out when Valkey has them already would take a mark in Valkey of what it holds, and the stream state needs them all the same
@@ -3796,3 +3799,21 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - It takes the place of D321's test for a wrong zone, which looked at all the rows of the week alone and is the last step of this one
 - It does not ask when the clocks change in the zone named. So it finds the other way round too: the shop's settings name a city, and the owner writes a fixed zone as `Etc/GMT-2`
 - Limits: with fewer than 10 rows since the change it may say nothing, and docs/SHOPS.md says so
+
+## D334 An export without seconds after rounds from events
+- Date: 2026-12-27
+- State: in, after 0.6.0
+- Problem, found by a second reader: the plugin that writes WooCommerce's export gives no seconds unless `H:i:s` is set, and an event has them. After four weeks of rounds from events `--last` took every order of these weeks for gone and written another way, and refused the export of a shop with 120 or 250 days of history. With 300 days they were under a tenth, and it passed
+- Decision: a row of the last round's files that came as an event is in the export if the export has its customer and item within a minute, as D321 says of the way from an export to events. These rows are the ones after the end of the last export, which `Shop.exported` gives. `weekly.sh` and the gateway's warning of older data (D104) let an export end under a minute before the bundle served, for the same reason: with no order since the last round its last order is the same one without its seconds
+- Rows that both are from exports are held to the second as before: loaded, each order would count twice in the histories (D154)
+- What it does not mend: the gateway took the purchases of these weeks with their seconds, and the export's rows then count beside them in the histories. `weekly.sh` says so as before (D224), and docs/SHOPS.md has the setting for the seconds
+
+## D335 What waits for Valkey at a start has a bound
+- Date: 2026-12-27
+- State: in, after 0.6.0. Amends D324
+- Problem, found by a second reader: with 10,000,000 order lines a gateway that was started again held 7.3 and 8.1 GB at most, where it had held 4.2. The queue of D324 took 1,000 chunks of 100,000 events, so all of a file waited there, and each chunk kept the whole file's events in memory while the bundle was made
+- The most that was asked for is 1.25 times the memory of before D324
+- Decision: 8 chunks wait at most, and each is a copy, so that the file's events go when the next file is read. A start that is further ahead of Valkey waits for it
+- Measured ([table](../bench-results/outages/memory.md)): with 10,000,000 lines and customers of 64 characters 5.2 to 5.6 GiB, where it was 5.4 to 5.5 before D324 and 6.8 to 7.1 with the queue as it was first. UCI has 0.40 to 0.43 GiB against 0.36 to 0.40, X5's remainder 0 has 1.2 to 1.4 against 1.2 to 1.3
+- What is left of the time: UCI's 766,037 lines are 8 chunks, and it serves after 2.6 s as before the bound, 3.4 s before D324. X5's 2,141,417 lines take 11.0 to 11.6 s, 9.8 to 10.4 without the bound and 13.6 to 14.9 before D324. The 10,000,000 take 86 to 96 s, 60 without the bound and 96 to 100 before
+- A longer queue would be faster in a large shop and hold more: a chunk is some 15 MB by the size of its events
