@@ -26,13 +26,14 @@ function recserve_customer($order) {
 
 // The page holds an empty place, the same for everybody, so that a cache may keep it. The browser then asks for the shelf by POST.
 // On the page of a category the shelf is of that category. category="Clothing > Hoodies" names another, and category="" the whole shop.
-add_shortcode('recserve_shelf', function ($given) {
+// What stands between [recserve_shelf] and [/recserve_shelf] is given back, or two reviews could hide those between them.
+add_shortcode('recserve_shelf', function ($given, $content = '') {
 	$category = html_entity_decode($given['category'] ?? (is_product_category() ? substr(get_term_parents_list(get_queried_object_id(), 'product_cat', ['separator' => ' > ', 'link' => false]), 0, -3) : ''), ENT_QUOTES);
 	$id = wp_unique_id('recserve-shelf-');
 	return '<div id="' . $id . '" class="woocommerce"></div>' . wp_get_inline_script_tag(
 		'fetch(' . wp_json_encode(WC_AJAX::get_endpoint('recserve_shelf')) . ', {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . '})}).then(r => r.ok ? r.text() : "")'
 		. '.then(shelf => { document.getElementById("' . $id . '").innerHTML = shelf; });'
-	);
+	) . $content;
 });
 // In a page WordPress makes the quotes of a shortcode with > in it curly before it reads the shortcode, so this one is read first, and no other with it.
 // In a template a block already holds what its shortcodes printed, as a review that a visitor wrote. There this one is read only if the block holds nothing else.
@@ -43,9 +44,11 @@ add_filter('render_block_core/shortcode', function ($html, $block) {
 	}
 	$all = $shortcode_tags;
 	$shortcode_tags = ['recserve_shelf' => $all['recserve_shelf']];
-	$html = do_shortcode($html);
-	$shortcode_tags = $all;
-	return $html;
+	try {
+		return do_shortcode($html);
+	} finally {
+		$shortcode_tags = $all;
+	}
 }, 10, 2);
 
 add_action('wc_ajax_recserve_shelf', function () {
