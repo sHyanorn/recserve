@@ -80,7 +80,7 @@ A purchase that your shop sends as it happens and that the export gives at anoth
 - **The export's zone is wrong,** by hours. Give the next export the right one, once with `--last ''`, since the times of the last export differ: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin --last ''`. East of UTC the export that you have is refused then, as `older than the bundle served`: its last order now counts as an hour or more earlier. Take one that ends after the time in that message, as the next day's.
 - **The shop sends another precision,** as milliseconds or a time of its own where the export has the order's seconds. Send the order's time.
 
-What was loaded with wrong times stays in the histories until the retention ends it. With `deploy/compose.yaml`, [begin empty](#begin-empty) once after the round, and replay what Kafka holds only if the zone was the cause: with the other one Kafka holds the wrong times. A gateway without Valkey is rid of them after a restart on the new files.
+What was loaded with wrong times stays in the histories until the retention ends it. With `deploy/compose.yaml`, [begin empty](#begin-empty) once after the round, and replay what Kafka holds only if the zone was the cause: with the other one Kafka holds the wrong times. A gateway without Valkey is rid of them after a restart on the new files. For one of `docker run` that is `docker rm -f` and a new `docker run` that names them.
 
 If you send views as well, against the [advice](#items-to-buy-again), and purchases not at all, the round says the same of the views.
 

@@ -197,7 +197,7 @@ if [ "$again" ]; then
   echo "Started again, the gateway serves $new, which .env names."
 else
   back="mv .env.before .env && $(swap_to "$old")"
-  echo "The gateway serves $new, and .env names it. A restart must name it too: until then it goes back to $old."
+  echo "The gateway serves $new, and .env names it. A restart must name it and its files too: until then it goes back to those that the command of the gateway names."
 fi
 echo "To go back: $back"
 now=$(held "$new") last=$(held "$old")
