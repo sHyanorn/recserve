@@ -3719,3 +3719,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: `wp_unique_id('recserve-shelf-')` gives the id, and the script names it. It holds if a cache keeps the page, and if another plugin moves the script or holds it back, which `document.currentScript` does not
 - 12 loads each as WordPress gives the page, with the scripts moved to its end in turned order, and with the scripts held until the mouse moves: both shelves stood under their own heading each time. So did they in Twenty Twenty-Five, in Storefront and in a page kept by WP Super Cache 3.1.7
 - To see it: `curl -s <page> | grep -o 'id="recserve-shelf[^"]*"\|ById([^)]*)'` gives each id once in an element and once in a script
+
+## D328 The way from 0.5.0 to 0.6.0 is given for each kind of shop
+- Date: 2026-12-27
+- State: in for 0.6.0
+- Found: docs/RUNNING.md told every shop to take the new `deploy/compose.yaml`. A shop of docs/SHOPS.md has a file of its own with the gateway alone. It then ran Kafka and Valkey beside the gateway of 0.5.0, which refuses the bundles of 0.6.0, so `weekly.sh` failed round after round
+- Decision:
+  1. Three sections, by what the shop has: the `compose.yaml` of SHOPS.md, which stays, that of `deploy/`, which is taken anew, and `docker run`
+  2. The way back leaves `PRELOAD` as it is. With the files of the older bundle, as the page had it, a gateway without Valkey did not know a customer who was new in the last export. The gateway of 0.5.0 reads the files that 0.6.0 split
+- Run with images of both versions, each built from its branch, on made-up shops of Shopify and WooCommerce set up by 0.5.0's own page: the commands and a round, and in the WooCommerce shop the way back, a round of 0.5.0 and the way forward again. `deploy/compose.yaml` and `docker run` went the same way as far as the first round, after a round with the new `weekly.sh` alone was refused
+- `scripts/shops-images.sh` and `scripts/readme-images.sh` run the commands in CI. The images of 0.5.0 are not public yet, so there both versions are this tree's. The scripts see which image runs and what else does, and cannot see that 0.5.0 refuses a bundle
