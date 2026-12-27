@@ -15,6 +15,7 @@ import csv
 import gzip
 import io
 import json
+import math
 import os
 import re
 import subprocess
@@ -59,7 +60,7 @@ def test_what_goes_in_by_which_lines_hold():
             assert c.outcome(bad | {"C": c.judged("C", GOOD["C"] | {("X5", "all"): (0, 0, 0)})}) == c.forms(10)[c.ALONE]
         short = c.judged(step, GOOD[step], {"Iowa": 49})
         assert {line.of for line, ok in short.items() if not ok} == {"Iowa"} and c.outcome(held | {step: short}) == c.Form(10, c.NEITHER)
-    assert [line for line in c.LINES if line.gain] == [c.LINES[k - 1] for k in (1, 7, 8)] and c.WHOLE == (*c.LINES[1:5], *c.LINES[8:]) and c.LINES[5] == c.SHOWN and c.SHOWN not in c.ALONE_TOO
+    assert [line for line in c.LINES if line.gain] == [c.LINES[k - 1] for k in (1, 7, 8)] and [(line.of, line.who) for line in c.WHOLE] == [(line.of, line.who) for line in (*c.LINES[1:6], *c.LINES[8:])]
     assert {line.of for line in c.LINES} == {"X5", "Iowa", "1 to 9", "10 to 49", "50 or more"} and {line.of for line in c.COLUMN} == {line.of for line in c.LINES} | {"Amazon"}
 
 
@@ -519,17 +520,22 @@ def test_a_small_shop_is_counted_on_the_lists_that_are_held_to_the_gateways(tmp_
 
 
 def test_an_error_ends_the_run_and_a_break_does_not(tmp_path, monkeypatch):
-    """After a degraded answer no step of the part starts and no figure is written, where a run that was broken off goes on, and how often is noted. A step of another program than orders' does not start either."""
+    """After a degraded answer or any other error of a program no step of the part starts and no figure is written, where a run that was broken off, or lost a worker that the kernel killed, goes on, and how often is noted. A step of another program than orders' does not start either."""
     (tmp_path / "made-of.json").write_text(json.dumps({"rehearsal": c.OLD, "part": "x5"}))
     monkeypatch.setattr(c.sh, "head", lambda *_: c.OLD)
     monkeypatch.setattr(c.subprocess, "run", lambda *_, **__: None)
-    for end in (KeyboardInterrupt, OSError, None, SystemExit):
+    for end in (AssertionError, KeyboardInterrupt, c.BrokenProcessPool, None, SystemExit):
         monkeypatch.setattr(c, "answered", lambda *_, end=end: None if end is None else (_ for _ in ()).throw(end("degraded")))
         if end is None:
             c.ask(tmp_path, tmp_path, 1)
         else:
             with pytest.raises(end):
                 c.ask(tmp_path, tmp_path, 1)
+        if end is AssertionError:
+            assert (tmp_path / "stopped.txt").read_text() == "AssertionError: degraded\n"
+            (tmp_path / "stopped.txt").unlink()
+            (tmp_path / "starts.txt").unlink()
+        assert (tmp_path / "stopped.txt").exists() == (end is SystemExit)
     assert [x.rsplit(" ", 1)[0] for x in (tmp_path / "starts.txt").read_text().splitlines()] == [*["ask begins"] * 3, "ask ends", "ask begins"] and "degraded" in (tmp_path / "stopped.txt").read_text()
     steps = lambda: c.ask(tmp_path, tmp_path, 1), lambda: c.figures(tmp_path, tmp_path / "x5.json.gz")
     for step in steps:
@@ -821,7 +827,7 @@ def test_the_column_is_judged_on_new_items_over_0_5_0(monkeypatch):
 def test_the_lines_over_0_5_0_with_auto_have_the_luck_of_two_rankers(monkeypatch):
     """Each compares 0.5.0 with the side that it is given, on all right items by the orders before and on the new ones, as a plain sum has it. At a full shop the interval has the luck of the rankers where the column makes them two, and in a small one it has none."""
     monkeypatch.setattr(c.sh, "RESAMPLES", 300)
-    assert all((line.of, c.AUTO, line.who) in c.LUCK for line in (*c.ALONE_TOO, *c.WHOLE, c.SHOWN) if line.of not in c.GROUPS)
+    assert all((line.of, c.AUTO, line.who) in c.LUCK for line in (*c.ALONE_TOO, *c.WHOLE) if line.of not in c.GROUPS)
     rng = np.random.default_rng(2)
     users, orders_, a = np.arange(400).astype(str), rng.integers(1, 4, 400), rng.poisson(3, (400, 2)).astype(float)
     sides = {c.THEIRS: a, c.ALONE: a * (1.01, .9), c.WITHOUT: a * 1.1, c.OURS: a * (1.2, .8)}
@@ -934,7 +940,7 @@ def test_the_table_says_what_goes_in_or_nothing(tmp_path, monkeypatch):
         files = finished(tmp_path, shops_(others, column=column), least=least, wider=wider)
         c.table(out, files[::-1])  # in any order
         text = out.read_text()
-        assert f"**{want}.**" in text and text.count("`orders` 1 time, `ask` 2 times, from 2027-01-01T00:00:00Z to 2027-01-01T04:00:00Z") == 4 and text.count("too few bought again") == (least < 50) * sum(line.of == "Iowa" for line in (*c.LINES, *c.WHOLE)) and len(re.findall(r"\| Iowa, new items \| .* \| shown, and judges nothing \|", text)) == 2
+        assert f"**{want}.**" in text and text.count("`orders` 1 time, `ask` 2 times, from 2027-01-01T00:00:00Z to 2027-01-01T04:00:00Z") == 4 and text.count("too few bought again") == (least < 50) * sum(line.of == "Iowa" for line in (*c.LINES, *c.WHOLE))
         assert "`own` \"auto\", {1} over {0}.".format(*c.compared_by(want.partners > 0)) in text and f"The column from {10 if wider > 0 else 5} partners." in text and "| at the start | one order | 1,000 |" in text
         behind = text.split("## Where a simple list is ahead for certain")[1].split("## The orders")[0]
         assert all(behind.count(f"- {name}, at each event, {n}: -15.38%") == 1 for name in c.CATEGORIES for n in c.NEW_LISTS) and "X5" not in behind
@@ -949,6 +955,74 @@ def test_the_table_says_what_goes_in_or_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(c, "LUCK", c.LUCK | {"X5": 9.})  # the wider one's gain is within the luck of the rankers, so W takes the other
     with pytest.raises(SystemExit, match="step W takes"):
         c.table(out, finished(tmp_path, good))
+
+
+def registered_lines():
+    """{number: (on whom and what, the size as it is written, the luck in percent)} of the tables of section 6: a row speaks of the numbers in its first cell, and what it says once holds for all of them, as does what stands before a colon or a "with". "as 9" is what 9 is, but for what the row says itself."""
+    def numbers(cell):
+        step = cell[0] if cell[0] in "WA" else ""
+        got = [int(n) for n in re.findall(r"\d+", cell)]
+        return [step + str(n) for n in (range(got[0], got[1] + 1) if " to " in cell else got)] or ["W"]
+    out = {}
+    text = (c.sh.ROOT / c.REGISTRATION).read_text().split("\n## 6. ")[1].split("\n## 7. ")[0].split("| | Beside these")[0]
+    for row in (line for line in text.splitlines() if re.match(r"\| (W|A?\d)", line)):
+        name, whom, *what, size, luck = (x.strip() for x in row.strip("|").split("|"))
+        names = numbers(name)
+        cells = [x.split("; ") for x in (whom, size, luck)]
+        assert all(len(x) in (1, len(names)) for x in cells), row
+        if len(cells[0]) > 1 and (first := re.match(r".*?: |(?!.*: ).*? with ", cells[0][0])):
+            cells[0][1:] = [first[0] + x for x in cells[0][1:]]
+        for k, n in enumerate(names):
+            whom_, size_, luck_ = (x[k % len(x)] for x in cells)
+            given = f"{whom_} {' '.join(what)}", size_, float(luck_.rstrip("%") or 0)
+            if like := re.match(r"(?:as )?(\d+) *$", whom_):
+                assert not any(what)
+                whom_, size_, _ = out[like[1]]
+                given = whom_, given[1] or size_, given[2]
+            out[n] = given
+    return out
+
+
+def test_the_program_has_the_lines_of_the_registration(tmp_path, monkeypatch):
+    """Each line of section 6 is one of RULE's, in the order of its number: on the shop, the customers and the items that the table names, with its size, and with its luck in the interval that is judged, or with none. The rest of the program's lines there are none. A set speaks in a group from three shops on, as section 5 has it."""
+    want, by = registered_lines(), {"W": c.RULE["W"], "A": (*c.COLUMN, *c.ALONE_TOO), "": c.LINES, "whole": c.WHOLE}
+    steps = {"W": "W", "A": "A", "": "C", "whole": c.C_WHOLE}
+    lines = {f"{k if k != 'whole' else ''}{'' if k == 'W' else n + (19 if k == 'whole' else 1)}": (c.A_AUTO if k == "A" and n >= len(c.COLUMN) else steps[k], line) for k, some in by.items() for n, line in enumerate(some)}
+    assert want.keys() == lines.keys() and len(lines) == 1 + 23 + 15 + 12
+    seen = {}
+    monkeypatch.setattr(c, "lines_table", lambda held, changes, *_: seen.setdefault(len(seen), (held, changes)) and [])
+    monkeypatch.setattr(c.again, "registered", lambda commit: commit)
+    monkeypatch.setattr(c.sh, "RESAMPLES", 300)
+    rng, changes = np.random.default_rng(5), {}
+
+    def small(group):
+        def lists(x):
+            before, after = (x[f"own auto/{side}"] for side in (c.THEIRS, c.OURS))
+            return {f"own auto/{side}": y.tolist() for side, y in ((c.THEIRS, before), (c.ALONE, before), (c.WITHOUT, after), (c.OURS, after))} | {f"without own/{side}": [0, 100, 0, 1000] for side in c.ASKS} | {f"own auto/{n}": [300, 90, 0, 1000] for n in c.LISTS} | {f"without own/{n}": [0, 50, 0, 1000] for n in c.NEW_LISTS}
+        return [{"set": x.source, "group": group, "orders": 1, "same": {side: [1000] * 3 for side in c.ASKS}, "who": {w: lists(d) for w, d in x.who.items()}} for x in made_up_shops(rng, group, {"asked": (0, 40), "inside": (0, 40)})]
+    files, luck = finished(tmp_path, [x for group in c.GROUPS for x in small(group)]), c.LUCK
+    for many in (1, 2):  # twice the luck still lets the column in
+        seen.clear()
+        monkeypatch.setattr(c, "LUCK", {k: many * x for k, x in luck.items()})
+        c.table(tmp_path / f"{many}.md", files)
+        changes[many] = {step: some[1] for step, some in zip(("W", "A", c.A_AUTO, "C", c.C_WHOLE), seen.values(), strict=True)}
+        assert all(tuple(some[0]) == c.RULE[step] for step, some in zip(changes[many], seen.values()))
+    places = {"X5": "X5", "Iowa": "Iowa", "Amazon": "categories", **{group: group for group in c.GROUPS}}
+    who = {"one order": "one order", "several orders": "several", c.MOMENT: "own moment", c.NEW: "new", "others": "others", "its own": "its own", c.MEAN: "the mean"}
+    for n, (step, line) in lines.items():
+        whom, size, luck_ = want[n]
+        assert places[line.of] in whom and (line.who not in who or who[line.who] in whom.replace("own customers, weighing alike", "")), n
+        assert line.who in (c.NEW, c.START, "all", *c.CATEGORIES, c.MEAN, c.WIDER.who, c.AUTO) or not re.search(r"\bnew\b", whom), n
+        said = float(re.search(r"[-+]?[\d.]+", size)[0]) / 100 + 0.
+        assert said == (line.size if line.gain else -line.size) and line.gain == size.startswith("**"), n
+        assert (line.for_each, line.floor) == ((2, .15) if "or above -15% where two are won for one" in size else (None, None)), n
+        one, two = (changes[k][step][line.of, line.who] for k in (1, 2))
+        added = [math.sqrt(max((x[0] - x[1]) ** 2, 0)) / 1.96 * 100 for x in (one, two)] if line.of not in c.GROUPS else [0., 0.]
+        assert np.allclose(added, (luck_, 2 * luck_), atol=1e-6) and (line.of not in c.GROUPS or one == two and not luck_), (n, added, luck_)
+    assert "A set counts with three shops or more." in (c.sh.ROOT / c.REGISTRATION).read_text()
+    shops_ = [ss.Counted(name, group, 0, 0, True, {}) for group, some in (("1 to 9", {"two": 2, "three": 3}), ("50 or more", {"two": 2})) for name, many in some.items() for _ in range(many)]
+    assert [(group, [[x.source for x in cell] for cell in some]) for group, some in c.by_group(shops_)] == [("1 to 9", [["three"] * 3])]
+    assert [ss.group_of(n) for n in (1, 9, 10, 49, 50, 5000)] == ["1 to 9"] * 2 + ["10 to 49"] * 2 + ["50 or more"] * 2
 
 
 def test_the_whole_candidate_loses_nothing_with_auto_that_no_line_sees(tmp_path, monkeypatch):
@@ -1075,7 +1149,7 @@ def test_a_loss_of_the_size_is_caught_and_none_passes(monkeypatch):
         a = rng.poisson((.9, .4), (400, 2))
         return {w: np.concatenate([a, np.maximum(a + (rng.random(a.shape) < .02) * rng.choice((-1, 1), a.shape), 0)], 1).astype(float)[:n] for w, n in (("asked", 400), ("inside", 360))}
     small_ = {group: [c.Cell([shop() for _ in range(50)], back) for _ in range(2)] for group, back in c.COMING_BACK.items()}
-    for step, lines in (c.RULE | {k: (*c.RULE[k], c.SHOWN) for k in (c.A_AUTO, c.C_WHOLE)}).items():
+    for step, lines in c.RULE.items():
         views = [c.View(step, tuple(line for line in lines if (line.who == c.AUTO) == auto), full(0.), small_ if step != "W" else {}, step in ("W", "A") and not auto) for auto in (False, True)]
         found = [c.one_draw((seed, views)) for seed in range(30)]
         for line in lines:
@@ -1105,7 +1179,7 @@ def test_the_draws_compare_what_the_table_does(monkeypatch):
     assert views.keys() == {(step, title, n) for title in c.PERIODS for step, some in (("W", (None,)), ("A", (5, 10)), ("C", (5, 10, 0))) for n in some}
     for (first, title, n), theirs in views.items():
         for step in {step for step, *_ in theirs}:
-            assert sorted((line for k, lines, *_ in theirs if k == step for line in lines), key=str) == sorted((*c.RULE[step], *[c.SHOWN] * (step in (c.A_AUTO, c.C_WHOLE))), key=str)
+            assert sorted((line for k, lines, *_ in theirs if k == step for line in lines), key=str) == sorted(c.RULE[step], key=str)
         for step, lines, lists, new, at in theirs:
             assert at == c.PERIODS[title]
             if step in ("W", "A") and new:
@@ -1138,19 +1212,18 @@ def test_a_drawn_shop_has_customers_of_its_own_drawn_anew():
 
 
 def test_the_draws_choose_a_width_first_and_judge_it_then(tmp_path, monkeypatch):
-    """Of ten registrations W takes the wider in six. The table has how often A passes with either width, how often W is wrong, and in how many A, C and both pass with what W took, by all lines, by those of before alone, and with the two that are shown and judge nothing. Where the new items of small shops change otherwise from set to set, those lines alone are asked so."""
+    """Of ten registrations W takes the wider in six. The table has how often A passes with either width, how often W is wrong, and in how many A, C and both pass with what W took, by all lines and by those of before alone. Where the new items of small shops change otherwise from set to set, those lines alone are asked so."""
     lost = {"W": {6, 7, 8, 9}, ("A", 5): {3, 4, 5, 6, 7, 8}, ("A", 10): {1, 3, 5, 7, 9}, c.A_AUTO: {4}, "C": {1}, c.C_WHOLE: {0}}
-    shown = {c.A_AUTO: {2}, c.C_WHOLE: {9}}  # on the line that judges nothing
     drifting = {"A": {2}, c.A_AUTO: set(), "C": set(), c.C_WHOLE: {9}}
 
     def one_draw(a):
         seed, theirs = a
-        return {(v.step, line, what, drift): seed not in lost.get((v.step, v.width), lost.get(v.step, ())) and not (line == c.SHOWN and seed in shown.get(v.step, ())) and not (drift == c.DRIFT and (seed in drifting[v.step] or line.of not in c.GROUPS))
+        return {(v.step, line, what, drift): seed not in lost.get((v.step, v.width), lost.get(v.step, ())) and not (drift == c.DRIFT and (seed in drifting[v.step] or line.of not in c.GROUPS))
                 for v in theirs if v.step != "W" for line in v.lines for what in (*c.WORTH, *c.MOVED) for drift in (None, 0., c.DRIFT)} | {("W", c.WIDER, what, None): seed not in lost["W"] for what in c.WORTH}
     x = {c.START: (None, np.array([[0, 5, 0, 6]]), 1, {True: 0.})}
 
     def views(step, n):
-        return [c.View(k, (*c.RULE[k], *[c.SHOWN] * (k in shown)), {"X5": x}, {}, True, n) for k in ("W", "A", c.A_AUTO, "C", c.C_WHOLE) if k[0] == step and (k != c.C_WHOLE or n)]
+        return [c.View(k, c.RULE[k], {"X5": x}, {}, True, n) for k in ("W", "A", c.A_AUTO, "C", c.C_WHOLE) if k[0] == step and (k != c.C_WHOLE or n)]
     monkeypatch.setattr(c, "views_of", lambda _: {(step, title, n): views(step, n) for title in c.PERIODS for step, some in (("W", (None,)), ("A", c.WIDTHS), ("C", (*c.WIDTHS, 0))) for n in some})
     monkeypatch.setattr(c, "one_draw", one_draw)
     monkeypatch.setattr(c, "was_of", lambda *_: "")
@@ -1161,9 +1234,9 @@ def test_the_draws_choose_a_width_first_and_judge_it_then(tmp_path, monkeypatch)
     for title in c.PERIODS:  # W is right to take the wider, which finds 6 to 5; 0 and 2 pass A with it, and 9 with the narrower
         for what in (c.AS_IT_WAS, c.HALF):
             assert f"| {title} | {what} | 40.0% | 40.0% | 6 | 4 | 30.0% | 80.0% | 20.0% | 20.0% | 70.0% | 0.0% |" in text
-            assert f"| {title} | {what} | 40.0% | 90.0% | 40.0% | 20.0% | 70.0% | 0.0% |" in text
+            assert f"| {title} | {what} | 40.0% | 90.0% | 40.0% |" in text
         assert all(f"| with the column from {n} partners | {title} | 80.0% | 80.0% | 80.0% |" in text for n in c.WIDTHS) and f"| of 0.5.0 | {title} | 90.0% | 90.0% | 90.0% |" in text
-    assert text.count("| the whole over 0.5.0: X5, new items: the interval lies above -5.0% |") == 4 and text.count("| the column alone with `own` \"auto\": Iowa, new items: the interval lies above -15.0%, shown alone |") == 2
+    assert text.count("| the whole over 0.5.0: X5, new items: the interval lies above -5.0% |") == 4 and text.count("| the column alone with `own` \"auto\": Iowa, new items: the interval lies above -30.0% |") == 2
 
 
 def test_two_steps_are_drawn_from_the_same_customers_and_shops():
