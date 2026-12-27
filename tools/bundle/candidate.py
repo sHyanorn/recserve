@@ -810,17 +810,27 @@ def answered(work, old, jobs):
     firsts = [n for n in names if first_of(n) == n]
     with ProcessPoolExecutor(jobs, max_tasks_per_child=4) as ex:
         list(ex.map(split, [(n, work) for n in names]))
+        list(ex.map(kept_case, [(n, work) for n in names]))
+        choosing = [ex.submit(rivals_of, (n, work)) for n in firsts]  # beside the sides, since it takes hours in one process
         list(ex.map(widths, [(n, seed, trees, work) for seed in SEEDS for n in full.get("X5", ())]))
         wide = (width_of(work, full["X5"]),) if "X5" in full else WIDTHS
         list(ex.map(asked, [(n, seed, wide, trees, work) for seed in SEEDS for n in names]))
         list(ex.map(small, [(to, trees) for to in small_dirs(work)]))
         size = {c: sum(q.stat().st_size for q in (work / "data").glob(f"{c}.*.csv.gz")) for c in categories}
         fitting(events_of, {(c, at, trees, work): size[c] * TAKES for c in categories for at in periods_of(work, c)}, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") - SPARE, jobs)
-        list(ex.map(kept_case, [(n, work) for n in names]))
-        list(ex.map(tried, [(n, part, work) for n in firsts for part in range(4)]))
-        for some in (firsts, [n for n in names if n not in firsts]):
-            list(ex.map(beside, [(n, work) for n in some]))
-            list(ex.map(beside_new, [(n, work) for n in some]))
+        for x in choosing:
+            x.result()
+        list(ex.map(rivals_of, [(n, work) for n in names if n not in firsts]))
+
+
+def rivals_of(a):
+    """Both kinds of a full shop's rivals. The first of X5's chooses their settings for all."""
+    name, work = a
+    if first_of(name) == name:
+        for part in range(4):
+            tried((name, part, work))
+    beside(a)
+    beside_new(a)
 
 
 def kept_case(a):

@@ -217,6 +217,30 @@ def test_a_period_of_a_category_takes_memory_by_the_size_of_its_files(tmp_path, 
     assert 1e9 < room + c.SPARE < 1e13  # bytes
 
 
+def test_the_steps_of_a_part_wait_for_what_they_read(tmp_path, monkeypatch):
+    """The first of X5's shops chooses the rivals' settings before another reads them, and step W is taken before a side is asked for by its width; Iowa and the small shops do not wait for it and have both."""
+    done = []
+    monkeypatch.setattr(c, "ProcessPoolExecutor", lambda *_, **__: contextlib.nullcontext(type("P", (), {"map": staticmethod(map), "submit": staticmethod(lambda f, a: done.append((f(a), "")[1]) or type("Done", (), {"result": lambda _: None})())})()))
+    for name in ("split", "kept_case", "widths", "asked", "small", "tried", "beside", "beside_new"):
+        monkeypatch.setattr(c, name, lambda a, name=name: done.append((name, *a[:-1])))
+    monkeypatch.setattr(c, "width_of", lambda *_: done.append(("width of",)) or 5)
+    (tmp_path / "orders").mkdir()
+    for part, names in (("x5", ("X5-5", "X5-6")), ("small", ("Iowa",))):
+        (tmp_path / "made-of.json").write_text(json.dumps({"registered": "x", "part": part}))
+        for name in names:
+            (tmp_path / f"orders/{name}.csv.gz").write_bytes(b"")
+        c.answered(tmp_path, "old", 3)
+        for q in (tmp_path / "orders").iterdir():
+            q.unlink()
+        first, steps = names[0], [x for x in done if x]
+        done.clear()
+        assert steps.index(("kept_case", names[-1])) < min(k for k, x in enumerate(steps) if x[0] == "tried") and [x for x in steps if x[0] == "tried"] == [("tried", first, k) for k in range(4)]
+        assert {x[2] for x in steps if x[0] == "asked"} == set(c.SEEDS) and {x[3] for x in steps if x[0] == "asked"} == {(5,) if part == "x5" else c.WIDTHS}
+        if part == "x5":
+            assert max(k for k, x in enumerate(steps) if x[0] == "widths") < steps.index(("width of",)) < min(k for k, x in enumerate(steps) if x[0] == "asked")
+            assert steps.index(("beside_new", "X5-5")) < steps.index(("beside", "X5-6")) < steps.index(("beside_new", "X5-6"))
+
+
 def cuts(tmp_path, monkeypatch, rows=None, sizes=((15, 2), (20, 2))):
     monkeypatch.setattr(c, "JUDGES", 25)
     monkeypatch.setattr(build, "GOLDEN_CASES", 5)
