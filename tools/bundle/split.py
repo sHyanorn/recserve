@@ -26,8 +26,8 @@ many of their rows from this export's first on are here again, and ends if they
 are under LEAST, or if a day lost half of its customers, or days together that
 have too few: then this export lacks orders, or writes a customer, an item or a
 time another way (D154, D174).
-C.exported holds the time at which the export ends, if its zone is known. With
---since, that time, CSV holds the purchases that came as events, as ingest
+C.exported holds the time at which the export ends and its zone, if that is
+known. With --since, that time, CSV holds the purchases that came as events, as ingest
 -purchases writes them, and the new files are those of --last with these (D320).
 
 What it cannot read ends it with the file, the line, what was found and what
@@ -67,7 +67,10 @@ CUSTOMERS = 20  # of a day in the last export, or of days together, from which o
 # The share of what sold in the last 30 days from which on a list for sale is taken for a part of one, here and in shopify.py: a whole one lacked 0% and
 # 1%, three quarters of one 23% to 25%. Under SOLD things sold it decides nothing (D173, D174).
 LACKS, SOLD = 0.2, 10
-WEEKS, USUAL = 8, 10  # days without an order are named if the same weekdays of so many weeks before have so many orders together (D300)
+WEEKS, USUAL = 8, 10  # days without an order are named if the same weekdays of so many weeks before, or of as many as there are, have so many orders together (D300, D330)
+# A round from events stops if under SENT of a usual week's order lines came in the last 7 days, once the export is SOONEST days old. A shop with under
+# FEW_LINES in a usual week is not judged (D331).
+SENT, SOONEST, FEW_LINES = 1 / 3, 3, 20
 MINUTE, HOUR, DAY = 60_000, 3_600_000, 86_400_000
 
 # The names a column is found by, compared without case, spaces and punctuation.
@@ -329,16 +332,17 @@ def no_customers(path, head, at, others, rows):
 
 def gaps(orders, after, zone, now=None):
     """The gaps of days without one of orders, (time, user), that the shop usually has, each as its days and what these usually have, together USUAL or
-    more: the median of the same weekday in the WEEKS before. Looked at are the days between that of the time after, or the 28th before the last, and
+    more: the median of the same weekday in the WEEKS before, or in as many whole ones as there are. Looked at are the days between that of the time after, or the 28th before the last, and
     the last, or with now that of now. Days that usually have none, as Sundays, neither end a gap nor add to it (D300)."""
     def day(ts):
         return (EPOCH + datetime.timedelta(milliseconds=ts)).astimezone(zone).toordinal()
     had = Counter(day(ts) for ts, _ in orders)
     end = max(had) if now is None else day(now)
     start = end - 28 if after is None else day(after) + 1
-    if min(had) > start - 7 * WEEKS:
+    weeks = min(WEEKS, (start - min(had)) // 7)
+    if weeks < 1:
         return []
-    usual = [statistics.median(had[start + k - 7 * w] for w in range(1, WEEKS + 1)) for k in range(7)]
+    usual = [statistics.median(had[start + k - 7 * w] for w in range(1, weeks + 1)) for k in range(7)]
     found, gap = [], {}
     for d in range(start, end):
         if had[d]:
@@ -406,7 +410,7 @@ def categories_file(data, category):
 
 
 def exported(data, category):
-    """Where weekly.sh finds the time at which the last export ends (D320)."""
+    """Where weekly.sh finds the time at which the last export ends, and the shop's zone (D321, D332)."""
     return f"{data}/{category}.exported"
 
 
@@ -460,7 +464,7 @@ def rows_since(path, d, category, since, now):
         with open(left) as f:
             gone.update(json.load(f)["ids"])
     yield 1, COLUMNS
-    bought, week, known, month = {}, {}, set(), 0  # the times of a customer's item in the last 31 days and since, and in the export's last 7
+    bought, week, known, month, first = {}, {}, set(), 0, since  # the times of a customer's item in the last 31 days and since, and in the export's last 7
     for name in split_files(d, category):
         with gzip.open(name, "rt", newline="") as f:
             for row in itertools.islice(csv.reader(f), 1, None):
@@ -469,11 +473,12 @@ def rows_since(path, d, category, since, now):
                 if ts > since - 31 * DAY:
                     bought.setdefault(key, []).append(ts)
                 if ts <= since:
+                    first = min(first, ts)
                     known.add(row[1])
                     month += ts > since - 28 * DAY
                     if ts > since - 7 * DAY:
                         week.setdefault(key, []).append(ts)
-    sent, came_since, odd, unlisted, new = {}, 0, 0, 0, set()
+    sent, came_since, lately, odd, unlisted, new = {}, 0, 0, 0, 0, set()
     lines = rows_of(path)
     next(lines)
     for n, (came, user, item, ts) in lines:
@@ -491,6 +496,7 @@ def rows_since(path, d, category, since, now):
             times = bought.get(key, ())
             if not near(ts, (t for t in times if t <= since)):
                 came_since += 1
+                lately += int(came) > now - 7 * DAY
                 if key[1] not in known:
                     new.add(key[1])
             if not near(ts, times):
@@ -499,15 +505,17 @@ def rows_since(path, d, category, since, now):
     rows = sum(map(len, week.values()))
     found = sum(near(ts, sent.get(key, ())) for key, times in week.items() for ts in times)
     then = f"run one round with a new export, as bash weekly.sh new-orders.csv with its options. {d} is as it was"
+    # Whether the export's times are of another zone: from its newest row back, since the clocks may have changed days before its end (D333). Zones differ by quarters
+    # of an hour, up to 14 hours.
+    shifts = Counter()
+    for n, (ts, key) in enumerate(sorted(((ts, key) for key, times in week.items() for ts in times), reverse=True), 1):
+        if key in sent and not near(ts, sent[key]):
+            shifts.update(k for k in {round((ts - t) / (15 * MINUTE)) for t in sent[key]} if abs(k) <= 56 and near(ts - k * 15 * MINUTE, sent[key]))
+        if shifts and n >= min(10, rows) and 2 * (top := shifts.most_common(1)[0])[1] > n:
+            sys.exit(f"the last export gives its orders {abs(top[0]) / 4:g} hours {'later' if top[0] > 0 else 'earlier'} than your shop sent them, as with a wrong --timezone: "
+                     f"purchases since its end would be missing or count twice. Name your shop's zone, as --timezone Australia/Melbourne, or if its settings have an "
+                     f"offset, as UTC+2, --timezone Etc/GMT-2. Add --last '' for this once, and {then}")
     if 2 * found < rows:
-        # Zones differ by quarters of an hour, up to 14 hours.
-        shifts = Counter(k for key, times in week.items() for ts in times
-                         for k in {round((ts - t) / (15 * MINUTE)) for t in sent.get(key, ())} if abs(k) <= 56 and near(ts - k * 15 * MINUTE, sent[key]))
-        k, n = max(shifts.items(), key=lambda x: x[1], default=(0, 0))
-        if 2 * n >= rows:
-            sys.exit(f"the last export gives its orders {abs(k) / 4:g} hours {'later' if k > 0 else 'earlier'} than your shop sent them, as with a wrong --timezone: "
-                     f"purchases since its end would be missing or count twice. Name your shop's zone, as --timezone Australia/Melbourne, add --last '' for "
-                     f"this once, and {then}")
         sys.exit(f"of the {rows} order lines in the last 7 days of the last export only {found} came as events, and half is the least. The other {rows - found} may be of "
                  "days before your shop began to send its orders, or of another way to order, as by telephone, or Kafka lost its data, or the two write a customer or an "
                  f"item differently. If most of your orders never pass the web shop, go on with an export each week. Otherwise {then}")
@@ -515,6 +523,11 @@ def rows_since(path, d, category, since, now):
         sys.exit(f"no purchase has come since the last export ended at {iso(since)} UTC. If your shop has sold since, it no longer sends its orders: look at its "
                  f"plugin. For the orders that are missing {then}")
     days = max((now - since) / DAY, 1)
+    # A usual week, of what comes as events: the export's last one, or the mean of its last four if that is less, as after a holiday (D331).
+    usual = min(rows, month / min(4, max((since - first) / DAY / 7, 1))) * found / rows
+    if days >= SOONEST and usual >= FEW_LINES and lately * 7 / min(days, 7) < SENT * usual:
+        sys.exit(f"in the last {min(days, 7):.0f} days {lately or 'no'} purchases came, and your shop usually has {usual:.0f} a week. Either it sells less, as after a "
+                 f"holiday, or it does not send all: look at its plugin. For either {then}")
     print(f"purchases: {came_since} came since the last export, which ended on {iso(since)[:10]}, {7 * came_since / days:.0f} a week. The export has {month / 4:.0f} "
           f"a week in its last 4, and {found} of the {rows} in its last came as events too. Events lack refunds and what was typed in by hand, and {len(new)} items are "
           f"new since, without a name or a category: make a new export by {iso(since + 28 * DAY)[:10]}")
@@ -749,7 +762,7 @@ def main(argv):
                    "--time-format, TIME_FORMAT of make split, between 1990 and a day from now")
         ts, this, day = got
         last_day = max(last_day, day)
-        if a.timezone is not None and TAKEN not in this:
+        if a.timezone is not None and a.since is None and TAKEN not in this:
             refuse(f"the time {when!r} is {this}, which gives its own zone; leave out --timezone")
         if form not in (None, this):
             refuse(f"the time {when!r} is {this}, and the rows before it have {form}; want one form in the file")
@@ -878,7 +891,7 @@ def main(argv):
         some = ", and ".join(f"{'on' if len(gap) == 1 else f'from {min(gap)} to'} {max(gap)}, where the shop usually has {sum(gap.values()):.0f}" for gap in away[:3])
         print(f"warning: {a.csv if a.since is None else 'Kafka'} has no order with a customer {some}. If the shop was closed then, all is well. If not, export again and repeat this")
         # With events, days without an order up to now may mean that the shop sends none, and the old orders alone give no new lists (D322).
-        if a.since is not None and (quiet := (now - times[-1]) // DAY) >= 7 and iso(times[-1])[:10] < str(min(away[-1])):
+        if a.since is not None and (quiet := (now - times[-1]) // DAY) >= 7 and (EPOCH + datetime.timedelta(milliseconds=times[-1])).astimezone(zone).date() < min(away[-1]):
             sys.exit(f"no purchase has come for {quiet} days, and your shop usually has {sum(away[-1].values()):.0f} orders in such a time. If it was open, it no "
                      "longer sends them: look at its plugin, and run one round with a new export, as bash weekly.sh new-orders.csv with its options")
     new = sum(ts > end - 7 * DAY for ts in sold_first.values())
@@ -925,7 +938,7 @@ def main(argv):
     # An export that ends after the clock, or whose zone nobody named, does not say from when on events are new to it (D321).
     if (TAKEN not in form or a.timezone is not None) and end <= now + HOUR:
         with open(exported(a.data, a.category), "x") as f:
-            f.write(f"{end}\n")
+            f.write(f"{end} {a.timezone or 'UTC'}\n")
     print()
     for path, part, which in zip(paths, files, ("oldest", "next", "newest")):
         print(f"{path}: {len(part)} rows, the {which} {len(part) / len(rows):.1%}, to {iso(part[-1][0])}")

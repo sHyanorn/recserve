@@ -1245,7 +1245,8 @@ def sent(d, rows, lag=2000):
 
 def from_events(d, name, last, rows, lag=2000):
     """A round from the events of rows after that of last, both in d."""
-    split.main([sent(d, rows, lag), str(d / name), "--last", str(d / last), "--since", (d / last / "Shop.exported").read_text().strip()])
+    since, zone = (d / last / "Shop.exported").read_text().split()
+    split.main([sent(d, rows, lag), str(d / name), "--last", str(d / last), "--since", since, "--timezone", zone])
 
 
 @pytest.fixture
@@ -1283,7 +1284,7 @@ def test_rounds_from_events(tmp_path, clock, capsys):
         for name in ("left-out.json", "exported", "for-sale.sha256", "categories.json", "names.tsv"):
             assert (tmp_path / f"v{n}/Shop.{name}").read_text() == (tmp_path / f"e0/Shop.{name}").read_text()
     newest = [max(ts for _, _, ts in rows if ts < day(ago)) for ago in (7, 0)]
-    assert [int((tmp_path / name / "Shop.exported").read_text()) for name in ("v2", "e2")] == newest
+    assert [(tmp_path / name / "Shop.exported").read_text() for name in ("v2", "e2")] == [f"{ts} Australia/Melbourne\n" for ts in newest]
 
 
 def test_an_order_paid_after_the_export(live):
@@ -1296,7 +1297,7 @@ def test_an_order_paid_after_the_export(live):
     for name, export_ in (("last", before), ("minutes", minutes)):
         with open(sent(d, [r for r in rows if r[2] >= day(14)]), "a", newline="") as f:
             csv.writer(f).writerows([(NOW, u, i, ts) for u, i, ts in (lacked, held)])
-        split.main([str(d / "sent.csv"), str(d / f"of-{name}"), "--last", str(d / name), "--since", (d / name / "Shop.exported").read_text()])
+        split.main([str(d / "sent.csv"), str(d / f"of-{name}"), "--last", str(d / name), "--since", (d / name / "Shop.exported").read_text().split()[0]])
         assert sorted(r for part in splits(d / f"of-{name}") for r in part) == sorted({*export_, *after, lacked})
 
 
@@ -1317,18 +1318,89 @@ def test_events_that_do_not_follow_the_export(live, zone, change, says):
     assert "run one round with a new export" in str(stopped.value) and not (d / "next").exists()
 
 
-@pytest.mark.parametrize("a_day, quiet, stops, names", [(10, 0, False, False), (10, 6, False, True), (10, 7, True, True), (1, 9, False, False)])
-def test_a_shop_that_sends_no_more(tmp_path, clock, capsys, a_day, quiet, stops, names):
-    """After 7 days without an order in which the shop usually has 10 the round stops. Fewer are named, and in a shop with few orders neither."""
-    rows = [r for r in small_shop(a_day, days=400) if r[2] < day(quiet)]
+@pytest.mark.parametrize("a_day, days, quiet, stops, names", [
+    (10, 400, 0, None, False), (10, 400, 3, None, True), (10, 60, 3, None, True), (10, 400, 7, "in the last 7 days no purchases came, and your shop usually has ", None),
+    (10, 60, 7, "in the last 7 days no purchases came, and your shop usually has ", None),
+    (2, 400, 7, "no purchase has come for 7 days, and your shop usually has 14 orders in such a time", True), (1, 400, 9, None, False)])
+def test_a_shop_that_sends_no_more(tmp_path, clock, capsys, a_day, days, quiet, stops, names):
+    """After 7 days without an order in which the shop usually has 10 orders or 20 lines the round stops, in a shop of some weeks too. Fewer are named, and in
+    a shop with few orders neither."""
+    rows = [r for r in small_shop(a_day, days=days) if r[2] < day(quiet)]
+    if a_day < 10:
+        rows = list({r[2]: r for r in rows}.values())  # one line an order
     split.main([written(tmp_path, "last", [r for r in rows if r[2] < day(12)]), str(tmp_path / "last"), "--timezone", "UTC"])
     capsys.readouterr()
     if stops:
-        with pytest.raises(SystemExit, match=f"no purchase has come for {quiet} days, and your shop usually has 70 orders in such a time"):
+        with pytest.raises(SystemExit, match=stops):
             from_events(tmp_path, "next", "last", [r for r in rows if r[2] >= day(20)])
     else:
         from_events(tmp_path, "next", "last", [r for r in rows if r[2] >= day(20)])
-    assert bool(warned(capsys)) is names and (tmp_path / "next").exists() is not stops
+    assert names is None or bool(warned(capsys)) is names
+    assert (tmp_path / "next").exists() is (stops is None)
+
+
+def part(rows, share, seed=4):
+    """About that share of the orders of rows."""
+    rng = random.Random(seed)
+    some = {order: rng.random() < share for order in sorted({(u, ts) for u, _, ts in rows})}
+    return [r for r in rows if some[r[0], r[2]]]
+
+
+@pytest.mark.parametrize("a_day, days, ago, older, before, sent_, since, stops", [
+    (30, 90, 10, 1, 1, 1, 1, False), (30, 90, 10, 1, 1, 1, 0.1, True), (30, 90, 3, 1, 1, 1, 0.1, True), (30, 90, 2, 1, 1, 1, 0.1, False), (30, 90, 5, 1, 1, 1, 0.38, False),
+    (30, 90, 10, 1, 0.2, 1, 0.2, False), (30, 90, 10, 0.2, 1, 1, 0.2, False), (30, 90, 10, 1, 1, 0.6, 0.24, False), (60, 26, 10, 1, 1, 1, 0.22, True), (1, 400, 10, 1, 1, 1, 0.1, False)],
+    ids=["all come", "one in ten comes", "the same after 3 days", "and after 2", "4 in 10 after 5 days", "the shop sells less since the export's last week",
+         "that week was a sale", "4 in 10 by telephone", "an export of 16 days", "a small shop"])
+def test_far_fewer_purchases_than_usual(tmp_path, clock, a_day, days, ago, older, before, sent_, since, stops):
+    """A usual week is the export's last one or the mean of its last four, the smaller of them, and of these what comes as events alone.
+    What came before the last 7 days does not count."""
+    rows = small_shop(a_day, days=days)
+    old, late, new = [r for r in rows if r[2] < day(ago + 7)], part([r for r in rows if day(ago + 7) <= r[2] < day(ago)], before), [r for r in rows if r[2] >= day(ago)]
+    split.main([written(tmp_path, "last", part(old, older) + late), str(tmp_path / "last"), "--timezone", "UTC"])
+    came = part(late, sent_) + [r for r in new if r[2] < day(7)] + (part([r for r in new if r[2] >= day(7)], since) or new[:1])
+    if stops:
+        with pytest.raises(SystemExit, match=r"in the last \d days \d+ purchases came, and your shop usually has \d+ a week. Either it sells less, .* or it does not send all"):
+            from_events(tmp_path, "next", "last", came)
+    else:
+        from_events(tmp_path, "next", "last", came)
+    assert (tmp_path / "next").exists() is not stops
+
+
+@pytest.mark.parametrize("zone", ["America/New_York", "America/Los_Angeles", "Asia/Tokyo", "Australia/Melbourne", "UTC"])
+def test_a_day_of_the_shop_without_an_order(tmp_path, clock, capsys, zone):
+    """A round from events counts the days in the zone of the last export, where a day of the shop's own is parts of two days of UTC."""
+    at = split.ZoneInfo(zone)
+
+    def local(ts):
+        return datetime.datetime.fromtimestamp(ts / 1000, at)
+    rows = [r for r in small_shop(20, days=120) if local(r[2]).date() != datetime.date(2025, 12, 28)]
+    split.main([written(tmp_path, "last", [(u, i, ts + local(ts).utcoffset() // datetime.timedelta(milliseconds=1)) for u, i, ts in rows if ts < day(7)]),
+                str(tmp_path / "last"), "--timezone", zone])
+    capsys.readouterr()
+    from_events(tmp_path, "next", "last", [r for r in rows if r[2] >= day(14)])
+    assert [line.split("with a customer ")[1].split(",")[0] for line in warned(capsys)] == ["on 2025-12-28"]
+
+
+@pytest.mark.parametrize("changed, shop, given, says", [
+    ("2025-10-26", "Etc/GMT-2", "Europe/Berlin", "1 hours later"), ("2025-03-30", "Etc/GMT-1", "Europe/Berlin", "1 hours earlier"),
+    ("2025-10-26", "Europe/Berlin", "Etc/GMT-2", "1 hours earlier"), ("2025-10-26", "Europe/Berlin", "Europe/Berlin", None), ("2025-10-26", "Etc/GMT-2", "Etc/GMT-2", None)],
+    ids=["autumn", "spring", "the other way round", "one city", "one offset"])
+def test_a_fixed_offset_and_a_city(tmp_path, monkeypatch, changed, shop, given, says):
+    """The shop's settings and --timezone agree until the clocks change, two days before the export ends. The days before do not hide it."""
+    now = datetime.datetime.fromisoformat(changed).replace(tzinfo=datetime.UTC) + datetime.timedelta(days=5)
+    now = int(now.timestamp() * 1000)
+    monkeypatch.setattr(split, "now_ms", lambda: now)
+    rows = [(u, i, ts + now - NOW) for u, i, ts in small_shop(10, days=120)]
+    end = now - 3 * split.DAY
+    written_ = [(u, i, int(datetime.datetime.fromtimestamp(ts / 1000, split.ZoneInfo(shop)).replace(tzinfo=datetime.UTC).timestamp() * 1000)) for u, i, ts in rows if ts < end]
+    split.main([written(tmp_path, "last", written_), str(tmp_path / "last"), "--timezone", given])
+    came = [r for r in rows if r[2] >= end - 7 * split.DAY]
+    if says:
+        with pytest.raises(SystemExit, match=f"the last export gives its orders {says} than your shop sent them"):
+            from_events(tmp_path, "next", "last", came)
+    else:
+        from_events(tmp_path, "next", "last", came)
+        assert len([r for part_ in splits(tmp_path / "next") for r in part_]) == len(set(rows))
 
 
 def test_events_that_no_row_can_hold(live, capsys):

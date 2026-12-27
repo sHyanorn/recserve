@@ -3752,15 +3752,17 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D330 Days without an order in a young shop
 - Date: 2026-12-27
-- State: registered before it was counted
+- State: in, after 0.6.0. Registered before it was counted (9a5185e), and stands as it was
 - Problem, found by a second reader: `gaps` says nothing if the orders begin under 8 weeks before the days that it looks at (D300). So in a shop of 50 orders a day with 46 days of history a plugin that had stopped for 12 days was neither named nor stopped, and 1,203 of 1,422 rows were missing (D322)
 - Rule: the median of a weekday is that of as many whole weeks as there are between the first order and the days looked at, 8 at most. Under M weeks nothing is said. All else of D300 and D322 stays
 - How M is chosen: the least of 1, 2, 3 and 4 with which, and with every larger number of weeks up to 8, the rule speaks without cause in 1% of the weeks or fewer. Without cause means that it names a day on which the whole shop had an order (D300). If none of the four does, M is 5 to 8 by the same rule
 - What is counted: an export at the end of each week of UCI, the electronics shop, the cosmetics shop and X5's remainders 0 to 4, whole and with customers drawn until 100 and 1,000 orders a week are left. Of each only the M weeks before the last export's end are kept. The share is the mean of the four shops' shares, each over all of its sizes, so that the shop with the most weeks does not decide
+- **M is 1.** Counted ([table](../bench-results/weekly/quiet.md#days-without-an-order-in-a-young-shop)): with one week of orders a day is named without cause in 0.09% of the weeks, and with 2 to 8 in 0.07% to 0.10%. The rule is as quiet in a young shop, since a gap needs 10 usual orders all the same
+- UCI has 349 orders a week, so no 1,000 could be drawn from it
 
 ## D331 A round from events stops if far fewer purchases come than usual
 - Date: 2026-12-27
-- State: registered before it was counted
+- State: in, after 0.6.0. Registered before it was counted (9a5185e), and stands as it was
 - Problem, found by the same reader: that half of the export's last week must have come as events (D321) says nothing of the time after it. If one order in ten comes since, 1,269 of 1,422 rows are missing, and the round takes the new bundle
 - Rule:
   1. What came is the purchases of the last 7 days, by when they came, that the export does not have. If the export ended D days ago and D is under 7, it is those since then, times 7 / D
@@ -3771,16 +3773,19 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - How R is chosen: the highest of 1/2, 1/3 and 1/4 with which, with no order lost, 1% of the rounds or fewer are stopped. If none does, the line is a warning and stops nothing
 - What is counted: for each week of the shops and sizes of D330 an export at its end, and rounds 7, 14, 21 and 28 days after it, all orders sent. A round that D322 stops already counts as none of this rule's. The share is the mean of the four shops' shares, as in D330
 - For fewer than 7 days the rounds 1 to 6 days after the export are counted by themselves. The rule begins with the least number of days from which on R stops 1% or fewer
+- **R is 1/3, from the third day on.** Counted ([table](../bench-results/weekly/quiet.md#fewer-purchases-than-usual)): with every order sent 1/2 stops 2.21% of the rounds, 1/3 0.62% and 1/4 0.41%. After 2 days 1/3 stops 1.64%, after 3 days 0.61%, and never more than 0.80% later. What 1/3 stops without cause at UCI is the rounds of two weeks, those after Christmas 2009 and 2010, at the whole shop and at each draw of it: 1.3% of its rounds, over the 1% if it stood alone. At the electronics shop it is draws of 100 orders a week, in the eight draws looked at all in April 2020. X5 has none
+- What it finds: 99% of the rounds in which one order in ten comes, 88% with two in ten, 46% with three and 7% with half of them. So a plugin that sends every second order goes on without a stop, and the numbers a week in the report are all that shows it
+- On compose, with one order in ten of a made-up shop in Melbourne since the export, the round read 21 purchases against 274 a week and stopped, and the old bundle went on. With the rest sent the next round gave the bundle of an export with the same orders (164943af46f5)
 
 ## D332 A round from events takes a day to be the shop's
 - Date: 2026-12-27
-- State: registered before it was tried
+- State: in, after 0.6.0. Registered before it was tried (9a5185e)
 - Problem, found by the same reader: the export's round counts days in the zone of `--timezone`, and a round from events counted them in UTC. A shop in New York, Los Angeles, Tokyo or Melbourne that lacked a whole day of its own lacked parts of two days of UTC, and nothing was said
 - Rule: `Shop.exported` holds the zone after the time at which the export ends. `weekly.sh` gives it to the split as `--timezone`, and the split hands both on. An export whose times carry a zone, or are epoch times, has no `--timezone`, and its days are those of UTC in both rounds
 
 ## D333 The newest rows of the export are held against the events by themselves
 - Date: 2026-12-27
-- State: registered before it was tried
+- State: in, after 0.6.0. Registered before it was tried (9a5185e)
 - Problem, found by the same reader: WordPress is set to `UTC+2` and the owner writes `--timezone Europe/Berlin`. The two agree until the clocks change, and then the export's times are an hour off. D321 judges its last 7 days as one, so an export up to three days after the change passed: in autumn the orders of an hour were lost, and in spring those of about an hour counted twice
 - Rule: from the newest row of the export's last 7 days back, as soon as 10 rows or more are looked at, or all if there are fewer, and over half of them stand among the events at another time, all by the same quarters of an hour, the round stops with D321's message. A row that stands there at its own time does not count for it
 - It takes the place of D321's test for a wrong zone, which looked at all the rows of the week alone and is the last step of this one

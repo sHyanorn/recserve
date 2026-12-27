@@ -79,7 +79,7 @@ def rounds(job):
     def export(k):
         return [row for row in rows if row[2] < cut[k] and (row[0], row[2]) not in back]
     round_(d, "export-0", export(0), cut[0])
-    since = int((d / "export-0" / "Shop.exported").read_text())
+    since = int((d / "export-0" / "Shop.exported").read_text().split()[0])
 
     def sent(k):
         return [row for row in rows if since - 7 * DAY <= row[2] < cut[k]]
@@ -140,7 +140,7 @@ def late(job):
     back = set(random.Random(1).sample(orders, round(.02 * len(orders))))
     kept = [row for row in rows if (row[0], row[2]) not in back]
     round_(d, "last", [row for row in kept if row[2] < at - 7 * weeks * DAY], at - 7 * weeks * DAY)
-    since = int((d / "last" / "Shop.exported").read_text())
+    since = int((d / "last" / "Shop.exported").read_text().split()[0])
     lost = set(random.Random(2).sample(orders, round(unsent * len(orders)))) if unsent else set()
     # What came before the last export's end is whole, so that the split goes on where it would stop.
     round_(d, "events", [row for row in rows if since - 7 * DAY <= row[2] < at and (row[2] <= since or (row[0], row[2]) not in lost)], at, "last", since)
