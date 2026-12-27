@@ -81,6 +81,19 @@ UCI again: one round four weeks after the last export, as in the first line abov
 - With half of the orders missing 5.9 of the ten items are those of the export. The bundle of an export a week before has 6.2 of them (round 4 above), so such a round is no nearer to the export than the bundle that it takes the place of.
 - The right items do not show it. A customer is still offered what they bought in an order that never came, and that counts as right if they buy it again.
 
+## Four and five in ten missing
+
+The same round with 40% and with half of the orders missing, two draws each, beside the bundle of the export a week before (`events.py half`).
+
+| shop | orders that never came | draw | same items of ten as the export | right items of ten |
+|---|---:|---:|---:|---:|
+| uci | none, the export |  | 10.00 | 0.650 |
+| uci | none, the export of a week before |  | 6.22 | 0.547 |
+| uci | 40% | 2 | 6.38 | 0.646 |
+| uci | 40% | 3 | 6.19 | 0.617 |
+| uci | 50% | 2 | 5.90 | 0.636 |
+| uci | 50% | 3 | 6.14 | 0.638 |
+
 ## Time and memory
 
 On a 4-vCPU cloud VM with 16 GB, made-up purchases of 1,000,000 customers with IDs of 64 digits. Kafka is read as `weekly.sh` does it, by `docker compose run` into a file, and the memory is that of `ingest -purchases` run by itself on the same topic. The split of 10,000,000 purchases was run alone, on last files with 10,000,000 lines.
