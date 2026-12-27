@@ -15,6 +15,10 @@ import (
 // Topic is the topic the gateway produces to and the ingest consumer reads.
 const Topic = "events"
 
+// FetchWait is how long a broker holds a fetch that finds no record. A consumer's first fetch goes out as soon as one partition is ready, and
+// the others wait for its answer: with the client's default of 5 seconds a purchase right after a restart was that late (D317).
+const FetchWait = 500 * time.Millisecond
+
 // AcceptedHeader is the header in which a record gives the time the
 // gateway handed its event to the producer, in nanoseconds since the Unix
 // epoch, in decimal: where the event's freshness starts (D075).
