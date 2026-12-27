@@ -966,7 +966,7 @@ def registered_lines():
     out = {}
     text = (c.sh.ROOT / c.REGISTRATION).read_text().split("\n## 6. ")[1].split("\n## 7. ")[0].split("| | Beside these")[0]
     for row in (line for line in text.splitlines() if re.match(r"\| (W|A?\d)", line)):
-        name, whom, *what, size, luck = (x.strip() for x in row.strip("|").split("|"))
+        name, whom, size, luck = (x.strip() for x in row.strip("|").split("|"))
         names = numbers(name)
         cells = [x.split("; ") for x in (whom, size, luck)]
         assert all(len(x) in (1, len(names)) for x in cells), row
@@ -974,12 +974,9 @@ def registered_lines():
             cells[0][1:] = [first[0] + x for x in cells[0][1:]]
         for k, n in enumerate(names):
             whom_, size_, luck_ = (x[k % len(x)] for x in cells)
-            given = f"{whom_} {' '.join(what)}", size_, float(luck_.rstrip("%") or 0)
-            if like := re.match(r"(?:as )?(\d+) *$", whom_):
-                assert not any(what)
-                whom_, size_, _ = out[like[1]]
-                given = whom_, given[1] or size_, given[2]
-            out[n] = given
+            if like := re.match(r"(?:as )?(\d+)$", whom_):
+                whom_, size_ = out[like[1]][0], size_ or out[like[1]][1]
+            out[n] = whom_, size_, float(luck_.rstrip("%") or 0)
     return out
 
 
@@ -1011,7 +1008,7 @@ def test_the_program_has_the_lines_of_the_registration(tmp_path, monkeypatch):
     who = {"one order": "one order", "several orders": "several", c.MOMENT: "own moment", c.NEW: "new", "others": "others", "its own": "its own", c.MEAN: "the mean"}
     for n, (step, line) in lines.items():
         whom, size, luck_ = want[n]
-        assert places[line.of] in whom and (line.who not in who or who[line.who] in whom.replace("own customers, weighing alike", "")), n
+        assert places[line.of] in whom and (line.who not in who or who[line.who] in whom), n
         assert line.who in (c.NEW, c.START, "all", *c.CATEGORIES, c.MEAN, c.WIDER.who, c.AUTO) or not re.search(r"\bnew\b", whom), n
         said = float(re.search(r"[-+]?[\d.]+", size)[0]) / 100 + 0.
         assert said == (line.size if line.gain else -line.size) and line.gain == size.startswith("**"), n
