@@ -673,16 +673,23 @@ def test_builders_and_gateways_end_with_the_run(tmp_path, monkeypatch):
     assert [args[:len(first)] for args in started] == [first] * 2 and [args[len(first)] for args in started] == [sys.executable, str(tmp_path / "bin/gateway")]
 
 
-def test_what_is_left_of_a_step_is_found_by_what_it_worked_in(tmp_path):
-    """A process of another step for this WORK is, but none for another one, and none that this process started: Python has one of its own beside its workers."""
+def test_what_is_left_of_a_step_is_ended_before_the_next_goes_on(tmp_path, monkeypatch):
+    """A process of another step for this WORK is found by its environment, but none for another one, and none that this process started: Python has one of its own beside its workers. The next step goes on when it is gone, and where it does not end the step does, and has touched nothing."""
     at = {**os.environ, c.TAG: str(tmp_path)}
     with subprocess.Popen(["/bin/sleep", "60"], env=at) as mine, subprocess.Popen(["/bin/sh", "-c", "/bin/sleep 60 & echo $!; wait"], env=at, stdout=subprocess.PIPE, text=True) as shell:
         theirs = int(shell.stdout.readline())
         try:
             assert c.left_in(tmp_path) == [theirs] and not c.left_in(tmp_path / "other") and not c.left_in(tmp_path.parent)
+            with monkeypatch.context() as patch:
+                patch.setattr(c, "PATIENCE", .3)
+                patch.setattr(c.os, "kill", lambda *_: None)
+                with pytest.raises(SystemExit, match=f"do not end in .*: {theirs}. Nothing was touched"), c.alone(tmp_path, "ask"):
+                    pytest.fail("it went on")
+            with c.alone(tmp_path, "ask"):
+                assert not c.left_in(tmp_path) and mine.poll() is None
         finally:
-            for pid in (theirs, mine.pid, shell.pid):
-                os.kill(pid, 9)
+            mine.kill()
+            shell.kill()
 
 
 def test_the_parts_have_every_set_of_the_registration_once():
