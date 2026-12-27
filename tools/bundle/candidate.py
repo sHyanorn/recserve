@@ -380,7 +380,7 @@ def fetched(work, name, url, sha=build.sha256):
 
 
 def held_by(path):
-    """The SHA-256 of what the parts of a zip hold, one after the other. Iowa's server makes its zip anew for each request, and a zip has the time in it."""
+    """The SHA-256 of what the parts of a zip hold, one after the other. Iowa's server names no length and keeps no copy, so it seems to make its zip anew for each request, and a zip has the time in it."""
     h = hashlib.sha256()
     with zipfile.ZipFile(path) as z:
         for part in sorted(z.namelist()):
