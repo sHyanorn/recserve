@@ -1,6 +1,6 @@
 """Write the three split files build.py reads from one CSV of a shop's events.
 
-usage: split.py CSV DATA [--category C] [--for-sale FILE [--whole-list]] [--last DIR]
+usage: split.py CSV DATA [--category C] [--for-sale FILE [--whole-list]] [--last DIR [--since MS]]
                 [--user-column NAME] [--item-column NAME] [--time-column NAME]
                 [--quantity-column NAME] [--time-format FORMAT] [--timezone ZONE]
 
@@ -26,6 +26,9 @@ many of their rows from this export's first on are here again, and ends if they
 are under LEAST, or if a day lost half of its customers, or days together that
 have too few: then this export lacks orders, or writes a customer, an item or a
 time another way (D154, D174).
+C.exported holds the time at which the export ends, if its zone is known. With
+--since, that time, CSV holds the purchases that came as events, as ingest
+-purchases writes them, and the new files are those of --last with these (D320).
 
 What it cannot read ends it with the file, the line, what was found and what
 is expected, before it writes anything, and it never overwrites a file.
@@ -44,6 +47,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 import statistics
 import sys
 import time
@@ -64,7 +68,7 @@ CUSTOMERS = 20  # of a day in the last export, or of days together, from which o
 # 1%, three quarters of one 23% to 25%. Under SOLD things sold it decides nothing (D173, D174).
 LACKS, SOLD = 0.2, 10
 WEEKS, USUAL = 8, 10  # days without an order are named if the same weekdays of so many weeks before have so many orders together (D300)
-DAY = 86_400_000
+MINUTE, HOUR, DAY = 60_000, 3_600_000, 86_400_000
 
 # The names a column is found by, compared without case, spaces and punctuation.
 NAMES = {
@@ -323,14 +327,14 @@ def no_customers(path, head, at, others, rows):
     return said
 
 
-def gaps(orders, after, zone):
+def gaps(orders, after, zone, now=None):
     """The gaps of days without one of orders, (time, user), that the shop usually has, each as its days and what these usually have, together USUAL or
     more: the median of the same weekday in the WEEKS before. Looked at are the days between that of the time after, or the 28th before the last, and
-    the last. Days that usually have none, as Sundays, neither end a gap nor add to it (D300)."""
+    the last, or with now that of now. Days that usually have none, as Sundays, neither end a gap nor add to it (D300)."""
     def day(ts):
         return (EPOCH + datetime.timedelta(milliseconds=ts)).astimezone(zone).toordinal()
     had = Counter(day(ts) for ts, _ in orders)
-    end = max(had)
+    end = max(had) if now is None else day(now)
     start = end - 28 if after is None else day(after) + 1
     if min(had) > start - 7 * WEEKS:
         return []
@@ -401,6 +405,11 @@ def categories_file(data, category):
     return f"{data}/{category}.categories.json"
 
 
+def exported(data, category):
+    """Where weekly.sh finds the time at which the last export ends (D320)."""
+    return f"{data}/{category}.exported"
+
+
 def write(paths, files, unlisted, left, listed, summed, shown, shown_in, names, named):
     """Writes the rows of each file, at left what the build reads of the rows unlisted, if there are any, at summed the SHA-256 listed, if there is a
     list, at shown_in the items shown in each category, if it has them, and at named the names, a dict by item, if there are any; if one fails, those
@@ -418,7 +427,7 @@ def write(paths, files, unlisted, left, listed, summed, shown, shown_in, names, 
         if unlisted:
             with open(left, "x") as f:
                 made.append(left)
-                json.dump({"events": len(unlisted), "items": len({item for _, _, item in unlisted}), "oldest": min(unlisted)[0]}, f)
+                json.dump({"events": len(unlisted), "items": len(ids := sorted({item for _, _, item in unlisted})), "oldest": min(unlisted)[0], "ids": ids}, f)
         if listed:
             with open(summed, "x") as f:
                 made.append(summed)
@@ -435,6 +444,82 @@ def write(paths, files, unlisted, left, listed, summed, shown, shown_in, names, 
         for path in made:
             os.remove(path)
         raise
+
+
+def near(ts, times):
+    """Whether one of times is within a minute of ts, as an export that gives no seconds has it."""
+    return any(abs(ts - t) < MINUTE for t in times)
+
+
+def rows_since(path, d, category, since, now):
+    """What rows_of gives of a CSV with the rows of the last round's files in d and, after them, the purchases that these lack. path has the purchases that
+    came from a week before since on, the end of the last export. An event is a row of the files if it has its customer and item within a minute. It ends the
+    split if events do not hold what the export has in that week, or if none has come since (D321)."""
+    gone = set()
+    if os.path.exists(left := left_out(d, category)):
+        with open(left) as f:
+            gone.update(json.load(f)["ids"])
+    yield 1, COLUMNS
+    bought, week, known, month = {}, {}, set(), 0  # the times of a customer's item in the last 31 days and since, and in the export's last 7
+    for name in split_files(d, category):
+        with gzip.open(name, "rt", newline="") as f:
+            for row in itertools.islice(csv.reader(f), 1, None):
+                yield 0, row
+                key, ts = (row[0], row[1]), int(row[3])
+                if ts > since - 31 * DAY:
+                    bought.setdefault(key, []).append(ts)
+                if ts <= since:
+                    known.add(row[1])
+                    month += ts > since - 28 * DAY
+                    if ts > since - 7 * DAY:
+                        week.setdefault(key, []).append(ts)
+    sent, came_since, odd, unlisted, new = {}, 0, 0, 0, set()
+    lines = rows_of(path)
+    next(lines)
+    for n, (came, user, item, ts) in lines:
+        key, ts = (user.strip(), item.strip()), int(ts)
+        if key in week:
+            sent.setdefault(key, []).append(ts)
+        if int(came) < since:
+            continue
+        if (key[0].lower() in NO_ID or key[1].lower() in NO_ID or "\n" in key[1] or rounded("user", "", user) or rounded("item", "", item)
+                or not since - 30 * DAY < ts <= now + DAY):
+            odd += 1
+        elif key[1] in gone:
+            unlisted += 1
+        else:
+            times = bought.get(key, ())
+            if not near(ts, (t for t in times if t <= since)):
+                came_since += 1
+                if key[1] not in known:
+                    new.add(key[1])
+            if not near(ts, times):
+                yield n, [*key, "1", str(ts)]
+
+    rows = sum(map(len, week.values()))
+    found = sum(near(ts, sent.get(key, ())) for key, times in week.items() for ts in times)
+    then = f"run one round with a new export, as bash weekly.sh new-orders.csv with its options. {d} is as it was"
+    if 2 * found < rows:
+        # Zones differ by quarters of an hour, up to 14 hours.
+        shifts = Counter(k for key, times in week.items() for ts in times
+                         for k in {round((ts - t) / (15 * MINUTE)) for t in sent.get(key, ())} if abs(k) <= 56 and near(ts - k * 15 * MINUTE, sent[key]))
+        k, n = max(shifts.items(), key=lambda x: x[1], default=(0, 0))
+        if 2 * n >= rows:
+            sys.exit(f"the last export gives its orders {abs(k) / 4:g} hours {'later' if k > 0 else 'earlier'} than your shop sent them, as with a wrong --timezone: "
+                     f"purchases since its end would be missing or count twice. Name your shop's zone, as --timezone Australia/Melbourne, add --last '' for "
+                     f"this once, and {then}")
+        sys.exit(f"of the {rows} order lines in the last 7 days of the last export only {found} came as events, so events lack orders. Your shop began to send "
+                 f"them later, most are typed in by hand, the two write a customer or an item differently, or Kafka lost its data. Go on with exports: {then}")
+    if not came_since:
+        sys.exit(f"no purchase has come since the last export ended at {iso(since)} UTC. If your shop has sold since, it no longer sends its orders: look at its "
+                 f"plugin. For the orders that are missing {then}")
+    days = max((now - since) / DAY, 1)
+    print(f"purchases: {came_since} came since the last export, which ended on {iso(since)[:10]}, {7 * came_since / days:.0f} a week. The export has {month / 4:.0f} "
+          f"a week in its last 4, and {found} of the {rows} in its last came as events too. Events lack refunds and what was typed in by hand, and {len(new)} items are "
+          "new since, without a name or a category")
+    if odd or unlisted:
+        print(f"left out: {odd} purchases without a customer or an item, or with a time over 30 days before the last export's end, and {unlisted} of items that "
+              "its list for sale left out")
 
 
 def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None):
@@ -539,6 +624,8 @@ def main(argv):
     p = argparse.ArgumentParser(description="Write the three split files build.py reads from one CSV of a shop's events.")
     p.add_argument("csv", metavar="CSV")
     p.add_argument("data", metavar="DATA", help="the directory of the three files, made if it is not there")
+    p.add_argument("--since", type=int, metavar="MS", help="CSV holds what ingest -purchases wrote from a week before MS on, the end of the last export: "
+                   "the new files are those of --last with these purchases")
     p.add_argument("--category", default="Shop", help="the name the three files start with, Shop by default")
     p.add_argument("--for-sale", metavar="FILE", help="a CSV with the item column, or WooCommerce's export of products: rows of items it does not list are left out; "
                    "a column categories names those of each item")
@@ -550,6 +637,8 @@ def main(argv):
     p.add_argument("--timezone", metavar="ZONE", help="the zone of times without one, such as Europe/London; UTC by default")
     a = p.parse_args(argv)
 
+    if a.since is not None and (not a.last or a.for_sale):
+        sys.exit("--since goes with --last DIR, and with no --for-sale: what the last list left out stays out")
     if a.time_format is not None:
         try:
             datetime.datetime.strptime("", a.time_format)
@@ -569,7 +658,8 @@ def main(argv):
             sys.exit(f"{name} {value!r}: want letters, digits and . _ + @ - {also}".rstrip() + ", as the commands printed hold it")
 
     paths = split_files(a.data, a.category)
-    for path in (*paths, left_out(a.data, a.category), list_sum(a.data, a.category), categories_file(a.data, a.category), names_of(a.data, a.category)):
+    for path in (*paths, left_out(a.data, a.category), list_sum(a.data, a.category), categories_file(a.data, a.category), names_of(a.data, a.category),
+                 exported(a.data, a.category)):
         if os.path.lexists(path):
             sys.exit(f"{path} exists; want a DATA without it, as nothing is overwritten")
 
@@ -602,7 +692,7 @@ def main(argv):
             listed = hashlib.file_digest(f, "sha256").hexdigest()
 
     now = now_ms()
-    lines = rows_of(a.csv)
+    lines = rows_of(a.csv) if a.since is None else rows_since(a.csv, a.last, a.category, a.since, now)
     _, head = next(lines)
     col = find_columns(a.csv, head, {"user": a.user_column, "item": a.item_column, "time": a.time_column, "quantity": a.quantity_column})
     quantity, numbers = col.get("quantity"), False
@@ -769,8 +859,8 @@ def main(argv):
     if double := sum(n > 1 for n in Counter(u.lower() for u in users).values()):
         print(f"note: {double} users are here under two IDs or more that differ in capital letters alone, and each ID counts as a user of its own; "
               "if each is one person, write the IDs in small letters, here and in the requests")
-    before = None
-    if a.last:
+    before = a.since
+    if a.last and a.since is None:
         before = compare_with_last(a.last, a.category, kept, unlisted, for_sale or (), times[0], a.for_sale)
         if listed and os.path.exists(path := list_sum(a.last, a.category)) and open(path).read().strip() == listed:
             print(f"note: {a.for_sale} is the file of the last export, letter for letter. If you have added or taken off items since, export the list again and "
@@ -783,9 +873,13 @@ def main(argv):
                       f"{', '.join(map(repr, lost[:3]))}: once this bundle is served, a request for one of them gets a 404. If you have not renamed them, tick "
                       "Categories in WooCommerce's export of products, or bring back the column categories, and repeat this")
     since = min(before or end, end - 28 * DAY) - (7 * WEEKS + 60) * DAY  # what gaps reads, and more, in case the shop was closed for weeks
-    if away := gaps({row[:2] for row in itertools.chain(kept, unlisted) if row[0] > since}, before, zone):
+    if away := gaps({row[:2] for row in itertools.chain(kept, unlisted) if row[0] > since}, before, zone, a.since and now):
         some = ", and ".join(f"{'on' if len(gap) == 1 else f'from {min(gap)} to'} {max(gap)}, where the shop usually has {sum(gap.values()):.0f}" for gap in away[:3])
-        print(f"warning: {a.csv} has no order with a customer {some}. If the shop was closed then, all is well. If not, export again and repeat this")
+        print(f"warning: {a.csv if a.since is None else 'Kafka'} has no order with a customer {some}. If the shop was closed then, all is well. If not, export again and repeat this")
+        # With events, days without an order up to now may mean that the shop sends none, and the old orders alone give no new lists (D322).
+        if a.since is not None and (quiet := (now - times[-1]) // DAY) >= 7 and iso(times[-1])[:10] < str(min(away[-1])):
+            sys.exit(f"no purchase has come for {quiet} days, and your shop usually has {sum(away[-1].values()):.0f} orders in such a time. If it was open, it no "
+                     "longer sends them: look at its plugin, and run one round with a new export, as bash weekly.sh new-orders.csv with its options")
     new = sum(ts > end - 7 * DAY for ts in sold_first.values())
     if new and 10 * len(lacks) < sells:
         # A list left from the export before takes every new item out of the bundle. An item that has sold out since looks the same.
@@ -822,6 +916,15 @@ def main(argv):
     os.makedirs(a.data, exist_ok=True)
     write(paths, files, unlisted, left_out(a.data, a.category), listed, list_sum(a.data, a.category), shown, categories_file(a.data, a.category),
           {**names, **{item: name for item, name in listed_names.items() if item in sold}}, names_of(a.data, a.category))
+    if a.since is not None:
+        for file in (left_out, list_sum, categories_file, names_of):
+            if os.path.exists(path := file(a.last, a.category)):
+                shutil.copyfile(path, file(a.data, a.category))
+        end = a.since
+    # An export that ends after the clock, or whose zone nobody named, does not say from when on events are new to it (D321).
+    if (TAKEN not in form or a.timezone is not None) and end <= now + HOUR:
+        with open(exported(a.data, a.category), "x") as f:
+            f.write(f"{end}\n")
     print()
     for path, part, which in zip(paths, files, ("oldest", "next", "newest")):
         print(f"{path}: {len(part)} rows, the {which} {len(part) / len(rows):.1%}, to {iso(part[-1][0])}")

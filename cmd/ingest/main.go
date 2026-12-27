@@ -27,6 +27,9 @@ import (
 	"github.com/sHyanorn/recserve/internal/valkeyclient"
 )
 
+// purchasesLimit ends -purchases if the topic is not there. 10,000,000 events took 16 seconds.
+const purchasesLimit = 10 * time.Minute
+
 func main() {
 	brokers := flag.String("kafka-brokers", "", "comma-separated Kafka brokers")
 	valkeyAddr := flag.String("valkey-addr", "", "Valkey address of the user histories")
@@ -34,12 +37,22 @@ func main() {
 	addr := flag.String("addr", ":8082", "listen address of /metrics and /livez")
 	sessionTimeout := flag.Duration("session-timeout", 10*time.Second, "time after which the group gives the partitions of a member that stopped without leaving to the others; the broker allows 6s to 5m by default")
 	retention := flag.Duration("history-retention", 0, "how long a user's events are kept, by event time: each write deletes the user's events older than that before their newest and sets the history to expire that long after; the gateways' value. 0 keeps every event")
+	purchases := flag.Int64("purchases", 0, "write the purchases that came since this time, in milliseconds since the Unix epoch, to the standard output as CSV, and end, as deploy/weekly.sh asks for them; needs -kafka-brokers alone")
 	flag.Parse()
 	if *retention < 0 {
 		fmt.Fprintln(os.Stderr, "-history-retention must not be negative")
 		os.Exit(2)
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	if *purchases > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), purchasesLimit)
+		defer cancel()
+		if err := events.WritePurchases(ctx, strings.Split(*brokers, ","), events.Topic, time.UnixMilli(*purchases), os.Stdout, log); err != nil {
+			log.Error("the purchases cannot be read", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(log, *brokers, *valkeyAddr, *group, *addr, *sessionTimeout, *retention); err != nil {
 		log.Error("ingest stopped", "err", err)
 		os.Exit(1)
