@@ -1302,7 +1302,7 @@ def test_an_order_paid_after_the_export(live):
 
 @pytest.mark.parametrize("zone, change, says", [
     ("UTC", lambda rows: rows[-1:], "of the 148 order lines in the last 7 days of the last export only 0 came as events"),
-    ("UTC", lambda rows: [r for r in rows if r[2] >= day(10)], "only 69 came as events"),
+    ("UTC", lambda rows: [r for r in rows if r[2] >= day(10)], "only 69 came as events, and half is the least. The other 79 may be"),
     ("UTC", lambda rows: [("C-" + u, i, ts) for u, i, ts in rows], "only 0 came as events"),
     ("UTC", lambda rows: [r for r in rows if r[2] < day(7)], "no purchase has come since the last export ended at "),
     ("Australia/Melbourne", lambda rows: rows, "the last export gives its orders 11 hours earlier than your shop sent them, as with a wrong --timezone"),

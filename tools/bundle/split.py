@@ -508,8 +508,9 @@ def rows_since(path, d, category, since, now):
             sys.exit(f"the last export gives its orders {abs(k) / 4:g} hours {'later' if k > 0 else 'earlier'} than your shop sent them, as with a wrong --timezone: "
                      f"purchases since its end would be missing or count twice. Name your shop's zone, as --timezone Australia/Melbourne, add --last '' for "
                      f"this once, and {then}")
-        sys.exit(f"of the {rows} order lines in the last 7 days of the last export only {found} came as events, so events lack orders. Your shop began to send "
-                 f"them later, most are typed in by hand, the two write a customer or an item differently, or Kafka lost its data. Go on with exports: {then}")
+        sys.exit(f"of the {rows} order lines in the last 7 days of the last export only {found} came as events, and half is the least. The other {rows - found} may be of "
+                 "days before your shop began to send its orders, or of another way to order, as by telephone, or Kafka lost its data, or the two write a customer or an "
+                 f"item differently. If most of your orders never pass the web shop, go on with an export each week. Otherwise {then}")
     if not came_since:
         sys.exit(f"no purchase has come since the last export ended at {iso(since)} UTC. If your shop has sold since, it no longer sends its orders: look at its "
                  f"plugin. For the orders that are missing {then}")
