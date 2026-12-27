@@ -1,8 +1,6 @@
 # The candidate for 0.6.0 on unread orders: second registration
 
-**A draft.** It becomes the registration when a reader who took no part has checked it and the PM has given the word. The commit that registers it takes this line away.
-
-**This is [candidate-060.md](candidate-060.md) without Iowa,** whose server refuses a program's download. The run of the first registration judged nothing, and made no answer before it was stopped ([amendments](candidate-060-amendments.md), D339). Every rule, set, number of shops, seed, size and line that is left is the first one's.
+**This is [candidate-060.md](candidate-060.md) without Iowa,** whose server refuses a program's download. The run of the first registration judged nothing, and made no answer before it was stopped ([amendments](candidate-060-amendments.md), D339). The PM decided on 2026-12-27 to leave Iowa out, when no part had a result. A reader had proposed that a person download the public file with a browser. That needs somebody at a computer, and nobody could say when, so the run does not wait for it. Every rule, set, number of shops, seed, size and line that is left is the first one's.
 
 Nobody has opened what it names beyond [shape.md](../../bench-results/small-shops/shape.md) and [one-shop.md](../../bench-results/small-shops/one-shop.md). Behind it stand D245, D250 to D257, D259 to D266, D271 to D282, D289 to D296 and D339.
 
@@ -144,7 +142,7 @@ Of 1,000 registrations drawn from read orders, with as many customers and shops 
 
 **Once it is registered this file does not change.** Amendments go, dated, to `candidate-060-2-amendments.md`, each pushed before the run that it governs.
 
-If an answer was degraded, a program ended with an error, a file cannot be had at all, a part that begins anew finds something else than before, or line 16 or 18 does not hold, **nothing is decided at all,** and `table` names the line and no figure. An amendment says what was found before anything runs again. It may mend a program, and changes no rule, set, number of shops or seed. A process that SIGKILL ended, as the kernel does where memory is out, is no error: the run was broken off and goes on. Nor is a download that broke off, which the same command takes again. Else the first outcome that fits a step counts:
+If an answer was degraded, a program ended with an error, a file cannot be had at all, a part that begins anew finds something else than before, or line 16 or 18 does not hold, **nothing is decided at all,** and `table` names the line and no figure. An amendment says what was found before anything runs again. It may mend a program, and changes no rule, set, number of shops or seed. **Once any part has a result, no new registration may take a set away either.** A process that SIGKILL ended, as the kernel does where memory is out, is no error: the run was broken off and goes on. Nor is a download that broke off, which the same command takes again. Else the first outcome that fits a step counts:
 
 | Step | Outcome | 0.6.0 | `build.py` |
 |---|---|---|---|
@@ -170,7 +168,7 @@ If an answer was degraded, a program ended with an error, a file cannot be had a
 
 **The commit** is the one that takes the line on the draft away. It holds `candidate.py`, the builder and the gateway, and `orders` refuses one that is not on origin, has other programs, or has this file as a draft.
 
-**Four machines run four parts at once** (D296), each with 4 vCPUs and 16 GB:
+**Four machines run four parts** (D296), each with 4 vCPUs and 16 GB. **`small` goes first: the other three begin when its `orders` has ended,** and all of its files are there. If a file still cannot be had while the parts run, all of them stop, their results are deleted unseen, and nothing is decided (section 8).
 
 | PART | Sets | Downloads | Hours | Memory; disk |
 |---|---|---:|---:|---:|
