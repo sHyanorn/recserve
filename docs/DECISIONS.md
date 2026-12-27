@@ -3628,6 +3628,31 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | Own items that read the column, or their weights without the share | `test_the_replay_is_the_study_s`, `test_a_shop_that_teaches_nothing_does_not_read_the_column` |
   | A customer without a recent order who is shown what sold at their own moment | `test_nothing_of_the_judged_days_reaches_a_list` |
 
+## D295 The run was rehearsed from end to end, and what it takes
+- Date: 2026-12-27, before any unread order was opened
+- X5-0 for X5, `uci` for Iowa, Video_Games and Musical_Instruments for the four categories, and 24 small shops of `electronics`, `cosmetics` and `uci` went through all steps ([table](../bench-results/candidate-060/rehearsal.md)). It decides nothing. **All 31,045 lists of the gateways in the small shops were the ones that are counted, places included, and without the column every answer that has to be 0.5.0's was.** The downloads were not rehearsed
+- The answers were asked at e78aae50, those of the categories once more at b101acb9, and the table is made at b101acb9. Between the two the sizes of A11 and A12 changed, the draws, and what stands below. **What was counted twice came out the same to the bit:** both sides and the rivals of the two categories, the simple way at X5-0, and BM25 and the simple way in five periods of Patio_Lawn_and_Garden and Cell_Phones_and_Accessories
+- **What this rehearsal and a first one, whose last answers were asked before e78aae50, found, and no test had seen:**
+
+  | Found | What it would have done | Now |
+  |---|---|---|
+  | The replay of a small shop had the customer's vector in float64, the gateway has it in float32. Of items bought together once the last digit says which stands tenth, and 6 of 4,435 lists differed | Line 18 allows one in a thousand: nothing would have been decided | The replay has the bundle's encoder |
+  | BM25 with every neighbour, or with a thousand, held those of all items at once: 6.1 GB for a period of Patio_Lawn_and_Garden, 3.9 GB for one of Cell_Phones_and_Accessories. The rehearsal's two categories are too small to show it, and larger read ones, run for their time, did | Three at once do not fit in 16 GB, and the run would have broken off each time | A few requests are asked at a time, each with the neighbours of their own items. The lists are implicit's to the bit, equals included |
+  | A bundle of a category takes memory by its size, 3.0 GB for Patio_Lawn_and_Garden, and Health_and_Household has twice as many ratings | The same | `fitting` runs as many periods at once as the memory holds, the largest first |
+  | The lines that ask for the machine's memory lacked an import | The categories' step would have ended at once | A test runs them |
+
+- **A period of a category takes 48 to 57 bytes of memory for each byte of its three files,** counted on Baby_Products, Cell_Phones_and_Accessories and Patio_Lawn_and_Garden, so `TAKES` is 60. A build takes 52, 250 and 560 s for their 22,000, 63,000 and 111,000 items, which grows with the square of the items
+- **What the run takes** on 4 vCPUs with 16 GB, three jobs at a time where the memory lets them. The times were taken beside other work, so they are rather too long:
+
+  | Step | One | In all |
+  |---|---|---:|
+  | X5's ten shops, three seeds, and Iowa | 39 to 45 minutes for a shop and a seed | 7.5 h |
+  | 1,474 small shops | 30 to 100 s | 5 to 8 h |
+  | The four categories, eight periods each | 33 and 47 minutes for one of Patio_Lawn_and_Garden | 13 to 17 h |
+  | X5's and Iowa's rivals | 2.7 h for X5-5, which chooses for all ten, and 60 to 80 minutes for each other | 6 to 7 h |
+
+- That is 32 to 40 hours without the downloads. The categories are the least certain, since nobody has read how many items an export of theirs has. A run that is broken off goes on where it was, and loses what was under way: at the most 45 minutes at X5, and an hour or two at a category. It needs about 30 GB of disk
+
 ## D300 The split names days without an order that the shop usually has
 - Date: 2026-12-26
 - State: in for 0.6.0. The rule was written and pushed before it was counted (0eb4036), and stands as it was
