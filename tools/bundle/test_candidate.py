@@ -105,7 +105,7 @@ def test_step_w_counts_the_new_items_of_either_width_and_keeps_its_choice(tmp_pa
 
 
 def test_each_side_is_built_as_its_form_says_and_with_the_width_that_was_taken(tmp_path, monkeypatch):
-    """A shop of X5 is asked with either width first, and what it is judged by later are the answers of the one that was taken; Iowa's shop is built with that one alone. 0.5.0 has its own builder and none of the constants."""
+    """A shop of X5 is asked with either width first, and what it is judged by later are the answers of the one that was taken; Iowa's shop, which does not wait for the choice, is built with both. 0.5.0 has its own builder and none of the constants."""
     built = []
 
     def bundle(tree, data, out, category, seed, sets, **_):
@@ -123,13 +123,14 @@ def test_each_side_is_built_as_its_form_says_and_with_the_width_that_was_taken(t
             c.widths((name, 2, ("new", "old"), tmp_path))
             assert built == [("new", 2, {"PARTNERS": n}) for n in c.WIDTHS]
         built.append(None)
-        c.asked((name, 2, 10, ("new", "old"), tmp_path))
+        c.asked((name, 2, (10,) if name == "X5-5" else c.WIDTHS, ("new", "old"), tmp_path))
         d = json.loads((tmp_path / "full" / name / "2/answers.json").read_text())
-        want = {c.THEIRS: ("old", {}), c.OURS: ("new", {"PARTNERS": 10}), c.ALONE: ("new", {"PARTNERS": 10} | weights), c.WITHOUT: ("new", {"PARTNERS": 0})}
-        assert d["again"] == 70 and d["sides"].keys() == want.keys() and len(built[built.index(None) + 1 :]) == (3 if name == "X5-5" else 4)
-        for side, (tree, sets) in want.items():
-            assert d["sides"][side].keys() == set(c.ASKS[side]) - set(c.ONCE.get(side, ())) | ({c.MOMENT} if side in (c.THEIRS, c.OURS) else set())  # the second seed
-            assert all(x == [[[tree, 2, sets, None if how == "without own" else "auto"], 1, False]] for how, some in d["sides"][side].items() if how != c.MOMENT for x in some) and d["sides"][side].get(c.MOMENT, [[sets]]) == [[sets]]
+        want = {c.THEIRS: ("old", {}), **{c.named(c.OURS, n): ("new", {"PARTNERS": n}) for n in c.WIDTHS}, **{c.named(c.ALONE, n): ("new", {"PARTNERS": n} | weights) for n in ((10,) if name == "X5-5" else c.WIDTHS)}, c.WITHOUT: ("new", {"PARTNERS": 0})}
+        assert d["again"] == 65 and d["sides"].keys() == want.keys() and len(built[built.index(None) + 1 :]) == (3 if name == "X5-5" else 6)
+        for key, (tree, sets) in want.items():
+            side = key.split(",")[0]
+            assert d["sides"][key].keys() == set(c.ASKS[side]) - set(c.ONCE.get(side, ())) | ({c.MOMENT} if side in (c.THEIRS, c.OURS) else set())  # the second seed
+            assert all(x == [[[tree, 2, sets, None if how == "without own" else "auto"], 1, False]] for how, some in d["sides"][key].items() if how != c.MOMENT for x in some) and d["sides"][key].get(c.MOMENT, [[sets]]) == [[sets]]
         built.clear()
 
 
@@ -140,11 +141,11 @@ def test_a_category_s_events_are_counted_for_each_side_and_its_rivals_choose_bef
     monkeypatch.setattr(ba, "of_category", lambda *_: (rows, 60, starts, had))
     monkeypatch.setattr(ba, "split_of", lambda *_: tmp_path)
     monkeypatch.setattr(build, "read_split", lambda *_: [("u", "i", starts[2] - 1)])
-    monkeypatch.setattr(c, "bundled", lambda its, tree, data, seed, side, width: built.append((tree, seed, side, width)) or side)
+    monkeypatch.setattr(c, "bundled", lambda its, tree, data, seed, side, width: built.append((tree, seed, side, width)) or (side, width))
 
     def replayed(tree, its, version, files, events, asks):
         assert events == [r for r in rows if starts[2] <= r[2] < starts[2] + ba.SPAN]
-        return [["i0"] if version == c.THEIRS else ["i0", "i1"] for ask in asks if ask]
+        return [["i0"] if version == (c.THEIRS, 5) else ["i0", "i1"] if version[1] == 10 else ["i1"] for ask in asks if ask]
     monkeypatch.setattr(ba, "replayed", replayed)
     judged = [r for r, h in zip(rows[60:], had) if h and starts[2] <= r[2] < starts[2] + ba.SPAN]
     monkeypatch.setattr(c.p, "simple", lambda a: asked.append(("simple", a[1])))
@@ -153,11 +154,11 @@ def test_a_category_s_events_are_counted_for_each_side_and_its_rivals_choose_bef
     monkeypatch.setattr(c.p, "simple_rival", lambda name, k, work: ("", np.full(len(judged), 10 * k)))
     monkeypatch.setattr(c.new_lists, "Events", lambda *_: type("E", (), {"i": np.arange(200), "requests": lambda self, k: np.arange(len(judged)) + (k == 3)})())
     monkeypatch.setattr(c.new_lists, "best_sellers", lambda e, asked_, _, days: np.where((np.arange(len(asked_)) < 5) == (asked_[0] == (days != c.p.SPANS[1])), asked_, -1)[:, None])  # the second of SPANS finds more on the days before and fewer on the judged ones
-    c.events_of(("made up", 2, 10, ("new", "old"), tmp_path))
+    c.events_of(("made up", 2, ("new", "old"), tmp_path))
     with np.load(tmp_path / "amazon/made up/2/right.npz") as f:
-        assert f["users"].tolist() == [u for u, *_ in judged] and f[c.THEIRS].tolist() == [i == "i0" for _, i, _ in judged] and f[c.OURS].tolist() == [i != "i2" for _, i, _ in judged]
+        assert f["users"].tolist() == [u for u, *_ in judged] and f[c.THEIRS].tolist() == [i == "i0" for _, i, _ in judged] and f[c.named(c.OURS, 10)].tolist() == [i != "i2" for _, i, _ in judged] and f[c.named(c.OURS, 5)].tolist() == [i == "i1" for _, i, _ in judged]
         assert set(f["BM25"]) == {3} and set(f["the simple way"]) == {30} and f["the best sellers"].sum() == 5
-    assert built == [("old", 2, c.THEIRS, 10), ("new", 2, c.OURS, 10)] and asked == [("simple", 2), ("simple", 3), ("tried", 2, len(c.new_lists.SETTINGS)), ("tried", 3, 1)]
+    assert built == [("old", 2, c.THEIRS, 5), ("new", 2, c.OURS, 5), ("new", 2, c.OURS, 10)] and asked == [("simple", 2), ("simple", 3), ("tried", 2, len(c.new_lists.SETTINGS)), ("tried", 3, 1)]
 
 
 class Pool:
@@ -199,22 +200,20 @@ def test_categories_run_beside_each_other_as_far_as_the_memory_goes(monkeypatch)
 
 
 def test_a_period_of_a_category_takes_memory_by_the_size_of_its_files(tmp_path, monkeypatch):
-    """Every other period of each category is given to fitting, with what the machine has but for what is left to all else."""
+    """Every other period of each category of the part is given to fitting, with what the machine has but for what is left to all else."""
     given = []
     for name in ("orders", "data"):
         (tmp_path / name).mkdir()
-    (tmp_path / "made-of.json").write_text('{"rehearsal": "x"}')
-    for name, size in (("Video_Games", 7), ("Musical_Instruments", 5)):
+    (tmp_path / "made-of.json").write_text('{"registered": "x", "part": "health"}')
+    for name, size in (("Health_and_Household", 7), ("Sports_and_Outdoors", 5)):
         for part in ("train", "valid", "test"):
             (tmp_path / f"data/{name}.{part}.csv.gz").write_bytes(b"x" * size)
     monkeypatch.setattr(c, "ProcessPoolExecutor", lambda *_, **__: contextlib.nullcontext(type("Pool", (), {"map": staticmethod(map)})))
-    monkeypatch.setattr(c, "widths", lambda a: None)
-    monkeypatch.setattr(c, "width_of", lambda *_: 10)
     monkeypatch.setattr(ba, "of_category", lambda data, name: ([], 0, [T, T + ba.SPAN, T + 2 * ba.SPAN], []))
     monkeypatch.setattr(c, "fitting", lambda *a: given.append(a))
     c.answered(tmp_path, "old", 3)
     (f, needs, room, jobs), = given
-    assert (f, jobs) == (c.events_of, 3) and needs == {(name, at, 10, (c.sh.ROOT, "old"), tmp_path): 3 * size * c.TAKES for name, size in (("Video_Games", 7), ("Musical_Instruments", 5)) for at in (0, 2)}
+    assert (f, jobs) == (c.events_of, 3) and needs == {(name, at, (c.sh.ROOT, "old"), tmp_path): 3 * size * c.TAKES for name, size in (("Health_and_Household", 7), ("Sports_and_Outdoors", 5)) for at in (0, 2)}
     assert 1e9 < room + c.SPARE < 1e13  # bytes
 
 
@@ -320,7 +319,7 @@ def test_a_run_that_is_not_registered_downloads_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(c.urllib.request, "urlretrieve", never)
     monkeypatch.setattr(c.again.sh, "ROOT", tmp_path)  # no repository
     with pytest.raises(Exception, match="git"):
-        c.orders(tmp_path / "work", "HEAD", None)
+        c.orders(tmp_path / "work", "x5", "HEAD", None)
     assert not (tmp_path / "work").exists()
     assert not set(c.FULL["X5"]) & set(c.oa.X5) and len(c.FULL["X5"]) == 10
 
@@ -332,7 +331,7 @@ def test_a_draft_is_not_run(tmp_path, monkeypatch):
     assert c.DRAFT in (c.sh.ROOT / c.REGISTRATION).read_text() or pytest.skip("it is registered")
     monkeypatch.setattr(c.subprocess, "run", lambda *_, **__: type("Done", (), {"stdout": f"# A title\n\n{c.DRAFT} Nothing"}))
     with pytest.raises(SystemExit, match="still a draft"):
-        c.orders(tmp_path / "work", "abc", None)
+        c.orders(tmp_path / "work", "x5", "abc", None)
     assert not (tmp_path / "work").exists()
 
 
@@ -403,25 +402,30 @@ def test_a_small_shop_is_counted_on_the_lists_that_are_held_to_the_gateways(tmp_
     _, got = cuts(tmp_path, monkeypatch, sizes=((60, 1),))
     held, trees = {}, ("new", "old")
     monkeypatch.setattr(c.ba, "split_of", lambda *_: None)
-    monkeypatch.setattr(c, "served", lambda to, tree, data, seed, side, width, users, T, lists: held.update({side: (tree, users, lists)}) or np.full(3, len(users) if width == 10 else 0))
+    monkeypatch.setattr(c, "served", lambda to, tree, data, seed, side, width, users, T, lists: held.update({c.named(side, width): (tree, users, lists)}) or np.full(3, len(users) + width))
     name, d = max(got.items(), key=lambda x: len(x[1]["rows"]))
-    c.small((to := tmp_path / "small/made up" / name, 10, trees))
-    assert held.keys() == c.ASKS.keys() and all((tree == "old") == (side == c.THEIRS) for side, (tree, *_) in held.items())
+    c.small((to := tmp_path / "small/made up" / name, trees))
+    assert held.keys() == c.sides_at(c.WIDTHS).keys() and len(held) == 6 and all((tree == "old") == (side == c.THEIRS) for side, (tree, *_) in held.items())
     with np.load(to / "right.npz") as f:
         for side, (_, users, lists) in held.items():
             had, bought = ({u: {i for v, i, t in d["rows"] if v == u and (t < d["T"]) == before} for u in users} for before in (True, False))
             for how, theirs in lists.items():
                 assert f[f"inside/{how}/{side}"].tolist() == [[len(set(x) & bought[u] & had[u]), len((set(x) & bought[u]) - had[u])] for u, x in zip(users, theirs)]
-        assert f[f"inside/own auto/{c.THEIRS}"].sum() > 0 and f["same"].tolist() == [[len(users)] * 3] * len(c.ASKS)
+        assert f[f"inside/own auto/{c.THEIRS}"].sum() > 0 and [x[0] for x in f["same"].tolist()] == [len(users) + n for _, n in c.sides_at(c.WIDTHS).values()]
         assert all(f"inside/without own/{n}" in f.files for n in c.NEW_LISTS) and all(f"inside/own auto/{n}" in f.files for n in c.LISTS)
     lists = {side: some for side, (*_, some) in held.items()}
-    assert lists[c.THEIRS]["without own"] == lists[c.WITHOUT]["without own"] != lists[c.OURS]["without own"] == lists[c.ALONE]["without own"]
-    auto = [lists[side]["own auto"] for side in c.ASKS]
-    assert all(a != b for k, a in enumerate(auto) for b in auto[:k])
+    for n in c.WIDTHS:
+        assert lists[c.THEIRS]["without own"] == lists[c.WITHOUT]["without own"] != lists[c.named(c.OURS, n)]["without own"] == lists[c.named(c.ALONE, n)]["without own"]
+        assert lists[c.named(c.ALONE, n)]["own auto"] != lists[c.named(c.OURS, n)]["own auto"]
+    auto = [lists[c.named(side, 10)]["own auto"] for side in c.ASKS]
+    assert all(a != b for k, a in enumerate(auto) for b in auto[:k]) and lists[c.named(c.OURS, 5)] != lists[c.named(c.OURS, 10)]
+    shop = c.shop_of(to)
+    assert shop.size["same"].keys() == held.keys() and shop.size["same"][c.named(c.ALONE, 10)][0] == len(users) + 10
 
 
 def test_an_error_ends_the_run_and_a_break_does_not(tmp_path, monkeypatch):
-    """After a degraded answer no step of the run starts and no table is written, where a run that was broken off goes on, and how often is noted."""
+    """After a degraded answer no step of the part starts and no figure is written, where a run that was broken off goes on, and how often is noted. A step of another program than orders' does not start either."""
+    (tmp_path / "made-of.json").write_text(json.dumps({"rehearsal": c.OLD, "part": "x5"}))
     monkeypatch.setattr(c.sh, "head", lambda *_: c.OLD)
     monkeypatch.setattr(c.subprocess, "run", lambda *_, **__: None)
     for end in (KeyboardInterrupt, OSError, None, SystemExit):
@@ -431,11 +435,83 @@ def test_an_error_ends_the_run_and_a_break_does_not(tmp_path, monkeypatch):
         else:
             with pytest.raises(end):
                 c.ask(tmp_path, tmp_path, 1)
-    assert [x.split()[0] for x in (tmp_path / "starts.txt").read_text().splitlines()] == ["ask"] * 4 and "degraded" in (tmp_path / "stopped.txt").read_text()
-    for step in (lambda: c.ask(tmp_path, tmp_path, 1), lambda: c.table(tmp_path, tmp_path / "out.md")):
+    assert [x.rsplit(" ", 1)[0] for x in (tmp_path / "starts.txt").read_text().splitlines()] == [*["ask begins"] * 3, "ask ends", "ask begins"] and "degraded" in (tmp_path / "stopped.txt").read_text()
+    steps = lambda: c.ask(tmp_path, tmp_path, 1), lambda: c.figures(tmp_path, tmp_path / "x5.json.gz")
+    for step in steps:
         with pytest.raises(SystemExit, match="nothing is decided and no figure is written"):
             step()
-    assert not (tmp_path / "out.md").exists()
+    (tmp_path / "stopped.txt").unlink()
+    for made in ({"rehearsal": "abc", "part": "x5"}, {"registered": "abc", "part": "x5"}):
+        (tmp_path / "made-of.json").write_text(json.dumps(made))
+        monkeypatch.setattr(c.again, "registered", lambda commit: sys.exit(f"not as in {commit}"))
+        for step in steps:
+            with pytest.raises(SystemExit, match="abc"):
+                step()
+    assert not (tmp_path / "x5.json.gz").exists()
+
+
+def test_the_parts_have_every_set_of_the_registration_once():
+    """And a rehearsal's have others, all of which were read before."""
+    for part in c.PARTS.values():
+        assert len(part) == 3
+    full, small_, categories = zip(*c.PARTS.values())
+    assert [x for some in full for x in some.items()] == [*c.FULL.items()] and [x for some in small_ for x in some.items()] == [*c.SMALL.items()] and sorted(x for some in categories for x in some) == sorted(c.CATEGORIES)
+    assert c.PARTS.keys() == c.REHEARSED.keys() and not set(c.CATEGORIES) & {x for *_, some in c.REHEARSED.values() for x in some}
+    assert [c.first_of(n) for n in ("X5-5", "X5-14", "Iowa", "X5-0", "uci")] == ["X5-5", "X5-5", "Iowa", "X5-0", "uci"]
+    files = [c.downloads_of(part, False) for part in c.PARTS]
+    assert len(set().union(*files)) == sum(map(len, files)) == 1 + 1 + 7 + 1 + 12 and c.KNOWN.keys() < set().union(*files)
+
+
+def test_a_file_that_was_read_before_is_the_same_file_still(tmp_path, monkeypatch):
+    """One that shape.md or confirm.md knows has their SHA-256, and one that is taken a second time for a part has the first one's, or the run ends."""
+    root = c.sh.ROOT / "bench-results"
+    said = (root / "again/confirm.md").read_text() + (root / "small-shops/shape.md").read_text()
+    assert all(sha in said for sha in c.KNOWN.values()) and all(f"{name} {sha}" in said for name, sha in c.KNOWN.items() if name.endswith(".csv"))
+    c.noted(tmp_path, c.again.X5_FILE, c.KNOWN[c.again.X5_FILE])
+    (tmp_path / "data").mkdir()
+    for text in (b"one", b"one", b"other"):
+        monkeypatch.setattr(c.urllib.request, "urlretrieve", lambda url, path, text=text: path.write_bytes(text))
+        if text == b"one":
+            c.fetched(tmp_path, "a.csv", "url")
+        else:
+            with pytest.raises(SystemExit, match="a.csv has SHA-256"):
+                c.fetched(tmp_path, "a.csv", "url")
+        (tmp_path / "data/a.csv").unlink()
+    with pytest.raises(SystemExit, match="retailhero"):
+        c.noted(tmp_path, c.again.X5_FILE, "0" * 64)
+    assert json.loads((tmp_path / "downloads.json").read_text()).keys() == {c.again.X5_FILE, "a.csv"}
+
+
+def test_what_a_part_tells_has_no_customer_and_the_changes_of_the_table(monkeypatch):
+    """Every change between two lists is to the bit the one that is counted from the requests of the two alone, by the orders before too, and neither a customer nor a request of theirs stands in what a part tells."""
+    rng = np.random.default_rng(3)
+    monkeypatch.setattr(c.sh, "RESAMPLES", 200)
+    users, orders_ = np.array([f"customer {k // 2}" for k in range(500)]), rng.integers(1, 4, 500)
+    names = [*c.sides_at(c.WIDTHS), *c.LISTS]
+    right = {(how, n): rng.poisson(2, (500, 2)) / 3 for how in ("without own", c.MOMENT, "own auto") for n in names}
+    x = c.told(c.Full(users, orders_, right, c.Counter(of=2), 70))
+    for who in ("all", "one order", "several orders"):
+        k = c.of_orders(orders_, who)
+        for how, before, after in (("without own", c.THEIRS, c.named(c.OURS, 5)), (c.MOMENT, "BM25", c.WITHOUT), ("own auto", "list a", c.THEIRS)):
+            a, b = right[how, before][k], right[how, after][k]
+            assert c.change_in(x, how, before, after, who) == ba.change_of(a[:, 1], b[:, 1], users[k])
+            assert how != "own auto" or c.change_in(x, how, before, after, who, "all") == ba.change_of(a.sum(1), b.sum(1), users[k])
+        assert x["asked"][who]["requests"] == k.sum() and x["asked"][who]["new"][c.MOMENT]["BM25"] == right[c.MOMENT, "BM25"][k, 1].mean()
+    assert c.auto_changes(x, c.THEIRS, "list b")["all"] == ba.change_of(right["own auto", c.THEIRS].sum(1), right["own auto", "list b"].sum(1), users)
+    of = {n: rng.integers(0, 2, 500).astype(float) for n in (c.THEIRS, *(c.named(c.OURS, n) for n in c.WIDTHS), *c.NEW_LISTS)}
+    y = c.told_category(users, of)
+    ours = c.named(c.OURS, 10)
+    assert tuple(y["changes"][c.THEIRS][ours]) == ba.change_of(of[c.THEIRS], of[ours], users) and y["drawn"].keys() == {c.named(c.OURS, n) for n in c.WIDTHS}
+    means = c.sh.resampled([of[c.THEIRS], of[ours]], users)
+    assert y["drawn"][ours] == (means[:, 1] / means[:, 0] - 1).tolist()
+    said = json.dumps([x, y])
+    assert "customer" not in said and json.loads(said) == json.loads(json.dumps(json.loads(said)))
+
+
+def test_the_width_that_step_w_leaves_out_is_gone_before_a_line_is_counted():
+    x = {"own auto/" + key: k for k, key in enumerate(c.sides_at(c.WIDTHS))} | {"BM25": {c.named(c.OURS, 5): [1], c.named(c.OURS, 10): [2]}}
+    for n, (ours, alone, new) in {5: (1, 3, [1]), 10: (2, 4, [2])}.items():
+        assert c.judged_by(x, n) == {f"own auto/{c.THEIRS}": 0, f"own auto/{c.OURS}": ours, f"own auto/{c.ALONE}": alone, f"own auto/{c.WITHOUT}": 5, "BM25": {c.OURS: new}}
 
 
 def test_a_full_shop_s_answers_are_counted_over_every_seed(tmp_path):
@@ -464,7 +540,7 @@ def test_a_full_shop_s_answers_are_counted_over_every_seed(tmp_path):
     assert x.users.tolist() == [f"X5-5 {u}" for u in users] and x.least == 61 and all(np.allclose(x.right[key], some) for key, some in want.items())
     assert x.right[c.MOMENT, c.NEW_LISTS[2]].tolist() == [[0, 2]] * len(users)
     assert x.same == {"of": 2 * (len(users) + 1), "the same": 2 * (len(users) + 1) - 1} and ("without own", c.WITHOUT) not in x.right
-    got, (a, b) = c.auto_changes(x, c.ALONE, c.OURS), (want["own auto", side] for side in (c.ALONE, c.OURS))
+    got, (a, b) = c.auto_changes(c.told(x), c.ALONE, c.OURS), (want["own auto", side] for side in (c.ALONE, c.OURS))
     assert np.isclose(got[c.NEW][0], b[:, 1].sum() / a[:, 1].sum() - 1) and np.isclose(got["all"][0], b.sum() / a.sum() - 1) and abs(got["all"][0] - got[c.NEW][0]) > .01
 
 
@@ -473,13 +549,13 @@ def test_the_column_is_judged_on_new_items_over_0_5_0(monkeypatch):
     rng = np.random.default_rng(2)
     users, orders_ = np.arange(400).astype(str), rng.integers(1, 4, 400)
     right = {(how, side): rng.poisson(3, (400, 2)).astype(float) for how in ("without own", c.MOMENT, "own auto") for side in c.ASKS}
-    full = c.Full(users, orders_, right, None, 99)
+    full = c.Full(users, orders_, right, c.Counter(), 99)
     events = {name: (np.arange(500).astype(str), {side: rng.integers(0, 2, 500).astype(float) for side in (c.THEIRS, c.OURS)}) for name in c.CATEGORIES}
     shops_ = [ss.Counted(source, "1 to 9", 0, 0, True, {w: {f"without own/{side}": np.array([50, rng.poisson(m), 0, 100 * n]) for side in (c.THEIRS, c.OURS)} | {f"own auto/{side}": np.array([*rng.poisson(m, 2), 0, 100 * n]) for side in c.ASKS} for w, n in (("asked", 10), ("inside", 1))}) for source, m in (("one", 30), ("other", 90)) for _ in range(5)]
     got = {}
     for luck in (0., .05):
         monkeypatch.setattr(c, "LUCK", dict.fromkeys(c.LUCK, luck))
-        got[luck] = c.column_changes({"X5": full, "Iowa": full}, events, shops_)
+        got[luck] = c.column_changes({"X5": c.told(full), "Iowa": c.told(full)}, {name: c.told_category(*x) for name, x in events.items()}, shops_)
 
     def change(how, k=slice(None)):
         return right[how, c.OURS][k, 1].sum() / right[how, c.THEIRS][k, 1].sum() - 1
@@ -536,61 +612,139 @@ def test_who_taught_a_bundle_is_read_from_what_its_builder_said(tmp_path):
         assert c.taught_by(tmp_path) == again
 
 
-def finished(monkeypatch, shops_, same=9, least=50, wider=.02):
-    """table on a run that is whole: the wider column finds so much more at X5, every customer of X5 finds a tenth more by the candidate and Iowa's as much, of 9 answers without own so many are the same, and so many customers taught the bundle of which the fewest did."""
+def finished(work, shops_, same=9, least=50, wider=.02, built=None):
+    """The files of the four parts of a run: the wider column finds so much more at X5, every customer of X5 finds a tenth more by the candidate and Iowa's as much, of 9 answers without own so many are the same, and so many customers taught the bundle of which the fewest did. What step W does not take would change every line of the small shops and the categories."""
     users, a = np.arange(3000).astype(str), np.random.default_rng(0).poisson(3, (3000, 2)).astype(float)
+    took = built or (10 if wider > 0 else 5)
 
-    def full(work, names):
-        more = 1.1 if names[0].startswith("X5") else 1
-        right = {(how, side): a * (more if side == c.OURS or (how, side) == ("own auto", c.WITHOUT) else 1) for how in ("without own", "own auto", c.MOMENT) for side in c.ASKS} | {("own auto", n): a for n in c.LISTS} | {(how, n): a for how in ("without own", c.MOMENT) for n in c.NEW_LISTS}
-        return c.Full(users, np.arange(3000) % 3 + 1, right, c.Counter({"the same": same, "of": 9}), least if names[0] == "Iowa" else 99)
-    monkeypatch.setattr(c, "missing", lambda *_: [])
-    monkeypatch.setattr(c, "widths_of", lambda *_: ([users], {(how, n): [a[:, 1] * (1 + wider * (n == 10))] for how in ("without own", c.MOMENT) for n in c.WIDTHS}))
-    monkeypatch.setattr(c, "width_of", lambda *_: 10 if wider > 0 else 5)
-    monkeypatch.setattr(c, "full_of", full)
-    monkeypatch.setattr(c, "small_dirs", lambda _: range(len(shops_)))
-    monkeypatch.setattr(c, "shop_of", lambda k: shops_[k])
-    monkeypatch.setattr(c, "category_of", lambda *_: (users, {side: a[:, 0] * (1.1 if side == c.OURS else 1) for side in (c.THEIRS, c.OURS)} | {n: a[:, 0] * 1.3 for n in c.NEW_LISTS}))
+    def full(shop):
+        def more(how, key):
+            if shop == "Iowa" or not key.startswith((c.OURS, c.WITHOUT)) or key == c.WITHOUT and how != "own auto":
+                return 1
+            return 1.1 * (1 + wider * key.endswith(", 10 partners"))
+        names = c.sides_at(c.WIDTHS) if shop == "Iowa" else [n for n in c.sides_at(c.WIDTHS) if n != c.named(c.ALONE, 15 - took)]
+        right = {(how, n): a * more(how, n) for how in ("without own", "own auto", c.MOMENT) for n in names} | {("own auto", n): a for n in c.LISTS} | {(how, n): a for how in ("without own", c.MOMENT) for n in c.NEW_LISTS}
+        return c.told(c.Full(users, np.arange(3000) % 3 + 1, right, c.Counter({"the same": same, "of": 9}), least if shop == "Iowa" else 99))
+
+    def category(name):
+        return c.told_category(users, {c.THEIRS: a[:, 0], c.named(c.OURS, took): a[:, 0] * 1.1, c.named(c.OURS, 15 - took): a[:, 0] * .1} | {n: a[:, 0] * 1.3 for n in c.NEW_LISTS})
+    out = []
+    for part, (full_, small_, categories) in c.PARTS.items():
+        d = {"made of": {"registered": "abc", "part": part}, "program at": "abc", "steps": [f"{what} 2027-01-01T0{k}:00:00Z" for k, what in enumerate(("orders begins", "orders ends", "ask begins", "ask begins", "ask ends"))], "before": [], "results": {}, "downloads": {name: c.KNOWN.get(name, "0" * 64) for name in c.downloads_of(part, False)}, "full": {shop: full(shop) for shop in full_},
+             "cut": {name: {"cut": 3} for name in small_}, "small": [x | {"same": {n: x["same"][side] if width in (took, c.WIDTHS[0]) and side in (c.THEIRS, c.WITHOUT) or width == took else [1000, 0, 0] for n, (side, width) in c.sides_at(c.WIDTHS).items()}, "who": {w: {f"{k}, {n} partners": y if n == took else [1e6] * 4 for k, y in some.items() if k.endswith((c.OURS, c.ALONE)) for n in c.WIDTHS} | {k: y for k, y in some.items() if not k.endswith((c.OURS, c.ALONE))} for w, some in x["who"].items()}} for x in shops_ if small_],
+             "categories": {name: category(name) for name in categories}}
+        out.append(work / f"{part}.json.gz")
+        out[-1].write_bytes(gzip.compress(json.dumps(d).encode()))
+    return out
+
+
+def changed(path, of):
+    """The file of a part with something else in it."""
+    d = json.loads(gzip.decompress(path.read_bytes()))
+    of(d)
+    (new := path.with_name(f"{len([*path.parent.iterdir()])}-{path.name}")).write_bytes(gzip.compress(json.dumps(d).encode()))
+    return new
 
 
 def test_the_table_says_what_goes_in_or_nothing(tmp_path, monkeypatch):
-    """With a small shop's line lost it names the second form, with too few who taught a bundle of a full shop that neither goes in, for that reason and with the figures, and with a line on the column lost that it does not, where the share is judged beside 0.5.0's ranker. It names the simple lists that are ahead for certain. Where the run is not whole, an answer without own is not 0.5.0's, or a gateway's lists are others than those counted, or none, it ends with the line's name, without a figure and without a file."""
+    """With a small shop's line lost it names the second form, with too few who taught a bundle of a full shop that neither goes in, for that reason and with the figures, and with a line on the column lost that it does not, where the share is judged beside 0.5.0's ranker. It names the simple lists that are ahead for certain. Where an answer without own is not 0.5.0's, or a gateway's lists are others than those counted, or none, or X5's shops were built with another width than step W takes, it ends with the line's name, without a figure and without a file."""
     rng, out = np.random.default_rng(5), tmp_path / "out.md"
-    (tmp_path / "made-of.json").write_text(json.dumps({"registered": "abc"}))
-    for step in ("orders", "ask", "ask"):
-        c.begun(tmp_path, step)
+    monkeypatch.setattr(c.again, "registered", lambda commit: commit)
     monkeypatch.setattr(c.sh, "RESAMPLES", 300)
 
     def shops_(others, items=(1000,) * 4, column=1.):
         """Small shops of which others find so many by the share, and all so many new items by the column."""
         def lists(d):
-            before, after = (d[f"own auto/{side}"] for side in (c.THEIRS, c.OURS))
-            new = {side: np.array([0, 100 * (column if side in (c.OURS, c.ALONE) else 1), 0, 1000]) for side in c.ASKS}
+            before, after = (d[f"own auto/{side}"].tolist() for side in (c.THEIRS, c.OURS))
+            new = {side: [0, 100 * (column if side in (c.OURS, c.ALONE) else 1), 0, 1000] for side in c.ASKS}
             return {f"own auto/{side}": x for side, x in ((c.THEIRS, before), (c.ALONE, before), (c.WITHOUT, after), (c.OURS, after))} | {f"without own/{side}": x for side, x in new.items()}
-        simple = {f"own auto/{n}": np.array([300, 90, 0, 1000]) for n in c.LISTS} | {f"without own/{n}": np.array([0, 50, 0, 1000]) for n in c.NEW_LISTS}
-        return [x._replace(size={"same": np.array([[1000, n, n] for n in items])}, who={w: lists(d) | (simple if w == "inside" else {}) for w, d in x.who.items()}) for group in c.GROUPS for x in made_up_shops(rng, group, {"asked": others if group != c.GROUPS[2] else (0, 0), "inside": (0, 40)})]
+        simple = {f"own auto/{n}": [300, 90, 0, 1000] for n in c.LISTS} | {f"without own/{n}": [0, 50, 0, 1000] for n in c.NEW_LISTS}
+        return [{"set": x.source, "group": group, "orders": x.orders, "same": {side: [1000, n, n] for side, n in zip(c.ASKS, items)}, "who": {w: lists(d) | (simple if w == "inside" else {}) for w, d in x.who.items()}} for group in c.GROUPS for x in made_up_shops(rng, group, {"asked": others if group != c.GROUPS[2] else (0, 0), "inside": (0, 40)})]
     for others, least, column, wider, want in (((0, 40), 50, 1, .02, c.Form(10, c.BOTH)), ((0, -40), 50, 1, -.02, c.Form(5, c.LARGE)), ((0, 40), 49, 1, .02, c.Form(10, c.NEITHER)), ((0, 40), 50, .9, .02, c.Form(0, c.BOTH))):
-        finished(monkeypatch, shops_(others, column=column), least=least, wider=wider)
-        c.table(tmp_path, out)
+        files = finished(tmp_path, shops_(others, column=column), least=least, wider=wider)
+        c.table(out, files[::-1])  # in any order
         text = out.read_text()
-        assert f"**{want}.**" in text and "`orders` 1 time, `ask` 2 times" in text and text.count("too few bought again") == (least < 50) * sum(line.of == "Iowa" for line in c.LINES)
+        assert f"**{want}.**" in text and text.count("`orders` 1 time, `ask` 2 times, from 2027-01-01T00:00:00Z to 2027-01-01T04:00:00Z") == 4 and text.count("too few bought again") == (least < 50) * sum(line.of == "Iowa" for line in c.LINES)
         assert "`own` \"auto\", {1} over {0}.".format(*c.compared_by(want.partners > 0)) in text and f"The column from {10 if wider > 0 else 5} partners." in text and "| at the start | one order | 1,000 |" in text
         behind = text.split("## Where a simple list is ahead for certain")[1].split("## The orders")[0]
         assert all(behind.count(f"- {name}, at each event, {n}: -15.38%") == 1 for name in c.CATEGORIES for n in c.NEW_LISTS) and "X5" not in behind
         out.unlink()
     lists, good = "the items that are counted", shops_((0, 40))
-    for bad, same, least, name in ((good, 8, 50, "is 0.5.0's"), *((shops_((0, 40), tuple(998 if k == side else 1000 for k in range(4))), 9, 50, lists) for side in range(4)),
-                                   ([x._replace(size={"same": np.zeros((4, 3), int)}) for x in good], 9, 50, lists), (good, 9, 51, "step W takes")):
-        finished(monkeypatch, bad, same, least)
-        if least == 51:
-            monkeypatch.setattr(c, "width_of", lambda *_: 5)
+    for bad, same, built, name in ((good, 8, None, "is 0.5.0's"), *((shops_((0, 40), tuple(998 if k == side else 1000 for k in range(4))), 9, None, lists) for side in range(4)),
+                                   ([x | {"same": dict.fromkeys(c.ASKS, [0, 0, 0])} for x in good], 9, None, lists), (good, 9, 5, "step W takes")):
+        files = finished(tmp_path, bad, same, built=built)
         with pytest.raises(SystemExit, match=name) as end:
-            c.table(tmp_path, out)
+            c.table(out, files)
         assert not out.exists() and "%" not in str(end.value) and "998" not in str(end.value)
-    monkeypatch.undo()
-    with pytest.raises(SystemExit, match="not whole.*small/megamarket/cut.json.*full/Iowa/3/answers.json.*amazon/Health_and_Household/0/right.npz"):
-        c.table(tmp_path, out)
-    assert not out.exists()
+
+
+def test_a_run_is_judged_with_each_part_once_and_all_of_one_commit(tmp_path, monkeypatch):
+    """A part that is not there, or there twice, one of another commit, one without a set or a file of its own, and one that read another file than was read before each end table without a figure, and so does a program that is not the parts'."""
+    monkeypatch.setattr(c.again, "registered", lambda commit: commit)
+    monkeypatch.setattr(c.sh, "RESAMPLES", 20)
+    x5, small, health, pet = files = finished(tmp_path, [])
+    out = tmp_path / "out.md"
+    for some, said in (((x5, small, health), "pet is there 0 times"), ((*files, health), "health is there 2 times"), ((x5, small, health, health), "health is there 2 times, pet is there 0 times"),
+                       ((x5, small, health, changed(pet, lambda d: d["made of"].update(registered="abd"))), "not of one commit.*abc.*abd"),
+                       ((x5, small, health, changed(pet, lambda d: d["categories"].popitem())), "pet has not its own sets"),
+                       ((x5, changed(small, lambda d: d["cut"].popitem()), health, pet), "small has not its own sets"),
+                       ((x5, small, changed(health, lambda d: d["downloads"].popitem()), pet), "health has not its own sets"),
+                       ((x5, small, changed(health, lambda d: d.pop("full")), pet), "health is not whole"), ((x5, small, changed(health, lambda d: d["steps"].pop()), pet), "health is not whole"),
+                       ((x5, small, changed(health, lambda d: d["steps"].insert(0, d["steps"][2])), pet), "health is not whole"),
+                       ((changed(x5, lambda d: d["downloads"].update({c.again.X5_FILE: "1" * 64})), small, health, pet), "x5 has not its own sets")):
+        with pytest.raises(SystemExit, match=said) as end:
+            c.table(out, some)
+        assert "nothing is decided and no figure is written" in str(end.value) and not out.exists()
+    parts, made = c.whole(files[::-1])
+    assert [*parts] == [*c.PARTS] and made == {"registered": "abc"}
+    monkeypatch.setattr(c.again, "registered", lambda commit: sys.exit(f"not as in {commit}"))
+    with pytest.raises(SystemExit, match="not as in abc"):
+        c.table(out, files)
+
+
+def test_a_part_that_begins_anew_finds_what_it_had_found(tmp_path, monkeypatch):
+    """Before a part is whole its file has a digest of each result and no figure, which is the same for the same arrays whenever they were written. On another machine each result of the first must come out the same, or no step starts any more; the table says how often that was."""
+    monkeypatch.setattr(c.again, "registered", lambda commit: commit)
+    monkeypatch.setattr(c.sh, "RESAMPLES", 20)
+    monkeypatch.setattr(c, "periods_of", lambda *_: (0, 2))
+    monkeypatch.setattr(c, "files_of", lambda names: [])
+    rng = np.random.default_rng(1)
+    right = {n: rng.integers(0, 2, 50).astype(float) for n in (c.THEIRS, *(c.named(c.OURS, k) for k in c.WIDTHS), *c.NEW_LISTS)}
+
+    def run(name, some, other=0.):
+        """A part of two categories with two periods each, of which some are there."""
+        work = tmp_path / name
+        (work / "small").mkdir(parents=True)
+        (work / "made-of.json").write_text(json.dumps({"registered": "abc", "part": "health", "read": "a path"}))
+        (work / "downloads.json").write_text(json.dumps({"a": "1"}))
+        for step in ("orders begins", "orders ends", "ask begins", "ask ends"):
+            c.at_time(work, step)
+        for k, (category, at) in enumerate([(x, at) for x in c.PARTS["health"][2] for at in (0, 2)][:some]):
+            (to := work / "amazon" / category / str(at)).mkdir(parents=True)
+            np.savez(to / "right.npz", users=np.array([f"customer {n}" for n in range(50)]), **{n: x + other * (k == 1) for n, x in right.items()})
+        return work
+    c.figures(run("one", 3), tmp_path / "one.gz")
+    first = c.read_part(tmp_path / "one.gz")
+    assert len(first["results"]) == 3 and "full" not in first and "categories" not in first and "a path" not in json.dumps(first)
+    c.figures(run("two", 4), tmp_path / "two.gz", tmp_path / "one.gz")
+    second = c.read_part(tmp_path / "two.gz")
+    assert second["results"].items() > first["results"].items() and second["categories"].keys() == set(c.PARTS["health"][2]) and "customer" not in json.dumps(second)
+    assert "begun before on a machine that was lost, `orders` 1 time, `ask` 1 time, from" in c.story(second) and "whose 3 results came out the same" in c.story(second)
+    work = run("three", 4, 1.)
+    with pytest.raises(SystemExit, match="not as on the machine before.*amazon/Health_and_Household/2/right.npz$"):
+        c.figures(work, tmp_path / "three.gz", tmp_path / "one.gz")
+    with pytest.raises(SystemExit, match="failed"):
+        c.figures(work, tmp_path / "three.gz")
+    assert not (tmp_path / "three.gz").exists()
+    (tmp_path / "two/made-of.json").write_text(json.dumps({"registered": "abc", "part": "pet"}))
+    with pytest.raises(SystemExit, match="is of"):
+        c.figures(tmp_path / "two", tmp_path / "three.gz", tmp_path / "one.gz")
+
+
+def test_what_a_whole_part_has_written(tmp_path):
+    for part, said in (("small", ["small/megamarket/cut.json", "full/Iowa/3/answers.json", "full/Iowa/new.npz"]), ("health", ["amazon/Health_and_Household/0/right.npz"]), ("x5", ["full/X5-14/3/widths.json", "full/X5-5/rivals.npz"])):
+        names = [str(q.relative_to(tmp_path)) for q in c.results(tmp_path, *c.PARTS[part])]
+        assert set(said) <= set(names) and len(names) == {"x5": 80, "small": 7, "health": 2}[part]
 
 
 def test_a_loss_of_the_size_is_caught_and_none_passes(monkeypatch):
