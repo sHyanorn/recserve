@@ -16,3 +16,5 @@
 |---:|---:|---:|---:|---:|---:|
 | 25,000 | 10 MB | 4 MB | 2 MB | 1 MB | 15 MB |
 | 1,000,000 | 400 MB | 160 MB | 80 MB | 40 MB | 600 MB |
+
+What the table costs a request was timed in Go ([output](go-bench.txt)) by `BenchmarkPartners` of `internal/bundle/partners_test.go` at 3571ef4 on pm-rs-r23. The file went when the product got its own, `partner_sums_test.go`, whose times are in [product-cost.md](product-cost.md).
