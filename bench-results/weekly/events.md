@@ -83,12 +83,12 @@ UCI again: one round four weeks after the last export, as in the first line abov
 
 ## Time and memory
 
-On a 4-vCPU cloud VM with 16 GB, made-up purchases of 1,000,000 customers with IDs of 64 digits. The reader is `ingest -purchases` as it was tried first, with the same reading of the topic, on compose's Kafka. The split of 10,000,000 purchases was run alone, on last files with 10,000,000 lines.
+On a 4-vCPU cloud VM with 16 GB, made-up purchases of 1,000,000 customers with IDs of 64 digits. Kafka is read as `weekly.sh` does it, by `docker compose run` into a file, and the memory is that of `ingest -purchases` run by itself on the same topic. The split of 10,000,000 purchases was run alone, on last files with 10,000,000 lines.
 
 | step | purchases | time | memory |
 |---|---:|---:|---:|
-| reading Kafka | 1,000,000 | 1.7 s | 291 MB |
-| reading Kafka | 10,000,000 | 16.3 s | 254 MB |
+| reading Kafka | 1,000,000 | 2.9 s | 75 MB |
+| reading Kafka | 10,000,000 | 33 s | 278 MB |
 | split, on 3,000,000 lines | 1,000,000 | 94 s | 2.4 GiB |
 | split, on 10,000,000 lines | 10,000,000 | 459 s | 8.5 GiB |
 

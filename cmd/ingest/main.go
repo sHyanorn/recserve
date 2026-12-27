@@ -27,7 +27,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/valkeyclient"
 )
 
-// purchasesLimit ends -purchases if the topic is not there. 10,000,000 events took 16 seconds.
+// purchasesLimit ends -purchases if the topic is not there. 10,000,000 events took 33 seconds.
 const purchasesLimit = 10 * time.Minute
 
 func main() {
