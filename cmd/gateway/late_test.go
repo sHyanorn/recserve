@@ -417,8 +417,8 @@ func TestTheStartWaitsForValkeyOnceAtItsEnd(t *testing.T) {
 		ended := make(chan error, 1)
 		go func() { ended <- stored() }()
 		select {
-		case <-ended:
-			t.Fatal("it did not wait for the store")
+		case err := <-ended:
+			t.Fatalf("it did not wait for the store and gave %v", err)
 		case <-time.After(20 * time.Millisecond):
 		}
 		let <- nil
