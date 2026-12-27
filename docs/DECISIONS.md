@@ -3739,13 +3739,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision:
   1. Three sections, by what the shop has: the `compose.yaml` of SHOPS.md, which stays, that of `deploy/`, which is taken anew, and `docker run`
   2. The way back leaves `PRELOAD` as it is. With the files of the older bundle, as the page had it, a gateway without Valkey did not know a customer who was new in the last export. The gateway of 0.5.0 reads the files that 0.6.0 split
-- Run with images of both versions, each built from its branch, on made-up shops of Shopify and WooCommerce set up by 0.5.0's own page: the commands and a round, and in the WooCommerce shop the way back, a round of 0.5.0 and the way forward again. `deploy/compose.yaml` and `docker run` went the same way as far as the first round, after a round with the new `weekly.sh` alone was refused
-- `scripts/shops-images.sh` and `scripts/readme-images.sh` run the commands in CI. The images of 0.5.0 are not public yet, so there both versions are this tree's. The scripts see which image runs and what else does, and cannot see that 0.5.0 refuses a bundle
+- Run with images of both versions, each built from its branch, on made-up shops of Shopify and WooCommerce set up by 0.5.0's own page: the commands and a round, and in the WooCommerce shop the way back, a round of 0.5.0 and the way forward again. A shop of `docker run` went up, back and up again with a round after each, and each week's new customers were known after every step. `deploy/compose.yaml` went as far as the first round. In both a round with the new `weekly.sh` alone was refused before
+- `scripts/shops-images.sh` and `scripts/readme-images.sh` run the commands of the two with a `compose.yaml` in CI. The images of 0.5.0 are not public yet, so there both versions are this tree's. The scripts see which image runs and what else does, and cannot see that 0.5.0 refuses a bundle
 
 ## D329 An order in another person's name shows their shelf, and the page says so
 - Date: 2026-12-27
 - State: in for 0.6.0. The plugin stays as it is
 - Tried on WooCommerce 11.4.1: a customer with an address of their own ordered with that of a customer who had bought before. While the order was `Processing` their shelf was a visitor's. Once it was `Completed` it was the other customer's
-- D313 named downloads alone. It concerns every shop whose checkout takes any address.
+- D313 named downloads alone. It concerns every shop whose checkout takes any address. An order of downloads alone, free or paid, was `Completed` at once, and one of goods stayed `Processing`
 - It shows products chosen by the other person's purchases. What that person bought in the last year is left out, since the plugin does not send `own`
 - Alternative: take the order's address only if it is the account's own and verified. Customers who order with a second address would get the best sellers for good, and so would all who never followed a link from an e-mail of WooCommerce, by which it verifies an address (`src/Internal/CustomerEmailVerification` of 11.4.1)

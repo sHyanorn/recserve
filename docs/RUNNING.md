@@ -475,7 +475,13 @@ docker compose up -d
 
 ### With docker run
 
-Take the new `weekly.sh`, run `docker rm -f recserve`, and start the image of 0.6.0 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
+```bash
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
+sed -i 's/^TAG=.*/TAG=0.6.0/' .env    # changes nothing if .env has no TAG
+docker rm -f recserve
+```
+
+Then start the image of 0.6.0 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
 
 ### If a round is refused
 
@@ -487,7 +493,10 @@ its ranker learned on partner_sum, which this gateway does not know, so it was b
 
 ### Back to 0.5.0
 
-Write a bundle that 0.5.0 built into `BUNDLE` of `.env`, and `TAG=0.5.0`. Leave `PRELOAD`, so that the gateway still knows last week's orders. Then run `docker compose up -d`, and take the `weekly.sh` of 0.5.0 back.
+Write a bundle that 0.5.0 built into `BUNDLE` of `.env`, and `TAG=0.5.0`. Leave `PRELOAD`, so that the gateway still knows last week's orders. Take the `weekly.sh` of 0.5.0 back. Then start the gateway again:
+
+- **With a `compose.yaml`:** `docker compose up -d`.
+- **With `docker run`:** `docker rm -f recserve`, and the `docker run` that you had, with the image of 0.5.0 and the bundle and the files that `.env` names.
 
 ## Going back to an older version
 
