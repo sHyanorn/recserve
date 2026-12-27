@@ -2,6 +2,7 @@
 
 usage: events.py rounds WORK SHOP...    a shop is uci, 8 minutes, or X5-0 to X5-4, 10 to 15 minutes each on 4 CPUs
        events.py long WORK              one round of uci from events, 4, 13 and 26 weeks after the last export, 3 minutes
+       events.py unsent WORK            the same after 4 weeks in which 10%, 25%, 50% and 75% of the orders never came as events, 4 minutes
 
 Run it in tools/bundle after make build: uv run --with openpyxl==3.1.5 python ../../bench-results/weekly/events.py rounds WORK uci
 
@@ -127,9 +128,10 @@ def next_week(rows, at):
 
 
 def late(job):
-    """The files of one round from events, weeks after the last export, and of one from an export, both a week before the shop's end, with 2% of the orders sent back."""
-    work, weeks = job
-    d = work / f"long-{weeks}"
+    """The files of one round from events, weeks after the last export, and of one from an export, both a week before the shop's end. 2% of the orders were sent
+    back, and a share of the others was unsent."""
+    work, weeks, unsent = job
+    d = work / f"long-{weeks}-{unsent:g}"
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir()
     rows = sorted(lines(work, "uci"), key=lambda row: row[2])
@@ -139,23 +141,25 @@ def late(job):
     kept = [row for row in rows if (row[0], row[2]) not in back]
     round_(d, "last", [row for row in kept if row[2] < at - 7 * weeks * DAY], at - 7 * weeks * DAY)
     since = int((d / "last" / "Shop.exported").read_text())
-    round_(d, "events", [row for row in rows if since - 7 * DAY <= row[2] < at], at, "last", since)
+    lost = set(random.Random(2).sample(orders, round(unsent * len(orders)))) if unsent else set()
+    # What came before the last export's end is whole, so that the split goes on where it would stop.
+    round_(d, "events", [row for row in rows if since - 7 * DAY <= row[2] < at and (row[2] <= since or (row[0], row[2]) not in lost)], at, "last", since)
     round_(d, "export", [row for row in kept if row[2] < at], at, "events")
     known, week = {i for _, i, ts in kept if ts <= since}, [i for _, i, ts in kept if at - 7 * DAY <= ts < at]
-    return weeks, at, sum(i not in known for i in week) / len(week)
+    return d, at, sum(i not in known for i in week) / len(week)
 
 
-def long(work):
+def long(work, *cases):
     work = pathlib.Path(work).resolve()
     rows = lines(work, "uci")
     with concurrent.futures.ProcessPoolExecutor(3) as ex:
-        found = list(ex.map(late, [(work, weeks) for weeks in (4, 13, 26)]))
-        version = dict(ex.map(built, [work / f"long-{weeks}" / how for weeks, _, _ in found for how in ("export", "events")]))
-    print("| weeks since the last export | same items of ten | right items of ten: export | events | purchases of the last week whose item is new since |\n|---:|---:|---:|---:|---:|")
-    for weeks, at, new in found:
+        found = list(ex.map(late, [(work, *case) for case in cases]))
+        version = dict(ex.map(built, [d / how for d, _, _ in found for how in ("export", "events")]))
+    print("| weeks since the last export | orders that never came | same items of ten | right items of ten: export | events | purchases of the last week whose item is new since |\n|---:|---:|---:|---:|---:|---:|")
+    for (weeks, unsent), (d, at, new) in zip(cases, found):
         bought, users = next_week(rows, at)
-        a, b = (lists(d, version[d], users, at) for d in (work / f"long-{weeks}" / how for how in ("export", "events")))
-        print(f"| {weeks} | {alike(a, b):.2f} | {right(a, users, bought):.3f} | {right(b, users, bought):.3f} | {new:.1%} |", flush=True)
+        a, b = (lists(d / how, version[d / how], users, at) for how in ("export", "events"))
+        print(f"| {weeks} | {unsent:.0%} | {alike(a, b):.2f} | {right(a, users, bought):.3f} | {right(b, users, bought):.3f} | {new:.1%} |", flush=True)
 
 
 def main(work, *names):
@@ -190,4 +194,8 @@ def main(work, *names):
 
 
 if __name__ == "__main__":
-    (long if sys.argv[1] == "long" else main)(*sys.argv[2:])
+    what, *rest = sys.argv[1:]
+    if what == "rounds":
+        main(*rest)
+    else:
+        long(*rest, *([(4, 0), (13, 0), (26, 0)] if what == "long" else [(4, .1), (4, .25), (4, .5), (4, .75)]))

@@ -81,10 +81,12 @@ The round stops with status 1, and the old bundle stays, if it cannot know that 
 |---|---|
 | `Shop.exported is missing` | The last export was split by 0.6.0 or before, its times have no zone and `--timezone` did not name it, or its last order is over an hour ahead of the clock |
 | `the last export gives its orders 11 hours later than your shop sent them` | `--timezone` named another zone than the shop's. Add `--last ''` to the next round, and see [below](#when-purchases-count-twice) |
-| `only 12 came as events` | Under half of the order lines in the last 7 days of the export came as events too. The shop began to send later, writes a customer or an item another way, or Kafka lost its data |
+| `only 12 came as events, and half is the least` | Of the order lines in the last 7 days of the export under half came as events too. The others may be of days before the shop began to send, or of another way to order, as by telephone, or Kafka lost its data, or a customer or an item is written another way |
 | `may be deleted from Kafka` | `KAFKA_RETENTION_HOURS` is shorter than the time since a week before the export's end |
 | `no purchase has come since the last export` | None at all |
 | `no purchase has come for 9 days` | 7 days or more up to now without one, in which the shop usually has 10 orders or more. Fewer days are [named](#the-last-lines-of-a-round), and the round goes on |
+
+**If half of your orders or more never pass the web shop,** as those by telephone or in a store, go on with an export each week. The round would stop each time, since the shop sends only the others.
 
 ### The last lines of a round
 
