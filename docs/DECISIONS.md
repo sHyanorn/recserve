@@ -3616,17 +3616,17 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   `test_the_whole_candidate_loses_nothing_with_auto_that_no_line_sees` has the four, and a fifth that loses in each step what the step allows, which C19 to C30 alone stop. The PM set the sizes, C's but for Iowa's new items. No line that stood was moved
 - When they were set, [narrower.md](../bench-results/small-shops/narrower.md) had been read: where 10 to 49 bought again, others find 3.0% fewer new items by the column alone with 10 partners (-7.2% to -0.1%), and 6.5% fewer by the whole candidate (-9.9% to -3.8%)
 - **They compare two rankers, so their intervals have the luck of a ranker taught anew,** counted as above: at X5 0.1% for customers with one order, 0.02% for those with several and 0.5% for the new items, and at Iowa 0.2% for all right items and 5% for the new ones. The lines of C that stood compare lists of one ranker and have none
-- **A20 and C23, on Iowa's new items, stand at -30%.** At C's -15% they held in 53% and 48% of a first round of draws as the orders were, and in 69% and 66% where the change does nothing, so they could not tell good from bad. The reader measured the same. The PM first had them judge nothing, and then took the reader's -30%, which a change that does nothing passes in @@ and @@: a candidate that loses a third of these items is refused by nothing else, since they are 2% of `uci`'s right ones and A14 and C22 hardly see them. All of it was before any unread order was opened
+- **A20 and C23, on Iowa's new items, stand at -30%.** At C's -15% they held in 53% and 48% of a first round of draws as the orders were, and in 69% and 66% where the change does nothing, so they could not tell good from bad. The reader measured the same. The PM first had them judge nothing, and then took the reader's -30%, which a change that does nothing passes in 99.7% and 99.8%. A candidate that loses a third of these items is refused by nothing else, since they are 2% of `uci`'s right ones and A14 and C22 hardly see them. All of it was before any unread order was opened
 - **How often A, C and both hold** with the width that W takes, for X5 as in the last 28 days and as in the 28 before ([draws.md](../bench-results/candidate-060/draws.md)):
 
   | The changes | by which lines | A | C | both | both, where small shops differ by 2% |
   |---|---|---|---|---|---|
   | as they were | those that stood | 88%; 88% | 99%; 99% | 87%; 87% | |
   | | with A20 and C23 at -15% | 39%; 39% | 47%; 47% | 32%; 32% | |
-  | | **the rule** | **73%; 73%** | **98%; 98%** | **73%; 73%** | 57%; 57% |
+  | | **the rule** | **73%; 73%** | **98%; 98%** | **72%; 72%** | 56%; 56% |
   | half of them | those that stood | 85%; 85% | 95%; 96% | 81%; 81% | |
   | | with A20 and C23 at -15% | 49%; 50% | 35%; 36% | 28%; 29% | |
-  | | **the rule** | 81%; 81% | 61%; 62% | 52%; 53% | 38%; 38% |
+  | | **the rule** | 81%; 81% | 61%; 62% | 52%; 53% | 37%; 38% |
 
   The rest that is lost goes by A21, new items by the column alone in shops with 1 to 9, which holds in 78% as they were, and by C28, the same by the whole candidate, which holds in 62% with half. The PM keeps both, since they stand for a risk that is there
 - The draws take the same customers and shops for every step now, so that they can say how often both hold, and C's X5 from either period. By that the rates of the lines that stood have moved a little. Those further up in this entry are of the draws at 68b7081c

@@ -1,6 +1,6 @@
 # How often the rule of 0.6.0's registration is right
 
-`candidate.py draws` at f1958b57: 1,000 registrations drawn from orders that were read before. The right items of the change are scaled so that over all of these orders it is worth what the column says, and as many customers and shops are drawn, with replacement, as the registration would have. In a small shop its own customers are drawn anew too. A ranker that is taught anew moves the right items of a full shop and of a category, and the draws have that beside the scatter of the customers.
+`candidate.py draws` at f56cdb2f: 1,000 registrations drawn from orders that were read before. The right items of the change are scaled so that over all of these orders it is worth what the column says, and as many customers and shops are drawn, with replacement, as the registration would have. In a small shop its own customers are drawn anew too. A ranker that is taught anew moves the right items of a full shop and of a category, and the draws have that beside the scatter of the customers.
 
 ## The steps together
 
@@ -8,30 +8,30 @@ X5's customers are drawn from either period that was read; all else is the same.
 
 | X5 as it was | the changes | 5 partners pass A | 10 partners pass A | draws in which W takes 10 | in which it is wrong | A passes | C passes | both do | A, where the new items of small shops change otherwise by 2% from set to set | C | both |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| in the last 28 days | as it was | 4.6% | 73.2% | 1,000 | 0 | 73.2% | 98.1% | 72.6% | 59.3% | 90.5% | 56.7% |
-| in the last 28 days | half of that | 0.0% | 80.7% | 1,000 | 0 | 80.7% | 61.1% | 52.3% | 67.7% | 47.2% | 37.6% |
-| in the 28 days before | as it was | 96.5% | 73.2% | 1,000 | 0 | 73.2% | 98.1% | 72.6% | 59.3% | 90.5% | 56.7% |
-| in the 28 days before | half of that | 91.1% | 80.7% | 964 | 36 | 80.8% | 62.1% | 53.1% | 67.7% | 47.8% | 38.0% |
+| in the last 28 days | as it was | 4.6% | 73.0% | 1,000 | 0 | 73.0% | 97.6% | 72.3% | 59.1% | 90.0% | 56.4% |
+| in the last 28 days | half of that | 0.0% | 80.5% | 1,000 | 0 | 80.5% | 60.9% | 52.0% | 67.5% | 47.1% | 37.4% |
+| in the 28 days before | as it was | 96.5% | 73.0% | 1,000 | 0 | 73.0% | 97.6% | 72.3% | 59.1% | 90.0% | 56.4% |
+| in the 28 days before | half of that | 91.1% | 80.5% | 964 | 36 | 80.6% | 61.8% | 52.8% | 67.5% | 47.7% | 37.8% |
 
-The same by the lines that stood before, without A18 to A23 and C19 to C30, and with all of these, also the two on Iowa's new items that are shown and judge nothing, A20 and C23:
+The same without the lines that ask for the whole candidate and for new items with `own` "auto", A18 to A23 and C19 to C30:
 
-| X5 as it was | the changes | A passes, before | C | both | A passes, with A20 and C23 | C | both |
-|---|---|---:|---:|---:|---:|---:|---:|
-| in the last 28 days | as it was | 87.8% | 99.4% | 87.3% | 39.3% | 46.7% | 32.0% |
-| in the last 28 days | half of that | 84.7% | 95.3% | 81.0% | 49.4% | 35.0% | 27.7% |
-| in the 28 days before | as it was | 87.8% | 99.4% | 87.3% | 39.3% | 46.7% | 32.0% |
-| in the 28 days before | half of that | 84.7% | 95.5% | 81.0% | 49.8% | 35.7% | 28.6% |
+| X5 as it was | the changes | A passes | C passes | both do |
+|---|---|---:|---:|---:|
+| in the last 28 days | as it was | 87.8% | 99.4% | 87.3% |
+| in the last 28 days | half of that | 84.7% | 95.3% | 81.0% |
+| in the 28 days before | as it was | 87.8% | 99.4% | 87.3% |
+| in the 28 days before | half of that | 84.7% | 95.5% | 81.0% |
 
-A change that harms nobody passes every line of A that asks for no loss, in the last 28 days: 53.9% with 5 partners, 51.3% with 10 partners. A is to ask for a gain, so that a change without one need not pass it.
+A change that harms nobody passes every line of A that asks for no loss, in the last 28 days: 53.8% with 5 partners, 51.3% with 10 partners. A is to ask for a gain, so that a change without one need not pass it.
 
 ## Step C
 
 | beside the ranker | X5 as it was | the change as it was on these orders passes every line | half of it does | a change that harms nobody passes every line that asks for no loss |
 |---|---|---:|---:|---:|
-| with the column from 5 partners | in the last 28 days | 98.2% | 82.1% | 91.6% |
-| with the column from 5 partners | in the 28 days before | 98.2% | 82.1% | 92.7% |
-| with the column from 10 partners | in the last 28 days | 98.1% | 61.1% | 89.4% |
-| with the column from 10 partners | in the 28 days before | 98.1% | 61.1% | 90.9% |
+| with the column from 5 partners | in the last 28 days | 98.0% | 82.0% | 91.6% |
+| with the column from 5 partners | in the 28 days before | 98.0% | 82.0% | 92.7% |
+| with the column from 10 partners | in the last 28 days | 97.6% | 60.9% | 89.3% |
+| with the column from 10 partners | in the 28 days before | 97.6% | 60.9% | 90.8% |
 | of 0.5.0 | in the last 28 days | 98.6% | 96.4% | 98.1% |
 | of 0.5.0 | in the 28 days before | 98.6% | 96.4% | 99.1% |
 
@@ -58,10 +58,10 @@ A change that harms nobody passes every line of A that asks for no loss, in the 
 | 50 or more, with `own` "auto": the interval lies above -2.0% | +0.42% | 100.0% | 100.0% | 100.0% | 99.6% | 3.1% | 2.0% |
 | the column alone with `own` "auto": X5, one order: the interval lies above -2.0% | -0.07% | 100.0% | 100.0% | 100.0% | 100.0% | 1.1% | 2.0% |
 | the column alone with `own` "auto": X5, new items: the interval lies above -5.0% | +0.55% | 100.0% | 100.0% | 100.0% | 100.0% | 0.0% | 5.0% |
+| the column alone with `own` "auto": Iowa, new items: the interval lies above -30.0% | +1.95% | 99.9% | 99.9% | 99.7% | 72.9% | 1.0% | 30.0% |
 | the column alone with `own` "auto": 1 to 9, new items: the interval lies above -5.0% | -0.72% | 99.3% | 99.6% | 99.9% | 84.4% | 5.1% | more than 5.0% |
 | the column alone with `own` "auto": 10 to 49, new items: the interval lies above -5.0% | -2.18% | 100.0% | 100.0% | 100.0% | 100.0% | 2.1% | 5.0% |
 | the column alone with `own` "auto": 50 or more, new items: the interval lies above -5.0% | +3.90% | 100.0% | 100.0% | 100.0% | 89.0% | 3.7% | 5.0% |
-| the column alone with `own` "auto": Iowa, new items: the interval lies above -15.0%, shown alone | +1.95% | 75.0% | 71.6% | 66.5% | 25.8% | 3.0% | 15.0% |
 
 The luck of the rankers in the change, a standard deviation: X5 0.21% at the start, the new items, X5 0.18% at their own moment, the new items, Iowa 0.97% at the start, the new items, Iowa 0.99% at their own moment, the new items, X5 0.01% at the start, all items, X5 0.30% at the start, the new items, Iowa 0.10% at the start, all items, Iowa 5.57% at the start, the new items, the column alone with `own` "auto": X5 0.01% at the start, all items, the column alone with `own` "auto": X5 0.30% at the start, the new items, the column alone with `own` "auto": Iowa 0.10% at the start, all items, the column alone with `own` "auto": Iowa 5.57% at the start, the new items.
 
@@ -100,10 +100,10 @@ The new items of small shops where the change differs by a standard deviation of
 | 50 or more, with `own` "auto": the interval lies above -2.0% | +0.27% | 100.0% | 100.0% | 100.0% | 99.6% | 3.2% | 2.0% |
 | the column alone with `own` "auto": X5, one order: the interval lies above -2.0% | +0.13% | 100.0% | 100.0% | 100.0% | 100.0% | 0.6% | 2.0% |
 | the column alone with `own` "auto": X5, new items: the interval lies above -5.0% | +0.41% | 100.0% | 100.0% | 100.0% | 100.0% | 0.0% | 5.0% |
+| the column alone with `own` "auto": Iowa, new items: the interval lies above -30.0% | -2.56% | 99.5% | 99.6% | 99.7% | 74.9% | 0.8% | 30.0% |
 | the column alone with `own` "auto": 1 to 9, new items: the interval lies above -5.0% | -2.28% | 78.3% | 94.1% | 99.4% | 70.8% | 4.4% | 5.0% |
 | the column alone with `own` "auto": 10 to 49, new items: the interval lies above -5.0% | -0.67% | 100.0% | 100.0% | 100.0% | 100.0% | 1.8% | 5.0% |
 | the column alone with `own` "auto": 50 or more, new items: the interval lies above -5.0% | +2.71% | 100.0% | 100.0% | 100.0% | 92.1% | 3.3% | 5.0% |
-| the column alone with `own` "auto": Iowa, new items: the interval lies above -15.0%, shown alone | -2.56% | 53.3% | 61.0% | 68.5% | 23.9% | 2.0% | 13.5% |
 
 The luck of the rankers in the change, a standard deviation: X5 0.12% at the start, the new items, X5 0.17% at their own moment, the new items, Iowa 0.98% at the start, the new items, Iowa 0.94% at their own moment, the new items, X5 0.01% at the start, all items, X5 0.33% at the start, the new items, Iowa 0.11% at the start, all items, Iowa 5.13% at the start, the new items, the column alone with `own` "auto": X5 0.01% at the start, all items, the column alone with `own` "auto": X5 0.33% at the start, the new items, the column alone with `own` "auto": Iowa 0.11% at the start, all items, the column alone with `own` "auto": Iowa 5.13% at the start, the new items.
 
@@ -142,6 +142,7 @@ The new items of small shops where the change differs by a standard deviation of
 | the whole over 0.5.0: X5, several orders: the interval lies above -0.5% | +1.90% | 100.0% | 100.0% | 100.0% | 100.0% | 1.4% | 0.5% |
 | the whole over 0.5.0: X5, new items: the interval lies above -5.0% | -0.79% | 100.0% | 100.0% | 100.0% | 100.0% | 0.4% | 5.0% |
 | the whole over 0.5.0: Iowa, all: the interval lies above -2.0% | +0.64% | 100.0% | 99.8% | 99.4% | 62.3% | 2.0% | 2.0% |
+| the whole over 0.5.0: Iowa, new items: the interval lies above -30.0% | +0.00% | 99.7% | 99.7% | 99.7% | 71.5% | 0.8% | 27.0% |
 | the whole over 0.5.0: 10 to 49, others: the interval lies above -2.0% | +4.60% | 100.0% | 100.0% | 100.0% | 100.0% | 2.5% | 2.0% |
 | the whole over 0.5.0: 10 to 49, its own: the interval lies above -2.0% | +3.07% | 100.0% | 100.0% | 100.0% | 92.4% | 2.5% | 2.0% |
 | the whole over 0.5.0: 50 or more, others: the interval lies above -2.0% | +0.57% | 100.0% | 100.0% | 100.0% | 98.0% | 2.9% | 2.0% |
@@ -149,7 +150,6 @@ The new items of small shops where the change differs by a standard deviation of
 | the whole over 0.5.0: 1 to 9, new items: the interval lies above -5.0%, or above -15% with 2 right items more in all for each one lost | -5.11% | 99.9% | 83.3% | 98.2% | 61.0% | 3.2% | 5.0% |
 | the whole over 0.5.0: 10 to 49, new items: the interval lies above -5.0%, or above -15% with 2 right items more in all for each one lost | -5.02% | 99.6% | 99.8% | 100.0% | 99.7% | 2.2% | 5.0% |
 | the whole over 0.5.0: 50 or more, new items: the interval lies above -5.0%, or above -15% with 2 right items more in all for each one lost | +3.96% | 100.0% | 100.0% | 100.0% | 89.5% | 3.6% | 5.0% |
-| the whole over 0.5.0: Iowa, new items: the interval lies above -15.0%, shown alone | +0.00% | 65.0% | 65.0% | 65.0% | 22.0% | 1.8% | 13.5% |
 
 The luck of the rankers in the change, a standard deviation: X5 0.01% at the start, all items, X5 0.22% at the start, the new items, Iowa 0.18% at the start, all items, Iowa 2.47% at the start, the new items, the whole over 0.5.0: X5 0.01% at the start, all items, the whole over 0.5.0: X5 0.42% at the start, the new items, the whole over 0.5.0: Iowa 0.20% at the start, all items, the whole over 0.5.0: Iowa 5.00% at the start, the new items.
 
@@ -188,6 +188,7 @@ The new items of small shops where the change differs by a standard deviation of
 | the whole over 0.5.0: X5, several orders: the interval lies above -0.5% | +1.90% | 100.0% | 100.0% | 100.0% | 100.0% | 1.5% | 0.5% |
 | the whole over 0.5.0: X5, new items: the interval lies above -5.0% | -0.79% | 100.0% | 100.0% | 100.0% | 100.0% | 0.2% | 5.0% |
 | the whole over 0.5.0: Iowa, all: the interval lies above -2.0% | +0.66% | 100.0% | 99.9% | 99.4% | 64.4% | 1.9% | 2.0% |
+| the whole over 0.5.0: Iowa, new items: the interval lies above -30.0% | -3.34% | 99.3% | 99.5% | 99.8% | 74.4% | 0.9% | 27.0% |
 | the whole over 0.5.0: 10 to 49, others: the interval lies above -2.0% | +4.87% | 100.0% | 100.0% | 100.0% | 100.0% | 2.4% | 2.0% |
 | the whole over 0.5.0: 10 to 49, its own: the interval lies above -2.0% | +3.53% | 100.0% | 100.0% | 100.0% | 92.2% | 2.8% | 2.0% |
 | the whole over 0.5.0: 50 or more, others: the interval lies above -2.0% | +0.63% | 100.0% | 100.0% | 100.0% | 98.2% | 2.8% | 2.0% |
@@ -195,7 +196,6 @@ The new items of small shops where the change differs by a standard deviation of
 | the whole over 0.5.0: 1 to 9, new items: the interval lies above -5.0%, or above -15% with 2 right items more in all for each one lost | -7.05% | 98.7% | 61.6% | 95.1% | 50.6% | 3.1% | 5.0% |
 | the whole over 0.5.0: 10 to 49, new items: the interval lies above -5.0%, or above -15% with 2 right items more in all for each one lost | -3.86% | 100.0% | 100.0% | 100.0% | 99.9% | 2.1% | 5.0% |
 | the whole over 0.5.0: 50 or more, new items: the interval lies above -5.0%, or above -15% with 2 right items more in all for each one lost | +2.91% | 100.0% | 100.0% | 100.0% | 91.9% | 3.8% | 5.0% |
-| the whole over 0.5.0: Iowa, new items: the interval lies above -15.0%, shown alone | -3.34% | 47.5% | 56.7% | 66.1% | 23.5% | 1.6% | 13.5% |
 
 The luck of the rankers in the change, a standard deviation: X5 0.01% at the start, all items, X5 0.16% at the start, the new items, Iowa 0.18% at the start, all items, Iowa 2.54% at the start, the new items, the whole over 0.5.0: X5 0.01% at the start, all items, the whole over 0.5.0: X5 0.40% at the start, the new items, the whole over 0.5.0: Iowa 0.18% at the start, all items, the whole over 0.5.0: Iowa 4.82% at the start, the new items.
 
