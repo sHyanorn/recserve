@@ -3708,6 +3708,23 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | `pet` begun anew in an empty WORK, with `--first` | All 8 results came out the same, and the table says that it was begun anew |
 
 - After the rehearsal one thing changed: Iowa's file and how a download is kept. No rehearsal downloads anything, so a test runs `orders` of all four parts with small files in the place of the downloads (`test_orders_takes_the_files_of_its_part_and_no_other`)
+- **One step at a time works in WORK** (added on 2026-12-27). A reader killed the main process of `small` and gave the same command again: its three workers went on, and three new ones built, asked and deleted in the same directories. Now `orders` and `ask` hold WORK/lock while they run:
+
+  | What happens | What comes of it |
+  |---|---|
+  | `ask` or `orders` is started while one of them runs in this WORK | It ends at once and names the process and since when it runs. It has touched nothing and leaves no `stopped.txt` |
+  | `figures` is run while `ask` does | It reads what is there. Every result is written under another name and renamed once it is whole |
+  | The main process is killed | The kernel kills its workers, and with each worker its builder and gateway (`tie`, `tied`, by PR_SET_PDEATHSIG). Each looks once more whether its parent is there, since that may have ended before |
+  | The same command is given again | It takes the lock, finds by their environment the processes that worked in this WORK, a download for one, kills them, and touches the first file when none is left. After a minute it gives up and names them |
+
+  The signal comes when the thread ends that started the process, not when its process does. Each task has a worker of its own, and all but the first few are started by a thread of the pool, which lives as long as the pool.
+
+  **The main process of `small`, in the rehearsal, was killed ten times** at f1958b57, each time after 20 to 150 seconds, and the same command was given at once. None of the five or six processes of the killed one was there when the next went on, there were never more than one main process's at a time, and the 32 results are to the bit those of a run in one go. `test_a_run_that_is_killed_goes_on_alone` does the same with small tasks
+- A step that was killed at the wrong moment could also leave half a file, a list of shops for one, or a bundle without what its builder said, and stop each start after it. Those files are renamed when they are whole now, and such a bundle is built anew
+- **In a clone of 50 commits 0.5.0's commit is not there,** so section 10 fetches it first. Its commands were copied from the registration into such a clone, with absolute paths and WORK outside the repository, since a file in tools/bundle makes the program another one. `health` ran there from its one command, which had left its shell, and gave the results of before to the bit. A clone of another branch needs `git fetch --depth 50 origin BRANCH:refs/remotes/origin/BRANCH` before `git checkout COMMIT`, since `orders` looks for the commit on a branch of origin
+- **Any error of `ask` ends the run now,** a failed `assert` and a gateway that is gone too, where only a degraded answer or a program's own refusal did before (`stopped.txt`). A worker that the kernel killed, for its memory perhaps, is none, and the same command goes on
+- **The run could have stood still for ever.** `ask` gave each worker four tasks. In Python 3.13.14, 3.13.1 and 3.12.3 a pool whose workers have all ended after so many starts no other and waits. This machine has 3.13.18, which starts them, so no rehearsal showed it: CI did, whose tests did not end. A worker has one task now, which is right in both, and costs three seconds for each
+- 36 places of the lock, the new lines and the draws were broken once each (as in D294). Fifteen were seen by no test at first, and each is by one now. A reader broke 37 of the whole program, of which 11 passed and six would have judged otherwise without a word: the sizes of A4, A10 and C1, the luck of Iowa and of the categories' mean, and a set of a single shop. `test_the_program_has_the_lines_of_the_registration` reads the tables of the registration's section 6 and holds every line, size and luck of the program to them. It sees the six and 23 more of the kind
 - **What could stop a run that did nothing wrong:** a part begun anew on another kind of processor. The builder and the encoder are only known to give the same bits on the machine that they ran on, and other last digits could move an item. Then the run ends as after an error, and an amendment says what differed
 
 ## D300 The split names days without an order that the shop usually has
