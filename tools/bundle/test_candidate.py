@@ -198,6 +198,26 @@ def test_categories_run_beside_each_other_as_far_as_the_memory_goes(monkeypatch)
         c.fitting(lambda x: sys.exit("degraded"), needs, 10, 3)
 
 
+def test_a_period_of_a_category_takes_memory_by_the_size_of_its_files(tmp_path, monkeypatch):
+    """Every other period of each category is given to fitting, with what the machine has but for what is left to all else."""
+    given = []
+    for name in ("orders", "data"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "made-of.json").write_text('{"rehearsal": "x"}')
+    for name, size in (("Video_Games", 7), ("Musical_Instruments", 5)):
+        for part in ("train", "valid", "test"):
+            (tmp_path / f"data/{name}.{part}.csv.gz").write_bytes(b"x" * size)
+    monkeypatch.setattr(c, "ProcessPoolExecutor", lambda *_, **__: contextlib.nullcontext(type("Pool", (), {"map": staticmethod(map)})))
+    monkeypatch.setattr(c, "widths", lambda a: None)
+    monkeypatch.setattr(c, "width_of", lambda *_: 10)
+    monkeypatch.setattr(ba, "of_category", lambda data, name: ([], 0, [T, T + ba.SPAN, T + 2 * ba.SPAN], []))
+    monkeypatch.setattr(c, "fitting", lambda *a: given.append(a))
+    c.answered(tmp_path, "old", 3)
+    (f, needs, room, jobs), = given
+    assert (f, jobs) == (c.events_of, 3) and needs == {(name, at, 10, (c.sh.ROOT, "old"), tmp_path): 3 * size * c.TAKES for name, size in (("Video_Games", 7), ("Musical_Instruments", 5)) for at in (0, 2)}
+    assert 1e9 < room + c.SPARE < 1e13  # bytes
+
+
 def cuts(tmp_path, monkeypatch, rows=None, sizes=((15, 2), (20, 2))):
     monkeypatch.setattr(c, "JUDGES", 25)
     monkeypatch.setattr(build, "GOLDEN_CASES", 5)
