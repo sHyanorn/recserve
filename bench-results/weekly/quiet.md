@@ -1,6 +1,6 @@
 # How often a round warns though no order is missing
 
-Counted on 2026-12-27 for D330 and D331 by [quiet.py](quiet.py), whose head says how to run it. How the numbers would be chosen was committed before (9a5185e). The shops are UCI Online Retail II, a wholesaler, the electronics and the cosmetics shop of [shops.py](../../tools/bundle/shops.py), and five parts of X5, a supermarket. All of these orders have been read before, for other questions. A smaller shop is one of these with customers drawn, each with all of their orders, until it has so many orders a week: 5 draws of 1,000 and 20 of 100 for each shop, and for X5 as many over its five parts. UCI has 349 orders a week, so there is no draw of 1,000.
+Counted on 2026-12-27 for D330, D331 and D336 by [quiet.py](quiet.py), whose head says how to run it. How the numbers would be chosen was committed before (9a5185e). The shops are UCI Online Retail II, a wholesaler, the electronics and the cosmetics shop of [shops.py](../../tools/bundle/shops.py), and five parts of X5, a supermarket. All of these orders have been read before, for other questions. A smaller shop is one of these with customers drawn, each with all of their orders, until it has so many orders a week: 5 draws of 1,000 and 20 of 100 for each shop, and for X5 as many over its five parts. UCI has 349 orders a week, so there is no draw of 1,000.
 
 ## Days without an order in a young shop
 
@@ -77,6 +77,55 @@ The same rounds of 7 to 28 days, with the count of what came in the last 7 days 
 | 30% | 88% |
 | 50% | 32% |
 | 70% | 9% |
+
+## Whether purchases count twice
+
+`quiet.py twice`, for D336: what `weekly.sh` says of an export at the end of each week from the fifth on, by its rule counted here. Each cell has the rounds that are warned of so many in which the gateway holds five or more of the 200 newest purchases, over all sizes of the shop. "Before" is the rule of 0.5.0, by which one purchase at its own time was enough for silence. The rule was chosen on this table.
+
+| the export | orders sent | uci | before | electronics | before | cosmetics | before | X5 | before |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| with seconds | 100% | 0 of 2,079 | 0 | 0 of 1,066 | 0 | 0 of 416 | 0 | 0 of 360 | 0 |
+| with seconds | 50% | 2 of 2,032 | 2 | 0 of 1,057 | 0 | 0 of 416 | 0 | 0 of 360 | 0 |
+| with seconds | 10% | 20 of 1,119 | 16 | 1 of 898 | 0 | 2 of 349 | 1 | 5 of 341 | 3 |
+| the clocks go back | 100% | 0 of 2,079 | 0 | 0 of 1,066 | 0 | 0 of 416 | 0 | 0 of 360 | 0 |
+| the clocks go back | 50% | 2 of 2,032 | 2 | 0 of 1,057 | 0 | 0 of 416 | 0 | 0 of 360 | 0 |
+| the clocks go back | 10% | 20 of 1,119 | 16 | 1 of 898 | 0 | 2 of 349 | 1 | 5 of 341 | 3 |
+| the busiest hour comes twice | 100% | 111 of 2,079 | 12 | 0 of 1,066 | 0 | 1 of 416 | 0 | 0 of 360 | 0 |
+| the busiest hour comes twice | 50% | 231 of 2,034 | 78 | 0 of 1,057 | 0 | 1 of 416 | 0 | 0 of 360 | 0 |
+| the busiest hour comes twice | 10% | 241 of 1,125 | 203 | 4 of 898 | 0 | 13 of 349 | 4 | 15 of 340 | 7 |
+| without seconds | 100% | 2,031 of 2,079 | 1,821 | 1,065 of 1,066 | 227 | 416 of 416 | 282 | 360 of 360 | 199 |
+| without seconds | 50% | 1,977 of 2,031 | 1,895 | 1,052 of 1,057 | 439 | 416 of 416 | 342 | 359 of 360 | 263 |
+| without seconds | 10% | 1,100 of 1,119 | 1,098 | 890 of 898 | 711 | 340 of 349 | 331 | 331 of 341 | 315 |
+| an hour off | 100% | 2,079 of 2,079 | 2,079 | 1,066 of 1,066 | 1,066 | 416 of 416 | 416 | 360 of 360 | 360 |
+| an hour off | 50% | 2,032 of 2,032 | 2,032 | 1,057 of 1,057 | 1,057 | 416 of 416 | 416 | 360 of 360 | 360 |
+| an hour off | 10% | 1,119 of 1,119 | 1,119 | 898 of 898 | 898 | 349 of 349 | 349 | 341 of 341 | 341 |
+
+- **With seconds** and every order sent no round is warned. If one order in ten is sent, some are: a customer bought an item twice that week and one of the two came.
+- **The clocks go back** on the Sunday that ends the week, and the orders of 2 to 3 stand an hour early. The electronics shop has 891 order lines in that hour on 34 Sundays, the cosmetics shop 1,262 on 21, part 0 of X5 14 and UCI none.
+- **The busiest hour comes twice** is made up, to see the worst that such a change can do. These purchases do count twice, and the cause is another one than the warning names.
+- **Without seconds** one order in sixty is of a whole minute. UCI's own times have no seconds, so each of its orders was given one by chance.
+
+The share of the rounds that is warned if the purchases at another time must be more than so many times those at their own. The rule is three times.
+
+| more than | the export | orders sent | uci | electronics | cosmetics | X5 |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 times | with seconds | 10% | 2.6% | 4.3% | 0.6% | 4.1% |
+| 2 times | with seconds | 10% | 1.8% | 0.1% | 0.6% | 2.3% |
+| 3 times | with seconds | 10% | 1.8% | 0.1% | 0.6% | 1.5% |
+| 4 times | with seconds | 10% | 1.7% | 0.0% | 0.3% | 1.2% |
+| 9 times | with seconds | 10% | 1.4% | 0.0% | 0.3% | 0.9% |
+| 1 times | without seconds | 100% | 99.8% | 100.0% | 100.0% | 100.0% |
+| 2 times | without seconds | 100% | 98.8% | 100.0% | 100.0% | 100.0% |
+| 3 times | without seconds | 100% | 97.7% | 99.9% | 100.0% | 100.0% |
+| 4 times | without seconds | 100% | 96.8% | 99.6% | 99.8% | 100.0% |
+| 9 times | without seconds | 100% | 93.4% | 97.8% | 97.6% | 98.9% |
+
+The same on the images, with `deploy/compose.yaml` and a made-up shop of 20 orders a day in Melbourne that sends them all:
+
+1. An export without seconds, a week after the first: `purchases count twice. Your shop sent 177 of the newest ones`. The 200 rows took 756 requests of 9 ms.
+2. The next export, with its seconds: refused, since 1.4% of the last export's rows are in it. With `--last ''` it is taken. Of 400 items of customers 378 had another number of purchases in the histories than in the files.
+3. [Begin empty](../../docs/RUNNING.md#begin-empty) and replay: none of 400.
+4. Ten more purchases and an export with them and their seconds: no warning, and none of 400.
 
 ## Made-up shops, by the split of f03cef2 and by this one
 

@@ -342,27 +342,31 @@ def test_a_list_that_lacks_items_is_named_when_the_round_fails(tmp_path):
     assert r.returncode == 1 and r.stdout.splitlines()[-1] == note and r.stdout.count(note) == 1
 
 
-# A gateway that took a purchase of i by each of c0 to c9 at T + DAY + k hours + SHIFT, and by each at T - DAY from the last export.
+# A gateway that took a purchase of i by each of c0 to c9 at T + DAY + k hours, and SHIFT but for SAME, and by each at T - DAY from the last export.
 TOOK = """
 import json, re, sys
 ask = json.loads(sys.argv[1].split(" -d ")[1])
 k = int(ask["user_id"][1:])
-held = [%d, *([%d + k * 3600000 + %d] if k < %d else [])]
+held = [%d, *([%d + k * 3600000 + %d * (k not in %s)] if k < %d else [])]
 n = sum(ts < ask.get("ts", 1 << 60) for ts in held)
 print(json.dumps({"items": [{"id": "x", "score": 9, "own": True}, {"id": "i&j", "score": n, "own": True}, {"id": "y", "score": 0.5}]}, separators=(",", ":")))
 """
 
 
-@pytest.mark.parametrize("shift, sent, says", [(0, 10, False), (2 * 3_600_000, 10, True), (-512, 10, True), (2 * 3_600_000, 4, False), (0, 0, False)])
-def test_purchases_that_the_export_gives_at_another_time(tmp_path, shift, sent, says):
-    """As when --timezone is missing, or the shop sends milliseconds that its export lacks: each counts twice. It takes five, and none at its own time."""
-    p = placed(tmp_path, TOOK=TOOK % (T - DAY, T + DAY, shift, sent), ROWS="".join(f"c{k},i&j,1,{T + DAY + k * 3_600_000}\n" for k in range(10)))
+@pytest.mark.parametrize("shift, same, sent, off", [
+    (0, (), 10, 0), (2 * 3_600_000, (), 10, 10), (-512, (), 10, 10), (2 * 3_600_000, (), 4, 0), (0, (), 0, 0),
+    (20_000, (0, 5), 10, 8),  # an export without seconds, with two orders of a whole minute
+    (20_000, (0,), 3, 0),  # the same at a shop with three orders
+    (3_600_000, (6, 7), 8, 0)])  # the hour that the clocks repeat, and orders after it
+def test_purchases_that_the_export_gives_at_another_time(tmp_path, shift, same, sent, off):
+    """As when --timezone is missing, or the shop sends seconds that its export lacks: each counts twice. It takes five, and over three times those at their own time (D336)."""
+    p = placed(tmp_path, TOOK=TOOK % (T - DAY, T + DAY, shift, same, sent), ROWS="".join(f"c{k},i&j,1,{T + DAY + k * 3_600_000}\n" for k in range(10)))
     with gzip.open(tmp_path / "day1/Shop.test.csv.gz", "wt") as f:
         f.write(f"user_id,parent_asin,rating,timestamp\nc0,i&j,1,{T - DAY}\nc1,x,1,{T}\n")
     r = subprocess.run([SCRIPT, "orders.csv"], **p, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    said = f"warning: purchases count twice. Your shop sent {sent} of the newest ones in orders.csv to the gateway, and each at another time than the export gives, as customer c0, item i&j"
-    assert (r.stdout.splitlines()[-1].startswith(said)) == says and ("count twice" in r.stdout) == says
+    said = f"warning: purchases count twice. Your shop sent {off} of the newest ones in orders.csv to the gateway, and each at another time than the export gives, as customer c{min({*range(10)} - {*same})}, item i&j"
+    assert (r.stdout.splitlines()[-1].startswith(said)) == ("count twice" in r.stdout) == (off > 0)
     calls = (tmp_path / "log").read_text().splitlines()
     asked = [i for i, c in enumerate(calls) if "/v1/recommend" in c]
     assert asked and max(asked) < next(i for i, c in enumerate(calls) if "/preload" in c)  # which adds the export's own
@@ -391,7 +395,7 @@ if open(os.environ["LOG"]).read().splitlines().count("curl " + sys.argv[1]) <= %
 @pytest.mark.parametrize("late, every, warns", [(1, 2, True), (99, 1, False)])
 def test_an_answer_without_the_history_is_asked_again(tmp_path, late, every, warns):
     """It does not say that the gateway holds no purchase. Ten in a row are no answer, and end the questions at the first."""
-    p = placed(tmp_path, TOOK=LATE % (late, every) + TOOK % (T - DAY, T + DAY, 2 * 3_600_000, 10), ROWS="".join(f"c{k},i&j,1,{T + DAY + k * 3_600_000}\n" for k in range(10)))
+    p = placed(tmp_path, TOOK=LATE % (late, every) + TOOK % (T - DAY, T + DAY, 2 * 3_600_000, (), 10), ROWS="".join(f"c{k},i&j,1,{T + DAY + k * 3_600_000}\n" for k in range(10)))
     (tmp_path / "bin/sleep").write_text('#!/bin/bash\necho "sleep $*" >> "$LOG"\n')
     (tmp_path / "bin/sleep").chmod(0o755)
     with gzip.open(tmp_path / "day1/Shop.test.csv.gz", "wt") as f:
