@@ -1,27 +1,41 @@
 """The confirmation of the candidate for 0.6.0 on orders that nobody here has
 read (docs/registration/candidate-060.md, docs/DECISIONS.md, D263 to D296).
 
-usage: candidate.py orders WORK (--registered COMMIT | --rehearse READ)
+usage: candidate.py orders WORK --part PART (--registered COMMIT | --rehearse READ)
        candidate.py ask WORK --old TREE [--jobs N]
-       candidate.py table WORK OUT
+       candidate.py figures WORK FILE [--first EARLIER]
+       candidate.py table OUT FILE FILE FILE FILE
        candidate.py draws READ OUT [--jobs N]
 
-orders downloads the sets of the registration, takes from X5's file the
-remainders of FULL alone, and cuts the small shops. It refuses to start unless
-COMMIT is on origin and holds this program, the builder and the gateway as they
-stand. --rehearse takes orders that were read before, from READ, the WORK of
-own_auto.py: X5-0 and `uci` for the full shops, small shops of `electronics`,
-`cosmetics` and `uci`, and two categories, whose files are in READ/data. ask
-first asks X5's shops by the column of either width, by which WIDER takes one
-for all that follows, then builds the bundles of every side and asks for every
-list. OLD's tree is that of 0.5.0, a worktree at its commit with bin/gateway
-built in it, as here. A run that stops goes on where it was. table applies RULE,
-WIDER, COLUMN and then LINES beside the ranker that these leave, and writes
-everything at once, or nothing where the run is not whole or a program did not
-do what it says. draws
-says how often the lines catch a harm of the size that they name and let a
+The run goes in the four PARTS, each with sets of its own and a WORK of its own,
+on as many machines. orders downloads the sets of a part, takes from X5's file
+the remainders of FULL alone, and cuts the small shops. It refuses to start
+unless COMMIT is on origin and holds this program, the builder and the gateway
+as they stand, and so do the steps after it. --rehearse takes orders that were
+read before, from READ, the WORK of own_auto.py: X5-0 and `uci` for the full
+shops, small shops of `electronics`, `cosmetics` and `uci`, and two categories,
+whose files are in READ/data. ask builds the bundles of every side and asks for
+every list. Of X5 it asks first with the column of either width, by which WIDER
+takes one for what follows there; the other parts do not wait for it and ask
+with either. OLD's tree is that of 0.5.0, a worktree at its commit with
+bin/gateway built in it, as here. A step that is broken off goes on where it was
+with the same command.
+
+figures writes what a part has found to one FILE: means, changes and intervals,
+and of a small shop its sums. It holds no customer, no item and no order, so it
+may leave the machine. Before the part is whole it writes a digest of each result
+that is there. Where a machine is lost with its WORK the part begins anew, and
+--first takes the last FILE of before: each result that it had must come out the
+same, or the run ends. table takes the FILEs of all parts, which must be of one
+commit and hold every set once, applies RULE, WIDER, COLUMN and then LINES
+beside the ranker that these leave, and writes everything at once, or nothing
+where a part is not there or a program did not do what it says. The width that
+WIDER leaves out is dropped before any line of COLUMN or LINES is counted.
+
+draws says how often the lines catch a harm of the size that they name and let a
 change without harm pass, by draws from what small_column.py's ask and full
-keep in READ. None of what WORK holds enters the repository. OUT must not exist.
+keep in READ. None of what WORK holds enters the repository. OUT and FILE must
+not exist.
 """
 
 import pathlib
@@ -34,6 +48,7 @@ import argparse
 import bisect
 import csv
 import gzip
+import hashlib
 import io
 import json
 import math
@@ -76,7 +91,27 @@ AMAZON = "https://mcauleylab.ucsd.edu/public_datasets/data/amazon_2023/benchmark
 CATEGORIES = ("Grocery_and_Gourmet_Food", "Sports_and_Outdoors", "Pet_Supplies", "Health_and_Household")  # by D146's rule once more (D291)
 EVERY = 2  # of a category's 28 days one in so many is judged, from the first on, for the time
 SMALL = {"marketplace": ((400, 84), (800, 150), (3200, 14)), "megamarket": ((200, 120), (800, 225), (3200, 20))}  # the customers of a shop, and how many shops of the size in each period, by shape.md
-REHEARSED = {"X5": ("X5-0",), "Iowa": ("uci",)}, {"electronics": ((1600, 3), (3200, 3)), "cosmetics": ((800, 3), (1600, 3)), "uci": ((400, 2),)}, ("Video_Games", "Musical_Instruments")  # of the last small ones nearly every shop has 50 or more who bought again
+PARTS = {  # full shops, small ones and categories that one machine asks for, and what a rehearsal has in their place
+    "x5": ({"X5": FULL["X5"]}, {}, ()),
+    "small": ({"Iowa": FULL["Iowa"]}, SMALL, ()),
+    "health": ({}, {}, ("Health_and_Household", "Sports_and_Outdoors")),
+    "pet": ({}, {}, ("Pet_Supplies", "Grocery_and_Gourmet_Food")),
+}
+REHEARSED = {
+    "x5": ({"X5": ("X5-0",)}, {}, ()),
+    "small": ({"Iowa": ("uci",)}, {"electronics": ((1600, 3), (3200, 3)), "cosmetics": ((800, 3), (1600, 3)), "uci": ((400, 2),)}, ()),  # of the last nearly every shop has 50 or more who bought again
+    "health": ({}, {}, ("Video_Games",)),
+    "pet": ({}, {}, ("Musical_Instruments",)),
+}
+KNOWN = {  # the SHA-256 of files that were read before, by again/confirm.md and small-shops/shape.md
+    again.X5_FILE: "866ace4ff511aa3ad548efba204b61c48048f020ba327616fafc2939c1e00362",
+    "2019-Oct.csv": "8ebca1ad741295297368f2cf0315e3f36853a1a11768fb16babf8c9b83838147",
+    "2019-Nov.csv": "7d9932fdf2667f3d800655f55a623d7f71b22ff8d606da55bf93cfc307ebf213",
+    "2019-Dec.csv": "da6710fe2ee8a5034ae3d442c6da1b1c5c0b355505eb3a9af14b60774b376dc2",
+    "2020-Jan.csv": "5fa680c3c1951ab323b521392fa8413ac5440a21e629cc6df54d1889dd54d951",
+    "megamarket.zip": "f6bbc5909c5999ee1009dcb06c0486562520eb71306af40339f0fcbd372f5782",
+}
+MONTHS = tuple(f"{month}.csv" for month in ("2019-Oct", "2019-Nov", "2019-Dec", "2020-Jan", "2020-Feb", "2020-Mar", "2020-Apr"))  # marketplace's files, with the judged days
 JUDGES = oa.JUDGES
 THEIRS, OURS, ALONE, WITHOUT = "0.5.0", "the candidate", "the column alone", "without the column"  # the sides of the run
 LISTS = ("list a", "list b", "list c", "BM25", "best sellers")
@@ -159,6 +194,24 @@ ASKS = {THEIRS: ("without own", "own 5", "own auto"), OURS: ("without own", "own
 ONCE = {THEIRS: ("own 5",), WITHOUT: ("without own", "own 5")}  # what the full shops are asked for with the first seed alone: it shows that without the column nothing changes, and is counted for nothing else
 
 
+def named(side, width):
+    """A side as it stands in WORK and in a part's file, where the sides with the column are there once for each width."""
+    return f"{side}, {width} partners" if side in (OURS, ALONE) else side
+
+
+def sides_at(widths):
+    """{named's name: (side, width)} of all sides, those with the column by each of the widths."""
+    return {named(side, n): (side, n) for side in ASKS for n in (widths if side in (OURS, ALONE) else widths[:1])}
+
+
+def judged_by(x, width):
+    """What a part's file says as if the other width had never been asked for: the names lose the one that step W has taken, and what stands under the other is gone."""
+    if not isinstance(x, dict):
+        return x
+    others = tuple(f", {n} partners" for n in WIDTHS if n != width)
+    return {k.removesuffix(f", {width} partners"): judged_by(y, width) for k, y in x.items() if not k.endswith(others)}
+
+
 def compared_by(column):
     """The two sides whose lists step C compares: with the column if step A has taken it, so that the lines judge the share and the general weights alone."""
     return (ALONE, OURS) if column else (THEIRS, WITHOUT)
@@ -211,12 +264,25 @@ def of_all(x):
 
 
 def begun(work, step):
-    """Notes that a step of the run starts, once more where it was broken off. After an error of the run itself, such as a degraded answer, none does: what comes next is an amendment."""
+    """Notes that a step of the run starts, once more where it was broken off. After an error of the run itself, such as a degraded answer, none does: what comes next is an amendment. Every step is of the program that orders began with."""
     if (work / "stopped.txt").exists():
         sys.exit(f"An answer or a program of this run failed ({work / 'stopped.txt'}), so nothing is decided and no figure is written.")
+    held_here(json.loads((work / "made-of.json").read_text()))
     if step:
-        with open(work / "starts.txt", "a") as f:
-            f.write(f"{step} {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n")
+        at_time(work, f"{step} begins")
+
+
+def at_time(work, what):
+    with open(work / "starts.txt", "a") as f:
+        f.write(f"{what} {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n")
+
+
+def held_here(made):
+    """Ends the step unless this program is the one that a part was begun with."""
+    if "registered" in made:
+        again.registered(made["registered"])
+    elif (at := sh.head()) != made["rehearsal"]:
+        sys.exit(f"It was begun at {made['rehearsal']}, and this program is at {at}")
 
 
 # The orders
@@ -242,56 +308,84 @@ def iowa(path):
     return rows
 
 
-def orders(work, commit, read):
+def orders(work, part, commit, read):
     data = work / "data"
+    full, small_, categories = (REHEARSED if read else PARTS)[part]
     if read:
-        again.held_to(work, {"rehearsal": sh.head(), "read": str(read)})
+        again.held_to(work, {"rehearsal": sh.head(), "read": str(read), "part": part})
         begun(work, "orders")
-        full, small, categories = REHEARSED
         data.mkdir(parents=True, exist_ok=True)
         for name in files_of(categories):
             if not (data / name).exists():
                 shutil.copy(read / "data" / name, data / name)
+            noted(work, name, build.sha256(data / name))
+        for name in sorted({n for some in full.values() for n in some} | small_.keys()):
+            noted(work, f"{name}/lines.csv.gz", build.sha256(read / name / "lines.csv.gz"))
         for name in (n for some in full.values() for n in some):
             if not (work / "orders" / f"{name}.csv.gz").exists():
                 write_lines(work, name, again.kept_lines(read / name / "lines.csv.gz"))
-        for name in small:
+        for name in small_:
             if not (work / "small" / name / "cut.json").exists():
                 c = again.case(name, HERE, read)
-                cut(work, name, shape.lines_of(c.rows), c.starts[-2:], small[name])
+                cut(work, name, shape.lines_of(c.rows), c.starts[-2:], small_[name])
+        at_time(work, "orders ends")
         return
     commit = again.registered(commit)
     if DRAFT in subprocess.run(["git", "-C", sh.ROOT, "show", f"{commit}:{REGISTRATION}"], check=True, stdout=subprocess.PIPE, text=True).stdout:
         sys.exit(f"{REGISTRATION} is still a draft at {commit}")
-    again.held_to(work, {"registered": commit})
+    again.held_to(work, {"registered": commit, "part": part})
     begun(work, "orders")
     data.mkdir(parents=True, exist_ok=True)
-    wanted = [n for n in FULL["X5"] if not (work / "orders" / f"{n}.csv.gz").exists()]
+    wanted = [n for n in full.get("X5", ()) if not (work / "orders" / f"{n}.csv.gz").exists()]
     if wanted:
-        fetched(data / again.X5_FILE, again.X5_URL)
+        fetched(work, again.X5_FILE, again.X5_URL)
         for rest, rows in oa.x5_rows(data / again.X5_FILE, [int(n.split("-")[1]) for n in wanted]).items():
             write_lines(work, f"X5-{rest}", rows)
         (data / again.X5_FILE).unlink()
-    if not (work / "orders/Iowa.csv.gz").exists():
-        fetched(data / "iowa.zip", IOWA)
+    if "Iowa" in full and not (work / "orders/Iowa.csv.gz").exists():
+        fetched(work, "iowa.zip", IOWA)
         write_lines(work, "Iowa", iowa(data / "iowa.zip"))
-    for name, sizes in SMALL.items():
+    for name, sizes in small_.items():
         if not (work / "small" / name / "cut.json").exists():
             lines, starts = shape.whole_set(name, data)
+            for q in sorted((data / name).glob("*.sha256")):
+                noted(work, q.stem, q.read_text().split()[0])
+            if (data / name / "set.zip").exists():
+                noted(work, f"{name}.zip", build.sha256(data / name / "set.zip"))
             cut(work, name, lines, starts, sizes)
-    for name in files_of(CATEGORIES):
-        fetched(data / name, AMAZON + name)
+    for name in files_of(categories):
+        fetched(work, name, AMAZON + name)
+    at_time(work, "orders ends")
 
 
 def files_of(categories):
     return [f"{c}.{part}.csv.gz" for c in categories for part in ("train", "valid", "test")]
 
 
-def fetched(path, url):
+def downloads_of(part, rehearsal):
+    """The files that orders takes for a part."""
+    full, small_, categories = (REHEARSED if rehearsal else PARTS)[part]
+    if rehearsal:
+        return {*files_of(categories), *(f"{name}/lines.csv.gz" for name in small_), *(f"{n}/lines.csv.gz" for some in full.values() for n in some)}
+    return {*files_of(categories), *([again.X5_FILE] if "X5" in full else []), *(["iowa.zip"] if "Iowa" in full else []), *(MONTHS if "marketplace" in small_ else []), *(["megamarket.zip"] if "megamarket" in small_ else [])}
+
+
+def fetched(work, name, url):
+    path = work / "data" / name
     if not path.exists():
         urllib.request.urlretrieve(url, path.with_suffix(".part"))
         path.with_suffix(".part").rename(path)
-    print(f"{path.name} has SHA-256 {build.sha256(path)}", flush=True)
+    noted(work, name, build.sha256(path))
+
+
+def noted(work, name, sha):
+    """Keeps the SHA-256 of a file that the part is made of. One that was read before, or taken for this part before, must be the same file still."""
+    path = work / "downloads.json"
+    there = json.loads(path.read_text()) if path.exists() else {}
+    if sha != there.get(name, KNOWN.get(name, sha)):
+        sys.exit(f"{name} has SHA-256 {sha}, and had {there.get(name, KNOWN.get(name))}")
+    kept_answers(path, there | {name: sha})
+    print(f"{name} has SHA-256 {sha}", flush=True)
 
 
 def cut(work, name, x, starts, sizes):
@@ -439,16 +533,17 @@ def width_of(work, names):
 
 
 def asked(a):
-    """A full shop's answers by each side, one seed of ALS; of X5 the candidate's were asked for by widths."""
-    name, seed, width, trees, work = a
+    """A full shop's answers by each side, one seed of ALS, those with the column by each of the widths; of X5 the candidate's were asked for by widths."""
+    name, seed, wide, trees, work = a
     to, began = work / "full" / name / str(seed), time.time()
     if (to / "answers.json").exists():
         return
     to.mkdir(parents=True, exist_ok=True)
     (rows, T), data = case(name, work), work / "full" / name / "split"
     either = json.loads(path.read_text()) if (path := to / "widths.json").exists() else {}
-    got = {side: either[str(width)] if side == OURS and either else answered_by(side, width, to / side.replace(" ", "-"), trees[side == THEIRS], seed, data, rows, T) for side in ASKS}
-    kept_answers(to / "answers.json", {"users": oa.customers_of(rows, T), "sides": {side: x["answers"] for side, x in got.items()}, "again": got[OURS]["again"]})
+    sides = sides_at(wide) | ({named(OURS, n): (OURS, n) for n in WIDTHS} if either else {})
+    got = {key: either[str(n)] if side == OURS and either else answered_by(side, n, to / key.replace(" ", "-"), trees[side == THEIRS], seed, data, rows, T) for key, (side, n) in sides.items()}
+    kept_answers(to / "answers.json", {"users": oa.customers_of(rows, T), "sides": {key: x["answers"] for key, x in got.items()}, "again": min(x["again"] for x in got.values() if "again" in x)})
     print(name, seed, f"{len(oa.customers_of(rows, T))} requests, {time.time() - began:.0f} s", flush=True)
 
 
@@ -504,7 +599,7 @@ def beside(a):
     out = work / "full" / name / "rivals.npz"
     if out.exists():
         return
-    first = next(some[0] for some in (*FULL.values(), *REHEARSED[0].values()) if name in some)
+    first = first_of(name)
     chosen = work / "full" / first / "tuned.json"
     if not chosen.exists():
         chosen.write_text(json.dumps(tuned(*case(first, work))))
@@ -518,7 +613,7 @@ NEW_LISTS = ("BM25", "the simple way", "the best sellers")  # of items that are 
 
 def first_of(name):
     """The shop whose 28 days before choose a rival's settings for name: X5's remainders are one shop, so the first of them does for all."""
-    return next(some[0] for some in (*FULL.values(), *REHEARSED[0].values()) if name in some)
+    return next(some[0] for full, *_ in (*PARTS.values(), *REHEARSED.values()) for some in full.values() if name in some)
 
 
 def tried(a):
@@ -592,25 +687,24 @@ def replayed(width):
 
 def small(a):
     """A small shop's right items by each side's lists, for others and for its own customers, and by the simple ones for its own. Those of the sides are counted on the very lists that each side's builder and gateway have to give its own customers."""
-    to, width, trees = a
-    out, began = to / "right.npz", time.time()
+    to, trees = a
+    out, began, sides = to / "right.npz", time.time(), sides_at(WIDTHS)
     if out.exists():
         return
-    (T, export, who), seed, same, save = given(to), int(to.name.split("-")[1]) + 1, dict.fromkeys(ASKS, np.zeros(3, int)), {}
-    names = replayed(width)
+    (T, export, who), seed, same, save = given(to), int(to.name.split("-")[1]) + 1, dict.fromkeys(sides, np.zeros(3, int)), {}
     build.SEED = seed
     shop = sc.Shop(export)
-    rankers, own_, again_, *_ = sc.taught(shop, (width,))
+    rankers, own_, again_, *_ = sc.taught(shop)
     data = ba.split_of(to, export, T)
     for w, (users, theirs) in who.items():
         asked_ = ol.Asked(theirs, T)
         assert asked_.users == users
-        got = sc.lists(shop, [r for r in theirs if r[2] < T], [(u, T) for u in users], rankers, own_, (width,))
-        lists = {side: {"own auto": got[sc.AUTO, name], "without own": got[sc.NEW, sc.sides_of()[name].ranker]} for side, name in names.items()}
+        got = sc.lists(shop, [r for r in theirs if r[2] < T], [(u, T) for u in users], rankers, own_)
+        lists = {key: {"own auto": got[sc.AUTO, name], "without own": got[sc.NEW, sc.sides_of()[name].ranker]} for key, (side, n) in sides.items() for name in [replayed(n)[side]]}
         save |= {f"{w}/{how}/{side}": counted(asked_, x) for side, some in lists.items() for how, x in some.items()}
         if w == "inside":
-            for side in ASKS:
-                same[side] = served(its := to / side.replace(" ", "-"), trees[side == THEIRS], data, seed, side, width, users, T, lists[side])
+            for key, (side, n) in sides.items():
+                same[key] = served(its := to / key.replace(" ", "-"), trees[side == THEIRS], data, seed, side, n, users, T, lists[key])
                 shutil.rmtree(its, ignore_errors=True)  # five sixths of what a shop takes on the disk
             save |= {f"inside/own auto/{how}": x for how, x in rivals(theirs, T, *tuned(theirs, T))[1].items()}
             with tempfile.TemporaryDirectory(dir=to) as at:
@@ -619,7 +713,7 @@ def small(a):
                     run(("shop", 0, *([list(p.SETTINGS)] if run is p.tried else []), None, pathlib.Path(at)))
                 right = found_new(theirs, T, "shop", pathlib.Path(at), chosen_new(theirs, [T - SPAN, T], "shop", pathlib.Path(at)))[1]
             save |= {f"inside/without own/{how}": np.column_stack([np.zeros(len(users)), x]) for how, x in right.items()}
-    together.save(out, again=again_, orders=len({(u, t) for u, _, t in export}), same=np.stack([same[side] for side in ASKS]), **save)
+    together.save(out, again=again_, orders=len({(u, t) for u, _, t in export}), same=np.stack([*same.values()]), **save)
     print(to.parent.name, to.name, f"{again_} bought again, {time.time() - began:.0f} s", flush=True)
 
 
@@ -639,7 +733,7 @@ def served(to, tree, data, seed, side, width, users, T, lists):
 
 def events_of(a):
     """The right new items of 0.5.0 and of the candidate at each event of a category's period whose customer had one in the 365 days before, asked for at its time, before the gateway gets it; and of D252's rivals, with the settings that the 28 days before take."""
-    name, at, width, trees, work = a
+    name, at, trees, work = a
     to, began = work / "amazon" / name / str(at), time.time()
     if (to / "right.npz").exists():
         return
@@ -648,10 +742,12 @@ def events_of(a):
     lo, hi = np.searchsorted([t for *_, t in rows], [T, T + SPAN])
     events, asks, data, right = rows[lo:hi], had[lo - first : hi - first], ba.split_of(to, rows, T), {}
     assert max(t for *_, t in build.read_split(data, "test", "Shop")) < T, "a side would learn from a judged day"
-    for side in (THEIRS, OURS):
-        its, tree = to / side.replace(" ", "-"), trees[side == THEIRS]
-        shown = ba.replayed(tree, its, bundled(its, tree, data, seed, side, width), [data / f"Shop.{s}.csv.gz" for s in ("train", "valid", "test")], events, asks)
-        right[side] = np.array([i in x for (_, i, _), x in zip((e for e, ask in zip(events, asks) if ask), shown, strict=True)])
+    for key, (side, n) in sides_at(WIDTHS).items():
+        if side not in (THEIRS, OURS):
+            continue
+        its, tree = to / key.replace(" ", "-"), trees[side == THEIRS]
+        shown = ba.replayed(tree, its, bundled(its, tree, data, seed, side, n), [data / f"Shop.{s}.csv.gz" for s in ("train", "valid", "test")], events, asks)
+        right[key] = np.array([i in x for (_, i, _), x in zip((e for e, ask in zip(events, asks) if ask), shown, strict=True)])
         shutil.rmtree(its, ignore_errors=True)
     beside_ = work / "beside"
     for run, k in ((p.simple, at), (p.simple, at + 1)):  # its places count the 28 days before the first bundle as 0
@@ -703,6 +799,7 @@ def ask(work, old, jobs):
     begun(work, "ask")
     try:
         answered(work, old, jobs)
+        at_time(work, "ask ends")
     except SystemExit as end:  # an error, as a degraded answer is; a run that is broken off leaves none
         (work / "stopped.txt").write_text(f"{end}\n")
         raise
@@ -713,12 +810,12 @@ def answered(work, old, jobs):
     firsts = [n for n in names if first_of(n) == n]
     with ProcessPoolExecutor(jobs, max_tasks_per_child=4) as ex:
         list(ex.map(split, [(n, work) for n in names]))
-        list(ex.map(widths, [(n, seed, trees, work) for seed in SEEDS for n in full["X5"]]))
-        width = width_of(work, full["X5"])
-        list(ex.map(asked, [(n, seed, width, trees, work) for seed in SEEDS for n in names]))
-        list(ex.map(small, [(to, width, trees) for to in small_dirs(work)]))
+        list(ex.map(widths, [(n, seed, trees, work) for seed in SEEDS for n in full.get("X5", ())]))
+        wide = (width_of(work, full["X5"]),) if "X5" in full else WIDTHS
+        list(ex.map(asked, [(n, seed, wide, trees, work) for seed in SEEDS for n in names]))
+        list(ex.map(small, [(to, trees) for to in small_dirs(work)]))
         size = {c: sum(q.stat().st_size for q in (work / "data").glob(f"{c}.*.csv.gz")) for c in categories}
-        fitting(events_of, {(c, at, width, trees, work): size[c] * TAKES for c in categories for at in periods_of(work, c)}, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") - SPARE, jobs)
+        fitting(events_of, {(c, at, trees, work): size[c] * TAKES for c in categories for at in periods_of(work, c)}, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") - SPARE, jobs)
         list(ex.map(kept_case, [(n, work) for n in names]))
         list(ex.map(tried, [(n, part, work) for n in firsts for part in range(4)]))
         for some in (firsts, [n for n in names if n not in firsts]):
@@ -738,20 +835,32 @@ def kept_case(a):
 
 
 def sets_of(work):
-    """The full shops, the small ones and the categories of a run: the registration's, or a rehearsal's."""
-    return REHEARSED if "rehearsal" in json.loads((work / "made-of.json").read_text()) else (FULL, SMALL, CATEGORIES)
+    """The full shops, the small ones and the categories of the part in WORK: the registration's, or a rehearsal's."""
+    made = json.loads((work / "made-of.json").read_text())
+    return (REHEARSED if "rehearsal" in made else PARTS)[made["part"]]
 
 
-def missing(work, full, small_, categories):
-    """What a whole run has written and this one has not."""
+def results(work, full, small_, categories):
+    """The files that a whole part has written."""
     wanted = [work / "small" / name / "cut.json" for name in small_] + [to / "right.npz" for to in small_dirs(work)]
     for name in (n for names in full.values() for n in names):
         wanted += [*(work / "full" / name / f"{what}.npz" for what in ("rivals", "new")), *(work / "full" / name / str(seed) / "answers.json" for seed in SEEDS)]
-    wanted += [work / "full" / name / str(seed) / "widths.json" for name in full["X5"] for seed in SEEDS]
+    wanted += [work / "full" / name / str(seed) / "widths.json" for name in full.get("X5", ()) for seed in SEEDS]
     for name in categories:
-        whole = all((work / "data" / f).exists() for f in files_of([name]))
-        wanted += [work / "amazon" / name / str(at) / "right.npz" for at in (periods_of(work, name) if whole else (0,))]
-    return [str(q.relative_to(work)) for q in wanted if not q.exists()]
+        have = all((work / "data" / f).exists() for f in files_of([name]))
+        wanted += [work / "amazon" / name / str(at) / "right.npz" for at in (periods_of(work, name) if have else (0,))]
+    return wanted
+
+
+def digest(path):
+    """The SHA-256 of what a result says, which the zip of an .npz would mix with the time."""
+    if path.suffix != ".npz":
+        return build.sha256(path)
+    h = hashlib.sha256()
+    with np.load(path) as f:
+        for k in sorted(f.files):
+            h.update(f"{k} {f[k].dtype} {f[k].shape} ".encode() + f[k].tobytes())
+    return h.hexdigest()
 
 
 class Full(NamedTuple):
@@ -793,11 +902,45 @@ def of_orders(orders_, who):
     return (orders_ >= lo) & (orders_ <= hi)
 
 
-def auto_changes(full, before, after):
+def changes_among(columns, users):
+    """{group: {before: {after: the change from the one to the other, with its 95% interval}}} for columns, {(group, name): one value for each request}, all by the same draws of the customers, and those draws' means by column. A change is to the bit what bundle_age.change_of gives for the two alone."""
+    drawn, out = dict(zip(columns, sh.resampled([*columns.values()], users).T)), {}
+    with np.errstate(divide="ignore", invalid="ignore"):  # of a list that finds nothing, which no line reads
+        for (group, before), a in columns.items():
+            out.setdefault(group, {})[before] = {after: [float(b.sum() / a.sum() - 1), *map(float, np.percentile(drawn[group, after] / drawn[group, before] - 1, [2.5, 97.5]))] for (of, after), b in columns.items() if of == group}
+    return out, drawn
+
+
+def told(full):
+    """What a part's file says of a full shop, by the customers' orders before: how many are asked, the right items of each list, those that they had and the new ones, and the changes between any two lists of one way to ask, of the new items and with "auto" of all."""
+    asked_ = {}
+    for who in oa.GROUPS:
+        if not (k := of_orders(full.orders, who)).any():
+            continue
+        right = {key: x[k] for key, x in full.right.items()}
+        changes, _ = changes_among({((how, "new"), n): x[:, 1].copy() for (how, n), x in right.items()} | {((how, "all"), n): x.sum(1) for (how, n), x in right.items() if how == "own auto"}, full.users[k])
+        of = {"requests": int(k.sum()), "right": {}, "new": {}, "changes": {}}
+        for (how, n), x in right.items():
+            of["right"].setdefault(how, {})[n], of["new"].setdefault(how, {})[n] = [*map(float, x.mean(0))], float(x[:, 1].copy().mean())
+        for (how, kind), some in changes.items():
+            of["changes"].setdefault(how, {})[kind] = some
+        asked_[who] = of
+    return {"least": full.least, "same": dict(full.same), "asked": asked_}
+
+
+def change_in(x, how, before, after, who="all", kind="new"):
+    return tuple(x["asked"][who]["changes"][how][kind][before][after])
+
+
+def told_category(users, right):
+    """What a part's file says of a category: its requests, how often each list holds the event's item, the changes between any two, and of the candidate over 0.5.0 each draw of the customers, for the mean of the categories."""
+    changes, drawn = changes_among({("", n): x for n, x in right.items()}, users)
+    return {"requests": len(users), "new": {n: float(x.mean()) for n, x in right.items()}, "changes": changes[""], "drawn": {n: (drawn["", n] / drawn["", THEIRS] - 1).tolist() for n in right if n not in (THEIRS, *NEW_LISTS)}}
+
+
+def auto_changes(x, before, after):
     """{who: the change of all right items of `own` "auto" from one side to another, with its interval}, for all, by the orders before, and of the new items alone."""
-    a, b = (full.right["own auto", side] for side in (before, after))
-    out = {who: ba.change_of(a[k].sum(1), b[k].sum(1), full.users[k]) for who in oa.GROUPS if (k := of_orders(full.orders, who)).any()}
-    return out | {NEW: ba.change_of(a[:, 1], b[:, 1], full.users)}
+    return {who: change_in(x, "own auto", before, after, who, "all") for who in x["asked"]} | {NEW: change_in(x, "own auto", before, after)}
 
 
 def widened(x, luck):
@@ -806,19 +949,17 @@ def widened(x, luck):
 
 
 def column_changes(found, categories, shops_):
-    """What the lines of step A take: the change of the right new items by the column, without own, and with "auto" that of all right items by the column alone, each with its interval. A full shop's customers, a category's and the small shops of each set are drawn anew, and the mean of the categories is over draws of each. In small shops others and own customers weigh alike."""
+    """What the lines of step A take: the change of the right new items by the column, without own, and with "auto" that of all right items by the column alone, each with its interval. found and categories are what told and told_category say of each, and the mean of the categories is over draws of each. In small shops others and own customers weigh alike."""
     out = {}
-    for shop, full in found.items():
-        for who, how in ((START, "without own"), ("one order", "without own"), (MOMENT, MOMENT)):
-            k = of_orders(full.orders, who)
-            if k.any():
-                out[shop, who] = widened(ba.change_of(full.right[how, THEIRS][k, 1], full.right[how, OURS][k, 1], full.users[k]), LUCK[shop])
-        out[shop, AUTO] = widened(ba.change_of(*(full.right["own auto", side].sum(1) for side in (THEIRS, ALONE)), full.users), LUCK[shop, AUTO])
+    for shop, x in found.items():
+        for who, group, how in ((START, "all", "without own"), ("one order", "one order", "without own"), (MOMENT, "all", MOMENT)):
+            if group in x["asked"]:
+                out[shop, who] = widened(change_in(x, how, THEIRS, OURS, group), LUCK[shop])
+        out[shop, AUTO] = widened(change_in(x, "own auto", THEIRS, ALONE, kind="all"), LUCK[shop, AUTO])
     drawn = []
-    for name, (users, right) in categories.items():
-        means = sh.resampled([right[THEIRS], right[OURS]], users)
-        drawn.append((right[OURS].sum() / right[THEIRS].sum() - 1, means[:, 1] / means[:, 0] - 1))
-        out["Amazon", name] = widened((drawn[-1][0], *np.percentile(drawn[-1][1], [2.5, 97.5])), LUCK["Amazon"])
+    for name, x in categories.items():
+        drawn.append((x["changes"][THEIRS][OURS][0], np.array(x["drawn"][OURS])))
+        out["Amazon", name] = widened(x["changes"][THEIRS][OURS], LUCK["Amazon"])
     if drawn:
         change, all_ = (sum(some) / len(drawn) for some in zip(*drawn))
         out["Amazon", MEAN] = widened((change, *np.percentile(all_, [2.5, 97.5])), LUCK["Amazon"] / math.sqrt(len(drawn)))
@@ -831,7 +972,7 @@ def column_changes(found, categories, shops_):
 def shop_of(to):
     with np.load(to / "right.npz") as f:
         who = {w: {k.removeprefix(f"{w}/"): np.append(f[k].sum(0), [0, len(f[k])]) for k in f.files if k.startswith(f"{w}/")} for w in ss.WHO}
-        return ss.Counted(to.parent.name, ss.group_of(int(f["again"])), 0, int(f["orders"]), True, {w: x for w, x in who.items() if x}, {"same": f["same"]})
+        return ss.Counted(to.parent.name, ss.group_of(int(f["again"])), 0, int(f["orders"]), True, {w: x for w, x in who.items() if x}, {"same": dict(zip(sides_at(WIDTHS), f["same"]))})
 
 
 def by_group(shops_):
@@ -864,28 +1005,83 @@ def lines_table(held, changes, short=()):
     return ["| line | the change | |", "|---|---|---|", *(f"| {line} | {finer(changes[line.of, line.who]) if (line.of, line.who) in changes else 'nobody to count'} | {'holds' if ok else '**does not hold**' + (', since too few bought again' if line.of in short else '')} |" for line, ok in held.items())]
 
 
-def table(work, out):
+def read_part(path):
+    return json.loads(gzip.decompress(path.read_bytes()))
+
+
+def figures(work, out, first=None):
+    """Writes what a part has found to one file: a digest of each result that is there, and once the part is whole the figures, with no customer, no item and no order. With first, the file of the same part on a machine that was lost, each result there must have come out the same."""
     begun(work, None)
     made, (full, small_, categories) = json.loads((work / "made-of.json").read_text()), sets_of(work)
-    rehearsal = "rehearsal" in made
-    if holes := missing(work, full, small_, categories):
-        sys.exit(f"The run is not whole, so nothing is decided and no figure is written: {', '.join(holes)}")
-    found, shops_, events = {shop: full_of(work, names) for shop, names in full.items()}, [shop_of(to) for to in small_dirs(work)], {name: category_of(work, name) for name in categories}
-    same, lists = sum((x.same for x in found.values()), Counter()), np.sum([x.size["same"] for x in shops_], 0)
-    either = {(WIDER.of, WIDER.who): width_change(work, full["X5"])}
+    wanted = results(work, full, small_, categories)
+    d = {"made of": {k: made[k] for k in ("registered", "rehearsal", "part") if k in made}, "program at": sh.head(), "steps": (work / "starts.txt").read_text().splitlines(), "before": [],
+         "downloads": json.loads((work / "downloads.json").read_text()), "results": {str(q.relative_to(work)): digest(q) for q in wanted if q.exists()}}
+    if first:
+        there = read_part(first)
+        if there["made of"] != d["made of"]:
+            sys.exit(f"{first.name} is of {there['made of']}, and this part of {d['made of']}")
+        if other := [name for kind in ("downloads", "results") for name, sha in there[kind].items() if d[kind].get(name, sha) != sha]:
+            (work / "stopped.txt").write_text(f"not as on the machine before: {', '.join(other)}\n")
+            sys.exit(f"These are not as on the machine before, so nothing is decided and no figure is written: {', '.join(other)}")
+        d["before"] = [*there["before"], {"steps": there["steps"], "results": len(there["results"])}]
+    if len(d["results"]) == len(wanted):
+        shops_ = [{"set": x.source, "group": x.group, "orders": x.orders, "same": {side: n.tolist() for side, n in x.size["same"].items()}, "who": {w: {k: y.tolist() for k, y in some.items()} for w, some in x.who.items()}} for x in map(shop_of, small_dirs(work))]
+        d |= {"full": {shop: told(full_of(work, names)) for shop, names in full.items()}, "cut": {name: json.loads((work / "small" / name / "cut.json").read_text()) for name in small_}, "small": shops_, "categories": {name: told_category(*category_of(work, name)) for name in categories}}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(gzip.compress(json.dumps(d).encode(), mtime=0))
+    print(f"{out.name}: {'the part is whole' if 'full' in d else 'the part is not whole'}, {len(d['results']):,} of {len(wanted):,} results are there. {out.stat().st_size:,} bytes, SHA-256 {build.sha256(out)}", flush=True)
+
+
+def whole(files):
+    """The parts of a run, {part: what its file says} in the order of PARTS, and what they are made of. It ends unless there is each part once, whole and all of one commit, which is this program's, each with every set and file of its own."""
+    nothing, some = "so nothing is decided and no figure is written", [read_part(q) for q in files]
+    names, made = Counter(d["made of"]["part"] for d in some), sorted({json.dumps({k: x for k, x in d["made of"].items() if k != "part"}) for d in some})
+    if wrong := [f"{part} is there {names[part]} times" for part in (*PARTS, *sorted(names.keys() - PARTS.keys())) if names[part] != 1]:
+        sys.exit(f"The run is not whole, {nothing}: {', '.join(wrong)}")
+    if len(made) > 1:
+        sys.exit(f"The parts are not of one commit, {nothing}: {', '.join(made)}")
+    held_here(of := json.loads(made[0]))
+    parts = {part: d for part in PARTS for d in some if d["made of"]["part"] == part}
+    for part, d in parts.items():
+        full, small_, categories = (REHEARSED if "rehearsal" in of else PARTS)[part]
+        times = [x.split()[-1] for x in d["steps"]]
+        if "full" not in d or d["steps"][-1].split()[:2] != ["ask", "ends"] or times != sorted(times):
+            sys.exit(f"{part} is not whole, {nothing}")
+        if (d["full"].keys(), d["cut"].keys(), d["categories"].keys()) != (full.keys(), small_.keys(), set(categories)) or d["downloads"].keys() != downloads_of(part, "rehearsal" in of) or any(KNOWN.get(name, sha) != sha for name, sha in d["downloads"].items()):
+            sys.exit(f"{part} has not its own sets and files, {nothing}")
+    return parts, of
+
+
+def story(d):
+    """When the steps of a part were started and when the last ended, and on how many machines before."""
+    def times(steps):
+        n = Counter(x.split()[0] for x in steps if x.split()[1] == "begins")
+        return ", ".join(f"`{step}` {k} time{'s' * (k > 1)}" for step, k in n.items()) + f", from {steps[0].split()[-1]} to {steps[-1].split()[-1]}"
+    return "started " + times(d["steps"]) + "".join(f"; begun before on a machine that was lost, {times(x['steps'])}, whose {x['results']:,} results came out the same" for x in d["before"])
+
+
+def table(out, files):
+    parts, made = whole(files)
+    rehearsal, wide = "rehearsal" in made, parts["x5"]["full"]["X5"]
+    either = {(WIDER.of, WIDER.who): widened(change_in(wide, "without own", *(named(OURS, n) for n in WIDTHS)), LUCK["X5"])}
+    width = width_by(judged("W", either))
+    of = {kind: {name: judged_by(x, width) for d in parts.values() for name, x in d[kind].items()} for kind in ("full", "categories")}
+    found, events = of["full"], of["categories"]
+    shops_ = [ss.Counted(x["set"], x["group"], 0, x["orders"], True, {w: {k: np.array(y) for k, y in some.items()} for w, some in x["who"].items()}, x["same"]) for d in parts.values() for y in d["small"] for x in [judged_by(y, width)]]
+    same, lists = sum((Counter(x["same"]) for x in found.values()), Counter()), np.sum([[x.size[side] for side in ASKS] for x in shops_], 0)
     programs = {"X5 and Iowa: with the column turned off every answer without `own` and with 5, those to a customer without an order among them, is 0.5.0's, item by item, scores included": 0 < same["of"] == same["the same"],
                 "small shops: the lists of each side's gateway hold the items that are counted, but for one in a thousand": all(0 < .999 * n <= items for n, items, _ in lists),
-                "the width that was built is the one that step W takes": width_of(work, full["X5"]) == width_by(judged("W", either))}
+                "the width that was built is the one that step W takes": ALONE in found["X5"]["asked"]["all"]["right"]["own auto"]}
     if broken := [what for what, ok in programs.items() if not ok]:
         sys.exit(f"This line does not hold, so nothing is decided and no figure is written: {'; '.join(broken)}")
     changes = {"W": either, "A": column_changes(found, events, shops_)}
     held = {step: judged(step, some) for step, some in changes.items()}
     before, after = compared_by(all(held["A"].values()))
     changes["C"] = {(shop, who): x for shop, full_ in found.items() for who, x in auto_changes(full_, before, after).items()} | small_changes(shops_, before, after)
-    short = {shop: x.least for shop, x in found.items() if x.least < build.ENOUGH}
+    short = {shop: x["least"] for shop, x in found.items() if x["least"] < build.ENOUGH}
     held["C"] = judged("C", changes["C"], short)
     form, behind = outcome(held), []
-    whole = [f"| {shop} | {who} | {finer(x)} |" for (shop, who), x in ({(shop, who): x for shop, full_ in found.items() for who, x in auto_changes(full_, THEIRS, OURS).items()} | small_changes(shops_, THEIRS, OURS)).items()]
+    beside_lines = [f"| {shop} | {who} | {finer(x)} |" for (shop, who), x in ({(shop, who): x for shop, full_ in found.items() for who, x in auto_changes(full_, THEIRS, OURS).items()} | small_changes(shops_, THEIRS, OURS)).items()]
 
     def right(x):
         return "{:.4f} + {:.4f}".format(*x)
@@ -898,20 +1094,16 @@ def table(work, out):
     new, auto = [], []
     for shop, x in found.items():
         for how, title in (("without own", START), (MOMENT, MOMENT)):
-            for who in oa.GROUPS:
-                if (k := of_orders(x.orders, who)).any():
-                    ours = x.right[how, OURS][k, 1]
-                    new.append(f"| {shop} | {title} | {who} | {k.sum():,} | {x.right[how, THEIRS][k, 1].mean():.4f} | {ours.mean():.4f} | {finer(ba.change_of(x.right[how, THEIRS][k, 1], ours, x.users[k]))} | "
-                               + " | ".join(f"{x.right[how, n][k, 1].mean():.4f}, " + beside(shop, f"{title}, {who}", n, ba.change_of(x.right[how, n][k, 1], ours, x.users[k])) for n in NEW_LISTS) + " |")
-        for who in (who for who in oa.GROUPS if of_orders(x.orders, who).any()):
-            k = of_orders(x.orders, who)
-            sides = [x.right["own auto", side][k] for side in ASKS]
-            auto.append(f"| {shop} | {who} | {k.sum():,} | " + " | ".join(right(y.mean(0)) for y in sides) + f" | {finer(ba.change_of(sides[0].sum(1), x.right['own auto', built_of(form)][k].sum(1), x.users[k]))} |")
+            for who, y in x["asked"].items():
+                new.append(f"| {shop} | {title} | {who} | {y['requests']:,} | {y['new'][how][THEIRS]:.4f} | {y['new'][how][OURS]:.4f} | {finer(change_in(x, how, THEIRS, OURS, who))} | "
+                           + " | ".join(f"{y['new'][how][n]:.4f}, " + beside(shop, f"{title}, {who}", n, change_in(x, how, n, OURS, who)) for n in NEW_LISTS) + " |")
+        for who, y in x["asked"].items():
+            auto.append(f"| {shop} | {who} | {y['requests']:,} | " + " | ".join(right(y["right"]["own auto"][side]) for side in ASKS) + f" | {finer(change_in(x, 'own auto', THEIRS, built_of(form), who, 'all'))} |")
         for n in LISTS:
-            y, ours = x.right["own auto", n].sum(1), x.right["own auto", built_of(form)].sum(1)
-            auto.append(f"| {shop} | beside it: {n} | {len(y):,} | {right(x.right['own auto', n].mean(0))} | | | | {beside(shop, AUTO, n, ba.change_of(y, ours, x.users))} |")
-    for name, (users, x) in events.items():
-        new.append(f"| {name} | at each event | all | {len(users):,} | {x[THEIRS].mean():.4f} | {x[OURS].mean():.4f} | {finer(ba.change_of(x[THEIRS], x[OURS], users))} | " + " | ".join(f"{x[n].mean():.4f}, " + beside(name, "at each event", n, ba.change_of(x[n], x[OURS], users)) for n in NEW_LISTS) + " |")
+            y = x["asked"]["all"]
+            auto.append(f"| {shop} | beside it: {n} | {y['requests']:,} | {right(y['right']['own auto'][n])} | | | | {beside(shop, AUTO, n, change_in(x, 'own auto', n, built_of(form), kind='all'))} |")
+    for name, x in events.items():
+        new.append(f"| {name} | at each event | all | {x['requests']:,} | {x['new'][THEIRS]:.4f} | {x['new'][OURS]:.4f} | {finer(x['changes'][THEIRS][OURS])} | " + " | ".join(f"{x['new'][n]:.4f}, " + beside(name, "at each event", n, x["changes"][n][OURS]) for n in NEW_LISTS) + " |")
     small_rows = []
     for g, some in by_group(shops_):
         released = small_changes([z for cell in some for z in cell], THEIRS, built_of(form, g), False)
@@ -929,11 +1121,11 @@ def table(work, out):
                 by_set.append(f"| {source} | {group} | {len(cell)} | {np.median([x.orders for x in cell]):,.0f} | {title} | {sum(x.who[w][f'own auto/{OURS}'][3] for x in have):,.0f} | " + " | ".join(f"{ss.per_request(have, w, f'without own/{side}')[1]:.4f}" for side in (THEIRS, OURS)) + " | " + " | ".join(right(ss.per_request(have, w, k)) if (k := f"own auto/{n}") in have[0].who[w] else "" for n in (*ASKS, *LISTS)) + " |")
     text = ["# The candidate for 0.6.0 on unread orders", "", f"`candidate.py table` at {sh.head()}, " + ("**a rehearsal on orders that were read before.** It shows that the program runs, and decides nothing." if rehearsal else f"registered at {made['registered']} (docs/registration/candidate-060.md)."), "",
             f"**{'If it decided: ' if rehearsal else ''}{form}.** build.py is set as {form.sets()}.", "",
-            "## Step W: how many partners", "", "New items of X5's customers without `own`, asked for at the start.", "", *lines_table(held["W"], either), "", *widths_table(work, full["X5"], found["X5"]), "",
-            "## Step A: the column", "", f"The column from {width_by(held['W'])} partners. New items without `own`, the candidate over 0.5.0. The intervals have the luck of rankers taught anew in them.", "", *lines_table(held["A"], changes["A"]), "",
+            "## Step W: how many partners", "", "New items of X5's customers without `own`, asked for at the start.", "", *lines_table(held["W"], either), "", *widths_table(wide), "",
+            "## Step A: the column", "", f"The column from {width} partners. New items without `own`, the candidate over 0.5.0. The intervals have the luck of rankers taught anew in them.", "", *lines_table(held["A"], changes["A"]), "",
             "## Step C: the share and the general weights", "", f"`own` \"auto\", {after} over {before}.", "", *lines_table(held["C"], changes["C"], short),
-            *(f"| {shop}: 50 or more customers who bought an item again teach each bundle | {x.least} at the least | {'**does not hold**' if shop in short else 'holds'} |" for shop, x in found.items()), "",
-            "Beside the lines, the whole candidate over 0.5.0 with `own` \"auto\":", "", "| shop | customers | the change |", "|---|---|---|", *whole, "",
+            *(f"| {shop}: 50 or more customers who bought an item again teach each bundle | {x['least']} at the least | {'**does not hold**' if shop in short else 'holds'} |" for shop, x in found.items()), "",
+            "Beside the lines, the whole candidate over 0.5.0 with `own` \"auto\":", "", "| shop | customers | the change |", "|---|---|---|", *beside_lines, "",
             "The run itself: " + "; ".join(f"{what}: holds" for what in programs) + ".", "",
             "## New items, beside the strongest simple lists", "", f"Right new items of ten without `own`, a mean over {len(SEEDS)} seeds of ALS at X5 and Iowa. After each simple list's figure stands the candidate over it. Each has the setting that the 28 days before take. 95% intervals over {sh.RESAMPLES:,} draws of the customers, or of the small shops of each set.", "",
             "| shop | asked | customers | requests | 0.5.0 | the candidate | change | " + " | ".join(NEW_LISTS) + " |", "|---|---|---|---:|---:|---:|---|" + "---|" * len(NEW_LISTS), *new, "",
@@ -941,20 +1133,18 @@ def table(work, out):
             "## Small shops with `own` \"auto\"", "", "What goes in: the mean over the group's sets, with a 95% interval over draws of each set's shops.", "", "| customers who bought an own item again | asked | over 0.5.0 | " + " | ".join(f"over {how}" for how in LISTS) + " |", "|---|---|---|" + "---|" * len(LISTS), *small_rows, "",
             "By set, right items of ten: the new ones without `own` by 0.5.0 and with the column, and with `own` \"auto\" bought before + new:", "", "| set | who bought an own item again | shops | orders | asked | requests | 0.5.0, new | the column, new | " + " | ".join((*ASKS, *LISTS)) + " |", "|---|---|---:|---:|---|---:|---:|---:|" + "---|" * (len(ASKS) + len(LISTS)), *by_set, "",
             "## Where a simple list is ahead for certain", "", *([f"- {x}" for x in behind] or ["Nowhere."]), "", "## The orders", "", *([] if rehearsal else [SOURCES, ""]),
-            "- Started: " + ", ".join(f"`{step}` {n} time{'s' * (n > 1)}" for step, n in Counter(x.split()[0] for x in (work / "starts.txt").read_text().splitlines()).items()),
-            *(f"- `{q.parent.name}`: " + ", ".join(f"{n} {what}" for what, n in json.loads(q.read_text()).items()) for q in sorted((work / "small").glob("*/cut.json"))),
+            *(f"- `{part}`, at {d['program at']}: {story(d)}. It read " + ", ".join(f"{name} ({sha})" for name, sha in sorted(d["downloads"].items())) for part, d in parts.items()),
+            *(f"- `{name}`: " + ", ".join(f"{n} {what}" for what, n in x.items()) for name, x in sorted((name, x) for d in parts.values() for name, x in d["cut"].items())),
             *(f"- Of {n:,} lists of the gateway of {side} in small shops {items:,} hold the items that are counted, {order:,} in the same order" for side, (n, items, order) in zip(ASKS, lists))]
     sh.write(out, text)
 
 
-def widths_table(work, names, full):
+def widths_table(x):
     """X5's right new items without own by the column of either width, at the start and at each customer's own moment, by the orders before. The one that step W leaves out stands nowhere else."""
-    by, rows = {(how, n): np.concatenate(x) for (how, n), x in widths_of(work, names)[1].items()}, []
+    rows, wide = [], [named(OURS, n) for n in WIDTHS]
     for how, title in (("without own", START), (MOMENT, MOMENT)):
-        for who in (who for who in oa.GROUPS if of_orders(full.orders, who).any()):
-            k = of_orders(full.orders, who)
-            old, *new = full.right[how, THEIRS][k, 1], *(by[how, n][k] for n in WIDTHS)
-            rows.append(f"| {title} | {who} | {k.sum():,} | {old.mean():.4f} | " + " | ".join(f"{x.mean():.4f}, {finer(ba.change_of(old, x, full.users[k]))}" for x in new) + f" | {finer(ba.change_of(*new, full.users[k]))} |")
+        for who, y in x["asked"].items():
+            rows.append(f"| {title} | {who} | {y['requests']:,} | {y['new'][how][THEIRS]:.4f} | " + " | ".join(f"{y['new'][how][n]:.4f}, {finer(change_in(x, how, THEIRS, n, who))}" for n in wide) + f" | {finer(change_in(x, how, *wide, who))} |")
     return ["| asked | customers | requests | 0.5.0 | " + " | ".join(f"{n} partners, over 0.5.0" for n in WIDTHS) + " | " + WIDER.who + " |", "|---|---|---:|---:|---|---|---|", *rows]
 
 
@@ -1234,6 +1424,7 @@ if __name__ == "__main__":
     sub = p.add_subparsers(dest="step", required=True)
     s = sub.add_parser("orders")
     s.add_argument("work", type=pathlib.Path)
+    s.add_argument("--part", required=True, choices=PARTS)
     g = s.add_mutually_exclusive_group(required=True)
     g.add_argument("--registered", metavar="COMMIT")
     g.add_argument("--rehearse", type=pathlib.Path, metavar="READ")
@@ -1241,22 +1432,29 @@ if __name__ == "__main__":
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("--old", type=pathlib.Path, required=True, metavar="TREE")
     s.add_argument("--jobs", type=int, default=3)
-    s = sub.add_parser("table")
+    s = sub.add_parser("figures")
     s.add_argument("work", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path, metavar="FILE")
+    s.add_argument("--first", type=pathlib.Path, metavar="EARLIER")
+    s = sub.add_parser("table")
     s.add_argument("out", type=pathlib.Path)
+    s.add_argument("files", type=pathlib.Path, nargs="+", metavar="FILE")
     s = sub.add_parser("draws")
     s.add_argument("work", type=pathlib.Path, metavar="READ")
     s.add_argument("out", type=pathlib.Path)
     s.add_argument("--jobs", type=int, default=3)
     a = p.parse_args()
-    a.work = a.work.resolve()
+    if "work" in a:
+        a.work = a.work.resolve()
     if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
     if a.step == "orders":
-        orders(a.work, a.registered, a.rehearse and a.rehearse.resolve())
+        orders(a.work, a.part, a.registered, a.rehearse and a.rehearse.resolve())
     if a.step == "ask":
         ask(a.work, a.old.resolve(), a.jobs)
+    if a.step == "figures":
+        figures(a.work, a.out, a.first)
     if a.step == "table":
-        table(a.work, a.out)
+        table(a.out, a.files)
     if a.step == "draws":
         draws(a.work, a.out, a.jobs)
