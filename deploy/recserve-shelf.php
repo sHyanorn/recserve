@@ -34,7 +34,8 @@ add_shortcode('recserve_shelf', function ($given) {
 	);
 });
 // In a page WordPress makes the quotes of a shortcode with > in it curly before it reads the shortcode, so this one is read first.
-add_filter('render_block_core/shortcode', fn($html) => has_shortcode($html, 'recserve_shelf') ? do_shortcode($html) : $html);
+// Only in a block that holds nothing else: in a template a block already holds what its shortcodes printed, as a review that a visitor wrote.
+add_filter('render_block_core/shortcode', fn($html, $block) => preg_match('/^(?:\s*' . get_shortcode_regex(['recserve_shelf']) . ')+\s*$/', $block['innerHTML']) ? do_shortcode($html) : $html, 10, 2);
 
 add_action('wc_ajax_recserve_shelf', function () {
 	// The address of the last order that the shop has completed. Anybody can write another person's into their account or a new order.
