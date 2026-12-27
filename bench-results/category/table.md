@@ -79,3 +79,33 @@ Whole requests in a made-up catalogue of 1000000 items, without a ranker, 200 of
 | 1000 | 2.21, 3.11 | 2.46, 5.30 |
 | 10000 | 0.78, 1.15 | 1.12, 2.60 |
 | 100000 | 2.98, 5.91 | 7.54, 10.16 |
+
+## To repeat it
+
+From the repository, with Go, [uv](https://docs.astral.sh/uv/), a C compiler and an empty directory W, for Video_Games and then for Musical_Instruments with C and T changed. The counts come out as above, and the times are those of the machine.
+
+```bash
+W=/tmp/category C=Video_Games T=1658003248622    # Musical_Instruments: T=1658003232256
+D=$W/$C
+make data DATA=$W CATEGORY=$C META=1
+mkdir $D && for s in train valid test; do ln -s ../$C.$s.csv.gz $D/Shop.$s.csv.gz; done
+(cd tools/bundle && uv run --locked python build.py $D $D/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365 --cutoff $T)
+ORT=$(ls tools/bundle/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime.so.1.31.1)
+go run ./bench-results/category $D/bundle/* $D $W/meta_$C.jsonl.gz $ORT
+```
+
+The large catalogue needs no data and 5 GB of memory: `go run ./bench-results/category`.
+
+[`same.txt`](same.txt), after the lines above:
+
+```bash
+mkdir $W/before && git archive 082d13d | tar x -C $W/before && (cd $W/before && go build -o $W/gateway-before ./cmd/gateway)
+go build -o $W/gateway-now ./cmd/gateway
+for g in before:18080 now:18081; do
+  $W/gateway-${g%:*} -addr 127.0.0.1:${g#*:} -admin-addr "" -bundle $D/bundle/* -ort-lib $ORT -history-retention 8760h \
+    -preload $D/Shop.train.csv.gz,$D/Shop.valid.csv.gz 2> $W/${g%:*}.log &
+done
+for port in 18080 18081; do curl -fsS --retry 60 --retry-delay 1 --retry-all-errors 127.0.0.1:$port/readyz; done
+python3 bench-results/category/same.py 127.0.0.1:18080 127.0.0.1:18081 $D 12000
+kill $(jobs -p)
+```
