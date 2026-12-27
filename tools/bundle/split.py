@@ -516,7 +516,7 @@ def rows_since(path, d, category, since, now):
     days = max((now - since) / DAY, 1)
     print(f"purchases: {came_since} came since the last export, which ended on {iso(since)[:10]}, {7 * came_since / days:.0f} a week. The export has {month / 4:.0f} "
           f"a week in its last 4, and {found} of the {rows} in its last came as events too. Events lack refunds and what was typed in by hand, and {len(new)} items are "
-          "new since, without a name or a category")
+          f"new since, without a name or a category: make a new export by {iso(since + 28 * DAY)[:10]}")
     if odd or unlisted:
         print(f"left out: {odd} purchases without a customer or an item, or with a time over 30 days before the last export's end, and {unlisted} of items that "
               "its list for sale left out")

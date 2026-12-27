@@ -44,19 +44,22 @@ func main() {
 		os.Exit(2)
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	var err error
 	if *purchases > 0 {
-		ctx, cancel := context.WithTimeout(context.Background(), purchasesLimit)
-		defer cancel()
-		if err := events.WritePurchases(ctx, strings.Split(*brokers, ","), events.Topic, time.UnixMilli(*purchases), os.Stdout, log); err != nil {
-			log.Error("the purchases cannot be read", "err", err)
-			os.Exit(1)
-		}
-		return
+		err = writePurchases(log, *brokers, time.UnixMilli(*purchases))
+	} else {
+		err = run(log, *brokers, *valkeyAddr, *group, *addr, *sessionTimeout, *retention)
 	}
-	if err := run(log, *brokers, *valkeyAddr, *group, *addr, *sessionTimeout, *retention); err != nil {
+	if err != nil {
 		log.Error("ingest stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+func writePurchases(log *slog.Logger, brokers string, since time.Time) error {
+	ctx, cancel := context.WithTimeout(context.Background(), purchasesLimit)
+	defer cancel()
+	return events.WritePurchases(ctx, strings.Split(brokers, ","), events.Topic, since, os.Stdout, log)
 }
 
 func run(log *slog.Logger, brokers, valkeyAddr, group, addr string, sessionTimeout, retention time.Duration) error {
