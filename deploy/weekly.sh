@@ -144,12 +144,12 @@ if [ $# = 0 ]; then
   csv=$week.csv
   [ -f compose.yaml ] && [ "$(docker compose ps -q kafka 2> /dev/null)" ] ||
     fail "without an export the orders come from the Kafka of deploy/compose.yaml, and it does not run here. Name an export, as weekly.sh new-orders.csv"
-  since=$(cat "$last/Shop.exported" 2> /dev/null) ||
+  read -r since zone 2> /dev/null < "$last/Shop.exported" ||
     fail "$last/Shop.exported is missing, so nobody knows which purchases the last export lacks. An older version has split it, its times have no zone and --timezone did not name it, or it ends after this machine's clock, as with a wrong --timezone. Run one round with a new export and your shop's zone, as weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Australia/Melbourne"
   purchases() { exec docker compose --progress quiet run --rm --no-deps -T --name weekly-tool ingest -kafka-brokers=kafka:9092 "-purchases=$((since - 7 * 86400000))"; } # split looks at the week before too
   long purchases > "$csv" ||
     fail "the purchases cannot be read from Kafka, as said above. If it has deleted some, run one round with a new export, as weekly.sh new-orders.csv with its options"
-  set -- --since "$since"
+  set -- --since "$since" --timezone "$zone"
 else
   csv=$1
   shift

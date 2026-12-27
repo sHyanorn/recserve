@@ -1,0 +1,219 @@
+"""Counts the tables of quiet.md, beside this file: how often a round says or stops something though no order is missing.
+
+usage: quiet.py young WORK    the days without an order that a shop of 1 to 8 weeks is told of (D330), 3 minutes on 4 CPUs
+       quiet.py fewer WORK    the rounds from events that fewer purchases stop (D331), 1 minute
+       quiet.py made OLD      2,600 made-up shops, a round from an export and four from events each, by this split.py and by the one at OLD, 8 minutes
+
+Run it in tools/bundle: uv run --with openpyxl==3.1.5 python ../../bench-results/weekly/quiet.py young WORK
+
+WORK is that of events.py and count.py, which download the orders of the shops into it. A smaller shop is one of these with customers drawn, each with all of
+their orders, until it has so many orders a week.
+"""
+
+import collections
+import concurrent.futures
+import contextlib
+import csv
+import datetime
+import importlib.util
+import io
+import pathlib
+import random
+import re
+import sys
+import tempfile
+import zoneinfo
+
+import numpy as np
+
+import count
+import events
+import split
+
+DAY = split.DAY
+SHOPS = {"uci": ("uci",), "electronics": ("electronics",), "cosmetics": ("cosmetics",), "X5": tuple(f"X5-{n}" for n in range(5))}
+JOBS = [(shop, part, size, seed) for shop, parts in SHOPS.items() for part in parts
+        for size, draws in ((0, 1), (1000, 5 // len(parts)), (100, 20 // len(parts))) for seed in range(draws) if (shop, size) != ("uci", 1000)]  # it has 349
+
+
+def rows_of(work, part, size, seed):
+    """The whole shop's rows, (customer, item, time), and those of the customers drawn."""
+    rows = count.shops.lines(work, part, float("inf")) if part in count.shops.SHOPS else events.lines(work, part)
+    times = [ts for _, _, ts in rows]
+    return rows, count.drawn(rows, size, seed, (max(times) - min(times)) / (7 * DAY)) if size else rows
+
+
+def young(job):
+    """For 1 to 8 weeks of history before the last export's end: the weeks looked at, and those in which a day is named on which the whole shop had an order."""
+    work, shop, part, size, seed = job
+    rows, some = rows_of(work, part, size, seed)
+    open_, by = {ts // DAY for _, _, ts in rows}, collections.defaultdict(set)
+    for user, _, ts in some:
+        by[ts // DAY].add((ts, user))
+    looked, said = collections.Counter(), collections.Counter()
+    for weeks in range(1, 9):
+        for start in range(min(open_) + 7 * weeks, max(open_) - 6, 7):  # the first day after the last export
+            near = [order for d in range(start - 7 * weeks, start + 7) for order in by.get(d, ())]
+            if not near or min(ts for ts, _ in near) // DAY != start - 7 * weeks:
+                continue  # the history of such a shop would be shorter
+            looked[weeks] += 1
+            named = {(day - count.datetime.date(1970, 1, 1)).days for gap in split.gaps(near, start * DAY - 1, count.UTC, (start + 7) * DAY) for day in gap}
+            said[weeks] += bool(named & open_)
+    return shop, size, looked, said
+
+
+def fewer(job):
+    """For a round some days after an export: the rounds judged, and what came in each as a share of what is usual."""
+    work, shop, part, size, seed = job
+    times = np.sort(np.array([ts for _, _, ts in rows_of(work, part, size, seed)[1]]))
+    first, last, found = times[0], times[-1] // DAY, collections.defaultdict(list)
+
+    def between(a, b):
+        return int(np.searchsorted(times, b, "right") - np.searchsorted(times, a, "right"))
+    for day in range(first // DAY + 28, last - 6, 7):
+        since = times[np.searchsorted(times, day * DAY) - 1]
+        usual = min(between(since - 7 * DAY, since), between(since - 28 * DAY, since) / min(4, max((since - first) / DAY / 7, 1)))
+        for after in (1, 2, 3, 4, 5, 6, 7, 14, 21, 28):
+            if usual < split.FEW_LINES or day + after > last:
+                continue
+            now = (day + after) * DAY
+            days = max((now - since) / DAY, 1)
+            found[after].append(between(max(since, now - 7 * DAY), now) * 7 / min(days, 7) / usual)
+    return shop, size, found
+
+
+NOW = 1_798_329_600_000  # 2026-12-27
+ZONES = ("UTC", "Europe/Berlin", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Tokyo", "Australia/Melbourne", "Asia/Kolkata")
+LOST = ("a young shop stops", "one in ten comes", "a day of its own is gone", "an offset and a city")
+
+
+def made(job):
+    """How the rounds of a made-up shop end by the split at old and by this one: a round from an export, then one from events after each of four weeks, or up to the
+    first that stops. In a shop of LOST orders are missing, or the zones differ. In any other each order comes, though some are paid days later, refunded, typed in
+    by hand, or have no seconds in the export."""
+    old, seed, lost = job
+    rng = random.Random(seed)
+    a_day, days, closed = rng.choice((8, 15, 30, 60)), rng.choice((50, 80, 120, 250)), rng.choice(((), (6,), (5, 6)))
+    zone, now = rng.choice(ZONES), NOW - rng.randrange(365) * DAY
+    phone, back, minutes = rng.choice((0, 0, 0.1, 0.3)), rng.choice((0, 0.02, 0.05)), rng.random() < 0.3
+    if lost == LOST[0]:
+        a_day, days = 50, 46
+    elif lost == LOST[2]:
+        a_day, days, closed, zone = 40, 120, (), rng.choice(ZONES[3:7])
+    elif lost == LOST[3]:
+        a_day, days, closed, minutes, phone = 30, 120, (), False, 0
+        # The clocks of Berlin change two days before the export ends.
+        now = int(datetime.datetime.fromisoformat(rng.choice(("2026-03-29", "2026-10-25"))).replace(tzinfo=datetime.UTC).timestamp() * 1000) + 3 * DAY + 28 * DAY
+    shop = zoneinfo.ZoneInfo({LOST[3]: "Etc/GMT-1" if datetime.datetime.fromtimestamp(now / 1000, datetime.UTC).month == 4 else "Etc/GMT-2"}.get(lost, zone))
+    zone = "Europe/Berlin" if lost == LOST[3] else zone
+
+    def local(ts):
+        return datetime.datetime.fromtimestamp(ts / 1000, shop)
+    orders, first_end = [], now - 28 * DAY
+    for ago in range(days + 28, 0, -1):
+        for _ in range(a_day):
+            ts = now - ago * DAY + rng.randrange(DAY // 1000) * 1000
+            if local(ts).weekday() not in closed:
+                items = rng.sample(range(80), rng.randint(1, 3))
+                orders.append((ts, f"c{rng.randrange(25 * a_day)}", items, ts + (rng.randrange(1, 4) * DAY if rng.random() < 0.1 else 2000), rng.random() < phone, rng.random() < back))
+    gone = local(first_end + 3 * DAY).date()
+    ends = []
+    with tempfile.TemporaryDirectory() as d:
+        for name, path in (("old", old), ("new", count.TOOLS / "split.py")):
+            spec = importlib.util.spec_from_file_location(name, path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            end = []
+            for k in range(5):
+                at, out, csv_ = first_end + 7 * k * DAY, f"{d}/{name}{k}", f"{d}/{name}{k}.csv"
+                module.now_ms = lambda at=at: at
+                with open(csv_, "w", newline="") as f:
+                    if k == 0:
+                        shown = "%Y-%m-%d %H:%M" if minutes else "%Y-%m-%d %H:%M:%S"
+                        rows = [(u, f"i{i}", local(ts).strftime(shown)) for ts, u, items, came, _, refunded in orders if came < at and not refunded for i in items]
+                        csv.writer(f).writerows([("customer_id", "item_id", "created_at"), *rows])
+                        options = ("--timezone", zone)
+                    else:
+                        since, *its = pathlib.Path(f"{d}/{name}0/Shop.exported").read_text().split()
+
+                        def comes(ts, came):
+                            return not (lost == LOST[0] and came > first_end + 2 * DAY or lost == LOST[1] and came > first_end and random.Random(ts).random() > 0.1
+                                        or lost == LOST[2] and local(ts).date() == gone)
+                        rows = [(came, u, f"i{i}", ts) for ts, u, items, came, typed, _ in orders if int(since) - 7 * DAY <= came < at and not typed and comes(ts, came) for i in items]
+                        csv.writer(f).writerows([("came", "user_id", "item_id", "ts"), *rows])
+                        options = ("--last", f"{d}/{name}{k - 1}", "--since", since, *(("--timezone", *its) if its else ()))
+                said = io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(said):
+                        module.main([csv_, out, *options])
+                except SystemExit as e:
+                    end.append(str(e).replace(d, ""))
+                    break
+                files = {p.name: p.read_bytes() for p in sorted(pathlib.Path(out).iterdir())}
+                files["Shop.exported"] = files["Shop.exported"].split()[0]
+                end.append((files, "has no order with a customer" in said.getvalue()))
+            ends.append(end)
+    return lost, ends
+
+
+def compare(old):
+    """The table of the made-up shops: how many end the same by both, and what each says of those that lost orders."""
+    jobs = [(old, seed, None) for seed in range(2600)] + [(old, 10_000 + seed, lost) for lost in LOST for seed in range(50)]
+    rows = collections.defaultdict(collections.Counter)
+    with concurrent.futures.ProcessPoolExecutor(4) as ex:
+        for lost, (a, b) in ex.map(made, jobs, chunksize=5):
+            row = rows[lost or "nothing is lost"]
+            row["shops"] += 1
+            row["rounds"] += len(b)
+            row["same"] += [x if isinstance(x, str) else x[0] for x in a] == [x if isinstance(x, str) else x[0] for x in b]
+            for name, end in (("before", a), ("after", b)):
+                row[name + " stopped"] += isinstance(end[-1], str)
+                row[name + " named"] += not isinstance(end[-1], str) and any(named for _, named in end)
+                if isinstance(end[-1], str):
+                    print(lost, name, len(end), re.sub(r"\d+", "N", end[-1])[:110], file=sys.stderr)
+    print("| | shops | rounds | the same files and ends | stopped before | stopped now | named before | named now |\n|---|---:|---:|---:|---:|---:|---:|---:|")
+    for name, row in rows.items():
+        print(f"| {name} | " + " | ".join(f"{row[k]:,}" for k in ("shops", "rounds", "same", "before stopped", "after stopped", "before named", "after named")) + " |")
+
+
+def shares(by_shop):
+    """The mean of the shops' shares, each (those counted, of so many)."""
+    return sum(n / of for n, of in by_shop) / len(by_shop)
+
+
+def main(what, work):
+    jobs = [(pathlib.Path(work).resolve(), *job) for job in JOBS]
+    with concurrent.futures.ProcessPoolExecutor(4) as ex:
+        got = list(ex.map({"young": young, "fewer": fewer}[what], jobs))
+    sizes = [(shop, size) for shop in SHOPS for size in (0, 1000, 100) if (shop, size) != ("uci", 1000)]
+    if what == "young":
+        def of(weeks, shop, size=None):
+            some = [(said[weeks], looked[weeks]) for name, n, looked, said in got if name == shop and size in (None, n)]
+            return tuple(map(sum, zip(*some)))
+        print("| shop | orders a week |" + "".join(f" {w} |" for w in range(1, 9)) + "\n|---|---:|" + "---:|" * 8)
+        for shop, size in sizes:
+            print(f"| {shop} | {size or 'whole'} |" + "".join(f" {n} of {m} |" for n, m in (of(w, shop, size) for w in range(1, 9))))
+        print("| mean of the shops | |" + "".join(f" {shares([of(w, shop) for shop in SHOPS]):.2%} |" for w in range(1, 9)))
+        return
+    levels = (1 / 2, 1 / 3, 1 / 4)
+    for title, afters in (("7, 14, 21 and 28", (7, 14, 21, 28)), *((str(n), (n,)) for n in (1, 2, 3, 4, 5, 6, 7, 14, 21, 28))):
+        def of(level, shop, size=None, afters=afters):
+            some = [x for name, n, found in got if name == shop and size in (None, n) for after in afters for x in found[after]]
+            return sum(0 < x < level for x in some), len(some), sum(x == 0 for x in some)  # a round without any is stopped by D322
+        if len(afters) > 1:
+            print(f"Rounds {title} days after the export:\n\n| shop | orders a week | rounds | none at all | under 1/2 | under 1/3 | under 1/4 |\n|---|---:|---:|---:|---:|---:|---:|")
+            for shop, size in sizes:
+                some = [of(level, shop, size) for level in levels]
+                print(f"| {shop} | {size or 'whole'} | {some[0][1]:,} | {some[0][2]} | " + " | ".join(str(n) for n, _, _ in some) + " |")
+            print("| mean of the shops | | | | " + " | ".join(f"{shares([of(level, shop)[:2] for shop in SHOPS]):.2%}" for level in levels) + " |")
+            print("\n| days after the export | under 1/2 | under 1/3 | under 1/4 |\n|---:|---:|---:|---:|")
+            lost = [(share, [of(split.SENT / share, shop) for shop in SHOPS]) for share in (0.1, 0.2, 0.3, 0.5, 0.7)]
+            losses = "\n\n| share of the orders that comes | rounds stopped |\n|---:|---:|\n" + "\n".join(
+                f"| {share:.0%} | {shares([(n + none, all_) for n, all_, none in some]):.1%} |" for share, some in lost)
+        else:
+            print(f"| {title} | " + " | ".join(f"{shares([of(level, shop)[:2] for shop in SHOPS]):.2%}" for level in levels) + " |")
+    print("\n" + losses.strip())
+
+
+if __name__ == "__main__":
+    compare(sys.argv[2]) if sys.argv[1] == "made" else main(*sys.argv[1:])

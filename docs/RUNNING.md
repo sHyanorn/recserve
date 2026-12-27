@@ -80,11 +80,14 @@ The round stops with status 1, and the old bundle stays, if it cannot know that 
 | It says | Why |
 |---|---|
 | `Shop.exported is missing` | The last export was split by 0.6.0 or before, its times have no zone and `--timezone` did not name it, or its last order is over an hour ahead of the clock |
-| `the last export gives its orders 11 hours later than your shop sent them` | `--timezone` named another zone than the shop's. Add `--last ''` to the next round, and see [below](#when-purchases-count-twice) |
+| `the last export gives its orders 11 hours later than your shop sent them` | `--timezone` named another zone than the shop's. Add `--last ''` to the next round, and see [below](#when-purchases-count-twice). One hour: the shop's settings have an offset as `UTC+2`, and `--timezone` a city, which changes its clocks ([WooCommerce](SHOPS.md#woocommerce)) |
 | `only 12 came as events, and half is the least` | Of the order lines in the last 7 days of the export under half came as events too. The others may be of days before the shop began to send, or of another way to order, as by telephone, or Kafka lost its data, or a customer or an item is written another way |
 | `may be deleted from Kafka` | `KAFKA_RETENTION_HOURS` is shorter than the time since a week before the export's end |
 | `no purchase has come since the last export` | None at all |
-| `no purchase has come for 9 days` | 7 days or more up to now without one, in which the shop usually has 10 orders or more. Fewer days are [named](#the-last-lines-of-a-round), and the round goes on |
+| `in the last 7 days 30 purchases came, and your shop usually has 276 a week` | Under a third of a usual week, once the export is 3 days old. A usual week is the last one of the export, or the mean of its last four if that is less, and of it what came as events. The shop sells less, as after a holiday, or it does not send all. A new export settles both. A shop with under 20 order lines a week is not judged |
+| `no purchase has come for 9 days` | The same for a smaller shop: 7 days or more without one, in which it usually has 10 orders or more |
+
+Days without an order are [named](#the-last-lines-of-a-round), and the round goes on. A loss of less than two thirds of the purchases stops nothing: look at the numbers a week in the report.
 
 **If half of your orders or more never pass the web shop,** as those by telephone or in a store, go on with an export each week. The round would stop each time, since the shop sends only the others.
 

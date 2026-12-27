@@ -232,7 +232,7 @@ def shop_that_sends(d):
     """d with compose.yaml, and an export in day1 that ended at T."""
     (d / "compose.yaml").write_text("")
     (d / "day1").mkdir()
-    (d / "day1/Shop.exported").write_text(f"{T}\n")
+    (d / "day1/Shop.exported").write_text(f"{T} Australia/Melbourne\n")
 
 
 def test_a_round_without_an_export(tmp_path):
@@ -244,7 +244,7 @@ def test_a_round_without_an_export(tmp_path):
     read, split = (next(c for c in calls if n in c) for n in (" -purchases=", " split "))
     assert read == f"docker compose --progress quiet run --rm --no-deps -T --name weekly-tool ingest -kafka-brokers=kafka:9092 -purchases={T - 7 * DAY}"
     week = next(p for p in split.split() if p.startswith("week-") and not p.endswith(".csv"))
-    assert calls.index(read) < calls.index(split) and split.endswith(f" split {week}.csv {week} --last day1 --since {T}")
+    assert calls.index(read) < calls.index(split) and split.endswith(f" split {week}.csv {week} --last day1 --since {T} --timezone Australia/Melbourne")
     assert r.stdout.splitlines()[-1] == note and not (tmp_path / f"{week}.csv").exists()
 
 
