@@ -6,7 +6,7 @@ To [candidate-060.md](candidate-060.md), which was registered at 4758305997655a2
 
 **This registration decides nothing.** Its section 8 says so for the case that "a file cannot be had at all".
 
-- **What happened.** The four parts were started on four machines at 16:21Z. `small` asks for Iowa's file first. The server, idh-be.iowa.gov, answered 403 with Cloudflare's error 1010, by which a site refuses a client for what it is, here Python's own. The robots.txt of data.iowa.gov also names some dozens of AI's programs that are to stay out. The address of the older interface, m3tr-qhgy, answers 404, and no other official way to the file was found.
+- **What happened.** The four parts were started on four machines at 16:21Z. `small` asks for Iowa's file first. The server, idh-be.iowa.gov, answered 403 with Cloudflare's error 1010, by which a site refuses a client for what it is, here Python's own. The robots.txt of data.iowa.gov also names some dozens of programs of AI companies that are to stay out. The address of the older interface, m3tr-qhgy, answers 404, and no other official way to the file was found.
 - **Nobody tried another client or another name for it.** A site that refuses is not to be got round.
 - The PM stopped the other three parts at once:
 
