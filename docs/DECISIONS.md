@@ -3617,7 +3617,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: the ID is made of the billing address of the last order of the account with the status `completed`. That is also the address that the export holds
 - Why not any paid order: one with cash on delivery is `processing` at once, and nobody has paid for it. With it the plugin asked for the other person, and with `completed` for a visitor. Somebody in the shop [has to mark an order as completed](https://woocommerce.com/document/managing-orders/troubleshooting-orders/)
 - A new account with the address of somebody who had bought as a guest: WooCommerce let it in without verifying the address, and left the guest's orders where they were, so the shelf was a visitor's. `wc_update_new_customer_past_orders` gives them to the account once the address is verified (`src/Internal/CustomerEmailVerification`), or when a manager clicks `Link previous orders` in the old report of customers, which does not ask if it is. From then on My account itself lists these orders, so the shelf tells no more
-- Limits: an order of downloads alone completes itself when it is paid (`needs_processing` in `includes/class-wc-order.php`). In a shop with free downloads somebody can still place one in another person's name
+- Limits: an order of downloads alone completes itself when it is paid (`needs_processing` in `includes/class-wc-order.php`). In a shop with free downloads somebody can still place one in another person's name. So can they with any other order that the shop marks as `Completed`, which concerns every shop whose checkout takes any address, as WooCommerce's does: their account then shows that person's shelf, products chosen by that person's purchases without those of the last year (D329)
 - Cost: a customer gets the best sellers until their first order is completed, and for good in a shop that completes none
 - Shopify: a customer who changes their address [is asked to verify the new one](https://help.shopify.com/en/manual/customers/customer-accounts), and signs in with a code sent to it. For the deprecated legacy accounts we found nothing that says so
 
@@ -3729,3 +3729,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. The way back leaves `PRELOAD` as it is. With the files of the older bundle, as the page had it, a gateway without Valkey did not know a customer who was new in the last export. The gateway of 0.5.0 reads the files that 0.6.0 split
 - Run with images of both versions, each built from its branch, on made-up shops of Shopify and WooCommerce set up by 0.5.0's own page: the commands and a round, and in the WooCommerce shop the way back, a round of 0.5.0 and the way forward again. `deploy/compose.yaml` and `docker run` went the same way as far as the first round, after a round with the new `weekly.sh` alone was refused
 - `scripts/shops-images.sh` and `scripts/readme-images.sh` run the commands in CI. The images of 0.5.0 are not public yet, so there both versions are this tree's. The scripts see which image runs and what else does, and cannot see that 0.5.0 refuses a bundle
+
+## D329 An order in another person's name shows their shelf, and the page says so
+- Date: 2026-12-27
+- State: in for 0.6.0. The plugin stays as it is
+- Tried on WooCommerce 11.4.1: a customer with an address of their own ordered with that of a customer who had bought before. While the order was `Processing` their shelf was a visitor's. Once it was `Completed` it was the other customer's
+- D313 named downloads alone. It concerns every shop whose checkout takes any address.
+- It shows products chosen by the other person's purchases. What that person bought in the last year is left out, since the plugin does not send `own`
+- Alternative: take the order's address only if it is the account's own and verified. Customers who order with a second address would get the best sellers for good, and so would all who never followed a link from an e-mail of WooCommerce, by which it verifies an address (`src/Internal/CustomerEmailVerification` of 11.4.1)
