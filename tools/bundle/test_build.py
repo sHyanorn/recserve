@@ -186,9 +186,10 @@ def test_the_build_says_what_the_ranker_learned_and_is_worth(tmp_path, capsys, m
 
 
 @pytest.mark.parametrize("again", [0, 9, 10])
-def test_the_build_says_when_too_few_customers_bought_again(tmp_path, capsys, again):
-    """Of the 25 customers of the newest orders, so many bought one of their own items again. With fewer than 10 the last line before
-    the version says so and what to send in place of `own` "auto" (D215)."""
+def test_the_build_says_when_too_few_customers_bought_again(tmp_path, capsys, monkeypatch, again):
+    """Of the 25 customers of the newest orders, so many bought one of their own items again. With fewer than 10, and no weights of
+    other shops, the last line before the version says so and what to send in place of `own` "auto" (D215)."""
+    monkeypatch.setattr(build, "FEW_ARE_DRAWN", False)
     write_own(tmp_path, 25, 30)
     with gzip.open(tmp_path / "Shop.test.csv.gz", "rt") as f:
         rows = f.read().splitlines()
@@ -199,10 +200,10 @@ def test_the_build_says_when_too_few_customers_bought_again(tmp_path, capsys, ag
     build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop")
     last = capsys.readouterr().err.splitlines()[-1]
     if again < 10:
-        assert last == (f'build: of 25 customers who came back in the newest orders, {again} bought one of their own items again, too few for "own":"auto" '
+        assert last == (f'build: {again or "none"} of 25 customers who came back in the newest orders bought an item again, too few for "own":"auto" '
                         'to learn from: if your customers do buy the same things again, send "own":10 in its place')
     else:
-        assert "bought one of their own items again" not in last
+        assert '"own":10' not in last
 
 
 def test_a_request_is_scored_by_a_ranker_that_did_not_learn_from_it(monkeypatch):

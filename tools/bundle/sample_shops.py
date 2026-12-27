@@ -58,7 +58,8 @@ def write_woocommerce(d, now=None, new=()):
     """orders.csv with the settings of docs/SHOPS.md in Advanced Order Export, and WooCommerce's export of products in a German shop, one of them a draft."""
     write(d / "orders.csv", ["item_id", "customer_id", "created_at"],
           [[100 + t, hashlib.sha256(who.encode()).hexdigest(), when] for (when, who), things in (orders(now) | dict(new)).items() for t in things])
-    write(d / "wc-product-export.csv", ["ID", "Name", "Published"], [[100 + t, f"Thing {t:02d}, boxed", -1 if t == 5 else 1] for t in range(31)])
+    write(d / "wc-product-export.csv", ["ID", "Name", "Veröffentlicht", "Kategorien"],
+          [[100 + t, f"Thing {t:02d}, boxed", -1 if t == 5 else 1, ["Toys > Balls\\, Games, Sale", "Books"][t % 2]] for t in range(31)])
 
 
 if __name__ == "__main__":

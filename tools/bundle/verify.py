@@ -314,7 +314,7 @@ def main(d):
         if (own is None) != (want is None) or want is not None and not (numbers(want) and len(want) == len(set(h))):
             sys.exit(f"golden {n}: own.npy needs an own_scores value for each item of the history, and those need own.npy")
         if own is not None:
-            got = own_scores(own, own_input(vecs, src, h, np.array(emb, dtype=np.float32), None, again)[1])
+            got = own_scores(own, own_input(vecs, src, h, np.array(emb, dtype=np.float32), again)[1])
             if not (diff := float(np.abs(got - want).max())) <= TOL:
                 sys.exit(f"golden {n}: own_scores differ by {diff}")
     print(f"ok: {len(cases)} golden cases, {len(ids)} items, user encoder {m['user_encoder']}, ranker {'yes' if ranker else 'no'}")

@@ -196,15 +196,16 @@ def find_columns(path, head, named):
 
 
 def list_columns(path, head, item):
-    """The places in head, that of a list for sale, of the item, of WooCommerce's Published and of the categories, None for what it lacks. WooCommerce
+    """The places in head, that of a list for sale, of the item, its name, WooCommerce's Published and the categories, None for what it lacks. WooCommerce
     names the columns of its export of products in the shop's language, so in one of ID, Name, Published and Categories alone they are known by their places."""
     names = [plain(name) for name in head]
     places = {name: i for i, name in enumerate(names)}
-    if item is None and names[:1] == ["id"] and "published" in places:
-        return 0, places["published"], places.get("categories")
-    if item is None and names[:1] == ["id"] and len(head) == 4:
-        return 0, 2, 3
-    return find_columns(path, head, {"item": item})["item"], None, places.get("categories")
+    if item is None and names[:1] == ["id"] and "published" not in places and len(head) == 4:
+        return 0, 1, 2, 3
+    woocommerce = item is None and names[:1] == ["id"] and "published" in places
+    at = 0 if woocommerce else find_columns(path, head, {"item": item})["item"]
+    title = next((i for i, name in enumerate(names) if name in TITLES | {"name"} and i != at), None)
+    return at, title, places["published"] if woocommerce else None, places.get("categories")
 
 
 def categories_of(cell):
@@ -395,9 +396,15 @@ def left_out(data, category):
     return f"{data}/{category}.left-out.json"
 
 
-def write(paths, files, unlisted, left, listed, summed, names, named):
+def categories_file(data, category):
+    """Where the build finds the items of each category that the list for sale names (D308)."""
+    return f"{data}/{category}.categories.json"
+
+
+def write(paths, files, unlisted, left, listed, summed, shown, shown_in, names, named):
     """Writes the rows of each file, at left what the build reads of the rows unlisted, if there are any, at summed the SHA-256 listed, if there is a
-    list, and at named the names, a dict by item, if there are any; if one fails, those written go too."""
+    list, at shown_in the items shown in each category, if it has them, and at named the names, a dict by item, if there are any; if one fails, those
+    written go too."""
     made = []
     try:
         for path, rows in zip(paths, files):
@@ -416,6 +423,10 @@ def write(paths, files, unlisted, left, listed, summed, names, named):
             with open(summed, "x") as f:
                 made.append(summed)
                 f.write(listed + "\n")
+        if shown is not None:
+            with open(shown_in, "x") as f:
+                made.append(shown_in)
+                json.dump({name: sorted(items) for name, items in sorted(shown.items())}, f)
         if names:
             with open(named, "x", encoding="utf-8") as f:
                 made.append(named)
@@ -553,20 +564,19 @@ def main(argv):
             sys.exit(f"{name} {value!r}: want letters, digits and . _ + @ - {also}".rstrip() + ", as the commands printed hold it")
 
     paths = split_files(a.data, a.category)
-    for path in (*paths, left_out(a.data, a.category), list_sum(a.data, a.category), names_of(a.data, a.category)):
+    for path in (*paths, left_out(a.data, a.category), list_sum(a.data, a.category), categories_file(a.data, a.category), names_of(a.data, a.category)):
         if os.path.lexists(path):
             sys.exit(f"{path} exists; want a DATA without it, as nothing is overwritten")
 
-    for_sale, for_sale_blanks, listed = None, 0, None
+    for_sale, for_sale_blanks, listed, shown = None, 0, None, None
     names, listed_names = {}, {}  # by item, those of the export and of the list
     if a.for_sale == "":
         sys.exit("--for-sale names no file; leave it out if every item is still for sale")
     if a.for_sale is not None:
         rows = rows_of(a.for_sale)
         _, head = next(rows)
-        at = find_columns(a.for_sale, head, {"item": a.item_column if a.item_column in head else None})["item"]
-        for_sale = set()
-        title = next((i for i, name in enumerate(head) if plain(name) in TITLES | {"name"} and i != at), None)
+        at, title, published, categories = list_columns(a.for_sale, head, a.item_column if a.item_column in head else None)
+        for_sale, shown = set(), None if categories is None else {}
         for n, row in rows:
             if len(row) != len(head):
                 sys.exit(f"{a.for_sale} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
@@ -758,6 +768,13 @@ def main(argv):
         if listed and os.path.exists(path := list_sum(a.last, a.category)) and open(path).read().strip() == listed:
             print(f"note: {a.for_sale} is the file of the last export, letter for letter. If you have added or taken off items since, export the list again and "
                   "repeat this")
+        if os.path.exists(path := categories_file(a.last, a.category)):
+            with open(path) as f:
+                last = json.load(f)
+            if 2 * len(lost := sorted(set(last) - set(shown or ()))) > len(last):  # as without the column, with an empty one, or in another language
+                print(f"warning: {len(lost)} of the {len(last)} categories of the last export are not in {a.for_sale or 'this one'}, as "
+                      f"{', '.join(map(repr, lost[:3]))}: once this bundle is served, a request for one of them gets a 404. If you have not renamed them, tick "
+                      "Categories in WooCommerce's export of products, or bring back the column categories, and repeat this")
     since = min(before or end, end - 28 * DAY) - (7 * WEEKS + 60) * DAY  # what gaps reads, and more, in case the shop was closed for weeks
     if away := gaps({row[:2] for row in itertools.chain(kept, unlisted) if row[0] > since}, before, zone):
         some = ", and ".join(f"{'on' if len(gap) == 1 else f'from {min(gap)} to'} {max(gap)}, where the shop usually has {sum(gap.values()):.0f}" for gap in away[:3])
@@ -796,7 +813,7 @@ def main(argv):
               "every user's with the gateway alone, that event's user's with Valkey")
 
     os.makedirs(a.data, exist_ok=True)
-    write(paths, files, unlisted, left_out(a.data, a.category), listed, list_sum(a.data, a.category),
+    write(paths, files, unlisted, left_out(a.data, a.category), listed, list_sum(a.data, a.category), shown, categories_file(a.data, a.category),
           {**names, **{item: name for item, name in listed_names.items() if item in sold}}, names_of(a.data, a.category))
     print()
     for path, part, which in zip(paths, files, ("oldest", "next", "newest")):
