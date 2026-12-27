@@ -3653,6 +3653,36 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 - That is 32 to 40 hours without the downloads. The categories are the least certain, since nobody has read how many items an export of theirs has. A run that is broken off goes on where it was, and loses what was under way: at the most 45 minutes at X5, and an hour or two at a category. It needs about 30 GB of disk
 
+## D296 The run goes on four machines, and is judged from their figures
+- Date: 2026-12-27, before any unread order was opened. The PM asked for it: 32 to 40 hours are too long for one machine that may be taken away
+- **The parts have sets of their own,** and every line of the rule reads those of one part, but for the mean of the four categories. On 4 vCPUs with 16 GB, three jobs at a time where the memory lets them, by the times of D295 and of this rehearsal:
+
+  | Part | Sets | Hours | Memory | Disk |
+  |---|---|---:|---:|---:|
+  | `x5` | X5's ten shops, with step W first | 12 to 15 | 5 GB | 10 GB |
+  | `small` | Iowa, and the small shops of both marketplaces | 7 to 12 | 5 GB | 10 GB |
+  | `health` | Health_and_Household and Sports_and_Outdoors | 12 to 13 | 14 GB | 5 GB |
+  | `pet` | Pet_Supplies and Grocery_and_Gourmet_Food | 6 to 7 | 14 GB | 5 GB |
+
+- X5 is not parted, since its other sides wait for step W. Its first shop chooses the rivals' settings beside the sides now, not after them, which saves two hours. Two periods of Health_and_Household do not fit in 16 GB, so its eight go one after the other, with Sports_and_Outdoors beside them
+- **The other parts do not wait for step W** and ask with the column of either width. It costs them up to a third more time, and no result has to go from one machine to another while they run. `table` takes the width from X5's figures and drops all that stands under the other (`judged_by`) before it counts a line of A or C. The figures of the width that is left out are in the parts' files. They change no rule, no size and no text
+- **A part leaves one file, of figures alone:** means, changes and intervals, the sums of each small shop, and for the mean of the categories 10,000 draws of each one's change. No customer, no item and no order is in it, since the repository is public and nobody has licensed X5's and Amazon's lines
+- `table` ends without a figure if a part is missing, there twice, not whole, of another commit than the others or the program, or with other sets or files than its own. A file that was read before, X5's and five of the marketplaces', must have the SHA-256 that `again/confirm.md` and `shape.md` give. Iowa's server makes its zip anew for each request, with the time in it, so its SHA-256 is of what the zip holds (`held_by`)
+- **A machine that is lost takes its WORK with it, and its part begins anew.** `figures` can be run before a part is whole and writes a digest of each result that is there. With `--first` the new machine is held to the last file of the old one: a result that comes out otherwise ends the run. The table says how often it happened
+- **Rehearsed** on the sets of D295 at 82eba345, all four parts on one machine, which was restarted while two of them ran. Both went on with the same command:
+
+  | Tried | What came of it |
+  |---|---|
+  | `table` from the four files | [Its table](../bench-results/candidate-060/rehearsal-in-parts.md) is that of [the run in one go](../bench-results/candidate-060/rehearsal.md) to the last digit. Only the line with the commit differs, and at the end stand the parts with their times and files |
+  | `pet` left out | "The run is not whole, so nothing is decided and no figure is written: pet is there 0 times" |
+  | `pet` there twice | The same, "pet is there 2 times" |
+  | `pet` of 8ec88299, whose program is the same to the byte | "The parts are not of one commit", and both are named |
+  | `x5` before it was whole | "x5 is not whole" |
+  | `pet` begun anew in an empty WORK, with `--first` | All 8 results came out the same, and the table says that it was begun anew |
+
+- After the rehearsal one thing changed: Iowa's file and how a download is kept. No rehearsal downloads anything, so a test runs `orders` of all four parts with small files in the place of the downloads (`test_orders_takes_the_files_of_its_part_and_no_other`)
+- **What could stop a run that did nothing wrong:** a part begun anew on another kind of processor. The builder and the encoder are only known to give the same bits on the machine that they ran on, and other last digits could move an item. Then the run ends as after an error, and an amendment says what differed
+
 ## D300 The split names days without an order that the shop usually has
 - Date: 2026-12-26
 - State: in for 0.6.0. The rule was written and pushed before it was counted (0eb4036), and stands as it was
