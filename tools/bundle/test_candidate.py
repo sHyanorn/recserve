@@ -22,7 +22,7 @@ import subprocess
 import sys
 import time
 import zipfile
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -221,7 +221,7 @@ def test_a_period_of_a_category_takes_memory_by_the_size_of_its_files(tmp_path, 
     monkeypatch.setattr(c, "fitting", lambda *a: given.append(a))
     c.answered(tmp_path, "old", 3)
     (f, needs, room, jobs), = given
-    assert (f, jobs) == (c.events_of, 3) and needs == {(name, at, (c.sh.ROOT, "old"), tmp_path): 3 * size * c.TAKES for name, size in (("Health_and_Household", 7), ("Sports_and_Outdoors", 5)) for at in (0, 2)}
+    assert (f.func, f.args, jobs) == (c.guarded, (c.events_of, tmp_path), 3) and needs == {(name, at, (c.sh.ROOT, "old"), tmp_path): 3 * size * c.TAKES for name, size in (("Health_and_Household", 7), ("Sports_and_Outdoors", 5)) for at in (0, 2)}
     assert 1e9 < room + c.SPARE < 1e13  # bytes
 
 
@@ -524,7 +524,7 @@ def test_an_error_ends_the_run_and_a_break_does_not(tmp_path, monkeypatch):
     (tmp_path / "made-of.json").write_text(json.dumps({"rehearsal": c.OLD, "part": "x5"}))
     monkeypatch.setattr(c.sh, "head", lambda *_: c.OLD)
     monkeypatch.setattr(c.subprocess, "run", lambda *_, **__: None)
-    for end in (AssertionError, KeyboardInterrupt, c.BrokenProcessPool, None, SystemExit):
+    for end in (AssertionError, KeyboardInterrupt, c.own.Killed, None, SystemExit):
         monkeypatch.setattr(c, "answered", lambda *_, end=end: None if end is None else (_ for _ in ()).throw(end("degraded")))
         if end is None:
             c.ask(tmp_path, tmp_path, 1)
@@ -611,9 +611,148 @@ def test_a_bundle_that_was_broken_off_is_made_anew(tmp_path, monkeypatch):
 def test_a_pool_starts_a_process_for_each_task(monkeypatch):
     """Two tasks for one would leave Python 3.13.14's pool without any after the first few."""
     asked = []
-    monkeypatch.setattr(c, "ProcessPoolExecutor", lambda *_, **how: asked.append(how))
-    c.workers(3)
-    assert asked == [{"max_tasks_per_child": 1, "initializer": c.own.tie, "initargs": (os.getpid(),)}]
+    monkeypatch.setattr(c, "ProcessPoolExecutor", lambda *_, **how: contextlib.nullcontext(asked.append(how)))
+    with c.workers(3):
+        assert asked == [{"max_tasks_per_child": 1, "initializer": c.own.tie, "initargs": (os.getpid(),)}]
+
+
+ENDS = """
+import os, pathlib, sys, time, types
+sys.path.insert(0, {tools!r})
+
+
+def task(a):
+    \"\"\"A small shop's work, which ends as the shop's file says.\"\"\"
+    to, _ = a
+    if (to / "right.npz").exists():
+        return
+    who, _, how = (to / "how").read_text().partition(" ")
+    if who == "degraded":
+        sys.exit("degraded")
+    if who == "worker":
+        os.kill(os.getpid(), int(how))
+    if who == "builder":
+        import short_histories as sh
+        sh.bundle(to, "data", to / "bundle", "Shop")
+    if who == "gateway":
+        import own
+        import short_histories as sh
+        with own.gateway(to, "v", [], (sh.free_port(), sh.free_port()), (), to / "gateway") as g:
+            own.ask(g, "v", "/v1/recommend")
+    if who == "slow":
+        time.sleep(60)
+    (to / "right.npz").write_bytes(b"done")
+
+
+if __name__ == "__main__":
+    import candidate as c
+    c.small, c.sh.head, c.subprocess = task, lambda *_: c.OLD, types.SimpleNamespace(run=lambda *_, **__: None)
+    c.ask(pathlib.Path(sys.argv[1]), pathlib.Path(), 3)
+"""
+A_BUILDER = """
+import os, pathlib
+
+
+def main(*_, **__):
+    how = pathlib.Path(__file__).parents[2].joinpath("how").read_text().split()[1]
+    if how == "error":
+        raise ValueError("the builder's own")
+    os.kill(os.getpid(), int(how))
+"""
+A_GATEWAY = """#!{python} -S
+import http.server, os, pathlib, sys
+who, how, when = pathlib.Path(__file__).with_name("how").read_text().split()
+
+
+def end():
+    os.kill(os.getpid(), 9) if how == "9" else os._exit(int(how))
+
+
+class Gateway(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+
+    def do_POST(self):
+        end()
+
+    def log_message(self, *_):
+        pass
+
+
+if when == "first":
+    end()
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[2].split(":")[1])), Gateway).serve_forever()
+"""
+
+
+def shops_that_end(work, *hows):
+    """WORK of a part with small shops alone, whose tasks end so."""
+    for k, how in enumerate(hows):
+        (to := work / f"small/one/{k}").mkdir(parents=True, exist_ok=True)
+        (to / "orders.json.gz").touch()
+        (to / "how").write_text(how)
+        (to / "tools/bundle").mkdir(parents=True, exist_ok=True)
+        (to / "tools/bundle/build.py").write_text(A_BUILDER)
+        (to / "gateway").write_text(A_GATEWAY.format(python=sys.executable))
+        (to / "gateway").chmod(0o755)
+    (work / "made-of.json").write_text(json.dumps({"rehearsal": c.OLD, "part": "small"}))
+    return work
+
+
+def test_an_error_stays_where_the_main_process_is_killed_before_it_hears_of_it(tmp_path):
+    """One shop's answer is degraded while another's work goes on. The main process waits for that and is killed. The same command does not go on, though every shop would do well now."""
+    (script := tmp_path / "ends.py").write_text(ENDS.format(tools=str(c.HERE)))
+    work = shops_that_end(tmp_path / "work", "degraded", "slow")
+    with subprocess.Popen([sys.executable, script, work], stderr=subprocess.DEVNULL) as run:
+        until = time.time() + 15
+        while not (work / "stopped.txt").exists() and time.time() < until:
+            time.sleep(.05)
+        assert run.poll() is None
+        run.kill()
+    again_ = subprocess.run([sys.executable, script, shops_that_end(work, "well", "well")], capture_output=True, text=True, timeout=120)
+    assert again_.returncode == 1 and "nothing is decided" in again_.stderr and (work / "stopped.txt").read_text() == "SystemExit: degraded\n"
+
+
+def test_every_task_of_a_part_writes_its_own_error_down(tmp_path, monkeypatch):
+    """The first error stands, and no kind of task goes without what writes it."""
+    given = []
+    pool = type("Pool", (), {"map": staticmethod(lambda f, some: given.append(f) or []), "submit": staticmethod(lambda f, a: given.append(f) or type("Done", (), {"result": lambda _: None})())})
+    monkeypatch.setattr(c, "workers", lambda _: contextlib.nullcontext(pool))
+    monkeypatch.setattr(c, "fitting", lambda f, *_: given.append(f))
+    monkeypatch.setattr(c, "width_of", lambda *_: 5)
+    (tmp_path / "made-of.json").write_text(json.dumps({"registered": "abc", "part": "x5"}))
+    (tmp_path / "orders").mkdir()
+    for name in ("X5-5", "X5-6"):
+        (tmp_path / f"orders/{name}.csv.gz").touch()
+    c.answered(tmp_path, "old", 3)
+    assert [f.args for f in given] == [(f, tmp_path) for f in (c.split, c.kept_case, c.rivals_of, c.widths, c.asked, c.small, c.events_of, c.rivals_of)] and {f.func for f in given} == {c.guarded}
+    for what in ("one", "other"):
+        with pytest.raises(ValueError, match=what):
+            c.guarded(lambda a: (_ for _ in ()).throw(ValueError(a)), tmp_path, what)
+    assert (tmp_path / "stopped.txt").read_text() == "ValueError: one\n" and not [*tmp_path.glob("*.new")]
+
+
+def test_what_was_killed_goes_on_and_every_other_end_is_an_error(tmp_path):
+    """A worker, a builder or a gateway that ends by SIGKILL is a run broken off: nothing is written down, and the same command finishes. By another signal, by an error of its own or by an exit it is an error, after which no step starts."""
+    (script := tmp_path / "ends.py").write_text(ENDS.format(tools=str(c.HERE)))
+    want = {"worker 9": None, "worker 11": "BrokenProcessPool: ", "worker 15": "BrokenProcessPool: ", "builder 9": None, "builder 11": "SystemExit: ", "builder error": "SystemExit: .*ValueError: the builder's own",
+            "gateway 9 first": None, "gateway 9 later": None, "gateway 3 first": "SystemExit: the gateway stopped", "gateway 3 later": "RemoteDisconnected: |ConnectionResetError: "}
+    works = {how: shops_that_end(tmp_path / how.replace(" ", "-"), how, "well") for how in want}
+
+    def run(how):
+        done = subprocess.run([sys.executable, script, works[how]], capture_output=True, text=True, timeout=120)
+        return done.returncode, done.stderr
+    with ThreadPoolExecutor(os.cpu_count()) as ex:
+        first = dict(zip(want, ex.map(run, want)))
+        said = {how: path.read_text() if (path := work / "stopped.txt").exists() else None for how, work in works.items()}
+        for how, work in works.items():
+            shops_that_end(work, "well", "well")
+        second = dict(zip(want, ex.map(run, want)))
+    for how, error in want.items():
+        assert first[how][0] == 1 and (said[how] is None if error is None else said[how] and re.match(error, said[how], re.S)), (how, said[how], first[how][1][-2000:])
+        assert second[how][0] == (error is not None), (how, second[how][1][-2000:])
+        assert len([*works[how].glob("small/*/*/right.npz")]) == 2 or error
 
 
 def test_a_run_that_is_killed_goes_on_alone(tmp_path, monkeypatch):

@@ -1,6 +1,8 @@
 # The candidate for 0.6.0 on unread orders: registration
 
-**A draft. Nothing in it is registered, and nothing that it names has been opened beyond [shape.md](../../bench-results/small-shops/shape.md) and [one-shop.md](../../bench-results/small-shops/one-shop.md).** It becomes the registration when a reader who took no part has checked it and the PM has given the word, and does not change after that. Amendments go, dated, to `candidate-060-amendments.md`, each pushed before the run that it governs. Behind it stand D245, D250 to D257, D259 to D266, D271 to D282 and D289 to D296.
+**A draft.** It becomes the registration when a reader who took no part has checked it and the PM has given the word. The commit that registers it takes this line away.
+
+Nothing that it names has been opened beyond [shape.md](../../bench-results/small-shops/shape.md) and [one-shop.md](../../bench-results/small-shops/one-shop.md). Behind it stand D245, D250 to D257, D259 to D266, D271 to D282 and D289 to D296.
 
 ## 1. Question
 
@@ -22,7 +24,7 @@ A customer without an order gets the same ten as from 0.5.0 (D289).
 |---|---|---|---|
 | **W** | without `own` | at X5 alone, the column from 10 partners over the one from 5 | the width |
 | **A** | without `own`; with `"auto"` for harm alone | the candidate over 0.5.0; with `"auto"` the column alone over 0.5.0 | the column |
-| **C** | `"own":"auto"` | the share and the general weights over the same bundle without them: beside the ranker with the column if A has taken it, and else beside 0.5.0's. For harm alone the whole over 0.5.0 | the share and the general weights |
+| **C** | `"own":"auto"` | the share and the general weights over the same bundle without them: beside the ranker with the column if A has taken it, and else beside 0.5.0's. For harm alone the whole candidate over 0.5.0, without the column if A has refused it | the share and the general weights |
 
 - **Why W.** Over eleven read sets 5 partners find 4.7% more new items and 10 find 4.5%, but at X5 10 find more for certain: 6.5% and 5.7% in two periods, where 5 find 1.4% and 4.1% (D257). The study chose way and width on these very orders, which flatters.
 - **The width that W leaves out is judged nowhere,** also if the other fails A. W chooses on the orders on which A1 to A3 judge, so A1 lets a gain that is not there pass one time in 20 at the most. The other sets are asked with both, so that no part of the run waits for W. What is left out enters no line and changes no rule, size or text.
@@ -56,7 +58,7 @@ A customer without an order gets the same ten as from 0.5.0 (D289).
 
 | Side | Builder and gateway | Asked |
 |---|---|---|
-| **0.5.0** | 12c7fd84644e. 03446768f5c0, the release, gives the same bundle and answers to the byte ([table](../../bench-results/small-shops/few.md)) | without `own`, `own` 5, `"auto"` |
+| **0.5.0** | 12c7fd84644e. 03446768f5c0, the release, makes the same gateway and the same bundles to the byte (D296) | without `own`, `own` 5, `"auto"` |
 | **The candidate** | the registered commit, whose product is 082d13da's, with `PARTNERS` 5 and 10 | without `own`; `"auto"`, at X5 with W's width alone |
 | **The column alone** | the same with `FEW_ARE_DRAWN` False and `ENOUGH` `math.inf` | `"auto"` |
 | **Without the column** | the same with `PARTNERS` 0 | without `own`, `own` 5, `"auto"` |
@@ -143,7 +145,9 @@ Of 1,000 registrations drawn from read orders, with as many customers and shops 
 
 ## 8. What each outcome means
 
-If an answer was degraded, a program ended with an error, a file could not be had, a part that begins anew finds something else than before, or line 16 or 18 does not hold, **nothing is decided at all,** and `table` names the line and no figure. An amendment says what was found before anything runs again. It may mend a program, and changes no rule, set, number of shops or seed. Else the first outcome that fits a step counts:
+**Once it is registered this file does not change.** Amendments go, dated, to `candidate-060-amendments.md`, each pushed before the run that it governs.
+
+If an answer was degraded, a program ended with an error, a file cannot be had at all, a part that begins anew finds something else than before, or line 16 or 18 does not hold, **nothing is decided at all,** and `table` names the line and no figure. An amendment says what was found before anything runs again. It may mend a program, and changes no rule, set, number of shops or seed. A process that SIGKILL ended, as the kernel does where memory is out, is no error: the run was broken off and goes on. Nor is a download that broke off, which the same command takes again. Else the first outcome that fits a step counts:
 
 | Step | Outcome | 0.6.0 | `build.py` |
 |---|---|---|---|
@@ -166,7 +170,7 @@ If an answer was degraded, a program ended with an error, a file could not be ha
 
 ## 10. Programs and their commit
 
-**The commit** is the one that takes this file's first line away. It holds `candidate.py`, the builder and the gateway, and `orders` refuses one that is not on origin, has other programs, or has this file as a draft.
+**The commit** is the one that takes the line on the draft away. It holds `candidate.py`, the builder and the gateway, and `orders` refuses one that is not on origin, has other programs, or has this file as a draft.
 
 **Four machines run four parts at once** (D296), each with 4 vCPUs and 16 GB:
 
@@ -192,7 +196,8 @@ uv run --locked python -I candidate.py table ../../bench-results/candidate-060/c
 ```
 
 - **A part's file** holds its commit, the SHA-256 of its downloads, its steps' times and figures, but no customer, item or order. `table` writes nothing unless each part is there once, whole, of one commit and with its own sets and files.
-- **What is broken off or killed** goes on with the same command, and loses what was under way: a period of Health_and_Household is kept once it is whole, after an hour or two. Where `orders` or `ask` still runs in WORK, a second one ends at once. After an error of `ask` no step starts again (`stopped.txt` in WORK).
+- **What is broken off, or ended by SIGKILL,** goes on with the same command, and loses what was under way: a period of Health_and_Household is kept once it is whole, after an hour or two. Where memory kills it again and again the PM is told. Where `orders` or `ask` still runs in WORK, a second one ends at once.
+- **Every other error of `ask`,** another signal among them, is written to `stopped.txt` in WORK where it happens, and no step starts again.
 - **If a machine is lost with its WORK** its part begins anew. `figures` may run beside `ask`, and writes the SHA-256 of each result so far to a new file. With `--first` and the last such file the new machine must find the same, and the table says which part that was.
 
 **Rehearsed** on X5-0, `uci`, two read categories and 24 small shops, the downloads aside, [in one go](../../bench-results/candidate-060/rehearsal.md) and [in four parts](../../bench-results/candidate-060/rehearsal-in-parts.md), with the same figures (D295, D296).
