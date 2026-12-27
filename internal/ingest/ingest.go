@@ -105,6 +105,7 @@ func New(ctx context.Context, cfg Config) (*Consumer, error) {
 		kgo.ConsumeTopics(cfg.Topic),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 		kgo.DisableAutoCommit(),
+		kgo.FetchMaxWait(events.FetchWait),
 		// No rebalance between a poll and the commit of its batch, so a
 		// commit never covers a partition that has moved to another member.
 		kgo.BlockRebalanceOnPoll(),

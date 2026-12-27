@@ -459,6 +459,49 @@ func TestNewWaitsForTheLeaders(t *testing.T) {
 	}
 }
 
+// After a restart a partition with a committed offset is ready before those without one, whose start the broker has to look up. Its fetch goes
+// out alone, and the broker holds it. An event of another partition must not wait for that as long as the client's default, 5 seconds (D317).
+func TestAnEventAfterARestartIsAppliedAtOnce(t *testing.T) {
+	cluster, err := kfake.NewCluster(kfake.NumBrokers(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cluster.Close)
+	brokers, topic, store := cluster.ListenAddrs(), infratest.TopicName(), history.NewMemory(0)
+	c := newConsumer(t, brokers, topic, store)
+	produceEvents(t, brokers, topic, []events.Event{{UserID: "u", ItemID: "a", TS: 1, Kind: "purchase"}})
+	var done bool
+	c.hook = func(p point) bool { done = done || p == applied; return done && p == committed }
+	if err := c.Run(context.Background()); !errors.Is(err, errCrashed) {
+		t.Fatal(err)
+	}
+	c.Close()
+	cluster.ControlKey(kmsg.ListOffsets.Int16(), func(kmsg.Request) (kmsg.Response, error, bool) {
+		cluster.KeepControl()
+		cluster.SleepControl(func() { time.Sleep(200 * time.Millisecond) })
+		return nil, nil, false
+	})
+	defer start(newConsumer(t, brokers, topic, store))()
+	time.Sleep(500 * time.Millisecond) // the first fetch is at the broker
+	other := events.Event{UserID: "v", ItemID: "a", TS: 1, Kind: "purchase"}
+	if record(topic, other, nil).Partition == record(topic, events.Event{UserID: "u"}, nil).Partition {
+		t.Fatal("u and v share a partition")
+	}
+	produceEvents(t, brokers, topic, []events.Event{other})
+	for began := time.Now(); ; time.Sleep(5 * time.Millisecond) {
+		items, _, err := store.Before(context.Background(), other.UserID, 2, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(items) == 1 {
+			break
+		}
+		if time.Since(began) > 2*time.Second {
+			t.Fatal("an event right after a restart is not in its history after 2s")
+		}
+	}
+}
+
 // New creates the topic with its partitions, and leaves an existing one.
 func TestNewCreatesTheTopic(t *testing.T) {
 	brokers, topic := infratest.KafkaBrokers(t), infratest.TopicName()

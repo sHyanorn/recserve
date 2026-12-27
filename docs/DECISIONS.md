@@ -3647,3 +3647,15 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What it costs: on the shops of even number, which chose D248's way, where 1 to 9 bought again, the customer's own items first found 1.3% to 7.2% more right items than `"auto"` with the general weights, and up to 49% fewer new ones ([table](../bench-results/small-shops/ways.md))
 - D215's line stays for the form without general weights (`FEW_ARE_DRAWN`, D273), which the registered orders may still choose. There it stands in place of 0.6.0's
 - `test_the_build_says_when_too_few_customers_bought_again` holds it
+
+## D317 A broker holds an empty fetch for half a second, where it held it for 5
+- Date: 2026-12-27
+- State: in for 0.6.0
+- Found: after a start of the services the first purchase sometimes took 5 seconds to its customer's history, and CI's job `deploy` was red for it once
+- Cause: ours, by a default of the Kafka client. A consumer asks for records as soon as one partition of the topic is ready, and the broker holds a request that finds nothing for as long as the client lets it, 5 seconds. The partitions that are ready a moment later wait for that answer. There are two ways to it, both seen in the client's log:
+  1. `ingest` starts again, and its group has a commit for some of the six partitions, as in a new shop with few purchases. Where these begin is one question to the broker and where the others begin is another, so one of the two groups goes first. It held up 14 of 45 purchases on an idle machine
+  2. The machine is busy and the client is interrupted between the first partition and the second. That was 2 of 2,109 starts on 4 vCPUs with 24 busy processes, and it needs no commit
+- The gateway reads the topic by the same client. In 6 of 2,242 starts on the busy machine it took 5 seconds more until it had read the topic, and it does not answer before
+- Decision: both wait `FetchWait`, 500 ms, which is the default of Kafka's own Java client. An idle consumer then sends two requests a second
+- `scripts/readme-check.sh` stays as it is, since the event is there before it asks
+- `TestAnEventAfterARestartIsAppliedAtOnce` brings the first way about each time and fails with 5 seconds. The second has no test, since it cannot be brought about at will

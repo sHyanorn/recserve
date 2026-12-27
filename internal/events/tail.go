@@ -113,7 +113,7 @@ func NewTail(ctx context.Context, brokers []string, topic string, since time.Tim
 	}
 	// The control records too, so that a transaction's marker before an
 	// end counts as read.
-	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{topic: offsets}), kgo.KeepControlRecords())
+	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{topic: offsets}), kgo.KeepControlRecords(), kgo.FetchMaxWait(FetchWait))
 	if err != nil {
 		return nil, err
 	}
