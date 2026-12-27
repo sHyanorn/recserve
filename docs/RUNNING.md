@@ -55,6 +55,37 @@ curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 - **`weekly.sh`** takes the split's options after the CSV, and `TAG`, `IMAGE_PREFIX` and `RETENTION` from `.env`, and gives the split the directory of `.env`'s `PRELOAD`, or that of the bundle, as `--last`. If you left orders out on purpose, as after taking guests out, add `--last ''` to that one run. The same export twice ends with status 0 and changes nothing. A gateway of `docker run` that was started again is back on its first bundle and files: the round then stops and prints the two commands that bring back those of `.env`. Each round leaves a directory `week-<time>`, of 130 MB with 3,000,000 order lines and 390 MB with 10,000,000.
 - **To delete old bundles,** while no round runs, delete by name the directories that `for d in week-*/; do grep -qF "$d" .env* || echo "$d"; done` lists: neither `.env` nor a copy of it, as `.env.before`, names them. Keep the one that a gateway of `docker run` was started on, since a restart goes back to it (D198).
 
+### A round without an export
+
+`bash weekly.sh` with nothing after it builds the new bundle from the orders of the last round and the purchases that your shop has sent since the last export. If both have the same orders, it is the bundle that an export gives, to the byte ([record](../bench-results/weekly/events.md)). It needs [deploy/compose.yaml](#kafka-and-valkey-in-docker), whose Kafka keeps the purchases:
+
+1. Let your shop send each purchase for a week, with `"kind":"purchase"`. The round leaves out every other kind.
+2. Run one round with an export, and name your shop's zone if the times in it have none: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Australia/Melbourne`.
+3. From then on run `bash weekly.sh`. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh 2>&1 | tee weekly.log | tail -n 25`.
+
+**Make a new export every four weeks.** Purchases alone lack four things: refunds and cancellations, orders typed in by hand, orders from a time when the gateway did not answer, and the names and categories of new items. At a wholesaler with 2% of its orders sent back the lists were as good as with exports after four weeks, and 2% of the purchases were of items new since. After half a year it was 10% fewer right items, and 21% ([table](../bench-results/weekly/events.md#longer-without-an-export)). What the last list for sale left out stays out until an export brings a new list. The report has a line on it, here that of a made-up shop:
+
+```
+purchases: 271 came since the last export, which ended on 2026-12-20, 267 a week. The export has 294 a week in its last 4, and 320 of the 320 in its last came as events too. Events lack refunds and what was typed in by hand, and 0 items are new since, without a name or a category: make a new export by 2027-01-17
+```
+
+- **Far fewer a week than the export has:** your shop does not send all of them. **Far more:** somebody else may send some. Whoever reaches the port of `/v1/events` can, so keep it closed or [set a token](#a-token-on-the-api). The next export is free of them.
+- **A purchase counts once,** also if the export has it. An event is a row of the export if customer and item are the same and the times are less than a minute apart, since some exports give no seconds. So a customer who buys the same item twice within a minute counts once. The number of pieces does not count, as in an export: three of one item in an order are one purchase.
+- **An order that is paid later** is in the next round, though it is older than the last export.
+- **A purchase without a customer or an item,** or with a time more than 30 days before the end of the last export, is left out and counted.
+- **After a round that was killed** run it again. Nothing counts until `.env` names the new bundle.
+
+The round stops with status 1, and the old bundle stays, if it cannot know that it has every order. Each time one round with a new export is the way on (D321, D322):
+
+| It says | Why |
+|---|---|
+| `Shop.exported is missing` | The last export was split by 0.6.0 or before, its times have no zone and `--timezone` did not name it, or its last order is over an hour ahead of the clock |
+| `the last export gives its orders 11 hours later than your shop sent them` | `--timezone` named another zone than the shop's. Add `--last ''` to the next round, and see [below](#when-purchases-count-twice) |
+| `only 12 came as events` | Under half of the order lines in the last 7 days of the export came as events too. The shop began to send later, writes a customer or an item another way, or Kafka lost its data |
+| `may be deleted from Kafka` | `KAFKA_RETENTION_HOURS` is shorter than the time since a week before the export's end |
+| `no purchase has come since the last export` | None at all |
+| `no purchase has come for 9 days` | 7 days or more up to now without one, in which the shop usually has 10 orders or more. Fewer days are [named](#the-last-lines-of-a-round), and the round goes on |
+
 ### The last lines of a round
 
 A round of `weekly.sh` that takes a new bundle ends with a report, which README.md's line for cron mails whole. Here the figures and the warning are those of a wholesaler, UCI Online Retail II, and the customer, one of the three, is one of a made-up shop:
@@ -398,7 +429,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":1}'    # 
 
 The gateway answers once `docker compose logs gateway` says `serving`. The other variables of `.env` have defaults, and the head of the file lists them: `RETENTION`, 8760h, for the gateway and ingest alike, which the build's `--retention` must match in days; `KAFKA_RETENTION_HOURS`, two of those spans; and `VALKEY_MEMORY`, 1gb, for 87 bytes per event of one span. All ports are open to this host only.
 
-- **The next export:** run [`weekly.sh`](../README.md#the-next-export) in this directory. It writes the new bundle and its files into `.env`, starts the gateway again with `docker compose up -d --no-deps gateway` and checks that it serves the new bundle. The gateway does not answer while it loads its files, so run it at a quiet hour. A swap by hand needs the same: without it a restart goes back to the bundle before.
+- **Each week** run [`weekly.sh`](../README.md#the-next-export) in this directory, with a new export or [without one](#a-round-without-an-export). It writes the new bundle and its files into `.env`, starts the gateway again with `docker compose up -d --no-deps gateway` and checks that it serves the new bundle. The gateway does not answer while it loads its files, so run it at a quiet hour. A swap by hand needs the same: without it a restart goes back to the bundle before.
 - **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml`, change `TAG` if your `.env` has it, and run `docker compose up -d`. From 0.4.0 or before to 0.5.0 the bundle changes with it: go by [those commands](#from-040-to-050) alone.
 - **To go back,** keep the new `compose.yaml`, write `TAG=0.3.0`, the version you had, into `.env` and run `docker compose up -d` again ([more](#going-back-to-an-older-version)).
 - Kafka and Valkey keep their data in two volumes. `docker compose down` leaves them, `docker compose down -v` deletes them.

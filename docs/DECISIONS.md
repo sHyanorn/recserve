@@ -3686,3 +3686,54 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   5. From 0.5.0 to 0.6.0 the old `weekly.sh` went on building bundles of 0.5.0 without a word. With the new one the way went through, and back to 0.5.0 too
 - As the pages say: the names in the last lines, letters like ü in names and categories, a category new this week, a category with fewer products than a row, a purchase in the next answer for its customer
 - Not walked: Shopify, since a shop there needs an account. `scripts/shops-images.sh` runs its commands on made-up files
+
+## D320 A weekly round without an export: the last round's files and the purchases that Kafka holds
+- Date: 2026-12-27
+- State: in, after 0.6.0
+- Problem: an owner had to export the orders each week, though the gateway receives each purchase and Kafka keeps it for two years. Gorse computes its lists again from the events by itself
+- Decision:
+  1. `weekly.sh` with no CSV reads the purchases with `ingest -purchases MS`, in the image of ingest, which has the Kafka client and stands in the network of compose already. It is `Tail` of `internal/events` up to the ends that it lists at its start, so that it knows whether it has read all. Kafka's own console consumer needs no code, but it ends by a time limit, with the same status whether it is through or not, and took 10.7 s for 1,000,000 events where this took 1.7
+  2. `split --since MS` puts them after the rows of the last round's files and goes on as with an export. So everything after the split is as it was
+  3. The new files keep what only an export brings: the items that its list for sale left out (`ids` in `Shop.left-out.json`), its categories, names and the list's checksum. Without the first, a fee that the list had left out came back into the bundle with its next purchase
+  4. Purchases are events of the kind `purchase` alone. Until now nothing read the kind (D094), and a history still counts every kind
+  5. `--last` compares nothing here, since the last files are part of the new ones
+  6. No list for sale goes with such a round. One that is a week older than the purchases would take out what is new
+- Checked on four rounds of `uci` ([record](../bench-results/weekly/events.md)): with the same orders in both, the three files and the bundle are the same to the byte in each. `scripts/readme-images.sh` holds it on the images, through the gateway and Kafka
+- What it leaves out: sending again what the plugin could not send, and telling made-up purchases from real ones. The report gives the purchases a week beside those of the export, and the next export is free of them
+
+## D321 From when on events are new, and when they do not follow an export
+- Date: 2026-12-27
+- State: in, after 0.6.0
+- `Shop.exported`, which each split writes beside its files, holds E, the time of the export's last order. A round from events hands it on, and the next export moves it. `.env` names the directory, so a round that was killed, or taken back, leaves the old files and the old E together
+- **What is new:** the events that a gateway took at or after E, whatever time they carry. An order that was paid after the export has an older time and would be lost by its own. Each round reads from E again, and not from where the last one ended: what it has read before is in the last files and counts once. So no offset is kept that a failed round could leave behind
+- **What is the same purchase:** customer and item are the same, and the times are less than a minute apart. An export may give no seconds. A customer who buys the same item twice within a minute counts once
+- **When events do not follow,** the split stops. The evidence is the last 7 days of the export: half of its order lines or more must have come as events. That fails in one way for all that can be wrong, and needs no state of Kafka to be kept:
+  1. Kafka's data was deleted or its topic made anew after those days: none is found
+  2. The shop began to send after the export: few are found. The purchases between the two are in neither
+  3. The two write a customer or an item in another way: none is found
+  4. The zone is wrong: the same customers and items are found at times that all differ by the same quarters of an hour, up to 14 hours. The message gives the hours. East of UTC the purchases of these hours after the export would be lost, and west of it they would count twice
+  5. Most orders are typed in by hand: events alone would lack them each week
+- `ingest -purchases` also fails if Kafka has deleted records since a week before E, as far as its offsets show (D062)
+- No `Shop.exported` is written, and the round then stops, if the times have no zone and `--timezone` does not name it, or if the export ends over an hour after the clock, as one of Melbourne read as UTC does. Directories of 0.6.0 have none either, so one export comes first
+- **An event that no row can hold** is left out and counted: one without a customer or an item, or with a time over 30 days before E. The gateway takes a time in 1980, and Kafka keeps it for two years, so to refuse it as in an export would stop each round until the next one
+- Seen on compose with a made-up shop of 20 orders a day in Melbourne: with `--timezone Australia/Melbourne` the bundle was that of the export (038860b41146). With `--timezone UTC` the round said 11 hours, without a zone it said that `Shop.exported` is missing, with a new Kafka volume it found 0 of 320 lines, and with records deleted it said so. Each time the old bundle went on. A round killed in the split, and then run again, gave the bundle of the export
+- Limits: if Kafka lost data within those 7 days the round may stop though all since E is there, and one export mends it. A loss after E of a part of the events, as after a gateway was down for hours, is seen by the days without an order alone (D300)
+
+## D322 A round from events stops if the shop sends no more
+- Date: 2026-12-27
+- State: in, after 0.6.0. The rule was written before it was tried
+- Problem: a plugin that stopped sending leaves the last round's orders as they are, and the round would build a bundle from old orders, or the same one again, and end with status 0
+- Rule:
+  1. No purchase since the last export: it stops
+  2. No order in the last 7 days or more up to now, in which the shop usually has 10 orders or more together by D300's median of the same weekdays: it stops
+  3. Fewer days than 7, with 10 usual orders or more: they are named, as D300 does. With events the days up to yesterday count, and those since the last export are named in each round, since only an export can fill them
+- Tried on compose with 20 orders a day: none since the export stopped it, 9 days without one stopped it, 4 days were named and the round went on. A shop with one order a day is not stopped by 9 days, since these are 9 orders
+
+## D323 A new export every four weeks
+- Date: 2026-12-27
+- State: in the report of a round without an export, as a date
+- Counted ([table](../bench-results/weekly/events.md)) with 2% of the orders sent back, which the export lacks and the events have, on UCI Online Retail II
+- After one to four weeks 8.3 to 8.7 of ten items are the same as from an export. A week more of orders alone changes more: 6.2 to 7.0 are the same. The right items go both ways, 0.890 and 0.919 at a customer after one week, 0.650 and 0.627 after four
+- After 13 weeks there are 6% fewer right items than with an export, and after 26 weeks 10%
+- Items that are new since the export have no name and no category, so they are on no page of a category: 2% of the purchases after four weeks, 11% after 13 and 21% after 26. That comes first, so it sets the four weeks
+- An export after four weeks of events passes `--last` with 2% and with 10% of the orders sent back
