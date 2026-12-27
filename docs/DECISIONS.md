@@ -3698,7 +3698,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   4. Purchases are events of the kind `purchase` alone. Until now nothing read the kind (D094), and a history still counts every kind
   5. `--last` compares nothing here, since the last files are part of the new ones
   6. No list for sale goes with such a round. One that is a week older than the purchases would take out what is new
-- Checked on four rounds of `uci` ([record](../bench-results/weekly/events.md)): with the same orders in both, the three files and the bundle are the same to the byte in each. `scripts/readme-images.sh` holds it on the images, through the gateway and Kafka
+- Checked on `uci` and five parts of X5, four rounds each ([record](../bench-results/weekly/events.md)): with the same orders in both, the three files are the same to the byte in each of the 24 rounds, and so is the bundle in each of the nine pairs that were built. `scripts/readme-images.sh` holds it on the images, through the gateway and Kafka
 - What it leaves out: sending again what the plugin could not send, and telling made-up purchases from real ones. The report gives the purchases a week beside those of the export, and the next export is free of them
 
 ## D321 From when on events are new, and when they do not follow an export
@@ -3733,8 +3733,19 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D323 A new export every four weeks
 - Date: 2026-12-27
 - State: in the report of a round without an export, as a date
-- Counted ([table](../bench-results/weekly/events.md)) with 2% of the orders sent back, which the export lacks and the events have, on UCI Online Retail II
-- After one to four weeks 8.3 to 8.7 of ten items are the same as from an export. A week more of orders alone changes more: 6.2 to 7.0 are the same. The right items go both ways, 0.890 and 0.919 at a customer after one week, 0.650 and 0.627 after four
+- Counted ([table](../bench-results/weekly/events.md)) with 2% of the orders sent back, which the export lacks and the events have, on UCI Online Retail II and five parts of X5
+- After one to four weeks 8.1 to 8.7 of ten items are the same as from an export. A week more of orders alone changes more: 4.2 to 7.0 are the same. The right items stay level: 0.770 a customer from exports and 0.775 from events over UCI's four rounds, 0.293 and 0.295 over the five parts of X5
+- The next lines are of UCI alone, since X5's orders span four months
 - After 13 weeks there are 6% fewer right items than with an export, and after 26 weeks 10%
 - Items that are new since the export have no name and no category, so they are on no page of a category: 2% of the purchases after four weeks, 11% after 13 and 21% after 26. That comes first, so it sets the four weeks
 - An export after four weeks of events passes `--last` with 2% and with 10% of the orders sent back
+
+## D324 A start writes the preload files to Valkey beside its other work
+- Date: 2026-12-27
+- State: in, after 0.6.0
+- Problem: a gateway of `deploy/compose.yaml` that was killed did not answer for 4.3 seconds with 752,174 order lines of UCI Online Retail II, 5,831 customers. Gorse takes one
+- Where they went, as the median of six kills ([record](../bench-results/outages/start.txt)): 0.3 s until Docker has started the container again, 2.5 s for the `-preload` files, 0.15 s for 42,016 events of Kafka, and 1.4 s for the bundle and its stream tables
+- More than half was for the files, and most of that was waiting: the gateway wrote 100,000 events to Valkey, waited for its answer, added them to the stream state, and took the next. A profile has 0.9 s of its own work in that part
+- Decision: at a start with Valkey the events go into a queue, and one goroutine writes them in their order while the stream state and the bundle are made (`inBackground`). The gateway serves once Valkey has all of them, and ends with its error as before. It now takes 2.9 s, and the files 1.2 s
+- Not touched: a gateway without Valkey, whose histories are its own memory, the late load once Valkey can be reached (D097), and `/v1/admin/preload`, which answers when the store has the events
+- What is left is the gateway's own work on one core: 1.2 s for the files and 1.3 s for the bundle. Neither has a simple mend. To leave the files out when Valkey has them already would take a mark in Valkey of what it holds, and the stream state needs them all the same

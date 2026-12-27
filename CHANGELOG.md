@@ -26,6 +26,7 @@ Offline, on orders that chose the changes and so flatter them. Not confirmed on 
 
 ### Fixed
 
+- **A gateway that was killed** answers again after 2.9 seconds, where it took 4.3, with 752,174 order lines and Valkey ([record](https://github.com/sHyanorn/recserve/blob/main/bench-results/outages/start.txt), D324).
 - **The first purchase after a restart** could take 5 seconds to its customer's history, and a gateway 5 seconds more to start. Both now wait half a second at most (D317).
 - **An export with its customers mixed up,** as after somebody sorted one column by itself. The first split asks about the column of customers if it holds a few dozen values, or one with most of the rows, as a country's does, and names the column that looks more like customers. If a round has taken such a file, the next one stops and says that the last export may be the wrong one ([what to do](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#when-the-last-export-was-wrong)).
 - **Days without an order** since the last export are named, if the shop usually sells on them.

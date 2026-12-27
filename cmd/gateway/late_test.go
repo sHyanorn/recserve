@@ -392,3 +392,45 @@ func TestLateReadGivesTheStateOfARestart(t *testing.T) {
 		}
 	}
 }
+
+// heldStore takes no event until it is let go.
+type heldStore struct {
+	history.Store
+	let chan error
+}
+
+func (s heldStore) Append(ctx context.Context, events []history.Event) error {
+	return errors.Join(<-s.let, s.Store.Append(ctx, events))
+}
+
+// A start goes on while Valkey takes the -preload files, and serves once it
+// has all of them, or ends with its error.
+func TestTheStartWaitsForValkeyOnceAtItsEnd(t *testing.T) {
+	for _, want := range []error{nil, errors.New("full")} {
+		memory, let := history.NewMemory(0), make(chan error)
+		store, stored := inBackground(heldStore{memory, let})
+		for ts := range int64(3) {
+			if err := store.Append(t.Context(), []history.Event{{ID: uint64(ts), User: "u", Item: "i", TS: ts + 1}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ended := make(chan error, 1)
+		go func() { ended <- stored() }()
+		select {
+		case <-ended:
+			t.Fatal("it did not wait for the store")
+		case <-time.After(20 * time.Millisecond):
+		}
+		let <- nil
+		let <- want
+		if want == nil {
+			let <- nil
+		}
+		if err := <-ended; !errors.Is(err, want) {
+			t.Fatalf("got %v, want %v", err, want)
+		}
+		if items, _, err := memory.Before(t.Context(), "u", 10, 10); err != nil || (want == nil && len(items) != 3) {
+			t.Fatalf("the store has %d of 3 events: %v", len(items), err)
+		}
+	}
+}
