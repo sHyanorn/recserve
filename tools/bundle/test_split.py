@@ -1406,6 +1406,17 @@ def test_a_fixed_offset_and_a_city(tmp_path, monkeypatch, changed, shop, given, 
         assert len([r for part_ in splits(tmp_path / "next") for r in part_]) == len(set(rows))
 
 
+def test_the_newest_rows_two_hours_after_others(live):
+    """Five of the ten newest rows are no zone: orders typed in elsewhere, which did not come, of customers who had bought the same two hours before (D333)."""
+    d, rows = live
+    before = sorted(r for r in rows if r[2] < day(7))[:5]
+    typed = [(u, i, day(7) - (k + 1) * 60_000) for k, (u, i, _) in enumerate(before)]
+    came = [r for r in rows if day(14) <= r[2] and not day(7) - 2 * HOUR < r[2] < day(7)] + [(u, i, ts - 2 * HOUR) for u, i, ts in typed]
+    split.main([written(d, "typed", [r for r in rows if r[2] < day(14)] + [r for r in came if r[2] < day(7)] + typed), str(d / "typed"), "--timezone", "UTC"])
+    from_events(d, "next", "typed", came)
+    assert set(came + typed) <= {r for part in splits(d / "next") for r in part}
+
+
 def test_events_that_no_row_can_hold(live, capsys):
     """Kafka keeps what a gateway took, so one bad event must not stop each round until the next export."""
     d, rows = live

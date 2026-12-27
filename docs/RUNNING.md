@@ -95,6 +95,10 @@ warning: in the 7 days up to 2026-12-27 22 purchases came, and your shop usually
 
 It comes if a week since the export had under half of a usual one, and stays each week until a new export. A usual week is the last one of the export, or the mean of its last four if that is less. A quiet week with nothing wrong is warned of too, as the one after Christmas ([how often](../bench-results/weekly/quiet.md#fewer-purchases-than-usual)). A loss of less than half may not be: hold the purchases a week in the report against those of the export. Under 20 order lines a week nothing is said. Days without any order are [named](#the-last-lines-of-a-round) besides.
 
+**Once your plugin sends every order again,** make two exports: one now, which brings the missing orders, and one a week later. The last 7 days of the first one lack events, so without the second the next round stops with `half is the least`.
+
+**A shop with about 100 orders a week of which 4 in 10 never pass the web shop** is stopped now and then by chance, with `half is the least`: 4% to 12% of the rounds ([table](../bench-results/weekly/quiet.md#shops-that-send-six-orders-in-ten)). One round with a new export, as the message says, is enough. If all orders come, no round stops so.
+
 **If half of your orders or more never pass the web shop,** as those by telephone or in a store, go on with an export each week. The round would stop each time, since the shop sends only the others.
 
 ### The last lines of a round

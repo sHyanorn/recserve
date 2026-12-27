@@ -79,7 +79,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split day
 
 The first line of the file has the three names, and each other line an ID of 64 characters, a number and a time.
 
-**The time zone** stands in the admin under Settings, General, `Timezone`. If it is a city, give the split that city. If it is an offset, as `UTC+2`, give it `--timezone Etc/GMT-2`: the sign is the other way round, and a city would be an hour off for half of the year.
+**The time zone** stands in the admin under Settings, General, `Timezone`. If it is a city, give the split that city. If it is an offset, as `UTC+2`, give it `--timezone Etc/GMT-2`: the sign is the other way round, and a city that changes its clocks would be an hour off for half of the year. There is no such name for an offset with a part of an hour. Give a city that has it all year, as `--timezone Asia/Kolkata` for `UTC+5:30` or `--timezone Australia/Darwin` for `UTC+9:30`.
 
 **A shop in another language** shows the words of WordPress and WooCommerce on this page in its own, as `Bezahlung ausstehend` for `Pending payment` and `Produktkatalog` for `Product Catalog`. The plugin for the orders stays English. The file of the products then has names of its own for the columns, and the split knows them by their places if you choose these four alone.
 

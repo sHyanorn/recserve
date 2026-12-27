@@ -3,6 +3,7 @@
 usage: quiet.py young WORK    the days without an order that a shop of 1 to 8 weeks is told of (D330), 3 minutes on 4 CPUs
        quiet.py fewer WORK    the rounds from events that are warned of fewer purchases (D331), 1 minute
        quiet.py twice WORK    the rounds from exports that say purchases count twice (D336), 4 minutes
+       quiet.py stops WORK    the rounds from events that stop at a shop that sends all of its orders or six in ten (D337), 3 minutes
        quiet.py made OLD      2,600 made-up shops, a round from an export and four from events each, by this split.py and by the one at OLD, 8 minutes
 
 Run it in tools/bundle: uv run --with openpyxl==3.1.5 python ../../bench-results/weekly/quiet.py young WORK
@@ -123,6 +124,50 @@ def twice(job):
     return shop, size, found
 
 
+KEPT = ("all", "6 in 10 orders", "6 in 10 customers")
+WHY = {"half is the least": "half", "no purchase has come": "none"}  # what split.py says as it stops
+
+
+def stops(job):
+    """The rounds from events 7, 14, 21 and 28 days after an export at the end of each week from the fifth on: how many, and how many split.py stops and why, by its
+    two rules counted here. In the first draw of a small shop split.py itself runs every so often, and must say the same."""
+    work, shop, part, size, seed = job
+    rows = sorted(rows_of(work, part, size, seed)[1], key=lambda row: row[2])
+    times, rng, found = [ts for _, _, ts in rows], random.Random(seed), collections.Counter()
+    order, customer = ({x: rng.random() < 0.6 for x in sorted(xs)} for xs in ({(u, ts) for u, _, ts in rows}, {u for u, _, _ in rows}))
+    first, last = times[0] // DAY, times[-1] // DAY
+    ways = {KEPT[0]: lambda u, ts: True, KEPT[1]: lambda u, ts: order[u, ts], KEPT[2]: lambda u, ts: customer[u]}
+    rounds = [(day, after, kind) for day in range(first + 35, last + 1, 7) for after in (7, 14, 21, 28) if day + after <= last for kind in KEPT]
+    run = set(random.Random(1).sample(rounds, min(40, len(rounds)))) if size == 100 and seed == 0 else ()
+    for day, after, kind in rounds:
+        at, now, comes = bisect.bisect_left(times, day * DAY), (day + after) * DAY, ways[kind]
+        since = times[at - 1]
+        week = [comes(u, ts) for u, _, ts in rows[bisect.bisect_right(times, since - 7 * DAY):at]]
+        came = [row for row in rows[at:bisect.bisect_left(times, now)] if comes(row[0], row[2])]
+        why = "half" if 2 * sum(week) < len(week) else "none" if not came else None
+        if not why and (now - came[-1][2]) // DAY >= 7:
+            near = {(ts, u) for u, _, ts in rows[bisect.bisect_left(times, since - 120 * DAY):at] + came}
+            away = split.gaps(near, since, count.UTC, now)
+            why = "none" if away and datetime.datetime.fromtimestamp(came[-1][2] / 1000, count.UTC).date() < min(away[-1]) else None
+        found[kind] += 1
+        found[kind, why] += 1
+        if (day, after, kind) in run:
+            with tempfile.TemporaryDirectory() as d:
+                sent = [row for row in rows if since - 7 * DAY <= row[2] < now and comes(row[0], row[2])]
+                with contextlib.suppress(SystemExit):  # a young shop has too few customers who came back for a first export
+                    events.round_(pathlib.Path(d), "last", rows[:at], day * DAY)
+                if not (pathlib.Path(d) / "last").exists():
+                    continue
+                try:
+                    events.round_(pathlib.Path(d), "next", sent, now, "last", since)
+                    said = None
+                except SystemExit as e:
+                    said = next((reason for says, reason in WHY.items() if says in str(e)), str(e))
+            found["run"] += 1
+            assert said == why, (part, day, after, kind, why, said)
+    return shop, size, found
+
+
 NOW = 1_798_329_600_000  # 2026-12-27
 ZONES = ("UTC", "Europe/Berlin", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Tokyo", "Australia/Melbourne", "Asia/Kolkata")
 LOST = ("a young shop stops", "one in ten comes", "a day of its own is gone", "an offset and a city")
@@ -225,7 +270,7 @@ def shares(by_shop):
 def main(what, work):
     jobs = [(pathlib.Path(work).resolve(), *job) for job in JOBS]
     with concurrent.futures.ProcessPoolExecutor(4) as ex:
-        got = list(ex.map({"young": young, "fewer": fewer, "twice": twice}[what], jobs))
+        got = list(ex.map({"young": young, "fewer": fewer, "twice": twice, "stops": stops}[what], jobs))
     sizes = [(shop, size) for shop in SHOPS for size in (0, 1000, 100) if (shop, size) != ("uci", 1000)]
     if what == "twice":
         n = {shop: sum((found for name, _, found in got if name == shop), collections.Counter()) for shop in SHOPS}
@@ -240,6 +285,13 @@ def main(what, work):
         print("\n| more than | the export | orders sent |" + "".join(f" {shop} |" for shop in SHOPS) + "\n|---:|---|---:|" + "---:|" * 4)
         for (kind, sent), times in itertools.product(((KINDS[0], 0.1), (KINDS[3], 1)), (1, 2, 3, 4, 9)):
             print(f"| {times} times | {kind} | {sent:.0%} |" + "".join(" {:.1%} |".format(a / b) for a, b in (warned(shop, kind, sent, times) for shop in SHOPS)))
+        return
+    if what == "stops":
+        print("| shop | orders a week | rounds |" + "".join(f" {kind}: under half | none came |" for kind in KEPT) + "\n|---|---:|---:|" + "---:|" * 6)
+        for shop, size in sizes:
+            n = sum((found for name, of_size, found in got if (name, of_size) == (shop, size)), collections.Counter())
+            print(f"| {shop} | {size or 'whole'} | {n[KEPT[0]]:,} |" + "".join(f" {n[kind, why] / n[kind]:.1%} |" for kind in KEPT for why in ("half", "none")))
+        print(sum(found["run"] for _, _, found in got), "of them through split.py")
         return
     if what == "young":
         def of(weeks, shop, size=None):

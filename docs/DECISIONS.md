@@ -3829,3 +3829,18 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What it costs: a round whose times agree asked about one row, and now asks about 200. That was 756 requests in 7 s on compose
 - Limits: an export made within hours of the change of the clocks can be warned, if most of its 200 newest rows are of the hour that comes twice. These do count twice, and only the cause is another. With half of the orders sent 2 of 2,032 rounds of UCI are warned without cause
 - docs/RUNNING.md has the export without seconds among the causes, and the way out: seconds in the export, `--last ''` once and an empty Valkey
+
+## D337 The rule of the half stays as it is for small shops and mended plugins
+- Date: 2026-12-27
+- State: in, after 0.6.0. Text alone
+- Found by a second reader, two cases in which D321 stops a round though the events are whole from now on, or as whole as they ever are:
+  1. A plugin sent one to three orders in ten, D331 warned, and the owner mended it and made a new export. The last 7 days of that export are still from before, so the next round stops once more. After a second export, a week later, all goes on
+  2. A shop with about 100 orders a week of which four in ten are taken by telephone. In some weeks under half of the export's lines come as events by chance: 4.2% to 11.6% of the rounds at the four shops, and none if every order comes ([table](../bench-results/weekly/quiet.md#shops-that-send-six-orders-in-ten))
+- Decision: docs/RUNNING.md says both, and the split stays. Each stop leaves the old bundle, and its message names the way on, one new export
+- Alternatives: a lower share for small shops (with half of the orders missing UCI has a round no nearer to the export than the bundle it replaces, D321); more than the last 7 days (Kafka would have to keep them longer, and events deleted from it would be found later)
+
+## D338 An offset with a part of an hour is named by a city
+- Date: 2026-12-27
+- State: in, after 0.6.0. Amends D333
+- Problem, found by a second reader: WordPress offers `UTC+5:30`, and docs/SHOPS.md had `Etc/GMT` names alone. These exist for whole hours, so `--timezone Etc/GMT-5:30` is refused
+- Decision: the page and the message of D333 name a city that keeps its offset all year, `Asia/Kolkata` for `UTC+5:30`, and the page `Australia/Darwin` for `UTC+9:30`. A new way to write an offset in `--timezone` would be one more thing to hold in `Shop.exported` and in `weekly.sh`
