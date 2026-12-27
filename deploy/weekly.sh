@@ -103,22 +103,22 @@ has() { # CUSTOMER ITEM [TS]
   if [[ $answer =~ ^([0-9]+),\"own\":true ]]; then echo "${BASH_REMATCH[1]}"; else echo 0; fi
 }
 # Says so if purchases that the gateway took as they happened stand in the export at another time, and then count twice.
-# It asks for the 200 newest rows since the last export, before they are loaded. One found at its own time means that
-# the times agree. If none is, TWICE others, of the same customer and item, are no chance (D224). A gateway that once
-# does not answer ends the questions.
+# It asks for the 200 newest rows since the last export, before they are loaded. TWICE at another time, of the same customer and
+# item, are no chance (D224), if they are over three times those at their own: an export without seconds has some orders of a whole
+# minute, and the hour that the clocks repeat gives some another time (D336). A gateway that once does not answer ends the questions.
 TWICE=5
 twice() {
-  local since user item _ ts all before with without n=0 first=
+  local since user item _ ts all before with without n=0 same=0 first=
   since=$(zcat "$last/Shop.test.csv.gz" 2> /dev/null | sed -n '$s/.*,//p') || return 0
   while IFS=, read -r user item _ ts; do
     [ "$ts" -gt "$since" ] || continue
     all=$(has "$user" "$item") && before=$(has "$user" "$item" $((since + 1))) || break
     [ "$all" -gt "$before" ] || continue
     with=$(has "$user" "$item" $((ts + 1))) && without=$(has "$user" "$item" "$ts") || break
-    [ "$with" = "$without" ] || return 0
+    [ "$with" = "$without" ] || { same=$((same + 1)); continue; }
     n=$((n + 1)) first=${first:-"customer $user, item $item, which $csv has at $(day "$ts")"}
   done < <(zcat "$week/Shop.test.csv.gz" | sed 1d | grep -v '["\\]' | tail -n 200)
-  [ $n -lt $TWICE ] || echo "warning: purchases count twice. Your shop sent $n of the newest ones in $csv to the gateway, and each at another time than the" \
+  [ $n -lt $TWICE ] || [ $n -le $((3 * same)) ] || echo "warning: purchases count twice. Your shop sent $n of the newest ones in $csv to the gateway, and each at another time than the" \
     "export gives, as $first. See whether --timezone names your shop's zone and whether both times go to the second (docs/RUNNING.md, When purchases count twice)"
 }
 

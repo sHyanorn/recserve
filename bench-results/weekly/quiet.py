@@ -2,6 +2,7 @@
 
 usage: quiet.py young WORK    the days without an order that a shop of 1 to 8 weeks is told of (D330), 3 minutes on 4 CPUs
        quiet.py fewer WORK    the rounds from events that are warned of fewer purchases (D331), 1 minute
+       quiet.py twice WORK    the rounds from exports that say purchases count twice (D336), 4 minutes
        quiet.py made OLD      2,600 made-up shops, a round from an export and four from events each, by this split.py and by the one at OLD, 8 minutes
 
 Run it in tools/bundle: uv run --with openpyxl==3.1.5 python ../../bench-results/weekly/quiet.py young WORK
@@ -10,6 +11,7 @@ WORK is that of events.py and count.py, which download the orders of the shops i
 their orders, until it has so many orders a week.
 """
 
+import bisect
 import collections
 import concurrent.futures
 import contextlib
@@ -17,6 +19,7 @@ import csv
 import datetime
 import importlib.util
 import io
+import itertools
 import pathlib
 import random
 import re
@@ -80,6 +83,43 @@ def fewer(job):
             days = max((now - since) / DAY, 1)
             weeks = [between(max(since, now - 7 * (k + 1) * DAY), now - 7 * k * DAY) * 7 / min(days, 7) / usual for k in range(max(int(days // 7), 1))]
             found[after].append((weeks[0], min(weeks)))
+    return shop, size, found
+
+
+KINDS = ("with seconds", "the clocks go back", "the busiest hour comes twice", "without seconds", "an hour off")
+SENT = (1, 0.5, 0.1)
+
+
+def twice(job):
+    """What deploy/weekly.sh says of an export at the end of each week from the fifth on, for a share of the orders sent: the rounds by how many of the
+    newest rows stand at another time than the shop sent, and how many at their own. A week ends with a Sunday. An hour that comes twice, 2 to 3 of that Sunday or the
+    busiest of it, has all of its orders in the second pass, and the export gives them an hour early."""
+    work, shop, part, size, seed = job
+    rows, rng = rows_of(work, part, size, seed)[1], random.Random(seed)
+    # UCI's times have no seconds.
+    second = {order: rng.randrange(60) * 1000 * (part == "uci") for order in sorted({(u, ts) for u, _, ts in rows})}
+    rows = sorted((ts + second[u, ts], u, i) for u, i, ts in rows)
+    draw = {order: rng.random() for order in sorted({row[:2] for row in rows})}
+    times, first, found = [ts for ts, _, _ in rows], rows[0][0] // DAY, collections.Counter()
+    for day in range(first + 28 + (4 - first) % 7, times[-1] // DAY - 6, 7):  # 1970-01-05 was a Monday
+        a, b = (bisect.bisect_left(times, d * DAY) for d in (day, day + 7))
+        if a == b:
+            continue
+        hours = collections.Counter(ts // (DAY // 24) for ts in times[a:b] if ts >= (day + 6) * DAY)
+        twice_ = {KINDS[1]: (day + 6) * 24 + 2, KINDS[2]: hours.most_common(1)[0][0] if hours else 0}
+        for kind in KINDS:
+            def shown(ts, kind=kind):
+                early = kind == KINDS[4] or ts // (DAY // 24) == twice_.get(kind)
+                return ts - ts % 60_000 if kind == KINDS[3] else ts - DAY // 24 * early
+            since = max(map(shown, times[bisect.bisect_left(times, times[a - 1] - DAY):a]))
+            newest = [row for row in sorted((shown(ts), u, i) for ts, u, i in rows[a:b]) if row[0] > since][-200:]
+            for sent in SENT:
+                took = collections.defaultdict(set)
+                for ts, u, i in rows[a:b]:
+                    if draw[ts, u] < sent and ts > since:
+                        took[u, i].add(ts)
+                own = [ts in took[u, i] for ts, u, i in newest if took[u, i]]
+                found[kind, sent, len(own) - sum(own), sum(own)] += 1
     return shop, size, found
 
 
@@ -185,8 +225,22 @@ def shares(by_shop):
 def main(what, work):
     jobs = [(pathlib.Path(work).resolve(), *job) for job in JOBS]
     with concurrent.futures.ProcessPoolExecutor(4) as ex:
-        got = list(ex.map({"young": young, "fewer": fewer}[what], jobs))
+        got = list(ex.map({"young": young, "fewer": fewer, "twice": twice}[what], jobs))
     sizes = [(shop, size) for shop in SHOPS for size in (0, 1000, 100) if (shop, size) != ("uci", 1000)]
+    if what == "twice":
+        n = {shop: sum((found for name, _, found in got if name == shop), collections.Counter()) for shop in SHOPS}
+
+        def warned(shop, kind, sent, times):
+            """The rounds that are warned if the rows at another time are five or more, and more than that many times those at their own, of those with five rows of both."""
+            some = [(key[2], key[3], rounds) for key, rounds in n[shop].items() if key[:2] == (kind, sent)]
+            return sum(k for off, own, k in some if off >= 5 and off > times * own), sum(k for off, own, k in some if off + own >= 5)
+        print("| the export | orders sent |" + "".join(f" {shop} | before |" for shop in SHOPS) + "\n|---|---:|" + "---:|" * 8)
+        for kind, sent in itertools.product(KINDS, SENT):
+            print(f"| {kind} | {sent:.0%} |" + "".join(" {:,} of {:,} |".format(*warned(shop, kind, sent, 3)) + f" {warned(shop, kind, sent, 200)[0]:,} |" for shop in SHOPS))
+        print("\n| more than | the export | orders sent |" + "".join(f" {shop} |" for shop in SHOPS) + "\n|---:|---|---:|" + "---:|" * 4)
+        for (kind, sent), times in itertools.product(((KINDS[0], 0.1), (KINDS[3], 1)), (1, 2, 3, 4, 9)):
+            print(f"| {times} times | {kind} | {sent:.0%} |" + "".join(" {:.1%} |".format(a / b) for a, b in (warned(shop, kind, sent, times) for shop in SHOPS)))
+        return
     if what == "young":
         def of(weeks, shop, size=None):
             some = [(said[weeks], looked[weeks]) for name, n, looked, said in got if name == shop and size in (None, n)]
