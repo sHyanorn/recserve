@@ -16,11 +16,8 @@ import gzip
 import io
 import json
 import sys
-import threading
-import time
 import zipfile
-from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 
 import numpy as np
 import pytest
@@ -163,22 +160,40 @@ def test_a_category_s_events_are_counted_for_each_side_and_its_rivals_choose_bef
     assert built == [("old", 2, c.THEIRS, 10), ("new", 2, c.OURS, 10)] and asked == [("simple", 2), ("simple", 3), ("tried", 2, len(c.new_lists.SETTINGS)), ("tried", 3, 1)]
 
 
+class Pool:
+    """An executor that runs a task as it is submitted; what its tasks are is kept with them."""
+
+    def __init__(self, jobs, max_tasks_per_child):
+        assert max_tasks_per_child == 1  # what a period took is given back before the next one
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def submit(self, f, x):
+        done = Future()
+        done.what = x
+        try:
+            done.set_result(f(x))
+        except SystemExit as end:
+            done.set_exception(end)
+        return done
+
+
 def test_categories_run_beside_each_other_as_far_as_the_memory_goes(monkeypatch):
     """The largest first, each once, never more at a time than jobs or than there is room for, but one that is larger than the room alone; and an error of one ends the run."""
-    monkeypatch.setattr(c, "ProcessPoolExecutor", lambda jobs, max_tasks_per_child: ThreadPoolExecutor(jobs))
-    needs, lock, running, seen = {"huge": 12, **{f"large {k}": 6 for k in range(3)}, **{f"small {k}": 2 for k in range(7)}}, threading.Lock(), [], []
+    beside, ran, needs = [], [], {"small 0": 2, "huge": 12, "large 0": 6, "small 1": 2, "large 1": 6, "small 2": 2, "small 3": 2, "small 4": 2}
+    monkeypatch.setattr(c, "ProcessPoolExecutor", Pool)
 
-    def run(x):
-        with lock:
-            running.append(x)
-            seen.append(sorted(running))
-        time.sleep(.02)
-        with lock:
-            running.remove(x)
-    c.fitting(run, needs, 10, 3)
-    assert seen[0] == ["huge"] and Counter(x for some in seen for x in some).keys() == needs.keys() and len(seen) == len(needs)
-    assert all(len(some) <= 3 and (sum(map(needs.get, some)) <= 10 or some == ["huge"]) for some in seen)
-    assert any(len(some) == 3 for some in seen) and seen[1][0].startswith("large")
+    def wait(running, return_when):  # the one that began first ends first
+        beside.append([x.what for x in running])
+        return type("Done", (), {"done": [next(iter(running))]})
+    monkeypatch.setattr(c, "wait", wait)
+    c.fitting(ran.append, needs, 10, 3)
+    assert beside[:4] == [["huge"], ["large 0", "small 0", "small 1"], ["small 0", "small 1", "large 1"], ["small 1", "large 1", "small 2"]]
+    assert sorted(ran) == sorted(needs) and max(map(len, beside)) == 3 and all(sum(map(needs.get, some)) <= 10 for some in beside[1:])
     with pytest.raises(SystemExit, match="degraded"):
         c.fitting(lambda x: sys.exit("degraded"), needs, 10, 3)
 
