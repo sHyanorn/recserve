@@ -13,6 +13,7 @@ from test_bundle_age import shop
 
 import numpy as np
 import pytest
+import scipy.sparse as sp
 
 DAY = fresh.DAY
 
@@ -119,6 +120,16 @@ def test_new_items_alone(world):
     for items in (lists, o.unseen(rows, T, asked, 1)):
         right = asked.right(items)
         assert not right[:, 0].any() and right[:, 1].any()
+
+
+@pytest.mark.parametrize("k, b", [(5, 0), (12, 0), (20, .8)])
+def test_the_neighbours_of_some_items_are_implicit_s(k, b):
+    """The same of equals too, of which customers who bought as many items each make many; the items that nobody asks for have none."""
+    m = sp.csr_matrix(np.random.default_rng(k).permuted(np.tile(np.arange(40) < 6, (90, 1)), axis=1).astype(np.float32))
+    of = np.arange(40) % 7 > 0
+    whole, some = o.bm25(m, k, 1.2, b).similarity, o.bm25(m, k, 1.2, b, np.repeat(np.flatnonzero(of), 2)).similarity
+    assert all(np.array_equal(getattr(some[of], x), getattr(whole[of], x)) for x in ("indptr", "indices", "data"))  # in the same order
+    assert not some[~of].nnz and (np.diff(some[of].indptr) == k).any()
 
 
 def test_bm25_with_more_settings(world, tmp_path, monkeypatch):
