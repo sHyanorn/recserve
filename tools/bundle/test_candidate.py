@@ -337,6 +337,30 @@ def test_iowa_s_lines(tmp_path):
         write([["store", *head[3:]]])
 
 
+def test_iowa_s_file_is_the_same_by_what_its_zip_holds(tmp_path, monkeypatch):
+    """The server makes the zip for each request, with other times in it. One with another line is another file, and one that came in part is not kept, so that the next start takes it again."""
+    def served(line, year, end=None):
+        def retrieve(url, path):
+            whole = io.BytesIO()
+            with zipfile.ZipFile(whole, "w", zipfile.ZIP_DEFLATED) as z:
+                for name, text in (("part-2.csv", line), ("part-1.csv", "first")):
+                    z.writestr(zipfile.ZipInfo(name, (year, 1, 1, 0, 0, 0)), text)
+            path.write_bytes(whole.getvalue()[:end])
+        monkeypatch.setattr(c.urllib.request, "urlretrieve", retrieve)
+        c.fetched(tmp_path, "iowa.zip", c.IOWA, c.held_by)
+        sha = c.build.sha256(kept := tmp_path / "data/iowa.zip")
+        kept.unlink()
+        return sha
+    (tmp_path / "data").mkdir()
+    with pytest.raises(zipfile.BadZipFile):
+        served("second", 2026, -20)
+    assert not (tmp_path / "data/iowa.zip").exists()
+    assert served("second", 2026) != served("second", 2027)
+    assert json.loads((tmp_path / "downloads.json").read_text()) == {"iowa.zip": c.hashlib.sha256(b"firstsecond").hexdigest()}
+    with pytest.raises(SystemExit, match="iowa.zip has SHA-256"):
+        served("another", 2027)
+
+
 def test_a_run_that_is_not_registered_downloads_nothing(tmp_path, monkeypatch):
     def never(*_):
         raise AssertionError("a download")
@@ -357,6 +381,46 @@ def test_a_draft_is_not_run(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="still a draft"):
         c.orders(tmp_path / "work", "x5", "abc", None)
     assert not (tmp_path / "work").exists()
+
+
+def test_orders_takes_the_files_of_its_part_and_no_other(tmp_path, monkeypatch):
+    """Each part of a registered run, with files of a few lines in the place of the downloads: their SHA-256 are those of the part's own files, X5's customers have the remainders 5 to 14, its file is gone, and a second start downloads nothing."""
+    took = []
+
+    def retrieve(url, path):
+        took.append(url)
+        with zipfile.ZipFile(path, "w") as z:
+            if url == c.again.X5_URL:
+                z.writestr("data/purchases.csv", "client_id,product_id,transaction_datetime,product_quantity\n" + "".join(f"u{n},a,2019-03-01T10:00:00,1\n" for n in range(400)))
+            else:
+                z.writestr("part.csv", "store_no,item_no,ordered_on,sales_bottles\ns1,a,2024-01-01,6\n")
+
+    def whole_set(name, data):
+        (at := data / name).mkdir(parents=True)
+        for file in [f"{month}.sha256" for month in c.MONTHS] if name == "marketplace" else ["set.zip"]:
+            (at / file).write_text(f"{name}  -\n")
+        return name, [0]
+
+    def cut(work, name, lines, starts, sizes):
+        (to := work / "small" / name).mkdir(parents=True)
+        (to / "cut.json").write_text(json.dumps([lines, starts, sizes]))
+    monkeypatch.setattr(c.urllib.request, "urlretrieve", retrieve)
+    monkeypatch.setattr(c.again, "registered", lambda commit: commit)
+    monkeypatch.setattr(c.subprocess, "run", lambda *_, **__: type("Done", (), {"stdout": "# A registration"}))
+    monkeypatch.setattr(c.shape, "whole_set", whole_set)
+    monkeypatch.setattr(c, "cut", cut)
+    monkeypatch.setattr(c, "KNOWN", {})
+    for part in c.PARTS:
+        c.orders(work := tmp_path / part, part, "abc", None)
+        first, noted = len(took), json.loads((work / "downloads.json").read_text())
+        c.orders(work, part, "abc", None)
+        assert len(took) == first and noted == json.loads((work / "downloads.json").read_text()) and noted.keys() == c.downloads_of(part, False)
+        assert [x.split()[:2] for x in (work / "starts.txt").read_text().splitlines()] == [["orders", "begins"], ["orders", "ends"]] * 2
+        if part == "small":
+            assert noted["iowa.zip"] == c.held_by(work / "data/iowa.zip") and c.lines_of(work, "Iowa") and {name: json.loads((work / "small" / name / "cut.json").read_text())[2] for name in c.SMALL} == json.loads(json.dumps(c.SMALL))
+    assert len(took) == len(set(took)) == 1 + 1 + 12 and not (tmp_path / "x5/data" / c.again.X5_FILE).exists()
+    for rest in range(5, 15):
+        assert (rows := c.lines_of(tmp_path / "x5", f"X5-{rest}")) and all(int(c.hashlib.sha256(u.encode()).hexdigest(), 16) % 20 == rest for u, *_ in rows)
 
 
 def test_the_draws_have_the_intervals_of_the_table(monkeypatch):
@@ -497,10 +561,11 @@ def test_a_file_that_was_read_before_is_the_same_file_still(tmp_path, monkeypatc
         monkeypatch.setattr(c.urllib.request, "urlretrieve", lambda url, path, text=text: path.write_bytes(text))
         if text == b"one":
             c.fetched(tmp_path, "a.csv", "url")
+            (tmp_path / "data/a.csv").unlink()
         else:
             with pytest.raises(SystemExit, match="a.csv has SHA-256"):
                 c.fetched(tmp_path, "a.csv", "url")
-        (tmp_path / "data/a.csv").unlink()
+            assert not (tmp_path / "data/a.csv").exists()
     (tmp_path / "new").mkdir()
     for work in (tmp_path, tmp_path / "new"):  # taken before, and for the first time
         with pytest.raises(SystemExit, match="retailhero"):
