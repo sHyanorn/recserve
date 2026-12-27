@@ -305,19 +305,39 @@ def named(setting):
     return f"K {k or 'all'}, K1 {k1:g}, B {b:g}"
 
 
+def highest(s, k):
+    """The k highest of each row of a product. Of equals at the border those that implicit's heap keeps, which has the row in the same order: the first k enter, then what is higher than the lowest, which leaves, of equals the first by ID."""
+    kept = np.ones(s.nnz, bool)
+    for a, b in zip(s.indptr, s.indptr[1:]):
+        if b - a > k:
+            x = s.data[a:b]
+            least = np.partition(x, -k)[-k]
+            lower, later = (x[:k] < least).sum(), k + np.flatnonzero(x[k:] >= least)  # each of the later ones that enters takes the place of a lower one, as long as there are any
+            equal = [j for j in (*np.flatnonzero(x[:k] == least), *later[:lower]) if x[j] == least]
+            kept[a:b] = x > least
+            kept[a + np.array(sorted(equal, key=lambda j: s.indices[a + j])[(x[later[lower:]] > least).sum() :], int)] = True
+    got = some_of(s, kept)
+    got.sort_indices()  # as implicit's own fit leaves them, since of equal scores the order says which are shown
+    return got
+
+
+def some_of(s, kept):
+    """s without the entries that are not kept."""
+    return sp.csr_matrix((s.data[kept], s.indices[kept], np.append(0, np.cumsum(kept))[s.indptr]), shape=s.shape)
+
+
 def bm25(m, k, k1, b, of=None):
-    """implicit's BM25 fitted on the matrix of customers and items. Without a k it keeps every neighbour, for which implicit's own fit takes the memory of a full matrix; with of only those of these items."""
+    """implicit's BM25 fitted on the matrix of customers and items. implicit's own fit takes the memory of k neighbours of every item, and without a k, which keeps every neighbour, that of a full matrix. With of the model has those of these items alone."""
     from implicit.nearest_neighbours import BM25Recommender, NearestNeighboursScorer, bm25_weight
 
     model = BM25Recommender(K=k or 1, K1=k1, B=b, num_threads=1)
-    if k:
+    if k and of is None:
         model.fit(m, show_progress=False)
     else:
-        x = some = bm25_weight(m.T, k1, b).tocsr()
-        if of is not None:
-            kept = np.repeat(np.isin(np.arange(x.shape[0]), of), np.diff(x.indptr))
-            some = sp.csr_matrix((x.data[kept], x.indices[kept], np.append(0, np.cumsum(kept))[x.indptr]), shape=x.shape)
-        model.similarity = (some @ x.T).tocsr().astype(np.float64, copy=False)
+        x = bm25_weight(m.T, k1, b).tocsr()
+        some = x if of is None else some_of(x, np.repeat(np.isin(np.arange(x.shape[0]), of), np.diff(x.indptr)))
+        s = (some @ x.T).tocsr().astype(np.float64, copy=False)
+        model.similarity = highest(s, k) if k else s
         model.scorer = NearestNeighboursScorer(model.similarity)
     return model
 
