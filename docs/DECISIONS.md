@@ -3673,3 +3673,16 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - In a page `category="Clothing > Hoodies"` reached the plugin as `”Clothing`: WordPress makes straight quotes curly in all text but shortcodes, and does not see a shortcode in one with a `>`. In a template it reads the shortcode first. So the plugin has the block `Shortcode` read at once if it holds this shortcode
   - Block themes make the pages of the categories and that of the shop from one template, `Product Catalog`. In Storefront a shortcode in the description of a category is read, and in a block theme it is not
 - Alternative: the category's slug, as WooCommerce's own shortcodes take it. The bundle knows the names, and an owner reads these in the export too
+
+## D319 A shop's whole way, walked before the release of 0.6.0
+- Date: 2026-12-27
+- State: done on this line, with images built from it
+- What was walked: a new WordPress 7.2 with WooCommerce 11.4.1 and its theme Ipsum, the export plugin 4.1.5, 60 products in 11 categories on two levels and 1,900 orders of ten months, all made up. A browser clicked what docs/SHOPS.md says, once in English and once in German: both exports, split, build, serve, the plugin, a page with a shelf, the shelf on the pages of the categories, an order to its end, the exports of the next week, `week.sh`, and back to the bundle before. The rest ran in `deploy/compose.yaml` on orders of another made-up shop
+- Where the page and the shop parted, all mended:
+  1. `category="Clothing > Hoodies"` did not work in a page (D318), and nothing said where the shelf goes for all categories
+  2. The page named WordPress's words in English alone. In the German shop `Pending payment` is `Bezahlung ausstehend`
+  3. A first export with its customers sorted was refused with "too few orders yet: these are 1,900 ... it takes about 1,000"
+  4. After an export with wrong customers the next round stopped, and a round with `--last ''` went through, but all 173 wrong purchases that were looked up still stood in Valkey. docs/RUNNING.md now has the way, and after it none was left while a purchase that the shop had sent was still known
+  5. From 0.5.0 to 0.6.0 the old `weekly.sh` went on building bundles of 0.5.0 without a word. With the new one the way went through, and back to 0.5.0 too
+- As the pages say: the names in the last lines, letters like ü in names and categories, a category new this week, a category with fewer products than a row, a purchase in the next answer for its customer
+- Not walked: Shopify, since a shop there needs an account. `scripts/shops-images.sh` runs its commands on made-up files
