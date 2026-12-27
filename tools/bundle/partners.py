@@ -1,5 +1,5 @@
 """Where recserve loses new items that BM25 between items finds, and ways to
-find them (docs/DECISIONS.md, D251 to D258).
+find them (docs/DECISIONS.md, D251 to D257).
 
 usage: partners.py lines|rival|sellers|moment|simple|strangers DATA WORK [--case NAME...] [--at N...]
        partners.py ladder|later DATA WORK [--case NAME...] [--at N...]
