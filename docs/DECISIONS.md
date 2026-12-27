@@ -3749,3 +3749,40 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: at a start with Valkey the events go into a queue, and one goroutine writes them in their order while the stream state and the bundle are made (`inBackground`). The gateway serves once Valkey has all of them, and ends with its error as before. It now takes 2.9 s, and the files 1.2 s. With 1,992,408 lines of X5 it takes 11.4 s where it took 16.0, and the files 3.2 s where they took 7.8
 - Not touched: a gateway without Valkey, whose histories are its own memory, the late load once Valkey can be reached (D097), and `/v1/admin/preload`, which answers when the store has the events
 - What is left is the gateway's own work on one core: 1.2 s for the files and 1.3 s for the bundle, and at X5, whose customers have 100 lines each, 7.6 s for the bundle. In UCI's profile five sixths of the bundle's part are the pairs and lists of the stream state. Neither has a simple mend that was seen. To leave the files out when Valkey has them already would take a mark in Valkey of what it holds, and the stream state needs them all the same
+
+## D330 Days without an order in a young shop
+- Date: 2026-12-27
+- State: registered before it was counted
+- Problem, found by a second reader: `gaps` says nothing if the orders begin under 8 weeks before the days that it looks at (D300). So in a shop of 50 orders a day with 46 days of history a plugin that had stopped for 12 days was neither named nor stopped, and 1,203 of 1,422 rows were missing (D322)
+- Rule: the median of a weekday is that of as many whole weeks as there are between the first order and the days looked at, 8 at most. Under M weeks nothing is said. All else of D300 and D322 stays
+- How M is chosen: the least of 1, 2, 3 and 4 with which, and with every larger number of weeks up to 8, the rule speaks without cause in 1% of the weeks or fewer. Without cause means that it names a day on which the whole shop had an order (D300). If none of the four does, M is 5 to 8 by the same rule
+- What is counted: an export at the end of each week of UCI, the electronics shop, the cosmetics shop and X5's remainders 0 to 4, whole and with customers drawn until 100 and 1,000 orders a week are left. Of each only the M weeks before the last export's end are kept. The share is the mean of the four shops' shares, each over all of its sizes, so that the shop with the most weeks does not decide
+
+## D331 A round from events stops if far fewer purchases come than usual
+- Date: 2026-12-27
+- State: registered before it was counted
+- Problem, found by the same reader: that half of the export's last week must have come as events (D321) says nothing of the time after it. If one order in ten comes since, 1,269 of 1,422 rows are missing, and the round takes the new bundle
+- Rule:
+  1. What came is the purchases of the last 7 days, by when they came, that the export does not have. If the export ended D days ago and D is under 7, it is those since then, times 7 / D
+  2. What is usual is the smaller of two numbers of the last export: the order lines of its last 7 days, and those of its last 28 days a week, or of all its days if it has fewer. The smaller, so that a shop that sells less after a holiday passes with one new export and is not stopped each week
+  3. Both count only the share of the export's last 7 days that came as events. A shop that takes 4 orders in 10 by telephone would otherwise look as if it sent too few in every week
+  4. If what came is under the share R of what is usual, the round stops. It says that the shop sells less or does not send all, and that a new export is the way on
+  5. A shop whose usual week has under 20 lines is not judged
+- How R is chosen: the highest of 1/2, 1/3 and 1/4 with which, with no order lost, 1% of the rounds or fewer are stopped. If none does, the line is a warning and stops nothing
+- What is counted: for each week of the shops and sizes of D330 an export at its end, and rounds 7, 14, 21 and 28 days after it, all orders sent. A round that D322 stops already counts as none of this rule's. The share is the mean of the four shops' shares, as in D330
+- For fewer than 7 days the rounds 1 to 6 days after the export are counted by themselves. The rule begins with the least number of days from which on R stops 1% or fewer
+
+## D332 A round from events takes a day to be the shop's
+- Date: 2026-12-27
+- State: registered before it was tried
+- Problem, found by the same reader: the export's round counts days in the zone of `--timezone`, and a round from events counted them in UTC. A shop in New York, Los Angeles, Tokyo or Melbourne that lacked a whole day of its own lacked parts of two days of UTC, and nothing was said
+- Rule: `Shop.exported` holds the zone after the time at which the export ends. `weekly.sh` gives it to the split as `--timezone`, and the split hands both on. An export whose times carry a zone, or are epoch times, has no `--timezone`, and its days are those of UTC in both rounds
+
+## D333 The newest rows of the export are held against the events by themselves
+- Date: 2026-12-27
+- State: registered before it was tried
+- Problem, found by the same reader: WordPress is set to `UTC+2` and the owner writes `--timezone Europe/Berlin`. The two agree until the clocks change, and then the export's times are an hour off. D321 judges its last 7 days as one, so an export up to three days after the change passed: in autumn the orders of an hour were lost, and in spring those of about an hour counted twice
+- Rule: from the newest row of the export's last 7 days back, as soon as 10 rows or more are looked at, or all if there are fewer, and over half of them stand among the events at another time, all by the same quarters of an hour, the round stops with D321's message. A row that stands there at its own time does not count for it
+- It takes the place of D321's test for a wrong zone, which looked at all the rows of the week alone and is the last step of this one
+- It does not ask when the clocks change in the zone named. So it finds the other way round too: the shop's settings name a city, and the owner writes a fixed zone as `Etc/GMT-2`
+- Limits: with fewer than 10 rows since the change it may say nothing, and docs/SHOPS.md says so
