@@ -3658,3 +3658,26 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - 36 places of the lock, the new lines and the draws were broken once each (as in D294). Fifteen were seen by no test at first, and each is by one now. A reader broke 37 of the whole program, of which 11 passed and six would have judged otherwise without a word: the sizes of A4, A10 and C1, the luck of Iowa and of the categories' mean, and a set of a single shop. `test_the_program_has_the_lines_of_the_registration` reads the tables of the registration's section 6 and holds every line, size and luck of the program to them. It sees the six and 23 more of the kind
 - **The run's 0.5.0 is the one to be released.** It is asked at 12c7fd84644e, and 0.5.0 is to be released at 03446768f5c0. `go build -trimpath -buildvcs=false ./cmd/gateway` gives the same file at both, with SHA-256 9385c665a74a, and the builders of both, called as the run calls them, make the same 11 files to the byte of a small shop of `cosmetics` and of one of `electronics`. A reader found the same on eight shops
 - **What could stop a run that did nothing wrong:** a part begun anew on another kind of processor. The builder and the encoder are only known to give the same bits on the machine that they ran on, and other last digits could move an item. Then the run ends as after an error, and an amendment says what differed
+
+## D339 The candidate for 0.6.0 is registered again without Iowa, whose server refuses a program
+- Date: 2026-12-27. The PM decided it before any part of the run had a result
+- **The first run judged nothing.** Iowa's server answered `small`'s first download with 403, and by section 8 of the registration nothing is decided where a file cannot be had. The other three parts were stopped with 0 of 112 results ([amendment](registration/candidate-060-amendments.md)). Another client or another name for it would get round a refusal, so nobody tried one. A reader proposed to ask a person to download the public file with a browser. The PM did not take it up, since it needs somebody at a computer, nobody could say when, and the run does not wait for it. An amendment may not change a set, so there is a [second registration](registration/candidate-060-2.md): the first one without Iowa. Its lines A4, A14, A20, 5, 6, 22 and 23 stay empty, and no other line, set, size or seed changes
+- **Why nobody saw it before.** The reader's check of the addresses had asked for the headers alone (HEAD), and Iowa's server answers that with 200. Now each address of both marketplaces was asked by GET with the run's own client, `curl`, and the line was closed after the status and the length: 200 for all eight, 17.7 GB for the seven months of `marketplace` and 1.5 GB for `megamarket`. X5's file and the twelve of the categories came down in the first run
+- **What is lost: no line looks at a shop whose customers are traders themselves,** as a wholesaler's are. Iowa's liquor stores, which order from the state, were to be the unread set of them, and `uci` is the only one that was read. CHANGELOG.md and README.md have to say it (sections 8 and 12). Iowa stays unread, and is asked the same if its file can be had properly one day
+- **The rule lets a change through more easily,** since Iowa could only refuse one. Of 1,000 registrations drawn with the same seeds ([before](../bench-results/candidate-060/draws.md), [now](../bench-results/candidate-060/draws-2.md)), and of 1,002 that a reader drew with a program of their own, 10 partners:
+
+  | The change | Step | with Iowa | without | the reader, with | without |
+  |---|---|---:|---:|---:|---:|
+  | as on read orders | A | 73.0% | 74.6% | 71% | 73% |
+  | | C | 97.6% | 98.7% | 96% | 99% |
+  | | both | 72.3% | 74.4% | 70% | 73% |
+  | half of it | A | 80.5% | 83.4% | 81% | 85% |
+  | | C | 60.9% | 61.4% | 59% | 62% |
+  | | both | 52.0% | 54.1% | 51% | 55% |
+  | none, by the lines on a loss | A | 51.3% | 53.8% | | |
+  | | C | 89.3% | 90.5% | | |
+
+  Each line that is left holds in as many draws as before, whatever the change is worth. What changed is that seven have no say any more
+- **The program lost Iowa's lines, its luck, its download and how its file was read,** and with them the place that `uci` took for it in a rehearsal. How a side is built, served, asked and counted is not touched. Of the 223 statements at the top of candidate.py 196 are the same, 7 are gone, and 20 differ in what named Iowa or the registration. All that `x5`, `health` and `pet` take from them has the same value as before: sets, files and their addresses, steps, line W with its luck, and the choice of the rivals. So their rehearsals stand, all three at 6af7a9f4 and `health` at 44959bd4 too
+- **`small` was rehearsed once more,** at 093f8690 in a new clone of 50 commits, with the commands of section 10 ([table](../bench-results/candidate-060/rehearsal-2.md)). It took 13 minutes. Its 27 results are to the bit those of before, and the five of `uci` in Iowa's place are gone. `table` refuses four files of two commits, and did. For this table alone the other three have the new commit in a copy; it says itself that they were made at 6af7a9f. It differs from the table of 6af7a9f in Iowa's rows, the commit and the times, and in nothing else
+- Eleven of the places that changed were broken once each, and a test saw each
