@@ -504,13 +504,18 @@ def right_of(x, w, how, new, own):
     return x[f"{w}/{how}/{new}/{own if how == 'own auto' else TODAY}"]
 
 
+def change_from(before, after):
+    """The change from before to after, which is none where both have no right item."""
+    return np.where((after == 0) & (before == 0), 0., after / np.maximum(before, 1) - 1)
+
+
 def drawn_over(cells, after, before, kinds):
     """{cell or group's mean: the change from the right items of before to those of after, and the same in each of RESAMPLES draws of a cell's shops}. after and before give a shop's right items of kinds."""
     rng, out = np.random.default_rng(sh.SEED), {}
     for cell, some in cells.items():
         x = np.array([[f(y)[kinds].sum() for f in (after, before)] for y in some], float)
         all_ = rng.multinomial(len(x), np.full(len(x), 1 / len(x)), sh.RESAMPLES) @ x
-        out[cell] = x[:, 0].sum() / max(x[:, 1].sum(), 1) - 1, all_[:, 0] / np.maximum(all_[:, 1], 1) - 1
+        out[cell] = change_from(*x.sum(0)[::-1]), change_from(*all_.T[::-1])
     return out | {(PARTS[p], group): tuple(np.mean(y, 0) for y in zip(*(out[cell] for cell in cells if (part(cell[0]), cell[1]) == (p, group)))) for p, group in groups(cells)}
 
 
@@ -843,11 +848,11 @@ def teach_of(a):
 def recount(work, read, out, jobs):
     """The check's table once more from its own counts, where the row for own items keeps to the bounds of D353 and other shops have today's. How many teach is counted from the shops' orders. Then the same where equals among own items are parted by the latest purchase, and the customers with ten own items or more."""
     ways = {place: tuple(way) for place, way in json.loads((read / "small-lists-asked/chosen.json").read_text())["ways"].items()}
-    share, shops, left, own, most = json.loads((read / "small-lists-bounds/chosen.json").read_text()), [], defaultdict(list), named(ways["own"]), defaultdict(list)
+    share, shops, left, own, most = json.loads((read / "small-lists-bounds/chosen.json").read_text()) or 0, [], defaultdict(list), named(ways["own"]), defaultdict(list)
 
     def bounded(name, group, x, teach):
         """x, or where the row does not act by D353 x with today's in its place."""
-        left[name, group].append((acts({"again": x["again"], "teach": teach}, share), teach))
+        left[name, group].append((acts({"again": x["again"], "teach": teach}, share), teach, [not acts({"again": x["again"], "teach": teach}, s) for s in SHARES[1:]]))
         return x if left[name, group][-1][0] else x | {"again": np.inf} | {k: x[k.removesuffix(own) + TODAY] for k in x if k.endswith(own)}
     for name in SETS:
         lay(name, work)
@@ -866,7 +871,7 @@ def recount(work, read, out, jobs):
             if left[name, group][-1][0]:
                 with np.load(at / f"{shop}.npz") as f:
                     most[name, group].append(f["right"])
-    text = "; ".join(f"{name}, {group}: {sum(not at for at, _ in some):,} of {len(some):,}, with {min(n for _, n in some)} to {max(n for _, n in some)} who teach" for (name, group), some in sorted(left.items()))
+    text = "; ".join(f"{name}, {group}: {sum(not x[0] for x in some):,} of {len(some):,}, with {min(x[1] for x in some)} to {max(x[1] for x in some)} who teach, and {', '.join(map(str, np.sum([x[2] for x in some], 0)))} with a bound of {', '.join(f'{s:.0%}' for s in SHARES[1:])}" for (name, group), some in sorted(left.items()))
     paths = [path for at in (work / "small-lists-judged", read / "small-lists-asked") for path in sorted(at.glob("*/*.npz"))]
     with ProcessPoolExecutor(jobs) as ex:
         chose = [(source, group, bounded(f"chose {source}", group, x, n)) for (source, group, x), n in zip([x for at in (work / "small-lists-judged", read / "small-lists-asked") for x in shops_asked(at)], ex.map(teach_of, [(path, read, work) for path in paths], chunksize=20), strict=True)]
@@ -886,7 +891,7 @@ def recount(work, read, out, jobs):
         x = np.array(some)
         y = rng.multinomial(len(x), np.full(len(x), 1 / len(x)), sh.RESAMPLES) @ x
         full.append(f"| {name} | {group} | {x[:, 2].sum():,.0f} | {x[:, 1].sum():,.0f} | {x[:, 0].sum():,.0f} | " + c.finer((x[:, 0].sum() / x[:, 1].sum() - 1, *np.percentile(y[:, 0] / np.maximum(y[:, 1], 1) - 1, [2.5, 97.5]))) + " |") if x[:, 1].sum() else None
-    check_table(work, shops, ways, out, ("**With the bounds of the row for own items.**", "", f"The row for own items keeps to the bounds of D353 here: fewer than {OWN_BELOW[-1]} who bought again, fewer than {TOO_MANY} who teach" + (f", and (bought again + 1) {share:.0%} or more of these" if share else "") + f". The other shops have today's way for own items. So many fall out: {text}. The counts are those of [check-2.md](check-2.md), and no shop was asked again.", ""),
+    check_table(work, shops, ways, out, ("**With the bounds of the row for own items.**", "", f"The row for own items keeps to the bounds of D353 here: fewer than {OWN_BELOW[-1]} who bought again, fewer than {TOO_MANY} who teach" + (f", and (bought again + 1) {share:.0%} or more of these" if share else ". No bound by share was taken") + f". The other shops have today's way for own items. So many fall out: {text}. The counts are those of [check-2.md](check-2.md), and no shop was asked again.", ""),
                 ["", "## Equals parted by the latest purchase, after the check", "", "**This came after the check, which asked the row above.** Equals among own items are parted by the latest purchase in place of the hundredth of the general weights, so that the own items are list a's. Counted from what was kept: list a's right own items, and the right new ones of both ways together, since as many places are left for these. The gateway counts sales by events and list a by customers, and at `uci` list a knows purchases that are over a year old, so the product's can differ by a few items. `\"auto\"`, own customers, within the bounds.", "",
                  "| shops of | source | who bought an own item again | shops | over today's | over list a | the row that was checked, over list a | new items over today's |", "|---|---|---|---:|---|---|---|---:|", *after, "",
                  "## Customers with ten own items or more", "", "Their lists hold own items alone. The shops of the check in which the row acts, by the row that was checked. With equals parted by the latest purchase these lists are list a's.", "", "| source | who bought an own item again | customers | list a's right items | the row's | the row over list a |", "|---|---|---:|---:|---:|---|", *full])
