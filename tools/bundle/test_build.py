@@ -847,27 +847,30 @@ def test_which_shops_have_their_own_items_first():
 
 
 def test_a_small_shop_s_own_items_come_first(tmp_path, capsys, monkeypatch):
-    """Every own item stands before every new one, by the times bought, then by what sells in the window, and a hundredth of the general weights
-    parts equals. Nothing else in the bundle changes, and with one customer fewer who may come back nothing at all."""
+    """Every own item stands before every new one, by the times bought, then by what sells in the window, and two that are alike in both have one
+    score, which the gateway parts by the latest purchase. Nothing else in the bundle changes, and with one customer fewer who may come back
+    nothing at all."""
     monkeypatch.setattr(build, "ENOUGH", 10**6)
     n = len(came_back(shop_fixture.rows(0)))
 
     def of(name, back):
         monkeypatch.setattr(build, "FEW_BACK", back)
-        d, m = of_shop(tmp_path, shop_fixture.rows(0), name)
-        return d, m, capsys.readouterr().err.splitlines()[-1], {f.name: f.read_bytes() for f in d.iterdir()}
-    d, m, said, files = of("first", n + 1)
+        d, _ = of_shop(tmp_path, shop_fixture.rows(0), name)
+        return capsys.readouterr().err.splitlines()[-1], {f.name: f.read_bytes() for f in d.iterdir()}
+    said, files = of("first", n + 1)
     assert said.startswith("build: 67 of 106 customers who came back in the newest orders bought an item again, too few to learn from: `own` \"auto\" shows what a customer bought most often first,")
-    drawn, _, _, theirs = of("drawn", n)
+    _, theirs = of("drawn", n)
     assert {f for f in files if files[f] != theirs[f]} == {"own.npy", "golden.jsonl", "manifest.json"} and files.keys() == theirs.keys()
-    weight, ranker, share, equals = dict(zip(m["ranker_features"], build.OWN_GENERAL)), build.session(files["ranker.onnx"]), np.load(d / "again.npy"), 0
+    ranker, equals = build.session(files["ranker.onnx"]), 0
     for c in map(json.loads, files["golden.jsonl"].decode().splitlines()):
         n, x = len(c["own_scores"]), np.array(c["features"], np.float32)
         assert min(c["own_scores"]) > 900 + ranker.run(["score"], {"features": x[:-n]})[0].max()
-        rest = [sum(weight[name] * v for name, v in zip(m["ranker_features"][:11], f) if name != "window_count") + build.OWN_GENERAL[-1] * share[i] for i, f in zip(c["candidates"][-n:], x[-n:].tolist())]
-        by = sorted(zip(((c["history"].count(i), sold) for i, sold in zip(c["candidates"][-n:], c["window_counts"][-n:])), rest, c["own_scores"]))
-        assert [score for *_, score in by] == sorted({*c["own_scores"]})
-        equals += sum(a[0] == b[0] for a, b in zip(by, by[1:]))
+        scores = defaultdict(set)
+        for i, sold, score in zip(c["candidates"][-n:], c["window_counts"][-n:], c["own_scores"]):
+            scores[c["history"].count(i), sold].add(score)
+        assert all(len(some) == 1 for some in scores.values())
+        assert [scores[k] for k in sorted(scores)] == [{score} for score in sorted(set(c["own_scores"]))]
+        equals += n - len(scores)
     assert equals > 9
 
 

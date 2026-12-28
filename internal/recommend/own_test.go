@@ -53,6 +53,9 @@ func TestOwnAutoIsAPlainSort(t *testing.T) {
 		if c%2 == 1 {
 			againRow(p.Bundle, r)
 		}
+		if c%4 == 0 { // by the events alone, so that many are equal
+			p.Bundle.Own[3] = 0
+		}
 		req := Request{User: fmt.Sprint("u", r.IntN(3)), K: MaxK, TS: int64(r.IntN(110)), Exclude: []string{fmt.Sprint("i", 1+r.IntN(p.Bundle.ItemCount))}}
 		if isStranger(t, p, req) {
 			continue
@@ -61,9 +64,13 @@ func TestOwnAutoIsAPlainSort(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		hist, _, err := p.History.Before(ctx, req.User, req.TS, 0)
+		hist, times, err := p.History.Before(ctx, req.User, req.TS, 0)
 		if err != nil {
 			t.Fatal(err)
+		}
+		last := map[string]int64{}
+		for i, raw := range hist {
+			last[raw] = times[i]
 		}
 		type scored struct {
 			Item
@@ -88,9 +95,12 @@ func TestOwnAutoIsAPlainSort(t *testing.T) {
 			id, _ := p.Bundle.Lookup(it.ID)
 			all = append(all, scored{it, id})
 		}
-		slices.SortStableFunc(all, func(a, b scored) int { // of equals the others first, then the lower row
+		slices.SortStableFunc(all, func(a, b scored) int { // of equals the others first, of own ones the latest, then the lower row
 			switch c := cmp.Compare(b.Score, a.Score); {
 			case c != 0 || a.Own == b.Own:
+				if a.Own {
+					c = cmp.Or(c, cmp.Compare(last[b.ID], last[a.ID]))
+				}
 				return cmp.Or(c, cmp.Compare(a.row, b.row))
 			case a.Own:
 				return 1

@@ -804,14 +804,14 @@ def own_first(lessons, names):
     """own.npy for a small shop whose customers buy again, for a ranker over
     the features names, or None for any other shop (D350). It says nothing of
     how likely an item is: the bias puts every own item before every new one,
-    the weights of the times bought and of window_count order them, and a
-    hundredth of OWN_GENERAL parts equals."""
+    and the weights of the times bought and of window_count order them. Of
+    equals the gateway puts the one bought latest first."""
     n = own_again(lessons)
     if "window_count" not in names or n >= ENOUGH or len(lessons) >= FEW_BACK or n + 1 < SOME * len(lessons):
         return None
-    w = np.array(OWN_GENERAL) / 100
-    w[names.index("window_count")], w[-2] = 1, 100
-    return np.append(w, 1000).astype(np.float32)
+    w = np.zeros(len(OWN_GENERAL) + 1, np.float32)
+    w[names.index("window_count")], w[-3], w[-1] = 1, 100, 1000
+    return w
 
 
 def session(model_bytes):

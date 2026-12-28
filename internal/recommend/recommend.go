@@ -713,11 +713,20 @@ func ownItems(hist []int32, excluded map[int32]bool, n int) []vec.Hit {
 
 // likelyOwn returns the items of hist, without those in excluded, that are
 // among the req.K likeliest of them and of ranked, the ranker's candidates,
-// best first, and at most req.Own of them (D191).
+// best first, and at most req.Own of them (D191). Of equals the one bought
+// latest comes first, then the lower ID (D350).
 func (p *Pipeline) likelyOwn(req Request, hist []int32, times []int64, excluded map[int32]bool, uv []float32, results [][]vec.Hit, ranked []vec.Hit) []vec.Hit {
 	own := p.Bundle.OwnHits(hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(req.TS, hist, times))
 	own = slices.DeleteFunc(own, func(h vec.Hit) bool { return excluded[h.ID] })
-	slices.SortFunc(own, better)
+	last := make(map[int32]int64, len(own))
+	for n, id := range hist {
+		if last[id] = int64(n); times != nil { // the request's own recent items have no times
+			last[id] = times[n]
+		}
+	}
+	slices.SortFunc(own, func(a, b vec.Hit) int {
+		return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(last[b.ID], last[a.ID]), cmp.Compare(a.ID, b.ID))
+	})
 	n := 0
 	for n < min(req.Own, len(own)) && (req.K-n > len(ranked) || own[n].Score > ranked[req.K-n-1].Score) {
 		n++
