@@ -3070,7 +3070,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D257 What a narrower table of partners finds
 - Date: 2026-12-26
 - State: a finding on orders that were read before, by a rule that came after D253's table. Nothing in the product changes. [Tables](../bench-results/partners/narrower.md), by `tools/bundle/partners.py narrower`
-- **Answer.** The rule takes a table of 5 partners for an item with K1 0 and B 0, in place of D253's 50. It finds 4.7% more new items than today's recserve, a mean over eleven sets, and at none of the 25 places of the rule fewer for certain. The aim of the study is still not reached: four sets of requests stay below BM25 for certain, three of them at X5. The table of 10 partners with the same weights has 0.2 points less by the mean, and is level with BM25 or above it at two of those three. Which of the two goes on is open
+- **Answer.** The rule takes a table of 5 partners for an item with K1 0 and B 0, in place of D253's 50. It finds 4.7% more new items than today's recserve, a mean over eleven sets, and at none of the 25 places of the rule fewer for certain. The aim of the study is still not reached: four sets of requests stay below BM25 for certain, three of them at X5. The table of 10 partners with the same weights has 0.2 points less by the mean, and is level with BM25 or above it at two of those three. Which of the two goes on was open here. Step W of 0.6.0's registration has answered it with X5's unread customers: they find 5.4% more new items with 10 partners than with 5 (+4.9% to +5.8%), so 10 go on ([table](../bench-results/candidate-060/confirm.md#step-w-how-many-partners))
 - What the rule says:
 
   | way | mean gain | |
