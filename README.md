@@ -19,7 +19,7 @@ recserve recommends items to your shop's customers from the shop's own orders. Y
 
 The weighed BM25 has [recent purchases and sales weighed more](bench-results/partners/loss.md#older-purchases-that-count-for-less-and-what-sells-now). The own list ranks what the customer buys most and others buy again. The [rule](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28) was written beforehand.
 
-**Also ahead for certain:** the own list by 0.2% for the supermarket's customers with several orders. In small shops where 1 to 9 customers bought again, the simple list by 1.6%, for new items the best sellers by 22% and the weighed BM25 by 15%.
+**Where a simple method is ahead for certain:** at the supermarket BM25 for new items, also for customers with several orders alone (0.4% each), and the own list for customers with several orders (0.2%). In small shops where 1 to 9 customers bought again recserve finds 1.6% fewer right items than the simple list, and of new items 18% fewer than the best sellers and 13% fewer than the weighed BM25, the mean of two marketplaces. At one of them it is ahead of that BM25 and level with the best sellers.
 
 **New items need a second request,** without `own`: of the supermarket's 31.4 only 1.7 are new to the customer.
 
@@ -101,15 +101,21 @@ Run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, Kafka and Val
 | How large a shop? | Made up: [1,000,000 items](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) at 1,000 requests a second on 8 vCPUs; [10,000,000 order lines](docs/RUNNING.md#large-catalogs) in a weekly round of 21 minutes with 32 GB |
 | Train a [sequence model](https://github.com/sHyanorn/seqrec-lab) besides? | No. At three shops only the cosmetics shop's customers with one order gained, by 9%. There Gorse beat recserve ([figures](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24), 0.3.0) |
 
-**0.6.0 over 0.5.0,** right items ([record](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28)). Shops that sell to traders were not judged.
+**0.6.0 over 0.5.0,** right items ([every set](bench-results/candidate-060/each-set.md)), certain losses in bold. Small shops are cut from two marketplaces, and the rule judged the mean of both: without `own` it is -1.0%, +0.6% and +2.0% by size, and none of these is a certain loss. At `marketplace` alone two are, of 1.2% and 0.7%. Shops that sell to traders were not judged.
 
 | | new items | all, `"own":"auto"` | new ones of these |
 |---|---|---|---|
 | Supermarket | +6.0% (+5.6% to +6.5%) | +1.9% (+1.9% to +2.0%) | **-1.3%** (-2.3% to -0.3%) |
-| Amazon categories | +10.0% (+8.7% to +11.4%) | | |
-| Small shops, 1 to 9 customers bought again | -1.0% (-3.0% to +1.0%) | +7.7% (+6.3% to +9.1%) | **-6.4%** (-8.4% to -4.5%) |
-| 10 to 49 | +0.6% (-0.1% to +1.2%) | +1.8% (+1.5% to +2.1%) | **-2.9%** (-3.7% to -2.1%) |
-| 50 or more | +2.0% (+0.9% to +3.2%) | -0.2% (-0.5% to +0.1%) | +3.3% (+1.5% to +5.3%) |
+| Amazon health | +7.2% (+4.7% to +9.7%) | | |
+| Amazon sports | +11.7% (+8.6% to +14.9%) | | |
+| Amazon pets | +10.0% (+7.4% to +12.6%) | | |
+| Amazon groceries | +11.2% (+8.4% to +14.0%) | | |
+| `marketplace`, 1 to 9 customers bought again | **-1.2%** (-2.4% to -0.2%) | +6.1% (+4.5% to +7.7%) | **-5.9%** (-7.1% to -4.7%) |
+| 10 to 49 | **-0.7%** (-1.0% to -0.3%) | +2.2% (+1.6% to +2.8%) | **-3.7%** (-4.2% to -3.2%) |
+| 50 or more | +0.1% (-0.4% to +0.6%) | -0.0% (-0.5% to +0.4%) | +0.2% (-0.3% to +0.8%) |
+| `megamarket`, 1 to 9 customers bought again | -0.7% (-4.8% to +3.1%) | +9.2% (+7.0% to +11.7%) | **-7.0%** (-10.6% to -3.4%) |
+| 10 to 49 | +1.8% (+0.7% to +3.1%) | +1.4% (+1.0% to +1.7%) | **-2.2%** (-3.7% to -0.5%) |
+| 50 or more | +3.9% (+1.8% to +6.1%) | -0.3% (-0.8% to +0.1%) | +6.4% (+2.7% to +10.2%) |
 
 ## Limits
 

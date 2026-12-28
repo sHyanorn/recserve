@@ -457,13 +457,25 @@ Offline, on orders that nobody here had read, the right items among ten over tho
 
 | | new items, without `own` | all items, `"own":"auto"` | new items, `"own":"auto"` |
 |---|---|---|---|
-| A supermarket | +6.02% (+5.57% to +6.48%) | +1.95% (+1.87% to +2.02%) | -1.32% (-2.34% to -0.30%) |
-| Four Amazon categories, the mean | +10.04% (+8.65% to +11.43%) | | |
-| Small shops where 1 to 9 customers bought an item again | -0.99% (-3.03% to +1.00%) | +7.67% (+6.29% to +9.13%) | -6.43% (-8.39% to -4.53%) |
-| 10 to 49 | +0.58% (-0.05% to +1.23%) | +1.78% (+1.46% to +2.12%) | -2.93% (-3.74% to -2.08%) |
+| X5, a supermarket | +6.02% (+5.57% to +6.48%) | +1.95% (+1.87% to +2.02%) | **-1.32%** (-2.34% to -0.30%) |
+| Amazon Health_and_Household | +7.21% (+4.75% to +9.69%) | | |
+| Amazon Sports_and_Outdoors | +11.75% (+8.60% to +14.93%) | | |
+| Amazon Pet_Supplies | +9.98% (+7.37% to +12.61%) | | |
+| Amazon Grocery_and_Gourmet_Food | +11.22% (+8.45% to +14.04%) | | |
+| these four, the mean | +10.04% (+8.65% to +11.43%) | | |
+| `marketplace`, 203 small shops where 1 to 9 customers bought an item again | **-1.25%** (-2.42% to -0.22%) | +6.08% (+4.51% to +7.71%) | **-5.89%** (-7.08% to -4.74%) |
+| 466 where 10 to 49 did | **-0.68%** (-1.04% to -0.31%) | +2.20% (+1.65% to +2.78%) | **-3.71%** (-4.24% to -3.18%) |
+| 39 where 50 or more did | +0.09% (-0.44% to +0.62%) | -0.03% (-0.49% to +0.38%) | +0.25% (-0.32% to +0.82%) |
+| `megamarket`, 177 small shops where 1 to 9 customers bought an item again | -0.72% (-4.77% to +3.14%) | +9.25% (+7.03% to +11.73%) | **-6.97%** (-10.63% to -3.36%) |
+| 474 where 10 to 49 did | +1.84% (+0.67% to +3.06%) | +1.37% (+1.02% to +1.72%) | **-2.16%** (-3.69% to -0.53%) |
+| 40 where 50 or more did | +3.93% (+1.82% to +6.10%) | -0.31% (-0.76% to +0.12%) | +6.37% (+2.73% to +10.23%) |
+| both marketplaces, the mean, 1 to 9 | -0.99% (-3.03% to +1.00%) | +7.67% (+6.29% to +9.13%) | **-6.43%** (-8.39% to -4.53%) |
+| 10 to 49 | +0.58% (-0.05% to +1.23%) | +1.78% (+1.46% to +2.12%) | **-2.93%** (-3.74% to -2.08%) |
 | 50 or more | +2.01% (+0.94% to +3.17%) | -0.17% (-0.48% to +0.13%) | +3.31% (+1.46% to +5.28%) |
 
-So with `"own":"auto"` the supermarket, and small shops where fewer than 50 customers bought an item again, show fewer new items that are bought. Ask for new items in [a second request](#items-to-buy-again), without `own`. No shop whose customers are traders themselves was judged.
+A bold change is a loss for certain. The small shops are cut from the orders of two marketplaces, and what was judged is the mean of the two ([every set](../bench-results/candidate-060/each-set.md)).
+
+So with `"own":"auto"` the supermarket, and small shops where fewer than 50 customers bought an item again, show fewer new items that are bought. Ask for new items in [a second request](#items-to-buy-again), without `own`. At `marketplace` that finds fewer than with 0.5.0 too, 1.25% where 1 to 9 customers bought an item again and 0.68% where 10 to 49 did. No shop whose customers are traders themselves was judged.
 
 ### With the compose.yaml of SHOPS.md
 

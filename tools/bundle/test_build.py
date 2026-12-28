@@ -1098,6 +1098,7 @@ def test_without_partners_the_bundle_is_that_of_before(tmp_path, capsys, monkeyp
     """With PARTNERS 0 nothing is left of the table: the files, the columns, the fields of a golden case and of the manifest are those of before
     it, and what does not learn from the column is the same to the byte. That the whole bundle is, the tool partner_lists.py holds against
     the builder of before."""
+    assert build.PARTNERS == 10  # the number that unread orders chose, and with which the column was judged (D341)
     rows, d = shop_fixture.rows(0), {}
     for name, most in (("with", build.PARTNERS), ("without", 0)):
         monkeypatch.setattr(build, "PARTNERS", most)
