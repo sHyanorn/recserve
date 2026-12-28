@@ -3,8 +3,11 @@
 import build  # first: it limits BLAS to one thread before numpy loads
 import small_column as sc
 import small_lists as s
-from test_own_auto import the_builder_s_seed  # noqa: F401
+from test_own_auto import T, orders, the_builder_s_seed  # noqa: F401
 from test_small_column import small  # noqa: F401
+
+import gzip
+import json
 
 import numpy as np
 import pytest
@@ -117,3 +120,25 @@ def test_which_of_two_ways_is_taken(monkeypatch, other, taken):
     assert s.taken("own", {(s.ORDER, 50): ({}, []), (s.SMALL, 10): ({}, ["refused"])}, shops) == (s.ORDER, 50)
     assert s.taken("new", {(name, 5): ({}, []) for name in (s.ORDER, s.SMALL)}, shops) == (s.ORDER, 5)
     assert s.taken("new", {(s.ORDER, 5): ({}, ["refused"])}, shops) is None
+
+
+def test_the_check_asks_nobody_whom_the_judged_shops_had(monkeypatch, tmp_path):
+    """The customers of the check's shops stand in no shop that candidate.py cuts from the same lines, in none of the others and not among those whom a shop is asked for beside its own; a shop has bought before its period, and the others buy in it."""
+    rows = [r for r in orders() if r[0][-1] not in "048" or r[2] < T - s.ba.SPAN]  # some never come back
+    lines, starts = s.shape.lines_of(rows), [T - s.ba.SPAN, T]
+    monkeypatch.setitem(s.c.SMALL, "made", ((5, 3),))
+    monkeypatch.setitem(s.CHECK, "made", ((5, 3), (4, 1)))
+    monkeypatch.setattr(s, "OTHERS", 2)
+    monkeypatch.setattr(build, "GOLDEN_CASES", 0)
+    monkeypatch.setattr(s.shape, "whole_set", lambda *_: (lines, starts))
+    s.c.cut(tmp_path, "made", lines, starts, s.c.SMALL["made"])
+    judged = [set(json.loads(gzip.open(path, "rt").read())["mine"]) for path in tmp_path.glob("small/made/*/orders.json.gz")]
+    assert len(judged) == 6 and all(len(x) == 5 for x in judged)
+    s.lay("made", tmp_path)
+    mine, first, last = [set(lines.users[x].tolist()) for _, _, x, _ in s.LAID["shops"]], {}, {}
+    for u, _, t in rows:
+        first.setdefault(u, t)
+        last[u] = t
+    assert [len(x) for x in mine] == [5, 5, 5, 4] * 2 and len(set().union(*mine, *judged)) == 68
+    for (_, start, _, others), x in zip(s.LAID["shops"], mine):
+        assert all(first[u] < start for u in x) and all(last[u] >= start for u in lines.users[others]) and not set().union(*mine) & set(lines.users[others].tolist())
