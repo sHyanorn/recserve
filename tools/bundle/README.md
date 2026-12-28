@@ -31,7 +31,7 @@ uv run python partner_cost.py -h  # what that column costs a request, and what t
 uv run --with openpyxl==3.1.5 python small_shops.py -h  # why `own` "auto" loses against simple lists in small shops, and which change mends it (D246 to D250)
 uv run --with openpyxl==3.1.5 python small_column.py -h  # what a column of 5 or of 10 partners and the best sellers of 7 days do in small shops, and the replay of the sides of 0.6.0's registration (D289, D290, D293)
 uv run --with openpyxl==3.1.5 --with pyarrow==22.0.0 python small_lists.py -h  # where the small shops of 0.6.0's judged run lose to a simple list and why, and which way mends it (D343, D344)
-uv run --with openpyxl==3.1.5 python general_row.py -h  # the general weights of a small shop's own items in the product beside the study's, what the fiftieth customer who buys again changes, and what a shop gets by the repurchase share alone or by 0.5.0's weights (D259, D260, D273, D274)
+uv run --with openpyxl==3.1.5 python general_row.py -h  # the general weights of a small shop's own items in the product beside the study's, what the fiftieth customer who buys again changes, and what a shop gets by the repurchase share alone (D259, D260, D274)
 uv run --with openpyxl==3.1.5 --with pyarrow==22.0.0 python shape.py -h  # the shape of orders that nobody here has read, before the first judged day (D261 to D266, D277)
 uv run --with openpyxl==3.1.5 --with pyarrow==22.0.0 python candidate.py -h  # the registered confirmation of 0.6.0's candidate, and how often its rule is right (docs/registration/candidate-060-2.md)
 uv run --with openpyxl==3.1.5 python partners.py -h  # where new items are lost that BM25 between items finds, the ways to find them, and the simple lists beside them (D251 to D257)

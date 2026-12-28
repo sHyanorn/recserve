@@ -4335,3 +4335,19 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. X5 with 10 to 49, new items beside the simple way, by 5.0% (D345). The ways act in 2 of 91 shops there
 - **What it costs.** A customer with ten own items or more sees no new item with `"auto"`. At the marketplaces that takes little, since few customers have so many or new items are hardly hit. At `cosmetics` and X5, on which the ways were chosen, 44% to 68% of the right new items are lost (D347). Without `own` nothing is lost
 - **The check was looked at twice.** In its first run what the others had bought was taken for other items: `shops.inputs` names items anew in each call, and the program called it once for a shop's own customers and once for the others. It was seen because the others' figures did not fit the choice, with -2.9% new items at `megamarket` with 1 to 9 where the choice had +40.9%. All lines had passed in that run too. The error was mended with a test, and the same shops were asked again by the same ways. The own customers' counts are the same in every shop, but for list c in 4 of them, whose equal scores fall anew each time (D347)
+
+## D349 With fewer than 10 requests that teach, a shop's ranker has the weights that small shops taught
+- Date: 2026-12-28
+- State: in for 0.7.0, by the check of D348. The gateway stays as it is
+- Decision: where fewer than `FEW`, 10, requests of the newest orders teach the ranker, `train_ranker` gives the 12 weights `OF_SMALL` as they are. No request of the shop moves them. They are the mean of what the small shops of `uci`, `electronics`, `cosmetics` and X5 taught ([the last table](../bench-results/small-shops/choice.md), `small_lists.py`), with six digits, since three change lists
+- **All requests of the shop are counted.** `unseen_scores` teaches two rankers by half of the requests each, for the line that places own items and for what the build says the ranker is worth. A border on these halves would give a shop with 10 to 19 requests other weights there than its ranker has. So the build says which form it is, as it does for the trees, and with 10 requests or more every byte of the bundle is the one of before
+- `GENERAL` stays: from 10 requests to 499 the linear ranker is drawn to it, as before (D162)
+- A shop where nobody taught the ranker had `GENERAL`, and has `OF_SMALL` now
+- The build's line says how many customers could teach the ranker and that it takes 10. The shares after it are counted with these weights, which have learned from none of the shop's customers
+
+## D351 The switch between 0.6.0's weights of own items and 0.5.0's is out
+- Date: 2026-12-28
+- State: `FEW_ARE_DRAWN` and what stood behind it are out of `build.py`: the third form of `own_weights`, `LEAST_AGAIN`, and two lines that the build could say (D215, D273). D340 took the general weights, so nothing set the switch any more. The fit drawn to `OWN_GENERAL` stays, for the shops that D350 leaves to it
+- Out with it: the step `few` of `general_row.py`, which built by the switch and did nothing else, and the two tests of the form
+- **`candidate.py` stays as it ran.** Its `ask` builds a side by the switch in one line. To take `ask` out would have cost some 190 lines and changes to 27 tests, for a program that refuses to go on anywhere but at the commit that is registered. Instead a builder now ends when it is told to set a constant that it lacks, where it would have built another side under the name
+- To run either once more: [COMMITS.md](../bench-results/COMMITS.md), the last line
