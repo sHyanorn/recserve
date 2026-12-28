@@ -47,6 +47,7 @@ import argparse
 import bisect
 import contextlib
 import functools
+import gzip
 import json
 import multiprocessing
 import os
@@ -714,7 +715,7 @@ def check_table(work, shops, ways, out, bounds=(), more=()):
     if why_own and own[1] == 50 and all("10 to 49" in x for x in why_own):
         goes.append(named((own[0], 10)))  # with 1 to 9 it is the same list
     cut_ = {name: len(list((work / "small-lists-check" / name).glob("*.npz"))) for name in SETS}
-    sh.write(out, ["# Which way gives a small shop what the simple list gives: the check", "", f"`small_lists.py {'recount' if bounds else 'check'}` at {sh.head()}, by the rule of docs/DECISIONS.md, D344 and D346, with both ways fixed: for own items {named(own)}, for new ones {named(new)}. The shops are new ones of `marketplace` and `megamarket`, of customers who were in no judged shop of 0.6.0's run. **It is no check on unread orders:** both marketplaces were judged for 0.6.0, D343 found the cause on them, the second part of the choice was made on them, and these shops share their weeks and their best sellers with the judged ones.", "",
+    sh.write(out, ["# Which way gives a small shop what the simple list gives: the check", "", f"`small_lists.py {'recount' if bounds else 'check'}` at {sh.head()}, by the rule of docs/DECISIONS.md, D344 and D346, with both ways fixed: for own items {named(own)}, for new ones {named(new)}. The shops are new ones of `marketplace` and `megamarket`, of customers who stood in no judged shop of 0.6.0's run. Most of those who come back had been asked there as others all the same ([counts](check-bounds.md)). **It is no check on unread orders:** both marketplaces were judged for 0.6.0, D343 found the cause on them, the second part of the choice was made on them, and these shops share their weeks and their best sellers with the judged ones.", "",
                    *bounds, f"**By the rule {' and '.join(goes) + ' may go in' if goes else 'nothing goes in, and today\'s stays'}.**", "", "; ".join(f"`{name}`: {n:,} shops cut, {n - sum(x[0] == name for x in shops):,} of them refused by the split or without a customer who came back" for name, n in cut_.items()) + f". 95% intervals over {sh.RESAMPLES:,} draws of a cell's shops.", "",
                    "## New items, without `own`", "", *first, *of_ten(shops, "new", {TODAY: (TODAY, TODAY), named(new): (new, TODAY)}), "",
                    f"## With `own` \"auto\", the way of own items beside {'today\'s ranker' if why else 'the way of new ones'}", "", *second, *(["## With `own` \"auto\", the way of new items alone", "", *third] if third else []),
@@ -854,19 +855,29 @@ def recount(work, read, out, jobs):
         """x, or where the row does not act by D353 x with today's in its place."""
         left[name, group].append((acts({"again": x["again"], "teach": teach}, share), teach, [not acts({"again": x["again"], "teach": teach}, s) for s in SHARES[1:]]))
         return x if left[name, group][-1][0] else x | {"again": np.inf} | {k: x[k.removesuffix(own) + TODAY] for k in x if k.endswith(own)}
+    known, others = defaultdict(lambda: np.zeros(2, int)), defaultdict(list)
     for name in SETS:
         lay(name, work)
+        judges = defaultdict(set)  # whom 0.6.0's run asked as others, by period
+        for path in (work / "small" / name).glob("*/orders.json.gz"):
+            with gzip.open(path, "rt") as f:
+                d = json.load(f)
+            judges[d["T"]] |= set(d["judges"])
         kept, at = work / "small-lists-check" / name, work / "small-lists-many" / name
         with ProcessPoolExecutor(jobs, multiprocessing.get_context("fork")) as ex:
             list(ex.map(many, [(k, kept, at) for k in range(len(LAID["shops"]))], chunksize=10))
-        for shop, T, mine, _ in LAID["shops"]:
+        for shop, T, mine, theirs in LAID["shops"]:
             with np.load(kept / f"{shop}.npz") as f:
                 if not f["let_in"]:
                     continue
                 x = {k: f[k] for k in f.files}
-            teach, again = shape.teachers([r for r in raw(mine, T) if r[2] < T])
+            lines_ = raw(mine, T)
+            teach, again = shape.teachers([r for r in lines_ if r[2] < T])
             assert again == x["again"], f"{name} {shop}: {again} bought again, and the check had {x['again']}"
             group = ss.group_of(again)
+            back = oa.customers_of(lines_, T)
+            known[name, group] += len(back), len(judges[T].intersection(back))
+            others[name] += theirs.tolist()
             shops.append((name, group, bounded(name, group, x, teach)))
             if left[name, group][-1][0]:
                 with np.load(at / f"{shop}.npz") as f:
@@ -891,7 +902,8 @@ def recount(work, read, out, jobs):
         x = np.array(some)
         y = rng.multinomial(len(x), np.full(len(x), 1 / len(x)), sh.RESAMPLES) @ x
         full.append(f"| {name} | {group} | {x[:, 2].sum():,.0f} | {x[:, 1].sum():,.0f} | {x[:, 0].sum():,.0f} | " + c.finer((x[:, 0].sum() / x[:, 1].sum() - 1, *np.percentile(y[:, 0] / np.maximum(y[:, 1], 1) - 1, [2.5, 97.5]))) + " |") if x[:, 1].sum() else None
-    check_table(work, shops, ways, out, ("**With the bounds of the row for own items.**", "", f"The row for own items keeps to the bounds of D353 here: fewer than {OWN_BELOW[-1]} who bought again, fewer than {TOO_MANY} who teach" + (f", and (bought again + 1) {share:.0%} or more of these" if share else ". No bound by share was taken") + f". The other shops have today's way for own items. So many fall out: {text}. The counts are those of [check-2.md](check-2.md), and no shop was asked again.", ""),
+    check_table(work, shops, ways, out, ("**With the bounds of the row for own items.**", "", f"The row for own items keeps to the bounds of D353 here: fewer than {OWN_BELOW[-1]} who bought again, fewer than {TOO_MANY} who teach" + (f", and (bought again + 1) {share:.0%} or more of these" if share else ". No bound by share was taken") + f". The other shops have today's way for own items. So many fall out: {text}. The counts are those of [check-2.md](check-2.md), and no shop was asked again.", "",
+                "Of the own customers who come back so many had been asked as others in 0.6.0's run, and so in the second part of the choice: " + "; ".join(f"{name}, {group}: {b:,} of {a:,}, {b / a:.1%}" for (name, group), (a, b) in sorted(known.items())) + ". The others of the check are asked for several shops: " + "; ".join(f"{name} {len(x):,} requests of {len(set(x)):,} customers" for name, x in others.items()) + ". Their intervals are over draws of the shops alone, and so too narrow.", ""),
                 ["", "## Equals parted by the latest purchase, after the check", "", "**This came after the check, which asked the row above.** Equals among own items are parted by the latest purchase in place of the hundredth of the general weights, so that the own items are list a's. Counted from what was kept: list a's right own items, and the right new ones of both ways together, since as many places are left for these. The gateway counts sales by events and list a by customers, and at `uci` list a knows purchases that are over a year old, so the product's can differ by a few items. `\"auto\"`, own customers, within the bounds.", "",
                  "| shops of | source | who bought an own item again | shops | over today's | over list a | the row that was checked, over list a | new items over today's |", "|---|---|---|---:|---|---|---|---:|", *after, "",
                  "## Customers with ten own items or more", "", "Their lists hold own items alone. The shops of the check in which the row acts, by the row that was checked. With equals parted by the latest purchase these lists are list a's.", "", "| source | who bought an own item again | customers | list a's right items | the row's | the row over list a |", "|---|---|---:|---:|---:|---|", *full])
