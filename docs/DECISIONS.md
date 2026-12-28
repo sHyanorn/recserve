@@ -4247,3 +4247,22 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **What it can show.** To see a loss of 5% of the new items four times in five, `megamarket` with 1 to 9 takes 2,149 shops beside the best sellers and 1,517 beside the simple way, and about 2,200 are expected. With 10 to 49 it takes 1,643 and 872. About 900 are expected, which show 7% and 5%. At `marketplace` there are enough in both groups. With `"auto"` a loss of 2% to list a shows everywhere. These are by 95% intervals, and by the rule's a fifth to a third larger
 - **With 50 or more nothing changes, so `megamarket` stays a place where the simple list is ahead for certain,** by 1.10%
 - **It is no check on unread orders.** Both marketplaces were judged for 0.6.0, D343 found the cause on them, and the new shops share their weeks and best sellers with the judged ones. This is said wherever a figure of the check stands
+
+## D345 The choice: own items first in list a's order where fewer than 50 bought again, and for new items a tie that the rule breaks the wrong way
+- Date: 2026-12-28
+- State: the result of D344's rule on shops that were read before ([table](../bench-results/small-shops/choice.md), `small_lists.py choose`). The check has not run. Which way for new items goes into it is still to be decided
+- **Own items: the simple list's order, below 50.** It is refused by no line. Right items with `"auto"`, own customers:
+
+  | who bought an own item again | over today's | over list a | right new items over today's |
+  |---|---|---|---:|
+  | 1 to 9 | +6.7% (+4.4% to +9.4%) | -0.6% (-1.9% to +0.9%) | -31.6% |
+  | 10 to 49 | +2.2% (+1.4% to +3.1%) | -0.1% (-0.7% to +0.4%) | -57.1% |
+
+  - Others find 7.9% and 5.2% more. No cell loses to today's for certain. The nearest is `uci`, -0.9% (-2.8% to +1.0%)
+  - **The price is the new items.** A customer with ten own items or more sees no new one. At `cosmetics` with 1 to 9 the right new items fall from 0.1185 to 0.0469 of ten, and at X5 from 0.1305 to 0.0415. List a has 0.0477 and 0.0440
+  - The weights of small shops are refused. Their order is behind list a's at `cosmetics`, by 7.1% (3.5% to 11.2%) below 10
+- **New items: both ways pass below 5 requests, and the rule takes the simple list's order,** which has less code. It finds what today's does, +0.4% (-1.3% to +2.2%). The weights of small shops find 4.3% more than today's (+1.9% to +7.7%) and 4.0% more than the order (+1.2% to +7.4%). `electronics` alone says so, with 21 of its 157 shops below the border
+  - For own items D344 dropped "less code", since both ways are constants in `build.py`. That holds for new items as well, and by the line for own items the weights would be taken. This was seen after the table, so it is written here and changes nothing by itself
+  - What the choice can see of new items is little: a loss to the best sellers shows from 17% on
+- **Below 10 requests both ways are refused by one cell, and the loss there is today's.** At X5 with 10 to 49 today's lists are 5.0% behind the simple way (2.8% to 7.4%). The ways act in 2 of its 91 shops and move nothing there, +0.0% (-0.1% to +0.1%) for the weights. At `electronics` these find 15.7% more than today's (+9.4% to +23.4%) and 12.9% more than the best sellers (+2.0% to +25.5%). D344 took such a loss out of the count for both ways together, and missed it for one way alone
+- **Both ways together** as the rule takes them pass with `"auto"`, with the figures of the own items alone
