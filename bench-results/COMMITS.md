@@ -117,3 +117,5 @@ Thirteen more never landed. They stand on branches, which are kept for them:
 | [pm-rs-a12](https://github.com/sHyanorn/recserve/tree/pm-rs-a12), small shops | 64655b3, ee9fa48 |
 | [pm-rs-a14](https://github.com/sHyanorn/recserve/tree/pm-rs-a14), customers with one order | 2baf1a10, 3426bda |
 | [pm-rs-r19](https://github.com/sHyanorn/recserve/tree/pm-rs-r19), an outage | 07edeab |
+
+Two runs need `FEW_ARE_DRAWN`, a switch that `build.py` has no longer (D351): `candidate.py ask` of [candidate-060](candidate-060/confirm.md) and `general_row.py few` of [small-shops/few.md](small-shops/few.md). To run one again, check out the commit that its record names.

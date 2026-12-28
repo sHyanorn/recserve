@@ -73,7 +73,6 @@ def test_every_form_is_the_one_that_its_side_judged():
     for width in c.WIDTHS:
         for side, form in c.forms(width).items():
             own = c.sc.sides_of()[c.replayed(width)[side]]
-            assert all(hasattr(build, name) for name in form.sets())  # a constant that build.py has not would change nothing
             assert own.share == (form.share == c.BOTH) and own.ranker == (f"{width} partners" if form.partners else c.sc.TODAY) and form.sets()["PARTNERS"] == form.partners in (0, width)
 
 
@@ -134,6 +133,12 @@ def test_each_side_is_built_as_its_form_says_and_with_the_width_that_was_taken(t
         side = key.split(",")[0]
         assert d["sides"][key].keys() == set(c.ASKS[side]) - set(c.ONCE.get(side, ())) | ({c.MOMENT} if side in (c.THEIRS, c.OURS) else set())  # the second seed
         assert all(x == [[[tree, 2, sets, None if how == "without own" else "auto"], 1, False]] for how, some in d["sides"][key].items() if how != c.MOMENT for x in some) and d["sides"][key].get(c.MOMENT, [[sets]]) == [[sets]]
+
+
+def test_a_builder_without_a_constant_builds_no_side(tmp_path):
+    """The sides of the run set FEW_ARE_DRAWN, which build.py had until D351. One that lacks it would build another side under the name."""
+    with pytest.raises(SystemExit, match="module 'build' has no attribute 'FEW_ARE_DRAWN'"):
+        c.bundled(tmp_path, c.sh.ROOT, tmp_path, 1, c.ALONE, 10)
 
 
 def test_a_category_s_events_are_counted_for_each_side_and_its_rivals_choose_before(tmp_path, monkeypatch):

@@ -183,27 +183,10 @@ def test_the_build_says_what_the_ranker_learned_and_is_worth(tmp_path, capsys, m
     assert stats["requests"] == stats["held_out"]["requests"] == 12 and "learned from 12 requests" in lines[0]
     monkeypatch.setattr(build, "LEAST", 12)
     assert said("trees")[1][0] == "build: the ranker is 300 trees; it learned from 12 requests of the newest orders"  # too few for any to split
-
-
-@pytest.mark.parametrize("again", [0, 9, 10])
-def test_the_build_says_when_too_few_customers_bought_again(tmp_path, capsys, monkeypatch, again):
-    """Of the 25 customers of the newest orders, so many bought one of their own items again. With fewer than 10, and no weights of
-    other shops, the last line before the version says so and what to send in place of `own` "auto" (D215)."""
-    monkeypatch.setattr(build, "FEW_ARE_DRAWN", False)
-    write_own(tmp_path, 25, 30)
-    with gzip.open(tmp_path / "Shop.test.csv.gz", "rt") as f:
-        rows = f.read().splitlines()
-    for c in range(again):  # the last item of these customers is now the first that they bought
-        rows[2 * c + 2] = rows[2 * c + 2].replace(f"sku-{(3 * c + 5) % 30:02d}", f"sku-{3 * c % 30:02d}")
-    with gzip.open(tmp_path / "Shop.test.csv.gz", "wt") as f:
-        f.writelines(line + "\n" for line in rows)
-    build.main(str(tmp_path), str(tmp_path / "out"), "onnx", True, "Shop")
-    last = capsys.readouterr().err.splitlines()[-1]
-    if again < 10:
-        assert last == (f'build: {again or "none"} of 25 customers who came back in the newest orders bought an item again, too few for "own":"auto" '
-                        'to learn from: if your customers do buy the same things again, send "own":10 in its place')
-    else:
-        assert '"own":10' not in last
+    monkeypatch.setattr(build, "MOST", 9)
+    stats, lines = said("too few")
+    assert lines[:2] == ["build: the ranker has the weights that other small shops taught, since 9 of your customers in the newest orders could teach it, and it takes 10",
+                         "build: of the items that 9 customers bought next, the first ten places hold {:.1%} with the ranker and {:.1%} without it".format(*list(stats["held_out"].values())[1:])]
 
 
 def test_a_request_is_scored_by_a_ranker_that_did_not_learn_from_it(monkeypatch):
@@ -268,7 +251,7 @@ def test_own_data_too_small(tmp_path, customers, skus, msg):
 
 
 def test_a_ranker_with_nothing_to_learn(tmp_path, capsys):
-    """A shop whose customers only buy again teaches no ranker, and gets the general weights. One whose customers bought every
+    """A shop whose customers only buy again teaches no ranker, and gets the weights of small shops. One whose customers bought every
     candidate gets past the ranker too, and is told that it has no golden cases."""
     write_own(tmp_path, 25, 30)
     with gzip.open(tmp_path / "Shop.train.csv.gz", "rt") as f:
@@ -284,20 +267,49 @@ def test_a_ranker_with_nothing_to_learn(tmp_path, capsys):
         return built(tmp_path / "out")[1]["build"]["ranker"]
     capsys.readouterr()
     got = built_with(again)
-    assert "build: the ranker has the general weights, since no customer of the newest orders bought a candidate" in capsys.readouterr().err
-    assert got == {"model": "conditional_logit", "weights": build.GENERAL, "requests": 0, "wanted": 0, "held_out": {"requests": 0, "ranker": None, "retrieval": None}}
+    assert "taught, since none of your customers in the newest orders could teach it, and it takes 10, so what it is worth here is not known\n" in capsys.readouterr().err
+    assert got == {"model": "conditional_logit", "weights": build.OF_SMALL, "requests": 0, "wanted": 0, "held_out": {"requests": 0, "ranker": None, "retrieval": None}}
     with pytest.raises(SystemExit, match="0 test users leave 10 of the 30 items or more for a golden case to rank"):
         built_with(everything)
 
 
+def test_fewer_than_ten_requests_move_no_weight(tmp_path, monkeypatch):
+    """With 9 requests the ranker, and those by which the scale of own items and what it is worth are counted, have the weights that small
+    shops taught. From 10 on, and with 19, whose halves are under 10, the bundle is byte for byte the one that the shop's requests taught
+    before there were such weights (D349)."""
+    write_own(tmp_path, 25, 30)
+    taught, train = [], build.train_ranker
+    monkeypatch.setattr(build, "train_ranker", lambda *a: taught.append((out := train(*a))[1]["weights"]) or out)
+
+    def of(most, few):
+        monkeypatch.setattr(build, "MOST", most)
+        monkeypatch.setattr(build, "FEW", few)
+        taught.clear()
+        build.main(str(tmp_path), str(tmp_path / f"{most}-{few}"), "onnx", True, "Shop", stream_days=14, recency=True)
+        return {f.name: f.read_bytes() for f in built(tmp_path / f"{most}-{few}")[0].iterdir()}, taught.copy()
+    few, weights = of(9, 10)
+    assert weights == [build.OF_SMALL] * 3 and json.loads(few["manifest.json"])["build"]["ranker"]["requests"] == 9
+    for most in (10, 19):
+        here, weights = of(most, 10)
+        assert build.OF_SMALL not in weights and len(weights) == 3 and here == of(most, 0)[0]
+
+
+def test_the_weights_of_small_shops_are_those_of_the_record():
+    """Each stands at its feature's place, to the three digits that bench-results/small-shops/choice.md has."""
+    rows = [[c.strip() for c in line.split("|")[1:-1]] for line in (pathlib.Path(__file__).parent / "../../bench-results/small-shops/choice.md").read_text().splitlines() if line.startswith("|")]
+    names, mean = next(r for r in rows if r[-1] == build.PARTNER_SUM), next(r for r in rows if r[0] == f"new items, below {build.FEW}, **the mean**")
+    features = build.RANKER_FEATURES + build.RECENCY_FEATURES + [build.PARTNER_SUM]
+    assert dict(zip(features, np.round(build.OF_SMALL, 3).tolist(), strict=True)) == dict(zip(names[1:], map(float, mean[1:]), strict=True))
+
+
 def test_the_general_weights_are_those_of_the_record():
     """Each weight stands at its feature's place: a candidate with one feature of 1 scores that feature's mean weight in
-    bench-results/rankers/small.md, whose columns have names of their own. A ranker that nobody teaches has these weights."""
+    bench-results/rankers/small.md, whose columns have names of their own. A linear ranker that nobody teaches has these weights."""
     rows = [[c.strip() for c in line.split("|")[1:-1]] for line in (pathlib.Path(__file__).parent / "../../bench-results/rankers/small.md").read_text().splitlines() if line.startswith("|")]
     mean, names = next(r for r in rows if r[0] == "the mean"), next(r for r in rows if "vector_score" in r)
     want = {{"sales_3_days": "recent_count"}.get(name, name): float(w) for name, w in zip(names[1:], mean[1:])}
     features = build.RANKER_FEATURES + build.RECENCY_FEATURES
-    graph, _ = build.train_ranker([], len(features))
+    graph, _ = build.train_ranker([], len(features), False)
     got = build.session(graph.SerializeToString()).run(["score"], {"features": np.eye(len(features), dtype=np.float32)})[0]
     assert dict(zip(features, got.round(2).tolist())) == pytest.approx(want) and len(want) == 11
     # Sold 4 times in the 14 days and 2 in the last three, 6 days old, like the latest item: 0.54 ln 5 - 0.15 ln 7 + 0.22 + 0.86 + 0.3 ln 3.
@@ -364,7 +376,7 @@ def test_trees_from_enough_requests_on():
         assert (rises >= -1e-6).all() if name in build.RISING else True, name
     linear, stats = build.train_ranker(asked[1:], len(names))
     assert stats["model"] == "conditional_logit" and stats["weights"][0] > 1 > 0 > stats["weights"][1]
-    few = build.train_ranker(asked[:1], len(names))[1]["weights"]  # one request moves them little
+    few = build.train_ranker(asked[:1], len(names), False)[1]["weights"]  # one request moves them little
     assert few != build.GENERAL and np.allclose(few, build.GENERAL, atol=.3) and few[0] > build.GENERAL[0] and few[1] < build.GENERAL[1]
     assert "TreeEnsembleRegressor" not in {n.op_type for n in linear.graph.node}
 
@@ -818,41 +830,6 @@ def test_fifty_who_buy_again_keep_the_bundle(tmp_path, capsys, monkeypatch):
     few, said = of("few", n + 1)
     assert said.startswith(f"build: {n} of {len(lessons[0])} customers") and said.endswith(f"under {n + 1} say too little of what people buy again here, so `own` \"auto\" leans on what five other shops taught")
     assert {p.name for p in plain.iterdir() if p.read_bytes() != (few / p.name).read_bytes()} == {"own.npy", "golden.jsonl", "manifest.json"}
-
-
-def test_a_small_shop_without_the_drawn_weights_is_0_5_0_s(tmp_path, capsys, monkeypatch):
-    """With FEW_ARE_DRAWN False fewer than ENOUGH who bought an own item again get what 0.5.0 made of their orders: own.npy as it is learned
-    without general weights and without the repurchase share, no again.npy and no word of it, every other file as it was, and own items that
-    score by it. From ENOUGH on, and with nobody who bought again, the bundle is that of 0.5.0's rule too: the first has the share, the
-    second no own.npy."""
-    lessons, weigh = [], build.own_weights
-    monkeypatch.setattr(build, "PARTNERS", 0)
-    monkeypatch.setattr(build, "own_weights", lambda some, scores, *a: lessons.append((some, scores)) or weigh(some, scores, *a))
-
-    def of(name, enough, drawn):
-        monkeypatch.setattr(build, "ENOUGH", enough)
-        monkeypatch.setattr(build, "FEW_ARE_DRAWN", drawn)
-        return *of_shop(tmp_path, shop_fixture.rows(0), name), capsys.readouterr().err.splitlines()[-1]
-    drawn, m, _ = of("drawn", 10**6, True)
-    few, theirs, said = of("few", 10**6, False)
-    some, scores = lessons[0]
-    n, plain = build.own_again(some), weigh([(*q[:-2], q[-2][:, :-1], q[-1]) for q in some], scores)
-    assert np.load(few / "own.npy").tobytes() == plain.tobytes() and plain.shape == (13,)
-    assert m["ranker_features"] == [*theirs["ranker_features"], build.BOUGHT_AGAIN] and m["sha256"].keys() - theirs["sha256"].keys() == {"again.npy"}
-    assert {f for f, x in theirs["sha256"].items() if m["sha256"][f] != x} == {"own.npy", "golden.jsonl"} and m["build"] == theirs["build"]
-    for a, b in zip(*(map(json.loads, (d / "golden.jsonl").read_text().splitlines()) for d in (few, drawn)), strict=True):
-        own = a["candidates"][-len(a["own_scores"]) :]
-        x = np.column_stack([a["features"][-len(own) :], [math.log1p(a["history"].count(i)) for i in own]])
-        assert np.allclose(a.pop("own_scores"), build.own_scores(plain, x), atol=1e-4) and not np.allclose(b.pop("own_scores"), build.own_scores(plain, x), atol=1e-4) and a == b
-    assert said == f"build: {n} of {len(some)} customers who came back in the newest orders bought an item again; `own` \"auto\" learned from them, and under {10**6} are too few to weigh how often each item is bought again"
-    everywhere, _, said = of("0.5.0 everywhere", math.inf, False)  # the form in which neither change goes in
-    assert {f.name: f.read_bytes() for f in everywhere.iterdir()} == {f.name: f.read_bytes() for f in few.iterdir()} and said.endswith("bought an item again; `own` \"auto\" learned from them")
-    for drawn_, name in ((True, "large"), (False, "large too")):
-        of(name, n, drawn_)
-    large, too = ({f.name: f.read_bytes() for f in built(tmp_path / name)[0].iterdir()} for name in ("large", "large too"))
-    assert large == too and "again.npy" in large
-    lessons, scores = lessons_with(0)
-    assert weigh(lessons, scores, build.OWN_GENERAL) is None
 
 
 def came_back(rows):
