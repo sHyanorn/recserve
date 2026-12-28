@@ -49,7 +49,7 @@ def test_each_way_shows_what_it_says(small):  # noqa: F811
     row, own_row = np.array(build.GENERAL)[::-1], general[::-1]
     scorers = s.rankers(queries, {n: row, n + 1: row})
     assert set(scorers) == {s.TODAY, (s.ORDER, n + 1), (s.SMALL, n + 1)}
-    own = {way: s.owns(way, score, queries, taught, general, {m: own_row, m + 1: own_row}) for way, score in scorers.items()}
+    own = {way: s.owns(way, score, taught, general, {m: own_row, m + 1: own_row}) for way, score in scorers.items()}
     assert all(set(x) == {s.TODAY, (s.ORDER, m + 1), (s.SMALL, m + 1)} for x in own.values())
     for x in own.values():
         w = x[s.SMALL, m + 1][:-1]

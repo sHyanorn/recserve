@@ -5,6 +5,7 @@ usage: small_lists.py cut WORK SET...
        small_lists.py why WORK OUT [--jobs N]
        small_lists.py draw READ [--jobs N]
        small_lists.py luck|choose READ OUT [--jobs N]
+       small_lists.py check WORK READ OUT [--jobs N]
 
 cut takes the orders of SET, `marketplace` or `megamarket`, from where they are
 published and cuts the small shops that candidate.py cut for 0.6.0, by its own
@@ -22,7 +23,8 @@ has run. draw cuts SHOPS from the shops that were read and keeps how many teach
 each and what others buy of it. luck says how often the rule refuses a way that
 is as good as the best list, by the scatter of the judged run. choose asks every
 way for the shops that the split takes, own customers and others, beside the
-simple lists, and applies the rule. None of what WORK and READ hold enters the
+simple lists, and applies the rule. check asks the two ways that it took, and
+today's, for new shops of both marketplaces, of customers whom cut left. None of what WORK and READ hold enters the
 repository. OUT must not exist.
 """
 
@@ -34,6 +36,8 @@ sys.path.insert(0, str(HERE))  # for python -I
 
 import argparse
 import contextlib
+import json
+import multiprocessing
 import os
 import tempfile
 from collections import Counter, defaultdict
@@ -41,6 +45,7 @@ from concurrent.futures import ProcessPoolExecutor
 from unittest import mock
 
 import build  # first: it limits BLAS to one thread before numpy loads
+import bundle_age as ba
 import candidate as c
 import own_auto as oa
 import own_lists as ol
@@ -52,6 +57,7 @@ import small_shops as ss
 import together
 
 import numpy as np
+from scipy.stats import norm
 
 SETS, GROUPS = tuple(c.SMALL), c.GROUPS
 SOME = sc.set_of((build.PARTNERS,))
@@ -368,7 +374,7 @@ def rankers(queries, rows):
     return {way: p.scorer(graph) for way, graph in out.items()}
 
 
-def owns(way, score, queries, taught, general, rows):
+def owns(way, score, taught, general, rows):
     """{way: its own.npy} beside the new items of the ranker way, as rankers gives them."""
     scores = build.unseen_scores(taught, len(FEATURES), False) if way == TODAY else [score(q[0]) if len(q[0]) else np.zeros(0, np.float32) for q in taught]
     out, order = {TODAY: build.own_weights(taught, scores, general)}, general / 100
@@ -394,11 +400,11 @@ def answers(b, users, rows, T, scorers, own):
     return out
 
 
-def ask(b, who, T, general, rows):
-    """The right items of a small shop by every pair of ways, own ones and new, for its own customers and for others, and by the simple lists for its own: {who/how/list: (own, new, 0, requests)}."""
+def ask(b, who, T, general, rows, ways=None):
+    """The right items of a small shop by every pair of ways, own ones and new, or by today's and the two of ways alone, for its own customers and for others, and by the simple lists for its own: {who/how/list: (own, new, 0, requests)}."""
     queries, taught = lessons(b)
-    scorers = rankers(queries, rows["new"])
-    own, out = {way: owns(way, score, queries, taught, general, rows["own"]) for way, score in scorers.items()}, {}
+    scorers = {way: score for way, score in rankers(queries, rows["new"]).items() if not ways or way in (TODAY, ways["new"])}
+    own, out = {way: {k: w for k, w in owns(way, score, taught, general, rows["own"]).items() if not ways or k in (TODAY, ways["own"])} for way, score in scorers.items()}, {}
     for w, (users, theirs) in who.items():
         asked = ol.Asked(theirs, T)
         out |= {f"{w}/{how}/{named(new)}/{named(way)}": c.counted(asked, x) for (how, new, way), x in answers(b, asked.users, theirs, T, scorers, own).items()}
@@ -449,17 +455,18 @@ def changes(cells, after, before, kinds, share):
     return {cell: (change, *np.percentile(some, [2.5, 97.5, 100 * (1 - share)])) for cell, (change, some) in draws.items()}
 
 
-def judged(cells, place, new, own, today=(TODAY, TODAY)):
-    """What the rule looks at for a pair of ways at a place, {what: changes}, and what refuses it."""
+def judged(cells, place, new, own, beside=None):
+    """What the rule looks at for a pair of ways at a place, {what: changes}, and what refuses it. The cells of beside, if they are given, stand beside the simple lists and all of cells beside today's: where a way for new items alone changes what "auto" shows, a loss to a list may be today's."""
     how, lists, _, least = PLACES[place]
     kinds, share = slice(2) if place == "own" else slice(1, 2), LUCK / compared(place, cells)
 
     def by(w, *pair):
         return lambda x: right_of(x, w, how, *pair)
-    seen = {("over " + k, least): changes(cells, by("inside", new, own), lambda x, k=k: x[f"inside/{how}/{k}"], kinds, share) for k in lists}
-    seen |= {(title, least): changes(cells, by(w, new, own), by(w, *today), kinds, share) for w, title in (("inside", "over today's"), ("asked", "over today's, others"))}
+    beside = beside or cells
+    seen = {("over " + k, least): changes(beside, by("inside", new, own), lambda x, k=k: x[f"inside/{how}/{k}"], kinds, share) for k in lists}
+    seen |= {(title, least): changes(cells, by(w, new, own), by(w, TODAY, TODAY), kinds, share) for w, title in (("inside", "over today's"), ("asked", "over today's, others"))}
     if place == "own":
-        found = changes(cells, by("inside", new, own), lambda x: x["inside/own auto/list a"], slice(1, 2), share)
+        found = changes(beside, by("inside", new, own), lambda x: x["inside/own auto/list a"], slice(1, 2), share)
         seen["new items over list a's", .02] = {cell: x for cell, x in found.items() if cell[0] == "the mean"}
     why = [f"{what}, {', '.join(cell)}: {x[0]:+.1%}" for (what, size), some in seen.items() for cell, x in some.items() if x[3] < 0 and x[0] <= -size]
     if (gain := seen["over today's", least].get(("the mean", "1 to 9"))) and gain[0] <= 0:
@@ -500,13 +507,14 @@ def taken(place, found, shops):
     return best[0] if ahead >= 0 else best[1]
 
 
-def table_of(seen, cells, new_lost):
-    """The rows of what judged saw, a row for each cell and each group's mean."""
-    rows = []
+def table_of(seen, cells, place, new_lost):
+    """The table of what judged saw, a row for each cell and each group's mean. The loss that a row shows is that beside the first simple list which its interval says four times in five."""
+    first, text = "over " + PLACES[place][1][0], []
+    sure = norm.ppf(1 - LUCK / compared(place, cells)) + norm.ppf(.8)
     for cell in seen["over today's"]:
-        some = cells.get(cell)
-        rows.append(f"| {cell[0]} | {cell[1]} | " + (f"{len(some)} | {sum(x['inside/own auto/list a'][3] for x in some):,.0f}" if some else " | ") + " | " + " | ".join(oa.span(x[cell][:3]) if cell in x else "" for x in seen.values()) + (f" | {new_lost[cell][0]:+.1%}" if new_lost else "") + " |")
-    return rows
+        some, (_, lo, hi, _) = cells.get(cell), seen[first].get(cell, (np.nan,) * 4)
+        text.append(f"| {cell[0]} | {cell[1]} | " + (f"{len(some)} | {sum(x['inside/own auto/list a'][3] for x in some):,.0f}" if some else " | ") + " | " + " | ".join(oa.span(x[cell][:3]) if cell in x else "" for x in seen.values()) + (f" | {new_lost[cell][0]:+.1%}" if new_lost else "") + f" | {(hi - lo) / 2 / norm.ppf(.975) * sure:.1%} |".replace("nan%", ""))
+    return ["| source | who bought an own item again | shops | requests | " + " | ".join(seen) + (" | new items over today's" if new_lost else "") + f" | shows a loss {first} from |", "|---|---|---:|---:|" + "---|" * len(seen) + "---:|" * (1 + bool(new_lost)), *text]
 
 
 def of_ten(shops, place, pairs):
@@ -522,7 +530,7 @@ def of_ten(shops, place, pairs):
             *(f"| {k} | " + " | ".join(text(some, lambda x: x[f"inside/{how}/{k}"]) for some in cells.values()) + " |" for k in lists)]
 
 
-def choose(work, out):
+def choose(work, out, weights):
     shops = []
     for path in sorted((work / "small-lists-asked").glob("*/*.npz")):
         with np.load(path) as f:
@@ -538,20 +546,101 @@ def choose(work, out):
                 found[way] = seen, why = judged(cells, place, *pair)
                 lost = changes(cells, lambda x: right_of(x, "inside", how, *pair), lambda x: right_of(x, "inside", how, TODAY, TODAY), slice(1, 2), .025) if place == "own" else None
                 tables += [f"### {named(way)}", "", f"{sum(x['again' if place == 'own' else 'teach'] < below for some in cells.values() for x in some)} of {sum(map(len, cells.values()))} shops are below the border. An upper end that leaves out {LUCK / compared(place, cells):.2%} of the draws decides, for {compared(place, cells)} changes. " + ("**It passes.**" if not why else "**It is refused:** " + "; ".join(why) + "."), "",
-                           "| source | who bought an own item again | shops | requests | " + " | ".join(seen) + (" | new items over today's" if lost else "") + " |", "|---|---|---:|---:|" + "---|" * len(seen) + ("---:|" if lost else ""), *table_of(seen, cells, lost), ""]
+                           *table_of(seen, cells, place, lost), ""]
         took[place] = taken(place, found, shops)
         text += [f"## {'Own items, with `own` \"auto\"' if place == 'own' else 'New items, without `own`'}", "", f"By the rule: **{named(took[place]) if took[place] else 'no way passes, and today\'s stays'}**.", "", "Right items of ten for the shops' own customers" + (", bought before + new" if place == "own" else "") + ":", "",
                  *of_ten(shops, place, {named(way): (TODAY, way) if place == "own" else (way, TODAY) for way in (TODAY, *found)}), "", *tables]
     if all(took.values()):
-        cells = {**cells_of(shops, "own", took["own"][1]), **cells_of(shops, "new", took["new"][1])}
-        seen, why = judged(cells, "own", took["new"], took["own"])
+        beside = cells_of(shops, "own", took["own"][1])
+        cells = {**beside, **cells_of(shops, "new", took["new"][1])}
+        seen, why = judged(cells, "own", took["new"], took["own"], beside)
         lost = changes(cells, lambda x: right_of(x, "inside", "own auto", took["new"], took["own"]), lambda x: right_of(x, "inside", "own auto", TODAY, TODAY), slice(1, 2), .025)
-        text += ["## Both ways together, with `own` \"auto\"", "", "**They pass.**" if not why else "**They are refused:** " + "; ".join(why) + ".", "", "| source | who bought an own item again | shops | requests | " + " | ".join(seen) + " | new items over today's |", "|---|---|---:|---:|" + "---|" * len(seen) + "---:|", *table_of(seen, cells, lost), ""]
-    weights = learned(work)
+        text += ["## Both ways together, with `own` \"auto\"", "", "**They pass.**" if not why else "**They are refused:** " + "; ".join(why) + ".", "", *table_of(seen, cells, "own", lost), ""]
     text += ["## The weights of small shops", "", "What each source's shops below a border teach. A judged source has the mean of the others.", ""]
     for place, names in (("own", OWN_FEATURES), ("new", FEATURES)):
         text += ["| | " + " | ".join(names) + " |", "|---|" + "---:|" * len(names), *(f"| {place} items, below {below}, {source} | " + " | ".join(f"{x:.3f}" for x in w) + " |" for (at, below), some in weights.items() if at == place for source, w in {**some, "**the mean**": np.mean(list(some.values()), 0)}.items()), ""]
+    (work / "small-lists-asked/chosen.json").write_text(json.dumps({"ways": took, "weights": {f"{place} {below}": np.mean(list(some.values()), 0).tolist() for (place, below), some in weights.items()}}))
     sh.write(out, ["# Which way gives a small shop what the simple list gives: the choice", "", f"`small_lists.py choose` at {sh.head()}, by the rule of docs/DECISIONS.md, D344, on small shops of `uci`, `electronics`, `cosmetics` and X5, which had all been read before. Every change is of right items of ten, with a 95% interval over {sh.RESAMPLES:,} draws of a cell's shops. A group's is the mean over its cells. Today's is 0.6.0.", "", *text[:-1]])
+
+
+# The check
+
+
+CHECK, SEED, OTHERS = {"marketplace": ((400, 300), (800, 100)), "megamarket": ((200, 1500), (800, 300))}, 61, 100  # customers of a shop, and how many shops of the size in each period; and how many others each is asked for
+LAID = {}  # the lines and the shops of the set that is asked, which the workers have from the process that starts them
+
+
+def lay(name, work):
+    """Lays out the shops of the check: of each its name, the start of its period, its customers and the others whom it is asked for. The set's customers stand in the period in which candidate.cut puts them, and those whom it took for the judged shops are left out."""
+    lines, starts = shape.whole_set(name, work / "data")
+    users, judged_ = len(lines.users), sum(n * many for n, many in c.SMALL[name])
+    part, laid = np.random.default_rng(60).permutation(users) % len(starts), []
+    for at, T in enumerate(starts):
+        k = (part[lines.u] == at) & (lines.t >= T - ba.EXPORT) & (lines.t < T + c.SPAN)
+        before, after = (np.bincount(lines.u[k & when], minlength=users) > 0 for when in (lines.t < T, lines.t >= T))
+        left = np.random.default_rng((60, at)).permutation(np.flatnonzero(before))[judged_:]
+        left, taken = np.random.default_rng((SEED, at)).permutation(left), 0
+        shops_ = [(n, j) for n, many in CHECK[name] for j in range(many)]
+        rest = left[sum(n for n, _ in shops_) :]
+        rest = rest[after[rest]]
+        for n, j in shops_:
+            laid.append((f"{n}-{j}-{at}", T, left[taken : taken + n], np.random.default_rng((SEED, at, n, j)).choice(rest, OTHERS, replace=False)))
+            taken += n
+        assert taken < len(left), f"{name}: {taken} customers are needed and {len(left)} are left"
+    LAID.update(lines=lines, order=np.argsort(lines.u, kind="stable"), shops=laid)
+    LAID["first"] = np.searchsorted(lines.u[LAID["order"]], np.arange(users + 1))
+
+
+def checked(a):
+    """ask for a shop of the check, by the two ways that were chosen and today's."""
+    at, out, ways, weights = a
+    (name, T, mine, others), lines, order, first = LAID["shops"][at], *(LAID[k] for k in ("lines", "order", "first"))
+    if (out := out / f"{name}.npz").exists():
+        return
+
+    def rows(some):
+        k = np.concatenate([order[first[u] : first[u + 1]] for u in some])
+        k = k[(lines.t[k] >= T - ba.EXPORT) & (lines.t[k] < T + c.SPAN)]
+        return c.shops.inputs(list(zip(lines.users[lines.u[k]].tolist(), lines.items[lines.i[k]].tolist(), lines.t[k].tolist())), np.inf, 1)
+    ours, theirs = rows(mine), rows(others)
+    export = [q for q in ours if q[2] < T]
+    if ss.known_customers(export) < build.GOLDEN_CASES:
+        return together.save(out, let_in=False)
+    build.SEED = int(name.split("-")[1]) + 1
+    who = {"asked": (sorted(lines.users[others].tolist()), theirs), "inside": (oa.customers_of(ours, T), ours)}
+    with contextlib.redirect_stdout(None):
+        found = ask(sc.Shop(export), who, T, np.array(build.OWN_GENERAL), weights, ways)
+    together.save(out, let_in=True, orders=len({(u, t) for u, _, t in export}), **found)
+
+
+def check(work, read, out, jobs):
+    chosen = json.loads((read / "small-lists-asked/chosen.json").read_text())
+    ways = {place: tuple(way) for place, way in chosen["ways"].items()}
+    weights = {place: {way[1]: np.array(chosen["weights"][f"{place} {way[1]}"])} for place, way in ways.items()}
+    shops, refused = [], {}
+    for name in SETS:
+        kept = work / "small-lists-check" / name
+        if not (kept / "done").exists():
+            lay(name, work)
+            with ProcessPoolExecutor(jobs, multiprocessing.get_context("fork")) as ex:
+                list(ex.map(checked, [(at, kept, ways, weights) for at in range(len(LAID["shops"]))], chunksize=10))
+            (kept / "done").touch()
+        found = [np.load(path) for path in sorted(kept.glob("*.npz"))]
+        refused[name] = len(found), sum(not f["let_in"] for f in found)
+        shops += [(name, ss.group_of(int(f["again"])), {k: f[k] for k in f.files}) for f in found if f["let_in"]]
+    text, new, own = [], ways["new"], ways["own"]
+    for place, pair in (("own", (new, own)), ("new", (new, TODAY))):
+        how, *_ = PLACES[place]
+        beside = cells_of(shops, "own", own[1]) if place == "own" else {}
+        cells = {**cells_of(shops, "new", new[1]), **beside}
+        seen, why = judged(cells, place, *pair, beside)
+        if (gain := seen["over today's"]["megamarket", "1 to 9"])[1] <= 0:
+            why.append(f"no certain gain over today's at megamarket with 1 to 9: {oa.span(gain[:3])}")
+        lost = changes(cells, lambda x: right_of(x, "inside", how, *pair), lambda x: right_of(x, "inside", how, TODAY, TODAY), slice(1, 2), .025) if place == "own" else None
+        text += [f"## {'With `own` \"auto\"' if place == 'own' else 'New items, without `own`'}", "", "**The rule holds.**" if not why else "**The rule does not hold:** " + "; ".join(why) + ".", "", *table_of(seen, cells, place, lost), "", "Right items of ten for the shops' own customers" + (", bought before + new" if place == "own" else "") + ":", "",
+                 *of_ten(shops, place, {TODAY: (TODAY, TODAY), "the two ways" if place == "own" else named(new): pair} | ({"the way of own items alone": (TODAY, own)} if place == "own" else {})), ""]
+    sh.write(out, ["# Which way gives a small shop what the simple list gives: the check", "", f"`small_lists.py check` at {sh.head()}, by the rule of docs/DECISIONS.md, D344, with both ways fixed: for own items {named(own)}, for new ones {named(new)}. The shops are new ones of `marketplace` and `megamarket`, of customers who were in no judged shop of 0.6.0's run. **It is no check on unread orders:** both marketplaces were judged for 0.6.0, D343 found the cause on them, and these shops share their weeks and their best sellers with the judged ones.", "",
+                   "; ".join(f"`{name}`: {n:,} shops cut, {k:,} refused by the split" for name, (n, k) in refused.items()) + f". 95% intervals over {sh.RESAMPLES:,} draws of a cell's shops.", "", *text[:-1]])
 
 
 if __name__ == "__main__":
@@ -568,6 +657,11 @@ if __name__ == "__main__":
         s.add_argument("work", type=pathlib.Path)
         s.add_argument("out", type=pathlib.Path)
         s.add_argument("--jobs", type=int, default=os.cpu_count())
+    s = sub.add_parser("check")
+    s.add_argument("work", type=pathlib.Path)
+    s.add_argument("read", type=pathlib.Path)
+    s.add_argument("out", type=pathlib.Path)
+    s.add_argument("--jobs", type=int, default=os.cpu_count())
     a = a.parse_args()
     if "out" in a and a.out.exists():
         sys.exit(f"{a.out} exists")
@@ -580,10 +674,12 @@ if __name__ == "__main__":
     if a.step == "luck":
         luck(a.work, a.out)
     if a.step == "choose":
-        rows = learned(a.work)
+        weights = learned(a.work)
         with ProcessPoolExecutor(a.jobs) as ex:
-            list(ex.map(asked, [(*shop, a.work, rows) for shop in sorted(SHOPS)], chunksize=15))
-        choose(a.work, a.out)
+            list(ex.map(asked, [(*shop, a.work, weights) for shop in sorted(SHOPS)], chunksize=15))
+        choose(a.work, a.out, weights)
+    if a.step == "check":
+        check(a.work, a.read, a.out, a.jobs)
     if a.step == "why":
         with ProcessPoolExecutor(a.jobs) as ex:
             list(ex.map(why_of, sorted(d for d in a.work.glob("small/*/*") if d.is_dir())))
