@@ -4250,7 +4250,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D345 The choice: own items first in list a's order where fewer than 50 bought again, and for new items a tie that the rule breaks the wrong way
 - Date: 2026-12-28
-- State: the result of D344's rule on shops that were read before ([table](../bench-results/small-shops/choice.md), `small_lists.py choose`). The check has not run. Which way for new items goes into it is still to be decided
+- State: the result of D344's rule on shops that were read before ([table](../bench-results/small-shops/choice.md), `small_lists.py choose`). The check has not run. D346 adds a second part to the choice and mends the rule
 - **Own items: the simple list's order, below 50.** It is refused by no line. Right items with `"auto"`, own customers:
 
   | who bought an own item again | over today's | over list a | right new items over today's |
@@ -4266,3 +4266,22 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - What the choice can see of new items is little: a loss to the best sellers shows from 17% on
 - **Below 10 requests both ways are refused by one cell, and the loss there is today's.** At X5 with 10 to 49 today's lists are 5.0% behind the simple way (2.8% to 7.4%). The ways act in 2 of its 91 shops and move nothing there, +0.0% (-0.1% to +0.1%) for the weights. At `electronics` these find 15.7% more than today's (+9.4% to +23.4%) and 12.9% more than the best sellers (+2.0% to +25.5%). D344 took such a loss out of the count for both ways together, and missed it for one way alone
 - **Both ways together** as the rule takes them pass with `"auto"`, with the figures of the own items alone
+
+## D346 A second part of the choice, on the judged shops: the rule, written before its first table
+- Date: 2026-12-28
+- State: a rule. D345's table has been read, and D343's, which has today's lists and the simple ones at the judged shops. No list of a way has been counted there
+- **Why.** D345 takes own items first in list a's order. At `marketplace` today's `"auto"` finds more than list a: 15,678 right items for 15,294 with 10 to 49, 2.5% more, and 3,226 for 3,163 with 1 to 9 ([table](../bench-results/small-shops/cause.md)). The new items make the difference. A way that shows what list a shows is expected 1% to 2% behind today's there, and the check, which can be made once, would be spent on it. None of the four sources that chose is like `marketplace`, where 6% of the customers have more than ten own items
+- **The second part: the judged shops** in which fewer than 50 bought an own item again, 380 with 1 to 9 and 940 with 10 to 49. They have been read, D343 was made on them, and the check has none of their customers. Each marketplace is a source, and their groups have means of their own. The weights of small shops are the mean of the four read sources, since the marketplaces taught none
+- **A way passes with a border if D344's rule refuses it in neither part.** Borders are judged one by one, so below 10 can pass where below 50 does not. What differs from D344:
+  1. **Beside a simple list a cell has only the shops in which the way acts, and counts from 30 of them on.** D345 had both ways for new items refused by a loss that was today's, in a cell where they act in 2 of 91 shops. Beside today's a cell keeps all its shops
+  2. **Of two ways for new items that pass, the one that finds more for certain is taken, else the one with less code.** This line was changed after the first part's table and before the second's. The first part had taken the way with less code over one that found 4.0% more for certain, and D344 had dropped "less code" for own items, since both ways are constants, which holds here too. `megamarket` has 203 shops with fewer than 5 requests, so the choice no longer rests on 21 of `electronics`
+  3. For certain is by the 95% interval of the mean of the groups, each group of each part alike. The same mean says which border of a way finds more
+  4. The chance in ten that luck has is shared among the changes of both parts together
+- **One more way for own items: list a's order, placed by today's line.** At `megamarket` the order is at fault and the places are not (D343). Weights can say it: the times bought weigh what `OWN_GENERAL` gives them, 1.984, the sales of 14 days a hundredth of that, and today's general weights part equals. The shop's lessons move no weight and lay the bias and the line, as in 0.6.0. So the order is list a's, and own items get about as many places as today in all. For one customer the number can differ from today's, since an item's likelihood now hangs on the times bought alone. That each customer keeps their number of places cannot be said by weights. By its code it stands between the other two
+- **Luck alone** ([table](../bench-results/small-shops/luck-2.md)) refuses 3% to 8% of the ways that are exactly as good as the best list and as today's in one part or the other, and 3% at the check
+- **The check** has the shops and the rule of D344 with point 1 of here, once, by the two ways that pass both parts, without another decision before it. Said beforehand:
+  1. The way for new items is judged by the lists without `own`. The way for own items is judged with `"auto"`, beside the new items' way if that holds and beside today's ranker if not. Each goes in or stays out by its own lines
+  2. If the own items' way holds nowhere and the new items' does, the latter goes in only if `"auto"` with it alone is no fewer for certain than today's
+  3. If own items below 50 are taken and only lines with 10 to 49 fail, below 10 goes in. With 1 to 9 the two are the same list
+  4. If one way passes both parts and the other place has none, that one alone goes into the check. If none passes, there is no check, and today's stays
+- Every table has the right new items that a way loses against today's
