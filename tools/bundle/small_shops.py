@@ -584,7 +584,7 @@ def checked(work, out, jobs):
     sh.write(out, text)
 
 
-# What 0.5.0 has, asked by the PM after D247 was written, and in no part of it
+# What 0.5.0 has, asked for besides after D247 was written, and in no part of it
 
 
 AGAINST = {"\"auto\"": ("list a", "`own` 10"), "without `own`": ("best sellers",)}
