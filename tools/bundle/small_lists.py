@@ -556,7 +556,15 @@ def choose(work, out, weights):
         seen, why = judged(cells, "own", took["new"], took["own"], beside)
         lost = changes(cells, lambda x: right_of(x, "inside", "own auto", took["new"], took["own"]), lambda x: right_of(x, "inside", "own auto", TODAY, TODAY), slice(1, 2), .025)
         text += ["## Both ways together, with `own` \"auto\"", "", "**They pass.**" if not why else "**They are refused:** " + "; ".join(why) + ".", "", *table_of(seen, cells, "own", lost), ""]
-    text += ["## The weights of small shops", "", "What each source's shops below a border teach. A judged source has the mean of the others.", ""]
+    text += ["## New items, looked at after the choice", "", "In no rule. In how many shops of each cell a way acts, how the weights of small shops stand beside the simple list's order there, and how today's stands beside the simple way.", "", "| border | source | who bought an own item again | shops | below the border | the weights over the order | others | today's over the simple way |", "|---|---|---|---:|---:|---|---|---|"]
+    for below in NEW_BELOW:
+        cells = cells_of(shops, "new", below)
+
+        def by(w, way):
+            return lambda x: right_of(x, w, "without own", way, TODAY)
+        three = [changes(cells, by(w, (SMALL, below)), by(w, (ORDER, below)), slice(1, 2), .025) for w in ("inside", "asked")] + [changes(cells, by("inside", TODAY), lambda x: x["inside/without own/the simple way"], slice(1, 2), .025)]
+        text += [f"| below {below} | {cell[0]} | {cell[1]} | " + (f"{len(cells[cell])} | {sum(x['teach'] < below for x in cells[cell])}" if cell in cells else " | ") + " | " + " | ".join(oa.span(x[cell][:3]) for x in three) + " |" for cell in three[0]]
+    text += ["", "## The weights of small shops", "", "What each source's shops below a border teach. A judged source has the mean of the others.", ""]
     for place, names in (("own", OWN_FEATURES), ("new", FEATURES)):
         text += ["| | " + " | ".join(names) + " |", "|---|" + "---:|" * len(names), *(f"| {place} items, below {below}, {source} | " + " | ".join(f"{x:.3f}" for x in w) + " |" for (at, below), some in weights.items() if at == place for source, w in {**some, "**the mean**": np.mean(list(some.values()), 0)}.items()), ""]
     (work / "small-lists-asked/chosen.json").write_text(json.dumps({"ways": took, "weights": {f"{place} {below}": np.mean(list(some.values()), 0).tolist() for (place, below), some in weights.items()}}))
