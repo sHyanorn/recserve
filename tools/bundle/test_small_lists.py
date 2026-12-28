@@ -186,6 +186,24 @@ def test_the_check_asks_the_chosen_ways_and_counts_them(monkeypatch, tmp_path):
     text = (tmp_path / "check.md").read_text()
     assert "## New items, without `own`" in text and "## With `own` \"auto\", the way of own items beside" in text and "By the rule" in text
 
+    # within bounds that every shop keeps to, the recount has what the check counted, and within bounds that none does the row shows what today's way did
+    (tmp_path / "small-lists-bounds").mkdir()
+    (tmp_path / "small-lists-bounds/chosen.json").write_text("0")
+    kept, own, new = [], f"{s.ORDER}, below 50", f"{s.SMALL}, below 100"
+    monkeypatch.setattr(s, "check_table", lambda work, shops, *_: kept.append(shops))
+    for most in (10**6, 0):
+        monkeypatch.setattr(s, "TOO_MANY", most)
+        s.recount(tmp_path, tmp_path, tmp_path / "recount.md")
+    counted = s.shops_asked(tmp_path / "small-lists-check")
+    differ = 0
+    for (*_, asked), (*_, x), (*_, y) in zip(counted, *kept, strict=True):
+        for w in ("inside", "asked"):
+            for ranker in (s.TODAY, new):
+                row, today = (asked[f"{w}/own auto/{ranker}/{way}"].tolist() for way in (own, s.TODAY))
+                assert [x[f"{w}/own auto/{ranker}/{own}"].tolist(), y[f"{w}/own auto/{ranker}/{own}"].tolist(), y[f"{w}/own auto/{ranker}/{s.TODAY}"].tolist()] == [row, today, today]
+                differ += row != today
+    assert differ
+
 
 def test_a_shop_of_the_check_and_the_others_name_an_item_alike(monkeypatch, tmp_path):
     """Items get new names before a list is made. Each item of the lines that a shop's own customers and the others have was bought at the same moments by the same customers under its new name, whoever of the two bought it."""
@@ -211,3 +229,28 @@ def test_a_shop_of_the_check_and_the_others_name_an_item_alike(monkeypatch, tmp_
     assert moments(asked["inside"][1] + asked["asked"][1]) == moments(there)
     shared = {i for u, i, _ in asked["inside"][1]} & {i for u, i, _ in asked["asked"][1]}
     assert len(shared) > 10
+
+
+def test_a_thinned_source_has_so_many_who_buy_an_item_again(monkeypatch, tmp_path):
+    """With 0 no customer has an item twice, before the period or in it, and each keeps their first purchase of every item. With a half some still buy again and have all of their lines."""
+    monkeypatch.setattr(s, "orders_of", lambda *_: (orders(), [T]))
+    s.thinned.cache_clear()
+    began, twice = {}, set()
+    for u, i, t in orders():
+        if t >= T - s.ba.EXPORT:
+            twice |= {u} if began.setdefault((u, i), t) != t else set()
+    start, none = s.thinned("made", 0, 0, tmp_path)
+    assert start == T and all(len({i for _, i, _ in some}) == len(some) for some in none.values())
+    assert {(u, i): t for some in none.values() for u, i, t in some} == {k: t for k, t in began.items() if k[0] in none}
+    _, half = s.thinned("made", 0, .5, tmp_path)
+    again = {u for u, some in half.items() if len({i for _, i, _ in some}) < len(some)}
+    assert again and again < twice & half.keys() and all(half[u] == [r for r in orders() if r[0] == u and r[2] >= T - s.ba.EXPORT] for u in again)
+    s.thinned.cache_clear()
+
+
+def test_where_the_row_acts():
+    """Below 50 who bought again and below 250 who teach, and where one more who bought again than there are would be the share asked for."""
+    def acts(again, teach, share):
+        return s.acts({"again": again, "teach": teach}, share)
+    assert acts(49, 249, 0) and not acts(50, 249, 0) and not acts(49, 250, 0)
+    assert acts(0, 20, .05) and not acts(0, 21, .05) and acts(1, 40, .05) and acts(0, 249, 0)
