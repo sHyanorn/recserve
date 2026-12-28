@@ -115,10 +115,6 @@ OF_SMALL, FEW = [1.428485567, 0.183693327, -0.360588070, 1.599876634, 0.04029879
 # of bought_again. A shop's are drawn to them, as strongly, where fewer than ENOUGH of the customers who teach bought an own item again (D250).
 # A column's spread counts as LEAST_SPREAD at least, since a weight on one that hardly varies would cost nothing.
 OWN_GENERAL, ENOUGH, LEAST_SPREAD = [0.366, 0.010, -0.083, -0.596, 0.261, -0.217, 0.155, -0.193, 0.097, 0.381, 0.336, 1.984, 0.466], 50, .1
-# Where also fewer than FEW_BACK customers came back in the newest orders, and SOME of them or more bought an own item again, own items stand before
-# every new one, by the times bought, then by what sells in the stream window (own_first, D350).
-# SOME is a stand-in until the study has said which share it is.
-FEW_BACK, SOME = 250, .05
 FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
 # How many others an item keeps in partners.npy (D257, D341). With 0 a bundle has neither the table nor the column of the ranker that reads it, and
 # is the one of before, byte for byte (D284).
@@ -800,20 +796,6 @@ def own_weights(lessons, scores, general=None):
     return (np.append(w, b - bias) / slope).astype(np.float32)
 
 
-def own_first(lessons, names):
-    """own.npy for a small shop whose customers buy again, for a ranker over
-    the features names, or None for any other shop (D350). It says nothing of
-    how likely an item is: the bias puts every own item before every new one,
-    and the weights of the times bought and of window_count order them. Of
-    equals the gateway puts the one bought latest first."""
-    n = own_again(lessons)
-    if "window_count" not in names or n >= ENOUGH or len(lessons) >= FEW_BACK or n + 1 < SOME * len(lessons):
-        return None
-    w = np.zeros(len(OWN_GENERAL) + 1, np.float32)
-    w[names.index("window_count")], w[-3], w[-1] = 1, 100, 1000
-    return w
-
-
 def session(model_bytes):
     """An ONNX Runtime session with one intra-op thread, as the service runs it (D015)."""
     opts = ort.SessionOptions()
@@ -994,12 +976,10 @@ def ranker_worth(stats):
     return said
 
 
-def own_worth(lessons, own, first=False):
-    """What the build says of the weights own, which are own_first's or what own_weights learned of the lessons."""
+def own_worth(lessons, own):
+    """What the build says of the weights own that own_weights learned of the lessons."""
     n = own_again(lessons)
     said = f"{n or 'none'} of {len(lessons)} customers who came back in the newest orders bought an item again"
-    if first:
-        return f'{said}, too few to learn from: `own` "auto" shows what a customer bought most often first, of equals what sells best now, and new items only after all of these. For new items send a request without `own`'
     if own is None:
         return "nothing in the newest orders tells how to weigh what a customer bought before, so `own` \"auto\" shows none of it"
     if n < ENOUGH:
@@ -1115,8 +1095,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             scores = ex.submit(unseen_scores, lessons, len(names), trees)
             graph, ranker_stats = train_ranker(list(queries.values()), len(names), trees)
         rank, scores = graph.SerializeToString(), scores.result()
-        ranker_stats["held_out"], first = recalls(lessons, scores), own_first(lessons, names)
-        own = own_weights(lessons, scores, OWN_GENERAL[:-2][: len(names)] + OWN_GENERAL[-2:]) if first is None else first
+        ranker_stats["held_out"], own = recalls(lessons, scores), own_weights(lessons, scores, OWN_GENERAL[:-2][: len(names)] + OWN_GENERAL[-2:])
         if msg := check_ranker(session(rank), len(names)):
             sys.exit(f"ranker: {msg}")
         if not vectors_from:
@@ -1260,7 +1239,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     os.chmod(d, 0o755)  # mkdtemp makes it 0700; services read bundles as another user
     os.rename(d, final)
     if ranker:
-        for line in [*ranker_worth(ranker_stats), own_worth(lessons, own, first is not None)]:
+        for line in [*ranker_worth(ranker_stats), own_worth(lessons, own)]:
             step(line)
     print(version)
 
