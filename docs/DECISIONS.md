@@ -4193,3 +4193,32 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **A small shop is still sent to a simple list first.** The registration keeps that until a group's own customers find more by 0.6.0 than by list a, with the whole interval above 0. No group does (D340). The border of about 10 rows of an item stays as D249 found it, since an item of the judged shops has 0.3 to 2.1 orders (section 12)
 - The changes over 0.5.0 stand in README.md, CHANGELOG.md and docs/RUNNING.md for each set of orders by itself, each with its interval and the certain losses in bold ([each-set.md](../bench-results/candidate-060/each-set.md)). README.md names all six places where a simple method is ahead for certain
 - The row on the best sellers at the three shops of 0.3.0's comparison left README.md. The new table has the best sellers of five shops and categories beside 0.6.0, and docs/BENCHMARKS.md keeps the row's figures
+
+## D343 Where small shops lose to a simple list: at one marketplace, by the order of many own items, and by a ranker that few requests teach
+- Date: 2026-12-28
+- State: a finding. Nothing of the product changes with it
+- Question: D340 has 0.6.0 behind a simple list for certain in small shops where 1 to 9 customers bought an own item again. Is the right item no candidate, or is it one and ranked too low, and by which feature?
+- Looked at: the 1,399 judged shops and no others, cut again from the files of the run ([table](../bench-results/small-shops/cause.md), `small_lists.py why`). The files, the number of shops and every count of right items are the run's. **The losses are those of `megamarket`.** At `marketplace` none of the table's simple lists is ahead for certain in any group
+- **New items without `own`: the right one is a candidate and ranked too low.** Of the 139 that the best sellers show and 0.6.0 does not, 127 are candidates, at the 59th place at the median
+  1. **The loss is where fewer than 5 requests teach the ranker.** In these 203 shops of `megamarket` 0.6.0 has 182 right items and the best sellers 249. In the 488 others it has 5,147 for 3,916. `marketplace` has 9 such shops of 708
+  2. **There the ranker is `GENERAL`, hardly moved, and `GENERAL` comes from whole shops.** It gives much weight to nearness: 1.18 to `vector_score` and 0.86 to `nearest_cosine`. In the shops with 1 to 9 these put 50.3% and 50.5% of a request's other candidates below one that is bought, which is chance. The median shop there has 1,617 lines of 1,418 items, so hardly any item has two customers and a vector says little
+  3. What orders the candidates best is `item_norm`, 57.4% there and 81.1% at `marketplace`. The length of an item's vector grows with the customers who bought it. `GENERAL` gives it 0.16
+  4. What the few requests of such a shop add to the weights brings nothing: 55.1% where the general weights alone have 55.3%
+- **Own items with `"auto"`: the order is at fault, and the places are not.** At `megamarket` 0.6.0 finds fewer than list a in every group: -5.18% (-6.88% to -3.42%) with 1 to 9, -2.59% (-3.12% to -2.06%) with 10 to 49 and -1.10% (-2.13% to -0.09%) with 50 or more. The last two are new here, since D340 judges the mean of both marketplaces
+  1. It loses them where a customer has more than ten own items, as 31% have there: 2,136 right ones for list a's 2,314 with 1 to 9. The customers with ten or fewer have 1,411 for 1,418. At `marketplace` 6% have more than ten
+  2. With 1 to 9 the best single number is the latest purchase of the item, 58.7%, which no feature says. The times bought have 57.7%
+  3. The shop's own lessons harm the order there: 59.1% for the 60.3% of the general weights alone. At the median shop 12 items bought again teach 13 weights
+- At `marketplace` `"auto"` has fewer right own items than list a, and more new ones, which outweigh them: +1.99% (-0.18% to +4.30%) with 1 to 9
+- The shares of points 2 to 4 are of the candidates that 0.6.0 finds. An item that hardly sells is one only if a vector or a pair names it, which makes nearness look worse than it is
+- What was tried for this before, and how it ended:
+
+  | way | where | end |
+  |---|---|---|
+  | own items first below 10 or 50, by today's order or by list b's | D247, D248 | nearest to list a, and out: 41% of the right new items lost, and 1.2 to 1.4 more in all for each |
+  | own items' weights drawn to general ones by 10 | D248, D259 | in 0.6.0 |
+  | drawn by 100 or 1,000 | D248 | nearer to list a, and out by the new items, 1.9 and 1.7 for each lost |
+  | a purchase that counts half after some time | D241 | 0.6% to 0.9% fewer in small shops |
+  | the best sellers of other days, or of more days in small shops | D254, D289, D297 to D299 | 14 days stay, no way was confirmed |
+  | more candidates, and a column of an item's partners | D252 to D257, D290 | the column is in 0.6.0, and does small shops neither good nor harm |
+  | a ranker that the shop teaches alone | D162 | worse than one drawn to general weights in every class |
+  | `"own":10` in place of `"auto"` | D316 | 1.3% to 7.2% more right items and up to 49% fewer new ones, left to the shop |
