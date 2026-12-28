@@ -71,7 +71,7 @@ Small shops, 1,399 of them cut from the orders of two marketplaces, their own cu
 | 10 to 49 | 940 | +1.78% (+1.46% to +2.12%) | -2.93% (-3.74% to -2.08%) | -0.04% (-0.52% to +0.45%) | +1.48% (+0.98% to +1.97%) | +0.79% (+0.30% to +1.28%) | +2.71% (+2.13% to +3.29%) |
 | 50 or more | 79 | -0.17% (-0.48% to +0.13%) | +3.31% (+1.46% to +5.28%) | +0.60% (-0.38% to +1.56%) | +2.66% (+1.64% to +3.66%) | +1.25% (+0.22% to +2.26%) | +2.21% (+1.20% to +3.21%) |
 
-The new items are those of the shop's own customers and of customers who come after the build, both weighing alike.
+The new items are those of the shop's own customers and of customers who come after the build, both weighing alike. These are means of the two marketplaces, by which the rule judged. [each-set.md](../bench-results/candidate-060/each-set.md) has each by itself. At `marketplace` 0.6.0 finds fewer new items without `own` for certain, 1.25% where 1 to 9 bought again (0.22% to 2.42%) and 0.68% where 10 to 49 did (0.31% to 1.04%).
 
 - **A simple method is ahead for certain at six places:** BM25 with X5's new items at the start, for all customers and for those with several orders; list c with X5's customers with several orders and "auto", where 0.6.0 finds 0.22% fewer (0.11% to 0.33%); and where 1 to 9 customers bought again in a small shop list a with "auto", and for new items without `own` the BM25 with recent purchases and sales weighed more, 0.6.0 finding 12.81% fewer (6.72% to 18.46%), and the best sellers, 18.14% fewer (11.13% to 24.25%).
 - **So in a small shop start with list a.** In no group does 0.6.0 find more than it for certain.

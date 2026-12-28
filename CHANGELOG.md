@@ -21,15 +21,26 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 | | new items, without `own` | all items, `"own":"auto"` | new items, `"own":"auto"` |
 |---|---|---|---|
-| A supermarket, 190,127 requests | +6.02% (+5.57% to +6.48%) | +1.95% (+1.87% to +2.02%) | **-1.32%** (-2.34% to -0.30%) |
-| Four Amazon categories, the mean | +10.04% (+8.65% to +11.43%) | | |
-| 380 small shops where 1 to 9 customers bought an item again | -0.99% (-3.03% to +1.00%) | +7.67% (+6.29% to +9.13%) | **-6.43%** (-8.39% to -4.53%) |
-| 940 where 10 to 49 did | +0.58% (-0.05% to +1.23%) | +1.78% (+1.46% to +2.12%) | **-2.93%** (-3.74% to -2.08%) |
-| 79 where 50 or more did | +2.01% (+0.94% to +3.17%) | -0.17% (-0.48% to +0.13%) | +3.31% (+1.46% to +5.28%) |
+| X5, a supermarket | +6.02% (+5.57% to +6.48%) | +1.95% (+1.87% to +2.02%) | **-1.32%** (-2.34% to -0.30%) |
+| Amazon Health_and_Household | +7.21% (+4.75% to +9.69%) | | |
+| Amazon Sports_and_Outdoors | +11.75% (+8.60% to +14.93%) | | |
+| Amazon Pet_Supplies | +9.98% (+7.37% to +12.61%) | | |
+| Amazon Grocery_and_Gourmet_Food | +11.22% (+8.45% to +14.04%) | | |
+| these four, the mean | +10.04% (+8.65% to +11.43%) | | |
+| `marketplace`, 203 small shops where 1 to 9 customers bought an item again | **-1.25%** (-2.42% to -0.22%) | +6.08% (+4.51% to +7.71%) | **-5.89%** (-7.08% to -4.74%) |
+| 466 where 10 to 49 did | **-0.68%** (-1.04% to -0.31%) | +2.20% (+1.65% to +2.78%) | **-3.71%** (-4.24% to -3.18%) |
+| 39 where 50 or more did | +0.09% (-0.44% to +0.62%) | -0.03% (-0.49% to +0.38%) | +0.25% (-0.32% to +0.82%) |
+| `megamarket`, 177 small shops where 1 to 9 customers bought an item again | -0.72% (-4.77% to +3.14%) | +9.25% (+7.03% to +11.73%) | **-6.97%** (-10.63% to -3.36%) |
+| 474 where 10 to 49 did | +1.84% (+0.67% to +3.06%) | +1.37% (+1.02% to +1.72%) | **-2.16%** (-3.69% to -0.53%) |
+| 40 where 50 or more did | +3.93% (+1.82% to +6.10%) | -0.31% (-0.76% to +0.12%) | +6.37% (+2.73% to +10.23%) |
+| both marketplaces, the mean, 1 to 9 | -0.99% (-3.03% to +1.00%) | +7.67% (+6.29% to +9.13%) | **-6.43%** (-8.39% to -4.53%) |
+| 10 to 49 | +0.58% (-0.05% to +1.23%) | +1.78% (+1.46% to +2.12%) | **-2.93%** (-3.74% to -2.08%) |
+| 50 or more | +2.01% (+0.94% to +3.17%) | -0.17% (-0.48% to +0.13%) | +3.31% (+1.46% to +5.28%) |
 
-The four categories are Health_and_Household, +7.21% (+4.75% to +9.69%), Pet_Supplies, +9.98% (+7.37% to +12.61%), Grocery_and_Gourmet_Food, +11.22% (+8.45% to +14.04%), and Sports_and_Outdoors, +11.75% (+8.60% to +14.93%). The small shops are cut from the orders of two marketplaces, and the middle column has their own customers.
+A bold change is a loss for certain. The small shops are cut from the orders of two marketplaces, and the middle column has their own customers. The rule judged them by the mean of the two ([every set](https://github.com/sHyanorn/recserve/blob/main/bench-results/candidate-060/each-set.md)).
 
 - **With `"own":"auto"` fewer new items are found** at the supermarket and in small shops where fewer than 50 customers bought an item again, as the last column says. Where 1 to 9 did, the loss may be larger than the 5% that the rule allowed by itself. The change went in because it won over two more right items in all for each new one that it lost. Give new items [a request of their own](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#items-to-buy-again), without `own`.
+- **Without `own` some small shops find fewer new items too.** At `marketplace` it is 1.25% fewer where 1 to 9 customers bought an item again and 0.68% fewer where 10 to 49 did.
 - **Not judged:** a shop whose customers are traders themselves, as a wholesaler's are.
 - **The ranker reads a customer's whole history.** It knew what goes with each of the last ten items. A bundle now says for each item which ten others go best with it in customers' whole histories, and a request adds up what every line of the history says of an item, up to 500 lines, an older one counting for less (D283, D341).
 - **`"own":"auto"` knows which items people buy again at all.** A bundle now says for each item how many of its customers bought it a second time (D245).
