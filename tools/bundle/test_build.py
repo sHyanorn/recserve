@@ -223,6 +223,7 @@ def test_own_items_are_weighed_against_the_ranker_that_serves(tmp_path, monkeypa
     enough requests for trees by the first count and not by the second, trees serve, and the scale of own.npy is that of trees. The file
     has the weights as they were learned."""
     kinds, train, learned, weigh = [], build.train_ranker, [], build.own_weights
+    monkeypatch.setattr(build, "FEW_BACK", 0)
     monkeypatch.setattr(build, "own_weights", lambda *a: learned.append((out := weigh(*a)).copy()) or out)
     monkeypatch.setattr(build, "train_ranker", lambda *a: kinds.append((out := train(*a))[1]["model"]) or out)
     _, m = of_shop(tmp_path, shop_fixture.rows(0), "few", retention_days=14)
@@ -816,6 +817,7 @@ def test_fifty_who_buy_again_keep_the_bundle(tmp_path, capsys, monkeypatch):
     own.npy and the golden scores of own items change, and nothing else."""
     lessons, weigh = [], build.own_weights
     monkeypatch.setattr(build, "own_weights", lambda some, *a: lessons.append(some) or weigh(some, *a))
+    monkeypatch.setattr(build, "FEW_BACK", 0)
 
     def of(name, enough):
         monkeypatch.setattr(build, "ENOUGH", enough)
@@ -830,6 +832,43 @@ def test_fifty_who_buy_again_keep_the_bundle(tmp_path, capsys, monkeypatch):
     few, said = of("few", n + 1)
     assert said.startswith(f"build: {n} of {len(lessons[0])} customers") and said.endswith(f"under {n + 1} say too little of what people buy again here, so `own` \"auto\" leans on what five other shops taught")
     assert {p.name for p in plain.iterdir() if p.read_bytes() != (few / p.name).read_bytes()} == {"own.npy", "golden.jsonl", "manifest.json"}
+
+
+def test_which_shops_have_their_own_items_first():
+    """Fewer than 50 customers who bought an own item again, of fewer than 250 who came back, and with one more a share of SOME of them, and a
+    ranker that reads the sales of the window. Any other shop's weights are own_weights' (D350)."""
+    names = build.RANKER_FEATURES + build.RECENCY_FEATURES + [build.PARTNER_SUM]
+
+    def first(again, back, names=names):
+        return build.own_first([(np.arange(4) < 1 if k < again else np.zeros(4, bool),) for k in range(back)], names) is not None
+    least = math.ceil(build.SOME * 249) - 1  # who bought again, for 249 who came back
+    assert first(49, 249) and not first(50, 249) and not first(49, 250) and first(least, 249) and not first(least - 1, 249)
+    assert first(49, 249, names[:-1]) and not first(49, 249, build.RANKER_FEATURES)
+
+
+def test_a_small_shop_s_own_items_come_first(tmp_path, capsys, monkeypatch):
+    """Every own item stands before every new one, by the times bought, then by what sells in the window, and a hundredth of the general weights
+    parts equals. Nothing else in the bundle changes, and with one customer fewer who may come back nothing at all."""
+    monkeypatch.setattr(build, "ENOUGH", 10**6)
+    n = len(came_back(shop_fixture.rows(0)))
+
+    def of(name, back):
+        monkeypatch.setattr(build, "FEW_BACK", back)
+        d, m = of_shop(tmp_path, shop_fixture.rows(0), name)
+        return d, m, capsys.readouterr().err.splitlines()[-1], {f.name: f.read_bytes() for f in d.iterdir()}
+    d, m, said, files = of("first", n + 1)
+    assert said.startswith("build: 67 of 106 customers who came back in the newest orders bought an item again, too few to learn from: `own` \"auto\" shows what a customer bought most often first,")
+    drawn, _, _, theirs = of("drawn", n)
+    assert {f for f in files if files[f] != theirs[f]} == {"own.npy", "golden.jsonl", "manifest.json"} and files.keys() == theirs.keys()
+    weight, ranker, share, equals = dict(zip(m["ranker_features"], build.OWN_GENERAL)), build.session(files["ranker.onnx"]), np.load(d / "again.npy"), 0
+    for c in map(json.loads, files["golden.jsonl"].decode().splitlines()):
+        n, x = len(c["own_scores"]), np.array(c["features"], np.float32)
+        assert min(c["own_scores"]) > 900 + ranker.run(["score"], {"features": x[:-n]})[0].max()
+        rest = [sum(weight[name] * v for name, v in zip(m["ranker_features"][:11], f) if name != "window_count") + build.OWN_GENERAL[-1] * share[i] for i, f in zip(c["candidates"][-n:], x[-n:].tolist())]
+        by = sorted(zip(((c["history"].count(i), sold) for i, sold in zip(c["candidates"][-n:], c["window_counts"][-n:])), rest, c["own_scores"]))
+        assert [score for *_, score in by] == sorted({*c["own_scores"]})
+        equals += sum(a[0] == b[0] for a, b in zip(by, by[1:]))
+    assert equals > 9
 
 
 def came_back(rows):
@@ -1094,6 +1133,7 @@ def test_own_items_do_not_read_the_partners(tmp_path, capsys, monkeypatch):
     """The weights of own items are learned as without the table: own.npy is the same to the byte but for the line that takes them to the scale of the
     ranker, whose scores the column changes. So it is where a shop's own orders teach the weights and where the general ones are drawn to them."""
     rows, line = shop_fixture.rows(0), build.line
+    monkeypatch.setattr(build, "FEW_BACK", 0)
     for enough in (0, 10**6):
         monkeypatch.setattr(build, "ENOUGH", enough)
         own = {}
