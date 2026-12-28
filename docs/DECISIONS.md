@@ -4285,3 +4285,31 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. If own items below 50 are taken and only lines with 10 to 49 fail, below 10 goes in. With 1 to 9 the two are the same list
   4. If one way passes both parts and the other place has none, that one alone goes into the check. If none passes, there is no check, and today's stays
 - Every table has the right new items that a way loses against today's
+
+## D347 Both parts of the choice give one answer: own items first in list a's order below 50, and the weights of small shops for new items below 10 requests
+- Date: 2026-12-28
+- State: the result of D346's rule ([table](../bench-results/small-shops/choice-2.md), `small_lists.py choose`). Written and pushed before the check began. All of these orders had been read, and the ways were chosen on them, so every figure flatters the ways
+- **New items: the weights of small shops, below 10 requests that teach the ranker.** They lose in no cell, and pass at both borders. They find more for certain than the simple list's order, which is refused at `megamarket` at both borders, 31% to 40% behind the simple way with 10 to 49. Right new items without `own`, own customers:
+
+  | | over today's | over the best sellers, where the way acts |
+  |---|---|---|
+  | `megamarket`, 1 to 9 | +96.4% (+63.1% to +140.0%) | +22.5% (+5.3% to +43.5%) |
+  | `megamarket`, 10 to 49 | +9.2% (+6.3% to +12.4%) | +59.3% (+44.5% to +77.0%) |
+  | `marketplace`, 1 to 9 | +7.1% (+4.3% to +10.2%) | +17.1% (+9.8% to +25.7%) |
+  | `electronics`, 1 to 9 | +15.7% (+9.4% to +23.6%) | +30.9% (+11.6% to +56.3%) |
+
+  Where today's finds 0.0099 of ten at `megamarket` and the best sellers 0.0158, they find 0.0194. Neither marketplace taught them. They fit the cause of D343: `item_norm` weighs 1.60 where `GENERAL` has 0.16, and `nearest_cosine` 0.13 where it has 0.86
+- **Own items with `"auto"`: the simple list's order, below 50.** It alone passes. Own customers:
+
+  | | over today's | over list a | right new items over today's |
+  |---|---|---|---:|
+  | the two marketplaces, 1 to 9 | +3.1% (+2.0% to +4.2%) | +1.4% (+0.3% to +2.5%) | -6.2% |
+  | the two marketplaces, 10 to 49 | +1.5% (+1.2% to +1.8%) | +1.4% (+1.0% to +1.9%) | -7.0% |
+  | those read before, 1 to 9 | +6.7% (+4.4% to +9.4%) | -0.6% (-1.9% to +0.8%) | -31.6% |
+  | those read before, 10 to 49 | +2.2% (+1.4% to +3.1%) | -0.1% (-0.7% to +0.4%) | -57.1% |
+
+- **At `marketplace` it is ahead of today's, where D346 expected it 1% to 2% behind:** +1.2% (+0.0% to +2.5%) with 1 to 9 and +0.6% (+0.2% to +0.9%) with 10 to 49. The own items are list a's. The new ones that fill the list are the ranker's, and they are better than the best sellers that fill list a: 0.1233 of ten for 0.1114 with 10 to 49. So it is 3.1% ahead of list a there
+- List a's order placed by today's line is refused by the first part. At `cosmetics` with 1 to 9 it is 7.6% behind list a, and at X5 1.8%. At the marketplaces it is as good as the way that was taken and loses fewer new items, 2.7% and 2.8%. The weights of small shops are refused for own items as before
+- **Both ways together** pass. With `"auto"` they find 4.8% more than today's at the marketplaces with 1 to 9 (+3.6% to +6.1%) and 1.6% more with 10 to 49 (+1.3% to +1.9%), and are 3.1% and 1.5% ahead of list a. The right new items over today's are +57.7% and -4.5% there, and -23.5% and -56.9% at the sources that were read before. **The price is paid where customers have many own items:** at `cosmetics` and X5 44% to 68% of the right new items are lost
+- List c has equal scores that a program adds up in another order each time, so it moves by a few items from run to run
+- **The check asks these two ways** and today's, by D344 and point 1 of D346
