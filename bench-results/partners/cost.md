@@ -1,5 +1,7 @@
 # What a table of partners costs
 
+**The product has the table of 10 partners** (D341). At 25,000 items it takes 2 MB, at 1,000,000 80 MB, and the build no longer than the one of 5.
+
 `partners.py cost` at ddd84c9, 4 vCPUs of Intel(R) Xeon(R) Processor @ 2.10GHz, one at a time. A build counts the table twice, on the older nine tenths of the rows to teach the ranker and on all to serve; both are in the seconds. The table holds a number of partners for each item, 0 in the places left empty, an int32 and a float32 each, as `cooc_ids.npy` would with int32. Made-up shops are those of `build_time.py`, whose build is README.md's.
 
 | shop | rows | items | a build today | 50 partners: longer by | bytes added | places filled | pairs before the cut | 20 partners: longer by | bytes added | places filled | pairs before the cut | 10 partners: longer by | bytes added | places filled | pairs before the cut | 5 partners: longer by | bytes added | places filled | pairs before the cut |
