@@ -663,7 +663,7 @@ def checked(a):
 
 def check(work, read, out, jobs):
     chosen = json.loads((read / "small-lists-asked/chosen.json").read_text())
-    ways = {place: tuple(way) for place, way in chosen["ways"].items()}
+    ways = {place: tuple(way) for place, way in chosen["ways"].items()}  # both, or this ends here: with one alone there is another check to write
     weights = {place: {way[1]: np.array(chosen["weights"][f"{place} {way[1]}"])} for place, way in ways.items()}
     for name in SETS:
         kept = work / "small-lists-check" / name

@@ -158,3 +158,30 @@ def test_the_check_asks_nobody_whom_the_judged_shops_had(monkeypatch, tmp_path):
     assert [len(x) for x in mine] == [5, 5, 5, 4] * 2 and len(set().union(*mine, *judged)) == 68
     for (_, start, _, others), x in zip(s.LAID["shops"], mine):
         assert all(first[u] < start for u in x) and all(last[u] >= start for u in lines.users[others]) and not set().union(*mine) & set(lines.users[others].tolist())
+
+
+def test_the_check_asks_the_chosen_ways_and_counts_them(monkeypatch, tmp_path):
+    """A shop of the check, cut from 90 customers whose orders are made up, is asked for its own customers who come back and for the others that lay names, by today's and the two chosen ways alone; its table says of each place whether the way may go in."""
+    lines = s.shape.lines_of(orders())
+    monkeypatch.setattr(s, "LAID", {})
+    monkeypatch.setitem(s.c.SMALL, "marketplace", ((5, 1),))
+    monkeypatch.setitem(s.c.SMALL, "megamarket", ((5, 1),))
+    monkeypatch.setattr(s, "CHECK", {name: ((30, 1),) for name in s.SETS})
+    monkeypatch.setattr(s, "OTHERS", 8)
+    monkeypatch.setattr(s.cells_of, "__defaults__", (1, False))  # one shop is a cell
+    monkeypatch.setattr(build, "GOLDEN_CASES", 5)
+    monkeypatch.setattr(s.shape, "whole_set", lambda *_: (lines, [T]))
+    monkeypatch.setattr(s.sh, "RESAMPLES", 50)
+    chosen = {"ways": {"own": [s.ORDER, 50], "new": [s.SMALL, 100]}, "weights": {"own 50": build.OWN_GENERAL, "new 100": build.GENERAL}}
+    (tmp_path / "small-lists-asked").mkdir()
+    (tmp_path / "small-lists-asked/chosen.json").write_text(json.dumps(chosen))
+    s.check(tmp_path, tmp_path, tmp_path / "check.md", 1)
+    bought = {u for u, _, t in orders() if t >= T}
+    for name in s.SETS:
+        (_, _, mine, others), = s.LAID["shops"]
+        with np.load(tmp_path / f"small-lists-check/{name}/30-0-0.npz") as f:
+            pairs = {k.removeprefix("inside/own auto/") for k in f.files if k.startswith("inside/own auto/") and k.count("/") == 3}
+            assert pairs == {f"{new}/{own}" for new in (s.TODAY, f"{s.SMALL}, below 100") for own in (s.TODAY, f"{s.ORDER}, below 50")}
+            assert f[f"inside/own auto/{s.TODAY}/{s.TODAY}"][3] == len(set(lines.users[mine].tolist()) & bought) and f[f"asked/own auto/{s.TODAY}/{s.TODAY}"][3] == len(others) == 8
+    text = (tmp_path / "check.md").read_text()
+    assert "## New items, without `own`" in text and "## With `own` \"auto\", the way of own items beside" in text and "By the rule" in text
