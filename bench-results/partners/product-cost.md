@@ -1,5 +1,7 @@
 # What the column from an item's partners costs
 
+**The product has 10 partners** (D341). `PARTNERS` was 5 at d659731e, so the commands below are for a checkout of that commit.
+
 With 5 partners and with 10, on 2026-12-26: one VM with 4 vCPUs of Intel(R) Xeon(R) Processor @ 2.30GHz, 16 GB, kernel 6.18.44, Go 1.27.5, with nothing else running. **0.5.0** is 5a81f93f with the bundle of its builder, **5** and **10** are d659731e with that of its own, 10 with `PARTNERS = 10` in `build.py` and no other change. The three take turns. Cells with several numbers have one for each run, and [product-cost.txt](product-cost.txt) holds what the tools printed.
 
 ## A request

@@ -4161,3 +4161,22 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   1. Three of the four that ran the parts saw a few lines of the simple lists' figures in their logs, while they looked whether the run went on. They told nobody and changed nothing. `table` alone counts the changes, and it had all four files first
   2. A worker that the kernel kills is noticed an hour or two later at `x5` and `health`, once the tasks beside it have ended. That costs time and changes no figure. None was killed
 - `candidate.py table` holds its tree to the registered commit, so it writes the table again from a checkout of 49d624ad alone. The program of here, with `PARTNERS` 10 and that check taken out, gives the same table from the four files, but for the commit in its first line
+
+## D341 Ten partners for an item in the product
+- Date: 2026-12-28
+- State: in for 0.6.0. `PARTNERS` in `build.py` is 10, where D283 had 5, since X5's unread customers chose it (D340, step W). Nothing else in the code changes: the gateway takes the number from the file's shape
+- Where an earlier entry gives figures for both numbers, those with 10 are the product's now. That the gateway gives the lists of the study's replay was shown with 10 too (D284): on Ta-Feng and `uci` all but 6 of 74,834 are the same
+- What 10 cost beside 5 ([alone](../bench-results/partners/cost.md), [through the builder and the gateway](../bench-results/partners/product-cost.md)):
+
+  | | 5 | 10 |
+  |---|---:|---:|
+  | `partners.npy`, 25,612 items | 1.0 MB | 2.0 MB |
+  | the whole bundle there, 30.7 MB with 0.5.0 | 32.0 MB | 33.0 MB |
+  | `partners.npy`, 1,000,000 items | 40 MB | 80 MB |
+  | the table of a shop with 2,945,736 lines, of which a build makes two | 15.3 to 17.8 s | 15.8 to 19.3 s |
+  | that shop's whole build, two runs, 211 and 270 s with 0.5.0 | 258 and 269 s | 235 and 238 s |
+  | the sum for a request with 500 lines, 25,612 items | 0.036 ms | 0.055 ms |
+  | the same with 1,000,000 items | 0.077 ms | 0.123 ms |
+  | p99 at 550 requests a second, the middle of six runs, 10.7 ms with 0.5.0 | 11.5 ms | 10.9 ms |
+
+- A gateway serves a bundle of either number. One binary was started on a bundle with 5 of a made-up shop and on one with 10 of the same orders, answered customers and strangers from both, and swapped from each to the other
