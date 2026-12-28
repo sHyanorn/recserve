@@ -38,9 +38,9 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 ### The lists of 0.6.0 on orders nobody had read (2026-12-28)
 
-**0.6.0 shows 6.0% more new items that a supermarket's customers then buy than 0.5.0 does, and 10.0% more in the mean of four Amazon categories.** With `own` "auto" the supermarket's customers buy 1.95% more of the ten items, and small shops' own customers up to 7.67% more, while fewer of them are new. By a rule registered before anybody had opened these orders ([candidate-060-2.md](registration/candidate-060-2.md)): `candidate.py` at 49d624ad, 0.5.0 by the builder and the gateway of 12c7fd8, which make the bundles and answers of the release ([D340](DECISIONS.md#d340-the-candidate-for-060-on-unread-orders-every-line-holds-and-all-three-changes-go-in-the-column-with-ten-partners), `bench-results/candidate-060/confirm.md`).
+**0.6.0 shows 6.0% more new items that a supermarket's customers then buy than 0.5.0 does, and 10.0% more in the mean of four Amazon categories.** With `own` "auto" the supermarket's customers buy 1.95% more of the ten items, and small shops' own customers up to 7.67% more, but at the supermarket and in small shops where fewer than 50 bought again fewer of them are new. By a rule registered before anybody had opened these orders ([candidate-060-2.md](registration/candidate-060-2.md)): `candidate.py` at 49d624ad, 0.5.0 by the builder and the gateway of 12c7fd8, which make the bundles and answers of the release ([D340](DECISIONS.md#d340-the-candidate-for-060-on-unread-orders-every-line-holds-and-all-three-changes-go-in-the-column-with-ten-partners), `bench-results/candidate-060/confirm.md`).
 
-A request at X5 is a customer who buys in the file's last 28 days and had bought before, asked for at their start, a mean over three seeds of ALS. Asked are ten parts of X5 with about 20,000 customers each, half of the chain's customers, none of whom had been read. At Amazon it is an event whose customer had one in the 365 days before, in every other 28 days, with a bundle for each. Its items are reviews taken as orders, and only the next one counts.
+A request at X5 is a customer who buys in the file's last 28 days and had bought before, asked for at their start, a mean over three seeds of ALS. Asked are ten parts of X5 with about 20,000 customers each, half of the chain's customers, whose orders nobody had read. At Amazon it is an event whose customer had one in the 365 days before, in every other 28 days, with a bundle for each. A review is taken as an order there, and only the next one is right.
 
 New items alone, without `own`, of ten. After each simple method's figure stands 0.6.0 over it, with the 95% interval over the customers. Each method has the setting that found most in the 28 days before:
 
@@ -55,11 +55,11 @@ New items alone, without `own`, of ten. After each simple method's figure stands
 
 The intervals over 0.5.0 are of the customers alone here. The rule's own count adds the luck of a ranker taught anew, as in D340 and CHANGELOG.md, which makes them wider.
 
-Bought before or not, with `own` "auto", X5 at the start. List c is the customer's own items by times bought × the share of the item's buyers who bought it again, older purchases counting less, then best sellers; b is the same without the last, and a goes by the times bought, ties by current sales:
+Bought before or not, with `own` "auto", X5 at the start. The lists hold the customer's own items, and then best sellers. List a goes by the times bought, ties by current sales, and list b by the times bought × the share of the item's buyers who bought it again. List c is b with older purchases counting less and current sales more:
 
 | | 0.5.0 | 0.6.0 | List a | List b | List c | BM25 | Best sellers |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| right of ten | 3.0808 | 3.1407 | 3.0459 | 3.1223 | 3.1432 | 2.6472 | 1.9029 |
+| right of ten, the new ones with them | 3.0808 | 3.1407 | 3.0459 | 3.1223 | 3.1432 | 2.6472 | 1.9029 |
 | of them new | 0.1730 | 0.1707 | 0.0312 | 0.0312 | 0.0312 | 0.1679 | 0.5899 |
 | 0.6.0 over it | +1.95% (+1.87% to +2.02%) | | +3.11% (+2.99% to +3.24%) | +0.59% (+0.48% to +0.70%) | -0.08% (-0.19% to +0.03%) | +18.65% (+18.44% to +18.86%) | +65.04% (+64.57% to +65.51%) |
 
