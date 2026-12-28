@@ -4180,3 +4180,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | p99 at 550 requests a second, the middle of six runs, 10.7 ms with 0.5.0 | 11.5 ms | 10.9 ms |
 
 - A gateway serves a bundle of either number. One binary was started on a bundle with 5 of a made-up shop and on one with 10 of the same orders, answered customers and strangers from both, and swapped from each to the other
+
+## D342 README gives the judged figures, with the grocery beside them on orders that had been used before
+- Date: 2026-12-28
+- State: in for 0.6.0
+- README.md's first paragraph and table described 0.5.0 on orders that had been read before. Now they describe 0.6.0 on the unread ones ([table](../bench-results/candidate-060/confirm.md)). Each row has the simple method that found most there, recserve's lead over it with its interval, and the best sellers. So a row where a simple method is ahead shows it. The four categories stand one by one, since the lead over the best of three simple methods goes from 11% to 21%
+- **The grocery, Ta-Feng, was no part of the run.** Either 0.6.0 is measured there with the program that made its rows, or the rows go and one sentence keeps the gap to BM25. Taken is the first. The program and the file were at hand, it took a quarter of an hour, and it is the one shop here where a simple method finds many more new items. The rows say that these orders had been used before
+- What 0.6.0 gets there ([how it was counted](../bench-results/rankers/first-table.md#the-grocery-with-060)): 0.2651 new items of ten without `own`, 2.3% more than 0.5.0 and 16.9% fewer than BM25 (14.5% to 19.2% fewer), and with `"auto"` 0.9770 right items, 3.5% more than 0.5.0 and 3.7% more than the best of the lists of own items (+2.8% to +4.7%). D257's replay had the same 0.2651 with 10 partners
+- **A small shop is still sent to a simple list first.** The registration keeps that until a group's own customers find more by 0.6.0 than by list a, with the whole interval above 0. No group does (D340). The border of about 10 rows of an item stays as D249 found it, since an item of the judged shops has 0.3 to 2.1 orders (section 12)
+- The changes over 0.5.0 stand in README.md, CHANGELOG.md and docs/RUNNING.md, each with its interval, the losses in bold in the first two. README.md names all six places where a simple method is ahead for certain
+- The row on the best sellers at the three shops of 0.3.0's comparison left README.md. The new table has the best sellers of five shops and categories beside 0.6.0, and docs/BENCHMARKS.md keeps the row's figures
