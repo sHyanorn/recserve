@@ -652,7 +652,7 @@ def checked(a):
         return c.shops.inputs(list(zip(lines.users[lines.u[k]].tolist(), lines.items[lines.i[k]].tolist(), lines.t[k].tolist())), np.inf, 1)
     ours, theirs = rows(mine), rows(others)
     export = [q for q in ours if q[2] < T]
-    if ss.known_customers(export) < build.GOLDEN_CASES:
+    if ss.known_customers(export) < build.GOLDEN_CASES or not oa.customers_of(ours, T):  # the split refuses it, or nobody comes back to be asked
         return together.save(out, let_in=False)
     build.SEED = int(name.split("-")[1]) + 1
     who = {"asked": (sorted(lines.users[others].tolist()), theirs), "inside": (oa.customers_of(ours, T), ours)}
@@ -683,7 +683,7 @@ def check(work, read, out, jobs):
         goes.append(named((own[0], 10)))  # with 1 to 9 it is the same list
     cut_ = {name: len(list((work / "small-lists-check" / name).glob("*.npz"))) for name in SETS}
     sh.write(out, ["# Which way gives a small shop what the simple list gives: the check", "", f"`small_lists.py check` at {sh.head()}, by the rule of docs/DECISIONS.md, D344 and D346, with both ways fixed: for own items {named(own)}, for new ones {named(new)}. The shops are new ones of `marketplace` and `megamarket`, of customers who were in no judged shop of 0.6.0's run. **It is no check on unread orders:** both marketplaces were judged for 0.6.0, D343 found the cause on them, the second part of the choice was made on them, and these shops share their weeks and their best sellers with the judged ones.", "",
-                   f"**By the rule {' and '.join(goes) + ' may go in' if goes else 'nothing goes in, and today\'s stays'}.**", "", "; ".join(f"`{name}`: {n:,} shops cut, {n - sum(x[0] == name for x in shops):,} refused by the split" for name, n in cut_.items()) + f". 95% intervals over {sh.RESAMPLES:,} draws of a cell's shops.", "",
+                   f"**By the rule {' and '.join(goes) + ' may go in' if goes else 'nothing goes in, and today\'s stays'}.**", "", "; ".join(f"`{name}`: {n:,} shops cut, {n - sum(x[0] == name for x in shops):,} of them refused by the split or without a customer who came back" for name, n in cut_.items()) + f". 95% intervals over {sh.RESAMPLES:,} draws of a cell's shops.", "",
                    "## New items, without `own`", "", *first, *of_ten(shops, "new", {TODAY: (TODAY, TODAY), named(new): (new, TODAY)}), "",
                    f"## With `own` \"auto\", the way of own items beside {'today\'s ranker' if why else 'the way of new ones'}", "", *second, *(["## With `own` \"auto\", the way of new items alone", "", *third] if third else []),
                    *of_ten(shops, "own", {TODAY: (TODAY, TODAY), "own items alone": (TODAY, own), "new items alone": (new, TODAY), "both": (new, own)})])
