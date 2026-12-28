@@ -2462,7 +2462,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D214 How often an item is bought again, one more number for a customer's own items: built, not asked for on new orders, and kept for a candidate of several changes
 - Date: 2026-12-25
-- State: for 0.6.0 (D245). On 2026-12-25 the PM had decided neither to register a confirmation nor to run one. `bought_again.py`, which made the tables below, and its test are in 7d252e5: they need the study's `own_rankers.py` and the build that tries two settings of ALS
+- State: for 0.6.0 (D245). On 2026-12-25 it had been decided neither to register a confirmation nor to run one. `bought_again.py`, which made the tables below, and its test are in 7d252e5: they need the study's `own_rankers.py` and the build that tries two settings of ALS
 - Question: the row of weights of D191 knows how often a customer bought an item and how it sells, and not whether people buy it again at all. D206 found that one number says so and carries nearly all of the gain of three: the share of the item's customers who bought it at a second time. What does it take to serve it, and is it worth it alone?
 - Answer: **alone it is not enough.** On the 28 days that a confirmation would have asked for, the last of X5's file, it brings 1.53% more right items where 2% were asked for (`bench-results/bought-again/outlook.md`; `own` "auto", ten places, three seeds of ALS, customers of the remainders 2, 3 and 4, whom the study had read):
 
@@ -2487,11 +2487,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **For whoever takes it up:**
   1. The files: `build.py` (`bought_again`, `AT_MEAN`, `own_input`, `queries_by_model`, `main`), `verify.py`, `internal/bundle/bundle.go` (`Again`, `logShares`, `ownWeights`), `internal/bundle/features.go` (`OwnHits`), SPEC §8, and the tests in `test_build.py`, `test_tried.py`, `bundle_test.go` and `own_test.go`. `bought_again.py` measures and holds the confirmation, `test_bought_again.py` its parts. That confirmation was neither run nor rehearsed from end to end
   2. Bundles of 13 numbers and of 14: a gateway of this branch loads both. `own.npy` has to have 14 with `again.npy` and 13 without it, so neither file is taken without the other. `--ranker-from` keeps the kind of the bundle it takes the ranker from, and counts the shares of its own events. A gateway of 0.5.0 refuses a bundle of 14 with `own.npy: shape [14], want [13] float32`, so the gateway changes first
-  3. pm-rs-fast at 77c1c36 changes two of these files: `bundle.go`, which Git merges, and SPEC.md, where both add a line at the end of §8. A third number of an own item would go beside this one in `OwnHits`
-  4. Still to be merged: pm-rs-rank's repair of `unseen_scores`, which counts customers with a history where `train_ranker` counts all that teach, so that the line of `own.npy` can be fitted to a linear score where trees are served. None of the 78 bundles behind these tables has the two counts on different sides of 500. The measurement takes `BEFORE` in `bought_again.py` for its first side, so that has to name the commit with the repair
+  3. The faster ranker and shards, at 77c1c36, change two of these files: `bundle.go`, which Git merges, and SPEC.md, where both add a line at the end of §8. A third number of an own item would go beside this one in `OwnHits`
+  4. Still to be merged: the repair of `unseen_scores`, which counts customers with a history where `train_ranker` counts all that teach, so that the line of `own.npy` can be fitted to a linear score where trees are served. None of the 78 bundles behind these tables has the two counts on different sides of 500. The measurement takes `BEFORE` in `bought_again.py` for its first side, so that has to name the commit with the repair
   5. Iowa, for a set that can only refuse: [Iowa Liquor Sales, 2024](https://catalog.data.gov/dataset/iowa-liquor-sales-2024), CC BY 4.0, `https://idh-be.iowa.gov/api/v1/datasets/1261/rows.csv`, without an account, 2,590,975 lines by its description. The answer is a zip of parts, whose length the server does not say. A customer is a shop (`store_no`), an item a product (`item_no`), an order what a shop orders on one day (`ordered_on`), and a line of 0 bottles or fewer (`sales_bottles`) counts not at all. The question for its length brought the first 2,000 bytes along, of which 200 were looked at, names of columns alone; they were deleted. So its lines are unread
   6. A trap: the last 28 days of X5 and the 28 before them give different answers, 1.53% and 2.50%, with intervals that do not touch. A gain measured on one period of one shop says little of the next, and the intervals, which draw the customers alone, do not show it
-- The product gives the study's lists (`held.md`): 297,726 of 297,738 answers with the share hold the same items in the same places as the replay of `own_rankers.py` on pm-rs-a6 at cd79f2a, which counts for itself. The 12 others are of one bundle. Two of the requests that teach it have one score at the tenth and the eleventh new item, where the study takes the lower ID and the builder the one found first, and that tilts the line of D191 by 0.02%. All 297,738 answers without `own` are those of baf2def, scores included
+- The product gives the study's lists (`held.md`): 297,726 of 297,738 answers with the share hold the same items in the same places as the replay of `own_rankers.py` at cd79f2a on the branch [pm-rs-a6](https://github.com/sHyanorn/recserve/tree/pm-rs-a6), which counts for itself. The 12 others are of one bundle. Two of the requests that teach it have one score at the tenth and the eleventh new item, where the study takes the lower ID and the builder the one found first, and that tilts the line of D191 by 0.02%. All 297,738 answers without `own` are those of baf2def, scores included
 - On the three shops, whose orders chose the number: `uci` +0.57% (+0.33% to +0.82%), `electronics` -0.03% (-0.24% to +0.18%), `cosmetics` +2.29% (+1.75% to +2.83%)
 - Small shops (`small-shops.md`), 134 of 200 to 1,600 customers drawn from the three shops and judged by other customers: +0.40% (+0.19% to +0.63%) for those from `uci`, +0.53% (-0.72% to +1.91%) from `electronics`, -0.70% (-2.17% to +0.37%) from `cosmetics`. **Where fewer than ten of the customers who teach bought an own item again, the number shows no gain,** -1.22% (-3.82% to +0.56%) in 66 shops. With 50 and more it is +0.39% (+0.15% to +0.67%)
 - What it costs (`time.md`): nothing that stands out of the noise. With `own` "auto" the median is 0.02 to 0.12 ms higher than baf2def's and p99 between 0.11 ms lower and 0.29 ms higher, and the ranges of the five rounds overlap everywhere. A build took 24, 85 and 64 s where it took 26, 90 and 68. The bundle grows by four bytes an item, 18 to 136 KB
@@ -2716,7 +2716,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D241 The repurchase share alone is the way to take; a fading count does harm at three of five shops
 - Date: 2026-12-25
-- State: chosen by D240 for a candidate of 0.6.0, on orders read before. Whether it is registered on unread orders is the PM's to decide. The code is that of D214 on pm-rs-a7
+- State: chosen by D240 for a candidate of 0.6.0, on orders read before. Whether it is registered on unread orders is still to be decided. The code is that of D214
 - The change over today's row, and over list c chosen anew for each period, right items of ten, all customers:
 
   | | X5 | Ta-Feng | `uci` | `electronics` | `cosmetics` | 134 small shops |
@@ -2739,7 +2739,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   1. Way 8's lessons bring 1.1% at X5 and 2.5% at Ta-Feng over the same numbers taught as today, and take 1.6% at `cosmetics`
   2. The newest file's customers asked at its start: the share gains 0.6 points more at X5's remainder 1 and 0.6 less at Ta-Feng. Looked at after the choice, on these two periods alone
 - **A small shop is where a simple list leads most, and the share does not mend it.** In the 66 small shops where 1 to 9 of the customers who taught bought an own item again, list c finds 29.7% more than `"auto"` (+20.0% to +40.9%). There the number of places is wrong. In the 28 of them drawn from `cosmetics`, `"auto"` shows 3.03 own items where customers have 4.77 to show, and finds 0.3561. The same order with own items in all places finds 0.4364, and list c 0.4640. Own items first where so few teach is a change of its own, and the next thing to try
-- For rs-a10's change: D214 counted the share with a builder that tried two settings of ALS, and here every bundle has the default. At X5-4 both give the same to the fourth decimal in both periods, 3.1033 and 3.1648 in the last 28 days. At X5-2 in the last 28 days D214 has 3.1277 without the share and 3.1634 with it, and the default gives 3.1153 and 3.1718. The likeliest reason is that some of D214's bundles there kept the other setting: it helps today's row and takes from the share. So the two changes have to be counted together
+- For a build that tries two settings of ALS: D214 counted the share with a builder that tried two settings of ALS, and here every bundle has the default. At X5-4 both give the same to the fourth decimal in both periods, 3.1033 and 3.1648 in the last 28 days. At X5-2 in the last 28 days D214 has 3.1277 without the share and 3.1634 with it, and the default gives 3.1153 and 3.1718. The likeliest reason is that some of D214's bundles there kept the other setting: it helps today's row and takes from the share. So the two changes have to be counted together
 - What a registration may expect of X5: the gain in the last 28 days is +1.8% to +2.1% at each of the five remainders, and against list c -0.6% to +0.4%
 
 ## D242 What the gateway has to know for each way, and what the times of a history cost
@@ -2853,7 +2853,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D249 What 0.5.0's `own` "auto" gets in small shops: a simple list is as good or better until an item has about 10 order lines
 - Date: 2026-12-25
-- State: facts for the README of 0.5.0, asked for by the PM. Counted after the rule of D247 was pushed and before its first table. Neither knows of the other, and nothing of D247 changes with it
+- State: facts for the README of 0.5.0, asked for besides. Counted after the rule of D247 was pushed and before its first table. Neither knows of the other, and nothing of D247 changes with it
 - Orders read before, counted after the event ([table](../bench-results/small-shops/from-050.md)): the 469 small shops of D247, 60 larger ones and the full ones, by the row of weights without the repurchase share. The figures below are of the shops' own customers, for whom a gateway is asked
 - **When `"auto"` is no worse than list a,** the customer's own items by the times bought, of equals the one that sells more, then best sellers:
 
@@ -2888,8 +2888,8 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D250 A narrower general row waits for unread orders
 - Date: 2026-12-25
-- State: for the next session
-- The PM decided that day, after D248's tables: no exception. D247 keeps today's row if one line fails, and nothing is added to it after its table
+- State: for later
+- Decided the same day, after D248's tables: no exception. D247 keeps today's row if one line fails, and nothing is added to it after its table
 - To try: the general row (its mean ends [check.md](../bench-results/small-shops/check.md)) only where fewer than 50 who taught bought an own item again, a border of D247's groups. Other shops keep their row to the bit, so full shops lose nothing
 - No second chance under D247, whose answer stays no: unread orders decide, by a rule registered first
 - Missing: the change of `build.py`, and unread orders of shops where few buy again
@@ -3032,7 +3032,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D254 The best sellers of how many days
 - Date: 2026-12-26
-- State: a finding on orders that were read before, by the rule of D252. The PM decided against what it proposes. [Tables](../bench-results/partners/lengths.md), by `tools/bundle/partners.py lengths`
+- State: a finding on orders that were read before, by the rule of D252. It was decided against what it proposes. [Tables](../bench-results/partners/lengths.md), by `tools/bundle/partners.py lengths`
 - **Answer.** 14 days stay in both places. On these 13 sets the rule proposes 7 days for customers without an order, and in the ranker none. In small shops 7 days find fewer for certain, 8.1% to 12.4% where a shop has 100 to 999 orders in 14 days (D289, with D299's correction), and most shops that begin with recserve are small, so they are not taken
 - Customers without an order, asked for at their first moment: 7 days find more than 14 at nine of the 13 sets, as many at two and fewer at two, `uci` and Baby_Products, neither for certain. The mean over the eleven sets is +6.5%. Certain gains are +23.2% at Ta-Feng's last 28 days, +4.1% at `electronics`, +2.2% at `cosmetics` and +0.6% at X5's last 28 days. The nearest to a loss is `uci`, -2.0% (-4.1% to +0.1%)
 - 3 days have a mean of +6.9%, and are out by `uci`, -6.2%, and X5's 28 days before the last, -0.8%. 1 and 2 days are out by the same two and by others, 28 days by six sets
@@ -3061,11 +3061,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Out is a way by D252's 25 intervals, with its -0.5%, each over today's recserve
 - Taken is, of these three and way 7, by the mean gain over D252's eleven sets, without `own` and at the start: the highest, if it is more than 0.3 points above way 7. If it is not, the one with the smallest table of those within 0.3 points of the highest, and of two tables of one size the one with the higher gain
 - One step beyond, once: if one of 10 partners is taken, the table of 5 partners with the same K1 and B comes to the others and the rule is applied again. If 20 partners or way 7 is taken, that is the end. The program counts all five tables in one pass, and `partners.py narrower` names those of 5 partners only where the rule asks for them. The log's means are not read before that table is made
-- Added 2026-12-26 at 08:55 UTC, before the pass had counted anything: way 7 is counted again in the same pass, and each table of partners once more with other weights for the items that a customer bought before. In the product to come the ranker of new items alone reads the column, and `own.npy` does not. The project manager gave the reason: customers who are not in the bundle lose with `"auto"` where the weights read it, since the orders of those who taught the weights stand in the table. No choice reads these lists. For the one taken they are set beside today's at the seven shop sets with `"auto"`, in a table of their own, and a loss for certain of 0.5% or more at one of them is reported before anything else
+- Added 2026-12-26 at 08:55 UTC, before the pass had counted anything: way 7 is counted again in the same pass, and each table of partners once more with other weights for the items that a customer bought before. In the product to come the ranker of new items alone reads the column, and `own.npy` does not. The reason: customers who are not in the bundle lose with `"auto"` where the weights read it, since the orders of those who taught the weights stand in the table. No choice reads these lists. For the one taken they are set beside today's at the seven shop sets with `"auto"`, in a table of their own, and a loss for certain of 0.5% or more at one of them is reported before anything else
 - What is said of the one taken: its change over BM25, the simple way and the best sellers at each set, at the start and at the customer's own moment, and by name every place where it stays behind for certain
 - The same recserve of today is counted again in this pass, and the program stops if one of its lists has another number of right items than in D253's
 - No other way is added
-- Program: `partners.py lists --ways narrow` and `partners.py narrower`. The project manager of this work asked for the second reason, the step to 5 partners and the list of the places behind
+- Program: `partners.py lists --ways narrow` and `partners.py narrower`. The second reason, the step to 5 partners and the list of the places behind were asked for besides
 
 ## D257 What a narrower table of partners finds
 - Date: 2026-12-26
@@ -3193,7 +3193,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **It shows an error that gives no message.** `marketplace` has as many orders as lines, and in `events` 94% of the later orders hold an item that their customer had. These files give each line of an order a second of its own, and some lines come twice within seconds. The builder counts a second moment as a second purchase, so a customer who bought once teaches it that people buy again. A shop's export has one time for an order
 - Changed, for all six sets alike and before anything is counted again: all that a customer buys on one UTC day has the moment of the first of it, and an item counts once in it. That is what Ta-Feng, Iowa and `pakistan` have by themselves, since their times are days
 - Looked at besides: of the lines that repeat an item of their customer, the share that repeat it on the same day
-- The rule of D261 stays word for word, with its sizes and its 12 shops. Its third point counts how many of six sizes chosen beforehand fall into a group, so it says less of a set than of the sizes. If a set fails by that point alone, this is said, and the PM decides whether shops of fitting sizes are cut from it
+- The rule of D261 stays word for word, with its sizes and its 12 shops. Its third point counts how many of six sizes chosen beforehand fall into a group, so it says less of a set than of the sizes. If a set fails by that point alone, this is said, and it is decided then whether shops of fitting sizes are cut from it
 
 - Result ([table](../bench-results/small-shops/shape.md); its "with changes" concern `candidate.py` alone), by the rule to the letter: **no set fits.**
 
@@ -3207,26 +3207,26 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | `pakistan` | 94,505 | 66,373 | 365,394 | 5.5 | 27.2% | 41% | 21 | its items do not last |
 
 - **The first two can supply such shops all the same,** by the sizes that D261 did not ask for often enough. Of 400 customers of `marketplace` 10 shops in 12 have 1 to 9 such customers and the split takes 9, and of 200 of `megamarket` all 12 and 9. With 800 every shop of either has 10 to 49. Both have customers for hundreds of shops of which no two share one. `jewelry` has not: of its customers 6 shops of a fitting size can be cut
-- So the PM decides: shops of these sizes from `marketplace` and `megamarket`, or no confirmation now. The draft of the registration takes the first for granted, and nothing of the judged days is opened before the word. For it speaks that the rule failed on a count of sizes, that nothing but the shape has been seen, and that both sets fulfil its other three points. Against it speaks that the rule was written first and says no
+- So there is a choice to make: shops of these sizes from `marketplace` and `megamarket`, or no confirmation now. The draft of the registration takes the first for granted, and nothing of the judged days is opened before the word. For it speaks that the rule failed on a count of sizes, that nothing but the shape has been seen, and that both sets fulfil its other three points. Against it speaks that the rule was written first and says no
 - **Shops with nobody who bought an item again cannot be judged, and hardly exist.** The split wants 20 customers who came back, and of the 206 shops of the table that it takes one has nobody among them who bought an item again. Such a shop is refused before any weight is learned
 - The downloads and the lines were deleted once the table was on origin. Of `marketplace` the judged days were not downloaded. Of the five files that came whole they gave the last time of each, and of `jewelry` how many values each line has and how long these are, which was looked at to read the file, since it has no names of columns. No customer, item or purchase of them was kept or counted
 
 ## D263 The lines of one order with times of their own: what they make of the shops that were read, and of the product
 - Date: 2026-12-25
-- State: a finding for the PM. The product is not changed
+- State: a finding. The product is not changed
 - Question: D262 found files in which the lines of one order differ by seconds, so that an item that comes twice counts as bought again. Is it so in the orders that chose what stands today, and in a shop's own export?
 - **Read orders** ([table](../bench-results/small-shops/one-order.md), `shape.py orders`), what a bundle at the start of each shop's last period is made of:
   1. At `uci` and X5 hardly: 2% of the lines that repeat an item of their customer do so on the same day, and the repurchase share goes from 24.6% to 24.2% and from 19.6% to 19.3% if a day is one order
   2. At `cosmetics` 35% and at `electronics` 60% of them do. The share goes from 3.1% to 2.0% and from 8.5% to 4.4%. Under 0.3% come within a minute of the last time at any of the four, and 23% and 41% within an hour. So these are no lines of one order seconds apart, as in D262. Whether an item bought again within the hour is a second purchase or a second record of one, the files do not say
   3. How many of the customers who teach bought an own item again stays within 2%, since that looks at what they had before their first order in the newest file. So the groups of D247 and the border of D259 stand
-- **The product counts a customer, an item and a time as one purchase, wherever it counts.** By reading pm-rs-lists at f9ae38c4, which 0.5.0 is made of: `split.py` drops a row that repeats all three (line 529) and says how much of the newest file is bought again (240, 639); `build.py` keeps a history's events by them (201) and weighs an own item by its number of events (525); the gateway counts the same for `"auto"` (`features.go`, 174) and for `own` with a number (`recommend.go`, 668). The repurchase share is in 0.6.0 alone
+- **The product counts a customer, an item and a time as one purchase, wherever it counts.** By reading f9ae38c4, which 0.5.0 is made of: `split.py` drops a row that repeats all three (line 529) and says how much of the newest file is bought again (240, 639); `build.py` keeps a history's events by them (201) and weighs an own item by its number of events (525); the gateway counts the same for `"auto"` (`features.go`, 174) and for `own` with a number (`recommend.go`, 668). The repurchase share is in 0.6.0 alone
 - **The general weights hardly depend on it** ([table](../bench-results/small-shops/days.md), `general_row.py days`). Learned once more with a customer's day as one order, `electronics` and `cosmetics` weigh the times bought by 0.60 and 0.72 more, and the nearest item in the history by 0.38 and 0.10 less. In the mean of the five shops that is 0.27 more and 0.10 less, and no other weight moves by more than 0.03. In the 417 small shops that were read and have fewer than 50 such customers the other mean changes 0.04 of ten items at most and the right ones by 0.1% at most. So the product's weights stay
 - So a shop whose export gives each line of an order a time of its own gets more own items than its customers buy again, and in 0.6.0 a share that is too high. Shopify's export has one time for an order (`shopify.py` reads `Created at`). A file that a shop writes itself may not, nor may events that are sent line by line
 - Proposed, the least that says so: after line 639 `split.py` counts the rows that repeat an item of their customer within an hour, and if they are many, asks for one time for all lines of an order; one sentence in docs/RUNNING.md says the same of events. The split does not put times together by itself: the gateway takes a purchase that comes as an event for another one if the export has another time (D094). For 0.6.0 a column with the order's number could do it
 
 ## D264 `marketplace` and `megamarket` decide on small shops, with shops of other sizes than D261 asked for
 - Date: 2026-12-25
-- The answer of D261 stays as it is: by its rule no set fits (D262). **The PM decided on the same day that the two sets are used, with shops cut to fitting sizes,** since nothing but their shape had been seen
+- The answer of D261 stays as it is: by its rule no set fits (D262). **Decided the same day: the two sets are used, with shops cut to fitting sizes,** since nothing but their shape had been seen
 - When this was changed the following had been seen of the two: [the first table](../bench-results/small-shops/shape-first.md) and [the second](../bench-results/small-shops/shape.md), which count lines, customers, items, who came back and who bought an item again before the first judged day. No list had been made, no vector fitted, and no line of a judged day kept
 - **The sizes:** `marketplace` 400 and 800 customers, `megamarket` 200 and 800. Why: of the sizes in the table these are the smallest at which the split takes 9 of 12 shops or more and nearly all fall into one group, 1 to 9 at the smaller and 10 to 49 at the larger. D261 had spread its 72 shops over six sizes, of which one a set gives 1 to 9
 - **How many of each** comes from orders that were read, by a count that `candidate.py draws` makes: so many that each line of the rule on small shops lets a change that does no harm pass in 99 of 100 draws, and one that asks for a gain the change as it was on the read shops (D265)
@@ -3249,7 +3249,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D266 `marketplace` is neither `cosmetics` nor `electronics`
 - Date: 2026-12-25
-- Question of the PM: all three are of one vendor, REES46. Are two of them one shop, or do they have customers or items in common, so that orders which chose the general weights would confirm them?
+- Asked besides: all three are of one vendor, REES46. Are two of them one shop, or do they have customers or items in common, so that orders which chose the general weights would confirm them?
 - Answer ([table](../bench-results/small-shops/one-shop.md), `shape.py shared`), on the months of `marketplace` before its first judged day: **no.**
   1. `cosmetics` covers the same months. None of its 73,324 customers is among `marketplace`'s 1,260,642, and of its 36,434 items 164 have a number that `marketplace` has too. No purchase is in both
   2. `electronics` has none either, but its IDs have 19 digits where `marketplace`'s have 9 and fewer, so they could not match if they were the same. So the seconds of the purchases were compared, which do not change when IDs are given anew. In January 2020, which both files have, `marketplace` sells something at 40.5% of the seconds at which `electronics` does, and at 40.3% to 41.1% of the same seconds moved by whole weeks. That is chance. For `cosmetics` it is 30.8%, and 30.0% to 31.6%
@@ -3311,7 +3311,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-25
 - State: the draft of the registration, [candidate-060.md](registration/candidate-060.md). D271 to D278 change it after an independent reader attacked it with made-up changes and draws of their own. No unread order had been opened
 - Found: the lines on small shops held the candidate against the share alone. **A change that finds 9% less than 0.5.0 in small shops passed all 13 lines**
-- Decision of the PM: each line is the candidate over 0.5.0. The candidate without the general weights goes, with its builder and `--before`. So the run can no longer tell what the share does from what the general weights do, and no text may say that a gain comes from the latter
+- Decision: each line is the candidate over 0.5.0. The candidate without the general weights goes, with its builder and `--before`. So the run can no longer tell what the share does from what the general weights do, and no text may say that a gain comes from the latter
 - **Shops of 3,200 customers are cut as well, and shops with 50 or more who bought again get lines:** others and own customers above -2%, and the new items as in the smaller shops. Both outcomes in which something goes in give such shops the share, and before only X5's shops of 20,000 and Iowa judged it
 - The line that the general weights change no file of a larger shop leaves the run, since it is a fact of the builder: `test_fifty_who_buy_again_keep_the_bundle` and [product.md](../bench-results/small-shops/product.md), now with a shop of X5. In its place the run asserts that 50 or more customers who bought again teach each bundle of X5 and Iowa, or their lines would not judge the share alone
 - 0.5.0's lists in small shops decide now and come from a replay, so the line on the gateway's lists holds both sides to their own builder and gateway
@@ -3324,13 +3324,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D273 If the small shops refuse the general weights, only shops with 50 or more get the share
 - Date: 2026-12-25
 - The draft would have given the share to every shop then. But the share alone passes a test in small shops in none of the reader's draws: `electronics` with 10 to 49 loses 4.9% of its own customers' right items by it
-- Decision of the PM: every other shop gets 0.5.0's weights. The form is built before the results, behind `FEW_ARE_DRAWN` in `build.py`, so that nothing is written after them
+- Decision: every other shop gets 0.5.0's weights. The form is built before the results, behind `FEW_ARE_DRAWN` in `build.py`, so that nothing is written after them
 - **Such a shop's bundle is then 0.5.0's, byte for byte, the manifest too** ([table](../bench-results/small-shops/few.md), `general_row.py few`): ten small shops that were read, with 0 to 49 such customers, by the builder and the gateway of 12c7fd8 and by those of here. No file differs, and all 3,456 answers are the same, scores included. A shop with 69 and one with 50 have the share: `again.npy`, `own.npy`, the golden cases, and in the manifest `ranker_features`, the checksums and the version. In CI `test_a_small_shop_without_the_drawn_weights_is_0_5_0_s` holds the same without 0.5.0's builder
-- Section 8 of the registration reads from the top and leaves no outcome to the PM: undecided where the run is not whole or a program did not do what it says, and then `candidate.py table` ends before it writes and names the line without a figure; both changes; the share for 50 or more; neither. `outcome` in `candidate.py` is this list
+- Section 8 of the registration reads from the top and leaves no outcome open: undecided where the run is not whole or a program did not do what it says, and then `candidate.py table` ends before it writes and names the line without a figure; both changes; the share for 50 or more; neither. `outcome` in `candidate.py` is this list
 
 ## D274 What the share does over 0.5.0 where 50 or more bought again
 - Date: 2026-12-26
-- Question of the PM: shops of the two marketplaces with 50 or more were in no line. Does the share lose there, so that 50 is the wrong border?
+- Asked besides: shops of the two marketplaces with 50 or more were in no line. Does the share lose there, so that 50 is the wrong border?
 - Answer on read orders ([table](../bench-results/small-shops/fifty.md), `general_row.py fifty`), right items of ten over 0.5.0:
 
   | who bought again | asked | X5 | `cosmetics` | `electronics` | `uci` |
@@ -3343,7 +3343,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | 200 or more | its own | +1.2% (+1.0% to +1.4%) | +4.2% (+3.9% to +4.5%) | none read | +0.4% (-0.1% to +0.8%) |
 
 - **Two cells lie wholly below 0.** The others who are asked in X5's 18 shops with 50 to 99 find 0.7% less, and `electronics`' own customers in 18 shops with 100 to 199 one right item in a thousand less. With 50 to 99 the mean of the four sources is +0.1% for others and +0.5% for a shop's own customers, whom the product serves
-- Decision of the PM: **the border stays at 50.** At no source do a shop's own customers with 50 to 99 lose by an interval, 0.7% lies within the -2% of the new lines, and with a border at 100 most shops of 3,200 customers would leave these lines without a shop to judge
+- Decision: **the border stays at 50.** At no source do a shop's own customers with 50 to 99 lose by an interval, 0.7% lies within the -2% of the new lines, and with a border at 100 most shops of 3,200 customers would leave these lines without a shop to judge
 - For this and for the draws of D276, 40 shops of 20,000 customers of `electronics` and 60 of 6,400 of `cosmetics` were drawn, since of the small ones of these two none has 50 (`small_shops.py draw --from larger`)
 
 ## D275 The interval of a change is over each draw's own right items
@@ -3356,13 +3356,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-26
 - `candidate.py draws` counts the rule of D271 to D273 as D265 counted the first: 1,000 registrations drawn from read orders ([table](../bench-results/small-shops/draws-over-050.md)). New: a small shop's own customers are drawn anew as well as the shops, as the reader did, the lines on one group judge the same shops, and the headline is counted at the number of shops that the sets should give
 - **A change that harms nobody passes all lines that ask for no loss in 98.2% of the draws, the candidate as it was on read orders passes every line in 98.8%, and a loss of a line's size is caught there in 96.2% or more**
-- **For that the shops of 800 customers went from 144 to 450 in each set.** With 140 shops where 10 to 49 bought again ([table](../bench-results/small-shops/draws-140.md)) a harmless change passed everything in 96.6%, but the candidate as it was in 75.6%: over 0.5.0 it stands at -5.1% of the new items there and finds 3.3 more in all for each one lost, and so few shops cannot tell 3.3 from 2. The rule by which D265 set the number, that a line on new items passes both a harmless change and the candidate as it was in 99 of 100 draws, asks for 440. The PM agreed. `marketplace` has room for 164 shops of 800 a period beside the others and gives 150, `megamarket` for 477 and gives 225, since at most half of a period's customers stand in shops
+- **For that the shops of 800 customers went from 144 to 450 in each set.** With 140 shops where 10 to 49 bought again ([table](../bench-results/small-shops/draws-140.md)) a harmless change passed everything in 96.6%, but the candidate as it was in 75.6%: over 0.5.0 it stands at -5.1% of the new items there and finds 3.3 more in all for each one lost, and so few shops cannot tell 3.3 from 2. The rule by which D265 set the number, that a line on new items passes both a harmless change and the candidate as it was in 99 of 100 draws, asks for 440. That was agreed. `marketplace` has room for 164 shops of 800 a period beside the others and gives 150, `megamarket` for 477 and gives 225, since at most half of a period's customers stand in shops
 - Shops of 3,200 customers: the draws ask for 20 of each set with 50 or more, and in 60 draws without a table no more if both sets scatter as `cosmetics` does. 42 and 40 are cut. The share changes little in the read shops of this kind, which makes their scatter small, so there are twice as many
 - The reader's figures came out again: with a change of the new items that moves by 2% from set to set, a loss of 5% passes in 15% to 17% where 1 to 49 bought again and 140 to 150 shops judge, and a loss of 11% that finds 4.4 more for each in 99.3% without this drift and in 88% to 91% with it. With 440 shops a loss of 5% passes more often, in 27%, since the interval is narrower and the drift is not in it
 
 ## D277 `marketplace` is not `electronics` by another clock either
 - Date: 2026-12-25
-- Question of the PM: D266 moved the seconds of one shop against those of the other by whole weeks alone. The day's curve of `electronics` runs some hours before that of `cosmetics`, so their clocks may differ, and one shop with two clocks would have gone unseen
+- Asked besides: D266 moved the seconds of one shop against those of the other by whole weeks alone. The day's curve of `electronics` runs some hours before that of `cosmetics`, so their clocks may differ, and one shop with two clocks would have gone unseen
 - Answer ([table](../bench-results/small-shops/one-shop.md), `shape.py shared`): **no.** Moved by up to 14 hours, half an hour at a time, `marketplace` sells at 10.8% to 40.9% of the seconds at which `electronics` does. No shift stands above the same shift in all of three other weeks by more than 0.9 points, where these weeks differ from one another by up to 2.8. One shop would stand near 100% at one shift, which `test_one_shop_with_two_clocks_is_told` shows on made-up orders. For `cosmetics` it is 0.1 points of 1.6
 - Read again for it: the purchases of `marketplace` before its first judged day, the same files by their checksums, and nothing else. They are deleted
 
@@ -3388,15 +3388,15 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-26
 - State: D279 to D282 change the draft of 0.6.0's registration after an independent reader's second look, still before any unread order was opened
 - Found: the registration says that a group's change is the mean of the two sets' changes. `news` in `candidate.py` took the mean of the sets' right new items first and divided then, as D247 did, so the set whose customers buy more spoke for both. **A change by which the shops of `electronics` lose half of their right new items, and find four more in all for each, and those of `cosmetics` lose none, passed the line in 94% of our draws where 1 to 9 bought again and in all where 10 to 49 did;** the reader had 98% and all. By the text it loses 25%
-- Decision of the PM: the program does what the text says. The exchange is counted in the same way: in each set the right items more in all beyond two for each new one lost, divided by 0.5.0's right new items there, and then the mean of the two. `test_a_set_whose_customers_buy_more_does_not_speak_for_the_other` has the reader's change, and fails with the old lines
+- Decision: the program does what the text says. The exchange is counted in the same way: in each set the right items more in all beyond two for each new one lost, divided by 0.5.0's right new items there, and then the mean of the two. `test_a_set_whose_customers_buy_more_does_not_speak_for_the_other` has the reader's change, and fails with the old lines
 - Now no draw lets it through. A harmless change passes everything in 98.5% of the draws, the candidate as it was in 99.6%, and a loss of a line's size is caught in 96.2% or more ([table](../bench-results/small-shops/draws-by-set.md)). By the mean of the sets the candidate stands at -4.6% of the new items where 1 to 9 bought again and at -3.7% where 10 to 49 did, and finds 7.6 and 4.6 more in all for each one lost
-- **So the draws ask for fewer shops than D276:** 80 with 1 to 9 and 200 with 10 to 49, where it was 125 and 440. The PM leaves the number at 450 of 800 customers in each set, for room: more shops refuse a harmless change less often, and catch a loss as often
+- **So the draws ask for fewer shops than D276:** 80 with 1 to 9 and 200 with 10 to 49, where it was 125 and 440. The number stays at 450 of 800 customers in each set, for room: more shops refuse a harmless change less often, and catch a loss as often
 - A change of the new items that moves by 2% from set to set hurts the candidate less than before: the line on 10 to 49 passes it in 96% then, where it was 77%. A loss of 5% passes in 21% to 39% then
 
 ## D280 A break goes on, an error does not, and too few who bought again refuse
 - Date: 2026-12-26
 - Found: section 8 called a run that broke off undecided, and section 10 let it go on
-- Decision of the PM: a run that is broken off without an error goes on with the same command, and the table says how often each step was started. After a degraded answer, or another error by which a program ends itself, `ask` leaves `stopped.txt` and no step starts again. An amendment may mend an error of a program, and nothing of `LINES`, the sets, the number of shops and the seeds
+- Decision: a run that is broken off without an error goes on with the same command, and the table says how often each step was started. After a degraded answer, or another error by which a program ends itself, `ask` leaves `stopped.txt` and no step starts again. An amendment may mend an error of a program, and nothing of `LINES`, the sets, the number of shops and the seeds
 - That 50 or more customers who bought an item again teach each bundle of X5 and Iowa is a fact of the orders, which no program mends. Where it is not so, the lines of that shop do not hold, neither change goes in, and the table has its figures and the reason
 - `test_an_error_ends_the_run_and_a_break_does_not`, `test_the_table_says_what_goes_in_or_nothing`
 
@@ -3423,7 +3423,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   4. **The times are in the cache's key** where the bundle has the table. Customer and time of the request nearly say them, but an event that comes late can put another line of the same item in the history
   5. **A line that is not before the request counts in full,** as one from a shop's clock that is ahead (D183), and so do the client's `recent` items, which have no times and stand in when the store cannot be read
   6. **The weight of the column in `GENERAL`, from which the linear ranker of a shop with fewer than 500 lessons starts, is 0,** as in the study. The seven data sets taught the others before it was there. A shop's own orders move it from there
-  7. **`own.npy` does not weigh it.** The study's own items did. rs-a17 found on small shops of X5, read before, that customers who are not among those of the bundle then get 2.5% fewer right items by `"auto"` for certain: the orders of the customers who teach the weights are in the table, so an item that they bought before looks better there than it is for others. Without the column in these weights the loss is gone. The weights are then those of the builder before, bit for bit, up to the line that takes them to the scale of the ranker's scores, which has to follow the ranker
+  7. **`own.npy` does not weigh it.** The study's own items did. In a first count on small shops of X5, read before, customers who are not among those of the bundle then got 2.5% fewer right items by `"auto"` for certain (D290 goes on from there): the orders of the customers who teach the weights are in the table, so an item that they bought before looks better there than it is for others. Without the column in these weights the loss is gone. The weights are then those of the builder before, bit for bit, up to the line that takes them to the scale of the ranker's scores, which has to follow the ranker
 - `--ranker-from` takes a ranker that reads the column only where the table is made with as many partners, which the manifest's `build.partners` says
 
 ## D284 The column in the product is the study's, and what 0.5.0 says to it
@@ -3457,7 +3457,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D285 A customer without a history keeps the best sellers of 14 days
 - Date: 2026-12-26
 - D252's small question found more with 7 days at 9 of 13 sets and less for certain at none, and 58c4d3f put them in, by a window in the manifest and a second window in the state of the live events
-- The PM took them out the same day: shops of 100 to 999 orders in two weeks, read before, were counted then and get fewer right items by 7 days for certain, 13% to 50% (rs-a17). The commit is reverted as a whole, so the code that answers a customer without a history is that of 0.5.0
+- They were taken out the same day: shops of 100 to 999 orders in two weeks, read before, were counted then and get fewer right items by 7 days for certain (D289, whose figures were too large, as D299 says). The commit is reverted as a whole, so the code that answers a customer without a history is that of 0.5.0
 
 ## D286 What the column costs
 - Date: 2026-12-26
@@ -3467,7 +3467,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. The table takes 15 to 19 s at 3,000,000 lines, a build makes two, and 10 partners cost it nothing that shows over 5. The builds took 211 and 270 s with 0.5.0, 258 and 269 with 5, 235 and 238 with 10, so one build does not show it. The most memory is the same, 2.6 GiB
   4. A swap there takes as long as before, 7.6 to 8.2 s in all nine runs. The most memory in it is 3,736 to 3,783 MiB with 0.5.0, 3,737 to 3,760 with 5 and 3,770 to 3,955 with 10
   5. The result cache finds what it found. Without a time it finds nothing in either version, since the key has the time of the request
-- Neither of the lines at which the PM wanted to be asked is reached, 1 ms at the median and 50 ms at p99, so there is no cache of the sums and no index
+- Neither of the lines at which this was to be looked at again is reached, 1 ms at the median and 50 ms at p99, so there is no cache of the sums and no index
 
 ## D289 Customers without an order keep the best sellers of 14 days: 7 days lose in small shops
 - Date: 2026-12-26
@@ -3854,7 +3854,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D306 A request for one category
 - Date: 2026-12-26
-- State: for 0.6.0. The PM approved the plan of rs-r23 the same day
+- State: for 0.6.0. The plan was approved the same day
 - What it is for: a shop's page of one category needs a shelf from it. `/v1/recommend` knew `exclude` alone, and to ask for 100 items and throw away the others leaves a small category empty (D307)
 - **`"category"` names one category, and every item of the answer is in it.** The history is read as a whole, so a customer's taste counts from all they bought, and an item scores as it does without `category`
 - What the answer is:
@@ -3895,12 +3895,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D309 `coverage` with a category counts one shard
 - Date: 2026-12-26
-- Question of the PM: SHOPS.md says that `"coverage":null` means a customer whom the gateway does not know. If no shard is asked for a category it would always be null, and nobody could tell the two apart
+- Asked besides: SHOPS.md says that `"coverage":null` means a customer whom the gateway does not know. If no shard is asked for a category it would always be null, and nobody could tell the two apart
 - Decision: the scan of the category is a search like that of a shard, with the same deadline, and is counted as one: `{"shards":1,"answered":1}`. If it runs out of time it is `{"shards":1,"answered":0}` with `vector_timeout`. `null` keeps its meaning, and the sentence in SHOPS.md stays. The other way, to change the sentence, would have left a page without a sign for a category
 
 ## D310 What a category costs in a large shop
 - Date: 2026-12-26
-- Question of the PM: with 1,000,000 items and a category of 100,000, what does the scan take? Above 10 ms at the median it needs a limit
+- Asked besides: with 1,000,000 items and a category of 100,000, what does the scan take? Above 10 ms at the median it needs a limit
 - Answer: **the whole request takes 3.0 ms at the median and 5.9 at p99** with a shop's vectors of 64 numbers, where one without a category takes 3.4 and 11.8. With vectors of 256 it is 7.5 and 10.2 beside 23.1 and 30.1 ([table](../bench-results/category/table.md), made up, without a ranker, whose candidates are as many as in a small shop)
 - The first form took 11.8 and 29.4 ms at the median (same table). It read the whole list of what sold in the window to keep the category's, and scanned on one core. Now the list is read only until 100 of the category are found, and the scan runs in pieces of 2,048 items side by side. So there is no limit. Beyond the deadline of 15 ms `degraded` says `vector_timeout`, and the answer comes from the other sources
 

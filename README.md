@@ -4,7 +4,7 @@
 
 recserve recommends items to your shop's customers from the shop's own orders. You build the model files, a **bundle**, from an export. The gateway, a server in Go, serves them over HTTP: send a customer's ID, get items back.
 
-**Offline, on orders that nobody here had read, customers at four Amazon categories bought 11% to 21% more of the new items that recserve picked than of those of the best of three simple methods (counting reviews as orders). At a supermarket recserve catches up with [BM25](https://github.com/benfred/implicit), still 0.4% ahead.** At a grocery, on orders used before, BM25 is 20% ahead. A small shop starts with a [simple list](#your-own-data).
+**Offline, on orders that nobody here had read, customers at four Amazon categories bought 11% to 21% more of the new items that recserve picked than of those of the best of three simple methods (counting reviews as orders). At a supermarket [BM25](https://github.com/benfred/implicit) finds 0.4% more new items than recserve (6.4% more than 0.5.0), and at a grocery, on orders used before, 20% more.** A small shop starts with a [simple list](#your-own-data).
 
 | Of 100 items shown, bought | recserve | best simple method | over it, 95% interval | best sellers |
 |---|---:|---|---|---:|
@@ -17,7 +17,7 @@ recserve recommends items to your shop's customers from the shop's own orders. Y
 | Grocery (orders used before), four weeks | 9.77 | own list, 9.42 | +3.7% (+2.8% to +4.7%) | 3.4 |
 | Grocery (orders used before), new items | 2.65 | BM25, 3.19 | -17% (-19% to -14%) | 2.24 |
 
-The weighed BM25 has [recent purchases and sales weighed more](bench-results/partners/loss.md#older-purchases-that-count-for-less-and-what-sells-now). The own list ranks what the customer buys most and others buy again. The [rule](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28) was written before the orders were read.
+The weighed BM25 has [recent purchases and sales weighed more](bench-results/partners/loss.md#older-purchases-that-count-for-less-and-what-sells-now). The own list ranks what the customer buys most and others buy again. The [rule](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28) was written beforehand.
 
 **Also ahead for certain:** the own list by 0.2% for the supermarket's customers with several orders. In small shops where 1 to 9 customers bought again, the simple list by 1.6%, for new items the best sellers by 22% and the weighed BM25 by 15%.
 
