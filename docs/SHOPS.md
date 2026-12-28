@@ -132,6 +132,8 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":
 
 The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year.
 
+If the build says that fewer than 50 customers of your newest orders bought an item again, use [two shelves](RUNNING.md#items-to-buy-again) in place of this one list.
+
 What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Send a purchase with the order's own time, to the second. The next export then has the same purchase and counts it once; with 11:08:00 for 11:08:36 it counts twice. The hour that comes twice when the clocks go back counts as the first in an export, so a purchase of the second counts twice as well. For WooCommerce that time is `$order->get_date_created()->getTimestamp() * 1000`.
 
 ### The customer's ID
