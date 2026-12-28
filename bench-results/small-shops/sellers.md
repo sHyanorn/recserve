@@ -1,5 +1,7 @@
 # The best sellers of how many days in small shops
 
+**The losses of 7 days and the gains of 28 below are too large.** Nobody new bought in these shops after the build. [newcomers-mended.md](newcomers-mended.md) has the same shops with new customers, and D299 in docs/DECISIONS.md says what is left: below 1,000 orders in 14 days 7 days still find 8% to 12% fewer, and 28 days find 1% to 8% more.
+
 `small_column.py sellers` at f767d74b, on the small shops that `small_shops.py` and `candidate.py` draw from shops read before, those that the split takes. D252's rule had proposed 7 days in place of 14, on 13 sets of full shops and categories ([lengths.md](../partners/lengths.md)).
 
 Asked for are customers who buy in the 28 days from the build in the shop that the small one was drawn from, and never did before, up to 1,000 for each, at their first moment. Right is what they buy then, among the ten that most customers of the small shop bought in so many days until then, with the bundle's best sellers of 30 days behind them where these are fewer, as the gateway has it. 95% intervals over 10,000 draws of each source's shops, from three shops on; the change of a row that is made of all is the mean of its sources'.
