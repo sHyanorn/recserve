@@ -113,12 +113,12 @@ GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3
 OWN_GENERAL, ENOUGH, LEAST_SPREAD = [0.366, 0.010, -0.083, -0.596, 0.261, -0.217, 0.155, -0.193, 0.097, 0.381, 0.336, 1.984, 0.466], 50, .1
 # What a shop with fewer than ENOUGH gets: the weights drawn so, or, where this is False, those of 0.5.0, which its own orders teach alone and
 # without bought_again, so that its bundle is 0.5.0's byte for byte, and with ENOUGH math.inf every shop's is. The orders of
-# docs/registration/candidate-060.md say which (D273, D282).
+# docs/registration/candidate-060-2.md said which (D273, D282, D340).
 FEW_ARE_DRAWN = True
 FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
-# How many others an item keeps in partners.npy (D257). With 0 a bundle has neither the table nor the column of the ranker that reads it, and is the
-# one of before, byte for byte (D284).
-PARTNERS = 5
+# How many others an item keeps in partners.npy (D257, D341). With 0 a bundle has neither the table nor the column of the ranker that reads it, and
+# is the one of before, byte for byte (D284).
+PARTNERS = 10
 HALF_LIFE = 120  # days after which a line of a history counts half in partner_sum (bundle.HalfLife)
 AT_MEAN = 10  # customers at the shop's mean that an item's own are joined by, when it is counted how many buy it again (D214)
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
