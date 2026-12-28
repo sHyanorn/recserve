@@ -4141,6 +4141,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | 50 or more | +3.31% (+1.46% to +5.28%) | -0.06% (-0.32% to +0.19%) |
 
   Where 1 to 9 bought again the loss reaches beyond the 5% that a line allows by itself, down to -7.74% in line 13 and -8.39% in line 28. Both hold only by the second condition, two right items won for each new one lost. At `marketplace` alone that condition holds barely. 3.2 and 2.8 are won for one there, and the lower ends of what is won beyond two are +0.03 and +0.01, as a share of the new items found without the change
+- What is said here of one marketplace alone stands in no table. It is counted from `small.json.gz` by the functions that count both, `news` and `over_shops`
 - **A simple list is ahead for certain at six places:**
 
   | where | which | recserve over it |
