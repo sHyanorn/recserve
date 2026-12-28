@@ -3468,6 +3468,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   4. A swap there takes as long as before, 7.6 to 8.2 s in all nine runs. The most memory in it is 3,736 to 3,783 MiB with 0.5.0, 3,737 to 3,760 with 5 and 3,770 to 3,955 with 10
   5. The result cache finds what it found. Without a time it finds nothing in either version, since the key has the time of the request
 - Neither of the lines at which the PM wanted to be asked is reached, 1 ms at the median and 50 ms at p99, so there is no cache of the sums and no index
+
 ## D289 Customers without an order keep the best sellers of 14 days: 7 days lose in small shops
 - Date: 2026-12-26
 - State: decided by the PM. Nothing of 7 days is in 0.6.0, and its registration has no line on it

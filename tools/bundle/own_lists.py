@@ -316,9 +316,7 @@ def highest(s, k):
             equal = [j for j in (*np.flatnonzero(x[:k] == least), *later[:lower]) if x[j] == least]
             kept[a:b] = x > least
             kept[a + np.array(sorted(equal, key=lambda j: s.indices[a + j])[(x[later[lower:]] > least).sum() :], int)] = True
-    got = some_of(s, kept)
-    got.sort_indices()  # as implicit's own fit leaves them, since of equal scores the order says which are shown
-    return got
+    return some_of(s, kept)
 
 
 def some_of(s, kept):
@@ -338,6 +336,7 @@ def bm25(m, k, k1, b, of=None):
         some = x if of is None else some_of(x, np.repeat(np.isin(np.arange(x.shape[0]), of), np.diff(x.indptr)))
         s = (some @ x.T).tocsr().astype(np.float64, copy=False)
         model.similarity = highest(s, k) if k else s
+        model.similarity.sort_indices()  # as implicit's own, since of equal scores the order says which are shown
         model.scorer = NearestNeighboursScorer(model.similarity)
     return model
 
