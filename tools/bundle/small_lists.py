@@ -7,7 +7,7 @@ usage: small_lists.py cut WORK SET...
        small_lists.py luck|choose READ WORK OUT [--jobs N]
        small_lists.py check WORK READ OUT [--jobs N]
        small_lists.py bound READ OUT [--jobs N]
-       small_lists.py recount WORK READ OUT
+       small_lists.py recount WORK READ OUT [--jobs N]
 
 cut takes the orders of SET, `marketplace` or `megamarket`, from where they are
 published and cuts the small shops that candidate.py cut for 0.6.0, by its own
@@ -411,15 +411,21 @@ def rankers(queries, rows):
     return {way: p.scorer(graph) for way, graph in out.items()}
 
 
+def first_row(general):
+    """own.npy that puts own items before every new one, by the times bought and then the sales of 14 days; a hundredth of the weights general parts equals."""
+    row = np.append(general / 100, 1000)
+    row[[TIMES, WINDOW]] = 100, 1
+    return row
+
+
 def owns(way, score, taught, general, rows):
     """{way: its own.npy} beside the new items of the ranker way, as rankers gives them."""
     scores = build.unseen_scores(taught, len(FEATURES), False) if way == TODAY else [score(q[0]) if len(q[0]) else np.zeros(0, np.float32) for q in taught]
-    out, order = {TODAY: build.own_weights(taught, scores, general)}, general / 100
-    order[[TIMES, WINDOW]] = 100, 1
+    out, first = {TODAY: build.own_weights(taught, scores, general)}, first_row(general)
     for below, row in rows.items():
         if build.own_again(taught) < below:
             with mock.patch.object(build, "PULL", 1e12):  # so that the lessons move no weight and lay the line alone
-                out |= {(ORDER, below): np.append(order, 1000), (PLACED, below): build.own_weights(taught, scores, order * general[TIMES] / 100), (SMALL, below): build.own_weights(taught, scores, row)}
+                out |= {(ORDER, below): first, (PLACED, below): build.own_weights(taught, scores, first[:-1] * general[TIMES] / 100), (SMALL, below): build.own_weights(taught, scores, row)}
     return out
 
 
@@ -691,8 +697,8 @@ def check(work, read, out, jobs):
     check_table(work, shops_asked(work / "small-lists-check"), ways, out)
 
 
-def check_table(work, shops, ways, out, bounds=()):
-    """Applies the rule of the check to the right items of shops, as check asked for them, or within the bounds that these lines tell."""
+def check_table(work, shops, ways, out, bounds=(), more=()):
+    """Applies the rule of the check to the right items of shops, as check asked for them, or within the bounds that these lines tell, with more behind it."""
     (new, own), certain = (ways["new"], ways["own"]), [("megamarket", "1 to 9")]
     cells = {(place, acting): cells_of(shops, place, way[1], acting=acting) for place, way in ways.items() for acting in (True, False)}
     why, first = told(cells["new", False], cells["new", True], "new", new, TODAY, certain)
@@ -707,7 +713,7 @@ def check_table(work, shops, ways, out, bounds=()):
                    *bounds, f"**By the rule {' and '.join(goes) + ' may go in' if goes else 'nothing goes in, and today\'s stays'}.**", "", "; ".join(f"`{name}`: {n:,} shops cut, {n - sum(x[0] == name for x in shops):,} of them refused by the split or without a customer who came back" for name, n in cut_.items()) + f". 95% intervals over {sh.RESAMPLES:,} draws of a cell's shops.", "",
                    "## New items, without `own`", "", *first, *of_ten(shops, "new", {TODAY: (TODAY, TODAY), named(new): (new, TODAY)}), "",
                    f"## With `own` \"auto\", the way of own items beside {'today\'s ranker' if why else 'the way of new ones'}", "", *second, *(["## With `own` \"auto\", the way of new items alone", "", *third] if third else []),
-                   *of_ten(shops, "own", {TODAY: (TODAY, TODAY), "own items alone": (TODAY, own), "new items alone": (new, TODAY), "both": (new, own)})])
+                   *of_ten(shops, "own", {TODAY: (TODAY, TODAY), "own items alone": (TODAY, own), "new items alone": (new, TODAY), "both": (new, own)}), *more])
 
 
 # The bounds of the row for own items (D353)
@@ -810,26 +816,80 @@ def bound(read, out):
                    "| source | who teaches, and how many of them ever buy again | shops | bought again in the newest file, at the median | " + " | ".join(f"it acts in, {names[share]}" for share in SHARES) + " | today's | the row | " + " | ".join(f"{names[share]}{', others' * (w == 'asked')}" for w in ("inside", "asked") for share in SHARES) + " | the row over 0.6.0 |", "|---|---|---:|---:|" + "---:|" * (len(SHARES) + 2) + "---|" * (2 * len(SHARES) + 1), *text])
 
 
-def recount(work, read, out):
-    """The check's table once more from its own counts, where the row for own items keeps to the bounds of D353 and other shops have today's. How many teach is counted from the shops' orders, and nothing is asked."""
+def many(a):
+    """Of a shop of the check the customers with ten own items or more, whose lists hold nothing else: their right items by the row and by list a, and how many they are."""
+    at, kept, out = a
+    name, T, mine, _ = LAID["shops"][at]
+    out /= f"{name}.npz"
+    with np.load(kept / f"{name}.npz") as f:
+        if out.exists() or not f["let_in"] or f["again"] >= OWN_BELOW[-1]:
+            return
+    ours = c.shops.inputs(raw(mine, T), np.inf, 1)
+    before, asked_, build.SEED = [q for q in ours if q[2] < T], ol.Asked(ours, T), int(name.split("-")[1]) + 1
+    b, row, users, right = sc.Shop(before), first_row(np.array(build.OWN_GENERAL)), [u for u in asked_.users if len(asked_.had[u]) >= sh.K], 0
+    for r, _, _, own, own_x in requests(b, before, users, T):
+        right += np.isin(own[np.lexsort((own, -build.own_scores(row, own_x)))][: sh.K], [b.ix[i] for i in asked_.bought[users[r]] if i in b.ix]).sum()
+    together.save(out, right=np.array([right, sum(len(asked_.bought[u].intersection(x)) for u, x in zip(users, ol.Own(ours, T).lists("a", users))), len(users)], float))
+
+
+def teach_of(a):
+    """How many teach a shop that chose, by where its result is kept."""
+    path, read, work = a
+    if path.parents[1].name == "small-lists-judged":
+        return shape.teachers(c.given(work / "small" / path.parent.name / path.stem)[1])[0]
+    return shape.teachers(ss.shop_of(path.parent.name, *map(int, path.stem.split("-")), read, ss.case_kept)[2])[0]
+
+
+def recount(work, read, out, jobs):
+    """The check's table once more from its own counts, where the row for own items keeps to the bounds of D353 and other shops have today's. How many teach is counted from the shops' orders. Then the same where equals among own items are parted by the latest purchase, and the customers with ten own items or more."""
     ways = {place: tuple(way) for place, way in json.loads((read / "small-lists-asked/chosen.json").read_text())["ways"].items()}
-    share, shops, left = json.loads((read / "small-lists-bounds/chosen.json").read_text()), [], defaultdict(list)
+    share, shops, left, own, most = json.loads((read / "small-lists-bounds/chosen.json").read_text()), [], defaultdict(list), named(ways["own"]), defaultdict(list)
+
+    def bounded(name, group, x, teach):
+        """x, or where the row does not act by D353 x with today's in its place."""
+        left[name, group].append((acts({"again": x["again"], "teach": teach}, share), teach))
+        return x if left[name, group][-1][0] else x | {"again": np.inf} | {k: x[k.removesuffix(own) + TODAY] for k in x if k.endswith(own)}
     for name in SETS:
         lay(name, work)
-        for at, (shop, T, mine, _) in enumerate(LAID["shops"]):
-            with np.load(work / "small-lists-check" / name / f"{shop}.npz") as f:
+        kept, at = work / "small-lists-check" / name, work / "small-lists-many" / name
+        with ProcessPoolExecutor(jobs, multiprocessing.get_context("fork")) as ex:
+            list(ex.map(many, [(k, kept, at) for k in range(len(LAID["shops"]))], chunksize=10))
+        for shop, T, mine, _ in LAID["shops"]:
+            with np.load(kept / f"{shop}.npz") as f:
                 if not f["let_in"]:
                     continue
                 x = {k: f[k] for k in f.files}
             teach, again = shape.teachers([r for r in raw(mine, T) if r[2] < T])
             assert again == x["again"], f"{name} {shop}: {again} bought again, and the check had {x['again']}"
-            left[name, group := ss.group_of(again)].append(acts({"again": again, "teach": teach}, share))
-            if not left[name, group][-1]:
-                own = named(ways["own"])
-                x |= {"again": np.inf} | {k: x[k.removesuffix(own) + TODAY] for k in x if k.endswith(own)}
-            shops.append((name, group, x))
-    text = "; ".join(f"{name}, {group}: {len(some) - sum(some):,} of {len(some):,}" for (name, group), some in sorted(left.items()))
-    check_table(work, shops, ways, out, ("**With the bounds of the row for own items.**", "", f"The row for own items keeps to the bounds of D353 here: fewer than {OWN_BELOW[-1]} who bought again, fewer than {TOO_MANY} who teach" + (f", and (bought again + 1) {share:.0%} or more of these" if share else "") + f". The other shops have today's way for own items. So many fall out: {text}. The counts are those of [check-2.md](check-2.md), and no shop was asked again.", ""))
+            group = ss.group_of(again)
+            shops.append((name, group, bounded(name, group, x, teach)))
+            if left[name, group][-1][0]:
+                with np.load(at / f"{shop}.npz") as f:
+                    most[name, group].append(f["right"])
+    text = "; ".join(f"{name}, {group}: {sum(not at for at, _ in some):,} of {len(some):,}, with {min(n for _, n in some)} to {max(n for _, n in some)} who teach" for (name, group), some in sorted(left.items()))
+    paths = [path for at in (work / "small-lists-judged", read / "small-lists-asked") for path in sorted(at.glob("*/*.npz"))]
+    with ProcessPoolExecutor(jobs) as ex:
+        chose = [(source, group, bounded(f"chose {source}", group, x, n)) for (source, group, x), n in zip([x for at in (work / "small-lists-judged", read / "small-lists-asked") for x in shops_asked(at)], ex.map(teach_of, [(path, read, work) for path in paths], chunksize=20), strict=True)]
+
+    def latest(x):
+        """Both ways, with the own items of list a where the row acts."""
+        both = right_of(x, "inside", "own auto", ways["new"], ways["own"])
+        return np.array([x["inside/own auto/list a"][0], *both[1:]]) if x["again"] < OWN_BELOW[-1] else both
+    after = []
+    for title, some in (("the check", shops), ("chose", chose)):
+        cells = cells_of(some, "own", OWN_BELOW[-1])
+        by = [changes(cells, latest, before, kinds) for before, kinds in ((lambda x: right_of(x, "inside", "own auto", TODAY, TODAY), slice(2)), (lambda x: x["inside/own auto/list a"], slice(2)), (lambda x: right_of(x, "inside", "own auto", TODAY, TODAY), slice(1, 2)))]
+        old = changes(cells, lambda x: right_of(x, "inside", "own auto", ways["new"], ways["own"]), lambda x: x["inside/own auto/list a"], slice(2))
+        after += [f"| {title} | {cell[0]} | {cell[1]} | " + (f"{len(cells[cell]):,}" if cell in cells else "") + " | " + " | ".join(c.finer(x[cell][:3]) for x in (by[0], by[1], old)) + f" | {by[2][cell][0]:+.1%} |" for cell in by[0]]
+    rng, full = np.random.default_rng(sh.SEED), []
+    for (name, group), some in sorted(most.items()):
+        x = np.array(some)
+        y = rng.multinomial(len(x), np.full(len(x), 1 / len(x)), sh.RESAMPLES) @ x
+        full.append(f"| {name} | {group} | {x[:, 2].sum():,.0f} | {x[:, 1].sum():,.0f} | {x[:, 0].sum():,.0f} | " + c.finer((x[:, 0].sum() / x[:, 1].sum() - 1, *np.percentile(y[:, 0] / np.maximum(y[:, 1], 1) - 1, [2.5, 97.5]))) + " |") if x[:, 1].sum() else None
+    check_table(work, shops, ways, out, ("**With the bounds of the row for own items.**", "", f"The row for own items keeps to the bounds of D353 here: fewer than {OWN_BELOW[-1]} who bought again, fewer than {TOO_MANY} who teach" + (f", and (bought again + 1) {share:.0%} or more of these" if share else "") + f". The other shops have today's way for own items. So many fall out: {text}. The counts are those of [check-2.md](check-2.md), and no shop was asked again.", ""),
+                ["", "## Equals parted by the latest purchase, after the check", "", "**This came after the check, which asked the row above.** Equals among own items are parted by the latest purchase in place of the hundredth of the general weights, so that the own items are list a's. Counted from what was kept: list a's right own items, and the right new ones of both ways together, since as many places are left for these. The gateway counts sales by events and list a by customers, and at `uci` list a knows purchases that are over a year old, so the product's can differ by a few items. `\"auto\"`, own customers, within the bounds.", "",
+                 "| shops of | source | who bought an own item again | shops | over today's | over list a | the row that was checked, over list a | new items over today's |", "|---|---|---|---:|---|---|---|---:|", *after, "",
+                 "## Customers with ten own items or more", "", "Their lists hold own items alone. The shops of the check in which the row acts, by the row that was checked. With equals parted by the latest purchase these lists are list a's.", "", "| source | who bought an own item again | customers | list a's right items | the row's | the row over list a |", "|---|---|---:|---:|---:|---|", *full])
 
 
 if __name__ == "__main__":
@@ -872,7 +932,7 @@ if __name__ == "__main__":
             list(ex.map(made, jobs, chunksize=6))
         bound(a.read, a.out)
     if a.step == "recount":
-        recount(a.work, a.read, a.out)
+        recount(a.work, a.read, a.out, a.jobs)
     if a.step == "why":
         with ProcessPoolExecutor(a.jobs) as ex:
             list(ex.map(why_of, sorted(d for d in a.work.glob("small/*/*") if d.is_dir())))

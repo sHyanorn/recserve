@@ -193,7 +193,7 @@ def test_the_check_asks_the_chosen_ways_and_counts_them(monkeypatch, tmp_path):
     monkeypatch.setattr(s, "check_table", lambda work, shops, *_: kept.append(shops))
     for most in (10**6, 0):
         monkeypatch.setattr(s, "TOO_MANY", most)
-        s.recount(tmp_path, tmp_path, tmp_path / "recount.md")
+        s.recount(tmp_path, tmp_path, tmp_path / "recount.md", 1)
     counted = s.shops_asked(tmp_path / "small-lists-check")
     differ = 0
     for (*_, asked), (*_, x), (*_, y) in zip(counted, *kept, strict=True):
