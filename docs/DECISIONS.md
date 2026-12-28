@@ -4289,7 +4289,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D347 Both parts of the choice give one answer: own items first in list a's order below 50, and the weights of small shops for new items below 10 requests
 - Date: 2026-12-28
 - State: the result of D346's rule ([table](../bench-results/small-shops/choice-2.md), `small_lists.py choose`). Written and pushed before the check began. All of these orders had been read, and the ways were chosen on them, so every figure flatters the ways
-- **New items: the weights of small shops, below 10 requests that teach the ranker.** They lose in no cell, and pass at both borders. They find more for certain than the simple list's order, which is refused at `megamarket` at both borders, 31% to 40% behind the simple way with 10 to 49. Right new items without `own`, own customers:
+- **New items: the weights of small shops, below 10 requests that teach the ranker.** They lose in no cell for certain, and pass at both borders. They find more for certain than the simple list's order, which is refused at `megamarket` at both borders, 31% to 40% behind the simple way with 10 to 49. Right new items without `own`, own customers:
 
   | | over today's | over the best sellers, where the way acts |
   |---|---|---|
@@ -4313,3 +4313,24 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **Both ways together** pass. With `"auto"` they find 4.8% more than today's at the marketplaces with 1 to 9 (+3.6% to +6.1%) and 1.6% more with 10 to 49 (+1.3% to +1.9%), and are 3.1% and 1.5% ahead of list a. The right new items over today's are +57.7% and -4.5% there, and -23.5% and -56.9% at the sources that were read before. **The price is paid where customers have many own items:** at `cosmetics` and X5 44% to 68% of the right new items are lost
 - List c has equal scores that a program adds up in another order each time, so it moves by a few items from run to run
 - **The check asks these two ways** and today's, by D344 and point 1 of D346
+
+## D348 The check: both ways hold at 4,090 new small shops of the two marketplaces
+- Date: 2026-12-28
+- State: the result ([table](../bench-results/small-shops/check-2.md), `small_lists.py check`). By the rule of D344 and D346 both ways may go in. Nothing is built into the product yet
+- **It is no check on unread orders.** Both marketplaces were judged for 0.6.0, D343 found the cause on them and D347 chose on them. The new shops have other customers, and the same weeks and best sellers. So the figures below may flatter the ways
+- **The ways:** own items first in list a's order where fewer than 50 customers bought one again, and for new items the weights of small shops where fewer than 10 requests teach the ranker. Right items of the shops' own customers:
+
+  | | new items without `own`, over today's | the same, over the best sellers, where the way acts | `"auto"`, both ways, over today's | over list a | right new items with `"auto"`, over today's |
+  |---|---|---|---|---|---:|
+  | `marketplace`, 1 to 9, 632 shops | +10.6% (+8.7% to +12.6%) | +24.9% (+20.1% to +30.1%) | +6.1% (+5.1% to +7.0%) | +7.6% (+6.5% to +8.8%) | +4.3% |
+  | `megamarket`, 1 to 9, 2,116 shops | +88.3% (+77.3% to +100.6%) | +45.4% (+38.0% to +53.2%) | +5.3% (+4.7% to +5.8%) | -0.3% (-0.6% to -0.0%) | +116.5% |
+  | `marketplace`, 10 to 49, 464 shops | +2.0% (+1.2% to +3.0%) | +23.6% (+15.6% to +32.8%) | +1.5% (+1.0% to +2.1%) | +2.4% (+1.6% to +3.3%) | -3.6% |
+  | `megamarket`, 10 to 49, 878 shops | +13.8% (+11.1% to +16.6%) | +55.8% (+44.1% to +68.9%) | +3.4% (+2.9% to +3.8%) | -0.2% (-0.5% to +0.0%) | +2.2% |
+
+  The others, who come after the build, gain in every cell: 2.7% to 48.6% of the new items and 3.5% to 11.8% with `"auto"`
+- **Where a simple list is still ahead for certain in small shops:**
+  1. `megamarket` with 1 to 9, `"auto"` beside list a, by 0.3%. The rule counts a loss from 1% on, so it refuses nothing. List a parts equals by the latest purchase, which the weights cannot say
+  2. `megamarket` with 50 or more, `"auto"` beside list a, by 1.1% (D343). The ways do not act there
+  3. X5 with 10 to 49, new items beside the simple way, by 5.0% (D345). The ways act in 2 of 91 shops there
+- **What it costs.** A customer with ten own items or more sees no new item with `"auto"`. At the marketplaces that takes little, since few customers have so many or new items are hardly hit. At `cosmetics` and X5, on which the ways were chosen, 44% to 68% of the right new items are lost (D347). Without `own` nothing is lost
+- **The check was looked at twice.** In its first run what the others had bought was taken for other items: `shops.inputs` names items anew in each call, and the program called it once for a shop's own customers and once for the others. It was seen because the others' figures did not fit the choice, with -2.9% new items at `megamarket` with 1 to 9 where the choice had +40.9%. All lines had passed in that run too. The error was mended with a test, and the same shops were asked again by the same ways. The own customers' counts are the same in every shop, but for list c in 4 of them, whose equal scores fall anew each time (D347)
