@@ -30,6 +30,7 @@ SPLITS = ("train", "valid", "test")
 
 def make(d, rows=None, days=(80, 90), export=EXPORT, ranker=True):
     """The bundle that the documents' command builds in d from the shop's rows and the export, verified."""
+    d.mkdir(exist_ok=True)
     shop_fixture.write(d, rows or shop_fixture.rows(), days)
     build.main(str(d), str(d / "bundle"), "mean", ranker, "Shop", vectors_from=export and str(export),
                **(dict(stream_days=14, recency=True, retention_days=365) if ranker else {}))
@@ -69,6 +70,17 @@ def contract(d, splits=SPLITS):
         rest = sorted(set(place.values()) - set(history), key=lambda n: (-score[n], n))
         out[user] = raw, [(KNOWN[n - 1], score[n]) for n in rest] if uv.any() else None, uv
     return out
+
+
+def test_few_requests_draw_the_general_weights(tmp_path, capsys, monkeypatch):
+    """The weights of small shops were taught on ALS's vectors. On an export's fewer than FEW requests draw the general ones, as they did before there
+    were such weights, and the build says that (D349)."""
+    monkeypatch.setattr(build, "MOST", 9)
+    here = make(tmp_path / "here")
+    assert "build: the ranker is a linear score, drawn to general weights since under 500 requests teach it; it learned from 9 requests of the newest orders\n" in capsys.readouterr().err
+    monkeypatch.setattr(build, "FEW", 0)
+    before = make(tmp_path / "before")
+    assert {f.name: f.read_bytes() for f in here.iterdir()} == {f.name: f.read_bytes() for f in before.iterdir()}
 
 
 def test_bundle(bundle, tmp_path):
