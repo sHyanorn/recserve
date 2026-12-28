@@ -649,8 +649,11 @@ def checked(a):
     def rows(some):
         k = np.concatenate([order[first[u] : first[u + 1]] for u in some])
         k = k[(lines.t[k] >= T - ba.EXPORT) & (lines.t[k] < T + c.SPAN)]
-        return c.shops.inputs(list(zip(lines.users[lines.u[k]].tolist(), lines.items[lines.i[k]].tolist(), lines.t[k].tolist())), np.inf, 1)
-    ours, theirs = rows(mine), rows(others)
+        some = list(zip(lines.users[lines.u[k]].tolist(), lines.items[lines.i[k]].tolist(), lines.t[k].tolist()))
+        return c.shops.inputs(some, np.inf, 1), c.shops.codes(some, 1)
+    (ours, code), (theirs, other) = rows(mine), rows(others)
+    item = {new: i for i, new in other.items()}  # inputs names the items of each call anew, and the others' get the names that the shop has for them
+    theirs = [(u, code.get(item[i], f"new-{item[i]}"), t) for u, i, t in theirs]
     export = [q for q in ours if q[2] < T]
     if ss.known_customers(export) < build.GOLDEN_CASES or not oa.customers_of(ours, T):  # the split refuses it, or nobody comes back to be asked
         return together.save(out, let_in=False)

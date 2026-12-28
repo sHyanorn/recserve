@@ -185,3 +185,29 @@ def test_the_check_asks_the_chosen_ways_and_counts_them(monkeypatch, tmp_path):
             assert f[f"inside/own auto/{s.TODAY}/{s.TODAY}"][3] == len(set(lines.users[mine].tolist()) & bought) and f[f"asked/own auto/{s.TODAY}/{s.TODAY}"][3] == len(others) == 8
     text = (tmp_path / "check.md").read_text()
     assert "## New items, without `own`" in text and "## With `own` \"auto\", the way of own items beside" in text and "By the rule" in text
+
+
+def test_a_shop_of_the_check_and_the_others_name_an_item_alike(monkeypatch, tmp_path):
+    """Items get new names before a list is made. Each item of the lines that a shop's own customers and the others have was bought at the same moments by the same customers under its new name, whoever of the two bought it."""
+    lines, asked = s.shape.lines_of(orders()), {}
+    monkeypatch.setattr(s, "LAID", {})
+    monkeypatch.setitem(s.c.SMALL, "made", ((5, 1),))
+    monkeypatch.setitem(s.CHECK, "made", ((30, 1),))
+    monkeypatch.setattr(s, "OTHERS", 8)
+    monkeypatch.setattr(build, "GOLDEN_CASES", 5)
+    monkeypatch.setattr(s.shape, "whole_set", lambda *_: (lines, [T]))
+    monkeypatch.setattr(s, "ask", lambda b, who, *_: asked.update(who) or {})
+    s.lay("made", tmp_path)
+    s.checked((0, tmp_path, {}, {}))
+
+    def moments(rows):
+        found = {}
+        for u, i, t in rows:
+            found.setdefault(i, set()).add((u, t))
+        return sorted(map(sorted, found.values()))
+    (_, _, mine, others), = s.LAID["shops"]
+    known = {u for some in (mine, others) for u in lines.users[some].tolist()}
+    there = [r for r in orders() if r[0] in known and r[2] >= T - s.ba.EXPORT]
+    assert moments(asked["inside"][1] + asked["asked"][1]) == moments(there)
+    shared = {i for u, i, _ in asked["inside"][1]} & {i for u, i, _ in asked["asked"][1]}
+    assert len(shared) > 10
