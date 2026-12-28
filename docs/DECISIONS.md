@@ -4222,3 +4222,25 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | more candidates, and a column of an item's partners | D252 to D257, D290 | the column is in 0.6.0, and does small shops neither good nor harm |
   | a ranker that the shop teaches alone | D162 | worse than one drawn to general weights in every class |
   | `"own":10` in place of `"auto"` | D316 | 1.3% to 7.2% more right items and up to 49% fewer new ones, left to the shop |
+
+## D344 Which way gives a small shop what the simple list gives: the plan and its rule, written before any table that compares ways
+- Date: 2026-12-28
+- State: a plan. Known when it was written: D343, and D248's tables, which have own items first and drawn weights at the four sources that choose here
+- **The ways.** Each is other weights that `build.py` writes below a border, and the gateway stays. The one with the least code stands first, and today's is the third
+
+  | | own items, where fewer than 10 or 50 of those who teach bought one again | new items, where fewer than 5 or 10 requests teach the ranker |
+  |---|---|---|
+  | the simple list's order | before every new item, by the times bought, then the sales of 14 days, equals by today's general weights | by the sales of 14 days, equals by today's general weights |
+  | the weights of small shops | general weights that small shops teach. The shop's lessons set the number of places, as today, and move no weight | general weights that small shops teach, and the shop's requests move none |
+
+  Small shops teach by what other customers buy in the 28 days after the build. The weights are the mean of the sources, for a judged one of the others
+- **The shops that choose** are of `uci`, `electronics`, `cosmetics` and X5: the 483 of D290 that the split takes, and 60 more of each size, 400, 800 and 1,600 customers of `electronics` and `cosmetics`, 25, 50 and 100 of `uci` and X5. Those that the split refuses only teach
+- **The rule.** A cell is all shops of a source and a group of D247, three or more, if the way changes a list there. A group's change is the mean over its cells, with a 95% interval over 10,000 draws of each cell's shops. A way passes with a border if:
+  1. in no cell and no group own customers find fewer for certain than by any simple list: with `"auto"` lists a, b, c and BM25, without `own` the best sellers, the simple way and BM25
+  2. with 1 to 9 own customers find more than today at the mean, and in no cell own customers or others find fewer for certain
+  3. with `"auto"` no group has fewer right new items for certain than by list a. **This is weaker than D247,** which asked for two right items more for each new one lost. The list that README.md names has fewer new ones too, and the table says how many are lost
+- Of two borders that pass, the one with more right items at the mean of the groups is taken, and of two ways the one with less code. If none passes, today's stays. The two taken have to pass once more together
+- **The check, once, with both ways fixed:** new shops of both marketplaces by seed 61, of customers who were in no judged shop. In each period `megamarket` gives 1,500 of 200 customers and 300 of 800, `marketplace` 300 of 400 and 100 of 800, each asked for its own customers and 100 others. A way holds if at each marketplace, in each group that it changes, points 1 and 3 hold, and over today's the whole interval lies above -2% for all items with `"auto"`, or above -5% for new ones without `own`, for own customers and others, and at `megamarket` with 1 to 9 above 0 for own ones. If not, today's stays, README.md too, and no other way is tried
+- **What it can show.** To see a loss of 5% of the new items four times in five, `megamarket` with 1 to 9 takes 2,149 shops beside the best sellers and 1,517 beside the simple way, and about 2,200 are expected. With 10 to 49 it takes 1,643 and 872. About 900 are expected, which show 7% and 5%. At `marketplace` there are enough in both groups. With `"auto"` a loss of 2% to list a shows everywhere
+- With 50 or more nothing changes, so the loss of 1.10% to list a at `megamarket` stays there
+- **It is no check on unread orders.** Both marketplaces were judged for 0.6.0, D343 found the cause on them, and the new shops share their weeks and best sellers with the judged ones. This is said wherever a figure of the check stands
