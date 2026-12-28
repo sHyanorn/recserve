@@ -963,7 +963,7 @@ def step(what):
 def ranker_worth(stats):
     """What the build says of the ranker with the figures stats of train_ranker and recalls: what it is, who taught it, and what it finds."""
     n, a, b = stats["held_out"].values()
-    if few := stats["requests"] < FEW:
+    if few := (w := stats.get("weights")) is not None and w == OF_SMALL[: len(w)]:
         said = [f"the ranker has the weights that other small shops taught, since {stats['requests'] or 'none'} of your customers in the newest orders could teach it, and it takes {FEW}" + (", so what it is worth here is not known" if not n else "")]
     else:
         what = f"{stats['rounds']} trees" if stats["model"] == "lightgbm" else f"a linear score, drawn to general weights since under {LEAST} requests teach it"
@@ -1090,7 +1090,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             partners = partner_table(older, item_ix)
         queries = ranker_queries(model[0], sources, dict.fromkeys(u for u, _, _ in older), labels, item_ix, model[2], history, MOST, lessons,
                                  bought_again(older, item_ix), partners)  # neither of the orders that teach, in which a customer would buy again what they are asked about
-        lessons, trees = list(lessons.values()), len(queries) >= LEAST if len(queries) >= FEW else None
+        lessons, trees = list(lessons.values()), len(queries) >= LEAST if len(queries) >= FEW or vectors_from else None  # the weights of small shops were taught on ALS's vectors
         with ThreadPoolExecutor() as ex:
             scores = ex.submit(unseen_scores, lessons, len(names), trees)
             graph, ranker_stats = train_ranker(list(queries.values()), len(names), trees)
