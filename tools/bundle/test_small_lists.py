@@ -70,7 +70,7 @@ def test_each_way_shows_what_it_says(small):  # noqa: F811
             bought.setdefault(u, []).append(i)
         if t >= start - s.sh.W:
             sales[i] = sales.get(i, 0) + 1
-    parted = fewer = 0
+    parted = fewer = equal = 0
     for r, u in enumerate(users):
         if u not in bought:
             continue  # the others get the best sellers
@@ -78,13 +78,15 @@ def test_each_way_shows_what_it_says(small):  # noqa: F811
         shown = lists["own auto", s.TODAY, (s.ORDER, m + 1)][r]
         had = [i for i in shown if i in bought[u]]
         assert shown[: len(had)] == had and [(bought[u].count(i), sales.get(i, 0)) for i in had] == sorted(mine, reverse=True)[:10]
-        some = [(bought[u].count(i), sales.get(i, 0)) for i in placed["own auto", s.TODAY, (s.PLACED, m + 1)][r] if i in bought[u]]
-        assert some == sorted(mine, reverse=True)[: len(some)]
+        some = [i for i in placed["own auto", s.TODAY, (s.PLACED, m + 1)][r] if i in bought[u]]
+        latest = {i: max(t for v, j, t in export if (v, j) == (u, i)) for i in set(bought[u])}
+        assert some == sorted(latest, key=lambda i: (-bought[u].count(i), -sales.get(i, 0), -latest[i], shop.ix[i]))[: len(some)]
+        equal += len({(bought[u].count(i), sales.get(i, 0)) for i in some}) < len(some)
         fewer += len(some) < len(had)
         new = [sales.get(i, 0) for i in lists["without own", (s.ORDER, n + 1), s.TODAY][r]]
         assert new == sorted((k for i, k in sales.items() if i not in bought[u]), reverse=True)[:10]
         parted += len(set(new)) > 1 and len(had) > 0
-    assert parted and fewer
+    assert parted and fewer and equal
 
 
 def made(source, group, n, **over):
@@ -211,3 +213,65 @@ def test_a_shop_of_the_check_and_the_others_name_an_item_alike(monkeypatch, tmp_
     assert moments(asked["inside"][1] + asked["asked"][1]) == moments(there)
     shared = {i for u, i, _ in asked["inside"][1]} & {i for u, i, _ in asked["asked"][1]}
     assert len(shared) > 10
+
+
+def test_a_thinned_source_has_so_many_who_buy_an_item_again(monkeypatch, tmp_path):
+    """With 0 no customer has an item twice, before the period or in it, and each keeps their first purchase of every item. With a half some still buy again and have all of their lines."""
+    monkeypatch.setattr(s, "orders_of", lambda *_: (orders(), [T]))
+    s.thinned.cache_clear()
+    began, twice = {}, set()
+    for u, i, t in orders():
+        if t >= T - s.ba.EXPORT:
+            twice |= {u} if began.setdefault((u, i), t) != t else set()
+    start, none = s.thinned("made", 0, 0, tmp_path)
+    assert start == T and all(len({i for _, i, _ in some}) == len(some) for some in none.values())
+    assert {(u, i): t for some in none.values() for u, i, t in some} == {k: t for k, t in began.items() if k[0] in none}
+    _, half = s.thinned("made", 0, .5, tmp_path)
+    again = {u for u, some in half.items() if len({i for _, i, _ in some}) < len(some)}
+    assert again and again < twice & half.keys() and all(half[u] == [r for r in orders() if r[0] == u and r[2] >= T - s.ba.EXPORT] for u in again)
+    s.thinned.cache_clear()
+
+
+def shops_beside(n, **over):
+    """n shops in which either way finds 50 own items and 50 new ones for 100 requests, but for those that over names."""
+    names = [f"{w}/{name}" for w in ("inside", "asked", "many") for name in ("0.6.0", "today's", "placed", "list a")]
+    return [{k: np.array([*over.get(k, lambda _: (50, 50))(at), 0, 100], float) for k in names} | {"again": 5, "teach": 20} for at in range(n)]
+
+
+def test_what_refuses_the_placed_way():
+    """A loss of 1% against 0.6.0's way for own items in one cell, for own customers or others; not 0.97%, not a loss that hangs on one shop, and none against list a. And a cell that has to gain and does not for certain."""
+    cell = ("megamarket", "1 to 9")
+
+    def why(certain=(), **over):
+        return s.placed_table({cell: shops_beside(30, **over)}, certain)[0]
+    assert why() == why(**{"inside/list a": lambda _: (60, 50), "many/placed": lambda _: (40, 50), "inside/0.6.0": lambda _: (60, 50)}) == []
+    assert why(**{"inside/today's": lambda _: (53, 50)}) == ["megamarket, 1 to 9: -2.9% (-2.9% to -2.9%)", "the mean of the two marketplaces, 1 to 9: -2.9% (-2.9% to -2.9%)"]
+    assert len(why(**{"asked/placed": lambda _: (50, 49)})) == 2 and why(**{"inside/today's": lambda _: (50.9, 50)}) == []
+    assert why(**{"inside/today's": lambda at: (50 + 90 * (at == 0), 50)}) == []
+    assert why([cell]) == ["no gain for certain, megamarket, 1 to 9: +0.0% (+0.0% to +0.0%)"] and why([cell], **{"inside/placed": lambda _: (51, 50)}) == []
+
+
+def test_the_placed_way_is_asked_for_beside_0_6_0_s(monkeypatch, tmp_path):
+    """At a made shop and at one of the check each customer who comes back is asked by either way and by list a, and those with ten own items or more once more by themselves. The table has the made shops and the check's apart."""
+    lines = s.shape.lines_of(orders())
+    monkeypatch.setattr(s, "LAID", {})
+    monkeypatch.setitem(s.c.SMALL, "marketplace", ((5, 1),))
+    monkeypatch.setitem(s.c.SMALL, "megamarket", ((5, 1),))
+    for name, value in {"CHECK": {name: ((30, 1),) for name in s.SETS}, "OTHERS": 8, "LEAST": 1, "SHARES": (0, 1), "TEACHING": ((5, 30),), "EACH": 1, "orders_of": lambda *_: (orders(), [T])}.items():
+        monkeypatch.setattr(s, name, value)
+    monkeypatch.setattr(build, "GOLDEN_CASES", 5)
+    monkeypatch.setattr(s.shape, "whole_set", lambda *_: (lines, [T]))
+    monkeypatch.setattr(s.sh, "RESAMPLES", 50)
+    monkeypatch.setattr(s.ss, "group_of", lambda again: "1 to 9")
+    s.thinned.cache_clear()
+    s.placed(tmp_path, tmp_path, tmp_path / "placed.md", 1, {source: np.array(build.OF_SMALL) for source in ("uci", "electronics", "cosmetics", "X5")})
+    s.thinned.cache_clear()
+    had, bought = ({u: {i for v, i, t in orders() if v == u and (T - s.ba.EXPORT <= t < T) == before and t >= T - s.ba.EXPORT} for u in {u for u, *_ in orders()}} for before in (True, False))
+    (_, _, mine, _), = s.LAID["shops"]
+    mine = [u for u in lines.users[mine].tolist() if bought[u] and had[u]]
+    with np.load(tmp_path / "small-lists-placed/megamarket/30-0-0.npz") as f:
+        assert {k: f[k][3] for k in f.files if k.startswith(("inside", "many"))} == {f"{w}/{name}": n for w, n in (("inside", len(mine)), ("many", sum(len(had[u]) >= 10 for u in mine))) for name in ("0.6.0", "today's", "placed", "list a")}
+        right = s.ol.Own([r for r in orders() if r[0] in mine], T).lists("a", mine)
+        assert f["inside/list a"][:2].sum() == sum(len(bought[u] & set(x)) for u, x in zip(mine, right)) > 0
+    text = (tmp_path / "placed.md").read_text()
+    assert "| uci | 5 to 30 teach, 0% |" in text.split("## The shops of the check")[0] and "| megamarket | " in text.split("## The shops of the check")[1] and "The placed way " in text
