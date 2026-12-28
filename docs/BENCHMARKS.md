@@ -8,6 +8,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 | What | Result | Section |
 |---|---|---|
+| Right items among ten of 0.6.0 against 0.5.0; registered, on orders nobody here had read: ten shops of the supermarket X5, 190,127 requests, four Amazon categories, 1,025,394, and 1,399 small shops of two marketplaces | New items, without `own`: X5 +6.02%, 95% interval +5.57% to +6.48%, Amazon's mean +10.04%, +8.65% to +11.43%, small shops -0.99% to +2.01% by size. With `own` "auto", bought before or not: X5 +1.95%, +1.87% to +2.02%, small shops -0.17% to +7.67%, and of these new items X5 -1.32%, small shops -6.43% to +3.31%. BM25 finds 0.4% more new items at X5 at the start of the 28 days. At Amazon 0.6.0 finds 11% to 21% more than the best of three simple methods | [the lists of 0.6.0](#the-lists-of-060-on-orders-nobody-had-read-2026-12-28) |
 | Right items among ten with the ranker of trees against the linear one before it, new items alone; registered: Cell_Phones_and_Accessories and Patio_Lawn_and_Garden, 618,967 requests, 28 days of the supermarket X5, 18,969, and of the grocery Ta-Feng, read before, 13,255 | Amazon, built anew every 28 days +20.1%, 95% interval +18.6% to +21.6%, X5 +13.0%, +12.2% to +13.8%, Ta-Feng +16.5%, +14.1% to +18.8%. With `own` "auto", bought before or not, 3.0732 at X5 and 0.9441 at Ta-Feng | [the ranker of trees on new data](#the-ranker-of-trees-on-new-data-2026-12-25) |
 | Right items among ten, bought before or not, with `own` "auto" against five places for own items (`own` 5) and implicit's BM25 with bought items allowed; registered: 28 days of the supermarket X5, 18,968 requests, and of the grocery Ta-Feng, 13,255 | X5 3.0175 against 2.3263 and 2.5786, Ta-Feng 0.7962 against 0.6623 and 0.8121. Over BM25 +17.0%, 95% interval +16.4% to +17.7%, and -2.0%, -3.3% to -0.7%. Right new items fall to 0.1323 from 0.4140 and to 0.0649 from 0.1307. With the linear ranker of before; with the one of now, [here](#the-ranker-of-trees-on-new-data-2026-12-25) | [Items to buy again](#items-to-buy-again-2026-12-24) |
 | Right items among ten with a ranker that reads how often items are bought together, against their place in a list; registered: Office_Products and Arts_Crafts_and_Sewing, 358,696 requests, and the grocery Ta-Feng, 343,893 | Amazon, built anew every 28 days +18.4%, 95% interval +16.5% to +20.3%; one bundle kept for 14 months +18.6%, +16.8% to +20.5%. Ta-Feng +0.6%, -0.1% to +1.3%, no gain shown, and kept +1.3%, +0.5% to +2.0% | [How often](#how-often-items-are-bought-together-2026-12-24) |
@@ -34,6 +35,50 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### The lists of 0.6.0 on orders nobody had read (2026-12-28)
+
+**0.6.0 shows 6.0% more new items that a supermarket's customers then buy than 0.5.0 does, and 10.0% more in the mean of four Amazon categories.** With `own` "auto" the supermarket's customers buy 1.95% more of the ten items, and small shops' own customers up to 7.67% more, while fewer of them are new. By a rule registered before anybody had opened these orders ([candidate-060-2.md](registration/candidate-060-2.md)): `candidate.py` at 49d624ad, 0.5.0 by the builder and the gateway of 12c7fd8, which make the bundles and answers of the release ([D340](DECISIONS.md#d340-the-candidate-for-060-on-unread-orders-every-line-holds-and-all-three-changes-go-in-the-column-with-ten-partners), `bench-results/candidate-060/confirm.md`).
+
+A request at X5 is a customer who buys in the file's last 28 days and had bought before, asked for at their start, a mean over three seeds of ALS. Asked are ten parts of X5 with about 20,000 customers each, half of the chain's customers, none of whom had been read. At Amazon it is an event whose customer had one in the 365 days before, in every other 28 days, with a bundle for each. Its items are reviews taken as orders, and only the next one counts.
+
+New items alone, without `own`, of ten. After each simple method's figure stands 0.6.0 over it, with the 95% interval over the customers. Each method has the setting that found most in the 28 days before:
+
+| | Requests | 0.5.0 | 0.6.0 | 0.6.0 over 0.5.0 | BM25 | BM25 with recent purchases and sales weighed more | Best sellers |
+|---|---:|---:|---:|---|---|---|---|
+| X5, at the start | 190,127 | 0.7851 | 0.8324 | +6.02% (+5.80% to +6.25%) | 0.8356, -0.38% (-0.64% to -0.12%) | 0.7995, +4.12% (+3.79% to +4.45%) | 0.7935, +4.90% (+4.56% to +5.24%) |
+| X5, at the customers' first moment in the 28 days | 190,127 | 0.7967 | 0.8382 | +5.22% (+4.99% to +5.44%) | 0.8377, +0.07% (-0.19% to +0.33%) | 0.8033, +4.35% (+4.02% to +4.69%) | 0.7849, +6.80% (+6.47% to +7.15%) |
+| Health_and_Household | 408,201 | 0.0229 | 0.0246 | +7.21% (+6.03% to +8.43%) | 0.0193, +27.28% (+24.64% to +30.01%) | 0.0203, +20.94% (+18.74% to +23.21%) | 0.0111, +121.58% (+114.47% to +128.99%) |
+| Sports_and_Outdoors | 148,801 | 0.0226 | 0.0252 | +11.75% (+9.45% to +14.09%) | 0.0168, +50.10% (+44.79% to +55.61%) | 0.0225, +12.35% (+9.08% to +15.64%) | 0.0128, +96.91% (+86.88% to +107.60%) |
+| Pet_Supplies | 264,525 | 0.0289 | 0.0318 | +9.98% (+8.51% to +11.48%) | 0.0266, +19.21% (+16.65% to +21.85%) | 0.0285, +11.36% (+9.35% to +13.52%) | 0.0129, +146.73% (+137.34% to +156.81%) |
+| Grocery_and_Gourmet_Food | 203,867 | 0.0309 | 0.0344 | +11.22% (+9.47% to +13.04%) | 0.0291, +18.45% (+15.44% to +21.56%) | 0.0292, +18.01% (+15.47% to +20.63%) | 0.0132, +159.79% (+146.51% to +173.74%) |
+
+The intervals over 0.5.0 are of the customers alone here. The rule's own count adds the luck of a ranker taught anew, as in D340 and CHANGELOG.md, which makes them wider.
+
+Bought before or not, with `own` "auto", X5 at the start. List c is the customer's own items by times bought × the share of the item's buyers who bought it again, older purchases counting less, then best sellers; b is the same without the last, and a goes by the times bought, ties by current sales:
+
+| | 0.5.0 | 0.6.0 | List a | List b | List c | BM25 | Best sellers |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| right of ten | 3.0808 | 3.1407 | 3.0459 | 3.1223 | 3.1432 | 2.6472 | 1.9029 |
+| of them new | 0.1730 | 0.1707 | 0.0312 | 0.0312 | 0.0312 | 0.1679 | 0.5899 |
+| 0.6.0 over it | +1.95% (+1.87% to +2.02%) | | +3.11% (+2.99% to +3.24%) | +0.59% (+0.48% to +0.70%) | -0.08% (-0.19% to +0.03%) | +18.65% (+18.44% to +18.86%) | +65.04% (+64.57% to +65.51%) |
+
+Small shops, 1,399 of them cut from the orders of two marketplaces, their own customers with `own` "auto", by how many of the customers who teach bought an own item again:
+
+| Customers who bought again | Shops | 0.6.0 over 0.5.0 | New items | Over list a | Over list b | Over list c | Over BM25 |
+|---|---:|---|---|---|---|---|---|
+| 1 to 9 | 380 | +7.67% (+6.29% to +9.13%) | -6.43% (-8.39% to -4.53%) | -1.60% (-3.02% to -0.13%) | -0.82% (-2.29% to +0.72%) | -0.79% (-2.29% to +0.74%) | +3.24% (+1.47% to +5.13%) |
+| 10 to 49 | 940 | +1.78% (+1.46% to +2.12%) | -2.93% (-3.74% to -2.08%) | -0.04% (-0.52% to +0.45%) | +1.48% (+0.98% to +1.97%) | +0.79% (+0.30% to +1.28%) | +2.71% (+2.13% to +3.29%) |
+| 50 or more | 79 | -0.17% (-0.48% to +0.13%) | +3.31% (+1.46% to +5.28%) | +0.60% (-0.38% to +1.56%) | +2.66% (+1.64% to +3.66%) | +1.25% (+0.22% to +2.26%) | +2.21% (+1.20% to +3.21%) |
+
+The new items are those of the shop's own customers and of customers who come after the build, both weighing alike.
+
+- **A simple method is ahead for certain at six places:** BM25 with X5's new items at the start, for all customers and for those with several orders; list c with X5's customers with several orders and "auto", where 0.6.0 finds 0.22% fewer (0.11% to 0.33%); and where 1 to 9 customers bought again in a small shop list a with "auto", and for new items without `own` the BM25 with recent purchases and sales weighed more, 0.6.0 finding 12.81% fewer (6.72% to 18.46%), and the best sellers, 18.14% fewer (11.13% to 24.25%).
+- **So in a small shop start with list a.** In no group does 0.6.0 find more than it for certain.
+- X5's new items grow by 1.99% for customers with one order and by 6.24% for those with several. With 0.5.0 BM25 found 6.4% more than recserve there.
+- An independent reader counted the run again from the parts' files with programs of their own, with the same outcome and figures (D340).
+- **Not judged:** a shop whose customers are traders themselves (D339), and which of the repurchase share and the general weights a gain with "auto" comes from.
+- Offline. A customer may have bought these items without being shown them, which only an A/B test tells.
 
 ### The faster ranker and shards in serving (2026-12-25)
 

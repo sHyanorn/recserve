@@ -206,12 +206,14 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":5}'
 
 They come first, each with `"own": true`, and the others follow as they do without `own`. An item's `score` is the number of its events for an own item and the ranker's or the retrieval score for another, so scores compare only within each of the two. The own items take places from the others: to keep all ten of `"k":10`, ask for `"k":15,"own":5`. A user with fewer own items than places gets the other items in their stead, and a stranger only those. [Items out of stock](#items-out-of-stock) and those in `exclude` are in neither. When the stored history cannot be read, the own items are those of the request's `recent`.
 
-**If your customers buy again, send `"own":"auto"`,** from about 10 order lines per item on. Under that a simple list was as good or better at most shops, offline: what the customer bought most often, of equals what sold more in the last 14 days, then best sellers ([D249](DECISIONS.md#d249-what-050s-own-auto-gets-in-small-shops-a-simple-list-is-as-good-or-better-until-an-item-has-about-10-order-lines)). With `"auto"` the bundle decides, for each customer, how many places go to such items and to which: those that are likelier to be bought than the other items that would stand there. It learns this from your export, so build a bundle with this release first. Some customers get ten, others one or two. Offline, of ten items, customers bought this many within 28 days ([record](BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25), D164). The last three columns were counted with the ranker before 0.5.0's (`bench-results/again/confirm.md`, D194):
+**If your customers buy again, send `"own":"auto"`,** from about 10 order lines per item on. Under that a simple list was as good or better at most shops, offline: what the customer bought most often, of equals what sold more in the last 14 days, then best sellers ([D249](DECISIONS.md#d249-what-050s-own-auto-gets-in-small-shops-a-simple-list-is-as-good-or-better-until-an-item-has-about-10-order-lines)). 0.6.0 was asked in 1,399 small shops whose orders nobody had read. At no size did it do better than that list for certain, and it did 1.6% worse where 1 to 9 customers had bought an item again ([record](BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28)). With `"auto"` the bundle decides, for each customer, how many places go to such items and to which: those that are likelier to be bought than the other items that would stand there. It learns this from your export, so build a bundle with this release first. Some customers get ten, others one or two. Offline, of ten items by 0.5.0, customers bought this many within 28 days ([record](BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25), D164). The last three columns were counted with the ranker before 0.5.0's (`bench-results/again/confirm.md`, D194):
 
 | | `"own":5` | `"own":"auto"` | of these new to them, `"own":5` | of these new to them, `"auto"` | answers with 8 or more own items, `"auto"` |
 |---|---:|---:|---:|---:|---:|
 | X5, a supermarket | 2.42 | 3.07 | 0.41 | 0.13 | 86.0% |
 | Ta-Feng, a grocery | 0.73 | 0.94 | 0.13 | 0.06 | 45.5% |
+
+Other customers of X5 bought 3.14 of ten by 0.6.0's `"auto"`, 1.95% more than by 0.5.0's, and 0.17 of them were new, 1.32% fewer (D340).
 
 So little is left for new items. A page with a second shelf for those sends two requests, at the same time if it likes, here for a customer of README.md's made-up shop:
 
@@ -448,6 +450,20 @@ docker compose up -d
 ## From 0.5.0 to 0.6.0
 
 A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. Nothing has to be loaded again, and gateways of both versions can share one Valkey meanwhile.
+
+### What changes in the lists
+
+Offline, on orders that nobody here had read, the right items among ten over those of 0.5.0, with 95% intervals ([record](BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28), D340). A small shop's middle column has its own customers:
+
+| | new items, without `own` | all items, `"own":"auto"` | new items, `"own":"auto"` |
+|---|---|---|---|
+| A supermarket | +6.02% (+5.57% to +6.48%) | +1.95% (+1.87% to +2.02%) | -1.32% (-2.34% to -0.30%) |
+| Four Amazon categories, the mean | +10.04% (+8.65% to +11.43%) | | |
+| Small shops where 1 to 9 customers bought an item again | -0.99% (-3.03% to +1.00%) | +7.67% (+6.29% to +9.13%) | -6.43% (-8.39% to -4.53%) |
+| 10 to 49 | +0.58% (-0.05% to +1.23%) | +1.78% (+1.46% to +2.12%) | -2.93% (-3.74% to -2.08%) |
+| 50 or more | +2.01% (+0.94% to +3.17%) | -0.17% (-0.48% to +0.13%) | +3.31% (+1.46% to +5.28%) |
+
+So with `"own":"auto"` the supermarket, and small shops where fewer than 50 customers bought an item again, show fewer new items that are bought. Ask for new items in [a second request](#items-to-buy-again), without `own`. No shop whose customers are traders themselves was judged.
 
 ### With the compose.yaml of SHOPS.md
 
