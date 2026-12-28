@@ -107,9 +107,10 @@ ROUNDS, OTHERS = 300, 100
 # The linear ranker's: the mean of the weights that seven data sets teach (bench-results/rankers/small.md), with 0 for partner_sum, which came
 # after them, and how strongly a shop's are drawn to them.
 GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3, 0.0], 10
-# With fewer requests than FEW it has these as they are: the mean of the weights that small shops of four sources teach where fewer teach the
-# ranker (bench-results/small-shops/choice.md, D349). To three digits they change lists.
-OF_SMALL, FEW = [1.428486, 0.183693, -0.360588, 1.599877, 0.040299, 0.0, 0.673218, 0.169113, 0.067938, 0.128646, 0.065793, 0.072380], 10
+# With fewer requests than FEW it has these as they are: the mean of the weights that the small shops of four sources teach where fewer teach the
+# ranker (D349), learned(READ)["new", 10] of small_lists.py to nine digits. With six a list in a hundred holds another item, by a tie.
+OF_SMALL, FEW = [1.428485567, 0.183693327, -0.360588070, 1.599876634, 0.040298799, 0.0,
+                 0.673218361, 0.169113323, 0.067938117, 0.128646192, 0.065793481, 0.072380355], 10
 # The own items': the mean of the weights that five shops teach (bench-results/small-shops/check.md), the last two those of the times bought and
 # of bought_again. A shop's are drawn to them, as strongly, where fewer than ENOUGH of the customers who teach bought an own item again (D250).
 # A column's spread counts as LEAST_SPREAD at least, since a weight on one that hardly varies would cost nothing.
