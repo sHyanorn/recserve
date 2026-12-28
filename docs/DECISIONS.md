@@ -4099,3 +4099,65 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **The program lost Iowa's lines, its luck, its download and how its file was read,** and with them the place that `uci` took for it in a rehearsal. How a side is built, served, asked and counted is not touched. Of the 223 statements at the top of candidate.py 196 are the same, 7 are gone, and 20 differ in what named Iowa or the registration. All that `x5`, `health` and `pet` take from them has the same value as before: sets, files and their addresses, steps, line W with its luck, and the choice of the rivals. So their rehearsals stand, all three at 6af7a9f4 and `health` at 44959bd4 too
 - **`small` was rehearsed once more,** at 093f8690 in a new clone of 50 commits, with the commands of section 10 ([table](../bench-results/candidate-060/rehearsal-2.md)). It took 13 minutes. Its 27 results are to the bit those of before, and the five of `uci` in Iowa's place are gone. `table` refuses four files of two commits, and did. For this table alone the other three have the new commit in a copy; it says itself that they were made at 6af7a9f. It differs from the table of 6af7a9f in Iowa's rows, the commit and the times, and in nothing else
 - Eleven of the places that changed were broken once each, and a test saw each
+
+## D340 The candidate for 0.6.0 on unread orders: every line holds, and all three changes go in, the column with ten partners
+- Date: 2026-12-28
+- State: in for 0.6.0, by the [second registration](registration/candidate-060-2.md) and its one run ([table](../bench-results/candidate-060/confirm.md)). The changes are the column of partners (D283), the repurchase share (D245) and the general weights below 50 (D259). Every figure below is a change over 0.5.0 unless it says otherwise
+- **The figures are final.** A reader counted the run again from the four parts' files with programs of their own, before looking at the table. The outcome of each step is the same, the 44 changes that they compared are equal, and the ends of the intervals differ by 0.04 points at most. X5's intervals could only be read, since its file has no figure for a customer
+- **Step W: ten partners.** X5's customers find 5.38% more new items by the column from 10 than by the one from 5 (+4.92% to +5.84%), so `PARTNERS` is 10 (D341)
+- **Step A: the column goes in.** Its 20 lines hold. New items without `own`:
+
+  | asked for | the change | the interval had to lie above |
+  |---|---|---:|
+  | X5, at the start | +6.02% (+5.57% to +6.48%) | +1% |
+  | X5, customers with one order | +1.99% (+1.22% to +2.74%) | -2% |
+  | X5, at the customers' own moment | +5.22% (+4.77% to +5.67%) | 0 |
+  | Amazon, the mean of four categories | +10.04% (+8.65% to +11.43%) | 0 |
+  | each of them, from the least to the most | +7.21% (+4.75% to +9.69%) to +11.75% (+8.60% to +14.93%) | -4% |
+  | small shops where 1 to 9 bought an item again | -0.99% (-3.03% to +1.00%) | -5% |
+  | 10 to 49 | +0.58% (-0.05% to +1.23%) | -3% |
+  | 50 or more | +2.01% (+0.94% to +3.17%) | -3% |
+
+  X5's customers with several orders find 6.24% more (+6.01% to +6.47%). With that recserve catches up with BM25 there but for 0.38%, where 0.5.0 was 6.0% behind. Where fewer than 50 bought an item again the two marketplaces differ: at `marketplace` fewer new items are found for certain, -1.25% (-2.42% to -0.22%) with 1 to 9 and -0.68% (-1.04% to -0.31%) with 10 to 49. At `megamarket` it is -0.72% (-4.77% to +3.14%) and +1.84% (+0.67% to +3.06%)
+- With `"auto"` the column alone moves no group's right items by more than 0.1%, X5's customers with one order aside, who get 0.27% more (-0.04% to +0.58%)
+- **Step C: the share and the general weights go in.** Its 24 lines hold. All right items with `"auto"`, by everything that goes in:
+
+  | | the shop's own customers | others |
+  |---|---|---|
+  | X5 | +1.95% (+1.87% to +2.02%) | |
+  | small shops where 1 to 9 bought an item again | +7.67% (+6.29% to +9.13%) | +13.10% (+11.16% to +15.16%) |
+  | 10 to 49 | +1.78% (+1.46% to +2.12%) | +3.38% (+2.95% to +3.84%) |
+  | 50 or more | -0.17% (-0.48% to +0.13%) | -0.19% (-0.57% to +0.16%) |
+
+  - The figure to quote for the smallest shops is that of their own customers, +7.67%. The others of many shops are drawn from the same customers, so their interval may be too narrow. The two marketplaces differ too: the others get +8.51% (+7.22% to +9.93%) and +17.69% (+14.07% to +21.66%), and own customers +6.08% (+4.51% to +7.71%) and +9.25% (+7.03% to +11.73%). Without the tenth of the shops that gains most the others still get +6.3% and +12.3%
+  - No line tells what of a gain comes from the share and what from the general weights
+- **Three lines hold with the whole interval below 0: with `"auto"` fewer new items are found.** Where a line on harm holds so, the registration lets the change in all the same, asks CHANGELOG.md and README.md to say how many items fewer are found, and forbids to call it harmless. It is so for the new items of the whole candidate at X5, in line 21, and in small shops with 1 to 9 and with 10 to 49, in lines 28 and 29:
+
+  | | new items with `"auto"` | the same over the column alone, lines 4, 13 and 14 |
+  |---|---|---|
+  | X5 | -1.32% (-2.34% to -0.30%) | -1.43% (-1.69% to -1.17%) |
+  | small shops where 1 to 9 bought an item again | -6.43% (-8.39% to -4.53%) | -6.32% (-7.74% to -5.10%) |
+  | 10 to 49 | -2.93% (-3.74% to -2.08%) | -3.35% (-3.77% to -2.96%) |
+  | 50 or more | +3.31% (+1.46% to +5.28%) | -0.06% (-0.32% to +0.19%) |
+
+  Where 1 to 9 bought again the loss reaches beyond the 5% that a line allows by itself, down to -7.74% in line 13 and -8.39% in line 28. Both hold only by the second condition, two right items won for each new one lost. At `marketplace` alone that condition holds barely. 3.2 and 2.8 are won for one there, and the lower ends of what is won beyond two are +0.03 and +0.01, as a share of the new items found without the change
+- **A simple list is ahead for certain at six places:**
+
+  | where | which | recserve over it |
+  |---|---|---|
+  | X5, new items, at the start | BM25 | -0.38% (-0.64% to -0.12%) |
+  | X5, the same, customers with several orders | BM25 | -0.37% (-0.65% to -0.10%) |
+  | X5, `"auto"`, customers with several orders | the best of the lists of own items (list c) | -0.22% (-0.33% to -0.11%) |
+  | small shops with 1 to 9, `"auto"` | the times bought, ties by current sales (list a) | -1.60% (-3.02% to -0.13%) |
+  | small shops with 1 to 9, new items | the simple way | -12.81% (-18.46% to -6.72%) |
+  | small shops with 1 to 9, new items | the best sellers | -18.14% (-24.25% to -11.13%) |
+
+  confirm.md names five. Its program sets X5's customers beside the lists of own items all together alone, where list c is level, -0.08% (-0.19% to +0.03%). The reader found the sixth in `x5.json.gz`. The table stays as the one run wrote it. At the four categories recserve is ahead of the best of the three simple lists, which is the simple way at each, by 11.36% to 20.94%
+- **The simple way is D268's method with another list of 60 settings.** Both are BM25 with B 0, older purchases counting for less, times the recent sales, with the setting that found most in the 28 days before. D268's settings vary the days of rows and the neighbours of an item too. The run's, which are D252's, keep 1,095 days and every neighbour, vary the half-life and the sales further, and go on by a step where an end is taken. On the 31 periods of the two read categories that both were counted on, the run's list finds 0.0297 and 0.0203 of ten ([table](../bench-results/partners/loss.md)) and D268's 0.0290 and 0.0199 ([table](../bench-results/rankers/own-lists.md)), so about 2% less. On the four unread categories D268's list was not counted
+- **BM25 at the categories was asked in the form of before 1ef84ec.** What a customer had bought before the export's three years left the list only after its ten were taken, which `new_lists.py` has mended since. On the two read categories the mend moved recserve's lead over BM25 by 0.1 points. It is not the strongest list at any category
+- **What no line judged:** a shop whose customers are traders themselves, as a wholesaler's are (D339). X5 is one chain's last 28 days in one file, and a small shop here is a part of a large one (section 12)
+- **The downloads.** `candidate-060-amendments.md` promised to say whether they are the files of the run that was stopped. The reader has compared them: X5's file and the twelve of the categories have the SHA-256 that `x5`, `health` and `pet` had written down then. Four months of `marketplace` and the file of `megamarket` are those that were read for their shape. For February to April 2020 there is no earlier value
+- **The run.** Each part ran once and none began anew. A degraded answer would have ended it (section 8). Of the 1,637,573 lists that the gateways gave in small shops all but 25 hold the items that are counted, where one in a thousand was allowed. Two things about how it went:
+  1. Three of the four that ran the parts saw a few lines of the simple lists' figures in their logs, while they looked whether the run went on. They told nobody and changed nothing. `table` alone counts the changes, and it had all four files first
+  2. A worker that the kernel kills is noticed an hour or two later at `x5` and `health`, once the tasks beside it have ended. That costs time and changes no figure. None was killed
+- `candidate.py table` holds its tree to the registered commit, so it writes the table again from a checkout of 49d624ad alone. The program of here, with `PARTNERS` 10 and that check taken out, gives the same table from the four files, but for the commit in its first line

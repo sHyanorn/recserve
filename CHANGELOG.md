@@ -17,11 +17,24 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ### Better lists
 
-Offline, on orders that chose the changes and so flatter them. Not confirmed on new orders yet.
+**On orders that nobody here had read, a supermarket's customers bought 6.0% more of the new items that they were shown than with 0.5.0, those of four Amazon categories 10.0% more, and with `"own":"auto"` the customers of the smallest shops 7.7% more of all ten items.** At the supermarket the new items catch up with BM25's, of which customers still bought 0.4% more. This is offline, counted once by [a rule written before](https://github.com/sHyanorn/recserve/blob/main/docs/registration/candidate-060-2.md) that could have refused each change (D340, [every figure](https://github.com/sHyanorn/recserve/blob/main/bench-results/candidate-060/confirm.md)). The change of the right items among ten over 0.5.0, with its 95% interval:
 
-- **`"own":"auto"` works in a small shop.** Where fewer than 50 customers of the newest orders bought an item again, the weights of a customer's own items lean on what five other shops taught, and where nobody did, `"auto"` now shows such items, which it left out before. The build says in one line which it was (D259, D316).
-- **`"own":"auto"` knows which items people buy again at all.** A bundle now says for each item how many of its customers bought it a second time. A supermarket's customers bought 2.3% more of the ten items, a grocery's 3.9%, and those of three other shops 0.1% to 2.6% ([figures](https://github.com/sHyanorn/recserve/blob/main/bench-results/own-auto/ways.md), D241). Answers without `own` and with a number stay as they are.
-- **The ranker reads a customer's whole history.** It knew what goes with each of the last ten items. A bundle now says for each item which five others go best with it in customers' whole histories, and a request adds up what every line of the history says of an item, up to 500 lines, an older one counting for less. Customers of eleven data sets were shown 1.2% to 11.6% more new items that they then bought, 4.7% in the mean ([figures](https://github.com/sHyanorn/recserve/blob/main/bench-results/partners/narrower.md), D257, D283).
+| | new items, without `own` | all items, `"own":"auto"` | new items, `"own":"auto"` |
+|---|---|---|---|
+| A supermarket, 190,127 requests | +6.02% (+5.57% to +6.48%) | +1.95% (+1.87% to +2.02%) | **-1.32%** (-2.34% to -0.30%) |
+| Four Amazon categories, the mean | +10.04% (+8.65% to +11.43%) | | |
+| 380 small shops where 1 to 9 customers bought an item again | -0.99% (-3.03% to +1.00%) | +7.67% (+6.29% to +9.13%) | **-6.43%** (-8.39% to -4.53%) |
+| 940 where 10 to 49 did | +0.58% (-0.05% to +1.23%) | +1.78% (+1.46% to +2.12%) | **-2.93%** (-3.74% to -2.08%) |
+| 79 where 50 or more did | +2.01% (+0.94% to +3.17%) | -0.17% (-0.48% to +0.13%) | +3.31% (+1.46% to +5.28%) |
+
+The four categories are Health_and_Household, +7.21% (+4.75% to +9.69%), Pet_Supplies, +9.98% (+7.37% to +12.61%), Grocery_and_Gourmet_Food, +11.22% (+8.45% to +14.04%), and Sports_and_Outdoors, +11.75% (+8.60% to +14.93%). The small shops are cut from the orders of two marketplaces, and the middle column has their own customers.
+
+- **With `"own":"auto"` fewer new items are found** at the supermarket and in small shops where fewer than 50 customers bought an item again, as the last column says. Where 1 to 9 did, the loss may be larger than the 5% that the rule allowed by itself. The change went in because it won over two more right items in all for each new one that it lost. Give new items [a request of their own](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#items-to-buy-again), without `own`.
+- **Not judged:** a shop whose customers are traders themselves, as a wholesaler's are.
+- **The ranker reads a customer's whole history.** It knew what goes with each of the last ten items. A bundle now says for each item which ten others go best with it in customers' whole histories, and a request adds up what every line of the history says of an item, up to 500 lines, an older one counting for less (D283, D341).
+- **`"own":"auto"` knows which items people buy again at all.** A bundle now says for each item how many of its customers bought it a second time (D245).
+- **`"own":"auto"` works in a small shop.** Where fewer than 50 customers of the newest orders bought an item again, the weights of a customer's own items lean on what five other shops taught, and where nobody did, `"auto"` now shows such items, which it left out before. The build says in one line which it was (D259, D316). Nothing was counted that tells which of this change and the one before a gain comes from.
+- With a number in `own` a customer's own items stay as they were, and the others come from the new ranker.
 
 ### Fixed
 
@@ -56,7 +69,7 @@ Your lists will change. The gains are from offline checks, each by a rule writte
 
 - **The bundle learns from every order,** the newest included, and one order counts as much as a long history. On two Amazon categories customers were shown 29% more of what they then bought with a bundle built every 28 days, and 5% more with one kept for 14 months. The items of a list are more alike ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/BENCHMARKS.md#a-bundle-of-every-order-2026-12-23)).
 - **What is bought together counts by how often.** On two other Amazon categories that gave 18% more. A grocery had no certain gain ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/BENCHMARKS.md#how-often-items-are-bought-together-2026-12-24)).
-- **A new ranker** puts the items in order. Customers were shown 20% more new items that they then bought on two further Amazon categories, and 13% more at a supermarket, with new bundles ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25)). At the supermarket that is about level with the best sellers. A well-set BM25 finds as many at the two categories and more at the supermarket ([table](https://github.com/sHyanorn/recserve/blob/main/README.md)). With one bundle kept for months, two of the three shops that helped choose the ranker gained nothing or [lost up to 2.7%](https://github.com/sHyanorn/recserve/blob/main/bench-results/rankers/path.md#the-first-bundle-kept-to-the-end).
+- **A new ranker** puts the items in order. Customers were shown 20% more new items that they then bought on two further Amazon categories, and 13% more at a supermarket, with new bundles ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25)). At the supermarket that is about level with the best sellers. A well-set BM25 finds as many at the two categories and more at the supermarket ([table](https://github.com/sHyanorn/recserve/blob/v0.5.0/README.md)). With one bundle kept for months, two of the three shops that helped choose the ranker gained nothing or [lost up to 2.7%](https://github.com/sHyanorn/recserve/blob/main/bench-results/rankers/path.md#the-first-bundle-kept-to-the-end).
 
 ### Faster
 
