@@ -7,6 +7,7 @@ from test_own_auto import the_builder_s_seed  # noqa: F401
 from test_small_column import small  # noqa: F401
 
 import numpy as np
+import pytest
 
 
 def test_the_lists_are_the_replay_s(small):  # noqa: F811
@@ -36,3 +37,83 @@ def test_what_stands_below_a_right_item():
     columns = np.array([[3, 1], [1, 1], [3, 1], [2, 1], [9, 1]], float)
     assert s.below(columns, np.array([True, False, False, False, True])).tolist() == [[2.5 / 4, .5], [1, .5]]
     assert s.below(columns, np.zeros(5, bool)).shape == (0, 2)
+
+
+def test_each_way_shows_what_it_says(small):  # noqa: F811
+    """Below its border the simple list's order shows own items first, by the times bought and then the sales of 14 days, and new ones by these sales; the weights of small shops stand in own.npy as they were given, times one number, whatever the shop's lessons say. At its border a way is today's."""
+    (_, start, export, who), _ = small
+    shop, general = sc.Shop(export), np.array(build.OWN_GENERAL)
+    queries, taught = s.lessons(shop)
+    n, m = len(queries), build.own_again(taught)
+    assert n > 2 and m > 2
+    row, own_row = np.array(build.GENERAL)[::-1], general[::-1]
+    scorers = s.rankers(queries, {n: row, n + 1: row})
+    assert set(scorers) == {s.TODAY, (s.ORDER, n + 1), (s.SMALL, n + 1)}
+    own = {way: s.owns(way, score, queries, taught, general, {m: own_row, m + 1: own_row}) for way, score in scorers.items()}
+    assert all(set(x) == {s.TODAY, (s.ORDER, m + 1), (s.SMALL, m + 1)} for x in own.values())
+    for x in own.values():
+        w = x[s.SMALL, m + 1][:-1]
+        np.testing.assert_allclose(w / w[-1], own_row / own_row[-1], rtol=1e-5)
+    np.testing.assert_allclose(scorers[s.SMALL, n + 1](np.eye(len(row), dtype=np.float32)), row, rtol=1e-6)
+    scorers[s.TODAY] = lambda x, score=scorers[s.TODAY]: 200 + score(x)  # a ranker whose scores run high
+    users, theirs = who["inside"]
+    lists = s.answers(shop, users, theirs, start, scorers, own)
+    sales, bought = {}, {}
+    for u, i, t in export:
+        if t >= start - s.p.YEAR:  # what a gateway still knows
+            bought.setdefault(u, []).append(i)
+        if t >= start - s.sh.W:
+            sales[i] = sales.get(i, 0) + 1
+    parted = 0
+    for r, u in enumerate(users):
+        if u not in bought:
+            continue  # the others get the best sellers
+        mine = [(bought[u].count(i), sales.get(i, 0)) for i in set(bought[u])]
+        shown = lists["own auto", s.TODAY, (s.ORDER, m + 1)][r]
+        had = [i for i in shown if i in bought[u]]
+        assert shown[: len(had)] == had and [(bought[u].count(i), sales.get(i, 0)) for i in had] == sorted(mine, reverse=True)[:10]
+        new = [sales.get(i, 0) for i in lists["without own", (s.ORDER, n + 1), s.TODAY][r]]
+        assert new == sorted((k for i, k in sales.items() if i not in bought[u]), reverse=True)[:10]
+        parted += len(set(new)) > 1 and len(had) > 0
+    assert parted
+
+
+def made(source, group, n, **over):
+    """n shops of a cell in which every list finds 50 own items and 50 new ones for 100 requests, but for those that over names, which are functions of the shop's number."""
+    names = [f"own auto/{k}" for k in s.PLACES["own"][1]] + [f"without own/{k}" for k in s.PLACES["new"][1]] + [f"{how}/{new}/{own}" for how in ("own auto", "without own") for new, own in ((s.TODAY, s.TODAY), ("new way", s.TODAY), (s.TODAY, "own way"))]
+    return [(source, group, {f"{w}/{k}": np.array([*over.get(f"{w}/{k}", lambda _: (50, 50))(at), 0, 100], float) for k in names for w in ("inside", "asked")} | {"again": 5, "teach": 3}) for at in range(n)]
+
+
+def test_a_way_is_refused_for_a_certain_loss_of_its_size_alone(monkeypatch):
+    """1% with "auto" in one cell, over any list and over today's; not 0.97%, and not a loss that hangs on one shop. Without own it takes 2%, as it does for the new items beside list a's. No gain over today's with 1 to 9 refuses too."""
+    monkeypatch.setattr(s, "named", lambda way: way)
+
+    def why(place="own", **over):
+        shops = made("uci", "1 to 9", 30, **{"inside/own auto/today's/own way": lambda _: (52, 50), "inside/without own/new way/today's": lambda _: (0, 52)} | over)
+        cells = {("uci", "1 to 9"): [x for *_, x in shops]}
+        return s.judged(cells, place, s.TODAY if place == "own" else "new way", "own way" if place == "own" else s.TODAY)[1]
+    assert why() == why("new") == []
+    assert why(**{"inside/own auto/list c": lambda _: (53, 50)}) == []  # 0.97% fewer
+    assert len(why(**{"inside/own auto/list c": lambda _: (54, 50)})) == 2  # in the cell and at the mean
+    assert why(**{"inside/own auto/list c": lambda at: (52 + 60 * (at == 0), 50)}) == []  # one shop alone has it
+    assert len(why(**{"asked/own auto/today's/own way": lambda _: (48, 50)})) == 2
+    assert len(why(**{"inside/own auto/list a": lambda _: (40, 60)})) == 1  # the new items, at the mean alone
+    assert why(**{"inside/own auto/today's/own way": lambda _: (50, 50)}) == ["no gain over today's with 1 to 9: +0.0%"]
+    assert why("new", **{"inside/without own/BM25": lambda _: (0, 53)}) == []  # 1.9%
+    assert len(why("new", **{"inside/without own/BM25": lambda _: (0, 54)})) == 2
+
+
+@pytest.mark.parametrize("other, taken", [((60, 50), s.SMALL), ((55, 45), s.ORDER), ((45, 55), s.SMALL)])
+def test_which_of_two_ways_is_taken(monkeypatch, other, taken):
+    """Both ways for own items pass: the one that finds more for certain is taken, and of two that find as many the one with more right new items. The other border finds less and is left. For new items the one with less code is taken, whatever the other finds."""
+    monkeypatch.setattr(s, "named", lambda way: way if way == s.TODAY else f"{way[0]} {way[1]}")
+    shops = made("uci", "1 to 9", 30)
+    for *_, x in shops:
+        for (name, below), right in {(s.ORDER, 10): (55 - (other[0] == 45) * 5, 45 + (other[0] == 45) * 5), (s.ORDER, 50): (52, 45), (s.SMALL, 10): other, (s.SMALL, 50): (50, 45)}.items():
+            x[f"inside/own auto/{s.TODAY}/{name} {below}"] = np.array([*right, 0, 100.])
+        for name, right in ((s.ORDER, 60), (s.SMALL, 90)):
+            x[f"inside/own auto/{name} 5/{s.TODAY}"] = x[f"inside/without own/{name} 5/{s.TODAY}"] = np.array([0, right, 0, 100.])
+    assert s.taken("own", {(name, below): ({}, []) for name in (s.ORDER, s.SMALL) for below in (10, 50)}, shops) == (taken, 10)
+    assert s.taken("own", {(s.ORDER, 50): ({}, []), (s.SMALL, 10): ({}, ["refused"])}, shops) == (s.ORDER, 50)
+    assert s.taken("new", {(name, 5): ({}, []) for name in (s.ORDER, s.SMALL)}, shops) == (s.ORDER, 5)
+    assert s.taken("new", {(s.ORDER, 5): ({}, ["refused"])}, shops) is None
