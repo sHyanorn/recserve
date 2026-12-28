@@ -4347,12 +4347,38 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - A shop where nobody taught the ranker had `GENERAL`, and has `OF_SMALL` now
 - The build's line says how many customers could teach the ranker and that it takes 10. The shares after it are counted with these weights, which have learned from none of the shop's customers
 
+## D350 Of a customer's own items with one score the gateway shows the one bought latest first
+- Date: 2026-12-28
+- State: in for 0.7.0. It came out of the check's recount, and stays although the row that it was found with is dropped (D354)
+- Found by a reader who counted the check again with programs of their own: customers with ten own items or more got 0.9% to 1.5% fewer right items by the row that was checked than by list a, for certain in all four cells. The two part equals in different ways, and list a takes the one bought latest
+- Decision: with `own` "auto" the gateway orders own items by their score, then by the time of the latest purchase, then by the lower ID (`likelyOwn`). Before, the lower ID parted them. The items of one order share a time, and a history holds them in no order that means anything, so the time decides and not the place. With a number in `own` nothing changes
+- By 0.6.0's weights two own items hardly ever have one score, so little changes: see D352
+- `golden.jsonl` and `verify.py` compare the scores of own items by ID and do not know the order. A 0.6.0 gateway serves the same bundles and parts by ID
+- `TestOwnAutoIsAPlainSort` holds it, by histories in which many items have one score. It failed with equals parted by the ID alone, with the earliest first, by the place in the history, and with the higher ID first in one order
+
 ## D351 The switch between 0.6.0's weights of own items and 0.5.0's is out
 - Date: 2026-12-28
-- State: `FEW_ARE_DRAWN` and what stood behind it are out of `build.py`: the third form of `own_weights`, `LEAST_AGAIN`, and two lines that the build could say (D215, D273). D340 took the general weights, so nothing set the switch any more. The fit drawn to `OWN_GENERAL` stays, for the shops that D350 leaves to it
+- State: `FEW_ARE_DRAWN` and what stood behind it are out of `build.py`: the third form of `own_weights`, `LEAST_AGAIN`, and two lines that the build could say (D215, D273). D340 took the general weights, so nothing set the switch any more. The fit drawn to `OWN_GENERAL` stays, for shops where fewer than 50 bought an own item again (D259)
 - Out with it: the step `few` of `general_row.py`, which built by the switch and did nothing else, and the two tests of the form
 - **`candidate.py` stays as it ran.** Its `ask` builds a side by the switch in one line. To take `ask` out would have cost some 190 lines and changes to 27 tests, for a program that refuses to go on anywhere but at the commit that is registered. Instead a builder now ends when it is told to set a constant that it lacks, where it would have built another side under the name
 - To run either once more: [COMMITS.md](../bench-results/COMMITS.md), the last line
+
+## D352 The product gives the study's lists: 132 of the check's shops through the builder and the gateway
+- Date: 2026-12-28
+- State: a proof, on the commit of D355, whose builder and gateway are what goes in
+- **How.** Shops of the check, laid out by its program and drawn with the seed 26: 30 of each marketplace with 1 to 9 who bought again, 30 with 10 to 49, and the 2 without any that were drawn. Larger shops had to be made for 50 or more: 4 or 8 shops of 800 customers of one period as one, 5 for each marketplace. Each was split, built by README.md's options and by the seed that the study took, and the gateway was asked for every own customer who came back and for a stranger, with `"auto"` and without `own`. Beside it stands the study's way: `small_lists.py`'s `answers` with the weights that the check asked, by all their digits
+- **The lists are the study's.** Of 38,292 lists of 19,146 customers and strangers all but one hold the same ten items, and all but 7 in the same order. The one is by the ninth digit of the weights (D349)
+- **From 10 requests on the bundle is 0.6.0's, byte for byte,** the manifest too: all 66 such shops, 10 of them with 50 or more who bought again. Under 10 four files differ in each of the 66 others, `ranker.onnx`, `own.npy`, whose scale is the ranker's, `golden.jsonl` and `manifest.json`
+- **Either gateway serves either's bundle.** 0.6.0's gateway gave the new bundles' answers and the new one 0.6.0's. Without `own` all 19,146 are the same, item by item with the scores. With `"auto"` 23 differ, 3 of them in an item, and as many with either bundle. 22 of the 23 were taken apart, all but the one of a larger shop. In each the scores are the same place by place, so the two gateways part equal ones in their own ways (D350)
+- What was planted to see the tests fail, one fault at a time:
+
+  | fault | caught by |
+  |---|---|
+  | the border of 10 counted on each half of the requests | `test_fewer_than_ten_requests_move_no_weight` |
+  | 10 requests taken for too few, the shop's few requests move the weights | the same |
+  | two of the 12 weights swapped | `test_the_weights_of_small_shops_are_those_of_the_record` |
+  | a builder takes a constant that it lacks (D351) | `test_a_builder_without_a_constant_builds_no_side` |
+  | equals by the ID, the earliest first, by the place, the higher ID first | `TestOwnAutoIsAPlainSort` |
 
 ## D353 In which shops own items may stand first: the bounds that are decided, and the rule for one that is open, written before its table
 - Date: 2026-12-28
@@ -4404,3 +4430,22 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **In the table and in no rule:** list a, 0.6.0 as it is, the right new items, and by themselves the customers with ten own items or more
 - **Said beforehand.** This is the third look at the check's shops, and the way was picked after two. So what it finds there flatters it, and the made shops are the ones that say something new. At the sources that chose, `uci` stands at -2.2% (-4.5% to +0.1%) against 0.6.0, by equals parted the old way
 - If it fails, only the weights of small shops for new items and the order of equals go into the product. No fourth way is tried
+
+## D356 The placed way does not go in: 0.6.0's way for own items stays
+- Date: 2026-12-28
+- State: the result of D355's rule ([table](../bench-results/small-shops/placed.md), `small_lists.py placed`). This was the last way that is tried. Of the study only the weights of small shops for new items (D349) and the order of equals (D350) go into the product
+- **At the made shops it is refused.** Of 114 changes 11 are losses of 1% or more for certain. Seven are of cells, all at `uci`:
+
+  | `uci`, who teaches and how many of them ever buy again | own customers | others |
+  |---|---|---|
+  | 100 to 249, 1% | -1.3% (-2.0% to -0.6%) | -0.5% (-1.2% to +0.2%) |
+  | 100 to 249, 2% | -3.4% (-4.5% to -2.5%) | -2.7% (-3.9% to -1.7%) |
+  | 50 to 99, 5% | -6.0% (-8.7% to -3.4%) | -5.7% (-8.0% to -3.4%) |
+  | 100 to 249, 5% | -5.5% (-6.6% to -4.3%) | -6.9% (-8.6% to -5.2%) |
+
+  The other four are means of groups: three in which these cells stand, and one of others where nobody buys again, by the categories of Amazon, whose cells have few right items. At `cosmetics` and `electronics` no cell refuses it
+- **Why.** Where few own items are bought again, 0.6.0's weights still find some of them: at `uci` with 5% and 100 to 249 who teach 0.0994 right own ones of ten. The times bought say less there, and the line then gives own items fewer places, 0.0362. The new items that take these win less than is lost
+- **At the check's shops it would have passed.** Own customers find 1.0% to 5.2% more than by 0.6.0's way beside the same ranker, and others 2.3% to 5.6% more. Beside list a they stand at -0.1% and +0.1% at `megamarket`, and at +7.4% and +2.6% at `marketplace`. These shops had been looked at twice before, and the way was picked after that. So the made shops decide, as D355 says
+- **What stays as it was with 0.6.0:** at `megamarket` `"auto"` finds fewer right items than list a in small shops, 5.0% with 1 to 9 who bought again and 3.3% with 10 to 49, and at `marketplace` 5.2% and 1.6% more, by the same table's right items of ten. **README.md goes on sending a small shop to the simple list** where its customers buy the same things again
+- The made shops are made: their customers lost what they had bought again and have long histories (D353). How many real shops are like that nobody knows. A way that wins at two marketplaces and loses there is not put into every small shop on that
+- The weights for a made shop leave out what its source taught. They were not drawn again for this run: they are the four rows that the study's own run of `learned` gave, whose mean is `OF_SMALL`

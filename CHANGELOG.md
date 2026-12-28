@@ -47,6 +47,12 @@ A bold change is a loss for certain. The small shops are cut from the orders of 
 - **`"own":"auto"` works in a small shop.** Where fewer than 50 customers of the newest orders bought an item again, the weights of a customer's own items lean on what five other shops taught, and where nobody did, `"auto"` now shows such items, which it left out before. The build says in one line which it was (D259, D316). Nothing was counted that tells which of this change and the one before a gain comes from.
 - With a number in `own` a customer's own items stay as they were, and the others come from the new ranker.
 
+### Small shops
+
+- **A small shop's lists change with its next build.** Where fewer than 10 customers of the newest orders bought something that the ranker could learn from, it now has weights that other small shops taught (D349). The new items without `own` found more right ones by them than the best sellers in small shops cut from two marketplaces. Where 1 to 9 customers had bought an item again it was 25% more at `marketplace` and 45% at `megamarket`, and where 10 to 49 had, 24% and 56%. That was in weeks that had been judged before, with other customers ([record](https://github.com/sHyanorn/recserve/blob/main/bench-results/small-shops/check-2.md), D348). The build's lines say if your shop is one of these.
+- **To go back,** build with the 0.6.0 image of `recserve-bundle`. This gateway serves its bundles.
+- With `"own":"auto"` two of a customer's own items that score the same now stand by the latest purchase, where the lower ID came first (D350). This comes with the gateway, whatever the bundle.
+
 ### Fixed
 
 - **The first purchase after a restart** could take 5 seconds to its customer's history, and a gateway 5 seconds more to start. Both now wait half a second at most (D317).
