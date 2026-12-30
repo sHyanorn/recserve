@@ -4468,9 +4468,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | `olist`, a marketplace | 40.5% | 30.7% | 39.3% |
 
 - It is a ceiling of the gain as well as of the right items: a list that is as good for these items as recserve is for the others finds that share more, and one that takes a place from an item that sells finds less
-- **It goes by how often an item sells, and not by how new the shop's range is.** Where an item sells for years or to many, as in the first three shops, hardly a purchase is lost. `electronics` and `jewelry` sell many items a few times. At `uci` it is 0.2% to 5.0% from month to month, with the ranges that come in
+- **It goes by how often an item sells, and not by how new the shop's range is.** Where an item sells for years or to many, as in the first three shops, hardly a purchase is lost. `electronics` and `jewelry` sell many items a few times. At `uci` it is 0.1% to 6.1% in four weeks, with the ranges that come in
 - **At `uci` and X5 two thirds of it need no text:** the item has sold by the evening before. There a bundle that knows the item from its first day, with nothing but its ID, could show it once it sells
-- `cosmetics` and X5 have 81 and 61 days of orders before the first week, so an old item that sells seldom counts as new there. These figures are too high rather than too low. `electronics` has 167 days, and falls from 5.6% to 3.2% over its weeks
+- `cosmetics` and X5 have 81 and 61 days of orders before the first week, so an old item that sells seldom counts as new there. These figures are too high rather than too low. `electronics` has 167 days, and its months run from 3.6% to 6.3%
 - **Reviews of Amazon say much more than orders would.** Clothing has 7.7%, books 22.4%, `Amazon_Fashion` 48.1%, without a review before the week. But an item's first review comes long after its first sale:
   1. If one purchase in twenty of `electronics` were known, 28.2% would seem to go to new items, where 4.5% do. For `uci` it would be 5.4% for 1.7%, for `cosmetics` 18.0% for 1.7%
   2. Of clothing's items with their first review in a week 25% had been there for under 90 days, or were not there yet at its start, by Amazon's own date. 68% had been there for longer. For books it is 43% and 45%, for CDs 15% and 80%
