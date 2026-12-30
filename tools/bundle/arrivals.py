@@ -1,21 +1,33 @@
 """Items that nobody, or hardly anybody, has bought yet: how much of what
-customers buy goes to them (docs/DECISIONS.md, D360).
+customers buy goes to them, and ways to show them (docs/DECISIONS.md, D360 and
+D361).
 
 usage: arrivals.py orders WORK [NAME...]
        arrivals.py ceiling WORK OUT
+       arrivals.py ask WORK [--jobs N]
+       arrivals.py choose WORK OUT
 
 NAME is one of SETS. orders downloads a set and keeps the customer, the item
-and the time of each purchase in WORK, and of Amazon's items the texts. ceiling builds nothing: from the middle
-of a set on, a year at most, it takes each week and counts how many of its
-purchases go to items that nobody had bought before the week, and to those with
-1 to FEW purchases, for all purchases and for those of an item that the
-customer had not had. Of `jewelry` and `pakistan` it takes no day on which D261
-may judge lists, and of X5 no customer whose ID leaves 15 to 19 (D263). A review
-of Amazon stands for a purchase, so the second table says what the first makes
-of a shop's orders if one purchase in so many is known, and the third how long
-Amazon's items had been there before their first review. OUT must not exist. It
-needs three packages more: uv run --with pyarrow==22.0.0 --with openpyxl==3.1.5
---with orjson==3.11.4. None of what WORK holds enters the repository.
+and the time of each purchase in WORK, and what the set says of each item, and
+cuts the shops of Amazon's categories.
+
+ceiling builds nothing: from the middle of a set on, a year at most, it takes
+each week and counts how many of its purchases go to items that nobody had
+bought before the week, and to those with 1 to FEW purchases, for all purchases
+and for those of an item that the customer had not had. Of `jewelry` and
+`pakistan` it takes no day on which D261 may judge lists, and of X5 no customer
+whose ID leaves 15 to 19 (D263). A review of Amazon stands for a purchase, so the
+second table says what the first makes of a shop's orders if one purchase in so
+many is known, and the third how long Amazon's items had been there before their
+first review.
+
+ask replays the builder and the gateway by partners.py, with each of WAYS, for
+the bundles of the half that chooses, and keeps in WORK what is right; it goes on
+where it was. choose writes the table of that half and applies D361's rule.
+
+OUT must not exist. It needs three packages more: uv run --with pyarrow==22.0.0
+--with openpyxl==3.1.5 --with orjson==3.11.4. None of what WORK holds enters the
+repository.
 """
 
 import pathlib
@@ -25,23 +37,37 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # for python -I
 
 import argparse
+import bisect
 import contextlib
 import datetime
+import functools
 import hashlib
 import itertools
+import csv as text_csv
+import io
 import re
 import subprocess
+import time
 import zipfile
+from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from typing import NamedTuple
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import again
+import bundle_age as ba
 import fresh
+import own
+import partners as p
 import shape
 import short_histories as sh
 import shops
+import small_column as sc
+import split
+import together
 
 import numpy as np
+import scipy.sparse as sp
 
 with contextlib.suppress(ImportError):  # not in uv.lock: the counts, which the tests hold, do without
     import orjson
@@ -49,6 +75,8 @@ with contextlib.suppress(ImportError):  # not in uv.lock: the counts, which the 
     import pyarrow.compute as pc
     import pyarrow.csv as csv
     import pyarrow.parquet as pq
+
+    SCHEMA = pa.schema([("item", pa.string()), ("name", pa.string()), ("category", pa.string()), ("brand", pa.string()), ("price", pa.float64()), ("there", pa.int64())])
 
 WEEK, FEW = 7 * fresh.DAY, 4
 AMAZON = "https://mcauleylab.ucsd.edu/public_datasets/data/amazon_2023/"
@@ -119,11 +147,10 @@ def texts(name, work):
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     pipe = subprocess.Popen(["bash", "-c", 'set -o pipefail; curl -fsSL --retry 5 "$1" | gzip -dc', "bash", AMAZON + f"raw/meta_categories/meta_{name}.jsonl.gz"], stdout=subprocess.PIPE)
-    schema = pa.schema([("item", pa.string()), ("name", pa.string()), ("category", pa.string()), ("brand", pa.string()), ("price", pa.float64()), ("there", pa.int64())])
-    with pq.ParquetWriter(path.with_suffix(".new"), schema) as f:
+    with pq.ParquetWriter(path.with_suffix(".new"), SCHEMA) as f:
         while lines := list(itertools.islice(pipe.stdout, 100_000)):
             rows = [(r["parent_asin"], r["title"], " > ".join(r["categories"]), r["store"], r["price"] if isinstance(r["price"], (int, float)) else None, there(r["details"])) for r in map(orjson.loads, lines)]
-            f.write_table(pa.table([pa.array(c, t) for c, t in zip(zip(*rows), schema.types)], schema=schema))
+            f.write_table(pa.table([pa.array(c, t) for c, t in zip(zip(*rows), SCHEMA.types)], schema=SCHEMA))
     if pipe.wait():
         sys.exit(f"{name}: the metadata did not come whole")
     path.with_suffix(".new").rename(path)
@@ -242,19 +269,396 @@ def ceiling(work, out):
                    "", "## How long Amazon's items had been there at the start of the week of their first review", "", "| Category | First reviews a week | not yet | under 30 days | 30 to 89 | 90 to 364 | 365 or more | no date | There without a review, of those that got one later |", "|---" * 9 + "|", *ages])
 
 
+# Shops of one kind of goods, cut from Amazon's categories
+
+
+GOODS, SIZE = {"Clothing_Shoes_and_Jewelry": 3, "Books": 1}, (900_000, 2_000_000)  # how many shops of each choose, and as many check; and the reviews of a shop in the three years before its year
+
+
+def joined(column):
+    return pa.concat_arrays([c.cast(pa.large_string()) for c in column.chunks])
+
+
+def cut(name, work):
+    """Cuts the shops of a category: every review of the items at one place of its tree of categories. The places are those with SIZE reviews in the three years before 2022 of which no place above is one; the hash of the place draws them, and the first choose."""
+    u, i, t = load(work, name)
+    with np.load(work / name / "orders.npz") as d:
+        names = pa.array(d["names"].astype(object), pa.large_string())
+    x = pq.read_table(work / name / "texts.parquet")
+    x = x.take(pc.index_in(names, joined(x["item"])))
+    trees = joined(x["category"]).dictionary_encode()
+    paths, of = trees.dictionary.to_pylist(), trees.indices.fill_null(-1).to_numpy()
+    lo, hi = np.searchsorted(t, [weeks(t, END)[0] - ba.EXPORT, weeks(t, END)[0]])
+    lines = np.bincount(of[i[lo:hi]] + 1, minlength=len(paths) + 1)[1:]
+    size = defaultdict(int)
+    for path, n in zip(paths, lines.tolist()):
+        levels = path.split(" > ")
+        for k in range(1, len(levels) + 1):
+            size[tuple(levels[:k])] += n
+    fit = {place for place, n in size.items() if SIZE[0] <= n <= SIZE[1]}
+    fit = sorted((place for place in fit if not any(place[:k] in fit for k in range(1, len(place)))), key=lambda place: hashlib.sha256(" > ".join(place).encode()).hexdigest())
+    for n, place in enumerate(fit[: 2 * GOODS[name]]):
+        mine = np.array([tuple(path.split(" > ")[: len(place)]) == place for path in paths] + [False])[of]
+        k = mine[i]
+        numbers = np.cumsum(mine) - 1
+        at = work / f"{('choose', 'check')[n >= GOODS[name]]} {' - '.join(place[-2:])}"
+        at.mkdir(exist_ok=True)
+        pq.write_table(x.filter(pa.array(mine)), at / "texts.parquet")
+        np.savez(at / "new.npz", u=np.unique(u[k], return_inverse=True)[1].astype(np.int32), i=numbers[i[k]].astype(np.int32), t=t[k], names=np.asarray(names)[mine].astype(str))
+        (at / "new.npz").rename(at / "orders.npz")
+        print(at.name, f"{size[place]:,} reviews in three years, {mine.sum():,} items", flush=True)
+
+
+# The ways
+
+
+fresh.event_id = functools.cache(fresh.event_id)  # each way reads the same rows
+NEAREST, COMMON, AHEAD = 10, .1, 91 * fresh.DAY  # the items that a new one is likened to; the share of the items from which on a word says nothing; and how far ahead a shop's items are for sale before their first purchase
+PARTNERS = sc.set_of((build.PARTNERS,)).tables[str(build.PARTNERS)]
+TODAY, KNOWN, VECTOR, COLUMN, MODEL, LAST = "0.7.0", "in the bundle", "a borrowed vector", "a column of likeness", "the column by a text model", "0.7.0, the last place by likeness"
+WAYS = TODAY, KNOWN, VECTOR, COLUMN, LAST
+
+
+def described(name, work):
+    """What the file of a shop says of each item at its first line, as texts does of Amazon's."""
+    path = work / name / "texts.parquet"
+    if path.exists():
+        return
+    said = {}
+    if name == "uci":
+        for sheet in ("Year 2009-2010", "Year 2010-2011"):
+            for _, code, words, _, _, price, *_ in own.sheet(work / name, sheet):
+                if words:
+                    said.setdefault(str(code), (str(words), "", "", price))
+    elif name in ("electronics", "cosmetics"):
+        with zipfile.ZipFile(work / name / shops.SHOPS[name].file) as z:
+            for month in sorted(z.namelist(), key=lambda n: datetime.datetime.strptime(n, "%Y-%b.csv") if n[:2] == "20" else n):
+                for r in text_csv.DictReader(io.TextIOWrapper(z.open(month), "utf-8")):
+                    if r.get("event_type", "purchase") == "purchase":
+                        said.setdefault(r["product_id"], ("", ".".join(filter(None, (r["category_code"], r["category_id"]))).replace(".", " > "), r["brand"], float(r["price"] or 0)))
+    elif name == "X5":
+        with zipfile.ZipFile(work / name / again.X5_FILE) as z:
+            for r in text_csv.DictReader(io.TextIOWrapper(z.open("data/products.csv"), "utf-8")):
+                said[r["product_id"]] = "", " > ".join(r[f"level_{k}"] for k in range(1, 5)), r["brand_id"], None
+    elif name == "jewelry":
+        rows, = shape.files_of(work / "unread" / name, ["jewelry.csv"])
+        next(rows)
+        for r in rows:  # as shape.jewelry says, some lines lack the category's name and the brand
+            alias, brand, price = (r[5], r[6], r[7]) if len(r) == 13 else ("", "", r[5])
+            said.setdefault(r[2], (" ".join(r[-4:]), " > ".join(filter(None, (alias.replace(".", " > "), r[4]))), brand, float(price or 0)))
+    elif name == "pakistan":
+        rows, = shape.files_of(work / "unread" / name, ["Pakistan Largest Ecommerce Dataset.csv"])
+        i, price, category = shape.columns([h.strip() for h in next(rows)], "sku", "price", "category_name_1")
+        for r in rows:
+            if len(r) > i:
+                said.setdefault(r[i].strip(), (r[i].strip(), r[category], "", float(r[price].replace(",", "") or 0)))
+    rows = [(i, *x, None) for i, x in said.items()]
+    pq.write_table(pa.table([pa.array(c, t) for c, t in zip(zip(*rows), SCHEMA.types)], schema=SCHEMA), path)
+
+
+def words(name, category, brand, price):
+    """The words of an item: those of its name, each level of its category, its brand, and its price to the half of a doubling."""
+    levels = (category or "").split(" > ")
+    return [*re.findall(r"[^\W_]+", (name or "").lower()), *(f"category {' > '.join(levels[:k + 1])}" for k in range(len(levels)) if levels[k]),
+            *([f"brand {brand}"] if brand else []), *([f"price {round(2 * np.log2(price))}"] if price and price > 0 else [])]
+
+
+def weighed(bags):
+    """A row of length 1 for each bag of words: each word by 1 + ln of how often it is there, times the ln of the items over those that have it, but for words of a COMMON share of the items."""
+    vocabulary, rows, cols = {}, [], []
+    for k, bag in enumerate(bags):
+        rows += [k] * len(bag)
+        cols += [vocabulary.setdefault(w, len(vocabulary)) for w in bag]
+    x = sp.csr_matrix((np.ones(len(rows), np.float32), (rows, cols)), shape=(len(bags), max(len(vocabulary), 1)))
+    x.sum_duplicates()
+    has = np.bincount(x.indices, minlength=x.shape[1])
+    x.data = (1 + np.log(x.data)) * (np.log(len(bags) / np.maximum(has, 1)) * (has <= max(COMMON * len(bags), 1)))[x.indices]
+    x.eliminate_zeros()
+    return sp.diags(1 / np.maximum(np.sqrt(np.asarray(x.multiply(x).sum(1)).ravel()), 1e-9)).dot(x).tocsr().astype(np.float32)
+
+
+def likened(x, sold):
+    """The table whose row i and column n say how like n is to i, 0 but where i is one of the NEAREST that sold in the year before; of equals about the one that sold more. x has a row for each internal ID, and sold how often each did."""
+    known = np.argsort(-sold, kind="stable")[: np.count_nonzero(sold)]
+    place, back = np.full(len(sold), -1), np.linspace(0, 1e-5, len(known), dtype=np.float32)
+    place[known] = np.arange(len(known))
+    others, rows, cols, data = x[known].T.tocsr() if sp.issparse(x) else x[known].T, [], [], []
+    for a in range(0, len(sold), 500):
+        s = x[a : a + 500] @ others
+        s = (s.toarray() if sp.issparse(s) else s) - back
+        own = place[a : a + 500]
+        s[np.flatnonzero(own >= 0), own[own >= 0]] = 0
+        top = np.argpartition(-s, min(NEAREST, s.shape[1]) - 1, 1)[:, :NEAREST]
+        values = np.take_along_axis(s, top, 1)
+        n, k = np.nonzero(values > 1e-5)
+        rows.append(known[top[n, k]])
+        cols.append(n + a)
+        data.append(values[n, k])
+    return sp.csr_matrix((np.concatenate(data), (np.concatenate(rows), np.concatenate(cols))), shape=(len(sold), len(sold)), dtype=np.float32)
+
+
+class Bundle(NamedTuple):
+    """What a bundle built at T is made of, with the events of the week after it."""
+
+    T: int
+    seed: int
+    known: list  # the rows (customer, item, time) before it, by time, and those of the week
+    week: list
+    ix: dict  # the internal IDs
+    names: list  # the item of each ID, by its number in the shop's file
+
+    def files(self):
+        """The two older files, which the ranker's vectors and counts are of, and the newest, which teaches it."""
+        second = split.cuts([t for *_, t in self.known])[1]
+        return self.known[:second], self.known[second:]
+
+    def sold(self, rows, days=ba.EXPORT // fresh.DAY):
+        """How often the rows have each item in the last days before T."""
+        return np.bincount([self.ix[i] for _, i, t in rows if t >= self.T - days * fresh.DAY], minlength=len(self.ix) + 1)
+
+
+def bundle(name, work, T, seed, new):
+    """The bundle of a shop at T, with the items for sale that nobody had bought if new says so."""
+    u, i, t = load(work, name)
+    first = np.full(int(i.max()) + 1, np.iinfo(np.int64).max)
+    first[i[::-1]] = t[::-1]
+    k = slice(*np.searchsorted(t, [T - ba.EXPORT, T + span(name)]))
+    code = [f"{c:07d}" for c in np.random.default_rng(1).permutation(len(first)).tolist()]  # so that no ID says when an item came in
+    rows = [(str(who), code[item], when) for who, item, when in zip(*(x[k].tolist() for x in (u, i, t)))]
+    before = bisect.bisect_left(rows, T, key=lambda r: r[2])
+    there = np.unique(i[k][:before])
+    if new:
+        there = np.append(there, np.flatnonzero((first >= T) & for_sale(name, work, T, first)))
+    by = sorted(there.tolist(), key=code.__getitem__)
+    return Bundle(T, seed, rows[:before], rows[before:], {code[item]: n for n, item in enumerate(by, 1)}, [-1, *by])
+
+
+def span(name):
+    """How long a bundle serves, in which a customer is asked for once: a week at a shop. Few of Amazon's customers write twice, and there it is 28 days."""
+    return WEEK if name in SHOPS else ba.SPAN
+
+
+def for_sale(name, work, T, first):
+    """Which items were for sale at T: at a shop those first bought less than AHEAD later, of which the export of the day may have held fewer; at Amazon those that were there, by its own date."""
+    if name in SHOPS:
+        return first < T + AHEAD
+    return pc.less_equal(pq.read_table(work / name / "texts.parquet", columns=["there"])["there"], T).fill_null(False).to_numpy()
+
+
+def vectors(name, work, b):
+    """The vectors of the two older files and of all three; an item without an order there has none."""
+    path = work / name / "vectors" / f"{b.T}-{b.seed}-{len(b.ix)}.npz"
+    if not path.exists():
+        build.SEED = b.seed
+        together.save(path, older=build.als_vectors(b.files()[0], b.ix, build.BASELINE_ALS), every=build.als_vectors(b.known, b.ix, build.BASELINE_ALS))
+    with np.load(path) as d:
+        return d["older"], d["every"]
+
+
+def borrowed(vecs, table, sold):
+    """The vectors, those of items with FEW purchases at most drawn to the mean of the items that they are like, the more the fewer they have."""
+    of = table.T.tocsr()
+    of = sp.diags((sold <= FEW) / (1 + sold) / np.maximum(np.asarray(of.sum(1)).ravel(), 1e-9)).dot(of)
+    return (vecs + of @ vecs).astype(np.float32)
+
+
+def asked(b, vecs, tables, way):
+    """The requests of the week, one for each customer who had bought before it, at their first moment in it, and the ten items that a way shows each, with the ranker that the build teaches it."""
+    build.SEED, (train, labels), hows = b.seed, b.files(), {n: how for n, (how, _, _) in tables.items()}
+    some, every = p.Set(hows, {"way": way}, p.Reading(live=True)), p.names(hows)
+
+    def side(k, rows):
+        return p.Side(vecs[k], build.BASELINE_ALS["regularization"], fresh.State(rows, b.ix, p.YEAR), {n: (x[0], x[1 + k]) for n, x in tables.items()}, some.reading, way.sources)
+    history, begin, wanted = together.timed(train, b.ix), {}, defaultdict(set)
+    for u, i, t in labels:
+        begin.setdefault(u, {"moment": t})
+        wanted[u].add(b.ix[i])
+    lessons = p.lessons_of(side(0, b.known), sorted(wanted.keys() & {u for u, *_ in train}), history, begin, wanted, some.ways, False)
+    ranker = p.taught(way, every, lessons, False)
+    if ranker.requests < build.FEW:
+        ranker = ranker._replace(score=p.scorer(build.linear_ranker(np.array([*build.OF_SMALL, *[0.] * len(way.more[1:])]), 0)))
+    x = p.Asked(p.Case(b.known + b.week, [b.T], True), 0, b.known + b.week, b.ix, True)
+    shown, _ = p.answered(x, side(1, b.known + b.week), some, every, {"way": ranker})
+    return x, shown["way, new"], ranker
+
+
+def tables(b, x=None):
+    """The tables that a bundle's requests read, {name: (how, that of the two older files, that of all three)}: the partners, and with x, a row of words for each internal ID, the likeness."""
+    parts = b.files()[0], b.known
+    out = {"10": (PARTNERS, *(p.tables_of(rows, b.ix, {"10": PARTNERS})["10"][1] for rows in parts))}
+    if x is not None:
+        out["likeness"] = p.How(half=build.HALF_LIFE), *(likened(x, b.sold(rows, 365)) for rows in parts)
+    return out
+
+
+def last_place(b, x, shown, table):
+    """The lists with, in the last place, the item without a purchase that is likest to what the customer bought, where there is one."""
+    never, out = b.sold(b.known) == 0, shown.copy()
+    for r, (hist, times) in enumerate(zip(x.hists, x.times)):
+        if len(hist):
+            said = (.5 ** ((x.ts[r] - times) / fresh.DAY / build.HALF_LIFE)) @ table[hist] * never
+            if said.max() > 0 and said.argmax() not in out[r]:
+                out[r, -1] = said.argmax()
+    return out
+
+
+COUNTED = "never", f"1 to {FEW}", "more"  # how often an item had been bought before the bundle
+
+
+def shown_by(ways, old, b, vecs, x):
+    """{way: (the requests, the ten items that it shows each, by the IDs of b, and its ranker)}. old is the bundle that knows the items with a purchase alone, and x the words of b's items."""
+    column, likeness, both, parts = p.Way(more=("sum of 10",)), p.Way(p.NEAR | p.PAIRS | p.SELLERS | p.FIRST_TABLE << 1, ("sum of 10", "sum of likeness")), tables(b, x), (b.files()[0], b.known)
+    as_old = np.array([0, *(b.ix[c] for c in sorted(old.ix, key=old.ix.get))])  # the IDs of b, by those of old: ALS sees the same orders in the same order
+    alone, out = {"10": both["10"]}, {}
+    for way in ways:
+        if way == TODAY:
+            y, shown, ranker = asked(old, [v[as_old] for v in vecs], tables(old), column)
+            out[way] = y, as_old[shown], ranker
+        elif way == KNOWN:
+            out[way] = asked(b, vecs, alone, column)
+        elif way == VECTOR:
+            out[way] = asked(b, [borrowed(v, table, b.sold(rows)) for v, table, rows in zip(vecs, both["likeness"][1:], parts)], alone, column)
+        elif way == LAST:
+            out[way] = out[KNOWN][0], last_place(b, out[KNOWN][0], out[TODAY][1], both["likeness"][2]), out[TODAY][2]
+        else:
+            out[way] = asked(b, vecs, both, likeness)
+    return out
+
+
+def words_of(name, work, b):
+    """The words of the items of a bundle, a row for each internal ID."""
+    x = pq.read_table(work / name / "texts.parquet", columns=["item", "name", "category", "brand", "price"])
+    with np.load(work / name / "orders.npz") as d:
+        x = x.take(pc.index_in(pa.array(d["names"][b.names[1:]].astype(object), pa.large_string()), joined(x["item"]))).to_pylist()
+    return weighed([[], *(words(r["name"], r["category"], r["brand"], r["price"]) for r in x)])
+
+
+def compared(a):
+    """What each way shows the customers of a bundle that is right, by how often the item had been bought before it; WORK keeps it."""
+    name, k, seed, work = a
+    path = work / name / "lists" / f"{k}.npz"
+    if path.exists():
+        return
+    began, T, p.SPAN = time.time(), starts_of(name, work)[k], span(name)
+    old, b = (bundle(name, work, T, seed, new) for new in (False, True))
+    got = shown_by(WAYS, old, b, vectors(name, work, b), words_of(name, work, b))
+    count, out = b.sold(b.known), {}
+    kind = np.where(count == 0, 0, np.where(count <= FEW, 1, 2))
+    kind[0] = 3  # an empty place
+
+    def kinds(rows):
+        return np.array([np.bincount(kind[list(row)], minlength=4)[:3] for row in rows])
+    (y, *_), users = got[KNOWN], got[TODAY][0].users
+    assert users == y.users
+    for n, (_, shown, _) in enumerate(got.values()):
+        out[f"right-{n}"], out[f"places-{n}"] = kinds(want & set(row) for row, want in zip(shown.tolist(), y.wanted)), kinds(shown)
+    together.save(path, ways=np.array(list(got)), users=np.array(users), orders=y.orders, wanted=kinds(want - set(hist.tolist()) for hist, want in zip(y.hists, y.wanted)), requests=np.array([r.requests for *_, r in got.values()]), **out)
+    print(name, k, f"{len(b.known):,} purchases, {len(old.ix):,} items and {len(b.ix) - len(old.ix):,} without one, {len(users):,} requests, {out['right-0'].sum()} right, {[r.requests for *_, r in got.values()]} teach, {time.time() - began:.0f} s", flush=True)
+
+
+def starts_of(name, work):
+    """Where the bundles of a shop begin to serve: each week, and at Amazon's four times in the year."""
+    t = load(work, name)[2]
+    return weeks(t) if name in SHOPS else weeks(t, END)[4::13]
+
+
+def half(work):
+    """The shops that choose, and which of their bundles."""
+    return {"uci": range(26), "electronics": range(11), **{at.name: range(4) for at in sorted(work.glob("choose *"))}}
+
+
+def ask(work, jobs):
+    """Amazon's first, which take longest."""
+    todo = [(name, k, k % 3 + 1, work) for name, ks in reversed(half(work).items()) for k in ks]
+    with ProcessPoolExecutor(jobs, max_tasks_per_child=1) as pool:
+        list(pool.map(compared, todo))
+
+
+# The choice
+
+
+class Found(NamedTuple):
+    """What the ways found at a shop: the right items of each request, [request, way, how often the item had been bought], and as many draws of their sums over the customers."""
+
+    right: np.ndarray
+    places: np.ndarray
+    wanted: np.ndarray
+    orders: np.ndarray
+    draws: np.ndarray
+
+
+def found(work, name, ks):
+    parts = []
+    for k in ks:
+        with np.load(work / name / "lists" / f"{k}.npz") as d:
+            assert tuple(d["ways"]) == WAYS
+            parts.append((*(np.stack([d[f"{what}-{n}"] for n in range(len(WAYS))], 1) for what in ("right", "places")), d["wanted"], d["orders"], d["users"]))
+    right, places, wanted, orders_, users = (np.concatenate(c) for c in zip(*parts))
+    draws = sh.resampled(list(right.reshape(len(right), -1).T.astype(float)), users.tolist())
+    return Found(right, places, wanted, orders_, draws.reshape(len(draws), len(WAYS), -1))
+
+
+def change(x, way, kinds=slice(None)):
+    """The change of a way's right items over 0.7.0's, over all of these: its value and draws of it."""
+    def of(sums):
+        return (sums[..., WAYS.index(way), kinds].sum(-1) - sums[..., 0, kinds].sum(-1)) / sums[..., 0, :].sum(-1)
+    return of(x.right.sum(0)), of(x.draws)
+
+
+def said(value, draws):
+    lo, hi = np.percentile(draws, [2.5, 97.5])
+    return f"{value:+.1%} ({lo:+.1%} to {hi:+.1%})"
+
+
+def shop_table(shops_):
+    """A line for each shop and way."""
+    out = ["| Shop | Requests | Way | Right of 100 requests | never bought | " + f"1 to {FEW} times | more often | Change of all over 0.7.0 | of those bought more often, over all | Places in 100 for the never bought |", "|---" * 10 + "|"]
+    for name, x in shops_.items():
+        for n, way in enumerate(WAYS):
+            r = x.right[:, n].sum(0) * 100 / len(x.right)
+            more = [said(*change(x, way)), said(*change(x, way, 2))] if n else ["", ""]
+            out.append(f"| {name} | {len(x.right):,} | {way} | {r.sum():.2f} | " + " | ".join(f"{v:.3f}" for v in r[:2]) + f" | {r[2]:.2f} | {more[0]} | {more[1]} | {x.places[:, n, 0].sum() / len(x.right) * 10:.1f} |")
+    return out
+
+
+def choose(work, out):
+    """D361's choice."""
+    x = {name: found(work, name, ks) for name, ks in half(work).items()}
+    text = ["# Ways to show items that nobody has bought: the half that chooses", "", f"`arrivals.py choose` at {sh.head()}.", "", *shop_table(x), "", "| Way | " + " | ".join(("`uci`", "`electronics`", "Amazon's, the mean", "The mean of the three", "never bought items right, for 100 requests, the mean of the three")) + " | |", "|---" * 7 + "|"]
+    amazon, gains = [n for n in x if n not in SHOPS], {}
+    for n, way in enumerate(WAYS[1:], 1):
+        one = {name: change(v, way) for name, v in x.items()}
+        three = [one["uci"], one["electronics"], tuple(np.mean([one[a][j] for a in amazon], 0) for j in (0, 1))]
+        mean = tuple(np.mean([c[j] for c in three], 0) for j in (0, 1))
+        never = np.mean([x["uci"].right[:, n, 0].mean(), x["electronics"].right[:, n, 0].mean(), np.mean([x[a].right[:, n, 0].mean() for a in amazon])]) * 100
+        refused = any(np.percentile(d, 97.5) < 0 for _, d in three)
+        if way != LAST and not refused:
+            gains[way] = mean[0]
+        text.append(f"| {way} | " + " | ".join(said(*c) for c in (*three, mean)) + f" | {never:.3f} | {'the simple method' if way == LAST else 'refused' if refused else ''} |")
+    taken = next((way for way in WAYS if way in gains and gains[way] >= max(gains.values()) - .005), None)
+    sh.write(out, [*text, "", f"**Taken: {taken or 'none'}.**"])
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("step", choices=("orders", "ceiling"))
+    p.add_argument("step", choices=("orders", "ceiling", "ask", "choose"))
     p.add_argument("work", type=pathlib.Path)
     p.add_argument("rest", nargs="*")
+    p.add_argument("--jobs", type=int, default=3)
     a = p.parse_args()
     if a.step == "orders":
         for name in a.rest or SETS:
             orders(name, a.work)
-            if name in CATEGORIES:
-                texts(name, a.work)
-    else:
+            if name != "olist":  # whose customers do not come back, so nobody there can be asked for
+                (texts if name in CATEGORIES else described)(name, a.work)
+            if name in GOODS:
+                cut(name, a.work)
+    elif a.step == "ceiling":
         ceiling(a.work, pathlib.Path(*a.rest))
+    elif a.step == "ask":
+        ask(a.work, a.jobs)
+    else:
+        choose(a.work, pathlib.Path(*a.rest))
 
 
 if __name__ == "__main__":

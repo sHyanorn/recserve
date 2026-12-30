@@ -1,4 +1,8 @@
+import math
+from collections import Counter
+
 import numpy as np
+import scipy.sparse as sp
 
 import arrivals
 from fresh import DAY
@@ -30,3 +34,75 @@ def test_the_day_from_which_an_item_was_there():
     assert arrivals.there({"Date First Available": "April 3, 2022"}) == 1648944000000
     assert arrivals.there({"Publisher": "Little, Brown and Company; 1st edition (May 8, 2012)"}) == 1336435200000
     assert arrivals.there({"Publisher": "Heinemann"}) is None
+
+
+def test_an_item_is_likened_to_those_that_sold():
+    """Against a plain loop, with items of the same words, one word that is everywhere, and more items than a block has."""
+    rng = np.random.default_rng(5)
+    bags = [[], *([*(f"w{w}" for w in set(rng.zipf(1.6, 4).clip(0, 60).tolist())), "everywhere"] for _ in range(700))]
+    x, sold = arrivals.weighed(bags), np.append(0, rng.permutation(np.r_[np.zeros(300, int), np.arange(1, 401)]))
+    got, has = arrivals.likened(x, sold).toarray(), Counter(w for bag in bags for w in bag)
+    weight = {w: math.log(len(bags) / n) for w, n in has.items() if n <= arrivals.COMMON * len(bags)}
+
+    def like(a, b):
+        a, b = ({w: weight[w] for w in set(bag) if w in weight} for bag in (a, b))
+        return sum(a[w] * b[w] for w in a.keys() & b.keys()) / (math.hypot(*a.values()) * math.hypot(*b.values()) or 1)
+    for n in (1, 2, 250, 503, 700):
+        best = sorted(((round(like(bags[i], bags[n]), 4), sold[i]) for i in range(1, 701) if sold[i] and i != n), reverse=True)[:arrivals.NEAREST]
+        want = [(v, s) for v, s in best if v > 0]
+        assert len({s for _, s in want}) == len(want)
+        near = np.flatnonzero(got[:, n])
+        np.testing.assert_allclose(sorted(got[near, n]), sorted(v for v, _ in want), atol=2e-4)
+        assert {sold[i] for i in near} == {s for _, s in want}
+
+
+def test_a_vector_is_borrowed_for_as_long_as_an_item_has_few_purchases():
+    vecs, table = np.array([[0, 0], [2, 0], [0, 4], [0, 0], [1, 1], [3, 3]], np.float32), np.zeros((6, 6))
+    table[1, 3], table[2, 3] = .75, .25
+    table[1, [4, 5]] = .5
+    got = arrivals.borrowed(vecs, sp.csr_matrix(table), np.array([0, 50, 50, 0, 1, 5]))
+    np.testing.assert_allclose(got, [[0, 0], [2, 0], [0, 4], [1.5, 1], [2, 1], [3, 3]])
+
+
+def made_up(at, later=0):
+    """A shop of 100 days, in which kinds of items come in one after the other, and the customers of a kind take what is new in it. later draws the purchases anew that come after the first two days of the last week."""
+    rng = np.random.default_rng(2)
+    n = 9000
+    t = np.sort(rng.integers(0, 100 * DAY, n))
+    if later:
+        n_late = (t >= 95 * DAY).sum()
+        rng_late = np.random.default_rng(later)
+    u = rng.integers(0, 500, n)
+    kind = np.where(rng.random(n) < .85, u % 16, rng.integers(0, 16, n))
+    i = kind + 16 * ((t / DAY / 2).astype(int) - rng.integers(0, 10, n)).clip(0)
+    if later:
+        u[-n_late:], i[-n_late:] = rng_late.integers(0, 500, n_late), rng_late.permutation(i[-n_late:])
+    (at / "uci").mkdir(exist_ok=True)
+    np.savez(at / "uci/orders.npz", u=u, i=i, t=t, names=np.arange(i.max() + 1))
+    b = [arrivals.bundle("uci", at, 93 * DAY, 1, new) for new in (False, True)]
+    return t, i, b, arrivals.weighed([[], *([f"kind {item % 16}", f"season {item // 16}"] for item in b[1].names[1:])])
+
+
+def test_a_bundle_knows_what_is_for_sale_and_nothing_of_its_sales(tmp_path):
+    t, i, (old, b), _ = made_up(tmp_path)
+    assert set(old.names[1:]) == set(i[t < 93 * DAY]) and set(b.names[1:]) - set(old.names[1:]) == set(i) - set(i[t < 93 * DAY]) != set()
+    assert old.known == b.known and max(ts for *_, ts in b.known) < 93 * DAY <= min(ts for *_, ts in b.week)
+    assert (b.sold(b.known) == 0).sum() - 1 == len(b.names) - len(old.names)
+
+
+def test_the_ways_find_new_items_and_see_no_purchase_to_come(tmp_path):
+    """In a shop whose customers want what is new of a kind the ways that read words show items that nobody had bought, and are right. The purchases of the last days drawn anew change no list of a moment before them."""
+    ways, shown = arrivals.WAYS, []
+    for later in (0, 9):
+        *_, (old, b), x = made_up(tmp_path, later)
+        got = arrivals.shown_by(ways, old, b, arrivals.vectors("uci", tmp_path / str(later), b), x)
+        y = got[arrivals.KNOWN][0]
+        never = b.sold(b.known) == 0
+        shown.append({way: {(u, ts): (row.tolist(), want) for u, ts, row, want in zip(y.users, y.ts, rows, y.wanted)} for way, (_, rows, _) in got.items()})
+    right = {way: sum(never[i] and i in want for row, want in lists.values() for i in row if i) for way, lists in shown[0].items()}
+    assert right[arrivals.TODAY] == 0 < min(right[arrivals.VECTOR], right[arrivals.COLUMN], right[arrivals.LAST])
+    pairs = [(row, shown[0][arrivals.TODAY][asked][0]) for asked, (row, _) in shown[0][arrivals.LAST].items()]
+    assert all(a[:-1] == b[:-1] and (a[-1] == b[-1] or never[a[-1]]) for a, b in pairs)
+    for way in ways:
+        early = {asked for asked in shown[0][way].keys() & shown[1][way].keys() if asked[1] < 95 * DAY}
+        assert len(early) > 50 and all(shown[0][way][asked][0] == shown[1][way][asked][0] for asked in early), way

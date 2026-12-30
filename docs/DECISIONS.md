@@ -4483,3 +4483,34 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - D068, vectors from an item's text at two Amazon categories: 0 and 59 of the items without an order in the training file were found, by the best sellers 19 and 759
   - D114, one place in ten for the new item with the nearest name, two months of `uci`: 2.6% and 6.9% of the hits lost
   - D160, the ranker of trees: at `uci` items first sold since the oldest file lost 4.4%, at four Amazon categories they gained 6.8% to 38.2%
+
+## D361 Three ways to show items that nobody has bought, and the rule, written before any table that compares them
+- Date: 2026-12-31
+- State: a plan. Known when it was written: D360, D114, and 0.7.0's own lists for one week of `uci` and one of `electronics`, by which the program was tried. No list of a way has been counted
+- **The ways,** by the code they take in the product, the least first. Each has those before it in it
+  1. *In the bundle:* the bundle holds the items for sale that nobody has bought, with nothing but their ID. The gateway counts the events of items that its bundle knows, so such an item can be shown from its first sale on, and not from the next build on. No text is read
+  2. *A borrowed vector:* an item gets the mean vector of the ten items that it is likest to, of those that sold in the last year. One with 1 to 4 purchases keeps its own and gets a half to a fifth of that mean besides. The gateway stays as it is
+  3. *A column of likeness:* a table like `partners.npy` says for each item the ten it is likest to. A customer's 200 likest items become candidates, and the ranker reads the sum as a 13th column. The gateway changes
+- **Likeness** is the cosine of weighed words: those of the name, each level of the category, the brand, and the price to half a doubling. A word that a tenth of the items have says nothing. This takes numpy and scipy, which the build has, and no scikit-learn. Where a shop's file has no name, the category, brand and price stand alone
+- **The upper mark,** in no rule: way 3 with all-MiniLM-L6-v2 in place of the words, on the CPU, where there are names
+- **What the ranker does with empty columns.** Such an item has no sales, no pairs and, in way 1, no vector. The newest file, which teaches, has items that the two older ones lack, so the ranker sees such rows and learns what they are worth
+- **Simple methods beside them:** 0.7.0 with the tenth place given to the never bought item that is likest to what the customer had, which is D114's, and the best sellers
+- **Where.** Shops get a bundle each week, Amazon's one for 28 days. A request is a customer who had bought before the bundle, at the first moment of buying while it serves, with the events until then. Right is what they buy in that time and had not had in the year before. For sale at a shop are the items first sold in the next 91 days, more than the week's own, but none that never sells. At Amazon it is what was there by its own date
+
+  | | chooses | checks, once |
+  |---|---|---|
+  | orders with names | `uci`, first 26 weeks | `uci`, last 26 |
+  | with category, brand and price | `electronics`, first 11 weeks | its last 11, `cosmetics`, X5, `jewelry` and `pakistan` on the last 168 days of each, which are unread |
+  | reviews with names | four shops cut from Amazon's clothing and books | four others, and CDs |
+
+- **Counted:** right items of ten for 100 requests, all together, and apart those never bought, bought 1 to 4 times and more often before the bundle. 95% intervals over 10,000 draws of the customers
+- **The choice:** the mean change over 0.7.0 of `uci`, `electronics` and the mean of Amazon's four. A way with fewer right items for certain at one of the three is out. Of those within half a point of the best the one with the least code is taken
+- **The check.** The way is worth building if all of this holds
+  1. The mean change over 0.7.0 at `electronics`, `jewelry` and `pakistan`, where D360 finds over 2% to win, is 1% or more, with the whole interval above 0
+  2. At no shop are there fewer right items for certain by 1% or more: of all customers, of those with one order, of those with several. The same of the items bought more than four times, set against all right items. These intervals share one chance in ten
+  3. More never bought items are right than by the tenth place and, if the way reads text, than by way 1, at the mean of the shops and at Amazon's, the whole interval above 0
+
+  If a way with text fails point 3 alone and way 1 passes 1 and 2, way 1 is the answer. No other way is tried after the check
+- **What reviews may say:** whether text finds the item that a customer takes. How much a shop would win they cannot say (D360), so they stand in no mean with the shops' orders at the check
+- **What the texts may know of the future.** At a shop the text is that of the item's first line. Amazon's are of the crawl of 2023, after the judged year 2022: a title may have been rewritten since, and variants have been joined. How large that is: two of the shops that choose are asked for August 2018 as well, once with the titles of 2023 and once with those of the crawl of 2018, on the items that both have
+- **Weak points known now.** `jewelry` has 780 purchases a week, so its own interval will be wide. X5 has levels of its range as numbers. The column has a general weight of 0, so a shop where fewer than 500 requests teach may get little from way 3. All but the last days of `jewelry` and `pakistan` was read before for other questions
