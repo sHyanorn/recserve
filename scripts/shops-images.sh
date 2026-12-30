@@ -8,8 +8,8 @@
 # bundle that .env names, and know customer 1043, who is new in the second export.
 # Then the shop deletes 8 of its 31 products: week.sh stops, and goes through with
 # --whole-list on its two lines. Before that round the shop moves from 0.5.0 to
-# 0.6.0 by docs/RUNNING.md, and must run the gateway of 0.6.0 and nothing else.
-# Both versions are this tree's images.
+# 0.6.0 and on to 0.7.0 by docs/RUNNING.md, and must run the gateway of each and
+# nothing else. All versions are this tree's images.
 # Nothing else may use ports 8080 and 8081.
 # usage: scripts/shops-images.sh TAG
 set -euo pipefail
@@ -17,7 +17,7 @@ tag=${1:?usage: scripts/shops-images.sh TAG}
 root=$(cd "$(dirname "$0")/.." && pwd)
 page=$root/docs/SHOPS.md
 for name in gateway bundle; do
-  for version in "$(sed -n 's/^echo "TAG=\(.*\)" > .env$/\1/p' "$page")" 0.5.0 0.6.0; do
+  for version in "$(sed -n 's/^echo "TAG=\(.*\)" > .env$/\1/p' "$page")" 0.5.0 0.6.0 0.7.0; do
     docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:$version"
   done
 done
@@ -58,9 +58,13 @@ for shop in 'Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|ton
   sed -i 's/ --without\| --for-sale/ --whole-list&/; s/\(recserve-bundle\):[0-9.]*/\1:0.5.0/' week.sh
   sed -i 's/^TAG=.*/TAG=0.5.0/' .env
   docker compose up -d
-  "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'With the compose.yaml of SHOPS.md'
+  for way in '0.6.0|With the compose.yaml of SHOPS.md' '0.7.0|A shop with the compose.yaml of SHOPS.md'; do
+    version=${way%|*}
+    "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" "${way#*|}"
+    [ "$(docker compose ps --format '{{.Image}}')" = "ghcr.io/shyanorn/recserve-gateway:$version" ] && ! grep recserve-bundle: week.sh | grep -vF ":$version " ||
+      fail "after docs/RUNNING.md's way to $version the shop runs $(docker compose ps --format '{{.Image}}')"
+  done
   bash week.sh
-  [ "$(docker compose ps --format '{{.Image}}')" = ghcr.io/shyanorn/recserve-gateway:0.6.0 ] && ! grep -F :0.5.0 week.sh || fail "after docs/RUNNING.md's way to 0.6.0 the shop runs $(docker compose ps --format '{{.Image}}')"
   gone=$(sed -n 's/^BUNDLE=//p' .env)
   [ "$gone" != "$bundle" ] && ! grep -qxE '(thing-|1)0[0-7]' "$gone/items.ids" || fail "$gone is served, and want a new bundle without the products deleted"
   docker compose down

@@ -5,7 +5,9 @@ Two exports from the admin of Shopify or WooCommerce are enough. You need a mach
 1. Export and prepare the files: [Shopify](#shopify) or [WooCommerce](#woocommerce).
 2. [Build, serve and ask](#build-serve-and-ask).
 3. For WooCommerce, put the shelf [on the page](#on-the-page).
-4. Do it again [each week](#each-week).
+4. **Each week** export both files again and run `bash week.sh`, or let cron run it ([how](#each-week)). A WooCommerce shop whose plugin sends the purchases needs a new export in [one week of four](#three-weeks-of-four-without-an-export) alone.
+
+**How many orders does it take?** About 1,000 in all, which a shop with 60 a week has after four months. The split counts and says so if they are too few: until then show your best sellers. A shop with 5,000 a week does the same steps, and its round takes [some minutes](RUNNING.md#large-catalogs).
 
 ## Shopify
 
@@ -212,16 +214,26 @@ bash weekly.sh orders.csv --for-sale wc-product-export.csv --timezone Europe/Ber
 
 Each week export both files again, put them in the place of the old ones, and run `bash week.sh`, or let cron do it after something has put the new exports there: `17 4 * * 1 bash /srv/shop/week.sh 2>&1 | tee /srv/shop/week.log`. Cron then mails you all of it, too.
 
-- **Without an export:** if your shop sends its purchases, as [the plugin](#on-the-page) does, and most of your orders go through it, `bash weekly.sh` alone is enough in three weeks of four. If you take many by telephone or in a store and keep them elsewhere, go on with an export each week. It needs the `compose.yaml` with Kafka. Stop the gateway with `docker compose down`, take [that file](RUNNING.md#kafka-and-valkey-in-docker) in place of yours, add the line `COMPOSE_PROFILES=app` to `.env` and run `docker compose up -d`. After a week run one round with an export, and [from then on without](RUNNING.md#a-round-without-an-export). If the shop's settings have an offset and you give a city, or the other way round, the round stops, but only once 10 order lines are in the export since the clocks changed. With fewer the orders of an hour can be missing or count twice until the next export.
-- **An order that you change after it was paid** stays among the events as it was: with the products, the address and the date of that moment. A product added later is missing, and an order with another address or date is another one to recserve. The next export puts it right.
-- **With such a round in cron, look each week for a line with `warning:`** among the last ones of the mail or of `week.log`. `your shop usually has 274 a week` in it says that the shop may not have sent all of its orders. The new bundle is served all the same, and what is missing comes with a new export alone ([more](RUNNING.md#a-round-without-an-export)).
 - **Give the same `--without` as on the first day.** If it is missing, the insurance is back and is recommended to everybody. Look at the ten in `week.log` each week.
-- **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer while it loads its files, for [4 to 5 seconds](../bench-results/outages/weekly.txt) with 700,000 order lines and longer with more: let your page leave the shelf out then. Purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round.
+- **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer while it loads its files, for [4 to 5 seconds](../bench-results/outages/weekly.txt) with 700,000 order lines and longer with more: let your page leave the shelf out then. With the `compose.yaml` of this page, purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round.
 - **Look at the date of the file of products.** The last lines say if the list for sale is that of the last export, letter for letter, and if it has brought back items that were not for sale then. The first is right if nothing was added or taken off, the second if you sell them again. Otherwise export the products again and repeat the round.
 - **Read the last lines.** They give the date of the newest order, how well the lists did and three customers' lists before and now, by the products' names ([what to look for](RUNNING.md#the-last-lines-of-a-round)). The mail then says what a customer is shown: treat it as personal data.
-- **To go back to the bundle of the week before** if the export was wrong: `mv .env.before .env && docker compose up -d`. The gateway then forgets the orders of this export too.
+- **To go back to the bundle of the week before** if the export was wrong: `mv .env.before .env && docker compose up -d`. With the `compose.yaml` of this page the gateway then forgets the orders of this export too.
 - **To go back if the export was right** and only the lists are worse, keep its orders, or customers are shown again what they bought last week: `sed -i /^BUNDLE=/d .env && grep ^BUNDLE= .env.before >> .env && docker compose up -d`.
 - **If a file is missing, spoiled or only a part,** the round stops and says why, and the gateway goes on with the bundle it has. That is so too if orders of the last export are missing, or if a fifth or more of what sold in the last 30 days is not in the list for sale.
 - **If orders are gone on purpose,** or many customers sent theirs back after a sale, add `--last ''` at the end of the line with `weekly.sh` for one run. If they are more than a tenth, that run ends with the old bundle and gives the commands that take the new one.
 - **If the list is right all the same,** as in a shop whose items sell out in days or that has deleted products, add `--whole-list` at the end of that line, and for Shopify to the line before it too.
 - **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not the two that `.env` and `.env.before` name.
+
+### Three weeks of four without an export
+
+If your shop sends its purchases, as [the plugin](#on-the-page) does, and most of your orders go through it, `bash weekly.sh` with nothing after it is enough. If you take many by telephone or in a store and keep them elsewhere, go on with an export each week.
+
+1. It needs the `compose.yaml` with Kafka and Valkey, which keep the purchases. Stop the gateway with `docker compose down`, take [that file](RUNNING.md#kafka-and-valkey-in-docker) in place of yours, add the line `COMPOSE_PROFILES=app` to `.env` and run `docker compose up -d`.
+2. After a week run `bash week.sh` with new exports.
+3. In the three weeks after it run `bash weekly.sh`, and in the fourth `bash week.sh` with new exports again. The report of each round gives the date.
+
+- **Look each week for a line with `warning:`** among the last ones of the mail or of `week.log`. `your shop usually has 274 a week` in it says that the shop may not have sent all of its orders. The new bundle is served all the same, and what is missing comes with a new export alone ([more](RUNNING.md#a-round-without-an-export)).
+- **An order that you change after it was paid** stays among the events as it was: with the products, the address and the date of that moment. A product added later is missing, and an order with another address or date is another one to recserve. The next export puts it right.
+- **A product that is new on the list for sale** has no name in the report and is on no category's page until the next export.
+- **If the shop's settings have an offset and you give a city,** or the other way round, the round stops, but only once 10 order lines are in the export since the clocks changed. With fewer the orders of an hour can be missing or count twice until the next export.

@@ -4615,3 +4615,15 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Problem, found where the round without an export meets the small shops: the split kept the name and the categories of an item only if it had sold by the export. An item of the list that sold for the first time in the weeks after it was recommended without a name in the report and stood on no category's page, though the last list has both. In a made-up shop with 1,400 items, of which it sells about 20 a week, 7 of 18 purchases in the first week were of such items and 29 of 74 after four. At UCI, a wholesaler by which D323 was counted, it was 2%. The bundle was then another one than that of an export with the same orders and the same list, by `categories.json` alone
 - Decision: `Shop.categories.json` and `Shop.names.tsv` hold every item of the list for sale. The build takes of each category the items that have sold, as before, so the bundle of a round with an export is the same to the byte. The report counts as `new since, without a name or a category` only items that the last list does not name
 - What stays: an item that went on sale after the last list has neither until the next export
+
+## D358 One way to 0.7.0, from 0.6.0 and from 0.5.0
+- Date: 2026-12-30
+- State: in for 0.7.0
+- Problem: docs/RUNNING.md ended with the way to 0.6.0. A shop could take the new `weekly.sh` alone, or run it without an export at once
+- Decision: one section, by what the shop has, as D328 has it. A 0.7.0 gateway serves the bundles of 0.6.0 and of 0.5.0, so the commands are the same from both. Then comes one round with an export, since the files of either have no `Shop.exported` (D321)
+- Run on a made-up shop from each of the two, with images built from its branch, Kafka and Valkey filled by the old version, and a clock of the trial's own: a round of the old version, the move, a round without an export at once, a round with one, a round without one, last week's bundle by the command that the round prints, a round without an export after it, and the old gateway again
+  - `weekly.sh` without an export at once stops, before the move and after it, and says that `Shop.exported` is missing and how to go on
+  - No purchase was lost or counted twice, those that the old version took included. Each of the four new bundles was that of a full export of the same orders
+  - After the way back a round without an export reads from the last export's end again and gives the same bundle as if there had been no way back
+  - The gateway of 0.6.0 serves the bundle of 0.7.0, and that of 0.5.0 refuses it with D328's words
+- `scripts/readme-images.sh` and `scripts/shops-images.sh` run the section's commands in CI, both versions on this tree's images
