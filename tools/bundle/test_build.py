@@ -963,15 +963,15 @@ def counted(rows, names):
 
 
 def test_the_items_of_a_category(tmp_path, capsys):
-    """categories.json holds the items that split.py wrote for each category, the ones with the most customers up to the cutoff first, by a plain count,
-    and verify.py accepts it. Nothing else of the bundle changes, and without the file of split.py there is none."""
+    """categories.json holds the items sold of those that split.py wrote for each category, the ones with the most customers up to the cutoff first, by a
+    plain count, and verify.py accepts it. Nothing else of the bundle changes, and without the file of split.py there is none."""
     write_splits(tmp_path)
     events = [r for s in ("train", "valid", "test") for r in build.read_split(str(tmp_path), s, "T") if r[2] < CUTOFF]
     build.main(str(tmp_path), str(tmp_path / "a"), "mean", False, "T", cutoff_at=CUTOFF)
     a, without = built(tmp_path / "a")
     ids = (a / "items.ids").read_text().split()
     shown = {"Toys": ids[::-2], "Toys > Balls, Games": ids[3:5], "none": []}
-    (tmp_path / "T.categories.json").write_text(json.dumps(shown))
+    (tmp_path / "T.categories.json").write_text(json.dumps({name: [*its, "never sold"] for name, its in shown.items()}))
     build.main(str(tmp_path), str(tmp_path / "b"), "mean", False, "T", cutoff_at=CUTOFF)
     b, m = built(tmp_path / "b")
     got = json.loads((b / "categories.json").read_text())

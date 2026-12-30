@@ -1182,7 +1182,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         # Of each category the items that the most customers bought come first, which popular.npy says of POPULAR_TOP items alone (D308).
         bought = Counter(item_ix[i] for i in sold((u, i) for u, i, _ in used))
         with open(path) as f, open(f"{d}/categories.json", "w") as to:
-            json.dump({name: sorted((item_ix[i] for i in its), key=lambda i: (-bought[i], i)) for name, its in json.load(f).items()}, to)
+            json.dump({name: sorted((item_ix[i] for i in its if i in item_ix), key=lambda i: (-bought[i], i)) for name, its in json.load(f).items()}, to)
     if enc:
         with open(f"{d}/user_encoder.onnx", "wb") as f:
             f.write(enc)
