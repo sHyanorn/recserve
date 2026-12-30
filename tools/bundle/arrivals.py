@@ -190,7 +190,7 @@ def load(work, name):
 def shares(x):
     """The shares of counted's kinds over the weeks, and the least and the most of the first kind in four weeks on end."""
     n, *kinds = x.T
-    fours = [kinds[0][k:k + 4].sum() / n[k:k + 4].sum() for k in range(len(n) % 4, len(n), 4)]
+    fours = [kinds[0][k:k + 4].sum() / n[k:k + 4].sum() for k in range(len(n) - 3)]
     none, *rest = (k.sum() / n.sum() for k in kinds)
     return " | ".join([f"{none:.1%} ({min(fours):.1%} to {max(fours):.1%})", *(f"{x:.1%}" for x in rest)])
 

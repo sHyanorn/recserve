@@ -4450,3 +4450,36 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **What stays as it was with 0.6.0:** at `megamarket` `"auto"` finds fewer right items than list a in small shops, 5.0% with 1 to 9 who bought again and 3.3% with 10 to 49, and at `marketplace` 5.2% and 1.6% more, by the same table's right items of ten. **README.md goes on sending a small shop to the simple list for what its customers buy again,** and to recserve for new items
 - The made shops are made: their customers lost what they had bought again and have long histories (D353). How many real shops are like that nobody knows. A way that wins at two marketplaces and loses there is not put into every small shop on that
 - The weights for a made shop leave out what its source taught. They were not drawn again for this run: they are the four rows that the study's own run of `learned` gave, whose mean is `OF_SMALL`
+
+## D360 What showing items without a purchase could win: under 2% at three large shops, 4.5% to 10% at two others, over a third where most items are sold once or twice
+- Date: 2026-12-30
+- State: a count, before any way of showing such items was written. Nothing is built
+- Question: how much of what customers buy goes to items that nobody has bought yet, or hardly anybody? No way of showing them can win more than that
+- **Answer** ([table](../bench-results/new-items/ceiling.md), `arrivals.py ceiling`): of the purchases of a week that are new to a customer who had bought before, by how often the item had been bought at the week's start. With a bundle built each week these are the items that it does not know, or hardly knows
+
+  | | never | 1 to 4 times | never before the same day |
+  |---|---:|---:|---:|
+  | X5, a supermarket | 0.4% | 0.2% | 0.1% |
+  | `uci`, a wholesaler of gifts | 1.7% | 1.4% | 0.6% |
+  | `cosmetics` | 1.7% | 4.4% | 1.2% |
+  | `electronics` | 4.5% | 7.8% | 3.8% |
+  | `jewelry`, a shop of 780 purchases a week | 10.3% | 22.1% | 9.9% |
+  | `pakistan`, several shops | 36.6% | 23.6% | 26.7% |
+  | `olist`, a marketplace | 40.5% | 30.7% | 39.3% |
+
+- It is a ceiling of the gain as well as of the right items: a list that is as good for these items as recserve is for the others finds that share more, and one that takes a place from an item that sells finds less
+- **It goes by how often an item sells, and not by how new the shop's range is.** Where an item sells for years or to many, as in the first three shops, hardly a purchase is lost. `electronics` and `jewelry` sell many items a few times. At `uci` it is 0.2% to 5.0% from month to month, with the ranges that come in
+- **At `uci` and X5 two thirds of it need no text:** the item has sold by the evening before. There a bundle that knows the item from its first day, with nothing but its ID, could show it once it sells
+- `cosmetics` and X5 have 81 and 61 days of orders before the first week, so an old item that sells seldom counts as new there. These figures are too high rather than too low. `electronics` has 167 days, and falls from 5.6% to 3.2% over its weeks
+- **Reviews of Amazon say much more than orders would.** Clothing has 7.7%, books 22.4%, `Amazon_Fashion` 48.1%, without a review before the week. But an item's first review comes long after its first sale:
+  1. If one purchase in twenty of `electronics` were known, 28.2% would seem to go to new items, where 4.5% do. For `uci` it would be 5.4% for 1.7%, for `cosmetics` 18.0% for 1.7%
+  2. Of clothing's items with their first review in a week 25% had been there for under 90 days, or were not there yet at its start, by Amazon's own date. 68% had been there for longer. For books it is 43% and 45%, for CDs 15% and 80%
+
+  So a review can show which new item a customer takes, and cannot show how many purchases there are to win
+- Every review is counted, and not the 5-core that this repository judged by, which leaves out the items that never got five
+- **Orders with names of products and a licence:** `uci` alone (CC BY 4.0). H&M's are a competition's, Open e-commerce 1.0 asks for a check that a person passes, Iowa's server refuses a program (D339), and Coveo's, RetailRocket's and Dressipi's texts are numbers. `cosmetics`, `electronics` and `jewelry` have a category and a brand, `pakistan` a code and a category
+- `jewelry` and `pakistan` are counted up to the first day that D261 may judge, so their last 168 days are unread. No customer of X5 whose ID leaves 15 to 19 is read
+- What was tried before for such items, and how it ended:
+  - D068, vectors from an item's text at two Amazon categories: 0 and 59 of the items without an order in the training file were found, by the best sellers 19 and 759
+  - D114, one place in ten for the new item with the nearest name, two months of `uci`: 2.6% and 6.9% of the hits lost
+  - D160, the ranker of trees: at `uci` items first sold since the oldest file lost 4.4%, at four Amazon categories they gained 6.8% to 38.2%
