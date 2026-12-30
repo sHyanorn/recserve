@@ -22,8 +22,8 @@ many is known, and the third how long Amazon's items had been there before their
 first review.
 
 ask replays the builder and the gateway by partners.py, with each of WAYS, for
-the bundles of the half that chooses, and keeps in WORK what is right; it goes on
-where it was. choose writes the table of that half and applies D361's rule.
+the bundles of the half that chooses, and keeps in WORK what is right, at MARKED
+with a text model too; it goes on where it was. choose writes the table of that half and applies D361's rule.
 
 OUT must not exist. It needs three packages more: uv run --with pyarrow==22.0.0
 --with openpyxl==3.1.5 --with orjson==3.11.4. None of what WORK holds enters the
@@ -505,32 +505,48 @@ def last_place(b, x, shown, table):
 COUNTED = "never", f"1 to {FEW}", "more"  # how often an item had been bought before the bundle
 
 
+COLUMNS = p.Way(more=("sum of 10",))  # 0.7.0's
+LIKENESS = p.Way(p.NEAR | p.PAIRS | p.SELLERS | p.FIRST_TABLE << 1, ("sum of 10", "sum of likeness"))
+
+
 def shown_by(ways, old, b, vecs, x):
     """{way: (the requests, the ten items that it shows each, by the IDs of b, and its ranker)}. old is the bundle that knows the items with a purchase alone, and x the words of b's items."""
-    column, likeness, both, parts = p.Way(more=("sum of 10",)), p.Way(p.NEAR | p.PAIRS | p.SELLERS | p.FIRST_TABLE << 1, ("sum of 10", "sum of likeness")), tables(b, x), (b.files()[0], b.known)
+    both, parts = tables(b, x), (b.files()[0], b.known)
     as_old = np.array([0, *(b.ix[c] for c in sorted(old.ix, key=old.ix.get))])  # the IDs of b, by those of old: ALS sees the same orders in the same order
     alone, out = {"10": both["10"]}, {}
     for way in ways:
         if way == TODAY:
-            y, shown, ranker = asked(old, [v[as_old] for v in vecs], tables(old), column)
+            y, shown, ranker = asked(old, [v[as_old] for v in vecs], tables(old), COLUMNS)
             out[way] = y, as_old[shown], ranker
         elif way == KNOWN:
-            out[way] = asked(b, vecs, alone, column)
+            out[way] = asked(b, vecs, alone, COLUMNS)
         elif way == VECTOR:
-            out[way] = asked(b, [borrowed(v, table, b.sold(rows)) for v, table, rows in zip(vecs, both["likeness"][1:], parts)], alone, column)
+            out[way] = asked(b, [borrowed(v, table, b.sold(rows)) for v, table, rows in zip(vecs, both["likeness"][1:], parts)], alone, COLUMNS)
         elif way == LAST:
             out[way] = out[KNOWN][0], last_place(b, out[KNOWN][0], out[TODAY][1], both["likeness"][2]), out[TODAY][2]
         else:
-            out[way] = asked(b, vecs, both, likeness)
+            out[way] = asked(b, vecs, both, LIKENESS)
     return out
 
 
-def words_of(name, work, b):
-    """The words of the items of a bundle, a row for each internal ID."""
+def said_of(name, work, b):
+    """What the set says of the items of a bundle, by their IDs."""
     x = pq.read_table(work / name / "texts.parquet", columns=["item", "name", "category", "brand", "price"])
     with np.load(work / name / "orders.npz") as d:
-        x = x.take(pc.index_in(pa.array(d["names"][b.names[1:]].astype(object), pa.large_string()), joined(x["item"]))).to_pylist()
-    return weighed([[], *(words(r["name"], r["category"], r["brand"], r["price"]) for r in x)])
+        return x.take(pc.index_in(pa.array(d["names"][b.names[1:]].astype(object), pa.large_string()), joined(x["item"]))).to_pylist()
+
+
+def words_of(said):
+    """The words of these items, a row for each internal ID."""
+    return weighed([[], *(words(r["name"], r["category"], r["brand"], r["price"]) for r in said)])
+
+
+def kinds_of(b):
+    """What counts how many of an answer's items had never been bought before a bundle, 1 to FEW times, and more often."""
+    count = b.sold(b.known)
+    kind = np.where(count == 0, 0, np.where(count <= FEW, 1, 2))
+    kind[0] = 3  # an empty place
+    return lambda rows: np.array([np.bincount(kind[list(row)], minlength=4)[:3] for row in rows])
 
 
 def compared(a):
@@ -541,19 +557,53 @@ def compared(a):
         return
     began, T, p.SPAN = time.time(), starts_of(name, work)[k], span(name)
     old, b = (bundle(name, work, T, seed, new) for new in (False, True))
-    got = shown_by(WAYS, old, b, vectors(name, work, b), words_of(name, work, b))
-    count, out = b.sold(b.known), {}
-    kind = np.where(count == 0, 0, np.where(count <= FEW, 1, 2))
-    kind[0] = 3  # an empty place
-
-    def kinds(rows):
-        return np.array([np.bincount(kind[list(row)], minlength=4)[:3] for row in rows])
+    got = shown_by(WAYS, old, b, vectors(name, work, b), words_of(said_of(name, work, b)))
+    kinds, out = kinds_of(b), {}
     (y, *_), users = got[KNOWN], got[TODAY][0].users
     assert users == y.users
     for n, (_, shown, _) in enumerate(got.values()):
         out[f"right-{n}"], out[f"places-{n}"] = kinds(want & set(row) for row, want in zip(shown.tolist(), y.wanted)), kinds(shown)
     together.save(path, ways=np.array(list(got)), users=np.array(users), orders=y.orders, wanted=kinds(want - set(hist.tolist()) for hist, want in zip(y.hists, y.wanted)), requests=np.array([r.requests for *_, r in got.values()]), **out)
     print(name, k, f"{len(b.known):,} purchases, {len(old.ix):,} items and {len(b.ix) - len(old.ix):,} without one, {len(users):,} requests, {out['right-0'].sum()} right, {[r.requests for *_, r in got.values()]} teach, {time.time() - began:.0f} s", flush=True)
+
+
+MARKED = "uci", "choose Books - Children's Books"  # where the model is asked too
+MINILM = "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/"
+
+
+def codes_of(name, work, bundles):
+    """Writes what the model makes of the name, the last level of the category and the brand of each item that the bundles know, a row for each number of an item in the shop's file."""
+    import content
+
+    path = work / name / "codes.npy"
+    if path.exists():
+        return
+    at = work / "minilm"
+    (at / "onnx").mkdir(parents=True, exist_ok=True)
+    for file in ("onnx/model.onnx", "tokenizer.json"):
+        if not (at / file).exists():
+            subprocess.run(["curl", "-fsSL", "--retry", "5", "-o", at / file, MINILM + file], check=True)
+    texts_ = {}
+    for k in bundles:
+        b = bundle(name, work, starts_of(name, work)[k], 1, True)
+        texts_ |= {i: " ".join(filter(None, (r["name"], (r["category"] or "").rsplit(" > ", 1)[-1], r["brand"]))) for i, r in zip(b.names[1:], said_of(name, work, b))}
+    np.save(work / name / "new.npy", content.codes(texts_, max(texts_) + 1, content.Encoder(at, 4)))
+    (work / name / "new.npy").rename(path)
+
+
+def marked(a):
+    """The column of likeness by the model in place of the words, for the same requests as compared's: right, by the same three kinds."""
+    name, k, seed, work = a
+    path = work / name / "lists" / f"{k}-model.npz"
+    if path.exists():
+        return
+    began, T, p.SPAN = time.time(), starts_of(name, work)[k], span(name)
+    b = bundle(name, work, T, seed, True)
+    x = np.load(work / name / "codes.npy")[b.names]
+    x[0] = 0
+    y, shown, _ = asked(b, vectors(name, work, b), tables(b, x), LIKENESS)
+    together.save(path, right=kinds_of(b)(want & set(row) for row, want in zip(shown.tolist(), y.wanted)), users=np.array(y.users))
+    print(name, k, f"by the model, {time.time() - began:.0f} s", flush=True)
 
 
 def starts_of(name, work):
@@ -572,6 +622,10 @@ def ask(work, jobs):
     todo = [(name, k, k % 3 + 1, work) for name, ks in reversed(half(work).items()) for k in ks]
     with ProcessPoolExecutor(jobs, max_tasks_per_child=1) as pool:
         list(pool.map(compared, todo))
+    for name in MARKED:
+        codes_of(name, work, half(work)[name])
+    with ProcessPoolExecutor(jobs, max_tasks_per_child=1) as pool:
+        list(pool.map(marked, [a for a in todo if a[0] in MARKED]))
 
 
 # The choice
