@@ -4499,3 +4499,28 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. The two parts of the paper's Table 5, the neighbours alone and the customer's own vector alone, find 0.1096 and 0.0956 here for 0.0904 and 0.0921 printed. With which settings that table was made the paper does not say
 - **An error that gives no message:** the first count numbered the items as they came in the file of the last orders. Equals go by that number, so what customers went on to buy stood first among equals, and the list of what each bought most found 0.1235. The numbers are drawn at random now. `shops.inputs` does that for every shop here
 - The program was written without a line of the authors' code. `test_baskets.py` counts both methods again in plain loops
+
+## D382 recserve beside TIFU-KNN and UP-CF: the plan and its rule, written before any table that compares them
+- Date: 2026-12-30
+- State: a plan for 0.8.0. Known before it: D381's figures and the records of D380. No list of a rival had been counted at a shop
+- **Shops,** asked at the start of 28 days for every customer who buys in them and had bought before:
+  1. Large: X5's remainders 5 to 14, ten shops of 20,000 customers, and Ta-Feng, in the last 28 days of their files; `uci`, `electronics` and `cosmetics` in both periods from their validation cut
+  2. Small: of each of these five 60 shops of 300 customers, 60 of 1,000 and 30 of 3,000, where it has twice as many, and the 1,399 shops of `marketplace` and `megamarket` of 0.6.0's run
+- **recserve** is 0.7.0 by the replay of D352, three seeds of ALS at a large shop, one at X5's and the small ones, with the general weights that the other sources taught
+- **Counts:** right items of ten of any kind (`own` "auto"), of ten new ones (without `own`), and of the first five own ones (`"own":5`, the shelf to buy again)
+- **Rivals:** TIFU-KNN, as its program and as its paper words it, and UP-CF. An order is what a customer buys on one day. Empty places get the best sellers. Beside them, in no rule: best sellers, GP-TopFreq, lists a and c
+- **Settings:** for each rival, count and period those with the most right items in the 28 days before it, by up to 2,000 customers, and once more with the next value where one stands at an end:
+
+  | | tried first | beyond the ends |
+  |---|---|---|
+  | best sellers, days | 1, 2, 3, 7, 14, 28 | 56 |
+  | TIFU-KNN: k; m; r_b; r_g; alpha | 100, 300, 900; 3, 7, 15; 0.9, 1; 0.5, 0.7, 0.9; 0.1, 0.3, 0.5, 0.7, 0.9 | 30, 2700; 1, 31; 0.8; 0.3, 1; 0, 1 |
+  | UP-CF: r; q; alpha | 1, 5, 25, all; 1, 5, 20, 100; 0, 0.25, 0.5, 0.75, 1 | q 0.5, 500 |
+
+  A small shop has few customers to choose by, so each rival stands there a second time with one setting for all, the best on the mean at the other large sources
+- **The rule.** A cell is a large source, or 30 or more small shops of a source where 1 to 9, 10 to 49 or 50 and more of those who teach bought an own item again. **Fewer for certain** is D344's: the interval of recserve's change over a rival lies wholly below 0, where all changes of a table share one chance in ten, and the change is -1% or less, for new items -2%
+  1. **recserve holds** if it finds fewer for certain in no cell, of any kind and of new items. Then README.md may name both rivals
+  2. **A rival is better** in the cells where it does not hold. README.md then says where and by how much
+  3. **What may go in** is tried in any case, since a score can help the ranker where its list loses (D251), on the 28 days before the judged ones: the neighbours' score of an item (a) as a column of the ranker and (b) with their 100 best items as candidates, (c) the score of an own item as one more weight, and (d) the list of new items where fewer than 10 requests teach. Taken from the rival that finds more new items there. A way passes if the mean of the sources gains 1% or more with an interval above 0, no cell finds fewer for certain than today, and at 700,000 lines an answer takes at most 1 ms more at the median and a build at most half as long again
+- **All of these days have been read** (D380). X5's shops, the marketplaces' and Ta-Feng judged 0.6.0; the other three periods chose nothing of the product. The small shops of a source share customers, so their intervals are somewhat too narrow
+- **Left for a last look:** customers of `marketplace` and `megamarket` who stood in no shop and were asked for in none, in shops of 20,000. X5's remainders 15 to 19 stay unread
