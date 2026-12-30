@@ -4450,3 +4450,26 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **What stays as it was with 0.6.0:** at `megamarket` `"auto"` finds fewer right items than list a in small shops, 5.0% with 1 to 9 who bought again and 3.3% with 10 to 49, and at `marketplace` 5.2% and 1.6% more, by the same table's right items of ten. **README.md goes on sending a small shop to the simple list for what its customers buy again,** and to recserve for new items
 - The made shops are made: their customers lost what they had bought again and have long histories (D353). How many real shops are like that nobody knows. A way that wins at two marketplaces and loses there is not put into every small shop on that
 - The weights for a made shop leave out what its source taught. They were not drawn again for this run: they are the four rows that the study's own run of `learned` gave, whose mean is `OF_SMALL`
+
+## D371 What a visitor without an order is shown from the products they looked at: the plan and its rule, written before any table that compares ways
+- Date: 2026-12-30
+- State: a rule. `tools/bundle/visits.py` holds it as code. So far it has run on right products drawn by lot alone
+- **Sets:** `cosmetics`, `events` and `retailrocket` whole, one visitor in eight of `marketplace` and `otto`. `megamarket` is out, since most of its buyers never look at anything in its file
+- **The moment** is a product's page that a visitor without an order opens, the first time in this visit, in the period and the seven days before their first order. Up to five pages of a visitor and 20,000 visitors of a set are drawn by lot. A visitor counts once, by the mean over their pages. Those who buy nothing have no right product in any way, so they are not asked
+- **The request names** the products of this visit, looked at or put into the basket, the page's own last. No list shows them again
+- **Right** is what the visitor buys in the seven days after the page. What decides is the right ones among ten that they had never looked at. Those that they had are counted in a table of their own
+- **The build learns** once, from what lies before the period. The best sellers follow the purchases up to the page, as the gateway's do
+- **The ways,** the simplest first:
+  1. today's requests: (a) the best sellers of 14 days, (b) those of the category of the page's product, then (a), (c) `/v1/similar` of the page's product, or (a) where the bundle does not hold it. `otto` names no categories, so its (b) is (a)
+  2. the visit as the history: recserve's whole path, by a gateway that reads `recent` where a customer has none ([patch](../bench-results/visits/recent.patch))
+  3. from orders: the rows "bought together" of the last 1, 3 or 10 products joined, one r places before the last counting 1 / (r + 1), a pair by its place, its share or the cosine: 9 settings
+  4. the same from views: pairs looked at in one visit, or looked at and then bought, of 28 days or of all: 36 settings
+  5. the strongest rival, VMIS-kNN on the visits (Kersbergen, Sprangers and Schelter, SIGMOD 2022): 8 settings
+
+  Places that 3 to 5 leave empty go to (b)
+- **The choice** is made on the 28 days before the last 28, at `otto` on the week before the last. 3, 4 and 5 get one setting each for all sets: the highest geometric mean of right products, or the first in the order above within 1% of it. **Then one look at the last 28 days,** at `otto` the last week
+- **Rule for 2 and 3, which take orders alone,** beside the best of (a), (b) and (c) at each set. A way is worth building if at every set it finds at least 10% more with the whole 95% interval above 0. It is refused if at any set the whole interval lies below 0 or if the geometric mean of the changes is under 10%. Anything else is undecided. If both are worth building the better takes it, or 2 if they are within 5%
+- **Rule for views.** The build needs them if 4 or 5 finds at least 20% more than the better of 2 and 3 at every set, with the whole interval above 0: few shops keep their views. If at some sets alone, orders do, and the table says where they fall short
+- **In no rule:** the first four places, a row of WooCommerce, the places that a way fills by itself, and a shelf of the last products looked at
+- **Read before:** the last 28 days' purchases of `cosmetics` but one day (docs/registration/shop-comparison.md) and of `marketplace` (0.6.0), and `retailrocket`'s events of nearly all these weeks, for two counts of best sellers (D107). So (a) is no news there. The periods of `events` lie after its first judged day (D261), and neither they nor `otto` were read. No way that uses views was ever compared here
+- 95% intervals over 10,000 draws of the visitors, each over its own base
