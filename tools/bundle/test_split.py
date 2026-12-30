@@ -1282,6 +1282,7 @@ def test_rounds_from_events(tmp_path, clock, capsys):
         for name in ("train", "valid", "test"):
             assert (tmp_path / f"v{n}/Shop.{name}.csv.gz").read_bytes() == (tmp_path / f"e{n}/Shop.{name}.csv.gz").read_bytes()
         assert " and 1 items are new since" in said and "0 purchases without a customer" in said and "categories of the last export" not in said
+        assert "every item in the file can be recommended" not in said  # what the last list left out stays out
         for name in ("left-out.json", "exported", "for-sale.sha256", "categories.json", "names.tsv"):
             assert (tmp_path / f"v{n}/Shop.{name}").read_text() == (tmp_path / f"e0/Shop.{name}").read_text()
     assert "i60" in json.loads((tmp_path / "v2/Shop.categories.json").read_text())["Toys"] and "\ni60\tThing 60\n" in (tmp_path / "v2/Shop.names.tsv").read_text()

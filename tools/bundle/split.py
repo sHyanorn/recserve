@@ -876,9 +876,9 @@ def main(argv):
         print(f"note: {words.total()} rows were taken as purchases, though {head[i]!r}, a column that the split does not read, has "
               f"{', '.join(f'{word!r} ({n})' for word, n in words.most_common(3))}: leave out orders refunded, voided, expired, cancelled or failed and test "
               "orders in the shop's admin, with all their lines, and export and split again")
-    if for_sale is None:
+    if for_sale is None and a.since is None:
         print("left out: no rows by item: without --for-sale, FOR_SALE of make split, every item in the file can be recommended")
-    else:
+    elif for_sale is not None:
         print(f"left out: {len(gone)} rows of {len(set(gone))} items that {a.for_sale} does not list")
     if shown is not None:
         have = {name: len(its & sold) for name, its in shown.items()}

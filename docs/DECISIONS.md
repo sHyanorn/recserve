@@ -4623,7 +4623,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: one section, by what the shop has, as D328 has it. A 0.7.0 gateway serves the bundles of 0.6.0 and of 0.5.0, so the commands are the same from both. Then comes one round with an export, since the files of either have no `Shop.exported` (D321)
 - Run on a made-up shop from each of the two, with images built from its branch, Kafka and Valkey filled by the old version, and a clock of the trial's own: a round of the old version, the move, a round without an export at once, a round with one, a round without one, last week's bundle by the command that the round prints, a round without an export after it, and the old gateway again
   - `weekly.sh` without an export at once stops, before the move and after it, and says that `Shop.exported` is missing and how to go on
-  - No purchase was lost or counted twice, those that the old version took included. Each of the four new bundles was that of a full export of the same orders
+  - No purchase was lost or counted twice, those that the old version took included. Each of the three new bundles was that of a full export of the same orders
   - After the way back a round without an export reads from the last export's end again and gives the same bundle as if there had been no way back
   - The gateway of 0.6.0 serves the bundle of 0.7.0, and that of 0.5.0 refuses it with D328's words
 - `scripts/readme-images.sh` and `scripts/shops-images.sh` run the section's commands in CI, both versions on this tree's images
