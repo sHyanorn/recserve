@@ -19,7 +19,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 - **A gateway that was killed** answers again after 2.9 seconds, where it took 4.3, with 752,174 order lines and Valkey ([record](https://github.com/sHyanorn/recserve/blob/main/bench-results/outages/start.txt), D324).
 - **An export without seconds** counts purchases twice if your shop also sends them as they happen, and the weekly round did not say so if one of them was of a whole minute. It does now ([what to do](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#when-purchases-count-twice), D336).
 
-## [0.6.0] - 2027-01-07
+## 0.6.0 - 2027-01-07
 
 ### Before you upgrade
 
