@@ -34,6 +34,7 @@ uv run --with openpyxl==3.1.5 --with pyarrow==22.0.0 python small_lists.py -h  #
 uv run --with openpyxl==3.1.5 python general_row.py -h  # the general weights of a small shop's own items in the product beside the study's, what the fiftieth customer who buys again changes, and what a shop gets by the repurchase share alone (D259, D260, D274)
 uv run --with openpyxl==3.1.5 --with pyarrow==22.0.0 python shape.py -h  # the shape of orders that nobody here has read, before the first judged day (D261 to D266, D277)
 uv run --with openpyxl==3.1.5 --with pyarrow==22.0.0 python candidate.py -h  # the registered confirmation of 0.6.0's candidate, and how often its rule is right (docs/registration/candidate-060-2.md)
+uv run python baskets.py -h  # recserve beside TIFU-KNN and UP-CF, and both beside the figures that were printed (D380 ff.)
 uv run --with openpyxl==3.1.5 python partners.py -h  # where new items are lost that BM25 between items finds, the ways to find them, and the simple lists beside them (D251 to D257)
 uv run python new_lists.py -h  # what best sellers and BM25 find among items new to the customer at D164's two Amazon categories
 uv run python build_time.py WORK OUT --old TREE  # how long the build takes on made-up shops, beside the builder of another tree, and how long the gateways take to start and to answer (D147, D150)

@@ -4450,3 +4450,52 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **What stays as it was with 0.6.0:** at `megamarket` `"auto"` finds fewer right items than list a in small shops, 5.0% with 1 to 9 who bought again and 3.3% with 10 to 49, and at `marketplace` 5.2% and 1.6% more, by the same table's right items of ten. **README.md goes on sending a small shop to the simple list for what its customers buy again,** and to recserve for new items
 - The made shops are made: their customers lost what they had bought again and have long histories (D353). How many real shops are like that nobody knows. A way that wins at two marketplaces and loses there is not put into every small shop on that
 - The weights for a made shop leave out what its source taught. They were not drawn again for this run: they are the four rows that the study's own run of `learned` gave, whose mean is `OF_SMALL`
+
+## D380 What was tried for customers who buy again, and which days of each data set have been read
+- Date: 2026-12-30
+- State: a survey, before TIFU-KNN (Hu et al., SIGIR 2020) and UP-CF (Faggioli et al., UMAP 2020) are set beside recserve. The records name no other study of the time between purchases than D191's and D192's
+- **Tried, and how it ended:**
+
+  | what | where | end |
+  |---|---|---|
+  | places for own items by a fixed number, `own` 1 to 10 | D191, [order.md](../bench-results/again/order.md) | below `"auto"` at the three shops |
+  | the times bought, the latest first, the times bought with half the weight after 14 to 112 days | D192 | below D191's weights for customers with several orders |
+  | TIFU-KNN's vector of the customer with Ta-Feng's published setting | D192 | as good as the times bought, below D191's weights. **The neighbours were left out:** "they need every customer's vector at each request" |
+  | UP-CF | | never tried |
+  | how often an item is bought again (RCP), its usual days between (ATD), the customer's rate (PG, MPG) | D192 | below D191's weights; RCP best at `cosmetics` |
+  | the days or the lines since the last purchase, as one more weight | D191 | from 2.2% less to 0.8% more |
+  | trees for own items | D206, as D240 has it | not taken |
+  | RCP as one more weight | D214, D241, D245 | in since 0.6.0 |
+  | a purchase that counts half after 56 days, or after days that the lessons choose | D240, D241 | out: fewer at three of five shops |
+  | the 28 days before the build as lessons | D240 | out: 9% to 46% fewer new items at four shops |
+  | list c, half-life times RCP times sales | [own-lists.md](../bench-results/rankers/own-lists.md), D340 | the best list of own items at X5, level with 0.6.0 for all customers there and 0.2% ahead for those with several orders |
+  | BM25 between items as a column or as candidates | D251 to D257, D283 | the column from ten partners is in 0.6.0, the candidates bring nothing |
+  | general weights where few bought again | D247 to D259 | in since 0.6.0 |
+  | the weights of small shops for new items | D344 to D349 | in for 0.7.0 |
+  | own items first in small shops, or list a's order | D344 to D356 | out |
+
+- **GP-TopFreq, the baseline of [Li et al.](https://arxiv.org/abs/2109.14233)** is the list "most" of own-lists.md: what the customer bought most often, then the best sellers. 0.5.0's `"auto"` was 4.0% to 21.3% above it at X5, Ta-Feng and the three shops
+- **Read so far:**
+
+  | orders | days | by |
+  |---|---|---|
+  | `uci`, `electronics`, `cosmetics` | 16, 6 and 2 periods of 28 days before 2011-09-30, 2020-09-26 and 2020-01-04 | nearly every study, and most of what the product holds was chosen on them |
+  | the same | the 28 days from those dates | the settings of 0.3.0's rivals (D130), one look at `"auto"` (D193) |
+  | the same | the 28 days after them, from 2011-10-28, 2020-10-24 and 2020-02-01 | once, for 0.3.0 (D130). Nothing was chosen on them |
+  | Ta-Feng | both last periods of 28 days | D153, D194 and most studies after them |
+  | X5, remainders 0 to 4 | both last periods | D164 to D347 |
+  | X5, remainders 5 to 14 | the last 28 days, and the 28 before for the rivals' settings | once, by 0.6.0's judged run, which chose ten partners in place of five on them (D340) |
+  | X5, remainders 15 to 19 | none | |
+  | `marketplace`, `megamarket` | three and two periods of 28 days | in small shops alone: the judged run, D343 to D348 and D355. Customers in none of these shops, and asked for by none, are unread |
+
+## D381 TIFU-KNN and UP-CF, written from their papers, give the figures that were printed
+- Date: 2026-12-30
+- State: the two rivals of the study ([table](../bench-results/baskets/published.md), `tools/bundle/baskets.py published`)
+- **TIFU-KNN finds what its authors printed.** On their files of Ta-Feng, with their part of the customers and the settings of their Table 3, recall at 10 is 0.1302 where they have 0.1301. On five random parts it is 0.1252, and Li et al., who did the same, have 0.1251
+- **UP-CF finds 5% more than Li et al. printed,** 0.1316 for 0.1249, and their figure lies below the lowest of the five parts, 0.1259. The figures of its own authors could not be had: the pages of the publisher and of the university refuse a program with 403, and the authors' repository was not read. So its formula comes from [a thesis that repeats the paper](https://thesis.eur.nl/pub/63345/FinalThesis_HannaHurenkamp.pdf), and why it finds more is open. As a rival it is no weaker than what was printed
+- The simple lists beside them show that the customers and the count are right: what each bought most 0.1070 for 0.1069 printed, the same and then the best sellers 0.1203 for 0.1211
+- Two things that the authors' program does otherwise than the paper says:
+  1. An order counts less by all orders after it, where the paper counts those of its group. And a customer with fewer orders than groups gets a smaller vector. As the paper words it, recall at 10 is 0.1337 on the authors' part. Both forms are among the settings that a shop chooses from
+  2. The two parts of the paper's Table 5, the neighbours alone and the customer's own vector alone, find 0.1096 and 0.0956 here for 0.0904 and 0.0921 printed. With which settings that table was made the paper does not say
+- **An error that gives no message:** the first count numbered the items as they came in the file of the last orders. Equals go by that number, so what customers went on to buy stood first among equals, and the list of what each bought most found 0.1235. The numbers are drawn at random now. `shops.inputs` does that for every shop here
+- The program was written without a line of the authors' code. `test_baskets.py` counts both methods again in plain loops
