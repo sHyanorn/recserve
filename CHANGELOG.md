@@ -4,6 +4,17 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ## [Unreleased]
 
+### New
+
+- **A weekly round without an export.** With `deploy/compose.yaml` and a shop that sends its purchases, `bash weekly.sh` alone builds the new bundle from the last round's orders and what the shop has sent since. With the same orders it is the bundle that an export gives, to the byte. Make a new export every four weeks: refunds, orders from elsewhere and the names and categories of new items never come as purchases, and the report gives the date ([how](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#a-round-without-an-export), D320 to D323). It stops if no purchases come, if they do not follow the last export, or if that has another time zone, and warns if far fewer come than usual (D321, D330 to D333). The first such round needs an export split by this version, with the shop's time zone.
+
+### Fixed
+
+- **A gateway that was killed** answers again after 2.9 seconds, where it took 4.3, with 752,174 order lines and Valkey ([record](https://github.com/sHyanorn/recserve/blob/main/bench-results/outages/start.txt), D324).
+- **An export without seconds** counts purchases twice if your shop also sends them as they happen, and the weekly round did not say so if one of them was of a whole minute. It does now ([what to do](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#when-purchases-count-twice), D336).
+
+## [0.6.0] - 2027-01-07
+
 ### Before you upgrade
 
 - **Change the gateway first and the bundle after it,** by [the commands for your shop](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-050-to-060) (D328). A 0.6.0 gateway serves the bundle that you have as before, and the next round of the new `weekly.sh` builds a new one, which a 0.5.0 gateway refuses (D245). If your `compose.yaml` is that of docs/SHOPS.md, keep it.

@@ -85,7 +85,7 @@ The script checks the export against the last one, builds the bundle and swaps t
 
 ## In production
 
-Run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, Kafka and Valkey on one host. [Events and stock](docs/RUNNING.md#kafka-and-valkey-in-docker) survive a restart. There `weekly.sh` restarts the gateway, and requests fail while it loads: [4 to 5 seconds](bench-results/outages/weekly.txt) with 700,000 order lines, longer with more. See the [settings](docs/RUNNING.md#production-settings) and [alerts](docs/RUNNING.md#alerts).
+Run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, Kafka and Valkey on one host. [Events and stock](docs/RUNNING.md#kafka-and-valkey-in-docker) survive a restart. If most of your orders go through the web shop, `bash weekly.sh` alone builds from the purchases it has sent, and [an export every four weeks](docs/RUNNING.md#a-round-without-an-export) is enough. `weekly.sh` restarts the gateway, and requests fail while it loads: [4 to 5 seconds](bench-results/outages/weekly.txt) with 700,000 order lines, longer with more. See the [settings](docs/RUNNING.md#production-settings) and [alerts](docs/RUNNING.md#alerts).
 
 ## Results
 

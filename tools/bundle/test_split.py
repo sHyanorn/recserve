@@ -1014,7 +1014,7 @@ def test_what_a_list_for_sale_leaves_out(weeks):
     (d / "sale.csv").write_text("item_id\n" + "".join(f"i{k}\n" for k in range(70)))
     split.main([written(d, "next", rows + rows[:3]), str(d / "next"), "--for-sale", str(d / "sale.csv")])
     out = {r for r in rows if int(r[1][1:]) >= 70}
-    assert json.loads((d / "next/Shop.left-out.json").read_text()) == {"events": len(out), "items": 10, "oldest": min(ts for _, _, ts in out)}
+    assert json.loads((d / "next/Shop.left-out.json").read_text()) == {"events": len(out), "items": 10, "oldest": min(ts for _, _, ts in out), "ids": [f"i{k}" for k in range(70, 80)]}
     assert len({r for part in splits(d / "next") for r in part} | out) == len(set(rows))
     assert not (d / "last/Shop.left-out.json").exists()
 
@@ -1234,3 +1234,225 @@ def test_the_names_of_the_items(tmp_path, clock):
         split.main([str(tmp_path / "named.csv"), str(out), "--for-sale", str(tmp_path / "sale.csv")])
         names = dict(line.split("\t") for line in (out / "Shop.names.tsv").read_text().splitlines())
         assert names == {"i1": "Ünique and longer than a"} | ({f"i{k}": f"Thing {270 + k}, boxed" for k in range(30) if k != 1} if len(head_) == 2 else {})
+
+
+def sent(d, rows, lag=2000):
+    """The path of what ingest -purchases writes of rows, each lag after its time."""
+    with open(d / "sent.csv", "w", newline="") as f:
+        csv.writer(f).writerows([("came", "user_id", "item_id", "ts"), *((ts + lag, u, i, ts) for u, i, ts in rows)])
+    return str(d / "sent.csv")
+
+
+def from_events(d, name, last, rows, lag=2000):
+    """A round from the events of rows after that of last, both in d."""
+    since, zone = (d / last / "Shop.exported").read_text().split()
+    split.main([sent(d, rows, lag), str(d / name), "--last", str(d / last), "--since", since, "--timezone", zone])
+
+
+@pytest.fixture
+def live(tmp_path, clock, capsys):
+    """A shop of 10 orders a day that sends them, and the split of its export of a week ago, in last/."""
+    rows = small_shop(10, days=120)
+    split.main([written(tmp_path, "last", [r for r in rows if r[2] < day(7)]), str(tmp_path / "last"), "--timezone", "UTC"])
+    capsys.readouterr()
+    return tmp_path, rows
+
+
+def in_melbourne(rows):
+    """Rows with the times that an export of a shop in Melbourne has, read as UTC."""
+    return [(u, i, ts + 11 * HOUR) for u, i, ts in rows]
+
+
+def test_rounds_from_events(tmp_path, clock, capsys):
+    """Two rounds from the events of a shop in Melbourne give the files of the export at each one's time, byte for byte. What the last list for sale left out
+    stays out, and an item that is new since is in. An export after them moves the time from which on events are new."""
+    rows = [r for r in small_shop(10, days=120) if r[1] != "i79"] + [(f"c{n}", "i79", day(5) + n * 1000) for n in range(3)]
+    old, now = tmp_path / "old.csv", tmp_path / "now.csv"
+    old.write_text("item_id,name,categories\n" + "".join(f"i{k},Thing {k},Toys\n" for k in range(70)))
+    now.write_text(old.read_text() + "i79,Thing 79,Toys\n")
+    zone = ("--timezone", "Australia/Melbourne")
+    split.main([written(tmp_path, "e", in_melbourne([r for r in rows if r[2] < day(7)])), str(tmp_path / "e0"), "--for-sale", str(old), *zone])
+    for n, ago in ((1, 3), (2, 0)):
+        this = [r for r in rows if r[2] < day(ago)]
+        split.main([written(tmp_path, "e", in_melbourne(this)), str(tmp_path / f"e{n}"), "--for-sale", str(now), *zone])
+        capsys.readouterr()
+        from_events(tmp_path, f"v{n}", f"v{n - 1}" if n > 1 else "e0", [r for r in this if r[2] >= day(14)])
+        said = capsys.readouterr().out
+        for name in ("train", "valid", "test"):
+            assert (tmp_path / f"v{n}/Shop.{name}.csv.gz").read_bytes() == (tmp_path / f"e{n}/Shop.{name}.csv.gz").read_bytes()
+        assert " and 1 items are new since" in said and "0 purchases without a customer" in said and "categories of the last export" not in said
+        for name in ("left-out.json", "exported", "for-sale.sha256", "categories.json", "names.tsv"):
+            assert (tmp_path / f"v{n}/Shop.{name}").read_text() == (tmp_path / f"e0/Shop.{name}").read_text()
+    newest = [max(ts for _, _, ts in rows if ts < day(ago)) for ago in (7, 0)]
+    assert [(tmp_path / name / "Shop.exported").read_text() for name in ("v2", "e2")] == [f"{ts} Australia/Melbourne\n" for ts in newest]
+
+
+def test_an_order_paid_after_the_export(live):
+    """It comes as an event with a time before the export's end. It counts once, whether the export has it or not, and also if the export gives no seconds. The
+    same purchase a minute and a half later is another one."""
+    d, rows = live
+    before, after = ([r for r in rows if (r[2] < day(7)) is so] for so in (True, False))
+    lacked, held = ("c1", "i1", day(8) + 12_000), before[-40]
+    again = (*held[:2], held[2] + 90_000)
+    minutes = [(u, i, ts // 60_000 * 60_000) for u, i, ts in before]
+    split.main([written(d, "minutes", minutes), str(d / "minutes"), "--timezone", "UTC"])
+    for name, export_ in (("last", before), ("minutes", minutes)):
+        with open(sent(d, [r for r in rows if r[2] >= day(14)]), "a", newline="") as f:
+            csv.writer(f).writerows([(NOW, u, i, ts) for u, i, ts in (lacked, held, again)])
+        split.main([str(d / "sent.csv"), str(d / f"of-{name}"), "--last", str(d / name), "--since", (d / name / "Shop.exported").read_text().split()[0]])
+        assert sorted(r for part in splits(d / f"of-{name}") for r in part) == sorted({*export_, *after, lacked, again})
+
+
+@pytest.mark.parametrize("zone, change, says", [
+    ("UTC", lambda rows: rows[-1:], "of the 148 order lines in the last 7 days of the last export only 0 came as events"),
+    ("UTC", lambda rows: [r for r in rows if r[2] >= day(10)], "only 69 came as events, and half is the least. The other 79 may be"),
+    ("UTC", lambda rows: [("C-" + u, i, ts) for u, i, ts in rows], "only 0 came as events"),
+    ("UTC", lambda rows: [r for r in rows if r[2] < day(7)], "no purchase has come since the last export ended at "),
+    ("Australia/Melbourne", lambda rows: rows, "the last export gives its orders 11 hours earlier than your shop sent them, as with a wrong --timezone"),
+    ("America/New_York", lambda rows: rows, "the last export gives its orders 5 hours later than your shop sent them"),
+], ids=["Kafka is new", "sent since three days before", "another ID", "none since", "a zone east of the shop's", "a zone west of it"])
+def test_events_that_do_not_follow_the_export(live, zone, change, says):
+    """Kafka lost its data, the shop began to send later or stopped, or the two write an order differently: the split stops and writes nothing."""
+    d, rows = live
+    split.main([written(d, "z", [r for r in rows if r[2] < day(7)]), str(d / "z"), "--timezone", zone])
+    with pytest.raises(SystemExit, match=says) as stopped:
+        from_events(d, "next", "z", change([r for r in rows if r[2] >= day(16)]))
+    assert "run one round with a new export" in str(stopped.value) and not (d / "next").exists()
+
+
+@pytest.mark.parametrize("a_day, days, quiet, stops, names", [
+    (10, 400, 0, None, False), (10, 400, 6, None, True), (10, 60, 6, None, True), (10, 400, 7, 70, True), (10, 60, 7, 70, True), (2, 400, 7, 14, True), (1, 400, 9, None, False)])
+def test_a_shop_that_sends_no_more(tmp_path, clock, capsys, a_day, days, quiet, stops, names):
+    """After 7 days without an order in which the shop usually has 10 orders the round stops, in a shop of some weeks too. Fewer are named, and in
+    a shop with few orders neither."""
+    rows = [r for r in small_shop(a_day, days=days) if r[2] < day(quiet)]
+    if a_day < 10:
+        rows = list({r[2]: r for r in rows}.values())  # one line an order
+    split.main([written(tmp_path, "last", [r for r in rows if r[2] < day(12)]), str(tmp_path / "last"), "--timezone", "UTC"])
+    capsys.readouterr()
+    if stops:
+        with pytest.raises(SystemExit, match=f"no purchase has come for 7 days, and your shop usually has {stops} orders in such a time"):
+            from_events(tmp_path, "next", "last", [r for r in rows if r[2] >= day(20)])
+    else:
+        from_events(tmp_path, "next", "last", [r for r in rows if r[2] >= day(20)])
+    assert bool(warned(capsys)) is names
+    assert (tmp_path / "next").exists() is (stops is None)
+
+
+def part(rows, share, seed=4):
+    """About that share of the orders of rows."""
+    rng = random.Random(seed)
+    some = {order: rng.random() < share for order in sorted({(u, ts) for u, _, ts in rows})}
+    return [r for r in rows if some[r[0], r[2]]]
+
+
+@pytest.mark.parametrize("a_day, days, ago, older, before, sent_, since, until, warns", [
+    (30, 90, 10, 1, 1, 1, 1, 0, False), (30, 90, 10, 1, 1, 1, 0.1, 0, True), (30, 90, 3, 1, 1, 1, 0.1, 0, True), (30, 90, 2, 1, 1, 1, 0.1, 0, False), (30, 90, 5, 1, 1, 1, 0.6, 0, False),
+    (30, 90, 15, 1, 1, 1, 0.1, 7, True), (30, 90, 10, 1, 0.2, 1, 0.2, 0, False), (30, 90, 10, 0.2, 1, 1, 0.3, 0, False), (30, 90, 10, 1, 1, 0.6, 0.42, 0, False),
+    (60, 26, 10, 1, 1, 1, 0.35, 0, True), (1, 400, 10, 1, 1, 1, 0.1, 0, False)],
+    ids=["all come", "one in ten comes", "the same after 3 days", "and after 2", "6 in 10 after 5 days", "one in ten came in the week before", "the shop sells less since the export's last week",
+         "that week was a sale", "4 in 10 by telephone", "an export of 16 days", "a small shop"])
+def test_far_fewer_purchases_than_usual(tmp_path, clock, capsys, a_day, days, ago, older, before, sent_, since, until, warns):
+    """A usual week is the export's last one or the mean of its last four, the smaller of them, and of these what comes as events alone. Each week since the export
+    is held against it, and the round goes on."""
+    rows = small_shop(a_day, days=days)
+    old, late, new = [r for r in rows if r[2] < day(ago + 7)], part([r for r in rows if day(ago + 7) <= r[2] < day(ago)], before), [r for r in rows if r[2] >= day(ago)]
+    split.main([written(tmp_path, "last", part(old, older) + late), str(tmp_path / "last"), "--timezone", "UTC"])
+    lost = [r for r in new if day(until + 7) <= r[2] < day(until)]
+    came = part(late, sent_) + [r for r in new if r not in set(lost)] + (part(lost, since) or lost[:1])
+    capsys.readouterr()
+    from_events(tmp_path, "next", "last", came)
+    said = [line for line in capsys.readouterr().out.splitlines() if "your shop usually has" in line]
+    assert (tmp_path / "next").exists() and len(said) == warns
+    if warns:
+        assert re.match(rf"warning: in the {min(ago, 7)} days up to {iso(day(until))[:10]} \d+ purchases came, and your shop usually has \d+ a week. Either it sold less, .* or it did not "
+                        "send all.* Make a new export: orders that are missing come with it alone", said[0])
+
+
+@pytest.mark.parametrize("zone", ["America/New_York", "America/Los_Angeles", "Asia/Tokyo", "Australia/Melbourne", "UTC"])
+def test_a_day_of_the_shop_without_an_order(tmp_path, clock, capsys, zone):
+    """A round from events counts the days in the zone of the last export, where a day of the shop's own is parts of two days of UTC."""
+    at = split.ZoneInfo(zone)
+
+    def local(ts):
+        return datetime.datetime.fromtimestamp(ts / 1000, at)
+    rows = [r for r in small_shop(20, days=120) if local(r[2]).date() != datetime.date(2025, 12, 28)]
+    split.main([written(tmp_path, "last", [(u, i, ts + local(ts).utcoffset() // datetime.timedelta(milliseconds=1)) for u, i, ts in rows if ts < day(7)]),
+                str(tmp_path / "last"), "--timezone", zone])
+    capsys.readouterr()
+    from_events(tmp_path, "next", "last", [r for r in rows if r[2] >= day(14)])
+    assert [line.split("with a customer ")[1].split(",")[0] for line in warned(capsys)] == ["on 2025-12-28"]
+
+
+@pytest.mark.parametrize("changed, shop, given, says", [
+    ("2025-10-26", "Etc/GMT-2", "Europe/Berlin", "1 hours later"), ("2025-03-30", "Etc/GMT-1", "Europe/Berlin", "1 hours earlier"),
+    ("2025-10-26", "Europe/Berlin", "Etc/GMT-2", "1 hours earlier"), ("2025-10-26", "Europe/Berlin", "Europe/Berlin", None), ("2025-10-26", "Etc/GMT-2", "Etc/GMT-2", None)],
+    ids=["autumn", "spring", "the other way round", "one city", "one offset"])
+def test_a_fixed_offset_and_a_city(tmp_path, monkeypatch, changed, shop, given, says):
+    """The shop's settings and --timezone agree until the clocks change, two days before the export ends. The days before do not hide it."""
+    now = datetime.datetime.fromisoformat(changed).replace(tzinfo=datetime.UTC) + datetime.timedelta(days=5)
+    now = int(now.timestamp() * 1000)
+    monkeypatch.setattr(split, "now_ms", lambda: now)
+    rows = [(u, i, ts + now - NOW) for u, i, ts in small_shop(10, days=120)]
+    end = now - 3 * split.DAY
+    written_ = [(u, i, int(datetime.datetime.fromtimestamp(ts / 1000, split.ZoneInfo(shop)).replace(tzinfo=datetime.UTC).timestamp() * 1000)) for u, i, ts in rows if ts < end]
+    split.main([written(tmp_path, "last", written_), str(tmp_path / "last"), "--timezone", given])
+    came = [r for r in rows if r[2] >= end - 7 * split.DAY]
+    if says:
+        with pytest.raises(SystemExit, match=f"the last export gives its orders {says} than your shop sent them"):
+            from_events(tmp_path, "next", "last", came)
+    else:
+        from_events(tmp_path, "next", "last", came)
+        assert len([r for part_ in splits(tmp_path / "next") for r in part_]) == len(set(rows))
+
+
+def test_the_newest_rows_two_hours_after_others(live):
+    """Five of the ten newest rows are no zone: orders typed in elsewhere, which did not come, of customers who had bought the same two hours before (D333)."""
+    d, rows = live
+    before = sorted(r for r in rows if r[2] < day(7))[:5]
+    typed = [(u, i, day(7) - (k + 1) * 60_000) for k, (u, i, _) in enumerate(before)]
+    came = [r for r in rows if day(14) <= r[2] and not day(7) - 2 * HOUR < r[2] < day(7)] + [(u, i, ts - 2 * HOUR) for u, i, ts in typed]
+    split.main([written(d, "typed", [r for r in rows if r[2] < day(14)] + [r for r in came if r[2] < day(7)] + typed), str(d / "typed"), "--timezone", "UTC"])
+    from_events(d, "next", "typed", came)
+    assert set(came + typed) <= {r for part in splits(d / "next") for r in part}
+
+
+def test_events_that_no_row_can_hold(live, capsys):
+    """Kafka keeps what a gateway took, so one bad event must not stop each round until the next export."""
+    d, rows = live
+    bad = [("c1", "i1", 315_532_800_000), ("c1", " ", NOW), ("null", "i1", NOW), ("c1", "a\nb", NOW), ("c1", "1.2E+11", NOW), ("c1", "i1", day(38))]
+    from_events(d, "next", "last", [r for r in rows if r[2] >= day(14)] + bad, lag=NOW)
+    assert "left out: 6 purchases without a customer or an item" in capsys.readouterr().out
+    assert {r for part in splits(d / "next") for r in part} == set(rows)
+
+
+@pytest.mark.parametrize("times, args, there", [(iso, (), False), (iso, ("--timezone", "UTC"), True), (str, (), True), (lambda ts: iso(ts + 3 * HOUR), ("--timezone", "UTC"), False)],
+                         ids=["no zone", "a zone", "epoch", "after the clock"])
+def test_an_export_says_where_events_begin(tmp_path, clock, times, args, there):
+    export(tmp_path / "e.csv", when=times)
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), *args])
+    assert (tmp_path / "d/Shop.exported").exists() is there
+
+
+def to_the_minute(rows):
+    return [(u, i, ts // 60_000 * 60_000) for u, i, ts in rows]
+
+
+@pytest.mark.parametrize("shown", [list, to_the_minute], ids=["seconds", "no seconds"])
+@pytest.mark.parametrize("share", [0.02, 0.1])
+def test_an_export_after_weeks_of_events(tmp_path, clock, capsys, share, shown):
+    """It lacks the orders that were sent back since, which the events had, and is taken, also from a plugin that writes no seconds."""
+    rows = small_shop(10, days=120)
+    split.main([written(tmp_path, "last", shown([r for r in rows if r[2] < day(28)])), str(tmp_path / "last"), "--timezone", "UTC"])
+    from_events(tmp_path, "events", "last", [r for r in rows if r[2] >= day(35)])
+    capsys.readouterr()
+    this = shown(sent_back(rows, 28, share))
+    split.main([written(tmp_path, "next", this), str(tmp_path / "next"), "--last", str(tmp_path / "events"), "--timezone", "UTC"])
+    assert {r for part_ in splits(tmp_path / "next") for r in part_} == set(this) and "no row is new" in capsys.readouterr().out
+
+
+def test_an_export_that_loses_its_seconds(live):
+    """Rows that both are from exports are held to the second: loaded, each would count twice (D154)."""
+    d, rows = live
+    with pytest.raises(SystemExit, match="writes the time another way"):
+        split.main([written(d, "next", to_the_minute(rows)), str(d / "next"), "--last", str(d / "last"), "--timezone", "UTC"])

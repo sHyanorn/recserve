@@ -13,8 +13,9 @@
 # warning. Then its Kafka and Valkey in Docker, from deploy/compose.yaml
 # alone: what customer 1042 buys reaches their history through Kafka, and is
 # there after a restart. There weekly.sh starts the gateway again, and a
-# restart serves its bundle. Built again without a network, the first bundle
-# must come out the same. Then tools/bundle/README.md's Which bundle to
+# restart serves its bundle. A round without an export takes the week's orders
+# from Kafka and must give the bundle that an export of them gives. Built again
+# without a network, the first bundle must come out the same. Then tools/bundle/README.md's Which bundle to
 # serve, on two bundles of the shop of tools/bundle/fixtures: ALS's, and that
 # of the model trained on its orders. Last, a shop on the public images of
 # 0.4.0 moves to these, as 0.5.0 and then as 0.6.0, and back, by
@@ -86,6 +87,22 @@ for times in wrong right; do
   if [ $times = wrong ]; then mv .env.first .env && docker compose up -d; fi # for the next round, as if this one had not been
   curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
 done
+# The shop sends the orders of its last week too, and one more. A round without an export then gives the bundle that the export with this order gives.
+{ cat new-orders.csv right && echo "4,sku-07,,1,$(date -u '+%F %T'),2007"; } > later.csv
+python3 -c '
+import csv, datetime, json, time
+rows = [(r["Customer ID"], r["StockCode"], int(datetime.datetime.fromisoformat(r["InvoiceDate"] + "Z").timestamp() * 1000)) for r in csv.DictReader(open("later.csv"))]
+print(json.dumps({"events": [{"user_id": u, "item_id": i, "ts": ts, "kind": "purchase"} for u, i, ts in rows if u and ts > (time.time() - 8 * 86400) * 1000]}))
+' | curl -fs localhost:8080/v1/events -d @-
+bash weekly.sh
+serves "a round without an export"
+# The export has what customer 1042 bought above, at the time of the event.
+bought=$(zcat "$(sed -n 's/^BUNDLE=\(.*\)\/bundle\/.*/\1/p' .env)/Shop.test.csv.gz" | sed -n 's/^1042,sku-25,1,\(.*\)...$/\1/p')
+echo "4,sku-25,,1,$(date -u -d "@$bought" '+%F %T'),1042" >> later.csv
+docker run --rm -v "$PWD:/data" "recserve/bundle:$tag" split later.csv later --for-sale new-for-sale.csv --timezone UTC
+want=$(docker run --rm -v "$PWD:/data" "recserve/bundle:$tag" build later later/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365)
+got=$(sed -n 's/^BUNDLE=.*\///p' .env)
+[ "$want" = "$got" ] || { echo "from events weekly.sh builds $got, and from an export of the same orders it is $want" >&2; exit 1; }
 docker compose restart gateway
 curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
 serves "weekly.sh and a restart"

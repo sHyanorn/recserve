@@ -33,6 +33,7 @@ case "$*" in
   week=${all#* split * }; week=${week%% *}; mkdir -p "$week"; echo "kept: 9 rows"; echo "$NOTE"; echo "Build the bundle, serve it"
   printf 'user_id,parent_asin,rating,timestamp\nu,"i,j",1,5\n%su,i,1,%s\n' "$ROWS" $ENDS | gzip > "$week/Shop.test.csv.gz" ;;
 *" build "*) echo "build: a note" >&2; echo $BUILT ;;
+"compose --progress quiet run "*) echo "came,user_id,item_id,ts" ;;
 "compose ps "*) echo 0123 ;;
 "compose up "*) echo "$THEN" > served ;;
 esac
@@ -64,7 +65,7 @@ WARNING = '{"model_version":"new","warning":"its export lacks some"}'
 
 def placed(d, **settings):
     """Where a process of weekly.sh runs, and its environment: d, where .env names the bundle day1/bundle/old, whose data ends at T."""
-    (d / "day1/bundle/old").mkdir(parents=True)
+    (d / "day1/bundle/old").mkdir(parents=True, exist_ok=True)
     (d / "day1/bundle/old/manifest.json").write_text(
         json.dumps({"train_cutoff_ts": T, "newest_event_ts": T, "build": {"vectors": {"newest_event_ts": 5}}}, indent=2))
     (d / ".env").write_text(ENV)
@@ -151,6 +152,12 @@ def test_a_power_cut_costs_no_bundle_that_env_names(tmp_path):
     assert calls.index(synced[0]) > max(i for i, c in enumerate(calls) if "/swap" in c)
 
 
+def test_an_export_without_seconds_that_ends_as_the_bundle_does(tmp_path):
+    """After rounds from events the bundle's newest order has its seconds, and this export's the minute."""
+    r, calls = weekly(tmp_path, "orders.csv", ENDS=str(T - 59_000))
+    assert r.returncode == 0 and steps(calls) == ALL, r.stderr
+
+
 @pytest.mark.parametrize("last, settings, says", [
     (None, {"SERVED": "another"}, "does not serve day1/bundle/old, which .env names"),
     ("split", {"FAIL": "split"}, "split failed"),
@@ -227,15 +234,44 @@ def test_a_swap_back_that_fails(tmp_path):
     assert "so it was taken back" not in r.stderr
 
 
+def shop_that_sends(d):
+    """d with compose.yaml, and an export in day1 that ended at T."""
+    (d / "compose.yaml").write_text("")
+    (d / "day1").mkdir()
+    (d / "day1/Shop.exported").write_text(f"{T} Australia/Melbourne\n")
+
+
+def test_a_round_without_an_export(tmp_path):
+    """The purchases come from Kafka, from a week before the last export's end on, and the round goes on as with one."""
+    shop_that_sends(tmp_path)
+    note = "purchases: 43 came since the last export, which ended on 2026-09-21\nwarning: in the 7 days up to 2026-09-28 43 purchases came, and your shop usually has 276 a week"
+    r, calls = weekly(tmp_path, NOTE=note)
+    assert r.returncode == 0 and steps(calls) == ALL, r.stderr
+    read, split = (next(c for c in calls if n in c) for n in (" -purchases=", " split "))
+    assert read == f"docker compose --progress quiet run --rm --no-deps -T --name weekly-tool ingest -kafka-brokers=kafka:9092 -purchases={T - 7 * DAY}"
+    week = next(p for p in split.split() if p.startswith("week-") and not p.endswith(".csv"))
+    assert calls.index(read) < calls.index(split) and split.endswith(f" split {week}.csv {week} --last day1 --since {T} --timezone Australia/Melbourne")
+    assert r.stdout.splitlines()[-2:] == note.splitlines() and not (tmp_path / f"{week}.csv").exists()
+
+
+def test_purchases_that_cannot_be_read(tmp_path):
+    shop_that_sends(tmp_path)
+    r, calls = weekly(tmp_path, FAIL="ingest")
+    assert r.returncode == 1 and steps(calls) == [] and (tmp_path / ".env").read_text() == ENV and not list(tmp_path.glob("week-*"))
+    assert "the purchases cannot be read from Kafka, as said above. If it has deleted some, run one round with a new export" in r.stderr
+
+
 @pytest.mark.parametrize("sent, whole_group", [(signal.SIGTERM, False), (signal.SIGINT, True), (signal.SIGHUP, False)])
-@pytest.mark.parametrize("step", ["split", "build"])
+@pytest.mark.parametrize("step", ["ingest", "split", "build"])
 def test_a_signal_during_a_step(tmp_path, step, sent, whole_group):
-    """From kill, or from Ctrl-C, which every process of the terminal gets: it ends at once, says what is served and leaves no container."""
-    p = start(tmp_path, "orders.csv", SLOW=step)
+    """From kill, or from Ctrl-C, which every process of the terminal gets: it ends at once, says what is served and leaves no container and no purchases."""
+    shop_that_sends(tmp_path)
+    p = start(tmp_path, SLOW=step)
     once(p, lambda: (tmp_path / "running/weekly-tool").exists() and f" {step} " in (tmp_path / "log").read_text())
     (os.killpg if whole_group else os.kill)(p.pid, sent)
     r, calls = end(tmp_path, p)
-    assert r.returncode == 128 + sent and steps(calls)[-1] == step
+    assert r.returncode == 128 + sent and f" {step} " in [c for c in calls if " run " in c][-1]
+    assert (tmp_path / ".env").read_text() == ENV and not list(tmp_path.glob("week-*.csv"))
     assert "stopped by a signal" in r.stderr and "the gateway serves day1/bundle/old, as before" in r.stderr
 
 
@@ -306,27 +342,31 @@ def test_a_list_that_lacks_items_is_named_when_the_round_fails(tmp_path):
     assert r.returncode == 1 and r.stdout.splitlines()[-1] == note and r.stdout.count(note) == 1
 
 
-# A gateway that took a purchase of i by each of c0 to c9 at T + DAY + k hours + SHIFT, and by each at T - DAY from the last export.
+# A gateway that took a purchase of i by each of c0 to c9 at T + DAY + k hours, and SHIFT but for SAME, and by each at T - DAY from the last export.
 TOOK = """
 import json, re, sys
 ask = json.loads(sys.argv[1].split(" -d ")[1])
 k = int(ask["user_id"][1:])
-held = [%d, *([%d + k * 3600000 + %d] if k < %d else [])]
+held = [%d, *([%d + k * 3600000 + %d * (k not in %s)] if k < %d else [])]
 n = sum(ts < ask.get("ts", 1 << 60) for ts in held)
 print(json.dumps({"items": [{"id": "x", "score": 9, "own": True}, {"id": "i&j", "score": n, "own": True}, {"id": "y", "score": 0.5}]}, separators=(",", ":")))
 """
 
 
-@pytest.mark.parametrize("shift, sent, says", [(0, 10, False), (2 * 3_600_000, 10, True), (-512, 10, True), (2 * 3_600_000, 4, False), (0, 0, False)])
-def test_purchases_that_the_export_gives_at_another_time(tmp_path, shift, sent, says):
-    """As when --timezone is missing, or the shop sends milliseconds that its export lacks: each counts twice. It takes five, and none at its own time."""
-    p = placed(tmp_path, TOOK=TOOK % (T - DAY, T + DAY, shift, sent), ROWS="".join(f"c{k},i&j,1,{T + DAY + k * 3_600_000}\n" for k in range(10)))
+@pytest.mark.parametrize("shift, same, sent, off", [
+    (0, (), 10, 0), (2 * 3_600_000, (), 10, 10), (-512, (), 10, 10), (2 * 3_600_000, (), 4, 0), (0, (), 0, 0),
+    (20_000, (0, 5), 10, 8),  # an export without seconds, with two orders of a whole minute
+    (20_000, (0,), 3, 0),  # the same at a shop with three orders
+    (3_600_000, (6, 7), 8, 0)])  # the hour that the clocks repeat, and orders after it
+def test_purchases_that_the_export_gives_at_another_time(tmp_path, shift, same, sent, off):
+    """As when --timezone is missing, or the shop sends seconds that its export lacks: each counts twice. It takes five, and over three times those at their own time (D336)."""
+    p = placed(tmp_path, TOOK=TOOK % (T - DAY, T + DAY, shift, same, sent), ROWS="".join(f"c{k},i&j,1,{T + DAY + k * 3_600_000}\n" for k in range(10)))
     with gzip.open(tmp_path / "day1/Shop.test.csv.gz", "wt") as f:
         f.write(f"user_id,parent_asin,rating,timestamp\nc0,i&j,1,{T - DAY}\nc1,x,1,{T}\n")
     r = subprocess.run([SCRIPT, "orders.csv"], **p, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    said = f"warning: purchases count twice. Your shop sent {sent} of the newest ones in orders.csv to the gateway, and each at another time than the export gives, as customer c0, item i&j"
-    assert (r.stdout.splitlines()[-1].startswith(said)) == says and ("count twice" in r.stdout) == says
+    said = f"warning: purchases count twice. Your shop sent {off} of the newest ones in orders.csv to the gateway, and each at another time than the export gives, as customer c{min({*range(10)} - {*same})}, item i&j"
+    assert (r.stdout.splitlines()[-1].startswith(said)) == ("count twice" in r.stdout) == (off > 0)
     calls = (tmp_path / "log").read_text().splitlines()
     asked = [i for i, c in enumerate(calls) if "/v1/recommend" in c]
     assert asked and max(asked) < next(i for i, c in enumerate(calls) if "/preload" in c)  # which adds the export's own
@@ -355,7 +395,7 @@ if open(os.environ["LOG"]).read().splitlines().count("curl " + sys.argv[1]) <= %
 @pytest.mark.parametrize("late, every, warns", [(1, 2, True), (99, 1, False)])
 def test_an_answer_without_the_history_is_asked_again(tmp_path, late, every, warns):
     """It does not say that the gateway holds no purchase. Ten in a row are no answer, and end the questions at the first."""
-    p = placed(tmp_path, TOOK=LATE % (late, every) + TOOK % (T - DAY, T + DAY, 2 * 3_600_000, 10), ROWS="".join(f"c{k},i&j,1,{T + DAY + k * 3_600_000}\n" for k in range(10)))
+    p = placed(tmp_path, TOOK=LATE % (late, every) + TOOK % (T - DAY, T + DAY, 2 * 3_600_000, (), 10), ROWS="".join(f"c{k},i&j,1,{T + DAY + k * 3_600_000}\n" for k in range(10)))
     (tmp_path / "bin/sleep").write_text('#!/bin/bash\necho "sleep $*" >> "$LOG"\n')
     (tmp_path / "bin/sleep").chmod(0o755)
     with gzip.open(tmp_path / "day1/Shop.test.csv.gz", "wt") as f:
@@ -370,8 +410,13 @@ def test_an_answer_without_the_history_is_asked_again(tmp_path, late, every, war
 
 
 def test_what_it_needs(tmp_path):
-    r, calls = weekly(tmp_path)
-    assert r.returncode == 1 and "usage: weekly.sh CSV" in r.stderr and calls == []
+    r, calls = weekly(tmp_path, "--for-sale", "for-sale.csv")
+    assert r.returncode == 1 and "usage: weekly.sh [CSV" in r.stderr and calls == []
+    for there, says in (("day1/Shop.exported", "the Kafka of deploy/compose.yaml, and it does not run here"), ("compose.yaml", "day1/Shop.exported is missing")):
+        (tmp_path / there).write_text("1\n")
+        r, calls = weekly(tmp_path)
+        assert r.returncode == 1 and says in r.stderr and steps(calls) == [] and not any(" run " in c for c in calls)
+        (tmp_path / there).unlink()
     (tmp_path / "day1/bundle/old/manifest.json").unlink()
     (tmp_path / "day1/bundle/old").rmdir()
     r = subprocess.run([SCRIPT, "orders.csv"], cwd=tmp_path, capture_output=True, text=True)

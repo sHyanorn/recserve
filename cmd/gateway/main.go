@@ -224,9 +224,12 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	if preload != "" {
 		files = strings.Split(preload, ",")
 	}
-	started := store
-	if late != nil {
+	started, stored := store, func() error { return nil }
+	switch {
+	case late != nil:
 		started = nil
+	case memory == nil:
+		started, stored = inBackground(store)
 	}
 	if _, err := load(started, files, startChunk); err != nil {
 		return err
@@ -290,6 +293,9 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 			err = errors.Join(err, live.Close())
 		}
 	}()
+	if err := stored(); err != nil {
+		return err
+	}
 	producer, closeProducer, err := openProducer(kafkaBrokers, store, eventsTimeout)
 	if err != nil {
 		return err
@@ -762,6 +768,39 @@ func behind(b *bundle.Bundle, held func(from, to int64) int) string {
 // startChunk is how many events of a -preload file are added at a time while
 // the gateway does not serve.
 const startChunk = 100_000
+
+// waiting is how many appends of startChunk events may wait for the store at a
+// start, so that what waits stays small beside the stream state (D335).
+const waiting = 8
+
+// queue is a store that takes the events of Append later, in their order.
+type queue struct {
+	history.Store
+	todo chan []history.Event
+}
+
+func (q queue) Append(_ context.Context, events []history.Event) error {
+	q.todo <- slices.Clone(events) // events is a part of its file's, which would all stay in memory
+	return nil
+}
+
+// inBackground returns store as a queue, and a function that waits until store
+// has taken all of it and returns the first error. At a start Valkey takes the
+// -preload files so while the gateway makes the stream state and the bundle
+// of them, and it serves once both are done (D324).
+func inBackground(store history.Store) (history.Store, func() error) {
+	q, done := queue{store, make(chan []history.Event, waiting)}, make(chan error, 1)
+	go func() {
+		var err error
+		for events := range q.todo {
+			if err == nil {
+				err = store.Append(context.Background(), events)
+			}
+		}
+		done <- err
+	}()
+	return q, func() error { close(q.todo); return <-done }
+}
 
 // preloadHistory appends the events of a split file to store and feed, or
 // to one of them if the other is nil, chunk at a time, so that with a
