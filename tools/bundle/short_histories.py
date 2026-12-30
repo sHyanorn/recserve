@@ -76,6 +76,7 @@ sys.path.insert(0, a["tools"])
 import build
 build.SEED = a["seed"]
 for name, value in a["set"].items():
+    getattr(build, name)  # one that this builder lacks ends the run, so that no side is built as another
     setattr(build, name, value)
 if a["raw"]:
     build.unit, build.unit_encoder = (lambda u: u), (lambda encoder: encoder)

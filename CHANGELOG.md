@@ -8,6 +8,12 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 - **A weekly round without an export.** With `deploy/compose.yaml` and a shop that sends its purchases, `bash weekly.sh` alone builds the new bundle from the last round's orders and what the shop has sent since. With the same orders it is the bundle that an export gives, to the byte. Make a new export every four weeks: refunds, orders from elsewhere and the names and categories of new items never come as purchases, and the report gives the date ([how](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#a-round-without-an-export), D320 to D323). It stops if no purchases come, if they do not follow the last export, or if that has another time zone, and warns if far fewer come than usual (D321, D330 to D333). The first such round needs an export split by this version, with the shop's time zone.
 
+### Small shops
+
+- **A small shop's lists change with its next build.** Where fewer than 10 customers of the newest orders bought something that the ranker could learn from, it now has weights that other small shops taught (D349). The new items without `own` found more right ones by them than the best sellers in small shops cut from two marketplaces. Where 1 to 9 customers had bought an item again it was 25% more at `marketplace` and 45% at `megamarket`, and where 10 to 49 had, 24% and 56%. That was in weeks that had been judged before, with customers of no judged shop, most of whom had been asked there as customers of others ([record](https://github.com/sHyanorn/recserve/blob/main/bench-results/small-shops/check-2.md), D348). The build's lines say if your shop is one of these. A bundle built with `--vectors-from` keeps 0.6.0's weights.
+- **To go back,** build with the 0.6.0 image of `recserve-bundle`. This gateway serves its bundles.
+- With `"own":"auto"` two of a customer's own items that score the same now stand by the latest purchase, where the lower ID came first (D350). This comes with the gateway, whatever the bundle.
+
 ### Fixed
 
 - **A gateway that was killed** answers again after 2.9 seconds, where it took 4.3, with 752,174 order lines and Valkey ([record](https://github.com/sHyanorn/recserve/blob/main/bench-results/outages/start.txt), D324).

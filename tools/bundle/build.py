@@ -107,14 +107,14 @@ ROUNDS, OTHERS = 300, 100
 # The linear ranker's: the mean of the weights that seven data sets teach (bench-results/rankers/small.md), with 0 for partner_sum, which came
 # after them, and how strongly a shop's are drawn to them.
 GENERAL, PULL = [1.18, 0.38, 0.06, 0.16, 0.22, 0.0, 0.54, -0.15, 0.28, 0.86, 0.3, 0.0], 10
+# With fewer requests than FEW it has these as they are: the mean of the weights that the small shops of four sources teach where fewer teach the
+# ranker (D349), learned(READ)["new", 10] of small_lists.py to nine digits. With six a list in a hundred holds another item, by a tie.
+OF_SMALL, FEW = [1.428485567, 0.183693327, -0.360588070, 1.599876634, 0.040298799, 0.0,
+                 0.673218361, 0.169113323, 0.067938117, 0.128646192, 0.065793481, 0.072380355], 10
 # The own items': the mean of the weights that five shops teach (bench-results/small-shops/check.md), the last two those of the times bought and
 # of bought_again. A shop's are drawn to them, as strongly, where fewer than ENOUGH of the customers who teach bought an own item again (D250).
 # A column's spread counts as LEAST_SPREAD at least, since a weight on one that hardly varies would cost nothing.
 OWN_GENERAL, ENOUGH, LEAST_SPREAD = [0.366, 0.010, -0.083, -0.596, 0.261, -0.217, 0.155, -0.193, 0.097, 0.381, 0.336, 1.984, 0.466], 50, .1
-# What a shop with fewer than ENOUGH gets: the weights drawn so, or, where this is False, those of 0.5.0, which its own orders teach alone and
-# without bought_again, so that its bundle is 0.5.0's byte for byte, and with ENOUGH math.inf every shop's is. The orders of
-# docs/registration/candidate-060-2.md said which (D273, D282, D340).
-FEW_ARE_DRAWN = True
 FLATTEST = .1  # logits for a point of the ranker's score, the least that own.npy is taken back along
 # How many others an item keeps in partners.npy (D257, D341). With 0 a bundle has neither the table nor the column of the ranker that reads it, and
 # is the one of before, byte for byte (D284).
@@ -122,7 +122,6 @@ PARTNERS = 10
 HALF_LIFE = 120  # days after which a line of a history counts half in partner_sum (bundle.HalfLife)
 AT_MEAN = 10  # customers at the shop's mean that an item's own are joined by, when it is counted how many buy it again (D214)
 LEAST, MOST = 500, 5000  # requests: with fewer the ranker is linear, and no more teach it, so that a large shop's build ends in time
-LEAST_AGAIN = 10  # customers who bought an own item again: with fewer, and FEW_ARE_DRAWN False, `own` "auto" has too little to learn from (D215)
 
 
 # The earliest time a split file may hold, 1e11 ms, in 1973. A time in seconds, 1.7e9 in 2023, is below it, and
@@ -689,14 +688,17 @@ def train_ranker(queries, n_features, trees=None):
     """The ranker over n_features features that learns from the requests
     queries (ranker_queries) to put a request's wanted candidates first, as a
     graph, and what the manifest says of it: trees, or from fewer than LEAST
-    requests, on which trees do worse, a linear score, which with none at
-    all has the GENERAL weights (D160). trees, if given, says which."""
+    requests, on which trees do worse, a linear score (D160), and from fewer
+    than FEW one that small shops taught and these do not move (D349).
+    trees, if given, says which of the first two, and with no requests at
+    all the linear score then has the GENERAL weights."""
     stats = {"requests": len(queries), "wanted": int(sum(q[1].sum() for q in queries))}
-    w = np.array(GENERAL[:n_features])
+    few = trees is None and len(queries) < FEW
+    w = np.array((OF_SMALL if few else GENERAL)[:n_features])
     if queries:
         x, y, sizes = np.concatenate([q[0] for q in queries]).astype(np.float64), np.concatenate([q[1] for q in queries]), np.array([len(q[1]) for q in queries])
-    if not queries or not (len(queries) >= LEAST if trees is None else trees):
-        if queries:
+    if few or not queries or not (len(queries) >= LEAST if trees is None else trees):
+        if queries and not few:
             w = fit_linear(x, y, sizes, w)
         return linear_ranker(w, 0), {"model": "conditional_logit", "weights": w.tolist(), **stats}
     # The wanted candidates of each request and OTHERS of the rest, drawn at random.
@@ -714,8 +716,9 @@ def train_ranker(queries, n_features, trees=None):
 def unseen_scores(lessons, n_features, trees):
     """The score of each candidate of the requests lessons (ranker_queries) by
     a ranker that learned from the other half of them. trees says of which
-    kind, that of the ranker which all requests teach: the lessons leave out
-    those of customers without a history, so their number does not tell."""
+    kind, that of the ranker which all requests teach, None where they are
+    fewer than FEW: the lessons leave out those of customers without a
+    history, and a half is fewer than all, so their number does not tell."""
     teach = [y.any() and not y.all() for _, y, *_ in lessons]
     scores = [None] * len(lessons)
 
@@ -771,16 +774,13 @@ def own_weights(lessons, scores, general=None):
     Given general, a weight for each column of own_input, fewer than ENOUGH
     who bought an own item again draw these to their orders by a penalty of
     PULL in place of teaching weights of their own, and none at all leave
-    them as they are (D250, D259). Unless FEW_ARE_DRAWN they teach weights
-    of their own without the last column, bought_again (D273).
+    them as they are (D250, D259).
     The ranker's scores order the candidates of one request and are no
     logits, so a line through them says how likely the RANKED best of every
     request are, those that own items compete with, and the own items' logits
     are taken back along it (D191)."""
     x, y = (np.concatenate([q[k] for q in lessons]) if lessons else np.zeros(0, bool) for k in (-2, -1))
     few, taught = general is not None and own_again(lessons) < ENOUGH, y.any() and not y.all()
-    if few and not FEW_ARE_DRAWN:
-        x, few = x[:, :-1], False
     if not any(map(len, scores)) or not few and not taught:
         return None
     if few:
@@ -963,12 +963,13 @@ def step(what):
 def ranker_worth(stats):
     """What the build says of the ranker with the figures stats of train_ranker and recalls: what it is, who taught it, and what it finds."""
     n, a, b = stats["held_out"].values()
-    if not stats["requests"]:
-        return ["the ranker has the general weights, since no customer of the newest orders bought a candidate that it could learn from, so what it is worth here is not known"]
-    what = f"{stats['rounds']} trees" if stats["model"] == "lightgbm" else f"a linear score, drawn to general weights since under {LEAST} requests teach it"
-    said = [f"the ranker is {what}; it learned from {stats['requests']} requests of the newest orders"]
+    if few := (w := stats.get("weights")) is not None and w == OF_SMALL[: len(w)]:
+        said = [f"the ranker has the weights that other small shops taught, since {stats['requests'] or 'none'} of your customers in the newest orders could teach it, and it takes {FEW}" + (", so what it is worth here is not known" if not n else "")]
+    else:
+        what = f"{stats['rounds']} trees" if stats["model"] == "lightgbm" else f"a linear score, drawn to general weights since under {LEAST} requests teach it"
+        said = [f"the ranker is {what}; it learned from {stats['requests']} requests of the newest orders"]
     if n:
-        said.append(f"of the items that {n} customers bought next, the first ten places hold {a:.1%} with a ranker that learned from other customers and {b:.1%} without it")
+        said.append(f"of the items that {n} customers bought next, the first ten places hold {a:.1%} with {'the ranker' if few else 'a ranker that learned from other customers'} and {b:.1%} without it")
         if a < b:
             said.append("the ranker does worse than none on these customers, by chance if they are few: before you serve this bundle, "
                         "ask compare-bundles whether it beats the best sellers")
@@ -979,12 +980,8 @@ def own_worth(lessons, own):
     """What the build says of the weights own that own_weights learned of the lessons."""
     n = own_again(lessons)
     said = f"{n or 'none'} of {len(lessons)} customers who came back in the newest orders bought an item again"
-    if n < LEAST_AGAIN and not FEW_ARE_DRAWN:
-        return f'{said}, too few for "own":"auto" to learn from: if your customers do buy the same things again, send "own":10 in its place'
     if own is None:
         return "nothing in the newest orders tells how to weigh what a customer bought before, so `own` \"auto\" shows none of it"
-    if n < ENOUGH and not FEW_ARE_DRAWN:
-        return f"{said}; `own` \"auto\" learned from them" + (f", and under {ENOUGH} are too few to weigh how often each item is bought again" if ENOUGH < math.inf else "")
     if n < ENOUGH:
         return f"{said}; under {ENOUGH} say too little of what people buy again here, so `own` \"auto\" leans on what five other shops taught"
     return f"{said}, enough for `own` \"auto\" to learn from your orders alone what people buy again here"
@@ -1093,7 +1090,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
             partners = partner_table(older, item_ix)
         queries = ranker_queries(model[0], sources, dict.fromkeys(u for u, _, _ in older), labels, item_ix, model[2], history, MOST, lessons,
                                  bought_again(older, item_ix), partners)  # neither of the orders that teach, in which a customer would buy again what they are asked about
-        lessons, trees = list(lessons.values()), len(queries) >= LEAST
+        lessons, trees = list(lessons.values()), len(queries) >= LEAST if len(queries) >= FEW or vectors_from else None  # the weights of small shops were taught on ALS's vectors
         with ThreadPoolExecutor() as ex:
             scores = ex.submit(unseen_scores, lessons, len(names), trees)
             graph, ranker_stats = train_ranker(list(queries.values()), len(names), trees)
