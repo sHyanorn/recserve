@@ -2,8 +2,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -125,10 +125,11 @@ func TestASecondExport(t *testing.T) {
 
 // runWithAdmin runs the gateway on the bundle dir and the -preload files
 // preload, logging to w, until it is ready, and returns the URLs of its API
-// and its admin API and the function that stops it, after which w is read.
-func runWithAdmin(t *testing.T, w io.Writer, dir, preload string) (url, admin string, stop func()) {
+// and its admin API and the function that stops it, after which w is read. A
+// start that finds one of its ports taken since is made again on others.
+func runWithAdmin(t *testing.T, w *bytes.Buffer, dir, preload string) (url, admin string, stop func()) {
 	t.Helper()
-	addrs := make([]string, 2)
+	logged, addrs := w.Len(), make([]string, 2)
 	for i := range addrs {
 		s := httptest.NewServer(nil)
 		addrs[i] = s.Listener.Addr().String()
@@ -144,6 +145,15 @@ func runWithAdmin(t *testing.T, w io.Writer, dir, preload string) (url, admin st
 		resp, err := http.Get(url + "/readyz")
 		if err == nil && resp.Body.Close() == nil && resp.StatusCode == http.StatusOK {
 			break
+		}
+		select {
+		case err := <-done:
+			if errors.Is(err, syscall.EADDRINUSE) {
+				w.Truncate(logged)
+				return runWithAdmin(t, w, dir, preload)
+			}
+			t.Fatalf("the gateway ended before it was ready: %v", err)
+		default:
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("the gateway is not ready")
