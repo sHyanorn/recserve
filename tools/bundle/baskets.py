@@ -7,6 +7,8 @@ usage: baskets.py published DIR OUT
        baskets.py full WORK [--jobs N]
        baskets.py small WORK MARKET [--jobs N]
        baskets.py table WORK OUT --registered COMMIT
+       baskets.py ways WORK MARKET [--jobs N]
+       baskets.py ways-table WORK OUT
 
 published counts both on the authors' own split of Ta-Feng, in DIR, the
 directory data of their repository, beside the figures that they printed.
@@ -15,8 +17,10 @@ The others are D382's. lines downloads the orders of the large shops into DATA
 and keeps them in WORK. full asks 0.7.0, the rivals and the simple lists for the
 customers of the large shops, and small for those of small shops, cut from them
 and, in MARKET, by small_lists.py cut. table applies the rule. It runs only if
-COMMIT is on origin and holds this program as it stands here. The same command
-goes on after a stop. No row of DATA, WORK or MARKET enters the repository, and
+COMMIT is on origin and holds this program as it stands here. ways asks at the
+same shops, 28 days earlier, what recserve finds with the neighbours of the
+better rival in its ranker, its candidates and its weights, and ways-table
+applies the rule to that. The same command goes on after a stop. No row of DATA, WORK or MARKET enters the repository, and
 OUT must not exist.
 """
 
@@ -280,8 +284,16 @@ def case(name, work):
     return ba.Case(shops.inputs(rows, np.inf, 1), starts, True, build.BASELINE_ALS)
 
 
+def orders_of(rows):
+    """The customers and the items of rows, by name, each line's customer, item and day, and Orders. What a customer buys on one day is one order."""
+    who, what, when = zip(*rows)
+    (names, of), (items, item), day = np.unique(who, return_inverse=True), np.unique(what, return_inverse=True), np.array(when) // fresh.DAY
+    orders, order = np.unique(of * (day.max() + 1) + day, return_inverse=True)
+    return names.tolist(), items, of, item, day, Orders(of, order - np.searchsorted(orders, np.arange(len(names)) * (day.max() + 1))[of], item, len(names), len(items))
+
+
 class Period:
-    """The orders of a shop in the three years before T, and the customers among them who buy in the 28 days from T, all or so many drawn. What a customer buys on one day is one order."""
+    """The orders of a shop in the three years before T, and the customers among them who buy in the 28 days from T, all or so many drawn."""
 
     def __init__(self, rows, T, most=None):
         rows = [r for r in rows if T - ba.EXPORT <= r[2] < T + SPAN]
@@ -289,13 +301,8 @@ class Period:
         self.users = self.asked.users
         if most and len(self.users) > most:
             self.users = sorted(np.random.default_rng(sh.SEED).choice(self.users, most, replace=False).tolist())
-        who, what, when = zip(*(r for r in rows if r[2] < T))
-        (names, of), (self.items, item), day = np.unique(who, return_inverse=True), np.unique(what, return_inverse=True), np.array(when) // fresh.DAY
-        orders, order = np.unique(of * (day.max() + 1) + day, return_inverse=True)
-        first_ = np.searchsorted(orders, np.arange(len(names)) * (day.max() + 1))
-        self.orders = Orders(of, order - first_[of], item, len(names), len(self.items))
-        self.day, self.of, self.item = day, of, item
-        at, code = {u: k for k, u in enumerate(names.tolist())}, {i: k for k, i in enumerate(self.items.tolist())}
+        names, self.items, self.of, self.item, self.day, self.orders = orders_of([r for r in rows if r[2] < T])
+        at, code = {u: k for k, u in enumerate(names)}, {i: k for k, i in enumerate(self.items.tolist())}
         self.who, self.everyone = np.array([at[u] for u in self.users], int), np.arange(len(names))
         self.had = self.orders.matrix(np.ones(len(self.orders.of)))[self.who]
         pairs = np.array([(r, code[i]) for r, u in enumerate(self.users) for i in self.asked.bought[u] if i in code], int).reshape(-1, 2)
@@ -432,29 +439,123 @@ def weights_of(source):
     return sc.others_of(source), np.array(build.OF_SMALL) if source not in rows else np.mean([w for name, w in rows.items() if name != source], 0)
 
 
-def ours(rows, T, seed, source):
-    """rights for the customers who come back, by the lists of the product: `own` "auto", without own, and `own` 5; and how many teach the ranker, and bought an own item again. The replay is small_lists.py's, held to the builder and the gateway by D352."""
+# What of theirs may go in (D382, point 3)
+
+
+class Near:
+    """Stands in a partners.Side where a table of partners does, and gives each request, in the order of users, what a method scores the items by for that customer: from the orders rows, by item ID of ix, and 0 for what the customer had. new says of which settings: those of new items, or, for own items alone, those of any kind."""
+
+    dtype = np.dtype(float)
+
+    def __init__(self, rows, ix, users, method, setting, new=True):
+        names, items, *_, self.orders = orders_of(rows)
+        at = {u: k for k, u in enumerate(names)}
+        self.who, self.everyone, self.code, self.size = np.array([at[u] for u in users], int), np.arange(len(names)), np.array([ix[i] for i in items.tolist()]), len(ix) + 1
+        self.had, self.method, self.setting, self.new, self.at = self.orders.matrix(np.ones(len(self.orders.of))), method, setting, new, 0
+
+    def __rmatmul__(self, histories):
+        return self.of_next(histories.shape[0])
+
+    def of_next(self, n):
+        """The scores of the next n of the users."""
+        who, out = self.who[self.at : self.at + n], []
+        self.at += n
+        for at, _, scores in METHODS[self.method][1](self.orders, who, [self.setting], self.everyone):
+            had = self.had[who[at]].toarray() > 0
+            out.append(sp.csr_matrix(np.where(had != self.new, scores, 0)))
+        out = sp.vstack(out).tocsr()
+        return sp.csr_matrix((out.data, self.code[out.indices], out.indptr), shape=(len(who), self.size))
+
+
+def on_shelf(rows, ix, users, method, setting):
+    """What gives, for the place of one of users and items by ID of ix that this customer had, ln(1 + 1000 times the share of these in the scores of all the customer had)."""
+    near = Near(rows, ix, users, method, setting, new=False)
+    of = near.of_next(len(users))
+    return lambda r, ids: np.log1p(1000 * of[r, ids].toarray().ravel() / (of[r].sum() or 1)).astype(np.float32)
+
+
+COLUMN, CANDIDATES, WEIGHT, LIST = "the neighbours' score as a column", "that and their 100 best as candidates", "an own item's score as a weight", "the rival's list of new items below 10 requests"
+BEST = 100  # items that the neighbours name as candidates
+WAYS = {p.TODAY: sl.WAY, COLUMN: sl.WAY._replace(more=(*sl.WAY.more, "share of near")), CANDIDATES: sl.WAY._replace(sources=sl.WAY.sources | p.FIRST_TABLE << len(sl.SOME.tables), more=(*sl.WAY.more, "share of near"))}
+
+
+def ours(rows, T, seed, source, near=None):
+    """{way: rights} for the customers who come back, how many teach the ranker, and how many bought an own item again: by the lists of the product, `own` "auto", without own, and `own` 5, as today's way. The replay is small_lists.py's, held to the builder and the gateway by D352. With near, a method and its {count: setting}, so by each other of WAYS and by WEIGHT too, which put the five own items first that their weights do. Whoever teaches is scored by the orders before the newest file, as the bundle that asks them is made of."""
     rows = [r for r in rows if T - ba.EXPORT <= r[2] < T + SPAN]
-    before, asked, build.SEED = [r for r in rows if r[2] < T], ol.Asked(rows, T), seed
-    b, (general, small) = sc.Shop(before), weights_of(source)
-    queries, taught = sl.lessons(b)
-    trees = len(queries) >= build.LEAST if len(queries) >= build.FEW else None
-    with mock.patch.object(build, "OF_SMALL", small.tolist()):
-        score = p.scorer(build.train_ranker(queries, len(sl.FEATURES), trees)[0])
-        own = build.own_weights(taught, build.unseen_scores(taught, len(sl.FEATURES), trees), general)
+    before, asked, build.SEED, p.NAMED = [r for r in rows if r[2] < T], ol.Asked(rows, T), seed, BEST  # no way of small_lists.py asks for candidates by a table
+    b, (general, small_), ways = sc.Shop(before), weights_of(source), WAYS if near else {p.TODAY: sl.WAY}
+    some = p.Set(sl.SOME.tables | ({"near": p.How()} if near else {}), ways)
+    names, share = p.names(some.tables, some.reading), {n: build.bought_again(x, b.ix) for n, x in (("train", b.train), ("known", b.known))}
+
+    def side(vecs, lines, users, of):
+        """A bundle of lines that is asked for users in turn."""
+        tables = {n: (how, sc.table_of(lines, b.ix, how.most)) for n, how in sl.SOME.tables.items()}
+        if near:
+            tables["near"] = p.How(), Near(lines, b.ix, users, near[0], near[1]["new"])
+        return of(vecs, build.BASELINE_ALS["regularization"], b.state, tables, some.reading, some.used())
+
+    def own_input(own_x, hist, mine, part, r, shelf):
+        x = sc.with_share(mine, np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(mine, hist)))]).astype(np.float32), share[part])
+        return np.column_stack([x, shelf(r, mine)]) if near else x
+    # What the newest file teaches.
+    history, begin, wanted = together.timed(b.train, b.ix), {}, defaultdict(set)
+    for u, i, t in b.labels:
+        begin[u] = min(t, begin.get(u, t))
+        wanted[u].add(b.ix[i])
+    users = sorted(wanted.keys() & {u for u, *_ in b.train})
+    drawn = np.random.default_rng(build.SEED).permutation(users).tolist()  # in which order lessons_of asks for them
+    lessons = p.lessons_of(side(b.older, b.train, drawn, p.Side), users, history, {u: {"moment": t} for u, t in begin.items()}, wanted, ways)
+    shelf = near and on_shelf(b.train, b.ix, [q.key[0] for q in lessons], near[0], near[1]["all"])
+    taught, own_xs = {}, [own_input(q.own_x[:, :-1], h := history(*q.key)[0], np.unique(h), "train", r, shelf) for r, q in enumerate(lessons)]
+    for n, way in ways.items():
+        columns, teach, queries = way.columns(names), [], {}
+        for q, own_x in zip(lessons, own_xs):
+            if len(queries) == build.MOST:
+                break
+            at = way.rows(q.bits)
+            x, y = q.x[at][:, columns], q.y[at]
+            if len(own_x):  # a customer whose history is older than the retention teaches the ranker alone
+                teach.append((x, y, q.ids[at], None, q.wanted, own_x, q.own_y))
+            if y.any() and not y.all():
+                queries[q.key] = x, y
+        trees = len(queries) >= build.LEAST if len(queries) >= build.FEW else None
+        with p.ranker_of([names[c] for c in columns]), mock.patch.object(build, "OF_SMALL", [*small_, 0]):
+            score = p.scorer(build.train_ranker([q for _, q in sorted(queries.items())], len(columns), trees)[0])
+            scores = build.unseen_scores(teach, len(columns), trees)
+        read = len(sl.OWN_FEATURES)
+        weights = {n: (build.own_weights([(*q[:-2], q[-2][:, :read], q[-1]) for q in teach], scores, general), read)}
+        if near and n == p.TODAY:
+            weights[WEIGHT] = build.own_weights(teach, scores, np.append(general, 0)), read + 1
+        taught[n] = columns, score, weights
+        if n == p.TODAY:
+            counts = len(queries), build.own_again(teach)
+    # What the bundle answers.
+    history = together.timed(before, b.ix)
     latest, stranger = {(u, b.ix[i]): t for u, i, t in sorted(before, key=lambda r: r[2])}, b.state.best_sellers(T, sh.W, sh.K)
-    lists = [(stranger, stranger, []) for _ in asked.users]
-    for r, ids, x, mine, own_x in sl.requests(b, before, asked.users, T):
-        marks, last = score(x) if len(ids) else np.zeros(0), -np.array([latest[asked.users[r], i] for i in mine.tolist()], float)
-        both, own_marks = np.append(ids, mine), build.own_scores(own, own_x) if own is not None else np.full(len(mine), NONE)
-        order = np.lexsort((both, np.append(np.full(len(ids), NONE), last), -np.append(marks, own_marks)))[: sh.K]
-        lists[r] = both[order].tolist(), p.ten(marks, ids).tolist(), mine[np.lexsort((mine, last, -own_x[:, sl.TIMES]))][:SHELF].tolist()
-    out = np.zeros((len(lists), 4), np.int8)
-    for r, (u, (auto, new, shelf)) in enumerate(zip(asked.users, lists)):
-        want, had = ({b.ix.get(i) for i in some[u]} for some in (asked.bought, asked.had))
-        good = want.intersection(auto)
-        out[r] = len(good & had), len(good - had), len(want.intersection(new) - had), len(want.intersection(shelf))
-    return asked, out, len(queries), build.own_again(taught)
+    past = [(r, *history(u, T)[:2]) for r, u in enumerate(asked.users)]
+    past = [x for x in past if len(x[1])]
+    known = [asked.users[r] for r, *_ in past]
+    shelf = near and on_shelf(before, b.ix, known, near[0], near[1]["all"])
+    lists = {w: [(stranger, stranger, [])] * len(asked.users) for w in (*ways, *([WEIGHT] if near else []))}
+    for k, ((r, h, _), (ids, bits, x, mine, own_x)) in enumerate(zip(past, side(b.every, before, known, sc.Served).ask([(h, T, t) for _, h, t in past]))):
+        own_x, last = own_input(own_x, h, mine, "known", k, shelf), -np.array([latest[asked.users[r], i] for i in mine.tolist()], float)
+        for n, (columns, score, weights) in taught.items():
+            at = ways[n].rows(bits)
+            marks = score(x[at][:, columns]) if len(at) else np.zeros(0)
+            new, both = p.ten(marks, ids[at]).tolist(), np.append(ids[at], mine)
+            for w, (own, read) in weights.items():
+                own_marks = build.own_scores(own, own_x[:, :read]) if own is not None else np.full(len(mine), NONE)
+                order = np.lexsort((both, np.append(np.full(len(at), NONE), last), -np.append(marks, own_marks)))[: sh.K]
+                first_ = own_x[:, sl.TIMES] if w == p.TODAY else own_marks
+                lists[w][r] = both[order].tolist(), new, mine[np.lexsort((mine, last, -first_))][:SHELF].tolist()
+    out = {w: np.zeros((len(asked.users), 4), np.int8) for w in lists}
+    for r, u in enumerate(asked.users):
+        want, had = ({b.ix.get(i) for i in some_[u]} for some_ in (asked.bought, asked.had))
+        for w, x in out.items():
+            auto, new, shelf_ = lists[w][r]
+            good = want.intersection(auto)
+            x[r] = len(good & had), len(good - had), len(want.intersection(new) - had), len(want.intersection(shelf_))
+    return asked, out, *counts
 
 
 def simple(rows, T):
@@ -473,6 +574,7 @@ def simple(rows, T):
 # The steps
 
 
+RIVALS = ("TIFU-KNN", "UP-CF")
 ADDED = ", one setting"  # after a rival's name: by the setting that is best at the other sources
 
 
@@ -502,7 +604,7 @@ def full_ours(a):
     def make():
         c = case(name, work)
         asked, right, teach, again_ = ours(c.rows, c.starts[at], seed, "X5" if name in X5 else name)
-        return {"users": np.array(asked.users), "recserve": right, "teach": teach, "again": again_}
+        return {"users": np.array(asked.users), "recserve": right[p.TODAY], "teach": teach, "again": again_}
     kept(work / "full" / f"{name}-{at}-{seed}.npz", make)
 
 
@@ -546,27 +648,32 @@ def small_shops_(work, market):
 kept_case = functools.lru_cache(1)(case)
 
 
+def shop_of(source, n, k, work):
+    """A small shop: when its judged period begins, its orders before it, and all orders of its own customers; or None where the source has too few customers, the split refuses the shop or nobody comes back."""
+    if isinstance(n, int):
+        if (shop := ss.shop_of(FULL[source][k % len(FULL[source])], n, k, work, kept_case)) is None:
+            return None
+        _, T, export, who = shop
+    else:
+        T, export, who = sl.c.given(n)
+    if ss.known_customers(export) < build.GOLDEN_CASES or "inside" not in who:
+        return None
+    return T, export, who["inside"][1]
+
+
 def small(a):
     """What every list finds for the own customers of a small shop, summed over them."""
     source, n, k, work, given = a
     path = work / "small" / source / (f"{n}-{k}.npz" if isinstance(n, int) else f"{n.name}.npz")
 
     def make():
-        if isinstance(n, int):
-            name = FULL[source][k % len(FULL[source])]
-            shop = ss.shop_of(name, n, k, work, kept_case)
-            if shop is None:
-                return {"none": True}
-            _, T, export, who = shop
-        else:
-            T, export, who = sl.c.given(n)
-        if ss.known_customers(export) < build.GOLDEN_CASES or "inside" not in who:
+        if (shop := shop_of(source, n, k, work)) is None:
             return {"none": True}
-        rows = who["inside"][1]
+        T, export, rows = shop
         asked, right, teach, again_ = ours(rows, T, k + 1, source)
         now, others, *_ = rivals(rows, T, given[source if source in given else None])
         assert now.users == asked.users
-        lists = {"recserve": right} | others | simple(rows, T)
+        lists = {"recserve": right[p.TODAY]} | others | simple(rows, T)
         return {name: np.append(x.sum(0, dtype=int), len(x)) for name, x in lists.items()} | {"teach": teach, "again": again_, "customers": len({u for u, *_ in export}), "orders": len({(u, t) for u, _, t in export})}
     kept(path, make)
 
@@ -577,11 +684,60 @@ def small_ones(work, market, jobs):
         list(ex.map(small, [(*shop, work, given) for shop in small_shops_(work, market)], chunksize=5))
 
 
+def theirs_first(work):
+    """The rival that finds more new items in the 28 days before the judged ones, by the setting that finds most there, on the mean of the large sources."""
+    best = defaultdict(lambda: defaultdict(int))
+    for source, name, at in periods():
+        with np.load(work / "full" / f"{name}-{at}-rivals.npz") as f:
+            for method in RIVALS:
+                best[source][method] += max(x for count, _, x in json.loads(str(f["settings"]))["tried"][method] if count == "new")
+    return max(RIVALS, key=lambda m: np.mean([x[m] / max(x.values()) for x in best.values()]))
+
+
+def ways(a):
+    """What each of WAYS and WEIGHT finds in the 28 days before a judged period, for a large shop, or summed for a small one, where LIST stands beside them. The setting is the one that the other large sources take."""
+    source, n, k, work, near = a
+    large = k is None
+    if large:
+        name, at = n
+        path = work / "ways" / "full" / f"{name}-{at}.npz"
+    else:
+        path = work / "ways" / source / (f"{n}-{k}.npz" if isinstance(n, int) else f"{n.name}.npz")
+
+    def make():
+        if large:
+            c = kept_case(name, work)
+            asked, right, *_ = ours(c.rows, c.starts[at] - SPAN, seeds_of(name)[0], source, near)
+            return {"users": np.array(asked.users)} | right
+        if (shop := shop_of(source, n, k, work)) is None:
+            return {"none": True}
+        T, _, rows = shop
+        T, before = T - SPAN, [r for r in rows if r[2] < T - SPAN]
+        if not before or ss.known_customers(before) < build.GOLDEN_CASES or not ol.Asked(rows, T).users:
+            return {"none": True}
+        _, right, teach, again_ = ours(rows, T, k + 1, source, near)
+        if teach < build.FEW:
+            now = Period(rows, T)
+            theirs_ = counted(now, near[0], {near[1]["new"]: ["new"]}, {"new": now.sellers(sh.W // fresh.DAY)})[near[1]["new"]]
+            right[LIST] = np.where(np.arange(4) == COUNTS["new"].start, theirs_, right[p.TODAY])
+        else:
+            right[LIST] = right[p.TODAY]
+        return {name: np.append(x.sum(0, dtype=int), len(x)) for name, x in right.items()} | {"teach": teach, "again": again_}
+    kept(path, make)
+
+
+def ways_everywhere(work, market, jobs):
+    given, method = one_setting(work), theirs_first(work)
+    print("the rival is", method, flush=True)
+    todo = [(source, (name, at), None) for source, name, at in periods()] + small_shops_(work, market)
+    with ProcessPoolExecutor(jobs) as ex:
+        list(ex.map(ways, [(*x, work, (method, given[x[0] if x[0] in given else None][method])) for x in todo], chunksize=1))
+
+
 # The table
 
 
 LEAST = {"all": .01, "new": .02, "own": .01}  # from what size on fewer for certain counts
-RIVALS = ("TIFU-KNN", "UP-CF")
 BESIDE = ("GP-TopFreq", "list a", "list c", "best sellers")  # in no rule
 NAMES = {"all": "ten of any kind", "new": "ten new ones", "own": "the first five own ones"}
 CELLS = tuple(ss.group_of(lo) for lo, _ in ss.GROUPS if lo)
@@ -618,19 +774,24 @@ def drawn_of(cell, count, names):
     return n[:, :-1].sum(0) / n[:, -1].sum(), drawn[:, :-1] / drawn[:, -1:]
 
 
-def table(work, out, protocol):
-    cells = {(source, "the whole shop"): of_customers(work, source) for source in FULL}
-    shops_, none = defaultdict(list), defaultdict(int)
-    for path in sorted((work / "small").glob("*/*.npz")):
+def small_cells(at):
+    """{(source, group): ({list: its sums, a row for each shop}, None)} of the small shops kept at a directory, of cells of sl.LEAST shops or more, and how many of each source gave nothing."""
+    shops_, none, cells = defaultdict(list), defaultdict(int), {}
+    for path in sorted(at.glob("*/*.npz")):
         with np.load(path) as f:
             if "none" in f.files:
                 none[path.parent.name] += 1
-            else:
+            elif "again" in f.files:
                 shops_[path.parent.name, ss.group_of(int(f["again"]))].append({k: f[k] for k in f.files})
-    for source in (*FULL, *sl.SETS):
-        for group in CELLS:
-            if len(some := shops_[source, group]) >= sl.LEAST:
-                cells[source, group] = {k: np.stack([x[k] for x in some]) for k in some[0] if some[0][k].ndim}, None
+    for cell in itertools.product((*FULL, *sl.SETS), CELLS):
+        if len(some := shops_[cell]) >= sl.LEAST:
+            cells[cell] = {k: np.stack([x[k] for x in some]) for k in some[0] if some[0][k].ndim}, None
+    return cells, none
+
+
+def table(work, out, protocol):
+    small_, none = small_cells(work / "small")
+    cells = {(source, "the whole shop"): of_customers(work, source) for source in FULL} | small_
     text, ahead = [], defaultdict(list)
     pairs = {cell: [r + more for r in RIVALS for more in ("", ADDED) if r + more in cells[cell][0]] for cell in cells}
     for count in COUNTS:
@@ -664,14 +825,62 @@ def table(work, out, protocol):
                    f"**By the rule recserve {'holds' if holds else 'does not hold'}.**", "", *text, "## The settings that the 28 days before chose", "", *took, "", "Small shops that the split refused, or where nobody came back, or that the source has too few customers for: " + ", ".join(f"{n} of {k}" for k, n in none.items()) + "."])
 
 
+COUNTED = {COLUMN: "new", CANDIDATES: "new", LIST: "new", WEIGHT: "all"}  # in what a way has to gain
+
+
+def ways_table(work, out):
+    """Each way over today's in the 28 days before the judged ones, and what the rule says of it."""
+    cells = {}
+    for source in FULL:
+        found, users = defaultdict(list), []
+        for _, name, at in (x for x in periods() if x[0] == source):
+            with np.load(work / "ways" / "full" / f"{name}-{at}.npz") as f:
+                for w in f.files:
+                    if w != "users":
+                        found["recserve" if w == p.TODAY else w].append(f[w])
+                users.append(np.char.add(f"{name} ", f["users"]))
+        cells[source, "the whole shop"] = {w: np.concatenate(x) for w, x in found.items()}, np.concatenate(users)
+    small_, none = small_cells(work / "ways")
+    cells |= {cell: ({"recserve" if w == p.TODAY else w: y for w, y in x.items()}, None) for cell, (x, _) in small_.items()}
+    text, why = [], defaultdict(list)
+    pairs = {(cell, w): ("new", "all") for cell, (x, _) in cells.items() for w in COUNTED if w in x and (w != LIST or (x[w] != x["recserve"]).any())}
+    compared = 2 * len(pairs)
+    for w in COUNTED:
+        text += [f"## {w}", "", "| orders of | who bought an own item again | today, new | the way, new | over today | today, all | the way, all | over today |", "|---|---|" + "---:|---:|---|" * 2]
+        means = []
+        for cell in (c for c, v in pairs if v == w):
+            row = []
+            for count in pairs[cell, w]:
+                mean, drawn = drawn_of(cells[cell], count, [w])
+                change, some = mean[1] / mean[0] - 1, drawn[:, 1] / np.maximum(drawn[:, 0], 1e-9) - 1
+                less = bool(np.percentile(some, 100 * (1 - sl.LUCK / compared)) < 0 and change <= -LEAST[count])
+                row.append(f"{mean[0]:.4f} | {mean[1]:.4f} | " + "**" * less + oa.span((change, *np.percentile(some, [2.5, 97.5]))) + "**" * less)
+                if less:
+                    why[w].append(f"{cell[0]}, {cell[1]}, {NAMES[count]}: {change:+.1%}")
+                if count == COUNTED[w] and (w == LIST or cell[1] == "the whole shop"):
+                    means.append((change, some))
+            text.append(f"| {cell[0]} | {cell[1]} | " + " | ".join(row) + " |")
+        if not means:
+            text += ["", "It acts in no cell.", ""]
+            continue
+        change, some = np.mean([x for x, _ in means]), np.mean([y for _, y in means], 0)
+        gain = change, *np.percentile(some, [2.5, 97.5])
+        if change < .01 or gain[1] <= 0:
+            why[w].append(f"the mean gain is {oa.span(gain)}")
+        text += ["", f"The mean of {'these cells' if w == LIST else 'the large sources'}, {NAMES[COUNTED[w]]}: {oa.span(gain)}. " + ("**It passes**, but for its cost." if not why[w] else f"**It is out:** {'; '.join(why[w])}."), ""]
+    given, method = one_setting(work), theirs_first(work)
+    sh.write(out, ["# What of theirs could go into recserve, in the 28 days before the judged ones", "", f"`baskets.py ways-table` at {sh.head()}, by the third point of the rule of docs/DECISIONS.md, D382. The neighbours are {method}'s, which finds more new items in these days, by the setting that the other large sources take. Right items of ten, over today's 0.7.0 on the same days. An upper end that leaves out {sl.LUCK / compared:.2%} of the draws decides, for {compared} changes.", "", *text,
+                   "The settings: " + "; ".join(f"{source or 'the marketplaces'}, {NAMES[count]}, " + ", ".join(f"{k} {v}" for k, v in given[source][method][count]._asdict().items()) for source in given for count in ("new", "all")) + "."])
+
+
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description="recserve beside TIFU-KNN and UP-CF.")
     sub = a.add_subparsers(dest="step", required=True)
-    for step, names in {"published": ("dir", "out"), "lines": ("data", "work"), "full": ("work",), "small": ("work", "market"), "table": ("work", "out")}.items():
+    for step, names in {"published": ("dir", "out"), "lines": ("data", "work"), "full": ("work",), "small": ("work", "market"), "ways": ("work", "market"), "table": ("work", "out"), "ways-table": ("work", "out")}.items():
         s = sub.add_parser(step)
         for name in names:
             s.add_argument(name, type=pathlib.Path)
-        if step in ("full", "small"):
+        if step in ("full", "small", "ways"):
             s.add_argument("--jobs", type=int, default=os.cpu_count())
         if step == "table":
             s.add_argument("--registered", required=True, metavar="COMMIT")
@@ -686,5 +895,9 @@ if __name__ == "__main__":
         full(a.work, a.jobs)
     if a.step == "small":
         small_ones(a.work, a.market, a.jobs)
+    if a.step == "ways":
+        ways_everywhere(a.work, a.market, a.jobs)
+    if a.step == "ways-table":
+        ways_table(a.work, a.out)
     if a.step == "table":
         table(a.work, a.out, again.registered(a.registered))

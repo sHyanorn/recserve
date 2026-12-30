@@ -162,6 +162,7 @@ def test_recserve_s_lists_are_the_replay_s(small, monkeypatch):  # noqa: F811
     assert np.allclose(b.weights_of("marketplace")[0], build.OWN_GENERAL, atol=1e-3) and not np.allclose(few, build.OF_SMALL)
     shop = b.sc.Shop([r for r in who["inside"][1] if r[2] < start])
     asked, right, teach, again_ = b.ours(who["inside"][1], start, build.SEED, "uci")
+    right = right[b.p.TODAY]
     queries, taught = b.sl.lessons(shop)
     score = b.sl.rankers(queries, {})
     lists = b.sl.answers(shop, asked.users, who["inside"][1], start, score, {b.sl.TODAY: b.sl.owns(b.sl.TODAY, score[b.sl.TODAY], taught, general, {})})
@@ -216,6 +217,39 @@ def test_the_table_from_end_to_end(rows, monkeypatch, tmp_path):
         if line.startswith(("| uci |", "| cosmetics |", "| X5 |")):
             parts = [x.strip() for x in line.split("|")]
             assert parts[11].startswith("**-") and (parts[13].startswith("**-") or parts[2] == "the whole shop")
+    b.ways_everywhere(tmp_path, tmp_path, 1)
+    b.ways_table(tmp_path, tmp_path / "ways.md")
+    said = (tmp_path / "ways.md").read_text()
+    assert said.count("| the whole shop |") == 3 * 3 and all(f"## {w}" in said for w in b.COUNTED)
     give(lambda k, v: np.concatenate([np.ones_like(v[..., :4]), v[..., 4:]], -1) if v.ndim and v.shape[-1] in (4, 5) and v.dtype.kind in "iuf" else v)
     b.table(tmp_path, tmp_path / "same.md", "there")
     assert "recserve holds" in (tmp_path / "same.md").read_text() and "**-" not in (tmp_path / "same.md").read_text()
+
+
+@pytest.mark.parametrize("method, setting", [("TIFU-KNN", b.Tifu(5, .5, 3, .9, .7)), ("UP-CF", b.Upcf(5, 5, .5))])
+def test_what_of_theirs_goes_in_is_each_customer_s_own(small, monkeypatch, method, setting):  # noqa: F811
+    """The neighbours' scores that the ranker and the weights read are those of the customer who is asked for, by the orders before the newest file where they teach; each way changes lists, and today's are the same with them beside it."""
+    (_, start, _, who), _ = small
+    rows, seen = who["inside"][1], []
+    before = [r for r in rows if r[2] < start]
+    shop = b.sc.Shop(before)
+    real = b.Near.of_next
+
+    def noted(self, n):
+        out = real(self, n)
+        seen.append((self, self.at - n, out))
+        return out
+    monkeypatch.setattr(b.Near, "of_next", noted)
+    monkeypatch.setattr(b.p, "NAMED", 5)
+    _, right, *counts = b.ours(rows, start, build.SEED, "uci", (method, {"new": setting, "all": setting}))
+    asked, alone, *same = b.ours(rows, start, build.SEED, "uci")
+    assert counts == same and (right[b.p.TODAY] == alone[b.p.TODAY]).all()
+    assert all((right[w] != right[b.p.TODAY]).any() for w in (b.COLUMN, b.CANDIDATES, b.WEIGHT))
+    lines = {True: shop.train, False: before}
+    for near, first_, out in seen:
+        teaches = near.orders.of.size == len({(u, i, t // b.fresh.DAY) for u, i, t in shop.train})
+        names, items, *_, o = b.orders_of(lines[teaches])
+        (_, _, scores), = b.METHODS[method][1](o, near.who[first_ : first_ + out.shape[0]], [setting], np.arange(len(names)))
+        for r, u in enumerate(near.who[first_ : first_ + out.shape[0]].tolist()):
+            had = {i for v, i, _ in lines[teaches] if v == names[u]}
+            assert {i: x for i, x in zip(items.tolist(), scores[r]) if x and (i in had) != near.new} == pytest.approx({i: out[r, shop.ix[i]] for i in items.tolist() if out[r, shop.ix[i]]})
