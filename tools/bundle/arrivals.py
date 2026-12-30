@@ -429,18 +429,32 @@ def bundle(name, work, T, seed, new):
     there = np.unique(i[k][:before])
     if new:
         there = np.append(there, np.flatnonzero((first >= T) & for_sale(name, work, T, first)))
-    by = sorted(there.tolist(), key=code.__getitem__)
-    return Bundle(T, seed, rows[:before], rows[before:], {code[item]: n for n, item in enumerate(by, 1)}, [-1, *by])
+    named = [(code[item], item) for item in there.tolist()]
+    if new and not of_reviews(name):
+        named += never_bought(np.flatnonzero((first >= T - AHEAD) & (first < T)), (T + AHEAD - int(t[-1])) / AHEAD, seed)
+    named.sort()
+    return Bundle(T, seed, rows[:before], rows[before:], {c: n for n, (c, _) in enumerate(named, 1)}, [-1, *(item for _, item in named)])
+
+
+def never_bought(came, missing, seed):
+    """Items for sale that nobody will ever buy, (ID, the item whose words it has), for the days that the file lacks: for a share missing of the days AHEAD that share of the items that came in as many days before."""
+    rng = np.random.default_rng([seed, 2])
+    drawn = rng.choice(came, round(max(missing, 0) * len(came))) if len(came) else came
+    return [(f"{c:07d}x", item) for c, item in zip(rng.permutation(10**6)[: len(drawn)].tolist(), drawn.tolist())]
+
+
+def of_reviews(name):
+    return name.startswith(("choose ", "check ")) or name in CATEGORIES
 
 
 def span(name):
     """How long a bundle serves, in which a customer is asked for once: a week at a shop. Few of Amazon's customers write twice, and there it is 28 days."""
-    return WEEK if name in SHOPS else ba.SPAN
+    return ba.SPAN if of_reviews(name) else WEEK
 
 
 def for_sale(name, work, T, first):
     """Which items were for sale at T: at a shop those first bought less than AHEAD later, of which the export of the day may have held fewer; at Amazon those that were there, by its own date."""
-    if name in SHOPS:
+    if not of_reviews(name):
         return first < T + AHEAD
     return pc.less_equal(pq.read_table(work / name / "texts.parquet", columns=["there"])["there"], T).fill_null(False).to_numpy()
 
@@ -609,7 +623,7 @@ def marked(a):
 def starts_of(name, work):
     """Where the bundles of a shop begin to serve: each week, and at Amazon's four times in the year."""
     t = load(work, name)[2]
-    return weeks(t) if name in SHOPS else weeks(t, END)[4::13]
+    return weeks(t, END)[4::13] if of_reviews(name) else weeks(t)
 
 
 def half(work):

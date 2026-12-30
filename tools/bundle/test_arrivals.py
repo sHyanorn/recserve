@@ -85,7 +85,12 @@ def made_up(at, later=0):
 
 def test_a_bundle_knows_what_is_for_sale_and_nothing_of_its_sales(tmp_path):
     t, i, (old, b), _ = made_up(tmp_path)
-    assert set(old.names[1:]) == set(i[t < 93 * DAY]) and set(b.names[1:]) - set(old.names[1:]) == set(i) - set(i[t < 93 * DAY]) != set()
+    first = {item: ts for item, ts in reversed(list(zip(i.tolist(), t.tolist())))}
+    came, new = ({item for item, ts in first.items() if lo <= ts < hi} for lo, hi in ((2 * DAY, 93 * DAY), (93 * DAY, 100 * DAY)))
+    real = [item for code, item in zip(b.ix, b.names[1:]) if len(code) == 7]
+    assert set(old.names[1:]) == set(i[t < 93 * DAY]) and set(real) - set(old.names[1:]) == new != set() and len(set(real)) == len(real)
+    made_up_ones = [item for code, item in zip(b.ix, b.names[1:]) if len(code) > 7]  # the file ends 84 days too early
+    assert set(made_up_ones) <= came and len(made_up_ones) == round((93 * DAY + arrivals.AHEAD - int(t[-1])) / arrivals.AHEAD * len(came))
     assert old.known == b.known and max(ts for *_, ts in b.known) < 93 * DAY <= min(ts for *_, ts in b.week)
     assert (b.sold(b.known) == 0).sum() - 1 == len(b.names) - len(old.names)
 
