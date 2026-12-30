@@ -478,6 +478,9 @@ def rows_since(path, d, category, since, now):
                     month += ts > since - 28 * DAY
                     if ts > since - 7 * DAY:
                         week.setdefault(key, []).append(ts)
+    if os.path.exists(named := names_of(d, category)):
+        with open(named, encoding="utf-8") as f:
+            known.update(line.split("\t")[0] for line in f)  # the last list named them before they sold
     sent, came_since, came_in, odd, unlisted, new = {}, 0, Counter(), 0, 0, set()  # came_in: those of each week back from now
     lines = rows_of(path)
     next(lines)
@@ -878,9 +881,9 @@ def main(argv):
     else:
         print(f"left out: {len(gone)} rows of {len(set(gone))} items that {a.for_sale} does not list")
     if shown is not None:
-        shown = {name: its & sold for name, its in shown.items()}
-        largest = sorted(shown, key=lambda name: (-len(shown[name]), name))[:3]
-        print(f"categories: {len(shown)} in {a.for_sale}" + (f", as {', '.join(f'{name!r} ({len(shown[name])} items)' for name in largest)}" if shown else ""))
+        have = {name: len(its & sold) for name, its in shown.items()}
+        largest = sorted(have, key=lambda name: (-have[name], name))[:3]
+        print(f"categories: {len(have)} in {a.for_sale}" + (f", as {', '.join(f'{name!r} ({have[name]} items)' for name in largest)}" if have else ""))
     print(f"left out: {repeats} rows that repeat another row's user, item and time")
     users = {u for _, u, _ in rows}
     print(f"kept: {len(rows)} rows of {len(users)} users and {items} items, "
@@ -944,7 +947,7 @@ def main(argv):
 
     os.makedirs(a.data, exist_ok=True)
     write(paths, files, unlisted, left_out(a.data, a.category), listed, list_sum(a.data, a.category), shown, categories_file(a.data, a.category),
-          {**names, **{item: name for item, name in listed_names.items() if item in sold}}, names_of(a.data, a.category))
+          {**names, **listed_names}, names_of(a.data, a.category))
     if a.since is not None:
         for file in (left_out, list_sum, categories_file, names_of):
             if os.path.exists(path := file(a.last, a.category)):

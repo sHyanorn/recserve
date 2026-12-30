@@ -6,7 +6,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ### New
 
-- **A weekly round without an export.** With `deploy/compose.yaml` and a shop that sends its purchases, `bash weekly.sh` alone builds the new bundle from the last round's orders and what the shop has sent since. With the same orders it is the bundle that an export gives, to the byte. Make a new export every four weeks: refunds, orders from elsewhere and the names and categories of new items never come as purchases, and the report gives the date ([how](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#a-round-without-an-export), D320 to D323). It stops if no purchases come, if they do not follow the last export, or if that has another time zone, and warns if far fewer come than usual (D321, D330 to D333). The first such round needs an export split by this version, with the shop's time zone.
+- **A weekly round without an export.** With `deploy/compose.yaml` and a shop that sends its purchases, `bash weekly.sh` alone builds the new bundle from the last round's orders and what the shop has sent since. With the same orders it is the bundle that an export gives, to the byte. Make a new export every four weeks: refunds, orders from elsewhere and the names and categories of items that are new on the list for sale never come as purchases, and the report gives the date ([how](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#a-round-without-an-export), D320 to D323). It stops if no purchases come, if they do not follow the last export, or if that has another time zone, and warns if far fewer come than usual (D321, D330 to D333). The first such round needs an export split by this version, with the shop's time zone.
 
 ### Small shops
 

@@ -484,8 +484,8 @@ def test_the_categories_in_a_cell(cell, names):
     ("ID,Type,SKU,Name,Published,Categories", "{item},simple,i9,Thing,{published},{names}"),
 ])
 def test_the_categories_of_a_list_for_sale(tmp_path, capsys, clock, head, row):
-    """The build gets the items of each category that have a row here, a category whose items have none keeps its name, and a product of WooCommerce's
-    that is not published is not for sale."""
+    """Each category has all of its items, those without a row here too, since a round from events may bring one, and a product of WooCommerce's that is not
+    published is not for sale."""
     export(tmp_path / "e.csv")
     names = {"i1": '"Clothing > Hoodies, Sale"', "i2": "Clothing", "new": "Hats"}
     lines = [row.format(item=item, published=1, names=names.get(item, "")) for item in [*(f"i{k}" for k in range(27)), "new"]]
@@ -493,11 +493,11 @@ def test_the_categories_of_a_list_for_sale(tmp_path, capsys, clock, head, row):
         lines += [row.format(item=f"i{27 + k}", published=state, names='"Clothing, Drafts"') for k, state in enumerate((-1, 0, 2))]
     (tmp_path / "s.csv").write_text("\n".join([head, *lines]) + "\n")
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
-    assert json.loads((tmp_path / "d/Shop.categories.json").read_text()) == {"Clothing": ["i1", "i2"], "Clothing > Hoodies": ["i1"], "Hats": [], "Sale": ["i1"]}
+    assert json.loads((tmp_path / "d/Shop.categories.json").read_text()) == {"Clothing": ["i1", "i2"], "Clothing > Hoodies": ["i1"], "Hats": ["new"], "Sale": ["i1"]}
     assert f"\ncategories: 4 in {tmp_path}/s.csv, as 'Clothing' (2 items), 'Clothing > Hoodies' (1 items), 'Sale' (1 items)\n" in capsys.readouterr().out
     assert {i for part in splits(tmp_path / "d") for _, i, _ in part} == {f"i{k}" for k in range(27)}
     if title := re.search("Thing(, boxed)?", row):
-        assert sorted((tmp_path / "d/Shop.names.tsv").read_text().splitlines()) == sorted(f"i{k}\t{title[0]}" for k in range(27))
+        assert sorted((tmp_path / "d/Shop.names.tsv").read_text().splitlines()) == sorted(f"{item}\t{title[0]}" for item in [*(f"i{k}" for k in range(27)), "new"])
 
 
 @pytest.mark.parametrize("head, names, gone", [
@@ -1265,8 +1265,9 @@ def in_melbourne(rows):
 
 def test_rounds_from_events(tmp_path, clock, capsys):
     """Two rounds from the events of a shop in Melbourne give the files of the export at each one's time, byte for byte. What the last list for sale left out
-    stays out, and an item that is new since is in. An export after them moves the time from which on events are new."""
-    rows = [r for r in small_shop(10, days=120) if r[1] != "i79"] + [(f"c{n}", "i79", day(5) + n * 1000) for n in range(3)]
+    stays out, and an item that is new since is in. One that the list has and that sells only since has its name and category (D357). An export after them moves
+    the time from which on events are new."""
+    rows = [r for r in small_shop(10, days=120) if r[1] != "i79" and (r[1] != "i60" or r[2] >= day(7))] + [(f"c{n}", "i79", day(5) + n * 1000) for n in range(3)]
     old, now = tmp_path / "old.csv", tmp_path / "now.csv"
     old.write_text("item_id,name,categories\n" + "".join(f"i{k},Thing {k},Toys\n" for k in range(70)))
     now.write_text(old.read_text() + "i79,Thing 79,Toys\n")
@@ -1283,6 +1284,7 @@ def test_rounds_from_events(tmp_path, clock, capsys):
         assert " and 1 items are new since" in said and "0 purchases without a customer" in said and "categories of the last export" not in said
         for name in ("left-out.json", "exported", "for-sale.sha256", "categories.json", "names.tsv"):
             assert (tmp_path / f"v{n}/Shop.{name}").read_text() == (tmp_path / f"e0/Shop.{name}").read_text()
+    assert "i60" in json.loads((tmp_path / "v2/Shop.categories.json").read_text())["Toys"] and "\ni60\tThing 60\n" in (tmp_path / "v2/Shop.names.tsv").read_text()
     newest = [max(ts for _, _, ts in rows if ts < day(ago)) for ago in (7, 0)]
     assert [(tmp_path / name / "Shop.exported").read_text() for name in ("v2", "e2")] == [f"{ts} Australia/Melbourne\n" for ts in newest]
 
