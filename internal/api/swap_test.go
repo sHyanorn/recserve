@@ -25,8 +25,8 @@ import (
 // swapServer returns testServer's server with an admin API whose Prepare
 // serves directories by name: "v1" a bundle of the active version, "v2"
 // one of version v2 that holds item e in place of d and data up to noon,
-// "v3" v2 with item f more and data up to the second before, and anything
-// else an error. v1 does not say where its data ends.
+// "v3" v2 with item f more and data up to a minute before, "v3s" the same up
+// to 59 seconds before, and anything else an error. v1 does not say where its data ends.
 func swapServer(t *testing.T) (s *Server, api, admin *httptest.Server, logs *bytes.Buffer) {
 	t.Helper()
 	s, api = testServer(t)
@@ -40,7 +40,10 @@ func swapServer(t *testing.T) (s *Server, api, admin *httptest.Server, logs *byt
 		case "v2":
 			ids[4], newest = "e", 1_700_049_600_000
 		case "v3":
-			ids[4], newest = "e", 1_700_049_599_000
+			ids[4], newest = "e", 1_700_049_540_000
+			ids, vectors = append(ids, "f"), append(vectors, 0, -1)
+		case "v3s":
+			ids[4], newest = "e", 1_700_049_541_000
 			ids, vectors = append(ids, "f"), append(vectors, 0, -1)
 		default:
 			return nil, errors.New("checksum mismatch in " + dir)
@@ -125,8 +128,9 @@ func TestAdminSwap(t *testing.T) {
 // The answer to a swap, the log and a metric give the date at which the new
 // bundle's data ends, and the answer and the log a warning with both dates if
 // that is before the end of the data of the bundle it replaces, as with an
-// export that was cut short, or on the way back. A bundle that does not say
-// where its data ends gives neither (D104).
+// export that was cut short, or on the way back. Less than a minute before is
+// an export without seconds (D334). A bundle that does not say where its data
+// ends gives neither (D104).
 func TestSwapToOlderData(t *testing.T) {
 	_, api, admin, logs := swapServer(t)
 	newest := func() string {
@@ -147,8 +151,10 @@ func TestSwapToOlderData(t *testing.T) {
 	}
 	for _, c := range []struct{ dir, date, metric, warning string }{
 		{"v2", "2023-11-15T12:00:00Z", `{model_version="v2"} 1.7000496e+09`, ""},
-		{"v3", "2023-11-15T11:59:59Z", `{model_version="v3"} 1.700049599e+09`,
-			"the bundle's data ends at 2023-11-15T11:59:59Z, before that of the bundle it replaces, which ends at 2023-11-15T12:00:00Z: unless you are going back on purpose, its export is an old one or was cut short, so swap back to version v2"},
+		{"v3s", "2023-11-15T11:59:01Z", `{model_version="v3s"} 1.700049541e+09`, ""},
+		{"v2", "2023-11-15T12:00:00Z", `{model_version="v2"} 1.7000496e+09`, ""},
+		{"v3", "2023-11-15T11:59:00Z", `{model_version="v3"} 1.70004954e+09`,
+			"the bundle's data ends at 2023-11-15T11:59:00Z, before that of the bundle it replaces, which ends at 2023-11-15T12:00:00Z: unless you are going back on purpose, its export is an old one or was cut short, so swap back to version v2"},
 		{"v2", "2023-11-15T12:00:00Z", `{model_version="v2"} 1.7000496e+09`, ""},
 	} {
 		logs.Reset()

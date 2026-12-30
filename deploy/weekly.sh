@@ -6,6 +6,7 @@
 #   BUNDLE=day1/bundle/<version>
 #
 #   weekly.sh CSV [OPTION...]    the options are split's, as --for-sale for-sale.csv
+#   weekly.sh                    no export: the last round's orders and the purchases that Kafka has since the last export (D320)
 #
 # It splits CSV into a new directory and checks that the orders of the last
 # export are in it again, builds, loads the files into the gateway at localhost,
@@ -38,7 +39,7 @@ day() { date -u -d "@$(($1 / 1000))" '+%F %T UTC'; }
 these() { echo "{\"files\":[\"${1//,/\",\"}\"]}"; }
 swap_to() { echo "curl -s localhost:8081/v1/admin/swap -d '{\"bundle\":\"$1\"}'"; }
 
-[ $# -gt 0 ] && [ -f .env ] || fail 'usage: weekly.sh CSV [OPTION of split...], beside a .env with BUNDLE=<the directory of the bundle served>'
+[[ ${1-csv} != -* ]] && [ -f .env ] || fail 'usage: weekly.sh [CSV [OPTION of split...]], beside a .env with BUNDLE=<the directory of the bundle served>'
 old=$(setting BUNDLE)
 [ -d "$old" ] || fail ".env gives BUNDLE=$old, which is no directory here; want that of the bundle served, as day1/bundle/<version>"
 held=$(setting PRELOAD)
@@ -72,7 +73,7 @@ finish() {
     while kill -0 "$child" 2> /dev/null; do remove; sleep 0.2; done
   fi
   remove
-  rm -f "$out" "$err"
+  rm -f "$out" "$err" "$week.csv"
   [ -z "$list" ] || echo "$list"
   [ $status = 0 ] && return
   case $(served 2> /dev/null) in
@@ -102,22 +103,22 @@ has() { # CUSTOMER ITEM [TS]
   if [[ $answer =~ ^([0-9]+),\"own\":true ]]; then echo "${BASH_REMATCH[1]}"; else echo 0; fi
 }
 # Says so if purchases that the gateway took as they happened stand in the export at another time, and then count twice.
-# It asks for the 200 newest rows since the last export, before they are loaded. One found at its own time means that
-# the times agree. If none is, TWICE others, of the same customer and item, are no chance (D224). A gateway that once
-# does not answer ends the questions.
+# It asks for the 200 newest rows since the last export, before they are loaded. TWICE at another time, of the same customer and
+# item, are no chance (D224), if they are over three times those at their own: an export without seconds has some orders of a whole
+# minute, and the hour that the clocks repeat gives some another time (D336). A gateway that once does not answer ends the questions.
 TWICE=5
 twice() {
-  local since user item _ ts all before with without n=0 first=
+  local since user item _ ts all before with without n=0 same=0 first=
   since=$(zcat "$last/Shop.test.csv.gz" 2> /dev/null | sed -n '$s/.*,//p') || return 0
   while IFS=, read -r user item _ ts; do
     [ "$ts" -gt "$since" ] || continue
     all=$(has "$user" "$item") && before=$(has "$user" "$item" $((since + 1))) || break
     [ "$all" -gt "$before" ] || continue
     with=$(has "$user" "$item" $((ts + 1))) && without=$(has "$user" "$item" "$ts") || break
-    [ "$with" = "$without" ] || return 0
+    [ "$with" = "$without" ] || { same=$((same + 1)); continue; }
     n=$((n + 1)) first=${first:-"customer $user, item $item, which $csv has at $(day "$ts")"}
   done < <(zcat "$week/Shop.test.csv.gz" | sed 1d | grep -v '["\\]' | tail -n 200)
-  [ $n -lt $TWICE ] || echo "warning: purchases count twice. Your shop sent $n of the newest ones in $csv to the gateway, and each at another time than the" \
+  [ $n -lt $TWICE ] || [ $n -le $((3 * same)) ] || echo "warning: purchases count twice. Your shop sent $n of the newest ones in $csv to the gateway, and each at another time than the" \
     "export gives, as $first. See whether --timezone names your shop's zone and whether both times go to the second (docs/RUNNING.md, When purchases count twice)"
 }
 
@@ -137,10 +138,22 @@ shown() { # CUSTOMER
     echo "no answer"
 }
 
-csv=$1
-shift
 { echo > "$out"; } 2> /dev/null || fail "there is no room to write in ${TMPDIR:-/tmp}. Make some, as docs/RUNNING.md, When the disk is full, says"
 remove
+if [ $# = 0 ]; then
+  csv=$week.csv
+  [ -f compose.yaml ] && [ "$(docker compose ps -q kafka 2> /dev/null)" ] ||
+    fail "without an export the orders come from the Kafka of deploy/compose.yaml, and it does not run here. Name an export, as weekly.sh new-orders.csv"
+  read -r since zone 2> /dev/null < "$last/Shop.exported" ||
+    fail "$last/Shop.exported is missing, so nobody knows which purchases the last export lacks. An older version has split it, its times have no zone and --timezone did not name it, or it ends after this machine's clock, as with a wrong --timezone. Run one round with a new export and your shop's zone, as weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Australia/Melbourne"
+  purchases() { exec docker compose --progress quiet run --rm --no-deps -T --name weekly-tool ingest -kafka-brokers=kafka:9092 "-purchases=$((since - 7 * 86400000))"; } # split looks at the week before too
+  long purchases > "$csv" ||
+    fail "the purchases cannot be read from Kafka, as said above. If it has deleted some, run one round with a new export, as weekly.sh new-orders.csv with its options"
+  set -- --since "$since" --timezone "$zone"
+else
+  csv=$1
+  shift
+fi
 splits() { tools split "$csv" "$week" --last "$last" "$@" 2> "$err"; }
 long splits "$@" > "$out" || {
   status=$?
@@ -152,10 +165,10 @@ long splits "$@" > "$out" || {
 }
 cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
-list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases|has no order|categories of the last export' "$out" || true)
+list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases|came since the last export|your shop usually has|has no order|categories of the last export' "$out" || true)
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts)
-[ "$ends" -ge "${newest:-0}" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
+[ "$ends" -gt $((${newest:-0} - 60000)) ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
 
 long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker --stream 14 --recency "${span[@]}" > "$out" ||
   broke $? build
