@@ -18,7 +18,7 @@
 # without a network, the first bundle must come out the same. Then tools/bundle/README.md's Which bundle to
 # serve, on two bundles of the shop of tools/bundle/fixtures: ALS's, and that
 # of the model trained on its orders. Last, a shop on the public images of
-# 0.4.0 moves to these, as 0.5.0 and then as 0.6.0, and back, by
+# 0.4.0 moves to these, as 0.5.0, as 0.6.0 and as 0.7.0, and back, by
 # docs/RUNNING.md. Nothing else may use compose's ports, 8090 or 8091.
 # usage: scripts/readme-images.sh TAG
 set -euo pipefail
@@ -119,22 +119,21 @@ done
 (cd model && "$root/scripts/readme-check.sh" "$root/tools/bundle/README.md" 'Which bundle to serve')
 
 # The public images of 0.4.0 serve a shop by its own page, with the .env that the page makes and nothing more. This tree's
-# page moves it to these images, whose compose.yaml has 0.5.0 and then 0.6.0 for its default as after the release, and back.
+# page moves it to these images, whose compose.yaml has each version in turn for its default as after the release, and back.
 docker compose down -v
-mkdir -p move versions/v0.4.0/deploy versions/v0.5.0 versions/v0.6.0
+mkdir -p move versions/v0.4.0/deploy versions/v0.5.0 versions/v0.6.0 versions/v0.7.0
 cp orders.csv for-sale.csv new-orders.csv new-for-sale.csv move/
 for file in docs/RUNNING.md deploy/compose.yaml deploy/weekly.sh; do
   curl -fsSL --retry 5 --create-dirs -o "versions/v0.4.0/$file" "https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/$file"
 done
 ln -s v0.4.0 versions/main # from which the page of 0.4.0 takes its compose.yaml
-for version in 0.5.0 0.6.0; do
+for version in 0.5.0 0.6.0 0.7.0; do
   cp -r "$root/deploy" "versions/v$version/"
   sed -i -E "s/:-0\.[0-9]+\.[0-9]+\}/:-$version}/" "versions/v$version/deploy/compose.yaml" "versions/v$version/deploy/weekly.sh"
 done
 for name in gateway ingest bundle; do
   docker tag "move/recserve-$name:0.4.0" "ghcr.io/shyanorn/recserve-$name:0.4.0"
-  docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:0.5.0"
-  docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:0.6.0"
+  for version in 0.5.0 0.6.0 0.7.0; do docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:$version"; done
 done
 export VERSIONS=$PWD/versions
 cd move
@@ -158,11 +157,14 @@ runs 0.5.0
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'With deploy/compose.yaml'
 serves "the move to 0.6.0"
 runs 0.6.0
+"$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'A shop with deploy/compose.yaml'
+serves "the move to 0.7.0"
+runs 0.7.0
 # A round of weekly.sh, which writes .env.before anew, and then the way back.
 { cat new-orders.csv && echo "4,sku-02,,1,$(date -u '+%F %T'),2001"; } > later.csv
 bash weekly.sh later.csv --for-sale new-for-sale.csv
 serves "a round after the move"
-grep -qx TAG=0.6.0 .env.before
+grep -qx TAG=0.7.0 .env.before
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Back to 0.4.0'
 serves "the way back to 0.4.0"
 runs 0.4.0

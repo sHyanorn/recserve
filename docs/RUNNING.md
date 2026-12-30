@@ -57,7 +57,7 @@ curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 
 ### A round without an export
 
-`bash weekly.sh` with nothing after it builds the new bundle from the orders of the last round and the purchases that your shop has sent since the last export. If both have the same orders, it is the bundle that an export gives, to the byte ([record](../bench-results/weekly/events.md)). It needs [deploy/compose.yaml](#kafka-and-valkey-in-docker), whose Kafka keeps the purchases:
+`bash weekly.sh` with nothing after it builds the new bundle from the orders of the last round and the purchases that your shop has sent since the last export. If both have the same orders and the same list for sale, it is the bundle that an export gives, to the byte ([record](../bench-results/weekly/events.md)). One hour a year is an exception. When the clocks go back an hour comes twice, and an export without a zone in its times gives the orders of the second as those of the first. The purchases that your shop sends have the right time. It needs [deploy/compose.yaml](#kafka-and-valkey-in-docker), whose Kafka keeps the purchases:
 
 1. Let your shop send each purchase for a week, with `"kind":"purchase"`. The round leaves out every other kind.
 2. Run one round with an export, and name your shop's zone if the times in it have none: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Australia/Melbourne`.
@@ -72,6 +72,7 @@ purchases: 271 came since the last export, which ended on 2026-12-20, 267 a week
 - **Far fewer a week than the export has:** your shop does not send all of them. **Far more:** somebody else may send some. Whoever reaches the port of `/v1/events` can, so keep it closed or [set a token](#a-token-on-the-api). The next export is free of them.
 - **A purchase counts once,** also if the export has it. An event is a row of the export if customer and item are the same and the times are less than a minute apart, since some exports give no seconds. So a customer who buys the same item twice within a minute counts once. The number of pieces does not count, as in an export: three of one item in an order are one purchase.
 - **An order that is paid later** is in the next round, though it is older than the last export.
+- **An order that was sent back** leaves the bundle with the next export. The gateway keeps it in its customer's history until the retention ends it, so they are not offered its items as new ones.
 - **A purchase without a customer or an item,** or with a time more than 30 days before the end of the last export, is left out and counted.
 - **One shop, one Kafka.** Two shops that send to the same one are mixed in every round, and only the purchases a week in the report show it. Give each shop a machine of its own, since the ports of `compose.yaml` and `weekly.sh` are made for one.
 - **After a round that was killed** run it again. Nothing counts until `.env` names the new bundle.
@@ -118,6 +119,7 @@ warning: new-orders.csv has no order with a customer from 2026-12-21 to 2026-12-
 - **The three customers** are drawn anew each week from those who bought in it and had bought before. The lists are the first five places of an answer without `own`, before the round and now. They change as sales do. Look whether the items fit your shop and the season. An item has its name if the export has a column such as `Description` or `Product name`, or the list for sale one called `Name`. Otherwise its ID stands there.
 - **Days without an order** are named if the shop usually has 10 or more on them together. A weekday on which you never sell is not. A holiday is, once ([how often](../bench-results/weekly/report.md)). If the orders are missing, export again and repeat the round.
 - **Every other note** above them comes from the split, [as here](#the-next-export-by-hand).
+- **Whether your shop is small** stands further up, in the lines of `weekly.log` that begin with `build:`. It can change from one week to the next and back. Change the page only if it has stayed for some weeks.
 
 ### When purchases count twice
 
@@ -579,6 +581,40 @@ Write a bundle that 0.5.0 built into `BUNDLE` of `.env`, and `TAG=0.5.0`. Leave 
 
 - **With a `compose.yaml`:** `docker compose up -d`.
 - **With `docker run`:** `docker rm -f recserve`, and the `docker run` that you had, with the image of 0.5.0 and the bundle and the files that `.env` names.
+
+## From 0.6.0 to 0.7.0
+
+A 0.7.0 gateway serves the bundle that you have, one of 0.5.0 too, so these commands are also right from 0.5.0. Nothing has to be loaded again. The next round of the new `weekly.sh` builds a bundle of 0.7.0. In a small shop its lists of new items are others ([more](#items-to-buy-again)).
+
+### A shop with the compose.yaml of SHOPS.md
+
+Keep that file:
+
+```bash
+sed -i 's/^TAG=.*/TAG=0.7.0/' .env
+sed -i 's/\(recserve-bundle\):0.[56].0/\1:0.7.0/' week.sh    # on Shopify alone
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/weekly.sh
+docker compose up -d
+```
+
+### A shop with deploy/compose.yaml
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/weekly.sh
+sed -i 's/^TAG=.*/TAG=0.7.0/' .env    # changes nothing if .env has no TAG
+docker compose up -d
+```
+
+Then run one round with an export, and name your shop's zone. If the shop has sent its purchases for a week, the round after it needs [no export](#a-round-without-an-export). Kafka and Valkey keep what they hold.
+
+### A shop with docker run
+
+Take the new `weekly.sh` as above and `docker rm -f recserve`. Then start the image of 0.7.0 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
+
+### Back to 0.6.0
+
+Write `TAG=0.6.0` into `.env`, take the `weekly.sh` of 0.6.0 back and run `docker compose up -d`. The gateway of 0.6.0 serves the bundle of 0.7.0. Each round then needs an export again. For 0.5.0 go by [its own steps](#back-to-050), since its gateway refuses a bundle of 0.7.0.
 
 ## Going back to an older version
 
