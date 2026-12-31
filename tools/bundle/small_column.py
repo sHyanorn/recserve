@@ -78,6 +78,7 @@ def sides_of(widths=WIDTHS):
 
 
 NEW, AUTO = "without own", "auto"
+POPULAR_DAYS = 30  # of the best sellers of a bundle until D421
 DAYS = (14, 7, 3, 28)  # of the best sellers that a customer without an order gets, the product's first
 GROUPS = tuple(ss.group_of(lo) for lo, _ in ss.GROUPS)
 FROM = {"D214": ss.SHOPS, "more": ss.MORE, "X5": ss.X5, "nine": ss.NINE, "larger": ss.LARGER}
@@ -260,7 +261,7 @@ def newcomers(a):
             bought[u].add(ix.get(i, 0))
     asked = np.random.default_rng((n, k, 15)).permutation(sorted(bought))[: oa.JUDGES].tolist()
     state = fresh.State([r for r in c.rows if r[0] in mine and T - p.ba.EXPORT <= r[2] < T + p.SPAN], ix)
-    popular = state.best_sellers(T, build.POPULAR_DAYS * fresh.DAY, build.POPULAR_TOP)
+    popular = state.best_sellers(T, POPULAR_DAYS * fresh.DAY, build.POPULAR_TOP)
     right = [[len(bought[u].intersection(list(dict.fromkeys(state.best_sellers(first[u], d * fresh.DAY, sh.K) + popular))[: sh.K])) for d in DAYS] for u in asked]
     fortnight = len({(u, t) for u, _, t in export if t >= T - 14 * fresh.DAY})
     together.save(out, right=np.array(right, np.int16).reshape(-1, len(DAYS)), fortnight=fortnight, known=ss.known_customers(export))
@@ -387,7 +388,7 @@ def full_table(work):
 
 def sellers(work, out):
     sh.write(out, ["# The best sellers of how many days in small shops", "", f"`small_column.py sellers` at {sh.head()}, on the small shops that `small_shops.py` and `candidate.py` draw from shops read before, those that the split takes. D252's rule had proposed 7 days in place of 14, on 13 sets of full shops and categories ([lengths.md](../partners/lengths.md)).", "",
-                   f"Asked for are customers who buy in the 28 days from the build in the shop that the small one was drawn from, and never did before, up to {oa.JUDGES:,} for each, at their first moment. Right is what they buy then, among the ten that most customers of the small shop bought in so many days until then, with the bundle's best sellers of {build.POPULAR_DAYS} days behind them where these are fewer, as the gateway has it. 95% intervals over {sh.RESAMPLES:,} draws of each source's shops, from three shops on; the change of a row that is made of all is the mean of its sources'.", "",
+                   f"Asked for are customers who buy in the 28 days from the build in the shop that the small one was drawn from, and never did before, up to {oa.JUDGES:,} for each, at their first moment. Right is what they buy then, among the ten that most customers of the small shop bought in so many days until then, with the bundle's best sellers of {POPULAR_DAYS} days behind them where these are fewer, as the gateway has it. 95% intervals over {sh.RESAMPLES:,} draws of each source's shops, from three shops on; the change of a row that is made of all is the mean of its sources'.", "",
                    *sellers_table(work), "", "A shop here is a small part of a large one, so an item of it sells less often than in a real shop of its size, whose best sellers may need fewer orders."])
 
 

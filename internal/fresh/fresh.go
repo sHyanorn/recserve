@@ -1,6 +1,7 @@
 // Package fresh keeps state from the event stream that a request reads at
 // its own time: each item's events, the most popular items over a window, by
-// events and by customers, and co-occurrence pairs made as events arrive (docs/DECISIONS.md D059).
+// events and by customers, and co-occurrence pairs made as events arrive (docs/DECISIONS.md D059),
+// each with the user whose events they are (D420).
 // Every read takes the request time ts and uses only events before it, as
 // history.Store.Before does, so a state given every event of a data set
 // answers a request as a state given only the events before it would. A
@@ -13,6 +14,7 @@ import (
 	"cmp"
 	"context"
 	"hash/fnv"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -37,8 +39,8 @@ type Event struct {
 	Prev []int32
 }
 
-// stamped is an item at a time: an event and its user, or the partner of a
-// pair, without one.
+// stamped is an item at a time and a user: an event, or the partner of a pair
+// of that user's events.
 type stamped struct {
 	ts   int64
 	item int32
@@ -66,9 +68,8 @@ type State struct {
 }
 
 type popularList struct {
-	lo, hi, n int  // the window's events, from the lo-th to before the hi-th, and the list's length
-	users     bool // BestSellers' list
-	ids       []int32
+	lo, hi, n, least int // the window's events, from the lo-th to before the hi-th, and Best's n and least
+	ids              []int32
 }
 
 // New returns an empty state for the internal IDs 1 to items.
@@ -121,7 +122,7 @@ func (s *State) add(e Event) {
 	s.first[e.Item] = min(s.first[e.Item], e.TS)
 	s.events = s.events.insert(stamped{e.TS, e.Item, e.User})
 	for _, p := range e.Prev {
-		s.pair(e.Item, p, e.TS, 1)
+		s.pair(e.Item, p, e.User, e.TS, 1)
 	}
 	if s.live != nil {
 		s.live.add(e)
@@ -129,34 +130,34 @@ func (s *State) add(e Event) {
 	s.popular.Store(nil)
 }
 
-// Repair changes the pairs of an event of item at ts that the state took:
+// Repair changes the pairs of the user's event of item at ts that the state took:
 // one pair with each item in gone, which the state must hold, is taken
 // away, and one with each item in come is added, as Add pairs them. A
 // feed repairs a user's later events when one of theirs arrives late
 // (D079).
-func (s *State) Repair(item int32, ts int64, gone, come []int32) {
+func (s *State) Repair(item int32, user uint32, ts int64, gone, come []int32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range gone {
-		s.pair(item, p, ts, -1)
+		s.pair(item, p, user, ts, -1)
 	}
 	for _, p := range come {
-		s.pair(item, p, ts, 1)
+		s.pair(item, p, user, ts, 1)
 	}
 }
 
-// pair adds d, 1 or -1, pairs of items a and b at ts, in the rows of both,
-// unless a is b.
-func (s *State) pair(a, b int32, ts int64, d int32) {
+// pair adds d, 1 or -1, pairs of the user's items a and b at ts, in the rows of
+// both, unless a is b.
+func (s *State) pair(a, b int32, user uint32, ts int64, d int32) {
 	if a == b {
 		return
 	}
 	if d > 0 {
-		s.pairs[a] = s.pairs[a].insert(stamped{ts: ts, item: b})
-		s.pairs[b] = s.pairs[b].insert(stamped{ts: ts, item: a})
+		s.pairs[a] = s.pairs[a].insert(stamped{ts, b, user})
+		s.pairs[b] = s.pairs[b].insert(stamped{ts, a, user})
 	} else {
-		s.pairs[a] = s.pairs[a].remove(stamped{ts: ts, item: b})
-		s.pairs[b] = s.pairs[b].remove(stamped{ts: ts, item: a})
+		s.pairs[a] = s.pairs[a].remove(stamped{ts, b, user})
+		s.pairs[b] = s.pairs[b].remove(stamped{ts, a, user})
 	}
 	if s.live != nil {
 		s.live.rows[a].add(b, d)
@@ -251,35 +252,36 @@ func (s *State) First(item int32, ts int64) (int64, bool) {
 
 // Popular returns the at most n items with the most events in [ts - w, ts),
 // at least one each, ties to the lower ID: what the ranker is trained on.
-func (s *State) Popular(ts, w int64, n int) []int32 { return s.Best(ts, w, n, false, nil) }
+func (s *State) Popular(ts, w int64, n int) []int32 { return s.Best(ts, w, n, 0, nil) }
 
 // BestSellers returns the at most n items on which the most users have events
 // in [ts - w, ts), ties to the lower ID, so that one user adds at most one to
 // an item however many events they send (D107).
-func (s *State) BestSellers(ts, w int64, n int) []int32 { return s.Best(ts, w, n, true, nil) }
+func (s *State) BestSellers(ts, w int64, n int) []int32 { return s.Best(ts, w, n, 1, nil) }
 
-// Best is BestSellers if users, otherwise Popular, of the items for which in is
-// true, or of all if it is nil.
-func (s *State) Best(ts, w int64, n int, users bool, in func(int32) bool) []int32 {
+// Best is BestSellers of the items with at least least users, or Popular if
+// least is 0, of the items for which in is true, or of all if it is nil.
+func (s *State) Best(ts, w int64, n, least int, in func(int32) bool) []int32 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.live != nil {
-		return s.live.best(s.events, ts-w, ts, n, users, in)
+		return s.live.best(s.events, ts-w, ts, n, least, in)
 	}
 	lo, hi := s.events.before(ts-w), s.events.before(ts)
-	if p := s.popular.Load(); in == nil && p != nil && p.lo == lo && p.hi == hi && p.n == n && p.users == users {
+	if p := s.popular.Load(); in == nil && p != nil && p.lo == lo && p.hi == hi && p.n == n && p.least == least {
 		return p.ids
 	}
 	counts, bought := map[int32]int{}, map[purchase]bool{}
 	for e := range s.events.between(ts-w, ts) {
-		if k := (purchase{e.user, e.item}); (in == nil || in(e.item)) && (!users || !bought[k]) {
+		if k := (purchase{e.user, e.item}); (in == nil || in(e.item)) && (least == 0 || !bought[k]) {
 			bought[k] = true
 			counts[e.item]++
 		}
 	}
+	maps.DeleteFunc(counts, func(_ int32, c int) bool { return c < least })
 	ids := top(counts, n)
 	if in == nil {
-		s.popular.Store(&popularList{lo, hi, n, users, ids})
+		s.popular.Store(&popularList{lo, hi, n, least, ids})
 	}
 	return ids
 }
@@ -311,6 +313,30 @@ func (s *State) Row(item int32, ts int64, n int) []vec.Hit {
 		row = append(row, vec.Hit{ID: id, Score: float64(counts[id])})
 	}
 	return row
+}
+
+// Behind returns those of items whose Row at ts is made of the events of at
+// least n users, all read at one moment, as Recent's are.
+func (s *State) Behind(items []int32, ts int64, n int) map[int32]bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[int32]bool, len(items))
+	for _, i := range items {
+		if _, done := out[i]; done {
+			continue
+		}
+		var users []uint32
+		for p := range s.pairs[i].between(s.from(ts), ts) {
+			if slices.Contains(users, p.user) {
+				continue
+			}
+			if users = append(users, p.user); len(users) == n {
+				break
+			}
+		}
+		out[i] = len(users) == n
+	}
+	return out
 }
 
 // top returns the at most n IDs with the highest counts, ties to the lower ID.

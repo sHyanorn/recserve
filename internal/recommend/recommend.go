@@ -40,6 +40,8 @@ const (
 	MaxRecent     = 500 // items in a request's recent list, and the latest stored events a request reads
 	SourceCooc    = "cooc"
 	SourcePopular = "popular"
+	Crowd         = 7 // the users, the one who asks among them, whose events are behind an item for a history to be read by it (D420)
+	Sellers       = 5 // the users who bought an item in the window for it to be a best seller there (D421)
 )
 
 // Degradation reasons reported in a response (docs/SPEC.md §5).
@@ -332,9 +334,9 @@ type Pipeline struct {
 	// returns the bundle whose vectors score the candidates, read again
 	// instead of the one the request started on.
 	scoreBundle   func() *bundle.Bundle
-	noNextBest    bool // test only: leaves the places empty for which the sources name no item
 	cacheDegraded bool // test only: the broken variant of property 10
 	noFlight      bool // test only: the broken variant of property 11
+	readAll       bool // test only: the broken variant that reads every item of a history
 	// join, test only, runs when a request has joined the requests on its
 	// cache key, before it computes or waits.
 	join func()
@@ -587,6 +589,7 @@ func (p *Pipeline) once(ctx context.Context, key cache.Key, compute func() (Resp
 // items of in alone, without those of out and without the cache. The response holds neither Cached nor CacheErr.
 func (p *Pipeline) compute(ctx context.Context, req Request, in *bundle.Category, hist []int32, times []int64, out *unsold, d *degradation) (Response, error) {
 	b := p.Bundle
+	read, readTimes := p.readable(req.TS, hist, times)
 	excluded := p.excluding(out, req.Exclude)
 	for _, id := range hist {
 		if !in.Has(id) { // as an own item
@@ -598,23 +601,23 @@ func (p *Pipeline) compute(ctx context.Context, req Request, in *bundle.Category
 		seen[id] = true
 	}
 	_, span := tracer.Start(ctx, stageEncoder)
-	uv, err := p.userVector(ctx, hist, d)
+	uv, err := p.userVector(ctx, read, d)
 	span.End()
 	if err != nil {
 		return Response{}, err
 	}
 	rctx, span := tracer.Start(ctx, "retrieval") // the shard searches' calls are its children
-	results, cov, err := p.retrieve(rctx, req.TS, in, hist, uv, seen, d)
+	results, cov, err := p.retrieve(rctx, req.TS, in, read, uv, seen, d)
 	span.End()
 	if err != nil {
 		return Response{}, err
 	}
 	resp := Response{Arm: req.Arm.Name, Ranking: RankedByRetrieval, ModelVersion: b.ModelVersion, Coverage: cov}
 	scored := p.retrievalScores(results, uv, seen)
-	// Without a history the best sellers stay in plain order: nothing here
-	// tells one user from another, and the ranker, which learned from users
+	// Without a history to read the best sellers stay in plain order: nothing
+	// here tells one user from another, and the ranker, which learned from users
 	// with a history, puts them in a worse one (D101).
-	stranger := len(hist) == 0
+	stranger := len(read) == 0
 	if rk := p.ranker(); rk != nil && len(scored) > 0 && req.Arm.Mode != experiment.Retrieval && !stranger {
 		kctx, cancel := within(ctx, p.Budgets.Ranker)
 		_, span := tracer.Start(ctx, stageRanker)
@@ -622,7 +625,7 @@ func (p *Pipeline) compute(ctx context.Context, req Request, in *bundle.Category
 		var ranked []vec.Hit
 		var dropped int
 		if err == nil {
-			ranked, dropped, err = p.rank(kctx, rk, scored, results, req.TS, hist, times, uv)
+			ranked, dropped, err = p.rank(kctx, rk, scored, results, req.TS, read, readTimes, uv)
 		}
 		span.End()
 		cancel()
@@ -642,7 +645,7 @@ func (p *Pipeline) compute(ctx context.Context, req Request, in *bundle.Category
 		own = ownItems(hist, excluded, req.Own)
 	case b.Own == nil && p.ranker() != nil: // nobody bought an item again
 	case resp.Ranking == RankedByRanker:
-		own = p.likelyOwn(req, hist, times, excluded, uv, results, scored)
+		own = p.likelyOwn(req, hist, read, times, excluded, uv, results, scored)
 	default: // retrieval scores say nothing of how likely an item is
 		own = ownItems(hist, excluded, min(req.Own, req.K/2))
 	}
@@ -667,7 +670,7 @@ func (p *Pipeline) compute(ctx context.Context, req Request, in *bundle.Category
 // item added scores as a best seller does, or as the last of those before it
 // if that is less.
 func (p *Pipeline) fillUp(picked []vec.Hit, k int, ts int64, in *bundle.Category, out map[int32]bool) []vec.Hit {
-	if len(picked) >= k || p.noNextBest {
+	if len(picked) >= k {
 		return picked
 	}
 	lowest := math.Inf(1)
@@ -675,7 +678,7 @@ func (p *Pipeline) fillUp(picked []vec.Hit, k int, ts int64, in *bundle.Category
 		out[h.ID] = true
 		lowest = min(lowest, h.Score)
 	}
-	for _, h := range p.nextBest(ts, len(out)+k, in) {
+	for _, h := range p.bestSellers(ts, len(out)+k, in) {
 		if len(picked) < k && !out[h.ID] {
 			out[h.ID] = true
 			picked = append(picked, vec.Hit{ID: h.ID, Score: min(h.Score, lowest)})
@@ -705,12 +708,40 @@ func ownItems(hist []int32, excluded map[int32]bool, n int) []vec.Hit {
 	return own[:min(n, len(own))]
 }
 
+// readable returns the entries of hist, with their times if they have any,
+// from which a list for their user is made: those of the items that at least
+// Crowd users stand behind, in the item's co-occurrence row at ts and in the
+// bundle, whose vector and partners of an item were made before the last of
+// them came. What only a few bought tells the list's user what those few bought
+// beside it (D420). A bundle of before the count is read by the row alone, and
+// without the stream's state not at all.
+func (p *Pipeline) readable(ts int64, hist []int32, times []int64) (read []int32, readTimes []int64) {
+	if p.readAll {
+		return hist, times
+	}
+	var live map[int32]bool
+	if p.Fresh != nil {
+		live = p.Fresh.Behind(hist, ts, Crowd)
+	}
+	behind := p.Bundle.Behind
+	for n, id := range hist {
+		if (live[id] || p.Fresh == nil && behind != nil) && (behind == nil || behind[id] >= Crowd) {
+			read = append(read, id)
+			if times != nil {
+				readTimes = append(readTimes, times[n])
+			}
+		}
+	}
+	return read, readTimes
+}
+
 // likelyOwn returns the items of hist, without those in excluded, that are
 // among the req.K likeliest of them and of ranked, the ranker's candidates,
-// best first, and at most req.Own of them (D191). Of equals the one bought
-// latest comes first, then the lower ID (D350).
-func (p *Pipeline) likelyOwn(req Request, hist []int32, times []int64, excluded map[int32]bool, uv []float32, results [][]vec.Hit, ranked []vec.Hit) []vec.Hit {
-	own := p.Bundle.OwnHits(hist, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(req.TS, hist, times))
+// best first, and at most req.Own of them (D191). read are the entries of hist
+// that the scores may read. Of equals the one bought latest comes first, then
+// the lower ID (D350).
+func (p *Pipeline) likelyOwn(req Request, hist, read []int32, times []int64, excluded map[int32]bool, uv []float32, results [][]vec.Hit, ranked []vec.Hit) []vec.Hit {
+	own := p.Bundle.OwnHits(hist, read, uv, bundle.BestScores(results[srcCooc]), bundle.BestScores(results[srcPopular]), p.recency(req.TS, hist, nil))
 	own = slices.DeleteFunc(own, func(h vec.Hit) bool { return excluded[h.ID] })
 	last := make(map[int32]int64, len(own))
 	for n, id := range hist {
@@ -768,7 +799,7 @@ func (p *Pipeline) cacheKey(req Request, hist []int32, times []int64, out *unsol
 // settings, since gateways that share a cache may search with others, and the
 // list of the items out of stock, if it holds any.
 func (p *Pipeline) bundleKey(out *unsold) []byte {
-	var b []byte
+	b := appendStr(nil, "D420") // before which a gateway's answers read the whole history
 	if !p.keyWithoutVersion {
 		b = appendStr(b, p.Bundle.ModelVersion)
 	}
@@ -888,9 +919,9 @@ func (p *Pipeline) retrieve(ctx context.Context, ts int64, in *bundle.Category, 
 		})
 	}
 	wg.Go(func() { results[srcCooc], errs[srcCooc] = p.cooc(rctx, ts, hist) })
-	wg.Go(func() { results[srcPopular], errs[srcPopular] = p.popular(rctx, ts, len(hist) == 0, nil) })
+	wg.Go(func() { results[srcPopular], errs[srcPopular] = p.popular(rctx, ts, nil) })
 	if in != nil {
-		wg.Go(func() { results[srcCategory], errs[srcCategory] = p.popular(rctx, ts, len(hist) == 0, in) })
+		wg.Go(func() { results[srcCategory], errs[srcCategory] = p.popular(rctx, ts, in) })
 	}
 	wg.Wait()
 	if err := ended(ctx, "retrieval"); err != nil {
@@ -905,9 +936,8 @@ func (p *Pipeline) retrieve(ctx context.Context, ts int64, in *bundle.Category, 
 			d.add(timeoutOr(err, s.timeout, s.failure), err)
 		}
 	}
-	if p.Fresh != nil && errs[srcPopular] == nil && len(results[srcPopular]) == 0 {
-		results[srcPopular] = p.Bundle.PopularHits()
-		d.add(StreamWindowEmpty, nil)
+	if errs[srcPopular] == nil {
+		p.reportEmpty(ts, d)
 	}
 	if in != nil {
 		for _, src := range []int{srcCooc, srcPopular} {
@@ -1095,51 +1125,52 @@ func (p *Pipeline) cooc(ctx context.Context, ts int64, hist []int32) ([]vec.Hit,
 	return bundle.CoocHitsOf(hist, func(id int32) []vec.Hit { return p.Fresh.Row(id, ts, bundle.CoocWidth) }), nil
 }
 
-// popular returns the PopularTop most popular items of in at time ts
-// (bundle.PopularHitsOf), from the stream's state if there is one: for a user
-// without a history, and to fill places, by the customers with an event on
-// them, so that no one customer makes the list, and otherwise by their events,
-// which the ranker is trained on (D107).
-func (p *Pipeline) popular(ctx context.Context, ts int64, customers bool, in *bundle.Category) ([]vec.Hit, error) {
+// popular returns the PopularTop best sellers of in at ts (bestSellers).
+func (p *Pipeline) popular(ctx context.Context, ts int64, in *bundle.Category) ([]vec.Hit, error) {
 	if err := p.stalled(ctx, stagePopular, -1); err != nil {
 		return nil, err
 	}
-	if p.Fresh == nil {
-		return bundle.PopularHitsOf(only(in, p.Bundle.Popular), bundle.PopularTop), nil
-	}
-	return bundle.PopularHitsOf(p.best(ts, bundle.PopularTop, customers, in), bundle.PopularTop), nil
+	return p.bestSellers(ts, bundle.PopularTop, in), nil
 }
 
-// best returns the at most n items of in that lead the stream state's window at
-// ts, by the customers with an event on them or by their events.
-func (p *Pipeline) best(ts int64, n int, customers bool, in *bundle.Category) []int32 {
-	if in == nil {
-		return p.Fresh.Best(ts, p.window(), n, customers, nil)
-	}
-	return p.Fresh.Best(ts, p.window(), n, customers, in.Has)
-}
-
-// only returns those of ids that are in the category.
-func only(in *bundle.Category, ids []int32) []int32 {
-	if in == nil {
-		return ids
-	}
-	return slices.DeleteFunc(slices.Clone(ids), func(id int32) bool { return !in.Has(id) })
-}
-
-// nextBest returns the best sellers at ts by customers, as popular scores
-// them, beyond its PopularTop: the n first of the stream state's window, if there is one,
-// then the bundle's whole list, whose items may be among them. Of a category
-// they are those in it, then its own whole list.
-func (p *Pipeline) nextBest(ts int64, n int, in *bundle.Category) []vec.Hit {
-	ids := only(in, p.Bundle.Popular)
-	if p.Fresh != nil {
-		ids = slices.Concat(p.best(ts, n, true, in), ids)
-	}
+// bestSellers returns the at most n items of in that the most customers
+// bought: first those that at least Sellers of them bought in the stream
+// state's window at ts, if there is one, so that no few customers make the
+// list (D107, D421), then those of the bundle's list, then those of in's own.
+func (p *Pipeline) bestSellers(ts int64, n int, in *bundle.Category) []vec.Hit {
+	lists := [3][]int32{1: p.Bundle.Popular}
 	if in != nil {
-		ids = slices.Concat(ids, in.Best)
+		lists[2] = in.Best
 	}
-	return bundle.PopularHitsOf(ids, len(ids))
+	if p.Fresh != nil {
+		has := in.Has
+		if in == nil {
+			has = nil // for the list that Best keeps
+		}
+		lists[0] = p.Fresh.Best(ts, p.window(), n, Sellers, has)
+	}
+	var ids []int32
+	taken := map[int32]bool{}
+	for _, list := range lists {
+		for _, id := range list {
+			if len(ids) == n {
+				break
+			}
+			if !taken[id] && in.Has(id) {
+				taken[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	return bundle.PopularHitsOf(ids, n)
+}
+
+// reportEmpty records in d that the stream state's window at ts holds no event,
+// if it does not.
+func (p *Pipeline) reportEmpty(ts int64, d *degradation) {
+	if p.Fresh != nil && len(p.Fresh.BestSellers(ts, p.window(), 1)) == 0 {
+		d.add(StreamWindowEmpty, nil)
+	}
 }
 
 // reportBehind records in d that the stream state lacks events, if it does.

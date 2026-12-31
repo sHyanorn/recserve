@@ -32,8 +32,10 @@ func TestFreshSources(t *testing.T) {
 	cooc[1*bundle.CoocWidth] = 3
 	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: n, Dim: 1, MaxSeqLen: 5}, ids, matrix(t, 1, make([]float32, n+1)), cooc, bundletest.Counts(cooc), []int32{2})
 	s := fresh.New(n)
-	s.Add(fresh.Event{Item: 4, TS: 10}, fresh.Event{Item: 5, TS: 20}, fresh.Event{Item: 5, TS: 21},
-		fresh.Event{Item: 6, TS: 30, Prev: []int32{1}})
+	for user := range uint32(Sellers) {
+		s.Add(fresh.Event{Item: 4, User: user, TS: 10}, fresh.Event{Item: 5, User: user, TS: 20})
+	}
+	s.Add(fresh.Event{Item: 6, TS: 30, Prev: []int32{1}})
 	p := &Pipeline{Bundle: b, Fresh: s, FreshWindow: 15}
 	ctx := context.Background()
 	hits := func(h []vec.Hit, err error) []vec.Hit {
@@ -43,8 +45,8 @@ func TestFreshSources(t *testing.T) {
 		}
 		return h
 	}
-	if got, want := hits(p.popular(ctx, 31, false, nil)), []vec.Hit{{ID: 5, Score: 1}, {ID: 6, Score: 0.5}}; !slices.Equal(got, want) {
-		t.Errorf("popular at 31 over 15 = %v, want %v (item 4 at 10 is outside)", got, want)
+	if got, want := hits(p.popular(ctx, 31, nil)), []vec.Hit{{ID: 5, Score: 1}, {ID: 2, Score: 0.5}}; !slices.Equal(got, want) {
+		t.Errorf("popular at 31 over 15 = %v, want %v (item 4 at 10 is outside, and item 6 has one customer), then the bundle's", got, want)
 	}
 	if got, want := hits(p.cooc(ctx, 31, []int32{1})), []vec.Hit{{ID: 6, Score: math.Log1p(1)}}; !slices.Equal(got, want) {
 		t.Errorf("co-occurrence of 1 at 31 = %v, want %v", got, want)
@@ -57,7 +59,7 @@ func TestFreshSources(t *testing.T) {
 		t.Errorf("S1's co-occurrence of 1 = %v, want the bundle's %v", got, want)
 	}
 	p.Fresh = nil
-	if got, want := hits(p.popular(ctx, 31, false, nil)), []vec.Hit{{ID: 2, Score: 1}}; !slices.Equal(got, want) {
+	if got, want := hits(p.popular(ctx, 31, nil)), []vec.Hit{{ID: 2, Score: 1}}; !slices.Equal(got, want) {
 		t.Errorf("popular without the state = %v, want the bundle's %v", got, want)
 	}
 }
@@ -181,10 +183,13 @@ func TestFreshStreamBundle(t *testing.T) {
 		RankerFeatures: slices.Concat(bundle.RankerFeatures, bundle.RecencyFeatures)}
 	b := bundle.New(m, []string{"", "i1", "i2", "i3", "i4"}, matrix(t, 1, []float32{0, 0, 1, 1, 1}), nil, nil, []int32{1})
 	s := fresh.New(n)
-	s.Add(fresh.Event{Item: 2, TS: day}, fresh.Event{Item: 3, TS: 5 * day}, fresh.Event{Item: 3, TS: 9 * day}, fresh.Event{Item: 4, TS: 10 * day})
+	s.Add(fresh.Event{Item: 2, TS: day}, fresh.Event{Item: 3, TS: 5 * day}, fresh.Event{Item: 4, TS: 10 * day})
+	for user := range uint32(Sellers) {
+		s.Add(fresh.Event{Item: 3, User: user, TS: 9 * day})
+	}
 	var got []float32
 	// The user's one item has no vector, so no shard is searched.
-	p := New(b, storeWith(t, history.Event{ID: 1, User: "u", Item: "i1", TS: day}), nil)
+	p := whole(New(b, storeWith(t, history.Event{ID: 1, User: "u", Item: "i1", TS: day}), nil))
 	p.Fresh, p.FreshWindow = s, 100*day
 	p.rankWith = rankFunc(func(_ context.Context, x []float32) ([]float32, error) {
 		got = slices.Clone(x)
@@ -194,11 +199,11 @@ func TestFreshStreamBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Over two days before day 10, item 3 alone, once; its first event is on day 5. Nothing was bought with item 1, which has no vector.
+	// Over two days before day 10, item 3 alone, by five customers; its first event is on day 5. Nothing was bought with item 1, which has no vector.
 	if len(resp.Items) != 1 || resp.Items[0].ID != "i3" || len(got) != 11 {
 		t.Fatalf("items %v, ranker input %v; want item 3 alone", resp.Items, got)
 	}
-	if want := []float32{float32(math.Log1p(1)), float32(math.Log1p(5)), 0, 0, float32(math.Log1p(1))}; !slices.Equal(got[6:], want) {
+	if want := []float32{float32(math.Log1p(Sellers)), float32(math.Log1p(5)), 0, 0, float32(math.Log1p(Sellers))}; !slices.Equal(got[6:], want) {
 		t.Errorf("recency features %v, want %v", got[6:], want)
 	}
 	p.Fresh = nil
@@ -266,16 +271,18 @@ func TestFreshCountsOfOneMoment(t *testing.T) {
 // user a's history leaves out its events at days 1 and 2, its event at day
 // 9 pairs only with those from day 2, and b's row of item 1 leaves out the
 // pair at day 2. Item 1's first event, at day 1, is more than R before the
-// cases.
+// cases. Only popular_score is another one: build.py teaches it by the events of
+// the window, and a request reads the customers' list (D421).
 func TestFreshFeaturesMatchBuild(t *testing.T) {
 	b := streamBundle(t)
+	same := slices.DeleteFunc(slices.Clone(b.RankerFeatures), func(name string) bool { return name == "popular_score" })
 	evs := events(onnxtest.StreamEvents)
 	every, err := streamState(b, storeWith(t, evs...), onnxtest.StreamEvents)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Run("every event", func(t *testing.T) {
-		checkFeaturesMatchBuild(t, b, every, "stream_golden.jsonl", caseHistory(t, b))
+		checkFeaturesMatchBuild(t, b, every, "stream_golden.jsonl", caseHistory(t, b), same...)
 	})
 	t.Run("retention of 7 days", func(t *testing.T) {
 		r := onnxtest.RetentionDays * 24 * time.Hour
@@ -289,7 +296,7 @@ func TestFreshFeaturesMatchBuild(t *testing.T) {
 		defer release()
 		checkFeaturesMatchBuild(t, b, s, "stream_retention_golden.jsonl", func(n int, _ []int32) (history.Store, string) {
 			return store, onnxtest.RetentionUsers[n]
-		})
+		}, same...)
 	})
 }
 

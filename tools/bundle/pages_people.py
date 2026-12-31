@@ -35,6 +35,7 @@ import numpy as np
 import scipy.sparse as sp
 
 K, ROW, DAY = pages.K, build.COOC_TOP, fresh.DAY
+POPULAR_DAYS = 30  # of the best sellers of a bundle until D421
 PEOPLE = 5  # different customers who bought both items, the least of a pair that is shown
 SMALL = 50  # buyers of the asked item, under which the cap "half" may hold
 FOLDS = 20  # parts of the customers, each left out once
@@ -101,7 +102,7 @@ def tables(rows, ix, ways):
 def best_sellers(rows, ix):
     """Those that fill an answer after the last of rows: of 14 days, then the bundle's list, by customers."""
     state, end = fresh.State(rows, ix), max(t for *_, t in rows) + 1
-    return list(dict.fromkeys(state.best_sellers(end, pages.WINDOW * DAY, len(ix)) + state.best_sellers(end, build.POPULAR_DAYS * DAY, build.POPULAR_TOP)))
+    return list(dict.fromkeys(state.best_sellers(end, pages.WINDOW * DAY, len(ix)) + state.best_sellers(end, POPULAR_DAYS * DAY, build.POPULAR_TOP)))
 
 
 def nearest(vecs, norm, item):

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -22,8 +23,9 @@ type reader interface {
 	First(item int32, ts int64) (int64, bool)
 	Popular(ts, w int64, n int) []int32
 	BestSellers(ts, w int64, n int) []int32
-	Best(ts, w int64, n int, users bool, in func(int32) bool) []int32
+	Best(ts, w int64, n, least int, in func(int32) bool) []int32
 	Row(item int32, ts int64, n int) []vec.Hit
+	Behind(items []int32, ts int64, n int) map[int32]bool
 }
 
 // inclusive is a broken variant of the state: its reads also see the
@@ -37,6 +39,9 @@ func (s inclusive) BestSellers(ts, w int64, n int) []int32 {
 	return s.State.BestSellers(ts+1, w+1, n)
 }
 func (s inclusive) Row(item int32, ts int64, n int) []vec.Hit { return s.State.Row(item, ts+1, n) }
+func (s inclusive) Behind(items []int32, ts int64, n int) map[int32]bool {
+	return s.State.Behind(items, ts+1, n)
+}
 
 // unbounded is a broken variant of the history that previous items are
 // read from: it returns the user's latest events, whatever their time, so
@@ -48,6 +53,8 @@ func (h unbounded) Before(ctx context.Context, user string, _ int64, n int) ([]s
 }
 
 const testItems = 12
+
+var everyItem = []int32{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
 
 // lookup knows the items "1" to "12"; the tests also send "13".
 func lookup(raw string) (int32, bool) {
@@ -95,7 +102,10 @@ func (v naive) Popular(ts, w int64, n int) []int32 {
 	return ranked(counts, n)
 }
 
-func (v naive) BestSellers(ts, w int64, n int) []int32 {
+func (v naive) BestSellers(ts, w int64, n int) []int32 { return ranked(v.buyers(ts, w), n) }
+
+// buyers counts each item's users with an event in [ts - w, ts).
+func (v naive) buyers(ts, w int64) map[int32]int {
 	users := map[int32]map[string]bool{}
 	for _, e := range v.events {
 		if id, ok := lookup(e.Item); ok && ts-w <= e.TS && e.TS < ts {
@@ -109,20 +119,40 @@ func (v naive) BestSellers(ts, w int64, n int) []int32 {
 	for id, u := range users {
 		counts[id] = len(u)
 	}
-	return ranked(counts, n)
+	return counts
 }
 
-func (v naive) Best(ts, w int64, n int, users bool, in func(int32) bool) []int32 {
-	read := v.Popular
-	if users {
-		read = v.BestSellers
+func (v naive) Best(ts, w int64, n, least int, in func(int32) bool) []int32 {
+	of, buyers := v.Popular(ts, w, testItems), v.buyers(ts, w)
+	if least > 0 {
+		of = v.BestSellers(ts, w, testItems)
 	}
-	of := slices.DeleteFunc(read(ts, w, testItems), func(id int32) bool { return !in(id) })
+	of = slices.DeleteFunc(of, func(id int32) bool { return !in(id) || buyers[id] < least })
 	return of[:min(n, len(of))]
 }
 
 func (v naive) Row(item int32, ts int64, n int) []vec.Hit {
-	counts := map[int32]int{}
+	counts, _ := v.pairs(item, ts)
+	row := []vec.Hit{}
+	for _, id := range ranked(counts, n) {
+		row = append(row, vec.Hit{ID: id, Score: float64(counts[id])})
+	}
+	return row
+}
+
+func (v naive) Behind(items []int32, ts int64, n int) map[int32]bool {
+	out := map[int32]bool{}
+	for _, item := range items {
+		_, users := v.pairs(item, ts)
+		out[item] = len(users) >= n
+	}
+	return out
+}
+
+// pairs returns the number of the item's pairs with each other item, and the
+// users whose events they are of.
+func (v naive) pairs(item int32, ts int64) (counts map[int32]int, users map[string]bool) {
+	counts, users = map[int32]int{}, map[string]bool{}
 	for k, e := range v.events {
 		id, ok := lookup(e.Item)
 		if !ok || e.TS >= ts || !v.in(e.TS, ts) {
@@ -143,22 +173,14 @@ func (v naive) Row(item int32, ts int64, n int) []vec.Hit {
 			}
 		}
 		for _, p := range latest {
-			if p == id {
+			if p == id || id != item && p != item {
 				continue
 			}
-			if id == item {
-				counts[p]++
-			}
-			if p == item {
-				counts[id]++
-			}
+			counts[id+p-item]++
+			users[e.User] = true
 		}
 	}
-	row := []vec.Hit{}
-	for _, id := range ranked(counts, n) {
-		row = append(row, vec.Hit{ID: id, Score: float64(counts[id])})
-	}
-	return row
+	return counts, users
 }
 
 // ranked returns the at most n IDs with the highest counts, ties to the
@@ -198,9 +220,14 @@ func compare(got, want reader, ts, w int64) error {
 		return fmt.Errorf("BestSellers(ts=%d, w=%d) = %v, want %v", ts, w, g, x)
 	}
 	odd := func(id int32) bool { return id%2 == 1 }
-	for _, users := range []bool{false, true} {
-		if g, x := got.Best(ts, w, 2, users, odd), want.Best(ts, w, 2, users, odd); !slices.Equal(g, x) {
-			return fmt.Errorf("Best(ts=%d, w=%d, users %v) of the odd items = %v, want %v", ts, w, users, g, x)
+	for least := range 4 {
+		if g, x := got.Best(ts, w, 3, least, odd), want.Best(ts, w, 3, least, odd); !slices.Equal(g, x) {
+			return fmt.Errorf("Best(ts=%d, w=%d, least %d) of the odd items = %v, want %v", ts, w, least, g, x)
+		}
+	}
+	for n := 1; n < 4; n++ {
+		if g, x := got.Behind(everyItem, ts, n), want.Behind(everyItem, ts, n); !maps.Equal(g, x) {
+			return fmt.Errorf("Behind(ts=%d, n=%d) = %v, want %v", ts, n, g, x)
 		}
 	}
 	for item := int32(1); item <= testItems; item++ {

@@ -93,7 +93,7 @@ func (h *held) apply() {
 	// After all the events: a repair can change the pairs of one of them.
 	n = p.size() - h.behind
 	for _, r := range p.repairs[:n] {
-		h.state.Repair(r.item, r.ts, r.gone, r.come)
+		h.state.Repair(r.item, r.user, r.ts, r.gone, r.come)
 	}
 	p.repairs = p.repairs[n:]
 	if p.size() == 0 {
@@ -122,6 +122,7 @@ func NewScanFeed(retention time.Duration) *Feed {
 // State.Repair makes it.
 type repair struct {
 	item       int32
+	user       uint32
 	ts         int64
 	gone, come []int32
 }
@@ -169,7 +170,7 @@ func (f *Feed) Add(events ...history.Event) (added, skipped int) {
 				h.pending.events = append(h.pending.events, se)
 			}
 			if i+1 < len(u.evs) && !f.noRepair {
-				h.pending.repairs = f.repaired(h.pending.repairs, u.evs, i, h.lookup)
+				h.pending.repairs = f.repaired(h.pending.repairs, *u, i, h.lookup)
 			}
 		}
 	}
@@ -219,11 +220,12 @@ func (f *Feed) forgotten() int64 {
 }
 
 // repaired appends to rs the repairs, in a state that lookup serves, of the
-// at most PairSpan events after evs[i], which has just been inserted, that are
-// at most the retention after it: each now has evs[i] among the PairSpan events
+// at most PairSpan events after u's event i, which has just been inserted, that are
+// at most the retention after it: each now has event i among the PairSpan events
 // before it, in place of the earliest of them if that one is within the
 // retention.
-func (f *Feed) repaired(rs []repair, evs []kept, i int, lookup func(raw string) (int32, bool)) []repair {
+func (f *Feed) repaired(rs []repair, u user, i int, lookup func(raw string) (int32, bool)) []repair {
+	evs := u.evs
 	for q := i + 1; q < len(evs) && q <= i+PairSpan; q++ {
 		if evs[q].ts < f.forgotten() {
 			continue // its pairs are dropped
@@ -236,7 +238,7 @@ func (f *Feed) repaired(rs []repair, evs []kept, i int, lookup func(raw string) 
 		if !ok {
 			continue
 		}
-		r := repair{item: item, ts: evs[q].ts}
+		r := repair{item: item, user: u.n, ts: evs[q].ts}
 		if j := q - PairSpan - 1; j >= 0 && evs[j].ts >= from {
 			if id, ok := lookup(evs[j].item); ok {
 				r.gone = []int32{id}

@@ -47,7 +47,7 @@ func plain(t *testing.T, p *Pipeline, model []byte) *Pipeline {
 			t.Error(err)
 		}
 	})
-	q := New(p.Bundle, p.History, scanned{p.Shards.Config(), p.Bundle.Vectors})
+	q := whole(New(p.Bundle, p.History, scanned{p.Shards.Config(), p.Bundle.Vectors}))
 	q.Fresh, q.rankWith = p.Fresh, rk
 	return q
 }

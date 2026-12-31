@@ -76,7 +76,7 @@ def test_the_ranker_learns_before_the_bundle_is_made_of_every_event(tmp_path, mo
     for d, used in ((whole, sum(rows.values(), [])), (held, rows["train"] + rows["valid"])):
         assert np.array_equal(np.load(d / "items.npy"), build.als_vectors(used, ix, build.BASELINE_ALS))
         assert np.array_equal(np.load(d / "cooc_ids.npy"), build.cooc_table(build.sequences(used, ix), len(ids) + 1)[0])
-        buyers = Counter(ix[i] for _, i in {(u, i) for u, i, _ in used})  # all of the files' time lies within popular.npy's 30 days
+        buyers = Counter(ix[i] for _, i in {(u, i) for u, i, _ in used})
         assert np.load(d / "popular.npy").tolist() == sorted(buyers, key=lambda i: (-buyers[i], i))
     assert np.load(whole / "items.npy")[1:].any(axis=1).all() and not np.load(held / "items.npy")[new].any()
     assert m["train_cutoff_ts"] == m["newest_event_ts"] == max(t for _, _, t in rows["test"])
@@ -486,9 +486,20 @@ def test_own_data_in_seconds(tmp_path):
         build.main(str(tmp_path), str(tmp_path / "out"), "mean", True, "Shop", stream_days=14)
 
 
-def test_popular_list_counts_its_window(tmp_path):
-    """popular.npy ranks the items by their train events in the 30 days up to the last one, ties to the lower ID, and
-    holds no other item: one that sold best only before them is not in it."""
+def test_customers_behind_an_item(tmp_path):
+    """behind.npy counts each customer of an item once, and only those who bought another item too, over every event that the vectors are learned from (D420)."""
+    rows = [("a", "x", 1), ("a", "x", 2), ("a", "y", 3), ("b", "x", 1), ("c", "x", 1), ("c", "z", 1), ("d", "z", 1), ("d", "z", 2)]
+    assert build.behind(rows, {"x": 1, "y": 2, "z": 3}).tolist() == [0, 2, 1, 1]
+    write_splits(tmp_path)
+    build.main(str(tmp_path), str(tmp_path / "out"), "mean", True, "T", stream_days=1)
+    d, _ = built(tmp_path / "out")
+    events, names = [r for s in ("train", "valid", "test") for r in build.read_split(str(tmp_path), s, "T")], (d / "items.ids").read_text().split()
+    assert np.array_equal(np.load(d / "behind.npy"), build.behind(events, {i: n for n, i in enumerate(names, 1)}))
+
+
+def test_popular_list_counts_every_customer(tmp_path):
+    """popular.npy ranks the items by the customers who bought them in the whole of the train file, ties to the lower ID:
+    one that sold best long before the last day is the first (D421)."""
     write_own(tmp_path, 25, 30)
     with gzip.open(tmp_path / "Shop.train.csv.gz", "rt") as f:
         lines = f.read().splitlines()
@@ -499,9 +510,8 @@ def test_popular_list_counts_its_window(tmp_path):
     build.main(str(tmp_path), str(tmp_path / "out"), "mean", False, "Shop")
     d, _ = built(tmp_path / "out")
     ids = (d / "items.ids").read_text().split()
-    sold = [line.split(",")[1] for line in lines[1:]]
-    want = sorted(set(sold), key=lambda i: (-sold.count(i), ids.index(i)))
-    assert [ids[i - 1] for i in np.load(d / "popular.npy")] == want and "summer-hat" not in want and "sku-07" in want
+    buyers = Counter(item for _, item in {tuple(line.split(",")[:2]) for line in old + lines[1:]})
+    assert [ids[i - 1] for i in np.load(d / "popular.npy")] == sorted(buyers, key=lambda i: (-buyers[i], ids.index(i))) and buyers["summer-hat"] == 25
 
 
 def test_order_of_a_file_s_rows(tmp_path, capsys):

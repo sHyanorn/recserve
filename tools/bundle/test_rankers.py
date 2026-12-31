@@ -13,6 +13,7 @@ import own
 import rankers as r
 import rankers_posthoc
 import shop_fixture
+import shelf_rules
 import short_histories as sh
 import together
 from test_build import requests
@@ -118,23 +119,21 @@ def test_the_builder_teaches_the_same(monkeypatch):
 
 @pytest.mark.skipif(not (own.HERE / "../../bin/gateway").exists() and not os.environ.get("RECSERVE_REQUIRE_GATEWAY"), reason="needs make build")
 @pytest.mark.parametrize("shops, model", [(1, "conditional_logit"), (7, "lightgbm")])
-def test_the_replay_gives_the_gateway_s_lists(tmp_path, monkeypatch, shops, model):
-    """On so many of the fixture's shops as one, built from all but the last 10 days: each customer's ten items at each of their
-    events in those days, from the builder and the gateway, are the replay's."""
+def test_the_replay_gives_the_gateway_s_lists(tmp_path, shops, model):
+    """On so many of the fixture's shops as one, built from all but the last 10 days: the ten items of each customer when the bundle is built, from the
+    builder and the gateway, are those of shelf_rules.py's replay, some of them with nothing read of their history (D420). rankers.py replays the
+    gateways before, which read all of it."""
     rows = sorted({(f"{n}-{u}", i, t) for n in range(shops) for u, i, t in shop_fixture.rows(16 + n)}, key=lambda e: (e[2], e[0], e[1]))
     T = rows[-1][2] - 10 * fresh.DAY
-    monkeypatch.setattr(together, "case", lambda *_: ba.Case(rows, [T], False, build.BASELINE_ALS))
-    monkeypatch.setitem(r.SETS, "path", {"as built": r.SETS["path"]["as built"]})
-    r.path(("shop", 0, None, None, tmp_path, 1, False, "path"))
-    d, ids = np.load(tmp_path / "path/shop/1-0.npz"), [None, *sorted({i for _, i, t in rows if t < T})]
-    replay = [[ids[n] for n in top if n] for top in d["lists"][:, 0].tolist()]
+    shop = shelf_rules.Shop([r for r in rows if r[2] < T])
+    names, users = [None, *shop.ix], sorted(shop.state.number)
+    (lists,), stats = shop.lists(shelf_rules.RULES["gate 7 in all, floor 5, taught without"], [(shop.state.number[u], *(x.tolist() for x in shop.past(u, T)[:2]), T) for u in users])
+    alone = sum(shown == best for shown, _, best in lists)
+    assert stats["model"] == model and alone < len(users) and (alone > 0) == (shops == 1)  # in the larger shop something is read of everybody
 
     (files,) = ba.exports(tmp_path, "C", rows, [T])
-    version = sh.bundle(sh.ROOT, files, tmp_path / "bundle", "Shop", 1, sets={"PARTNERS": 0}, **sh.SHOP)  # the replay is of before the table (D283)
-    assert json.loads((tmp_path / "bundle" / version / "manifest.json").read_text())["build"]["ranker"]["model"] == model
-    events, history = [e for e in rows if e[2] >= T], together.timed(rows, {i: n for n, i in enumerate(ids) if i})
-    got = ba.replayed(sh.ROOT, tmp_path, version, own.preloads(files), events, [len(history(u, t)[0]) > 0 for u, _, t in events])
-    assert len(got) == len(replay) > 50 and got == replay
+    version = sh.bundle(sh.ROOT, files, tmp_path / "bundle", "Shop", 1, **sh.SHOP)
+    assert sh.answers(sh.ROOT, tmp_path, version, own.preloads(files), [(u, T) for u in users]) == [[names[i] for i in shown] for shown, *_ in lists]
 
 
 def test_softmax_is_the_most_likely_linear_score():

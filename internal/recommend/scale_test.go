@@ -61,7 +61,7 @@ func TestScaleGate(t *testing.T) {
 	if len(test) < 1000 {
 		t.Fatalf("%d test events, want at least 1,000", len(test))
 	}
-	t.Logf("largest score difference %g", g.compare(t, New(rd.bundle, rd.store, s), test[:1000]))
+	t.Logf("largest score difference %g", g.compare(t, whole(New(rd.bundle, rd.store, s)), test[:1000]))
 }
 
 // recallQuery is the vector retrieval of one request: its user vector and
