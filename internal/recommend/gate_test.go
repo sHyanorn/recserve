@@ -14,9 +14,9 @@ import (
 
 // A user's list is the one they would get if they had bought only what stands
 // beside other items in the orders of at least Crowd users before the request,
-// by a plain count, and did so already when the bundle was built, if it says,
-// and left the rest of their history out. So no item that fewer have moves a
-// list, whatever they bought with it (D420). Their own items are all there, and with
+// by a plain count, and did so already when the bundle was built, and left the
+// rest of their history out: all of it with a bundle that does not say. So no
+// item that fewer have moves a list, whatever they bought with it (D420). Their own items are all there, and with
 // "auto" an item that is read scores as it would then.
 func TestAListReadsWhatEnoughUsersBought(t *testing.T) {
 	ctx := context.Background()
@@ -55,8 +55,8 @@ func TestAListReadsWhatEnoughUsersBought(t *testing.T) {
 			left := []string{"i3"}
 			for n, item := range raw {
 				id, ok := p.Bundle.Lookup(item)
-				built := p.Bundle.Behind // without the stream's state nothing else says how many there are
-				if ok && (len(behind[id]) >= Crowd || p.Fresh == nil && built != nil) && (built == nil || built[id] >= Crowd) {
+				built := p.Bundle.Behind // which alone says it without the stream's state
+				if ok && built != nil && built[id] >= Crowd && (p.Fresh == nil || len(behind[id]) >= Crowd) {
 					read = append(read, history.Event{ID: uint64(n), User: user, Item: item, TS: times[n]})
 				} else {
 					left = append(left, item)
@@ -117,7 +117,8 @@ func TestOneUsersOrderMovesNoOtherList(t *testing.T) {
 		if p.Fresh == nil {
 			return
 		}
-		p.readAll = false
+		// So that the state decides.
+		p.readAll, p.Bundle.Behind = false, slices.Repeat([]float32{Crowd}, p.Bundle.ItemCount+1)
 		half := int32(p.Bundle.ItemCount / 2) // the items up to it are bought by many, the others by four and by the one
 		few := slices.DeleteFunc(sold, func(e fresh.Event) bool { return max(e.Item, e.Prev[0]) > half && e.User > 3 })
 		moved := *p

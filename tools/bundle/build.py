@@ -885,6 +885,18 @@ def read_export(d):
         sys.exit(f"{d} is no whole export ({type(e).__name__}: {e}): {whole}")
 
 
+def learned_by(m, rows):
+    """Those of rows from which the export with the manifest m has its vectors. seqrec-lab leaves out the customers with fewer than its --core different
+    items and the items with fewer customers, over and over until all that are left have so many."""
+    made = m.get("build", {})
+    core, newest = made.get("core", 5), made.get("newest_ts", m["train_cutoff_ts"])
+    left, kept = None, {(u, i) for u, i, ts in rows if ts <= newest}
+    while kept != left:
+        left, items, customers = kept, Counter(i for _, i in kept), Counter(u for u, _ in kept)
+        kept = {(u, i) for u, i in left if items[i] >= core and customers[u] >= core}
+    return [r for r in rows if r[:2] in kept]
+
+
 def find_histories(golden, events, item_ix, known):
     """How many of the ten longest of golden, histories of an export in raw
     item IDs, are a customer's of the rows events, and how many there are.
@@ -1207,7 +1219,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     np.save(f"{d}/cooc_counts.npy", cooc_counts)
     np.save(f"{d}/popular.npy", popular)
     np.save(f"{d}/similar.npy", similar_table(train, item_ix))
-    np.save(f"{d}/behind.npy", behind(train, item_ix))
+    np.save(f"{d}/behind.npy", behind(learned_by(read_export(vectors_from)[0], train) if vectors_from else train, item_ix))
     if rank and stream and len(names) > len(RANKER_FEATURES):
         # item_age's first events from the data the bundle used, which a gateway's state may no longer hold (D081).
         np.save(f"{d}/first_ts.npy", state.first_ts)

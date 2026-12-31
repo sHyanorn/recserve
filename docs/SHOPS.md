@@ -9,7 +9,7 @@ Two exports from the admin of Shopify or WooCommerce are enough. You need a mach
 
 **How many orders does it take?** About 1,000 in all, which a shop with 60 a week has after four months. The split counts and says so if they are too few: until then show your best sellers. A shop with 5,000 a week does the same steps, and its round takes [some minutes](RUNNING.md#large-catalogs).
 
-**A shelf tells what goes with a customer's purchases, and so what others bought,** without a name ([what it tells](#what-a-shelf-tells-of-other-customers)). If you sell what people keep to themselves, [leave those products out](#products-that-people-keep-to-themselves).
+**A shelf can tell a little of what others bought,** without a name ([what](RUNNING.md#what-a-list-tells-of-another-customer)). If you sell what people keep to themselves, [leave those products out](#products-that-people-keep-to-themselves). With 0.6.0 and before it tells much more: if your shelf runs with one of these, [do a round with the new version today](RUNNING.md#from-061-to-070).
 
 ## Shopify
 
@@ -103,19 +103,9 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split ord
 - **Your own test orders** look like real ones in the file: delete them before the export.
 - **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv && touch -r orders.csv small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file.
 
-## What a shelf tells of other customers
-
-A row shows what goes with the products that a customer bought. That is what others bought with them.
-
-- **A product that fewer than seven customers bought,** each with something else besides, counts for nothing in a row. So whoever orders what only one or two others have learns nothing of these. Of 60 people who each bought one product that a single other customer had, 17 of the 240 products in their rows were that customer's, as many as in the row of a visitor ([record](../bench-results/shelf/seven.md)).
-- **Somebody who bought only such products** sees best sellers. In a small shop with many products, each of which few people buy, that can be most customers.
-- **From seven customers on** a row shows what these bought. Of the products in it one of them, picked at random, had bought about one in four.
-- **Six made-up customers are enough** to have a product read that one real customer bought, if each orders it with something else. After the next round 160 of the 240 products were the real customer's. An order with cash on delivery costs nothing to make up. So cancel those that look made up, before you export. A [round without an export](#three-weeks-of-four-without-an-export) has them all the same, until the next one with an export.
-- **To see a row of their own** somebody needs an account and an order, which you have marked as `Completed` on WooCommerce, or which is paid on Shopify.
-
 ## Products that people keep to themselves
 
-Leave them out of the list for sale, the first time and each week. Then the shelf shows them to nobody, and an order for one changes no shelf. Your other products go on telling [what is said above](#what-a-shelf-tells-of-other-customers).
+Leave them out of the list for sale, the first time and each week. Then the shelf shows them to nobody, and an order for one changes no shelf. Your other products can still tell [what a list tells](RUNNING.md#what-a-list-tells-of-another-customer).
 
 **The shelf of a category tells which of its products have sold.** Everybody can see it. It holds only products that somebody bought, those of the most customers first, as `Sort by popularity` in WooCommerce and `Best selling` in Shopify put them. Where few products of a category ever sold, that can be what one customer bought. In small shops cut from the orders of a cosmetics shop 0.47 of the ten products on the page of a product with a single buyer were there because of this buyer, and 8 on the worst page ([record](../bench-results/visits/fills.md)). If nobody should see it, leave these products out of the list for sale, or put no shelf on that category's page and its products' pages.
 
@@ -172,7 +162,7 @@ printf %s 'jane2001@example.com' | tr -d ' ' | tr A-Z a-z | sha256sum | cut -c1-
 curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":"auto"}'
 ```
 
-The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the list is of best sellers. Either the gateway does not know the customer, since the ID is another one or they bought nothing in the last year. Or [too few others](#what-a-shelf-tells-of-other-customers) bought what they did, and then `own` still shows their purchases.
+The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the list is of best sellers. Either the gateway does not know the customer, since the ID is another one or they bought nothing in the last year. Or [too few others](RUNNING.md#what-a-list-tells-of-another-customer) bought what they did, and then `own` still shows their purchases.
 
 If the build says that fewer than 50 customers of your newest orders bought an item again, your shop is small, and this list with both kinds of products is [no better than a simple one](RUNNING.md#items-to-buy-again). The shelf for Shopify and WooCommerce shows products that are new to the customer, and nothing of what they buy again. Put up that one.
 
@@ -185,6 +175,8 @@ It is the SHA-256 of the e-mail address, in small letters and without blanks aro
 ## On the page
 
 A row of recommended products in the shop's pages: on [Shopify](SHELF-SHOPIFY.md) by a file in the theme, on [WooCommerce](SHELF-WOOCOMMERCE.md) by a plugin.
+
+**If you have many products and few people buy each of them,** the row of most customers is best sellers alone, since a list reads only products that seven customers bought. In small shops of 2,000 orders that was so for 94% of the customers at an electronics shop, 25% at a cosmetics shop and 1% at a wholesaler ([record](../bench-results/recommend-people/measured.md)). In such a shop put the shelf on the pages of the products first. There these customers see what goes with the product.
 
 ## The page of a category
 
@@ -235,7 +227,7 @@ Each week export both files again, put them in the place of the old ones, and ru
 - **If a file is missing, spoiled or only a part,** the round stops and says why, and the gateway goes on with the bundle it has. That is so too if orders of the last export are missing, or if a fifth or more of what sold in the last 30 days is not in the list for sale.
 - **If orders are gone on purpose,** or many customers sent theirs back after a sale, add `--last ''` at the end of the line with `weekly.sh` for one run. If they are more than a tenth, that run ends with the old bundle and gives the commands that take the new one.
 - **If the list is right all the same,** as in a shop whose items sell out in days or that has deleted products, add `--whole-list` at the end of that line, and for Shopify to the line before it too.
-- **Install the updates of the machine's system** just before a round, and restart it: the gateway starts again by itself, but with the `compose.yaml` of this page it forgets the purchases that you sent since the last export. For a new version of recserve take [its commands](RUNNING.md#from-060-to-070), also just before a round.
+- **Install the updates of the machine's system** just before a round, and restart it: the gateway starts again by itself, but with the `compose.yaml` of this page it forgets the purchases that you sent since the last export. For a new version of recserve take [its commands](RUNNING.md#from-061-to-070), which do the round too.
 - **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not those that `.env`, `.env.before` and, after a [move from 0.5.0](RUNNING.md#from-050-to-060), `.env.0.5.0` name.
 
 ## Three weeks of four without an export

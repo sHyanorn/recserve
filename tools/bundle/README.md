@@ -20,6 +20,7 @@ uv run --with openpyxl==3.1.5 python own.py WORK OUT --sheet NAME --weeks DATE..
 uv run --with openpyxl==3.1.5 python pages.py DATA WORK OUT --step choice  # what an item page and a customer without a history are best shown, on that shop and on Musical_Instruments (D099, make bench-pages); pages_posthoc.py reads its bundles again
 uv run --with openpyxl==3.1.5 python pages_people.py -h  # what an item page tells about one customer, and what the rule against it costs (D415, make bench-pages-people)
 uv run --with openpyxl==3.1.5 python shelf_people.py WORK OUT  # what a customer's own shelf tells of the one other buyer of a product (D417); needs bin/gateway
+uv run --with openpyxl==3.1.5 python shelf_rules.py -h  # what a list tells of another buyer under each rule against it, and what each finds (D420 to D422); needs bin/gateway
 uv run --with openpyxl==3.1.5 python sellers.py WORK OUT  # best sellers counted by events and by customers, on that shop and on a site's clicks (D107, make bench-sellers)
 uv run --with openpyxl==3.1.5 python short_histories.py -h  # what the length of a user vector and the rerank for diversity cost customers with one order, on three shops, and the check on two Amazon categories (D140 to D142)
 uv run --with openpyxl==3.1.5 python bundle_age.py -h  # what a bundle's age costs, and the check of the bundle of every order (D145 to D147); bundle_age_posthoc.py asks its answers again
@@ -126,7 +127,7 @@ From source, give `make bundle` `VECTORS_FROM=DIR`, DIR from the repository's ro
 - **Its item vectors end with the oldest file.** An item first sold in the newest fifth of your export has none and is found by the counts, where a bundle with ALS's vectors has one for it. What that costs a shop was not measured.
 - **Refused besides:** a directory with a file missing or changed, and a model of other orders. The build looks for the ten longest histories of the model's `golden.jsonl` in your orders and must find five: in each a run of ten different items, or of a third of the history with three different ones, that one customer bought in the same sequence. New weeks, lost weeks, items gone and 5% of the rows deleted leave enough of them (D125). If more is missing and your own model is refused, train it on the new train file.
 - **What it costs:** on a 4-vCPU cloud VM, `compare` expected 0.9 to 1.7 hours for a train file of 479,144 rows and 4,880 customers, and `export-model` takes one of its three trainings. The gateway spends 2 ms on a customer's vector where ALS's takes 0.01 ms, and 12 ms with the largest model that `compare --settings all` can choose, which answered 150 requests a second within 50 ms (D122).
-- **A customer whose items all have no vector** is answered from the counts and the best sellers, in full, with `"coverage":null`.
+- **Of a customer's purchases only those are read** whose vector comes from at least seven customers (D422). The model is trained on customers with at least five different items, up to its last order. So the older it is, the less is read, and a purchase of an item without a vector is not read at all: at an electronics shop that was 1,565 of the 7,416 items that seven customers had bought. A customer of whom nothing is read gets the best sellers, in full, with `"coverage":null`.
 
 ## Which bundle to serve
 

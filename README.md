@@ -8,8 +8,8 @@ recserve recommends items to your shop's customers. It learns from your own orde
 
 | Your shop | What to do |
 |---|---|
-| WooCommerce | Go by [docs/SHOPS.md](docs/SHOPS.md): two exports, a few commands, and a plugin that shows products on the page |
-| Shopify | The same page, and a file for your theme that shows them, not yet tried in a real shop |
+| WooCommerce | Go by [docs/SHOPS.md](docs/SHOPS.md): two exports, a few commands, and a plugin for the page |
+| Shopify | The same page, and a file for your theme, not yet tried in a real shop |
 | another that logs its orders | Go by [Your own data](#your-own-data) |
 | under 500 to 1,000 orders in all | Wait, and show your best sellers |
 
@@ -19,7 +19,7 @@ recserve recommends items to your shop's customers. It learns from your own orde
 
 ## What customers can learn of each other
 
-**A shelf tells what goes with a customer's purchases, and so what others bought,** without a name. It reads only products that at least seven customers bought, so whoever orders what one or two others have learns nothing of them, unless [orders are made up](docs/SHOPS.md#what-a-shelf-tells-of-other-customers). If you sell what people keep to themselves, [leave those products out](docs/SHOPS.md#products-that-people-keep-to-themselves) of the list for sale, each week.
+**Do your pages ask `/v1/recommend` of 0.6.0 or before for a customer?** Then whoever orders a product that only one or two others bought is shown what those bought, though no name. From 0.6.1 on a list reads only what seven customers or more bought. [Run a round with the new version today](docs/RUNNING.md#from-061-to-070). A list can [still tell something](docs/RUNNING.md#what-a-list-tells-of-another-customer), so if you sell what people keep to themselves, [leave those products out](docs/SHOPS.md#products-that-people-keep-to-themselves) of the list for sale, each week.
 
 **Do your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** They can show everybody what else the few buyers of an item bought. From 0.6.0 on they show only what at least five customers bought with it, and then best sellers, which in a small shop can still come from one order. Change the gateway, then clear your cached pages. Until then [take it off your pages](docs/RUNNING.md#item-pages).
 
@@ -38,7 +38,7 @@ Offline, on orders that nobody here had read, but for the grocery's:
 | Grocery, four weeks | 9.77 | own list, 9.42 | +3.7% (+2.8% to +4.7%) | 3.4 |
 | Grocery, new items | 2.65 | BM25, 3.19 | -17% (-19% to -14%) | 2.24 |
 
-The intervals are for other customers of the same shops and weeks. In other months and shops the lead can differ by more: [ask on your own orders](tools/bundle/README.md#which-bundle-to-serve).
+In other months and shops the lead can differ by more than the intervals say: [ask on your own orders](tools/bundle/README.md#which-bundle-to-serve).
 
 The weighed [BM25](https://github.com/benfred/implicit) has [recent purchases and sales weighed more](bench-results/partners/loss.md#older-purchases-that-count-for-less-and-what-sells-now). The own list, the best of three, ranks what the customer bought most and others buy again. The [rule](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28) was written beforehand.
 

@@ -730,8 +730,7 @@ func ownItems(hist []int32, excluded map[int32]bool, n int) []vec.Hit {
 // Crowd users stand behind, in the item's co-occurrence row at ts and in the
 // bundle, whose vector and partners of an item were made before the last of
 // them came. What only a few bought tells the list's user what those few bought
-// beside it (D420). A bundle of before the count is read by the row alone, and
-// without the stream's state not at all.
+// beside it (D420). A bundle without the count says it of no item (D422).
 func (p *Pipeline) readable(ts int64, hist []int32, times []int64) (read []int32, readTimes []int64) {
 	if p.readAll {
 		return hist, times
@@ -742,7 +741,7 @@ func (p *Pipeline) readable(ts int64, hist []int32, times []int64) (read []int32
 	}
 	behind := p.Bundle.Behind
 	for n, id := range hist {
-		if (live[id] || p.Fresh == nil && behind != nil) && (behind == nil || behind[id] >= Crowd) {
+		if behind != nil && behind[id] >= Crowd && (p.Fresh == nil || live[id]) {
 			read = append(read, id)
 			if times != nil {
 				readTimes = append(readTimes, times[n])
