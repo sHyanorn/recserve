@@ -1,6 +1,6 @@
 # The whole way of 0.7.0, on made-up shops
 
-Run on 2026-12-30 and 2026-12-31 for D357 to D359, with images built from the branch of 0.7.0, on one machine with 4 vCPUs and 16 GB. No real order is in it. The programs that made the shops and walked them are not in the repository.
+Run on 2026-12-30 and 2026-12-31 for D357 to D359, with images built from the branch of 0.7.0, on one machine with 4 vCPUs and 16 GB: [seven weeks in three shops](#seven-weeks-in-three-shops), and [ten hours with kills](#ten-hours-of-requests-purchases-rounds-and-kills). No real order is in it. The programs that made the shops and walked them are not in the repository.
 
 ## Seven weeks in three shops
 
@@ -65,3 +65,53 @@ The small shop passed 10 customers who teach the ranker twice, up in the fifth w
 | 6 to 7 | 14 to 6 | 0.6 | 0.7 |
 
 At the middle shop 8.3 to 8.6 stayed each week. In the small shop all items sell about equally often, so little holds a list in place there, and a real shop's may move less.
+
+## Ten hours of requests, purchases, rounds and kills
+
+On 2026-12-31, from 00:15 to 10:14 UTC. A fourth made-up shop, with 12,000 customers, 1,500 items and 217,732 order lines at its start, ran by `deploy/compose.yaml` with Kafka and Valkey. The images were built from f7a77566, with Go 1.27.5; what came after it, up to 15517a0d, changes messages and the plugin alone. A client asked for 20 lists a second. Another sent an order about every 1.6 seconds, a third of them again until they were taken, the others once with a second's patience, as the plugin does. Every ten minutes `weekly.sh` ran a round, each eighth with a new export and the others without. Every 7 to 25 minutes one of the three processes was killed with SIGKILL, 31 times: the gateway 15 times, Kafka 10 and Valkey 6.
+
+**No purchase was lost, and none counted twice.**
+
+- 22,722 orders with 44,738 lines were sent. The gateway took 44,496 lines, and all of them are in Kafka. Seven of these are there twice, from a sender that got no answer and tried again; the files and the histories have them once
+- After each round that ended well, 57 of 60, the files of the round were compared with the shop's own book, line by line, and the gateway's count for the newest 300 purchases with the count in the book. In one round the book had a purchase that the files lacked: it was made in the second in which the export ended, after the export was written. The next round without an export had it, once
+- 226 lines of 112 orders never came as events, 0.5% of the orders, since the gateway was starting or Kafka was gone when they were sent. The next export brought them
+
+### What the requests got
+
+| of 701,147 requests | number | when |
+|---|---:|---|
+| whole | 698,394 | |
+| whole, to a customer without a purchase | 297 | |
+| no answer | 2,255 | 1,696 as a round started the gateway again, about 28 a round or 1.4 seconds; the others after a kill of the gateway or of Kafka |
+| without the history | 199 | 147 after a kill of Valkey |
+| without the ranker | 2 | during a round |
+
+In the median half minute 99% of the answers took less than 7 ms, and in nine of ten less than 11 ms, on the machine that also built the bundles.
+
+### Three rounds that stopped
+
+In rounds 2, 8 and 52 the gateway was killed while `weekly.sh` talked to it. Each round stopped with status 56 and said `the gateway does not say which bundle it serves` and which one `.env` names. Docker started the gateway again on the old bundle, and the next round, ten minutes later, went through. From the kill to the end of that round:
+
+| round | from | until | whole | no answer | without the history | order lines taken |
+|---:|---|---|---:|---:|---:|---:|
+| 2 | 00:25:40 | 00:35:57 | 12,175 | 29 | 1 | 774 of 774 |
+| 8 | 01:26:05 | 01:35:57 | 11,419 | 41 | 0 | 766 of 770 |
+| 52 | 08:45:50 | 08:56:19 | 11,928 | 53 | 0 | 762 of 762 |
+
+The four lines that were not taken are of orders sent as the gateway was gone. All that were taken are in Kafka once.
+
+### What grows, and where it ends
+
+| | at the start | most | why it grew, and what ends it |
+|---|---:|---:|---|
+| gateway, memory | 223 MB | 294 MB | a round starts it again, so see below |
+| ingest, memory | 21 MB | 23 MB | it ran for the ten hours without a restart |
+| Kafka, memory | 397 MB | 957 MB | its heap may take 1 GB and is filled before it is swept. It came to 955 to 957 MB three times and stayed there, once for an hour; the kills brought it back |
+| Valkey, memory | 22 MB | 33 MB | 87 bytes for each event, and the cache |
+| open files | 30, 16, 245, 3 | 32, 16, 248, 3 | gateway, ingest, Kafka, Valkey |
+| Kafka, disk | 1 MB | 14 MB | the events end with `KAFKA_RETENTION_HOURS`. Two logs of Kafka's own grow by 9 and 12 MB a day; by its settings either starts a new file after 7 days and clears the old ones, which this run was too short to see |
+| Valkey, disk | 14 MB | 74 MB | it writes its file anew at 64 MB |
+| the shop's directory | 14 MB | 38 MB | old weeks deleted as docs/RUNNING.md says |
+| Docker's logs | 1 MB | 7 MB | 0.6 MB for each start of Kafka, and half a kilobyte an hour without one |
+
+**One gateway without a restart** ran from 10:15 to 12:05 UTC on the same data, with 187 requests a second and an order every 0.16 seconds, ten times as many as before. It took 81,608 order lines, and its memory rose from 263 to 315 MB at an even pace. Started again with the same data it had 307 MB after half a minute and 315 after ten minutes. So the memory is that of the purchases, about 600 bytes for each line, and nothing else is left behind. The gateway drops what is older than two spans of `-history-retention` (D081), so its memory ends with the purchases of two years. All lines are in Kafka, and of 1,235,756 requests every one had an answer, 226 of them without a part, which `degraded` names.
