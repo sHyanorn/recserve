@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 
 import build  # first: it limits BLAS to one thread before numpy loads
@@ -167,6 +168,50 @@ def test_the_page_s_ways_to_a_customer_s_id():
         for name in way:
             got = step[name](got)
         assert got == shopify.customer(address) == shopify.customer("jane2001@example.com"), way
+
+
+@pytest.mark.skipif(not shutil.which("php"), reason="needs php")
+@pytest.mark.parametrize("method, steps", [
+    ("stripe", {"processing": (1, True), "completed": (1, True)}), ("bacs", {"on-hold": (0, False), "processing": (1, True), "completed": (1, True)}),
+    ("cod", {"processing": (0, False), "completed": (1, True)}), ("cod", {"processing": (0, False), "cancelled": (0, False)}),
+    ("cod", {"on-hold": (0, False), "completed": (1, True)})])
+def test_an_order_of_woocommerce_counts_once_it_is_paid(tmp_path, method, steps):
+    """After each step of an order: how often deploy/recserve-shelf.php has sent it, and whether the export has it by docs/SHOPS.md's line. Both have it from the
+    same step on, with cash on delivery from Completed on, by stand-ins for WordPress and WooCommerce."""
+    (tmp_path / "plugin.php").write_text(SHELF)
+    (tmp_path / "walk.php").write_text("""<?php
+define('ABSPATH', 1);
+function add_action($name, $does) { $GLOBALS['hooks'][$name] = $does; }
+function add_filter($name, $does) { $GLOBALS['hooks'][$name] = $does; }
+function add_shortcode() {}
+function wc_get_is_paid_statuses() { return ['processing', 'completed']; }
+function wp_json_encode($what) { return json_encode($what); }
+function wp_remote_post() { $GLOBALS['sent']++; return []; }
+function wp_remote_retrieve_body() { return '{}'; }
+function is_wp_error() { return false; }
+function wc_get_order() { return $GLOBALS['order']; }
+class Order extends DateTime {
+	public $status = 'pending';
+	function get_payment_method() { return $GLOBALS['argv'][1]; }
+	function has_status($status) { return $this->status === $status; }
+	function get_billing_email() { return 'jane@example.com'; }
+	function get_date_created() { return $this; }
+	function get_items() { return []; }
+}
+$sent = 0;
+$order = new Order();
+require 'plugin.php';
+""" + re.search(r"add_filter\('woe_order_export_started'.*", PAGE)[0] + """
+foreach (array_slice($argv, 2) as $to) {
+	$from = $order->status;
+	$order->status = $to;
+	$hooks['woocommerce_order_status_changed'](7, $from, $to, $order);
+	$got[$to] = [$sent, in_array($to, wc_get_is_paid_statuses(), true) && $hooks['woe_order_export_started'](7) === 7];
+}
+echo json_encode($got);
+""")
+    said = subprocess.run(["php", "walk.php", method, *steps], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
+    assert {to: tuple(got) for to, got in json.loads(said).items()} == steps
 
 
 def test_the_section_knows_the_orders_that_count_in_the_export():

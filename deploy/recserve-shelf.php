@@ -133,9 +133,10 @@ add_action('wc_ajax_recserve_shelf', function () {
 	}
 });
 
-// A purchase, with the time that the export has. Sent twice it counts once.
+// A purchase, with the time that the export has. Sent twice it counts once. One with cash on delivery is Processing at once, and paid when the shop completes it.
 add_action('woocommerce_order_status_changed', function ($id, $from, $to, $order) {
-	if (in_array($to, wc_get_is_paid_statuses(), true) && !in_array($from, wc_get_is_paid_statuses(), true) && recserve_customer($order)) {
+	$paid = $order->get_payment_method() === 'cod' ? ['completed'] : wc_get_is_paid_statuses();
+	if (in_array($to, $paid, true) && !in_array($from, $paid, true) && recserve_customer($order)) {
 		recserve_post('/v1/events', ['events' => array_map(fn($item) => [
 			'user_id' => recserve_customer($order), 'item_id' => (string) $item->get_product_id(),
 			'ts' => $order->get_date_created()->getTimestamp() * 1000, 'kind' => 'purchase',

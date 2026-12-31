@@ -76,9 +76,10 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split day
 2. `Format`: `CSV`. For `Time` choose `custom` and write `H:i:s`, so that the file has the seconds.
 3. `Filter by order`, `Order statuses`: take out `Pending payment` and `On hold`, which [nobody has paid yet](https://woocommerce.com/document/managing-orders/order-statuses/). Who need not pay could order just to see what others bought. Once paid they are `Processing`, and the next export has them. `Processing` and `Completed` stay: the orders of a status that you take out are in no list, and a round without an export does not bring them. If your shop took `On hold` before, its first round without them says that rows are gone, and if they are over a tenth it wants [`--last ''`](#each-week) once.
 4. `Filter by product`: tick `Skip fully refunded items`.
-5. `Misc settings`: tick `Custom PHP code to modify output` and paste this line, which puts [an ID](#the-customers-id) in the place of each address:
+5. `Misc settings`: tick `Custom PHP code to modify output` and paste these two lines. The first puts [an ID](#the-customers-id) in the place of each address. The second leaves out an order with cash on delivery until you have marked it as `Completed`, since it is `Processing` before anybody has paid. Mark it once you have the money, or the sale is missing from your lists:
    ```php
    add_filter('woe_get_order_value_billing_email', function ($a) { return $a ? hash('sha256', strtolower(trim($a))) : ''; });
+   add_filter('woe_order_export_started', function ($id) { $o = wc_get_order($id); return $o->get_payment_method() === 'cod' && !$o->has_status('completed') ? false : $id; });
    ```
 6. `Set up fields to export`: leave `Add products as` at `rows`, for `all rows`. Click `Remove all fields`. Drag in `Email (Billing)` from `Billing Address`, `Product Id` from `Products` and `Order Date` from `Common`, and rename them to `customer_id`, `item_id` and `created_at`.
 7. Click `Save settings`, for the next week, and `Export`. Save the file as `orders.csv`.
@@ -102,7 +103,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split ord
 - **Whoever orders with another person's address** is shown that person's list as soon as the order is `Completed`, in every shop whose checkout takes any address, as WooCommerce's does. You mark an order so, and one of downloads alone becomes so by itself when it is paid, or at once if it is free. The plugin's shelf then shows products chosen by that person's purchases, and a page of yours that sends `own` shows the purchases too.
 - **An insurance or a fee** that you sell as a product: delete the line with its number from `wc-product-export.csv`.
 - **Your own test orders** look like real ones in the file: delete them before the export.
-- **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv && touch -r orders.csv small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file.
+- **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv && touch -r orders.csv small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file. If your shop takes cash on delivery, choose `Completed` alone in step 3 then, and go on with an export each week.
 
 ## Products that people keep to themselves
 
