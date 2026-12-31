@@ -259,8 +259,8 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		if p.Bundle.Similar == nil {
 			log.Warn("the bundle has no similar.npy, as one built before 0.6.0: /v1/similar answers with the best sellers alone until a new bundle is served", "model_version", p.Bundle.ModelVersion)
 		}
-		if p.Fresh == nil && p.Bundle.Behind == nil {
-			log.Warn("the bundle has neither a stream window nor behind.npy, as one that 0.6.0 or before built without --stream: /v1/recommend answers with the best sellers alone until a new bundle is served", "model_version", p.Bundle.ModelVersion)
+		if p.Bundle.Behind == nil {
+			log.Warn("the bundle has no behind.npy, as one that 0.6.0 or before built: /v1/recommend answers with the best sellers alone until a new bundle is served", "model_version", p.Bundle.ModelVersion)
 		}
 		if topic != nil {
 			p.FreshBehind = topic.behind

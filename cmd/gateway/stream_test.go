@@ -790,9 +790,9 @@ func TestRunPreloadsEveryFile(t *testing.T) {
 
 // Without a stream window behind.npy says of which items a history is read:
 // not of one that six customers have. A bundle without the file, as 0.6.0
-// built it, gives a returning customer the best sellers alone, and the log
-// says so (D420).
-func TestRunWithoutAWindow(t *testing.T) {
+// built it, gives a returning customer the best sellers alone, with a stream
+// window too, and the log says so (D422).
+func TestRunWithoutAWindowOrACount(t *testing.T) {
 	preload := writeSplit(t, ev("u", "item2", 1_700_000_000_010))
 	for _, c := range []struct {
 		name         string
@@ -804,6 +804,7 @@ func TestRunWithoutAWindow(t *testing.T) {
 			f["behind.npy"] = npy.Encode([]int{bundletest.Items + 1}, slices.Repeat([]float32{6}, bundletest.Items+1), nil)
 		}, false, false},
 		{"0.6.0", func(f map[string][]byte, _ map[string]any) { delete(f, "behind.npy") }, false, true},
+		{"0.6.0 with a window", func(f map[string][]byte, m map[string]any) { delete(f, "behind.npy"); withWindow(f, m) }, false, true},
 	} {
 		var logged bytes.Buffer
 		addr, stop := runGatewayLog(t, slog.New(slog.NewTextHandler(&logged, nil)), bundletest.Write(t, c.edit), preload, "")
