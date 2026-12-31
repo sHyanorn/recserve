@@ -15,9 +15,11 @@ if (!function_exists('recserve_post')) : // In plugins/ and in mu-plugins/ at on
 // The gateway's address, as this server reaches it.
 define('RECSERVE_GATEWAY', 'http://localhost:8080');
 
-// The gateway's answer, or why there is none as its 'error'. WordPress takes no limit below a second.
+// The gateway's answer, or why there is none as its 'error'. WordPress takes no limit below a second. If the gateway asks for a token, wp-config.php defines
+// it as RECSERVE_TOKEN.
 function recserve_post($path, $body) {
-	$got = wp_remote_post(RECSERVE_GATEWAY . $path, ['timeout' => 1, 'headers' => ['Content-Type' => 'application/json'], 'body' => wp_json_encode($body)]);
+	$headers = ['Content-Type' => 'application/json'] + (defined('RECSERVE_TOKEN') ? ['Authorization' => 'Bearer ' . RECSERVE_TOKEN] : []);
+	$got = wp_remote_post(RECSERVE_GATEWAY . $path, ['timeout' => 1, 'headers' => $headers, 'body' => wp_json_encode($body)]);
 	return is_wp_error($got) ? ['error' => $got->get_error_message()] : (array) json_decode(wp_remote_retrieve_body($got), true);
 }
 
