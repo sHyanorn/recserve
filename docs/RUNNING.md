@@ -246,25 +246,39 @@ A page that sends no `own` gets the same answers in both arms. The exposure log 
 
 ## Item pages
 
-**If your item pages show `/v1/similar`, take it off them now.** In 0.2.0 to 0.5.0 the page of an item that only a few customers bought can show everybody what else these customers bought, and no setting prevents it. Until 0.6.0 ask for the best sellers there, `/v1/recommend` with a customer ID that nobody has: `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, `sku-07` being the page's item. Then clear your cached pages, and let nobody outside your shop reach the gateway without a [token](#a-token-on-the-api), since it goes on answering `/v1/similar`.
+**Did your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** The page of an item that only a few customers bought could show everybody what else these customers bought. 0.6.0 ends that. [Upgrade](#from-050-to-060) the gateway and clear your cached pages. Your pages then show best sellers alone until the next round has built a bundle. If you cannot upgrade yet, take `/v1/similar` off your pages, since no setting mends it. Ask `/v1/recommend` for a customer ID that nobody has, as `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, where `sku-07` is the page's item. That gives the best sellers. And let nobody outside your shop reach that gateway without a [token](#a-token-on-the-api).
 
-`/v1/similar` lists what goes with one item:
+`/v1/similar` lists what customers bought with one item:
 
 ```bash
 curl -s localhost:8080/v1/similar -d '{"item_id":"sku-07","k":10}'
 ```
 
 ```json
-{"items":[{"id":"sku-31","score":1,"source":"cooc"},{"id":"sku-12","score":0.93,"source":"vector"}],"model_version":"ae595ab7a10a","degraded":[],"coverage":{"shards":2,"answered":2}}
+{"items":[{"id":"sku-31","score":1,"source":"cooc"},{"id":"sku-12","score":0.5,"source":"cooc"},{"id":"sku-03","score":1,"source":"popular"}],"model_version":"ae595ab7a10a","degraded":[],"coverage":null}
 ```
 
-Three sources fill the places in turn, and `source` marks each item. `cooc` is what customers had close to the item in their histories, those of one order included, from the table in the bundle: up to 50 items, the most frequent first. `vector` is what lies nearest to it by the bundle's item vectors. `popular` is the best sellers, which say nothing of the item: they fill what is left, and for an item with neither partners nor a vector they are the whole answer. Scores compare only within a source. A page that should show related items alone leaves out those marked `popular`, and those marked `vector` with a score near 0 or below, which say nothing of the item either: in a catalog of fewer than 200 items every item that has a vector comes back as `vector`, however far it is.
+Two sources fill the places in turn, and `source` marks each item:
 
-The table and the vectors are those of the bundle, so events that arrive while the gateway serves change only the best sellers. An item the bundle does not hold, as one first sold after it was built, is answered 404: show the answer of `/v1/recommend` to a user without a history there, and build again soon.
+- **`cooc`** is what customers bought with the item, at any time in the export, up to 50 items, the one that the most customers bought first. An item is there only if at least five customers bought both, and at least five others bought the asked one without it. So the asked item needs ten buyers to have any.
+- **`popular`** is the best sellers, which say nothing of the item. They fill what is left, and for an item with few buyers they are the whole answer. A page that should show related items alone leaves them out.
 
-The answer is the same for every customer. Name in `exclude` what this customer already has. An A/B arm does not change it and the exposure log does not hold it. A growing count of `recserve_http_requests_total{route="similar",code="404"}` is the sign of an old bundle: your pages show items it does not hold. `recserve_similar_items_total`, by `source`, counts the items of the answers given, without those 404s: its share of `popular` is the share of places for which the bundle knew nothing that goes with the item.
+Scores compare only within a source. What goes with an item is the bundle's, so events that arrive while the gateway serves change only the best sellers. An item the bundle does not hold, as one first sold after it was built, is answered 404: show the answer of `/v1/recommend` to a user without a history there, and build again soon.
 
-On a wholesale shop's orders, offline, 12.5% of the items so answered were bought the same day as the asked one, against 9.7% of the best sellers. That is what is bought together: for what the shop's customers bought next, after that order, the best sellers did better. Where people buy one item at a time it showed no gain: for Amazon's Musical_Instruments the next item was among the 10 for 3.3% of the customers, and for 3.1% with the best sellers ([BENCHMARKS](BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23)).
+The page of an item with fewer than ten buyers is best sellers alone. In a small shop that can be most of them.
+
+The answer is the same for every customer. Name in `exclude` what this customer already has. An A/B arm does not change it and the exposure log does not hold it. A growing count of `recserve_http_requests_total{route="similar",code="404"}` is the sign of an old bundle: your pages show items it does not hold. `recserve_similar_items_total`, by `source`, counts the items of the answers given, without those 404s: its share of `popular` is the share of places for which too few customers stand behind anything else. If it is all of them, the bundle was built before 0.6.0, and the gateway's log says so.
+
+### What an item page still tells
+
+An item page shows what customers bought, so somebody can still guess a part of it:
+
+- Who compares a page with the one of the week before sees which items came in. If they know that a certain person bought the asked item in that week, some of the new ones may be this person's.
+- Who knows two purchases of a person can look for the items that stand on both pages.
+- Who orders the asked item and another one under four addresses, and keeps the orders, learns whether one more customer bought both.
+- The best sellers of a small shop may rest on one or two orders. They say what was sold of late, and neither who bought it nor what with.
+
+If you sell what people keep to themselves, leave these products out of the list for sale ([how](SHOPS.md#woocommerce)). Then no page shows them, and none is learned from.
 
 ## Category pages
 
@@ -464,6 +478,8 @@ docker compose up -d
 
 A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. With Valkey nothing has to be loaded again, and gateways of both versions can share it meanwhile. A gateway without it, as SHOPS.md and `docker run` start one, forgets at every start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again after it. With a `compose.yaml` each later round starts the gateway again too, so send them after each.
 
+**Item pages,** if you have some, show best sellers alone until that round is through. Clear the pages that your shop keeps in a cache once the new gateway answers ([why](#item-pages)).
+
 **Keep the directories that `.env` names now** as long as you may want to go [back](#back-to-050), which needs the bundle that 0.5.0 built. Two rounds later neither `.env` nor `.env.before` names them. The first command writes them down in `.env.0.5.0`.
 
 ### What changes in the lists
@@ -549,6 +565,7 @@ curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/we
 docker compose up -d
 ```
 
+- **Take `/v1/similar` off your item pages first.** With 0.5.0 they can show again what a few customers bought ([Item pages](#item-pages)).
 - **With `docker run`,** `docker rm -f recserve` takes the place of the last line. Then start the `docker run` that you had, with the image of 0.5.0 and the bundle and the files that `.env` names.
 - **On Shopify** write `0.5.0` for `0.6.0` into `week.sh`.
 - **On WooCommerce** `week.sh` stays if it still has the line with `awk` and the file of the products has no `Name` and `Categories`. Otherwise put these two lines in the place of its last ones. They read the file with all four columns, which 0.5.0 cannot:
