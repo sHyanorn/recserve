@@ -4,7 +4,7 @@
 
 Added after the registered lines were known: `own` 10, which this version alone was asked, at the small shops; the weighed BM25 at the four categories; and all that stands behind the heading "What the small shops are like". The last tables hold this version against the simple lists that [0.6.0's record](../candidate-060/confirm.md) has for each small shop. List a goes by the times bought, of equals what sells more, then best sellers. The simple way is the weighed BM25.
 
-A shop sends `own` 10 where under a tenth of its order lines are on items that seven customers bought. The tenth was drawn after two lots of results were known, `own` 10 here by the size of the shops and at [the second reader's shops](reader/README.md#own-10-or-auto), and before the small shops here were classed by the share.
+A shop sends `own` 10 where under a tenth of its order lines are on items that seven customers bought. The tenth was set after two lots of results were known, `own` 10 here by the size of the shops and at [the second reader's shops](reader/README.md#own-10-or-auto), and before the small shops here were classed by the share.
 
 The times of an answer are of a machine that counted several shops at once.
 

@@ -107,7 +107,7 @@ By the share in the fifth column, all shops together:
 | 30% to 50% | 11 | 245 | -0.1% (-5.1% to +3.8%) | -1.8% (-4.9% to +2.4%) |
 | 50% to 100% | 37 | 5,414 | -6.1% (-8.8% to -2.8%) | -1.1% (-2.2% to -0.1%) |
 
-Under a tenth there are only the small cuts of the electronics shop, with 130 right items by `own` 10 and 126 by "auto". The share counts the customers who bought an item. The gateway asks besides that they bought something else, by which it is a little lower.
+Under a tenth there are only the small cuts of the electronics shop, with 130 right items by `own` 10 and 126 by "auto". The share counts the customers who bought an item. The gateway asks besides that they bought something else, by which it is up to 11 points lower at the electronics shop and under 1 at the two others.
 
 ## What the `score` tells
 
