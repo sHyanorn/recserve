@@ -73,7 +73,7 @@ purchases: 271 came since the last export, which ended on 2026-12-20, 267 a week
 - **Far fewer a week than the export has:** your shop does not send all of them. **Far more:** somebody else may send some. Whoever reaches the port of `/v1/events` can, so keep it closed or [set a token](#a-token-on-the-api). The next export is free of them.
 - **A purchase counts once,** also if the export has it. An event is a row of the export if customer and item are the same and the times are less than a minute apart, since some exports give no seconds. So a customer who buys the same item twice within a minute counts once. The number of pieces does not count, as in an export: three of one item in an order are one purchase.
 - **An order that came before the export ended** is taken from the export alone. So in WooCommerce the export needs both statuses of a paid order, `Processing` and `Completed`.
-- **An order that is paid later** is in the next round, though it is older than the last export. Send no order before it is paid, but one with cash on delivery: whoever need not pay could order just to see what others bought.
+- **An order that is paid later** is in the next round, though it is older than the last export. Send no order before it is paid, since whoever need not pay could order just to see what others bought. The plugin for WooCommerce sends one with cash on delivery at once ([what that allows](SHELF-WOOCOMMERCE.md#good-to-know)).
 - **An order that was sent back or cancelled** leaves the bundle with the next export. Until then every round has it, four weeks at most if you go by this page. If somebody has made up orders with cash on delivery, cancel them and run a round with a new export at once. The gateway keeps it in its customer's history until the retention ends it, so they are not offered its items as new ones.
 - **A purchase without a customer or an item,** or with a time more than 30 days before the end of the last export, is left out and counted.
 - **One shop, one Kafka.** Two shops that send to the same one are mixed in every round, and only the purchases a week in the report show it. Give each shop a machine of its own, since the ports of `compose.yaml` and `weekly.sh` are made for one.
@@ -332,7 +332,7 @@ If you sell what people keep to themselves, [leave those products out](SHOPS.md#
 
 ## Item pages
 
-**Did your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** The page of an item that only a few customers bought could show everybody what else these customers bought. With 0.6.0 an item stands beside another as bought with it only if at least five customers bought both. In a small shop the best sellers that fill the page may still come from one customer's orders ([more](#what-an-item-page-still-tells)). [Upgrade](#from-050-to-060) the gateway and clear your cached pages. Your pages then show best sellers alone until the next round has built a bundle. If you cannot upgrade yet, take `/v1/similar` off your pages, since no setting mends it. Ask `/v1/recommend` for a customer ID that nobody has, as `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, where `sku-07` is the page's item. That gives the best sellers. And let nobody outside your shop reach that gateway without a [token](#a-token-on-the-api).
+**Did your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** The page of an item that only a few customers bought could show everybody what else these customers bought. With 0.6.0 an item stands beside another as bought with it only if at least five customers bought both. In a small shop the best sellers that fill the page may still come from one customer's orders ([more](#what-an-item-page-still-tells)). [Upgrade with a round](#from-050-to-070) and clear your cached pages. If you cannot upgrade yet, take `/v1/similar` off your pages, since no setting mends it. Ask `/v1/recommend` for a customer ID that nobody has, as `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, where `sku-07` is the page's item. That gives the best sellers. And let nobody outside your shop reach that gateway without a [token](#a-token-on-the-api).
 
 `/v1/similar` lists what customers bought with one item:
 
@@ -534,13 +534,15 @@ The gateway answers once `docker compose logs gateway` says `serving`. The other
 
 - **Each week** run [`weekly.sh`](../README.md#the-next-export) in this directory, with a new export or [without one](#a-round-without-an-export). It writes the new bundle and its files into `.env`, starts the gateway again with `docker compose up -d --no-deps gateway` and checks that it serves the new bundle. The gateway does not answer while it loads its files, so run it at a quiet hour. A swap by hand needs the same: without it a restart goes back to the bundle before.
 - **After a gateway was killed** Docker starts it again, and it answered after 2.9 seconds with 752,174 order lines on 4 vCPUs ([record](../bench-results/outages/start.txt)): 0.3 until the container runs, 1.2 to read the `-preload` files, 0.2 to read Kafka and 1.3 to make the bundle ready. With 2,141,417 lines of a supermarket the gateway served 11 to 12 seconds after it was started, and with 10,000,000 made-up lines after 86 to 96 ([more](../bench-results/outages/memory.md)). Your page has to leave the shelf out meanwhile, and a purchase that it sends then is lost.
-- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml`, change `TAG` if your `.env` has it, and run `docker compose up -d`. From 0.4.0 or before the bundle changes with it: go by [those commands](#from-040-to-060) alone.
+- **A new version** comes with a round of `weekly.sh` ([commands](#from-061-to-070)), and from 0.4.0 or before by [commands of its own](#from-040-to-060). If you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the new file would delete it.
 - **To go back,** keep the new `compose.yaml`, write `TAG=0.3.0`, the version you had, into `.env` and run `docker compose up -d` again ([more](#going-back-to-an-older-version)).
 - Kafka and Valkey keep their data in two volumes. `docker compose down` leaves them, `docker compose down -v` deletes them.
 - The [alerts](#alerts) need Prometheus: with the repository's `deploy` directory in place of the one file, `COMPOSE_PROFILES=app,monitoring` starts it, with Grafana.
 - It is one host, with one Kafka broker and one Valkey: when it is down, all of it is.
 
 ## From 0.4.0 to 0.6.0
+
+**Write `0.7.0` for `0.6.0` in all of these commands.** With 0.6.0 a list shows [what single customers bought](#what-a-list-tells-of-another-customer).
 
 A 0.6.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.6.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once.
 
@@ -581,6 +583,8 @@ docker compose up -d
 - **For the week after,** take the `weekly.sh` of 0.4.0 back too: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/deploy/weekly.sh`.
 
 ## From 0.5.0 to 0.6.0
+
+**Go to 0.7.0 at once,** by [its commands](#from-050-to-070). With 0.6.0 a list shows [what single customers bought](#what-a-list-tells-of-another-customer).
 
 A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. With Valkey nothing has to be loaded again, and gateways of both versions can share it meanwhile. A gateway without it, as SHOPS.md and `docker run` start one, forgets at every start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again after it. With a `compose.yaml` each later round starts the gateway again too, so send them after each.
 

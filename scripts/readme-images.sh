@@ -119,17 +119,14 @@ done
 (cd model && "$root/scripts/readme-check.sh" "$root/tools/bundle/README.md" 'Which bundle to serve')
 
 # Three shops start on public images, each by its version's own page, with the .env that the page makes and nothing more, and buy.
-# This tree's page moves them to these images and back, that of 0.4.0 to the version that the page names there. The files of this
-# tree have that version, or 0.7.0, for their default, as after the release.
+# This tree's page moves them to these images, as 0.7.0, and back. The files of this tree have that version for their default, as after
+# the release.
 export VERSIONS=$dir/versions
-mkdir versions
+mkdir -p versions/v0.7.0
 ln -s v0.4.0 versions/main # from which the page of 0.4.0 takes its compose.yaml
-for here in "$version" 0.7.0; do
-  mkdir -p "versions/v$here"
-  cp -r "$root/deploy" "versions/v$here/"
-  sed -i -E "s/:-0\.[0-9]+\.[0-9]+\}/:-$here}/" "versions/v$here/deploy/compose.yaml" "versions/v$here/deploy/weekly.sh"
-  for name in gateway ingest bundle; do docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:$here"; done
-done
+cp -r "$root/deploy" versions/v0.7.0/
+sed -i -E "s/:-0\.[0-9]+\.[0-9]+\}/:-0.7.0}/" versions/v0.7.0/deploy/compose.yaml versions/v0.7.0/deploy/weekly.sh
+for name in gateway ingest bundle; do docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:0.7.0"; done
 runs() { # VERSION WHAT: the gateway's image is VERSION's, serves what .env names and knows what customer 1042 bought in start, after WHAT
   local image
   curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
@@ -159,11 +156,12 @@ start() { # VERSION: a shop on its public images, in a directory of its own
 }
 
 start 0.4.0
-"$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'The new bundle and its gateway'
-runs "$version" "the move from 0.4.0"
+sed 's/0\.6\.0/0.7.0/g' "$root/docs/RUNNING.md" > new.md # as the section says
+"$root/scripts/readme-check.sh" new.md 'The new bundle and its gateway'
+runs 0.7.0 "the move from 0.4.0"
 bash weekly.sh later.csv --for-sale new-for-sale.csv
-runs "$version" "a round after the move from 0.4.0"
-grep -qx "TAG=$version" .env.before # written anew, so the way back needs the .env that the page kept
+runs 0.7.0 "a round after the move from 0.4.0"
+grep -qx TAG=0.7.0 .env.before # written anew, so the way back needs the .env that the page kept
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Back to 0.4.0'
 runs 0.4.0 "the way back to 0.4.0"
 status=$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":"auto"}')
