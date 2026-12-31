@@ -240,11 +240,11 @@ Each week export both files again, put them in the place of the old ones, and ru
 
 **You do not need it if your shop is connected to Mailchimp or Klaviyo.** Both recommend by each customer's own purchases themselves ([Mailchimp](https://mailchimp.com/help/about-product-recommendations/), [Klaviyo](https://help.klaviyo.com/hc/en-us/articles/115005082787)). The file is for a tool that does not, as MailPoet, for a shop that keeps its orders from the tool, and for Mailchimp with fewer than 500 orders in the last year, where it shows best sellers.
 
-**Make it on the day you send it.** We counted, on orders of three shops, what customers who ordered in the week after had not bought before. Of 100 products in the file it was 10.6 at a wholesaler, 4.0 at a cosmetics shop and 0.8 at an electronics shop, and of the four best sellers 5.4, 2.6 and 0.5 ([record](../bench-results/mail-age/old-files.md)). A file a week old had lost 18%, 7% and 16% of that. One of two weeks was no longer better for certain than the day's best sellers at the electronics shop. Nobody had been sent these e-mails, so this does not say that they sell more.
+**On the day you send it, export the orders and the products, do a [round](#each-week) with `bash week.sh`, make the file and send it.** If your shop [sends its purchases](#three-weeks-of-four-without-an-export), the gateway has today's orders, and you can leave out the export and the round on that day. We counted, on orders of three shops, what customers who ordered in the week after had not bought before. Of 100 products in such a file it was 10.6 at a wholesaler, 4.0 at a cosmetics shop and 0.8 at an electronics shop, and of the four best sellers 5.4, 2.6 and 0.5 ([record](../bench-results/mail-age/old-files.md)). With an export a week old it was 18%, 7% and 16% less. With one of two weeks it was no longer better for certain than the day's best sellers at the electronics shop. Nobody had been sent these e-mails, so this does not say that they sell more.
 
 **If your customers buy the same again,** write `--own auto` behind `mail.csv` in the command below. The four are then what each is likeliest to buy, whether they had it before or not. The split says how often it happens: `bought again: 38% of the newest file's rows`. It was 38% at the wholesaler, 11% at the electronics shop and 6% at the cosmetics shop ([record](../bench-results/mail-age/again.txt)), and all three gained. Of 100 products shown the wholesaler's customers bought 32.3, and of its best sellers 13.0. At the cosmetics shop it was 11.7 and 3.3 ([record](../bench-results/mail-age/own-places.md)). Nearly all of these they had bought before, and may buy without an e-mail: only 0.5 and 1.1 were new to them. `--own 2` keeps two places for new products. Without the option a list holds nothing that the customer bought in the last year.
 
-1. Go by this page as far as [Build, serve and ask](#build-serve-and-ask). For WooCommerce choose a fifth column for the products, `Images`.
+1. The first time go by this page as far as [Build, serve and ask](#build-serve-and-ask), and then do a round before each mailing. For WooCommerce choose a fifth column for the products, `Images`.
 2. Export from the e-mail tool the subscribers who may get e-mails, and them alone, and save the file as `contacts.csv`.
 3. Run this with your shop's address, and for WooCommerce with `wc-product-export.csv` in place of `products_export.csv`. The gateway must run.
 4. Import `mail.csv` as [below](#into-the-e-mail-tool), and send.
@@ -254,7 +254,7 @@ chmod 600 contacts.csv
 docker run --rm --network "container:$(docker compose ps -q gateway)" -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 mail contacts.csv products_export.csv https://example.com mail.csv
 ```
 
-`docker compose stop` ends the gateway if nothing else needs it, and `docker compose up -d` starts it before the next [round](#each-week).
+If nothing else needs the gateway, `docker compose stop` ends it. For the next mailing `docker compose up -d` starts it again with the old orders, so export and do the round first. The command gives the date of the newest order that the gateway knows, and without one of the last 14 days it makes no file.
 
 For a made-up shop the file begins so, with three more products behind the first in each row:
 

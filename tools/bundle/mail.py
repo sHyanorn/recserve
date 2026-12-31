@@ -36,7 +36,7 @@ FIELD = 255  # bytes: Mailchimp cuts what is longer, and half an address leads n
 ASKED = 100  # the most items that an answer holds
 PAUSE = 1 / 50  # seconds before each request: the gateway of docs/SHELF-SHOPIFY.md takes 100 a second, and the shop's pages keep half of them (D457)
 TRIES = 60  # with a second between them, for an answer that the gateway refuses because too many ask, or gives in part
-CLOSED = "stream_window_empty"  # no such part: nothing sold in 14 days, and a page shows the same list
+CLOSED = "stream_window_empty"  # what an answer says if the gateway has no order of the STREAM_DAYS before the time asked for
 HALF = 1 / 2  # the share of the contacts who are customers under which a note says so (D455)
 ADDRESS = re.compile(r"[^@\s]+@[^@\s]+")
 OWN, BEST, NONE = "own", "bestsellers", "none"  # whose list a row holds
@@ -106,10 +106,8 @@ def products(path, shop):
     return held, cells.keys()
 
 
-def answer(c, who, own=None, bare=()):
-    """What the gateway answers for the customer who. The one place for an item of their own says that it knows them, and what follows is what a page gets. With
-    own it is the answer for that, without the items bare."""
-    q = {"user_id": who} | ({"k": PLACES, "own": own, "exclude": sorted(bare)} if own else {"k": ASKED, "own": 1})
+def answer(c, said=(), **q):
+    """What the gateway answers to the request q, whole but for the reasons said."""
     for _ in range(TRIES):
         time.sleep(PAUSE)
         try:
@@ -120,19 +118,38 @@ def answer(c, who, own=None, bare=()):
             sys.exit(f"the gateway has stopped answering ({type(e).__name__}); run this again")
         if r.status not in (200, 503):
             break
-        if r.status == 200 and not {*(a := json.loads(body))["degraded"]} - {CLOSED}:
+        if r.status == 200 and not {*(a := json.loads(body))["degraded"]} - {*said}:
             return a
         time.sleep(1)
     sys.exit(f"the gateway answers {'in part alone: ' + ', '.join(a['degraded']) if r.status == 200 else f'{r.status} {body[:300].decode()}'}")
 
 
-def lists(once, held, own, offered):
-    """The cells behind each address of once, and whether the gateway knows the customer. Into offered goes the ID of each item that it gives."""
-    c, ways, versions, bare = http.client.HTTPConnection(GATEWAY, timeout=30), [shopify.customer, str], set(), set()
+def newest(c):
+    """The time of the newest order that the gateway has, from its files or sent as it happened, to the hour (D462). A request for a time to come says whether
+    there is one since STREAM_DAYS before that time. A gateway whose bundle has no such days says nothing, and None is returned."""
+    now, days = time.time(), split.STREAM_DAYS
+
+    def none(hours):  # in the days from so many hours ago on
+        return CLOSED in answer(c, [CLOSED], user_id="nobody", k=1, ts=int((now + (24 * days - hours) * 3600) * 1000))["degraded"]
+    low, high = 0, 24 * days
+    if none(high):
+        sys.exit(f"the gateway knows no order of the last {days} days. Export the orders and the products, do the week's round, and run this again")
+    if not none(low):
+        return None
+    while high - low > 1:
+        half = (low + high) // 2
+        low, high = (half, high) if none(half) else (low, half)
+    return now - high * 3600
+
+
+def lists(c, once, held, own, offered):
+    """The cells behind each address of once, and whether the gateway knows the customer. Into offered goes the ID of each item that it gives. Without own the one
+    place for an item of the customer's own says that it knows them, and what follows is what a page gets."""
+    ways, versions, bare = [shopify.customer, str], set(), set()
     for address in once:
         for way in ways:
             while True:
-                a = answer(c, way(address), own, bare)
+                a = answer(c, user_id=way(address), **({"k": PLACES, "own": own, "exclude": sorted(bare)} if own else {"k": ASKED, "own": 1}))
                 offered |= (given := {i["id"] for i in a["items"]})
                 if not own or given <= held.keys():
                     break
@@ -166,13 +183,18 @@ def main(argv):
         sys.exit(f"{a.products} has {len(held)} products that an e-mail can show; want {PLACES}")
     if not ready(GATEWAY, time.monotonic() + WAIT):
         sys.exit(f"no gateway answers at {GATEWAY}")
+    c = http.client.HTTPConnection(GATEWAY, timeout=30)
+    if at := newest(c):
+        print(f"the newest order that the gateway knows is of {time.strftime('%F', time.gmtime(at))} UTC")
+        if time.time() - at > split.SHORT * 86_400:
+            print("note: your shop's newest orders are missing, if it had any since. Export the orders and the products, do the week's round, and make the file again")
     print(f"asking the gateway for each, which takes up to {len(once) * PAUSE // 45 + 1:.0f} min", flush=True)  # the pauses are three quarters of it or more
     known, kinds, first, offered = 0, [], {}, set()
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", dir=os.path.dirname(a.out) or ".", prefix=os.path.basename(a.out) + ".") as f:
             w = csv.writer(f, lineterminator="\n")
             w.writerow([column, "REC_LIST", *(f"REC{n}_{what}" for n in range(1, PLACES + 1) for what in ("ID", "NAME", "LINK", "IMG"))])
-            for address, (knows, cells) in zip(once.values(), lists(once, held, a.own, offered)):
+            for address, (knows, cells) in zip(once.values(), lists(c, once, held, a.own, offered)):
                 w.writerow([address, *cells])
                 known += knows
                 kinds.append(cells[0])

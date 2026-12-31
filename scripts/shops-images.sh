@@ -4,9 +4,10 @@
 # made-up shop, a week apart (tools/bundle/sample_shops.py). Customer 2001 must be
 # known by the ID that the page's command makes of their address, and get ten
 # products: by handle and without the insurance, or by number and without the
-# draft. The file for the e-mails must hold for each contact what the gateway
-# answers, and nobody but its owner may read it. After the page's week.sh and a docker restart the gateway must serve the
+# draft. After the page's week.sh and a docker restart the gateway must serve the
 # bundle that .env names, and know customer 1043, who is new in the second export.
+# The file for the e-mails must then hold for each contact what the gateway answers,
+# and nobody but its owner may read it.
 # For Shopify that is with the compose.yaml of docs/SHELF-SHOPIFY.md, whose Caddy, here for
 # localhost at port 8443, since 443 is taken on some of GitHub's machines, and with a
 # certificate of its own, must give a browser the shelf before the round and after it,
@@ -96,7 +97,6 @@ for shop in "${shops[@]}"; do
   start "$dir/new" "$root/docs/SHOPS.md"
   # The category Toys has the things with an even number in both shops.
   "$root/scripts/readme-check.sh" "$page" 'The page of a category' '200 .coverage != null and .degraded == [] and (.items | length) > 5 and all(.items[].id; ltrimstr("thing-") | tonumber % 2 == 0)'
-  if [ "$name" = shopify ]; then mails products_export.csv thing-09; else mails wc-product-export.csv 109; fi
   if [ "$name" = shopify ]; then
     "$root/scripts/readme-check.sh" "$root/docs/SHELF-SHOPIFY.md" 'Open the gateway to browsers'
     page=$root/docs/SHELF-SHOPIFY.md blocks yaml | sed 's/shelf\.example\.com/localhost/; s/"80:80", "443:443"/"8443:443"/' > compose.yaml
@@ -109,6 +109,7 @@ for shop in "${shops[@]}"; do
   serves "$version" "a round and a restart"
   [[ $bundle = week-* ]] || fail "week.sh leaves $bundle in .env"
   knows_1043
+  if [ "$name" = shopify ]; then mails products_export.csv thing-09; else mails wc-product-export.csv 109; fi
   if [ "$name" = shopify ]; then shelf "after a round"; fi
   sed -i '/,thing-0[0-7],/d; /^10[0-7],/d' products_export.csv wc-product-export.csv 2> /dev/null || true
   if bash week.sh; then fail "a list without 8 of the 31 products went through"; fi
