@@ -635,6 +635,21 @@ def test_users_that_differ_in_capitals(tmp_path, capsys, clock):
     export(tmp_path / "e2.csv", extra=[("Only", "i1", T)])
     split.main([str(tmp_path / "e2.csv"), str(tmp_path / "d2")])
     assert "capital" not in capsys.readouterr().out
+    export(tmp_path / "e3.csv", extra=[("u1", "I1", T), ("u1", "I2", T)])
+    split.main([str(tmp_path / "e3.csv"), str(tmp_path / "d3")])
+    assert "note: 2 items are here under two IDs or more that differ in capital letters alone, and each ID counts as an item" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("user, item, says", [
+    ("16877.0", "i1", "warning: 1 of the 26 users have an ID that ends in .0, as '16877.0'."),
+    ("u1", "22423.0", "warning: 1 of the 31 items have an ID that ends in .0, as '22423.0'."),
+    ("16877", "v1.0", None),
+])
+def test_ids_that_pandas_wrote_as_numbers(tmp_path, capsys, clock, user, item, says):
+    export(tmp_path / "e.csv", extra=[(user, item, T)])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    out = capsys.readouterr().out
+    assert says in out if says else "ends in .0" not in out
 
 
 def test_blanks_around_ids(tmp_path, capsys, clock):

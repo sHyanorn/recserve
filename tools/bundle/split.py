@@ -895,9 +895,14 @@ def main(argv):
     if a.since is None and end > now + 5 * MINUTE:  # which this machine's clock may be behind
         print(f"warning: the newest order in {a.csv} is of {iso(end)} UTC, later than now, {iso(now)} UTC. Most likely --timezone is missing or names another zone than the "
               "shop's. A purchase that the shop also sends as it happens then counts twice")
-    if double := sum(n > 1 for n in Counter(u.lower() for u in users).values()):
-        print(f"note: {double} users are here under two IDs or more that differ in capital letters alone, and each ID counts as a user of its own; "
-              "if each is one person, write the IDs in small letters, here and in the requests")
+    for ids, many, one, really, where in ((users, "users", "a user", "person", "here"), (sold, "items", "an item", "item", "here, in the list for sale")):
+        if double := sum(n > 1 for n in Counter(i.lower() for i in ids).values()):
+            print(f"note: {double} {many} are here under two IDs or more that differ in capital letters alone, and each ID counts as {one} of its own; "
+                  f"if each is one {really}, write the IDs in small letters, {where} and in the requests")
+        if floats := sorted(i for i in ids if re.fullmatch(r"[0-9]+\.0", i)):
+            print(f"warning: {len(floats)} of the {len(ids)} {many} have an ID that ends in .0, as {floats[0]!r}. pandas writes a column of numbers so if one cell is "
+                  f"empty. A request for {floats[0][:-2]!r} would not find {one} of that name: read the column as text, with dtype=str, and export again, or write the "
+                  ".0 in each request too")
     before = a.since
     if a.last and a.since is None:
         before = compare_with_last(a.last, a.category, kept, unlisted, for_sale or (), times[0], a.for_sale)

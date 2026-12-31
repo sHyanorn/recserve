@@ -4695,3 +4695,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The list goes by all orders of the three files. A gateway reads a customer's latest 500 of the last year
 - The run takes about half as long again, since it asks three times for a customer in place of twice
 - Not done: BM25 and the better lists of README.md's table. A shop does not write these itself, and each takes more code than the question is worth
+
+## D393 IDs that end in .0 give a warning, and items that differ in capital letters a note
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Problem: pandas makes a column of numbers with one empty cell a column of fractions, and writes customer 16877 as `16877.0`. The split said nothing, and each request for `16877` got the list of a stranger. The same happens to items. And the split named customers under two IDs that differ in capital letters alone, but no items: a reader's orders had 62 such pairs
+- Decision: the split counts the customers and the items whose ID is digits and `.0`, and says that requests must name them so or that the column must be read as text, `dtype=str`. The note on capital letters goes for items too
+- A warning and no stop. The split cannot see how the shop's requests write the ID, and some items are called so, as a size 10.0. A stop would need a way past it, which is an option more. Where it does the most harm the split stops already: if one export has `16877` and the next `16877.0`, `--last` ends it with both rows (D154)
+- The split does not write `16877` in place of `16877.0`: an ID that it changes is another one than the shop's
