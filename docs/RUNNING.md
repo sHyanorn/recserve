@@ -265,18 +265,21 @@ Two sources fill the places in turn, and `source` marks each item:
 
 Scores compare only within a source. What goes with an item is the bundle's, so events that arrive while the gateway serves change only the best sellers. An item the bundle does not hold, as one first sold after it was built, is answered 404: show the answer of `/v1/recommend` to a user without a history there, and build again soon.
 
-The page of an item with fewer than ten buyers is best sellers alone. In a small shop that can be most of them.
+**In a small shop most item pages may be best sellers alone.** With 2,000 orders that was so for all pages of an electronics shop, for 93% at a cosmetics shop and for 37% at a wholesaler, by purchases ([record](../bench-results/pages/people-rows.md)). Such a page says no more than a list of best sellers, and may not be worth the work. The metric `recserve_similar_items_total` below shows it for your shop.
 
 The answer is the same for every customer. Name in `exclude` what this customer already has. An A/B arm does not change it and the exposure log does not hold it. A growing count of `recserve_http_requests_total{route="similar",code="404"}` is the sign of an old bundle: your pages show items it does not hold. `recserve_similar_items_total`, by `source`, counts the items of the answers given, without those 404s: its share of `popular` is the share of places for which too few customers stand behind anything else. If it is all of them, the bundle was built before 0.6.0, and the gateway's log says so.
 
+On a wholesale shop's orders, offline, 16.0% of the items so answered were bought the same day as the asked one, against 9.8% of the best sellers. For what the shop's customers bought next, after that order, the two were level, 7.5% and 7.6%. Where people buy one item at a time the gain is small: for Amazon's Musical_Instruments the next item was among the 10 for 4.1% of the customers, and for 3.1% with the best sellers ([BENCHMARKS](BENCHMARKS.md#item-pages-that-five-customers-stand-behind-2026-12-31)).
+
 ### What an item page still tells
 
-An item page shows what customers bought, so somebody can still guess a part of it:
+An item page shows what customers bought, so somebody can still guess a part of it. The figures are for shops of public orders ([record](../bench-results/pages/people-attack.md)):
 
-- Who compares a page with the one of the week before sees which items came in. If they know that a certain person bought the asked item in that week, some of the new ones may be this person's.
-- Who knows two purchases of a person can look for the items that stand on both pages.
-- Who orders the asked item and another one under four addresses, and keeps the orders, learns whether one more customer bought both.
-- The best sellers of a small shop may rest on one or two orders. They say what was sold of late, and neither who bought it nor what with.
+- **Where customers buy hundreds of items,** the page of an item with 6 to 20 buyers tells more of one of them than with 0.5.0. At a wholesaler 1.35 of its ten items were there because of a known buyer's own orders, where it was 0.89. At the shops whose customers buy less it was under 0.1, where it had been about 1 or more.
+- **Who compares a page with the one of the week before** sees which items came in. Of those that came in in the week in which a certain person bought the asked item, this person had bought 30% to 61%. Without their orders it would have been 8% to 29%.
+- **Who knows two purchases of a person** can look for the items that go with both. At the wholesaler with 2,000 orders the person had bought 26% of these, and 16% where their orders were not counted.
+- **Who orders two items under four addresses,** and keeps the orders, learns whether one more customer bought both.
+- **The best sellers of a small shop** may rest on one or two orders. They say what was sold of late, and neither who bought it nor what with.
 
 If you sell what people keep to themselves, leave these products out of the list for sale ([how](SHOPS.md#woocommerce)). Then no page shows them, and none is learned from.
 

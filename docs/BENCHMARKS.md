@@ -14,7 +14,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | Right items among ten with a ranker that reads how often items are bought together, against their place in a list; registered: Office_Products and Arts_Crafts_and_Sewing, 358,696 requests, and the grocery Ta-Feng, 343,893 | Amazon, built anew every 28 days +18.4%, 95% interval +16.5% to +20.3%; one bundle kept for 14 months +18.6%, +16.8% to +20.5%. Ta-Feng +0.6%, -0.1% to +1.3%, no gain shown, and kept +1.3%, +0.5% to +2.0% | [How often](#how-often-items-are-bought-together-2026-12-24) |
 | Right items among ten with a user vector of length 1, no rerank and a bundle of every order, against before; Baby_Products and Industrial_and_Scientific, registered, 146,012 requests | built anew every 28 days +28.9%, 95% interval +26.1% to +31.7%; one bundle kept for 14 months +4.9%, +2.9% to +6.8%, and -11.0% on items first sold since its oldest file | [A bundle of every order](#a-bundle-of-every-order-2026-12-23) |
 | Right items among ten in the 28 days after a cut, recserve 0.3.0 with a seqrec-lab sequence model over the same with ALS, customers with several orders on three shops | 0.955 times (0.912 to 0.998) on the gifts, 0.895 (0.856 to 0.935) on the cosmetics, 1.031 (0.931 to 1.151) on the electronics: not recommended by the registered rule. Gorse had more right items than recserve with README.md's settings on the cosmetics and fewer on the other two | [three shops](#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24) |
-| p@10 of the items that go with one item (`/v1/similar`), by the bundle's co-occurrence table, against the best sellers of 14 days | UCI Online Retail II, the rest of the day's order, 15 weeks of 2010, 2,514 customers: 0.1250 against 0.0975, 95% interval of the difference 0.0237 to 0.0315; the next purchase, post hoc, 979 customers: 0.0503 against 0.0765. Musical_Instruments, the next item, four spans of 2020, 3,595 customers: 0.0033 against 0.0031, no gain shown | [item page](#an-item-page-and-a-first-visit-2026-12-23) |
+| p@10 of an item page (`/v1/similar`) that five customers stand behind, against 0.5.0's page and the best sellers of 14 days; post hoc | UCI Online Retail II, the rest of the day's order, 15 weeks of 2010, 2,514 customers: 0.1601 against 0.1375 and 0.0977. Musical_Instruments, the next item, 3,595 customers: 0.0041 against 0.0038 and 0.0031. Of ten items on the page of an item with one buyer 0.00 to 0.12 come from this buyer's own orders, and it was 3.08 to 7.66 | [item pages](#item-pages-that-five-customers-stand-behind-2026-12-31) |
 | p@10 of the answer to a customer without a history, the best sellers of 14 days in plain order against the ranker's and MMR's order of the same | the shop's 816 strangers: 0.0888 against 0.0576, 95% interval of the difference 0.0239 to 0.0387; Musical_Instruments' 1,223: 0.0089 against 0.0081, -0.0003 to 0.0020. The plain order is now the answer | [first visit](#an-item-page-and-a-first-visit-2026-12-23) |
 | p@10 with 5 of 10 places for own items (`own`) against none, UCI Online Retail II, four registered weeks of 2010, 1,285 customer weeks | 0.1714 against 0.0626, 2.74 times, 95% interval over customers 2.51 to 3.00; the hits on new items 0.57 of those without | [`own`](#own-places-on-a-wholesale-shop-2026-12-22) |
 | Headline on the recommendations with the stream state kept ranked (live), with the state that counts and sorts at each read (scan) and without a state (off), test events requested then written in time order, cache off, one 4-vCPU VM | live 50, scan 150, off 250 recommend requests/s; live missed the condition at 100 only by a run flagged noisy after three attempts; both correctness gates pass with every stage budget off | [R3](#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) |
@@ -455,11 +455,44 @@ By D107, registered at 91043ea before its one run, `make bench-sellers` at cdd92
 - A new visitor of the site mostly looks at one item, so the p@10 of any list is low there.
 - The gateway answers with these lists: `make bench-pages STEP=check`, whose reference now counts customers and goes on beyond the first 100 (D105), sent it D099's 2,039 new customers and 116,364 item pages, and each answer was the same.
 
+### Item pages that five customers stand behind (2026-12-31)
+
+By D415, registered at 0f98a00 before its runs, whose records are in `bench-results/pages/`. An item page shows what at least five customers bought with the asked item, while at least five bought the asked one without it, and best sellers after that. The page of before read the co-occurrence table and the item vectors.
+
+**What a page tells about one customer** (`people-attack.md`). Somebody knows of one purchase and looks at that item's page. Of its ten items these were there because of the known customer's own orders: how many of them the customer had bought, less how many without the orders of a twentieth of the customers, this one among them:
+
+| Buyers of the item | Online Retail II, a year, before | now | Cosmetics, 10,000 orders, before | now | Made up, 1,000 customers, long tail, before | now |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | +6.81 | +0.12 | +7.28 | +0.00 | +3.62 | +0.05 |
+| 2 | +3.98 | +0.10 | +4.63 | -0.00 | +2.31 | +0.01 |
+| 3 to 5 | +2.35 | +0.07 | +2.66 | -0.00 | +1.62 | +0.07 |
+| 6 to 20 | +0.89 | +1.35 | +1.17 | +0.08 | +0.67 | +0.15 |
+| 21 or more | +0.11 | +0.26 | +0.35 | +0.25 | +0.23 | +0.22 |
+
+- At all 12 shops an item with one buyer gave away 3.08 to 7.66 of ten, and 0.00 to 0.12 now.
+- **At the wholesaler an item with 6 buyers or more tells more than before,** since hundreds of pairs hold the rule there and one customer more moves an item into the first ten. To count a pair's customers in whole fives hides most of that and was tried (`people-order.md`). It kept 97% of p@10 at the whole shop and 94% at the one of 2,000 orders, and the line written before was 95% at both. So the exact number stays.
+- On the pages of items with 10 to 20 buyers a known buyer had bought 43.6% of the items that are no best sellers, the mean of the public shops, and 45.2% at the made-up ones. If at most half of the item's buyers were let behind a pair, it would be 39.7% and 39.1%. That is under the 10 points at which this cap would have been taken.
+
+**What a page finds** (`people-confirm.md`), as in the section below and on its confirming periods, so post hoc. p@10, with 95% intervals:
+
+| | Online Retail II, 2,514 customers | Musical_Instruments, 3,595 | Online Retail II cut to 2,000 orders, 503 |
+|---|---:|---:|---:|
+| the best sellers | 0.0977 | 0.0031 | 0.0908 |
+| the page of 0.5.0 | 0.1375 | 0.0038 | 0.1275 |
+| **the page now** | 0.1601 | 0.0041 | 0.1332 |
+| less 0.5.0's | 0.0226 (0.0204 to 0.0248) | 0.0003 (-0.0003 to 0.0010) | 0.0057 (-0.0014 to 0.0126) |
+| less the best sellers' | 0.0624 (0.0587 to 0.0660) | 0.0010 (0.0005 to 0.0015) | 0.0424 (0.0353 to 0.0496) |
+
+- The page got better at the shop since a pair now counts the customers who bought both at any time. Within the table's five places the choice periods had 1.340 times the best sellers' p@10 over the two data sets, and at any time 1.504 (`people-choice.md`).
+- For the next purchase the page is level with the best sellers, asked after the rest was known (`people-next.md`). One item of a customer's order is asked, and what they buy at their next purchase of another item within 28 days is right: over 979 customers p@10 is 0.0747 against 0.0760, a difference of -0.0013 (-0.0077 to 0.0053). The page of 0.5.0 has 0.0530.
+- **Few items of a small shop have a row** (`people-rows.md`). With 2,000 orders 63% of the pages had one at Online Retail II, by purchases, 7% at the cosmetics shop and none at the electronics shop. With 10,000 it was 32% and 3% at the last two. The other pages are best sellers alone.
+- The gateway's answers are those measured, on 23,266 item pages of three weeks and one span.
+
 ### An item page and a first visit (2026-12-23)
 
 By D099, registered at cc174bc before any run: `make bench-pages`, STEP=choice at 5ec5775 and STEP=confirm once at 3e63352 (`bench-results/pages/choice.md` and `confirm.md`). The item page's gain is for what is bought together on one day: for what the shop's customers bought next the best sellers did better (post hoc, below). An earlier run of STEP=choice, at b783a89, asked the shop the wrong question by a defect of the script; its table is `choice-first-run.md`, and the choice came out the same. Each period has a bundle built on every event before it, and each request reads the events before its own time. An interval is over customers, each counted once.
 
-**The item page.** At the shop, a British wholesaler whose orders hold many items, each item of a customer's first day in the week on which they buy two or more different items is asked, and the day's other items are right. At Musical_Instruments, whose customers review one item at a time, the next item is right. p@10 on the confirming periods, with 95% intervals:
+**The item page,** as it was before 0.6.0 ([now](#item-pages-that-five-customers-stand-behind-2026-12-31)). At the shop, a British wholesaler whose orders hold many items, each item of a customer's first day in the week on which they buy two or more different items is asked, and the day's other items are right. At Musical_Instruments, whose customers review one item at a time, the next item is right. p@10 on the confirming periods, with 95% intervals:
 
 | Ranked by | Shop, 2,514 customers | less the best sellers' | Musical_Instruments, 3,595 customers | less the best sellers' |
 |---|---:|---|---:|---|
@@ -978,6 +1011,7 @@ One cloud VM: Intel Xeon @ 2.10GHz, 4 vCPU, 15 GiB, kernel 6.18.44, Go 1.27.3. S
 - **Scale stage (R1).** Three rented pods, each sharing its host with tenants it cannot see; a figure is its machine's, and only paired ratios within a machine are concluded on. The catalogs s1m and s26k are synthetic (D072), with Video_Games' interaction volume, and the histories are in the gateway's process, with no Valkey or Kafka. The raw samples and logs were not kept once each machine was deleted; `raw.sha256` records what each summary was made from, which cannot be checked again. The recall loss ran once, in process, on 147221b.
 - **Own places.** One shop, wholesale for the most part, offline: a customer who bought an own item may have bought it without being shown it, so p@10 says nothing of sales, which an A/B test measures. The 285 strangers of the four weeks, who get the same answer in every mixture, are left out.
 - **Item page and first visit.** One shop, wholesale for the most part, and one category, offline: a customer may have bought an item without being shown it, which only an A/B test tells apart. The strangers of one week saw nearly the same list, so the intervals over customers do not hold how weeks differ; `confirm.md` gives each week. Reviews of Musical_Instruments stand for purchases, and several written on one day may be of purchases weeks apart. A customer with one or two events is not measured, and still gets the ranker's order (D101). M7's and M8's figures are from before D101 and count test events of users without a history in the ranker's order.
+- **Item pages that five customers stand behind.** Without a customer's orders means without those of a twentieth of all customers, so each difference is a little too large. An attack is one purchase, two, or one week against the next. Who watches a page for months, or puts orders of their own in, was not measured. The made-up shops have no orders of several items.
 - **Not measured.** The sharded tier through annshard on glove; the cost of tracing (compose samples every request, a production deployment would sample about 1%, D051); `Dot32`'s Go code on CPUs without AVX2.
 
 ## Reproduce
@@ -993,7 +1027,7 @@ Most targets take DATA, the data directory, and VERSION, the baseline bundle; th
 - `bench-als-grid`, `valid-reference`, `bench-windows`, `rebuilds`, `bench-read`: `m8/<category>/`; [the registration](registration/m8-freshness.md). `bench-stream`: `m8/serving/`; Stream state in serving.
 - `synth`, `bench-scale` (needs uv and `RECSERVE_ORT_LIB`): `r1/`; Scale (G19 R1, D073) and its amendment of 2026-12-12. A machine runs `MACHINE=<name> WHERE=<what it is> make bench-scale STEP=all`; its tables, `benchsum scaletable -dir <machine>/grid,<machine>/bol`, and the three machines', `benchsum scalepods -dir pod-1,pod-2,pod-3` (`r1/pods.md`).
 - `bench-own` (needs uv): `own/result.md`; D093.
-- `bench-pages` (needs uv, and `make data CATEGORY=Musical_Instruments`): `pages/choice.md` and `pages/confirm.md`; D099. The answers called today's are those of a gateway before D101, as at 3e63352: at a later commit the three columns for strangers are equal, since the gateway answers them with the best sellers in plain order in every arm. `bench-pages-posthoc`: `pages/posthoc.md`, from the bundles that STEP=confirm left.
+- `bench-pages` (needs uv, and `make data CATEGORY=Musical_Instruments`): `pages/choice.md` and `pages/confirm.md`; D099. The answers called today's are those of a gateway before D101, as at 3e63352: at a later commit the three columns for strangers are equal, since the gateway answers them with the best sellers in plain order in every arm. `bench-pages-posthoc`: `pages/posthoc.md`, from the bundles that STEP=confirm left. `bench-pages-people`: `pages/people-<step>.md`, and `tools/bundle/shelf_people.py`: `pages/shelf.md`; D415 and D417.
 - `bench-new-items` (needs uv): `new-items/explore.md`; D114.
 - `report` (needs uv): the charts in `m6/figures`.
 - `bench-quality`, `bench-bundles` and `bench-read` compute quality on a test split: once a category's registered reads are logged in `m8/test-reads.log`, another is refused.
