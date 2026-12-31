@@ -163,7 +163,8 @@ func (l *Live) Swap(prepare func() (*Pipeline, error)) (SwapResult, error) {
 	}
 	res := SwapResult{Version: nb.ModelVersion, Previous: ob.ModelVersion, Items: nb.ItemCount, OldItems: ob.ItemCount, Newest: nb.NewestEvent(), Prepare: time.Since(start)}
 	var warnings []string
-	if nb.NewestEventTS > 0 && nb.NewestEventTS < ob.NewestEventTS {
+	// An export without seconds ends up to a minute before the events that it holds (D334).
+	if nb.NewestEventTS > 0 && nb.NewestEventTS <= ob.NewestEventTS-time.Minute.Milliseconds() {
 		warnings = append(warnings, fmt.Sprintf("the bundle's data ends at %s, before that of the bundle it replaces, which ends at %s: unless you are going back on purpose, its export is an old one or was cut short, so swap back to version %s",
 			nb.NewestEvent(), ob.NewestEvent(), ob.ModelVersion))
 	}

@@ -10,6 +10,8 @@ import json
 import math
 import os
 import pathlib
+import runpy
+import sys
 from collections import Counter, defaultdict
 
 import build  # first: it limits BLAS to one thread before numpy loads
@@ -138,6 +140,23 @@ def test_own_data(tmp_path, capsys):
         c = json.loads(line)
         assert len(c["top10"]) == 10 and min(c["top10"]) >= 1 and not set(c["top10"]) & set(c["history"])
     assert "ranker yes" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("part", [False, True])
+def test_a_full_disk(tmp_path, monkeypatch, part):
+    """/dev/full refuses each write as a full disk does. Where a part of an array fits, numpy names no reason."""
+    write_own(tmp_path, 25, 30)
+    (d := tmp_path / "out" / "new").mkdir(parents=True)
+    monkeypatch.setattr(build.tempfile, "mkdtemp", lambda **_: str(d))
+    if part:
+        def save(*_):
+            raise OSError("192256 requested and 161760 written")
+        monkeypatch.setattr(np, "save", save)
+    else:
+        (d / "items.ids").symlink_to("/dev/full")
+    monkeypatch.setattr(sys, "argv", ["build.py", str(tmp_path), str(tmp_path / "out"), "--category", "Shop"])
+    with pytest.raises(SystemExit, match="^the disk is full: the bundle does not fit into .*/out. Make room, "):
+        runpy.run_path(build.__file__, run_name="__main__")
 
 
 def test_rows_that_the_list_for_sale_left_out(tmp_path):
@@ -963,15 +982,15 @@ def counted(rows, names):
 
 
 def test_the_items_of_a_category(tmp_path, capsys):
-    """categories.json holds the items that split.py wrote for each category, the ones with the most customers up to the cutoff first, by a plain count,
-    and verify.py accepts it. Nothing else of the bundle changes, and without the file of split.py there is none."""
+    """categories.json holds the items sold of those that split.py wrote for each category, the ones with the most customers up to the cutoff first, by a
+    plain count, and verify.py accepts it. Nothing else of the bundle changes, and without the file of split.py there is none."""
     write_splits(tmp_path)
     events = [r for s in ("train", "valid", "test") for r in build.read_split(str(tmp_path), s, "T") if r[2] < CUTOFF]
     build.main(str(tmp_path), str(tmp_path / "a"), "mean", False, "T", cutoff_at=CUTOFF)
     a, without = built(tmp_path / "a")
     ids = (a / "items.ids").read_text().split()
     shown = {"Toys": ids[::-2], "Toys > Balls, Games": ids[3:5], "none": []}
-    (tmp_path / "T.categories.json").write_text(json.dumps(shown))
+    (tmp_path / "T.categories.json").write_text(json.dumps({name: [*its, "never sold"] for name, its in shown.items()}))
     build.main(str(tmp_path), str(tmp_path / "b"), "mean", False, "T", cutoff_at=CUTOFF)
     b, m = built(tmp_path / "b")
     got = json.loads((b / "categories.json").read_text())
@@ -1118,6 +1137,7 @@ def test_a_ranker_that_reads_partners_goes_to_another_bundle(tmp_path, capsys, m
     names = (b / "items.ids").read_text().split()
     events = [r for s in ("train", "valid", "test") for r in build.read_split(str(tmp_path), s, "T") if r[2] < CUTOFF]
     assert m["ranker_features"][-2:] == [build.PARTNER_SUM, build.BOUGHT_AGAIN]
+    assert np.array_equal(np.load(b / "similar.npy"), build.similar_table(events, {i: n for n, i in enumerate(names, 1)}))
     assert np.load(b / "partners.npy").tobytes() == build.partner_table(events, {i: n for n, i in enumerate(names, 1)}).tobytes() != np.load(a / "partners.npy").tobytes()
     monkeypatch.setattr(build, "PARTNERS", 7)
     with pytest.raises(SystemExit, match="learned on a table of partners made with .*'partners': .*, and this one is made with .*'partners': 7,"):

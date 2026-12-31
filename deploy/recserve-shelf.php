@@ -3,7 +3,7 @@
  * Plugin Name: recserve shelf
  * Description: The shortcode [recserve_shelf] shows a row of products that recserve recommends. Each paid order goes to recserve.
  * Version: 0.6.0
- * Plugin URI: https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#on-the-page
+ * Plugin URI: https://github.com/sHyanorn/recserve/blob/main/docs/SHELF-WOOCOMMERCE.md
  * Requires Plugins: woocommerce
  * Requires PHP: 7.4
  * License: MIT

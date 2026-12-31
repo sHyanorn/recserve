@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -48,6 +49,8 @@ func main() {
 	addr := flag.String("addr", ":8080", "listen address")
 	tokenFile := flag.String("api-token-file", "", "file holding the bearer token that POST /v1/recommend, /v1/similar and /v1/events then require, read at start without one trailing newline; empty for none, which leaves them open to anyone who reaches -addr")
 	adminAddr := flag.String("admin-addr", defaultAdminAddr, "admin API listen address (POST /v1/admin/swap), without authentication; empty for none")
+	shelfAddr := flag.String("shelf-addr", "", "listen address of POST /v1/shelf alone, which may face the internet behind a proxy that terminates TLS; empty for none")
+	shelfKeyFile := flag.String("shelf-key-file", "", "file holding the key with which the shop signs the purchases that it sends to POST /v1/shelf, read as -api-token-file is; without it, and for purchases without that signature, the answers are the best sellers")
 	dir := flag.String("bundle", "", "bundle directory")
 	testSplit := flag.String("test-split", "", "test split file; its first event bounds the bundle's train cutoff")
 	preload := flag.String("preload", "", "comma-separated split files whose events are loaded into the history store at start")
@@ -91,13 +94,24 @@ func main() {
 		os.Exit(2)
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if err := run(log, *addr, *adminAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, *streamScan, *retention, limits, *tokenFile); err != nil {
+	if err := run(log, *addr, *adminAddr, *shelfAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, *streamScan, *retention, limits, *tokenFile, *shelfKeyFile); err != nil {
 		log.Error("gateway stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, valkeyAddr, kafkaBrokers string, eventsTimeout time.Duration, shards shard.Config, shardAddrs string, hedgeDelay, prepareTimeout time.Duration, budgets recommend.Budgets, cacheSize int, cacheTTL time.Duration, drain, shutdownDelay time.Duration, exp *experiment.Experiment, exposureLog, streamScan bool, retention time.Duration, limits api.Limits, tokenFile string) (err error) {
+// unread adds to the error of a file that the gateway may not read who must be
+// able to: in its image it runs as another user than the file's owner.
+func unread(err error) error {
+	var file *fs.PathError
+	if !errors.As(err, &file) || !errors.Is(file, fs.ErrPermission) {
+		return err
+	}
+	return fmt.Errorf("%w. The gateway runs as user %[2]d, who must be able to read it: chmod 644 the file and chmod 755 its directories, or chown %[2]d the file if it holds a token", err, os.Getuid())
+}
+
+func run(log *slog.Logger, addr, adminAddr, shelfAddr, dir, testSplit, preload, ortLib, valkeyAddr, kafkaBrokers string, eventsTimeout time.Duration, shards shard.Config, shardAddrs string, hedgeDelay, prepareTimeout time.Duration, budgets recommend.Budgets, cacheSize int, cacheTTL time.Duration, drain, shutdownDelay time.Duration, exp *experiment.Experiment, exposureLog, streamScan bool, retention time.Duration, limits api.Limits, tokenFile, shelfKeyFile string) (err error) {
+	defer func() { err = unread(err) }()
 	if dir == "" {
 		return errors.New("-bundle is required")
 	}
@@ -106,6 +120,14 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		if token, err = apitoken.Read(tokenFile); err != nil {
 			return fmt.Errorf("-api-token-file: %w", err)
 		}
+	}
+	var shelfKey string
+	if shelfKeyFile != "" {
+		if shelfKey, err = apitoken.Read(shelfKeyFile); err != nil {
+			return fmt.Errorf("-shelf-key-file: %w", err)
+		}
+	} else if shelfAddr != "" {
+		log.Warn("without -shelf-key-file POST /v1/shelf answers the best sellers alone")
 	}
 	stopTracing, err := tracing.Start("gateway", log)
 	if err != nil {
@@ -224,9 +246,12 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	if preload != "" {
 		files = strings.Split(preload, ",")
 	}
-	started := store
-	if late != nil {
+	started, stored := store, func() error { return nil }
+	switch {
+	case late != nil:
 		started = nil
+	case memory == nil:
+		started, stored = inBackground(store)
 	}
 	if _, err := load(started, files, startChunk); err != nil {
 		return err
@@ -256,6 +281,9 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 			return nil, err
 		}
 		p.Stock = outOfStock
+		if p.Bundle.Similar == nil {
+			log.Warn("the bundle has no similar.npy, as one built before 0.6.0: /v1/similar answers with the best sellers alone until a new bundle is served", "model_version", p.Bundle.ModelVersion)
+		}
 		if topic != nil {
 			p.FreshBehind = topic.behind
 			warnAges(p.Bundle)
@@ -290,6 +318,9 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 			err = errors.Join(err, live.Close())
 		}
 	}()
+	if err := stored(); err != nil {
+		return err
+	}
 	producer, closeProducer, err := openProducer(kafkaBrokers, store, eventsTimeout)
 	if err != nil {
 		return err
@@ -315,7 +346,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	// In the chunks /v1/events takes, so that an event waits for the state
 	// no longer than for one of those.
 	srv.Preload = func(files []string) (int, error) { return load(store, files, api.MaxEvents) }
-	srv.Prepare, srv.Events, srv.EventsTimeout, srv.Experiment, srv.Limits, srv.Token = prepare, producer, eventsTimeout, exp, limits, token
+	srv.Prepare, srv.Events, srv.EventsTimeout, srv.Experiment, srv.Limits, srv.Token, srv.Retention, srv.ShelfKey = prepare, producer, eventsTimeout, exp, limits, token, retention, shelfKey
 	if exposureLog {
 		srv.Exposures = api.NewExposures(os.Stdout)
 		srv.Register(srv.Exposures.Collector())
@@ -329,16 +360,19 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	if adminAddr != "" {
 		servers = append(servers, &http.Server{Addr: adminAddr, Handler: srv.AdminHandler(), ReadHeaderTimeout: 5 * time.Second})
 	}
+	if shelfAddr != "" { // a stranger may hold back a body too
+		servers = append(servers, &http.Server{Addr: shelfAddr, Handler: srv.ShelfHandler(), ReadTimeout: 5 * time.Second})
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, len(servers)+1)
-	for i, hs := range servers {
+	for _, hs := range servers {
 		ln, err := net.Listen("tcp", hs.Addr)
 		if err != nil {
 			return err
 		}
-		if i == 1 && !loopback(ln.Addr()) { // the admin listener
+		if hs.Addr == adminAddr && !loopback(ln.Addr()) {
 			log.Warn("the admin API listens beyond this host and has no authentication", "addr", ln.Addr().String())
 		}
 		go func() { errc <- hs.Serve(ln) }()
@@ -357,7 +391,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		}()
 	}
 	srv.SetReady(true)
-	log.Info("serving", "addr", addr, "admin_addr", adminAddr, "model_version", p.Bundle.ModelVersion, "newest_event", p.Bundle.NewestEvent(), "items", p.Bundle.ItemCount,
+	log.Info("serving", "addr", addr, "admin_addr", adminAddr, "shelf_addr", shelfAddr, "model_version", p.Bundle.ModelVersion, "newest_event", p.Bundle.NewestEvent(), "items", p.Bundle.ItemCount,
 		"shards", shards.Shards, "shard_mode", shards.Mode, "shard_addrs", shardAddrs, "zero_vectors", zeroVectors(p.Bundle),
 		"experiment", exp.Name, "ranker", p.Bundle.Ranker != nil)
 	var serveErr error
@@ -762,6 +796,39 @@ func behind(b *bundle.Bundle, held func(from, to int64) int) string {
 // startChunk is how many events of a -preload file are added at a time while
 // the gateway does not serve.
 const startChunk = 100_000
+
+// waiting is how many appends of startChunk events may wait for the store at a
+// start, so that what waits stays small beside the stream state (D335).
+const waiting = 8
+
+// queue is a store that takes the events of Append later, in their order.
+type queue struct {
+	history.Store
+	todo chan []history.Event
+}
+
+func (q queue) Append(_ context.Context, events []history.Event) error {
+	q.todo <- slices.Clone(events) // events is a part of its file's, which would all stay in memory
+	return nil
+}
+
+// inBackground returns store as a queue, and a function that waits until store
+// has taken all of it and returns the first error. At a start Valkey takes the
+// -preload files so while the gateway makes the stream state and the bundle
+// of them, and it serves once both are done (D324).
+func inBackground(store history.Store) (history.Store, func() error) {
+	q, done := queue{store, make(chan []history.Event, waiting)}, make(chan error, 1)
+	go func() {
+		var err error
+		for events := range q.todo {
+			if err == nil {
+				err = store.Append(context.Background(), events)
+			}
+		}
+		done <- err
+	}()
+	return q, func() error { close(q.todo); return <-done }
+}
 
 // preloadHistory appends the events of a split file to store and feed, or
 // to one of them if the other is nil, chunk at a time, so that with a

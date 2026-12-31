@@ -1,13 +1,19 @@
 # From a shop's exports to recommendations
 
-Two exports from the admin of Shopify or WooCommerce are enough. You need a machine with linux/amd64 and Docker with Compose, which `docker compose version` shows. Put the files into a directory of their own there and run every command in it. Somebody in the shop must be able to work in a terminal. On WooCommerce [a plugin](#on-the-page) shows what the service answers. On Shopify somebody must write that part.
+Two exports from the admin of Shopify or WooCommerce are enough. You need a machine with linux/amd64 and Docker with Compose, which `docker compose version` shows. Put the files into a directory of their own there and run every command in it. Somebody in the shop must be able to work in a terminal. What the service answers is shown [on the page](#on-the-page) by a file that you add to the shop.
 
 1. Export and prepare the files: [Shopify](#shopify) or [WooCommerce](#woocommerce).
 2. [Build, serve and ask](#build-serve-and-ask).
-3. For WooCommerce, put the shelf [on the page](#on-the-page).
-4. Do it again [each week](#each-week).
+3. Put the shelf on the page: [Shopify](SHELF-SHOPIFY.md) or [WooCommerce](SHELF-WOOCOMMERCE.md).
+4. **Each week** export both files again and run `bash week.sh`, or let cron run it ([how](#each-week)). A WooCommerce shop whose plugin sends the purchases needs a new export in [one week of four](#three-weeks-of-four-without-an-export) alone.
+
+**How many orders does it take?** About 1,000 in all, which a shop with 60 a week has after four months. The split counts and says so if they are too few: until then show your best sellers. A shop with 5,000 a week does the same steps, and its round takes [some minutes](RUNNING.md#large-catalogs).
+
+**A customer can learn from the shelf what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought. On public orders of three shops 64%, 88% and 66% of the first four products were what the one other buyer had bought, where the best sellers would have 24%, 9% and 0% ([record](../bench-results/pages/shelf-orders.md)). With three to five others it is less, but still so. The shelves of all categories together can hold nearly everything that the buyer had, among many times more that they did not buy. With the plugin for WooCommerce it takes an account and an order that you have marked as `Completed`, and with the shelf for Shopify an account and an order that is paid. No name is shown, but somebody who knows that a friend has the product learns what else the friend bought. No version mends this yet. If you sell what people keep to themselves, [leave those products out](#products-that-people-keep-to-themselves).
 
 ## Shopify
+
+**First see if your theme knows a customer's orders.** This takes two minutes and no machine. In the admin open Online Store, Themes, and click `...` at your theme and `Duplicate`. At the copy click `Customize`, add a section `Custom Liquid`, write `{{ customer.orders.size }}` into it and save. Open the copy's preview and log in as a customer who has ordered. With a number above 0 the shelf can show each customer products that are new to them, and with 0 the best sellers alone. If you see nothing although you are logged in, wait with the rest: the shop does not tell the theme who is there, [a fault of Shopify's](https://community.shopify.dev/t/customer-is-null-on-storefront-after-login-via-shopify-com-account/17327) that shops still reported in May 2026. Delete the copy.
 
 **The orders:** in the admin open Orders, click Export, choose `Orders by date` with the last two or three years and `Plain CSV file`, and click `Export orders`. More than 50 orders come [by e-mail](https://help.shopify.com/en/manual/orders/export-orders). Save the file as `orders_export.csv`.
 
@@ -19,7 +25,7 @@ Do not save the files in a spreadsheet: it rounds long SKUs, and such a file is 
 
 ```bash
 chmod 755 . && chmod 600 orders_export.csv products_export.csv    # others may read what follows, and not the addresses
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 shopify orders_export.csv products_export.csv day1
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 shopify orders_export.csv products_export.csv day1
 ```
 
 It says what it left out, and shows the ten products that most customers bought. For a made-up shop:
@@ -52,15 +58,14 @@ not for sale: 5 rows of 1 names that no product of products_export.csv has, or s
 
 ```bash
 rm day1/orders.csv day1/for-sale.csv
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 shopify orders_export.csv products_export.csv day1 --without parcel-protection
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split day1/orders.csv day1 --for-sale day1/for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 shopify orders_export.csv products_export.csv day1 --without parcel-protection
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split day1/orders.csv day1 --for-sale day1/for-sale.csv
 ```
 
 - **What counts as a purchase:** an order that its customer still wants, paid or not yet, as with cash on delivery. Orders that were refunded in full, voided, expired or cancelled do not count, nor do test orders, orders without an e-mail address and lines with a quantity of 0. The export does not say which line of a partly refunded order went back, so all its lines count.
 - **Test orders** made with Shopify's Test payment gateway are left out. Those made in the test mode of Shopify Payments look like real ones in the file: [delete them](https://help.shopify.com/en/manual/checkout-settings/test-orders/processing-test-order) before the export.
 - **The item is the product,** all its variants in one. A line belongs to the product that has its SKU today, or else to the only one with its name. The last line of the output counts the lines for which there is none, and names the most frequent. If a fifth or more of what sold in the last 30 days has none, products are missing from the file, and the command stops. If you deleted them from the shop, add `--whole-list` to it, to the split after it and to both lines of [each week](#each-week).
-- **The item's ID is the handle,** the last part of the address of the product's page. Your page has it as `{{ product.handle }}` and finds each recommended product by it. A new title leaves the handle [as it is](https://shopify.dev/docs/api/liquid/basics#creating-and-modifying-handles). If you change a handle, do [the week's round](#each-week) the same day: until then the answers hold the old one.
-- **The customer's ID** in your theme is `{{ customer.email | strip | downcase | sha256 }}` ([the filter](https://shopify.dev/docs/api/liquid/filters/sha256)). A customer who changes their address there [has to verify the new one](https://help.shopify.com/en/manual/customers/customer-accounts). For the older legacy customer accounts we found nothing from Shopify that says so. [More on this ID](#the-customers-id).
+- **The item's ID is the handle,** the last part of the address of the product's page. A new title leaves the handle [as it is](https://shopify.dev/docs/api/liquid/basics#creating-and-modifying-handles). If you change a handle, do [the week's round](#each-week) the same day: until then the shelf leaves the product out. In a language for which you have translated the handle it does so too.
 
 ## WooCommerce
 
@@ -68,7 +73,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split day
 
 1. `Date range`: the last two or three years.
 2. `Format`: `CSV`. For `Time` choose `custom` and write `H:i:s`, so that the file has the seconds.
-3. `Filter by order`, `Order statuses`: take out `Pending payment`, which [nobody has paid](https://woocommerce.com/document/managing-orders/order-statuses/). `Processing`, `On hold` and `Completed` stay.
+3. `Filter by order`, `Order statuses`: take out `Pending payment` and `On hold`, which [nobody has paid yet](https://woocommerce.com/document/managing-orders/order-statuses/). Who need not pay could order just to see what others bought. Once paid they are `Processing`, and the next export has them. `Processing` and `Completed` stay: the orders of a status that you take out are in no list, and a round without an export does not bring them. If your shop took `On hold` before, its first round without them says that rows are gone, and if they are over a tenth it wants [`--last ''`](#each-week) once.
 4. `Filter by product`: tick `Skip fully refunded items`.
 5. `Misc settings`: tick `Custom PHP code to modify output` and paste this line, which puts [an ID](#the-customers-id) in the place of each address:
    ```php
@@ -79,27 +84,48 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split day
 
 The first line of the file has the three names, and each other line an ID of 64 characters, a number and a time.
 
+**The time zone** stands in the admin under Settings, General, `Timezone`. If it is a city, give the split that city. If it is an offset, as `UTC+2`, give it `--timezone Etc/GMT-2`: the sign is the other way round, and a city that changes its clocks would be an hour off for half of the year. There is no such name for an offset with a part of an hour. Give a city that has it all year, as `--timezone Asia/Kolkata` for `UTC+5:30` or `--timezone Australia/Darwin` for `UTC+9:30`.
+
 **A shop in another language** shows the words of WordPress and WooCommerce on this page in its own, as `Bezahlung ausstehend` for `Pending payment` and `Produktkatalog` for `Product Catalog`. The plugin for the orders stays English. The file of the products then has names of its own for the columns, and the split knows them by their places if you choose these four alone.
 
 **The products:** open Products, All Products, click Export, choose the columns `ID`, `Name`, `Published` and `Categories` and all product types but `Product variations`, and click `Generate CSV`. Save the file as `wc-product-export.csv`. The products that are published are for sale. Then run this, with [your shop's time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones):
 
 ```bash
 chmod 755 .
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split orders.csv day1 --for-sale wc-product-export.csv --timezone Europe/Berlin
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split orders.csv day1 --for-sale wc-product-export.csv --timezone Europe/Berlin
 ```
 
 - **The item is the product,** all its variations in one, by the number that your page has as `$product->get_id()`.
-- **The customer's ID,** which [the plugin](#on-the-page) works out for you, is `hash('sha256', strtolower(trim($order->get_billing_email())))`. For somebody who is logged in, `$order` is `wc_get_orders(['customer_id' => get_current_user_id(), 'status' => 'completed', 'limit' => 1])[0] ?? null`, their last order that you have marked as completed. For everybody else, and if there is no such order, send `visitor` as the ID: the answer is the best sellers.
+- **The customer's ID,** which [the plugin](SHELF-WOOCOMMERCE.md) works out for you, is `hash('sha256', strtolower(trim($order->get_billing_email())))`. For somebody who is logged in, `$order` is `wc_get_orders(['customer_id' => get_current_user_id(), 'status' => 'completed', 'limit' => 1])[0] ?? null`, their last order that you have marked as completed. For everybody else, and if there is no such order, send `visitor` as the ID: the answer is the best sellers.
 - **The address in the account does not say who somebody is.** Customers can change it themselves to any other, and WooCommerce does not check it. With an ID made of it they would see what is recommended to somebody else.
 - **Whoever orders with another person's address** is shown that person's list as soon as the order is `Completed`, in every shop whose checkout takes any address, as WooCommerce's does. You mark an order so, and one of downloads alone becomes so by itself when it is paid, or at once if it is free. The plugin's shelf then shows products chosen by that person's purchases, and a page of yours that sends `own` shows the purchases too.
 - **An insurance or a fee** that you sell as a product: delete the line with its number from `wc-product-export.csv`.
 - **Your own test orders** look like real ones in the file: delete them before the export.
-- **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file.
+- **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv && touch -r orders.csv small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file.
+
+## Products that people keep to themselves
+
+Leave them out of the list for sale, the first time and each week. Then the shelf shows them to nobody, and an order for one changes no shelf. Your other products go on telling what is said at the top.
+
+- **On Shopify** write their handles behind `--without`, as `--without parcel-protection massage-oil`, in the command above and in [`week.sh`](#each-week).
+- **On WooCommerce** run this line before the split, above and in `week.sh`, and put your products' numbers in place of 108 and 112:
+
+  ```sh
+  awk -F, -v private='108 112' 'BEGIN { split(private, p, /[^0-9]+/); for (i in p) if (p[i]) gone[p[i]] = 0 } $1 in gone { gone[$1] = 1; print "left out: " $1 > "/dev/stderr"; next } { sale[++n] = $0 } END { for (i in gone) if (!gone[i]) { print "not in the export: " i > "/dev/stderr"; exit 1 } for (i = 1; i <= n; i++) print sale[i] }' wc-product-export.csv > for-sale.csv
+  ```
+
+  Then write `--for-sale for-sale.csv` in place of `--for-sale wc-product-export.csv`, in the split above and in `week.sh`.
+  Compare the numbers that it says it left out with those in your shop. If one is not in the export, the line says so and writes no list, and the split stops. Take the number of a product that you have deleted out of the line. With several languages each translation has a number of its own, so write all of them in.
+- **Add each new product of this kind** yourself, on Shopify too. If you forget one, nothing says so.
+- **If your shop runs already,** change `week.sh`, export both files again and run it today. A [round without an export](#three-weeks-of-four-without-an-export) goes by the last list, so it takes nothing off. Until a round ends with the new bundle the old lists stay, and so do pages in a cache. A bundle from before brings the old lists back.
+- **If the split stops** because the list lacks a fifth of what sells, add `--whole-list` to it, and in `week.sh` [as told there](#each-week).
+- **If they are most of what you sell,** show everybody the best sellers: send `visitor` as the customer's ID. The plugin for WooCommerce sends the ID by itself, so leave it out then. In the shelf for Shopify [delete the lines](SHELF-SHOPIFY.md#what-others-can-learn-of-a-customer) that send what a customer bought.
+- **Your other products** tell less if you leave out all that fewer than five customers have bought. Nobody is shown those then.
 
 ## Build, serve and ask
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 ```
 
 The last line that it prints is the bundle's `<version>`. Save this as `compose.yaml` in the same directory:
@@ -117,7 +143,7 @@ services:
 Write into `.env` what it serves, and start it:
 
 ```bash
-echo "TAG=0.5.0" > .env
+echo "TAG=0.6.0" > .env
 echo "BUNDLE=day1/bundle/<version>" >> .env
 echo "PRELOAD=day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz" >> .env
 docker compose up -d
@@ -132,43 +158,17 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":
 
 The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year.
 
-If the build says that fewer than 50 customers of your newest orders bought an item again, use [two shelves](RUNNING.md#items-to-buy-again) in place of this one list.
+If the build says that fewer than 50 customers of your newest orders bought an item again, your shop is small, and this list with both kinds of products is [no better than a simple one](RUNNING.md#items-to-buy-again). The shelf for Shopify and WooCommerce shows products that are new to the customer, and nothing of what they buy again. Put up that one.
 
-What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Send a purchase with the order's own time, to the second. The next export then has the same purchase and counts it once; with 11:08:00 for 11:08:36 it counts twice. The hour that comes twice when the clocks go back counts as the first in an export, so a purchase of the second counts twice as well. For WooCommerce that time is `$order->get_date_created()->getTimestamp() * 1000`.
+What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Give each the order's own time, to the second, in WooCommerce `$order->get_date_created()->getTimestamp() * 1000`: with 11:08:00 for 11:08:36 the next export counts it twice.
 
 ### The customer's ID
 
-It is the SHA-256 of the e-mail address, in small letters and without blanks around it. The files and the gateway's logs then hold no address. The ID is not anonymous: whoever knows an address can work out its ID. Keep the files and logs as you keep personal data. Send the ID from your server and not from the customer's browser, since the gateway answers whoever asks.
-
-- **On WooCommerce** [a plugin](#on-the-page) asks the gateway from your server.
-- **On Shopify** a theme cannot ask. [An app proxy](https://shopify.dev/docs/apps/build/online-store/app-proxies) passes the page's request for `/apps/<path>` on to a server of yours, signed and with the customer who is logged in as `logged_in_customer_id`. That server [checks the signature](https://shopify.dev/docs/apps/build/online-store/app-proxies/authenticate-app-proxies), looks up the customer's e-mail address, works out the ID and asks the gateway. We have not tried this way in a shop.
+It is the SHA-256 of the e-mail address, in small letters and without blanks around it. The files and the gateway's logs then hold no address. The ID is not anonymous: whoever knows an address can work out its ID. Keep the files and logs as you keep personal data. Send the ID from your server and not from the customer's browser, since the gateway answers whoever asks. On Shopify [nothing sends it](SHELF-SHOPIFY.md).
 
 ## On the page
 
-This is for WooCommerce. One file shows a row of products and sends each purchase to the gateway. It was tried with WordPress 7.2 and WooCommerce 11.4.1, on the themes Ipsum, Twenty Twenty-Five and Storefront.
-
-1. Put [`recserve-shelf.php`](../deploy/recserve-shelf.php) into `wp-content/plugins/` of the shop. There you can switch it off in the admin, which `mu-plugins/` does not allow.
-2. If the gateway runs on another machine, change the address at the top of the file, and `127.0.0.1:8080:8080` in `compose.yaml` to that machine's private address. Let only the shop reach that port, since the gateway answers whoever asks.
-3. In the admin open Plugins and activate `recserve shelf`.
-4. Open the page that is to have the shelf, as the home page, add the block `Shortcode` and write `[recserve_shelf]` into it, and nothing else. A page can have several, each in a block of its own.
-5. For the pages of the categories open Appearance, Editor, Templates, `Product Catalog`, and add the same block under the products. This template also makes the page of the shop. A classic theme, as Storefront, has no such editor: there open Products, Categories, and write `[recserve_shelf]` into the `Description` of each category.
-
-**On the page of a category** the shelf is of that category, and on every other page of the whole shop. On the page of a product, a visitor without an order sees what sells best in the product's category, or in the whole shop if the category does not fill the row. `[recserve_shelf category="Clothing > Hoodies"]` shows that category on any page: write it with those above it, as in the export of the products, but a comma without `\`. `[recserve_shelf category=""]` shows the whole shop on the page of a category or a product too. If your shop has a few large categories, try that on the page of a product and look at both: at two of four shops the whole shop's best sellers found more than those of a large category (D373).
-
-**When it works,** the page has a row of products under "You may also like…", in the shop's language and with its own prices, buttons and links. The row is as long as those of your shop page. Open the page in a private window for what a visitor gets: the best sellers of 14 days. A customer who is logged in and has an order that you have marked as `Completed` gets products that they have not bought in the last year.
-
-**When it does not,** the place stays empty, and the rest of the page is as it was. If you are logged in as a manager of the shop, a line there says why:
-
-- `Failed to connect`: the gateway is stopped, still loads its files, or has another address.
-- `Operation timed out`: it took longer than a second. The page does not wait for it.
-- `2 products to show, and a row has 4`: hidden and sold out products are left out, and a row that is not full is not shown. A small category may have no more.
-- `the bundle does not know the category`: it is written another way, or it is new since the last round.
-
-If there is no line either, the browser runs no JavaScript or the plugin is not active.
-
-- **Caches:** you need to set nothing. The page holds an empty place, the same for everybody, and each browser then fetches its own shelf in a request that page caches do not keep. With WP Super Cache 3.1.7, set to keep the pages of customers too, each still got their own.
-- **A customer without a completed order in their account,** as somebody who only bought as a guest, gets the best sellers.
-- **Purchases** go to the gateway when an order becomes `Processing` or `Completed`, with [the order's own time](#build-serve-and-ask). If the gateway does not answer, the order goes through, a second later at most, and the next export brings the purchase.
+A row of recommended products in the shop's pages: on [Shopify](SHELF-SHOPIFY.md) by a file in the theme, on [WooCommerce](SHELF-WOOCOMMERCE.md) by a plugin.
 
 ## The page of a category
 
@@ -178,8 +178,8 @@ Name the category in the request, and every product in the answer is in it:
 curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":"auto","category":"Toys"}'
 ```
 
-- **On WooCommerce** [the plugin](#on-the-page) does it. The name is the category with those above it, as `Clothing > Hoodies`, and `Clothing` alone holds the hoodies too.
-- **On Shopify** a category is a product's `Type` or one of its `Tags`, since the export does not say [which collections a product is in](https://help.shopify.com/en/manual/products/import-export/export-products). Give the products of a collection its handle as a tag, `hoodies` for `/collections/hoodies`. On the collection's page the name is then `{{ collection.handle }}`.
+- **On WooCommerce** [the plugin](SHELF-WOOCOMMERCE.md) does it. `Clothing` holds what is in `Clothing > Hoodies` too.
+- **On Shopify** a category is a product's `Type` or one of its `Tags`, since the export does not say [which collections a product is in](https://help.shopify.com/en/manual/products/import-export/export-products). Give the products of a collection its handle as a tag, `hoodies` for `/collections/hoodies`. [The shelf](SHELF-SHOPIFY.md) then asks for it on the collection's page.
 - **A category with fewer products** than you ask for gives those it has, and none of another.
 - **The status 404** says that the bundle does not know the name: it is written another way, capital letters count, or the category is new since the last round. Leave the shelf out then.
 - **A product that changes its category** changes it here with the next round.
@@ -189,7 +189,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":
 Take [`weekly.sh`](../README.md#the-next-export) once, into the same directory:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/weekly.sh
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
 ```
 
 For Shopify, write this once as `week.sh` beside it, here in `/srv/shop`:
@@ -198,7 +198,7 @@ For Shopify, write this once as `week.sh` beside it, here in `/srv/shop`:
 set -e
 cd /srv/shop
 in=in-$(date +%Y%m%d-%H%M%S)
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 shopify orders_export.csv products_export.csv "$in" --without parcel-protection
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 shopify orders_export.csv products_export.csv "$in" --without parcel-protection
 bash weekly.sh "$in/orders.csv" --for-sale "$in/for-sale.csv"
 ```
 
@@ -211,12 +211,38 @@ bash weekly.sh orders.csv --for-sale wc-product-export.csv --timezone Europe/Ber
 Each week export both files again, put them in the place of the old ones, and run `bash week.sh`, or let cron do it after something has put the new exports there: `17 4 * * 1 bash /srv/shop/week.sh 2>&1 | tee /srv/shop/week.log`. Cron then mails you all of it, too.
 
 - **Give the same `--without` as on the first day.** If it is missing, the insurance is back and is recommended to everybody. Look at the ten in `week.log` each week.
-- **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer while it loads its files, for [4 to 5 seconds](../bench-results/outages/weekly.txt) with 700,000 order lines and longer with more: let your page leave the shelf out then. Purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round.
-- **Look at the date of the file of products.** The last lines say if the list for sale is that of the last export, letter for letter, and if it has brought back items that were not for sale then. The first is right if nothing was added or taken off, the second if you sell them again. Otherwise export the products again and repeat the round.
+- **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer while it loads its files, for [4 to 5 seconds](../bench-results/outages/weekly.txt) with 700,000 order lines and longer with more, and the shelf is empty then. With the `compose.yaml` of this page, purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round. A [list of items out of stock](RUNNING.md#items-out-of-stock) that you sent is gone too: send it again after each round. The plugin leaves out what is sold out by itself.
+- **Look at the date of the file of products.** The last lines say if the list for sale is that of the last export, letter for letter, and if it has items without a row in the last export that have older rows now. The first is right if nothing was added or taken off, the second if you sell them again, or if the last export lacked their orders. Otherwise export the products again and repeat the round.
 - **Read the last lines.** They give the date of the newest order, how well the lists did and three customers' lists before and now, by the products' names ([what to look for](RUNNING.md#the-last-lines-of-a-round)). The mail then says what a customer is shown: treat it as personal data.
-- **To go back to the bundle of the week before** if the export was wrong: `mv .env.before .env && docker compose up -d`. The gateway then forgets the orders of this export too.
+- **To go back to the bundle of the week before** if the export was wrong: `mv .env.before .env && docker compose up -d`. With the `compose.yaml` of this page the gateway then forgets the orders of this export too. With Kafka and Valkey they stay in the histories ([what to do](RUNNING.md#when-the-last-export-was-wrong)). If that bundle still holds [products that people keep to themselves](#products-that-people-keep-to-themselves), the shelf shows them again.
 - **To go back if the export was right** and only the lists are worse, keep its orders, or customers are shown again what they bought last week: `sed -i /^BUNDLE=/d .env && grep ^BUNDLE= .env.before >> .env && docker compose up -d`.
 - **If a file is missing, spoiled or only a part,** the round stops and says why, and the gateway goes on with the bundle it has. That is so too if orders of the last export are missing, or if a fifth or more of what sold in the last 30 days is not in the list for sale.
 - **If orders are gone on purpose,** or many customers sent theirs back after a sale, add `--last ''` at the end of the line with `weekly.sh` for one run. If they are more than a tenth, that run ends with the old bundle and gives the commands that take the new one.
 - **If the list is right all the same,** as in a shop whose items sell out in days or that has deleted products, add `--whole-list` at the end of that line, and for Shopify to the line before it too.
-- **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not the two that `.env` and `.env.before` name.
+- **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not those that `.env`, `.env.before` and, after a [move from 0.5.0](RUNNING.md#from-050-to-060), `.env.0.5.0` name.
+
+## Three weeks of four without an export
+
+If your shop sends its purchases, as [the plugin](#on-the-page) does, and most of your orders go through it, `bash weekly.sh` with nothing after it is enough. If you take many by telephone or in a store and keep them elsewhere, go on with an export each week.
+
+It needs a `compose.yaml` with Kafka and Valkey, which keep the purchases. This one takes the place of yours, and `.env` stays and gets one more line:
+
+```bash
+docker compose down
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
+echo "COMPOSE_PROFILES=app" >> .env
+docker compose up -d
+```
+
+The gateway answers again once `docker compose logs gateway` says `serving` ([more on this file](RUNNING.md#kafka-and-valkey-in-docker)). Then:
+
+1. After a week run `bash week.sh` with new exports.
+2. In the three weeks after it run `bash weekly.sh`, and in the fourth `bash week.sh` with new exports again. The report of each round gives the date.
+
+**A new product** is recommended to nobody until a round gets a list that has it, however often it is bought. So a product that you [keep out](#products-that-people-keep-to-themselves) stays out. The list alone is enough, without the orders. So in a week in which you have added products or taken some off, export the products, which takes seconds, put the file in the place of the old one, and run this in place of `bash weekly.sh`. It is your `week.sh` without the orders, so your line with `awk` runs too:
+
+`bash <(sed 's/weekly.sh orders.csv/weekly.sh/' week.sh)`
+
+- **Look each week for a line with `warning:`** among the last ones of the mail or of `week.log`. `your shop usually has 274 a week` in it says that the shop may not have sent all of its orders. The new bundle is served all the same, and what is missing comes with a new export alone ([more](RUNNING.md#a-round-without-an-export)).
+- **An order that you change after it was paid** stays among the events as it was: with the products, the address and the date of that moment. A product added later is missing, and an order with another address or date is another one to recserve. The next export puts it right.
+- **If the shop's settings have an offset and you give a city,** or the other way round, the round stops, but only once 10 order lines are in the export since the clocks changed. With fewer the orders of an hour can be missing or count twice until the next export.

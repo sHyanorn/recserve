@@ -38,7 +38,6 @@ const (
 	MaxK          = 100
 	VectorTop     = 200 // candidates from vector retrieval
 	MaxRecent     = 500 // items in a request's recent list, and the latest stored events a request reads
-	SourceVector  = "vector"
 	SourceCooc    = "cooc"
 	SourcePopular = "popular"
 )
@@ -69,7 +68,7 @@ var Reasons = []string{
 }
 
 // SimilarReasons lists those that an answer of Similar can report.
-var SimilarReasons = []string{StockUnavailable, VectorTimeout, VectorError, ShardsPartial, PopularTimeout, PopularError, StreamWindowEmpty, StreamIncomplete}
+var SimilarReasons = []string{StockUnavailable, PopularTimeout, PopularError, StreamWindowEmpty, StreamIncomplete}
 
 // Stages of a request, as the test hook names them.
 const (
@@ -77,7 +76,7 @@ const (
 	stageCache   = "cache"
 	stageFlight  = "singleflight"
 	stageEncoder = "encoder"
-	stageVector  = SourceVector // one call per shard
+	stageVector  = "vector" // one call per shard
 	stageCooc    = SourceCooc
 	stagePopular = SourcePopular
 	stageRanker  = "ranker"
@@ -138,6 +137,9 @@ type Request struct {
 	// Recent is the client's list of the user's latest items, oldest
 	// first, used as the history when the stored one cannot be read.
 	Recent []string
+	// Bought, if not nil, holds the user's history in place of the
+	// pipeline's store, which is not asked (D405).
+	Bought history.Store
 	// Arm is the user's arm; with mode Retrieval the ranker is not run.
 	Arm experiment.Arm
 }
@@ -157,8 +159,8 @@ type Item struct {
 	Score float64 `json:"score"`
 	// Own is true for an item of the user's history (Request.Own).
 	Own bool `json:"own,omitempty"`
-	// Source is what named an item of Similar: SourceCooc, SourceVector or
-	// SourcePopular; empty in a recommendation.
+	// Source is what named an item of Similar: SourceCooc or SourcePopular;
+	// empty in a recommendation.
 	Source string `json:"source,omitempty"`
 }
 
@@ -189,10 +191,6 @@ type Response struct {
 	// CacheErr is the first error of reading or writing the cache. The
 	// request went on as a miss and is not degraded by it.
 	CacheErr error `json:"-"`
-
-	// timed is true for an answer that depends on the request's time though
-	// its cache key does not hold it: it is not stored (Similar).
-	timed bool
 }
 
 // Cache holds responses under the key of what they depend on. An error of
@@ -488,7 +486,7 @@ func (p *Pipeline) excluding(out *unsold, raws []string) map[int32]bool {
 }
 
 // cached returns the response stored under key or, on a miss, compute's,
-// which it stores unless it was degraded or is timed. The cache is read
+// which it stores unless it was degraded. The cache is read
 // within rctx, ctx bounded by a budget, which done releases. Requests that
 // miss on one key at the same time compute the response once.
 func (p *Pipeline) cached(ctx, rctx context.Context, done func(), key cache.Key, compute func() (Response, error)) (Response, error) {
@@ -507,7 +505,7 @@ func (p *Pipeline) cached(ctx, rctx context.Context, done func(), key cache.Key,
 	resp, led, err := p.once(ctx, key, func() (Response, error) {
 		resp, err := compute()
 		// A cache that could not be read is not written either.
-		if err != nil || resp.timed || (cacheErr != nil || len(resp.Degraded) > 0) && !p.cacheDegraded {
+		if err != nil || (cacheErr != nil || len(resp.Degraded) > 0) && !p.cacheDegraded {
 			return resp, err
 		}
 		cctx, cancel := within(ctx, p.Budgets.History)
@@ -520,10 +518,6 @@ func (p *Pipeline) cached(ctx, rctx context.Context, done func(), key cache.Key,
 		}
 		return resp, nil
 	})
-	if err == nil && !led && resp.timed { // the answer of another request's time
-		led = true
-		resp, err = compute()
-	}
 	if err != nil {
 		return Response{Cached: new(bool), CacheErr: cacheErr}, err
 	}
@@ -801,7 +795,7 @@ func appendSet(b []byte, raws []string) []byte {
 }
 
 // history returns the user's latest MaxRecent stored events before req.TS,
-// with req.Now those after it too, or, if they cannot be read within hctx,
+// or those of req.Bought, with req.Now those after it too, or, if they cannot be read within hctx,
 // the request's context bounded by the history budget, req.Recent, as the
 // bundle's internal IDs, with their times, nil for those of req.Recent, and
 // their number: the store holds raw item IDs, and those the bundle does not
@@ -810,11 +804,14 @@ func (p *Pipeline) history(ctx, hctx context.Context, req Request, d *degradatio
 	err = p.stalled(hctx, stageHistory, -1)
 	var raw []string
 	if err == nil {
-		ts := req.TS
+		ts, store := req.TS, p.History
 		if req.Now {
 			ts = history.Open(ts)
 		}
-		raw, times, err = p.History.Before(hctx, req.User, ts, MaxRecent)
+		if req.Bought != nil {
+			store = req.Bought
+		}
+		raw, times, err = store.Before(hctx, req.User, ts, MaxRecent)
 	}
 	if err != nil {
 		if err := ended(ctx, stageHistory); err != nil {

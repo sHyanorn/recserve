@@ -42,6 +42,8 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 	}
 	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50},
 		[]string{"", "a", "b", "c", "d"}, m, nil, nil, []int32{4, 3})
+	b.Similar = make([]int32, 5*bundle.CoocWidth)
+	b.Similar[bundle.CoocWidth] = 2 // b, on the page of a
 	store := history.NewMemory(0)
 	s := New(live(t, b, store), store, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.Now = func() time.Time { return time.UnixMilli(1_700_000_001_000) }

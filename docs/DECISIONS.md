@@ -8,6 +8,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: Go supports each major release until two newer ones are out, so 1.27 and 1.26 are supported. grpc v1.85.0, client_golang v1.25.0 and otel v1.47.0 all require Go 1.26 or later in their go.mod
 - Alternatives: Go 1.26 (supported, but the toolchain the sister project matching-engine already uses is 1.27.3)
 - Amended 2026-11-11: go.mod and the Dockerfile's golang image move to 1.27.4, which fixes GO-2026-6859: `http.MaxBytesReader`, which `internal/api` puts on every request body, can make a server panic under HTTP/1. M6's figures were measured on 1.27.3, before the change, and were not rerun. experiments/m0 stays on 1.27.3, the toolchain of its recorded results
+- Amended 2026-12-31: go.mod and the Dockerfile's golang image move to 1.27.5, which fixes GO-2026-7038: a JSON body full of wrong values makes `encoding/json` build an error for each of them, and `internal/api` decodes every request body with it. Measured (one-off, a 4-vCPU cloud VM, `ParseRecommend` on a body of 1 MiB whose `exclude` holds numbers in place of strings, five calls each): 183 to 207 ms and 120 MiB allocated with 1.27.4, 48 to 90 ms and 44 MiB with 1.27.5. The figures of 0.5.0 were measured with 1.27.4.
 
 ## D002 HTTP/JSON outside, gRPC inside
 - Date: 2026-11-08
@@ -989,6 +990,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: Anyone who could reach the gateway's port could write events into any user's history and read any user's recommendations; Gorse's server takes an API key on its RESTful API. A file keeps the token out of process listings and environment dumps, which show a flag's value and a variable. Checking before the limits keeps requests without the token from spending the rate and the slots of the clients that have it.
 - Alternatives: the token in an environment variable or a flag (process listings and dumps show both); TLS client certificates or OAuth (a PKI or an authorization server for one shared secret); a token per client (a list of clients to keep, where no limit or metric is per client yet); the probes and `/metrics` behind the token too (the kubelet and Prometheus would each need it, and neither route reads a user's data or writes)
 - Amended 2026-12-22: `TestBearerToken` and `TestBearerTokenBeforeTheLimits` also send the scheme alone and the scheme with an empty token.
+- Amended 2026-12-31: the token's file that docs/RUNNING.md made with `umask 077` is its owner's alone, and in its image the gateway runs as user 65532, so it did not start. The page has a way for a container, with `chown`. Tried with the `compose.yaml` of docs/SHOPS.md, a request with the token and one without, and a round of `weekly.sh`
 
 ## D087 A release starts by hand on GitHub's Actions page too, and its run makes the tag
 - Date: 2026-12-22
@@ -1120,6 +1122,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: The images were published and no document could be followed with them: the path of ONNX Runtime stood in the Dockerfile, a swap could not reach the admin port, and a bundle needed a clone, uv and a C compiler. A shop now needs Docker, its CSV and three commands
 - Limits: linux/amd64 only. README.md on main names the version in CHANGELOG.md before its images are published. The build slows with the share of the best-selling item, since each request of the ranker's training counts that item's pairs: with one item in a third of 360,000 rows, and ten in three quarters, it took 117 s. Docker makes a missing directory to mount as root, and the tools then run as root
 - Alternatives: a fixed user with `--user "$(id -u):$(id -g)"` in every command (left out once, it ends in a permission error); the tools in the gateway's image (Python and 300 MB in what serves); `tokenizers` in a dependency group of its own (changes the lock file that the recorded runs name, for the same image)
+- Amended 2026-12-31: a directory with the mode 700, or a file with 600, ended the start with `permission denied` and no word more. The error now says as which user the gateway runs and which commands help
 
 ## D097 A gateway starts while Valkey cannot be reached
 - Date: 2026-12-23
@@ -1176,6 +1179,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Tests: `TestProperty14Similar` compares random answers with a plain reading of point 1, also on catalogs of more items than the 200, and a variant that ignores the exclusions fails it. `TestSimilarAcrossSwap`, `TestSimilarCache`, `TestSimilarTogetherAtOtherTimes`, `TestSimilarDegraded`, `TestSimilarSources`, and in the API `TestSimilar`, `TestSimilarSharesTheLimits`, `TestBearerToken` and the contract test. `make bench-pages STEP=check` sends the built gateway every ask of the confirming periods; its first run found that the search left out the partners already picked, and so took other items than those measured at the end of the 200, which the property test now covers
 - Limits: The table and the vectors are the bundle's, so a new item goes with nothing until the next build: it gets best sellers if it is in the bundle and a 404 if it is not. In the last Musical_Instruments span 31% of the places went to best sellers. The table holds what lies within five places in a customer's sequence, in the order of the item IDs within one moment, so an order of 60 items pairs each with its neighbours in that order only. The gain is on what is bought together on one day. On one item at a time no gain was shown, and for the shop's next purchase the best sellers did better, 0.0765 against 0.0503 (post hoc, docs/BENCHMARKS.md)
 - Alternatives: the stream state's pairs, which follow events as they arrive (worse on both data sets, and without the items of one order); the blend (0.0028 more on the shop, a vector search for every request, and not what the choice took); `item_id` in `/v1/recommend` (its answer depends on a user's history, arm and ranker, none of which applies); an unknown item answered 200 with best sellers (a shop would not see that its bundle is old or its IDs are written another way)
+- Amended 2026-12-31: points 1, 2, 4 and 5 hold for bundles and gateways of before 0.6.0. The item's row is that of `similar.npy`, the vectors are no source any more, and the result cache is out of the route (D415, D416)
 
 ## D101 A customer without a history gets the best sellers in plain order
 - Date: 2026-12-23
@@ -1208,6 +1212,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D104 A bundle says where its data ends, and a swap to older data warns
 - Date: 2026-12-23
+- Amended by D334: the warning comes if it ends a minute or more before
 - Decision: `newest_event`, the date of the manifest's `newest_event_ts` (D095), stands in the answer to a swap, in its log line and in the line `serving` of a start. `recserve_bundle_newest_event_timestamp_seconds` gives it for the bundle that is served. A swap to a bundle whose data ends before that of the bundle it replaces is made, and its answer and the log have a `warning` with both dates. The alert `BundleDataOld` fires on a bundle whose data is more than 14 days old, a number that the operator changes in the rule
 - Rationale: An export cut to its first 60% went through split, build and swap with a 200 and `missing_items` alone to show it, and a gateway restarted after a swap serves the bundle its command names, which only the version told. The end of the data is known, so both can be said. Prometheus's rule is the place for the number, since the shop's own rhythm of exports decides it, and a flag would only pass it on. 14 days are the stream window of README.md's build, and twice a weekly export
 - Limits: A cut that keeps the newest rows is not seen. A swap back warns too. A bundle built before 0.2.0 does not say where its data ends, so it has no metric and neither warning nor alert. The date is that of the newest event kept by the split, so a single event of tomorrow hides an old export
@@ -1911,6 +1916,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The items for sale come from WooCommerce's own export of products, by a line of awk that keeps the published ones. `Product Id` in the orders is the product's number for a variation too, so all variations are one item, and the export of products leaves them out
 - Checked by hand on WordPress 7.2 with WooCommerce 11.4.1 and the plugin 4.1.5, through its page in a browser as docs/SHOPS.md says, on seven invented orders. Jane@Example.com and jane@example.com came out as one ID, an order without an address with none, and a returned line, a refunded, a cancelled and an unpaid order were not in the file
 - Limits: the plugin may change its names. The box for PHP needs the right `edit_themes`, and the page gives `tr` for those without it. Nothing in the file marks a test order
+- Amended 2026-12-31: `On hold` is out too. Such an order waits for its payment, and somebody could place some for nothing and read from the lists what others bought (D415). Once paid it is `Processing`, and the next export has it. The plugin sent paid orders alone already. Tried with `split.py` on a made-up shop: the first export without such orders says `rows of the last export are gone`, and stops if they are over a tenth of the last one, for which docs/SHOPS.md gives `--last ''`. The export after it, with the same orders paid, goes through without a word
 
 ## D173 A Shopify export that a spreadsheet has spoiled or that is only a part is refused
 - Date: 2026-12-24
@@ -2624,7 +2630,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What the API of today tells: an own item's `score` is the number of the customer's events on it, and with `ts` only events before it count. So the gateway says how many events it holds of a customer on an item in all, up to the last export's end, and at the very millisecond of a row. `/v1/admin/preload` answers with the number of rows in the files alone. No new field is needed
 - Decision:
   1. Before it loads the files, `weekly.sh` takes the 200 newest rows since the last export's end. A row counts if the gateway holds more events of its customer on its item than up to that end: the shop sent a purchase of it. If one row is held at its own time, the two agree and it stops asking. It also stops once the gateway does not answer, since 200 rows at two seconds each would hold the round up for minutes. An answer without the history (`history_unavailable`) says nothing of what the gateway holds, since the read took longer than its 5 ms, so the question is asked again, up to ten times, and then counts as not answered
-  2. **Five rows that count and none at its own time** give the warning, the last lines of the round. Such a row needs the same customer, the same item and the same week, so five are no chance, and a shop that sends few of its purchases right has one found among them sooner than five others
+  2. **Five rows that count and none at its own time** (amended by D336) give the warning, the last lines of the round. Such a row needs the same customer, the same item and the same week, so five are no chance, and a shop that sends few of its purchases right has one found among them sooner than five others
   3. It is a warning and no stop, since a shop that sends views and no purchases gets it too
   4. The two commands of README.md and that of `weekly.sh` have `--timezone` in sight. They say UTC, which is right for the made-up shop that `sample_orders.py` writes, and the text below asks for the shop's own
 - What it does not find: a customer's ID written another way, since the gateway then holds the purchase for another customer. The shop sees that at once, because its known customers are answered as strangers. Items that the bundle served does not know, and customers with more than 100 different items if this one is not among their first 100. A gateway with `-api-token-file` does not answer
@@ -2637,6 +2643,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - With new orders and a list of 45 days before, `weekly.sh` ended with status 0, and 6% of a tester's answers named items that the shop no longer sold
 - Decision: with `--last` and `--for-sale` the split looks for rows of the time that the last export covers whose items are in none of its files. The last list had left these items out and this one has them. It says how many items and names the three with the most such rows, and `weekly.sh` says it again at its end. The round goes on, since an item can come back on sale
 - The same old list a week later brings nothing back, and the right one after it does, since the last export then had the old one. So the message says both: the items are sold again, or one of the two lists is out of date
+- A week after an export without the orders of a whole category, the next one had them again, and the message said that its 15 items had not been for sale. They had been all the time. It now says what the split sees, items without a row in the last export's files, and both causes (2026-12-31)
 - The split writes the SHA-256 of the list beside its files, as `Shop.for-sale.sha256`, and says if the next list is the same file. A shop whose list did not change gets this note too, so it asks and does not stop
 
 ## D226 The split names a column that says refunded, and takes the rows
@@ -3831,7 +3838,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - State: in for 0.6.0
 - Problem: three lists of item IDs tell an owner little, and the three files of the split hold no names
 - Decision: the split reads them where they already are. An export often has a column such as `Description` or `Product name`, and the list for sale a column `Name`. The list's go first. A column called `Name` in the export is not taken, since it may hold a customer's name, or an order's number as at Shopify
-- They go to `Shop.names.tsv` beside the split's files, cut to 25 characters, so that five stand in one line of a mail
+- They go to `Shop.names.tsv` beside the split's files, cut to 80 characters. It was 25, so that five stood in one line of a mail, and then `Gartenmöbel Klassisch Nr.` did not say which product it was (2026-12-31)
 - Shopify's IDs are handles, as `red-wool-scarf`, and need no name. For WooCommerce docs/SHOPS.md has one more column ticked in the export of the products. Its columns are named in the shop's language, so `list_columns` knows the four that the page names by their places (D308). An item without a name shows its ID
 - Alternatives: names in the bundle (the gateway has no use for them); an export of its own (one more thing to forget each week)
 
@@ -3892,6 +3899,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - In the bundle `categories.json` holds for each name the items, those that the most customers bought first. `popular.npy` could not order them: it has at most 500 items, of the last 30 days. A bundle with the file loads in a gateway of before, which leaves the file unread
 - An item that is new since the bundle, or has changed its category, waits for the next one, as every new item does
 - **A week whose list has lost the categories** would turn every category's page into a 404 without a word. So the split with `--last` warns if more than half of the last export's names are gone, and `weekly.sh` shows the line at its end. That one condition covers a column that is not there, an empty one, and names in another language. It is no stop: a shop may rename its categories
+- Amended 2026-12-31: an export of products without `Published` was told to name a column with `--item-column`, which then failed at the file of the orders. A list whose first column is `ID`, with no other name for the item, is now said to lack `Published`, and where to choose it
 
 ## D309 `coverage` with a category counts one shard
 - Date: 2026-12-26
@@ -3930,10 +3938,15 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-26
 - State: in, after 0.5.0
 - Decision:
-  1. `deploy/recserve-shelf.php` goes into `wp-content/plugins/`. The owner sees it in the admin and can switch it off there, and `Requires Plugins` keeps it from running without WooCommerce. Files in `mu-plugins/` run always and [cannot be switched off in the admin](https://developer.wordpress.org/advanced-administration/plugins/mu-plugins/)
+  1. `deploy/recserve-shelf.php` goes into `wp-content/plugins/`. The owner sees it in the admin and can switch it off there. `Requires Plugins` keeps the admin from switching WooCommerce off before it, and wp-cli does not ask. A page with the shelf then ended with the status 500, so without WooCommerce the shortcode gives nothing (2026-12-31). Files in `mu-plugins/` run always and [cannot be switched off in the admin](https://developer.wordpress.org/advanced-administration/plugins/mu-plugins/). A shop with the file in both places had every page end with the status 500, the admin's too, since PHP does not take a function twice. The second file now does nothing (2026-12-31)
   2. The shortcode `[recserve_shelf]` works in a page and in a template of a block theme. A hook of the product page would leave out the home page
   3. It writes an empty place and one line of JavaScript, which asks the shop by POST at `?wc-ajax=recserve_shelf`. WooCommerce answers that path with headers against caching and `DONOTCACHEPAGE` (`wc_ajax_headers` in `includes/class-wc-ajax.php` of [11.4.1](https://downloads.wordpress.org/plugin/woocommerce.11.4.1.zip)). So a page that a cache keeps holds nothing of any customer, whatever the cache is set to, and the page does not wait for the gateway
 - Measured on WordPress 7.2 with WooCommerce 11.4.1: with WP Super Cache 3.1.7 set to keep the pages of customers who are logged in too, the kept pages had the same empty place, and two customers and a visitor each got their own shelf. With a gateway that answers after 5 s the page came as fast as one without the shelf, and the place stayed empty after 1.1 s
+- **The button Back,** 2026-12-31: where a cache keeps the pages of customers, WordPress no longer forbids the browser to keep them, and Chromium gives such a page back as it was left. A customer looked at the shelf and logged out, and whoever pressed Back on the same computer saw that customer's products. Now the shelf goes with `pagehide`, and with `pageshow` it is asked for anew if the page comes from there. A shelf that is on its way when the page goes is dropped
+  - Seen on WordPress 7.2, WooCommerce 11.4.1 and WP Super Cache 3.1.7 with `Make known users anonymous`: before, the restored page had the customer's four products from its first frame on. Now it is empty in the first frame, and the visitor's four come about 20 frames later. The same with two shelves on a page, with Back while still logged in, with a shelf that was on its way, and without a cache, where the page is loaded anew
+  - To see it: log in, open the page with the shelf, delete the site's cookies, go to another page of the shop and back. It takes the whole Chromium: the headless shell keeps no page, and Playwright starts either with `--disable-back-forward-cache`
+- **Several languages,** 2026-12-31: on a German page the shelf was in English, and with English products where German ones exist. The browser now asks at the page's own address, `?wc-ajax=recserve_shelf`, from which Polylang takes the language. Each product goes through `wpml_object_id`, the filter of WPML that Polylang has too, and a product that is there twice then is shown once. Tried with Polylang 3.9.3, products and their categories in two languages. Without such a plugin the filter gives the ID back
+  - Left as it is: each translation has an ID of its own in the export and in the purchases, so one product counts as several. On a made-up shop of 5,029 customers and 895 products, half of the customers in either language, the first ten different products held 284 right new ones for 983 customers, and 298 with one ID for each product. Of 20 asked for 0.3 were a product twice. To join them takes the same rule in three places, the plugin, the export and the pages of the categories. Where one lacks it the purchases do not follow the export
 - Limits: without JavaScript there is no shelf. A cache that keeps answers to POST would mix them up
 - Alternatives: writing the shelf into the page with `DONOTCACHEPAGE`. The page would wait up to a second for a slow gateway, and a cache in front of WordPress does not read that constant
 
@@ -3956,14 +3969,21 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. A product is shown if WooCommerce says `is_visible()` and `is_in_stock()`. The row has as many as the shop's own (`wc_get_default_products_per_row`). With fewer there is no shelf
   3. WooCommerce's template `single-product/up-sells.php` shows them, so a theme that has its own is followed, and the heading is in the shop's language
   4. The gateway has one second. WordPress takes no less with cURL (`max($options['timeout'], 1)` in `wp-includes/Requests/src/Transport/Curl.php` of [7.2](https://downloads.wordpress.org/release/wordpress-7.2.zip)). The page does not wait for it, but a PHP process does
-  5. A manager of the shop sees in the place why there is no shelf. Everybody else sees nothing
+     - **After a request that waited in vain nobody asks for 30 seconds,** 2026-12-31. A gateway that hangs took one process for a second for each shelf, and with 6 processes and 18 visitors at a time the shop's other pages waited too. The answer that says so stands in a transient, so a manager still reads why. Tried so on WordPress 7.2 with the gateway's container paused: a request for a shelf took 2.31 s before and takes 0.71 s now, where it takes 0.63 s with a gateway that answers. The shelf was back 25 s after the gateway
+     - Only a request that took 0.9 s or more counts. A gateway that starts again refuses at once, and that costs nothing
+     - Orders are sent all the same: one that was paid within the 30 seconds was in the gateway's next answer
+  5. A manager of the shop sees in the place why there is no shelf. Everybody else sees nothing. With the port 8081, the shop's own address or `/v1` behind the address a manager read `0 products to show`, as if the products were hidden. An answer without `items` is no gateway's, and the line now says so, with the address (2026-12-31)
 
 ## D315 The plugin sends an order once it is paid, and CI only reads its syntax
 - Date: 2026-12-26
 - State: in, after 0.5.0
 - `woocommerce_order_status_changed` sends the order when it comes to a paid status from one that is not. `woocommerce_payment_complete` leaves out what a manager marks as paid, and `woocommerce_order_payment_status_changed` a bank transfer, which comes from `on-hold` (`status_transition` in `includes/class-wc-order.php` of 11.4.1)
+- With cash on delivery an order is `processing` as soon as it is placed. In the trial's shop, with 77 orders in 14 days, 10 made-up ones for one product, each with an address of its own, brought it to the second place of the best sellers and 15 to the first (2026-12-31). To wait for `completed` would keep every purchase from the gateway until somebody marks the order, so docs/SHOPS.md says it
 - The time is the order's own. An order placed at the checkout was sent, the gateway's next answer for this customer left its product out, and the next export had the same second, so `weekly.sh` found nothing that counts twice
 - WordPress has no request that does not wait: with `blocking` false cURL still runs to its end (`Curl.php`, as in D314). So a slow gateway holds the checkout for a second at most. With one that answers after 5 s the change to `Processing` took 1.19 s, and 0.13 s without the plugin
+- A gateway with `-api-token-file` refused the shelf and every order. `RECSERVE_TOKEN` in `wp-config.php` now goes with both as the bearer token. There, and not in the plugin's file, since a new version replaces that one. Tried with the right token, a wrong one and none: with the right one shelf and order came through, and no page and no line for the manager held it (2026-12-31)
+  - A token read from a file with a line end behind it broke the request in two, and the gateway refused shelf and order with `body: EOF`. The plugin cuts it off, as the gateway does with its own file
+  - An address that answered with 307 sent the token on to another host, as WordPress follows up to five. The plugin follows none. An address with `/` at its end worked by such an answer alone, so the plugin cuts that off too
 - CI runs `php -l`. All else in the file is calls of WordPress and WooCommerce. A test with stand-ins would test these, and a real shop in CI needs their servers. `test_shopify.py` holds the one thing that can go wrong without a sign, the ID, against the ID of the exports
 
 ## D316 The build says one thing of a shop's `own` "auto"
@@ -4014,6 +4034,72 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - As the pages say: the names in the last lines, letters like ü in names and categories, a category new this week, a category with fewer products than a row, a purchase in the next answer for its customer
 - Not walked: Shopify, since a shop there needs an account. `scripts/shops-images.sh` runs its commands on made-up files
 
+## D320 A weekly round without an export: the last round's files and the purchases that Kafka holds
+- Date: 2026-12-27
+- State: in, after 0.6.0
+- Problem: an owner had to export the orders each week, though the gateway receives each purchase and Kafka keeps it for two years. Gorse computes its lists again from the events by itself
+- Decision:
+  1. `weekly.sh` with no CSV reads the purchases with `ingest -purchases MS`, in the image of ingest, which has the Kafka client and stands in the network of compose already. It is `Tail` of `internal/events` up to the ends that it lists at its start, so that it knows whether it has read all. Kafka's own console consumer needs no code, but it ends by a time limit, with the same status whether it is through or not. It took 10.7 s for 1,000,000 events and 26 s for 10,000,000, and this takes 2.9 s and 33 s
+  2. `split --since MS` puts them after the rows of the last round's files and goes on as with an export. So everything after the split is as it was
+  3. The new files keep what only an export brings: its list for sale (`listed` in `Shop.left-out.json`, D430), its categories, names and the list's checksum. Without the first, a fee that the list had left out came back into the bundle with its next purchase
+  4. Purchases are events of the kind `purchase` alone. Until now nothing read the kind (D094), and a history still counts every kind
+  5. `--last` compares nothing here, since the last files are part of the new ones
+  6. The list for sale of the last export holds on, and what is new waits for a new list (D430)
+- Checked on `uci` and five parts of X5, four rounds each ([record](../bench-results/weekly/events.md)): with the same orders in both, the three files are the same to the byte in each of the 24 rounds, and so is the bundle in each of the nine pairs that were built. `scripts/readme-images.sh` holds it on the images, through the gateway and Kafka
+- What it leaves out: sending again what the plugin could not send, and telling made-up purchases from real ones. The report gives the purchases a week beside those of the export, and the next export is free of them
+
+## D321 From when on events are new, and when they do not follow an export
+- Date: 2026-12-27
+- State: in, after 0.6.0
+- `Shop.exported`, which each split writes beside its files, holds E, the time of the export's last order. A round from events hands it on, and the next export moves it. `.env` names the directory, so a round that was killed, or taken back, leaves the old files and the old E together
+- **What is new:** the events that a gateway took at or after E, whatever time they carry. An order that was paid after the export has an older time and would be lost by its own. Each round reads from E again, and not from where the last one ended: what it has read before is in the last files and counts once. So no offset is kept that a failed round could leave behind
+- **What is the same purchase:** customer and item are the same, and the times are less than a minute apart. An export may give no seconds. A customer who buys the same item twice within a minute counts once
+- **When events do not follow,** the split stops. The evidence is the last 7 days of the export: half of its order lines or more must have come as events. That fails in one way for all that can be wrong, and needs no state of Kafka to be kept:
+  1. Kafka's data was deleted or its topic made anew after those days: none is found
+  2. The shop began to send after the export: few are found. The purchases between the two are in neither
+  3. The two write a customer or an item in another way: none is found
+  4. The zone is wrong: the same customers and items are found at times that all differ by the same quarters of an hour, up to 14 hours. The message gives the hours. East of UTC the purchases of these hours after the export would be lost, and west of it they would count twice
+  5. Most orders never pass the web shop, as those by telephone that are kept elsewhere: events alone would lack them each week. An order that is typed into WooCommerce is sent by the plugin like any other
+- **Why half:** a shop that sends its orders finds all of them (320 of 320 lines of the made-up shop, 11,589 of 11,589 of UCI), and one whose Kafka is new or whose zone is wrong finds none, so any share between tells these apart. What decides is a shop that takes a part of its orders by telephone. With half of the orders missing for four weeks 5.9 of ten items are those of an export, and the bundle of an export a week before has 6.2 ([table](../bench-results/weekly/events.md#orders-that-never-came-as-events)). So from there on a round from events is no nearer to the export than no round at all. With a quarter missing it is 7.0. A shop below half goes on with an export each week, and the message and docs/RUNNING.md say so. The right items were no help: they stay level, since items from an order that never came may still be shown and are often bought again
+- A second reader counted the same on other weeks and draws, items of ten that are those of the export. At UCI 5.9 to 6.3 with 40% of the orders missing, 5.8 to 6.1 with half, and 5.8 with the bundle of the week before. At X5's remainders 0 and 1 they are 7.0 to 7.6, 6.9 to 7.3, and 4.3 to 4.5. So at half a round from events is still as near to the export as the bundle of the week before, or nearer, and a stop above half would keep the worse one. [Counted again](../bench-results/weekly/events.md#four-and-five-in-ten-missing) it is 6.2 to 6.4, 5.9 to 6.1 and 6.2 at UCI, and 7.1 to 7.4, 7.0 to 7.3, and 4.8 and 5.5 at the two parts of X5
+- `ingest -purchases` also fails if Kafka has deleted records since a week before E, as far as its offsets show (D062)
+- No `Shop.exported` is written, and the round then stops, if the times have no zone and `--timezone` does not name it, or if the export ends over an hour after the clock, as one of Melbourne read as UTC does. Directories of 0.6.0 have none either, so one export comes first
+- **An event that no row can hold** is left out and counted: one without a customer or an item, or with a time over 30 days before E. The gateway takes a time in 1980, and Kafka keeps it for two years, so to refuse it as in an export would stop each round until the next one
+- Seen on compose with a made-up shop of 20 orders a day in Melbourne: with `--timezone Australia/Melbourne` the bundle was that of the export (038860b41146). With `--timezone UTC` the round said 11 hours, without a zone it said that `Shop.exported` is missing, with a new Kafka volume it found 0 of 320 lines, and with records deleted it said so. Each time the old bundle went on. A round killed in the split, and then run again, gave the bundle of the export
+- Limits: if Kafka lost data within those 7 days the round may stop though all since E is there, and one export mends it. A loss after E of a part of the events, as after a gateway was down for hours, is seen by the days without an order alone (D300)
+- Amended 2026-12-31: the messages of the round name WooCommerce's two statuses of a paid order. An export without `Processing` lacks the orders of the last days, and they came as events before its end, so no round without an export takes them. Orders that are `On hold` are in no export any more (D172) and are sent once they are paid. In an older export they count against the half
+
+## D322 A round from events stops if the shop sends no more
+- Date: 2026-12-27
+- State: in, after 0.6.0. The rule was written before it was tried
+- Problem: a plugin that stopped sending leaves the last round's orders as they are, and the round would build a bundle from old orders, or the same one again, and end with status 0
+- Rule:
+  1. No purchase since the last export: it stops
+  2. No order in the last 7 days or more up to now, in which the shop usually has 10 orders or more together by D300's median of the same weekdays: it stops
+  3. Fewer days than 7, with 10 usual orders or more: they are named, as D300 does. With events the days up to yesterday count, and those since the last export are named in each round, since only an export can fill them
+- Tried on compose with 20 orders a day: none since the export stopped it, 9 days without one stopped it, 4 days were named and the round went on. A shop with one order a day is not stopped by 9 days, since these are 9 orders
+
+## D323 A new export every four weeks
+- Date: 2026-12-27
+- State: in the report of a round without an export, as a date
+- Counted ([table](../bench-results/weekly/events.md)) with 2% of the orders sent back, which the export lacks and the events have, on UCI Online Retail II and five parts of X5
+- After one to four weeks 8.1 to 8.7 of ten items are the same as from an export. A week more of orders alone changes more: 4.2 to 7.0 are the same. The right items stay level: 0.770 a customer from exports and 0.775 from events over UCI's four rounds, 0.293 and 0.295 over the five parts of X5
+- The next lines are of UCI alone, since X5's orders span four months
+- After 13 weeks there are 6% fewer right items than with an export, and after 26 weeks 10%
+- Items that are new since the export have no name and no category, and with a list for sale they wait for a new one (D430): 2% of the purchases after four weeks, 11% after 13 and 21% after 26. That comes first, so it sets the four weeks
+- An export after four weeks of events passes `--last` with 2% and with 10% of the orders sent back
+
+## D324 A start writes the preload files to Valkey beside its other work
+- Date: 2026-12-27
+- State: in, after 0.6.0
+- Problem: a gateway of `deploy/compose.yaml` that was killed did not answer for 4.3 seconds with 752,174 order lines of UCI Online Retail II, 5,831 customers
+- Where they went, as the median of six kills ([record](../bench-results/outages/start.txt)): 0.3 s until Docker has started the container again, 2.5 s for the `-preload` files, 0.15 s for 42,016 events of Kafka, and 1.4 s for the bundle and its stream tables
+- More than half was for the files, and most of that was waiting: the gateway wrote 100,000 events to Valkey, waited for its answer, added them to the stream state, and took the next. A profile has 0.9 s of its own work in that part
+- Amended by D335: the queue has a bound
+- Decision: at a start with Valkey the events go into a queue, and one goroutine writes them in their order while the stream state and the bundle are made (`inBackground`). The gateway serves once Valkey has all of them, and ends with its error as before. It now takes 2.9 s, and the files 1.2 s. With 1,992,408 lines of X5 it takes 11.4 s where it took 16.0, and the files 3.2 s where they took 7.8
+- Not touched: a gateway without Valkey, whose histories are its own memory, the late load once Valkey can be reached (D097), and `/v1/admin/preload`, which answers when the store has the events
+- What is left is the gateway's own work on one core: 1.2 s for the files and 1.3 s for the bundle, and at X5, whose customers have 100 lines each, 7.6 s for the bundle. In UCI's profile five sixths of the bundle's part are the pairs and lists of the stream state. Neither has a simple mend that was seen. To leave the files out when Valkey has them already would take a mark in Valkey of what it holds, and the stream state needs them all the same
+
 ## D326 The plugin reads the shelf's shortcode alone, and in a template only in a block of its own
 - Date: 2026-12-27
 - State: in for 0.6.0, in place of the last sentence on the block in D318
@@ -4048,6 +4134,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - `preg_replace_callback` with `do_shortcode_tag` in place of `do_shortcode`. It leaves out how WordPress guards a shortcode inside a tag: where the content of a page shows a template, a review with `<a href="#" title='[recserve_shelf category="&#039; onmouseover=alert(1) x=&#039;"]'>` ran its script in the browser
   - `current_priority()` of `the_content`, to leave out templates that a page builder shows by a shortcode. It gives the priority of the outermost content, so a product's description that `[product_page]` shows lost the category of a shelf in a box
   - To write `&gt;` into the shortcode and leave the reading to WordPress. The `>` of a tag that a visitor writes into a review could be taken for one of the shortcode, and the tag would stay open
+- **A paragraph and the classic editor,** 2026-12-31: `[recserve_shelf category="Clothing > Hoodies"]` there reached the plugin as `”Clothing`, as before D318 in a block `Shortcode`, and the place stayed empty. Now the plugin reads a shelf with `>` in its shortcode in the content as the owner wrote it, before WordPress makes the blocks and the quotes, and no other shortcode with it
+  - No visitor's text is in the content at that time. Tried with three reviews of a product, one with `[recserve_shelf category="Toys > x"] [products ids="69"]`, and pages that hold a shelf with `>` and `[product_page id="10"]`, in two blocks, in one paragraph and in the classic editor: product 69 was on none of them, and the reviews were text, as before
+  - A shelf without `>` is left to WordPress, which then also takes `[[recserve_shelf]]` for text
+  - Not covered: such a paragraph in a synced pattern
 - D315 stands: CI reads the file's syntax alone
 
 ## D327 Each shelf on a page has an id of its own
@@ -4068,6 +4158,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. The way back leaves `PRELOAD` as it is. With the files of the older bundle, as the page had it, a gateway without Valkey did not know a customer who was new in the last export. The gateway of 0.5.0 reads the files that 0.6.0 split
 - Run with images of both versions, each built from its branch, on made-up shops of Shopify and WooCommerce set up by 0.5.0's own page: the commands and a round, and in the WooCommerce shop the way back, a round of 0.5.0 and the way forward again. A shop of `docker run` went up, back and up again with a round after each, and each week's new customers were known after every step. `deploy/compose.yaml` went as far as the first round. In both a round with the new `weekly.sh` alone was refused before
 - `scripts/shops-images.sh` and `scripts/readme-images.sh` run the commands of the two with a `compose.yaml` in CI. The images of 0.5.0 are not public yet, so there both versions are this tree's. The scripts see which image runs and what else does, and cannot see that 0.5.0 refuses a bundle
+- Amended 2026-12-31: 0.5.0 is public. Both scripts now start a shop on its images by its own page, move it by the commands, do a round and go back, and in the one with Valkey a purchase from before the move must be known at each step. By hand the same with `docker run`: a gateway without Valkey does not know that purchase until the next round, and the page now says so. The way from 0.4.0 goes to 0.6.0 at once, by the commands that went to 0.5.0, and `scripts/readme-images.sh` runs it from the public images of 0.4.0 and back
 
 ## D329 An order in another person's name shows their shelf, and the page says so
 - Date: 2026-12-27
@@ -4076,6 +4167,99 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - D313 named downloads alone. It concerns every shop whose checkout takes any address. An order of downloads alone, free or paid, was `Completed` at once, and one of goods stayed `Processing`
 - It shows products chosen by the other person's purchases. What that person bought in the last year is left out, since the plugin does not send `own`
 - Alternative: take the order's address only if it is the account's own and verified. Customers who order with a second address would get the best sellers for good, and so would all who never followed a link from an e-mail of WooCommerce, by which it verifies an address (`src/Internal/CustomerEmailVerification` of 11.4.1)
+
+## D330 Days without an order in a young shop
+- Date: 2026-12-27
+- State: in, after 0.6.0. Registered before it was counted (9a5185e), and stands as it was
+- Problem, found by a second reader: `gaps` says nothing if the orders begin under 8 weeks before the days that it looks at (D300). So in a shop of 50 orders a day with 46 days of history a plugin that had stopped for 12 days was neither named nor stopped, and 1,203 of 1,422 rows were missing (D322)
+- Rule: the median of a weekday is that of as many whole weeks as there are between the first order and the days looked at, 8 at most. Under M weeks nothing is said. All else of D300 and D322 stays
+- How M is chosen: the least of 1, 2, 3 and 4 with which, and with every larger number of weeks up to 8, the rule speaks without cause in 1% of the weeks or fewer. Without cause means that it names a day on which the whole shop had an order (D300). If none of the four does, M is 5 to 8 by the same rule
+- What is counted: an export at the end of each week of UCI, the electronics shop, the cosmetics shop and X5's remainders 0 to 4, whole and with customers drawn until 100 and 1,000 orders a week are left. Of each only the M weeks before the last export's end are kept. The share is the mean of the four shops' shares, each over all of its sizes, so that the shop with the most weeks does not decide
+- **M is 1.** Counted ([table](../bench-results/weekly/quiet.md#days-without-an-order-in-a-young-shop)): with one week of orders a day is named without cause in 0.09% of the weeks, and with 2 to 8 in 0.07% to 0.10%. The rule is as quiet in a young shop, since a gap needs 10 usual orders all the same
+- UCI has 349 orders a week, so no 1,000 could be drawn from it
+- D330 to D333 together on [made-up shops](../bench-results/weekly/quiet.md#made-up-shops-by-the-split-of-f03cef2-and-by-this-one): the 2,600 that lose nothing have the same files as before in all of their 12,779 rounds, and none is warned. Of the four kinds that the reader found, 50 shops each, all of the young ones and all of those with an offset and a city now stop, and all of the others are warned. Before, 30 of the 200 were named and none stopped
+
+## D331 A round from events warns if far fewer purchases come than usual
+- Date: 2026-12-27
+- State: in, after 0.6.0, as a warning. The rule below was registered before it was counted (9a5185e). It was to stop the round if one of three shares passed, and none did
+- Problem, found by the same reader: that half of the export's last week must have come as events (D321) says nothing of the time after it. If one order in ten comes since, 1,269 of 1,422 rows are missing, and the round takes the new bundle
+- Rule:
+  1. What came is the purchases of the last 7 days, by when they came, that the export does not have. If the export ended D days ago and D is under 7, it is those since then, times 7 / D
+  2. What is usual is the smaller of two numbers of the last export: the order lines of its last 7 days, and those of its last 28 days a week, or of all its days if it has fewer. The smaller, so that a shop that sells less after a holiday passes with one new export and is not stopped each week
+  3. Both count only the share of the export's last 7 days that came as events. A shop that takes 4 orders in 10 by telephone would otherwise look as if it sent too few in every week
+  4. If what came is under the share R of what is usual, the round stops. It says that the shop sells less or does not send all, and that a new export is the way on
+  5. A shop whose usual week has under 20 lines is not judged
+- How R is chosen: the highest of 1/2, 1/3 and 1/4 with which, with no order lost, 1% of the rounds or fewer are stopped. If none does, the line is a warning and stops nothing
+- What is counted: for each week of the shops and sizes of D330 an export at its end, and rounds 7, 14, 21 and 28 days after it, all orders sent. A round that D322 stops already counts as none of this rule's. The share is the mean of the four shops' shares, as in D330
+- For fewer than 7 days the rounds 1 to 6 days after the export are counted by themselves. The rule begins with the least number of days from which on R stops 1% or fewer
+- **None of the three passes, so nothing is stopped.** With every order sent ([table](../bench-results/weekly/quiet.md#fewer-purchases-than-usual)), UCI has 2.07%, 1.26% and 1.26% of its rounds under 1/2, 1/3 and 1/4, and the electronics shop 4.41%, 1.16% and 0.40%. Those of UCI under 1/3 are the rounds of two weeks, after Christmas 2009 and 2010. There is no exception for holidays, and no share under 1/4
+- **Each shop counts by itself.** The registration above has the mean of the four shops, by which 1/3 would have passed with 0.62%. That was a wrong reading of the task, which asks for each shop, as a shop that is stopped after each Christmas is not helped by three others that are not. The first push had it so (b576067), with a stop at 1/3
+- **The warning** comes under 1/2, the highest of the three, since it costs a look and no export. It gives what came, what is usual, the two reasons and the way on, and says that missing orders come with a new export alone. It begins on the third day after the export. Until then the share swings too much: on the first day 6% to 16% of the rounds would be warned
+- It looks at each week since the export and names the least, so a week that lacked orders is named in every round until a new export, also if all comes again since. The more weeks, the more often it speaks without cause: after 28 days in 4% of UCI's rounds, 11% of the electronics shop's, 9% of the cosmetics shop's and none of X5's
+- What it finds in the last 7 days alone, with the stops of D322: all rounds in which one order in ten comes, 88% with three in ten and 32% with half of them. Below that the numbers a week in the report are all that shows it
+- D322 stays: a round stops if nothing came
+- On compose, with one order in ten of a made-up shop in Melbourne since the export, the round took the new bundle, and its last lines had 22 purchases against 274 a week. With the rest sent the next round gave the bundle of an export with the same orders (356696bc03f9)
+
+## D332 A round from events takes a day to be the shop's
+- Date: 2026-12-27
+- State: in, after 0.6.0. Registered before it was tried (9a5185e)
+- Problem, found by the same reader: the export's round counts days in the zone of `--timezone`, and a round from events counted them in UTC. A shop in New York, Los Angeles, Tokyo or Melbourne that lacked a whole day of its own lacked parts of two days of UTC, and nothing was said
+- Rule: `Shop.exported` holds the zone after the time at which the export ends. `weekly.sh` gives it to the split as `--timezone`, and the split hands both on. An export whose times carry a zone, or are epoch times, has no `--timezone`, and its days are those of UTC in both rounds
+
+## D333 The newest rows of the export are held against the events by themselves
+- Date: 2026-12-27
+- State: in, after 0.6.0. Registered before it was tried (9a5185e)
+- Problem, found by the same reader: WordPress is set to `UTC+2` and the owner writes `--timezone Europe/Berlin`. The two agree until the clocks change, and then the export's times are an hour off. D321 judges its last 7 days as one, so an export up to three days after the change passed: in autumn the orders of an hour were lost, and in spring those of about an hour counted twice
+- Rule: from the newest row of the export's last 7 days back, as soon as 10 rows or more are looked at, or all if there are fewer, and over half of them stand among the events at another time, all by the same quarters of an hour, the round stops with D321's message. A row that stands there at its own time does not count for it
+- It takes the place of D321's test for a wrong zone, which looked at all the rows of the week alone and is the last step of this one
+- It does not ask when the clocks change in the zone named. So it finds the other way round too: the shop's settings name a city, and the owner writes a fixed zone as `Etc/GMT-2`
+- Limits: with fewer than 10 rows since the change it may say nothing, and docs/SHOPS.md says so
+
+## D334 An export without seconds after rounds from events
+- Date: 2026-12-27
+- State: in, after 0.6.0
+- Problem, found by a second reader: the plugin that writes WooCommerce's export gives no seconds unless `H:i:s` is set, and an event has them. After four weeks of rounds from events `--last` took every order of these weeks for gone and written another way, and refused the export of a shop with 120 or 250 days of history. With 300 days they were under a tenth, and it passed
+- Decision: a row of the last round's files that came as an event is in the export if the export has its customer and item within a minute, as D321 says of the way from an export to events. These rows are the ones after the end of the last export, which `Shop.exported` gives. `weekly.sh` and the gateway's warning of older data (D104) let an export end under a minute before the bundle served, for the same reason: with no order since the last round its last order is the same one without its seconds
+- Rows that both are from exports are held to the second as before: loaded, each order would count twice in the histories (D154)
+- What it does not mend: the gateway took the purchases of these weeks with their seconds, and the export's rows then count beside them in the histories. `weekly.sh` says so since D336. D224's rule was silent, since an order of a whole minute stands at its own time. docs/SHOPS.md has the setting for the seconds
+
+## D335 What waits for Valkey at a start has a bound
+- Date: 2026-12-27
+- State: in, after 0.6.0. Amends D324
+- Problem, found by a second reader: with 10,000,000 order lines a gateway that was started again held 7.3 and 8.1 GB at most, where it had held 4.2. The queue of D324 took 1,000 chunks of 100,000 events, so all of a file waited there, and each chunk kept the whole file's events in memory while the bundle was made
+- The most that was asked for is 1.25 times the memory of before D324
+- Decision: 8 chunks wait at most, and each is a copy, so that the file's events go when the next file is read. A start that is further ahead of Valkey waits for it
+- Measured ([table](../bench-results/outages/memory.md)): with 10,000,000 lines and customers of 64 characters 5.2 to 5.6 GiB, where it was 5.4 to 5.5 before D324 and 6.8 to 7.1 with the queue as it was first. UCI has 0.40 to 0.43 GiB against 0.36 to 0.40, X5's remainder 0 has 1.2 to 1.4 against 1.2 to 1.3
+- What is left of the time: UCI's 766,037 lines are 8 chunks, and it serves after 2.6 s as before the bound, 3.4 s before D324. X5's 2,141,417 lines take 11.0 to 11.6 s, 9.8 to 10.4 without the bound and 13.6 to 14.9 before D324. The 10,000,000 take 86 to 96 s, 60 without the bound and 96 to 100 before
+- A longer queue would be faster in a large shop and hold more: a chunk is some 15 MB by the size of its events
+
+## D336 Purchases count twice also if some stand at their own time
+- Date: 2026-12-27
+- State: in, after 0.6.0. Amends D224 and D334
+- Problem, found by a second reader: an export without seconds gives an order of 14:20:00 its own time, and one such row ended D224's questions. In three rounds with 35, 91 and 200 new rows `weekly.sh` said nothing, though nearly every purchase of the week stood twice in the histories. About two of ten recommended items were others at UCI
+- How often the old rule was silent on such an export with every order sent ([table](../bench-results/weekly/quiet.md#whether-purchases-count-twice)): in 12% of UCI's rounds, 32% of the cosmetics shop's, 45% of X5's and 79% of the electronics shop's
+- Decision: `weekly.sh` asks about all of the 200 newest rows and counts both kinds. It warns if five rows or more stand at another time and they are over three times those at their own
+- Why three times: with every order sent no round of an export with seconds is warned at any of the four shops, the week in which the clocks go back included, and 97% or more of those without seconds are. With one order in ten sent, a customer who bought an item twice in the week looks like a wrong time. A rule of more than those at their own would then warn of 4.3% of the electronics shop's rounds and 4.1% of X5's, and three times warns of 0.1% and 1.5%. Nine times would be silent on 6.6% of UCI's exports without seconds, and three times is on 2.3%
+- A shop with fewer than five new rows is never warned, as before
+- What it costs: a round whose times agree asked about one row, and now asks about 200. That was 756 requests in 7 s on compose
+- Limits: an export made within hours of the change of the clocks can be warned, if most of its 200 newest rows are of the hour that comes twice. These do count twice, and only the cause is another. With half of the orders sent 2 of 2,032 rounds of UCI are warned without cause
+- docs/RUNNING.md has the export without seconds among the causes, and the way out: seconds in the export, `--last ''` once and an empty Valkey
+- Amended 2026-12-31: an export whose newest order is over five minutes later than this machine's clock gives a warning with both times, in the last lines of the round too. A zone east of UTC that nobody named does that. It does not stop, since the clock may be the wrong one. The split still refuses times over a day ahead
+
+## D337 The rule of the half stays as it is for small shops and mended plugins
+- Date: 2026-12-27
+- State: in, after 0.6.0. Text alone
+- Found by a second reader, two cases in which D321 stops a round though the events are whole from now on, or as whole as they ever are:
+  1. A plugin sent one to three orders in ten, D331 warned, and the owner mended it and made a new export. The last 7 days of that export are still from before, so the next round stops once more. After a second export, a week later, all goes on
+  2. A shop with about 100 orders a week of which four in ten are taken by telephone. In some weeks under half of the export's lines come as events by chance: 4.2% to 11.6% of the rounds at the four shops, and none if every order comes ([table](../bench-results/weekly/quiet.md#shops-that-send-six-orders-in-ten))
+- Decision: docs/RUNNING.md says both, and the split stays. Each stop leaves the old bundle, and its message names the way on, one new export
+- Alternatives: a lower share for small shops (with half of the orders missing UCI has a round no nearer to the export than the bundle it replaces, D321); more than the last 7 days (Kafka would have to keep them longer, and events deleted from it would be found later)
+
+## D338 An offset with a part of an hour is named by a city
+- Date: 2026-12-27
+- State: in, after 0.6.0. Amends D333
+- Problem, found by a second reader: WordPress offers `UTC+5:30`, and docs/SHOPS.md had `Etc/GMT` names alone. These exist for whole hours, so `--timezone Etc/GMT-5:30` is refused
+- Decision: the page and the message of D333 name a city that keeps its offset all year, `Asia/Kolkata` for `UTC+5:30`, and the page `Australia/Darwin` for `UTC+9:30`. A new way to write an offset in `--timezone` would be one more thing to hold in `Shop.exported` and in `weekly.sh`
 
 ## D339 The candidate for 0.6.0 is registered again without Iowa, whose server refuses a program
 - Date: 2026-12-27. Decided before any part of the run had a result
@@ -4451,6 +4635,33 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The made shops are made: their customers lost what they had bought again and have long histories (D353). How many real shops are like that nobody knows. A way that wins at two marketplaces and loses there is not put into every small shop on that
 - The weights for a made shop leave out what its source taught. They were not drawn again for this run: they are the four rows that the study's own run of `learned` gave, whose mean is `OF_SMALL`
 
+## D357 A round without an export has the names and categories of all that the last list for sale names
+- Date: 2026-12-30
+- State: in for 0.7.0. Amends D302, D308 and D320
+- Problem, found where the round without an export meets the small shops: the split kept the name and the categories of an item only if it had sold by the export. An item of the list that sold for the first time in the weeks after it was recommended without a name in the report and stood on no category's page, though the last list has both. In a made-up shop with 1,400 items, of which it sells about 20 a week, 7 of 18 purchases in the first week were of such items and 29 of 74 after four ([record](../bench-results/weekly/whole.md#seven-weeks-in-three-shops)). At UCI, a wholesaler by which D323 was counted, it was 2%. The bundle was then another one than that of an export with the same orders and the same list, by `categories.json` alone
+- Decision: `Shop.categories.json` and `Shop.names.tsv` hold every item of the list for sale. The build takes of each category the items that have sold, as before, so the bundle of a round with an export is the same to the byte. In a shop without a list the report counts as `new since, without a name or a category` the items that have none
+- What stays: an item that went on sale after the last list waits for a new one (D430)
+
+## D358 One way to 0.7.0, from 0.6.0 and from 0.5.0
+- Date: 2026-12-30
+- State: in for 0.7.0
+- Problem: docs/RUNNING.md ended with the way to 0.6.0. A shop could take the new `weekly.sh` alone, or run it without an export at once
+- Decision: one section, by what the shop has, as D328 has it. A 0.7.0 gateway serves the bundles of 0.6.0 and of 0.5.0, so the commands are the same from both. Then comes one round with an export, since the files of either have no `Shop.exported` (D321)
+- Run on a made-up shop from each of the two, with images built from its branch, Kafka and Valkey filled by the old version, and a clock of the trial's own: a round of the old version, the move, a round without an export at once, a round with one, a round without one, last week's bundle by the command that the round prints, a round without an export after it, and the old gateway again
+  - `weekly.sh` without an export at once stops, before the move and after it, and says that `Shop.exported` is missing and how to go on
+  - No purchase was lost or counted twice, those that the old version took included. Each of the three new bundles was that of a full export of the same orders
+  - After the way back a round without an export reads from the last export's end again and gives the same bundle as if there had been no way back
+  - The gateway of 0.6.0 serves the bundle of 0.7.0, and that of 0.5.0 refuses it with D328's words
+- `scripts/readme-images.sh` and `scripts/shops-images.sh` run the section's commands in CI, from the public images of 0.5.0 and of 0.6.0 to this tree's, with a round and the way back
+- Amended 2026-12-31: from 0.5.0 one command comes first, which keeps `.env` as `.env.0.5.0`, since the way back needs the bundle that 0.5.0 built. The run above was made again after the released 0.6.0 had come in, from the public images of each and with the same outcome, and then with a round of the old version after the way back. Where ten customers or more teach the ranker, 0.6.0 and 0.7.0 make the same bundle of one split, seen at made-up shops of 200 and of 5,000 customers
+
+## D359 The round says when a small shop's ranker changes its teachers
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Problem: from 10 customers who can teach it the ranker learns from the shop, and below that it has the weights of other small shops (D349). A made-up shop with 165 customers went from 8 to 11, on to 14 and back to 6 within three weeks. Between two weeks below 10, seven to nine of ten items stayed. In the week that crossed the border 2.3 did, and on the way back 0.6 ([record](../bench-results/weekly/whole.md#a-shop-that-crosses-the-border)). The report shows three such lists before and now, and an owner takes them for a fault. The share beside them is counted in another way on each side, too
+- Decision: one line in the report of that week, with both numbers. In the other weeks there is none
+- Not done: a border that a shop has to pass by more than one customer. By 0.6.0, which had no such border, 0.7 to 3.3 of ten items stayed in every one of these weeks, so the lists above 10 are as restless as they were, and those below it are calmer
+
 ## D370 A visitor without an order: what a page can ask for today, and what six data sets say was looked at before the first order
 - Date: 2026-12-31
 - State: a finding. Nothing in the product changes
@@ -4590,3 +4801,350 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **The intervals** are those of 10,000 draws of the sessions with replacement, seed 42 as for the lots, from 2.5% to 97.5%, each draw over its own base
 - **Beside it, and deciding nothing:** the first four places, the count without the product that the session comes to next, the rows with any number of sessions, and the share of pages whose product has a row
 - **The made-up shops** have the files' form. Where products go together at random the rows win nothing. Where they go together in both parts, they pass. Where the partners change on the first day of the period they lose, and they pass there once clicks of the period are let into the build by hand, so a leak would show
+
+## D390 `compare-bundles` judges by Student's t in place of customers drawn again
+- Date: 2026-12-31
+- State: in for 0.7.0. Changes D123, D156 and D187. The line and [the program](../bench-results/compare-bundles/verdicts.py) were pushed before the first run (9011791), and the line stands as it was
+- Problem: a reader ran `compare-bundles` on a shop with 21 customers in the newest file. It said that the bundle beats the best sellers, with 8 right items to 2, and the reader did not believe it. The verdict comes from draws of the customers and their percentiles, and from D187's six customers who differ. Such percentiles are known to be too narrow for few customers, and D187 weighed one shop of 42 alone
+- What is simulated: files of 8, 12, 20, 40, 80, 200 and 1,000 customers, 10,000 of each. Each customer has two numbers of right items, drawn from [the counts](../bench-results/compare-bundles/pairs.json) that a bundle, the best sellers, a second bundle and the simple list of README.md had for the customers of real shops, whole and cut to 100 orders a week. Two lists are made equally good in three ways:
+  1. Each customer's two numbers change places with a chance of a half
+  2. The two numbers are drawn apart, so that the lists share no right item but by chance
+  3. The customers' weights move as little as it takes for both means to be the same. One list then goes on finding few items for many customers, and the other many for few
+- **The line: `beats` and `does worse` together in at most 5% of the files, for each kind of shop, each number of customers and each of the three ways.** A share up to 5.5% passes, since 10,000 files tell 5% to half a point and a 95% interval promises no more than 5%. Today's rule fails if one cell is above it
+- If it fails, these are tried in this order, the simplest first:
+  1. Today's interval with a larger FEWEST, the least up to 40 that holds
+  2. The t interval of the mean difference, with six customers
+  3. The t interval with a larger FEWEST, the least up to 40 that holds
+  4. The exact test of signs, with six customers
+- Of those that hold in every cell, the one with the most right words goes in: the mean share of files, over all shops and numbers of customers, in which it names the better list where one finds 1.2, 1.5 or 2 times the right items of the other. One that is simpler and at most one point behind goes in before it. If none holds in all three ways, the same is asked of the first two, and the documents say what stays in the third
+- The rule judges bundle against bundle too, so one rule goes in for all
+- **Counted ([tables](../bench-results/compare-bundles/verdicts.md)): the rule before fails.** It gave a wrong word in up to 9.5% of the files with 8 customers, 7.1% with 20 and 5.6% with 200, and was over the line in 41 of 252 cells. The reader was right to doubt it
+  - A larger FEWEST does not mend it: with 40 customers who must differ 2 cells are over the line still, and a shop would hear the right word half as often
+  - The t interval is over the line in one cell of 252, by 1 file in 10,000: 5.51%. No larger FEWEST changes that cell, which has 200 customers. The test of signs says up to 8.7% wrong words where one list finds few items for many customers and the other many for few
+  - So none of the four holds in all three ways, and the second question decides. In the first two ways the t interval holds, with 5.3% at most, and so does the test of signs, with 4.8%. The t interval has more right words, 42.5% to 39.3%. The cell of the third way had 4.96% in 400,000 new files, so nothing is known to stay there
+- **In goes the t interval of the mean difference, with D187's six customers.** What it costs in right words, the mean over all shops and sizes: 33.3% to 32.1% of the files where one list finds 1.2 times the other's right items, 47.1% to 45.4% at 1.5 times and 51.1% to 49.8% at 2 times. With 20 customers it is 29.2% to 26.3% at 2 times
+- The ratio of two bundles, B / A, loses its interval. It came from the same draws, and beside the t interval it could leave out 1 where the verdict is that the file cannot tell
+- **Limit: the 5% are of one sentence, and of the weeks of one file.** A second reader found that lists trade places over the year, and [13 monthly exports of UCI](../bench-results/compare-bundles/months.md) say the same: beyond the draw of the customers their differences move by 0.068 right items for new items and 0.075 for all. Where the bundle is as good as the other list over that year, a run says that it beats it in 20% to 23% of the files with 1,000 customers, 6% to 7% with 200 and 2% to 3% with 40. And a run says two sentences with one bundle and five with two, so that at least one is wrong in up to 10% and 25% of the runs
+- So a shop asks again before it decides, once, and twice with 1,000 customers or more, on the orders from before the `--cutoff` of the file, by a command in tools/bundle/README.md. Two runs whose newest files share no order both say `beats` by mistake in up to 7.5% of the cases with 1,000 customers and 0.7% with 200, and three in up to 1.2%. An export of the week after helps little, since its newest tenth is nearly the same. The price: where the bundle truly finds 1.2 times the new items, with 200 customers one run says so in 59% of the cases and two both in 36%
+- Limit: a few wholesalers among a retailer's customers bring up to 9.5% wrong words, and customers who all buy the same in twos up to 18% ([table](../bench-results/compare-bundles/verdicts.md#files-that-these-do-not-cover))
+- Limits: with 20 customers a list that finds twice as much is named in 26% of the files, as a mean over the 12 kinds. At the retailer it is under 1%, and at the wholesaler 31% to 85%. So a small shop goes on hearing that its file cannot tell. A verdict such as the reader's, 8 right items to 2 among 21 customers, can still come: if six customers have one more each and nobody fewer, it does
+
+## D391 The split says when an export ends days before its file was made
+- Date: 2026-12-31
+- State: in for 0.7.0. The rules and the line were pushed before the count (c653c11), and stand as they were
+- Problem: an export broke off at a line's end, and the orders of its last four days were missing. The split said nothing, `weekly.sh` ended with 0, and one line of the report named the newest order. D300 looks at the days between two orders alone
+- What tells a cut export from an old one is the time of the file: an export is as new as its file, whenever the round is run. So the days are counted between the newest order and the file's own time, the full days alone. A file that was copied without its time looks as if it were made then
+- A rule speaks if the shop usually has 10 orders or more on these days together, by the medians of `gaps` (D300), and besides
+  1. by nothing more
+  2. if they are more days than the shop was ever without an order before, in this export
+  3. as 2, and if they are 3 or more, so that an export that leaves out the last day or two on purpose is no matter
+  4. as 3, and if the export goes back a year or more, so that the closing days of a year are among those of before
+- What is counted: an export made at 04:17 on each day of UCI Online Retail II, the electronics shop and the cosmetics shop, whole and with customers drawn until 1,000 and 100 orders a week are left (D300), from the 15th day on. Every seventh day is a round, so the seven weekdays are seven shops. Nothing is missing in them, so each warning is a false one, a holiday too. Beside them stand made-up shops of two years with 5, 20 and 100 orders a day: open each day, closed at weekends, on Sundays and eight holidays, and closed for two weeks in summer and one at Christmas
+- **The line: a rule may go in if it warns in under 1 of 100 weeks at each of the three real shops and each kind of made-up shop, over its sizes.** Of those that may, the one that finds the most exports that lack their last four days. If none may, the split stays as it is
+- **Counted ([tables](../bench-results/weekly/early.md)): the fourth rule goes in.** With nothing missing the first three warn in 5.25%, 1.39% and 1.25% of UCI's weeks, and in 5.12%, 1.76% and 1.57% of those of a shop that closes for weeks. A first Christmas is longer than any break before it. The fourth warns in none
+- The electronics and the cosmetics shop have less than a year of orders, so they are no evidence for the fourth rule, and UCI alone was. So a second real set was added after the count, three years of reviews at Amazon taken as orders. There it warns in 0.27% of the weeks, 0.4% of those with a year before them
+- What it finds: with a year of orders every export that lacks its last four days, at a shop that never closes for longer. At UCI and at a shop that closes for two weeks it finds 1 in 100, since four days are fewer than their longest break. A shop with less than a year of orders is told nothing
+- It is a warning, among the last lines of `weekly.sh`, and says that all is well if the shop was closed or the export was to end there. An export that ends some days early on purpose, in a file made later, cannot be told from a cut one: from 3 days on it is warned of each week. An old file is no matter
+- From 14 days on the note on an old export says so, and this warning is silent
+- `shopify.py` writes the export of a Shopify shop anew, and gives its file the time of the export
+- **A fifth rule, written on 2026-12-31 before it was counted.** A second reader found after this result that the longest break of a whole file is too much for a shop that grows. In its first months it had days without an order that it has no more, so of made-up shops that grow in two years from 1 order a day to 9 only 4 in 10 heard of four missing days, and of those that began at 0.5 none. The fifth rule is the fourth, but its longest break is the longest of those that ended in the last 400 days. A year and 35 days, since the days on which a shop closes each year are then among them, and Easter moves by up to 35. It takes the place of the fourth if it passes the same line at the same shops, the reviews among them, and at the two kinds that grow. If not, the fourth stays
+- **It passes, and takes its place.** With nothing missing it warns as often as the fourth at every shop: 0.27% of the weeks at the reviews, and never at the others. Of exports that lack four days it finds 49.9% in place of 44.7% at shops that grow from 1 order a day, and 43.5% in place of 16.3% from 0.5. About half is the most, since the first year is not judged
+- A shop that usually has under 10 orders in the days that are missing is not warned
+- An export that lost its oldest orders is no case for this warning, since the round stops already. Of a shop's 500 days the last 60 were exported and given to `weekly.sh`: the swap warned that the data begins later than that of the bundle before (D155), the script swapped back and ended with 1, and the old bundle went on. The split says now how many earlier rows of the last export it did not compare, since its 100% are of the others alone
+
+## D392 `compare-bundles` sets `"own":"auto"` against the list that a shop can write itself
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Problem: the first question of a shop is whether recserve is better than a simple list of its own. `compare-bundles` counted items new to the customer alone, against the best sellers. A reader had to write the other count
+- Decision: one more table in the same run, without an option. Each gateway is asked once more for every customer, with `"own":"auto"`, and the list beside it holds what the customer bought most often, of equals what sold more in the 14 days before, and then the best sellers that the gateway gives a stranger. It is the list of [docs/RUNNING.md](RUNNING.md#items-to-buy-again), list a of D164. Every item counts that the customer buys in the file, bought before or not. The verdict is by the rule of D390
+- The list goes by all orders of the three files. A gateway reads a customer's latest 500 of the last year
+- The run takes about half as long again, since it asks three times for a customer in place of twice
+- Not done: BM25 and the better lists of README.md's table. A shop does not write these itself, and each takes more code than the question is worth
+
+## D393 IDs that end in .0 give a warning, and items that differ in capital letters a note
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Problem: pandas makes a column of numbers with one empty cell a column of fractions, and writes customer 16877 as `16877.0`. The split said nothing, and each request for `16877` got the list of a stranger. The same happens to items. And the split named customers under two IDs that differ in capital letters alone, but no items: a reader's orders had 62 such pairs
+- Decision: the split counts the customers and the items whose ID is digits and `.0`, and says that requests must name them so or that the column must be read as text, `dtype=str`. The note on capital letters goes for items too, and it counts an item that the list for sale has in other letters than the export: its rows are left out as not for sale, and the note says how many
+- A warning and no stop. The split cannot see how the shop's requests write the ID, and some items are called so, as a size 10.0. A stop would need a way past it, which is an option more. Where it does the most harm the split stops already: if one export has `16877` and the next `16877.0`, `--last` ends it with both rows (D154)
+- The split does not write `16877` in place of `16877.0`: an ID that it changes is another one than the shop's
+
+## D394 A full disk ends the split and the build with one line
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Problem: a build on a full disk ended in a Python stack with `OSError: 192256 requested and 161760 written`, numpy's words for an array of which a part fit. The old bundle went on serving, as it should
+- Decision: `build.py` catches the error where it calls its own `main`, so every file that it writes is covered, and says that the disk is full and what to delete. Known by the error's number, or by numpy's words, which come without one. Every other error keeps its stack. `split.py` does the same
+
+## D400 The round says at its end what the split says of a file that lacks something
+- Date: 2026-12-31
+- State: in for 0.6.0
+- An export without one whole category went through, since over 90% of the rows of the last one were there. The line `716 rows of the last export are gone` stood in line 9 of 48, and the mail of README.md's line for cron has the last 25. Its report said 34.6% after 31.5%, so the round read like a better one. In a made-up shop with 606 of 6,135 rows gone the line now ends the round
+- `weekly.sh` repeats a line of the split if this week's files may lack something or hold something wrong, the round goes on all the same, and no other of the last lines shows it. Three are new by this rule:
+  - `rows of the last export are gone`, at any number. A border would need a figure that nobody has counted, and docs/RUNNING.md says which numbers are nothing new
+  - `not compared with the last export`: then nobody looked for missing rows at all
+  - `Are these your customers?` (D303). It comes in a round with `--last ''` alone, which has no comparison either. It stood behind the split's commands, which `weekly.sh` cuts off, so it was in no line of the round
+- Left out:
+  - what the first split has said already and an export of the same settings says each week: the time zone, a quantity without a number, IDs in capital and small letters, lines of one order an hour apart, one customer with many rows, day and month exchanged
+  - `no row is new` and `the newest event is ... days old`: the report's first line gives the date of the newest order
+  - items for sale without a row: every shop has some, as its new ones
+  - rows without a user or with a quantity of 0: those that the last export still had are among the rows gone
+  - rows of items not for sale: the lines on the list for sale say it, and they were repeated before (D225)
+
+## D401 On a classic theme one line in the plugin's file puts the shelf under the products
+- Date: 2026-12-31
+- State: in for 0.6.0
+- docs/SHOPS.md told to write the shortcode into the category's `Description`, which stands above the products in Storefront 4.6.2. The products showed first and the shelf, 1,668 px high at a width of 390 px, pushed them down. The layout shift was 0.588 there and 0.159 at 1,280 px, where 0.1 is still taken for good (web.dev). Measured in a shop of WordPress 7.2 and WooCommerce 11.4.2 with 120 products, by the browser's `layout-shift` entries
+- The shelf now comes from the hook `woocommerce_after_main_content`, at 5, since a theme closes its column at 10. The layout shift is 0.000 at 390 px and 0.002 or less at 1,280 px, also where the category lists three products. That hook is in the templates of the categories, of the shop and of a product, so one line does for all three
+- `woocommerce_after_shop_loop` shifts as little, but is not on the page of a product
+- **The line goes into the plugin's file.** In the theme's `functions.php` it is gone with the theme, and with the theme's next version, and Storefront's own says not to write there. In the plugin's file it stayed when the theme changed to Twenty Twenty-Five: WooCommerce calls the hook in block templates too, so the shelf shows there without a block, and twice with one. It goes with a new version of the plugin's file, as the gateway's address does
+- **On a block theme the blocks are the way,** and docs/SHOPS.md says so. With the line alone the shelf on a product's page of the theme Ipsum reached both edges of the screen, and a phone could scroll 2 px sideways
+- **A shelf in the middle of a page still pushes down what is below it.** On the home page, where the owner chooses the place, the shift at 390 px was 0.14 in one shop with the shelf amid the text, and 0.26 in Storefront and 0.37 in Twenty Twenty-Five in another, with one line of text above it. The plugin does not keep room for a shelf that may stay empty. At the end of the page it shifts little
+- To give the plugin a setting for it was not taken: the block editor has the same job where there is one, and a shop that wants the shelf on some of these pages alone would need more settings
+
+## D402 The page of a product says which one it is, and the plugin leaves it out
+- Date: 2026-12-31
+- State: in for 0.6.0
+- Whoever looks at a best seller had it first in the shelf below. The shelf comes by a later POST, which knows no page, so the page's script sends the product's number as `item`, as it sends the category. It is the same for everybody, so a cache may keep it
+- The name is `item`, since WordPress takes `product` in a POST for a request of a product's page of its own: `product[]=1` ended with status 500
+- The plugin takes the product out of the answer. The request's `exclude` would do it in the gateway, but in a shop with several languages the page has the number of a translation, which the gateway may not know. The plugin compares after it has put each product into the page's language. It asks for 20 products and shows a row, so there is always one more
+- Tried with Storefront and Twenty Twenty-Five, as a visitor and as a customer, on the page of the product that was first in each one's list: the shelf began with the second
+
+## D403 The shelf brings WooCommerce's script for its buttons with it
+- Date: 2026-12-31
+- State: in for 0.6.0
+- On the pages of categories, of the shop and of products in Twenty Twenty-Five a click on `Add to cart` in the shelf led away to the product's page, with the product in the cart. On the home page the visitor stayed. WooCommerce 11.4.2 loads `add-to-cart.js` on every page if `Enable AJAX add to cart buttons on archives` is on, and its block of product buttons takes it off again, as that block has a script of its own (`dequeue_add_to_cart_scripts` in `src/Blocks/BlockTypes/ProductButton.php`)
+- The plugin asks for the same script in the page's foot, after that block has taken it off, and only if the setting is on. A script of our own would be one more to keep in step with WooCommerce
+- A click then puts the product into the cart, shows `View cart` at the button (under it in Twenty Twenty-Five, beside it in Storefront) and counts up the cart in the page's head. That was so on the home page, on a category and on a product, in Twenty Twenty-Five and in Storefront, as a visitor and as a customer, at 390 px and at 1,280 px. The buttons of the block theme's own list still add one product at a click, since `add-to-cart.js` passes them over. With the setting off nothing is loaded, and the shelf's button leads to the product's page, as WooCommerce's do
+
+## D405 A Shopify page sends what the customer bought, and no word of who they are
+- Date: 2026-12-31
+- State: in for 0.7.0
+- The gateway answers whoever asks, and anybody can work out a customer's ID from their address. So a browser that may ask with an ID can ask with another customer's
+- Decision: `POST /v1/shelf` takes the purchases themselves, signed by the shop (D411), and a category. Shopify's servers give the theme the orders of the customer who is logged in ([`customer.orders`](https://shopify.dev/docs/api/liquid/objects/customer)), and the browser passes them on. There is no ID to forge
+- The answer is 20 item IDs, the best first, and nothing else: no scores, version or reasons. A field that the route does not know, as `user_id`, is refused, and so are more than 2,500 purchases (50 orders of 50 lines, the most that a theme sees), one without an item and a time out of the bounds of an event's
+- The purchases go through a `history.Memory` of the request alone, so one rule holds for them and for the stored ones: each once, none older than `-history-retention`, the latest 500, a time after the clock's too. The pipeline reads that store in place of its own
+- **The two ways differ where an order has several lines.** Lines at one second stand in the store by the hash of the customer's ID, the item and the time (`EventID`), and the route does not know the ID. The ranker looks at the last items, so the lists differ a little. On a made-up shop ([figures](../bench-results/shelf/same.md)):
+  - With each line at a second of its own all 1,500 lists were the same, in the same order
+  - With 1 to 5 lines at one second 565 of 1,500 were. The others shared 19.30 of their 20 products
+  - Neither is better: with each customer's last order kept back, the first ten held 1,310 of its new products from the store and 1,308 from the request
+  - It stays, since the store's order is a draw too: a customer with another address gets another one. To send the ID would give up what the route is for, and another order in the store would change every stored history and bundle
+- Alternatives:
+  1. **The theme signs the ID** with `hmac_sha256` and a secret that the gateway has too. The secret stands in the theme, where staff who may edit it, an export of the theme and every app with `read_themes` can read it, and whoever has it can ask for any customer by their address, for good. The key of D411 stands there too and gives no customer by name. A time limit needs `now` in Liquid, and [a kept page keeps its time](https://community.shopify.com/t/access-current-timestamp-within-a-liquid-template/265024). It is the way left if `customer.orders` does not hold what Shopify's page says
+  2. **An app proxy** passes a request on, signed and with `logged_in_customer_id`. The shop then needs an app, and a table of IDs or the Admin API, where the address is [protected customer data of level 2](https://shopify.dev/docs/apps/launch/protected-customer-data)
+
+## D406 The route for browsers has a listener of its own
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Decision: `-shelf-addr` opens a second port with `POST /v1/shelf` and nothing else. `/v1/recommend`, `/v1/events`, `/metrics` and the admin API are not there, so a proxy that passes on too much cannot give them away. The default is no such port
+- `-api-token-file` does not hold for it: a page cannot keep a token
+- Any page may read the answer (`Access-Control-Allow-Origin: *`): it is for whoever has the shop's signature for these purchases, and else the best sellers. The body goes as text, so a browser does not ask beforehand (`OPTIONS`)
+- `-max-rate` and `-max-inflight` count it with the other requests. A flood takes the shelf away and nothing else of the shop, which Shopify serves
+- The port gives a request 5 seconds to arrive. The others give its header 5 seconds and its body no limit
+- A body is at most 128 KiB, where the other routes take 1 MiB. That is 2,500 purchases of 52 bytes. A customer with more gets no shelf
+- What a stranger's request costs, on 4 vCPUs with 31 products and without the cache: 0.12 ms of CPU without purchases or with a wrong signature, and 1.6 ms for the dearest body found, a list in place of the text that fills the 128 KiB. The rate is looked at first, so 100 a second take a sixth of a CPU at most. Signed by the shop, one purchase costs 0.28 ms, 500 cost 1.03 ms and 2,500 cost 5.87 ms
+- `-exposure-log` leaves these requests out: all of them would stand there as one user
+- Alternative: a small server beside the gateway. It would hold the same check of the body and ask the gateway in turn, and be one more thing to run
+
+## D407 The shelf for Shopify is one section, which the browser asks for again by its name
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Decision: `deploy/recserve-shelf.liquid` goes into the theme's `sections/`. In a page it is an empty place with a script. The script makes up to three requests:
+  1. If somebody is logged in, `/search?section_id=recserve-shelf&q=recserve:bought:<a random number>` to the shop, for the handles that the customer bought and the times, and the signature over them (D411)
+  2. `POST /v1/shelf` to the gateway
+  3. `/search?section_id=recserve-shelf&q=recserve:<the page's product>:<the handles>` to the shop, for the cards of the first four that are for sale
+- Why the search page: Liquid does not see a request's parameters but for the search's, as `search.terms`, and [a section is rendered with those](https://shopify.dev/docs/api/ajax/section-rendering). On Shopify's own shop for its theme Dawn, `q` with 20 handles of 100 letters, commas, colons and an ü came back whole (2026-12-31). `all_products` then finds a product by its handle, sold out and hidden ones are left out, and the theme's own snippet draws the card with the visitor's prices and language
+- **[20 different handles a page](https://shopify.dev/docs/api/liquid/objects/all_products) are the limit** of `all_products`. Each shelf asks in a request of its own, so two on a page have 20 each. With fewer than four to show there is no shelf, as in WooCommerce (D314)
+- The page holds nothing of a customer. It says by one word of the script if somebody is logged in, and a page that a cache gave to somebody else shows a visitor's shelf
+- Which orders count is in D412. How many a theme sees is not settled: 50, as [a loop](https://shopify.dev/docs/api/liquid/tags/for) runs that often, or 20, as Shopify's page on [the customer](https://shopify.dev/docs/api/liquid/objects/customer) says of their orders. Of one order it sees 50 lines. So the shelf of a customer with more can hold what they bought before, and docs/SHELF-SHOPIFY.md says so. The gateway takes the latest 500 lines, as of the stored ones
+- The button Back is as in D312. A gateway that does not answer within 3 seconds gives no shelf, or the page would move under a reader
+- In the theme's editor the place says why it is empty. There `Shopify.designMode` is true
+- **The handle has to be the export's.** The purchases are asked for at the shop's root, where handles are not translated. A product with a translated handle is [not found by the other one](https://community.shopify.com/t/product-identification-issues-with-shopify-i18n-different-handles-per-language-break-product-references/570416), so that language's shelf leaves it out. A handle that was changed is missing until the week's round
+- The heading is a setting of the section, since each theme has other words for it and Shopify translates settings. The gateway's address stands in the file, once for all pages
+- Alternatives: a request for each card at `/products/<handle>`, which is four and more. The shop's search for `id:1 OR id:2`, as Shopify's theme Horizon does for the products last seen, needs the products' numbers, which the export does not have
+
+## D408 Caddy stands before the gateway, in the same compose.yaml
+- Date: 2026-12-31
+- State: in for 0.7.0
+- A page of Shopify comes by HTTPS, and a browser then asks nothing by HTTP. `caddy reverse-proxy --from <address> --to gateway:8082` is one line, gets the certificate and renews it. The volume keeps it, since a new one for each start would soon meet the authority's limit
+- docs/SHELF-SHOPIFY.md gives the whole file a second time in place of lines to add, since a blank too many in YAML stops the start. The WooCommerce shops keep the short one
+- `-max-rate=100`: a request with 500 purchases took a share of 4 vCPUs that allows 2,915 a second with 30 products. The limit is one for all visitors together
+- Tried with Caddy 2.11.9 and the gateway's image: every other path was a 404. 20 bodies that were held back were let go after 5 seconds, and another request was answered meanwhile. A flood of 4 seconds got 499 answers and 2,832 times 503. A new container of the gateway, as `weekly.sh` makes it, was a 502 for 0.2 seconds with small files, and Caddy found it by itself
+- `scripts/shops-images.sh` runs the page's file with `localhost` for the address
+
+## D409 What the shelf for Shopify was tried on
+- Date: 2026-12-31
+- We have no Shopify shop. The section ran in a made-up one: the gem [`liquid`](https://github.com/Shopify/liquid) 5.14.1, which is Shopify's own, the cards of Dawn 16.2.0 and Horizon 4.5.1 as they are, stand-ins for Shopify's objects and filters, a gateway with the bundle of `sample_shops.py` behind Caddy, and Chromium
+- Seen: a visitor, two customers, an order that takes its product out of the next shelf, German with other prices and links, sold out and hidden products, the pages of a product and of a collection, two shelves on a page, a phone, and Back after a logout
+- Tried as a stranger: a customer's ID, made-up purchases (D411), another site's page that asks for the purchases, a page kept from another customer, a shelf on its way at the logout, scripts in the search's words, and a gateway that answers HTML, another service's page or nothing
+- CI runs `scripts/shelf-check.mjs`: the same parser, the file's script in Node, and small stand-ins for the shop, the gateway and the browser, with a card of its own. It holds what docs/SHELF-SHOPIFY.md says the file does, so a change that breaks this is red. It says nothing of Shopify, since the stand-ins hold what we think of it, and nothing of how the row looks. The made-up shop is not in the repository, as it needs the themes' own files
+- **Not tried, since it takes a shop:** who is logged in, `customer.orders` on a storefront with the new accounts, `all_products` in a section that the search page renders, several markets, translated handles, and the theme's editor. The walk for a development shop, with what must be seen:
+
+| | Do | See |
+|---|---|---|
+| 1 | Log in and look at a `Custom Liquid` with `{{ customer.orders.size }}` | the number of orders |
+| 2 | Paste the file and save it, and add the section in the editor | no error, and it is in the list |
+| 3 | Open the page in a private window | a row of best sellers, with cards as the theme's others |
+| 4 | Log in as a customer with orders | a row of products that are not in their latest orders, and one more `verified` at the gateway |
+| 5 | Order one of them, once paid and once to be paid at the door, and load the page again | it is gone from the row both times |
+| 6 | Log out and press Back | a visitor's row |
+| 7 | Change the currency and the language | prices, titles and links follow |
+| 8 | Set one product of the row to sold out and one to draft | neither is there, and the row is full |
+| 9 | Open the page of a product of the row, and of a collection with its tag | the product is not in it, and the collection's row is of it alone |
+| 10 | Put two shelves on a page | each has a row |
+| 11 | Stop the gateway | no row, the page is whole, and the editor says why |
+| 12 | Do 3 with Horizon and its line | the same |
+
+## D410 The scripts of a shop's apps can read what its customers bought
+- Date: 2026-12-31
+- State: known, and on the page
+- A script in a page can ask whatever the page can, so it can ask for the section with `q=recserve:bought` too. With the older customer accounts it could read the same from `/account`. The new ones are on another domain, where it cannot, so there it is the shelf that opens this
+- The answer holds handles, times and their signature, no address, number or price of an order. With these a script can also ask the gateway for this customer's shelf. The page itself never holds it, and the browser is told to keep no copy (`cache: 'no-store'`)
+- It cannot be closed while the browser passes the purchases on. An owner who does not want it deletes the marked lines from the file, and no request then gets the purchases from it. A setting would leave them there for whoever asks
+
+## D411 The gateway takes purchases only with the shop's signature
+- Date: 2026-12-31
+- State: in for 0.7.0. It takes the place of what D405 first said, that somebody who names purchases learns nothing of a customer
+- Found by a reader who attacked the route: what goes with a product that one customer alone bought is what that customer bought, since two products go together by how often they were bought together and not by how many people did it. Whoever knew that somebody had bought such a product could name it in one request and read more of what they bought
+- In a made-up shop of 3,000 products 949 had one buyer ([figures](../bench-results/shelf/same.md)). Asked for 60 of these one by one, as somebody who bought that and nothing else:
+
+| Seen | With the signature | Products named | Of these the one buyer's | Of all they bought |
+|---|---|---|---|---|
+| the row, four products | the shop's | 240 | 200 (83%) | 47% |
+| all twenty that the gateway names | the shop's | 1,200 | 420 (35%) | 98% |
+| the row, four products | another | 240 | 6 (2%) | 1% |
+| all twenty that the gateway names | another | 1,200 | 17 (1%) | 4% |
+
+- With another signature the lists are the best sellers, and what they have in common with the buyer's purchases is chance. To ask category by category as well, the first five of each, finds the 7 purchases that the twenty lack, among 18,000 products
+- **How much is told hangs on whether customers have tastes.** An earlier count was made in a shop where everybody bought at random, and only 12% of the products named were the buyer's. The ranker learns there to show best sellers. Four of five lines of a customer are of one group of products now, and in real shops customers have tastes too
+- Decision: the theme signs the purchases as one text, `handle:seconds handle:seconds`, with [`hmac_sha256`](https://shopify.dev/docs/api/liquid/filters/hmac_sha256) and a key that the gateway has in `-shelf-key-file`. The gateway checks the signature over the bytes, by `hmac.Equal`, before it reads any of them. Without one, with a wrong one or without a key it goes on as if nothing had been bought.
+- **The answer does not say why.** It is to the byte that to an empty request, or a stranger could try. `recserve_shelf_requests_total` counts `verified`, `unsigned` and `wrong`, and docs/SHELF-SHOPIFY.md has the line that an owner runs after they have logged in once. A gateway with `-shelf-addr` and without a key says at its start that it answers best sellers alone
+- `category` needs no signature. Without one the answer hangs on it alone and is that category's best sellers. The product whose page it is does not go to the gateway
+- **A signature does not run out.** Whoever gets hold of a signed list can send it again for as long as the key is the same. The list itself says in plain text what was bought, so all they gain are the products that go with it
+- **Who can still learn it:** whoever has the key, which is staff who may edit or export the theme's code, and apps with `read_themes`; and whoever buys such a product and pays, also if they send it back. The second is so for the WooCommerce plugin too (D313)
+- The signature closes this route and not the cause. `/v1/recommend` still goes by it (D417), and `/v1/similar` no longer does (D415)
+
+## D412 On Shopify an order counts for the shelf once it is paid
+- Date: 2026-12-31
+- State: in for 0.7.0
+- An order with a bank transfer or cash on delivery is `pending` and costs nothing to place. Signed, it would let anybody ask what D411 closes
+- Decision: the theme signs the lines of orders that are `paid`, `partially_paid` or `partially_refunded`. Those of `authorized` and `pending` ones go beside them, unsigned, and the browser takes these products out of the answer. So a customer who pays at the door is not shown what they have just ordered, and it counts for nothing else until the money is there. An `authorized` payment can still be let go
+- The export counts all five (`BOUGHT` in `shopify.py`), since there it is about what sells. `test_shopify.py` holds the two lists together
+- Left as it is: an order that costs nothing, as with a code for 100% off, is `paid` at once
+
+## D413 Each request for purchases has an address of its own
+- Date: 2026-12-31
+- State: in for 0.7.0
+- The page holds no purchase, but the request that fetches them had the same address for every customer: `/search?section_id=recserve-shelf&q=recserve:bought`. Shopify answers it for whoever is logged in and marks such an answer as `private`: its own demo shop for Dawn sent `cache-control: private, max-age=0, must-revalidate` on 2026-12-31, to a visitor. A cache that an owner has put before the shop, and that keeps what it is told not to, would have given one customer's purchases and signature to the next
+- Decision: the script puts a random number behind `bought`. A cache that goes by the address then never has an answer to give. The section does not read the number, and renders the same with it and without it
+- What is left to such a cache is the page. It says if somebody is logged in, so a customer who gets a visitor's page gets a visitor's shelf, and docs/SHELF-SHOPIFY.md says to let the cache pass by customers who are logged in
+- Not tried: what Shopify sends to a customer who is logged in
+
+## D414 Each shop system has a page for its shelf
+- Date: 2026-12-31
+- State: in for 0.7.0
+- docs/SHOPS.md had grown to 4,636 words, and an owner needed one of two parts on the shelf, 1,167 words for WooCommerce and 778 for Shopify. They are docs/SHELF-WOOCOMMERCE.md and docs/SHELF-SHOPIFY.md now, with what an owner does not need taken out
+- The exports stay in docs/SHOPS.md. An owner goes from their export to the build, which is the same for both, then to the shelf and back to the week's round. With a page for each system they would have to change pages three times, and so they do once
+- docs/SHOPS.md keeps the heading `On the page` with a link to each. The plugin of 0.6.0 names that place in its head, in shops where nobody can change it
+
+## D415 An item page shows only what at least five customers bought with the item, and five bought the item without, registered before its runs
+- Date: 2026-12-31
+- State: in for 0.6.0
+- `/v1/similar` (D100) fills a page that everybody reads from a table that counts pairs and no customers. The page of an item with one buyer showed what else this buyer had bought. The item vectors, which fill what the table leaves, are learned from the same histories and showed the same: in `shop_fixture.py`'s shop each of the first four items of such a page was the buyer's
+- **The rule.** The build writes `similar.npy`, a row of at most 50 items for each item A. An item B is in the row of A if
+  1. at least 5 different customers bought both, and
+  2. at least 5 customers bought A and not B
+
+  The item that the most customers bought with A comes first, ties to the lower ID. The rest of a page is best sellers. The vectors go: whatever holds the rule is in the row already
+- **Why the second point.** A least number of customers behind a pair is not enough. If each of A's six buyers bought B, six stand behind the pair and everybody learns it of each of them. By point 2 nobody can conclude for certain from `bought A` that somebody bought B, and an item needs 10 buyers to have a row. It is the homogeneity attack of Machanavajjhala, Gehrke, Kifer and Venkitasubramaniam (l-Diversity, ICDE 2006)
+- **Why 5.** Who knows of 4 of a pair's customers, or is them, learns of the fifth. To be them takes 4 customers with orders that are paid and kept, for each item asked about. With 10 no item of 6 to 20 buyers had a row in a made-up shop of 2,000 purchases. No number stops somebody who compares one week's page with the next, see below
+- **What is not known:** how a pair's customers are best counted, `whole`, those who bought both at any time, or `near`, those who had both within the table's five places; and whether point 2 is enough in small groups, `others`, or an item with fewer than 50 buyers shows only what at most half of them bought, `half`. From 50 buyers on more than half are 25 customers or more, five times what point 1 asks, and the page is the same without any one of them
+- **The runs,** `make bench-pages-people`, STEP=choice, then attack, then confirm, once each and each table committed as it comes out. A run that stops before its table is run again, and that is reported
+- **Choice, the count.** p@10 on D099's choice periods, as there, with the cap `others`. `whole` is taken if the geometric mean over the two data sets of its p@10 over the best sellers' is at least 0.98 of `near`'s, otherwise `near`
+- **Attack, the cap.** Asked is for each item of each customer, as by somebody who knows of that purchase, and counted is how many of the 10 items shown the customer bought too. The same is asked of a bundle without the orders of a twentieth of the customers, this one among them: the difference is what the page tells about them. A little of it is the others of that twentieth, so it is too large if anything. By the buyers of the asked item: 1, 2, 3 to 5, 6 to 20, more
+  - Shops: made up by `synth.py`'s generator with 25 items to a cluster, of 230 customers and 300 items, 1,000 and 600, and 6,000 and 3,000, each with bol.com's long tail and with a shorter one, seeds 1 to 3. Cut from public orders by whole customers: 2,000 orders of Online Retail II, of the electronics and of the cosmetics shop of docs/registration/shop-comparison.md, and 10,000 of the last two, seeds 1 to 3. And Online Retail II's first year whole
+  - `others` is taken, unless of the places that are no best sellers, on the pages of items with 10 to 20 buyers, the share that a known buyer had bought is more than 10 points above that of `half`, as the mean of the made-up shops or of the public ones. Then it is `half`
+  - Counted besides, and judged by nothing: somebody who knows of two purchases and takes the items that stand in both rows; somebody who compares the row with the one of a week before; and an item that nobody named
+- **Confirm, the use.** p@10 on D099's 15 weeks and 4 spans, and in the same weeks for shops of Online Retail II cut to 2,000 orders. The answer was known there, so this is post hoc. If the new page's p@10 is below the best sellers' for certain on the first two, whether the rows go in at all is decided then, and said here
+- **The attack was started twice.** The first run, at 533c304, ended with an error before it wrote a table or printed a figure: several processes unpacked the same download at once. The program now unpacks each before it starts them, and leaves out the count `near`, which the choice had ruled out. Shops, seeds and rules are the same
+- **Rows,** STEP=rows, judged by nothing: how many of the items of the attack's shops have a row at all, by their number and weighed by their purchases. Asked for after the attack had begun and before its table
+- **What the documents say of small shops.** If under a tenth of the pages at the shops of 2,000 orders, by their purchases in the attack's table, have an item that is no best seller, README.md and docs/RUNNING.md say that an item page is the best sellers there
+- **Seen before this was written:** made-up shops of the seed 99, by point 1 alone with 3, 5 and 10 customers and with at most half besides, also from one week to the next. Then `pages_people.py` once from end to end, on the seed 99, on cuts of 800 and of 2,000 orders of Online Retail II of the seed 99, and on the periods from 2010-05-28 and 2019-11-01, which are in no step. There `whole` was ahead of `near`, and at the shop of 0.5.0's page too. No period of the steps and none of the seeds 1 to 3 has run
+- **Alternatives:**
+  - 5 customers behind a pair and nothing else: what is left is the strongest pairs, so a page of an item with 6 to 20 buyers named more of what a known buyer had bought than before, 79% of the row for 27% in a made-up shop of the seed 99
+  - a least number of buyers for the items shown: what tells is the asked item, and the items that it gives away are often popular
+  - noise, as differential privacy has it: Calandrino, Kilzer, Narayanan, Felten and Shmatikov (You Might Also Like, IEEE S&P 2011) name it as open for lists that go on changing
+  - best sellers of the item's own category as the fill. A study of what a visitor without an order is shown, D373, found them better than the whole shop's. Not in 0.6.0
+- **What others do:** `recommenders`' SAR drops pairs under a threshold of users, which is 1 by default. `implicit`'s item recommenders have none. WebToffee's plugin for WooCommerce asks for 10 orders of a pair and 5 of the item by default, which one customer can place. None has a limit from above
+- **Result 2026-12-31, choice** (`bench-results/pages/people-choice.md`, at 0f98a00): `whole` has 1.504 times the best sellers' p@10 over the two data sets, and `near` 1.340, so `whole` is taken
+- **Result 2026-12-31, attack** (`bench-results/pages/people-attack.md`, at 333b485): the cap `others` stays. On the pages of items with 10 to 20 buyers a known buyer had bought 0.452 of the places that are no best sellers with it and 0.391 with `half` at the made-up shops, and 0.436 and 0.397 at the public ones
+- **What that run showed besides.** Of ten items on the page of an item with one buyer, 3.08 to 7.66 were the buyer's because of their own orders with 0.5.0, and 0.00 to 0.12 are with the rule. But where customers buy many items, the page of an item with more buyers tells more than before: in Online Retail II's year 1.35 of ten with 6 to 20 buyers, where it was 0.89, and 0.26 with more, where it was 0.11. Hundreds of pairs hold the rule there, the row puts them in order by the number of customers, and one customer more moves an item into the first ten
+- **Amendment 2026-12-31, the order of a row, written before it is counted.** The number of customers of a pair would count in whole fives, 5 to 9 alike, 10 to 14 alike, and among the pairs of one step the shown item with the most buyers in all comes first, ties to the lower ID. Then one customer changes the order at every fifth alone. The amendment came from the figures of the attack, so its second run on the same shops is no independent evidence, and neither are the trial weeks below. STEP=confirm has not run, and nothing of what judges it changes. The table of the first run stays
+  - Seen before this was written: on seeds of the number 99 and three weeks in no step, from 2010-05-28, 06-04 and 06-18, the order in fives had p@10 0.1648 at the whole shop, where the exact number has 0.1696 and 0.5.0 0.1402, and 0.1263, 0.1326 and 0.1175 at the shop cut to 2,000 orders. In order by all buyers of the shown item alone it was 0.0917 and 0.0890, below the best sellers. In a small shop most pairs have 5 to 9 customers, so there the fives may be that order under another name
+  - Counted next, in the same weeks, on the pages of items that have a row alone: p@10 by the exact number, in fives, and of the best sellers, at the shop cut to 2,000 orders and at the whole shop, which had 7,644 to 8,637 orders before those weeks, the nearest to 10,000 that they allow
+  - The fives are taken if they have at least 95% of the exact number's p@10 at both sizes. If not, one other order is tried by the same line: in fives, and within a step the shown item with the fewest buyers in all first, which is the highest share of its buyers. If that fails too, the exact number stays, and the documents say how much more a page of an item with ten buyers or more tells
+  - Result 2026-12-31 (`bench-results/pages/people-order.md`, at df9c9eb): neither holds the line, so the exact number stays. On the pages with a row p@10 is 0.1716 by the exact number at the whole shop, and in fives 0.1667, 97% of it, or 0.1710 with the fewest buyers first, over 99%. At the shop cut to 2,000 orders it is 0.1401, and 0.1316, 94%, or 0.1321, 94%. Both were ahead of the best sellers' 0.0886 there. The attack is not run again, since the order that it judged is the one that stays
+- **Result 2026-12-31, confirm** (`bench-results/pages/people-confirm.md`, at f12b1c4), once: over 2,514 customers of Online Retail II the new page has p@10 0.1601, 0.5.0's 0.1375 and the best sellers 0.0977. It is 0.0226 ahead of 0.5.0's, 0.0204 to 0.0248. On Musical_Instruments, over 3,595, it has 0.0041, 0.0038 and 0.0031, 0.0010 ahead of the best sellers, 0.0005 to 0.0015. At the shops cut to 2,000 orders it has 0.1332, 0.1275 and 0.0908. The rows go in
+- **Result 2026-12-31, rows** (`bench-results/pages/people-rows.md`, at f12b1c4): of the pages, by purchases, those with a row are 63% at Online Retail II cut to 2,000 orders, 7% at the cosmetics shop so cut and none at the electronics shop. With 10,000 orders the last two have 32% and 3%. So README.md and docs/RUNNING.md say of a small shop that its item pages may be best sellers alone
+- The gateway answers as measured: 23,266 item pages of three weeks and one span of confirm, every other one with the customer's earlier items excluded, and the 458 strangers there, by `pages.checked` on confirm's bundles
+- **Next, asked after confirm and judged by nothing:** STEP=next asks for the item that a customer of the shop buys at their next purchase, as docs/BENCHMARKS.md has it of the page of before. Result 2026-12-31 (`bench-results/pages/people-next.md`, at fdcda02), over 979 customers: 0.0747 for the new page, 0.0530 for 0.5.0's and 0.0760 for the best sellers, so the page is level with them, -0.0077 to 0.0053
+- **Corrected 2026-12-31, after a second reader** who had no part in the work ([their figures](BENCHMARKS.md#a-second-readers-figures)). They found no pair in a table or on a page that the rule forbids, and three things that the documents had said too lightly. The rule and the code stay
+  - "Why 5" above is wrong in saying that it takes four customers for each item asked about. Nine do: four who order the asked item and up to dozens of candidates, and five who order the asked item alone, for point 2. One build then tells which of the candidates one more customer bought. Tried here with `similar_table` on a made-up shop of the seed 99: of 60 candidates the list had all 17 that the item's one buyer had bought and none of the other 43. With the four alone it had none
+  - The best sellers that fill a page have no least number of customers behind them. In a small shop they may be one customer's orders, and they tell which products were bought together, though not by whom. A least number for them too is for a later version
+  - An average says little of the worst page, so docs/RUNNING.md now has both
+
+## D416 A bundle without the table for item pages answers with best sellers, and no setting brings the old lists back
+- Date: 2026-12-31
+- State: in for 0.6.0
+- A gateway of 0.6.0 reads item pages from `similar.npy` alone (D415). Shops change the gateway first and build a week later, so it serves a bundle without the file for up to a week. Its pages are best sellers then: `cooc_ids.npy` counts pairs, and how many customers stand behind one cannot be told from it. The gateway logs it at the start and at each swap, and the share `popular` of `recserve_similar_items_total` is 1
+- **The other way round:** a gateway of 0.5.0 refuses a bundle that README.md's commands build with 0.6.0, by its ranker's features (D245). One built without `--recency` it takes, does not know the file, and shows what it showed. So the new gateway is what closes it. Tried with both gateways and both builds on `shop_fixture.py`'s shop
+- `cooc_ids.npy` stays as it is, since `/v1/recommend` reads it in a bundle without a stream window, and the registered runs of 0.6.0 judged those lists. All 13 files that a bundle had are the same bytes with this change and without it
+- **Item pages do not use the result cache any more.** Gateways of both versions share a Valkey during an upgrade, and a new one would have answered with what an old one had stored for the same bundle. The cache was there for the vector search, which is gone, and `timed`, which kept a window's best sellers out of it, with it
+- `coverage` stays in the answer, always null, so that a client that reads it goes on working. The source `vector` is gone
+- Left out: a switch for the old lists. A shop that turned it on would not see what its pages tell
+- Tests: `TestSimilarSources` has a bundle whose co-occurrence table and vectors name an item that its `similar.npy` does not, and one without the file; `TestProperty14Similar` counts answers against a plain reading, a quarter of them on bundles without it; `TestStartWithoutKafka` reads the line of the log. Planted once each: a page row read from `cooc_ids.npy`, always and only where the file is missing. Both failed the first two
+
+## D417 0.6.0 says that a customer's own shelf can show what another customer bought, and leaves it so
+- Date: 2026-12-31
+- State: in for 0.6.0, as documents
+- `/v1/recommend` answers by what goes with the customer's own purchases, and no least number of customers stands behind that. So whoever orders a product that one other customer bought is shown that customer's other products. With `recserve-shelf.php` it takes an account and an order that the shop has marked as `Completed`. With 0.5.0 a theme that follows docs/SHOPS.md sends the same ID, so it holds there too
+- The registered runs of 0.6.0 judged the lists of `/v1/recommend`, so they stay as they are in this release. docs/SHOPS.md says it where the shelf is explained, and CHANGELOG.md under Security: what it takes, that no name is shown, and what a shop can do
+- **What a shop can do:** leave the products that people keep to themselves out of the list for sale. `split.py` then drops their rows, so the bundle does not know them, and an order for one leaves the shelf as it was. What the shop loses is these products: they are recommended to nobody, and nothing is learned from them. No setting of the gateway, the build or the plugin does it
+- **Counted** by `shelf_people.py` on made-up shops of `synth.py`'s generator, of 1,000 customers with 600 items in 20 categories and of 6,000 with 3,000 in 60, bol.com's long tail, seeds 1 to 3: the four products of the shelf of somebody who ordered a product with one buyer, and those of each category's shelf, asked for one after another. The same is asked of a bundle without those buyers' orders, which says what best sellers and chance show, and of one whose list for sale lacks the products of under five customers. Tried before on the seed 99
+- Result 2026-12-31 (`bench-results/pages/shelf.md`, at 8288306), 150 products with one buyer at each of two sizes. A first run at the smaller one alone, at d69d4d3, did not count how much of a shelf is the buyer's, and its table is gone
+  - The four products of the shelf hold 73% of the buyer's other products at 1,000 customers and 68% at 6,000 with 3,000 items, where they hold 6% and 2% without the orders of these buyers. **Of the four 87% and 79% are the buyer's,** so whoever sees them can take them for theirs
+  - With the shelf of every category besides, 20 and 60 of them, it is 100% and 99%, but among 80 and 240 products, of which 6% and 2% are the buyer's. Without their orders 80% and 62% are there too
+  - With the products of under five customers not for sale the figures are those of a shop where the buyer never ordered
+- **On public orders,** written before it is run. A made-up customer's habits are the generator's, so the same is counted on whole shops: Online Retail II's two years, and the purchases of the cosmetics and of the electronics shop. Asked for are up to 50 products each with one buyer, with 2 and with 3 to 5, of which one buyer is looked for. The orders have no categories, so the shelf of the whole shop alone is asked. docs/SHOPS.md and CHANGELOG.md give these figures, whatever they are. The made-up shops are asked once more with the public images of 0.5.0, which say whether the way out holds there. Tried before on the seed 99 alone
+  - Result 2026-12-31 (`bench-results/pages/shelf-orders.md`, at 7d4c51d). Of the four products of the shelf these were bought by the buyer looked for, and in brackets without the orders of the buyers looked for:
+
+    | buyers of the ordered product | Online Retail II | Cosmetics | Electronics |
+    |---|---:|---:|---:|
+    | 1 | 64% (24%) | 88% (9%) | 66% (0%) |
+    | 2 | 44% (22%) | 56% (4%) | 46% (6%) |
+    | 3 to 5 | 46% (36%) | 24% (2%) | 36% (4%) |
+
+    With the products of under five customers not for sale the first row is 24%, 9% and 0%. The shelf is then the best sellers, since the gateway knows nothing that the new customer bought. A customer of the wholesaler had bought over 400 other products, so there a best seller is often one of theirs
+  - The public images of 0.5.0 on the made-up shops (`bench-results/pages/shelf-050.md`): 86% and 80% of the shelf, 7% and 2% without the buyers' orders, and 8% and 2% with the products of under five customers not for sale. So the way out holds there too. On the public orders (`bench-results/pages/shelf-orders-050.md`) it is 68%, 91% and 66% with one buyer, and 24%, 9% and 0% with such products not for sale
+  - Who has bought other things besides is shown less of it. That was not counted here
+- docs/SHOPS.md has the way out in a section of its own, with a line of awk for WooCommerce that takes the products out by their numbers. It leaves the other lines of the export as they are, since 0.6.0 reads the names and categories there, and stops without a list if a number is not in the export. The line for 0.5.0 reads the second column as `Published`, which is `Name` in the export that 0.6.0 asks for
+- Next, and not in 0.6.0: a study of what `/v1/recommend` loses if a pair counts only with several customers behind it
+
+## D430 A round without an export takes only items that the last list for sale has
+- Date: 2026-12-31
+- State: in for 0.7.0. Amends D320, D323 and D357
+- Problem, found where the round without an export meets the products that people keep to themselves (D417): the split remembered the items whose rows the last list for sale had left out. A product that the shop keeps off the list and that nobody had bought by the last export has no such row. Its first purchase came as an event and took it into the bundle, where it stood on shelves and beside others, without a word
+- Decision: `Shop.left-out.json` holds the items that the list for sale has, in place of those that it left out, and a round from events takes no others. The report counts the purchases that wait
+- **Nothing tells a product kept out from a new one,** since the line of docs/SHOPS.md takes it out of the export of the products, and there a new one is missing too. So a new product waits for a new list. At UCI that is 2% of the purchases after four weeks (D323). Before, they were recommended without a name, on no page of a category
+- **A new list alone brings them in:** `weekly.sh --for-sale FILE` without a CSV. The products come out of a shop's admin in seconds, and the orders of years do not. The files are then those of an export with this list, to the byte, and later rounds go by it. What it lacks is dropped from the last files too, and a list that lacks a fifth of what sells stops the round as with an export. `Shop.left-out.json` goes on counting the rows that the lists before left out, since the gateway warns of a bundle with a tenth fewer orders than the last (D155)
+- What stays: an item that the last list lacked, with orders from before the last export, comes back without these. No file of the round has them
+- A shop that gives no list keeps nothing out, and there a new item is in at its first purchase, as before
+- The next export's list then has items without a row in the last round's files, though they sold. They are no sign of an old list, so D225's note counts only rows from before the end of the last export
+- Held: `test_rounds_from_events` has a product that the list does not have and that sells only after the export, and `test_a_round_from_events_with_a_new_list` the rest
+
+## D431 A round without the list for sale stops if the last export had one
+- Date: 2026-12-31
+- State: in, after 0.6.0, which goes on without a word
+- Problem: with a line that forgot `--for-sale` every item in the orders is for sale. In a made-up shop of 200 customers, on the images of 0.6.0, 7 products that the shop kept out were then in the new bundle and in the customers' lists. The round ended with status 0, and its last lines did not name the list. `week.sh` of docs/SHOPS.md names it, so it happens to whoever types the line
+- Decision: `split` stops if `--last` names files with the checksum of a list (D225) and no `--for-sale` is given, and says that `--for-sale FILE` or, for once, `--last ''` goes on. The checksum is there since 0.5.0, so it holds from the first round after an upgrade
+- Why no warning: the round has swapped by the time that somebody reads it, and the products have been shown
+- What it costs: a shop that sells everything from now on needs `--last ''` once, and that run is not compared with the last export
