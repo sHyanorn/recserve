@@ -375,7 +375,7 @@ bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s -api-tok
 **In a container** the gateway runs as user 65532, and a file that you alone may read stops its start with `permission denied`. In the directory that it has at `/data`, as root:
 
 ```bash
-openssl rand -hex 32 > token && chown 65532 token && chmod 400 token
+(umask 077 && openssl rand -hex 32 > token) && chown 65532 token && chmod 400 token
 ```
 
 Then add `-api-token-file=token` to the gateway's flags: at the end of `docker run`, or under `command` in `compose.yaml`. The shop sends the token too, a WooCommerce shop with [the plugin](SHOPS.md#on-the-page) by its `wp-config.php`. The report of `weekly.sh` then has `no answer` in place of the three customers' lists.
