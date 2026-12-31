@@ -56,6 +56,7 @@ func Write(t testing.TB, edits ...Edit) string {
 		page[1*CoocWidth+i] = int64(i + 2)
 	}
 	files["similar.npy"] = npy.Encode([]int{Items + 1, CoocWidth}, nil, page)
+	files["behind.npy"] = npy.Encode([]int{Items + 1}, slices.Repeat([]float32{7}, Items+1), nil) // so many that a history is read (D420)
 	m := map[string]any{
 		"format_version": 1, "dataset": "test", "train_cutoff_ts": 100,
 		"item_count": Items, "dim": 2, "metric": "dot", "normalized": false, "max_seq_len": 50,

@@ -205,9 +205,9 @@ func (b *Bundle) partnerSums(ids, hist []int32, times []int64, ts int64) map[int
 // OwnHits returns the items of hist, each once, scored by own.npy on the
 // scale of the ranker's scores, so that of two items, own or not, the one
 // with the higher score is the likelier to be bought (D191). It weighs the
-// ranker's features but for PartnerSum (D283). The arguments are those of
-// Features.
-func (b *Bundle) OwnHits(hist []int32, uv []float32, cooc, popular map[int32]float64, rec *Recency) []vec.Hit {
+// ranker's features but for PartnerSum (D283), of the history read. The other
+// arguments are those of Features.
+func (b *Bundle) OwnHits(hist, read []int32, uv []float32, cooc, popular map[int32]float64, rec *Recency) []vec.Hit {
 	events := map[int32]int{}
 	var ids []int32
 	for _, id := range hist {
@@ -216,7 +216,7 @@ func (b *Bundle) OwnHits(hist []int32, uv []float32, cooc, popular map[int32]flo
 		}
 	}
 	nf := b.ownFeatures()
-	features := b.features(ids, hist, uv, cooc, popular, rec, nf)
+	features := b.features(ids, read, uv, cooc, popular, rec, nf)
 	bias := float64(b.Own[len(b.Own)-1])
 	out := make([]vec.Hit, len(ids))
 	for i, id := range ids {

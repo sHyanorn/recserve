@@ -55,6 +55,25 @@ func customers(sold []fresh.Event, n int, from, to int64) []int {
 	return count
 }
 
+// naiveSellers returns the items with at least Sellers customers in a window,
+// the most first, then the lists, each item once.
+func naiveSellers(count []int, lists ...[]int32) []int32 {
+	var best []int32
+	for most := slices.Max(count); most >= Sellers; most-- {
+		for id, k := range count {
+			if k == most {
+				best = append(best, int32(id))
+			}
+		}
+	}
+	for _, id := range slices.Concat(lists...) {
+		if !slices.Contains(best, id) {
+			best = append(best, id)
+		}
+	}
+	return best
+}
+
 // checkSimilar returns the first answer to a random request that is not
 // naiveSimilar's, over random bundles, half of them with a stream state,
 // whose window's best sellers, counted plainly here, come before the bundle's. It fails unless
@@ -80,8 +99,8 @@ func checkSimilar(seed uint64, cases int, broken bool) error {
 		const w = 20
 		var sold []fresh.Event
 		if c%2 == 0 {
-			for range 60 {
-				sold = append(sold, fresh.Event{Item: int32(1 + r.IntN(b.ItemCount)), User: uint32(r.IntN(5)), TS: int64(r.IntN(100))})
+			for range 240 {
+				sold = append(sold, fresh.Event{Item: int32(1 + r.IntN(b.ItemCount)), User: uint32(r.IntN(12)), TS: int64(r.IntN(100))})
 			}
 			p.Fresh, p.FreshWindow = fresh.New(b.ItemCount), w
 			p.Fresh.Add(sold...)
@@ -89,19 +108,10 @@ func checkSimilar(seed uint64, cases int, broken bool) error {
 		for range 10 {
 			req := SimilarRequest{Item: b.IDs[1+r.IntN(b.ItemCount)], K: 1 + r.IntN(MaxK), TS: int64(1 + r.IntN(110)),
 				Exclude: []string{b.IDs[1+r.IntN(b.ItemCount)], b.IDs[1+r.IntN(b.ItemCount)], "unknown"}}
+			count := customers(sold, len(b.IDs), req.TS-w, req.TS)
+			empty := p.Fresh != nil && slices.Max(count) == 0
 			var best []string
-			if p.Fresh != nil {
-				count := customers(sold, len(b.IDs), req.TS-w, req.TS)
-				for most := slices.Max(count); most > 0; most-- {
-					for id, k := range count {
-						if k == most {
-							best = append(best, b.IDs[id])
-						}
-					}
-				}
-			}
-			empty := p.Fresh != nil && len(best) == 0
-			for _, id := range b.Popular {
+			for _, id := range naiveSellers(count, b.Popular) {
 				best = append(best, b.IDs[id])
 			}
 			want := naiveSimilar(b, req, best)

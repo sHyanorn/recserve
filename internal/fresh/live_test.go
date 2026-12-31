@@ -114,8 +114,8 @@ func checkLive(seed uint64, cases int, broken func(*State)) ([4]uint64, error) {
 				}
 				come := []int32{int32(1 + r.IntN(testItems))}
 				e.Prev = append(e.Prev, come...)
-				got.Repair(e.Item, e.TS, gone, come)
-				want.Repair(e.Item, e.TS, gone, come)
+				got.Repair(e.Item, e.User, e.TS, gone, come)
+				want.Repair(e.Item, e.User, e.TS, gone, come)
 			}
 			for range 1 + r.IntN(3) {
 				ts := latest + int64(r.IntN(5)) - 1

@@ -32,8 +32,8 @@ func strangerCases(t *testing.T, visit func(p *Pipeline, r *rand.Rand, sold []fr
 		p.rankWith = linearRanker
 		var sold []fresh.Event
 		if c%2 == 0 {
-			for range 100 {
-				sold = append(sold, fresh.Event{Item: int32(1 + r.IntN(p.Bundle.ItemCount)), User: uint32(sellers.IntN(5)), TS: int64(r.IntN(100)), Prev: []int32{int32(1 + r.IntN(p.Bundle.ItemCount))}})
+			for range 400 {
+				sold = append(sold, fresh.Event{Item: int32(1 + r.IntN(p.Bundle.ItemCount)), User: uint32(sellers.IntN(12)), TS: int64(r.IntN(100)), Prev: []int32{int32(1 + r.IntN(p.Bundle.ItemCount))}})
 			}
 			p.Fresh, p.FreshWindow = fresh.New(p.Bundle.ItemCount), 20
 			p.Fresh.Add(sold...)
@@ -43,13 +43,11 @@ func strangerCases(t *testing.T, visit func(p *Pipeline, r *rand.Rand, sold []fr
 }
 
 // The answers to users with a history, one event or many, are byte for byte
-// those recorded, but for places left empty, which the next best sellers fill
-// (D105). The digest was 46c66dab… from commit 8e3ec63, before a user without a
-// history got the best sellers in plain order, until the rerank for diversity
-// was taken out (D140): that code with a weight of 0 for diversity gives this one.
+// those recorded where the whole of it is read. The digest was 683a9ddc… until
+// their best sellers too were those of enough customers, and then the bundle's (D421).
 func TestKnownUsersAnswerAsBefore(t *testing.T) {
 	h := sha256.New()
-	var few, answers, filled int
+	var few, answers int
 	strangerCases(t, func(p *Pipeline, r *rand.Rand, _ []fresh.Event) {
 		ctx := context.Background()
 		for u := range 5 {
@@ -73,16 +71,9 @@ func TestKnownUsersAnswerAsBefore(t *testing.T) {
 					few++
 				}
 				req := Request{User: user, K: 1 + r.IntN(20), Own: 0, TS: ts, Exclude: []string{"i3"}}
-				p.noNextBest = true
 				resp, err := p.Recommend(ctx, req)
 				if err != nil {
 					t.Fatal(err)
-				}
-				p.noNextBest = false
-				if full, err := p.Recommend(ctx, req); err != nil || !slices.Equal(full.Items[:min(len(resp.Items), len(full.Items))], resp.Items) {
-					t.Fatalf("%+v: %v, %v; want the items of before first, %v", req, full.Items, err, resp.Items)
-				} else if len(full.Items) > len(resp.Items) {
-					filled++
 				}
 				body, err := json.Marshal(resp)
 				if err != nil {
@@ -93,9 +84,9 @@ func TestKnownUsersAnswerAsBefore(t *testing.T) {
 			}
 		}
 	})
-	const recorded = "683a9ddce128dd625a5e509e220a53e5cacf2b274db3aac86bcef13bfcb1e480"
-	if got := hex.EncodeToString(h.Sum(nil)); got != recorded || few < 100 || filled == 0 {
-		t.Errorf("%d answers, %d of them to users with one or two events, %d with places left filled: SHA-256 %s, want %s", answers, few, filled, got, recorded)
+	const recorded = "4bc766003f5c956a2dd38c82b3dd460d62328e5842ef82568f65e5a70d3ff85a"
+	if got := hex.EncodeToString(h.Sum(nil)); got != recorded || few < 100 {
+		t.Errorf("%d answers, %d of them to users with one or two events: SHA-256 %s, want %s", answers, few, got, recorded)
 	}
 }
 
@@ -118,16 +109,8 @@ func TestStrangerGetsTheBestSellers(t *testing.T) {
 		for i := range 10 {
 			ts := int64(1 + r.IntN(110))
 			n := customers(sold, len(b.IDs), ts-20, ts)
-			var best []int32
-			for most := slices.Max(n); most > 0; most-- {
-				for id, k := range n {
-					if k == most {
-						best = append(best, int32(id))
-					}
-				}
-			}
-			empty := p.Fresh != nil && len(best) == 0
-			best = append(best, b.Popular...)
+			best := naiveSellers(n, b.Popular)
+			empty := p.Fresh != nil && slices.Max(n) == 0
 			exclude := []string{b.IDs[1+r.IntN(b.ItemCount)], "nothing"}
 			for _, id := range best[:r.IntN(len(best)+1)] { // the first of them, all at times
 				exclude = append(exclude, b.IDs[id])
@@ -135,7 +118,7 @@ func TestStrangerGetsTheBestSellers(t *testing.T) {
 			k := 1 + r.IntN(20)
 			want := []Item{}
 			for rank, id := range best {
-				if len(want) < k && !slices.Contains(exclude, b.IDs[id]) && !slices.ContainsFunc(want, func(it Item) bool { return it.ID == b.IDs[id] }) {
+				if len(want) < k && !slices.Contains(exclude, b.IDs[id]) {
 					want = append(want, Item{ID: b.IDs[id], Score: 1 / float64(rank+1)})
 				}
 			}
@@ -173,11 +156,11 @@ func TestNextBestSellersFillAnAnswer(t *testing.T) {
 	for ts := range int64(30) { // of one customer on item 50, which move it nowhere (D107)
 		p.Fresh.Add(fresh.Event{Item: 50, TS: ts})
 	}
-	var best []string // of the window, then the rest of the bundle's list
-	for i := inWindow; i > 0; i-- {
+	var best []string // of enough customers in the window, then the rest of the bundle's list
+	for i := inWindow; i >= Sellers; i-- {
 		best = append(best, ids[i])
 	}
-	best = append(best, ids[inWindow+1:items]...) // but for last, which u has
+	best = append(append(best, ids[1:Sellers]...), ids[inWindow+1:items]...) // but for last, which u has
 	for _, c := range []struct{ excluded, k, want int }{{0, 10, 10}, {100, 10, 10}, {95, 10, 10}, {60, 50, 50}, {130, 30, 30}, {195, 10, 10}, {250, 100, 49}, {299, 10, 0}} {
 		want := best[c.excluded : c.excluded+c.want]
 		for _, user := range []string{"stranger", "u"} {
@@ -210,20 +193,24 @@ func TestNextBestSellersFillAnAnswer(t *testing.T) {
 	}
 }
 
-// 700 events of one customer on one item put it behind the items that two and
-// three customers bought once, for a stranger and where best sellers fill an
-// item page. The candidates of a user with a history count events, as the
-// ranker was trained on them (D107).
+// 700 events of one customer on one item do not make it a best seller, and
+// one event each of five customers does, for a stranger, for a user with a
+// history and where best sellers fill an item page (D107, D421). In a shop with
+// fewer such items than a list has places the bundle's list follows, and a list
+// is as short as both are.
 func TestOneCustomerDoesNotMakeTheBestSellers(t *testing.T) {
-	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 4, Dim: 2, MaxSeqLen: 5}, []string{"", "loud", "two", "three", "had"},
+	b := bundle.New(bundle.Manifest{ModelVersion: "t", ItemCount: 4, Dim: 2, MaxSeqLen: 5}, []string{"", "loud", "five", "six", "had"},
 		matrix(t, 2, make([]float32, 10)), make([]int32, 5*bundle.CoocWidth), bundletest.Counts(make([]int32, 5*bundle.CoocWidth)), []int32{4})
 	p := newPipeline(t, b, storeWith(t, history.Event{ID: 1, User: "u", Item: "had", TS: 5}))
 	feed := fresh.NewFeed(0)
 	for i := range 700 {
 		feed.Add(history.Event{ID: uint64(i), User: "one", Item: "loud", TS: int64(100 + i)})
 	}
-	for i, item := range []string{"two", "two", "three", "three", "three"} {
-		feed.Add(history.Event{ID: uint64(1000 + i), User: fmt.Sprint("c", i), Item: item, TS: int64(100 + i)})
+	for i := range 6 {
+		feed.Add(history.Event{ID: uint64(1000 + i), User: fmt.Sprint("c", i), Item: "six", TS: int64(100 + i)})
+		if i < 5 {
+			feed.Add(history.Event{ID: uint64(2000 + i), User: fmt.Sprint("c", i), Item: "five", TS: int64(100 + i)})
+		}
 	}
 	state, release := feed.State("t", b.ItemCount, b.Lookup)
 	defer release()
@@ -239,16 +226,16 @@ func TestOneCustomerDoesNotMakeTheBestSellers(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
-	for user, order := range map[string][]string{"stranger": {"three", "two", "loud"}, "u": {"loud", "three", "two"}} {
-		resp, err := p.Recommend(ctx, Request{User: user, K: 3, TS: 1000})
+	for user, order := range map[string][]string{"stranger": {"six", "five", "had"}, "u": {"six", "five"}} {
+		resp, err := p.Recommend(ctx, Request{User: user, K: 10, TS: 1000})
 		if err != nil {
 			t.Fatal(err)
 		}
 		want(user, resp.Items, order...)
 	}
-	resp, err := p.Similar(ctx, SimilarRequest{Item: "had", K: 3, TS: 1000})
+	resp, err := p.Similar(ctx, SimilarRequest{Item: "had", K: 10, TS: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want("the item page", resp.Items, "three", "two", "loud")
+	want("the item page", resp.Items, "six", "five")
 }

@@ -54,6 +54,7 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 
 func pipeline(t *testing.T, b *bundle.Bundle, h history.Store) *recommend.Pipeline {
 	t.Helper()
+	b.Behind = slices.Repeat([]float32{recommend.Crowd}, b.ItemCount+1) // so that a history is read
 	s, err := shard.Build(b.Vectors, shard.DefaultConfig)
 	if err != nil {
 		t.Fatal(err)

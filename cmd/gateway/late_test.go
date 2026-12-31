@@ -249,7 +249,7 @@ func TestStartWithoutKafka(t *testing.T) {
 	proxy := infratest.NewProxy(t, "")
 	proxy.Refuse()
 	dir := bundletest.Write(t, withWindow, func(f map[string][]byte, _ map[string]any) { delete(f, "similar.npy") }) // as one of before 0.6.0
-	preload := writeSplit(t, ev("u", "item2", 1_700_000_000_010), ev("v", "item5", 1_700_000_000_020))
+	preload := writeSplit(t, sold(1_700_000_000_010, "item2", "item5")...)
 	var logged bytes.Buffer
 	addr, stop := runGatewayLog(t, slog.New(slog.NewTextHandler(&logged, nil)), dir, preload, proxy.Addr())
 	ask := func(route, body string) (items, degraded string) {
@@ -305,9 +305,11 @@ func TestStartWithoutKafka(t *testing.T) {
 	defer cl.Close()
 	produce := func(item string, ts int64) {
 		t.Helper()
-		v := fmt.Sprintf(`{"user_id":"v","item_id":%q,"ts":%d,"kind":"view"}`, item, ts)
-		if err := cl.ProduceSync(context.Background(), &kgo.Record{Value: []byte(v)}).FirstErr(); err != nil {
-			t.Fatal(err)
+		for n := range recommend.Sellers {
+			v := fmt.Sprintf(`{"user_id":"v%d","item_id":%q,"ts":%d,"kind":"view"}`, n, item, ts)
+			if err := cl.ProduceSync(context.Background(), &kgo.Record{Value: []byte(v)}).FirstErr(); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	until := func(want string) {
