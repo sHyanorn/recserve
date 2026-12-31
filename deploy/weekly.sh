@@ -179,7 +179,7 @@ ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newes
 [ ! -e "$week/Shop.exported" ] || read -r _ _ made < "$week/Shop.exported"
 # An export that ends before the bundle served is an old one, unless its file was made after the orders that it lacks: these were cancelled (D437).
 if [ "$ends" -le $((${newest:-0} - 60000)) ]; then
-  [ "${made:-0}" -gt "$newest" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes. If you have cancelled the newest orders, export again once another one has come"
+  [ "${made:-0}" -gt "$newest" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes. If the orders after that were cancelled, add --last '' to this one run"
   older="note: the bundle before this one has orders after $(day "$ends"), up to $(day "$newest"). $csv was made after them and has none of them, so they count as cancelled. If they are not, export again and repeat this"
   list+=${list:+$'\n'}$older
 fi
