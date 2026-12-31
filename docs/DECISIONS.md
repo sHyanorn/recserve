@@ -4548,7 +4548,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D374 A file of views for visitors without an order: the plan
 - Date: 2026-12-31
-- State: a plan for 0.8.0. Nothing is built
+- State: a plan for 0.8.0. Its check is passed. Nothing is built
 - **D371's rule did not have this built. This is another decision, taken after its outcome was seen**
 - **The build** reads one more file if it is there: visitor number, product, time. It counts a visit's products as it counts a customer's orders, into `views.npy`: 200 bytes a product, 1 MB at `events`, 43 at `otto`, in up to 108 seconds and 1.9 GB ([table](../bench-results/visits/bought.md)). Reading the file is not measured. A 0.6.0 gateway loads such a bundle and ignores the table (tried)
 - **The gateway,** for a visitor without a history, joins the rows of the last three products of `recent` and fills up from the last one's category. Today it reads `recent` only when the store fails, so callers who send it get other answers once the bundle has the table. Without it every answer stays, byte for byte. The plugin sends the page's product and the basket
@@ -4568,12 +4568,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **The file** has a visitor number made for it alone, never a customer's ID or an address: without one, ten visits of a person count as ten people. The owner deletes it after each build. Only the account that builds may read it
 - **Where from.** GA4: `view_item` in its export to BigQuery, which [starts the day it is set up](https://docs.cloud.google.com/cortex/docs/v6/marketing-google-analytics). Matomo: its database, if the shop calls `setEcommerceView`. The server's log: address and browser as the visitor, robots out, cached pages missing. The plugin records nothing. The guide says: collecting views must follow the rules where you sell
 - **The check** (D375)**:** one look at the last 28 days of YOOCHOOSE (RecSys 2015, CC BY-NC-ND 4.0), which nobody here has read. The rows must find at least 10% more than the mix and today's best request, with both whole intervals above 0. `cosmetics` would fail this. The set names sessions, no visitors. There is no second one: Diginetica has no licence, Coveo's needs a person's consent
+- **Passed** ([table](../bench-results/visits/yoochoose.md)). At 20,000 sessions the rows from views find 22.6% (+20.3% to +25.0%) more than the mix and 31.8% (+29.4% to +34.3%) more than the best of today's requests. Without the product that the session comes to next it is 11.8% (+8.8% to +14.9%) more than the mix. The page's product has a row at 67% of the pages, and the number of sessions costs nothing there
+- **What favours the rows in it.** The shop [used YOOCHOOSE's own recommendations](https://www.aminer.org/pub/573696c26e3b12023e5c33a4/recsys-challenge-and-the-yoochoose-dataset), which led some sessions from one product to the next. The files know no customers, so what one person buys on two days is no pair, and the rows from orders are poorer than in a shop with customers, for whom the mix would be stronger. And one person's sessions count as several visitors
 - `/v1/similar` gets a stricter rule in 0.6.0 and will find less than here
 - **About 290 lines:** build 40, gateway 60, tests 120, documents 30, check 40
 
 ## D375 The check of D374 at a shop that nobody here had read: the rule, written before the files were fetched
 - Date: 2026-12-31
-- State: a rule. `bench-results/visits/yoochoose.py` holds it as code. So far it has run on made-up shops alone
+- State: a rule, passed (D374). `bench-results/visits/yoochoose.py` holds it as code. When this was written it had run on made-up shops alone
 - **The line.** Of ten products shown, the rows from views must find at least 10% more right ones than the mix, and at least 10% more than the best of today's requests, each with the whole 95% interval above 0. Anything else is not passed. There is one run. Its outcome goes into D374 whatever it is, and no other rule is tried on this set
 - **The data** are the clicks and the purchases of YOOCHOOSE, from [the organiser's address](https://s3-eu-west-1.amazonaws.com/yc-rdata/yoochoose-data.7z), CC BY-NC-ND 4.0. A line of the file of clicks is a product looked at, a line of the file of purchases a product bought, whatever its price. The third file holds clicks whose purchases are kept back, so it is not read. What stays here is figures. The files are deleted after the run
 - **A session is a visitor,** since the files name nobody else. So the five visitors of D374 are five sessions here. One person can be several of them, which makes the number easier to reach than in a shop's own file and favours the rows. Within a session too a pause of 30 minutes ends a visit
