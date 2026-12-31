@@ -663,7 +663,7 @@ A 0.7.0 gateway serves the bundle that you have. So start the new gateway first,
 With Valkey nothing has to be loaded again. A gateway without it, as SHOPS.md and `docker run` start one, forgets at its start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again after it.
 
 - **On WooCommerce** take the [new plugin](SHELF-WOOCOMMERCE.md) too: on a product's page it shows a visitor without an order what goes with the product. If you have changed the gateway's address in the old file, or added the line for a classic theme, do so in the new one. The old plugin goes on working.
-- **To compare the bundles first,** split with the image of 0.6.0, which cannot build from a split of 0.7.0, and build from it with both images ([how](../tools/bundle/README.md#which-bundle-to-serve)). Where 10 customers or more could teach the ranker, the two have the same ranker and vectors, to the byte, and differ in the best sellers and in the count of customers behind each item.
+- **To compare the bundles first,** split with the image of 0.6.0, which cannot build from a split of 0.7.0, and build from it with both images ([how](../tools/bundle/README.md#which-bundle-to-serve)). Where 10 customers or more could teach the ranker, the two are the same, to the byte, but for the list of best sellers, `popular.npy`, and `behind.npy`, which counts the customers behind each item and is new.
 
 ### From 0.5.0 to 0.7.0
 
