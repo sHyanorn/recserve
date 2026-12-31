@@ -4264,8 +4264,8 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The purchases go through a `history.Memory` of the request alone, so one rule holds for them and for the stored ones: each once, none older than `-history-retention`, the latest 500, a time after the clock's too. The pipeline reads that store in place of its own
 - **The two ways differ where an order has several lines.** Lines at one second stand in the store by the hash of the customer's ID, the item and the time (`EventID`), and the route does not know the ID. The ranker looks at the last items, so the lists differ a little. On a made-up shop ([figures](../bench-results/shelf/same.md)):
   - With each line at a second of its own all 1,500 lists were the same, in the same order
-  - With 1 to 5 lines at one second 556 of 1,500 were. The others shared 19.19 of their 20 products
-  - Neither is better: with each customer's last order kept back, the first ten held 1,307 of its new products from the store and 1,308 from the request
+  - With 1 to 5 lines at one second 545 of 1,500 were. The others shared 19.21 of their 20 products
+  - Neither is better: with each customer's last order kept back, the first ten held 1,294 of its new products from the store and 1,294 from the request
   - It stays, since the store's order is a draw too: a customer with another address gets another one. To send the ID would give up what the route is for, and another order in the store would change every stored history and bundle
 - Alternatives:
   1. **The theme signs the ID** with `hmac_sha256` and a secret that the gateway has too. The secret stands in the theme, where staff who may edit it, an export of the theme and every app with `read_themes` can read it, and whoever has it can ask for any customer by their address, for good. The key of D411 stands there too and gives no customer by name. A time limit needs `now` in Liquid, and [a kept page keeps its time](https://community.shopify.com/t/access-current-timestamp-within-a-liquid-template/265024). It is the way left if `customer.orders` does not hold what Shopify's page says
@@ -4344,8 +4344,17 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-31
 - State: in for 0.7.0. It takes the place of what D405 first said, that somebody who names purchases learns nothing of a customer
 - Found by a reader who attacked the route: what goes with a product that one customer alone bought is what that customer bought, since two products go together by how often they were bought together and not by how many people did it. Whoever knew that somebody had bought such a product could name it in one request and read more of what they bought
-- In a made-up shop 139 of 600 products had one buyer ([figures](../bench-results/shelf/same.md)). Asked for each of these alone, the shelf named 559 products that are no best sellers, and 124 of them were that customer's
-- Decision: the theme signs the purchases as one text, `handle:seconds handle:seconds`, with [`hmac_sha256`](https://shopify.dev/docs/api/liquid/filters/hmac_sha256) and a key that the gateway has in `-shelf-key-file`. The gateway checks the signature over the bytes, by `hmac.Equal`, before it reads any of them. Without one, with a wrong one or without a key it goes on as if nothing had been bought. The same requests with another key then named none of the 559
+- In a made-up shop of 3,000 products 898 had one buyer ([figures](../bench-results/shelf/same.md)). Asked for 60 of these one by one, with best sellers left out:
+
+| Asked | With the signature | Products named | Of these the one buyer's | Of all they bought |
+|---|---|---|---|---|
+| for the whole shop | the shop's | 623 | 73 (11.7%) | 16% |
+| for each of 60 categories, the first five | the shop's | 16,985 | 325 (1.9%) | 70% |
+| for the whole shop | another | 0 | 0 | 0% |
+| for each of 60 categories, the first five | another | 16,800 | 135 (0.8%) | 29% |
+
+- One question tells most for each product named, and one in nine is right. Category by category the lists hold most of what the buyer bought, and one in 52 is right. A stranger's lists, which are the best sellers of each category, are the same whatever they name
+- Decision: the theme signs the purchases as one text, `handle:seconds handle:seconds`, with [`hmac_sha256`](https://shopify.dev/docs/api/liquid/filters/hmac_sha256) and a key that the gateway has in `-shelf-key-file`. The gateway checks the signature over the bytes, by `hmac.Equal`, before it reads any of them. Without one, with a wrong one or without a key it goes on as if nothing had been bought.
 - **The answer does not say why.** It is to the byte that to an empty request, or a stranger could try. `recserve_shelf_requests_total` counts `verified`, `unsigned` and `wrong`, and docs/SHELF-SHOPIFY.md has the line that an owner runs after they have logged in once. A gateway with `-shelf-addr` and without a key says at its start that it answers best sellers alone
 - `category` needs no signature. Without one the answer hangs on it alone and is that category's best sellers. The product whose page it is does not go to the gateway
 - **A signature does not run out.** Whoever gets hold of a signed list can send it again for as long as the key is the same. The list itself says in plain text what was bought, so all they gain are the products that go with it

@@ -7,9 +7,9 @@ A made-up shop of 3,000 customers and 300 products, once with orders of 1 to 5 l
 of its own. Each is split, built and served, and 1,500 customers are asked for both ways. Then the first shop's histories lack
 each customer's last order, and the new products of that order are counted in both lists.
 
-Last a shop of 1,000 customers and 600 products, many of which one customer alone bought. The shelf is asked for each of these, as if
-somebody had bought it and nothing else, with the shop's signature and without it. Of the answers that are no best sellers it counts those
-that the one customer bought.
+Last a shop of 1,000 customers and 3,000 products in 60 categories, many of which one customer alone bought. For 60 of these the shelf is
+asked as if somebody had bought that one and nothing else, once for the whole shop and once for each category, with the shop's signature and
+with another. Best sellers of the whole shop are left out of the count.
 """
 
 import collections
@@ -18,6 +18,7 @@ import csv
 import datetime
 import hashlib
 import hmac
+import itertools
 import json
 import pathlib
 import random
@@ -53,11 +54,12 @@ def bought(apart):
 def rare():
     """Those of the shop with many products that one customer alone bought."""
     r, end, lines = random.Random(3), int(time.time()) - 3600, collections.defaultdict(list)
+    order, often = r.sample(range(3000), 3000), list(itertools.accumulate((n + 1) ** -0.7 for n in range(3000)))
     for c in range(1000):
         who = hashlib.sha256(f"t{c}@example.com".encode()).hexdigest()
         for _ in range(1 + int(r.expovariate(1 / 3))):
             at = end - r.randrange(500 * DAY)
-            lines[who] += [(at * 1000, f"thing-{min(599, int(r.paretovariate(0.45)) - 1):03d}") for _ in range(r.choice([1, 1, 2, 3]))]
+            lines[who] += [(at * 1000, f"thing-{n:03d}") for n in r.choices(order, cum_weights=often, k=r.choice([1, 1, 2, 3]))]
     return lines
 
 
@@ -68,7 +70,7 @@ def build(d, lines):
         w.writerow(["customer_id", "item_id", "created_at"])
         w.writerows([who, item, datetime.datetime.fromtimestamp(ts / 1000, datetime.UTC).strftime("%Y-%m-%d %H:%M:%S")]
                     for ts, who, item in sorted((ts, who, item) for who, ls in lines.items() for ts, item in ls))
-    (d / "for-sale.csv").write_text("item_id\n" + "".join(f"thing-{n:03d}\n" for n in range(600)))
+    (d / "for-sale.csv").write_text("item_id,categories\n" + "".join(f"thing-{n:03d},C{n % 60}\n" for n in range(3000)))
     for step in (["split.py", d / "orders.csv", d, "--for-sale", d / "for-sale.csv"],
                  ["build.py", d, d / "bundle", "--category", "Shop", "--encoder", "onnx", "--ranker", "--stream", "14", "--recency", "--retention", "365"]):
         subprocess.run([sys.executable, TOOLS / step[0], *step[1:]], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -92,9 +94,9 @@ def gateway(d, *more):
             p.terminate()
 
 
-def shelf(lines, key=KEY):
+def shelf(lines, key=KEY, **category):
     text = " ".join(f"{item}:{ts // 1000}" for ts, item in random.sample(lines, len(lines)))
-    return ask(18082, "/v1/shelf", {"bought": text, "signature": hmac.new(key.encode(), text.encode(), hashlib.sha256).hexdigest()})["items"]
+    return ask(18082, "/v1/shelf", {"bought": text, "signature": hmac.new(key.encode(), text.encode(), hashlib.sha256).hexdigest(), **category})["items"]
 
 
 def both(who, lines):
@@ -144,18 +146,24 @@ def main():
             for _, item in ls:
                 buyers[item].add(who)
         with gateway(d, histories(d)):
-            best, now, told = ask(18082, "/v1/shelf", {})["items"], int(time.time()) * 1000, collections.Counter()
+            best, now, told = {*ask(18082, "/v1/shelf", {})["items"]}, int(time.time()) * 1000, collections.Counter()
             alone = [item for item, who in sorted(buyers.items()) if len(who) == 1]
-            for item in alone:
-                theirs = {other for _, other in lines[next(iter(buyers[item]))]} - {item}
-                for way, key in (("with the shop's signature", KEY), ("with another one", "another")):
-                    other = {*shelf([(now, item)], key)} - {*best}
-                    told.update({(way, "named"): len(other), (way, "theirs"): len(other & theirs)})
-    print(f"\nWhat the shelf tells of the one customer who bought a product, for the {len(alone)} products of another shop that one alone bought. "
-          "Best sellers are not counted.\n")
-    print("| Somebody names the product | products in the answers | that the one customer bought |\n|---|---|---|")
-    for way in ("with the shop's signature", "with another one"):
-        print(f"| {way} | {told[way, 'named']:,} | {told[way, 'theirs']:,} |")
+            asked = random.Random(5).sample(alone, 60)
+            for item in asked:
+                theirs = {other for _, other in lines[next(iter(buyers[item]))]} - {item} - best
+                told["theirs"] += len(theirs)
+                for way, key in (("the shop's", KEY), ("another", "another")):
+                    named = {"for the whole shop": {*shelf([(now, item)], key)},
+                             "for each category, the first five": {i for c in range(60) for i in shelf([(now, item)], key, category=f"C{c}")[:5]}}
+                    for how, items in named.items():
+                        told.update({(way, how, "named"): len(items - best), (way, how, "theirs"): len(items & theirs)})
+    print(f"\nWhat the shelf tells of the one customer who bought a product, for 60 of the {len(alone)} products of another shop that one alone bought. "
+          f"These customers bought {told['theirs']} others. Best sellers are not counted.\n")
+    print("| Somebody names the product and asks | with the signature | products named | of these bought by the one customer | of all that they bought |\n|---|---|---|---|---|")
+    for way in ("the shop's", "another"):
+        for how in ("for the whole shop", "for each category, the first five"):
+            n, of = told[way, how, "theirs"], told[way, how, "named"]
+            print(f"| {how} | {way} | {of:,} | {n:,}{f' ({n / of:.1%})' if of else ''} | {n / told['theirs']:.0%} |")
 
 
 main()
