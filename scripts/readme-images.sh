@@ -17,18 +17,16 @@
 # must come out the same. Then tools/bundle/README.md's Which bundle to
 # serve, on two bundles of the shop of tools/bundle/fixtures: ALS's, and that
 # of the model trained on its orders. Last, a shop on the public images of
-# 0.4.0 moves to these, as 0.5.0 and then as 0.6.0, and back, by
-# docs/RUNNING.md. Nothing else may use compose's ports, 8090 or 8091.
+# 0.5.0 and one on those of 0.4.0 move to these, do a round of weekly.sh and go
+# back, by docs/RUNNING.md. Nothing else may use compose's ports, 8090 or 8091.
 # usage: scripts/readme-images.sh TAG
 set -euo pipefail
 tag=${1:?usage: scripts/readme-images.sh TAG}
 root=$(cd "$(dirname "$0")/.." && pwd)
-version=$(grep -oE 'ghcr\.io/shyanorn/recserve-gateway:[0-9.]+' "$root/README.md" | head -1)
+version=$(sed -nE '0,/.*ghcr\.io\/shyanorn\/recserve-gateway:([0-9.]+).*/s//\1/p' "$root/README.md")
 for name in gateway ingest bundle; do
-  # Pulled first, and kept under a name of its own: README.md's version can be 0.4.0 too.
-  docker pull -q "ghcr.io/shyanorn/recserve-$name:0.4.0"
-  docker tag "ghcr.io/shyanorn/recserve-$name:0.4.0" "move/recserve-$name:0.4.0"
-  docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:${version##*:}"
+  for old in 0.4.0 0.5.0; do docker pull -q "ghcr.io/shyanorn/recserve-$name:$old"; done
+  docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:$version"
 done
 dir=$(mktemp -d)
 cleanup() {
@@ -101,53 +99,59 @@ for vectors in "--encoder onnx" "--vectors-from export"; do
 done
 (cd model && "$root/scripts/readme-check.sh" "$root/tools/bundle/README.md" 'Which bundle to serve')
 
-# The public images of 0.4.0 serve a shop by its own page, with the .env that the page makes and nothing more. This tree's
-# page moves it to these images, whose compose.yaml has 0.5.0 and then 0.6.0 for its default as after the release, and back.
-docker compose down -v
-mkdir -p move versions/v0.4.0/deploy versions/v0.5.0 versions/v0.6.0
-cp orders.csv for-sale.csv new-orders.csv new-for-sale.csv move/
-for file in docs/RUNNING.md deploy/compose.yaml deploy/weekly.sh; do
-  curl -fsSL --retry 5 --create-dirs -o "versions/v0.4.0/$file" "https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/$file"
+# Two shops start on public images, each by its version's own page, with the .env that the page makes and nothing more, and buy.
+# This tree's page moves them to these images and back. It takes compose.yaml and weekly.sh from this tree.
+export VERSIONS=$dir/versions
+mkdir versions
+ln -s "$root" "versions/v$version"
+for old in 0.4.0 0.5.0; do
+  for file in docs/RUNNING.md deploy/compose.yaml deploy/weekly.sh; do
+    curl -fsSL --retry 5 --create-dirs -o "versions/v$old/$file" "https://raw.githubusercontent.com/sHyanorn/recserve/v$old/$file"
+  done
 done
 ln -s v0.4.0 versions/main # from which the page of 0.4.0 takes its compose.yaml
-for version in 0.5.0 0.6.0; do
-  cp -r "$root/deploy" "versions/v$version/"
-  sed -i -E "s/:-0\.[0-9]+\.[0-9]+\}/:-$version}/" "versions/v$version/deploy/compose.yaml" "versions/v$version/deploy/weekly.sh"
-done
-for name in gateway ingest bundle; do
-  docker tag "move/recserve-$name:0.4.0" "ghcr.io/shyanorn/recserve-$name:0.4.0"
-  docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:0.5.0"
-  docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:0.6.0"
-done
-export VERSIONS=$PWD/versions
-cd move
-old() { docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.4.0 "$@"; }
-runs() { # VERSION: of the gateway's image
+runs() { # VERSION WHAT: the gateway's image is VERSION's, serves what .env names and knows what customer 1042 bought in start, after WHAT
   local image
+  curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
   image=$(docker inspect -f '{{.Config.Image}}' "$(docker compose ps -q gateway)")
-  [ "$image" = "ghcr.io/shyanorn/recserve-gateway:$1" ] || { echo "$image runs, and want $1" >&2; exit 1; }
+  [ "$image" = "ghcr.io/shyanorn/recserve-gateway:$1" ] || { echo "after $2 $image runs, and want $1" >&2; exit 1; }
+  serves "$2"
+  curl -fs localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":1}' | jq -e '.degraded == [] and .items[0].id == "sku-25" and .items[0].own' ||
+    { echo "after $2 the purchase from before is not known" >&2; exit 1; }
 }
-old split orders.csv day1 --for-sale for-sale.csv
-old build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
-"$root/scripts/readme-check.sh" "$VERSIONS/v0.4.0/docs/RUNNING.md" 'Kafka and Valkey in Docker' \
-  '200 .coverage != null and .degraded == [] and (.items | length > 0)' \
-  '202 .accepted == 1' \
-  '200 .degraded == [] and .items[0].id == "sku-25" and .items[0].own'
-serves "the start of 0.4.0"
-runs 0.4.0
-"$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'The new bundle and its gateway'
-serves "the move to 0.5.0"
-runs 0.5.0
+start() { # VERSION: a shop on its public images, in a directory of its own
+  docker compose down -v
+  mkdir "$dir/from-$1"
+  cd "$dir/from-$1"
+  cp ../orders.csv ../for-sale.csv ../new-orders.csv ../new-for-sale.csv .
+  { cat new-orders.csv && echo "4,sku-02,,1,$(date -u '+%F %T'),2001"; } > later.csv
+  docker run --rm -v "$PWD:/data" "ghcr.io/shyanorn/recserve-bundle:$1" split orders.csv day1 --for-sale for-sale.csv
+  docker run --rm -v "$PWD:/data" "ghcr.io/shyanorn/recserve-bundle:$1" build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+  "$root/scripts/readme-check.sh" "$VERSIONS/v$1/docs/RUNNING.md" 'Kafka and Valkey in Docker' \
+    '200 .coverage != null and .degraded == [] and (.items | length > 0)' \
+    '202 .accepted == 1' \
+    '200 .degraded == [] and .items[0].id == "sku-25" and .items[0].own'
+  runs "$1" "the start of $1"
+}
+
+start 0.5.0
+bundle=$(sed -n 's/^BUNDLE=//p' .env)
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'With deploy/compose.yaml'
-serves "the move to 0.6.0"
-runs 0.6.0
-# A round of weekly.sh, which writes .env.before anew, and then the way back.
-{ cat new-orders.csv && echo "4,sku-02,,1,$(date -u '+%F %T'),2001"; } > later.csv
+runs 0.6.0 "the move from 0.5.0"
 bash weekly.sh later.csv --for-sale new-for-sale.csv
-serves "a round after the move"
-grep -qx TAG=0.6.0 .env.before
+runs 0.6.0 "a round after the move from 0.5.0"
+sed -i "/^TAG=/d; s#^BUNDLE=.*#BUNDLE=$bundle#" .env # Back to 0.5.0, which the page says in words
+echo TAG=0.5.0 >> .env
+docker compose up -d
+runs 0.5.0 "the way back to 0.5.0"
+
+start 0.4.0
+"$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'The new bundle and its gateway'
+runs 0.6.0 "the move from 0.4.0"
+bash weekly.sh later.csv --for-sale new-for-sale.csv
+runs 0.6.0 "a round after the move from 0.4.0"
+grep -qx TAG=0.6.0 .env.before # written anew, so the way back needs the .env that the page kept
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Back to 0.4.0'
-serves "the way back to 0.4.0"
-runs 0.4.0
+runs 0.4.0 "the way back to 0.4.0"
 status=$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":"auto"}')
 [ "$status" = 400 ] || { echo "0.4.0 answers \"own\":\"auto\" with $status, and docs/RUNNING.md says 400" >&2; exit 1; }

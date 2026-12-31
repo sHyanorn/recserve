@@ -40,8 +40,8 @@ This smallest bundle has no ranker. The test file stays out of `-preload` becaus
 What `deploy/weekly.sh` does with a new export, without its checks but the split's. `--last` names the directory of the last export's files: if under 90% of their rows since the new export's first are here again, the split stops and says whether the new export lacks orders or writes the customer, the item or the time another way, with a row of each (D154). It stops too if a day lost half of its customers (D174). Loaded, such orders would count twice. The split takes the new list of the items for sale: with the old one it leaves out every item that is new since. The gateway goes on serving:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split new-orders.csv day2 --for-sale new-for-sale.csv --timezone UTC --last day1
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split new-orders.csv day2 --for-sale new-for-sale.csv --timezone UTC --last day1
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
 curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 ```
@@ -99,7 +99,7 @@ Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests 
 
 - The gateway and the bundle tools read relative paths from `/data`, where [README.md](../README.md#your-own-data) mounts the directory with your files. The gateway runs as user 65532, so that directory must be readable for other users. The bundle tools run as its owner, to whom their files then belong, and use no network.
 - The gateway's image sets `-ort-lib` itself, and it needs `-admin-addr :8081` for a swap from outside the container. Publish that port on 127.0.0.1 alone, as README.md does: it has no authentication.
-- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
+- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
 - ONNX Runtime's official builds send telemetry to Microsoft by default. The gateway and the bundle tools turn it off by setting `ORT_DISABLE_TELEMETRY=1` before they load it, unless you have set that variable. In the image of 0.1.0 it is on, and `-e ORT_DISABLE_TELEMETRY=1` turns it off.
 
 ### From source
@@ -387,7 +387,7 @@ A wrong address looks like a broker that is down, so it shows in the same places
 [deploy/compose.yaml](../deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host from the released images, with the [production settings](#production-settings), and needs no other file of this repository. In the directory of [README.md](../README.md#your-own-data), with the `day1` that `split` and `build` made there and no other container on ports 8080 and 8081 (`docker rm -f recserve`):
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
 echo "COMPOSE_PROFILES=app" > .env
 echo "BUNDLE=day1/bundle/<version>" >> .env
 echo "PRELOAD=day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz" >> .env
@@ -401,15 +401,15 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":1}'    # 
 The gateway answers once `docker compose logs gateway` says `serving`. The other variables of `.env` have defaults, and the head of the file lists them: `RETENTION`, 8760h, for the gateway and ingest alike, which the build's `--retention` must match in days; `KAFKA_RETENTION_HOURS`, two of those spans; and `VALKEY_MEMORY`, 1gb, for 87 bytes per event of one span. All ports are open to this host only.
 
 - **The next export:** run [`weekly.sh`](../README.md#the-next-export) in this directory. It writes the new bundle and its files into `.env`, starts the gateway again with `docker compose up -d --no-deps gateway` and checks that it serves the new bundle. The gateway does not answer while it loads its files, so run it at a quiet hour. A swap by hand needs the same: without it a restart goes back to the bundle before.
-- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml`, change `TAG` if your `.env` has it, and run `docker compose up -d`. From 0.4.0 or before to 0.5.0 the bundle changes with it: go by [those commands](#from-040-to-050) alone.
+- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml`, change `TAG` if your `.env` has it, and run `docker compose up -d`. From 0.4.0 or before the bundle changes with it: go by [those commands](#from-040-to-060) alone.
 - **To go back,** keep the new `compose.yaml`, write `TAG=0.3.0`, the version you had, into `.env` and run `docker compose up -d` again ([more](#going-back-to-an-older-version)).
 - Kafka and Valkey keep their data in two volumes. `docker compose down` leaves them, `docker compose down -v` deletes them.
 - The [alerts](#alerts) need Prometheus: with the repository's `deploy` directory in place of the one file, `COMPOSE_PROFILES=app,monitoring` starts it, with Grafana.
 - It is one host, with one Kafka broker and one Valkey: when it is down, all of it is.
 
-## From 0.4.0 to 0.5.0
+## From 0.4.0 to 0.6.0
 
-A 0.5.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.5.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once.
+A 0.6.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.6.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once.
 
 ### The new bundle and its gateway
 
@@ -417,13 +417,13 @@ In the directory of `compose.yaml` and `.env`, with your next export, or with th
 
 ```bash
 grep -q '^TAG=' .env || sed -i '1i TAG=0.4.0' .env
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/compose.yaml
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/weekly.sh
-TAG=0.5.0 docker compose run --rm bundle split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
-TAG=0.5.0 docker compose run --rm bundle build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
+TAG=0.6.0 docker compose run --rm bundle split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
+TAG=0.6.0 docker compose run --rm bundle build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 cp -p .env .env.0.4.0
 grep -Ev '^(TAG|BUNDLE|PRELOAD)=' .env.0.4.0 > .env
-printf '%s\n' TAG=0.5.0 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.csv.gz,day2/Shop.valid.csv.gz,day2/Shop.test.csv.gz >> .env
+printf '%s\n' TAG=0.6.0 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.csv.gz,day2/Shop.valid.csv.gz,day2/Shop.test.csv.gz >> .env
 docker compose up -d
 ```
 
@@ -433,7 +433,7 @@ The last command stops the gateway for a few seconds. Requests fail in that time
 
 - **With several gateways,** give one after another its new image and its new bundle together, as one rollout does in Kubernetes. Until the last is done a customer can get a list from either.
 - **`weekly.sh` is for the weeks after.** If you change `TAG` alone and run it, the old gateway refuses the new bundle, the round ends with status 1, and the old bundle is still served. Set `TAG` back then: a restart would start the new gateway on the old bundle, which it refuses.
-- **To compare the two first,** build both from one split as [Which bundle to serve](../tools/bundle/README.md#which-bundle-to-serve) says, the one of 0.4.0 with its own image and without `--cutoff`, and start `bundle-a` with the gateway of 0.4.0 and `bundle-b` with that of 0.5.0.
+- **To compare the two first,** build both from one split as [Which bundle to serve](../tools/bundle/README.md#which-bundle-to-serve) says, the one of 0.4.0 with its own image and without `--cutoff`, and start `bundle-a` with the gateway of 0.4.0 and `bundle-b` with that of 0.6.0.
 
 ### Back to 0.4.0
 

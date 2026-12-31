@@ -2,7 +2,7 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.6.0] - 2027-01-07
 
 ### Before you upgrade
 
@@ -59,7 +59,7 @@ recserve is a recommendation server that a shop runs itself: it learns from the 
 
 ### Before you upgrade
 
-- **Change the gateway and its bundle together.** A 0.5.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one of 0.5.0. Build the new bundle with the new image while the old gateway serves, then change `TAG`, `BUNDLE` and `PRELOAD` in `.env` at once, by [these commands](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-040-to-050) and without `weekly.sh`. Move several gateways one after another.
+- **Change the gateway and its bundle together.** A 0.5.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one of 0.5.0. Build the new bundle with the new image while the old gateway serves, then change `TAG`, `BUNDLE` and `PRELOAD` in `.env` at once, by [these commands](https://github.com/sHyanorn/recserve/blob/v0.5.0/docs/RUNNING.md#from-040-to-050) and without `weekly.sh`. Move several gateways one after another.
 - **The way back** is the old `.env`, which the commands keep as `.env.0.4.0` ([how](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#back-to-040)). It needs `TAG=0.4.0`, or the new `compose.yaml` starts the new gateway on the old bundle. Take the new `"own":"auto"` out of your page first, since 0.4.0 answers it with 400.
 - **Take `weekly.sh` from the tag of the images you run.** The one of 0.5.0 needs the images of 0.5.0. Take the new cron line from [README.md](https://github.com/sHyanorn/recserve/blob/main/README.md#the-next-export) too.
 - **A `ranker.onnx` of your own** must leave its number of rows free. One fixed at 512 rows is refused. recserve's own bundles leave it free.

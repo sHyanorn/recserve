@@ -19,7 +19,7 @@ Do not save the files in a spreadsheet: it rounds long SKUs, and such a file is 
 
 ```bash
 chmod 755 . && chmod 600 orders_export.csv products_export.csv    # others may read what follows, and not the addresses
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 shopify orders_export.csv products_export.csv day1
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 shopify orders_export.csv products_export.csv day1
 ```
 
 It says what it left out, and shows the ten products that most customers bought. For a made-up shop:
@@ -52,8 +52,8 @@ not for sale: 5 rows of 1 names that no product of products_export.csv has, or s
 
 ```bash
 rm day1/orders.csv day1/for-sale.csv
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 shopify orders_export.csv products_export.csv day1 --without parcel-protection
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split day1/orders.csv day1 --for-sale day1/for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 shopify orders_export.csv products_export.csv day1 --without parcel-protection
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split day1/orders.csv day1 --for-sale day1/for-sale.csv
 ```
 
 - **What counts as a purchase:** an order that its customer still wants, paid or not yet, as with cash on delivery. Orders that were refunded in full, voided, expired or cancelled do not count, nor do test orders, orders without an e-mail address and lines with a quantity of 0. The export does not say which line of a partly refunded order went back, so all its lines count.
@@ -85,7 +85,7 @@ The first line of the file has the three names, and each other line an ID of 64 
 
 ```bash
 chmod 755 .
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split orders.csv day1 --for-sale wc-product-export.csv --timezone Europe/Berlin
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split orders.csv day1 --for-sale wc-product-export.csv --timezone Europe/Berlin
 ```
 
 - **The item is the product,** all its variations in one, by the number that your page has as `$product->get_id()`.
@@ -99,7 +99,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split ord
 ## Build, serve and ask
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 ```
 
 The last line that it prints is the bundle's `<version>`. Save this as `compose.yaml` in the same directory:
@@ -117,7 +117,7 @@ services:
 Write into `.env` what it serves, and start it:
 
 ```bash
-echo "TAG=0.5.0" > .env
+echo "TAG=0.6.0" > .env
 echo "BUNDLE=day1/bundle/<version>" >> .env
 echo "PRELOAD=day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz" >> .env
 docker compose up -d
@@ -145,7 +145,7 @@ It is the SHA-256 of the e-mail address, in small letters and without blanks aro
 
 This is for WooCommerce. One file shows a row of products and sends each purchase to the gateway. It was tried with WordPress 7.2 and WooCommerce 11.4.1, on the themes Ipsum, Twenty Twenty-Five and Storefront.
 
-1. Put [`recserve-shelf.php`](../deploy/recserve-shelf.php) into `wp-content/plugins/` on the shop's server, by FTP or in a terminal. In that directory: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/recserve-shelf.php && chmod 644 recserve-shelf.php`. There you can switch it off in the admin, which `mu-plugins/` does not allow.
+1. Put [`recserve-shelf.php`](../deploy/recserve-shelf.php) into `wp-content/plugins/` on the shop's server, by FTP or in a terminal. In that directory: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/recserve-shelf.php && chmod 644 recserve-shelf.php`. There you can switch it off in the admin, which `mu-plugins/` does not allow.
 2. If the gateway runs on another machine, change the address at the top of the file, and `127.0.0.1:8080:8080` in `compose.yaml` to that machine's private address. Let only the shop reach that port, since the gateway answers whoever asks. If yours asks for [a token](RUNNING.md#a-token-on-the-api), write `define('RECSERVE_TOKEN', '<the token>');` into the shop's `wp-config.php`, above the line that says to stop editing. An order that is paid between the gateway's start with a new token and that line is refused, and the next export brings it.
 3. In the admin open Plugins and activate `recserve shelf`. If it is not in the list, look at three things: the file is in that directory of the server, since the admin's `Upload Plugin` takes a `.zip` alone. It comes from the address above, and is no saved page of GitHub. The user of the web server may read it.
 4. Open the page that is to have the shelf, as the home page, add the block `Shortcode` and write `[recserve_shelf]` into it, and nothing else. A page can have several, each in a block of its own.
@@ -194,7 +194,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":
 Take [`weekly.sh`](../README.md#the-next-export) once, into the same directory:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/weekly.sh
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
 ```
 
 For Shopify, write this once as `week.sh` beside it, here in `/srv/shop`:
@@ -203,7 +203,7 @@ For Shopify, write this once as `week.sh` beside it, here in `/srv/shop`:
 set -e
 cd /srv/shop
 in=in-$(date +%Y%m%d-%H%M%S)
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 shopify orders_export.csv products_export.csv "$in" --without parcel-protection
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 shopify orders_export.csv products_export.csv "$in" --without parcel-protection
 bash weekly.sh "$in/orders.csv" --for-sale "$in/for-sale.csv"
 ```
 

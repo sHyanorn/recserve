@@ -46,7 +46,7 @@ serves "$old" || fail "the gateway at localhost:8080 does not serve $old, which 
   curl -s localhost:8081/v1/admin/preload -d '$(these "$held")'}
   $(swap_to "$old")"
 prefix=$(setting IMAGE_PREFIX) tag=$(setting TAG) retention=$(setting RETENTION)
-prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.5.0} retention=${retention:-8760h}
+prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.6.0} retention=${retention:-8760h}
 hours=${retention%h}
 [[ $hours =~ ^[0-9]{1,6}$ ]] && [ $((10#$hours % 24)) = 0 ] ||
   fail "RETENTION=$retention in .env is no whole number of days in hours, as 8760h is. A bundle is built for whole days, so a gateway with $retention refuses each. Give the gateway, ingest and a new bundle a multiple of 24 hours at once (docs/RUNNING.md, Another retention)"
@@ -147,7 +147,7 @@ long splits "$@" > "$out" || {
   cat "$out"
   cat "$err" >&2 # last, since cron mails the last lines
   known=$(tools split -h 2> /dev/null) && [[ $known != *--last* ]] &&
-    fail "the bundle tools of $tag are older than this weekly.sh, which gives the split --last. Take the weekly.sh of $tag, or move to this one's version first (docs/RUNNING.md, From 0.4.0 to 0.5.0)"
+    fail "the bundle tools of $tag are older than this weekly.sh, which gives the split --last. Take the weekly.sh of $tag, or move to this one's version first (docs/RUNNING.md, From 0.4.0 to 0.6.0)"
   broke $status "split of $csv"
 }
 cat "$err" >&2
