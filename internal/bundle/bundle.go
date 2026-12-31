@@ -143,7 +143,7 @@ const PartnerSum = "partner_sum"
 
 // optionalFiles are the files a bundle may have; each is read only if the
 // manifest lists it.
-var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy", "categories.json", "similar.npy"}
+var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy", "categories.json", "similar.npy", "behind.npy"}
 
 // RankerRows is the most candidates of a request that are ranked, those with
 // the highest retrieval scores.
@@ -180,6 +180,10 @@ type Bundle struct {
 	// many to a row as the bundle was built with (partners.npy); nil without
 	// the file, as in the bundles before it (D283).
 	Partners []npy.Pair
+	// Behind holds for each internal ID how many customers bought the item and
+	// another one when the bundle was built (behind.npy); nil without the file,
+	// as in the bundles before it (D420, D422).
+	Behind []float32
 	// Similar holds for each internal ID the items that its page may show, best
 	// first, CoocWidth to a row, 0-padded (similar.npy); nil without the file,
 	// as in the bundles before it (D415).
@@ -485,6 +489,11 @@ func (b *Bundle) load(opt Options) error {
 		}
 	}
 
+	if data, ok := files["behind.npy"]; ok {
+		if b.Behind, err = countArray(data, []int{m.ItemCount + 1}); err != nil {
+			return fmt.Errorf("behind.npy: %w", err)
+		}
+	}
 	if data, ok := files["similar.npy"]; ok {
 		if b.Similar, err = idArray(data, m.ItemCount, []int{m.ItemCount + 1, CoocWidth}); err != nil {
 			return fmt.Errorf("similar.npy: %w", err)
@@ -900,7 +909,7 @@ func (b *Bundle) checkFeatures(c goldenCase) error {
 		}
 		return nil
 	}
-	own := b.OwnHits(c.History, c.UserEmb, cooc, popular, rec)
+	own := b.OwnHits(c.History, c.History, c.UserEmb, cooc, popular, rec)
 	if len(c.OwnScores) != len(own) {
 		return fmt.Errorf("own.npy needs own_scores, one for each of the %d items of the history", len(own))
 	}

@@ -281,6 +281,17 @@ def test_item_pages(tmp_path, capsys, rows, message):
         verify.main(str(tmp_path))
 
 
+@pytest.mark.parametrize("counts, message", [(np.ones(13, "<f4"), None), (np.ones(12, "<f4"), "behind.npy: shape (12,), want (13,), or a value that is no count")])
+def test_customers_behind_an_item(tmp_path, capsys, counts, message):
+    write_bundle(tmp_path)
+    np.save(tmp_path / "behind.npy", counts)
+    write_manifest(tmp_path, files=("golden.jsonl", "items.ids", "items.npy", "behind.npy"))
+    if message:
+        assert rejection(tmp_path) == message
+    else:
+        verify.main(str(tmp_path))
+
+
 @pytest.mark.parametrize("counts, message", [
     (None, "cooc_ids.npy without cooc_counts.npy"),
     (COOC.astype(np.float32)[:12], "cooc_counts.npy: shape (12, 50), want (13, 50), or a value that is no count"),

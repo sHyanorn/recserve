@@ -55,6 +55,7 @@ HOME = 0.8  # a chosen value; no measured source (D072)
 # (bkersbergen/etudelib synthetic.py, Apache-2.0; ETUDE, ICDE 2024, Algorithm 1).
 ETUDE = {"a": 0.040690006010909816, "loc": 1, "scale": 2335}
 CATEGORY = "Synth"
+POPULAR_DAYS = 30  # of the best sellers of a bundle until D421
 TOP_SHARE = 0.01  # the top 1% of items of the distribution check
 TOL = {"events_per_user": 0.01, "home_share": 0.01, "top_share": 0.01}
 
@@ -174,9 +175,9 @@ def check_distribution(d):
 
 def popular_list(train):
     """build.py's popular.npy: the POPULAR_TOP items with the most train
-    events in the POPULAR_DAYS before the last, ties to the lower ID."""
+    events in the POPULAR_DAYS before the last, as it was until D421, ties to the lower ID."""
     _, item, ts = train
-    recent = item[ts > ts.max() - build.POPULAR_DAYS * 86_400_000]
+    recent = item[ts > ts.max() - POPULAR_DAYS * 86_400_000]
     count = np.bincount(recent)
     ids = np.flatnonzero(count)
     return ids[np.lexsort((ids, -count[ids]))][: build.POPULAR_TOP].astype(np.int64)
@@ -285,7 +286,7 @@ def main(out, n_items, seed=1, vector_seed=1, ranker=False, ranker_from=None, n_
            "min_events": MIN_EVENTS, "days": DAYS, "start_ms": START_MS, "clusters": CLUSTERS, "noise": NOISE,
            "home": HOME, "popularity": {"scipy.stats.powerlaw": ETUDE}, "split_events": list(SPLIT_EVENTS),
            "numpy": np.__version__, "scipy": scipy.__version__, "check": d}
-    params = {"seed": build.SEED, "synthetic": gen, "cooc_window": build.COOC_WINDOW, "popular_days": build.POPULAR_DAYS}
+    params = {"seed": build.SEED, "synthetic": gen, "cooc_window": build.COOC_WINDOW, "popular_days": POPULAR_DAYS}
     if rank:
         params["ranker"] = ranker_stats
     manifest = {

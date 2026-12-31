@@ -156,7 +156,7 @@ class State(fresh.State):
     @functools.lru_cache(8)
     def fill(self, ts, floor):
         """What fills a list."""
-        return self.sellers(ts, floor) if floor else list(dict.fromkeys(self.best_sellers(ts, sh.W, self.n) + self.best_sellers(ts, build.POPULAR_DAYS * fresh.DAY, self.n)))
+        return self.sellers(ts, floor) if floor else list(dict.fromkeys(self.best_sellers(ts, sh.W, self.n) + self.best_sellers(ts, people.POPULAR_DAYS * fresh.DAY, self.n)))
 
     def sellers(self, ts, floor):
         """The products that so many customers bought in the window, by their customers, then all by those of the whole export."""
@@ -507,7 +507,7 @@ def helpers(a):
     asks, had = asked_of(rows, seed)
     asks, shop = [x for x in asks if x[:2] == ("one", "1")][:20], Shop(rows)
     raw, end = [None, *shop.ix], shop.known[-1][2]
-    known = [raw[i] for i in shop.state.best_sellers(end + 1, build.POPULAR_DAYS * fresh.DAY, HELPERS[-1])]
+    known = [raw[i] for i in shop.state.best_sellers(end + 1, people.POPULAR_DAYS * fresh.DAY, HELPERS[-1])]
     # One state for a product and a number of helpers, so that no other attack changes what sells.
     states = [shop.state, *(State(rows + [(f"helper-{k}", i, end + MINUTE) for k in range(n) for i in (x[2][0], known[k % len(known)])], shop.ix) for n in HELPERS for x in asks)]
     of = [(-1, [shop.ix[x[2][0]]], [end + 2 * MINUTE], end + 3 * MINUTE) for x in asks]
@@ -536,7 +536,7 @@ def sellers(a):
     for u, i, t in rows:
         if t >= T and u not in old:
             new[u].add(ix.get(i, 0))
-    ways = {"0.6.0": lambda s: list(dict.fromkeys(s.best_sellers(T, sh.W, K) + s.best_sellers(T, build.POPULAR_DAYS * fresh.DAY, 500))), **{f"floor {f}": lambda s, f=f: s.sellers(T, f) for f in (1, 3, 5)}}
+    ways = {"0.6.0": lambda s: list(dict.fromkeys(s.best_sellers(T, sh.W, K) + s.best_sellers(T, people.POPULAR_DAYS * fresh.DAY, 500))), **{f"floor {f}": lambda s, f=f: s.sellers(T, f) for f in (1, 3, 5)}}
     late = sorted({u for u, _, t in known if t >= T - sh.W})
     late = rng.permutation(late)[:60].tolist()
     has, every = defaultdict(set), State(known, ix)

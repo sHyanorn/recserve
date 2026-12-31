@@ -89,7 +89,6 @@ ALS = {
 COOC_WINDOW = 5  # items within this many positions of each other in a user's sequence
 COOC_TOP = 50
 PEOPLE = 5  # customers behind a pair that an item page shows, and buyers of the asked item without it, the least of either (D415)
-POPULAR_DAYS = 30
 POPULAR_TOP = 500
 MAX_SEQ_LEN = 50
 HISTORY = 500  # a customer's latest events that a gateway reads for a request (recommend.MaxRecent)
@@ -276,6 +275,14 @@ def customers_items(rows, item_ix):
     x.sum_duplicates()
     x.data[:] = 1
     return x
+
+
+def behind(rows, item_ix):
+    """behind.npy: of each internal ID how many customers of rows bought the item and another one. A gateway reads no item of a history that few of them did: its
+    vector and its partners say what these few had besides (D420)."""
+    x = customers_items(rows, item_ix).tocoo()
+    several = np.bincount(x.col) > 1
+    return np.bincount(x.row[several[x.col]] + 1, minlength=len(item_ix) + 1).astype(np.float32)
 
 
 def together(x, at_once):
@@ -1041,9 +1048,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
 
     def tables_of(rows):
         step("counting what is bought together")
-        last = max(ts for _, _, ts in rows)
-        recent = Counter(item_ix[i] for i in sold((u, i) for u, i, ts in rows if ts > last - POPULAR_DAYS * 86_400_000))
-        popular = np.array([i for i, _ in sorted(recent.items(), key=lambda kv: (-kv[1], kv[0]))[:POPULAR_TOP]], dtype=np.int64)
+        bought = Counter(item_ix[i] for i in sold((u, i) for u, i, _ in rows))  # of the whole export: in a small shop a month is of few customers (D421)
+        popular = np.array(sorted(bought, key=lambda i: (-bought[i], i))[:POPULAR_TOP], dtype=np.int64)
         return *cooc_table(sequences(rows, item_ix), n), popular
 
     if vectors_from:
@@ -1203,6 +1209,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     np.save(f"{d}/cooc_counts.npy", cooc_counts)
     np.save(f"{d}/popular.npy", popular)
     np.save(f"{d}/similar.npy", similar_table(train, item_ix))
+    np.save(f"{d}/behind.npy", behind(train, item_ix))
     if rank and stream and len(names) > len(RANKER_FEATURES):
         # item_age's first events from the data the bundle used, which a gateway's state may no longer hold (D081).
         np.save(f"{d}/first_ts.npy", state.first_ts)
@@ -1234,7 +1241,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     if cutoff_at is None and os.path.exists(path := f"{data}/{category}.left-out.json"):
         with open(path) as f:
             left = json.load(f)
-    build = {"seed": SEED, **about, "cooc_window": COOC_WINDOW, "popular_days": POPULAR_DAYS}
+    build = {"seed": SEED, **about, "cooc_window": COOC_WINDOW}
     if rank:
         build["ranker"] = ranker_stats
     if partners is not None:

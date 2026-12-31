@@ -51,19 +51,18 @@ func (p *Pipeline) Similar(ctx context.Context, req SimilarRequest) (Response, e
 		p.reportBehind(&d)
 		rctx, cancel := within(ctx, p.Budgets.Retrieval)
 		defer cancel()
-		best, err := p.popular(rctx, req.TS, true, nil)
+		best, err := p.popular(rctx, req.TS, nil)
 		if err != nil {
 			if err := ended(ctx, stagePopular); err != nil {
 				return Response{}, err
 			}
 			d.add(timeoutOr(err, PopularTimeout, PopularError), err)
-		} else if p.Fresh != nil && len(best) == 0 {
-			best = b.PopularHits()
-			d.add(StreamWindowEmpty, nil)
+		} else {
+			p.reportEmpty(req.TS, &d)
 		}
 		pick.add(best, SourcePopular)
-		if err == nil && !pick.full() && !p.noNextBest {
-			pick.add(p.nextBest(req.TS, len(pick.out)+len(pick.taken)+pick.k, nil), SourcePopular)
+		if err == nil && !pick.full() {
+			pick.add(p.bestSellers(req.TS, len(pick.out)+len(pick.taken)+pick.k, nil), SourcePopular)
 		}
 	}
 	return Response{ModelVersion: b.ModelVersion, Items: pick.items, Degraded: d.list(), Failures: d.failures}, nil

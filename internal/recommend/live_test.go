@@ -159,7 +159,7 @@ func (st *swapTest) prepare(v string) func() (*Pipeline, error) {
 		if err != nil {
 			return nil, err
 		}
-		p := New(b, st.store, s)
+		p := whole(New(b, st.store, s))
 		p.Cache, p.stall = st.cache, st.hook
 		p.Release = func() {
 			st.mu.Lock()

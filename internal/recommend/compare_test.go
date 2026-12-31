@@ -174,7 +174,7 @@ func compareRealBundles(t *testing.T, rd realData, dir string, ranks []int, noVe
 		t.Fatal(err)
 	}
 	start = time.Now()
-	healthy, _, err := runCondition(New(b, rd.store, exact), qualityCondition{name: "healthy", shards: exact}, rd.test)
+	healthy, _, err := runCondition(whole(New(b, rd.store, exact)), qualityCondition{name: "healthy", shards: exact}, rd.test)
 	if err != nil {
 		t.Fatalf("bundle B, healthy: not valid: %v", err)
 	}

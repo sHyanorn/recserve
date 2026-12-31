@@ -92,7 +92,7 @@ func TestRealBundleB(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	if _, _, err := runCondition(New(b, h, exact), qualityCondition{name: "healthy", shards: exact}, requests); err != nil {
+	if _, _, err := runCondition(whole(New(b, h, exact)), qualityCondition{name: "healthy", shards: exact}, requests); err != nil {
 		t.Fatalf("healthy: not valid: %v", err)
 	}
 	t.Logf("healthy pipeline: %d requests, %v each", len(requests), time.Since(start)/time.Duration(len(requests)))
