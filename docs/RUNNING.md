@@ -449,7 +449,7 @@ docker compose up -d
 
 ## From 0.5.0 to 0.6.0
 
-A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. Nothing has to be loaded again, and gateways of both versions can share one Valkey meanwhile.
+A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. With Valkey nothing has to be loaded again, and gateways of both versions can share it meanwhile. A gateway without it, as SHOPS.md and `docker run` start one, forgets at every start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again.
 
 ### What changes in the lists
 
@@ -488,7 +488,7 @@ curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/we
 docker compose up -d
 ```
 
-On WooCommerce the old lines of `week.sh` go on working. For the shelf of a category, take the new line from [SHOPS.md](SHOPS.md#each-week), and tick `Name` and `Categories` too in the export of the products.
+On WooCommerce the old lines of `week.sh` go on working. For the shelf of a category, take the new line from [SHOPS.md](SHOPS.md#each-week), and in the same week tick `Name` and `Categories` too in the export of the products: the old lines find no product for sale in that file.
 
 ### With deploy/compose.yaml
 
