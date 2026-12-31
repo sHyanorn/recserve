@@ -5092,3 +5092,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - A shop that gives no list keeps nothing out, and there a new item is in at its first purchase, as before
 - The next export's list then has items without a row in the last round's files, though they sold. They are no sign of an old list, so D225's note counts only rows from before the end of the last export
 - Held: `test_rounds_from_events` has a product that the list does not have and that sells only after the export, and `test_a_round_from_events_with_a_new_list` the rest
+
+## D431 A round without the list for sale stops if the last export had one
+- Date: 2026-12-31
+- State: in, after 0.6.0, which goes on without a word
+- Problem: with a line that forgot `--for-sale` every item in the orders is for sale. In a made-up shop of 200 customers, on the images of 0.6.0, 7 products that the shop kept out were then in the new bundle and in the customers' lists. The round ended with status 0, and its last lines did not name the list. `week.sh` of docs/SHOPS.md names it, so it happens to whoever types the line
+- Decision: `split` stops if `--last` names files with the checksum of a list (D225) and no `--for-sale` is given, and says that `--for-sale FILE` or, for once, `--last ''` goes on. The checksum is there since 0.5.0, so it holds from the first round after an upgrade
+- Why no warning: the round has swapped by the time that somebody reads it, and the products have been shown
+- What it costs: a shop that sells everything from now on needs `--last ''` once, and that run is not compared with the last export
