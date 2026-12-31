@@ -148,7 +148,7 @@ zcat day1/Shop.train.csv.gz day1/Shop.valid.csv.gz | awk 'NR == 1 || !/^user_id,
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split earlier.csv day0
 ```
 
-Then build, start the gateway and compare as above, with `day0` for `day1` and the `--cutoff` that this split prints. The next week's export helps little, since its newest tenth is nearly the same. At a wholesaler, where the bundle is as good as the other list over 13 months, this many runs all say that it beats it ([record](../../bench-results/compare-bundles/months.md)):
+Then build, start the gateway and compare as above, with `day0` for `day1` and the `--cutoff` that this split prints. For a third run take the files of `day0` and split into `day00`, since the split overwrites nothing. `earlier.csv` is meant to end where it does, so if the split says `export again` or that the file `broke off`, that is no matter here. The next week's export helps little, since its newest tenth is nearly the same. If the bundle were only as good as the other list over 13 months of a wholesaler, this many runs would all say that it beats it ([record](../../bench-results/compare-bundles/months.md)):
 
 | customers in the newest file | one run | two | three |
 |---:|---:|---:|---:|
