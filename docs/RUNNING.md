@@ -105,6 +105,16 @@ It comes if a week since the export had under half of a usual one, and stays eac
 
 **If half of your orders or more never pass the web shop,** as those by telephone or in a store, go on with an export each week. The round would stop each time, since the shop sends only the others.
 
+### If your shop sends no purchases
+
+**Send them,** [each as it is paid](../README.md#your-own-data), and the lists follow them at once. If you cannot, run a round with a new export each week and miss none. The [shelf for Shopify](SHELF-SHOPIFY.md) sends none, and the plugin for [WooCommerce](SHELF-WOOCOMMERCE.md) does.
+
+Without them the gateway knows the orders of the last export alone. The 14 days whose sales it follows end at the request, so a week after the export they hold 7 days of sales, and after two weeks none. We counted that on public orders of a wholesaler, an electronics shop, a cosmetics shop and a supermarket, and on small shops of 2,000 orders cut from the first three:
+
+- **Lists of what is new to a customer** found less of what customers bought in the week after than with every purchase sent: 6% less at the wholesaler to 36% less at the electronics shop a week after the export, and 14% less at the small wholesalers to 42% less at the electronics shop two weeks after ([record](../bench-results/between/lose.md)).
+- **The best sellers of the day found more than these lists** from the 3rd day after the export on at the cosmetics shop and the supermarket, from the 5th at the electronics shop and from the 6th at the small ones cut from it ([record](../bench-results/between/days.md)). At the wholesaler and the small ones cut from it they did not within 14 days. At the small cosmetics shops they found more from the day of the export on, with every purchase sent too.
+- **With `"own":"auto"`** the lists found more than the best sellers on each of the 14 days at every shop. They lose too, 2% to 45% after a week and 6% to 57% after two.
+
 ### The last lines of a round
 
 A round of `weekly.sh` that takes a new bundle ends with a report, which README.md's line for cron mails whole. Here the figures and the warning are those of a wholesaler, UCI Online Retail II, and the customer, one of the three, is one of a made-up shop:
@@ -967,7 +977,7 @@ Prometheus asks only the gateways that `deploy/prometheus/prometheus.yml` names,
 | `ShardReplicaDown` | for 5 minutes, a replica is down or lacks the bundle served. Customers see nothing of it until the shard's other replica stops too | the replica's log, and whether the bundle is in its `-bundles` directory |
 | `AnswersDegraded` | for 10 minutes, more than 1% of the answers of `/v1/recommend` or of `/v1/similar` in the last 5 minutes report the reason it names; its label `route` says which | the reason: `history_unavailable` and `stock_unavailable` are Valkey, so look at `docker compose ps` and `docker compose logs valkey`, `shards_partial` and `vector_*` the replicas, another `*_timeout` a stage over its budget, `stream_window_empty` a stream window without an event on an item of the bundle, as when the shop sends none or the bundle is another shop's, `stream_incomplete` a gateway [started without Kafka](#a-start-without-kafka) ([SPEC §5](SPEC.md#5-request-path-and-latency-budget)) |
 | `IngestNotApplying` | for 5 minutes, the gateways have accepted events in the last 10 minutes and ingest has applied none in them; in a busy shop, 15 minutes after the last event applied | whether ingest runs, its log, and whether Valkey has room |
-| `BundleDataOld` | a gateway serves a bundle whose newest event is more than 14 days old; write your own number of days into the rule, about twice the time between your exports | whether the last build and swap were made, on every gateway, and whether the start command names that bundle |
+| `BundleDataOld` | a gateway serves a bundle whose newest event is more than 14 days old; write your own number of days into the rule, about twice the time between your exports. If your shop [sends no purchases](#if-your-shop-sends-no-purchases), 8 days tell you of the first round that you miss, or 10 if you sell nothing at weekends: write `expr: time() - recserve_bundle_newest_event_timestamp_seconds > 8 * 86400` into `deploy/prometheus/alerts.yml` and run `docker compose restart prometheus` | whether the last build and swap were made, on every gateway, and whether the start command names that bundle |
 | `ShardReplicaFailing` | for 10 minutes, a replica fails searches that another one answers | if `ShardReplicaDown` fires too, the replica runs and lacks the bundle; otherwise that replica's log |
 | `ValkeyEvictingKeys` | Valkey has evicted a key since it was started. Customers whose histories went are strangers and are offered what they have bought | Valkey's `maxmemory` ([Kafka and Valkey](#kafka-and-valkey)): raise `VALKEY_MEMORY` and run `docker compose up -d`. The alert ends within a minute, and the histories are still missing: [replay](#replaying-the-histories-after-valkey-loses-writes) with `--to-earliest` in place of `--to-datetime` and its time, and restart the gateways, which write their `-preload` files again |
 

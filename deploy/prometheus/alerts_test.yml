@@ -338,7 +338,7 @@ tests:
               model_version: ae595ab7a10a
             exp_annotations:
               summary: Gateway gateway:8080 serves bundle ae595ab7a10a, whose data ended 14d 1h 0m 0s ago
-              description: Items that are new since then are not recommended. Look whether the last weekly round made its swap, on every gateway, and whether the start command names that bundle.
+              description: Items that are new since then are not recommended, and the lists of a shop that sends no purchases do not follow what has sold since. Look whether the last weekly round made its swap, on every gateway, and whether the start command names that bundle.
 
   # A gateway that is started again within 4 minutes, and another that stays
   # down from minute 5 on.

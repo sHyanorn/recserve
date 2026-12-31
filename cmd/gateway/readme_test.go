@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -159,6 +160,97 @@ func TestReadmeImages(t *testing.T) {
 				t.Errorf("%s names %s, want %s", path, m[0], newest[1])
 			}
 		}
+	}
+}
+
+// What docs/RUNNING.md and docs/SHELF-SHOPIFY.md say that a shop loses without
+// its purchases is what bench-results/between/lose.md and days.md have, shop by
+// shop (D465).
+func TestDocsWithoutPurchases(t *testing.T) {
+	read := func(path string) string {
+		text, err := os.ReadFile("../../" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
+	// The cells of a column of a record's tables, by heading, shop and day.
+	cells := func(path, column string) map[string]map[string]map[int]string {
+		out, heading, shop, at := map[string]map[string]map[int]string{}, "", "", -1
+		for _, line := range strings.Split(read(path), "\n") {
+			row := strings.Split(line, " | ")
+			if name, ok := strings.CutPrefix(line, "## "); ok {
+				heading, out[name] = name, map[string]map[int]string{}
+			} else if name, ok := strings.CutPrefix(line, "### "); ok && heading != "" {
+				shop, at, out[heading][name] = name, -1, map[int]string{}
+			} else if strings.HasPrefix(line, "| days since the export |") {
+				at = slices.Index(row, column)
+			} else if day, err := strconv.Atoi(strings.TrimPrefix(row[0], "| ")); err == nil && at > 0 {
+				out[heading][shop][day] = row[at]
+			}
+		}
+		return out
+	}
+	const fresh, all = "New ones, without `own`", "All, with `\"own\":\"auto\"`"
+	names := map[string]string{"uci": "the wholesaler", "electronics": "the electronics shop", "uci, 2,000 orders": "the small wholesalers"}
+	lost := cells("bench-results/between/lose.md", "loss")
+	// The least and the most that is lost so many days after the export, and where.
+	ends := func(heading string, day int) (least, most int, where [2]string) {
+		least = 100
+		for shop, days := range lost[heading] {
+			loss, err := strconv.ParseFloat(strings.TrimPrefix(strings.Split(days[day], "%")[0], "-"), 64)
+			if err != nil {
+				t.Fatalf("%s, %s, day %d: %v", heading, shop, day, err)
+			}
+			if n := int(math.Round(loss)); n < least {
+				least, where[0] = n, names[shop]
+			}
+			if n := int(math.Round(loss)); n > most {
+				most, where[1] = n, names[shop]
+			}
+		}
+		return least, most, where
+	}
+	least7, most7, at7 := ends(fresh, 7)
+	least14, most14, at14 := ends(fresh, 14)
+	own7, ownMost7, _ := ends(all, 7)
+	own14, ownMost14, _ := ends(all, 14)
+
+	ahead := cells("bench-results/between/days.md", "nothing sent less the best sellers")
+	// The first day from which on, to the 14th, the best sellers of the day find more.
+	behind := map[string]int{}
+	for heading, shops := range ahead {
+		for shop, days := range shops {
+			if len(days) != 15 {
+				t.Fatalf("%s, %s: %d days, want 15", heading, shop, len(days))
+			}
+			day := 15
+			for day > 0 && strings.HasPrefix(days[day-1], "-") {
+				day--
+			}
+			if heading == fresh {
+				behind[shop] = day
+			} else if day < 15 {
+				t.Errorf("with own auto the best sellers find more at %s, and docs/RUNNING.md says nowhere", shop)
+			}
+		}
+	}
+	if len(behind) != 7 || behind["cosmetics"] != behind["Ta-Feng"] || behind["uci"] != 15 || behind["uci, 2,000 orders"] != 15 || behind["cosmetics, 2,000 orders"] != 0 {
+		t.Errorf("the best sellers find more from these days on: %v", behind)
+	}
+
+	running := read("docs/RUNNING.md")
+	for _, want := range []string{
+		fmt.Sprintf("%d%% less at %s to %d%% less at %s a week after the export, and %d%% less at %s to %d%% less at %s two weeks after", least7, at7[0], most7, at7[1], least14, at14[0], most14, at14[1]),
+		fmt.Sprintf("from the %drd day after the export on at the cosmetics shop and the supermarket, from the %dth at the electronics shop and from the %dth at the small ones", behind["cosmetics"], behind["electronics"], behind["electronics, 2,000 orders"]),
+		fmt.Sprintf("%d%% to %d%% after a week and %d%% to %d%% after two", own7, ownMost7, own14, ownMost14),
+	} {
+		if !strings.Contains(running, want) {
+			t.Errorf("docs/RUNNING.md does not say %q", want)
+		}
+	}
+	if want := fmt.Sprintf("%d%% to %d%% less", least14, most14); !strings.Contains(read("docs/SHELF-SHOPIFY.md"), want) {
+		t.Errorf("docs/SHELF-SHOPIFY.md does not say %q", want)
 	}
 }
 
