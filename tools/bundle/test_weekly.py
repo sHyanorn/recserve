@@ -35,14 +35,14 @@ case "$*" in
 *" build "*) echo "build: a note" >&2; echo $BUILT ;;
 "compose --progress quiet run "*) echo "came,user_id,item_id,ts" ;;
 "compose ps "*) echo 0123 ;;
-"compose up "*) echo "$THEN" > served ;;
+"compose up "*) echo "$THEN" > served; [ -z "$KEPT" ] || echo "$KEPT" > stock ;;
 esac
 rm -f running/weekly-tool
 """
 CURL = r"""#!/bin/bash
 echo "curl $*" >> "$LOG"
 case "$*" in
-*/metrics) echo "recserve_bundle_info{model_version=\"$(cat served)\"} 1" ;;
+*/metrics) echo "recserve_bundle_info{model_version=\"$(cat served)\"} 1"; [ ! -e stock ] || echo "recserve_out_of_stock_items $(cat stock)" ;;
 */readyz) ;;
 */v1/recommend*) [ -z "$TOOK" ] || python3 -c "$TOOK" "$*" ;;
 */preload*) [ "$FAIL" != preload ] || exit 22; echo '{"events":9}' ;;
@@ -74,7 +74,7 @@ def placed(d, **settings):
         (d / "bin" / name).parent.mkdir(exist_ok=True)
         (d / "bin" / name).write_text(text)
         (d / "bin" / name).chmod(0o755)
-    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY), "ROWS": "", "TOOK": "",
+    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "KEPT": "", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY), "ROWS": "", "TOOK": "",
            "ANSWER": '{"model_version":"new"}', "TMPDIR": str(d), **settings}
     return {"cwd": d, "env": env}
 
@@ -291,13 +291,15 @@ def test_a_stale_list_is_named_again_at_the_end(tmp_path):
 
 
 def test_items_that_the_list_brought_back_are_named_again_at_the_end(tmp_path):
-    note = "note: for-sale.csv has brought back 14 items that were not for sale at the last export"
+    note = "note: 14 items of for-sale.csv had no rows in the last export's files"
     r, _ = weekly(tmp_path, "orders.csv", NOTE=note)
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
 
 
 @pytest.mark.parametrize("note", ["note: for-sale.csv is the file of the last export, letter for letter", "note: 12 rows were taken as purchases, though 'Status' has 'refunded' (12)",
-                                  "warning: orders.csv has no order with a customer on 2026-12-20, where the shop usually has 70"])
+                                  "warning: orders.csv has no order with a customer on 2026-12-20, where the shop usually has 70",
+                                  "606 rows of the last export are gone: 6 of 2026-06-17, 6 of 2026-08-22, 5 of 2025-10-09, 589 of other days",
+                                  "note: not compared with the last export, since day1 has no row from 2026-09-20 on"])
 def test_other_notes_of_the_split_are_named_again_at_the_end(tmp_path, note):
     r, _ = weekly(tmp_path, "orders.csv", NOTE=note)
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
@@ -335,9 +337,10 @@ def test_the_line_for_cron_on_a_full_disk(tmp_path):
     assert f"there is no room to write in {tmp_path}. Make some" in r.stdout and pathlib.Path("/dev/full").exists()
 
 
-def test_a_list_that_lacks_items_is_named_when_the_round_fails(tmp_path):
+@pytest.mark.parametrize("note", ["warning: for-sale.csv lacks 40 of the 200 items, and 0 of them first sold in the last 7 days",
+                                  "warning: the customer was read from 'country', which has 9 values in 900 orders. Are these your customers?"])
+def test_a_list_that_lacks_items_is_named_when_the_round_fails(tmp_path, note):
     """The split's last line, which stands after its commands, is shown at a swap back too."""
-    note = "warning: for-sale.csv lacks 40 of the 200 items, and 0 of them first sold in the last 7 days"
     r, _ = weekly(tmp_path, "orders.csv", ANSWER=WARNING, NOTE=f"Build the bundle, serve it\n{note}")
     assert r.returncode == 1 and r.stdout.splitlines()[-1] == note and r.stdout.count(note) == 1
 
@@ -437,6 +440,16 @@ def test_compose_starts_the_gateway_again_on_the_new_bundle(tmp_path, then, stat
     assert "To go back: mv .env.before .env && docker compose up -d --no-deps gateway" in r.stdout + r.stderr
 
 
+@pytest.mark.parametrize("held, kept, says", [("3", "0", True), ("3", "3", False), ("0", "0", False)])
+def test_a_restart_that_forgets_the_items_out_of_stock(tmp_path, held, kept, says):
+    """As without Valkey, where they are in the gateway's memory alone: the last line says that the list must be sent again."""
+    (tmp_path / "compose.yaml").write_text("")
+    (tmp_path / "stock").write_text(held)
+    r, _ = weekly(tmp_path, "orders.csv", KEPT=kept)
+    assert r.returncode == 0 and ("out of stock" in r.stdout) == says, r.stderr
+    assert not says or r.stdout.splitlines()[-1].startswith("warning: with its restart the gateway has forgotten the list of the items out of stock, which had 3. Send it again")
+
+
 @pytest.mark.parametrize("settings, says", [
     ({"FAIL": "split"}, ["split failed", "the split of orders.csv failed", AGAIN]),
     ({"ENDS": str(T - DAY)}, ["this export is older than the bundle served", AGAIN]),
@@ -444,7 +457,7 @@ def test_compose_starts_the_gateway_again_on_the_new_bundle(tmp_path, then, stat
     ({"ANSWER": WARNING}, ["its export lacks some", "so it was taken back", "mv .env.new .env", AGAIN]),
     ({"NOTE": "note: 36 items that first sold in the last 7 days"}, ["The gateway serves week-", "To go back", "note: 36 items"]),
     ({"ANSWER": WARNING, "NOTE": "note: 36 items that first sold in the last 7 days"}, ["its export lacks some", "so it was taken back", "mv .env.new .env", "note: 36 items", AGAIN]),
-    ({"ANSWER": WARNING, "NOTE": "note: 36 items that first sold in the last 7 days\nnote: for-sale.csv has brought back 14 items\nnote: 5 rows were taken as purchases\nwarning: 9 of them first sold in the last 7 days"},
+    ({"ANSWER": WARNING, "NOTE": "note: 36 items that first sold in the last 7 days\nnote: 14 items of for-sale.csv had no rows in the last export's files\nnote: 5 rows were taken as purchases\nwarning: 9 of them first sold in the last 7 days"},
      ["its export lacks some", "so it was taken back", "mv .env.new .env", "note: 36 items", "14 items", "note: 5 rows", "warning: 9", AGAIN]),
     ({"FAIL": "build", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["build failed", "note: 36 items", AGAIN]),
     ({"FAIL": "preload", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["note: 36 items", AGAIN]),
@@ -478,7 +491,7 @@ def test_the_report_at_the_end(tmp_path):
     manifest.write_text(json.dumps(json.loads(manifest.read_text()) | json.loads((tmp_path / "old").read_text()), indent=2))
     build = """*" build "*) mkdir -p "$(ls -d week-*)/bundle/new"; cp new "$(ls -d week-*)/bundle/new/manifest.json"; printf 'new-1\\tThing\\n' > "$(ls -d week-*)/Shop.names.tsv";"""
     (tmp_path / "bin/docker").write_text(DOCKER.replace('*" build "*)', build))
-    notes = ["note: 36 items that first sold in the last 7 days", "note: for-sale.csv has brought back 14 items", "note: 5 rows were taken as purchases",
+    notes = ["note: 36 items that first sold in the last 7 days", "note: 14 items of for-sale.csv had no rows in the last export's files", "note: 5 rows were taken as purchases",
              "warning: orders.csv has no order with a customer on 2026-12-20", "warning: 9 of them first sold in the last 7 days"]
     p["env"]["NOTE"] = "\n".join(notes)
     seen = set()

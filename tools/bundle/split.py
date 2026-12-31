@@ -94,7 +94,7 @@ UNDONE = {pre + word for pre in ("", "wc-", "order ", "fully ", "fully_")
 TITLES = {"description", "title", "itemname", "itemtitle", "itemdescription", "productname", "producttitle", "productdescription"}
 # A column with fewer customers than FEW, each with OFTEN orders on the mean or more, or one with over half of the rows, may be a country's or a till's (D303).
 FEW, OFTEN = 100, 50
-LONG = 25  # characters of a name, so that five of them stand in one line of a mail
+LONG = 80  # characters of a name, enough to tell two products apart whose names begin alike
 # A quantity, and one with a minus before it, U+2212 too, or after it, as SAP writes it, or in brackets, as accountants do.
 NUMBER = r"[0-9.,]*[0-9][0-9.,]*"
 MINUS = re.compile(rf"[-\u2212]\s*{NUMBER}|{NUMBER}\s*[-\u2212]|\(\s*{NUMBER}\s*\)")
@@ -566,9 +566,10 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
     another way: the one without which more than half of the rows gone are among the new ones up to the last export's end. Orders that are
     missing leave no new row there, whatever their customers buy again. It ends too if a day of CUSTOMERS or more lost half of them, or days that
     have as many together. The row of an item no longer for sale is here if its order has such an item: an export may write a deleted one
-    another way. Last it names the items that the list, the file listed, has brought back: those of rows from before the last export's end that its
-    files do not have, as an old list does (D225). A row that came as an event has its seconds, and is here if this export has it within a minute, since one
-    without seconds is common (D334). It returns the time of the last export's newest row, or None if there was nothing to compare."""
+    another way. Last it names the items for sale by the list, the file listed, that are back: those of rows from before the last export's end that its
+    files do not have, as with an old list or after an export without their orders (D225). A row that came as an event has its seconds, and is here if this
+    export has it within a minute, since one without seconds is common (D334). It returns the time of the last export's newest row, or None if there was
+    nothing to compare."""
     paths = [f"{d}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
     if missing := [p for p in paths if not os.path.exists(p)]:
         print(f"note: not compared with the last export, since there is no {missing[0]}")
@@ -635,8 +636,8 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
         back = Counter(item for ts, _, item in new if first <= ts <= end and item not in had_items)
         if listed and back:
             some = ", ".join(map(repr, sorted(back, key=lambda item: (-back[item], item))[:3]))
-            print(f"note: {listed} has brought back {len(back)} items that were not for sale at the last export, as {some}: you sell them again, or one of the "
-                  "two lists, this one or the last, is out of date. Look at the date of this one")
+            print(f"note: {len(back)} items of {listed} had no rows in the last export's files and have some from that time now, as {some}: they were not for sale "
+                  "then, or their orders were missing. If you do not sell them, this list is out of date")
         return end
 
     end = max(before)[0]
@@ -859,10 +860,10 @@ def main(argv):
                  + (f". Look at the column first: {unlike}" if unlike else f". The rows between them span {between} days: export fewer years" if between > RETENTION_DAYS // 2 else
                     f". Nobody came back in {orders:,} orders, so look whether each has its own customer. If one column was sorted by itself, export again"
                     if not known and orders >= 1000 else
-                    f". The shop has too few orders yet: these are {orders:,}, and with customers who come back as often it takes "
+                    f". The export has too few orders: these are {orders:,} from {iso(times[0])[:10]} on, and with customers who come back as often it takes "
                     # A quarter more than in proportion, since half of the shops with just so many are refused too (D228).
-                    f"about {math.ceil(orders * 1.25 * GOLDEN_CASES / len(known) / 100) * 100 if known else 1000:,}. Until then show the best sellers, and to "
-                    "a customer who comes back what they bought most often"))
+                    f"about {math.ceil(orders * 1.25 * GOLDEN_CASES / len(known) / 100) * 100 if known else 1000:,}. If there are older ones, export the last two or "
+                    "three years. If not, show the best sellers until then, and to a customer who comes back what they bought most often"))
 
     # The build ranks items for GOLDEN_CASES of them, each with RANKED items or more that the user has in none of the files,
     # or with --cutoff in neither of the first two.

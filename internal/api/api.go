@@ -162,9 +162,9 @@ func New(l *recommend.Live, h history.Store, log *slog.Logger) *Server {
 		s.ownPlaces.WithLabelValues(r)
 	}
 	s.similarItems = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "recserve_similar_items_total", Help: "Items that /v1/similar answered, by source: cooc, bought with the asked item; vector, near it; popular, the best sellers that fill the places left (D100).",
+		Name: "recserve_similar_items_total", Help: "Items that /v1/similar answered, by source: cooc, bought with the asked item by enough customers to be shown (D415); popular, the best sellers that fill the places left.",
 	}, []string{"source"})
-	for _, r := range []string{recommend.SourceCooc, recommend.SourceVector, recommend.SourcePopular} {
+	for _, r := range []string{recommend.SourceCooc, recommend.SourcePopular} {
 		s.similarItems.WithLabelValues(r)
 	}
 	s.reg.MustRegister(s.historyItems, s.ownPlaces, s.similarItems, bundleInfo{s}, s.requests, s.armRequests, s.shed, s.latency, s.rankerTruncated, s.rankerDropped, s.degraded, s.cacheLookups, s.swaps,
@@ -531,7 +531,7 @@ type SimilarResponse struct {
 	Items        []recommend.Item    `json:"items"`
 	ModelVersion string              `json:"model_version"`
 	Degraded     []string            `json:"degraded"`
-	Coverage     *recommend.Coverage `json:"coverage"`
+	Coverage     *recommend.Coverage `json:"coverage"` // always null, for clients that read it: no shard is searched (D415)
 }
 
 // ParseSimilar decodes and validates a similar request; now is used when ts is absent.
@@ -569,7 +569,6 @@ func (s *Server) similar(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer s.gate.leave()
 	resp, err := s.Live.Similar(r.Context(), req)
-	s.countLookup(resp)
 	if errors.Is(err, recommend.ErrUnknownItem) {
 		return httpError{http.StatusNotFound, err}
 	}
@@ -581,10 +580,9 @@ func (s *Server) similar(w http.ResponseWriter, r *http.Request) error {
 		s.similarItems.WithLabelValues(it.Source).Inc()
 	}
 	if span := trace.SpanFromContext(r.Context()); span.IsRecording() {
-		span.SetAttributes(attribute.String("recserve.model_version", resp.ModelVersion),
-			attribute.Bool("recserve.cached", resp.Cached != nil && *resp.Cached), attribute.StringSlice("recserve.degraded", resp.Degraded))
+		span.SetAttributes(attribute.String("recserve.model_version", resp.ModelVersion), attribute.StringSlice("recserve.degraded", resp.Degraded))
 	}
-	return writeJSON(w, http.StatusOK, SimilarResponse{Items: resp.Items, ModelVersion: resp.ModelVersion, Degraded: resp.Degraded, Coverage: resp.Coverage})
+	return writeJSON(w, http.StatusOK, SimilarResponse{Items: resp.Items, ModelVersion: resp.ModelVersion, Degraded: resp.Degraded})
 }
 
 // EventsRequest is the body of POST /v1/events.

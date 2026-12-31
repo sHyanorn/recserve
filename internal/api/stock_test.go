@@ -46,13 +46,13 @@ func TestOutOfStock(t *testing.T) {
 		want    map[string]any
 		answers string // the items for a stranger, then those of c's page
 	}{
-		{`{"items":["d"]}`, map[string]any{"items": 1.0, "previous_items": 0.0, "unknown_items": 0.0}, "c, b a"},
-		{`{"add":["c","zz","zz"]}`, map[string]any{"items": 3.0, "previous_items": 1.0, "unknown_items": 1.0, "unknown": []any{"zz"}}, ", b a"},
-		{`{"add":["b"],"remove":["d","yy"]}`, map[string]any{"items": 3.0, "previous_items": 3.0, "unknown_items": 1.0, "unknown": []any{"yy"}}, "d, a d"},
-		{`{"items":[` + strings.Join(many, ",") + `]}`, map[string]any{"items": 12.0, "previous_items": 3.0, "unknown_items": 12.0, "unknown": first}, "d c, b a d"},
-		{`{"items":["a"]}`, map[string]any{"items": 1.0, "previous_items": 12.0, "unknown_items": 0.0}, "d c, b d"},
-		{"swap", nil, "b, b e"},
-		{`{"items":[]}`, map[string]any{"items": 0.0, "previous_items": 1.0, "unknown_items": 0.0}, "a b, b a e"},
+		{`{"items":["d"]}`, map[string]any{"items": 1.0, "previous_items": 0.0, "unknown_items": 0.0}, "c, "},
+		{`{"add":["c","zz","zz"]}`, map[string]any{"items": 3.0, "previous_items": 1.0, "unknown_items": 1.0, "unknown": []any{"zz"}}, ", "},
+		{`{"add":["b"],"remove":["d","yy"]}`, map[string]any{"items": 3.0, "previous_items": 3.0, "unknown_items": 1.0, "unknown": []any{"yy"}}, "d, d"},
+		{`{"items":[` + strings.Join(many, ",") + `]}`, map[string]any{"items": 12.0, "previous_items": 3.0, "unknown_items": 12.0, "unknown": first}, "d c, d"},
+		{`{"items":["a"]}`, map[string]any{"items": 1.0, "previous_items": 12.0, "unknown_items": 0.0}, "d c, d"},
+		{"swap", nil, "b, b"},
+		{`{"items":[]}`, map[string]any{"items": 0.0, "previous_items": 1.0, "unknown_items": 0.0}, "a b, a b"},
 	} {
 		if c.body == "swap" {
 			if code, out := post(t, admin.URL+"/v1/admin/swap", `{"bundle":"v2"}`); code != http.StatusOK {

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: recserve shelf
  * Description: The shortcode [recserve_shelf] shows a row of products that recserve recommends. Each paid order goes to recserve.
- * Version: 0.5.0
+ * Version: 0.6.0
  * Plugin URI: https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#on-the-page
  * Requires Plugins: woocommerce
  * Requires PHP: 7.4
@@ -31,18 +31,23 @@ function recserve_customer($order) {
 
 // The page holds an empty place, the same for everybody, so that a cache may keep it. The browser then asks for the shelf by POST.
 // On the page of a category the shelf is of that category. category="Clothing > Hoodies" names another, and category="" the whole shop.
+// On the page of a product the browser says which one it is, and the shelf leaves it out.
 // What stands between [recserve_shelf] and [/recserve_shelf] is given back, or two reviews could hide those between them.
 add_shortcode('recserve_shelf', function ($given, $content = '') {
 	if (!function_exists('WC')) { // switched off, and this plugin not with it, as wp-cli does it
 		return $content;
 	}
 	$category = html_entity_decode($given['category'] ?? (is_product_category() ? substr(get_term_parents_list(get_queried_object_id(), 'product_cat', ['separator' => ' > ', 'link' => false]), 0, -3) : ''), ENT_QUOTES);
+	// WooCommerce's own script keeps the visitor on the page at a click on Add to cart. A block theme's product buttons, which have another, take it out of the head.
+	if (get_option('woocommerce_enable_ajax_add_to_cart') === 'yes') {
+		add_action('wp_footer', fn() => wp_enqueue_script('wc-add-to-cart'));
+	}
 	$id = wp_unique_id('recserve-shelf-');
 	// A browser keeps a page as it was for its button Back, also after somebody has logged out. So the shelf goes when the page does, one that is on its way
 	// too, and is asked for again when the page is back. The address is the page's own, so that a shop in several languages answers in that of the page.
 	return '<div id="' . $id . '" class="woocommerce"></div>' . wp_get_inline_script_tag(
 		'(() => { let asked = 0; const put = shelf => { document.getElementById("' . $id . '").innerHTML = shelf; }; const ask = () => { const mine = ++asked; '
-		. 'fetch("?wc-ajax=recserve_shelf", {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . '})}).then(r => r.ok ? r.text() : "")'
+		. 'fetch("?wc-ajax=recserve_shelf", {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . ', item: ' . (is_product() ? get_queried_object_id() : 0) . '})}).then(r => r.ok ? r.text() : "")'
 		. '.then(shelf => { if (mine === asked) put(shelf); }); }; '
 		. 'addEventListener("pagehide", () => { asked++; put(""); }); addEventListener("pageshow", e => { if (e.persisted) ask(); }); ask(); })();'
 	) . $content;
@@ -83,6 +88,7 @@ add_action('wc_ajax_recserve_shelf', function () {
 	}
 	// The product in the language of the page, by the filter of WPML, which Polylang has too. Without either the ID stays.
 	$ids = array_unique(array_map(fn($id) => apply_filters('wpml_object_id', (int) $id, 'product', true), array_column($got['items'] ?? [], 'id')));
+	$ids = array_diff($ids, [(int) filter_input(INPUT_POST, 'item')]); // the page's own; WordPress would take the name product for a request of its own
 	$products = array_filter(array_map('wc_get_product', $ids), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
 	$row = wc_get_default_products_per_row();
 	if (count($products) >= $row) {

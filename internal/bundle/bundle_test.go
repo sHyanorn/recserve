@@ -246,6 +246,9 @@ func TestLoadRejects(t *testing.T) {
 		"cooc flat": {func(f map[string][]byte, _ map[string]any) {
 			f["cooc_ids.npy"] = npy.Encode([]int{(testItems + 1) * CoocWidth}, nil, make([]int64, (testItems+1)*CoocWidth))
 		}, Options{}, "cooc_ids.npy: shape"},
+		"item pages of another shape": {func(f map[string][]byte, _ map[string]any) {
+			f["similar.npy"] = npy.Encode([]int{testItems, CoocWidth}, nil, make([]int64, testItems*CoocWidth))
+		}, Options{}, "similar.npy: shape"},
 		"popular shape": {func(f map[string][]byte, _ map[string]any) {
 			f["popular.npy"] = npy.Encode([]int{1, 2}, nil, []int64{3, 1})
 		}, Options{}, "popular.npy: shape"},
@@ -317,6 +320,7 @@ func TestLoadRejectsONNX(t *testing.T) {
 			f["items.npy"] = npy.Encode([]int{testItems + 2, 2}, v, nil)
 			f["cooc_ids.npy"] = npy.Encode([]int{testItems + 2, CoocWidth}, nil, make([]int64, (testItems+2)*CoocWidth))
 			f["cooc_counts.npy"] = npy.Encode([]int{testItems + 2, CoocWidth}, make([]float32, (testItems+2)*CoocWidth), nil)
+			delete(f, "similar.npy")
 			f["golden.jsonl"] = []byte(goldenLine(t, v, 50, []int32{1}))
 			m["item_count"] = testItems + 1
 		}, "items [1 13]"},
