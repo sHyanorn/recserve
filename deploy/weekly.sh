@@ -148,7 +148,7 @@ if [ "${1---for-sale}" = --for-sale ]; then
   csv=$week.csv
   [ -f compose.yaml ] && [ "$(docker compose ps -q kafka 2> /dev/null)" ] ||
     fail "without an export the orders come from the Kafka of deploy/compose.yaml, and it does not run here. Name an export, as weekly.sh new-orders.csv with --for-sale and your other options"
-  read -r since zone 2> /dev/null < "$last/Shop.exported" ||
+  read -r since zone _ 2> /dev/null < "$last/Shop.exported" ||
     fail "$last/Shop.exported is missing, so nobody knows which purchases the last export lacks. An older version has split it, its times have no zone and --timezone did not name it, or it ends after this machine's clock, as with a wrong --timezone. Run one round with a new export and your shop's zone, as weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Australia/Melbourne"
   purchases() { exec docker compose --progress quiet run --rm --no-deps -T --name weekly-tool ingest -kafka-brokers=kafka:9092 "-purchases=$((since - 7 * 86400000))"; } # split looks at the week before too
   long purchases > "$csv" ||
@@ -169,10 +169,16 @@ long splits "$@" > "$out" || {
 }
 cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
-list=$(grep -E 'first sold in the last 7 days|had no rows in the last export|is the file of the last export|taken as purchases|came since the last export|your shop usually has|has no order|categories of the last export|later than now|of the last export are gone|not compared with the last export|Are these your customers' "$out" || true)
+list=$(grep -E 'first sold in the last 7 days|had no rows in the last export|is the file of the last export|taken as purchases|came since the last export|count as cancelled|your shop usually has|has no order|categories of the last export|later than now|of the last export are gone|not compared with the last export|Are these your customers' "$out" || true)
 
-ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts)
-[ "$ends" -gt $((${newest:-0} - 60000)) ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
+ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts) made=0 older=
+[ ! -e "$week/Shop.exported" ] || read -r _ _ made < "$week/Shop.exported"
+# An export that ends before the bundle served is an old one, unless its file was made after the orders that it lacks: these were cancelled (D437).
+if [ "$ends" -le $((${newest:-0} - 60000)) ]; then
+  [ "${made:-0}" -gt "$newest" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
+  older="note: the bundle before this one has orders after $(day "$ends"), up to $(day "$newest"). $csv was made after them and has none of them, so they count as cancelled. If they are not, export again and repeat this"
+  list+=${list:+$'\n'}$older
+fi
 
 long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker --stream 14 --recency "${span[@]}" > "$out" ||
   broke $? build
@@ -201,7 +207,7 @@ answer=$(whole admin swap "{\"bundle\":\"$new\"}") || fail "the swap to $new fai
 echo "$answer"
 again=
 if [ -f compose.yaml ] && [ "$(docker compose ps -q gateway)" ]; then again="docker compose up -d --no-deps gateway"; fi
-if [[ $answer = *'"warning":'* ]]; then
+if [[ $answer = *'"warning":'* ]] && ! { [ "$older" ] && [[ $answer = *' data ends at '* && $answer != *'; '* ]]; }; then # the gateway warns of older data too
   cp -p .env .env.new && cat "$out" > .env.new
   taken=$(whole admin swap "{\"bundle\":\"$old\"}") || { echo "$taken"; fail "the swap has the warning above, and the swap back failed"; }
   fail "the swap has the warning above, so it was taken back. If you want the new bundle all the same:

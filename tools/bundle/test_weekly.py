@@ -31,7 +31,8 @@ case "$*" in *" $FAIL "*) rm "running/$name"; echo "$FAIL failed" >&2; seq 20; e
 case "$*" in
 *" split "*)
   week=${all#* split * }; week=${week%% *}; mkdir -p "$week"; echo "kept: 9 rows"; echo "$NOTE"; echo "Build the bundle, serve it"
-  printf 'user_id,parent_asin,rating,timestamp\nu,"i,j",1,5\n%su,i,1,%s\n' "$ROWS" $ENDS | gzip > "$week/Shop.test.csv.gz" ;;
+  printf 'user_id,parent_asin,rating,timestamp\nu,"i,j",1,5\n%su,i,1,%s\n' "$ROWS" $ENDS | gzip > "$week/Shop.test.csv.gz"
+  [ -z "$MADE" ] || echo "$ENDS UTC $MADE" > "$week/Shop.exported" ;;
 *" build "*) echo "build: a note" >&2; echo $BUILT ;;
 "compose --progress quiet run "*) echo "came,user_id,item_id,ts" ;;
 "compose ps "*) echo 0123 ;;
@@ -74,7 +75,7 @@ def placed(d, **settings):
         (d / "bin" / name).parent.mkdir(exist_ok=True)
         (d / "bin" / name).write_text(text)
         (d / "bin" / name).chmod(0o755)
-    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "KEPT": "", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY), "ROWS": "", "TOOK": "",
+    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "KEPT": "", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY), "MADE": "", "ROWS": "", "TOOK": "",
            "ANSWER": '{"model_version":"new"}', "TMPDIR": str(d), **settings}
     return {"cwd": d, "env": env}
 
@@ -242,6 +243,20 @@ def test_a_warning_of_the_swap_is_answered_by_a_swap_back(tmp_path):
     subprocess.run(["bash", "-euc", commands], cwd=tmp_path, env=env, check=True)
     assert (tmp_path / "served").read_text() == "new\n" and "BUNDLE=week-" in (tmp_path / ".env").read_text()
     assert (tmp_path / ".env.before").read_text() == ENV
+
+
+ENDED = """the bundle's data ends at 2026-09-20T14:13:20Z, before that of the bundle it replaces, which ends at 2026-09-21T14:13:20Z: swap back"""
+
+
+@pytest.mark.parametrize("made, warning, takes", [(1, ENDED, True), (-1, ENDED, False), (1, ENDED + "; its export lacks some", False), (1, "its export lacks some", False)],
+                         ids=["at once", "an old file", "and less than before", "another warning"])
+def test_an_export_without_the_newest_orders(tmp_path, made, warning, takes):
+    """The owner has cancelled the bundle's newest orders and exports: the file is newer than they are, so the round takes it, though its data ends earlier. A file
+    from before them is an old export. A warning of anything else is answered by a swap back, as ever."""
+    r, _ = weekly(tmp_path, "orders.csv", ENDS=str(T - DAY), MADE=str(T + made * 60_000), ANSWER=json.dumps({"model_version": "new", "warning": warning}))
+    assert (r.returncode == 0) == takes == ("BUNDLE=week-" in (tmp_path / ".env").read_text()), r.stderr
+    assert not takes or "so they count as cancelled" in r.stdout.splitlines()[-1]
+    assert ("older than the bundle served" in r.stderr) == (made < 0) and (tmp_path / "served").read_text().strip() == ("new" if takes else "old")
 
 
 def test_a_swap_back_that_fails(tmp_path):

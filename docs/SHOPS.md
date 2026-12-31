@@ -79,7 +79,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split day
 5. `Misc settings`: tick `Custom PHP code to modify output` and paste these two lines. The first puts [an ID](#the-customers-id) in the place of each address. The second leaves out an order with cash on delivery until you have marked it as `Completed`, since it is `Processing` before anybody has paid. Mark it once you have the money, or the sale is missing from your lists:
    ```php
    add_filter('woe_get_order_value_billing_email', function ($a) { return $a ? hash('sha256', strtolower(trim($a))) : ''; });
-   add_filter('woe_order_export_started', function ($id) { $o = wc_get_order($id); return $o->get_payment_method() === 'cod' && !$o->has_status('completed') ? false : $id; });
+   add_filter('woe_order_export_started', function ($id) { $o = wc_get_order($id); return $o instanceof WC_Order && $o->get_payment_method() === 'cod' && !$o->has_status('completed') ? false : $id; });
    ```
 6. `Set up fields to export`: leave `Add products as` at `rows`, for `all rows`. Click `Remove all fields`. Drag in `Email (Billing)` from `Billing Address`, `Product Id` from `Products` and `Order Date` from `Common`, and rename them to `customer_id`, `item_id` and `created_at`.
 7. Click `Save settings`, for the next week, and `Export`. Save the file as `orders.csv`.
@@ -255,5 +255,7 @@ The gateway answers again once `docker compose logs gateway` says `serving` ([mo
 `bash <(sed 's/weekly.sh orders.csv/weekly.sh/' week.sh)`
 
 - **Look each week for a line with `warning:`** among the last ones of the mail or of `week.log`. `your shop usually has 274 a week` in it says that the shop may not have sent all of its orders. The new bundle is served all the same, and what is missing comes with a new export alone ([more](RUNNING.md#a-round-without-an-export)).
+- **Orders that somebody made up:** cancel them, export at once and run `bash week.sh`. They stay out from then on, also in the weeks without an export.
+- **Copy the export with its own time** if you take it to another machine, as `scp -p` does. What reached the gateway before that time and is not in the export counts as cancelled ([more](RUNNING.md#a-round-without-an-export)).
 - **An order that you change after it was paid** stays among the events as it was: with the products, the address and the date of that moment. A product added later is missing, and an order with another address or date is another one to recserve. The next export puts it right.
 - **If the shop's settings have an offset and you give a city,** or the other way round, the round stops, but only once 10 order lines are in the export since the clocks changed. With fewer the orders of an hour can be missing or count twice until the next export.

@@ -96,9 +96,7 @@ print(json.dumps({"events": [{"user_id": u, "item_id": i, "ts": ts, "kind": "pur
 ' | curl -fs localhost:8080/v1/events -d @-
 bash weekly.sh
 serves "a round without an export"
-# The export has what customer 1042 bought above, at the time of the event.
-bought=$(zcat "$(sed -n 's/^BUNDLE=\(.*\)\/bundle\/.*/\1/p' .env)/Shop.test.csv.gz" | sed -n 's/^1042,sku-25,1,\(.*\)...$/\1/p')
-echo "4,sku-25,,1,$(date -u -d "@$bought" '+%F %T'),1042" >> later.csv
+# Neither has what customer 1042 bought above, since the export made after it does not: that order counts as cancelled (D437).
 docker run --rm -v "$PWD:/data" "recserve/bundle:$tag" split later.csv later --for-sale new-for-sale.csv --timezone UTC
 want=$(docker run --rm -v "$PWD:/data" "recserve/bundle:$tag" build later later/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365)
 got=$(sed -n 's/^BUNDLE=.*\///p' .env)

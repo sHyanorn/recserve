@@ -898,10 +898,11 @@ def orders(rng, days, first=0):
             for day in range(first, days) for _ in range(40)]
 
 
-def written(d, name, rows):
-    """The path of a CSV of rows in d."""
+def written(d, name, rows, made=None):
+    """The path of a CSV of rows in d, made at that time, or a minute after its last order."""
     with open(d / f"{name}.csv", "w", newline="") as f:
         csv.writer(f).writerows([("customer_id", "item_id", "timestamp"), *((u, i, iso(ts)) for u, i, ts in rows)])
+    os.utime(d / f"{name}.csv", ((made or max(ts for _, _, ts in rows) + 60_000) / 1000,) * 2)
     return str(d / f"{name}.csv")
 
 
@@ -1335,7 +1336,7 @@ def sent(d, rows, lag=2000):
 
 def from_events(d, name, last, rows, *options, lag=2000):
     """A round from the events of rows after that of last, both in d."""
-    since, zone = (d / last / "Shop.exported").read_text().split()
+    since, zone, *_ = (d / last / "Shop.exported").read_text().split()
     split.main([sent(d, rows, lag), str(d / name), "--last", str(d / last), "--since", since, "--timezone", zone, *options])
 
 
@@ -1361,10 +1362,10 @@ def test_rounds_from_events(tmp_path, clock, capsys):
     old = tmp_path / "old.csv"
     old.write_text("item_id,name,categories\n" + "".join(f"i{k},Thing {k},Toys\n" for k in range(70)))
     zone, out = ("--timezone", "Australia/Melbourne"), {f"i{k}" for k in range(70, 80)}
-    split.main([written(tmp_path, "e", in_melbourne([r for r in rows if r[2] < day(7)])), str(tmp_path / "e0"), "--for-sale", str(old), *zone])
+    split.main([written(tmp_path, "e", in_melbourne([r for r in rows if r[2] < day(7)]), day(7)), str(tmp_path / "e0"), "--for-sale", str(old), *zone])
     for n, ago in ((1, 3), (2, 0)):
         this = [r for r in rows if r[2] < day(ago)]
-        split.main([written(tmp_path, "e", in_melbourne(this)), str(tmp_path / f"e{n}"), "--for-sale", str(old), *zone])
+        split.main([written(tmp_path, "e", in_melbourne(this), day(ago)), str(tmp_path / f"e{n}"), "--for-sale", str(old), *zone])
         capsys.readouterr()
         from_events(tmp_path, f"v{n}", f"v{n - 1}" if n > 1 else "e0", [r for r in this if r[2] >= day(14)])
         said = capsys.readouterr().out
@@ -1379,10 +1380,10 @@ def test_rounds_from_events(tmp_path, clock, capsys):
     assert "i60" in json.loads((tmp_path / "v2/Shop.categories.json").read_text())["Toys"] and "\ni60\tThing 60\n" in (tmp_path / "v2/Shop.names.tsv").read_text()
     assert not any(item == "i79" for part in splits(tmp_path / "v2") for _, item, _ in part)
     (tmp_path / "now.csv").write_text(old.read_text() + "i79,Thing 79,Toys\n")
-    split.main([written(tmp_path, "e", in_melbourne(rows)), str(tmp_path / "e3"), "--for-sale", str(tmp_path / "now.csv"), "--last", str(tmp_path / "v2"), *zone])
+    split.main([written(tmp_path, "e", in_melbourne(rows), NOW), str(tmp_path / "e3"), "--for-sale", str(tmp_path / "now.csv"), "--last", str(tmp_path / "v2"), *zone])
     assert "3 rows are new, the newest of" in (said := capsys.readouterr().out) and "had no rows in the last export" not in said
     newest = [max(ts for _, _, ts in rows if ts < day(ago)) for ago in (7, 0)]
-    assert [(tmp_path / name / "Shop.exported").read_text() for name in ("v2", "e2")] == [f"{ts} Australia/Melbourne\n" for ts in newest]
+    assert [(tmp_path / name / "Shop.exported").read_text() for name in ("v2", "e2")] == [f"{ts} Australia/Melbourne {day(ago)}\n" for ts, ago in zip(newest, (7, 0))]
 
 
 def test_a_round_from_events_with_a_new_list(tmp_path, clock, capsys):
@@ -1430,14 +1431,44 @@ def test_an_order_paid_after_the_export(live):
         assert sorted(r for part in splits(d / f"of-{name}") for r in part) == sorted({*export_, *after, lacked, again})
 
 
+def test_orders_cancelled_before_the_export(live, capsys):
+    """Six orders after the last one that stays are cancelled, and the export is made at once. The rounds from events after it do not bring them back, and say
+    how many they left out. The orders placed since are all there, also one that comes two seconds after the file was made (D437)."""
+    d, rows = live
+    before, after = ([r for r in rows if (r[2] < day(7)) is so] for so in (True, False))
+    end, made = max(ts for _, _, ts in before), min(ts for _, _, ts in after)
+    made_up = [(f"x{n}", i, end + (made - end) // 8 * (n + 1)) for n in range(6) for i in ("i1", f"i{n + 2}")]
+    split.main([written(d, "at-once", before, made), str(d / "at-once"), "--timezone", "UTC"])
+    capsys.readouterr()
+    came = [r for r in rows if r[2] >= day(14)] + made_up
+    for name, last, now in (("v1", "at-once", day(3)), ("v2", "v1", NOW)):
+        from_events(d, name, last, [r for r in came if r[2] < now])
+        assert "left out: 12 purchases came after the last order of the last export and before its file was made" in capsys.readouterr().out
+        assert {r for part in splits(d / name) for r in part} == {*before, *(r for r in after if r[2] < now)}
+
+
+@pytest.mark.parametrize("days, lost, made, there", [(120, 0, -30 * split.DAY, True), (400, 4, 4 * split.DAY, True), (120, 4, 4 * split.DAY, False)],
+                         ids=["a file older than its last order", "an export that broke off", "in a shop's first year"])
+def test_a_file_whose_time_does_not_say_when_the_export_was_made(tmp_path, clock, days, lost, made, there):
+    """Then the last order says it: what came after it is new, and an order cancelled days before it is out. In the first year nothing tells an export that broke
+    off (D391)."""
+    rows = small_shop(10, days=days)
+    before = [r for r in rows if r[2] < day(7 + lost)]
+    end = max(ts for _, _, ts in before)
+    split.main([written(tmp_path, "last", before, end + made), str(tmp_path / "last"), "--timezone", "UTC"])
+    from_events(tmp_path, "next", "last", [r for r in rows if r[2] >= day(21)] + [("x0", "i1", end - 2 * split.DAY)])
+    assert ({r for part in splits(tmp_path / "next") for r in part} == set(rows)) is there
+
+
 def test_a_shop_whose_clock_is_ahead(live):
     """The first orders after the export come before its end by the gateway's clock, and are in the round. Events hours ahead are of another zone. The last orders
     of the export would then count twice, and the round stops."""
     d, rows = live
     end = max(ts for _, _, ts in rows if ts < day(7))
+    split.main([written(d, "ahead", [r for r in rows if r[2] < day(7)], end - 4 * 60_000), str(d / "ahead"), "--timezone", "UTC"])
     rows = rows + [("c1", "i1", end + 2 * 60_000), ("c2", "i2", end + 4 * 60_000)]
     week = [r for r in rows if r[2] >= day(14)]
-    from_events(d, "next", "last", week, lag=-5 * 60_000)
+    from_events(d, "next", "ahead", week, lag=-5 * 60_000)
     assert {r for part in splits(d / "next") for r in part} == set(rows)
     with pytest.raises(SystemExit, match="the last export gives its orders 3 hours earlier than your shop sent them"):
         from_events(d, "zone", "last", [(u, i, ts + 3 * HOUR) for u, i, ts in week], lag=-3 * HOUR)
@@ -1549,7 +1580,7 @@ def test_a_fixed_offset_and_a_city(tmp_path, monkeypatch, changed, shop, given, 
     rows = [(u, i, ts + now - NOW) for u, i, ts in small_shop(10, days=120)]
     end = now - 3 * split.DAY
     written_ = [(u, i, int(datetime.datetime.fromtimestamp(ts / 1000, split.ZoneInfo(shop)).replace(tzinfo=datetime.UTC).timestamp() * 1000)) for u, i, ts in rows if ts < end]
-    split.main([written(tmp_path, "last", written_), str(tmp_path / "last"), "--timezone", given])
+    split.main([written(tmp_path, "last", written_, end), str(tmp_path / "last"), "--timezone", given])
     came = [r for r in rows if r[2] >= end - 7 * split.DAY]
     if says:
         with pytest.raises(SystemExit, match=f"the last export gives its orders {says} than your shop sent them"):

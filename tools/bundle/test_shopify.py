@@ -190,7 +190,7 @@ function wp_remote_post() { $GLOBALS['sent']++; return []; }
 function wp_remote_retrieve_body() { return '{}'; }
 function is_wp_error() { return false; }
 function wc_get_order() { return $GLOBALS['order']; }
-class Order extends DateTime {
+class WC_Order extends DateTime {
 	public $status = 'pending';
 	function get_payment_method() { return $GLOBALS['argv'][1]; }
 	function has_status($status) { return $this->status === $status; }
@@ -199,7 +199,7 @@ class Order extends DateTime {
 	function get_items() { return []; }
 }
 $sent = 0;
-$order = new Order();
+$order = new WC_Order();
 require 'plugin.php';
 """ + re.search(r"add_filter\('woe_order_export_started'.*", PAGE)[0] + """
 foreach (array_slice($argv, 2) as $to) {
@@ -208,10 +208,12 @@ foreach (array_slice($argv, 2) as $to) {
 	$hooks['woocommerce_order_status_changed'](7, $from, $to, $order);
 	$got[$to] = [$sent, in_array($to, wc_get_is_paid_statuses(), true) && $hooks['woe_order_export_started'](7) === 7];
 }
+$order = new DateTime(); // a refund, which the export can have too, is no WC_Order and has no way of payment
+$got['refund'] = [0, $hooks['woe_order_export_started'](7) === 7];
 echo json_encode($got);
 """)
     said = subprocess.run(["php", "walk.php", method, *steps], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
-    assert {to: tuple(got) for to, got in json.loads(said).items()} == steps
+    assert {to: tuple(got) for to, got in json.loads(said).items()} == steps | {"refund": (0, True)}
 
 
 def test_the_section_knows_the_orders_that_count_in_the_export():
