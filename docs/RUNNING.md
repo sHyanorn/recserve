@@ -733,6 +733,8 @@ If the host was also restarted or lost power while the disk was full, the histor
 
 Compose holds Kafka back because Kafka 4.4.0 takes a failed write during its start for damage. It then empties the log that holds its list of topics, and with it every event is gone. A broker of your own needs the same care: do not let it restart on a full disk (D181).
 
+A build that finds no room ends with `the disk is full`, and the gateway goes on with the bundle that it has. Delete old bundles [as here](#the-next-export-by-hand) and run the round again.
+
 ## Replaying the histories after Valkey loses writes
 
 With compose's append-only file a Valkey that was killed has lost nothing, and after a power cut the histories lack the events of the last second or two (D124). Kafka lacks most of these as well, so [send them again](#after-a-power-cut) if you can, and replay for the rest. A Valkey with snapshots only starts from its last one after either, and the histories lack the events applied since. Nothing in the answers shows it, so do this after each such stop. Kafka holds the events that it has written to its disk for its retention, 7 days by default, and ingest applies an event with `ZADD NX`, which leaves an event already stored as it is, so they can be replayed from a time before the loss (D020, D080). Events older than the retention, and those of a gateway that writes the histories itself without `-kafka-brokers`, cannot be replayed. In compose, in the directory of `compose.yaml`:
