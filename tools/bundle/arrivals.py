@@ -4,7 +4,7 @@ D361).
 
 usage: arrivals.py orders WORK [NAME...]
        arrivals.py ceiling WORK OUT
-       arrivals.py ask WORK [--jobs N]
+       arrivals.py ask WORK choose|check [--jobs N]
        arrivals.py choose WORK OUT
 
 NAME is one of SETS. orders downloads a set and keeps the customer, the item
@@ -42,10 +42,13 @@ import contextlib
 import datetime
 import functools
 import hashlib
+import html
 import itertools
+import json
 import csv as text_csv
 import io
 import re
+import shutil
 import subprocess
 import time
 import zipfile
@@ -272,7 +275,7 @@ def ceiling(work, out):
 # Shops of one kind of goods, cut from Amazon's categories
 
 
-GOODS, SIZE = {"Clothing_Shoes_and_Jewelry": 3, "Books": 1}, (900_000, 2_000_000)  # how many shops of each choose, and as many check; and the reviews of a shop in the three years before its year
+GOODS, SIZE = {"Clothing_Shoes_and_Jewelry": (3, 3), "Books": (1, 1), "CDs_and_Vinyl": (0, 1)}, (900_000, 2_000_000)  # how many shops of each choose and check; and the reviews of a shop in the three years before its year
 
 
 def joined(column):
@@ -280,7 +283,7 @@ def joined(column):
 
 
 def cut(name, work):
-    """Cuts the shops of a category: every review of the items at one place of its tree of categories. The places are those with SIZE reviews in the three years before 2022 of which no place above is one; the hash of the place draws them, and the first choose."""
+    """Cuts the shops of a category: every review of the items at one place of its tree of categories. The places are those with SIZE reviews in the three years before 2022 of which no place above is one, or the root of a category that has fewer; the hash of the place draws them, and the first choose."""
     u, i, t = load(work, name)
     with np.load(work / name / "orders.npz") as d:
         names = pa.array(d["names"].astype(object), pa.large_string())
@@ -295,13 +298,13 @@ def cut(name, work):
         levels = path.split(" > ")
         for k in range(1, len(levels) + 1):
             size[tuple(levels[:k])] += n
-    fit = {place for place, n in size.items() if SIZE[0] <= n <= SIZE[1]}
+    fit = {place for place, n in size.items() if SIZE[0] <= n <= SIZE[1]} or {place for place in size if len(place) == 1}
     fit = sorted((place for place in fit if not any(place[:k] in fit for k in range(1, len(place)))), key=lambda place: hashlib.sha256(" > ".join(place).encode()).hexdigest())
-    for n, place in enumerate(fit[: 2 * GOODS[name]]):
+    for n, place in enumerate(fit[: sum(GOODS[name])]):
         mine = np.array([tuple(path.split(" > ")[: len(place)]) == place for path in paths] + [False])[of]
         k = mine[i]
         numbers = np.cumsum(mine) - 1
-        at = work / f"{('choose', 'check')[n >= GOODS[name]]} {' - '.join(place[-2:])}"
+        at = work / f"{('choose', 'check')[n >= GOODS[name][0]]} {' - '.join(place[-2:])}"
         at.mkdir(exist_ok=True)
         pq.write_table(x.filter(pa.array(mine)), at / "texts.parquet")
         np.savez(at / "new.npz", u=np.unique(u[k], return_inverse=True)[1].astype(np.int32), i=numbers[i[k]].astype(np.int32), t=t[k], names=np.asarray(names)[mine].astype(str))
@@ -620,24 +623,139 @@ def marked(a):
     print(name, k, f"by the model, {time.time() - began:.0f} s", flush=True)
 
 
+ASKED = 1000  # at most so many customers without an order at each bundle
+
+
+def sellers(a):
+    """The ten best sellers of 14 days at the request's moment: what of them is right for the customers of compared, and for those without an order, whom recserve shows them, if the bundle knows the items with a purchase and if it knows those for sale."""
+    name, k, seed, work = a
+    path = work / name / "lists" / f"{k}-sellers.npz"
+    if path.exists():
+        return
+    T, p.SPAN = starts_of(name, work)[k], span(name)
+    old, b = (bundle(name, work, T, seed, new) for new in (False, True))
+    kinds, rows, before, begin, wanted = kinds_of(b), b.known + b.week, defaultdict(set), {}, defaultdict(set)
+    for u, i, t in rows:
+        if t < T:
+            before[u].add(b.ix[i])
+        elif i in b.ix:
+            begin.setdefault(u, t)
+            wanted[u].add(b.ix[i])
+    came = sorted(begin.keys() - before.keys())
+    came = [came[n] for n in sorted(np.random.default_rng(seed).permutation(len(came))[:ASKED])]
+    as_old, states = [0, *(b.ix[c] for c in sorted(old.ix, key=old.ix.get))], [fresh.State(rows, x.ix) for x in (old, b)]
+
+    def shown(who, n):
+        """The first ten that the customer had not."""
+        for u in who:
+            best = states[n].best_sellers(begin[u], 14 * fresh.DAY, 100)
+            yield list(itertools.islice((i for i in ([as_old[i] for i in best] if n == 0 else best) if i not in before[u]), sh.K))
+    known = sorted(begin.keys() & before.keys())
+    out = {f"{what}-{n}": kinds(wanted[u] & set(row) for u, row in zip(who, shown(who, n))) for what, who, n in (("known", known, 0), ("came", came, 0), ("came", came, 1))}
+    together.save(path, users=np.array(known), strangers=np.array(came), **out)
+    print(name, k, "best sellers", flush=True)
+
+
+# What the texts of 2023 know of the future
+
+
+CRAWLED = {"choose Women - Accessories": "Clothing_Shoes_and_Jewelry", "choose Books - Children's Books": "Books"}  # the shops that are asked with the texts of 2018 too, and where these stand
+EARLY = shops.ms("2018-08-01")  # the last whole month but one of that crawl's reviews
+
+
+def texts_of_2018(name, work):
+    """What the crawl of 2018 says of a shop's items: name, category, brand and price, for those that it has."""
+    path = work / name / "texts-2018.json"
+    if path.exists():
+        return
+    x = pq.read_table(work / name / "texts.parquet", columns=["item", "category"]).to_pydict()
+    mine, places, out = set(x["item"]), {tuple(c.split(" > ")[:k]) for c in x["category"] for k in range(1, c.count(" > ") + 2)}, {}
+    pipe = subprocess.Popen(["bash", "-c", 'set -o pipefail; curl -fsSL --retry 5 "$1" | gzip -dc', "bash", AMAZON.replace("_2023", "_v2") + f"metaFiles2/meta_{CRAWLED[name]}.json.gz"], stdout=subprocess.PIPE)
+    for line in pipe.stdout:
+        if (at := line.find(b'"asin": "')) >= 0 and line[at + 9 : at + 19].decode() in mine:
+            r = orjson.loads(line)
+            levels = [html.unescape(c) for c in r.get("category") or ()]
+            depth = max((k for k in range(1, len(levels) + 1) if tuple(levels[:k]) in places), default=0)  # what follows are lines of the description
+            price = re.fullmatch(r"\$([0-9.,]+)", r.get("price") or "")
+            out[r["asin"]] = {"name": html.unescape(r.get("title") or ""), "category": " > ".join(levels[:depth]), "brand": r.get("brand"), "price": float(price[1].replace(",", "")) if price else None}
+    if pipe.wait():
+        sys.exit(f"{name}: the metadata did not come whole")
+    path.write_text(json.dumps(out))
+    print(name, f"{len(out):,} of {len(mine):,} items stand in the crawl of 2018", flush=True)
+
+
+def early(a):
+    """The ways with the texts of 2023 and with those of 2018, for 28 days of 2018 and the items that both crawls have; the others have no words in either."""
+    name, year, work = a
+    path = work / name / "lists" / f"in-2018-by-{year}.npz"
+    if path.exists():
+        return
+    began, p.SPAN = time.time(), span(name)
+    old, b = (bundle(name, work, EARLY, 1, new) for new in (False, True))
+    with np.load(work / name / "orders.npz") as d:
+        ids = d["names"][b.names[1:]].tolist()
+    crawled = json.loads((work / name / "texts-2018.json").read_text())
+    now = said_of(name, work, b)
+    nothing = {"name": "", "category": "", "brand": "", "price": None}
+    said = [(r if year == "2023" else crawled[i]) if i in crawled else nothing for i, r in zip(ids, now)]
+    got, kinds = shown_by(WAYS, old, b, vectors(name, work, b), words_of(said)), kinds_of(b)
+    y = got[KNOWN][0]
+    never = np.append(0, [i in crawled for i in ids]) * (b.sold(b.known) == 0)
+    together.save(path, ways=np.array(list(got)), users=np.array(y.users), alike=np.mean([r["name"] == crawled[i]["name"] for i, r in zip(ids, now) if i in crawled]),
+                  covered=np.mean([i in crawled for i in ids]), never=never.sum(), **{f"right-{n}": kinds(want & set(row) for row, want in zip(shown.tolist(), y.wanted)) for n, (_, shown, _) in enumerate(got.values())})
+    print(name, "in 2018 by", year, f"{len(y.users):,} requests, {time.time() - began:.0f} s", flush=True)
+
+
 def starts_of(name, work):
     """Where the bundles of a shop begin to serve: each week, and at Amazon's four times in the year."""
     t = load(work, name)[2]
     return weeks(t, END)[4::13] if of_reviews(name) else weeks(t)
 
 
-def half(work):
-    """The shops that choose, and which of their bundles."""
-    return {"uci": range(26), "electronics": range(11), **{at.name: range(4) for at in sorted(work.glob("choose *"))}}
+def half(work, which):
+    """The shops that choose, or those that check, and which of their bundles."""
+    amazon = {at.name: range(4) for at in sorted(work.glob(f"{which} *"))}
+    if which == "choose":
+        return {"uci": range(26), "electronics": range(11), **amazon}
+    return {"uci": range(26, 52), "electronics": range(11, 22), "cosmetics": range(10), **{name: [2 * n] for n, name in enumerate(PARTS)}, **{name: range(28, 52) for name in LATE}, **amazon}
 
 
-def ask(work, jobs):
+PARTS = tuple(f"X5, a fifteenth, {n}" for n in range(1, 5))
+LATE = {f"{name} to its end": name for name in ("jewelry", "pakistan")}
+
+
+def opened(work):
+    """The orders that only the check reads: four parts of X5's customers, and `jewelry` and `pakistan` with the last 168 days of each, what a customer buys on one day as one order (D262)."""
+    for name, n in {**{name: n for n, name in enumerate(PARTS)}, **LATE}.items():
+        at, of = work / name, "X5" if name in PARTS else n
+        if (at / "orders.npz").exists():
+            continue
+        if name in PARTS:
+            with np.load(work / "X5/orders.npz") as d:
+                k = d["u"] % len(READ) == n
+                x = {"u": d["u"][k], "i": d["i"][k], "t": d["t"][k], "names": d["names"]}
+        else:
+            lines, _ = shape.whole_set(of, work / "unread")
+            by = np.lexsort((lines.i, lines.u, lines.t))
+            x = {"u": lines.u[by], "i": lines.i[by], "t": lines.t[by], "names": lines.items}
+        at.mkdir(exist_ok=True)
+        shutil.copy(work / of / "texts.parquet", at)
+        np.savez(at / "new.npz", **x)
+        (at / "new.npz").rename(at / "orders.npz")
+
+
+def ask(work, which, jobs):
     """Amazon's first, which take longest."""
-    todo = [(name, k, k % 3 + 1, work) for name, ks in reversed(half(work).items()) for k in ks]
+    if which == "check":
+        opened(work)
+    todo = [(name, k, k % 3 + 1, work) for name, ks in reversed(half(work, which).items()) for k in ks]
     with ProcessPoolExecutor(jobs, max_tasks_per_child=1) as pool:
         list(pool.map(compared, todo))
+        list(pool.map(sellers, todo))
+    if which == "check":
+        return
     for name in MARKED:
-        codes_of(name, work, half(work)[name])
+        codes_of(name, work, half(work, which)[name])
     with ProcessPoolExecutor(jobs, max_tasks_per_child=1) as pool:
         list(pool.map(marked, [a for a in todo if a[0] in MARKED]))
 
@@ -652,7 +770,12 @@ class Found(NamedTuple):
     places: np.ndarray
     wanted: np.ndarray
     orders: np.ndarray
-    draws: np.ndarray
+    users: np.ndarray
+    draws: np.ndarray | None = None
+
+    def drawn(self):
+        draws = sh.resampled(list(self.right.reshape(len(self.right), -1).T.astype(float)), self.users.tolist())
+        return self._replace(draws=draws.reshape(len(draws), len(WAYS), -1))
 
 
 def found(work, name, ks):
@@ -661,9 +784,7 @@ def found(work, name, ks):
         with np.load(work / name / "lists" / f"{k}.npz") as d:
             assert tuple(d["ways"]) == WAYS
             parts.append((*(np.stack([d[f"{what}-{n}"] for n in range(len(WAYS))], 1) for what in ("right", "places")), d["wanted"], d["orders"], d["users"]))
-    right, places, wanted, orders_, users = (np.concatenate(c) for c in zip(*parts))
-    draws = sh.resampled(list(right.reshape(len(right), -1).T.astype(float)), users.tolist())
-    return Found(right, places, wanted, orders_, draws.reshape(len(draws), len(WAYS), -1))
+    return Found(*(np.concatenate(c) for c in zip(*parts))).drawn()
 
 
 def change(x, way, kinds=slice(None)):
@@ -691,7 +812,7 @@ def shop_table(shops_):
 
 def choose(work, out):
     """D361's choice."""
-    x = {name: found(work, name, ks) for name, ks in half(work).items()}
+    x = {name: found(work, name, ks) for name, ks in half(work, "choose").items()}
     text = ["# Ways to show items that nobody has bought: the half that chooses", "", f"`arrivals.py choose` at {sh.head()}.", "", *shop_table(x), "", "| Way | " + " | ".join(("`uci`", "`electronics`", "Amazon's, the mean", "The mean of the three", "never bought items right, for 100 requests, the mean of the three")) + " | |", "|---" * 7 + "|"]
     amazon, gains = [n for n in x if n not in SHOPS], {}
     for n, way in enumerate(WAYS[1:], 1):
@@ -707,9 +828,47 @@ def choose(work, out):
     sh.write(out, [*text, "", f"**Taken: {taken or 'none'}.**"])
 
 
+# The check
+
+
+SIZE_OF, TO_WIN = .01, ("electronics", *LATE)  # a gain and a loss that count, and where D360 finds over 2% to win
+
+
+def of_customers(x, k):
+    """What was found for the requests k alone."""
+    return x._replace(right=x.right[k], places=x.places[k], wanted=x.wanted[k], orders=x.orders[k], users=x.users[k]).drawn()
+
+
+def check(work, way, out):
+    """D361's check of the way that choose took."""
+    x = {name: found(work, name, ks) for name, ks in half(work, "check").items()}
+    n, amazon = WAYS.index(way), [name for name in x if of_reviews(name)]
+    groups = {"all": slice(None), "with one order": 1, "with several": 2}
+    changes = {}
+    for name, v in x.items():
+        for who, orders_ in groups.items():
+            some = v if who == "all" else of_customers(v, v.orders == 1 if orders_ == 1 else v.orders > 1)
+            changes[name, who] = change(some, way)
+        changes[name, "items bought more often"] = change(v, way, 2)
+    upper = 100 - 10 / len(changes)  # they share one chance in ten
+    lost = {key: c for key, c in changes.items() if c[0] <= -SIZE_OF and np.percentile(c[1], upper) < 0}
+    gain = tuple(np.mean([changes[name, "all"][j] for name in TO_WIN], 0) for j in (0, 1))
+    held = [("the mean change at " + ", ".join(f"`{name}`" for name in TO_WIN), said(*gain), gain[0] >= SIZE_OF and np.percentile(gain[1], 2.5) > 0),
+            (f"fewer right items for certain, of {len(changes)} changes", "; ".join(f"{name}, {who}: {said(*c)}" for (name, who), c in lost.items()) or "none", not lost)]
+    for other in (LAST, *((KNOWN,) if way in (VECTOR, COLUMN) else ())):
+        for what, names in (("the shops", [name for name in x if name not in amazon]), ("Amazon's", amazon)):
+            m = WAYS.index(other)
+            draws = np.mean([x[name].draws[:, n, 0] - x[name].draws[:, m, 0] for name in names], 0) * 100
+            lo, hi = np.percentile(draws, [2.5, 97.5])
+            value = np.mean([(x[name].right[:, n, 0] - x[name].right[:, m, 0]).mean() for name in names]) * 100
+            held.append((f"never bought items right for 100 requests, less those of \"{other}\", the mean of {what}", f"{value:+.3f} ({lo:+.3f} to {hi:+.3f})", lo > 0))
+    sh.write(out, ["# Ways to show items that nobody has bought: the check", "", f"`arrivals.py check` at {sh.head()}, of the way \"{way}\".", "", "| Line | | holds |", "|---" * 3 + "|", *(f"| {what} | {value} | {'yes' if ok else '**no**'} |" for what, value, ok in held),
+                   "", *shop_table(x), "", "## By how often the customer had bought", "", "| Shop | " + " | ".join(groups) + " |", "|---" * 4 + "|", *(f"| {name} | " + " | ".join(said(*changes[name, who]) for who in groups) + " |" for name in x)])
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("step", choices=("orders", "ceiling", "ask", "choose"))
+    p.add_argument("step", choices=("orders", "ceiling", "ask", "choose", "check", "early"))
     p.add_argument("work", type=pathlib.Path)
     p.add_argument("rest", nargs="*")
     p.add_argument("--jobs", type=int, default=3)
@@ -724,7 +883,14 @@ def main():
     elif a.step == "ceiling":
         ceiling(a.work, pathlib.Path(*a.rest))
     elif a.step == "ask":
-        ask(a.work, a.jobs)
+        ask(a.work, *a.rest, a.jobs)
+    elif a.step == "early":
+        for name in CRAWLED:
+            texts_of_2018(name, a.work)
+        with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as pool:
+            list(pool.map(early, [(name, year, a.work) for name in CRAWLED for year in ("2018", "2023")]))
+    elif a.step == "check":
+        check(a.work, a.rest[0], pathlib.Path(a.rest[1]))
     else:
         choose(a.work, pathlib.Path(*a.rest))
 

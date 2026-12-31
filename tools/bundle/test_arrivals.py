@@ -2,6 +2,7 @@ import math
 from collections import Counter
 
 import numpy as np
+import pytest
 import scipy.sparse as sp
 
 import arrivals
@@ -111,3 +112,52 @@ def test_the_ways_find_new_items_and_see_no_purchase_to_come(tmp_path):
     for way in ways:
         early = {asked for asked in shown[0][way].keys() & shown[1][way].keys() if asked[1] < 95 * DAY}
         assert len(early) > 50 and all(shown[0][way][asked][0] == shown[1][way][asked][0] for asked in early), way
+
+
+def kept(work, name, ks, gains, never=(0, .01, .06, .06, .02), orders=(1, 3)):
+    """What ask leaves in WORK of a shop where 0.7.0 finds one right item for each of 400 customers, all among those bought more often, each way so many more of them, and so many never bought ones besides. All but the first customers of a gain find as many as before."""
+    (work / name / "lists").mkdir(parents=True)
+    users = np.array([f"{name} {n}" for n in range(400)])
+    for k in ks:
+        out = {}
+        for n, (gain, new) in enumerate(zip((0, *gains), never)):
+            right = np.zeros((400, 3), int)
+            right[:, 2] = 2
+            right[: round(abs(gain) * 800), 2] += int(np.sign(gain))
+            right[400 - round(new * 400):, 0] = 1
+            out |= {f"right-{n}": right, f"places-{n}": right}
+        np.savez(work / name / "lists" / f"{k}.npz", ways=np.array(arrivals.WAYS), users=users, wanted=np.zeros((400, 3)), orders=np.tile(orders, 200), **out)
+
+
+@pytest.fixture
+def few_draws(monkeypatch):
+    monkeypatch.setattr(arrivals.sh, "RESAMPLES", 400)
+    monkeypatch.setattr(arrivals.sh, "head", lambda: "a commit")
+
+
+def test_the_choice_takes_less_code_where_the_gain_is_as_good_and_no_way_that_loses(tmp_path, few_draws):
+    def taken(electronics, at):
+        for name, ks, gains in (("uci", range(26), (.02, .1, .103, .3)), ("electronics", range(11), electronics), ("choose a", range(4), (.02, .1, .103, .3)), ("choose b", range(4), (.02, .1, .103, .3))):
+            kept(tmp_path / at, name, ks, gains)
+        arrivals.choose(tmp_path / at, tmp_path / f"{at}.md")
+        return (tmp_path / f"{at}.md").read_text().split("Taken: ")[1].split(".**")[0]
+    assert taken((.02, .1, .103, .3), "a") == arrivals.VECTOR
+    assert taken((.02, .1, .13, .3), "b") == arrivals.COLUMN
+    assert taken((.02, -.1, .103, .3), "c") == arrivals.COLUMN
+    assert taken((.02, -.1, -.1, .3), "d") == arrivals.KNOWN
+
+
+def test_each_line_of_the_check_can_refuse(tmp_path, few_draws):
+    def lines(at, broken=None, **worse):
+        for name, ks in arrivals.half(tmp_path, "check").items():
+            kept(tmp_path / at, name, ks, *worse[name.split()[0]] if name.split()[0] in worse else [(0, .05, .05, 0)])
+        for name in ("check a", "check b"):
+            kept(tmp_path / at, name, range(4), (0, .05, .05, 0), *([broken] if broken else []))
+        arrivals.check(tmp_path / at, arrivals.VECTOR, tmp_path / f"{at}.md")
+        return ["yes" in line.split("|")[-2] for line in (tmp_path / f"{at}.md").read_text().split("|---|---|---|\n")[1].split("\n\n")[0].split("\n")]
+    assert lines("whole") == [True] * 6
+    small = (0, -.05, 0, 0)
+    assert lines("no gain", electronics=[small], jewelry=[small], pakistan=[small]) == [False, False] + [True] * 4
+    assert lines("one shop loses", cosmetics=[(0, -.03, 0, 0)]) == [True, False] + [True] * 4
+    assert lines("reviews find it by its events", (0, .06, .06, .06, .02)) == [True] * 5 + [False]
+    assert lines("reviews find it by the last place", (0, .01, .06, .06, .2)) == [True, True, True, False, True, True]
