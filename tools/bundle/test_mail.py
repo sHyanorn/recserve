@@ -8,6 +8,7 @@ import http.server
 import json
 import os
 import pathlib
+import re
 import resource
 import stat
 import threading
@@ -267,6 +268,14 @@ def test_a_second_run_on_the_same_day():
     was = pathlib.Path("mail.csv").read_text()
     stopped("^mail.csv exists, and nothing is overwritten", lambda *_: [KNOWN, *THINGS[::-1]])
     assert pathlib.Path("mail.csv").read_text() == was
+
+
+def test_the_rows_that_the_page_shows():
+    """docs/SHOPS.md shows the first product of two rows, whose columns are those of the file."""
+    page = (own.HERE / "../../docs/SHOPS.md").read_text()
+    head, *rows = csv.reader(re.search(r"\n```\n(Email Address,.*?)```\n", page, re.S)[1].splitlines())
+    run()
+    assert head == ["Email Address", *read("mail.csv")[0][1:6]] and [r[1] for r in rows] == [mail.OWN, mail.BEST] and {len(r) for r in rows} == {6}
 
 
 def test_an_address_of_the_shop_without_its_beginning():

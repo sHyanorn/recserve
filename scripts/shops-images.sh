@@ -4,7 +4,8 @@
 # made-up shop, a week apart (tools/bundle/sample_shops.py). Customer 2001 must be
 # known by the ID that the page's command makes of their address, and get ten
 # products: by handle and without the insurance, or by number and without the
-# draft. After the page's week.sh and a docker restart the gateway must serve the
+# draft. The file for the e-mails must hold for each contact what the gateway
+# answers, and nobody but its owner may read it. After the page's week.sh and a docker restart the gateway must serve the
 # bundle that .env names, and know customer 1043, who is new in the second export.
 # For Shopify that is with the compose.yaml of docs/SHELF-SHOPIFY.md, whose Caddy, here for
 # localhost and with a certificate of its own, must give a browser the shelf before
@@ -73,6 +74,20 @@ shelf() { # WHEN: a browser gets twenty handles, chosen by what was bought if th
     [ "$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost/$route" -d '{"user_id":"u","k":1}')" = 404 ] || fail "$route faces the internet $1"
   done
 }
+mails() { # the page's command, and its file beside the gateway's answers, without the one thing that has no picture
+  sed "s/products_export.csv/$1/" "$page" > "$dir/mails.md"
+  "$root/scripts/readme-check.sh" "$dir/mails.md" 'Lists in your e-mails'
+  [ "$(stat -c '%a %u' mail.csv)" = "600 $(id -u)" ] || fail "mail.csv is $(stat -c '%A of %U' mail.csv)"
+  python3 - "$2" << 'CHECK' || fail "mail.csv is not what the gateway answers"
+import csv, hashlib, json, sys, urllib.request
+rows = list(csv.reader(open("mail.csv", newline="")))[1:]
+for address, kind, *cells in rows:
+    ask = {"user_id": hashlib.sha256(address.lower().encode()).hexdigest(), "k": 4, "exclude": [sys.argv[1]]}
+    page = json.load(urllib.request.urlopen("http://localhost:8080/v1/recommend", json.dumps(ask).encode()))
+    assert cells[::4] == [i["id"] for i in page["items"]] and kind == ("own" if page["coverage"] else "bestsellers") and all(cells), (address, kind, cells, page)
+assert len(rows) == 80 and {kind for _, kind, *_ in rows} == {"own", "bestsellers"}, rows
+CHECK
+}
 shops=('Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|tonumber | . >= 100 and . <= 130 and . != 105)')
 old=
 for shop in "${shops[@]}"; do
@@ -80,6 +95,7 @@ for shop in "${shops[@]}"; do
   start "$dir/new" "$root/docs/SHOPS.md"
   # The category Toys has the things with an even number in both shops.
   "$root/scripts/readme-check.sh" "$page" 'The page of a category' '200 .coverage != null and .degraded == [] and (.items | length) > 5 and all(.items[].id; ltrimstr("thing-") | tonumber % 2 == 0)'
+  if [ "$name" = shopify ]; then mails products_export.csv thing-09; else mails wc-product-export.csv 109; fi
   if [ "$name" = shopify ]; then
     "$root/scripts/readme-check.sh" "$root/docs/SHELF-SHOPIFY.md" 'Open the gateway to browsers'
     page=$root/docs/SHELF-SHOPIFY.md blocks yaml | sed 's/shelf\.example\.com/localhost/' > compose.yaml
