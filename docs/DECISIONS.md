@@ -4321,4 +4321,15 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - With the shelf of every category besides, 20 and 60 of them, it is 100% and 99%, but among 80 and 240 products, of which 6% and 2% are the buyer's. Without their orders 80% and 62% are there too
   - With the products of under five customers not for sale the figures are those of a shop where the buyer never ordered
 - **On public orders,** written before it is run. A made-up customer's habits are the generator's, so the same is counted on whole shops: Online Retail II's two years, and the purchases of the cosmetics and of the electronics shop. Asked for are up to 50 products each with one buyer, with 2 and with 3 to 5, of which one buyer is looked for. The orders have no categories, so the shelf of the whole shop alone is asked. docs/SHOPS.md and CHANGELOG.md give these figures, whatever they are. The made-up shops are asked once more with the public images of 0.5.0, which say whether the way out holds there. Tried before on the seed 99 alone
+  - Result 2026-12-31 (`bench-results/pages/shelf-orders.md`, at d096971). Of the four products of the shelf these were bought by the buyer looked for, and in brackets without the orders of the buyers looked for:
+
+    | buyers of the ordered product | Online Retail II | Cosmetics | Electronics |
+    |---|---:|---:|---:|
+    | 1 | 64% (24%) | 88% (9%) | 66% (0%) |
+    | 2 | 44% (22%) | 56% (4%) | 46% (6%) |
+    | 3 to 5 | 46% (36%) | 24% (2%) | 36% (4%) |
+
+    With the products of under five customers not for sale the first row is 24%, 9% and 0%. The shelf is then the best sellers, since the gateway knows nothing that the new customer bought. A customer of the wholesaler had bought over 400 other products, so there a best seller is often one of theirs
+  - The public images of 0.5.0 on the made-up shops (`bench-results/pages/shelf-050.md`): 86% and 80% of the shelf, 7% and 2% without the buyers' orders, and 8% and 2% with the products of under five customers not for sale. So the way out holds there too
+  - Who has bought other things besides is shown less of it. That was not counted here
 - Next, and not in 0.6.0: a study of what `/v1/recommend` loses if a pair counts only with several customers behind it
