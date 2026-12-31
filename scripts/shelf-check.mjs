@@ -1,4 +1,4 @@
-// Holds what deploy/recserve-shelf.liquid does in a page to what docs/SHOPS.md says of it. Shopify's own parser renders the file
+// Holds what deploy/recserve-shelf.liquid does in a page to what docs/SHELF-SHOPIFY.md says of it. Shopify's own parser renders the file
 // (shelf-check.rb), and its script runs here, on stand-ins for the browser, the shop and the gateway. So this shows what a change of the
 // file does, and nothing of Shopify (docs/DECISIONS.md, D409).
 // usage: node scripts/shelf-check.mjs    needs ruby with the gem liquid
@@ -42,8 +42,9 @@ async function open(now) {
     }
     const {pathname, searchParams} = new URL(url, 'https://shop.example.com');
     asked.push(pathname + ' ' + searchParams.get('q'));
-    const html = await shopify(searchParams.get('section_id'), {search: {terms: searchParams.get('q')}, request: {page_type: 'search'}});
+    const html = now.cache?.[url] ?? await shopify(searchParams.get('section_id'), {search: {terms: searchParams.get('q')}, request: {page_type: 'search'}});
     answers.push(html);
+    if (now.cache) now.cache[url] = html;
     return {ok: true, status: 200, text: async () => html};
   };
   class DOMParser { // enough of one for what the file prints
@@ -74,7 +75,7 @@ const checks = {
     const lamp = {id: 1, handle: 'lampe-à-huile-羊毛', available: true};
     const p = await open({customer: {email: 'jane@example.com', orders: [order(2, [22, null, 23]), {...order(9, []), line_items: [{product: lamp}]}]}});
     assert.deepEqual(p.sent, [{bought: [`thing-22:${NOW - 2 * DAY}`, `thing-23:${NOW - 2 * DAY}`, `lampe-à-huile-羊毛:${NOW - 9 * DAY}`]}]);
-    assert.equal(p.asked[0], '/search recserve:bought'); // where handles are not translated
+    assert.match(p.asked[0], /^\/search recserve:bought:/); // where handles are not translated
     assert(p.asked[1].startsWith('/de/search recserve:') && !/jane|thing-2\d/.test(p.page) && !(p.page + p.answers).includes(KEY));
   },
   async 'an order counts once it is paid, and before that its products are only left out of the row'() {
@@ -83,6 +84,14 @@ const checks = {
     const p = await open({customer: {orders: [...other, order(1, [2], {cancelled: true}), ...paid]}});
     assert.deepEqual(p.sent[0].bought, [25, 26, 27].map(n => `thing-${n}:${NOW - 9 * DAY}`));
     assert.deepEqual(p.see(), [2, 3, 4, 5].map(thing));
+  },
+  async 'a cache that keeps every answer by its address gives nobody the purchases of another'() {
+    const cache = {}, buyer = n => ({customer: {orders: [order(1, [n])]}, cache});
+    const [first, second, again] = [await open(buyer(21)), await open(buyer(22)), await open(buyer(21))];
+    assert.deepEqual([first, second, again].map(p => p.sent[0].bought[0].split(':')[0]), [21, 22, 21].map(thing));
+    assert.equal(new Set([first, second, again].map(p => p.asked[0])).size, 3);
+    const answer = terms => render({source: file, products, id: 'recserve-shelf', vars: {...buyer(21), search: {terms}}});
+    assert.equal(await answer('recserve:bought'), await answer('recserve:bought:0.5'));
   },
   async 'sold out and hidden products are left out, and a row that is not full is not shown'() {
     const {[thing(1)]: hidden, ...rest} = products;
@@ -117,7 +126,7 @@ const checks = {
     assert.equal((await open({source})).see(), null);
     assert.match((await open({source, editor: true})).see(), /Could not find asset snippets\/another-card.liquid/);
   },
-  async 'without the lines that docs/SHOPS.md names nothing of a purchase leaves the shop'() {
+  async 'without the lines that docs/SHELF-SHOPIFY.md names nothing of a purchase leaves the shop'() {
     const source = file.replace(/^.*For best sellers alone, delete from here[^]*?to here.*\n/m, '');
     assert(source.length < file.length - 300);
     const p = await open({source, customer: {orders: [order(1, [27])]}});

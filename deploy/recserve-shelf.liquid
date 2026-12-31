@@ -1,5 +1,5 @@
 {%- comment -%}
-  A row of products that recserve recommends, for a Shopify theme. How to use it: https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#on-a-shopify-page
+  A row of products that recserve recommends, for a Shopify theme. How to use it: https://github.com/sHyanorn/recserve/blob/main/docs/SHELF-SHOPIFY.md
   This file has to be recserve-shelf.liquid among the theme's sections, since the page asks for it by that name. License: MIT
 
   The page holds an empty place. The browser then asks the shop for this section twice: for what the customer who is logged in
@@ -78,8 +78,9 @@
         return new DOMParser().parseFromString(await got.text(), 'text/html').body;
       };
       const find = async () => {
-        // At the shop's root, where the handles are those of the export and not a translation's.
-        const {bought, signature, waiting = ''} = {% if customer %}(await shop('/search', 'bought')).querySelector('[data-bought]').dataset{% else %}{}{% endif %};
+        // At the shop's root, where the handles are those of the export and not a translation's. The number makes each address another
+        // one, or a cache before the shop that keeps what it should not could give a customer what somebody else bought.
+        const {bought, signature, waiting = ''} = {% if customer %}(await shop('/search', 'bought:' + Math.random())).querySelector('[data-bought]').dataset{% else %}{}{% endif %};
         const got = await fetch(gateway + '/v1/shelf', {
           method: 'POST',
           body: JSON.stringify({bought, signature{% if request.page_type == 'collection' and collection.handle != 'all' %}, category: {{ collection.handle | json }}{% endif %}}),

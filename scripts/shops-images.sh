@@ -6,9 +6,9 @@
 # products: by handle and without the insurance, or by number and without the
 # draft. After the page's week.sh and a docker restart the gateway must serve the
 # bundle that .env names, and know customer 1043, who is new in the second export.
-# For Shopify that is with the page's second compose.yaml, whose Caddy, here for
+# For Shopify that is with the compose.yaml of docs/SHELF-SHOPIFY.md, whose Caddy, here for
 # localhost and with a certificate of its own, must give a browser the shelf before
-# the round and after it, for purchases signed with the page's key and no others,
+# the round and after it, for purchases signed with that page's key and no others,
 # and nothing else of the gateway.
 # Then the shop deletes 8 of its 31 products: week.sh stops, and goes through with
 # --whole-list on its two lines. Last, both shops start on the public images of
@@ -36,7 +36,6 @@ cleanup() {
 trap cleanup EXIT
 fail() { echo "docs/SHOPS.md, $section${old:+ from 0.5.0}: $*" >&2; exit 1; }
 blocks() { awk -v kind="$1" '$0 == "```" { on = 0 } on { print } $0 == "```" kind { on = 1 }' "$page"; }
-compose() { blocks yaml | awk -v n="$1" '/^services:/ { block++ } block == n' | sed 's/shelf\.example\.com/localhost/'; }
 export VERSIONS=$dir/versions
 mkdir "$dir/new" "$dir/old" "$VERSIONS"
 ln -s "$root" "$VERSIONS/v$version"
@@ -50,7 +49,7 @@ start() { # DIR PAGE: the shop does all of PAGE, and its new exports are there f
   cd "$1/$name"
   page=$2
   "$root/scripts/readme-check.sh" "$page" "$section"
-  compose 1 > compose.yaml
+  blocks yaml > compose.yaml
   "$root/scripts/readme-check.sh" "$page" 'Build, serve and ask' "$known $ids"
   "$root/scripts/readme-check.sh" "$page" 'Each week'
   # What WooCommerce has takes the place of the last three of Shopify's five lines.
@@ -85,8 +84,8 @@ for shop in 'Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|ton
   # The category Toys has the things with an even number in both shops.
   "$root/scripts/readme-check.sh" "$page" 'The page of a category' '200 .coverage != null and .degraded == [] and (.items | length) > 5 and all(.items[].id; ltrimstr("thing-") | tonumber % 2 == 0)'
   if [ "$name" = shopify ]; then
-    "$root/scripts/readme-check.sh" "$page" 'On a Shopify page'
-    compose 2 > compose.yaml
+    "$root/scripts/readme-check.sh" "$root/docs/SHELF-SHOPIFY.md" 'Open the gateway to browsers'
+    page=$root/docs/SHELF-SHOPIFY.md blocks yaml | sed 's/shelf\.example\.com/localhost/' > compose.yaml
     docker compose up -d
     shelf "before a round"
   fi
