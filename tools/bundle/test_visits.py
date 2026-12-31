@@ -81,17 +81,18 @@ def test_a_page_knows_its_visit_alone_and_no_purchase(monkeypatch):
 
 
 def test_the_sellers_stop_at_their_moment():
-    """The lists of a page, of all products and of one category, against a plain count of the customers of the 14 days before it, then of all from before the period."""
-    e = some_events(2, 60)
-    e = e._replace(c=np.arange(12) % 3)
-    begin = T + 20 * DAY
+    """The lists of a page, of all products and of one category, against a plain count of the customers of the 14 days before it, then of all from before the period. Product 5, first bought in the period, is in none."""
+    e, begin = some_events(2, 60), T + 20 * DAY
+    late = (e.i != 5) | (e.k != BUY) | (e.t >= begin)
+    e = visits.Events(*(x[late] for x in e[:4]), np.arange(12) % 3)
+    assert BUY in e.k[e.i == 5]
     sellers = visits.Sellers(e, begin)
     rows = [(t, u, i) for t, u, i, k in zip(e.t.tolist(), e.u.tolist(), e.i.tolist(), e.k.tolist()) if k == BUY]
     for t in sorted(np.random.default_rng(3).integers(begin, T + 48 * DAY, 60).tolist() + [t for t, *_ in rows if t >= begin][:20]):
         sellers.move(t)
         now, ever = (lambda i: len({u for s, u, j in rows if j == i and t - 14 * DAY <= s < t})), (lambda i: len({u for s, u, j in rows if j == i and s < begin}))
         for of in (None, 0, 1, 2):
-            some = [i for i in range(12) if of in (None, i % 3) and i != 4 and now(i) + ever(i)]
+            some = [i for i in range(12) if of in (None, i % 3) and i != 4 and ever(i)]
             assert sellers.best({4}, of) == sorted(some, key=lambda i: (-now(i), 0 if now(i) else -ever(i), i))[: visits.K]
 
 

@@ -421,10 +421,12 @@ def pages(e, begin, end):
 
 
 class Sellers:
-    """The products by the customers who bought them in the 14 days before a moment, as the gateway counts them (D107), then the others by all who bought them before the period; equals by their number."""
+    """The products by the customers who bought them in the 14 days before a moment, as the gateway counts them (D107), then the others by all who bought them before the period; equals by their number. A product first bought in the period is in no bundle, so it is in no list."""
 
     def __init__(self, e, begin):
-        buys = np.flatnonzero(e.k == BUY)
+        known = np.zeros(len(e.c), bool)
+        known[e.i[(e.k == BUY) & (e.t < begin)]] = True
+        buys = np.flatnonzero((e.k == BUY) & known[e.i])
         self.t, self.u, self.i = (x[buys].tolist() for x in (e.t, e.u, e.i))
         self.items = np.unique(e.i[buys])
         self.at = {i: n for n, i in enumerate(self.items.tolist())}
