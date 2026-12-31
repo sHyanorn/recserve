@@ -3966,7 +3966,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
      - **After a request that waited in vain nobody asks for 30 seconds,** 2026-12-31. A gateway that hangs took one process for a second for each shelf, and with 6 processes and 18 visitors at a time the shop's other pages waited too. The answer that says so stands in a transient, so a manager still reads why. Tried so on WordPress 7.2 with the gateway's container paused: a request for a shelf took 2.31 s before and takes 0.71 s now, where it takes 0.63 s with a gateway that answers. The shelf was back 25 s after the gateway
      - Only a request that took 0.9 s or more counts. A gateway that starts again refuses at once, and that costs nothing
      - Orders are sent all the same: one that was paid within the 30 seconds was in the gateway's next answer
-  5. A manager of the shop sees in the place why there is no shelf. Everybody else sees nothing
+  5. A manager of the shop sees in the place why there is no shelf. Everybody else sees nothing. With the port 8081, the shop's own address or `/v1` behind the address a manager read `0 products to show`, as if the products were hidden. An answer without `items` is no gateway's, and the line now says so, with the address (2026-12-31)
 
 ## D315 The plugin sends an order once it is paid, and CI only reads its syntax
 - Date: 2026-12-26
