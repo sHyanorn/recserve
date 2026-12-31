@@ -30,9 +30,13 @@ function recserve_customer($order) {
 add_shortcode('recserve_shelf', function ($given, $content = '') {
 	$category = html_entity_decode($given['category'] ?? (is_product_category() ? substr(get_term_parents_list(get_queried_object_id(), 'product_cat', ['separator' => ' > ', 'link' => false]), 0, -3) : ''), ENT_QUOTES);
 	$id = wp_unique_id('recserve-shelf-');
+	// A browser keeps a page as it was for its button Back, also after somebody has logged out. So the shelf goes when the page does, one that is on its way
+	// too, and is asked for again when the page is back.
 	return '<div id="' . $id . '" class="woocommerce"></div>' . wp_get_inline_script_tag(
-		'fetch(' . wp_json_encode(WC_AJAX::get_endpoint('recserve_shelf')) . ', {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . '})}).then(r => r.ok ? r.text() : "")'
-		. '.then(shelf => { document.getElementById("' . $id . '").innerHTML = shelf; });'
+		'(() => { let asked = 0; const put = shelf => { document.getElementById("' . $id . '").innerHTML = shelf; }; const ask = () => { const mine = ++asked; '
+		. 'fetch(' . wp_json_encode(WC_AJAX::get_endpoint('recserve_shelf')) . ', {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . '})}).then(r => r.ok ? r.text() : "")'
+		. '.then(shelf => { if (mine === asked) put(shelf); }); }; '
+		. 'addEventListener("pagehide", () => { asked++; put(""); }); addEventListener("pageshow", e => { if (e.persisted) ask(); }); ask(); })();'
 	) . $content;
 });
 // In a page WordPress makes the quotes of a shortcode with > in it curly before it reads the shortcode, so this one is read first, and no other with it.
