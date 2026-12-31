@@ -100,6 +100,10 @@ def test_the_product_of_a_line(run, sku, item, handle):
     ({"Payment_Method": "bogus"}, "of test orders"),
     ({"Payment_Method": "Test payment gateway + Gift Card"}, "of test orders"),
     ({"Email": ""}, "of orders without an e-mail address, as at a till"),
+    ({"Financial_Status": "pending"}, "of orders not paid yet, which count once they are paid or you mark them as paid"),
+    ({"Financial_Status": "Pending"}, "of orders not paid yet, which count once they are paid or you mark them as paid"),
+    ({"Financial_Status": "pending", "Cancelled_at": AT}, "of orders refunded, voided, expired or cancelled"),  # which no payment brings back
+    ({"Financial_Status": "pending", "Email": ""}, "of orders without an e-mail address, as at a till"),
     ({"Financial_Status": "on_ice"}, "of orders whose Financial Status, 'on_ice', this command does not know"),
     ({"Financial_Status": ""}, "of orders whose Financial Status, '', this command does not know"),
 ])
@@ -117,9 +121,9 @@ def test_a_quantity_that_is_no_purchase(run, quantity):
     assert re.findall("left out: .*", out) == ["left out: 1 rows whose quantity is not above 0"]
 
 
-@pytest.mark.parametrize("status", ["paid", "Paid", "partially_paid", "authorized", "pending", "partially_refunded"])
+@pytest.mark.parametrize("status", ["paid", "Paid", "partially_paid", "authorized", "partially_refunded"])
 def test_orders_that_are_purchases(run, status):
-    """An order not paid yet is one, as with cash on delivery, and both lines of one refunded in part, which is said."""
+    """An order whose money is held or taken in part is one, and both lines of one refunded in part, which is said."""
     rows, _, out = run([line(Financial_Status=status), later("#1")])
     assert rows == [(sha("ann@example.com"), "bed", AT)] * 2 and "left out" not in out
     assert ("note: 2 rows are of 1 orders refunded in part" in out) == (status == "partially_refunded")

@@ -2,6 +2,12 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- **Shopify: an order that nobody has paid yet counts no longer.** Somebody could place such orders for nothing, as with cash on delivery or a bank transfer, and read from the lists what another customer bought. `shopify` now leaves out orders with the status `Payment pending` and counts them in its output. Mark an order as paid once you have the money, or the sale is missing from your lists ([how](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#shopify)). The first round after the change says that rows of the last export are gone, and if they are over a tenth it stops: run it once with `--last ''` (D452).
+
 ## [0.6.0] - 2026-12-31
 
 ### Security

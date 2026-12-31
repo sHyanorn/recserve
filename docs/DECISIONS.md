@@ -1905,6 +1905,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Of an order refunded in part every line counts, since the export has no column for the refund of a line. The output gives the number of such orders and lines
 - Test orders are those whose Payment Method names the test gateway: `bogus` in the example of Shopify's API (https://shopify.dev/docs/api/admin-rest/latest/resources/order), Test payment gateway in its help (https://help.shopify.com/en/manual/checkout-settings/test-orders). No document says which of the two the export writes, so both are read. The export has no column for the test mode of Shopify Payments, so docs/SHOPS.md says to delete such orders first
 - A row whose quantity is not a whole number above 0 is left out and counted, as is one without an address, which an order at a till may lack
+- Amended 2026-12-31: `pending` counts no longer (D452)
 
 ## D172 WooCommerce needs settings and no converter
 - Date: 2026-12-24
@@ -4339,3 +4340,20 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - Who has bought other things besides is shown less of it. That was not counted here
 - docs/SHOPS.md has the way out in a section of its own, with a line of awk for WooCommerce that takes the products out by their numbers. It leaves the other lines of the export as they are, since 0.6.0 reads the names and categories there, and stops without a list if a number is not in the export. The line for 0.5.0 reads the second column as `Published`, which is `Name` in the export that 0.6.0 asks for
 - Next, and not in 0.6.0: a study of what `/v1/recommend` loses if a pair counts only with several customers behind it
+
+## D452 An order that nobody has paid is no purchase on Shopify either
+- Date: 2026-12-31
+- Decision: `shopify.py` leaves out the rows of an order whose Financial Status is `pending`, and counts them with a reason of their own that says what brings them back: the payment, or the owner who marks the order as paid. This amends D171. `paid`, `partially_paid`, `partially_refunded` and `authorized` still count, since there somebody's money is held or taken
+- Rationale: with cash on delivery or a bank transfer an order costs nothing. Somebody could place some under several addresses, each for a product that one customer alone had bought, and read from the lists of the next round what else that customer bought. A least number of customers behind a list (D415) protects only if each of them costs something. WooCommerce's orders on hold are out for the same reason (D172)
+- What it costs: a shop that never marks its orders as paid loses these sales from its lists, and if it has no others the command ends with `no purchase of a product` and writes nothing. docs/SHOPS.md names the step, `Collect payment` and `Mark as paid` (https://help.shopify.com/en/manual/fulfillment/managing-orders/payments/deferred-payments#accept-payment-for-an-order-pending-payment). Until an order is paid, its customer can be offered what they have ordered
+- An unpaid order that is cancelled, a test, without an address or of quantity 0 is counted under that reason, since a payment would not bring it back
+- **The first round after the change,** tried with `week.sh`, `weekly.sh` and a gateway on the made-up shop of `sample_shops.py`, 60 days of 5 orders a day, with the Python files in place of the images. The last export was taken with the old command:
+
+  | Orders of the last 28 days that are pending | Rows of the last export that are here again | The round |
+  |---|---:|---|
+  | 5% | 97.5% | goes through, and its last lines say `14 rows of the last export are gone` with their days |
+  | 30% | 86.0% | stops with `this one lacks orders` and names `--last ''`; with it the round goes through |
+  | 50% | 77.1% | stops too; with `--last ''` the swap warns and is taken back, and the commands that the round prints take the new bundle |
+
+  In the week in which these orders are paid, each of the three rounds goes through and says nothing of them
+- Left out: an option that counts unpaid orders. A shop that set it would not see what its lists tell
