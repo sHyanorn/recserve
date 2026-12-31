@@ -200,11 +200,11 @@ def test_the_table_from_end_to_end(rows, monkeypatch, tmp_path):
     b.table(tmp_path, tmp_path / "out.md", "there")
     before = (tmp_path / "out.md").read_text()
 
-    def give(change):
-        for path in made:
+    def give(change, paths=made):
+        for path in paths:
             with np.load(path) as f:
                 x = {k: f[k] for k in f.files}
-            if "recserve" in x or "UP-CF" in x:
+            if {"recserve", "UP-CF", b.p.TODAY} & x.keys():
                 b.together.save(path, **{k: change(k, v) for k, v in x.items()})
     cells = [line for line in before.splitlines() if line.startswith(("| uci |", "| cosmetics |", "| X5 |"))]
     give(lambda k, v: np.concatenate([np.full_like(v[..., :4], 90), v[..., 4:]], -1) if k.startswith("UP-CF") else v)
@@ -221,6 +221,13 @@ def test_the_table_from_end_to_end(rows, monkeypatch, tmp_path):
     b.ways_table(tmp_path, tmp_path / "ways.md")
     said = (tmp_path / "ways.md").read_text()
     assert said.count("| the whole shop |") == 3 * 3 and all(f"## {w}" in said for w in b.COUNTED)
+    found = {b.p.TODAY: 1, b.COLUMN: 90, b.CANDIDATES: 1, b.WEIGHT: 0}
+    give(lambda k, v: np.concatenate([np.full_like(v[..., :4], found[k]), v[..., 4:]], -1) if k in found else v, list(tmp_path.glob("ways/*/*.npz")))
+    b.ways_table(tmp_path, tmp_path / "changed.md")
+    parts = {x.split("\n")[0]: x for x in (tmp_path / "changed.md").read_text().split("## ")}
+    assert "It passes" in parts[b.COLUMN] and "**-" not in parts[b.COLUMN]
+    assert "It is out" in parts[b.CANDIDATES] and "**-" not in parts[b.CANDIDATES]
+    assert "It is out" in parts[b.WEIGHT] and parts[b.WEIGHT].count("**-100") == 2 * parts[b.WEIGHT].count("\n| ") - 2
     give(lambda k, v: np.concatenate([np.ones_like(v[..., :4]), v[..., 4:]], -1) if v.ndim and v.shape[-1] in (4, 5) and v.dtype.kind in "iuf" else v)
     b.table(tmp_path, tmp_path / "same.md", "there")
     assert "recserve holds" in (tmp_path / "same.md").read_text() and "**-" not in (tmp_path / "same.md").read_text()
@@ -241,15 +248,23 @@ def test_what_of_theirs_goes_in_is_each_customer_s_own(small, monkeypatch, metho
         return out
     monkeypatch.setattr(b.Near, "of_next", noted)
     monkeypatch.setattr(b.p, "NAMED", 5)
+    learned, lessons_of = [], b.p.lessons_of
+    monkeypatch.setattr(b.p, "lessons_of", lambda *a: learned.append(lessons_of(*a)) or learned[-1])
     _, right, *counts = b.ours(rows, start, build.SEED, "uci", (method, {"new": setting, "all": setting}))
     asked, alone, *same = b.ours(rows, start, build.SEED, "uci")
     assert counts == same and (right[b.p.TODAY] == alone[b.p.TODAY]).all()
     assert all((right[w] != right[b.p.TODAY]).any() for w in (b.COLUMN, b.CANDIDATES, b.WEIGHT))
-    lines = {True: shop.train, False: before}
+    lines, stood, column = {True: shop.train, False: before}, set(), b.p.names([*b.sl.SOME.tables, "near"], b.sl.SOME.reading).index("sum of near")
+    assert all(near.at == len(near.who) for near, *_ in seen)
     for near, first_, out in seen:
         teaches = near.orders.of.size == len({(u, i, t // b.fresh.DAY) for u, i, t in shop.train})
+        stood.add((teaches, near.new))
         names, items, *_, o = b.orders_of(lines[teaches])
         (_, _, scores), = b.METHODS[method][1](o, near.who[first_ : first_ + out.shape[0]], [setting], np.arange(len(names)))
         for r, u in enumerate(near.who[first_ : first_ + out.shape[0]].tolist()):
             had = {i for v, i, _ in lines[teaches] if v == names[u]}
             assert {i: x for i, x in zip(items.tolist(), scores[r]) if x and (i in had) != near.new} == pytest.approx({i: out[r, shop.ix[i]] for i in items.tolist() if out[r, shop.ix[i]]})
+            for q in learned[0] if teaches and near.new else ():
+                if q.key[0] == names[u]:
+                    assert q.x[:, column] == pytest.approx(np.log1p(out[r, q.ids].toarray().ravel()), rel=1e-5)
+    assert len(stood) == 4
