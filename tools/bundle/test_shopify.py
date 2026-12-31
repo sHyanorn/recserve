@@ -158,8 +158,8 @@ def test_the_page_s_ways_to_a_customer_s_id():
         assert got == shopify.customer(address) == shopify.customer("jane2001@example.com"), way
 
 
-def test_the_section_leaves_out_the_orders_that_the_export_does():
-    assert set(re.search(r"undone = '(.*?)'", SECTION)[1].split(",")) == shopify.UNDONE
+def test_the_section_knows_the_orders_that_count_in_the_export():
+    assert {s for name in ("paid", "waits") for s in re.search(rf"assign {name} = '(.*?)'", SECTION)[1].split(",")} == shopify.BOUGHT
 
 
 @pytest.mark.parametrize("lost, sku, day, refused", [

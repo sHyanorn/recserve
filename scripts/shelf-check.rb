@@ -3,9 +3,11 @@
 # card and the filters are stand-ins that hold what docs/DECISIONS.md, D407, takes Shopify to do.
 require 'json'
 require 'liquid'
+require 'openssl'
 
 module Filters
   def json(value) = JSON.generate(value).gsub('<', '\u003c')
+  def hmac_sha256(text, key) = OpenSSL::HMAC.hexdigest('SHA256', key, text)
   def asset_url(name) = "/assets/#{name}"
   def stylesheet_tag(url) = "<link href=\"#{url}\" rel=\"stylesheet\">"
 end

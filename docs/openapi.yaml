@@ -6,7 +6,7 @@ info:
   description: |
     The gateway's HTTP API (docs/SPEC.md §6). Every body is JSON, and every
     error is answered with `{"error": "..."}`. A request body is at most
-    1 MiB, and a body with an unknown field or trailing data is refused
+    1 MiB, for `/v1/shelf` 128 KiB, and a body with an unknown field or trailing data is refused
     with 400. While the gateway is not ready, as when it is stopping, every
     response closes its connection (D045). A gateway started with
     `-api-token-file` takes `/v1/recommend`, `/v1/similar` and `/v1/events`
@@ -153,20 +153,26 @@ paths:
         the internet behind a proxy that terminates TLS (D405, D406). It
         takes no user and reads no stored history: the answer follows from
         the body, whatever its `Content-Type`, and any page may read it
-        (`Access-Control-Allow-Origin: *`). Without purchases that the
-        bundle knows it holds the best sellers.
+        (`Access-Control-Allow-Origin: *`).
+
+        Purchases count only with the shop's signature, made with the key in
+        `-shelf-key-file` (D411). With none, with another one and at a
+        gateway without a key the answer is that to a request without
+        purchases, the best sellers, and it does not say why:
+        `recserve_shelf_requests_total` counts it.
 
         It is an answer of `/v1/recommend` without `own`, of 20 items, with
-        their IDs alone. The purchases count as stored ones do: each item
-        and time once, and none older than `-history-retention`. `-max-rate`
-        and `-max-inflight` count these requests with the others, and
-        `-api-token-file` does not hold for them.
+        their IDs alone. The purchases count as stored ones do: the latest
+        500, each item and time once, and none older than `-history-retention`. `-max-rate`
+        and `-max-inflight` count these requests with the others.
+        `-api-token-file` does not hold for them, and `-exposure-log` leaves
+        them out, since they say of nobody who they are.
       requestBody:
         required: true
         content:
           application/json:
             schema: {$ref: "#/components/schemas/ShelfRequest"}
-            example: {bought: [{item_id: thing-07, ts: 1700000000000}]}
+            example: {bought: "thing-07:1700000000 thing-12:1690000000", signature: 7bcd19cf6f14aca7e69f8fada0a31e92f1077e32b50d42be510328b275c66e26}
       responses:
         "200":
           description: The items, the best first.
@@ -180,7 +186,11 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
-        "413": {$ref: "#/components/responses/TooLarge"}
+        "413":
+          description: The body is over 128 KiB.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "500": {$ref: "#/components/responses/Internal"}
         "503":
           description: As for `/v1/similar`.
@@ -646,20 +656,15 @@ components:
       additionalProperties: false
       properties:
         bought:
-          type: array
-          maxItems: 500
-          items:
-            type: object
-            additionalProperties: false
-            required: [item_id, ts]
-            properties:
-              item_id: {type: string, minLength: 1}
-              ts:
-                type: integer
-                format: int64
-                minimum: 100000000000
-                maximum: 9007199254740992
-                description: Milliseconds since the Unix epoch, within the bounds of an event's.
+          type: string
+          description: |
+            At most 2,500 purchases with blanks between them, each an item's
+            ID, a colon and the time in seconds since the Unix epoch, within
+            the bounds of an event's. Signed ones that are written another
+            way are a 400.
+        signature:
+          type: string
+          description: The HMAC-SHA256 of the bytes of `bought`, in UTF-8, with the key, in hex.
         category:
           type: string
           minLength: 1

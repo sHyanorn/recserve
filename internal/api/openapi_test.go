@@ -173,12 +173,14 @@ func TestOpenAPIContract(t *testing.T) {
 	}
 	c.do(h, http.MethodPost, sim, `{"item_id":"`+strings.Repeat("x", MaxBody)+`","k":1}`, http.StatusRequestEntityTooLarge)
 	shelf := s.ShelfHandler()
-	c.do(shelf, http.MethodPost, shf, `{"bought":[{"item_id":"a","ts":1700000000000}]}`, http.StatusOK)
-	c.do(shelf, http.MethodPost, shf, `{"bought":[{"item_id":"a","ts":1700000000}]}`, http.StatusBadRequest) // seconds
-	c.do(shelf, http.MethodPost, shf, `{"user_id":"u","bought":[]}`, http.StatusBadRequest)
-	c.do(shelf, http.MethodPost, shf, `{"bought":[`+strings.Repeat(`{"item_id":"a","ts":1700000000000},`, recommend.MaxRecent)+`{"item_id":"a","ts":1700000000000}]}`, http.StatusBadRequest)
+	s.ShelfKey = shelfKey
+	c.do(shelf, http.MethodPost, shf, signedShelf(t, shelfKey, purchase{"a", 1_700_000_000}), http.StatusOK)
+	c.do(shelf, http.MethodPost, shf, `{"bought":"a:1700000000"}`, http.StatusOK)
+	c.do(shelf, http.MethodPost, shf, `{"user_id":"u"}`, http.StatusBadRequest)
+	c.do(shelf, http.MethodPost, shf, `{"bought":[{"item_id":"a","ts":1700000000000}]}`, http.StatusBadRequest)
+	c.beyondSchema(shelf, http.MethodPost, shf, signedText(t, shelfKey, "a"))
 	c.do(shelf, http.MethodPost, shf, `{"category":"Toys"}`, http.StatusNotFound)
-	c.do(shelf, http.MethodPost, shf, `{"category":"`+strings.Repeat("x", MaxBody)+`"}`, http.StatusRequestEntityTooLarge)
+	c.do(shelf, http.MethodPost, shf, `{"category":"`+strings.Repeat("x", maxShelfBody)+`"}`, http.StatusRequestEntityTooLarge)
 	for _, body := range []string{
 		`{"events":[]}`,
 		`{"events":[{"user_id":"u","ts":1700000000005}]}`,

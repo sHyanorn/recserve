@@ -4,11 +4,14 @@
 // usage: node scripts/shelf-check.mjs    needs ruby with the gem liquid
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {createHmac} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {createInterface} from 'node:readline';
 import {runInNewContext} from 'node:vm';
 
-const file = readFileSync(new URL('../deploy/recserve-shelf.liquid', import.meta.url), 'utf8');
+const KEY = 'f00dfacade';
+const file = readFileSync(new URL('../deploy/recserve-shelf.liquid', import.meta.url), 'utf8').replace("assign key = ''", `assign key = '${KEY}'`);
+assert(file.includes(KEY));
 const ruby = spawn('ruby', [new URL('shelf-check.rb', import.meta.url).pathname], {stdio: ['pipe', 'pipe', 'inherit']});
 ruby.on('exit', code => { if (code) process.exit(1); });
 const lines = createInterface({input: ruby.stdout})[Symbol.asyncIterator]();
@@ -22,29 +25,33 @@ const products = Object.fromEntries([...Array(30).keys()].map(n => [thing(n), {i
 const order = (days, items, more) => ({created_at: new Date((NOW - days * DAY) * 1000).toISOString(), financial_status: 'paid', cancelled: false,
   line_items: items.map(n => ({product: n === null ? null : products[thing(n)]})), ...more});
 
-// Opens a page as somebody and returns what they see and what the gateway got. `now` can change while the page is open.
+// Opens a page as somebody and returns what they see and what the gateway got, the purchases as a list if their signature is right. `now` can change while the page is open.
 async function open(now) {
   now = {source: file, products, answer: [...Array(20).keys()].map(thing), ...now};
   const shopify = (id, vars) => render({source: now.source, products: now.products, id, vars: {customer: now.customer, routes: {search_url: '/de/search'}, ...vars}});
-  const sent = [], asked = [], listeners = {}, waiting = [];
+  const sent = [], asked = [], answers = [], listeners = {}, waiting = [];
   const row = {shown: '', replaceChildren(shelf) { row.shown = shelf; }};
   const place = {hidden: true, querySelector: () => row};
   const fetch = async (url, options = {}) => {
     if (now.held) await new Promise(go => waiting.push(go));
     if (url === 'https://shelf.example.com/v1/shelf') {
-      const body = JSON.parse(options.body);
-      sent.push(body);
+      const {bought, signature, ...rest} = JSON.parse(options.body);
+      const right = signature === createHmac('sha256', KEY).update(bought ?? '').digest('hex');
+      sent.push(signature === undefined && bought === undefined ? rest : {bought: right ? bought.split(' ').filter(Boolean) : 'a wrong signature', ...rest});
       return {ok: true, status: 200, json: async () => ({items: now.answer})};
     }
     const {pathname, searchParams} = new URL(url, 'https://shop.example.com');
     asked.push(pathname + ' ' + searchParams.get('q'));
     const html = await shopify(searchParams.get('section_id'), {search: {terms: searchParams.get('q')}, request: {page_type: 'search'}});
+    answers.push(html);
     return {ok: true, status: 200, text: async () => html};
   };
   class DOMParser { // enough of one for what the file prints
     parseFromString(html) {
       const cards = [...html.matchAll(/<b>(.*?)<\/b>/g)].map(card => card[1]);
-      return {body: {textContent: html.replace(/<[^>]*>/g, ' '), querySelector: () => html.includes('class="recserve-row"') ? cards : null}};
+      const dataset = Object.fromEntries([...html.matchAll(/ data-(\w+)="(.*?)"/g)].map(([, name, value]) => [name, value]));
+      const found = {'.recserve-row': html.includes('class="recserve-row"') ? cards : null, '[data-bought]': 'bought' in dataset ? {dataset} : null};
+      return {body: {textContent: html.replace(/<[^>]*>/g, ' '), querySelector: name => found[name]}};
     }
   }
   const page = await shopify('template--1__recserve', now.page ?? {request: {page_type: 'index'}});
@@ -54,30 +61,28 @@ async function open(now) {
   });
   const settle = async () => { for (let calm = 0; calm < 3; calm++) { const before = turn; await new Promise(go => setTimeout(go, 5)); await turn; if (before !== turn) calm = 0; } };
   await settle();
-  return {now, page, sent, asked, settle, listeners, go: () => waiting.splice(0).forEach(go => go()), see: () => place.hidden ? null : row.shown instanceof Array ? [...row.shown] : row.shown};
+  return {now, page, sent, asked, answers, settle, listeners, go: () => waiting.splice(0).forEach(go => go()), see: () => place.hidden ? null : row.shown instanceof Array ? [...row.shown] : row.shown};
 }
 
 const checks = {
   async 'a visitor gets the first four, and the shop is not asked what they bought'() {
     const p = await open();
     assert.deepEqual(p.see(), [0, 1, 2, 3].map(thing));
-    assert.deepEqual([p.sent, p.asked.length], [[{bought: []}], 1]);
+    assert.deepEqual([p.sent, p.asked.length], [[{}], 1]);
   },
-  async 'a customer\'s purchases go to the gateway, the newest first and no word of who they are, and the page does not hold them'() {
-    const p = await open({customer: {email: 'jane@example.com', orders: [order(9, [21]), order(2, [22, null, 23])]}});
-    assert.deepEqual(p.sent, [{bought: [[22, 2], [23, 2], [21, 9]].map(([n, days]) => ({item_id: thing(n), ts: (NOW - days * DAY) * 1000}))}]);
+  async 'a customer\'s purchases go to the gateway, signed and with no word of who they are, and the page holds neither them nor the key'() {
+    const lamp = {id: 1, handle: 'lampe-à-huile-羊毛', available: true};
+    const p = await open({customer: {email: 'jane@example.com', orders: [order(2, [22, null, 23]), {...order(9, []), line_items: [{product: lamp}]}]}});
+    assert.deepEqual(p.sent, [{bought: [`thing-22:${NOW - 2 * DAY}`, `thing-23:${NOW - 2 * DAY}`, `lampe-à-huile-羊毛:${NOW - 9 * DAY}`]}]);
     assert.equal(p.asked[0], '/search recserve:bought'); // where handles are not translated
-    assert(p.asked[1].startsWith('/de/search recserve:') && !/jane|thing-2\d/.test(p.page));
+    assert(p.asked[1].startsWith('/de/search recserve:') && !/jane|thing-2\d/.test(p.page) && !(p.page + p.answers).includes(KEY));
   },
-  async 'orders that are undone do not count'() {
-    const undone = [{financial_status: 'refunded'}, {financial_status: 'voided'}, {financial_status: 'expired'}, {cancelled: true}];
-    const p = await open({customer: {orders: [...undone.map((why, n) => order(n, [24], why)), order(5, [25], {financial_status: 'partially_refunded'})]}});
-    assert.deepEqual(p.sent[0].bought.map(line => line.item_id), [thing(25)]);
-  },
-  async 'the newest 500 lines go, since the gateway refuses more'() {
-    const p = await open({customer: {orders: [...Array(40).keys()].map(n => order(n, Array(20).fill(n % 30)))}});
-    assert.equal(p.sent[0].bought.length, 500);
-    assert.equal(p.sent[0].bought.at(-1).ts, (NOW - 24 * DAY) * 1000);
+  async 'an order counts once it is paid, and before that its products are only left out of the row'() {
+    const other = ['authorized', 'pending', 'refunded', 'voided', 'expired', 'unpaid'].map((financial_status, n) => order(n, [n], {financial_status}));
+    const paid = ['paid', 'partially_paid', 'partially_refunded'].map((financial_status, n) => order(9, [25 + n], {financial_status}));
+    const p = await open({customer: {orders: [...other, order(1, [2], {cancelled: true}), ...paid]}});
+    assert.deepEqual(p.sent[0].bought, [25, 26, 27].map(n => `thing-${n}:${NOW - 9 * DAY}`));
+    assert.deepEqual(p.see(), [2, 3, 4, 5].map(thing));
   },
   async 'sold out and hidden products are left out, and a row that is not full is not shown'() {
     const {[thing(1)]: hidden, ...rest} = products;
@@ -90,8 +95,8 @@ const checks = {
   async 'the page of a product leaves it out, and that of a collection asks for it alone'() {
     assert.deepEqual((await open({page: {request: {page_type: 'product'}, product: products[thing(1)]}})).see(), [0, 2, 3, 4].map(thing));
     const collection = handle => open({page: {request: {page_type: 'collection'}, collection: {handle}}});
-    assert.deepEqual((await collection('hoodies')).sent, [{bought: [], category: 'hoodies'}]);
-    assert.deepEqual((await collection('all')).sent, [{bought: []}]);
+    assert.deepEqual((await collection('hoodies')).sent, [{category: 'hoodies'}]);
+    assert.deepEqual((await collection('all')).sent, [{}]);
   },
   async 'the shelf goes when the page does, and Back after a logout asks as a visitor'() {
     const p = await open({customer: {orders: [order(1, [26])]}});

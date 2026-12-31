@@ -9,7 +9,7 @@ Two exports from the admin of Shopify or WooCommerce are enough. You need a mach
 
 ## Shopify
 
-**First see if your theme knows a customer's orders.** This takes two minutes and no machine. In the admin open Online Store, Themes, and click `...` at your theme and `Duplicate`. At the copy click `Customize`, add a section `Custom Liquid`, write `{{ customer.orders.size }}` into it and save. Open the copy's preview and log in as a customer who has ordered. With a number above 0 the shelf can show each customer products that are new to them. With 0 or nothing it can show the best sellers alone. Delete the copy.
+**First see if your theme knows a customer's orders.** This takes two minutes and no machine. In the admin open Online Store, Themes, and click `...` at your theme and `Duplicate`. At the copy click `Customize`, add a section `Custom Liquid`, write `{{ customer.orders.size }}` into it and save. Open the copy's preview and log in as a customer who has ordered. With a number above 0 the shelf can show each customer products that are new to them, and with 0 the best sellers alone. If you see nothing although you are logged in, wait with the rest: the shop does not tell the theme who is there, [a fault of Shopify's](https://community.shopify.dev/t/customer-is-null-on-storefront-after-login-via-shopify-com-account/17327) that shops still reported in May 2026. Delete the copy.
 
 **The orders:** in the admin open Orders, click Export, choose `Orders by date` with the last two or three years and `Plain CSV file`, and click `Export orders`. More than 50 orders come [by e-mail](https://help.shopify.com/en/manual/orders/export-orders). Save the file as `orders_export.csv`.
 
@@ -178,15 +178,21 @@ If the shelf stays after you have switched the plugin off, or a new address chan
 
 ## On a Shopify page
 
-One file in your theme shows a row of products. **We have not tried it in a real shop,** only in a made-up one with Shopify's own Liquid and the product cards of its themes Dawn and Horizon.
+One file in your theme shows a row of products. **We have not tried it in a real shop,** only in a made-up one with Shopify's own Liquid and the cards of its themes Dawn and Horizon.
 
-Your visitors' browsers ask the gateway, so it needs an address of its own, as `shelf.example.com`: a DNS record of your domain that points to the machine, and the ports 80 and 443 open to everybody. Save this in the place of `compose.yaml`, with your address in it, and run `docker compose up -d`:
+Your visitors' browsers ask the gateway, so it needs an address, as `shelf.example.com`: a DNS record of your domain that points to the machine, and the ports 80 and 443 open to everybody. It also needs a key, with which your theme signs what a customer bought. This makes and prints one:
+
+```bash
+sudo sh -c 'umask 077 && openssl rand -hex 32 > shelf.key && chown 65532 shelf.key && cat shelf.key'
+```
+
+Save this in the place of `compose.yaml`, with your address in it, and run `docker compose up -d`:
 
 ```yaml
 services:
   gateway:
     image: ghcr.io/shyanorn/recserve-gateway:${TAG}
-    command: ["-admin-addr=:8081", "-bundle=${BUNDLE}", "-history-retention=8760h", "-preload=${PRELOAD}", "-shelf-addr=:8082", "-max-rate=100"]
+    command: ["-admin-addr=:8081", "-bundle=${BUNDLE}", "-history-retention=8760h", "-preload=${PRELOAD}", "-shelf-addr=:8082", "-shelf-key-file=shelf.key", "-max-rate=100"]
     volumes: [".:/data:ro"]
     ports: ["127.0.0.1:8080:8080", "127.0.0.1:8081:8081"]
     restart: always
@@ -203,23 +209,29 @@ volumes:
 Caddy gets the certificate by itself. `curl -s https://shelf.example.com/v1/shelf -d '{}'` then gives the handles of the best sellers. Now the theme:
 
 1. Duplicate your theme again. At the copy click `...` and `Edit code`, select the folder `sections`, click `New file` and name it `recserve-shelf.liquid`, by that name and no other.
-2. Put the whole of [this file](../deploy/recserve-shelf.liquid) into it, in the place of what is there. Near its top write your address for `https://shelf.example.com`, and save.
+2. Put the whole of [this file](../deploy/recserve-shelf.liquid) into it, in the place of what is there. Near its top write your address for `https://shelf.example.com` and the key between the quotes of `assign key = ''`, and save.
 3. At the copy click `Customize` and add the section `recserve shelf` to the home page, and to the pages for products and collections if you like. Save, and load the editor again to see the shelf.
-4. Look at the copy's preview, then publish it.
+4. Open the copy's preview and log in as a customer. On the machine `curl -s localhost:8080/metrics | grep ^recserve_shelf` then has a number above 0 at `verified`. If it is at `wrong`, the theme has another key than `shelf.key`, and everybody gets the best sellers.
+5. Publish the copy.
 
-**When it works,** there is a row of four products with the theme's own cards, prices and language: in a private window the best sellers of 14 days, and for a customer who is logged in products that they have not bought in the last year. An order counts for its customer at once, and for the best sellers after the week's round. The page of a product leaves that product out. The page of a collection shows products that have [its handle as a tag](#the-page-of-a-category).
+**When it works,** there is a row of four products with the theme's own cards, prices and language: in a private window the best sellers of 14 days, and for a customer who is logged in products that are not in their latest orders. Of these a theme sees 20 to 50, and 50 lines of each. An order counts for its customer once it is paid, and for the best sellers after the week's round. The page of a product leaves that product out. The page of a collection shows products that have [its handle as a tag](#the-page-of-a-category).
 
 **When it does not,** the place stays empty. In the editor a line there says why:
 
-- `Could not find asset snippets/card-product.liquid`: your theme draws its products another way. The file says beside that line what Horizon needs. For another theme, find the line that draws a product in the section of its collection page, and write it there with `item` as the product.
+- `Could not find asset snippets/card-product.liquid`: your theme draws its products another way. The file says beside that line what Horizon needs. For another theme, copy the line that draws a product on its collection page, with `item` as the product.
 - `does not answer`: the gateway or Caddy is stopped, or has another address. `docker compose logs caddy` says if there is no certificate.
 - `The shop has no section recserve-shelf`: the file has another name.
 - `2 products to show, and a row has 4`: hidden and sold out products are left out.
 - `the bundle does not know the category`: no product had the collection's handle as a tag at the last round.
 
-**Your apps can read more than before.** With Shopify's new customer accounts, the scripts that they put into the shop's pages can now read which products the customer who is logged in bought, and when. If you do not want that, delete the lines from `For best sellers alone, delete from here` to `to here` in the file, and everybody gets the best sellers.
+**Your apps can read more than before.** With Shopify's new customer accounts, the scripts that they put into the shop's pages can now read which products the customer who is logged in bought, and when. If you do not want that, delete the lines from `For best sellers alone, delete from here` to `to here` in the file. Everybody then gets the best sellers.
 
-**Strangers can ask that address too.** They learn the best sellers, and what goes with products that they name, and nothing of any customer. If somebody floods it, the shelf stays empty and the shop goes on.
+**What others can learn of a customer.** What goes with a product that one customer alone bought is what that customer bought.
+
+- **Strangers** get the best sellers. If they flood the address, the shelf stays empty and the shop goes on.
+- **Whoever has the key** can ask what goes with any product: everybody who may edit or export the theme's code, and every app that may read themes. To end that, make a new key, write it into the theme and run `docker compose restart gateway`.
+- **Whoever bought and paid for** such a product is shown some of what its other customer bought, also if they send it back later.
+- **Whoever has your address next** is sent what your customers bought. So take the section out of the theme before you give the address up.
 
 ## The page of a category
 

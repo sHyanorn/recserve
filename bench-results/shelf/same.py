@@ -1,10 +1,15 @@
-"""Whether POST /v1/shelf, which is told what a customer bought, answers as /v1/recommend, which reads it from its store (D405).
+"""Whether POST /v1/shelf, which is told what a customer bought, answers as /v1/recommend, which reads it from its store (D405), and
+what somebody learns there of another customer (D411).
 
 usage, from the repository: go build -o bin/gateway ./cmd/gateway && uv run --project tools/bundle python bench-results/shelf/same.py > bench-results/shelf/same.md
 
 A made-up shop of 3,000 customers and 300 products, once with orders of 1 to 5 lines at one second and once with each line at a second
 of its own. Each is split, built and served, and 1,500 customers are asked for both ways. Then the first shop's histories lack
 each customer's last order, and the new products of that order are counted in both lists.
+
+Last a shop of 1,000 customers and 600 products, many of which one customer alone bought. The shelf is asked for each of these, as if
+somebody had bought it and nothing else, with the shop's signature and without it. Of the answers that are no best sellers it counts those
+that the one customer bought.
 """
 
 import collections
@@ -12,6 +17,7 @@ import contextlib
 import csv
 import datetime
 import hashlib
+import hmac
 import json
 import pathlib
 import random
@@ -25,11 +31,11 @@ import onnxruntime
 
 TOOLS = pathlib.Path(__file__).parents[2] / "tools/bundle"
 ORT = next(pathlib.Path(onnxruntime.__file__).parent.glob("capi/libonnxruntime.so.*"))
-DAY = 86_400
+DAY, KEY = 86_400, "a-key"
 
 
-def shop(d, apart):
-    """Writes the shop's files into d and returns each customer's lines as (ms, product)."""
+def bought(apart):
+    """Each customer's lines as (ms, product)."""
     r, end, lines = random.Random(7), int(time.time()) - 3600, collections.defaultdict(list)
     for c in range(3000):
         who, taste, taken = hashlib.sha256(f"c{c}@example.com".encode()).hexdigest(), r.randrange(10), set()
@@ -41,16 +47,31 @@ def shop(d, apart):
                     at -= 1
                 taken.add(at)
                 lines[who].append((at * 1000, f"thing-{n:03d}"))
+    return lines
+
+
+def rare():
+    """Those of the shop with many products that one customer alone bought."""
+    r, end, lines = random.Random(3), int(time.time()) - 3600, collections.defaultdict(list)
+    for c in range(1000):
+        who = hashlib.sha256(f"t{c}@example.com".encode()).hexdigest()
+        for _ in range(1 + int(r.expovariate(1 / 3))):
+            at = end - r.randrange(500 * DAY)
+            lines[who] += [(at * 1000, f"thing-{min(599, int(r.paretovariate(0.45)) - 1):03d}") for _ in range(r.choice([1, 1, 2, 3]))]
+    return lines
+
+
+def build(d, lines):
+    (d / "key").write_text(KEY)
     with open(d / "orders.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["customer_id", "item_id", "created_at"])
         w.writerows([who, item, datetime.datetime.fromtimestamp(ts / 1000, datetime.UTC).strftime("%Y-%m-%d %H:%M:%S")]
                     for ts, who, item in sorted((ts, who, item) for who, ls in lines.items() for ts, item in ls))
-    (d / "for-sale.csv").write_text("item_id\n" + "".join(f"thing-{n:03d}\n" for n in range(300)))
+    (d / "for-sale.csv").write_text("item_id\n" + "".join(f"thing-{n:03d}\n" for n in range(600)))
     for step in (["split.py", d / "orders.csv", d, "--for-sale", d / "for-sale.csv"],
                  ["build.py", d, d / "bundle", "--category", "Shop", "--encoder", "onnx", "--ranker", "--stream", "14", "--recency", "--retention", "365"]):
         subprocess.run([sys.executable, TOOLS / step[0], *step[1:]], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return lines
 
 
 def ask(port, path, body):
@@ -61,7 +82,7 @@ def ask(port, path, body):
 @contextlib.contextmanager
 def gateway(d, *more):
     args = ["bin/gateway", "-addr=127.0.0.1:18080", "-admin-addr=", "-shelf-addr=127.0.0.1:18082", f"-bundle={next((d / 'bundle').iterdir())}",
-            "-history-retention=8760h", f"-ort-lib={ORT}", *more]
+            "-history-retention=8760h", f"-ort-lib={ORT}", f"-shelf-key-file={d / 'key'}", *more]
     with subprocess.Popen(args, stderr=subprocess.PIPE, text=True) as p:
         try:
             while '"serving"' not in p.stderr.readline():
@@ -71,10 +92,18 @@ def gateway(d, *more):
             p.terminate()
 
 
+def shelf(lines, key=KEY):
+    text = " ".join(f"{item}:{ts // 1000}" for ts, item in random.sample(lines, len(lines)))
+    return ask(18082, "/v1/shelf", {"bought": text, "signature": hmac.new(key.encode(), text.encode(), hashlib.sha256).hexdigest()})["items"]
+
+
 def both(who, lines):
-    lines = random.sample(lines, len(lines))
     return ([i["id"] for i in ask(18080, "/v1/recommend", {"user_id": who, "k": 20})["items"]],
-            ask(18082, "/v1/shelf", {"bought": [{"item_id": item, "ts": ts} for ts, item in lines]})["items"])
+            shelf(lines))
+
+
+def histories(d):
+    return "-preload=" + ",".join(str(d / f"Shop.{s}.csv.gz") for s in ("train", "valid", "test"))
 
 
 def main():
@@ -83,8 +112,9 @@ def main():
     for apart in (True, False):
         with tempfile.TemporaryDirectory() as t:
             d = pathlib.Path(t)
-            lines = shop(d, apart)
-            with gateway(d, "-preload=" + ",".join(str(d / f"Shop.{s}.csv.gz") for s in ("train", "valid", "test"))):
+            lines = bought(apart)
+            build(d, lines)
+            with gateway(d, histories(d)):
                 lists = [both(who, lines[who]) for who in random.Random(1).sample(sorted(lines), 1500)]
             differ = [(a, b) for a, b in lists if a != b]
             shared = [f"{sum(len({*a[:k]} & {*b[:k]}) for a, b in differ) / len(differ):.2f}" if differ else "" for k in (20, 4)]
@@ -107,6 +137,25 @@ def main():
     print("| The purchases come from | first 4 | first 10 | all 20 |\n|---|---|---|---|")
     for way in ("the store", "the request"):
         print(f"| {way} | " + " | ".join(f"{hits[way, k]:,}" for k in (4, 10, 20)) + " |")
+    with tempfile.TemporaryDirectory() as t:
+        d, lines, buyers = pathlib.Path(t), rare(), collections.defaultdict(set)
+        build(d, lines)
+        for who, ls in lines.items():
+            for _, item in ls:
+                buyers[item].add(who)
+        with gateway(d, histories(d)):
+            best, now, told = ask(18082, "/v1/shelf", {})["items"], int(time.time()) * 1000, collections.Counter()
+            alone = [item for item, who in sorted(buyers.items()) if len(who) == 1]
+            for item in alone:
+                theirs = {other for _, other in lines[next(iter(buyers[item]))]} - {item}
+                for way, key in (("with the shop's signature", KEY), ("with another one", "another")):
+                    other = {*shelf([(now, item)], key)} - {*best}
+                    told.update({(way, "named"): len(other), (way, "theirs"): len(other & theirs)})
+    print(f"\nWhat the shelf tells of the one customer who bought a product, for the {len(alone)} products of another shop that one alone bought. "
+          "Best sellers are not counted.\n")
+    print("| Somebody names the product | products in the answers | that the one customer bought |\n|---|---|---|")
+    for way in ("with the shop's signature", "with another one"):
+        print(f"| {way} | {told[way, 'named']:,} | {told[way, 'theirs']:,} |")
 
 
 main()

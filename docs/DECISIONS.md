@@ -4259,17 +4259,16 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-31
 - State: in for 0.7.0
 - The gateway answers whoever asks, and anybody can work out a customer's ID from their address. So a browser that may ask with an ID can ask with another customer's
-- Decision: `POST /v1/shelf` takes the purchases themselves, `{"bought": [{"item_id", "ts"}], "category"?}`. Shopify's servers give the theme the orders of the customer who is logged in ([`customer.orders`](https://shopify.dev/docs/api/liquid/objects/customer)), and the browser passes them on. There is no ID to forge and no secret to steal: somebody who names another's purchases already knows them
-- The answer is 20 item IDs, the best first, and nothing else: no scores, version or reasons. A field that the route does not know, as `user_id`, is refused, and so are more than 500 purchases, one without an item and a time out of the bounds of an event's. Nothing is cut to fit
+- Decision: `POST /v1/shelf` takes the purchases themselves, signed by the shop (D411), and a category. Shopify's servers give the theme the orders of the customer who is logged in ([`customer.orders`](https://shopify.dev/docs/api/liquid/objects/customer)), and the browser passes them on. There is no ID to forge
+- The answer is 20 item IDs, the best first, and nothing else: no scores, version or reasons. A field that the route does not know, as `user_id`, is refused, and so are more than 2,500 purchases (50 orders of 50 lines, the most that a theme sees), one without an item and a time out of the bounds of an event's
 - The purchases go through a `history.Memory` of the request alone, so one rule holds for them and for the stored ones: each once, none older than `-history-retention`, the latest 500, a time after the clock's too. The pipeline reads that store in place of its own
 - **The two ways differ where an order has several lines.** Lines at one second stand in the store by the hash of the customer's ID, the item and the time (`EventID`), and the route does not know the ID. The ranker looks at the last items, so the lists differ a little. On a made-up shop ([figures](../bench-results/shelf/same.md)):
   - With each line at a second of its own all 1,500 lists were the same, in the same order
-  - With 1 to 5 lines at one second 561 of 1,500 were. The others shared 19.17 of their 20 products
-  - Neither is better: with each customer's last order kept back, the first ten held 1,307 of its new products from the store and 1,309 from the request
+  - With 1 to 5 lines at one second 556 of 1,500 were. The others shared 19.19 of their 20 products
+  - Neither is better: with each customer's last order kept back, the first ten held 1,307 of its new products from the store and 1,308 from the request
   - It stays, since the store's order is a draw too: a customer with another address gets another one. To send the ID would give up what the route is for, and another order in the store would change every stored history and bundle
-- What a stranger can learn: the best sellers, and with made-up purchases what goes with an item. The shop's pages show the first anyway
 - Alternatives:
-  1. **The theme signs the ID** with `hmac_sha256` and a secret that the gateway has too. The secret stands in the theme, where staff who may edit it, an export of the theme and every app with `read_themes` can read it, and whoever has it can ask for any customer for good. A time limit needs `now` in Liquid, and [a kept page keeps its time](https://community.shopify.com/t/access-current-timestamp-within-a-liquid-template/265024). It is the way left if `customer.orders` does not hold what Shopify's page says
+  1. **The theme signs the ID** with `hmac_sha256` and a secret that the gateway has too. The secret stands in the theme, where staff who may edit it, an export of the theme and every app with `read_themes` can read it, and whoever has it can ask for any customer by their address, for good. The key of D411 stands there too and gives no customer by name. A time limit needs `now` in Liquid, and [a kept page keeps its time](https://community.shopify.com/t/access-current-timestamp-within-a-liquid-template/265024). It is the way left if `customer.orders` does not hold what Shopify's page says
   2. **An app proxy** passes a request on, signed and with `logged_in_customer_id`. The shop then needs an app, and a table of IDs or the Admin API, where the address is [protected customer data of level 2](https://shopify.dev/docs/apps/launch/protected-customer-data)
 
 ## D406 The route for browsers has a listener of its own
@@ -4277,22 +4276,25 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - State: in for 0.7.0
 - Decision: `-shelf-addr` opens a second port with `POST /v1/shelf` and nothing else. `/v1/recommend`, `/v1/events`, `/metrics` and the admin API are not there, so a proxy that passes on too much cannot give them away. The default is no such port
 - `-api-token-file` does not hold for it: a page cannot keep a token
-- Any page may read the answer (`Access-Control-Allow-Origin: *`), since it is nobody's. The body goes as text, so a browser does not ask beforehand (`OPTIONS`)
+- Any page may read the answer (`Access-Control-Allow-Origin: *`): it is for whoever has the shop's signature for these purchases, and else the best sellers. The body goes as text, so a browser does not ask beforehand (`OPTIONS`)
 - `-max-rate` and `-max-inflight` count it with the other requests. A flood takes the shelf away and nothing else of the shop, which Shopify serves
 - The port gives a request 5 seconds to arrive. The others give its header 5 seconds and its body no limit
+- A body is at most 128 KiB, where the other routes take 1 MiB. That is 2,500 purchases of 52 bytes. A customer with more gets no shelf
+- What a stranger's request costs, on 4 vCPUs with 31 products and without the cache: 0.12 ms of CPU without purchases or with a wrong signature, and 1.6 ms for the dearest body found, a list in place of the text that fills the 128 KiB. The rate is looked at first, so 100 a second take a sixth of a CPU at most. Signed by the shop, one purchase costs 0.28 ms, 500 cost 1.03 ms and 2,500 cost 5.87 ms
+- `-exposure-log` leaves these requests out: all of them would stand there as one user
 - Alternative: a small server beside the gateway. It would hold the same check of the body and ask the gateway in turn, and be one more thing to run
 
 ## D407 The shelf for Shopify is one section, which the browser asks for again by its name
 - Date: 2026-12-31
 - State: in for 0.7.0
 - Decision: `deploy/recserve-shelf.liquid` goes into the theme's `sections/`. In a page it is an empty place with a script. The script makes up to three requests:
-  1. If somebody is logged in, `/search?section_id=recserve-shelf&q=recserve:bought` to the shop, for the handles that the customer bought and the times
+  1. If somebody is logged in, `/search?section_id=recserve-shelf&q=recserve:bought` to the shop, for the handles that the customer bought and the times, and the signature over them (D411)
   2. `POST /v1/shelf` to the gateway
   3. `/search?section_id=recserve-shelf&q=recserve:<the page's product>:<the handles>` to the shop, for the cards of the first four that are for sale
 - Why the search page: Liquid does not see a request's parameters but for the search's, as `search.terms`, and [a section is rendered with those](https://shopify.dev/docs/api/ajax/section-rendering). On Shopify's own shop for its theme Dawn, `q` with 20 handles of 100 letters, commas, colons and an ü came back whole (2026-12-31). `all_products` then finds a product by its handle, sold out and hidden ones are left out, and the theme's own snippet draws the card with the visitor's prices and language
 - **[20 different handles a page](https://shopify.dev/docs/api/liquid/objects/all_products) are the limit** of `all_products`. Each shelf asks in a request of its own, so two on a page have 20 each. With fewer than four to show there is no shelf, as in WooCommerce (D314)
 - The page holds nothing of a customer. It says by one word of the script if somebody is logged in, and a page that a cache gave to somebody else shows a visitor's shelf
-- Orders that the export leaves out (refunded, voided, expired or cancelled) are left out here too. `test_shopify.py` holds the two lists together. A theme reads [50 orders at a time](https://shopify.dev/docs/api/liquid/tags/for), and the script sends the newest 500 lines of them
+- Which orders count is in D412. How many a theme sees is not settled: 50, as [a loop](https://shopify.dev/docs/api/liquid/tags/for) runs that often, or 20, as Shopify's page on [the customer](https://shopify.dev/docs/api/liquid/objects/customer) says of their orders. Of one order it sees 50 lines. So the shelf of a customer with more can hold what they bought before, and docs/SHOPS.md says so. The gateway takes the latest 500 lines, as of the stored ones
 - The button Back is as in D312. A gateway that does not answer within 3 seconds gives no shelf, or the page would move under a reader
 - In the theme's editor the place says why it is empty. There `Shopify.designMode` is true
 - **The handle has to be the export's.** The purchases are asked for at the shop's root, where handles are not translated. A product with a translated handle is [not found by the other one](https://community.shopify.com/t/product-identification-issues-with-shopify-i18n-different-handles-per-language-break-product-references/570416), so that language's shelf leaves it out. A handle that was changed is missing until the week's round
@@ -4304,7 +4306,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - State: in for 0.7.0
 - A page of Shopify comes by HTTPS, and a browser then asks nothing by HTTP. `caddy reverse-proxy --from <address> --to gateway:8082` is one line, gets the certificate and renews it. The volume keeps it, since a new one for each start would soon meet the authority's limit
 - docs/SHOPS.md gives the whole file a second time in place of lines to add, since a blank too many in YAML stops the start. The WooCommerce shops keep the short one
-- `-max-rate=100`: a request with 500 purchases, the most there can be, took a share of 4 vCPUs that allows 2,915 a second with 30 products. The limit is one for all visitors together
+- `-max-rate=100`: a request with 500 purchases took a share of 4 vCPUs that allows 2,915 a second with 30 products. The limit is one for all visitors together
 - Tried with Caddy 2.11.9 and the gateway's image: every other path was a 404. 20 bodies that were held back were let go after 5 seconds, and another request was answered meanwhile. A flood of 4 seconds got 499 answers and 2,832 times 503. A new container of the gateway, as `weekly.sh` makes it, was a 502 for 0.2 seconds with small files, and Caddy found it by itself
 - `scripts/shops-images.sh` runs the page's file with `localhost` for the address
 
@@ -4312,7 +4314,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-31
 - We have no Shopify shop. The section ran in a made-up one: the gem [`liquid`](https://github.com/Shopify/liquid) 5.14.1, which is Shopify's own, the cards of Dawn 16.2.0 and Horizon 4.5.1 as they are, stand-ins for Shopify's objects and filters, a gateway with the bundle of `sample_shops.py` behind Caddy, and Chromium
 - Seen: a visitor, two customers, an order that takes its product out of the next shelf, German with other prices and links, sold out and hidden products, the pages of a product and of a collection, two shelves on a page, a phone, and Back after a logout
-- Tried as a stranger, without anything of a customer to be had: a customer's ID, another site's page that asks for the purchases, a page kept from another customer, a shelf on its way at the logout, scripts in the search's words, and a gateway that answers HTML, another service's page or nothing
+- Tried as a stranger: a customer's ID, made-up purchases (D411), another site's page that asks for the purchases, a page kept from another customer, a shelf on its way at the logout, scripts in the search's words, and a gateway that answers HTML, another service's page or nothing
 - CI runs `scripts/shelf-check.mjs`: the same parser, the file's script in Node, and small stand-ins for the shop, the gateway and the browser, with a card of its own. It holds what docs/SHOPS.md says the file does, so a change that breaks this is red. It says nothing of Shopify, since the stand-ins hold what we think of it, and nothing of how the row looks. The made-up shop is not in the repository, as it needs the themes' own files
 - **Not tried, since it takes a shop:** who is logged in, `customer.orders` on a storefront with the new accounts, `all_products` in a section that the search page renders, several markets, translated handles, and the theme's editor. The walk for a development shop, with what must be seen:
 
@@ -4321,8 +4323,8 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 | 1 | Log in and look at a `Custom Liquid` with `{{ customer.orders.size }}` | the number of orders |
 | 2 | Paste the file and save it, and add the section in the editor | no error, and it is in the list |
 | 3 | Open the page in a private window | a row of best sellers, with cards as the theme's others |
-| 4 | Log in as a customer with orders | a row of products that they have not bought |
-| 5 | Order one of them and load the page again | it is gone from the row |
+| 4 | Log in as a customer with orders | a row of products that are not in their latest orders, and one more `verified` at the gateway |
+| 5 | Order one of them, once paid and once to be paid at the door, and load the page again | it is gone from the row both times |
 | 6 | Log out and press Back | a visitor's row |
 | 7 | Change the currency and the language | prices, titles and links follow |
 | 8 | Set one product of the row to sold out and one to draft | neither is there, and the row is full |
@@ -4335,5 +4337,25 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-31
 - State: known, and on the page
 - A script in a page can ask whatever the page can, so it can ask for the section with `q=recserve:bought` too. With the older customer accounts it could read the same from `/account`. The new ones are on another domain, where it cannot, so there it is the shelf that opens this
-- The answer holds handles and times, no address, number or price of an order. The page itself never holds it, and the browser is told to keep no copy
+- The answer holds handles, times and their signature, no address, number or price of an order. With these a script can also ask the gateway for this customer's shelf. The page itself never holds it, and the browser is told to keep no copy
 - It cannot be closed while the browser passes the purchases on. An owner who does not want it deletes the marked lines from the file, and no request then gets the purchases from it. A setting would leave them there for whoever asks
+
+## D411 The gateway takes purchases only with the shop's signature
+- Date: 2026-12-31
+- State: in for 0.7.0. It takes the place of what D405 first said, that somebody who names purchases learns nothing of a customer
+- Found by a reader who attacked the route: what goes with a product that one customer alone bought is what that customer bought, since two products go together by how often they were bought together and not by how many people did it. Whoever knew that somebody had bought such a product could name it in one request and read more of what they bought
+- In a made-up shop 139 of 600 products had one buyer ([figures](../bench-results/shelf/same.md)). Asked for each of these alone, the shelf named 559 products that are no best sellers, and 124 of them were that customer's
+- Decision: the theme signs the purchases as one text, `handle:seconds handle:seconds`, with [`hmac_sha256`](https://shopify.dev/docs/api/liquid/filters/hmac_sha256) and a key that the gateway has in `-shelf-key-file`. The gateway checks the signature over the bytes, by `hmac.Equal`, before it reads any of them. Without one, with a wrong one or without a key it goes on as if nothing had been bought. The same requests with another key then named none of the 559
+- **The answer does not say why.** It is to the byte that to an empty request, or a stranger could try. `recserve_shelf_requests_total` counts `verified`, `unsigned` and `wrong`, and docs/SHOPS.md has the line that an owner runs after they have logged in once. A gateway with `-shelf-addr` and without a key says at its start that it answers best sellers alone
+- `category` needs no signature. Without one the answer hangs on it alone and is that category's best sellers. The product whose page it is does not go to the gateway
+- There is no time limit: somebody who sends an old list again has it from the shop
+- **Who can still learn it:** whoever has the key, which is staff who may edit or export the theme's code, and apps with `read_themes`; and whoever buys such a product and pays, also if they send it back. The second is so for the WooCommerce plugin too (D313)
+- The signature closes this route and not the cause. `/v1/similar` names the same products, and is not part of this decision
+
+## D412 On Shopify an order counts for the shelf once it is paid
+- Date: 2026-12-31
+- State: in for 0.7.0
+- An order with a bank transfer or cash on delivery is `pending` and costs nothing to place. Signed, it would let anybody ask what D411 closes
+- Decision: the theme signs the lines of orders that are `paid`, `partially_paid` or `partially_refunded`. Those of `authorized` and `pending` ones go beside them, unsigned, and the browser takes these products out of the answer. So a customer who pays at the door is not shown what they have just ordered, and it counts for nothing else until the money is there. An `authorized` payment can still be let go
+- The export counts all five (`BOUGHT` in `shopify.py`), since there it is about what sells. `test_shopify.py` holds the two lists together
+- Left as it is: an order that costs nothing, as with a code for 100% off, is `paid` at once

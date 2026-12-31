@@ -6,8 +6,8 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ### New
 
-- **A shelf on a Shopify page.** The section [deploy/recserve-shelf.liquid](https://github.com/sHyanorn/recserve/blob/main/deploy/recserve-shelf.liquid) shows a row of recommended products with the theme's own cards, prices and language, on any page that you add it to. A customer who is logged in gets products that they have not bought. It takes no app and no server of your own beside the gateway's machine ([how](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#on-a-shopify-page), D407, D408). **It has not been tried in a real shop** (D409), and the scripts of your apps can then read what the customer bought (D410).
-- **`POST /v1/shelf` for a browser,** on a port of its own, `-shelf-addr`, which may face the internet. The request names purchases in place of a customer, and the answer holds item IDs alone (D405, D406). Without the flag nothing changes.
+- **A shelf on a Shopify page.** The section [deploy/recserve-shelf.liquid](https://github.com/sHyanorn/recserve/blob/main/deploy/recserve-shelf.liquid) shows a row of recommended products with the theme's own cards, prices and language, on any page that you add it to. A customer who is logged in gets products that are not in their latest orders. It takes no app and no server of your own beside the gateway's machine ([how](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#on-a-shopify-page), D407, D408). **It has not been tried in a real shop** (D409), and the scripts of your apps can then read what the customer bought (D410).
+- **`POST /v1/shelf` for a browser,** on a port of its own, `-shelf-addr`, which may face the internet. The request names purchases in place of a customer, signed with the key in `-shelf-key-file`, and the answer holds item IDs alone. Without that signature it is the best sellers, since what goes with a product that one customer alone bought is what that customer bought (D405, D406, D411). Without `-shelf-addr` nothing changes.
 
 ## [0.6.0] - 2027-01-07
 

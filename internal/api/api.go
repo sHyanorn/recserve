@@ -89,8 +89,11 @@ type Server struct {
 	gate   *gate
 	// Retention is that of History, for the purchases of POST /v1/shelf.
 	Retention time.Duration
-	Now       func() time.Time
-	Log       *slog.Logger
+	// ShelfKey is the key with which the shop signs these purchases; empty
+	// takes none, and every answer is the best sellers (D411).
+	ShelfKey string
+	Now      func() time.Time
+	Log      *slog.Logger
 
 	ready           atomic.Bool
 	requests        *prometheus.CounterVec
@@ -105,6 +108,7 @@ type Server struct {
 	historyItems    *prometheus.CounterVec
 	ownPlaces       *prometheus.CounterVec
 	similarItems    *prometheus.CounterVec
+	shelfRequests   *prometheus.CounterVec
 	reg             *prometheus.Registry
 }
 
@@ -169,7 +173,13 @@ func New(l *recommend.Live, h history.Store, log *slog.Logger) *Server {
 	for _, r := range []string{recommend.SourceCooc, recommend.SourceVector, recommend.SourcePopular} {
 		s.similarItems.WithLabelValues(r)
 	}
-	s.reg.MustRegister(s.historyItems, s.ownPlaces, s.similarItems, bundleInfo{s}, s.requests, s.armRequests, s.shed, s.latency, s.rankerTruncated, s.rankerDropped, s.degraded, s.cacheLookups, s.swaps,
+	s.shelfRequests = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "recserve_shelf_requests_total", Help: "Shelf requests by the signature of their purchases: verified, unsigned, or wrong, made with another key than -shelf-key-file's (D411).",
+	}, []string{"signature"})
+	for _, r := range []string{shelfVerified, shelfUnsigned, shelfWrong} {
+		s.shelfRequests.WithLabelValues(r)
+	}
+	s.reg.MustRegister(s.historyItems, s.ownPlaces, s.similarItems, s.shelfRequests, bundleInfo{s}, s.requests, s.armRequests, s.shed, s.latency, s.rankerTruncated, s.rankerDropped, s.degraded, s.cacheLookups, s.swaps,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return s
 }
@@ -282,8 +292,11 @@ func (s *Server) instrument(route string, h func(http.ResponseWriter, *http.Requ
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
 		most := int64(MaxBody)
-		if route == routeOutOfStock {
+		switch route {
+		case routeOutOfStock:
 			most = maxStockBody
+		case routeShelf:
+			most = maxShelfBody
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, most)
 		if err := h(sw, r); err != nil {
@@ -495,7 +508,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, parse func(io.Re
 			attribute.String("recserve.model_version", resp.ModelVersion), attribute.Bool("recserve.cached", resp.Cached != nil && *resp.Cached),
 			attribute.StringSlice("recserve.degraded", resp.Degraded))
 	}
-	if s.Exposures != nil {
+	if s.Exposures != nil && req.Bought == nil { // a shelf's request says of nobody who they are
 		items := make([]string, len(resp.Items))
 		for i, it := range resp.Items {
 			items[i] = it.ID

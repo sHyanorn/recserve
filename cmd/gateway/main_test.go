@@ -398,7 +398,7 @@ func TestRunOnReplicas(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- run(log, addr, "", "", dir, "", "", "", "", "", 0, shard.DefaultConfig, a+";"+b, 0, 10*time.Second,
-			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
+			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "", "")
 	}()
 	eventually := func(what string, ok func() bool) {
 		t.Helper()
@@ -448,7 +448,7 @@ func TestRunWithAToken(t *testing.T) {
 		done := make(chan error, 1)
 		go func() {
 			done <- run(log, addr, "", shelfAddr, dir, "", "", "", "", "", 0, shard.DefaultConfig, "", 0, time.Minute,
-				recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, path)
+				recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, path, path)
 		}()
 		return path, done
 	}

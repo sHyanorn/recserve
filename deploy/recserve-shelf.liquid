@@ -3,24 +3,33 @@
   This file has to be recserve-shelf.liquid among the theme's sections, since the page asks for it by that name. License: MIT
 
   The page holds an empty place. The browser then asks the shop for this section twice: for what the customer who is logged in
-  bought, which it gives to the gateway, and for the cards of the products that the gateway names.
+  bought, which it gives to the gateway, and for the cards of the products that the gateway names. The gateway takes purchases only
+  with the signature that is made here, since what goes with a thing that one customer alone bought is what that customer bought.
 {%- endcomment -%}
-{%- comment -%} The gateway's address, as a visitor's browser reaches it. {%- endcomment -%}
+{%- comment -%} The gateway's address, as a visitor's browser reaches it, and the key in its file shelf.key. No page shows the key. {%- endcomment -%}
 {%- assign gateway = 'https://shelf.example.com' -%}
+{%- assign key = '' -%}
 
 {%- assign asked = search.terms | split: ':' -%}
 {%- if section.id == 'recserve-shelf' and asked[0] == 'recserve' -%}
   {%- if asked[1] == 'bought' -%}
     {%- comment -%} For best sellers alone, delete from here {%- endcomment -%}
-    {%- assign undone = 'refunded,voided,expired' | split: ',' -%}
-    {%- for order in customer.orders -%}
-      {%- unless order.cancelled or undone contains order.financial_status -%}
+    {%- comment -%} An order counts once it is paid, since anybody can place one that is not. What waits for its money is only left out of the row. {%- endcomment -%}
+    {%- assign paid = 'paid,partially_paid,partially_refunded' | split: ',' -%}
+    {%- assign waits = 'authorized,pending' | split: ',' -%}
+    {%- capture bought -%}
+      {%- for order in customer.orders -%}
         {%- for line in order.line_items -%}
-          {%- if line.product.handle != blank %} {{ line.product.handle }}:{{ order.created_at | date: '%s' }}{% endif -%}
+          {%- if order.cancelled or line.product.handle == blank -%}
+          {%- elsif paid contains order.financial_status %} {{ line.product.handle }}:{{ order.created_at | date: '%s' -}}
+          {%- elsif waits contains order.financial_status -%}
+            {%- assign waiting = waiting | append: ' ' | append: line.product.handle -%}
+          {%- endif -%}
         {%- endfor -%}
-      {%- endunless -%}
-    {%- endfor -%}
+      {%- endfor -%}
+    {%- endcapture -%}
     {%- comment -%} to here. {%- endcomment -%}
+    <i data-bought="{{ bought | escape }}" data-signature="{{ bought | append: '' | hmac_sha256: key }}" data-waiting="{{ waiting | escape }}"></i>
   {%- else -%}
     {%- assign handles = asked[2] | split: ',' -%}
     {%- assign shown = 0 -%}
@@ -70,16 +79,15 @@
       };
       const find = async () => {
         // At the shop's root, where the handles are those of the export and not a translation's.
-        const lines = {% if customer %}(await shop('/search', 'bought')).textContent.match(/\S+:\d+/g) || {% endif %}[];
-        const bought = lines.map(line => line.split(':')).map(([item_id, at]) => ({item_id, ts: at * 1000})).sort((a, b) => b.ts - a.ts).slice(0, 500);
+        const {bought, signature, waiting = ''} = {% if customer %}(await shop('/search', 'bought')).querySelector('[data-bought]').dataset{% else %}{}{% endif %};
         const got = await fetch(gateway + '/v1/shelf', {
           method: 'POST',
-          body: JSON.stringify({bought{% if request.page_type == 'collection' and collection.handle != 'all' %}, category: {{ collection.handle | json }}{% endif %}}),
+          body: JSON.stringify({bought, signature{% if request.page_type == 'collection' and collection.handle != 'all' %}, category: {{ collection.handle | json }}{% endif %}}),
           signal: AbortSignal.timeout(3000)
         }).catch(why => { throw Error(gateway + ' does not answer: ' + why.message); });
         const answer = await got.json().catch(() => { throw Error('What answers at ' + gateway + ' is no recserve gateway: ' + got.status); });
-        if (!got.ok) throw Error(answer.error);
-        const cards = await shop({{ routes.search_url | json }}, '{% if request.page_type == 'product' %}{{ product.id }}{% endif %}:' + answer.items);
+        if (!answer.items) throw Error(answer.error || 'What answers at ' + gateway + ' is no recserve gateway: ' + got.status);
+        const cards = await shop({{ routes.search_url | json }}, '{% if request.page_type == 'product' %}{{ product.id }}{% endif %}:' + answer.items.filter(handle => !waiting.split(' ').includes(handle)));
         if (!cards.querySelector('.recserve-row') || /Liquid (syntax )?error/.test(cards.textContent)) throw Error(cards.textContent.trim());
         return cards.querySelector('.recserve-row');
       };

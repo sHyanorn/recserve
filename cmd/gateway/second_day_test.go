@@ -137,7 +137,7 @@ func runWithAdmin(t *testing.T, w io.Writer, dir, preload string) (url, admin st
 	done := make(chan error, 1)
 	go func() {
 		done <- run(slog.New(slog.NewTextHandler(w, nil)), addrs[0], addrs[1], "", dir, "", preload, "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
-			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
+			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "", "")
 	}()
 	url, admin = "http://"+addrs[0], "http://"+addrs[1]
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {

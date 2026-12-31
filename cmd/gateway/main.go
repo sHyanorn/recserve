@@ -48,7 +48,8 @@ func main() {
 	addr := flag.String("addr", ":8080", "listen address")
 	tokenFile := flag.String("api-token-file", "", "file holding the bearer token that POST /v1/recommend, /v1/similar and /v1/events then require, read at start without one trailing newline; empty for none, which leaves them open to anyone who reaches -addr")
 	adminAddr := flag.String("admin-addr", defaultAdminAddr, "admin API listen address (POST /v1/admin/swap), without authentication; empty for none")
-	shelfAddr := flag.String("shelf-addr", "", "listen address of POST /v1/shelf alone, which tells nothing of any customer and may face the internet behind a proxy that terminates TLS; empty for none")
+	shelfAddr := flag.String("shelf-addr", "", "listen address of POST /v1/shelf alone, which may face the internet behind a proxy that terminates TLS; empty for none")
+	shelfKeyFile := flag.String("shelf-key-file", "", "file holding the key with which the shop signs the purchases that it sends to POST /v1/shelf, read as -api-token-file is; without it, and for purchases without that signature, the answers are the best sellers")
 	dir := flag.String("bundle", "", "bundle directory")
 	testSplit := flag.String("test-split", "", "test split file; its first event bounds the bundle's train cutoff")
 	preload := flag.String("preload", "", "comma-separated split files whose events are loaded into the history store at start")
@@ -92,13 +93,13 @@ func main() {
 		os.Exit(2)
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if err := run(log, *addr, *adminAddr, *shelfAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, *streamScan, *retention, limits, *tokenFile); err != nil {
+	if err := run(log, *addr, *adminAddr, *shelfAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, *streamScan, *retention, limits, *tokenFile, *shelfKeyFile); err != nil {
 		log.Error("gateway stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, addr, adminAddr, shelfAddr, dir, testSplit, preload, ortLib, valkeyAddr, kafkaBrokers string, eventsTimeout time.Duration, shards shard.Config, shardAddrs string, hedgeDelay, prepareTimeout time.Duration, budgets recommend.Budgets, cacheSize int, cacheTTL time.Duration, drain, shutdownDelay time.Duration, exp *experiment.Experiment, exposureLog, streamScan bool, retention time.Duration, limits api.Limits, tokenFile string) (err error) {
+func run(log *slog.Logger, addr, adminAddr, shelfAddr, dir, testSplit, preload, ortLib, valkeyAddr, kafkaBrokers string, eventsTimeout time.Duration, shards shard.Config, shardAddrs string, hedgeDelay, prepareTimeout time.Duration, budgets recommend.Budgets, cacheSize int, cacheTTL time.Duration, drain, shutdownDelay time.Duration, exp *experiment.Experiment, exposureLog, streamScan bool, retention time.Duration, limits api.Limits, tokenFile, shelfKeyFile string) (err error) {
 	if dir == "" {
 		return errors.New("-bundle is required")
 	}
@@ -107,6 +108,14 @@ func run(log *slog.Logger, addr, adminAddr, shelfAddr, dir, testSplit, preload, 
 		if token, err = apitoken.Read(tokenFile); err != nil {
 			return fmt.Errorf("-api-token-file: %w", err)
 		}
+	}
+	var shelfKey string
+	if shelfKeyFile != "" {
+		if shelfKey, err = apitoken.Read(shelfKeyFile); err != nil {
+			return fmt.Errorf("-shelf-key-file: %w", err)
+		}
+	} else if shelfAddr != "" {
+		log.Warn("without -shelf-key-file POST /v1/shelf answers the best sellers alone")
 	}
 	stopTracing, err := tracing.Start("gateway", log)
 	if err != nil {
@@ -316,7 +325,7 @@ func run(log *slog.Logger, addr, adminAddr, shelfAddr, dir, testSplit, preload, 
 	// In the chunks /v1/events takes, so that an event waits for the state
 	// no longer than for one of those.
 	srv.Preload = func(files []string) (int, error) { return load(store, files, api.MaxEvents) }
-	srv.Prepare, srv.Events, srv.EventsTimeout, srv.Experiment, srv.Limits, srv.Token, srv.Retention = prepare, producer, eventsTimeout, exp, limits, token, retention
+	srv.Prepare, srv.Events, srv.EventsTimeout, srv.Experiment, srv.Limits, srv.Token, srv.Retention, srv.ShelfKey = prepare, producer, eventsTimeout, exp, limits, token, retention, shelfKey
 	if exposureLog {
 		srv.Exposures = api.NewExposures(os.Stdout)
 		srv.Register(srv.Exposures.Collector())

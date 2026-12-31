@@ -8,7 +8,8 @@
 # bundle that .env names, and know customer 1043, who is new in the second export.
 # For Shopify that is with the page's second compose.yaml, whose Caddy, here for
 # localhost and with a certificate of its own, must give a browser the shelf before
-# the round and after it, and nothing else of the gateway.
+# the round and after it, for purchases signed with the page's key and no others,
+# and nothing else of the gateway.
 # Then the shop deletes 8 of its 31 products: week.sh stops, and goes through with
 # --whole-list on its two lines. Last, both shops start on the public images of
 # 0.5.0 by the page of 0.5.0, move to these by docs/RUNNING.md, do a round with the
@@ -63,9 +64,16 @@ serves() { # VERSION WHAT: the gateway of VERSION, and nothing else, serves the 
   [[ $(curl -fs localhost:8080/metrics) = *"model_version=\"${bundle##*/}\""* ]] || fail "after $2 the gateway does not serve $bundle"
 }
 knows_1043() { curl -fs localhost:8080/v1/recommend -d "{\"user_id\":\"$(printf jane1043@example.com | sha256sum | cut -c1-64)\",\"k\":10}" | jq -e '.coverage != null' || fail "customer 1043 is not known"; }
-shelf() { # WHEN: a browser gets twenty handles without the thing bought, and none of the gateway's other routes
-  curl -fsk --retry 60 --retry-delay 1 --retry-all-errors https://localhost/v1/shelf -d "{\"bought\":[{\"item_id\":\"thing-07\",\"ts\":$(date +%s)000}]}" |
-    jq -e '(.items | length) == 20 and all(.items[]; startswith("thing-") and . != "thing-07") and (keys == ["items"])' || fail "no shelf $1"
+shelf() { # WHEN: a browser gets twenty handles, chosen by what was bought if that is signed, and none of the gateway's other routes
+  bought=" thing-07:$(date +%s)"
+  signature=$(printf %s "$bought" | openssl dgst -sha256 -hmac "$(sudo cat shelf.key)" -r | cut -c1-64)
+  ask() { curl -fsk --retry 60 --retry-delay 1 --retry-all-errors https://localhost/v1/shelf -d "$1"; }
+  nobodys=$(ask '{}')
+  signed=$(ask "{\"bought\":\"$bought\",\"signature\":\"$signature\"}")
+  jq -e '(.items | length) == 20 and all(.items[]; startswith("thing-") and . != "thing-07") and (keys == ["items"])' <<< "$signed" || fail "no shelf $1: $signed"
+  [ "$signed" != "$nobodys" ] || fail "the shelf does not take what the shop signed $1"
+  [ "$(ask "{\"bought\":\"$bought\",\"signature\":\"${signature//[0-7]/8}\"}")" = "$nobodys" ] || fail "the shelf takes another signature $1"
+  curl -s localhost:8080/metrics | grep '^recserve_shelf.*verified.* 1$' || fail "the signature is not counted $1"
   for route in v1/recommend v1/events v1/admin/swap metrics; do
     [ "$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost/$route" -d '{"user_id":"u","k":1}')" = 404 ] || fail "$route faces the internet $1"
   done
@@ -77,6 +85,7 @@ for shop in 'Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|ton
   # The category Toys has the things with an even number in both shops.
   "$root/scripts/readme-check.sh" "$page" 'The page of a category' '200 .coverage != null and .degraded == [] and (.items | length) > 5 and all(.items[].id; ltrimstr("thing-") | tonumber % 2 == 0)'
   if [ "$name" = shopify ]; then
+    "$root/scripts/readme-check.sh" "$page" 'On a Shopify page'
     compose 2 > compose.yaml
     docker compose up -d
     shelf "before a round"
