@@ -177,7 +177,7 @@ It is the SHA-256 of the e-mail address, in small letters and without blanks aro
 
 A row of recommended products in the shop's pages: on [Shopify](SHELF-SHOPIFY.md) by a file in the theme, on [WooCommerce](SHELF-WOOCOMMERCE.md) by a plugin.
 
-**If you have many products and few people buy each of them,** the row of most customers is best sellers alone, since a list reads only products that seven customers bought. In small shops of 2,000 orders that was so for 94% of the customers at an electronics shop, 25% at a cosmetics shop and 1% at a wholesaler ([record](../bench-results/recommend-people/measured.md)). In such a shop put the shelf on the pages of the products first. There these customers see what goes with the product.
+**If you have many products and few people buy each of them,** the row of most customers is best sellers alone, since a list reads only products that seven customers bought. In small shops of 2,000 orders that was so for 94% of the customers at an electronics shop, 25% at a cosmetics shop and 1% at a wholesaler ([record](../bench-results/recommend-people/measured.md)). In such a shop put the shelf on the pages of the products first. There these customers see what at least five customers bought with the product, and then the best sellers of its category.
 
 ## The page of a category
 
@@ -229,7 +229,7 @@ Each week export both files again, put them in the place of the old ones, and ru
 - **If orders are gone on purpose,** or many customers sent theirs back after a sale, add `--last ''` at the end of the line with `weekly.sh` for one run. If they are more than a tenth, that run ends with the old bundle and gives the commands that take the new one.
 - **If the list is right all the same,** as in a shop whose items sell out in days or that has deleted products, add `--whole-list` at the end of that line, and for Shopify to the line before it too.
 - **Install the updates of the machine's system** just before a round, and restart it: the gateway starts again by itself, but with the `compose.yaml` of this page it forgets the purchases that you sent since the last export. For a new version of recserve take [its commands](RUNNING.md#from-061-to-070), which do the round too.
-- **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not those that `.env`, `.env.before` and, after a [move from 0.5.0](RUNNING.md#from-050-to-060), `.env.0.5.0` name.
+- **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not those that `.env`, `.env.before` and, after a [move from 0.5.0](RUNNING.md#from-050-to-070), `.env.0.5.0` name.
 
 ## Three weeks of four without an export
 

@@ -21,7 +21,7 @@ recserve recommends items to your shop's customers. It learns from your own orde
 
 **Do your pages ask `/v1/recommend` of 0.6.0 or before for a customer?** Then whoever orders a product that only one or two others bought is shown what those bought, though no name. From 0.6.1 on a list reads only what seven customers or more bought. [Run a round with the new version today](docs/RUNNING.md#from-061-to-070). A list can [still tell something](docs/RUNNING.md#what-a-list-tells-of-another-customer), so if you sell what people keep to themselves, [leave those products out](docs/SHOPS.md#products-that-people-keep-to-themselves) of the list for sale, each week.
 
-**Do your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** They can show everybody what else the few buyers of an item bought. From 0.6.0 on they show only what at least five customers bought with it, and then best sellers, which in a small shop can still come from one order. Change the gateway, then clear your cached pages. Until then [take it off your pages](docs/RUNNING.md#item-pages).
+**Do your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** They can show everybody what else the few buyers of an item bought. From 0.6.0 on they show only what at least five customers bought with it, and then best sellers, which in a small shop can still come from one order. [Upgrade with a round](docs/RUNNING.md#from-050-to-070), then clear your cached pages. Until then [take it off your pages](docs/RUNNING.md#item-pages).
 
 ## What it finds
 
