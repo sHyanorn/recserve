@@ -5452,3 +5452,20 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **Which way.** Of `window`, `window, age` and `window, age, weights` it is the first, unless another one's mean over the kinds, both measures and the ages 1, 3, 5, 7, 14 and 21 is better for certain. `list where empty` goes in instead if the way chosen is not better than it for certain by the new ones, neither over the ages 1 to 7 nor at 14 days. If `five since` breaks a point and another rule breaks none, that one is proposed. If each breaks one, nothing goes in and the figures say why
 - Said besides and judged by nothing: 21 and 28 days, the best sellers of the day and those at the export, which part of what is lost comes from where, and what half as many lines would do where a part is sent
 - What runs: `between.py` with SHA-256 1da8596652c5bd7569a85c2a74f507076ba0ff397c53dd73dbc470deadd0a3c9. Each shop is kept once it is counted, and none is counted twice
+- **Amended 2026-12-31, before any of the ways was counted.** Two things came in between: more figures of the reader, and that each shift has to be tried by itself
+  - **Known now too:** the reader's table of two shops, four products, new ones, right of 100 shown, asked in the week after 2011-10-28 and the three Fridays after it, and after 2020-10-24 and the three Saturdays after it. All of these days lie after the weeks named above
+
+    | shop | days since the export | an export of the day | the old one | the old one, asked with the time of its export | best sellers of the day |
+    |---|---:|---:|---:|---:|---:|
+    | Online Retail II | 7 | 11.373 | 9.881 | 9.288 | 5.627 |
+    | Online Retail II | 14 | 10.799 | 4.610 | 8.013 | 5.178 |
+    | Online Retail II | 21 | 9.578 | 3.831 | 6.631 | 4.126 |
+    | electronics | 7 | 0.744 | 0.602 | 0.658 | 0.518 |
+    | electronics | 14 | 0.677 | 0.445 | 0.521 | 0.476 |
+    | electronics | 21 | 0.639 | 0.397 | 0.495 | 0.478 |
+
+    So to move every time at once did worse after 7 days at Online Retail II and better at the other five. The replay gives the three lines of Online Retail II to the last digit. Those of the electronics shop were still being computed when this was written, and no way is counted before they agree
+  - **The ways** are now each of the three shifts by itself, `window`, `age` and `weights`, and each two and all three together. One with `window` can be taken, and the other three say what a shift is worth alone
+  - **What chooses and what judges.** The earlier half of each kind's bundles chooses among the four with `window`: Online Retail II's first 8, the electronics shop's first 5, the cosmetics shop's and Ta-Feng's first 2, and the small shops of the seeds 12 to 21. It does so by the ages 1, 3, 5, 7, 14 and 21, as above. The later half judges the way chosen and the rule by points 1 to 5, and against `list where empty`. All together is reported beside it. The weeks of two bundles 7 days apart overlap, so at the cosmetics shop and at Ta-Feng the halves share some weeks at other ages. No half is new evidence for this product, since other questions have read them all
+  - **The days between,** 2, 4, 6, 8, 9, 11, 12 and 13, are counted for the gateway of 0.7.0 and for `window`. From them comes the day to tell an owner: the first on which a gateway without purchases finds fewer new ones than the best sellers of the day, there and on each later day up to 14. It is told by shop with its interval, and judges nothing
+  - `between.py` now has SHA-256 1518e5064fe9722ab1ad40386fdbacc403023486077f0d3270b21592589df2b1. `lose` counts what it counted before

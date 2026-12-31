@@ -1,6 +1,6 @@
 """What a shop that sends no purchases loses between two rounds, and from when on its 14 days count (docs/DECISIONS.md, D463).
 
-usage: between.py lose|rules|gateway WORK [--shop NAME...] [--jobs N]
+usage: between.py lose|rules|days|gateway WORK [--shop NAME...] [--jobs N]
        between.py table WORK OUT
 
 A study in this process: nothing of the product is changed. WORK/auto has the orders as own_auto.py lines puts them there, of the shops before their
@@ -8,8 +8,8 @@ validation cuts, and WORK gets what the steps count. The same command goes on af
 
 A bundle is made of a shop's orders before a moment. So many days later, AGES, those are asked for who buy in the week from then on and had bought before. The
 gateway holds the orders of the export alone, as where a shop sends nothing, or those since then too. lose counts the right items among ten of both and
-gives the first, one after another, what the second reads besides. rules counts the ways to say where the 14 days begin. gateway holds the lists of
-this replay against those of bin/gateway. table writes the sums to OUT.
+gives the first, one after another, what the second reads besides. rules counts the ways to say where the 14 days begin, and days the days between those
+of AGES. gateway holds the lists of this replay against those of bin/gateway. table writes the sums to OUT.
 """
 
 import pathlib
@@ -41,7 +41,7 @@ import together
 import numpy as np
 
 DAY, WEEK, K = ba.DAY, 7 * ba.DAY, 10
-AGES = 0, 1, 3, 5, 7, 10, 14, 21, 28
+AGES, BETWEEN = (0, 1, 3, 5, 7, 10, 14, 21, 28), (2, 4, 6, 8, 9, 11, 12, 13)
 RULE = rules.RULES["gate 7 in all, floor 5, taught without"]  # what the gateway of 0.7.0 reads
 CROWD, SELLERS, POPULAR = RULE.others, RULE.floor, build.POPULAR_TOP
 STARTS = {"uci": (0, 28, 15), "electronics": (0, 14, 10), "cosmetics": (0, 7, 4), oa.GROCERY: (0, 7, 4)}  # the bundles: days from a case's first period, days between two, how many
@@ -221,7 +221,7 @@ def counted(a):
         return
     b, arrays = bundle_of(work, name, shop.known), {}
     sent = rules.State(shop.every, b.ix)
-    for age in AGES:
+    for age in BETWEEN if step == "days" else AGES:
         m = moment(shop, shop.end + age * DAY, 1)
         if not m.users:
             continue
@@ -298,12 +298,13 @@ TESTED = 3, 7, 14, 21  # the ages at which somebody has placed one test order
 def rules_(b, shop, sent, m, past):
     """The ways to read the live state where nothing was sent, then the rules for where the 14 days begin with one test order, with a part of the orders and with all."""
     ts, end = m.ts, min(b.end + 1, m.ts)
-    unsent, early = Live(b, b.state, ts), Live(b, b.state, ts, end)
-    old = early.but(first_ts=np.minimum(b.state.first_ts, end) + ts - end)  # as many days old as an item was then
-    none = not unsent.counts[0].any()
-    out = {"0.7.0": asked(b, m, unsent, past[0]), "window": asked(b, m, early, past[0]), "best sellers alone": asked(b, m, unsent.but(best=early.best), past[0]),
-           "window, age": asked(b, m, old, past[0]), "window, age, weights": asked(b, m, early, past[0], end)}
-    out["list where empty"] = out["best sellers alone" if none else "0.7.0"]
+    unsent, early, first = Live(b, b.state, ts), Live(b, b.state, ts, end), np.minimum(b.state.first_ts, end)
+    out = {"best sellers alone": asked(b, m, unsent.but(best=early.best), past[0])}
+    for window, live in (("", unsent), ("window", early)):
+        for age, at in (("", ts), ("age", end)):  # until when an item's days count, and what the customer's purchases weigh
+            for weights, now in (("", ts), ("weights", end)):
+                out[", ".join(filter(None, (window, age, weights))) or "0.7.0"] = asked(b, m, live.but(first_ts=first + now - at), past[0], now)
+    out["list where empty"] = out["0.7.0" if unsent.counts[0].any() else "best sellers alone"]
 
     def by(what, state, history):
         known = {}
@@ -322,7 +323,13 @@ def rules_(b, shop, sent, m, past):
     return out
 
 
-STEPS = {"lose": lose, "rules": rules_}
+def days(b, _, sent, m, past):
+    unsent, full = Live(b, b.state, m.ts), Live(b, sent, m.ts)
+    return {"nothing sent": asked(b, m, unsent, past[0]), "window": asked(b, m, Live(b, b.state, m.ts, b.end + 1), past[0]), "sent": asked(b, m, full, past[1]),
+            "best sellers of the day": sellers(b, m, full.best, past[1])}
+
+
+STEPS = {"lose": lose, "rules": rules_, "days": days}
 
 
 def gateway(a):
@@ -370,40 +377,48 @@ WHAT = {NEW: "New ones, without `own`", AUTO: 'All, with `"own":"auto"`'}
 DRAWS, WEEKS = sh.RESAMPLES, {"1 to 7": (1, 3, 5, 7), "14": (14,), "21": (21,), "28": (28,)}
 
 
+def files_of(work, step, name, half=None):
+    """The files of a kind of shop, or those of its earlier bundles, 0, by which a way is chosen, or of the later ones, 1, by which it is judged; of small shops by their seeds."""
+    at = name.replace(", 2,000 orders", " small ")
+    numbers = SEEDS if at != name else range(STARTS[name][2])
+    middle = numbers[0] + (len(numbers) + 1) // 2
+    files = [work / step / f"{at if at != name else at + '@'}{n}.npz" for n in numbers if half is None or (n >= middle) == half]
+    return [f for f in files if f.exists()]
+
+
 class Kind:
     """The sums over each customer's requests at a shop, or at the small ones cut from it, and of draws of the customers with all of theirs."""
 
-    def __init__(self, work, step, name):
-        rows, at = defaultdict(list), name.replace(", 2,000 orders", " small ")
-        files = [np.load(f) for f in sorted((work / step).glob(f"{at}*.npz")) if f.name[len(at)] in "@0123456789"]
+    def __init__(self, work, step, name, half=None):
+        rows, self.ages = defaultdict(list), BETWEEN if step == "days" else AGES
+        files = [np.load(f) for f in files_of(work, step, name, half)]
         self.shops, users, asked_ = len(files), {}, []
         self.systems = list(dict.fromkeys(k.partition("/")[2] for d in files for k in d.files if "/" in k and not k.endswith(("/user", "/of", "from"))))
         for d in files:
             for age in {k.partition("/")[0] for k in d.files if "/" in k}:
                 who = [users.setdefault(u, len(users)) for u in d[f"{age}/user"].tolist()]
-                got = [d[k] if (k := f"{age}/{s}") in d.files else np.full((len(who), 1), np.nan) for s in self.systems]
-                rows[int(age)].append((who, np.stack([np.pad(x, ((0, 0), (0, 4 - x.shape[1]))) for x in got], 1)))
+                got = [np.pad(x, ((0, 0), (0, 4 - x.shape[1]))) if (k := f"{age}/{s}") in d.files and len(x := d[k]) else np.zeros((len(who), 4)) for s in self.systems]
+                rows[int(age)].append((who, np.stack(got, 1)))
                 asked_.append((int(age), d[f"{age}/of"]))
-        self.asked = {age: np.concatenate([x for a, x in asked_ if a == age]) for age in AGES}
-        sums = np.zeros((len(users), len(AGES), len(self.systems), 5))
-        for a, age in enumerate(AGES):
+        self.asked = {age: np.concatenate([x for a, x in asked_ if a == age]) for age in self.ages}
+        sums = np.zeros((len(users), len(self.ages), len(self.systems), 5))
+        for a, age in enumerate(self.ages):
             for who, got in rows[age]:
                 np.add.at(sums[:, a], who, np.concatenate([got, np.ones((*got.shape[:2], 1))], 2))
         flat, rng = np.nan_to_num(sums, nan=0.).reshape(len(users), -1).astype(np.float32), np.random.default_rng(sh.SEED)
-        self.none = np.isnan(sums).any((0, 3))
         drawn = [flat.sum(0, dtype=np.float64)[None]] + [rng.multinomial(len(users), np.full(len(users), 1 / len(users)), 250).astype(np.float32) @ flat for _ in range(DRAWS // 250)]
         self.sums = np.concatenate(drawn).reshape(-1, *sums.shape[1:])  # the first of all customers, then the draws
 
     def right(self, system, what, ages):
         """Right ones of 100 shown, a mean over the ages: of all customers, then of each draw."""
-        at = [AGES.index(a) for a in ages]
+        at = [self.ages.index(a) for a in ages]
         x = self.sums[:, at, self.systems.index(system)]
         return (100 / K * x[..., what] / np.maximum(x[..., 4], 1)).mean(1)
 
 
-def change(a, b):
-    """The change of b to a with its 95% interval."""
-    x = a / np.maximum(b, 1e-9) - 1
+def change(a, b=None):
+    """The change of b to a, or a change itself, with its 95% interval."""
+    x = a if b is None else a / np.maximum(b, 1e-9) - 1
     return "{:+.1%} ({:+.1%} to {:+.1%})".format(x[0], *np.percentile(x[1:], [2.5, 97.5]))
 
 
@@ -415,9 +430,9 @@ KINDS = [*STARTS, *(f"{name}, 2,000 orders" for name in oa.SHOPS)]
 PARTS = {"what sells: the list": "best sellers", "what sells: the counts that the ranker reads": "counts", "what was bought together": "pairs", "the customer's own purchases": "own purchases"}
 
 
-def kinds_of(work, step):
+def kinds_of(work, step, half=None):
     with ProcessPoolExecutor() as ex:
-        return dict(zip(KINDS, ex.map(functools.partial(Kind, work, step), KINDS)))
+        return dict(zip(KINDS, ex.map(functools.partial(Kind, work, step, half=half), KINDS)))
 
 
 def lose_table(work):
@@ -443,7 +458,67 @@ def lose_table(work):
     return text
 
 
-TABLES = {"lose": lose_table}
+WAYS = "window", "window, age", "window, weights", "window, age, weights"
+BESIDE = "age", "weights", "age, weights", "best sellers alone", "list where empty"
+SENDS = {"sent": (1, 3, 5, 7), "one test order": (3, 7), "one test order, 14 days": (14,), "5% sent": TESTED, "20% sent": TESTED}
+DECIDES = 1, 3, 5, 7, 14, 21  # the ages by which one of WAYS is taken
+
+
+def over(k, a, b, what, ages):
+    return k.right(a, what, ages) / np.maximum(k.right(b, what, ages), 1e-9) - 1
+
+
+def changes(kinds, names, base, what, ages, label="shop"):
+    """A table of the change of each system to that of 0.7.0 at each kind of shop, and the mean of the kinds."""
+    x = {name: [over(k, n, base, what, ages) for n in names] for name, k in kinds.items()}
+    return lines_of([label, *(n.rpartition("sent, ")[2] for n in names)], [[name, *map(change, row)] for name, row in x.items()] + [["the mean of these", *(change(np.mean(c, 0)) for c in zip(*x.values()))]])
+
+
+def rules_table(work):
+    text = ["# By the earlier half of the bundles: which way", "", "The mean over the kinds, both measures and 1, 3, 5, 7, 14 and 21 days since the export, nothing sent.", ""]
+    first = kinds_of(work, "rules", 0)
+    x = {way: np.mean([over(k, way, "0.7.0", what, DECIDES) for k in first.values() for what in WHAT], 0) for way in (*WAYS, *BESIDE)}
+    text += lines_of(["way", "over 0.7.0", "over `window`"], [[way, change(v), change(v - x["window"])] for way, v in x.items()])
+    for title, kinds in (("# By the later half of the bundles: the line", kinds_of(work, "rules", 1)), ("# By all bundles", kinds_of(work, "rules"))):
+        text += [title, ""]
+        for what, name in WHAT.items():
+            text += [f"## {name}: nothing sent, over 0.7.0", ""]
+            for label, ages in WEEKS.items():
+                text += [f"### {label} days since the export", "", *changes(kinds, WAYS, "0.7.0", what, ages), *changes(kinds, BESIDE, "0.7.0", what, ages)]
+            text += [f"## {name}: by the rule that says from when on a shop sends, over 0.7.0", ""]
+            for label, ages in SENDS.items():
+                who = label.partition(",")[0]
+                text += [f"### {label}{', 3 and 7 days' * (ages == (3, 7))}", "", *changes(kinds, [f"{who}, {rule}" for rule in list(FROM)[1:]], f"{who}, 0.7.0", what, ages)]
+    text += ["# Each number of days", "", "Right of 100 shown, by all bundles.", ""]
+    for what, title in WHAT.items():
+        for name, k in kinds.items():
+            text += [f"## {title}, {name}", "", *lines_of(["days", "0.7.0", *WAYS, *BESIDE, "all sent"], [[str(a), *(f"{k.right(s, what, (a,))[0]:.2f}" for s in ("0.7.0", *WAYS, *BESIDE, "sent, 0.7.0"))] for a in AGES])]
+    text += ["# How many days before the request the 14 days end", "", "A mean over the bundles.", ""]
+    rows = []
+    for name in KINDS:
+        files = [np.load(f) for f in files_of(work, "rules", name)]
+        mean = lambda s, ages: np.mean([d[f"{a}/{s}, from"][0] for d in files for a in ages if f"{a}/{s}, from" in d.files])
+        rows += [[f"{name}, {who}", *(f"{mean(f'{who}, {rule}', ages):.2f}" for rule in list(FROM)[1:])] for who, ages in (("sent", AGES), *((w, TESTED) for w in ("one test order", "5% sent", "20% sent")))]
+    return text + lines_of(["shop", *list(FROM)[1:]], rows)
+
+
+def days_table(work):
+    """From which day on the gateway of 0.7.0 without purchases finds less than the best sellers of the day."""
+    text, of = [], {step: kinds_of(work, step) for step in ("lose", "rules", "days")}
+    for what, title in WHAT.items():
+        text += [f"## {title}", ""]
+        for name in KINDS:
+            rows = []
+            for day in range(15):
+                far = lambda system: (of["days"] if day in BETWEEN else of["rules" if system == "window" else "lose"])[name].right(system, what if system != "best sellers of the day" else int(what != NEW), (day,))
+                best, lists = far("best sellers of the day"), {s: far(s) for s in ("nothing sent", "window", "sent")}
+                less = lambda x: "{:+.2f} ({:+.2f} to {:+.2f})".format((d := x - best)[0], *np.percentile(d[1:], [2.5, 97.5]))
+                rows.append([str(day), f"{best[0]:.2f}", *(f"{x[0]:.2f}" for x in lists.values()), less(lists["nothing sent"]), less(lists["window"])])
+            text += [f"### {name}", "", *lines_of(["days since the export", "best sellers of the day", "nothing sent", "window", "sent", "nothing sent less the best sellers", "window less the best sellers"], rows)]
+    return text
+
+
+TABLES = {"lose": lose_table, "rules": rules_table, "days": days_table}
 
 
 if __name__ == "__main__":
@@ -456,6 +531,7 @@ if __name__ == "__main__":
     p.add_argument("--of", choices=TABLES, help="with table: the step whose sums it writes")
     a = p.parse_args()
     if a.step == "table":
-        sys.exit(a.out.write_text("\n".join(TABLES[a.of](a.work))))
+        a.out.write_text("\n".join(TABLES[a.of](a.work)))
+        sys.exit()
     with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as ex:
         list(ex.map(gateway if a.step == "gateway" else counted, [(a.step, a.work, s) for s in a.shop]))
