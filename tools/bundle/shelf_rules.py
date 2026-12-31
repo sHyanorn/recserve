@@ -624,7 +624,7 @@ def of_customers(work, name, _, trees, to):
 
 
 MADE = {f"made up {c:,}": (c, i) for c, i in ((230, 300), (1000, 600), (6000, 3000))}
-SEEDS = {name: range(11, 11 + n) for name, n in (("made up 230", 50), ("made up 1,000", 20), ("made up 6,000", 10), ("small", 10))}  # the small trials had 1 to 3; so many that each group has 100 products
+SEEDS = {name: range(11, 11 + n) for name, n in (("made up 230", 50), ("made up 1,000", 20), ("made up 6,000", 10), ("small", 10))}  # the small trials had 1 to 3; so many that each group of these has 100 products
 PUBLIC = tuple(ba.SHOPS)
 
 
