@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"math"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -688,14 +687,7 @@ func runGateway(t *testing.T, dir, preload, brokers string) (string, func()) {
 // runGatewayLog is runGateway logging to log.
 func runGatewayLog(t *testing.T, log *slog.Logger, dir, preload, brokers string) (string, func()) {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
+	addr := infratest.FreeAddr(t)
 	done := make(chan error, 1)
 	go func() {
 		done <- run(log, addr, "", "", dir, "", preload, "", "", brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,

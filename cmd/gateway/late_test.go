@@ -10,7 +10,6 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"slices"
 	"strconv"
@@ -39,19 +38,14 @@ import (
 // and the channel that gets what it ends with.
 func runOnValkey(t *testing.T, log *slog.Logger, addr, brokers, preload string) (url, admin string, done chan error) {
 	t.Helper()
-	listen := make([]string, 2)
-	for i := range listen {
-		s := httptest.NewServer(nil)
-		listen[i] = s.Listener.Addr().String()
-		s.Close()
-	}
+	apiAddr, adminAddr := infratest.FreeAddr(t), infratest.FreeAddr(t)
 	dir := bundletest.Write(t)
 	done = make(chan error, 1)
 	go func() {
-		done <- run(log, listen[0], listen[1], "", dir, "", preload, "", addr, brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+		done <- run(log, apiAddr, adminAddr, "", dir, "", preload, "", addr, brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
 			recommend.Budgets{}, 100, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "", "")
 	}()
-	url, admin = "http://"+listen[0], "http://"+listen[1]
+	url, admin = "http://"+apiAddr, "http://"+adminAddr
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		resp, err := http.Get(url + "/readyz")
 		if err == nil && resp.Body.Close() == nil && resp.StatusCode == http.StatusOK {
