@@ -71,6 +71,7 @@ def test_a_column_is_tested_on_requests_that_did_not_teach_it():
         x[:, every.index("sum of likeness")] = y
         lessons.append(p.Lesson((n, 0), {"moment"}, ids, np.full(60, p.NEAR), x, None, y, None, None))
     assert room.tested(room.WAYS[room.ALONE], lessons) == 1200 > 3 * room.tested(room.WAYS[ar.KNOWN], lessons)
+    assert len({room.tested(room.WAYS[way], lessons[: build.FEW - 1]) for way in (ar.KNOWN, room.ALONE)}) == 1  # the fixed weights have none for the column
     for q in lessons[1::2]:
         q.x[:] = 0
     assert room.tested(room.WAYS[room.ALONE], lessons) < 600

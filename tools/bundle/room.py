@@ -143,7 +143,7 @@ def tested(way, lessons):
     some = [(q.x[at][:, columns], q.y[at], q.ids[at]) for q in lessons[: build.MOST] for at in [way.rows(q.bits)]]
     teach = sum(bool(y.any() and not y.all()) for _, y, _ in some)
     with p.ranker_of([p.names(NAMES)[c] for c in columns]):
-        scores = build.unseen_scores(some, len(columns), teach >= build.LEAST if teach >= build.FEW else None)
+        scores = build.unseen_scores(some, len(columns), teach >= build.LEAST) if teach >= build.FEW else [x @ np.pad(build.OF_SMALL, (0, len(columns) - len(build.OF_SMALL))) for x, *_ in some]
     return sum(int(y[np.lexsort((ids, -s))[: sh.K]].sum()) for (_, y, ids), s in zip(some, scores))
 
 
