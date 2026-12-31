@@ -636,7 +636,7 @@ docker compose up -d
 
 - **Take `/v1/similar` off your item pages first.** With 0.5.0 they can show again what a few customers bought ([Item pages](#item-pages)).
 - **With `docker run`,** `docker rm -f recserve` takes the place of the last line. Then start the `docker run` that you had, with the image of 0.5.0 and the bundle and the files that `.env` names.
-- **On Shopify** write `0.5.0` for the version of `recserve-bundle` in `week.sh`.
+- **On Shopify** write `0.5.0` for the version of `recserve-bundle` in `week.sh`. If you have opened the gateway for the shelf, see [Back to 0.6.0](#back-to-060) first.
 - **On WooCommerce** `week.sh` stays if it still has the line with `awk` and the file of the products has no `Name` and `Categories`. Otherwise put these two lines in the place of its last ones. They read the file with all four columns, which 0.5.0 cannot:
   ```sh
   { echo item_id; sed -nE 's/^([0-9]+),("([^"]|"")*"|[^",]*),1,.*/\1/p' wc-product-export.csv; } > for-sale.csv
@@ -702,7 +702,7 @@ docker compose up -d
 ```
 
 - **Each round needs an export again.**
-- **On Shopify** write `0.6.0` for the version of `recserve-bundle` in `week.sh`.
+- **On Shopify** write `0.6.0` for the version of `recserve-bundle` in `week.sh`. If you have opened the gateway for [the shelf](SHELF-SHOPIFY.md), first put the `compose.yaml` of [SHOPS.md](SHOPS.md#build-serve-and-ask) back: 0.6.0 does not know the shelf's flags and would not start. The place in your pages is then empty.
 - **With `docker run`,** `docker rm -f recserve` takes the place of the last line. Then start the image of 0.6.0 as above.
 - **For 0.5.0** go by [its own steps](#back-to-050), since its gateway refuses a bundle of 0.7.0.
 

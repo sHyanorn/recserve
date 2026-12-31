@@ -4652,7 +4652,8 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - No purchase was lost or counted twice, those that the old version took included. Each of the three new bundles was that of a full export of the same orders
   - After the way back a round without an export reads from the last export's end again and gives the same bundle as if there had been no way back
   - The gateway of 0.6.0 serves the bundle of 0.7.0, and that of 0.5.0 refuses it with D328's words
-- `scripts/readme-images.sh` and `scripts/shops-images.sh` run the section's commands in CI, both versions on this tree's images
+- `scripts/readme-images.sh` and `scripts/shops-images.sh` run the section's commands in CI, from the public images of 0.5.0 and of 0.6.0 to this tree's, with a round and the way back
+- Amended 2026-12-31: from 0.5.0 one command comes first, which keeps `.env` as `.env.0.5.0`, since the way back needs the bundle that 0.5.0 built. The run above was made again after the released 0.6.0 had come in, from the public images of each and with the same outcome, and then with a round of the old version after the way back. Where ten customers or more teach the ranker, 0.6.0 and 0.7.0 make the same bundle of one split, seen at made-up shops of 200 and of 5,000 customers
 
 ## D359 The round says when a small shop's ranker changes its teachers
 - Date: 2026-12-31
