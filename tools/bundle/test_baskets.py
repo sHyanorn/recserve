@@ -228,9 +228,84 @@ def test_the_table_from_end_to_end(rows, monkeypatch, tmp_path):
     assert "It passes" in parts[b.COLUMN] and "**-" not in parts[b.COLUMN]
     assert "It is out" in parts[b.CANDIDATES] and "**-" not in parts[b.CANDIDATES]
     assert "It is out" in parts[b.WEIGHT] and parts[b.WEIGHT].count("**-100") == 2 * parts[b.WEIGHT].count("\n| ") - 2
+    b.shelf_everywhere(tmp_path, tmp_path, 1)
+    kept, seen = {path: dict(np.load(path)) for path in tmp_path.glob("shelf/*/*.npz")}, {}
+    for name, (a, c, today) in {"alike": (1, 1, 1), "a": (5, 4, 1), "b": (4, 5, 1), "near": (1100, 1105, 1000), "worse": (0, 0, 1), "late": (5, 4, 1)}.items():
+        for path, x in kept.items():
+            if "judged 7" in x:
+                by = np.array([today, a, *[c] * (len(b.ORDERS) - 2)])
+                if name == "b":  # one pair finds far more at uci, and another a little more elsewhere
+                    at, more = (5, 45) if "uci" in str(path.relative_to(tmp_path)) else (9, 1)
+                    by[at] += more
+                after = np.minimum(by, 1) if name == "late" else by  # what the days of the choice show is gone on the judged ones
+                b.together.save(path, **{k: np.concatenate([np.tile(after if k.startswith("judged") else by, (*v.shape[:-1], 1)), v[..., len(by) :]], -1) if v.dtype.kind in "iu" and v.ndim else v for k, v in x.items()})
+        with monkeypatch.context() as patched:
+            whole, cut = b.of_customers, b.small_cells
+            patched.setattr(b, "of_customers", lambda *a: todays(whole(*a), today))
+            patched.setattr(b, "small_cells", lambda *a: ({cell: todays(x, today) for cell, x in cut(*a)[0].items()}, {}))
+            b.shelf_table(tmp_path, tmp_path / f"shelf-{name}.md", "there")
+        seen[name] = (tmp_path / f"shelf-{name}.md").read_text()
+    assert all(f"**({x}) is taken**" in seen[name] for name, x in (("a", "a"), ("b", "b"), ("near", "a"), ("alike", "a"), ("late", "a")))
+    pairs = {line.split(" | ")[0][2:]: line.split(" | ")[5] for line in seen["b"].splitlines() if line.count(" | ") == 7}
+    assert b.ORDERS[5] == (np.inf, .5) and b.ORDERS[9] == (112, .2)
+    assert pairs["uci"] == "112 days, 0.2" and pairs["cosmetics"] == pairs["X5"] == "never, 0.5"
+    assert "**It passes**" in seen["a"] and "+400" in seen["a"] and "**It passes**" in seen["b"] and "the mean gain is +0.0%" in seen["alike"] and "(a) and +300.00% by (b)" in seen["late"] and "the mean gain is +0.0%" in seen["late"]
+    assert "**It is out:**" in seen["worse"] and seen["worse"].count("**-100") == len(b.FULL) + len(b.small_cells(tmp_path / "small")[0])
     give(lambda k, v: np.concatenate([np.ones_like(v[..., :4]), v[..., 4:]], -1) if v.ndim and v.shape[-1] in (4, 5) and v.dtype.kind in "iuf" else v)
     b.table(tmp_path, tmp_path / "same.md", "there")
     assert "recserve holds" in (tmp_path / "same.md").read_text() and "**-" not in (tmp_path / "same.md").read_text()
+
+
+def todays(cell, right):
+    """A cell whose recserve has so many right ones among the first five own items."""
+    lists, users = cell
+    return lists | {"recserve": np.concatenate([lists["recserve"][:, :3], np.full((len(lists["recserve"]), 1), right), lists["recserve"][:, 4:]], 1)}, users
+
+
+def test_the_shelf_s_orders_are_plain_counts(small, monkeypatch):  # noqa: F811
+    """What stands first by the times bought and by list c in one formula, counted in plain loops with an item of fewer than seven customers at the shop's mean share and without sales, and with every item read; and by the score of "auto", which is that of the replay where every item is read, and else made of nothing that is known of an item of fewer than seven."""
+    (_, start, _, who), _ = small
+    rows = who["inside"][1]
+    before = [r for r in rows if r[2] < start]
+    shop, reads = b.sc.Shop(before), []
+    real = b.own_input
+    monkeypatch.setattr(b, "own_input", lambda *a: reads.append(a) or real(*a))
+    asked, right, *counts = b.shelves(rows, start, build.SEED, "uci")
+    monkeypatch.setattr(b, "own_input", real)
+    monkeypatch.setattr(b.p, "NAMED", 5)
+    _, lists, *same = b.ours(rows, start, build.SEED, "uci", ("UP-CF", {"new": b.Upcf(5, 5, .5), "all": b.Upcf(5, 5, .5)}))
+    assert counts == same and (right[0][:, 0] == lists[b.p.TODAY][:, 3]).all() and (right[0][:, 1] == lists[b.COLUMN][:, 3]).all()
+    known = sum(any(v == u and t >= start - b.p.YEAR for v, _, t in before) for u in asked.users)
+    assert b.behind([("a", "x", 1), ("a", "y", 2), ("c", "x", 1), ("c", "x", 3)], {"x": 1, "y": 2}).tolist() == [0, 1, 1]
+    year, share = start - b.p.YEAR, np.exp(build.bought_again(before, shop.ix))
+    items = {}
+    for u, i, t in before:
+        if t >= year:
+            items.setdefault(u, set()).add(i)
+    behind = {i: sum(i in some and len(some) > 1 for some in items.values()) for i in shop.ix}
+    lines = {i: sum(j == i and t >= start - b.sh.W for _, j, t in before) for i in shop.ix}
+    changed = 0
+    for least in (b.SEVEN, 0):
+        for at, (half, power) in [(0, (np.inf, 0)), *((b.ORDERS.index(x), x) for x in ((28, .3), (np.inf, 1), (7, 0)))]:
+            for r, u in enumerate(asked.users):
+                mine = {}
+                for v, i, t in before:
+                    if v == u and t >= year:
+                        mine.setdefault(i, []).append(t)
+                score = {}
+                for i, ts in mine.items():
+                    stands = behind[i] >= least
+                    score[i] = len(ts) if at == 0 else sum(.5 ** ((start - t) / b.fresh.DAY / half) for t in ts) * share[shop.ix[i] if stands else 0] * (1 + (lines[i] if stands else 0)) ** power
+                first_ = sorted(mine, key=lambda i: (-round(score[i], 12), -max(mine[i]), i))[: b.SHELF]
+                assert right[least][r, at] == len(asked.bought[u].intersection(first_)), (least, at, u)
+        changed += (right[least] != right[b.SEVEN]).any()
+    names = {n: i for i, n in shop.ix.items()}
+    few = 0
+    for x, _, mine, ids, _ in reads[-2 * known : -known]:
+        for row, i, read in zip(x, mine.tolist(), ids.tolist()):
+            assert read == (i if behind[names[i]] >= b.SEVEN else 0) and (read > 0 or np.count_nonzero(row) <= 1)
+            few += read == 0
+    assert changed and few and all((ids == mine).all() for _, _, mine, ids, _ in reads[-known:])
 
 
 @pytest.mark.parametrize("method, setting", [("TIFU-KNN", b.Tifu(5, .5, 3, .9, .7)), ("UP-CF", b.Upcf(5, 5, .5))])

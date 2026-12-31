@@ -9,6 +9,8 @@ usage: baskets.py published DIR OUT
        baskets.py table WORK OUT --registered COMMIT
        baskets.py ways WORK MARKET [--jobs N]
        baskets.py ways-table WORK OUT
+       baskets.py shelf WORK MARKET [--jobs N]
+       baskets.py shelf-table WORK OUT --registered COMMIT
 
 published counts both on the authors' own split of Ta-Feng, in DIR, the
 directory data of their repository, beside the figures that they printed.
@@ -20,8 +22,10 @@ and, in MARKET, by small_lists.py cut. table applies the rule. It runs only if
 COMMIT is on origin and holds this program as it stands here. ways asks at the
 same shops, 28 days earlier, what recserve finds with the neighbours of the
 better rival in its ranker, its candidates and its weights, and ways-table
-applies the rule to that. The same command goes on after a stop. No row of DATA, WORK or MARKET enters the repository, and
-OUT must not exist.
+applies the rule to that. shelf and shelf-table are D383's: the five own items
+that come first, by other orders than the times bought. The same command goes on
+after a stop. No row of DATA, WORK or MARKET enters the repository, and OUT must
+not exist.
 """
 
 import pathlib
@@ -479,13 +483,17 @@ BEST = 100  # items that the neighbours name as candidates
 WAYS = {p.TODAY: sl.WAY, COLUMN: sl.WAY._replace(more=(*sl.WAY.more, "share of near")), CANDIDATES: sl.WAY._replace(sources=sl.WAY.sources | p.FIRST_TABLE << len(sl.SOME.tables), more=(*sl.WAY.more, "share of near"))}
 
 
-def ours(rows, T, seed, source, near=None):
-    """{way: rights} for the customers who come back, how many teach the ranker, and how many bought an own item again: by the lists of the product, `own` "auto", without own, and `own` 5, as today's way. The replay is small_lists.py's, held to the builder and the gateway by D352. With near, a method and its {count: setting}, so by each other of WAYS and by WEIGHT too, which put the five own items first that their weights do. Whoever teaches is scored by the orders before the newest file, as the bundle that asks them is made of."""
-    rows = [r for r in rows if T - ba.EXPORT <= r[2] < T + SPAN]
-    before, asked, build.SEED, p.NAMED = [r for r in rows if r[2] < T], ol.Asked(rows, T), seed, BEST  # no way of small_lists.py asks for candidates by a table
+def own_input(own_x, hist, mine, ids, share):
+    """What the weights of own items read of mine, the items of hist: own_x, the times bought and the share of ids."""
+    return sc.with_share(ids, np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(mine, hist)))]).astype(np.float32), share)
+
+
+def learned(before, seed, source, near=None):
+    """The shop before, the ways, side, which makes a bundle of it that can be asked, {way: columns, score, {way: weights of own items and how many columns these read}}, and how many teach the ranker and how many of those who teach bought an own item again."""
+    build.SEED, p.NAMED = seed, BEST  # no way of small_lists.py asks for candidates by a table
     b, (general, small_), ways = sc.Shop(before), weights_of(source), WAYS if near else {p.TODAY: sl.WAY}
     some = p.Set(sl.SOME.tables | ({"near": p.How()} if near else {}), ways)
-    names, share = p.names(some.tables, some.reading), {n: build.bought_again(x, b.ix) for n, x in (("train", b.train), ("known", b.known))}
+    names, share = p.names(some.tables, some.reading), build.bought_again(b.train, b.ix)
 
     def side(vecs, lines, users, of):
         """A bundle of lines that is asked for users in turn."""
@@ -493,11 +501,6 @@ def ours(rows, T, seed, source, near=None):
         if near:
             tables["near"] = p.How(), Near(lines, b.ix, users, near[0], near[1]["new"])
         return of(vecs, build.BASELINE_ALS["regularization"], b.state, tables, some.reading, some.used())
-
-    def own_input(own_x, hist, mine, part, r, shelf):
-        x = sc.with_share(mine, np.column_stack([own_x, np.log1p(np.bincount(np.searchsorted(mine, hist)))]).astype(np.float32), share[part])
-        return np.column_stack([x, shelf(r, mine)]) if near else x
-    # What the newest file teaches.
     history, begin, wanted = together.timed(b.train, b.ix), {}, defaultdict(set)
     for u, i, t in b.labels:
         begin[u] = min(t, begin.get(u, t))
@@ -505,8 +508,11 @@ def ours(rows, T, seed, source, near=None):
     users = sorted(wanted.keys() & {u for u, *_ in b.train})
     drawn = np.random.default_rng(build.SEED).permutation(users).tolist()  # in which order lessons_of asks for them
     lessons = p.lessons_of(side(b.older, b.train, drawn, p.Side), users, history, {u: {"moment": t} for u, t in begin.items()}, wanted, ways)
-    shelf = near and on_shelf(b.train, b.ix, [q.key[0] for q in lessons], near[0], near[1]["all"])
-    taught, own_xs = {}, [own_input(q.own_x[:, :-1], h := history(*q.key)[0], np.unique(h), "train", r, shelf) for r, q in enumerate(lessons)]
+    own_xs = [own_input(q.own_x[:, :-1], h := history(*q.key)[0], mine := np.unique(h), mine, share) for q in lessons]
+    if near:
+        shelf = on_shelf(b.train, b.ix, [q.key[0] for q in lessons], near[0], near[1]["all"])
+        own_xs = [np.column_stack([x, shelf(r, np.unique(history(*q.key)[0]))]) for r, (q, x) in enumerate(zip(lessons, own_xs))]
+    taught = {}
     for n, way in ways.items():
         columns, teach, queries = way.columns(names), [], {}
         for q, own_x in zip(lessons, own_xs):
@@ -529,8 +535,15 @@ def ours(rows, T, seed, source, near=None):
         taught[n] = columns, score, weights
         if n == p.TODAY:
             counts = len(queries), build.own_again(teach)
-    # What the bundle answers.
-    history = together.timed(before, b.ix)
+    return b, ways, side, taught, counts
+
+
+def ours(rows, T, seed, source, near=None):
+    """{way: rights} for the customers who come back, how many teach the ranker, and how many bought an own item again: by the lists of the product, `own` "auto", without own, and `own` 5, as today's way. The replay is small_lists.py's, held to the builder and the gateway by D352. With near, a method and its {count: setting}, so by each other of WAYS and by WEIGHT too, which put the five own items first that their weights do. Whoever teaches is scored by the orders before the newest file, as the bundle that asks them is made of."""
+    rows = [r for r in rows if T - ba.EXPORT <= r[2] < T + SPAN]
+    before, asked = [r for r in rows if r[2] < T], ol.Asked(rows, T)
+    b, ways, side, taught, counts = learned(before, seed, source, near)
+    history, share = together.timed(before, b.ix), build.bought_again(before, b.ix)
     latest, stranger = {(u, b.ix[i]): t for u, i, t in sorted(before, key=lambda r: r[2])}, b.state.best_sellers(T, sh.W, sh.K)
     past = [(r, *history(u, T)[:2]) for r, u in enumerate(asked.users)]
     past = [x for x in past if len(x[1])]
@@ -538,7 +551,8 @@ def ours(rows, T, seed, source, near=None):
     shelf = near and on_shelf(before, b.ix, known, near[0], near[1]["all"])
     lists = {w: [(stranger, stranger, [])] * len(asked.users) for w in (*ways, *([WEIGHT] if near else []))}
     for k, ((r, h, _), (ids, bits, x, mine, own_x)) in enumerate(zip(past, side(b.every, before, known, sc.Served).ask([(h, T, t) for _, h, t in past]))):
-        own_x, last = own_input(own_x, h, mine, "known", k, shelf), -np.array([latest[asked.users[r], i] for i in mine.tolist()], float)
+        own_x, last = own_input(own_x, h, mine, mine, share), -np.array([latest[asked.users[r], i] for i in mine.tolist()], float)
+        own_x = np.column_stack([own_x, shelf(k, mine)]) if near else own_x
         for n, (columns, score, weights) in taught.items():
             at = ways[n].rows(bits)
             marks = score(x[at][:, columns]) if len(at) else np.zeros(0)
@@ -555,6 +569,48 @@ def ours(rows, T, seed, source, near=None):
             auto, new, shelf_ = lists[w][r]
             good = want.intersection(auto)
             x[r] = len(good & had), len(good - had), len(want.intersection(new) - had), len(want.intersection(shelf_))
+    return asked, out, *counts
+
+
+# The shelf to buy again in another order (D383)
+
+
+SEVEN = 7  # customers behind an item whose numbers an order reads (D420)
+ORDERS = (p.TODAY, "a", *ol.GRID)  # the times bought, the score of "auto", and list c by a half-life and a power, the longest and the lowest first
+
+
+def behind(rows, ix):
+    """Of each internal ID how many customers of rows bought the item and another one."""
+    bought = defaultdict(set)
+    for u, i, _ in rows:
+        bought[u].add(ix[i])
+    return np.bincount([i for some in bought.values() if len(some) > 1 for i in some], minlength=len(ix) + 1)
+
+
+def shelves(rows, T, seed, source):
+    """The customers who come back in the 28 days from T, how many of their SHELF own items that come first by each of ORDERS they buy, {least: a row for each customer}, and how many teach the ranker and how many of these bought an own item again. An order reads the numbers of an item that least customers stand behind, and of the others the shop's mean share, no sales and 0 for every feature."""
+    rows = [r for r in rows if T - ba.EXPORT <= r[2] < T + SPAN]
+    before, asked = [r for r in rows if r[2] < T], ol.Asked(rows, T)
+    b, _, side, taught, counts = learned(before, seed, source)
+    (own, read), history, share = taught[p.TODAY][2][p.TODAY], together.timed(before, b.ix), build.bought_again(before, b.ix)
+    lines, stand = np.bincount([b.ix[i] for _, i, t in before if t >= T - sh.W], minlength=len(b.ix) + 1), behind([r for r in before if r[2] >= T - p.YEAR], b.ix)
+    past, out = [x for r, u in enumerate(asked.users) if len((x := (r, *history(u, T)[:2]))[1])], {}
+    for least in (SEVEN, 0):
+        reads = [(h[stand[h] >= least], t[stand[h] >= least]) for _, h, t in past]
+        answers = side(b.every, before, [], sc.Served).ask([(h, T, t) for h, t in reads if len(h)])
+        out[least] = np.zeros((len(asked.users), len(ORDERS)), np.int8)
+        for (r, h, t), (some, _) in zip(past, reads):
+            mine, at, times = np.unique(h, return_inverse=True, return_counts=True)
+            ids, x, last = np.where(stand[mine] >= least, mine, 0), np.zeros((len(mine), len(p.FEATURES)), np.float32), np.zeros(len(mine))
+            x[:, p.FEATURES.index("log_history_len")] = np.log1p(len(some))
+            if len(some):
+                x[ids > 0] = next(answers)[4][:, : len(p.FEATURES)]
+            np.maximum.at(last, at, t)
+            faded = {half: np.bincount(at, .5 ** ((T - t) / fresh.DAY / half)) for half in ol.HALF_LIVES}
+            by_a = build.own_scores(own, own_input(x, h, mine, ids, share)[:, :read]) if own is not None else times
+            scores = np.array([times, by_a, *(faded[half] * np.exp(share[ids]) * (1. + lines[ids]) ** power for half, power in ol.GRID)])
+            order = np.lexsort(np.broadcast_arrays(mine, -last, -scores))[:, :SHELF]
+            out[least][r] = np.isin(mine, [b.ix.get(i, 0) for i in asked.bought[asked.users[r]]])[order].sum(1)
     return asked, out, *counts
 
 
@@ -734,6 +790,35 @@ def ways_everywhere(work, market, jobs):
         list(ex.map(ways, [(*x, work, (method, given[x[0] if x[0] in given else None][method])) for x in todo], chunksize=1))
 
 
+def shelf(a):
+    """What shelves gives on the judged days of a large shop, or summed for a small one, and on the 28 days before a source's first judged ones."""
+    source, n, k, work = a
+    path = work / "shelf" / ("full" if k is None else source) / ("{}-{}.npz".format(*n) if k is None else f"{n}-{k}.npz" if isinstance(n, int) else f"{n.name}.npz")
+
+    def make():
+        if k is None:
+            c = kept_case(n[0], work)
+            T, rows, seed, first_ = c.starts[n[1]], c.rows, seeds_of(n[0])[0], n[1] == 0
+        elif (shop := shop_of(source, n, k, work)) is None:
+            return {"none": True}
+        else:
+            (T, _, rows), seed, first_ = shop, k + 1, not isinstance(n, int) and n.name.endswith("-0")
+        out = {}
+        for when, at in (("judged", T), ("before", T - SPAN))[: 1 + first_]:
+            old = [r for r in rows if r[2] < at]
+            if not old or ss.known_customers(old) < build.GOLDEN_CASES or not ol.Asked(rows, at).users:
+                continue
+            asked, right, *_ = shelves(rows, at, seed, source)
+            out |= {f"{when} {least}": x if k is None else np.append(x.sum(0, dtype=int), len(x)) for least, x in right.items()} | ({f"{when} users": np.array(asked.users)} if k is None else {})
+        return out
+    kept(path, make)
+
+
+def shelf_everywhere(work, market, jobs):
+    with ProcessPoolExecutor(jobs) as ex:
+        list(ex.map(shelf, [(*x, work) for x in [(source, (name, at), None) for source, name, at in periods()] + small_shops_(work, market)], chunksize=1))
+
+
 # The table
 
 
@@ -741,6 +826,7 @@ LEAST = {"all": .01, "new": .02, "own": .01}  # from what size on fewer for cert
 BESIDE = ("GP-TopFreq", "list a", "list c", "best sellers")  # in no rule
 NAMES = {"all": "ten of any kind", "new": "ten new ones", "own": "the first five own ones"}
 CELLS = tuple(ss.group_of(lo) for lo, _ in ss.GROUPS if lo)
+WHOLE, ALL = "the whole shop", "all small shops"
 
 
 def of_customers(work, source):
@@ -774,24 +860,26 @@ def drawn_of(cell, count, names):
     return n[:, :-1].sum(0) / n[:, -1].sum(), drawn[:, :-1] / drawn[:, -1:]
 
 
-def small_cells(at):
-    """{(source, group): ({list: its sums, a row for each shop}, None)} of the small shops kept at a directory, of cells of sl.LEAST shops or more, and how many of each source gave nothing."""
+def small_cells(at, also=None):
+    """{(source, group): ({list: its sums, a row for each shop}, None)} of the small shops kept at a directory, of cells of sl.LEAST shops or more, and how many of each source gave nothing. With also, a directory of the same shops, what that keeps of them stands beside, and all shops of a marketplace are a cell too."""
     shops_, none, cells = defaultdict(list), defaultdict(int), {}
     for path in sorted(at.glob("*/*.npz")):
         with np.load(path) as f:
             if "none" in f.files:
                 none[path.parent.name] += 1
             elif "again" in f.files:
-                shops_[path.parent.name, ss.group_of(int(f["again"]))].append({k: f[k] for k in f.files})
-    for cell in itertools.product((*FULL, *sl.SETS), CELLS):
+                some = {k: f[k] for k in f.files} | (kept(also / path.relative_to(at), None) if also else {})
+                for group in (ss.group_of(int(f["again"])), *([ALL] if also and path.parent.name in sl.SETS else [])):
+                    shops_[path.parent.name, group].append(some)
+    for cell in itertools.product((*FULL, *sl.SETS), (*CELLS, ALL)):
         if len(some := shops_[cell]) >= sl.LEAST:
-            cells[cell] = {k: np.stack([x[k] for x in some]) for k in some[0] if some[0][k].ndim}, None
+            cells[cell] = {k: np.stack([x[k] for x in some]) for k in some[0] if some[0][k].ndim and all(k in x for x in some)}, None
     return cells, none
 
 
 def table(work, out, protocol):
     small_, none = small_cells(work / "small")
-    cells = {(source, "the whole shop"): of_customers(work, source) for source in FULL} | small_
+    cells = {(source, WHOLE): of_customers(work, source) for source in FULL} | small_
     text, ahead = [], defaultdict(list)
     pairs = {cell: [r + more for r in RIVALS for more in ("", ADDED) if r + more in cells[cell][0]] for cell in cells}
     for count in COUNTS:
@@ -821,7 +909,7 @@ def table(work, out, protocol):
     given = one_setting(work)
     took += [f"| small shops of {source or 'the marketplaces'} | {NAMES[count]} | | " + " | ".join(", ".join(f"{part} {v}" for part, v in given[source][m][count]._asdict().items()) for m in RIVALS) + " |" for source in given for count in COUNTS]
     holds = not ahead["all"] and not ahead["new"]
-    sh.write(out, ["# recserve beside TIFU-KNN and UP-CF", "", f"`baskets.py table` at {sh.head()}, by the rule of docs/DECISIONS.md, D382, which was pushed at {protocol} before anything was counted. Right items of ten, or of five, for each customer who came back; recserve is 0.7.0. 95% intervals over {sh.RESAMPLES:,} draws of the customers of a large shop and of the shops of a small cell. In bold: recserve finds fewer for certain. All of these days had been read before.", "",
+    sh.write(out, ["# recserve beside TIFU-KNN and UP-CF", "", f"`baskets.py table` at {sh.head()}, by the rule of docs/DECISIONS.md, D382, which was pushed at {protocol} before anything was counted. Right items of ten, or of five, for each customer who came back; recserve is 0.7.0. 95% intervals over {sh.RESAMPLES:,} draws of the customers of a large shop and of the shops of a small cell. In bold: recserve finds fewer for certain. All of these days had been read before. recserve is here without the rule of seven customers (D420, D422), which came into 0.7.0 later, so ten of any kind and ten new ones differ somewhat from what the released 0.7.0 finds.", "",
                    f"**By the rule recserve {'holds' if holds else 'does not hold'}.**", "", *text, "## The settings that the 28 days before chose", "", *took, "", "Small shops that the split refused, or where nobody came back, or that the source has too few customers for: " + ", ".join(f"{n} of {k}" for k, n in none.items()) + "."])
 
 
@@ -839,7 +927,7 @@ def ways_table(work, out):
                     if w != "users":
                         found["recserve" if w == p.TODAY else w].append(f[w])
                 users.append(np.char.add(f"{name} ", f["users"]))
-        cells[source, "the whole shop"] = {w: np.concatenate(x) for w, x in found.items()}, np.concatenate(users)
+        cells[source, WHOLE] = {w: np.concatenate(x) for w, x in found.items()}, np.concatenate(users)
     small_, none = small_cells(work / "ways")
     cells |= {cell: ({"recserve" if w == p.TODAY else w: y for w, y in x.items()}, None) for cell, (x, _) in small_.items()}
     text, why = [], defaultdict(list)
@@ -857,7 +945,7 @@ def ways_table(work, out):
                 row.append(f"{mean[0]:.4f} | {mean[1]:.4f} | " + "**" * less + oa.span((change, *np.percentile(some, [2.5, 97.5]))) + "**" * less)
                 if less:
                     why[w].append(f"{cell[0]}, {cell[1]}, {NAMES[count]}: {change:+.1%}")
-                if count == COUNTED[w] and (w == LIST or cell[1] == "the whole shop"):
+                if count == COUNTED[w] and (w == LIST or cell[1] == WHOLE):
                     means.append((change, some))
             text.append(f"| {cell[0]} | {cell[1]} | " + " | ".join(row) + " |")
         if not means:
@@ -869,20 +957,85 @@ def ways_table(work, out):
             why[w].append(f"the mean gain is {oa.span(gain)}")
         text += ["", f"The mean of {'these cells' if w == LIST else 'the large sources'}, {NAMES[COUNTED[w]]}: {oa.span(gain)}. " + ("**It passes**, but for its cost." if not why[w] else f"**It is out:** {'; '.join(why[w])}."), ""]
     given, method = one_setting(work), theirs_first(work)
-    sh.write(out, ["# What of theirs could go into recserve, in the 28 days before the judged ones", "", f"`baskets.py ways-table` at {sh.head()}, by the third point of the rule of docs/DECISIONS.md, D382. The neighbours are {method}'s, which finds more new items in these days, by the setting that the other large sources take. Right items of ten, over today's 0.7.0 on the same days. An upper end that leaves out {sl.LUCK / compared:.2%} of the draws decides, for {compared} changes.", "", *text,
+    sh.write(out, ["# What of theirs could go into recserve, in the 28 days before the judged ones", "", f"`baskets.py ways-table` at {sh.head()}, by the third point of the rule of docs/DECISIONS.md, D382. The neighbours are {method}'s, which finds more new items in these days, by the setting that the other large sources take. Right items of ten, over today's 0.7.0 on the same days. An upper end that leaves out {sl.LUCK / compared:.2%} of the draws decides, for {compared} changes.", "",
+                   "**Today's lists and the ways are both without the rule of seven customers (D420, D422),** so a gain here is one without it. A neighbours' score is made of what single other customers bought, and some of it would have to pass that rule first: the items by which a customer finds neighbours, since one that few have finds just those few, and the purchases of the neighbours that make an item's score. The rule for items alone does not close this. A customer whose items are all common can still have one neighbour far nearer than all others, and then the score names what that one bought. So a score would need a least number of neighbours behind each item too, and none of that is counted here.", "", *text,
                    "The settings: " + "; ".join(f"{source or 'the marketplaces'}, {NAMES[count]}, " + ", ".join(f"{k} {v}" for k, v in given[source][method][count]._asdict().items()) for source in given for count in ("new", "all")) + "."])
+
+
+def shelf_table(work, out, protocol):
+    """D383's choice and its rule."""
+    sums = {source: np.zeros(len(ORDERS) + 1) for source in (*FULL, *sl.SETS)}  # in the 28 days before a source's first judged ones: the right items by each of ORDERS, and the customers
+    for source, name, at in periods():
+        if at == 0:
+            x = kept(work / "shelf/full" / f"{name}-0.npz", None)[f"before {SEVEN}"]
+            sums[source] += np.append(x.sum(0), len(x))
+    for source in sl.SETS:
+        for path in sorted((work / "shelf" / source).glob("*.npz")):
+            sums[source] += kept(path, None).get(f"before {SEVEN}", 0)
+    mean = {source: x[:-1] / x[-1] for source, x in sums.items()}
+    gains = {source: x / x[0] - 1 for source, x in mean.items()}
+    pair = {source: 2 + int(np.argmax(np.mean([gains[o][2:] for o in gains if o != source], 0))) for source in (*gains, None)}
+    a, b = np.mean([x[1] for x in gains.values()]), np.mean([x[pair[source]] for source, x in gains.items()])
+    taken = "b" if b - a >= .01 else "a"
+
+    def pair_of(source):
+        half, power = ORDERS[pair[source]]
+        return f"{'never' if half == np.inf else f'{half} days'}, {power:g}"
+    text = ["## The choice, in the 28 days before the first judged ones", "", "| source | requests | today | (a) | over today | (b)'s h and p, by the other six | (b) | over today |", "|---|---:|---:|---:|---|---|---:|---|"]
+    text += [f"| {source} | {sums[source][-1]:,.0f} | {x[0]:.4f} | {x[1]:.4f} | {gains[source][1]:+.1%} | {pair_of(source)} | {x[pair[source]]:.4f} | {gains[source][pair[source]]:+.1%} |" for source, x in mean.items()]
+    text += ["", f"The mean gain is {a:+.2%} by (a) and {b:+.2%} by (b), so **({taken}) is taken**.", ""]
+
+    def dressed(lists, x, source):
+        """lists with those of the shelf, the one taken as recserve's."""
+        def own(right):
+            y = lists["recserve"].astype(float)
+            y[:, COUNTS["own"]] = right[:, None]
+            return y
+        by = {"a": 1, "b": pair[source]}
+        assert (x[SEVEN][:, 0] == lists["recserve"][:, COUNTS["own"]].sum(1)).all(), "today's shelf is another one"
+        return {k: v for k, v in lists.items() if k.startswith(RIVALS)} | {"recserve": own(x[SEVEN][:, by[taken]]), "today": own(x[SEVEN][:, 0]), "every": own(x[0][:, by[taken]]), "other": own(x[SEVEN][:, by["ab".replace(taken, "")]])}
+    cells = {}
+    for source in FULL:
+        lists, users = of_customers(work, source)
+        some = [kept(work / "shelf/full" / f"{name}-{at}.npz", None) for s, name, at in periods() if s == source]
+        assert len(users) == sum(len(x["judged users"]) for x in some) and all(u.endswith(f" {v}") for u, v in zip(users.tolist(), itertools.chain(*(x["judged users"].tolist() for x in some))))
+        cells[source, WHOLE] = dressed(lists, {least: np.concatenate([x[f"judged {least}"] for x in some]) for least in (SEVEN, 0)}, source), users
+    for (source, group), (x, _) in small_cells(work / "small", work / "shelf")[0].items():
+        assert (x[f"judged {SEVEN}"][:, -1] == x["recserve"][:, 4]).all()
+        cells[source, group] = dressed(x, {least: x[f"judged {least}"][:, :-1] for least in (SEVEN, 0)}, source), None
+    compared, fewer, means, rows = sum(group != ALL for _, group in cells), [], [], []
+    for (source, group), cell in cells.items():
+        names = ["today", "every", "other", *(r + more for r in RIVALS for more in ("", ADDED) if r + more in cell[0])]
+        found, drawn = drawn_of(cell, "own", names)
+        over = {name: (found[0] / found[k] - 1, drawn[:, 0] / np.maximum(drawn[:, k], 1e-9) - 1) for k, name in enumerate(names, 1)}
+        change, some = over["today"]
+        less = group != ALL and bool(np.percentile(some, 100 * (1 - sl.LUCK / compared)) < 0 and change <= -LEAST["own"])
+        if less:
+            fewer.append(f"{source}, {group}: {change:+.1%}")
+        if group in (WHOLE, ALL):
+            means.append((change, some))
+        right, asked = dict(zip(names, found[1:])), len(cell[1]) if cell[1] is not None else int(cell[0]["recserve"][:, 4].sum())
+        rows.append(f"| {source} | {group} | {asked:,} | {right['today']:.4f} | {found[0]:.4f} | " + "**" * less + oa.span((change, *np.percentile(some, [2.5, 97.5]))) + "**" * less + f" | {right['every']:.4f} | {right['other']:.4f} | "
+                    + " | ".join(f"{right[r]:.4f} | {oa.span((over[r][0], *np.percentile(over[r][1], [2.5, 97.5])))}" if r in right else " | " for r in (r + more for r in RIVALS for more in ("", ADDED))) + " |")
+    gain = np.mean([x for x, _ in means]), *np.percentile(np.mean([y for _, y in means], 0), [2.5, 97.5])
+    why = [f"the mean gain is {oa.span(gain)}"] * int(gain[0] < .03 or gain[1] <= 0) + fewer
+    other = "ab".replace(taken, "")
+    text += ["## The judged days", "", f"| orders of | who bought an own item again | requests | today | ({taken}) | over today | ({taken}), every item read | ({other}) | " + " | ".join(f"{r}{more} | ({taken}) over it" for r in RIVALS for more in ("", ADDED)) + " |", "|---|---|" + "---:|" * 3 + "---|---:|---:|" + "---:|---|" * 4, *rows, "",
+             f"The mean of the seven sources, the five whole shops and all small shops of each marketplace: {oa.span(gain)}. In bold: ({taken}) finds fewer than today for certain, by the upper end that leaves out {sl.LUCK / compared:.2%} of the draws, for {compared} cells. " + ("**It passes**, but for its cost." if not why else f"**It is out:** {'; '.join(why)}."), "",
+             f"The pair of (b) that all seven sources take on the days of the choice: {pair_of(None)}. Those of the judged days are of the other six."]
+    sh.write(out, ["# The shelf to buy again in another order", "", f"`baskets.py shelf-table` at {sh.head()}, by the rule of docs/DECISIONS.md, D383, which was pushed with this program at {protocol} before anything was counted. Right items among the first five own ones of each customer who came back. Today they go by the times bought, (a) by the score of `\"own\":\"auto\"`, and (b) by the purchases that fade × the share bought again × (1 + the lines of 14 days) to a power. Both read an item only if {SEVEN} customers stand behind it. 95% intervals over {sh.RESAMPLES:,} draws of the customers of a large shop and of the small shops of a cell. All of these days had been read before.", "", *text])
 
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description="recserve beside TIFU-KNN and UP-CF.")
     sub = a.add_subparsers(dest="step", required=True)
-    for step, names in {"published": ("dir", "out"), "lines": ("data", "work"), "full": ("work",), "small": ("work", "market"), "ways": ("work", "market"), "table": ("work", "out"), "ways-table": ("work", "out")}.items():
+    for step, names in {"published": ("dir", "out"), "lines": ("data", "work"), "full": ("work",), "small": ("work", "market"), "ways": ("work", "market"), "shelf": ("work", "market"), "table": ("work", "out"), "ways-table": ("work", "out"), "shelf-table": ("work", "out")}.items():
         s = sub.add_parser(step)
         for name in names:
             s.add_argument(name, type=pathlib.Path)
-        if step in ("full", "small", "ways"):
+        if step in ("full", "small", "ways", "shelf"):
             s.add_argument("--jobs", type=int, default=os.cpu_count())
-        if step == "table":
+        if step in ("table", "shelf-table"):
             s.add_argument("--registered", required=True, metavar="COMMIT")
     a = a.parse_args()
     if "out" in a and a.out.exists():
@@ -901,3 +1054,7 @@ if __name__ == "__main__":
         ways_table(a.work, a.out)
     if a.step == "table":
         table(a.work, a.out, again.registered(a.registered))
+    if a.step == "shelf":
+        shelf_everywhere(a.work, a.market, a.jobs)
+    if a.step == "shelf-table":
+        shelf_table(a.work, a.out, again.registered(a.registered))

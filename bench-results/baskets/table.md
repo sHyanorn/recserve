@@ -1,6 +1,6 @@
 # recserve beside TIFU-KNN and UP-CF
 
-`baskets.py table` at bb08af79, by the rule of docs/DECISIONS.md, D382, which was pushed at bb08af7923c02ae340ac85a202dc79c1f8217f6a before anything was counted. Right items of ten, or of five, for each customer who came back; recserve is 0.7.0. 95% intervals over 10,000 draws of the customers of a large shop and of the shops of a small cell. In bold: recserve finds fewer for certain. All of these days had been read before.
+`baskets.py table` at bb08af79, by the rule of docs/DECISIONS.md, D382, which was pushed at bb08af7923c02ae340ac85a202dc79c1f8217f6a before anything was counted. Right items of ten, or of five, for each customer who came back; recserve is 0.7.0. 95% intervals over 10,000 draws of the customers of a large shop and of the shops of a small cell. In bold: recserve finds fewer for certain. All of these days had been read before. recserve is here without the rule of seven customers (D420, D422), which came into 0.7.0 later, so ten of any kind and ten new ones differ somewhat from what the released 0.7.0 finds.
 
 **By the rule recserve does not hold.**
 
