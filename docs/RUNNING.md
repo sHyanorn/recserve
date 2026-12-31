@@ -272,7 +272,7 @@ The highest figures of the last three rows, but for the 1.3, are of a whole shop
   - one that nobody has paid yet. Leave these out of the export.
   - one with cash on delivery on WooCommerce, which is `Processing` at once. Export `Completed` orders alone ([how](SHOPS.md#woocommerce)).
   - one for a free product, or with a coupon for the whole price, on either shop system. The export has it as any other.
-  - one on Shopify whose payment is only `authorized`, and which is cancelled before you take the money. It counts until then.
+  - one on Shopify whose payment is only `authorized`, and which is cancelled before you take the money. It counts until the round after that.
   - one whose product is sent back while a cheap one is kept, which an export does not show.
 - **An order that is returned or cancelled** counts until a bundle from an export without it serves. With the bundle of the week before it counts again.
 - **In a shop of a few hundred orders** the best sellers end with products that only one customer ever bought, and the shelf of a small category can hold little else. With 700 orders these were 43% of the products on the categories' shelves of a cosmetics shop that had four to show, and 74% at an electronics shop. They are the same for everybody and do not say who bought them.
@@ -592,7 +592,7 @@ Then start the image of 0.6.0 by [README.md](../README.md#your-own-data)'s `dock
 
 ### If a round is refused
 
-If `weekly.sh` ends with these words, the gateway is still that of 0.5.0, and serves its bundle as before. The new bundle is there all the same. Go on by the commands [for a shop of 0.5.0](#from-050), which start the gateway of 0.6.1 with it.
+If `weekly.sh` ends with these words, the gateway is still that of 0.5.0, and serves its bundle as before. The new bundle is there all the same. Go on by the commands [for a shop of 0.5.0](#from-050), which start the gateway of 0.6.1 with it, if `TAG` in `.env` is `0.6.1`.
 
 ```
 its ranker learned on partner_sum, which this gateway does not know, so it was built by a later release: start the gateway image of that release, or build the bundle again with the recserve-bundle image of this one
@@ -644,10 +644,11 @@ bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
 
 - **With SHOPS.md's file** that is all. The round starts the new gateway. On Shopify run `sed -i 's/recserve-bundle:0.6.0/recserve-bundle:0.6.1/' week.sh` before the last line, and `bash week.sh` in its place.
 - **On Shopify this round leaves out [orders that nobody has paid](SHOPS.md#shopify).** If they are over a tenth it stops: add `--last ''` to the last line of `week.sh` for this once. If that run ends with the old bundle too, run the two commands that it prints, and at once.
+- **On WooCommerce, if your shop takes cash on delivery,** first [export `Completed` orders alone](SHOPS.md#woocommerce), as its step 3 says. If the orders that are gone then are over a tenth, the round stops as on Shopify: add `--last ''` to its line for this once, and go on as said there.
 - **With `deploy/compose.yaml`** take the new one before the round, `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/compose.yaml`, and run `docker compose up -d` after it, for the new ingest.
 - **With `docker run`** the round ends with the new bundle in the old gateway, which still shows what it showed. So go on at once: `docker rm -f recserve`, then the image of 0.6.1 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
 - **Without Valkey** the new gateway has forgotten the items out of stock, as after each start: send them again.
-- **If the round stops or takes the new bundle back,** for whatever reason, `.env` names the new version with the old bundle. Your old gateway goes on as before, but `docker compose up -d` would now start the new one, and everybody would see the best sellers alone. So mend what the last lines name and run the round again soon, or set `TAG` back to `0.6.0` until you do.
+- **If the round stops or takes the new bundle back,** for whatever reason, `.env` names the new version with the old bundle. Your old gateway goes on as before, but `docker compose up -d` would now start the new one, and everybody would see the best sellers alone. So mend what the last lines name and run the round again soon, or set `TAG` back to that of your old version. Then write `0.6.1` there again before the next round: with the old one it goes through, says nothing, and the lists go on showing what single customers bought.
 - **Do not use the line `To go back:`** that this one round prints. It would start the new version with the bundle of 0.6.0, and everybody would see the best sellers alone. The way back is [below](#back-to-060).
 
 ### From 0.5.0
@@ -662,7 +663,7 @@ echo "PRELOAD=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.cs
 docker compose up -d    # with docker run: docker rm -f recserve, and start the new image with these
 ```
 
-What 0.6.0 changed comes with it. Read there what becomes of [your lists](#what-changes-in-the-lists), and take `On hold` out of [WooCommerce's export of the orders](SHOPS.md#woocommerce). Your old `week.sh` goes on working there. For the shelf of a category take its line from [SHOPS.md](SHOPS.md#each-week), and tick `Name` and `Categories` in the export of the products. From 0.4.0 take [its own way](#from-040-to-060) with 0.6.1 for 0.6.0: it builds the bundle first too.
+What 0.6.0 changed comes with it. Read there what becomes of [your lists](#what-changes-in-the-lists), and take `On hold` out of [WooCommerce's export of the orders](SHOPS.md#woocommerce), and `Processing` too if your shop takes cash on delivery. Your old `week.sh` goes on working there. For the shelf of a category take its line from [SHOPS.md](SHOPS.md#each-week), and tick `Name` and `Categories` in the export of the products. From 0.4.0 take [its own way](#from-040-to-060) with 0.6.1 for 0.6.0: it builds the bundle first too.
 
 ### Back to 0.6.0
 
