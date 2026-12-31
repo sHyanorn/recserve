@@ -9,7 +9,7 @@ Two exports from the admin of Shopify or WooCommerce are enough. You need a mach
 
 **How many orders does it take?** About 1,000 in all, which a shop with 60 a week has after four months. The split counts and says so if they are too few: until then show your best sellers. A shop with 5,000 a week does the same steps, and its round takes [some minutes](RUNNING.md#large-catalogs).
 
-**A customer can learn from the shelf what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought. On public orders of three shops 64%, 88% and 66% of the first four products were what the one other buyer had bought, where the best sellers would have 24%, 9% and 0% ([record](../bench-results/pages/shelf-orders.md)). With three to five others it is less, but still so. The shelves of all categories together can hold nearly everything that the buyer had, among many times more that they did not buy. With the plugin for WooCommerce it takes an account and an order that you have marked as `Completed`, and with the shelf for Shopify an account and an order that is paid. No name is shown, but somebody who knows that a friend has the product learns what else the friend bought. No version mends this yet. If you sell what people keep to themselves, [leave those products out](#products-that-people-keep-to-themselves).
+**A shelf tells what goes with a customer's purchases, and so what others bought,** without a name ([what it tells](#what-a-shelf-tells-of-other-customers)). If you sell what people keep to themselves, [leave those products out](#products-that-people-keep-to-themselves).
 
 ## Shopify
 
@@ -103,9 +103,19 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split ord
 - **Your own test orders** look like real ones in the file: delete them before the export.
 - **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv && touch -r orders.csv small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file.
 
+## What a shelf tells of other customers
+
+A row shows what goes with the products that a customer bought. That is what others bought with them.
+
+- **A product that fewer than seven customers bought,** each with something else besides, counts for nothing in a row. So whoever orders what only one or two others have learns nothing of these. Of 60 people who each bought one product that a single other customer had, 17 of the 240 products in their rows were that customer's, as many as in the row of a visitor ([record](../bench-results/shelf/seven.md)).
+- **Somebody who bought only such products** sees best sellers. In small shops of 2,000 orders that were cut from public data it was so for 1% of the customers at a wholesaler, 26% at a cosmetics shop and 95% at an electronics shop ([record](../bench-results/recommend-people/trials.md)).
+- **From seven customers on** a row shows what these bought. Of the products in it one of them, picked at random, had bought about one in four.
+- **Six made-up customers are enough** to have a product read that one real customer bought, if each orders it with something else. After the next round 160 of the 240 products were the real customer's. An order with cash on delivery costs nothing to make up. So cancel those that look made up, before you export. A [round without an export](#three-weeks-of-four-without-an-export) has them all the same, until the next one with an export.
+- **To see a row of their own** somebody needs an account and an order, which you have marked as `Completed` on WooCommerce, or which is paid on Shopify.
+
 ## Products that people keep to themselves
 
-Leave them out of the list for sale, the first time and each week. Then the shelf shows them to nobody, and an order for one changes no shelf. Your other products go on telling what is said at the top.
+Leave them out of the list for sale, the first time and each week. Then the shelf shows them to nobody, and an order for one changes no shelf. Your other products go on telling [what is said above](#what-a-shelf-tells-of-other-customers).
 
 **The shelf of a category tells which of its products have sold.** Everybody can see it. It holds only products that somebody bought, those of the most customers first, as `Sort by popularity` in WooCommerce and `Best selling` in Shopify put them. Where few products of a category ever sold, that can be what one customer bought. In small shops cut from the orders of a cosmetics shop 0.47 of the ten products on the page of a product with a single buyer were there because of this buyer, and 8 on the worst page ([record](../bench-results/visits/fills.md)). If nobody should see it, leave these products out of the list for sale, or put no shelf on that category's page and its products' pages.
 
@@ -122,7 +132,7 @@ Leave them out of the list for sale, the first time and each week. Then the shel
 - **If your shop runs already,** change `week.sh`, export both files again and run it today. A [round without an export](#three-weeks-of-four-without-an-export) goes by the last list, so it takes nothing off. Until a round ends with the new bundle the old lists stay, and so do pages in a cache. A bundle from before brings the old lists back.
 - **If the split stops** because the list lacks a fifth of what sells, add `--whole-list` to it, and in `week.sh` [as told there](#each-week).
 - **If they are most of what you sell,** show everybody the best sellers: send `visitor` as the customer's ID. The plugin for WooCommerce sends the ID by itself, so leave it out then. In the shelf for Shopify [delete the lines](SHELF-SHOPIFY.md#what-others-can-learn-of-a-customer) that send what a customer bought.
-- **Your other products** tell less if you leave out all that fewer than five customers have bought. Nobody is shown those then.
+- **The shelf of a category** tells less if you leave out all that fewer than five customers have bought. Nobody is shown those then.
 
 ## Build, serve and ask
 
@@ -162,7 +172,7 @@ printf %s 'jane2001@example.com' | tr -d ' ' | tr A-Z a-z | sha256sum | cut -c1-
 curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":"auto"}'
 ```
 
-The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year.
+The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the list is of best sellers. Either the gateway does not know the customer, since the ID is another one or they bought nothing in the last year. Or [too few others](#what-a-shelf-tells-of-other-customers) bought what they did, and then `own` still shows their purchases.
 
 If the build says that fewer than 50 customers of your newest orders bought an item again, your shop is small, and this list with both kinds of products is [no better than a simple one](RUNNING.md#items-to-buy-again). The shelf for Shopify and WooCommerce shows products that are new to the customer, and nothing of what they buy again. Put up that one.
 
