@@ -5244,14 +5244,16 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | a customer with purchases that are read | their own list | 1 |
 - Test: `TestShelfNeedsTheShopsSignature` has a customer whose purchases few stand behind on a product's page, and failed before the change. The plugin has none, since CI reads its syntax alone (D315)
 
-## D433 An item page passes over a category that holds the item alone
+## D433 An item page passes over a category that has nothing to add to it
 - Date: 2026-12-31
 - State: in for 0.7.0. Amends D441
-- Problem: of an item's categories the page takes the one with the fewest items (D441). If that is one in which nothing but the item has sold, it has nothing to show, and the page went on to the whole shop, though the item was in larger categories too. On Shopify every tag is a category, and on WooCommerce a small one stands in a larger one. Seen in a made-up shop of Shopify's: a lamp of the type `Toys`, with 16 products, had a tag `Licht` of its own, and its page began with the best sellers of the shop
-- Decision: the category with the fewest items among those that hold another one too. Where there is none, the page is as before
-- Not known: how many items of a real shop it concerns. The four sets of D441 have one category for an item, and there nothing changes but the scores of an item alone in it
-- A category with two or three items still goes before a larger one, as D441 says
-- Test: `TestProperty14Similar` compares with a plain reading that says the same, and failed without the change
+- Problem: of an item's categories the page takes the one with the fewest items (D441). If nothing but the item has sold in that one, or the rest of it is out of stock, excluded or in the item's row already, it had nothing to add. The page then went on to the whole shop, though the item was in larger categories too. On Shopify every tag is a category, and on WooCommerce a small one stands in a larger one. Seen in a made-up shop of Shopify's: a lamp of the type `Toys`, with 16 products, had a tag `Licht` of its own, and its page began with the best sellers of the shop
+- Decision: the category with the fewest items among those that have one to add. Where there is none, the whole shop follows, as before
+- **Not by how many it can add.** Of a category of ten with eight out of stock and one of five with all there, the first would win with two items and leave the other places to the whole shop
+- A category with one item to add still goes before a larger one, as D441 says
+- What a shop's page leaves out by itself, since it is sold out or hidden there, the gateway does not know unless it has the list of the [items out of stock](RUNNING.md#items-out-of-stock)
+- Not known: how many items of a real shop it concerns. The four sets of D441 have one category for an item, and there the same items stand on each page
+- Test: `TestProperty14Similar` compares with a plain reading that says the same, and failed without the change, and with one that looked at the number of items alone
 
 ## D440 The best sellers of a category take a product of the last 14 days only from five customers on, and the end of the list keeps no such number
 - Date: 2026-12-31

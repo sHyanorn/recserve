@@ -76,12 +76,12 @@ func naiveSellers(count []int, lists ...[]int32) []int32 {
 }
 
 // naiveNarrowest returns the category with the fewest items of those that hold
-// the item and another one (D433), of equals the first by name, and nil for an
-// item in none.
-func naiveNarrowest(b *bundle.Bundle, item int32) *bundle.Category {
+// the item and one that is not in gone (D433), of equals the first by name, and
+// nil if there is none.
+func naiveNarrowest(b *bundle.Bundle, item int32, gone []string) *bundle.Category {
 	var least *bundle.Category
 	for _, name := range slices.Sorted(maps.Keys(b.Categories)) {
-		if c := b.Categories[name]; slices.Contains(c.IDs, item) && len(c.IDs) > 1 && (least == nil || len(c.IDs) < len(least.IDs)) {
+		if c := b.Categories[name]; slices.Contains(c.IDs, item) && slices.ContainsFunc(c.IDs, func(id int32) bool { return !slices.Contains(gone, b.IDs[id]) }) && (least == nil || len(c.IDs) < len(least.IDs)) {
 			least = c
 		}
 	}
@@ -129,7 +129,11 @@ func checkSimilar(seed uint64, cases int, broken bool) error {
 			count := customers(sold, len(b.IDs), req.TS-w, req.TS)
 			empty := p.Fresh != nil && slices.Max(count) == 0
 			var best []string
-			if in := naiveNarrowest(b, int32(slices.Index(b.IDs, req.Item))); in != nil {
+			gone := append([]string{req.Item}, req.Exclude...)
+			for _, it := range naiveSimilar(b, req, nil) {
+				gone = append(gone, it.ID)
+			}
+			if in := naiveNarrowest(b, int32(slices.Index(b.IDs, req.Item)), gone); in != nil {
 				for _, id := range naiveSellers(count, b.Popular, in.Best) {
 					if slices.Contains(in.IDs, id) {
 						best = append(best, b.IDs[id])
