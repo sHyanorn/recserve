@@ -236,9 +236,11 @@ Each week export both files again, put them in the place of the old ones, and ru
 
 ## Lists in your e-mails
 
-**One command writes a file for your e-mail tool:** a row for each of your subscribers, with four products chosen for them, by name, link and picture. Nothing in the shop's pages changes, and the gateway needs to run only while the file is made.
+**One command writes a file for your e-mail tool:** a row for each of your subscribers, with four products chosen for them, by name, link and picture. **If you have many products and few people buy each of them, mail your best sellers instead.** In small shops cut from an electronics shop 95% of these e-mails would have shown the four best sellers, and the file found nothing more. The split says how many of your customers this is, and this command says it at its end.
 
 **You do not need it if your shop is connected to Mailchimp or Klaviyo.** Both recommend by each customer's own purchases themselves ([Mailchimp](https://mailchimp.com/help/about-product-recommendations/), [Klaviyo](https://help.klaviyo.com/hc/en-us/articles/115005082787)). The file is for a tool that does not, as MailPoet, for a shop that keeps its orders from the tool, and for Mailchimp with fewer than 500 orders in the last year, where it shows best sellers.
+
+**Make it on the day you send it.** We counted, on orders of three shops, what customers who ordered in the week after had not bought before. Of 100 products in the file it was 10.6 at a wholesaler, 4.0 at a cosmetics shop and 0.8 at an electronics shop, and of the four best sellers 5.4, 2.6 and 0.5 ([record](../bench-results/mail-age/old-files.md)). A file a week old had lost 18%, 7% and 16% of that. One of two weeks was no longer better for certain than the day's best sellers at the electronics shop. Nobody had been sent these e-mails, so this does not say that they sell more.
 
 1. Go by this page as far as [Build, serve and ask](#build-serve-and-ask). For WooCommerce choose a fifth column for the products, `Images`.
 2. Export from the e-mail tool the subscribers who may get e-mails, and them alone, and save the file as `contacts.csv`.
