@@ -8,6 +8,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: Go supports each major release until two newer ones are out, so 1.27 and 1.26 are supported. grpc v1.85.0, client_golang v1.25.0 and otel v1.47.0 all require Go 1.26 or later in their go.mod
 - Alternatives: Go 1.26 (supported, but the toolchain the sister project matching-engine already uses is 1.27.3)
 - Amended 2026-11-11: go.mod and the Dockerfile's golang image move to 1.27.4, which fixes GO-2026-6859: `http.MaxBytesReader`, which `internal/api` puts on every request body, can make a server panic under HTTP/1. M6's figures were measured on 1.27.3, before the change, and were not rerun. experiments/m0 stays on 1.27.3, the toolchain of its recorded results
+- Amended 2026-12-31: go.mod and the Dockerfile's golang image move to 1.27.5, which fixes GO-2026-7038: a JSON body full of wrong values makes `encoding/json` build an error for each of them, and `internal/api` decodes every request body with it. Measured (one-off, a 4-vCPU cloud VM, `ParseRecommend` on a body of 1 MiB whose `exclude` holds numbers in place of strings, five calls each): 183 to 207 ms and 120 MiB allocated with 1.27.4, 48 to 90 ms and 44 MiB with 1.27.5. The figures of 0.5.0 were measured with 1.27.4.
 
 ## D002 HTTP/JSON outside, gRPC inside
 - Date: 2026-11-08
