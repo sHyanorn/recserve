@@ -90,12 +90,13 @@ paths:
       operationId: similar
       summary: List the items that go with one item.
       description: |
-        For an item page. First come the items customers had close to the
-        asked one, from the bundle's co-occurrence table. Places left go to
-        the items whose vectors are nearest to it, then to the best sellers,
-        those of the bundle's stream window if it names one. `source` marks
-        each item. The answer is the same for every customer: name in
-        `exclude` what this one already has (D100).
+        For an item page, which everybody may read. First come the items
+        that at least five customers bought with the asked one, while at
+        least five bought the asked one without them (D415). Places left go
+        to the best sellers, those of the bundle's stream window if it names
+        one. `source` marks each item. The answer is the same for every
+        customer: name in `exclude` what this one already has (D100). A
+        bundle built before 0.6.0 gives best sellers alone.
 
         The deadlines and `degraded` are those of `/v1/recommend`, and
         `-max-rate` and `-max-inflight` count both. An item the bundle does
@@ -116,10 +117,10 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/SimilarResponse"}
               example:
-                items: [{id: B0000A1MLE, score: 1, source: cooc}, {id: B00005BZCF, score: 0.71, source: vector}]
+                items: [{id: B0000A1MLE, score: 1, source: cooc}, {id: B00005BZCF, score: 0.5, source: cooc}]
                 model_version: b7ff0634dd7b
                 degraded: []
-                coverage: {shards: 2, answered: 2}
+                coverage: null
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404":
@@ -564,13 +565,8 @@ components:
           items: {$ref: "#/components/schemas/DegradationReason"}
           description: What was skipped or fell back, in the order of SPEC §5; empty if nothing.
         coverage:
-          description: The shards searched for the nearest vectors and those that answered in time; null when none was searched, since the co-occurrence table filled the answer or the item has no vector.
-          type: [object, "null"]
-          additionalProperties: false
-          required: [shards, answered]
-          properties:
-            shards: {type: integer, minimum: 1}
-            answered: {type: integer, minimum: 0}
+          description: Always null, since no shard is searched.
+          type: "null"
     SimilarItem:
       type: object
       additionalProperties: false
@@ -581,15 +577,14 @@ components:
           type: number
           description: |
             What ordered the item within its source, so scores compare only
-            there: 1 over its place in the co-occurrence table's row or the
-            list of best sellers, or the cosine of the two items' vectors.
+            there: 1 over its place in the item's row or in the list of
+            best sellers.
         source:
           type: string
-          enum: [cooc, vector, popular]
+          enum: [cooc, popular]
           description: |
-            `cooc`: customers had it close to the asked item. `vector`: its
-            vector is near the asked item's. `popular`: a best seller, which
-            says nothing of the asked item.
+            `cooc`: customers bought it with the asked item. `popular`: a
+            best seller, which says nothing of the asked item.
     EventsRequest:
       type: object
       additionalProperties: false

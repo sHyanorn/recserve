@@ -4282,3 +4282,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - noise, as differential privacy has it: Calandrino, Kilzer, Narayanan, Felten and Shmatikov (You Might Also Like, IEEE S&P 2011) name it as open for lists that go on changing
   - best sellers of the item's own category as the fill. A study of what a visitor without an order is shown, D373, found them better than the whole shop's. Not in 0.6.0
 - **What others do:** `recommenders`' SAR drops pairs under a threshold, which is 1 by default. `implicit` has none. WebToffee's plugin for WooCommerce asks for 10 orders of a pair and 5 of the item. None counts customers, and none has a limit from above
+
+## D416 A bundle without the table for item pages answers with best sellers, and no setting brings the old lists back
+- Date: 2026-12-31
+- State: in for 0.6.0
+- A gateway of 0.6.0 reads item pages from `similar.npy` alone (D415). Shops change the gateway first and build a week later, so it serves a bundle without the file for up to a week. Its pages are best sellers then: `cooc_ids.npy` counts pairs, and how many customers stand behind one cannot be told from it. The gateway logs it at the start and at each swap, and the share `popular` of `recserve_similar_items_total` is 1
+- **The other way round:** a gateway of 0.5.0 refuses a bundle that README.md's commands build with 0.6.0, by its ranker's features (D245). One built without `--recency` it takes, does not know the file, and shows what it showed. So the new gateway is what closes it. Tried with both gateways and both builds on `shop_fixture.py`'s shop
+- `cooc_ids.npy` stays as it is, since `/v1/recommend` reads it in a bundle without a stream window, and the registered runs of 0.6.0 judged those lists. All 13 files that a bundle had are the same bytes with this change and without it
+- **Item pages do not use the result cache any more.** Gateways of both versions share a Valkey during an upgrade, and a new one would have answered with what an old one had stored for the same bundle. The cache was there for the vector search, which is gone, and `timed`, which kept a window's best sellers out of it, with it
+- `coverage` stays in the answer, always null, so that a client that reads it goes on working. The source `vector` is gone
+- Left out: a switch for the old lists. A shop that turned it on would not see what its pages tell
+- Tests: `TestSimilarSources` has a bundle whose co-occurrence table and vectors name an item that its `similar.npy` does not, and one without the file; `TestProperty14Similar` counts answers against a plain reading, a quarter of them on bundles without it; `TestStartWithoutKafka` reads the line of the log. Planted once each: a page row read from `cooc_ids.npy`, always and only where the file is missing. Both failed the first two

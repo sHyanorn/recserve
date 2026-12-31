@@ -75,6 +75,8 @@ func TestStockIsAsExcluded(t *testing.T) {
 
 // An answer in the cache is found only under the list it was made with, by
 // every gateway that holds that list, and one made without a list under none.
+// An item page is never from the cache, which gateways of before 0.6.0 may
+// share (D415).
 func TestStockAndTheCache(t *testing.T) {
 	ask := func(t *testing.T, p *Pipeline) (string, bool) {
 		t.Helper()
@@ -86,8 +88,8 @@ func TestStockAndTheCache(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if *resp.Cached != *page.Cached {
-			t.Fatalf("recommend cached %v, similar %v", *resp.Cached, *page.Cached)
+		if page.Cached != nil {
+			t.Fatal("an item page asked the cache")
 		}
 		for _, it := range slices.Concat(resp.Items, page.Items) {
 			if list, _ := p.Stock.List(); slices.Contains(list.Items, it.ID) {

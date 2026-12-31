@@ -36,7 +36,7 @@ from fresh import NONE
 TOL = 1e-4
 # Read only when the manifest lists them; one on disk that it does not list
 # rejects the bundle, as in the service.
-OPTIONAL = ("user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy", "categories.json")
+OPTIONAL = ("user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy", "categories.json", "similar.npy")
 REQUIRED = ("items.ids", "items.npy", "golden.jsonl")
 COOC_WIDTH = 50
 # The JSON types of the manifest fields the service reads (train_cutoff_ts is
@@ -170,10 +170,16 @@ def main(d):
     if np.any(vecs[0] != 0):
         sys.exit("padding row 0 is not zero")
     cooc_ids, cooc_counts, popular = np.zeros((len(vecs), 1), np.int64), np.zeros((len(vecs), 1), np.float32), np.zeros(0, np.int64)
+
+    def item_rows(name):
+        rows = load_npy(d, name, "<i8")
+        if rows.shape != (m["item_count"] + 1, COOC_WIDTH) or rows.min() < 0 or rows.max() > m["item_count"]:
+            sys.exit(f"{name}: shape {rows.shape}, want ({m['item_count'] + 1}, {COOC_WIDTH}), or ID range")
+        return rows
+    if "similar.npy" in m["sha256"]:
+        item_rows("similar.npy")
     if "cooc_ids.npy" in m["sha256"]:
-        cooc_ids = load_npy(d, "cooc_ids.npy", "<i8")
-        if cooc_ids.shape != (m["item_count"] + 1, COOC_WIDTH) or cooc_ids.min() < 0 or cooc_ids.max() > m["item_count"]:
-            sys.exit(f"cooc_ids.npy: shape {cooc_ids.shape}, want ({m['item_count'] + 1}, {COOC_WIDTH}), or ID range")
+        cooc_ids = item_rows("cooc_ids.npy")
         if "cooc_counts.npy" not in m["sha256"]:
             sys.exit("cooc_ids.npy without cooc_counts.npy")
         cooc_counts = load_npy(d, "cooc_counts.npy", "<f4")
