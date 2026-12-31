@@ -383,7 +383,7 @@ def parts_of(asks, had):
 # What a list finds
 
 
-SMALL, SMALLS, JUDGES = 2000, 12, 1000  # orders of a small shop, how many are cut from each, and the most of other customers asked for
+SMALL, SMALLS, JUDGES = 2000, range(12, 36), 1000  # orders of a small shop, the seeds of those cut from each, of which the small trials had 0 to 11, and the most of other customers asked for
 
 
 def period_of(work, name):
@@ -624,7 +624,7 @@ def of_customers(work, name, _, trees, to):
 
 
 MADE = {f"made up {c:,}": (c, i) for c, i in ((230, 300), (1000, 600), (6000, 3000))}
-SEEDS = range(11, 21)  # the small trials had 1 to 3
+SEEDS = {name: range(11, 11 + n) for name, n in (("made up 230", 50), ("made up 1,000", 20), ("made up 6,000", 10), ("small", 10))}  # the small trials had 1 to 3; so many that each group has 100 products
 PUBLIC = tuple(ba.SHOPS)
 
 
@@ -642,10 +642,10 @@ def rows_of(work, name):
     return (people.cut(rows, SMALL, seed) if small else rows), seed
 
 
-TELLS = [*(f"{n} #{SEEDS[0]}" for n in PUBLIC), *(f"{n} small #{s}" for n in PUBLIC for s in SEEDS), *(f"{n} #{s}" for n in MADE for s in SEEDS)]
+TELLS = [*(f"{n} #11" for n in PUBLIC), *(f"{n} small #{s}" for n in PUBLIC for s in SEEDS["small"]), *(f"{n} #{s}" for n in MADE for s in SEEDS[n])]
 SELLERS = [f"{n} {orders} {k}" for n in PUBLIC for orders in CUTS for k in range(1, 13)]
 BULKS = [f"{n} {orders} {k}" for n in PUBLIC for orders in BULK for k in range(1, 9)]
-FINDS = [*(f"{n}@{k}" for n in PUBLIC for k in range(2)), *(f"{n} small {k}" for n in PUBLIC for k in range(SMALLS))]  # and with own_auto.py's file in WORK "X5-0@0", "X5-0@1"
+FINDS = [*(f"{n}@{k}" for n in PUBLIC for k in range(2)), *(f"{n} small {k}" for n in PUBLIC for k in SMALLS)]  # and with own_auto.py's file in WORK "X5-0@0", "X5-0@1"
 
 
 def kept_of(work, step):
