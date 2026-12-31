@@ -2,7 +2,7 @@
 
 One file shows a row of recommended products and sends each purchase to the gateway. It needs [a gateway that answers](SHOPS.md). It was tried with WordPress 7.2 and WooCommerce 11.4.1 and 11.4.2, on the themes Ipsum, Twenty Twenty-Five and Storefront.
 
-**A customer can learn from the shelf what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought, as soon as you mark the order as `Completed` ([figures](SHOPS.md)). If you sell what people keep to themselves, [leave those products out](SHOPS.md#products-that-people-keep-to-themselves) of the list for sale before you show a shelf, and each week.
+**A row tells what goes with a customer's purchases, and so what others bought.** It says no name, and reads only products that at least seven customers bought ([more](SHOPS.md#what-a-shelf-tells-of-other-customers)). If you sell what people keep to themselves, [leave those products out](SHOPS.md#products-that-people-keep-to-themselves) of the list for sale before you show a shelf, and each week.
 
 **If a page of your own shows `/v1/similar` of 0.2.0 to 0.5.0,** everybody can see there what else the few buyers of a product bought. [Upgrade, or take it off](RUNNING.md#item-pages).
 

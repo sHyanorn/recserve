@@ -19,7 +19,7 @@ recserve recommends items to your shop's customers. It learns from your own orde
 
 ## What customers can learn of each other
 
-**A customer can learn from the shelf what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought, though no name. No version mends this yet. If you sell what people keep to themselves, [leave those products out](docs/SHOPS.md#products-that-people-keep-to-themselves) of the list for sale, each week.
+**A shelf tells what goes with a customer's purchases, and so what others bought,** without a name. It reads only products that at least seven customers bought, so whoever orders what one or two others have learns nothing of them, unless [orders are made up](docs/SHOPS.md#what-a-shelf-tells-of-other-customers). If you sell what people keep to themselves, [leave those products out](docs/SHOPS.md#products-that-people-keep-to-themselves) of the list for sale, each week.
 
 **Do your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** They can show everybody what else the few buyers of an item bought. From 0.6.0 on they show only what at least five customers bought with it, and then best sellers, which in a small shop can still come from one order. Change the gateway, then clear your cached pages. Until then [take it off your pages](docs/RUNNING.md#item-pages).
 
@@ -69,7 +69,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
 
 `"own":true` marks items the customer bought before. Without `own`, items in the customer's latest 500 order lines of a year are left out. A stranger gets the best sellers of 14 days.
 
-- **`--timezone`** names the zone of the times in `orders.csv`, as `Europe/Berlin`. With a wrong one a purchase that you also send as it happens counts twice. Drop it if the times carry a zone.
+- **`--timezone`** names the zone of the times in `orders.csv`, as `Europe/Berlin`. Drop it if the times carry one.
 - **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time, as `customer_id`, `sku` and `created_at`. Leave out unpaid, refunded, cancelled and test orders, [postage, manual entries and shared guest IDs](tools/bundle/README.md#from-one-csv).
 - **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you sell them all. A column `categories` lets a page ask for [one](docs/RUNNING.md#category-pages).
 - **If your customers buy the same things again,** send `"own":"auto"`. If the build says that fewer than 50 of them did, make [two shelves](docs/RUNNING.md#items-to-buy-again): for new items ask without `own`, and to buy again send `"own":5` and show the items marked `"own":true`.
