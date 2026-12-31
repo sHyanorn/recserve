@@ -262,8 +262,8 @@ Somebody new orders one product. Of the first four that they are then shown, so 
 
 **What somebody can still learn:**
 
-- **From six other customers on a list tells about what it told before.** The rule counts the customers of a product and does not ask how much each of them bought. One who bought much more than the others can fill most of the list. In the worst case that was found the product had eight customers, and all of the first four came from one of them. With every order of a cosmetics shop counted, the mean was 11.7 for 6 to 10 customers and 13.6 for 11 to 20 ([figures](../bench-results/recommend-people/measured.md#by-a-second-reader)).
-- **Whoever orders under several addresses can open a product to the rule.** With one real customer it takes six addresses, each with an order for the product and one other product. After the next round 76% of the first four were what the real customer had bought. It costs nothing where your export has orders that nobody has paid, so leave those out.
+- **From six other customers on a list tells what it told before.** The rule counts the customers of a product and does not ask how much each of them bought. One who bought much more than the others can fill most of the list, and at worst all of the first places.
+- **Whoever orders under several addresses can open a product to the rule.** With one real customer it takes six addresses, each with an order for the product and one other product. After the next round the list tells what the real customer bought. It costs nothing where your export has orders that nobody has paid, so leave those out.
 - **In a very small shop** the best sellers end with products that only one or two customers ever bought. They are the same for everybody and do not say who.
 - **Whoever opens a customer's own page** sees what is made from that customer's purchases, and with `own` the purchases.
 
