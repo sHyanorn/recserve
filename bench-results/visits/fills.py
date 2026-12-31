@@ -18,7 +18,7 @@ import build
 import visits as v
 
 NAMES, FIVE, SMALL, DRAWS, FOLDS, ROW, PAGE = ("events", "retailrocket", "cosmetics", "marketplace"), 5, 2000, 3, 20, 4, 10
-WAYS = ["the category, five in 14 days", "the row, then the same", "0.6.0's item page", "the category, no number", "the category, five everywhere"]
+WAYS = ["the category, five in 14 days", "the row, then the same", "0.6.0's item page", "the category, no number", "the category, five everywhere", "the row, then the category's 14 days alone"]
 GROUPS = {"of a product with one buyer": lambda buyers, late: buyers == 1, "of what was bought in the last 14 days": lambda buyers, late: late, "all": lambda buyers, late: True}
 
 
@@ -46,8 +46,8 @@ def shown(looked, of, table, s):
     without = set(looked)
     row, shop = [x for x in table.get(looked[-1], []) if x not in without], s.first(without, now=FIVE)
     category = lambda now, ever: s.first(without, of, now, ever) if of >= 0 else []
-    five = category(FIVE, 1) + shop
-    return [list(dict.fromkeys(x))[:PAGE] for x in (five, row + five, row + s.first(without), category(1, 1) + s.first(without), category(FIVE, FIVE) + shop)]
+    five, never = category(FIVE, 1) + shop, 1 << 40
+    return [list(dict.fromkeys(x))[:PAGE] for x in (five, row + five, row + s.first(without), category(1, 1) + s.first(without), category(FIVE, FIVE) + shop, row + category(FIVE, never) + shop)]
 
 
 def parts(e, begin, orders):
@@ -151,7 +151,8 @@ def main(work, out):
                      f"- **{WAYS[1]}:** before them what at least five customers bought with the product, while five bought it without (`similar.npy`, D415)",
                      f"- **{WAYS[2]}:** that row, then the whole shop's best sellers",
                      f"- **{WAYS[3]}:** as the first, but one customer in the 14 days is enough",
-                     f"- **{WAYS[4]}:** as the first, but no product of the category that fewer than five customers ever bought", "",
+                     f"- **{WAYS[4]}:** as the first, but no product of the category that fewer than five customers ever bought",
+                     f"- **{WAYS[5]}:** as the second, without the others of the category by all their customers", "",
                      "## What they find", "", "Of 100 products shown on the page of a product, those that a visitor without an order buys within seven days and had not looked at, as in [the last period](last.md). The changes are over the first way, with 95% intervals over the visitors.", "",
                      *table(["set", "visitors", "pages with a row", "places", *WAYS], finds, len(WAYS) + 3),
                      "## Pages of categories without a row of four", "", "Views of products in the period, by whether the category of the product has under four products that somebody had bought, and none. Then the same with five customers behind each. A shelf in WooCommerce shows a whole row or nothing.", "",
