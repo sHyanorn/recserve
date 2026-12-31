@@ -78,6 +78,8 @@ jobs:
           version: v2.15.0
       # The rest of the file is calls of WordPress and WooCommerce, which no job installs (D315).
       - run: php -l deploy/recserve-shelf.php
+      # What the section for Shopify does in a page, by Shopify's own parser and stand-ins for the rest (D409).
+      - run: sudo gem install --no-document liquid -v 5.14.1 && node scripts/shelf-check.mjs
 
   bundle-tools:
     runs-on: ubuntu-latest
