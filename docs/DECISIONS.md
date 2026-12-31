@@ -5018,7 +5018,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **How much is told hangs on whether customers have tastes.** An earlier count was made in a shop where everybody bought at random, and only 12% of the products named were the buyer's. The ranker learns there to show best sellers. Four of five lines of a customer are of one group of products now, and in real shops customers have tastes too
 - Decision: the theme signs the purchases as one text, `handle:seconds handle:seconds`, with [`hmac_sha256`](https://shopify.dev/docs/api/liquid/filters/hmac_sha256) and a key that the gateway has in `-shelf-key-file`. The gateway checks the signature over the bytes, by `hmac.Equal`, before it reads any of them. Without one, with a wrong one or without a key it goes on as if nothing had been bought.
 - **The answer does not say why.** It is to the byte that to an empty request, or a stranger could try. `recserve_shelf_requests_total` counts `verified`, `unsigned` and `wrong`, and docs/SHELF-SHOPIFY.md has the line that an owner runs after they have logged in once. A gateway with `-shelf-addr` and without a key says at its start that it answers best sellers alone
-- `category` needs no signature. Without one the answer hangs on it alone and is that category's best sellers. The product whose page it is does not go to the gateway
+- `category` needs no signature. Without one the answer hangs on it alone and is that category's best sellers. The product whose page it is did not go to the gateway until D443
 - **A signature does not run out.** Whoever gets hold of a signed list can send it again for as long as the key is the same. The list itself says in plain text what was bought, so all they gain are the products that go with it
 - **Who can still learn it:** whoever has the key, which is staff who may edit or export the theme's code, and apps with `read_themes`; and whoever buys such a product and pays, also if they send it back. The second is so for the WooCommerce plugin too (D313)
 - The signature closes this route and not the cause. `/v1/recommend` still goes by it (D417), and `/v1/similar` no longer does (D415)
@@ -5248,3 +5248,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | the same, a gateway that hangs, or none | any | none, after 1.0 seconds, or at once | 1, 3 |
   | a customer with a completed order | any | their own, as before | 1 |
   | everybody | a shelf with `category=""` or `category="Toys"` | as named | 1 |
+
+## D443 On a product's page the shelf for Shopify shows somebody without purchases what goes with the product
+- Date: 2026-12-31
+- State: for 0.7.0, with D441
+- **`/v1/shelf` takes one field more, `item`,** the handle of the product whose page the shelf is on. Somebody without purchases gets the 20 items of `/v1/similar` for it, and the best sellers if the bundle does not hold it, in one request. The theme sends it on the page of a product
+- **It needs no signature, as `category` needs none,** and what D411 says of the answer holds: purchases without the shop's signature are dropped before anything is read, so the answer is to the byte that of the same request without purchases. Signed purchases give the customer's own shelf whatever `item` says, unless the bundle knows none of them. A `category` goes before `item`
+- What a stranger can learn from it is what stands on the product's page, but 20 items where the page shows four. D415 and D440 say what an item page tells
+- Not tried in a shop of Shopify's, since we have none, nor in the made-up one of D409. The file ran in `scripts/shelf-check.mjs`
+- Tests: `TestShelfNeedsTheShopsSignature` asks each broken signature on a product's page too. Planted once each, and each made it fail: a wrong signature that loses the item, an item before signed purchases, an item before a category, and an unknown item as an error. `scripts/shelf-check.mjs` says what the page of a product sends, and failed with a file that does not send it

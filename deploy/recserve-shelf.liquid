@@ -83,7 +83,7 @@
         const {bought, signature, waiting = ''} = {% if customer %}(await shop('/search', 'bought:' + Math.random())).querySelector('[data-bought]').dataset{% else %}{}{% endif %};
         const got = await fetch(gateway + '/v1/shelf', {
           method: 'POST',
-          body: JSON.stringify({bought, signature{% if request.page_type == 'collection' and collection.handle != 'all' %}, category: {{ collection.handle | json }}{% endif %}}),
+          body: JSON.stringify({bought, signature{% if request.page_type == 'collection' and collection.handle != 'all' %}, category: {{ collection.handle | json }}{% elsif request.page_type == 'product' %}, item: {{ product.handle | json }}{% endif %}}),
           signal: AbortSignal.timeout(3000)
         }).catch(why => { throw Error(gateway + ' does not answer: ' + why.message); });
         const answer = await got.json().catch(() => { throw Error('What answers at ' + gateway + ' is no recserve gateway: ' + got.status); });
