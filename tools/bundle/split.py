@@ -214,10 +214,11 @@ def find_columns(path, head, named):
 
 def list_columns(path, head, item):
     """The places in head, that of a list for sale, of the item, its name, WooCommerce's Published and the categories, None for what it lacks. WooCommerce
-    names the columns of its export of products in the shop's language, so in one of ID, Name, Published and Categories alone they are known by their places."""
+    names the columns of its export of products in the shop's language, so in one of ID, Name, Published and Categories alone, or with Images behind them, they are
+    known by their places."""
     names = [plain(name) for name in head]
     places = {name: i for i, name in enumerate(names)}
-    if item is None and names[:1] == ["id"] and "published" not in places and len(head) == 4:
+    if item is None and names[:1] == ["id"] and "published" not in places and len(head) in (4, 5):
         return 0, 1, 2, 3
     woocommerce = item is None and names[:1] == ["id"] and "published" in places
     if item is None and names[:1] == ["id"] and not woocommerce and not {plain(name) for name in NAMES["item"]} & places.keys():
@@ -228,10 +229,14 @@ def list_columns(path, head, item):
     return at, title, places["published"] if woocommerce else None, places.get("categories")
 
 
+def unmarked(cell):
+    """A cell of WooCommerce's export without the ' that it sets before what a spreadsheet would take for a formula."""
+    return re.sub("^'(?=[=+@-])", "", cell)
+
+
 def categories_of(cell):
     r"""The categories in a cell written as WooCommerce does, 'Clothing > Hoodies, Toys\, Games', and those above them."""
-    cell = re.sub("^'(?=[=+@-])", "", cell)  # which it sets before what a spreadsheet would take for a formula
-    paths = [[part.strip() for part in path.replace("\\,", ",").split(" > ")] for path in re.split(r"(?<!\\),", cell)]
+    paths = [[part.strip() for part in path.replace("\\,", ",").split(" > ")] for path in re.split(r"(?<!\\),", unmarked(cell))]
     return {" > ".join(path[: n + 1]) for path in paths for n in range(len(path))} - {""}
 
 

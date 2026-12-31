@@ -5443,3 +5443,67 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Said besides and judged by nothing: how many products of the file the customer already had at the mailing, and how many that they buy they had bought before, for the file and for the best sellers. The file never holds what they had at the export, and the best sellers do
 - What it does not say: whether an e-mail makes anybody buy. These customers bought without having been sent one
 - `mail_age.py` has SHA-256 d350ed252e571655065c77af4182f82a75cb219dbb8fafb859a0db50177bec63. Known before this was written: that it runs, on one export of a small shop of each kind with the seed 99, whose right products nobody counted
+
+## D454 A program of the bundle tools writes the lists for a shop's e-mails, by asking the gateway that runs
+- Date: 2026-12-31
+- State: in for 0.8.0
+- Decision: `mail.py`, `mail` in the image, asks a gateway for each contact as a page does, without `own`, and writes a row with the first four products, each by ID, name, link and picture. It runs in the network of the gateway's container, so it needs no option for the address, and a gateway that only the e-mails need is started before and stopped after
+- Why this way: the lists are the gateway's own, with every rule that it holds, the seven customers of D420, the best sellers of D421 and the items out of stock among them, and nothing of the gateway changes
+- The answers are the same from one start to the next. At the cosmetics shop of tools/bundle/shops.py, 92,652 customers and 38,403 products, two gateways started apart gave each customer the same four products for one time
+- Left out
+  - A flag of the gateway that writes the file and ends. It would take about half the time, but addresses, names and pictures would have to be read in Go a second time, and the gateway has `/data` to read only, as another user than the owner
+  - The gateway inside the tools' image, for one command in place of two. The image grows by 47 MB, and a program that starts, waits for and stops another is most of the code
+- **Which e-mail tools it is for,** by their own pages on 2026-12-31. Mailchimp and Klaviyo recommend by a customer's own purchases if the shop is connected, Mailchimp in every plan, but only for a shop that sold 10 products to 50 customers in 500 orders within a year, and else its best sellers (https://mailchimp.com/help/about-product-recommendations/, https://mailchimp.com/features/personalized-product-recommendations/, https://help.klaviyo.com/hc/en-us/articles/115005082787). MailPoet 5.48.0 has no such thing in its pages or its source. So the page says first who does not need the file
+- Not read: help.brevo.com and Shopify's page on its CSV files refuse programs, so the page says nothing of Brevo or of Shopify's own e-mails. No e-mail tool was tried and no account was made
+- Not wanted, by the brief: sending, a connection to a tool's API, templates, a scheduler, accounts. Prices stand in no row, since they are old when the e-mail is read. A gateway that asks for a token answers 401, and the program ends with that
+
+## D455 The rows are the subscribers that the e-mail tool exports, and not the customers of the orders
+- Date: 2026-12-31
+- State: in for 0.8.0
+- Decision: the program reads the tool's own export of contacts, makes each customer's ID of the address there, and writes the address back as it found it, under the same column's name
+- Why
+  - WooCommerce's orders hold no address, since docs/SHOPS.md puts the ID in its place before the export. So the two would have to be joined from another export anyway
+  - Nobody gets into the e-mail tool who is not there already. Of the orders' customers many have not agreed to e-mails. MailPoet takes whoever is imported as confirmed, and Klaviyo's `Apply bulk consent` subscribes even those who had left
+  - The same steps serve every tool and both shop systems
+- **The column** is known by what it holds, as each tool has a name of its own for it: the only one in which more than half of the cells that are not empty hold an address. With none or two the program stops and names the columns. An address counts once, in small letters, as the ID does
+- **Two kinds of ID.** Where nobody may enter PHP code the ID is the address itself (docs/SHOPS.md). The program asks for each contact by both until one finds a customer, and by that one alone from then on. If neither finds anybody it stops, as with another shop's file
+- **The note below a half.** It says how many contacts the gateway knows as customers. If they are under a half, one more line says what else it could be than readers who never ordered: orders with other addresses than this file. A half, since from there on most e-mails hold the same best sellers, whichever it is. No figure of real subscribers stands behind it
+- The gateway says who is a customer: the program asks for one place more, for an item of their own, and takes it off. What follows is the answer without `own`, letter for letter (docs/SPEC.md section 6)
+
+## D456 Every contact has a row, whose cells are never empty
+- Date: 2026-12-31
+- State: in for 0.8.0
+- **Everybody has a row.** An import changes the contacts that it names. Whoever is left out keeps the list of weeks ago in the e-mail tool, with what they have bought since. A customer of whom nothing can be read, and somebody who never ordered, get the best sellers, as on the page
+- **`REC_LIST` says whose list it is:** `own`, `bestsellers`, or `none`. So a shop can write another line above the best sellers, or leave these contacts out of a mailing
+- **No cell is empty.** Mailchimp clears a field for an empty cell (https://mailchimp.com/help/import-contacts-mailchimp/), and Klaviyo keeps the old value (https://help.klaviyo.com/hc/en-us/articles/1260806293150). Last week's picture would stand beside this week's name
+  - A product without a name, a link or a picture is passed over, and one with a name, a link or a picture over 255 bytes, since Mailchimp cuts these. The program asks for 100 items and takes the first four that it can show, and says how many products it passes over. `exclude` in the request would do the same, and a test holds the file to it. It takes any number of items, but in 1 MiB, and in a shop with many bare products each request would carry them all
+  - A contact with fewer than four products left, as a customer who has bought nearly all of a small shop, has `none` in every cell. The program says how many, and to leave them out. Repeating a product or showing what they have was the other way, and the second breaks the rule that a list holds nothing the customer has
+- **Four products** with four cells each, 18 cells in all, leave 13 of the 30 fields that Mailchimp has for a contact
+- WooCommerce's pictures stand in the column `Images`, which is a fifth to the four that the split knows by their places in a shop of another language. The split takes the five too, and does the same with four as before. Of several pictures the first counts
+- **The link** is in neither export. For Shopify it is the shop's address, `/products/` and the handle, and for WooCommerce the address and `/?p=` with the number, WordPress's short link for whatever is public (https://developer.wordpress.org/reference/functions/wp_get_shortlink/). So the program asks for the shop's address
+
+## D457 The program for the e-mails asks 50 times a second at most
+- Date: 2026-12-31
+- State: in for 0.8.0
+- The gateway of docs/SHELF-SHOPIFY.md takes 100 requests a second from everybody together, and answers 503 to the others. Without a pause the program asks 660 times a second, and the shop's visitors would find the shelf empty
+- Decision: a pause of 20 ms before each request, no option. With the answers' own time it asks 42 times a second. After a 503, or an answer that lacks a part, it waits a second and asks again, 60 times at most, and then ends without a file
+
+## D458 A product's name goes into the file as the shop has it, also if it begins with `=`
+- Date: 2026-12-31
+- State: in for 0.8.0
+- Some spreadsheets run a name that begins with `=`, `+`, `-` or `@` as a formula. A mark before it would stand in the e-mail, and the file is made for the e-mail tool. So the page says not to open it in a spreadsheet, which would change long numbers too
+- WooCommerce's export has set `'` before such a name, and its import takes it off (11.4.2, `includes/export/abstract-wc-csv-exporter.php`). So does the program, only there. `&amp;` and the like become the letters they stand for, and a line break a blank
+
+## D459 No column that holds a tenth of the customers apart
+- Date: 2026-12-31
+- State: left out
+- The thought: a tenth of the contacts, drawn by their ID, get the best sellers in place of their own list, and a later export shows whether the others bought more
+- **What it takes.** So many contacts are needed to see with 80% certainty, at the usual 5%, that the lists bring so many more customers to order within 28 days, by the share of customers who did so in the orders of tools/bundle/shops.py:
+
+  | The lists bring | wholesaler, 25.1% order | cosmetics, 8.3% | electronics, 5.1% |
+  |---|---:|---:|---:|
+  | 10% more | 26,000 | 97,000 | 164,000 |
+  | 50% more | 1,100 | 4,000 | 6,800 |
+
+- Decision: no. The shops that this is made for have a few thousand contacts and would get no answer but to an effect that nobody should expect. The column is six lines, and the program that reads the next export by it, with its intervals, is the greater part
+- What the page says in its place: Mailchimp can send two versions of an e-mail and compare the clicks

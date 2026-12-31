@@ -1,0 +1,187 @@
+"""Write a row of products for each contact of a shop's e-mail tool into one CSV, by the lists of a gateway that runs.
+
+usage: mail.py CONTACTS PRODUCTS SHOP OUT
+
+CONTACTS is the e-mail tool's export of its subscribers, PRODUCTS Shopify's or WooCommerce's export of products, or a CSV with an item, a name,
+a link and an image per row, and SHOP the address of the shop's pages. OUT gets a row for each contact: the address as CONTACTS has it, whose
+list it is, and the first PLACES products of the list, each by ID, name, link and picture. The list is that of the shop's pages, which hold
+nothing that the customer has: the gateway on GATEWAY is asked for each contact by the SHA-256 of the address in small letters, as docs/SHOPS.md
+makes a customer's ID, or by the address itself if no customer has such an ID (D454, D455).
+
+No cell of a row is empty, since some e-mail tools keep last week's value then. A product without a name or a picture, or with an address too long
+for a field, is passed over, and a contact with fewer than PLACES products left has NONE in every cell (D456). What it cannot read ends it, as
+an answer does that stays in part, and then there is no OUT. It never overwrites a file.
+"""
+
+import argparse
+import csv
+import html
+import http.client
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+from urllib.parse import quote, urljoin
+
+import shopify
+import split
+from compare_bundles import WAIT, ready
+
+GATEWAY = "localhost:8080"  # as in the container of a gateway, whose network docs/SHOPS.md gives this one
+PLACES = 4  # products of a row, whose 18 cells leave room among the 30 fields that Mailchimp has for a contact
+FIELD = 255  # bytes: Mailchimp cuts what is longer, and half an address leads nowhere
+ASKED = 100  # the most items that an answer holds
+PAUSE = 1 / 50  # seconds before each request: the gateway of docs/SHELF-SHOPIFY.md takes 100 a second, and the shop's pages keep half of them (D457)
+TRIES = 60  # with a second between them, for an answer that the gateway refuses because too many ask, or gives in part
+CLOSED = "stream_window_empty"  # no such part: nothing sold in 14 days, and a page shows the same list
+HALF = 1 / 2  # the share of the contacts who are customers under which a note says so (D455)
+ADDRESS = re.compile(r"[^@\s]+@[^@\s]+")
+OWN, BEST, NONE = "own", "bestsellers", "none"  # whose list a row holds
+LINKS, IMAGES = ({"link", "url", "producturl", "productlink", "permalink"}, {"image", "images", "imageurl", "imagelink", "picture", "productimageurl"})
+
+
+def contacts(path):
+    """The name of the one column of addresses in the export at path, and each address in it once, as it is first written, by its small letters."""
+    (_, head), *rows = split.rows_of(path)
+    for n, row in rows:
+        if len(row) != len(head):
+            sys.exit(f"{path} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
+    found = []
+    for i, name in enumerate(head):
+        cells = [cell for _, row in rows if (cell := row[i].strip())]
+        if 2 * sum(bool(ADDRESS.fullmatch(cell)) for cell in cells) > len(cells):
+            found.append((name, cells))
+    if len(found) != 1:
+        sys.exit(f"{path}: want one column of e-mail addresses, and {' and '.join(repr(name) for name, _ in found) or 'none'} of {', '.join(map(repr, head))} "
+                 f"{'are such columns; delete all but that of the contacts' if found else 'is such a column; want the export of subscribers from your e-mail tool'}")
+    (name, cells), = found
+    once = {}
+    for cell in filter(ADDRESS.fullmatch, cells):
+        once.setdefault(cell.lower(), cell)
+    print(f"{path}: {len(once)} contacts by the column {name!r}, from {len(rows)} rows")
+    return name, once
+
+
+def rows_of(path):
+    """Of each row of the export of products at path the item, its name, the end of its link, its pictures and whether it is for sale."""
+    lines = split.rows_of(path)
+    _, head = next(lines)
+    names = [split.plain(name) for name in head]
+    if {"urlhandle", "handle"} & set(names):  # Shopify's
+        for _, r in shopify.table(path, "Products", ["URL handle", "Title", "Status", "SKU"], ["Published on online store", "Product image URL"]):
+            yield r["URL handle"], r["Title"], "products/" + quote(r["URL handle"]), r["Product image URL"], shopify.active(r)
+        return
+    at, title, published, _ = split.list_columns(path, head, None)
+    link, image = (next((i for i, name in enumerate(names) if name in of), None) for of in (LINKS, IMAGES))
+    if published is not None and len(head) == 5:  # WooCommerce's, whose Images are behind the others and have a name in the shop's language
+        image = 4
+    if lacking := [what for what, i in (("a name", title), ("a link", link if published is None else 0), ("a picture", image)) if i is None]:
+        sys.exit(f"{path} line 1: no column with {' and '.join(lacking)} in {','.join(head)!r}; in WooCommerce choose ID, Name, Published, Categories and Images")
+    for n, row in lines:
+        if len(row) != len(head):
+            sys.exit(f"{path} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
+        item = row[at].strip()
+        yield item, row[title], "?p=" + item if published is not None else row[link].strip(), row[image], published is None or row[published].strip() == "1"
+
+
+def products(path, shop):
+    """The cells of each product for sale that a row can hold, by its ID."""
+    cells, sold = {}, set()
+    for item, name, link, images, active in rows_of(path):
+        image = re.split(r"(?<!\\),", images)[0].replace("\\,", ",").strip()
+        if item not in cells:
+            if active:
+                sold.add(item)
+            # Names have their marks as WordPress keeps them, &amp; for one, and may have a line break.
+            cells[item] = [item, " ".join(html.unescape(split.unmarked(name)).split())[: split.LONG].rstrip(), urljoin(shop, link) if link else "", ""]
+        if image and not cells[item][3]:  # Shopify's further lines of a product have its other pictures
+            cells[item][3] = urljoin(shop, image)
+    held = {item: row for item, row in cells.items() if item in sold and all(0 < len(cell.encode()) <= FIELD for cell in row)}
+    print(f"{path}: {len(sold)} products for sale")
+    if passed := sorted(sold - held.keys()):
+        print(f"passed over, so that the e-mails hold others in their places: {len(passed)} without a name, a link or a picture, or with one longer than {FIELD} bytes, as {', '.join(passed[:3])}")
+    return held
+
+
+def answer(c, who):
+    """What the gateway answers for the customer who. The one place for an item of their own says that it knows them, and what follows is what a page gets."""
+    for _ in range(TRIES):
+        time.sleep(PAUSE)
+        try:
+            c.request("POST", "/v1/recommend", json.dumps({"user_id": who, "k": ASKED, "own": 1}))
+            r = c.getresponse()
+            body = r.read()
+        except (OSError, http.client.HTTPException) as e:
+            sys.exit(f"the gateway has stopped answering ({type(e).__name__}); run this again")
+        if r.status not in (200, 503):
+            break
+        if r.status == 200 and not {*(a := json.loads(body))["degraded"]} - {CLOSED}:
+            return a
+        time.sleep(1)
+    sys.exit(f"the gateway answers {'in part alone: ' + ', '.join(a['degraded']) if r.status == 200 else f'{r.status} {body[:300].decode()}'}")
+
+
+def lists(once, held):
+    """The cells behind each address of once, and whether the gateway knows the customer."""
+    c, ways, versions = http.client.HTTPConnection(GATEWAY, timeout=30), [shopify.customer, str], set()
+    for address in once:
+        for way in ways:
+            a = answer(c, way(address))
+            versions.add(a["model_version"])
+            if len(versions) > 1:
+                sys.exit("the gateway has gone over to another bundle; run this again")
+            if known := a["coverage"] is not None or any("own" in i for i in a["items"]):
+                ways = [way]
+                break
+        rows = [held[i["id"]] for i in a["items"] if "own" not in i and i["id"] in held][:PLACES]
+        kind = NONE if len(rows) < PLACES else BEST if a["coverage"] is None else OWN
+        yield known, [kind, *(cell for row in rows for cell in row)] if kind != NONE else [NONE] * (1 + 4 * PLACES)
+
+
+def main(argv):
+    p = argparse.ArgumentParser(description="Write a row of products for each contact of CONTACTS into OUT, by the lists of the gateway that runs.")
+    p.add_argument("contacts", metavar="CONTACTS", help="the export of subscribers from the e-mail tool")
+    p.add_argument("products", metavar="PRODUCTS", help="the shop's export of products")
+    p.add_argument("shop", metavar="SHOP", help="the address of the shop's pages, as https://example.com")
+    p.add_argument("out", metavar="OUT", help="the file for the e-mail tool")
+    a = p.parse_args(argv)
+    if not re.match("https?://.", a.shop):
+        sys.exit(f"{a.shop}: want the address of the shop's pages, as https://example.com")
+    if os.path.lexists(a.out):
+        sys.exit(f"{a.out} exists, and nothing is overwritten; delete it or name another file")
+    column, once = contacts(a.contacts)
+    held = products(a.products, a.shop.rstrip("/") + "/")
+    if len(held) < PLACES:
+        sys.exit(f"{a.products} has {len(held)} products that an e-mail can show; want {PLACES}")
+    if not ready(GATEWAY, time.monotonic() + WAIT):
+        sys.exit(f"no gateway answers at {GATEWAY}")
+    print(f"asking the gateway for each, which takes up to {len(once) * PAUSE // 45 + 1:.0f} min", flush=True)  # the pauses are three quarters of it or more
+    known, kinds = 0, []
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", dir=os.path.dirname(a.out) or ".", prefix=os.path.basename(a.out) + ".") as f:
+            w = csv.writer(f, lineterminator="\n")
+            w.writerow([column, "REC_LIST", *(f"REC{n}_{what}" for n in range(1, PLACES + 1) for what in ("ID", "NAME", "LINK", "IMG"))])
+            for address, (knows, cells) in zip(once.values(), lists(once, held)):
+                w.writerow([address, *cells])
+                known += knows
+                kinds.append(cells[0])
+            if not known:
+                sys.exit(f"the gateway knows no contact of {a.contacts} as a customer. Is it the file of your subscribers, and does the gateway serve this shop's orders?")
+            f.flush()
+            os.rename(f.name, a.out)
+    except OSError as e:
+        sys.exit(f"{a.out} cannot be written: {e.strerror}")
+    n = len(kinds)
+    print(f"{a.out}: {n} rows. {known} of the contacts are customers that the gateway knows, {n - known} are not\n"
+          f"{kinds.count(OWN)} rows hold a list of the contact's own, {kinds.count(BEST)} the best sellers, marked {BEST}")
+    if short := kinds.count(NONE):
+        print(f"{short} hold no list, marked {NONE}: under {PLACES} products are left that these contacts have not bought. Leave them out of the mailing")
+    if known < HALF * n:
+        print("note: most of the contacts are no customers that the gateway knows, so most e-mails show the same best sellers. If most of your subscribers have ordered in the last "
+              "year, the orders hold other addresses than this file")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

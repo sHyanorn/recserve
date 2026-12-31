@@ -13,6 +13,7 @@ uv run python build.py DATA OUT --encoder onnx --cutoff T --ranker-from B  # fro
 uv run python build.py DATA OUT --encoder onnx --ranker --stream 14 --recency --retention 365  # for gateways with -history-retention 8760h (D081)
 uv run python build.py DATA OUT --vectors-from DIR --ranker --stream 14 --recency --retention 365  # with the model of seqrec export-model in DIR in place of ALS's vectors (below, D120)
 uv run python compare_bundles.py DATA A [B] --category Shop  # what the bundles of the gateways A and B show of what customers buy next, against the best sellers (below, D123, D156)
+uv run python mail.py CONTACTS PRODUCTS SHOP OUT  # a row of products for each contact of the shop's e-mail tool, by the lists of the gateway that runs (docs/SHOPS.md, D454)
 uv run python retention.py DATA --recency  # that ranker trained without and with --retention 365, scored on one seeded share of the users, held out of both
 uv run python als_grid.py DATA ITEMS_IDS OUT  # the ALS grid on the valid split (docs/registration/m8-freshness.md, 6.1)
 uv run python fresh.py DATA ITEMS_IDS OUT  # the popularity reference on the valid split for each window (6.2)
