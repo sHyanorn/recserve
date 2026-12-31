@@ -4520,3 +4520,25 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **What this cannot say.** The visitors found and bought these products without the shelf, and the shop's own shelves and lists led them to some, which favours rows from views. Whether a shelf sells more only a test on a live shop shows. Visitors who bought nothing are not counted. `marketplace` and `otto` are one visitor in eight, so their tables are thinner than a whole shop's. The files are of 2015 to 2022
 - **Read before,** as D371 says: `cosmetics`, `marketplace` and `retailrocket`. `events` and `otto` were not. `events` alone refuses 2, and at both the views find at least 35% more than orders
 - **The last period was counted twice.** At the first look the lists of a category held products first bought in the period, which no gateway can show. Without them the same settings are chosen and no verdict differs. The first table is the one of commit b1f2d29
+
+## D373 A visitor without an order sees the product's category on a product's page
+- Date: 2026-12-31
+- State: for 0.7.0. Built in `deploy/recserve-shelf.php`
+- **On a product's page the shelf shows a visitor without an order the best sellers of the product's category.** It showed those of the whole shop. A customer with a completed order still sees their own list, of the whole shop. The page of a category, and a shelf that names a `category`, stay as they were
+- Why: of 100 products shown, those that the visitor buys within seven days and had not looked at were 1.502 by the category and 0.876 by the shop at `cosmetics`, 0.672 and 0.419 at `events`, 0.283 and 0.214 at `retailrocket`, 0.877 and 0.600 at `marketplace` ([table](../bench-results/visits/last.md)). At `retailrocket` it may be chance: the interval of the difference holds 0
+- **The server decides who has no order,** when the browser asks for the shelf. The page names the product alone, so it is the same for everybody and a cache may keep it
+- **Of several categories it is the one in WooCommerce's breadcrumb,** which the visitor sees at the top of the page. An owner who chooses another by the filter `woocommerce_breadcrumb_main_term` changes the shelf with it
+- **If the category does not fill a row, the plugin asks once more, for the whole shop,** and shows that row alone. Without this a shop whose bundle has no categories would lose the shelf on every product's page, since the gateway answers 404. A small category would take it from some pages in every shop
+- **A gateway that hangs is waited for once:** the first request ends after a second, and for 30 seconds nobody asks. One that takes 0.8 seconds for each answer holds a page's shelf for 1.65, since WordPress takes no limit below a second for a request
+- Tried in a browser on WordPress 7.2 with WooCommerce 11.4.1 and its theme Ipsum, 30 made-up products in six categories, with and without WP Super Cache 3.1.7 keeping the pages of customers too:
+
+  | who | the product's page | the shelf |
+  |---|---|---|
+  | a visitor, a customer who is logged in without an order, one whose order is not completed | in a category with 13, 9 or 6 products | four of the category |
+  | the same | in `Toys` and `Clothing > Hoodies`, with the second in the breadcrumb | four hoodies |
+  | the same | the only one of its category, one of a category that nobody bought from, one without a category, one with two of its five neighbours sold out | the whole shop's |
+  | the same | any, with a bundle without categories | the whole shop's |
+  | a customer with a completed order | any | their own, as before |
+  | everybody | a shelf with `category=""` or `category="Toys"` | as named |
+
+- Left out: filling the category's row with the whole shop's products, as the study's list did beyond the category's own. A row is then of one kind
