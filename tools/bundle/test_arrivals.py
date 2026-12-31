@@ -155,9 +155,10 @@ def test_each_line_of_the_check_can_refuse(tmp_path, few_draws):
             kept(tmp_path / at, name, range(4), (0, .05, .05, 0), *([broken] if broken else []))
         arrivals.check(tmp_path / at, arrivals.VECTOR, tmp_path / f"{at}.md")
         return ["yes" in line.split("|")[-2] for line in (tmp_path / f"{at}.md").read_text().split("|---|---|---|\n")[1].split("\n\n")[0].split("\n")]
-    assert lines("whole") == [True] * 6
+    assert lines("whole") == [True] * 7
     small = (0, -.05, 0, 0)
-    assert lines("no gain", electronics=[small], jewelry=[small], pakistan=[small]) == [False, False] + [True] * 4
-    assert lines("one shop loses", cosmetics=[(0, -.03, 0, 0)]) == [True, False] + [True] * 4
-    assert lines("reviews find it by its events", (0, .06, .06, .06, .02)) == [True] * 5 + [False]
-    assert lines("reviews find it by the last place", (0, .01, .06, .06, .2)) == [True, True, True, False, True, True]
+    assert lines("no gain", electronics=[small], jewelry=[small]) == [False, True, False] + [True] * 4
+    assert lines("none where items are sold once", pakistan=[small]) == [True, False, False] + [True] * 4
+    assert lines("one shop loses", cosmetics=[(0, -.03, 0, 0)]) == [True, True, False] + [True] * 4
+    assert lines("reviews find it by its events", (0, .06, .06, .06, .02)) == [True] * 6 + [False]
+    assert lines("reviews find it by the last place", (0, .01, .06, .06, .2)) == [True] * 4 + [False, True, True]

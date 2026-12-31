@@ -4,8 +4,10 @@ D361).
 
 usage: arrivals.py orders WORK [NAME...]
        arrivals.py ceiling WORK OUT
-       arrivals.py ask WORK choose|check [--jobs N]
-       arrivals.py choose WORK OUT
+       arrivals.py ask WORK choose|check|widths [--jobs N]
+       arrivals.py widths|choose WORK OUT
+       arrivals.py check WORK WAY OUT
+       arrivals.py early WORK [--jobs N]
 
 NAME is one of SETS. orders downloads a set and keeps the customer, the item
 and the time of each purchase in WORK, and what the set says of each item, and
@@ -22,8 +24,11 @@ many is known, and the third how long Amazon's items had been there before their
 first review.
 
 ask replays the builder and the gateway by partners.py, with each of WAYS, for
-the bundles of the half that chooses, and keeps in WORK what is right, at MARKED
-with a text model too; it goes on where it was. choose writes the table of that half and applies D361's rule.
+the bundles of the half that chooses, of the one that checks, or of those by
+which widths says how much the check will be able to tell, and keeps in WORK what
+is right; it goes on where it was. At MARKED it asks a text model too. choose and
+check write the table of their half and apply D361's rule. early asks two shops
+for a month of 2018, with the texts of 2023 and with those of 2018.
 
 OUT must not exist. It needs three packages more: uv run --with pyarrow==22.0.0
 --with openpyxl==3.1.5 --with orjson==3.11.4. None of what WORK holds enters the
@@ -713,10 +718,12 @@ def starts_of(name, work):
 
 
 def half(work, which):
-    """The shops that choose, or those that check, and which of their bundles."""
+    """The shops that choose, or those that check, or those by which widths says how much the check can tell, and which of their bundles."""
     amazon = {at.name: range(4) for at in sorted(work.glob(f"{which} *"))}
     if which == "choose":
         return {"uci": range(26), "electronics": range(11), **amazon}
+    if which == "widths":
+        return {"electronics": range(11), "pakistan": range(20, 44), "jewelry": range(28, 52)}
     return {"uci": range(26, 52), "electronics": range(11, 22), "cosmetics": range(10), **{name: [2 * n] for n, name in enumerate(PARTS)}, **{name: range(28, 52) for name in LATE}, **amazon}
 
 
@@ -752,7 +759,7 @@ def ask(work, which, jobs):
     with ProcessPoolExecutor(jobs, max_tasks_per_child=1) as pool:
         list(pool.map(compared, todo))
         list(pool.map(sellers, todo))
-    if which == "check":
+    if which != "choose":
         return
     for name in MARKED:
         codes_of(name, work, half(work, which)[name])
@@ -831,7 +838,8 @@ def choose(work, out):
 # The check
 
 
-SIZE_OF, TO_WIN = .01, ("electronics", *LATE)  # a gain and a loss that count, and where D360 finds over 2% to win
+SIZE_OF = .01  # a gain and a loss that count
+TO_WIN, APART = ("electronics", "jewelry to its end"), "pakistan to its end"  # where D360 finds over 2% to win, and a shop of another kind, most of whose items are sold once or twice
 
 
 def of_customers(x, k):
@@ -852,11 +860,13 @@ def check(work, way, out):
         changes[name, "items bought more often"] = change(v, way, 2)
     upper = 100 - 10 / len(changes)  # they share one chance in ten
     lost = {key: c for key, c in changes.items() if c[0] <= -SIZE_OF and np.percentile(c[1], upper) < 0}
-    gain = tuple(np.mean([changes[name, "all"][j] for name in TO_WIN], 0) for j in (0, 1))
-    held = [("the mean change at " + ", ".join(f"`{name}`" for name in TO_WIN), said(*gain), gain[0] >= SIZE_OF and np.percentile(gain[1], 2.5) > 0),
-            (f"fewer right items for certain, of {len(changes)} changes", "; ".join(f"{name}, {who}: {said(*c)}" for (name, who), c in lost.items()) or "none", not lost)]
+    held = []
+    for names in (TO_WIN, (APART,)):
+        gain = tuple(np.mean([changes[name, "all"][j] for name in names], 0) for j in (0, 1))
+        held.append((f"the {'mean ' * (len(names) > 1)}change at {' and '.join(names)}{', by itself' * (len(names) == 1)}", said(*gain), gain[0] >= SIZE_OF and np.percentile(gain[1], 2.5) > 0))
+    held.append((f"fewer right items for certain, of {len(changes)} changes", "; ".join(f"{name}, {who}: {said(*c)}" for (name, who), c in lost.items()) or "none", not lost))
     for other in (LAST, *((KNOWN,) if way in (VECTOR, COLUMN) else ())):
-        for what, names in (("the shops", [name for name in x if name not in amazon]), ("Amazon's", amazon)):
+        for what, names in (("the shops", [name for name in x if name not in (*amazon, APART)]), ("Amazon's", amazon)):
             m = WAYS.index(other)
             draws = np.mean([x[name].draws[:, n, 0] - x[name].draws[:, m, 0] for name in names], 0) * 100
             lo, hi = np.percentile(draws, [2.5, 97.5])
@@ -866,9 +876,21 @@ def check(work, way, out):
                    "", *shop_table(x), "", "## By how often the customer had bought", "", "| Shop | " + " | ".join(groups) + " |", "|---" * 4 + "|", *(f"| {name} | " + " | ".join(said(*changes[name, who]) for who in groups) + " |" for name in x)])
 
 
+def widths(work, out):
+    """How wide the intervals of the check's first lines will be, before anything of it is read, by as many weeks that were read before: those of `electronics` that choose, and the last 24 of `jewelry` and `pakistan` before the days that are unread. It says how many right items 0.7.0 has there and half the width of each way's interval, and no change of any way."""
+    x = {name: found(work, name, ks) for name, ks in half(work, "widths").items()}
+
+    def half_width(draws):
+        return f"{(np.percentile(draws, 97.5) - np.percentile(draws, 2.5)) / 2:.1%}"
+    lines = [f"| {name} | {len(v.right):,} | {v.right[:, 0].sum():,} | " + " | ".join(half_width(change(v, way)[1]) for way in WAYS[1:]) + " |" for name, v in x.items()]
+    both = [np.mean([change(x[name], way)[1] for name in ("electronics", "jewelry")], 0) for way in WAYS[1:]]
+    sh.write(out, ["# How wide the intervals of the check will be", "", f"`arrivals.py widths` at {sh.head()}: half the width of the 95% interval of the change of the right items over 0.7.0's, on weeks that were read before.", "",
+                   "| Shop | Requests | Right items of 0.7.0 | " + " | ".join(WAYS[1:]) + " |", "|---" * (len(WAYS) + 2) + "|", *lines, "| the mean of electronics and jewelry | | | " + " | ".join(map(half_width, both)) + " |"])
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("step", choices=("orders", "ceiling", "ask", "choose", "check", "early"))
+    p.add_argument("step", choices=("orders", "ceiling", "ask", "choose", "check", "early", "widths"))
     p.add_argument("work", type=pathlib.Path)
     p.add_argument("rest", nargs="*")
     p.add_argument("--jobs", type=int, default=3)
@@ -891,6 +913,8 @@ def main():
             list(pool.map(early, [(name, year, a.work) for name in CRAWLED for year in ("2018", "2023")]))
     elif a.step == "check":
         check(a.work, a.rest[0], pathlib.Path(a.rest[1]))
+    elif a.step == "widths":
+        widths(a.work, pathlib.Path(*a.rest))
     else:
         choose(a.work, pathlib.Path(*a.rest))
 
