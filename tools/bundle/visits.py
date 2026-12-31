@@ -334,7 +334,7 @@ def choose(work, out):
         chosen[family] = next(WAYS[n] for n in of if mean[n] >= 0.99 * mean[of].max())
     CHOSEN.write_text(json.dumps(chosen) + "\n")
     rows = [f"| {'**' + named(w) + '**' if w in chosen.values() else named(w)} | " + " | ".join(f"{100 * x / K:.3f}" for x in got[:, n]) + f" | {100 * mean[n] / K:.3f} |" for n, w in enumerate(WAYS)]
-    sh.write(out, ["# What a visitor without an order is shown: the choice", "", f"`visits.py choose` at {sh.head()}, by the rule of docs/DECISIONS.md, D371, on the 28 days before the last 28, at `otto` the week before the last. Of 100 products shown, those that the visitor buys within seven days and had not looked at before; the last column is the geometric mean. In bold what is chosen.", "",
+    sh.write(out, ["# What a visitor without an order is shown: the choice", "", f"`visits.py choose` at {sh.head()}, by the rule of docs/DECISIONS.md, D371, on the 28 days before the last 28, at `otto` the week before the last. Of 100 products shown, those that the visitor buys within seven days and had not looked at before; the last column is the geometric mean. In bold what is chosen. The mixed ways were added after the first look at the last period (D372), and one is chosen here by the same rule.", "",
                    "| way | " + " | ".join(names) + " | mean |", "|---|" + "---:|" * (len(names) + 1), *rows])
 
 
@@ -362,21 +362,24 @@ def last(work, out):
                    "| set | way | right of 100 | over today | over the mix | over orders | right of 100, the first four | over the mix | places of ten that the way fills |", "|---|---|---:|---|---|---|---:|---|---:|", *tables[0], "",
                    "## Products looked at before", "", "What the visitor buys within seven days, and how much of what they had looked at a shelf shows. The ways leave out the products of this visit, so they can show one of an earlier visit alone. The last ones looked at are a list of the ten that this visit looked at last before the page's own, and it is empty on the first page of a visit. A place of the ten that stays empty counts as wrong.", "",
                    "| set | visitors | pages | bought, not looked at | of these, bought before by anybody | bought, looked at | right of 100 places by the last ones looked at | pages where they are none | " + " | ".join(named(w) for w in ways) + " |", "|---|" + "---:|" * (7 + len(ways)), *tables[1], "",
-                   "## Without the product that the visitor opens next", "", "Added after the first look. The first table's count without the product whose page this visit opens next, which the visitor finds without the shelf.", "",
+                   "## Without the product that the visitor comes to next", "", "Added after the first look. The first table's count without the next other product that this visit looks at, puts into the basket or buys, which the visitor finds without the shelf.", "",
                    "| set | way | right of 100 | over today | over the mix |", "|---|---|---:|---|---|", *tables[2], "",
                    "## Large categories", "", "Added after the first look. Both periods together, by how many of the products that anybody had bought are in the category of the page's product.", "",
-                   "| set | products of the category, of all bought | pages | products to find that are in it | best sellers of 14 days | best sellers of the page's category | over those of 14 days |", "|---|---|---:|---:|---:|---:|---|", *tables[3]])
+                   "| set | products of the category, of all bought | pages | products to find that are in it | places | right of 100 by the best sellers of 14 days | by those of the page's category | over those of 14 days |", "|---|---|---:|---:|---:|---:|---:|---|", *tables[3]])
 
 
 def wide(work, name):
     """The best sellers of the page's category and of the shop at pages of small and of large categories, a visitor by the mean over their pages of the kind."""
-    held, got, u, last = (np.concatenate(x) for x in zip(*([f["held"], f["got"][:, :2, 0], f["u"] + (n << 40), f["last"]] for n in (0, 1) for f in [np.load(work / name / f"counted-{n}.npz")])))
+    files = [np.load(work / name / f"counted-{n}.npz") for n in (0, 1)]
+    held, got, last = (np.concatenate(x) for x in zip(*((f["held"], f["got"][:, :2], f["last"]) for f in files)))
+    u = np.concatenate([f["u"] + (n << 40) for n, f in enumerate(files)])  # nobody's first order is in both
     for called, some in ("under 1%", (held > 0) & (held < 0.01)), ("1% or more", held >= 0.01):
         if some.any():
             at = np.unique(u[some], return_inverse=True)[1]
-            x = np.stack([np.bincount(at, c) for c in got[some].T], 1) / np.bincount(at)[:, None] / K
-            both = np.concatenate([x.mean(0)[None], draws(x)])
-            yield f"| {name} | {called} | {some.sum():,} | {last[some, 5].sum() / last[some, 1].sum():.0%} | {100 * both[0, 0]:.3f} | {100 * both[0, 1]:.3f} | {said(over(both[:, 1], both[:, 0]))} |"
+            for column, places in (0, K), (1, 4):
+                x = np.stack([np.bincount(at, c) for c in got[some, :, column].T], 1) / np.bincount(at)[:, None] / places
+                both = np.concatenate([x.mean(0)[None], draws(x)])
+                yield f"| {name} | {called} | {some.sum():,} | {last[some, 5].sum() / last[some, 1].sum():.0%} | {places} | {100 * both[0, 0]:.3f} | {100 * both[0, 1]:.3f} | {said(over(both[:, 1], both[:, 0]))} |"
 
 
 def known(e, begin, end):
@@ -419,7 +422,7 @@ class Page(NamedTuple):
     looked: list  # the products looked at in this visit, each once, by the last time, so that the page's own is the last
     new: set  # of those bought, the ones not looked at before
     seen: set  # and the others
-    then: int | None  # the product whose page this visit opens next
+    then: int | None  # the next other product that this visit looks at or buys
 
 
 def pages(e, begin, end):
@@ -445,7 +448,7 @@ def pages(e, begin, end):
             before.add(i[n])
             if opened and t[n] >= begin and t[n] >= t[buys[0]] - 7 * DAY:
                 bought = {i[m] for m in buys if t[m] <= t[n] + 7 * DAY}
-                then = next((i[m] for m in itertools.takewhile(lambda m: visit[m] == visit[n], range(n + 1, b)) if k[m] == VIEW and i[m] != i[n]), None)
+                then = next((i[m] for m in itertools.takewhile(lambda m: visit[m] == visit[n], range(n + 1, b)) if i[m] != i[n]), None)
                 mine.append(Page(u[n], t[n], list(looked), bought - before, bought & before, then))
         out += [mine[n] for n in sorted(rng.permutation(len(mine))[:PAGES])]
     return sorted(out, key=lambda p: p.t)
@@ -672,7 +675,7 @@ def served(work, e, begin, asked, binary, ports):
 
 
 def counted(of):
-    """For the pages of one part of the asked: by way the right products among the K shown and among the first four, those not looked at before and those of an earlier visit, the places that the way fills by itself, and the right new ones without the product whose page is opened next."""
+    """For the pages of one part of the asked: by way the right products among the K shown and among the first four, those not looked at before and those of an earlier visit, the places that the way fills by itself, and the right new ones without the product that the visit comes to next."""
     out = np.zeros((len(of), len(RUN.ways), 5), np.int8)
     for n, at in enumerate(of):
         p = RUN.asked[at]
