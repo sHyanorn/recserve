@@ -4212,3 +4212,18 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The changes over 0.5.0 stand in README.md, CHANGELOG.md and docs/RUNNING.md for each set of orders by itself, each with its interval and the certain losses in bold ([each-set.md](../bench-results/candidate-060/each-set.md)). README.md names all six places where a simple method is ahead for certain
 - **The mean of the two marketplaces hides a loss.** At `megamarket` by itself list a is ahead of `"auto"` in every group, also with 10 to 49 and with 50 or more who bought again, by 2.6% and 1.1% (the rows by set in [confirm.md](../bench-results/candidate-060/confirm.md)). README.md and docs/BENCHMARKS.md say so
 - The row on the best sellers at the three shops of 0.3.0's comparison left README.md. The new table has the best sellers of five shops and categories beside 0.6.0, and docs/BENCHMARKS.md keeps the row's figures
+
+## D400 The round says at its end what the split says of a file that lacks something
+- Date: 2026-12-31
+- State: in for 0.6.0
+- An export without one whole category went through, since over 90% of the rows of the last one were there. The line `716 rows of the last export are gone` stood in line 9 of 48, and the mail of README.md's line for cron has the last 25. Its report said 34.6% after 31.5%, so the round read like a better one. In a made-up shop with 606 of 6,135 rows gone the line now ends the round
+- `weekly.sh` repeats a line of the split if this week's files may lack something or hold something wrong, the round goes on all the same, and no other of the last lines shows it. Three are new by this rule:
+  - `rows of the last export are gone`, at any number. A border would need a figure that nobody has counted, and docs/RUNNING.md says which numbers are nothing new
+  - `not compared with the last export`: then nobody looked for missing rows at all
+  - `Are these your customers?` (D303). It comes in a round with `--last ''` alone, which has no comparison either. It stood behind the split's commands, which `weekly.sh` cuts off, so it was in no line of the round
+- Left out:
+  - what the first split has said already and an export of the same settings says each week: the time zone, a quantity without a number, IDs in capital and small letters, lines of one order an hour apart, one customer with many rows, day and month exchanged
+  - `no row is new` and `the newest event is ... days old`: the report's first line gives the date of the newest order
+  - items for sale without a row: every shop has some, as its new ones
+  - rows without a user or with a quantity of 0: those that the last export still had are among the rows gone
+  - rows of items not for sale: the lines on the list for sale say it, and they were repeated before (D225)

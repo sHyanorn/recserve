@@ -261,7 +261,9 @@ def test_items_that_the_list_brought_back_are_named_again_at_the_end(tmp_path):
 
 
 @pytest.mark.parametrize("note", ["note: for-sale.csv is the file of the last export, letter for letter", "note: 12 rows were taken as purchases, though 'Status' has 'refunded' (12)",
-                                  "warning: orders.csv has no order with a customer on 2026-12-20, where the shop usually has 70"])
+                                  "warning: orders.csv has no order with a customer on 2026-12-20, where the shop usually has 70",
+                                  "606 rows of the last export are gone: 6 of 2026-06-17, 6 of 2026-08-22, 5 of 2025-10-09, 589 of other days",
+                                  "note: not compared with the last export, since day1 has no row from 2026-09-20 on"])
 def test_other_notes_of_the_split_are_named_again_at_the_end(tmp_path, note):
     r, _ = weekly(tmp_path, "orders.csv", NOTE=note)
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
@@ -299,9 +301,10 @@ def test_the_line_for_cron_on_a_full_disk(tmp_path):
     assert f"there is no room to write in {tmp_path}. Make some" in r.stdout and pathlib.Path("/dev/full").exists()
 
 
-def test_a_list_that_lacks_items_is_named_when_the_round_fails(tmp_path):
+@pytest.mark.parametrize("note", ["warning: for-sale.csv lacks 40 of the 200 items, and 0 of them first sold in the last 7 days",
+                                  "warning: the customer was read from 'country', which has 9 values in 900 orders. Are these your customers?"])
+def test_a_list_that_lacks_items_is_named_when_the_round_fails(tmp_path, note):
     """The split's last line, which stands after its commands, is shown at a swap back too."""
-    note = "warning: for-sale.csv lacks 40 of the 200 items, and 0 of them first sold in the last 7 days"
     r, _ = weekly(tmp_path, "orders.csv", ANSWER=WARNING, NOTE=f"Build the bundle, serve it\n{note}")
     assert r.returncode == 1 and r.stdout.splitlines()[-1] == note and r.stdout.count(note) == 1
 

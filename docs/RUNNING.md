@@ -68,10 +68,12 @@ warning: new-orders.csv has no order with a customer from 2026-12-21 to 2026-12-
 ```
 
 - **The newest order** should be as new as your export. An older one means that the export ends early.
-- **The share** tells how good the lists are: each round's build counts it on its own newest orders, so the two are not of the same customers. Look closer if it fell by a third or more, as from 6% to 4%, and both were counted on 800 customers or more: with nothing wrong the largest fall was 8% at a wholesaler, 12% at a cosmetics shop and 30% at an electronics shop. Counted on 70 to 500 customers it fell by up to 70%, and on under 25 it can be anything ([table](../bench-results/weekly/report.md#how-much-the-share-moves-from-week-to-week)). A smaller fall can still have a cause, and this line cannot tell.
+- **The share** tells how good the lists are: each round's build counts it on its own newest orders, so the two are not of the same customers. If orders are missing, they are not of the same products either, and the share can rise though the lists are worse. Look closer if it fell by a third or more, as from 6% to 4%, and both were counted on 800 customers or more: with nothing wrong the largest fall was 8% at a wholesaler, 12% at a cosmetics shop and 30% at an electronics shop. Counted on 70 to 500 customers it fell by up to 70%, and on under 25 it can be anything ([table](../bench-results/weekly/report.md#how-much-the-share-moves-from-week-to-week)). A smaller fall can still have a cause, and this line cannot tell.
 - **The three customers** are drawn anew each week from those who bought in it and had bought before. The lists are the first five places of an answer without `own`, before the round and now. They change as sales do. Look whether the items fit your shop and the season. An item has its name if the export has a column such as `Description` or `Product name`, or the list for sale one called `Name`. Otherwise its ID stands there.
 - **Days without an order** are named if the shop usually has 10 or more on them together. A weekday on which you never sell is not. A holiday is, once ([how often](../bench-results/weekly/report.md)). If the orders are missing, export again and repeat the round.
-- **Every other note** above them comes from the split, [as here](#the-next-export-by-hand).
+- **Rows of the last export that are gone** are counted, with the days that lost most. A few are orders refunded or cancelled since. If they are many or old, something is missing, as a whole category: export again and repeat the round. Under 90% the round stops by itself.
+- **`not compared with the last export`** means that nobody has looked for missing orders: the files of the last export are gone, or the new one begins after they end.
+- **Every other note** comes from the split, [as here](#the-next-export-by-hand).
 
 ### When purchases count twice
 
