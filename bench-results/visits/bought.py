@@ -37,15 +37,21 @@ def cut(rows, least, people=None):
     return {a: (b[keep(a, c)], c[keep(a, c)]) for a, (b, c) in rows.items() if keep(a, c).any()}
 
 
+def fill(e, begin, asked):
+    """At each page the products that take the places a way leaves empty: the best sellers of the category of the page's product, then those of the shop."""
+    sellers, out = v.Sellers(e, begin), []
+    for p in asked:
+        sellers.move(p.t)
+        of = int(e.c[p.looked[-1]])
+        out.append(list(dict.fromkeys([*(sellers.best(set(p.looked), of) if of >= 0 else []), *sellers.best(set(p.looked))])))
+    return out
+
+
 def counted(work, name, period):
     """By visitor and way the right new ones of ten shown and whether the page's product has a row; those of today's best request and of the mix; what the counting takes."""
     begin, end = v.periods(work, name)[period : period + 2]
     e = v.load(work, name, begin, end)
-    asked, sellers, fill = v.pages(e, begin, end), v.Sellers(e, begin), []
-    for p in asked:
-        sellers.move(p.t)
-        of = int(e.c[p.looked[-1]])
-        fill.append(list(dict.fromkeys([*(sellers.best(set(p.looked), of) if of >= 0 else []), *sellers.best(set(p.looked))])))
+    asked = v.pages(e, begin, end)
     n, rows = len(e.c), int(np.searchsorted(e.t, begin))
     t, u, i, k = (np.asarray(x[:rows]) for x in (e.t, e.u, e.i, e.k))
     bought = np.zeros(n, bool)
@@ -71,7 +77,7 @@ def counted(work, name, period):
         people = np.bincount(np.unique(i[some].astype(np.int64) * (int(u.max()) + 1) + u[some]) // (int(u.max()) + 1), minlength=n)
         ways += [*((cut(rows, least), True) for least in LEAST), (cut(rows, 5, people), True)]
     by = {}
-    for p, rest in zip(asked, fill):
+    for p, rest in zip(asked, fill(e, begin, asked)):
         got = []
         for table, alone in ways:
             own = v.join(table, None, None, [x for x in p.looked if bought[x]] if alone else p.looked, 3, "place")
