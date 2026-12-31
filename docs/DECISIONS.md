@@ -4545,3 +4545,28 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 - **In large categories it goes both ways.** Counted after the last period had been looked at, on both periods, for the pages whose category holds 1% or more of the products that anybody had bought. In the first four places, a row of WooCommerce, the category's best sellers find 26.0% (+19.0% to +33.8%) more than the shop's at `events` and 13.4% (+10.4% to +16.7%) more at `marketplace`, but 17.1% (-23.9% to -9.6%) less at `cosmetics` and 45.4% (-67.4% to -16.3%) less at `retailrocket`. In ten places it is the same picture. At the last two 23% and 16% of the products to find are in the page's category, at the first two 75% and 73%. So an owner with a few large categories can put `[recserve_shelf category=""]` on the product's page, which shows the whole shop's, and look at both
 - Left out: filling the category's row with the whole shop's products, as the study's list did beyond the category's own. A row is then of one kind
+
+## D374 A file of views for visitors without an order: the plan
+- Date: 2026-12-31
+- State: a plan for 0.8.0. Nothing is built
+- **D371's rule did not have this built. This is another decision, taken after its outcome was seen**
+- **The build** reads one more file if it is there: visitor number, product, time. It counts a visit's products as it counts a customer's orders, into `views.npy`: 200 bytes a product, 1 MB at `events`, 43 at `otto`, in up to 108 seconds and 1.9 GB ([table](../bench-results/visits/bought.md)). Reading the file is not measured. A 0.6.0 gateway loads such a bundle and ignores the table (tried)
+- **The gateway,** for a visitor without a history, joins the rows of the last three products of `recent` and fills up from the last one's category. Today it reads `recent` only when the store fails, so callers who send it get other answers once the bundle has the table. Without it every answer stays, byte for byte. The plugin sends the page's product and the basket
+- **Products that nobody has bought stay out,** as today. The rows lose 34% by it at `retailrocket`, 14% at `otto`, 6% at `events`, under 1% elsewhere
+- **No row may show what one person did.** A pair needs five visitors who looked at both products, and five who looked at the first and not beside it at the other, as `/v1/similar` asks of customers from 0.6.0 on. Of two, each knows what the other did. Five leaves room for people counted twice, by a second device or a deleted cookie. The newest days pass the same number. Lists compared over weeks can still [tell something](https://www.cs.utexas.edu/~shmat/shmat_oak11ymal.pdf)
+- **Counted after the look, so D371 stands:** the change over the mix of D372, and the pages whose product has a row, by all days of views
+
+  | set | 2 visitors | 3 | 5 | 10 |
+  |---|---|---|---|---|
+  | `cosmetics` | +8.1% (+6.0% to +10.3%), 96% | +7.9% (+5.7% to +10.1%), 95% | +7.2% (+5.1% to +9.4%), 94% | +5.2% (+3.1% to +7.3%), 90% |
+  | `events` | +20.7% (+13.7% to +28.2%), 74% | +19.7% (+12.9% to +27.2%), 68% | +17.2% (+10.4% to +24.4%), 63% | +13.9% (+7.4% to +21.1%), 53% |
+  | `retailrocket` | +33.9% (+15.5% to +57.0%), 43% | +30.9% (+12.5% to +53.7%), 38% | +20.6% (+3.5% to +40.8%), 28% | +13.4% (-2.2% to +31.7%), 18% |
+  | `marketplace` | +25.9% (+22.7% to +29.3%), 86% | +25.8% (+22.6% to +29.2%), 86% | +25.8% (+22.6% to +29.2%), 86% | +25.2% (+22.1% to +28.5%), 84% |
+  | `otto` | +177.0% (+163.3% to +191.8%), 63% | +166.0% (+152.6% to +180.2%), 61% | +143.2% (+130.9% to +156.4%), 55% | +94.8% (+84.9% to +105.6%), 45% |
+
+  With 28 days, five leave 0.1% at `cosmetics` and 2.0% at `retailrocket`, so the file should reach back further
+- **The file** has a visitor number made for it alone, never a customer's ID or an address: without one, ten visits of a person count as ten people. The owner deletes it after each build. Only the account that builds may read it
+- **Where from.** GA4: `view_item` in its export to BigQuery, which [starts the day it is set up](https://docs.cloud.google.com/cortex/docs/v6/marketing-google-analytics). Matomo: its database, if the shop calls `setEcommerceView`. The server's log: address and browser as the visitor, robots out, cached pages missing. The plugin records nothing. The guide says: collecting views must follow the rules where you sell
+- **The check:** one look at the last 28 days of YOOCHOOSE (RecSys 2015, CC BY-NC-ND 4.0), which nobody here has read. The rows must find at least 10% more than the mix and today's best request, with both whole intervals above 0. `cosmetics` would fail this. The set names sessions, no visitors. There is no second one: Diginetica has no licence, Coveo's needs a person's consent
+- `/v1/similar` gets a stricter rule in 0.6.0 and will find less than here
+- **About 290 lines:** build 40, gateway 60, tests 120, documents 30, check 40
