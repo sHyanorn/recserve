@@ -94,8 +94,8 @@ paths:
         that at least five customers bought with the asked one, while at
         least five bought the asked one without them (D415). Places left go
         to the best sellers of the item's category, the one with the fewest
-        items if it is in several that hold another item too (D433), and then
-        of the whole shop (D441): those of the bundle's stream window first,
+        items if it is in several that have one to add (D433), and then of the
+        whole shop (D441): those of the bundle's stream window first,
         if it names one. `source` marks each item. The answer is the same for
         every customer: name in `exclude` what this one already has (D100). A
         bundle built before 0.6.0 gives best sellers alone.

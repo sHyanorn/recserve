@@ -23,11 +23,12 @@ var ErrUnknownItem = errors.New("the bundle does not know the item")
 // Similar returns the K items that go with the request's item, each with
 // its source: first those of the item's row in the bundle's table for item
 // pages, which holds only what several customers bought with it (D415), then
-// the best sellers of its narrowest category and behind them the whole shop's,
-// as one list (D441). The one at position r of either scores 1 / (r + 1). A
-// bundle without the table, as those built before it, answers with the best
-// sellers alone. They are read only if the row leaves places empty, within
-// the retrieval budget of Recommend, and what fails is reported as there.
+// the best sellers of its narrowest category that has one to add (D433) and
+// behind them the whole shop's, as one list (D441). The one at position r of
+// either scores 1 / (r + 1). A bundle without the table, as those built before
+// it, answers with the best sellers alone. They are read only if the row leaves
+// places empty, within the retrieval budget of Recommend, and what fails is
+// reported as there.
 func (p *Pipeline) Similar(ctx context.Context, req SimilarRequest) (Response, error) {
 	if req.K <= 0 || req.K > MaxK {
 		return Response{}, fmt.Errorf("k must be in 1..%d", MaxK)
@@ -59,7 +60,7 @@ func (p *Pipeline) Similar(ctx context.Context, req SimilarRequest) (Response, e
 			d.add(timeoutOr(err, PopularTimeout, PopularError), err)
 		} else {
 			p.reportEmpty(req.TS, &d)
-			n, in := len(pick.out)+len(pick.taken)+pick.k, b.Narrowest(item)
+			n, in := len(pick.out)+len(pick.taken)+pick.k, b.Narrowest(item, func(id int32) bool { return !pick.out[id] && !pick.taken[id] })
 			best := p.bestSellers(req.TS, n, in)
 			if in != nil {
 				for _, h := range p.bestSellers(req.TS, n, nil) {
