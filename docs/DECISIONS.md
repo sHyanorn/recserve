@@ -5424,3 +5424,22 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **The other ways in:** README.md and tools/bundle/README.md say to leave unpaid orders out of any export, and README.md and docs/SHOPS.md to send a purchase once it is paid, with the order's own time. The split's note of D226 names `pending payment`, `on hold` and `unpaid`, and WooCommerce's `wc-pending`, `on-hold` and `wc-on-hold`. It reads every column that has no other use, so `pending` alone is left out: a paid order's delivery is pending too, as in Shopify's `Fulfillment Status` (https://help.shopify.com/en/manual/fulfillment/managing-orders/exporting-orders). A paid order that a shop holds back can say `on hold`, and the note then names it for nothing. WooCommerce's orders with cash on delivery count as before, unless the shop exports `Completed` orders alone, as docs/SHOPS.md tells a shop that takes cash on delivery: WooCommerce makes such an order `Processing` at once (11.4.1, `includes/gateways/cod/class-wc-gateway-cod.php`)
 - **Not closed:** an order for a free product or with a coupon for the whole price, on either shop system, and one on Shopify that is `authorized` and is cancelled before the money is taken. The second reader found both. That Shopify writes a free order as `paid` is the reader's inference, and no page of Shopify's is known here that says it. docs/RUNNING.md names these orders and what an owner can see of them
 - Left out: an option that counts unpaid orders. A shop that set it would not see what its lists tell
+
+## D453 How old a file of lists for a shop's e-mails may be, registered before its runs
+- Date: 2026-12-31
+- State: registered for 0.8.0
+- A file with the first four products of each customer's list goes out by e-mail days after the export it was made from. Until then the customer may have bought one of them, and the best sellers have moved on
+- **What is counted.** `tools/bundle/mail_age.py`, on Online Retail II and the orders of the electronics and the cosmetics shop, in weeks that earlier runs have read
+  - A shop mails four times, a week apart: from 2011-10-28, from 2020-10-24 and from 2020-02-01. Each time there are the files of the exports 0, 7, 14, 21 and 28 days old. Each export goes through `split.py`, `build.py` and a gateway, which is asked with the time of the export
+  - It counts the customers with an order before the mailing who buy in the week after it. A product of the file is right if they buy it in that week and never bought it before the mailing. The best sellers are the four that the gateway gives somebody without an order at the time of the same export, the same for everybody
+  - The four mailings are taken together, and each interval of 95% is drawn over the customers, 10,000 times
+  - The same for small shops: customers drawn until they have 2,000 orders before the first mailing, seeds 1 to 20 for each of the three. A customer in several of them counts as one. A shop too small for a bundle at one of its exports is left out and counted
+- **The rule, for the whole shops and for the small ones apart.** Good figures of the one kind say nothing of the other
+  - (a) If a file of 7 days has lost under a tenth of the right products of a file of the day at each of the three, the page says to send within a week of the export
+  - (b) If it has lost a tenth or more at one of them, the page says to make the file on the day of the mailing
+  - (c) The page gives a number of days after which the file is made anew: the greatest age at which, and at each lower one, the file is above the best sellers at each of the three, by the lower end of the interval
+  - (d) Where a file of the day is not above the best sellers by the lower end of the interval, the page says in its first paragraph that a shop of this kind mails its best sellers
+  - The figures stand in the page whichever it is
+- Said besides and judged by nothing: how many products of the file the customer already had at the mailing, and how many that they buy they had bought before, for the file and for the best sellers. The file never holds what they had at the export, and the best sellers do
+- What it does not say: whether an e-mail makes anybody buy. These customers bought without having been sent one
+- `mail_age.py` has SHA-256 d350ed252e571655065c77af4182f82a75cb219dbb8fafb859a0db50177bec63. Known before this was written: that it runs, on one export of a small shop of each kind with the seed 99, whose right products nobody counted
