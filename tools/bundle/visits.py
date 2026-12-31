@@ -6,7 +6,7 @@ usage: visits.py fetch WORK [SET...]
 
 SET is one of SETS. fetch downloads a set into WORK and keeps of each event the
 time, the visitor, the product, whether it is a view, an addition to the basket
-or a purchase, and the product's category. It needs pyarrow: uv run --with
+or a purchase, and the products' categories with their times. It needs pyarrow: uv run --with
 pyarrow==22.0.0. ceiling counts how many orders are of visitors without an
 earlier one, and what they had looked at before. OUT must not exist.
 """
@@ -97,23 +97,20 @@ def marketplace(at):
 
 
 def retailrocket(at):
-    """A product's category is its first in the files of properties, which name one in most weeks."""
+    """The files of properties name a product's category at a time of their own. These rows are no events."""
     import pyarrow as pa
     import pyarrow.compute as pc
 
-    of, first = {}, {}
     with zipfile.ZipFile(at / "set.zip") as z:
         for name in ("item_properties_part1.csv", "item_properties_part2.csv"):
             with z.open(name) as f:
                 for t, i, p, v in tables(f, ["timestamp", "itemid", "property", "value"], {"timestamp": pa.int64(), "itemid": pa.int64(), "property": pa.string(), "value": pa.string()}):
                     some = pc.equal(p, "categoryid")
-                    for when, item, category in zip(t.filter(some).to_pylist(), i.filter(some).to_pylist(), v.filter(some).to_pylist()):
-                        if when < first.get(item, 1 << 60):
-                            first[item], of[item] = when, int(category)
+                    none = np.full(pc.sum(some).as_py() or 0, -1)
+                    yield numbers(t.filter(some)) // 1000, none, numbers(i.filter(some)), none, numbers(v.filter(some).cast(pa.int64()))
         with z.open("events.csv") as f:
             for t, u, k, i in tables(f, ["timestamp", "visitorid", "event", "itemid"], {"timestamp": pa.int64(), "visitorid": pa.int64(), "event": pa.string(), "itemid": pa.int64()}):
-                i = numbers(i)
-                yield numbers(t) // 1000, numbers(u), i, kinds(k, ["view", "addtocart", "transaction"]), np.array([of.get(n, -1) for n in i.tolist()], np.int64)
+                yield numbers(t) // 1000, numbers(u), numbers(i), kinds(k, ["view", "addtocart", "transaction"]), np.full(len(t), -1)
 
 
 def megamarket(at):
@@ -161,18 +158,16 @@ COLUMNS = {"t": np.int32, "u": np.int32, "i": np.int32, "k": np.int8}
 
 
 def fetch(work, name):
-    """The set's events in time order, as t, u, i and k of numbers from 0 on, and the category c of each product, -1 for none."""
+    """The set's events in time order, as t, u, i and k of numbers from 0 on, and as c each product's categories: the product, since when and which, one after another, the first of each product -1 for none."""
     at = work / name
     shape.download(at, SETS[name])
-    parts, users, items, of = [], np.empty(0, np.int64), np.empty(0, np.int64), {}
+    parts, users, items, named = [], np.empty(0, np.int64), np.empty(0, np.int64), []
     for n, (t, u, i, k, c) in enumerate(SETS[name].events(at)):
-        good = (k >= 0) & (u >= 0) & (i >= 0) & (t > 365 * DAY)  # some REES46 rows are of 1970, whose time was lost
-        t, u, i, k, c = t[good], u[good], i[good], k[good], c[good]
-        users = np.union1d(users, u)
-        seen, first = np.unique(i, return_index=True)
-        items = np.union1d(items, seen)
-        for item, category in zip(seen.tolist(), c[first].tolist()):
-            of.setdefault(item, category)
+        dated = t > 365 * DAY  # some REES46 rows are of 1970, whose time was lost
+        named.append(changes(*(x[dated & (i >= 0) & (c >= 0)] for x in (i, t, c))))
+        good = dated & (k >= 0) & (u >= 0) & (i >= 0)
+        t, u, i, k = t[good], u[good], i[good], k[good]
+        users, items = np.union1d(users, u), np.union1d(items, i)
         parts.append(at / f"part-{n}.npz")
         np.savez(parts[-1], t=t, u=u, i=i, k=k)
     size = [len(np.load(p)["t"]) for p in parts]
@@ -187,9 +182,19 @@ def fetch(work, name):
     for c in COLUMNS:
         np.save(at / f"{c}.npy", out[c][order])
         (at / f"{c}.new.npy").unlink()
-    raw = np.array([of[n] for n in items.tolist()])
-    np.save(at / "c.npy", np.where(raw < 0, -1, np.unique(raw, return_inverse=True)[1]))
+    i, t, c = np.concatenate(named, axis=1)
+    here = np.isin(i, items)
+    i, t, c = np.searchsorted(items, i[here]), t[here], np.unique(c[here], return_inverse=True)[1]
+    none = np.arange(len(items)), np.zeros(len(items), int), np.full(len(items), -1)
+    np.save(at / "c.npy", changes(*np.concatenate([none, (i, t, c)], axis=1)))
     print(name, sum(size), "events", len(users), "visitors", len(items), "products", flush=True)
+
+
+def changes(i, t, c):
+    """Of rows that name a product's category at a time those that change it, by product and time."""
+    order = np.lexsort((t, i))
+    i, t, c = i[order], t[order], c[order]
+    return np.stack([i, t, c])[:, np.r_[True, (i[1:] != i[:-1]) | (c[1:] != c[:-1])][: len(i)]]
 
 
 class Events(NamedTuple):
@@ -202,12 +207,14 @@ class Events(NamedTuple):
     c: np.ndarray
 
 
-def load(work, name, until=None):
-    """The events before until, or all, of the set's part of the visitors."""
+def load(work, name, begin, end):
+    """The events before end of the set's part of the visitors, and each product's latest category before begin, when the build is made."""
     e = Events(*(np.load(work / name / f"{c}.npy", mmap_mode="r") for c in Events._fields))
-    n = len(e.t) if until is None else int(np.searchsorted(e.t, until))
+    n, (i, t, c) = int(np.searchsorted(e.t, end)), e.c
+    of = np.full(int(i[-1]) + 1, -1)
+    of[i[t < begin]] = c[t < begin]  # of several the last is kept
     some = slice(None) if SETS[name].part == 1 else np.flatnonzero(e.u[:n] % SETS[name].part == 0)
-    return Events(*(x[:n][some] for x in e[:4]), np.asarray(e.c))
+    return Events(*(x[:n][some] for x in e[:4]), of)
 
 
 def periods(work, name):
@@ -307,6 +314,8 @@ def named(way):
             return "`/v1/similar` of the page's product"
         case "history",:
             return "the visit as the history"
+        case "mixed", last, weight:
+            return f"mixed: last {last}, a category's place counts {weight}"
         case "orders", last, by:
             return f"orders: last {last}, by {by}"
         case "views", last, by, pair, days:
@@ -332,22 +341,42 @@ def choose(work, out):
 def last(work, out):
     """The chosen settings beside what the gateway gives today, at the last period."""
     chosen = {family: tuple(way) for family, way in json.loads(CHOSEN.read_text()).items()}
-    ways, tables = [*TODAY, ("history",), *chosen.values()], ([], [])
+    ways, tables = [*TODAY, ("history",), *chosen.values()], ([], [], [], [])
     names = [name for name in SETS if (work / name / "counted-1.npz").exists()]
+    mix = ways.index(chosen["mixed"])
     for name in names:
         x, seen, asked = by_visitor(work, name, 1)
         drawn = np.concatenate([x.mean(0)[None], draws(x.reshape(len(x), -1)).reshape(RESAMPLES, *x.shape[1:])])
-        new, four = drawn[:, :, 0], drawn[:, :, 1]
+        new, four, later = drawn[:, :, 0], drawn[:, :, 1], drawn[:, :, 4]
         today = int(new[0, : len(TODAY)].argmax())
         orders = max((ways.index(("history",)), ways.index(chosen["orders"])), key=lambda n: new[0, n])
         for n, way in enumerate(ways):
-            tables[0].append(f"| {name} | {named(way)}{' (today)' if n == today else ''} | {100 * new[0, n] / K:.3f} | {'' if n == today else said(over(new[:, n], new[:, today]))} | {said(over(new[:, n], new[:, orders])) if way in (chosen['views'], chosen['visits']) else ''} | {100 * four[0, n] / 4:.3f} | {'' if n == today else said(over(four[:, n], four[:, today]))} | {x[:, n, 3].mean():.1f} |")
-        tables[1].append(f"| {name} | {len(x):,} | {asked:,} | {seen[:, 1].mean():.2f} | {seen[:, 2].mean():.2f} | {100 * seen[:, 0].mean() / K:.2f} | " + " | ".join(f"{100 * x[:, n, 2].mean() / K:.3f}" for n in range(len(ways))) + " |")
-    sh.write(out, ["# What a visitor without an order is shown: the last period", "", f"`visits.py last` at {sh.head()}, by the rule of docs/DECISIONS.md, D371, with the settings of [the choice](choice.md), on the last 28 days, at `otto` the last week. 95% intervals over {RESAMPLES:,} draws of the visitors, each draw over its own base.", "",
-                   "## Products not looked at before", "", "Of 100 products shown, those that the visitor buys within seven days and had not looked at before. Today is the best of the gateway's three answers at the set, and orders the better of the two ways that take nothing but orders.", "",
-                   "| set | way | right of 100 | over today | over orders | right of 100, the first four | over today | places of ten that the way fills |", "|---|---|---:|---|---|---:|---|---:|", *tables[0], "",
-                   "## Products looked at before", "", "What the visitor buys within seven days, and how much of what they had looked at a shelf shows. The ways leave out the products of this visit, so they can show one of an earlier visit alone. The last ones looked at are a list of the ten that this visit looked at last.", "",
-                   "| set | visitors | pages | bought, not looked at | bought, looked at | right of 100 by the last ones looked at | " + " | ".join(named(w) for w in ways) + " |", "|---|" + "---:|" * (5 + len(ways)), *tables[1]])
+            tables[0].append(f"| {name} | {named(way)}{' (today)' if n == today else ''} | {100 * new[0, n] / K:.3f} | {'' if n == today else said(over(new[:, n], new[:, today]))} | {'' if n == mix else said(over(new[:, n], new[:, mix]))} | {said(over(new[:, n], new[:, orders])) if way in (chosen['views'], chosen['visits']) else ''} | {100 * four[0, n] / 4:.3f} | {'' if n == mix else said(over(four[:, n], four[:, mix]))} | {x[:, n, 3].mean():.1f} |")
+            tables[2].append(f"| {name} | {named(way)} | {100 * later[0, n] / K:.3f} | {'' if n == today else said(over(later[:, n], later[:, today]))} | {'' if n == mix else said(over(later[:, n], later[:, mix]))} |")
+        with np.load(work / name / "counted-1.npz") as f:
+            bought = f["last"][:, 4].sum() / f["last"][:, 1].sum()
+        tables[1].append(f"| {name} | {len(x):,} | {asked:,} | {seen[:, 1].mean():.2f} | {bought:.1%} | {seen[:, 2].mean():.2f} | {100 * seen[:, 0].mean() / K:.2f} | {seen[:, 3].mean():.0%} | " + " | ".join(f"{100 * x[:, n, 2].mean() / K:.3f}" for n in range(len(ways))) + " |")
+        tables[3].extend(wide(work, name))
+    sh.write(out, ["# What a visitor without an order is shown: the last period", "", f"`visits.py last` at {sh.head()}, by the rule of docs/DECISIONS.md, D371, with the settings of [the choice](choice.md), on the last 28 days, at `otto` the last week. 95% intervals over {RESAMPLES:,} draws of the visitors, each draw over its own base. A category is the product's latest before the period. `otto` names none, so its best sellers of a category are those of the shop.", "",
+                   "## Products not looked at before", "", "Of 100 products shown, those that the visitor buys within seven days and had not looked at before. Today is the best of the gateway's three answers at the set, and orders the better of the two ways that take nothing but orders. **The mix was added after the first look at this period:** the rows from orders and the best sellers of the category of the last products looked at, joined. Nothing of it needs views in the build.", "",
+                   "| set | way | right of 100 | over today | over the mix | over orders | right of 100, the first four | over the mix | places of ten that the way fills |", "|---|---|---:|---|---|---|---:|---|---:|", *tables[0], "",
+                   "## Products looked at before", "", "What the visitor buys within seven days, and how much of what they had looked at a shelf shows. The ways leave out the products of this visit, so they can show one of an earlier visit alone. The last ones looked at are a list of the ten that this visit looked at last before the page's own, and it is empty on the first page of a visit. A place of the ten that stays empty counts as wrong.", "",
+                   "| set | visitors | pages | bought, not looked at | of these, bought before by anybody | bought, looked at | right of 100 places by the last ones looked at | pages where they are none | " + " | ".join(named(w) for w in ways) + " |", "|---|" + "---:|" * (7 + len(ways)), *tables[1], "",
+                   "## Without the product that the visitor opens next", "", "Added after the first look. The first table's count without the product whose page this visit opens next, which the visitor finds without the shelf.", "",
+                   "| set | way | right of 100 | over today | over the mix |", "|---|---|---:|---|---|", *tables[2], "",
+                   "## Large categories", "", "Added after the first look. Both periods together, by how many of the products that anybody had bought are in the category of the page's product.", "",
+                   "| set | products of the category, of all bought | pages | products to find that are in it | best sellers of 14 days | best sellers of the page's category | over those of 14 days |", "|---|---|---:|---:|---:|---:|---|", *tables[3]])
+
+
+def wide(work, name):
+    """The best sellers of the page's category and of the shop at pages of small and of large categories, a visitor by the mean over their pages of the kind."""
+    held, got, u, last = (np.concatenate(x) for x in zip(*([f["held"], f["got"][:, :2, 0], f["u"] + (n << 40), f["last"]] for n in (0, 1) for f in [np.load(work / name / f"counted-{n}.npz")])))
+    for called, some in ("under 1%", (held > 0) & (held < 0.01)), ("1% or more", held >= 0.01):
+        if some.any():
+            at = np.unique(u[some], return_inverse=True)[1]
+            x = np.stack([np.bincount(at, c) for c in got[some].T], 1) / np.bincount(at)[:, None] / K
+            both = np.concatenate([x.mean(0)[None], draws(x)])
+            yield f"| {name} | {called} | {some.sum():,} | {last[some, 5].sum() / last[some, 1].sum():.0%} | {100 * both[0, 0]:.3f} | {100 * both[0, 1]:.3f} | {said(over(both[:, 1], both[:, 0]))} |"
 
 
 def known(e, begin, end):
@@ -364,7 +393,7 @@ def ceiling(work, out):
     for name in SETS:
         if (work / name / "c.npy").exists():
             begin, end, _ = periods(work, name)
-            e = load(work, name, end)
+            e = load(work, name, begin, end)
             got[name] = ceiling_of(e, begin) | known(e, begin, end)
     day = lambda s: datetime.datetime.fromtimestamp(s, datetime.UTC).date()
     table = lambda head, row: ["| set | " + " | ".join(head) + " |", "|---|" + "---:|" * len(head), *(f"| {n} | " + " | ".join(row(n, x)) + " |" for n, x in got.items()), ""]
@@ -390,6 +419,7 @@ class Page(NamedTuple):
     looked: list  # the products looked at in this visit, each once, by the last time, so that the page's own is the last
     new: set  # of those bought, the ones not looked at before
     seen: set  # and the others
+    then: int | None  # the product whose page this visit opens next
 
 
 def pages(e, begin, end):
@@ -415,7 +445,8 @@ def pages(e, begin, end):
             before.add(i[n])
             if opened and t[n] >= begin and t[n] >= t[buys[0]] - 7 * DAY:
                 bought = {i[m] for m in buys if t[m] <= t[n] + 7 * DAY}
-                mine.append(Page(u[n], t[n], list(looked), bought - before, bought & before))
+                then = next((i[m] for m in itertools.takewhile(lambda m: visit[m] == visit[n], range(n + 1, b)) if k[m] == VIEW and i[m] != i[n]), None)
+                mine.append(Page(u[n], t[n], list(looked), bought - before, bought & before, then))
         out += [mine[n] for n in sorted(rng.permutation(len(mine))[:PAGES])]
     return sorted(out, key=lambda p: p.t)
 
@@ -512,6 +543,15 @@ def join(table, held, sold, looked, last, by):
     return best_of(ids, scores, looked)
 
 
+def mixed(table, best, looked, last, weight):
+    """The rows from orders of the last ones looked at, as join takes them by place, and weight times as much the best sellers of their categories, best naming those of the last product first."""
+    ids, scores = [], []
+    for r, (s, sold) in enumerate(zip(reversed(looked[-last:]), best)):
+        for j, each in ((table[s][0] if s in table else [], 1), (sold, weight)):
+            ids.append(np.array(j, int)), scores.append(each / np.arange(1, len(j) + 1) / (r + 1))
+    return best_of(ids, scores, looked)
+
+
 def best_of(ids, scores, looked):
     if not ids:
         return []
@@ -556,8 +596,9 @@ ORDERS = [("orders", last, by) for last in (1, 3, 10) for by in ("place", "share
 VIEWS = [("views", last, by, pair, days) for pair in ("seen", "bought") for days in (28, 0) for last in (1, 3, 10) for by in ("place", "share", "cosine")]  # 0 is all days
 VISITS = [("visits", m, k, weight) for m in (500, 2500) for k in (100, 500) for weight in (1, 5)]
 TODAY = [("sellers",), ("category",), ("similar",)]
-FAMILIES = {"orders": ORDERS, "views": VIEWS, "visits": VISITS}
-WAYS = [*TODAY, ("history",), *ORDERS, *VIEWS, *VISITS]
+MIXED = [("mixed", last, weight) for last in (1, 3, 10) for weight in (0.5, 1, 2)]  # added after the first look at the last period (D372)
+FAMILIES = {"mixed": MIXED, "orders": ORDERS, "views": VIEWS, "visits": VISITS}
+WAYS = [*TODAY, ("history",), *MIXED, *ORDERS, *VIEWS, *VISITS]
 
 
 class Learned:
@@ -631,14 +672,18 @@ def served(work, e, begin, asked, binary, ports):
 
 
 def counted(of):
-    """For the pages of one part of the asked: by way the right products among the K shown and among the first four, those not looked at before and those of an earlier visit, and the places that the way fills by itself."""
-    out = np.zeros((len(of), len(RUN.ways), 4), np.int8)
+    """For the pages of one part of the asked: by way the right products among the K shown and among the first four, those not looked at before and those of an earlier visit, the places that the way fills by itself, and the right new ones without the product whose page is opened next."""
+    out = np.zeros((len(of), len(RUN.ways), 5), np.int8)
     for n, at in enumerate(of):
         p = RUN.asked[at]
         for w, way in enumerate(RUN.ways):
-            own_ = RUN.lists[way][at] if way in RUN.lists else RUN.learned.best(way, p.looked)
+            match way:
+                case "mixed", last, weight:
+                    own_ = mixed(RUN.learned.tables["orders",], RUN.lists["by category",][at], p.looked, last, weight)
+                case _:
+                    own_ = RUN.lists[way][at] if way in RUN.lists else RUN.learned.best(way, p.looked)
             shown = list(dict.fromkeys([*own_, *RUN.lists["category",][at]]))[:K]
-            out[n, w] = len(p.new.intersection(shown)), len(p.new.intersection(shown[:4])), len(p.seen.intersection(shown)), len(own_)
+            out[n, w] = len(p.new.intersection(shown)), len(p.new.intersection(shown[:4])), len(p.seen.intersection(shown)), len(own_), len((p.new - {p.then}).intersection(shown))
     return out
 
 
@@ -653,13 +698,14 @@ def ask(work, name, period, ways, binary):
     """The counts of the ways at the pages of a set's period, kept in WORK."""
     global RUN
     begin, end = periods(work, name)[period : period + 2]
-    e = load(work, name, end)
-    asked, sellers, lists = pages(e, begin, end), Sellers(e, begin), {("sellers",): [], ("category",): []}
+    e = load(work, name, begin, end)
+    asked, sellers, lists = pages(e, begin, end), Sellers(e, begin), {("sellers",): [], ("category",): [], ("by category",): []}
     for p in asked:
         sellers.move(p.t)
-        every, of = sellers.best(set(p.looked)), int(e.c[p.looked[-1]])
+        every, best = sellers.best(set(p.looked)), {of: sellers.best(set(p.looked), of) if of >= 0 else [] for of in e.c[p.looked[-10:]].tolist()}
         lists["sellers",].append(every)
-        lists["category",].append(list(dict.fromkeys([*(sellers.best(set(p.looked), of) if of >= 0 else []), *every]))[:K])
+        lists["by category",].append([best[of] for of in e.c[p.looked[:-11:-1]].tolist()])  # of the last product first
+        lists["category",].append(list(dict.fromkeys([*best[int(e.c[p.looked[-1]])], *every]))[:K])
     from_gateway = served(work / name / "served", e, begin, asked, binary, [18_100 + 2 * [*SETS].index(name) + n for n in (0, 1)])  # sets may run side by side
     alike = np.mean([a == b for a, b in zip(from_gateway["sellers",], lists["sellers",])])
     lists |= from_gateway
@@ -668,7 +714,9 @@ def ask(work, name, period, ways, binary):
     RUN = Run(asked, ways, lists, Learned(e, begin, wanted))
     with ProcessPoolExecutor(os.cpu_count(), mp_context=multiprocessing.get_context("fork")) as ex:
         got = np.concatenate(list(ex.map(counted, np.array_split(np.arange(len(asked)), 64))))
-    np.savez(work / name / f"counted-{period}.npz", got=got, u=np.array([p.u for p in asked]), last=np.array([[len(p.seen.intersection(p.looked[-K:])), len(p.new), len(p.seen)] for p in asked]))
+    held = np.array([len(sellers.of[of]) / len(sellers.items) if (of := int(e.c[p.looked[-1]])) in sellers.of else 0 for p in asked])
+    last = [[len(p.seen.intersection(p.looked[-K - 1 : -1])), len(p.new), len(p.seen), len(p.looked) == 1, sum(i in sellers.at for i in p.new), sum(e.c[i] >= 0 and e.c[i] == e.c[p.looked[-1]] for i in p.new)] for p in asked]
+    np.savez(work / name / f"counted-{period}.npz", got=got, u=np.array([p.u for p in asked]), last=np.array(last), held=held)
     print(name, len(asked), "pages", f"{alike:.1%} of the gateway's best sellers are this program's", flush=True)
 
 
