@@ -1506,11 +1506,12 @@ TILL, BEFORE, SINCE = ("c4", "i4", 50), [("c1", "i1", 10)], [("c2", "i2", 30), (
 
 @pytest.mark.parametrize("first, second, sent_, there, says, options", [
     (([], 10), ([], 4 * 1440), MADE_UP, [], "left out: 6 purchases came", ()),
+    (([], 4 * 1440), ([], 10), SINCE, SINCE, "", ()),
     (([TILL], 1), ([TILL, *BEFORE], 21), [*BEFORE, *SINCE], [TILL, *BEFORE, *SINCE], "", ()),
     (([], 0), ([], 20), MADE_UP, MADE_UP, "", ()),
     ((MADE_UP, 10), ([], 20), MADE_UP, MADE_UP, "", ()),
     ((MADE_UP, 10), ([], 20), MADE_UP, [], "left out: 6 purchases came", ("--last", "")),
-], ids=["the same file copied anew", "a last order dated ahead in both", "no order since but cancelled ones", "cancelled ones that the last export has", "the same, and the owner says so"])
+], ids=["the same file copied anew", "the file itself after its copy", "a last order dated ahead in both", "no order since but cancelled ones", "an older file copied anew, or cancelled ones that the last export has", "the same, and the owner says so"])
 def test_an_export_without_a_later_order(live, capsys, first, second, sent_, there, says, options):
     """The orders that each export has beside the shop's, and when its file was made, in minutes from the shop's last order. An export without an order later than the last
     one's may be an old file copied anew, so what came since the last one is new, and what had been cancelled before that stays out. Where nothing but cancelled orders came
