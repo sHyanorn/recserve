@@ -39,6 +39,9 @@ type ShelfRequest struct {
 	// Signature is the HMAC-SHA256 of Bought's bytes with ShelfKey, in hex.
 	Signature string  `json:"signature,omitempty"`
 	Category  *string `json:"category,omitempty"`
+	// Item is the one whose page the shelf is on. It needs no signature, since
+	// it counts only for somebody without purchases (D443).
+	Item string `json:"item,omitempty"`
 }
 
 // What a shelf request's signature was, as recserve_shelf_requests_total
@@ -128,7 +131,7 @@ func (s *Server) parseShelf(r io.Reader, now int64) (recommend.Request, error) {
 	if err := bought.Append(context.Background(), events.History(evs)); err != nil {
 		return recommend.Request{}, err
 	}
-	req := recommend.Request{User: who, K: shelfItems, TS: now, Now: true, Bought: bought}
+	req := recommend.Request{User: who, K: shelfItems, TS: now, Now: true, Bought: bought, Beside: in.Item}
 	var err error
 	req.Category, err = category(in.Category)
 	return req, err

@@ -136,6 +136,10 @@ type Request struct {
 	// Category, if not empty, is the one category that every item of the
 	// answer is in (D306).
 	Category string
+	// Beside, if not empty and no category is named, is the item whose page the
+	// user looks at. Without a history they get what Similar answers for it,
+	// if the bundle knows it (D443).
+	Beside string
 	// Recent is the client's list of the user's latest items, oldest
 	// first, used as the history when the stored one cannot be read.
 	Recent []string
@@ -425,6 +429,13 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (resp Response, e
 	}
 	// Of this request, also when its response is another's or the cache's.
 	defer func() { resp.HistoryItems, resp.HistoryUnknown = read, read-len(hist) }()
+	if req.Beside != "" && req.Category == "" && len(hist) == 0 {
+		resp, err := p.Similar(ctx, SimilarRequest{Item: req.Beside, K: req.K, TS: req.TS, Exclude: req.Exclude})
+		if !errors.Is(err, ErrUnknownItem) {
+			resp.Arm, resp.Ranking = req.Arm.Name, RankedByRetrieval
+			return resp, err
+		}
+	}
 	if p.Cache == nil || len(d.reasons) > 0 && !p.cacheDegraded {
 		return p.compute(ctx, req, in, hist, times, out, &d)
 	}

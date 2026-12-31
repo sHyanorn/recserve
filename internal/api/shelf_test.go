@@ -204,6 +204,11 @@ func TestShelfNeedsTheShopsSignature(t *testing.T) {
 		}
 		return got
 	}
+	// On the page of the lamp, which no row goes with, stand the others of its category and then the best sellers (D443).
+	lamps := ask(h, `{"item":"lampe-à-huile"}`)
+	if lamps != `{"items":["羊毛","best-1","best-2"]}` {
+		t.Fatalf("nobody's shelf beside the lamp: %s", lamps)
+	}
 	nobodys := ask(h, `{}`)
 	if nobodys != `{"items":["best-1","best-2"]}` {
 		t.Fatalf("nobody's shelf: %s", nobodys)
@@ -236,6 +241,19 @@ func TestShelfNeedsTheShopsSignature(t *testing.T) {
 		category := strings.TrimSuffix(body, "}") + `,"category":"Wool"}`
 		if got, want := ask(h, category), ask(h, `{"category":"Wool"}`); got != want {
 			t.Errorf("%s, in a category: %s, want %s", what, got, want)
+		}
+		if got := ask(h, strings.TrimSuffix(body, "}")+`,"item":"lampe-à-huile"}`); got != lamps {
+			t.Errorf("%s, beside the lamp: %s, want %s", what, got, lamps)
+		}
+	}
+	beside := func(body, item string) string { return ask(h, strings.TrimSuffix(body, "}")+`,"item":"`+item+`"}`) }
+	for what, x := range map[string][2]string{
+		"an item that the bundle does not know": {beside(`{"bought":""}`, "gone"), nobodys},
+		"a category and an item":                {beside(`{"category":"Wool"}`, "best-1"), ask(h, `{"category":"Wool"}`)},
+		"signed purchases and an item":          {beside(two, "lampe-à-huile"), ask(h, two)},
+	} {
+		if x[0] != x[1] {
+			t.Errorf("%s: %s, want %s", what, x[0], x[1])
 		}
 	}
 	for _, key := range []string{shelfKey, ""} {

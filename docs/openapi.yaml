@@ -666,6 +666,13 @@ components:
           type: string
           minLength: 1
           description: As in `/v1/recommend`.
+        item:
+          type: string
+          description: |
+            The item whose page the shelf is on. It needs no signature: it
+            counts only without a `category` and for somebody without
+            purchases, who gets the items of `/v1/similar` for it, or the
+            best sellers if the bundle does not hold it (D443).
     ShelfResponse:
       type: object
       additionalProperties: false

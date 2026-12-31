@@ -101,8 +101,10 @@ const checks = {
     assert.equal((await open(few)).see(), null);
     assert.match((await open({...few, editor: true})).see(), /Only the theme editor.* 3 products to show, and a row has 4/);
   },
-  async 'the page of a product leaves it out, and that of a collection asks for it alone'() {
-    assert.deepEqual((await open({page: {request: {page_type: 'product'}, product: products[thing(1)]}})).see(), [0, 2, 3, 4].map(thing));
+  async 'the page of a product names it and leaves it out, and that of a collection asks for it alone'() {
+    const beside = await open({page: {request: {page_type: 'product'}, product: products[thing(1)]}});
+    assert.deepEqual(beside.see(), [0, 2, 3, 4].map(thing));
+    assert.deepEqual(beside.sent, [{item: thing(1)}]);
     const collection = handle => open({page: {request: {page_type: 'collection'}, collection: {handle}}});
     assert.deepEqual((await collection('hoodies')).sent, [{category: 'hoodies'}]);
     assert.deepEqual((await collection('all')).sent, [{}]);

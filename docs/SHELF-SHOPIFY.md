@@ -44,7 +44,7 @@ Caddy gets the certificate by itself. `curl -s https://shelf.example.com/v1/shel
 4. Open the copy's preview and log in as a customer. On the machine `curl -s localhost:8080/metrics | grep ^recserve_shelf` then has a number above 0 at `verified`. If it is at `wrong`, the theme has another key than `shelf.key`, and everybody gets the best sellers.
 5. Publish the copy.
 
-**When it works,** there is a row of four products with the theme's own cards, prices and language. In a private window these are the best sellers of 14 days. A customer who is logged in gets products that are not in their latest orders. Of these a theme sees 20 to 50, and 50 lines of each. An order counts for its customer once it is paid, and for the best sellers after the week's round. The page of a product leaves that product out. The page of a collection shows products that have [its handle as a tag](SHOPS.md#the-page-of-a-category).
+**When it works,** there is a row of four products with the theme's own cards, prices and language. In a private window these are the best sellers of 14 days. A customer who is logged in gets products that are not in their latest orders. Of these a theme sees 20 to 50, and 50 lines of each. An order counts for its customer once it is paid, and for the best sellers after the week's round. The page of a product leaves that product out. There a visitor sees first what at least five customers bought with the product, then what sells best under its type or the one of its tags that the fewest products have, and then in the whole shop. The page of a collection shows products that have [its handle as a tag](SHOPS.md#the-page-of-a-category).
 
 **If you have put a cache of your own before the shop,** let it pass by customers who are logged in, or they get a visitor's shelf.
 
@@ -61,7 +61,7 @@ The place stays empty, and the rest of the page is as it was. In the editor a li
 ## What others can learn of a customer
 
 - **Your apps can read more than before.** With Shopify's new customer accounts, the scripts that they put into the shop's pages can now read which products the customer who is logged in bought, and when. If you do not want that, delete the lines from `For best sellers alone, delete from here` to `to here` in the file. Everybody then gets the best sellers.
-- **Strangers** get the best sellers. If they flood the address, the shelf stays empty and the shop goes on.
+- **Strangers** get the best sellers, and on the page of a product [what goes with it](RUNNING.md#what-an-item-page-still-tells). If they flood the address, the shelf stays empty and the shop goes on.
 - **Whoever has the key** can ask what goes with any product, and with one that a single customer bought goes what that customer bought. They are everybody who may edit or export the theme's code, and every app that may read themes. To end that, make a new key, write it into the theme and run `docker compose restart gateway`.
 - **Whoever bought and paid for** such a product, and nothing else, is shown mostly what its other customer bought: in a made-up shop that was so of 200 of the 240 products in 60 such rows. If they have bought other things too it is less, but not nothing. It is so also if they send the product back later.
 - **Whoever gets hold of a signed list** of purchases can read it and ask with it until you change the key. They learn nothing more from that but what goes with these products.
