@@ -1,12 +1,12 @@
 """What an item page tells about one customer, and what the rule against it costs (docs/DECISIONS.md, D415).
 
 usage: pages_people.py attack|rows WORK OUT                     (make bench-pages-people)
-       pages_people.py choice|order|confirm DATA WORK OUT
+       pages_people.py choice|order|confirm|next DATA WORK OUT
 
 attack asks for every purchase in a shop, as somebody does who knows of this one, and counts how many of the K items shown the same customer
 bought too. It asks a second time where a part of the customers, this one among them, never ordered: the difference is what the page tells about
 them. rows counts in the same shops how many items have a row at all. choice and
-confirm count p@10 on pages.py's periods of these names, and order on three weeks of neither for other orders of a row, with bundles of their own in WORK. WORK is shops.py's and own.py's, and
+confirm count p@10 on pages.py's periods of these names, and order on three weeks of neither for other orders of a row. next asks the shop on confirm's weeks what a customer buys at their next purchase. All with bundles of their own in WORK. WORK is shops.py's and own.py's, and
 gets the downloads. OUT must not exist.
 """
 
@@ -47,7 +47,7 @@ COUNT, CAP = "whole", "others"  # by the steps choice and attack
 # The order of a row: by the pair's customers, or by these in whole PEOPLEs and then the shown item's buyers in all, the most first or the fewest.
 ORDERS = "exact", "in fives", "in fives, fewest"
 WAYS = {"choice": [(count, cap, "exact") for count in COUNTS for cap in CAPS], "attack": [(COUNT, cap, "exact") for cap in CAPS],
-        "order": [(COUNT, CAP, order) for order in ORDERS], "confirm": [(COUNT, CAP, "exact")]}
+        "order": [(COUNT, CAP, order) for order in ORDERS], "confirm": [(COUNT, CAP, "exact")], "next": [(COUNT, CAP, "exact")]}
 TRIAL = pages.dates("2010-05-28", "2010-06-04", "2010-06-18")  # of the step order
 SIZES = (230, 300), (1000, 600), (6000, 3000)  # customers and items of a made-up shop; the first has about 2,000 purchases
 TAILS = {"long tail": synth.ETUDE["a"], "short tail": .5}  # the exponent of the items' weights; the first is bol.com's
@@ -350,8 +350,9 @@ def use(data, work, out, step, jobs):
     pages.EVENTS[pages.SHOP.name] = pages.EVENTS[SMALL_SHOP.name] = own.clean(own.sheet(work / "uci", "Year 2009-2010"))[0]
     pages.EVENTS[pages.AMAZON.name] = pages.amazon(data, pages.AMAZON.name)
     (at := work / "people" / step).mkdir(parents=True)
-    sets, names = (pages.SHOP, *(() if step == "order" else (pages.AMAZON,)), SMALL_SHOP), (pages.BEST, BEFORE, *map(named, WAYS[step]))
-    todo = [(d, start, at, step) for d in sets for start in (TRIAL if step == "order" else d.starts[step])]
+    sets = {"order": (pages.SHOP, SMALL_SHOP), "next": (pages.SHOP._replace(asks=pages.after),)}.get(step, (pages.SHOP, pages.AMAZON, SMALL_SHOP))
+    names = (pages.BEST, BEFORE, *map(named, WAYS[step]))
+    todo = [(d, start, at, step) for d in sets for start in (TRIAL if step == "order" else d.starts["confirm" if step == "next" else step])]
     with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("fork")) as ex:
         got = list(ex.map(period, todo))
     lines = [f"# The item page under the rule: {step}", "", f"`pages_people.py {step}`, by D415, on {'three weeks tried before, and their pages that have a row alone' if step == 'order' else 'the periods of D099, whose result was known: post hoc'}. "
@@ -380,7 +381,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description="What an item page tells about one customer, and what the rule against it costs.")
     steps = p.add_subparsers(dest="step", required=True)
     alone = {"attack": attack, "rows": rows_of}  # which need no DATA
-    for step in (*alone, "choice", "order", "confirm"):
+    for step in (*alone, "choice", "order", "confirm", "next"):
         a = steps.add_parser(step)
         for name in ("work", "out") if step in alone else ("data", "work", "out"):
             a.add_argument(name, type=lambda x: pathlib.Path(x).resolve())
