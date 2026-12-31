@@ -216,6 +216,8 @@ A page that sends no `own` gets the same answers in both arms. The exposure log 
 
 **If your item pages show `/v1/similar`, take it off them now.** In 0.2.0 to 0.5.0 the page of an item that only a few customers bought can show everybody what else these customers bought, and no setting prevents it. Until 0.6.0 ask for the best sellers there, `/v1/recommend` with a customer ID that nobody has: `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, `sku-07` being the page's item. Then clear your cached pages, and let nobody outside your shop reach the gateway without a [token](#a-token-on-the-api), since it goes on answering `/v1/similar`.
 
+**If your pages ask `/v1/recommend` for a customer, that customer can learn what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought. With three to five others it is less, but still so. No name is shown, but somebody who knows that a friend has the product learns what else the friend bought. No version mends this yet. If you sell what people keep to themselves, leave those products out of the file that you give `--for-sale` and build again, today and each week, and clear your cached pages. Once the new bundle serves, nobody is shown these products, and an order for one changes no list. If the split stops because the file lacks a fifth of what sells, add `--whole-list`. Your other products tell less if you leave out all that fewer than five customers have bought. Nobody is shown those then.
+
 `/v1/similar` lists what goes with one item:
 
 ```bash
