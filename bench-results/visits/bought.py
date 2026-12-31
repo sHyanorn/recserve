@@ -4,6 +4,7 @@ usage, in tools/bundle: python ../../bench-results/visits/bought.py WORK OUT    
 """
 
 import itertools
+import json
 import pathlib
 import sys
 import time
@@ -30,14 +31,16 @@ def by_people(visit, who, item, n, wanted):
     return out
 
 
-def cut(rows, least):
-    return {a: (b[c >= least], c[c >= least]) for a, (b, c) in rows.items() if c[0] >= least}
+def cut(rows, least, people=None):
+    """The rows with the pairs that at least so many visitors have. With people, how many looked at each product, as many must have looked at the row's product and not beside it at the other."""
+    keep = lambda a, c: (c >= least) & (people is None or people[a] - c >= least)
+    return {a: (b[keep(a, c)], c[keep(a, c)]) for a, (b, c) in rows.items() if keep(a, c).any()}
 
 
 def counted(work, name, period):
-    """By visitor and way the right new ones of ten shown and whether the page's product has a row; today's; what the counting takes."""
+    """By visitor and way the right new ones of ten shown and whether the page's product has a row; those of today's best request and of the mix; what the counting takes."""
     begin, end = v.periods(work, name)[period : period + 2]
-    e = v.load(work, name, end)
+    e = v.load(work, name, begin, end)
     asked, sellers, fill = v.pages(e, begin, end), v.Sellers(e, begin), []
     for p in asked:
         sellers.move(p.t)
@@ -65,7 +68,8 @@ def counted(work, name, period):
     ways = [(whole, False), ({a: (b[bought[b]], c) for a, (b, c) in whole.items()}, False), (v.close(visit[known], i[known], n, wanted), True)]
     for some in (known, recent):
         rows = by_people(visit[some], u[some], i[some], n, wanted)
-        ways += [(cut(rows, least), True) for least in LEAST]
+        people = np.bincount(np.unique(i[some] * (int(u.max()) + 1) + u[some]) // (int(u.max()) + 1), minlength=n)
+        ways += [*((cut(rows, least), True) for least in LEAST), (cut(rows, 5, people), True)]
     by = {}
     for p, rest in zip(asked, fill):
         got = []
@@ -74,28 +78,29 @@ def counted(work, name, period):
             got += [len(p.new.intersection([x for x in dict.fromkeys([*own, *rest]) if x not in p.looked][: v.K])), p.looked[-1] in table and len(table[p.looked[-1]][0]) > 0]
         by.setdefault(p.u, []).append(got)
     x = np.array([np.mean(by[u], 0) for u in sorted(by)]).reshape(len(by), len(ways), 2)
-    today = v.by_visitor(work, name, period)[0][:, : len(v.TODAY), 0]
-    return x, today[:, today.mean(0).argmax()], (len(known), int(bought.sum()), took, peak)
+    got, mix = v.by_visitor(work, name, period)[0][:, :, 0], tuple(json.loads(v.CHOSEN.read_text())["mixed"])
+    base = got[:, got[:, : len(v.TODAY)].mean(0).argmax()], got[:, len(v.TODAY) + 1 if period else v.WAYS.index(mix)]
+    return x, np.stack(base, 1), (len(known), int(bought.sum()), took, peak)
 
 
 def main(work, out):
-    head = ["set", "period", "today's best request"]
+    head, least = ["set", "period", "today's best request", "the mix"], [*(f"{n} or more" if n > 1 else "any" for n in LEAST), "5, and 5 with the one alone"]
     names, first, second, size = ("cosmetics", "events", "retailrocket", "marketplace", "otto"), [], [], []
     for name in names:
         for period, called in enumerate(("earlier", "last")):
-            x, today, takes = counted(work, name, period)
-            drawn = np.concatenate([np.c_[today, x[:, :, 0]].mean(0)[None], v.draws(np.c_[today, x[:, :, 0]])])
-            first.append(f"| {name} | {called} | " + " | ".join(f"{100 * m / v.K:.3f}" for m in drawn[0, :4]) + " |")
-            for days, start in (("all", 3), ("28", 3 + len(LEAST))):
-                second.append(f"| {name} | {called} | {days} | " + " | ".join(f"{v.said(v.over(drawn[:, 1 + start + n], drawn[:, 0]))}, {x[:, start + n, 1].mean():.0%}" for n in range(len(LEAST))) + " |")
+            x, base, takes = counted(work, name, period)
+            drawn = np.concatenate([np.c_[base, x[:, :, 0]].mean(0)[None], v.draws(np.c_[base, x[:, :, 0]])])
+            first.append(f"| {name} | {called} | " + " | ".join(f"{100 * m / v.K:.3f}" for m in drawn[0, :5]) + " |")
+            for days, start in (("all", 3), ("28", 3 + len(least))):
+                second.append(f"| {name} | {called} | {days} | " + " | ".join(f"{v.said(v.over(drawn[:, 2 + start + n], drawn[:, 1]))}, {x[:, start + n, 1].mean():.0%}" for n in range(len(least))) + " |")
             print(first[-1], *second[-2:], sep="\n", flush=True)
         size.append(f"| {name} | {takes[0]:,} | {takes[1]:,} | {200 * (takes[1] + 1) / 1e6:.0f} | {takes[2]:.0f} | {takes[3] / 1e9:.1f} |")
     v.sh.write(out, ["# Rows from views without the products that nobody has bought, and by how many visitors a pair has", "",
                      f"`bought.py` beside `visits.py` at {v.sh.head()}. **Counted after [the last period](last.md) had been looked at, so it changes nothing in D371.** Of 100 products shown, those that a visitor without an order buys within seven days and had not looked at before. The rows are those of the setting chosen there: products of one visit, joined for the last three looked at, by place, and what they leave empty goes to the best sellers. `marketplace` and `otto` are one visitor in eight, so fewer visitors stand behind each of their pairs than in the whole shop.", "",
                      "## Without the products that nobody has bought", "",
-                     "| " + " | ".join([*head, "rows of all products", "of all, but only bought ones shown", "of bought ones alone"]) + " |", "|---|---|" + "---:|" * 4, *first, "",
-                     "## By the least number of visitors behind a pair", "", "The rows of bought products alone, a pair counted by its different visitors. In each cell the change over today's best request with its 95% interval, and the share of pages whose product has a row.", "",
-                     "| set | period | days | " + " | ".join(f"{least} or more" if least > 1 else "any" for least in LEAST) + " |", "|---|---|---:|" + "---|" * len(LEAST), *second, "",
+                     "| " + " | ".join([*head, "rows of all products", "of all, but only bought ones shown", "of bought ones alone"]) + " |", "|---|---|" + "---:|" * 5, *first, "",
+                     "## By the least number of visitors behind a pair", "", "The rows of bought products alone, a pair counted by its different visitors. In each cell the change over the mix of [the last period](last.md) with its 95% interval, and the share of pages whose product has a row. The last column asks for five visitors who looked at both products and five who looked at the page's product and not beside it at the other.", "",
+                     "| set | period | days | " + " | ".join(least) + " |", "|---|---|---:|" + "---|" * len(least), *second, "",
                      "## What the rows take", "", "Those of bought products before the last period, all days: 50 numbers of four bytes for each product, counted by numpy on one core. Reading a shop's file is not in it.", "",
                      "| set | products looked at, each once in a visit | products bought before | megabytes | seconds | gigabytes of memory at the peak |", "|---|---:|---:|---:|---:|---:|", *size])
 

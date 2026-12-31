@@ -68,7 +68,7 @@ def test_a_page_knows_its_visit_alone_and_no_purchase(monkeypatch):
                 for a, b in zip(mine[n:], mine[n + 1 :]):
                     if b[0] - a[0] > 1_800 or then is not None:
                         break
-                    then = b[2] if b[3] == VIEW and b[2] != i else None
+                    then = b[2] if b[2] != i else None
                 bought, had = {r[2] for r in mine if r[3] == BUY and r[0] <= t + 7 * DAY}, {r[2] for r in mine[: n + 1]}
                 want.append(visits.Page(u, t, list(dict.fromkeys([i, *reversed(here)]))[::-1], bought - had, bought & had, then))
     monkeypatch.setattr(visits, "PAGES", 99)
