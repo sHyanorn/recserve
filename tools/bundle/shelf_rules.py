@@ -126,15 +126,19 @@ class State(fresh.State):
 
     @functools.lru_cache(8)
     def selling(self, ts, by_customers, floor):
-        """The popular list, the counts of the window and of the last days, and what fills a list."""
+        """The popular list and the counts of the window and of the last days."""
         spans = [slice(*np.searchsorted(self.ev_ts, [ts - w, ts])) for w in (sh.W, build.RECENT)]
         counts = [np.bincount(self.ev_item[s][self.before[s] < s.start] if by_customers else self.ev_item[s], minlength=self.n) for s in spans]
         if floor:
-            best = self.sellers(ts, floor)
-            return best[: build.POPULAR_CANDIDATES], *counts, best
+            return self.fill(ts, floor)[: build.POPULAR_CANDIDATES], *counts
         ids = np.flatnonzero(counts[0])
         popular = ids[np.lexsort((ids, -counts[0][ids]))[: build.POPULAR_CANDIDATES]].tolist()
-        return popular, *counts, list(dict.fromkeys(self.best_sellers(ts, sh.W, self.n) + self.best_sellers(ts, build.POPULAR_DAYS * fresh.DAY, self.n)))
+        return popular, *counts
+
+    @functools.lru_cache(8)
+    def fill(self, ts, floor):
+        """What fills a list."""
+        return self.sellers(ts, floor) if floor else list(dict.fromkeys(self.best_sellers(ts, sh.W, self.n) + self.best_sellers(ts, build.POPULAR_DAYS * fresh.DAY, self.n)))
 
 
     def sellers(self, ts, floor):
@@ -186,7 +190,7 @@ class Model:
             kept = np.array([state.enough(i, ts, asker, self.rule.others) for i in hist.tolist()], bool)
             hist, times = hist[kept], times[kept]
         uv = build.unit(build.fold_in(self.m, self.vecs, hist)) if len(hist) else np.zeros(1)
-        popular, window, recent, _ = state.selling(ts, self.rule.people, self.rule.floor)
+        popular, window, recent = state.selling(ts, self.rule.people, self.rule.floor)
         now = build.Recency(ts, window, recent, state.first_ts, build.partner_sums(self.table, hist, times, ts) if len(hist) else np.zeros(len(self.vecs)))
         scores = build.source_scores(build.Sources(lambda i: state.row_by(i, ts, self.rule), popular, now), hist.tolist(), len(self.vecs))
         score = np.maximum(*scores[:2])
@@ -243,7 +247,7 @@ class Shop:
                                      for x in [np.concatenate([x for _, _, x, _ in some[part : part + 200]])] if len(x)] or [np.zeros(0)])
             ends, lists_ = np.cumsum([0, *(len(ids) for ids, *_ in some)]), []
             for (ids, _, _, read), a, b, (_, h, _, ts) in zip(some, ends, ends[1:], asks):
-                fill, ten = state.selling(ts, rule.people, rule.floor)[3], ids[np.lexsort((ids, -scores[a:b]))[:K]].tolist()
+                fill, ten = state.fill(ts, rule.floor), ids[np.lexsort((ids, -scores[a:b]))[:K]].tolist()
                 seen = set(h)
                 best = [i for i in fill[: K + len(seen) + K] if i not in seen]
                 ranked = list(dict.fromkeys(ten + best))[:K]
