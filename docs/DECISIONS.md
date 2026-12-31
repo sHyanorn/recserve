@@ -5216,7 +5216,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D441 An item page fills its places from the item's category before the whole shop
 - Date: 2026-12-31
-- State: for 0.7.0, if the two lines below hold. They were written before either was counted
+- State: in for 0.7.0. The two lines below were written before either was counted, and both hold
 - Problem: where fewer than ten customers bought an item, `/v1/similar` has nothing but the best sellers of the whole shop (D415). In small shops that is nearly every page: of the pages that visitors without an order opened, 0% to 8% have a row there ([table](../bench-results/visits/fills.md)). The best sellers of the category find more, which is what D373 shows
 - **What is.** After the item's row come the best sellers of its category, as `/v1/recommend` gives them for it (D440), and then those of the whole shop. An item without a category, and a bundle from a list without categories, are answered as before, byte for byte
 - **Of several categories it is the one with the fewest items,** of equals the first by name. The bundle does not say which one a shop shows first. The four sets of the table have one category for a product, so nothing is known of shops with several. To go on with the categories above it was tried on the same period. It found less at two of the four sets, so it is not done
@@ -5237,18 +5237,19 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
   Nearly all of it is of `cosmetics` and YOOCHOOSE. `marketplace` gains nothing in the first four places, where it had 16.1% more on the earlier period. In small shops of about 2,000 orders it is +0.8% (0.0% to +1.6%) and +0.8% at 63 cut from `cosmetics`, and +3.3% (+1.9% to +4.7%) and +0.2%, whose interval holds 0, at 242 cut from `marketplace`. Against D373 without a number of customers in the 14 days the first four places have 11.5% more at the first and 9.8% less (-13.3% to -6.3%) at the second
 - **The second line,** `gateways.py` in bench-results/visits: a gateway without this change and one with it on the same bundles, asked for each product of a day on which a customer bought several, the others of that day being right. At Online Retail II, which names no categories, every answer is the same. At `cosmetics` and `marketplace` the whole interval of the change of p@10 does not lie below 0
+- **The second line holds** ([table](../bench-results/visits/gateways.md)). The wholesaler's 35,302 answers are the same to the byte. p@10 is 2.9% (+1.7% to +4.2%) higher at `cosmetics` and 6.4% (+4.3% to +8.5%) at `marketplace`. An answer takes 0.22 milliseconds at the median, where it took 0.17, and 0.67 at the 99th percentile, where it took 0.60 and 0.61, with 421 and 1,041 categories. The first run was stopped and its times are not used, since tests ran beside it
 - **`source` has no new value.** docs/openapi.yaml names two, and a client made from it may stop at a third. Both lists are one of `popular`, whose scores go on from the category's to the shop's, since scores compare within a source
 - Either version's gateway takes the other's bundle. The change is in the gateway alone
 - Tests: `TestProperty14Similar` has categories in two of three bundles and compares with a plain reading. Planted once each, and each made it fail: the category with the most items, of equals the last by name, no category, scores that start again at the shop's list, and a list too short for the places
 
 ## D442 On a product's page the plugin for WooCommerce shows a visitor without an order what goes with the product
 - Date: 2026-12-31
-- State: for 0.7.0, with D441. Takes the place of the request of D373
+- State: in for 0.7.0, with D441. Takes the place of the request of D373
 - **The plugin asks `/v1/similar` for the page's product** in place of `/v1/recommend` for its category. So a visitor sees what at least five customers bought with it, then the best sellers of its category, then the whole shop's (D441). A customer with a completed order still sees their own list, and a shelf that names a `category` and the page of a category stay as they were
 - **A product that the bundle does not know,** since nobody had bought it by the last round, is a 404. Then the plugin goes the way of D373: the category in WooCommerce's breadcrumb, and if that does not fill a row the whole shop
 - **All requests of one shelf together take at most 1.65 seconds.** WordPress gives no request less than a second, so none starts later than 0.65 seconds after the first. Then a page of a product that the bundle does not know can stay without a shelf where a gateway needs a third of a second or more for an answer. Before, two answers of 0.8 seconds were waited for
 - The page still holds an empty place that names the product alone, the same for everybody, and what a visitor gets on it is the same for each. So a cache may keep the page
-- With a gateway of 0.6.0 the shelf shows what customers bought with the product and then the whole shop's best sellers. The plugin of 0.6.0 goes on with the new gateway as it did
+- With a gateway of 0.6.0 the shelf shows what customers bought with the product and then the whole shop's best sellers. The plugin of 0.6.0 shows the same rows with the new gateway as with one of 0.6.0, on nine pages each for a visitor and for a customer with an order
 - In a shop with several languages the page may have the number of a translation that nobody bought. That is the 404 above
 - Tried in a browser on WordPress 7.2 with WooCommerce 11.4.1 and its theme Ipsum, the shop of D373 with 16 orders more, so that some products have ten buyers and more:
 
@@ -5264,7 +5265,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D443 On a product's page the shelf for Shopify shows somebody without purchases what goes with the product
 - Date: 2026-12-31
-- State: for 0.7.0, with D441
+- State: in for 0.7.0, with D441
 - **`/v1/shelf` takes one field more, `item`,** the handle of the product whose page the shelf is on. Somebody without purchases gets the 20 items of `/v1/similar` for it, and the best sellers if the bundle does not hold it, in one request. The theme sends it on the page of a product
 - **It needs no signature, as `category` needs none,** and what D411 says of the answer holds: purchases without the shop's signature are dropped before anything is read, so the answer is to the byte that of the same request without purchases. Signed purchases give the customer's own shelf whatever `item` says, unless the bundle knows none of them. A `category` goes before `item`
 - What a stranger can learn from it is what stands on the product's page, but 20 items where the page shows four. D415 and D440 say what an item page tells
