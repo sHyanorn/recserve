@@ -7,6 +7,8 @@ Two exports from the admin of Shopify or WooCommerce are enough. You need a mach
 3. For WooCommerce, put the shelf [on the page](#on-the-page).
 4. Do it again [each week](#each-week).
 
+**A customer can learn from the shelf what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought. On public orders of three shops 64%, 88% and 66% of the first four products were what the one other buyer had bought, where the best sellers would have 24%, 9% and 0% ([record](../bench-results/pages/shelf-orders.md)). With three to five others it is less, but still so. The shelves of all categories together can hold nearly everything that the buyer had, among many times more that they did not buy. With the plugin for WooCommerce it takes an account and an order that you have marked as `Completed`. No name is shown, but somebody who knows that a friend has the product learns what else the friend bought. No version mends this yet. If you sell what people keep to themselves, [leave those products out](#products-that-people-keep-to-themselves).
+
 ## Shopify
 
 **The orders:** in the admin open Orders, click Export, choose `Orders by date` with the last two or three years and `Plain CSV file`, and click `Export orders`. More than 50 orders come [by e-mail](https://help.shopify.com/en/manual/orders/export-orders). Save the file as `orders_export.csv`.
@@ -68,7 +70,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split day
 
 1. `Date range`: the last two or three years.
 2. `Format`: `CSV`. For `Time` choose `custom` and write `H:i:s`, so that the file has the seconds.
-3. `Filter by order`, `Order statuses`: take out `Pending payment`, which [nobody has paid](https://woocommerce.com/document/managing-orders/order-statuses/). `Processing`, `On hold` and `Completed` stay.
+3. `Filter by order`, `Order statuses`: take out `Pending payment` and `On hold`, which [nobody has paid yet](https://woocommerce.com/document/managing-orders/order-statuses/). Who need not pay could order just to see what others bought. Once paid they are `Processing`, and the next export has them. `Processing` and `Completed` stay. If your shop took `On hold` before, its first round without them says that rows are gone, and if they are over a tenth it wants [`--last ''`](#each-week) once.
 4. `Filter by product`: tick `Skip fully refunded items`.
 5. `Misc settings`: tick `Custom PHP code to modify output` and paste this line, which puts [an ID](#the-customers-id) in the place of each address:
    ```php
@@ -92,11 +94,28 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split ord
 - **The customer's ID,** which [the plugin](#on-the-page) works out for you, is `hash('sha256', strtolower(trim($order->get_billing_email())))`. For somebody who is logged in, `$order` is `wc_get_orders(['customer_id' => get_current_user_id(), 'status' => 'completed', 'limit' => 1])[0] ?? null`, their last order that you have marked as completed. For everybody else, and if there is no such order, send `visitor` as the ID: the answer is the best sellers.
 - **The address in the account does not say who somebody is.** Customers can change it themselves to any other, and WooCommerce does not check it. With an ID made of it they would see what is recommended to somebody else.
 - **Whoever orders with another person's address** is shown that person's list as soon as the order is `Completed`, in every shop whose checkout takes any address, as WooCommerce's does. You mark an order so, and one of downloads alone becomes so by itself when it is paid, or at once if it is free. The plugin's shelf then shows products chosen by that person's purchases, and a page of yours that sends `own` shows the purchases too.
-- **A customer can find out what another one bought.** It takes an account and an order for a product that only one or two others bought. Once you mark the order as `Completed`, most of the products on this customer's shelf can be what those others bought. That is worst for a customer who bought nothing else. On public orders of three shops 64%, 88% and 66% of such a shelf's first four products were what the ordered product's one other buyer had bought, where the best sellers would have 24%, 9% and 0% ([record](../bench-results/pages/shelf-orders.md)). With two other buyers 44% to 56% were what a certain one of them had bought. The shelves of all categories together can hold nearly everything that the buyer had, among many times more that they did not buy. A shelf names nobody. But who knows that a certain person has the product, as from a review, learns what else they have.
-- **If you sell what people keep to themselves,** as medicine or underwear, delete the lines of these products from `wc-product-export.csv` each week, before the split. recserve then does not know them: it shows them to nobody, and an order for one changes nobody's shelf. Other products with few buyers go on telling as above. If the split stops since the list lacks too much of what sold, add `--whole-list`. If you sell nothing else, leave the plugin out. No setting of the plugin or of recserve does this for you.
 - **An insurance or a fee** that you sell as a product: delete the line with its number from `wc-product-export.csv`.
 - **Your own test orders** look like real ones in the file: delete them before the export.
 - **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file.
+
+## Products that people keep to themselves
+
+Leave them out of the list for sale, the first time and each week. Then the shelf shows them to nobody, and an order for one changes no shelf. Your other products go on telling what is said at the top.
+
+- **On Shopify** write their handles behind `--without`, as `--without parcel-protection massage-oil`, in the command above and in [`week.sh`](#each-week).
+- **On WooCommerce** run this line before the split, above and in `week.sh`, and put your products' numbers in place of 108 and 112:
+
+  ```sh
+  awk -F, -v private='108 112' 'BEGIN { split(private, p, /[^0-9]+/); for (i in p) if (p[i]) gone[p[i]] = 0 } $1 in gone { gone[$1] = 1; print "left out: " $1 > "/dev/stderr"; next } { sale[++n] = $0 } END { for (i in gone) if (!gone[i]) { print "not in the export: " i > "/dev/stderr"; exit 1 } for (i = 1; i <= n; i++) print sale[i] }' wc-product-export.csv > for-sale.csv
+  ```
+
+  Then write `--for-sale for-sale.csv` in place of `--for-sale wc-product-export.csv`, in the split above and in `week.sh`.
+  Compare the numbers that it says it left out with those in your shop. If one is not in the export, the line says so and writes no list, and the split stops. Take the number of a product that you have deleted out of the line. With several languages each translation has a number of its own, so write all of them in.
+- **Add each new product of this kind** yourself, on Shopify too. If you forget one, nothing says so.
+- **If your shop runs already,** change `week.sh`, export both files again and run it today. Until a round ends with the new bundle the old lists stay, and so do pages in a cache. A bundle from before brings the old lists back.
+- **If the split stops** because the list lacks a fifth of what sells, add `--whole-list` to it, and in `week.sh` [as told there](#each-week).
+- **If they are most of what you sell,** show everybody the best sellers: send `visitor` as the customer's ID. The plugin for WooCommerce sends the ID by itself, so leave it out then.
+- **Your other products** tell less if you leave out all that fewer than five customers have bought. Nobody is shown those then.
 
 ## Build, serve and ask
 
@@ -223,7 +242,7 @@ Each week export both files again, put them in the place of the old ones, and ru
 - **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer while it loads its files, for [4 to 5 seconds](../bench-results/outages/weekly.txt) with 700,000 order lines and longer with more: let your page leave the shelf out then. Purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round. A [list of items out of stock](RUNNING.md#items-out-of-stock) that you sent is gone too: send it again after each round. The plugin leaves out what is sold out by itself.
 - **Look at the date of the file of products.** The last lines say if the list for sale is that of the last export, letter for letter, and if it has items without a row in the last export that have older rows now. The first is right if nothing was added or taken off, the second if you sell them again, or if the last export lacked their orders. Otherwise export the products again and repeat the round.
 - **Read the last lines.** They give the date of the newest order, how well the lists did and three customers' lists before and now, by the products' names ([what to look for](RUNNING.md#the-last-lines-of-a-round)). The mail then says what a customer is shown: treat it as personal data.
-- **To go back to the bundle of the week before** if the export was wrong: `mv .env.before .env && docker compose up -d`. The gateway then forgets the orders of this export too.
+- **To go back to the bundle of the week before** if the export was wrong: `mv .env.before .env && docker compose up -d`. The gateway then forgets the orders of this export too. If that bundle still holds [products that people keep to themselves](#products-that-people-keep-to-themselves), the shelf shows them again.
 - **To go back if the export was right** and only the lists are worse, keep its orders, or customers are shown again what they bought last week: `sed -i /^BUNDLE=/d .env && grep ^BUNDLE= .env.before >> .env && docker compose up -d`.
 - **If a file is missing, spoiled or only a part,** the round stops and says why, and the gateway goes on with the bundle it has. That is so too if orders of the last export are missing, or if a fifth or more of what sold in the last 30 days is not in the list for sale.
 - **If orders are gone on purpose,** or many customers sent theirs back after a sale, add `--last ''` at the end of the line with `weekly.sh` for one run. If they are more than a tenth, that run ends with the old bundle and gives the commands that take the new one.
