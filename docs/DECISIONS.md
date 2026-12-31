@@ -4547,3 +4547,33 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **All of these days have been read.** On the judged ones the orders of today and of lists a and c are known, list c with a pair for each shop. The run of D382's third point, which goes on while this is written, keeps the shelf by (a) without the rule of seven for the 28 days before. Nobody has looked at it
 - **Known of D382's table since then:** its recserve is the 0.7.0 of this branch, which reads every item of a history. The rule of seven (D420, D422) came in later on another branch, so the lists of `"auto"` and of new items there are without it. Today's order of `own` 5 is the same with it
 - The customers whom D382 leaves for a last look stay unread
+
+## D384 recserve does not hold beside TIFU-KNN and UP-CF, because of one grocery, and nothing of theirs goes in
+- Date: 2026-12-31
+- State: D382's rule on its tables ([judged days](../bench-results/baskets/table.md), [the days before](../bench-results/baskets/ways.md)). recserve is the 0.7.0 of this branch there, without the rule of seven customers (D420, D422)
+- **Ten items of any kind, the whole shops:** recserve finds more than either at all five. Over the one, then over the other:
+
+  | | requests | of any kind | new |
+  |---|---:|---|---|
+  | X5 | 190,127 | +2.9%, +2.4% | +5.8%, +1.3% |
+  | Ta-Feng | 13,255 | +2.4%, +4.3% | **-15.3%, -10.4%** |
+  | `uci` | 2,467 | +5.7%, +7.7% | +61.5%, +36.7% |
+  | `electronics` | 17,970 | +13.2%, +11.2% | +51.7%, +22.3% |
+  | `cosmetics` | 15,235 | +15.3%, +13.6% | +44.8%, +6.0% |
+
+- **Fewer for certain,** so the rule says that recserve does not hold:
+  1. New items at Ta-Feng, as above, and in the small shops cut from it, 15.5% to 19.3% fewer than TIFU-KNN and up to 9.6% fewer than UP-CF
+  2. Ten of any kind in these small shops, 3.5% to 11.4% fewer than TIFU-KNN
+  3. Ten of any kind at `megamarket` where 1 to 9 customers bought an own item again, 4.7% fewer than TIFU-KNN with the one setting that four large shops and X5 taught
+- In the other nine cells of small shops recserve finds fewer for certain in none. New items at the two marketplaces are 4.5% to 282% above both
+- **At Ta-Feng one setting for all beats those that its small shops choose for themselves.** A shop of 300 or 1,000 customers has too few of them to choose among 540
+- **The first five own items,** which no rule judges, are fewer than either rival's at four of the five large shops, by 3.3% to 16.4%. `own` 5 goes by the times bought alone. D383 takes that up
+- **What may go in: nothing.** All four ways of D382 are out, with the neighbours of UP-CF, which finds more new items in the days before:
+  1. Their score as a column: +0.3% new items on the mean of the five sources (-0.4% to +1.0%), and 2.6% fewer in small shops of `uci`
+  2. The same with their 100 best as candidates: +2.5% (+1.6% to +3.3%), at Ta-Feng +5.8%. But Ta-Feng then finds 1.4% fewer of any kind for certain
+  3. The score of an own item as a weight: +0.2% of any kind (+0.1% to +0.3%)
+  4. UP-CF's list of new items where fewer than 10 requests teach: 10.5% fewer (8.0% to 13.1%)
+- So the cost at 700,000 order lines was not measured, since no way got that far
+- **The rule of seven would have to stand before any of this** ([ways.md](../bench-results/baskets/ways.md)): a neighbours' score is made of what single customers bought, and a customer with common items alone can still have one neighbour far nearer than the rest
+- **README.md stays as it is.** It names the rivals after one more count, by the released code, with the customers whom D382 left for it and a second program by somebody who had no part in this. What it could say by these tables: "Beside TIFU-KNN and UP-CF, two open methods for customers who buy again, recserve finds 2.4% to 15.3% more right items of ten at five shops. At a grocery, Ta-Feng, both find more new items than recserve, which has 10% to 15% fewer."
+- All of these days had been read before, and X5's shops, the marketplaces' and Ta-Feng had judged 0.6.0
