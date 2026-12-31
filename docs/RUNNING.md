@@ -454,6 +454,8 @@ docker compose up -d
 
 A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. With Valkey nothing has to be loaded again, and gateways of both versions can share it meanwhile. A gateway without it, as SHOPS.md and `docker run` start one, forgets at every start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again after it. With a `compose.yaml` each later round starts the gateway again too, so send them after each.
 
+**Keep the directories that `.env` names now** as long as you may want to go [back](#back-to-050), which needs the bundle that 0.5.0 built. Two rounds later neither `.env` nor `.env.before` names them. The first command writes them down in `.env.0.5.0`.
+
 ### What changes in the lists
 
 Offline, on orders that nobody here had read, the right items among ten over those of 0.5.0, with 95% intervals ([record](BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28), D340). A small shop's middle column has its own customers:
@@ -485,6 +487,7 @@ So with `"own":"auto"` the supermarket, and small shops where fewer than 50 cust
 It has the gateway alone. Keep it, since the one in `deploy/` would start Kafka and Valkey and leave the gateway at 0.5.0:
 
 ```bash
+cp -p .env .env.0.5.0
 sed -i 's/^TAG=.*/TAG=0.6.0/' .env
 sed -i 's/recserve-bundle:0.5.0/recserve-bundle:0.6.0/' week.sh    # on Shopify alone
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
@@ -498,6 +501,7 @@ On WooCommerce the old lines of `week.sh` go on working. For the shelf of a cate
 It runs Kafka and Valkey too. Take the new one:
 
 ```bash
+cp -p .env .env.0.5.0
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
 sed -i 's/^TAG=.*/TAG=0.6.0/' .env    # changes nothing if .env has no TAG
@@ -507,6 +511,7 @@ docker compose up -d
 ### With docker run
 
 ```bash
+cp -p .env .env.0.5.0
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
 sed -i 's/^TAG=.*/TAG=0.6.0/' .env    # changes nothing if .env has no TAG
 docker rm -f recserve
@@ -524,10 +529,24 @@ its ranker learned on partner_sum, which this gateway does not know, so it was b
 
 ### Back to 0.5.0
 
-Write a bundle that 0.5.0 built into `BUNDLE` of `.env`, and `TAG=0.5.0`. Leave `PRELOAD`, so that the gateway still knows last week's orders. Take the `weekly.sh` of 0.5.0 back. Then start the gateway again:
+`.env.0.5.0` names the bundle that 0.5.0 built. `PRELOAD` stays as it is, so that the gateway still knows last week's orders:
 
-- **With a `compose.yaml`:** `docker compose up -d`.
-- **With `docker run`:** `docker rm -f recserve`, and the `docker run` that you had, with the image of 0.5.0 and the bundle and the files that `.env` names.
+```bash
+sed -i -E '/^(TAG|BUNDLE)=/d' .env
+echo TAG=0.5.0 >> .env
+grep ^BUNDLE= .env.0.5.0 >> .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/weekly.sh
+docker compose up -d
+```
+
+- **With `docker run`,** `docker rm -f recserve` takes the place of the last line. Then start the `docker run` that you had, with the image of 0.5.0 and the bundle and the files that `.env` names.
+- **On Shopify** write `0.5.0` for `0.6.0` into `week.sh`.
+- **On WooCommerce** `week.sh` stays if it still has the line with `awk` and the file of the products has no `Name` and `Categories`. Otherwise put these two lines in the place of its last ones. They read the file with all four columns, which 0.5.0 cannot:
+  ```sh
+  { echo item_id; sed -nE 's/^([0-9]+),("([^"]|"")*"|[^",]*),1,.*/\1/p' wc-product-export.csv; } > for-sale.csv
+  bash weekly.sh orders.csv --for-sale for-sale.csv --timezone Europe/Berlin
+  ```
+  A 0.5.0 gateway knows no categories, so the plugin's shelf stays empty on their pages.
 
 ## Going back to an older version
 

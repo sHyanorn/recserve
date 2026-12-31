@@ -135,14 +135,11 @@ start() { # VERSION: a shop on its public images, in a directory of its own
 }
 
 start 0.5.0
-bundle=$(sed -n 's/^BUNDLE=//p' .env)
 "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'With deploy/compose.yaml'
 runs 0.6.0 "the move from 0.5.0"
 bash weekly.sh later.csv --for-sale new-for-sale.csv
 runs 0.6.0 "a round after the move from 0.5.0"
-sed -i "/^TAG=/d; s#^BUNDLE=.*#BUNDLE=$bundle#" .env # Back to 0.5.0, which the page says in words
-echo TAG=0.5.0 >> .env
-docker compose up -d
+"$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Back to 0.5.0'
 runs 0.5.0 "the way back to 0.5.0"
 
 start 0.4.0
