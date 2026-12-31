@@ -603,7 +603,7 @@ def of_events(work, name, at, trees, to):
 
 def of_customers(work, name, _, trees, to):
     """For each customer of a shop who buys in the 28 days and had bought before, how many of the ten they buy then, and how many of these are new to them, by each of
-    LISTS and by the best sellers, with what they had left out, of either version."""
+    LISTS and by the best sellers, with what they had left out, of either version, and how many ms the answer took."""
     if "/" in name:
         with gzip.open(work / "small" / name / "orders.json.gz", "rt") as f:
             shop = json.load(f)
@@ -620,8 +620,13 @@ def of_customers(work, name, _, trees, to):
         with own.gateway(to / side, version, own.preloads(data), (sh.free_port(), sh.free_port()), (), tree / "bin/gateway") as c:
             asks = {**{how: lambda u, places=places: {"user_id": u, **places} for how, places in LISTS.items()}, "best sellers": lambda u: {"user_id": candidate.NOBODY, "exclude": sorted(had[u])}}
             for how, body in asks.items():
-                tens = [{x["id"] for x in own.ask(c, version, "/v1/recommend", k=K, ts=T, **body(u))} for u in users]
+                tens, ms = [], []
+                for u in users:
+                    began = time.perf_counter()
+                    tens.append({x["id"] for x in own.ask(c, version, "/v1/recommend", k=K, ts=T, **body(u))})
+                    ms.append(round(1000 * (time.perf_counter() - began), 2))
                 right[f"{side}, {how}"] = [[len(ten & bought[u]), len(ten & bought[u] - had[u])] for u, ten in zip(users, tens)]
+                right[f"{side}, {how}, ms"] = ms
     return right
 
 
@@ -671,11 +676,12 @@ def lines_of(names, rows):
 
 def told(by, case, at, swapped):
     """For a rule and a group how many points more of the products shown are the buyer's with everybody's orders than without the buyers', or with others in their
-    place, with the 95% interval over the buyers and the number of asks."""
+    place, with the 95% interval over the buyers and the number of asks. Given another rule it is how many points more than by that one, ask by ask."""
     of = lambda g: ("3 to 4", "5") if g == "3 to 5" else (g,)
     place = 1 if at == FIRST else 3
 
-    def cell(r, g):
+    def points(r, g):
+        """The points of all the buyers and of each draw of them, and the number of asks."""
         there, gone = {}, {}
         for name, rules in by.items():
             shop, _, part = name.rpartition(".")
@@ -683,15 +689,18 @@ def told(by, case, at, swapped):
                 for one in of(g):
                     (there if part == "-1" else gone).update({(shop, n): x for n, x in rules[r].get(f"{case}/{one}", {}).items()})
         buyers = defaultdict(lambda: np.zeros(4))
-        for (shop, n), x in there.items():
+        for (shop, n), x in sorted(there.items()):  # so that two rules draw the same buyers
             # Of today the share of those who ask who are shown the product after the order, and before it.
             buyers[shop, x[0]] += (x[place], 1, x[place + 1], 1) if case == "today" else (*x[place : place + 2], *gone[shop, n][place : place + 2])
         if not buyers:
-            return "", 0
+            return np.full(2, np.nan), 0
         x = np.stack(list(buyers.values()))
-        drawn = np.random.default_rng(SEED).multinomial(len(x), np.full(len(x), 1 / len(x)), RESAMPLES) @ x
-        points = lambda x: 100 * (x[..., 0] / np.maximum(x[..., 1], 1) - x[..., 2] / np.maximum(x[..., 3], 1))
-        return "{:+.1f} ({:+.1f} to {:+.1f})".format(points(x.sum(0)), *np.percentile(points(drawn), [2.5, 97.5])), len(there)
+        x = np.vstack([x.sum(0), np.random.default_rng(SEED).multinomial(len(x), np.full(len(x), 1 / len(x)), RESAMPLES) @ x])
+        return 100 * (x[:, 0] / np.maximum(x[:, 1], 1) - x[:, 2] / np.maximum(x[:, 3], 1)), len(there)
+
+    def cell(r, g, less=None):
+        (x, n) = points(r, g)
+        return "{:+.1f} ({:+.1f} to {:+.1f})".format((x := x - points(less, g)[0] if less else x)[0], *np.percentile(x[1:], [2.5, 97.5])) if n else "", n
     return cell
 
 
@@ -716,7 +725,8 @@ def table(work, out):
         for name, by in cases.items():
             cell = told(by, case, at, swapped)
             of = ["all"] if case == "two" else groups
-            text += [f"### {name}", "", *lines_of(["rule", *(f"{g}, {cell('0.6.0', g)[1]:,} asked" for g in of)], [[r, *(cell(r, g)[0] for g in of)] for r in CHIEF if all(r in x for x in by.values())])]
+            text += [f"### {name}", "", *lines_of(["rule", *(f"{g}, {cell('0.6.0', g)[1]:,} asked" for g in of)], [*([r, *(cell(r, g)[0] for g in of)] for r in CHIEF if all(r in x for x in by.values())),
+                                                                                                                 *([f"{r}, less 0.6.0's", *(cell(r, g, "0.6.0")[0] for g in of)] for r in CHIEF[1:] if all(r in x for x in by.values()))])]
     text += ["## Right new products among ten, of customers with a history", ""]
     for name, by in kept_of(work, "finds").items():
         cells = {r: np.concatenate([np.reshape(x[r], (-1, 4)) for x in by.values()]) for r in RULES if all(r in x for x in by.values())}
@@ -749,15 +759,19 @@ def judged_table(work):
     """Where 0.6.0 was judged: by set, and of the small shops by size, what the new version finds over 0.6.0 and over the best sellers."""
     by = defaultdict(list)
     for f in sorted((work / "judged").glob("*.json")):
-        by[re.sub(r"^(X5)-.*|^([a-z]+-\d+)-.*|-\d+$", lambda m: m[1] or m[2] or "", f.stem)].append(json.loads(f.read_text()))
+        x = json.loads(f.read_text())
+        for name in {re.sub(r"^(X5)-.*|^([a-z]+-\d+)-.*|-\d+$", lambda m: m[1] or m[2] or "", f.stem), *([f.stem] if f.stem.startswith("X5") else [])}:
+            by[name].append(x)
     text = []
     for name, shops_ in by.items():
-        x = {k: np.concatenate([np.reshape(s[k], (-1, 2)) for s in shops_]) for k in shops_[0]}
+        x = {k: np.concatenate([np.reshape(s[k], (-1, 2)) for s in shops_]) for k in shops_[0] if not k.endswith("ms")}
+        took = {k: np.percentile(np.concatenate([s[k] for s in shops_]), [50, 99]) for k in shops_[0] if k.endswith("ms")}
         row = lambda what, a, b, c: [what, f"{x[a][:, c].mean():.4f}", f"{x[b][:, c].mean():.4f}", over(x[a][:, c], x[b][:, c])]
         lists = [how for how in LISTS if f"new, {how}" in x]
         text += [f"### {name.replace('-', ', shops of ')}{' customers' * ('-' in name)}", "", f"{len(shops_)} {'periods' if len(lists) == 1 else 'shops'}, {len(x['new, without own']):,} asked.", "",
                  *lines_of(["list", "this version", "0.6.0, or the best sellers", "change"], [*(row(f"{how}, all right products", f"new, {how}", f"old, {how}", 0) for how in lists if len(lists) > 1), *(row(f"{how}, new ones", f"new, {how}", f"old, {how}", 1) for how in lists),
-                                                                                             *([row("without own, over the best sellers", "new, without own", "new, best sellers", 1), row("the best sellers, this version's over 0.6.0's", "new, best sellers", "old, best sellers", 1)] if len(lists) > 1 else [])])]
+                                                                                             *([row("without own, over the best sellers", "new, without own", "new, best sellers", 1), row("the best sellers, this version's over 0.6.0's", "new, best sellers", "old, best sellers", 1)] if len(lists) > 1 else [])]),
+                 *(["An answer without `own` took {:.1f} ms in the middle and {:.1f} at the 99th percentile, and 0.6.0's {:.1f} and {:.1f}.".format(*took["new, without own, ms"], *took["old, without own, ms"]), ""] if took else [])]
     return ["## Where 0.6.0 was judged, by the two versions' own builders and gateways", "", "Right products among ten, a customer, or an event of a category.", "", *text] if by else []
 
 
