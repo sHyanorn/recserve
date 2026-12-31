@@ -7,7 +7,7 @@ Two exports from the admin of Shopify or WooCommerce are enough. You need a mach
 3. For WooCommerce, put the shelf [on the page](#on-the-page).
 4. Do it again [each week](#each-week).
 
-**A customer can learn from the shelf what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought. On public orders of three shops 64%, 88% and 66% of the first four products were what the one other buyer had bought, where the best sellers would have 24%, 9% and 0% ([record](../bench-results/pages/shelf-orders.md)). With three to five others it is less, but still so. The shelves of all categories together can hold nearly everything that the buyer had, among many times more that they did not buy. With the plugin for WooCommerce it takes an account and an order that you have marked as `Completed`. No name is shown, but somebody who knows that a friend has the product learns what else the friend bought. No version mends this yet. If you sell what people keep to themselves, [leave those products out](#products-that-people-keep-to-themselves).
+**With 0.6.0 and before a customer can learn from the shelf what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought. On public orders of three shops 64%, 88% and 66% of the first four products were what the one other buyer had bought. With 0.7.0 it is 24%, 9% and 0%, which is what the best sellers give ([record](../bench-results/recommend-people/shelf-orders.md)). If your shelf runs already, [do a round with 0.7.0 today](RUNNING.md#from-060-to-070). [Something can still be learned](RUNNING.md#what-a-list-tells-of-another-customer), so if you sell what people keep to themselves, [leave those products out](#products-that-people-keep-to-themselves).
 
 ## Shopify
 
@@ -100,7 +100,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split ord
 
 ## Products that people keep to themselves
 
-Leave them out of the list for sale, the first time and each week. Then the shelf shows them to nobody, and an order for one changes no shelf. Your other products go on telling what is said at the top.
+Leave them out of the list for sale, the first time and each week. Then the shelf shows them to nobody, and an order for one changes no shelf. Your other products can still tell [what a list tells](RUNNING.md#what-a-list-tells-of-another-customer).
 
 - **On Shopify** write their handles behind `--without`, as `--without parcel-protection massage-oil`, in the command above and in [`week.sh`](#each-week).
 - **On WooCommerce** run this line before the split, above and in `week.sh`, and put your products' numbers in place of 108 and 112:
@@ -115,7 +115,6 @@ Leave them out of the list for sale, the first time and each week. Then the shel
 - **If your shop runs already,** change `week.sh`, export both files again and run it today. Until a round ends with the new bundle the old lists stay, and so do pages in a cache. A bundle from before brings the old lists back.
 - **If the split stops** because the list lacks a fifth of what sells, add `--whole-list` to it, and in `week.sh` [as told there](#each-week).
 - **If they are most of what you sell,** show everybody the best sellers: send `visitor` as the customer's ID. The plugin for WooCommerce sends the ID by itself, so leave it out then.
-- **Your other products** tell less if you leave out all that fewer than five customers have bought. Nobody is shown those then.
 
 ## Build, serve and ask
 

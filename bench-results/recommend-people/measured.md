@@ -777,3 +777,14 @@ Extra is how many more of their products stand there with their orders than with
 ## One customer buys a product on five days: the share of the others who see it, and without those orders
 
 ## Accounts that open the gate: the share of the first four that are the one buyer's other products, by 5, 10 accounts besides the one that asks
+
+## By a second reader
+
+The second reader of D420 to D422 built bundles and asked real gateways, on 2026-12-31, with programs of their own that are not in this repository. Of the first four, as above.
+
+- **What one customer bought changes no other list** whose customer has a product that fewer than seven customers bought: about 80,000 pairs of customers asked, and no list differs with the one's orders and without. With 0.6.0 it was 3,483 of 3,744.
+- **Whole shops, every order counted,** where the tables above count those before the validation cut. With 1 to 5 buyers 0.0 points at each. With 6 to 10 buyers, over another customer in that buyer's place: Online Retail II +0.9, the cosmetics shop +11.7 (+9.2 to +14.1), the electronics shop +3.8. With 11 to 20: +1.3, +13.6 and +4.3.
+- **The worst list** was that of a product with eight buyers: all of the first four came from one of them.
+- **Six addresses,** each with an order for the product and one same other product, beside the one customer who had bought it: after the next build 76% of the first four were that customer's.
+- **A bundle with `--vectors-from`** whose count still held the orders after the export: one buyer in the export, and six new customers since who each bought the product and a common one. At three made-up shops, 180 products, 91% to 99% of the first four were other products of the first buyer. With another customer in that place it was 7% to 8%. With the count ending at the export none of the 60 products of one shop was read.
+- **A bundle of 0.6.0 under the new gateway,** when the live state alone decided: a product with one buyer at the build that reached seven after it. 98% to 99% of the first four were the first buyer's. In a week of real orders 3% to 11% of the customers bought such a product, and 40% in the worst week of the cosmetics shop.

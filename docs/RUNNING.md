@@ -10,7 +10,7 @@ What [README.md](../README.md#your-own-data)'s commands do:
 - **The bundle** is made of all three files. Its ranker learns from the newest one, and it follows what sold in the last 14 days, events that arrive while it serves included. That costs speed: one 4-vCPU machine answers 550 requests a second with p99 within 50 ms and at most 1% of the answers lacking a part, an event after each, and 1,100 with a bundle without `--stream` ([record](BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25)). It can also hold a sequence model that you train on your own orders ([how](../tools/bundle/README.md#a-model-trained-on-your-own-orders)), whose item vectors end with the oldest file.
 - **The build** took 33 and 39 seconds and 1.0 GB of memory for 380,000 rows of two made-up shops, and 46 seconds and 1.3 GB for 950,000 of a third, on a 4-vCPU cloud VM of which it mostly uses one ([record](../bench-results/als/tried-time.md), the columns before, [larger shops](#large-catalogs)). Before the `<version>` it says how much of what customers bought next the first ten places hold with the ranker and without it, each customer's by a ranker that learned from others alone. If the ranker does worse there, [compare the bundle with it and without it](../tools/bundle/README.md#which-bundle-to-serve) before you leave it out: in a small shop these customers are few.
 - **The build's options:** `--encoder onnx --ranker` add the two models that read a customer's history and put the items in order. `--stream 14 --recency` follow what sold in the last 14 days and how new each item is, and with `--ranker` they let the ranker read what goes with every item of a customer's history, up to 500 lines (D283). Without `--recency` it reads the last ten alone. `--retention 365` reads a year of each history, the same span as the gateway's 8760 hours.
-- **`coverage`** tells whether a returning customer is known: their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers of the last 14 days, by the number of customers who bought them. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the bundle was built, and for one whose last event is older than the retention.
+- **`coverage`** tells whether a returning customer is known: their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers of the last 14 days, by the number of customers who bought them. `degraded` is empty in both. `coverage` is `null` too for a customer [of whom nothing can be read](#what-a-list-tells-of-another-customer), since fewer than seven customers bought each of their items, for one whose items all first sold after the bundle was built, and for one whose last event is older than the retention.
 - **`/v1/events`** answers with `accepted`, and with `unknown_items`, how many items of the events the bundle does not hold: they are new since its export, or the call writes their IDs another way. Their events are kept, and count once a bundle holds the items (D032).
 
 **An event must carry the time of its row in the export, to the unit.** An event is its user, item and time (D094): one sent at 08:26:41.512 whose row says 08:26:41 is a second purchase once the export is loaded, and one whose row says 08:26 must be sent as 08:26:00.000. Take the time from the order, in the time zone that the split is given. `weekly.sh` looks whether the two agree ([more](#when-purchases-count-twice)). Give all lines of an order the order's one time, in the export and here: with a time for each line, an item on two of them counts as bought again, and the split says so if there are many (D213).
@@ -244,11 +244,34 @@ bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \
 
 A page that sends no `own` gets the same answers in both arms. The exposure log gives as `own` how many of `items`, from the first, are own items. `recserve_own_places_total`, by `result`, counts the places the answers were asked for and that the arm allows: `filled`, or `unfilled` for want of own items (D092).
 
+## What a list tells of another customer
+
+**A list reads of a customer's purchases only the products that at least seven customers bought, this one among them.** Each of the seven bought something else too. What fewer bought changes nothing in the list. It stays the customer's own: it is not shown as new, and `own` still shows it. A customer of whom nothing can be read gets the best sellers. These take a product of the last 14 days only once five customers have bought it (D420, D421).
+
+**0.6.0 and before had no such rule.** Whoever ordered a product that only one or two others bought was shown mostly what those others bought. No name was shown, but somebody who knew that a friend had the product learned what else the friend bought. Move to 0.7.0 [with a round today](#from-060-to-070), and clear the pages that your shop keeps in a cache.
+
+Somebody new orders one product. Of the first four that they are then shown, so many in a hundred are there because of one certain customer who had bought it before. Each kind of shop has its mean, and the lowest and the highest stand here, of three shops of public orders, whole and cut to 2,000 orders, and three sizes of made-up ones ([record](../bench-results/recommend-people/measured.md)):
+
+| Customers who had bought the product before | 0.6.0 | 0.7.0 |
+|---|---:|---:|
+| 1 | 4.9 to 82.7 | 0.0 to 1.4 |
+| 2 | 4.1 to 44.0 | 0.0 to 1.7 |
+| 3 to 5 | 2.8 to 21.8 | -0.1 to 1.3 |
+| 6 to 10 | 1.4 to 13.6 | 0.4 to 10.0 |
+| 11 to 20 | -0.5 to 10.7 | 1.4 to 10.5 |
+
+**What somebody can still learn:**
+
+- **From six other customers on a list tells about what it told before.** The rule counts the customers of a product and does not ask how much each of them bought. One who bought much more than the others can fill most of the list. In the worst case that was found the product had eight customers, and all of the first four came from one of them. With every order of a cosmetics shop counted, the mean was 11.7 for 6 to 10 customers and 13.6 for 11 to 20 ([figures](../bench-results/recommend-people/measured.md#by-a-second-reader)).
+- **Whoever orders under several addresses can open a product to the rule.** With one real customer it takes six addresses, each with an order for the product and one other product. After the next round 76% of the first four were what the real customer had bought. It costs nothing where your export has orders that nobody has paid, so leave those out.
+- **In a very small shop** the best sellers end with products that only one or two customers ever bought. They are the same for everybody and do not say who.
+- **Whoever opens a customer's own page** sees what is made from that customer's purchases, and with `own` the purchases.
+
+If you sell what people keep to themselves, [leave those products out](SHOPS.md#products-that-people-keep-to-themselves) of the list for sale all the same.
+
 ## Item pages
 
 **Did your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** The page of an item that only a few customers bought could show everybody what else these customers bought. With 0.6.0 an item stands beside another as bought with it only if at least five customers bought both. In a small shop the best sellers that fill the page may still come from one customer's orders ([more](#what-an-item-page-still-tells)). [Upgrade](#from-050-to-060) the gateway and clear your cached pages. Your pages then show best sellers alone until the next round has built a bundle. If you cannot upgrade yet, take `/v1/similar` off your pages, since no setting mends it. Ask `/v1/recommend` for a customer ID that nobody has, as `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, where `sku-07` is the page's item. That gives the best sellers. And let nobody outside your shop reach that gateway without a [token](#a-token-on-the-api).
-
-**If your pages ask `/v1/recommend` for a customer, that customer can learn what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought. With three to five others it is less, but still so. No name is shown, but somebody who knows that a friend has the product learns what else the friend bought. No version mends this yet. If you sell what people keep to themselves, leave those products out of the file that you give `--for-sale` and build again, today and each week, and clear your cached pages ([how](SHOPS.md#products-that-people-keep-to-themselves)). Once the new bundle serves, nobody is shown these products, and an order for one changes no list. If the split stops because the file lacks a fifth of what sells, add `--whole-list`. Your other products tell less if you leave out all that fewer than five customers have bought. Nobody is shown those then.
 
 `/v1/similar` lists what customers bought with one item:
 
@@ -324,7 +347,7 @@ curl -s localhost:8081/v1/admin/out-of-stock -d '{"add":["sku-07"],"remove":["sk
 
 `exclude` in a request adds to the list for that one answer, as for the items the page shows already.
 
-The next best items take the places. Where a customer's own candidates run out, and for a customer without a history, those are the best sellers that follow: every item with an event in the stream window, then the bundle's list, which ends at 500 items (D105). Once both are used up, the answer is shorter than `k`, with nothing in `degraded`: from a bundle without a stream window a customer without a history gets 5 items of 10 with 495 of its list of 500 out, and none with all of them. If hundreds of your best sellers can be out at once, build with a stream window (`--stream 14`), build again without the items that stay out, so that the list holds 500 others, or fill the places left on the page yourself.
+The next best items take the places. Where a customer's own candidates run out, and for a customer without a history, those are the best sellers that follow: every item that five customers bought in the stream window, then the bundle's list, which ends at 500 items (D105, D421). Once both are used up, the answer is shorter than `k`, with nothing in `degraded`: from a bundle without a stream window a customer without a history gets 5 items of 10 with 495 of its list of 500 out, and none with all of them. If hundreds of your best sellers can be out at once, build with a stream window (`--stream 14`), build again without the items that stay out, so that the list holds 500 others, or fill the places left on the page yourself.
 
 ## New items
 
@@ -579,6 +602,55 @@ docker compose up -d
   bash weekly.sh orders.csv --for-sale for-sale.csv --timezone Europe/Berlin
   ```
   A 0.5.0 gateway knows no categories, so the plugin's shelf stays empty on their pages.
+
+## From 0.6.0 to 0.7.0
+
+**Run a round of `weekly.sh` with the new version today,** and do not wait for the next week's. Until then your shop's lists can show what single customers bought ([why](#what-a-list-tells-of-another-customer)). The round builds a new bundle, your old gateway takes it, and the new gateway then starts with it. So your customers keep their own lists, and requests fail only while the gateway starts, as in each round. If you have no newer export, give the round the last one again.
+
+**Do not start the new gateway first.** It does not read a customer's purchases by a bundle of 0.6.0, which cannot say how many customers bought a product. Everybody would see the best sellers until a round is through, and the log says `the bundle has no behind.npy` (D422). Nobody's purchases show in that time.
+
+Then clear the pages that your shop keeps in a cache.
+
+### By one round
+
+With the `compose.yaml` of SHOPS.md, with that of `deploy/`, or with `docker run`. The last line is the one that you run each week, with your own options, on Shopify `bash week.sh`:
+
+```bash
+cp -p .env .env.0.6.0
+sed -i /^TAG=/d .env && echo TAG=0.7.0 >> .env
+sed -i 's/recserve-bundle:0.6.0/recserve-bundle:0.7.0/' week.sh    # on Shopify alone
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/weekly.sh
+bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin
+```
+
+- **With SHOPS.md's file** that is all. The round starts the new gateway.
+- **With `deploy/compose.yaml`** take the new one before the round, `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/compose.yaml`, and run `docker compose up -d` after it, for the new ingest.
+- **With `docker run`** the round ends with the new bundle in the old gateway, which still shows what it showed. So go on at once: `docker rm -f recserve`, then the image of 0.7.0 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
+- **Without Valkey** the new gateway has forgotten the items out of stock, as after each start: send them again.
+
+### From 0.5.0
+
+Run the same lines, and write `0.5.0` where they say `0.6.0`. The gateway of 0.5.0 refuses the new bundle, so the round ends with `its ranker learned on partner_sum, which this gateway does not know`. The bundle is there all the same. Write it into `.env` and start the new gateway with it:
+
+```bash
+week=$(ls -d week-* | tail -n 1)
+sed -i -E '/^(BUNDLE|PRELOAD)=/d' .env
+echo "BUNDLE=$(ls -d "$week"/bundle/*)" >> .env
+echo "PRELOAD=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.csv.gz" >> .env
+docker compose up -d    # with docker run: docker rm -f recserve, and start the new image with these
+```
+
+What changed in the lists from 0.5.0 to 0.6.0 is [above](#what-changes-in-the-lists). From 0.4.0 take [its own way](#from-040-to-060) with 0.7.0 for 0.6.0: it builds the bundle first too.
+
+### Back to 0.6.0
+
+**With 0.6.0 the lists again show what single customers bought,** with any bundle. It takes the new one, so the version is all there is to change:
+
+```bash
+sed -i s/^TAG=.*/TAG=0.6.0/ .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
+docker compose up -d
+```
 
 ## Going back to an older version
 
