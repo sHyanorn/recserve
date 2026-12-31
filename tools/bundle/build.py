@@ -1002,8 +1002,8 @@ def ranker_worth(stats):
     if n:
         said.append(f"of the items that {n} customers bought next, the first ten places hold {a:.1%} with {'the ranker' if few else 'a ranker that learned from other customers'} and {b:.1%} without it")
         if a < b:
-            said.append("the ranker does worse than none on these customers, by chance if they are few: before you serve this bundle, "
-                        "ask compare-bundles whether it beats the best sellers")
+            said.append("the ranker does worse than none on these customers, by chance if they are few: with 200 or more, "
+                        "compare the bundle with its ranker and without it before you leave the ranker out")
     return said
 
 

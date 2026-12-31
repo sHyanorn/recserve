@@ -196,7 +196,8 @@ def test_the_build_says_what_the_ranker_learned_and_is_worth(tmp_path, capsys, m
     assert len(said("better", (9, 0.0972, 0.0416))[1]) == 2
     _, lines = said("worse", (9, 0.0416, 0.0972))
     assert "hold 4.2% with a ranker that learned from other customers and 9.7% without it" in lines[1]
-    assert lines[2].startswith("build: the ranker does worse than none on these customers")
+    assert lines[2:] == ["build: the ranker does worse than none on these customers, by chance if they are few: with 200 or more, "
+                         "compare the bundle with its ranker and without it before you leave the ranker out"]
     monkeypatch.setattr(build, "MOST", 12)
     stats, lines = said("fewer")
     assert stats["requests"] == stats["held_out"]["requests"] == 12 and "learned from 12 requests" in lines[0]
