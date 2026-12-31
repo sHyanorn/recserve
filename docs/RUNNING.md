@@ -578,6 +578,7 @@ docker compose up -d
   { echo item_id; sed -nE 's/^([0-9]+),("([^"]|"")*"|[^",]*),1,.*/\1/p' wc-product-export.csv; } > for-sale.csv
   bash weekly.sh orders.csv --for-sale for-sale.csv --timezone Europe/Berlin
   ```
+  If you [keep products out](SHOPS.md#products-that-people-keep-to-themselves), leave that line of `awk` above them, let it write `kept.csv`, and write `kept.csv` for `wc-product-export.csv` in the first of the two. Otherwise these products are back.
   A 0.5.0 gateway knows no categories, so the plugin's shelf stays empty on their pages.
 
 ## Going back to an older version
