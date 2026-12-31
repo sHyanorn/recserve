@@ -47,7 +47,7 @@ import shlex
 import statistics
 import sys
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from zoneinfo import ZoneInfo
 
 COLUMNS = ["user_id", "parent_asin", "rating", "timestamp"]  # build.py's
@@ -281,8 +281,11 @@ def bought_again(rows, newest):
 
 def read_share(rows):
     """The share of rows, (time, user, item), that are of items which BUYERS users bought."""
-    buyers = Counter(item for _, item in {(user, item) for _, user, item in rows})
-    return sum(buyers[item] >= BUYERS for _, _, item in rows) / len(rows)
+    buyers = defaultdict(set)
+    for _, user, item in rows:
+        if len(buyers[item]) < BUYERS:  # so that it takes memory by the items and not by the rows
+            buyers[item].add(user)
+    return sum(len(buyers[item]) == BUYERS for _, _, item in rows) / len(rows)
 
 
 def lines_of_one_order(rows):
