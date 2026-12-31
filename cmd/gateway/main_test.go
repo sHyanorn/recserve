@@ -432,14 +432,10 @@ func TestRunOnReplicas(t *testing.T) {
 	}
 }
 
-// The error of a file that the gateway may not read says who must be able to,
-// wherever the start fails on it, and another error stays as it is.
+// A gateway that may not read a file stops with an error that says as which
+// user it runs, and another error stays as it is. Root reads every file, so as
+// root the first part is left out.
 func TestAFileThatTheGatewayMayNotRead(t *testing.T) {
-	who := fmt.Sprintf("runs as user %d", os.Getuid())
-	denied := &fs.PathError{Op: "open", Path: "token", Err: syscall.EACCES}
-	if got := unread(fmt.Errorf("-api-token-file: %w", denied)); !strings.HasPrefix(got.Error(), "-api-token-file: open token: permission denied. ") || !strings.Contains(got.Error(), who) {
-		t.Errorf("%v, want the error and %q", got, who)
-	}
 	for _, err := range []error{
 		&fs.PathError{Op: "open", Path: "token", Err: syscall.ENOENT},
 		&net.OpError{Op: "listen", Net: "tcp", Err: os.NewSyscallError("bind", syscall.EACCES)}, // of a port below 1024
@@ -447,6 +443,18 @@ func TestAFileThatTheGatewayMayNotRead(t *testing.T) {
 		if got := unread(err); got != err { //nolint:errorlint // the same one, not one like it
 			t.Errorf("%v became %v", err, got)
 		}
+	}
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	path := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(path, []byte("s3cret"), 0); err != nil {
+		t.Fatal(err)
+	}
+	err := run(slog.New(slog.DiscardHandler), "127.0.0.1:0", "", bundletest.Write(t), "", "", "", "", "", 0, shard.DefaultConfig, "", 0, time.Minute,
+		recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, path)
+	if want := fmt.Sprintf("%s: permission denied. The gateway runs as user %d, ", path, os.Getuid()); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("stopped with %v, want %q", err, want)
 	}
 }
 

@@ -93,7 +93,7 @@ func main() {
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	if err := run(log, *addr, *adminAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, *streamScan, *retention, limits, *tokenFile); err != nil {
-		log.Error("gateway stopped", "err", unread(err))
+		log.Error("gateway stopped", "err", err)
 		os.Exit(1)
 	}
 }
@@ -109,6 +109,7 @@ func unread(err error) error {
 }
 
 func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, valkeyAddr, kafkaBrokers string, eventsTimeout time.Duration, shards shard.Config, shardAddrs string, hedgeDelay, prepareTimeout time.Duration, budgets recommend.Budgets, cacheSize int, cacheTTL time.Duration, drain, shutdownDelay time.Duration, exp *experiment.Experiment, exposureLog, streamScan bool, retention time.Duration, limits api.Limits, tokenFile string) (err error) {
+	defer func() { err = unread(err) }()
 	if dir == "" {
 		return errors.New("-bundle is required")
 	}
