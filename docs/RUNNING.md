@@ -248,6 +248,8 @@ A page that sends no `own` gets the same answers in both arms. The exposure log 
 
 **Did your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** The page of an item that only a few customers bought could show everybody what else these customers bought. 0.6.0 ends that. [Upgrade](#from-050-to-060) the gateway and clear your cached pages. Your pages then show best sellers alone until the next round has built a bundle. If you cannot upgrade yet, take `/v1/similar` off your pages, since no setting mends it. Ask `/v1/recommend` for a customer ID that nobody has, as `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, where `sku-07` is the page's item. That gives the best sellers. And let nobody outside your shop reach that gateway without a [token](#a-token-on-the-api).
 
+**If your pages ask `/v1/recommend` for a customer, that customer can learn what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought. With three to five others it is less, but still so. No name is shown, but somebody who knows that a friend has the product learns what else the friend bought. No version mends this yet. If you sell what people keep to themselves, leave those products out of the file that you give `--for-sale` and build again, today and each week, and clear your cached pages ([how](SHOPS.md#products-that-people-keep-to-themselves)). Once the new bundle serves, nobody is shown these products, and an order for one changes no list. If the split stops because the file lacks a fifth of what sells, add `--whole-list`. Your other products tell less if you leave out all that fewer than five customers have bought. Nobody is shown those then.
+
 `/v1/similar` lists what customers bought with one item:
 
 ```bash
@@ -281,7 +283,7 @@ An item page shows what customers bought, so somebody can still guess a part of 
 - **Who orders two items under four addresses,** and keeps the orders, learns whether one more customer bought both.
 - **The best sellers of a small shop** may rest on one or two orders. They say what was sold of late, and neither who bought it nor what with.
 
-If you sell what people keep to themselves, leave these products out of the list for sale ([how](SHOPS.md#woocommerce)). Then no page shows them, and none is learned from.
+The products that you leave out of the list for sale, as said above, are on none of these pages.
 
 ## Category pages
 
