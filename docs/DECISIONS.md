@@ -4044,7 +4044,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. The new files keep what only an export brings: its list for sale (`listed` in `Shop.left-out.json`, D430), its categories, names and the list's checksum. Without the first, a fee that the list had left out came back into the bundle with its next purchase
   4. Purchases are events of the kind `purchase` alone. Until now nothing read the kind (D094), and a history still counts every kind
   5. `--last` compares nothing here, since the last files are part of the new ones
-  6. No list for sale goes with such a round. That of the last export holds on, and what is new waits for the next one (D430)
+  6. The list for sale of the last export holds on, and what is new waits for a new list (D430)
 - Checked on `uci` and five parts of X5, four rounds each ([record](../bench-results/weekly/events.md)): with the same orders in both, the three files are the same to the byte in each of the 24 rounds, and so is the bundle in each of the nine pairs that were built. `scripts/readme-images.sh` holds it on the images, through the gateway and Kafka
 - What it leaves out: sending again what the plugin could not send, and telling made-up purchases from real ones. The report gives the purchases a week beside those of the export, and the next export is free of them
 
@@ -4086,7 +4086,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - After one to four weeks 8.1 to 8.7 of ten items are the same as from an export. A week more of orders alone changes more: 4.2 to 7.0 are the same. The right items stay level: 0.770 a customer from exports and 0.775 from events over UCI's four rounds, 0.293 and 0.295 over the five parts of X5
 - The next lines are of UCI alone, since X5's orders span four months
 - After 13 weeks there are 6% fewer right items than with an export, and after 26 weeks 10%
-- Items that are new since the export have no name and no category, and with a list for sale they wait for the next one (D430): 2% of the purchases after four weeks, 11% after 13 and 21% after 26. That comes first, so it sets the four weeks
+- Items that are new since the export have no name and no category, and with a list for sale they wait for a new one (D430): 2% of the purchases after four weeks, 11% after 13 and 21% after 26. That comes first, so it sets the four weeks
 - An export after four weeks of events passes `--last` with 2% and with 10% of the orders sent back
 
 ## D324 A start writes the preload files to Valkey beside its other work
@@ -4640,7 +4640,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - State: in for 0.7.0. Amends D302, D308 and D320
 - Problem, found where the round without an export meets the small shops: the split kept the name and the categories of an item only if it had sold by the export. An item of the list that sold for the first time in the weeks after it was recommended without a name in the report and stood on no category's page, though the last list has both. In a made-up shop with 1,400 items, of which it sells about 20 a week, 7 of 18 purchases in the first week were of such items and 29 of 74 after four ([record](../bench-results/weekly/whole.md#seven-weeks-in-three-shops)). At UCI, a wholesaler by which D323 was counted, it was 2%. The bundle was then another one than that of an export with the same orders and the same list, by `categories.json` alone
 - Decision: `Shop.categories.json` and `Shop.names.tsv` hold every item of the list for sale. The build takes of each category the items that have sold, as before, so the bundle of a round with an export is the same to the byte. In a shop without a list the report counts as `new since, without a name or a category` the items that have none
-- What stays: an item that went on sale after the last list waits for the next export (D430)
+- What stays: an item that went on sale after the last list waits for a new one (D430)
 
 ## D358 One way to 0.7.0, from 0.6.0 and from 0.5.0
 - Date: 2026-12-30
@@ -5086,7 +5086,17 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - State: in for 0.7.0. Amends D320, D323 and D357
 - Problem, found where the round without an export meets the products that people keep to themselves (D417): the split remembered the items whose rows the last list for sale had left out. A product that the shop keeps off the list and that nobody had bought by the last export has no such row. Its first purchase came as an event and took it into the bundle, where it stood on shelves and beside others, without a word
 - Decision: `Shop.left-out.json` holds the items that the list for sale has, in place of those that it left out, and a round from events takes no others. The report counts the purchases that wait
-- **Nothing tells a product kept out from a new one,** since the line of docs/SHOPS.md takes it out of the export of the products, and there a new one is missing too. So a new product waits for the next export. At UCI that is 2% of the purchases after four weeks (D323). Before, they were recommended without a name, on no page of a category
+- **Nothing tells a product kept out from a new one,** since the line of docs/SHOPS.md takes it out of the export of the products, and there a new one is missing too. So a new product waits for a new list. At UCI that is 2% of the purchases after four weeks (D323). Before, they were recommended without a name, on no page of a category
+- **A new list alone brings them in:** `weekly.sh --for-sale FILE` without a CSV. The products come out of a shop's admin in seconds, and the orders of years do not. The files are then those of an export with this list, to the byte, and later rounds go by it. What it lacks is dropped from the last files too, and a list that lacks a fifth of what sells stops the round as with an export. `Shop.left-out.json` goes on counting the rows that the lists before left out, since the gateway warns of a bundle with a tenth fewer orders than the last (D155)
+- What stays: an item that the last list lacked, with orders from before the last export, comes back without these. No file of the round has them
 - A shop that gives no list keeps nothing out, and there a new item is in at its first purchase, as before
 - The next export's list then has items without a row in the last round's files, though they sold. They are no sign of an old list, so D225's note counts only rows from before the end of the last export
-- Held: `test_rounds_from_events` has a product that the list does not have and that sells only after the export
+- Held: `test_rounds_from_events` has a product that the list does not have and that sells only after the export, and `test_a_round_from_events_with_a_new_list` the rest
+
+## D431 A round without the list for sale stops if the last export had one
+- Date: 2026-12-31
+- State: in for 0.7.0. 0.6.0 and before go on without a word
+- Problem, found on the way back from 0.7.0: with a line that forgot `--for-sale` every item in the orders is for sale. In a made-up shop of 200 customers, on the images of 0.6.0 and on this tree's, 7 products that the shop kept out were in the new bundle and in the customers' lists. The round ended with status 0, and its last lines did not name the list. It is easier to do since D320: for three weeks the line is `bash weekly.sh`, and in the fourth somebody types the longer one
+- Decision: `split` stops if `--last` names files with the checksum of a list (D225) and no `--for-sale` is given, and says that `--for-sale FILE` or, for once, `--last ''` goes on. The checksum is there since 0.5.0, so it holds from the first round after an upgrade
+- Why no warning: the round has swapped by the time that somebody reads it, and the products have been shown
+- What it costs: a shop that sells everything from now on needs `--last ''` once, and that run is not compared with the last export
