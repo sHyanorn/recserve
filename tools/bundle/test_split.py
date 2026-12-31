@@ -1430,6 +1430,19 @@ def test_an_order_paid_after_the_export(live):
         assert sorted(r for part in splits(d / f"of-{name}") for r in part) == sorted({*export_, *after, lacked, again})
 
 
+def test_a_shop_whose_clock_is_ahead(live):
+    """The first orders after the export come before its end by the gateway's clock, and are in the round. Events hours ahead are of another zone. The last orders
+    of the export would then count twice, and the round stops."""
+    d, rows = live
+    end = max(ts for _, _, ts in rows if ts < day(7))
+    rows = rows + [("c1", "i1", end + 2 * 60_000), ("c2", "i2", end + 4 * 60_000)]
+    week = [r for r in rows if r[2] >= day(14)]
+    from_events(d, "next", "last", week, lag=-5 * 60_000)
+    assert {r for part in splits(d / "next") for r in part} == set(rows)
+    with pytest.raises(SystemExit, match="the last export gives its orders 3 hours earlier than your shop sent them"):
+        from_events(d, "zone", "last", [(u, i, ts + 3 * HOUR) for u, i, ts in week], lag=-3 * HOUR)
+
+
 @pytest.mark.parametrize("zone, change, says", [
     ("UTC", lambda rows: rows[-1:], "of the 148 order lines in the last 7 days of the last export only 0 came as events"),
     ("UTC", lambda rows: [r for r in rows if r[2] >= day(10)], "only 69 came as events, and half is the least. The other 79 may be"),
