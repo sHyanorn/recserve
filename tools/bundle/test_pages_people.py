@@ -25,6 +25,8 @@ def test_tables():
                     if together(i, j) >= pp.PEOPLE and buyers - both >= pp.PEOPLE and (cap == "others" or buyers >= pp.SMALL or 2 * both <= buyers):
                         row.append((-together(i, j), j))
                 assert got[way][i][got[way][i] > 0].tolist() == [j for _, j in sorted(row)], (way, i)
+        for table in (build.similar_table(rows, ix), build.similar_table(rows[::-1], ix, at_once=7)):
+            assert np.array_equal(table, got[pp.WAYS["whole", "others"]])  # what the build writes is what was measured
         assert (got[pp.WAYS["whole", "half"]] != got[pp.WAYS["whole", "others"]]).any()
 
 

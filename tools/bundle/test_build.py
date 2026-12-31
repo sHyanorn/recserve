@@ -1141,6 +1141,7 @@ def test_a_ranker_that_reads_partners_goes_to_another_bundle(tmp_path, capsys, m
     names = (b / "items.ids").read_text().split()
     events = [r for s in ("train", "valid", "test") for r in build.read_split(str(tmp_path), s, "T") if r[2] < CUTOFF]
     assert m["ranker_features"][-2:] == [build.PARTNER_SUM, build.BOUGHT_AGAIN]
+    assert np.array_equal(np.load(b / "similar.npy"), build.similar_table(events, {i: n for n, i in enumerate(names, 1)}))
     assert np.load(b / "partners.npy").tobytes() == build.partner_table(events, {i: n for n, i in enumerate(names, 1)}).tobytes() != np.load(a / "partners.npy").tobytes()
     monkeypatch.setattr(build, "PARTNERS", 7)
     with pytest.raises(SystemExit, match="learned on a table of partners made with .*'partners': .*, and this one is made with .*'partners': 7,"):
