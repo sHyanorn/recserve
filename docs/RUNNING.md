@@ -755,7 +755,7 @@ curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/we
 bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
 ```
 
-- **With SHOPS.md's file** that is all. The round starts the new gateway. On Shopify run `sed -i 's/\(recserve-bundle\):[0-9.]*/\1:0.7.0/' week.sh` before the last line, and `bash week.sh` in its place. From 0.6.0 this round leaves out [orders that nobody has paid](SHOPS.md#shopify). If they are over a tenth it stops: add `--last ''` to the last line of `week.sh` for this once.
+- **With SHOPS.md's file** that is all. The round starts the new gateway. On Shopify run `sed -i 's/\(recserve-bundle\):[0-9.]*/\1:0.7.0/' week.sh` before the last line, and `bash week.sh` in its place. From 0.6.0 this round leaves out [orders that nobody has paid](SHOPS.md#shopify). If they are over a tenth it stops: add `--last ''` to the last line of `week.sh` for this once. If that run ends with the old bundle too, run the two commands that it prints.
 - **With `deploy/compose.yaml`** take the new one before the round, `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/compose.yaml`, and run `docker compose up -d` after it, for the new ingest. If the shop has sent its purchases for a week, the next round needs [no export](#a-round-without-an-export).
 - **With `docker run`** the round ends with the new bundle in the old gateway. Go on at once: `docker rm -f recserve`, then the image of 0.7.0 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
 - **Without Valkey** the new gateway has forgotten the items out of stock, as after each start: send them again.
@@ -771,7 +771,7 @@ cp -p .env .env.0.5.0
 
 Then run the lines above. The gateway of 0.5.0 refuses the new bundle, so the round ends with `its ranker learned on partner_sum, which this gateway does not know`. The bundle is there all the same: write it into `.env` and start the new gateway by the commands [of 0.6.1](#from-050).
 
-What 0.6.0 changed comes with it. Read there what becomes of [your item pages](#from-050-to-060) and [your lists](#what-changes-in-the-lists), and take `On hold` out of [WooCommerce's export of the orders](SHOPS.md#woocommerce).
+What 0.6.0 changed comes with it. Read there what becomes of [your item pages](#from-050-to-060) and [your lists](#what-changes-in-the-lists), and take `On hold` out of [WooCommerce's export of the orders](SHOPS.md#woocommerce). Your old `week.sh` goes on working there. For the shelf of a category take its line from [SHOPS.md](SHOPS.md#each-week), and tick `Name` and `Categories` in the export of the products.
 
 ### Back to 0.6.1
 
