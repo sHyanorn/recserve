@@ -42,19 +42,20 @@ def test_an_item_is_likened_to_those_that_sold():
     rng = np.random.default_rng(5)
     bags = [[], *([*(f"w{w}" for w in set(rng.zipf(1.6, 4).clip(0, 60).tolist())), "everywhere"] for _ in range(700))]
     x, sold = arrivals.weighed(bags), np.append(0, rng.permutation(np.r_[np.zeros(300, int), np.arange(1, 401)]))
-    got, has = arrivals.likened(x, sold).toarray(), Counter(w for bag in bags for w in bag)
+    (got, other), has = (t.toarray() for t in arrivals.likened(x, sold, sold * (np.arange(701) % 2))), Counter(w for bag in bags for w in bag)
     weight = {w: math.log(len(bags) / n) for w, n in has.items() if n <= arrivals.COMMON * len(bags)}
 
     def like(a, b):
         a, b = ({w: weight[w] for w in set(bag) if w in weight} for bag in (a, b))
         return sum(a[w] * b[w] for w in a.keys() & b.keys()) / (math.hypot(*a.values()) * math.hypot(*b.values()) or 1)
     for n in (1, 2, 250, 503, 700):
-        best = sorted(((round(like(bags[i], bags[n]), 4), sold[i]) for i in range(1, 701) if sold[i] and i != n), reverse=True)[:arrivals.NEAREST]
+        best = sorted(((like(bags[i], bags[n]) - (sold > sold[i]).sum() * 1e-3 / 399, sold[i]) for i in range(1, 701) if sold[i] and i != n), reverse=True)[:arrivals.NEAREST]
         want = [(v, s) for v, s in best if v > 0]
         assert len({s for _, s in want}) == len(want)
         near = np.flatnonzero(got[:, n])
-        np.testing.assert_allclose(sorted(got[near, n]), sorted(v for v, _ in want), atol=2e-4)
+        np.testing.assert_allclose(sorted(got[near, n]), sorted(v for v, _ in want), atol=1e-5)
         assert {sold[i] for i in near} == {s for _, s in want}
+    assert other.any() and not other[::2].any()  # a table of its own for other sales
 
 
 def test_a_vector_is_borrowed_for_as_long_as_an_item_has_few_purchases():

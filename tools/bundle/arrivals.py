@@ -387,24 +387,28 @@ def weighed(bags):
     return sp.diags(1 / np.maximum(np.sqrt(np.asarray(x.multiply(x).sum(1)).ravel()), 1e-9)).dot(x).tocsr().astype(np.float32)
 
 
-def likened(x, sold):
-    """The table whose row i and column n say how like n is to i, 0 but where i is one of the NEAREST that sold in the year before; of equals about the one that sold more. x has a row for each internal ID, and sold how often each did."""
-    known = np.argsort(-sold, kind="stable")[: np.count_nonzero(sold)]
-    place, back = np.full(len(sold), -1), np.linspace(0, 1e-5, len(known), dtype=np.float32)
-    place[known] = np.arange(len(known))
-    others, rows, cols, data = x[known].T.tocsr() if sp.issparse(x) else x[known].T, [], [], []
-    for a in range(0, len(sold), 500):
+def likened(x, *solds):
+    """For each of solds, how often every item sold in a year, a table whose row i and column n say how like n is to i, 0 but where i is one of the NEAREST that sold then; of those that differ by less than a thousandth the one that sold more. x has a row for each internal ID."""
+    known, found_ = np.flatnonzero(np.any([sold > 0 for sold in solds], 0)), [([], [], []) for _ in solds]
+    others, taken = x[known].T.tocsr() if sp.issparse(x) else x[known].T, []
+    for sold in solds:
+        back = np.full(len(known), 2, np.float32)  # more than any likeness, for those that did not sell
+        by = np.argsort(-sold[known], kind="stable")[: np.count_nonzero(sold)]
+        back[by] = np.linspace(0, 1e-3, len(by))
+        taken.append(back)
+    for a in range(0, x.shape[0], 500):
         s = x[a : a + 500] @ others
-        s = (s.toarray() if sp.issparse(s) else s) - back
-        own = place[a : a + 500]
-        s[np.flatnonzero(own >= 0), own[own >= 0]] = 0
-        top = np.argpartition(-s, min(NEAREST, s.shape[1]) - 1, 1)[:, :NEAREST]
-        values = np.take_along_axis(s, top, 1)
-        n, k = np.nonzero(values > 1e-5)
-        rows.append(known[top[n, k]])
-        cols.append(n + a)
-        data.append(values[n, k])
-    return sp.csr_matrix((np.concatenate(data), (np.concatenate(rows), np.concatenate(cols))), shape=(len(sold), len(sold)), dtype=np.float32)
+        for n in range(a, min(a + 500, x.shape[0])):
+            of, values = (s.indices[s.indptr[n - a] : s.indptr[n - a + 1]], s.data[s.indptr[n - a] : s.indptr[n - a + 1]]) if sp.issparse(s) else (np.arange(len(known)), s[n - a])
+            for back, (rows, cols, data) in zip(taken, found_):
+                v = values - back[of]
+                v[known[of] == n] = 0
+                top = np.argpartition(-v, NEAREST - 1)[:NEAREST] if len(v) > NEAREST else np.arange(len(v))
+                top = top[v[top] > 0]
+                rows.append(known[of[top]])
+                cols.append(np.full(len(top), n))
+                data.append(v[top])
+    return [sp.csr_matrix((np.concatenate(data), (np.concatenate(rows), np.concatenate(cols))), shape=(x.shape[0],) * 2, dtype=np.float32) for rows, cols, data in found_]
 
 
 class Bundle(NamedTuple):
@@ -511,7 +515,7 @@ def tables(b, x=None):
     parts = b.files()[0], b.known
     out = {"10": (PARTNERS, *(p.tables_of(rows, b.ix, {"10": PARTNERS})["10"][1] for rows in parts))}
     if x is not None:
-        out["likeness"] = p.How(half=build.HALF_LIFE), *(likened(x, b.sold(rows, 365)) for rows in parts)
+        out["likeness"] = p.How(half=build.HALF_LIFE), *likened(x, *(b.sold(rows, 365) for rows in parts))
     return out
 
 
