@@ -23,7 +23,8 @@ var ErrUnknownItem = errors.New("the bundle does not know the item")
 // Similar returns the K items that go with the request's item, each with
 // its source: first those of the item's row in the bundle's table for item
 // pages, which holds only what several customers bought with it (D415), then
-// the best sellers. The one at position r of either scores 1 / (r + 1). A
+// the best sellers of its narrowest category and behind them the whole shop's,
+// as one list (D441). The one at position r of either scores 1 / (r + 1). A
 // bundle without the table, as those built before it, answers with the best
 // sellers alone. They are read only if the row leaves places empty, within
 // the retrieval budget of Recommend, and what fails is reported as there.
@@ -51,18 +52,21 @@ func (p *Pipeline) Similar(ctx context.Context, req SimilarRequest) (Response, e
 		p.reportBehind(&d)
 		rctx, cancel := within(ctx, p.Budgets.Retrieval)
 		defer cancel()
-		best, err := p.popular(rctx, req.TS, nil)
-		if err != nil {
+		if err := p.stalled(rctx, stagePopular, -1); err != nil {
 			if err := ended(ctx, stagePopular); err != nil {
 				return Response{}, err
 			}
 			d.add(timeoutOr(err, PopularTimeout, PopularError), err)
 		} else {
 			p.reportEmpty(req.TS, &d)
-		}
-		pick.add(best, SourcePopular)
-		if err == nil && !pick.full() {
-			pick.add(p.bestSellers(req.TS, len(pick.out)+len(pick.taken)+pick.k, nil), SourcePopular)
+			n, in := len(pick.out)+len(pick.taken)+pick.k, b.Narrowest(item)
+			best := p.bestSellers(req.TS, n, in)
+			if in != nil {
+				for _, h := range p.bestSellers(req.TS, n, nil) {
+					best = append(best, vec.Hit{ID: h.ID, Score: 1 / float64(len(best)+1)})
+				}
+			}
+			pick.add(best, SourcePopular)
 		}
 	}
 	return Response{ModelVersion: b.ModelVersion, Items: pick.items, Degraded: d.list(), Failures: d.failures}, nil

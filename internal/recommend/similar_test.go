@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -18,9 +19,9 @@ import (
 )
 
 // naiveSimilar returns the items that go with req.Item by a plain reading of
-// D415: the item's row of the bundle's table for item pages, if it has one,
-// then best, the best sellers in order, each item once, without the asked
-// item and the excluded ones.
+// D415 and D441: the item's row of the bundle's table for item pages, if it
+// has one, then best, the best sellers of its category and those of the shop in
+// order, each item once, without the asked item and the excluded ones.
 func naiveSimilar(b *bundle.Bundle, req SimilarRequest, best []string) []Item {
 	var out []Item
 	add := func(raw, source string, score float64) {
@@ -74,10 +75,23 @@ func naiveSellers(count []int, lists ...[]int32) []int32 {
 	return best
 }
 
+// naiveNarrowest returns the category with the fewest items of those that hold
+// the item, of equals the first by name, and nil for an item in none.
+func naiveNarrowest(b *bundle.Bundle, item int32) *bundle.Category {
+	var least *bundle.Category
+	for _, name := range slices.Sorted(maps.Keys(b.Categories)) {
+		if c := b.Categories[name]; slices.Contains(c.IDs, item) && (least == nil || len(c.IDs) < len(least.IDs)) {
+			least = c
+		}
+	}
+	return least
+}
+
 // checkSimilar returns the first answer to a random request that is not
 // naiveSimilar's, over random bundles, half of them with a stream state,
-// whose window's best sellers, counted plainly here, come before the bundle's. It fails unless
-// answers hold items of every source.
+// whose window's best sellers, counted plainly here, come before the bundle's,
+// and two in three with categories. It fails unless answers hold items of
+// every source and of a category before the whole shop's.
 func checkSimilar(seed uint64, cases int, broken bool) error {
 	r := rand.New(rand.NewPCG(seed, 0))
 	sources := map[string]int{}
@@ -88,6 +102,9 @@ func checkSimilar(seed uint64, cases int, broken bool) error {
 		}
 		p.skipSeenFilter = broken
 		b := p.Bundle
+		if c%3 > 0 {
+			someCategories(r, b)
+		}
 		if c%4 > 0 { // a bundle of before 0.6.0 has no table for item pages
 			b.Similar = make([]int32, len(b.Cooc))
 			for i := 1; i <= b.ItemCount; i++ {
@@ -111,10 +128,21 @@ func checkSimilar(seed uint64, cases int, broken bool) error {
 			count := customers(sold, len(b.IDs), req.TS-w, req.TS)
 			empty := p.Fresh != nil && slices.Max(count) == 0
 			var best []string
-			for _, id := range naiveSellers(count, b.Popular) {
+			if in := naiveNarrowest(b, int32(slices.Index(b.IDs, req.Item))); in != nil {
+				for _, id := range naiveSellers(count, b.Popular, in.Best) {
+					if slices.Contains(in.IDs, id) {
+						best = append(best, b.IDs[id])
+					}
+				}
+			}
+			shop := naiveSellers(count, b.Popular)
+			for _, id := range shop {
 				best = append(best, b.IDs[id])
 			}
 			want := naiveSimilar(b, req, best)
+			if !slices.Equal(want, naiveSimilar(b, req, best[len(best)-len(shop):])) {
+				sources["category"]++
+			}
 			got, err := p.Similar(context.Background(), req)
 			if err != nil {
 				return err
@@ -131,8 +159,8 @@ func checkSimilar(seed uint64, cases int, broken bool) error {
 			}
 		}
 	}
-	if sources[SourceCooc] == 0 || sources[SourcePopular] == 0 {
-		return fmt.Errorf("the answers hold %v, want items of every source", sources)
+	if sources[SourceCooc] == 0 || sources[SourcePopular] == 0 || sources["category"] < 1000 {
+		return fmt.Errorf("the answers hold %v, want items of every source, and 1,000 answers that a category changes", sources)
 	}
 	return nil
 }

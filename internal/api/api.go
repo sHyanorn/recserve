@@ -168,7 +168,7 @@ func New(l *recommend.Live, h history.Store, log *slog.Logger) *Server {
 		s.ownPlaces.WithLabelValues(r)
 	}
 	s.similarItems = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "recserve_similar_items_total", Help: "Items that /v1/similar answered, by source: cooc, bought with the asked item by enough customers to be shown (D415); popular, the best sellers that fill the places left.",
+		Name: "recserve_similar_items_total", Help: "Items that /v1/similar answered, by source: cooc, bought with the asked item by enough customers to be shown (D415); popular, the best sellers of its category and of the shop, which fill the places left.",
 	}, []string{"source"})
 	for _, r := range []string{recommend.SourceCooc, recommend.SourcePopular} {
 		s.similarItems.WithLabelValues(r)

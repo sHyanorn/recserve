@@ -93,10 +93,12 @@ paths:
         For an item page, which everybody may read. First come the items
         that at least five customers bought with the asked one, while at
         least five bought the asked one without them (D415). Places left go
-        to the best sellers, those of the bundle's stream window if it names
-        one. `source` marks each item. The answer is the same for every
-        customer: name in `exclude` what this one already has (D100). A
-        bundle built before 0.6.0 gives best sellers alone.
+        to the best sellers of the item's category, the one with the fewest
+        items if it is in several, and then of the whole shop (D441): those
+        of the bundle's stream window first, if it names one. `source` marks
+        each item. The answer is the same for every customer: name in
+        `exclude` what this one already has (D100). A bundle built before
+        0.6.0 gives best sellers alone.
 
         The deadlines and `degraded` are those of `/v1/recommend`, and
         `-max-rate` and `-max-inflight` count both. An item the bundle does
@@ -639,13 +641,13 @@ components:
           description: |
             What ordered the item within its source, so scores compare only
             there: 1 over its place in the item's row or in the list of
-            best sellers.
+            best sellers, those of its category and then the whole shop's.
         source:
           type: string
           enum: [cooc, popular]
           description: |
             `cooc`: customers bought it with the asked item. `popular`: a
-            best seller, which says nothing of the asked item.
+            best seller of the asked item's category or of the whole shop.
     ShelfRequest:
       type: object
       additionalProperties: false
