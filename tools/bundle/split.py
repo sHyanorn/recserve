@@ -513,7 +513,7 @@ def rows_since(path, d, category, since, now, for_sale):
         key, ts = (user.strip(), item.strip()), int(ts)
         if key in week:
             sent.setdefault(key, []).append(ts)
-        if int(came) < since:
+        if int(came) < since and ts <= since:  # a shop whose clock is ahead dates an order after its arrival
             continue
         if (key[0].lower() in NO_ID or key[1].lower() in NO_ID or "\n" in key[1] or rounded("user", "", user) or rounded("item", "", item)
                 or not since - 30 * DAY < ts <= now + DAY):
