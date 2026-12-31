@@ -5485,8 +5485,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D457 The program for the e-mails asks 50 times a second at most
 - Date: 2026-12-31
 - State: in for 0.8.0
-- The gateway of docs/SHELF-SHOPIFY.md takes 100 requests a second from everybody together, and answers 503 to the others. Without a pause the program asks 660 times a second, and the shop's visitors would find the shelf empty
-- Decision: a pause of 20 ms before each request, no option. With the answers' own time it asks 42 times a second. After a 503, or an answer that lacks a part, it waits a second and asks again, 60 times at most, and then ends without a file
+- The gateway of docs/SHELF-SHOPIFY.md takes 100 requests a second from everybody together, and answers 503 to the others. Alone and without a pause the program asks 660 times a second, and a visitor whose request comes then finds no shelf
+- Decision: a pause of 20 ms before each request, no option. With the answers' own time it asks 42 times a second, so the shop's pages have more than half of the 100. After a 503, or an answer that lacks a part, it waits a second and asks again, 60 times at most, and then ends without a file
+- **Tried** ([record](../bench-results/mail-age/speed.md)) while visitors asked for shelves at random times, 40 a second on the mean: none of 2,587 requests was refused in two runs. Without the pause it was 3 of 798. That it is no more comes from the second that the program waits after each 503
 
 ## D458 A product's name goes into the file as the shop has it, also if it begins with `=`
 - Date: 2026-12-31
