@@ -490,18 +490,20 @@ By D415, registered at 0f98a00 before its runs, whose records are in `bench-resu
 
 #### A second reader's figures
 
-Somebody who had no part in the work counted again on 2026-12-31, with a program of their own that is not in this repository. In 567,000 places of `similar.npy` and on 151,000 pages of a gateway, 85,000 of them while bundles were swapped, they found no pair that the rule forbids. The figures of this part are theirs. They say, as the first table above, how many of a page's ten items are there because of one known buyer's orders:
+Somebody who had no part in the work counted again on 2026-12-31, with a program of their own that is not in this repository. In 567,000 places of `similar.npy` and on 152,000 pages of a gateway, 85,000 of them while bundles were swapped, they found no pair that the rule forbids. The figures of this part are theirs. They say, as the first table above, how many of a page's ten items are there because of one known buyer's orders:
 
 | Shop | Pages | on average | on the worst page |
 |---|---|---:|---:|
 | Online Retail II, a year | items with 6 to 20 buyers | 1.3 | 7 |
-| Online Retail II cut to 2,000 orders | items with 6 to 20 buyers | 1.2 to 1.3 | 8 to 10 |
-| Cosmetics | items with 6 to 20 buyers | 0.08 | 5 |
+| Online Retail II, cut to 2,000 orders, three draws | items with 6 to 20 buyers | 1.2 to 1.3 | 8 to 10 |
+| Cosmetics, cut to 10,000 orders | items with 6 to 20 buyers | 0.08 | 5 |
+| Cosmetics, every order | items with 6 to 20 buyers | 0.15 | 6 |
+| Cosmetics, every order | items with 21 to 40 buyers | 0.37 | 7 |
 
 - **An average hides single customers.** With 2,000 orders of the wholesaler about three in ten customers had bought an item whose page showed five or more items because of them.
 - **The best sellers of a small shop are one customer's now and then.** At a wholesaler with 700 orders they looked at the pages of the rare items of those who had ordered in the last 14 days. Of ten items 2.74 were this customer's, and 1.74 without their orders. The worst page had 7 more. All of these were best sellers.
-- **They tell which products were bought together,** as the products of one order came together onto the pages of items that had nothing to do with them.
-- **Nine addresses are enough to test 60 products at once.** Four ordered the asked item with all 60 and five the asked item alone. The item's list then held all 30 that its one buyer had bought, and none of the other 30.
+- **They tell which products were bought together.** At three shops of about 1,000 orders, each cut from the wholesaler, 22 of 166 orders of several products brought two or more of their products together onto the page of an item that had nothing to do with them. Of the 99 items that came in 97 were of that order.
+- **Nine addresses are enough to test 60 products at once.** Four ordered the asked item with all 60 and five the asked item alone. The item's list then held all 30 that its one buyer had bought, and none of the other 30. That was tried for one item, among 2,000 orders of the wholesaler, with a bundle and a gateway. Another try here, with the table of the build alone, came out the same (D415).
 
 ### An item page and a first visit (2026-12-23)
 
