@@ -84,7 +84,7 @@ curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku
 curl -s localhost:8081/v1/admin/out-of-stock -d '{"items":["sku-03","sku-24"]}'    # the whole list, in place of the last one
 ```
 
-Send the time as the export will hold it, to the same precision, or the purchase counts twice.
+Send the order's own time, as the export will hold it, to the same precision, or the purchase counts twice.
 
 ### The next export
 
