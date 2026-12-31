@@ -2,6 +2,7 @@
 /**
  * Plugin Name: recserve shelf
  * Description: The shortcode [recserve_shelf] shows a row of products that recserve recommends. Each paid order goes to recserve.
+ * Version: 0.6.0
  * Plugin URI: https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#on-the-page
  * Requires Plugins: woocommerce
  * Requires PHP: 7.4
@@ -10,12 +11,16 @@
 
 defined('ABSPATH') || exit;
 
-// The gateway's address, as this server reaches it.
-const RECSERVE_GATEWAY = 'http://localhost:8080';
+if (!function_exists('recserve_post')) : // In plugins/ and in mu-plugins/ at once it is read twice, and PHP ends at a function that it has.
 
-// The gateway's answer, or why there is none as its 'error'. WordPress takes no limit below a second.
+// The gateway's address, as this server reaches it.
+define('RECSERVE_GATEWAY', 'http://localhost:8080');
+
+// The gateway's answer, or why there is none as its 'error'. WordPress takes no limit below a second. If the gateway asks for a token, wp-config.php defines
+// it as RECSERVE_TOKEN, also as a file with a line end behind it. No redirection is followed, since the token would go to the other host too.
 function recserve_post($path, $body) {
-	$got = wp_remote_post(RECSERVE_GATEWAY . $path, ['timeout' => 1, 'headers' => ['Content-Type' => 'application/json'], 'body' => wp_json_encode($body)]);
+	$headers = ['Content-Type' => 'application/json'] + (defined('RECSERVE_TOKEN') ? ['Authorization' => 'Bearer ' . trim(RECSERVE_TOKEN)] : []);
+	$got = wp_remote_post(rtrim(RECSERVE_GATEWAY, '/') . $path, ['timeout' => 1, 'redirection' => 0, 'headers' => $headers, 'body' => wp_json_encode($body)]);
 	return is_wp_error($got) ? ['error' => $got->get_error_message()] : (array) json_decode(wp_remote_retrieve_body($got), true);
 }
 
@@ -26,22 +31,30 @@ function recserve_customer($order) {
 
 // The page holds an empty place, the same for everybody, so that a cache may keep it. The browser then asks for the shelf by POST.
 // On the page of a category the shelf is of that category. category="Clothing > Hoodies" names another, and category="" the whole shop.
+// On the page of a product the browser says which one it is, and the shelf leaves it out.
 // What stands between [recserve_shelf] and [/recserve_shelf] is given back, or two reviews could hide those between them.
 add_shortcode('recserve_shelf', function ($given, $content = '') {
+	if (!function_exists('WC')) { // switched off, and this plugin not with it, as wp-cli does it
+		return $content;
+	}
 	$category = html_entity_decode($given['category'] ?? (is_product_category() ? substr(get_term_parents_list(get_queried_object_id(), 'product_cat', ['separator' => ' > ', 'link' => false]), 0, -3) : ''), ENT_QUOTES);
+	// WooCommerce's own script keeps the visitor on the page at a click on Add to cart. A block theme's product buttons, which have another, take it out of the head.
+	if (get_option('woocommerce_enable_ajax_add_to_cart') === 'yes') {
+		add_action('wp_footer', fn() => wp_enqueue_script('wc-add-to-cart'));
+	}
 	$id = wp_unique_id('recserve-shelf-');
+	// A browser keeps a page as it was for its button Back, also after somebody has logged out. So the shelf goes when the page does, one that is on its way
+	// too, and is asked for again when the page is back. The address is the page's own, so that a shop in several languages answers in that of the page.
 	return '<div id="' . $id . '" class="woocommerce"></div>' . wp_get_inline_script_tag(
-		'fetch(' . wp_json_encode(WC_AJAX::get_endpoint('recserve_shelf')) . ', {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . '})}).then(r => r.ok ? r.text() : "")'
-		. '.then(shelf => { document.getElementById("' . $id . '").innerHTML = shelf; });'
+		'(() => { let asked = 0; const put = shelf => { document.getElementById("' . $id . '").innerHTML = shelf; }; const ask = () => { const mine = ++asked; '
+		. 'fetch("?wc-ajax=recserve_shelf", {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . ', item: ' . (is_product() ? get_queried_object_id() : 0) . '})}).then(r => r.ok ? r.text() : "")'
+		. '.then(shelf => { if (mine === asked) put(shelf); }); }; '
+		. 'addEventListener("pagehide", () => { asked++; put(""); }); addEventListener("pageshow", e => { if (e.persisted) ask(); }); ask(); })();'
 	) . $content;
 });
 // In a page WordPress makes the quotes of a shortcode with > in it curly before it reads the shortcode, so this one is read first, and no other with it.
-// In a template a block already holds what its shortcodes printed, as a review that a visitor wrote. There this one is read only if the block holds nothing else.
-add_filter('render_block_core/shortcode', function ($html, $block) {
+function recserve_read($html) {
 	global $shortcode_tags;
-	if (!doing_filter('the_content') && !preg_match('/^(?:\s*' . get_shortcode_regex(['recserve_shelf']) . ')+\s*$/', $block['innerHTML'])) {
-		return $html;
-	}
 	$all = $shortcode_tags;
 	$shortcode_tags = ['recserve_shelf' => $all['recserve_shelf']];
 	try {
@@ -49,20 +62,40 @@ add_filter('render_block_core/shortcode', function ($html, $block) {
 	} finally {
 		$shortcode_tags = $all;
 	}
+}
+// In a template a block already holds what its shortcodes printed, as a review that a visitor wrote. There this one is read only if the block holds nothing else.
+add_filter('render_block_core/shortcode', function ($html, $block) {
+	return doing_filter('the_content') || preg_match('/^(?:\s*' . get_shortcode_regex(['recserve_shelf']) . ')+\s*$/', $block['innerHTML']) ? recserve_read($html) : $html;
 }, 10, 2);
+// In a paragraph or in the classic editor, before the blocks are made: here stands what the owner wrote, and nothing of a visitor.
+add_filter('the_content', function ($html) {
+	return preg_match('/\[recserve_shelf[^\]]*>/', $html) ? recserve_read($html) : $html;
+}, 8);
 
 add_action('wc_ajax_recserve_shelf', function () {
 	// The address of the last order that the shop has completed. Anybody can write another person's into their account or a new order.
 	$orders = is_user_logged_in() ? wc_get_orders(['customer_id' => get_current_user_id(), 'status' => 'completed', 'limit' => 1]) : [];
-	// More than a row, since some may be hidden or sold out, and without own: what the customer bought would come first and fill the row.
-	$got = recserve_post('/v1/recommend', ['user_id' => ($orders ? recserve_customer($orders[0]) : '') ?: 'visitor', 'k' => 20]
-		+ array_filter(['category' => filter_input(INPUT_POST, 'category')])); // false if somebody sends a list
-	$products = array_filter(array_map('wc_get_product', array_column($got['items'] ?? [], 'id')), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
+	// A gateway that hangs would hold one process of PHP for a second for each shelf. After one that waited in vain nobody asks for 30 seconds. Orders are sent all the same.
+	$got = get_transient('recserve_waited');
+	if (!$got) {
+		$asked = microtime(true);
+		// More than a row, since some may be hidden or sold out, and without own: what the customer bought would come first and fill the row.
+		$got = recserve_post('/v1/recommend', ['user_id' => ($orders ? recserve_customer($orders[0]) : '') ?: 'visitor', 'k' => 20]
+			+ array_filter(['category' => filter_input(INPUT_POST, 'category')])); // false if somebody sends a list
+		if (isset($got['error']) && microtime(true) - $asked > 0.9) {
+			set_transient('recserve_waited', $got, 30);
+		}
+	}
+	// The product in the language of the page, by the filter of WPML, which Polylang has too. Without either the ID stays.
+	$ids = array_unique(array_map(fn($id) => apply_filters('wpml_object_id', (int) $id, 'product', true), array_column($got['items'] ?? [], 'id')));
+	$ids = array_diff($ids, [(int) filter_input(INPUT_POST, 'item')]); // the page's own; WordPress would take the name product for a request of its own
+	$products = array_filter(array_map('wc_get_product', $ids), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
 	$row = wc_get_default_products_per_row();
 	if (count($products) >= $row) {
 		wc_get_template('single-product/up-sells.php', ['upsells' => array_slice($products, 0, $row)]);
 	} elseif (current_user_can('manage_woocommerce')) {
-		echo '<p>No shelf. Only managers of the shop see this line. ' . esc_html($got['error'] ?? count($products) . ' products to show, and a row has ' . $row) . '</p>';
+		echo '<p>No shelf. Only managers of the shop see this line. ' . esc_html($got['error'] ?? (isset($got['items']) ? count($products) . ' products to show, and a row has ' . $row
+			: 'What answers at ' . RECSERVE_GATEWAY . ' is no recserve gateway')) . '</p>';
 	}
 });
 
@@ -75,3 +108,5 @@ add_action('woocommerce_order_status_changed', function ($id, $from, $to, $order
 		], array_values($order->get_items()))]);
 	}
 }, 10, 4);
+
+endif;
