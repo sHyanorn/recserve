@@ -18,9 +18,15 @@ def test_a_file_is_held_against_what_its_customers_buy_after_the_mailing(monkeyp
         {"ann": ["c", "x", "y", "z"], "bob": ["x", "y", "z", "v"], "nobody": ["e", "x", "y", "z"]},
     ]
     out = ma.counts(rows, first, lists)
-    # Shown; then for a file of the day, and for one a week old: right, had before, bought new or not, and of the best sellers right, and bought new or not.
-    assert out["ann"].tolist() == [8, 2, 0, 2, 0, 1, 2, 2, 3, 0, 1]
-    assert out["bob"].tolist() == [4, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0]
+    # Shown; then for a file of the day, and for one a week old: right, had before, bought new or not, of the best sellers right, and bought new or not, and
+    # of those of the mailing's day right.
+    assert out["ann"].tolist() == [8, 2, 0, 2, 0, 1, 0, 2, 2, 3, 0, 1, 0]
+    assert out["bob"].tolist() == [4, 0, 0, 0, 1, 1, 1, 1, 0, 1, 0, 0, 1]
+    # With `own` ann is shown her a, which she buys again, and the best sellers hold it too.
+    more = [{"`own` \"auto\"": {"ann": ["a", "b", "x", "y"]}, "`own` 2": {"ann": ["a", "x", "y", "z"]}, "without `own`": lists[1]},
+            {"`own` \"auto\"": {"ann": ["b", "x", "y", "z"], "bob": ["d", "e", "x", "y"]}, "`own` 2": {"ann": ["c", "x", "y", "z"], "bob": ["d", "x", "y", "z"]}, "without `own`": lists[2]}]
+    out = ma.kinds(rows, first, more)
+    assert out["ann"].tolist() == [8, 2, 1, 2, 1, 1, 0] and out["bob"].tolist() == [4, 1, 1, 0, 0, 1, 1]
 
 
 def test_a_small_shop_has_its_orders_before_the_first_mailing(monkeypatch):
