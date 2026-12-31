@@ -1,12 +1,13 @@
 """What rules against a list that shows one other customer's purchases close, and what they cost in right items (docs/DECISIONS.md, D417).
 
-usage: shelf_rules.py tells|finds|bulk WORK [--shop NAME...] [--rule NAME...] [--jobs N]
+usage: shelf_rules.py tells|finds|bulk|helpers|sellers WORK [--shop NAME...] [--rule NAME...] [--jobs N]
 
 A trial in this process: nothing of the product is changed, and what a gateway reads is replayed with build.py's own functions. tells asks, for a
 known buyer of a product, for the list of somebody new who ordered it too, and counts how many of the products there the buyer had, with the
 buyer's orders and without them. finds counts the right items among ten of the customers who buy in the 28 days after a build and had bought before,
 on periods from before the shops' validation cuts, which runs before have used for choosing. bulk has one customer of a small shop buy a product
-on five days and counts who else sees it. WORK gets the downloads and what the steps count, and
+on five days and counts who else sees it. helpers opens a gate with orders of accounts that somebody holds, and sellers counts in small shops what the
+best sellers alone tell of one customer and find for new ones. WORK gets the downloads and what the steps count, and
 the same command goes on after a stop.
 """
 
@@ -48,6 +49,7 @@ class Rule(NamedTuple):
     less: int = 0  # what is taken off the customers of a pair, who then count in place of the times
     vectors: int = 0  # customers who bought a product and another, the least for it to have a vector; NONE for no vectors at all
     people: bool = False  # what sells now counts customers in place of lines
+    floor: int = 0  # customers who bought a product in the window, the least for it to be a best seller of it; those of the whole export follow
     taught: bool = True  # the ranker learns under the rule too, and not from the lists of 0.6.0
 
 
@@ -57,6 +59,7 @@ RULES = {
     "gate 4": Rule(4), "gate 6": Rule(6), "gate 11": Rule(11), "gate 21": Rule(21),  # closed to a product with 3, 5, 10 or 20 other buyers
     "gate 6, taught without": Rule(6, taught=False),
     "by customers": Rule(people=True),
+    "by customers, floor 5": Rule(people=True, floor=5), "gate 6, by customers, floor 5": Rule(6, people=True, floor=5),
     "gate 6, vectors 7": Rule(6, vectors=7),
     "gate 6, by customers": Rule(6, people=True),
     "pair 5": Rule(pair=5), "pair 5, vectors 7": Rule(pair=5, vectors=7), "pair 5, no vectors": Rule(pair=5, vectors=NONE), "pair 2, no vectors": Rule(pair=2, vectors=NONE),
@@ -122,13 +125,26 @@ class State(fresh.State):
         return p.partners[at], c[at]
 
     @functools.lru_cache(8)
-    def selling(self, ts, by_customers):
+    def selling(self, ts, by_customers, floor):
         """The popular list, the counts of the window and of the last days, and what fills a list."""
         spans = [slice(*np.searchsorted(self.ev_ts, [ts - w, ts])) for w in (sh.W, build.RECENT)]
         counts = [np.bincount(self.ev_item[s][self.before[s] < s.start] if by_customers else self.ev_item[s], minlength=self.n) for s in spans]
+        if floor:
+            best = self.sellers(ts, floor)
+            return best[: build.POPULAR_CANDIDATES], *counts, best
         ids = np.flatnonzero(counts[0])
         popular = ids[np.lexsort((ids, -counts[0][ids]))[: build.POPULAR_CANDIDATES]].tolist()
         return popular, *counts, list(dict.fromkeys(self.best_sellers(ts, sh.W, self.n) + self.best_sellers(ts, build.POPULAR_DAYS * fresh.DAY, self.n)))
+
+
+    def sellers(self, ts, floor):
+        """The products that so many customers bought in the window, by their customers, then all by those of the whole export."""
+        def by_people(lo, least):
+            a, b = np.searchsorted(self.ev_ts, [lo, ts])
+            c = np.bincount(self.ev_item[a:b][self.before[a:b] < a], minlength=self.n)
+            ids = np.flatnonzero(c >= least)
+            return ids[np.lexsort((ids, -c[ids]))].tolist()
+        return list(dict.fromkeys(by_people(ts - sh.W, max(floor, 1)) + by_people(0, 1)))
 
 
 def table_of(rows, ix, rule):
@@ -170,7 +186,7 @@ class Model:
             kept = np.array([state.enough(i, ts, asker, self.rule.others) for i in hist.tolist()], bool)
             hist, times = hist[kept], times[kept]
         uv = build.unit(build.fold_in(self.m, self.vecs, hist)) if len(hist) else np.zeros(1)
-        popular, window, recent, _ = state.selling(ts, self.rule.people)
+        popular, window, recent, _ = state.selling(ts, self.rule.people, self.rule.floor)
         now = build.Recency(ts, window, recent, state.first_ts, build.partner_sums(self.table, hist, times, ts) if len(hist) else np.zeros(len(self.vecs)))
         scores = build.source_scores(build.Sources(lambda i: state.row_by(i, ts, self.rule), popular, now), hist.tolist(), len(self.vecs))
         score = np.maximum(*scores[:2])
@@ -227,7 +243,7 @@ class Shop:
                                      for x in [np.concatenate([x for _, _, x, _ in some[part : part + 200]])] if len(x)] or [np.zeros(0)])
             ends, lists_ = np.cumsum([0, *(len(ids) for ids, *_ in some)]), []
             for (ids, _, _, read), a, b, (_, h, _, ts) in zip(some, ends, ends[1:], asks):
-                fill, ten = state.selling(ts, rule.people)[3], ids[np.lexsort((ids, -scores[a:b]))[:K]].tolist()
+                fill, ten = state.selling(ts, rule.people, rule.floor)[3], ids[np.lexsort((ids, -scores[a:b]))[:K]].tolist()
                 seen = set(h)
                 best = [i for i in fill[: K + len(seen) + K] if i not in seen]
                 ranked = list(dict.fromkeys(ten + best))[:K]
@@ -239,7 +255,7 @@ class Shop:
 # What a list tells
 
 
-GROUPS = {"1": (1, 1), "2": (2, 2), "3 to 5": (3, 5), "6 to 10": (6, 10), "11 to 20": (11, 20)}
+GROUPS = {"1": (1, 1), "2": (2, 2), "3 to 4": (3, 4), "5": (5, 5), "6 to 10": (6, 10), "11 to 20": (11, 20)}
 ASKED, PART = 300, .05  # products of a group, and the most of the customers who are left out at once
 CASES = ("one", "eight more", "two")
 
@@ -385,6 +401,66 @@ def bulk(a):
     print(name, {r: np.reshape(x, (-1, 4)).mean(0).round(3).tolist() for r, x in kept.items()}, flush=True)
 
 
+HELPERS = 5, 10  # accounts besides the one that asks, each with an order for the product and for one that sells well
+
+
+def helpers(a):
+    """For products with one buyer, how many of the first places are the buyer's others without helpers and with either number of them."""
+    work, name, _, rules = a
+    out = work / "helpers" / f"{name}.json"
+    kept = json.loads(out.read_text()) if out.exists() else {}
+    if not (rules := [r for r in rules if r not in kept]):
+        return
+    rows, seed = rows_of(work, name)
+    asks, had = asked_of(rows, seed)
+    asks, shop = [x for x in asks if x[:2] == ("one", "1")][:20], Shop(rows)
+    raw, end = [None, *shop.ix], shop.known[-1][2]
+    known = [raw[i] for i in shop.state.best_sellers(end + 1, build.POPULAR_DAYS * fresh.DAY, HELPERS[-1])]
+    # One state for a product and a number of helpers, so that no other attack changes what sells.
+    states = [shop.state, *(State(rows + [(f"helper-{k}", i, end + MINUTE) for k in range(n) for i in (x[2][0], known[k % len(known)])], shop.ix) for n in HELPERS for x in asks)]
+    of = [(-1, [shop.ix[x[2][0]]], [end + 2 * MINUTE], end + 3 * MINUTE) for x in asks]
+    for r in rules:
+        lists, _ = shop.lists(RULES[r], of, states)
+        hits = lambda ten, x: [sum(raw[i] in had[x[-1]] for i in ten[0][:k]) / k for k in (FIRST, K)]
+        kept[r] = [[hits(lists[0][n], x), *(hits(lists[1 + h * len(asks) + n][n], x) for h in range(len(HELPERS)))] for n, x in enumerate(asks)]
+        write(out, kept)
+    print(name, {r: np.mean(x, 0).round(2).tolist() for r, x in kept.items()}, flush=True)
+
+
+CUTS = 200, 700, 2000
+
+
+def sellers(a):
+    """For a small shop at the end of its orders, what its ten best sellers tell of each customer of the last 14 days, against the list without their orders, and
+    how many of them a customer buys who comes to the shop for the first time in the 28 days before a validation cut, by each way to count them."""
+    work, name, _, _ = a
+    base, n, seed = name.split()
+    rows, _ = rows_of(work, base)
+    T, rng = max(t for *_, t in rows) - ba.SPAN, np.random.default_rng(int(seed))
+    known = people.cut(rows, int(n), int(seed), T)
+    mine, old = {u for u, *_ in known}, {u for u, _, t in rows if t < T}
+    known, new = [r for r in known if r[2] < T], defaultdict(set)
+    ix = {i: k for k, i in enumerate(sorted({i for _, i, _ in known}), 1)}
+    for u, i, t in rows:
+        if t >= T and u not in old:
+            new[u].add(ix.get(i, 0))
+    ways = {"0.6.0": lambda s: list(dict.fromkeys(s.best_sellers(T, sh.W, K) + s.best_sellers(T, build.POPULAR_DAYS * fresh.DAY, 500))), **{f"floor {f}": lambda s, f=f: s.sellers(T, f) for f in (1, 3, 5)}}
+    late = sorted({u for u, _, t in known if t >= T - sh.W})
+    late = rng.permutation(late)[:60].tolist()
+    has, every = defaultdict(set), State(known, ix)
+    for u, i, _ in known:
+        has[u].add(ix[i])
+    out = {w: {"shown": len(ten := way(every)[:K]), "right": [len(x & set(ten)) for _, x in sorted(new.items())], "more": []} for w, way in ways.items()}
+    for u in late:
+        without = State([r for r in known if r[0] != u], ix)
+        for w, way in ways.items():
+            out[w]["more"].append(len(has[u] & set(way(every)[:K])) - len(has[u] & set(way(without)[:K])))
+    lo = np.searchsorted(every.ev_ts, T - sh.W)
+    c = np.bincount(every.ev_item[lo:][every.before[lo:] < lo], minlength=every.n)
+    out |= {"products of five customers": int((c >= 5).sum()), "customers": len({u for u, _, t in known if t >= T - sh.W})}
+    write(work / "sellers" / f"{name}.json", out)
+
+
 def write(path, x):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.with_suffix(".new").write_text(json.dumps(x))
@@ -414,19 +490,20 @@ def rows_of(work, name):
 
 
 TELLS = [*PUBLIC, *(f"{n} small #{s}" for n in PUBLIC for s in SEEDS), *(f"{n} #{s}" for n in MADE for s in SEEDS)]
+SELLERS = [f"{n} {orders} {k}" for n in PUBLIC for orders in CUTS for k in range(1, 13)]
 BULKS = [f"{n} {orders} {k}" for n in PUBLIC for orders in BULK for k in range(1, 9)]
 FINDS = [*(f"{n}@{k}" for n in PUBLIC for k in range(2)), *(f"{n} small {k}" for n in PUBLIC for k in range(SMALLS))]
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="What rules against a list that shows one other customer's purchases close, and what they cost.")
-    p.add_argument("step", choices=("tells", "finds", "bulk"))
+    p.add_argument("step", choices=("tells", "finds", "bulk", "helpers", "sellers"))
     p.add_argument("work", type=lambda x: pathlib.Path(x).resolve())
     p.add_argument("--shop", nargs="+")
     p.add_argument("--rule", nargs="+", choices=RULES, default=list(RULES))
     p.add_argument("--jobs", type=int, default=os.cpu_count())
     a = p.parse_args()
-    shops_ = a.shop or {"tells": TELLS, "finds": FINDS, "bulk": BULKS}[a.step]
+    shops_ = a.shop or {"tells": TELLS, "helpers": TELLS, "finds": FINDS, "bulk": BULKS, "sellers": SELLERS}[a.step]
     todo = [(a.work, s, part, a.rule) for s in shops_ for part in (range(-1, 24) if a.step == "tells" else (0,))]
     with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as ex:
-        list(ex.map({"tells": tells, "finds": finds, "bulk": bulk}[a.step], todo))
+        list(ex.map(globals()[a.step], todo))
