@@ -13,8 +13,9 @@ def test_tables():
     for users, items in ((40, 9), (150, 12)):  # items with fewer than SMALL buyers and with more
         rows = [(f"u{u}", f"i{min(rng.randrange(items), rng.randrange(items)):02d}", t) for t in range(9 * users) for u in [rng.randrange(users)]]
         ix = {i: n + 1 for n, i in enumerate(sorted({i for _, i, _ in rows}))}
-        seqs, got = build.sequences(rows, ix), pp.tables(rows, ix)
-        for (count, cap), way in pp.WAYS.items():
+        seqs, got = build.sequences(rows, ix), pp.tables(rows, ix, pp.WAYS["choice"] + pp.WAYS["order"])
+        for count, cap, order in pp.WAYS["choice"] + pp.WAYS["order"]:
+            way = pp.named((count, cap, order))
             def together(i, j):
                 span = len(rows) if count == "whole" else build.COOC_WINDOW
                 return sum(any(abs(a - b) <= span for a, x in enumerate(s) for b, y in enumerate(s) if (x, y) == (i, j)) for s in seqs.values())
@@ -23,11 +24,12 @@ def test_tables():
                 for j in set(ix.values()) - {i}:
                     both = sum({i, j} <= set(s) for s in seqs.values())
                     if together(i, j) >= pp.PEOPLE and buyers - both >= pp.PEOPLE and (cap == "others" or buyers >= pp.SMALL or 2 * both <= buyers):
-                        row.append((-together(i, j), j))
-                assert got[way][i][got[way][i] > 0].tolist() == [j for _, j in sorted(row)], (way, i)
+                        people, in_all = together(i, j), sum(j in s for s in seqs.values())
+                        row.append({"exact": (-people, j), "in fives": (-(people // 5), -in_all, j), "in fives, fewest": (-(people // 5), in_all, j)}[order])
+                assert got[way][i][got[way][i] > 0].tolist() == [r[-1] for r in sorted(row)], (way, i)
         for table in (build.similar_table(rows, ix), build.similar_table(rows[::-1], ix, at_once=7)):
-            assert np.array_equal(table, got[pp.WAYS["whole", "others"]])  # what the build writes is what was measured
-        assert (got[pp.WAYS["whole", "half"]] != got[pp.WAYS["whole", "others"]]).any()
+            assert np.array_equal(table, got["whole, others"])  # what the build writes is what was measured
+        assert (got["whole, half"] != got["whole, others"]).any()
 
 
 def test_counted(monkeypatch):
@@ -36,12 +38,11 @@ def test_counted(monkeypatch):
     rng, day = random.Random(1), pp.DAY
     rows = [(f"u{u:02d}", f"i{rng.randrange(20):02d}", 400 * day + n * day // 8) for n in range(400) for u in [rng.randrange(40)]]
     rows += [("alone", f"rare-{k}", (420 + k) * day) for k in range(4)]
-    got = pp.counted(rows)
+    got = pp.counted(rows, pp.WAYS["attack"])
     page = got[pp.BEFORE, "1"]
     assert page["asks"] == 4 and page["with row hits"] == 12  # the three others, of each of the four
     assert page["without row"] == page["without hits"] == 0
-    for cap in pp.CAPS:
-        way = pp.WAYS[pp.COUNT, cap]
+    for way in map(pp.named, pp.WAYS["attack"]):
         assert got[way, "1"]["with row"] == got[way, "1"]["with hits"] == 0
 
 
