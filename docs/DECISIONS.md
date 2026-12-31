@@ -4657,9 +4657,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: one line in the report of that week, with both numbers. In the other weeks there is none
 - Not done: a border that a shop has to pass by more than one customer. By 0.6.0, which had no such border, 0.7 to 3.3 of ten items stayed in every one of these weeks, so the lists above 10 are as restless as they were, and those below it are calmer
 
-## D390 How often `compare-bundles` may give a wrong word: the line, written before it was simulated
+## D390 `compare-bundles` judges by Student's t in place of customers drawn again
 - Date: 2026-12-31
-- State: open. The line and [the program](../bench-results/compare-bundles/verdicts.py) are pushed before the first run
+- State: in for 0.7.0. Changes D123, D156 and D187. The line and [the program](../bench-results/compare-bundles/verdicts.py) were pushed before the first run (9011791), and the line stands as it was
 - Problem: a reader ran `compare-bundles` on a shop with 21 customers in the newest file. It said that the bundle beats the best sellers, with 8 right items to 2, and the reader did not believe it. The verdict comes from draws of the customers and their percentiles, and from D187's six customers who differ. Such percentiles are known to be too narrow for few customers, and D187 weighed one shop of 42 alone
 - What is simulated: files of 8, 12, 20, 40, 80, 200 and 1,000 customers, 10,000 of each. Each customer has two numbers of right items, drawn from [the counts](../bench-results/compare-bundles/pairs.json) that a bundle, the best sellers, a second bundle and the simple list of README.md had for the customers of real shops, whole and cut to 100 orders a week. Two lists are made equally good in three ways:
   1. Each customer's two numbers change places with a chance of a half
@@ -4673,6 +4673,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   4. The exact test of signs, with six customers
 - Of those that hold in every cell, the one with the most right words goes in: the mean share of files, over all shops and numbers of customers, in which it names the better list where one finds 1.2, 1.5 or 2 times the right items of the other. One that is simpler and at most one point behind goes in before it. If none holds in all three ways, the same is asked of the first two, and the documents say what stays in the third
 - The rule judges bundle against bundle too, so one rule goes in for all
+- **Counted ([tables](../bench-results/compare-bundles/verdicts.md)): the rule before fails.** It gave a wrong word in up to 9.5% of the files with 8 customers, 7.1% with 20 and 5.6% with 200, and was over the line in 41 of 252 cells. The reader was right to doubt it
+  - A larger FEWEST does not mend it: with 40 customers who must differ 2 cells are over the line still, and a shop would hear the right word half as often
+  - The t interval is over the line in one cell of 252, by 1 file in 10,000: 5.51%. No larger FEWEST changes that cell, which has 200 customers. The test of signs says up to 8.7% wrong words where one list finds few items for many customers and the other many for few
+  - So none of the four holds in all three ways, and the second question decides. In the first two ways the t interval holds, with 5.3% at most, and so does the test of signs, with 4.8%. The t interval has more right words, 42.5% to 39.3%. The cell of the third way had 4.96% in 400,000 new files, so nothing is known to stay there
+- **In goes the t interval of the mean difference, with D187's six customers.** What it costs in right words, the mean over all shops and sizes: 33.3% to 32.1% of the files where one list finds 1.2 times the other's right items, 47.1% to 45.4% at 1.5 times and 51.1% to 49.8% at 2 times. With 20 customers it is 29.2% to 26.3% at 2 times
+- The ratio of two bundles, B / A, loses its interval. It came from the same draws, and beside the t interval it could leave out 1 where the verdict is that the file cannot tell
+- Limits: with 20 customers or fewer even a list that finds twice as much is named in 26% of the files at most, so a small shop goes on hearing that its file cannot tell. A verdict such as the reader's, 8 right items to 2 among 21 customers, can still come: if six customers have one more each and nobody fewer, it does
 
 ## D391 An export that ends days before it was made: which rule may say so, written before it was counted
 - Date: 2026-12-31
