@@ -443,8 +443,8 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
     another way: the one without which more than half of the rows gone are among the new ones up to the last export's end. Orders that are
     missing leave no new row there, whatever their customers buy again. It ends too if a day of CUSTOMERS or more lost half of them, or days that
     have as many together. The row of an item no longer for sale is here if its order has such an item: an export may write a deleted one
-    another way. Last it names the items that the list, the file listed, has brought back: those of rows from before the last export's end that its
-    files do not have, as an old list does (D225). It returns the time of the last export's newest row, or None if there was nothing to compare."""
+    another way. Last it names the items for sale by the list, the file listed, that are back: those of rows from before the last export's end that its
+    files do not have, as with an old list or after an export without their orders (D225). It returns the time of the last export's newest row, or None if there was nothing to compare."""
     paths = [f"{d}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
     if missing := [p for p in paths if not os.path.exists(p)]:
         print(f"note: not compared with the last export, since there is no {missing[0]}")
@@ -495,8 +495,8 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
         back = Counter(item for ts, _, item in new if first <= ts <= end and item not in had_items)
         if listed and back:
             some = ", ".join(map(repr, sorted(back, key=lambda item: (-back[item], item))[:3]))
-            print(f"note: {listed} has brought back {len(back)} items that were not for sale at the last export, as {some}: you sell them again, or one of the "
-                  "two lists, this one or the last, is out of date. Look at the date of this one")
+            print(f"note: {len(back)} items of {listed} had no rows in the last export's files and have some from that time now, as {some}: they were not for sale "
+                  "then, or their orders were missing. If you do not sell them, this list is out of date")
         return end
 
     end = max(before)[0]

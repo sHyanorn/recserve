@@ -255,7 +255,7 @@ def test_a_stale_list_is_named_again_at_the_end(tmp_path):
 
 
 def test_items_that_the_list_brought_back_are_named_again_at_the_end(tmp_path):
-    note = "note: for-sale.csv has brought back 14 items that were not for sale at the last export"
+    note = "note: 14 items of for-sale.csv had no rows in the last export's files"
     r, _ = weekly(tmp_path, "orders.csv", NOTE=note)
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
 
@@ -412,7 +412,7 @@ def test_a_restart_that_forgets_the_items_out_of_stock(tmp_path, held, kept, say
     ({"ANSWER": WARNING}, ["its export lacks some", "so it was taken back", "mv .env.new .env", AGAIN]),
     ({"NOTE": "note: 36 items that first sold in the last 7 days"}, ["The gateway serves week-", "To go back", "note: 36 items"]),
     ({"ANSWER": WARNING, "NOTE": "note: 36 items that first sold in the last 7 days"}, ["its export lacks some", "so it was taken back", "mv .env.new .env", "note: 36 items", AGAIN]),
-    ({"ANSWER": WARNING, "NOTE": "note: 36 items that first sold in the last 7 days\nnote: for-sale.csv has brought back 14 items\nnote: 5 rows were taken as purchases\nwarning: 9 of them first sold in the last 7 days"},
+    ({"ANSWER": WARNING, "NOTE": "note: 36 items that first sold in the last 7 days\nnote: 14 items of for-sale.csv had no rows in the last export's files\nnote: 5 rows were taken as purchases\nwarning: 9 of them first sold in the last 7 days"},
      ["its export lacks some", "so it was taken back", "mv .env.new .env", "note: 36 items", "14 items", "note: 5 rows", "warning: 9", AGAIN]),
     ({"FAIL": "build", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["build failed", "note: 36 items", AGAIN]),
     ({"FAIL": "preload", "NOTE": "note: 36 items that first sold in the last 7 days"}, ["note: 36 items", AGAIN]),
@@ -446,7 +446,7 @@ def test_the_report_at_the_end(tmp_path):
     manifest.write_text(json.dumps(json.loads(manifest.read_text()) | json.loads((tmp_path / "old").read_text()), indent=2))
     build = """*" build "*) mkdir -p "$(ls -d week-*)/bundle/new"; cp new "$(ls -d week-*)/bundle/new/manifest.json"; printf 'new-1\\tThing\\n' > "$(ls -d week-*)/Shop.names.tsv";"""
     (tmp_path / "bin/docker").write_text(DOCKER.replace('*" build "*)', build))
-    notes = ["note: 36 items that first sold in the last 7 days", "note: for-sale.csv has brought back 14 items", "note: 5 rows were taken as purchases",
+    notes = ["note: 36 items that first sold in the last 7 days", "note: 14 items of for-sale.csv had no rows in the last export's files", "note: 5 rows were taken as purchases",
              "warning: orders.csv has no order with a customer on 2026-12-20", "warning: 9 of them first sold in the last 7 days"]
     p["env"]["NOTE"] = "\n".join(notes)
     seen = set()

@@ -142,7 +142,7 @@ It is the SHA-256 of the e-mail address, in small letters and without blanks aro
 
 ## On the page
 
-This is for WooCommerce. One file shows a row of products and sends each purchase to the gateway. It was tried with WordPress 7.2 and WooCommerce 11.4.1, on the themes Ipsum, Twenty Twenty-Five and Storefront.
+This is for WooCommerce. One file shows a row of products and sends each purchase to the gateway. It was tried with WordPress 7.2 and WooCommerce 11.4.1 and 11.4.2, on the themes Ipsum, Twenty Twenty-Five and Storefront.
 
 1. Put [`recserve-shelf.php`](../deploy/recserve-shelf.php) into `wp-content/plugins/` on the shop's server, by FTP or in a terminal. In that directory: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/recserve-shelf.php && chmod 644 recserve-shelf.php`. There you can switch it off in the admin, which `mu-plugins/` does not allow.
 2. If the gateway runs on another machine, say at `10.0.0.5` in your private network, change two lines and run `docker compose up -d` there. At the top of the plugin's file it is `define('RECSERVE_GATEWAY', 'http://10.0.0.5:8080');`, and in `compose.yaml` `ports: ["127.0.0.1:8080:8080", "10.0.0.5:8080:8080", "127.0.0.1:8081:8081"]`. Keep the first address there, since `weekly.sh` asks at it. Let only the shop reach that port. If the gateway asks for [a token](RUNNING.md#a-token-on-the-api), write `define('RECSERVE_TOKEN', '<the token>');` into the shop's `wp-config.php`, above the line that says to stop editing. An order that is paid between the gateway's start with a new token and that line is refused, and the next export brings it.
@@ -152,7 +152,7 @@ This is for WooCommerce. One file shows a row of products and sends each purchas
    ```php
    add_action('woocommerce_after_main_content', function () { echo do_shortcode('[recserve_shelf]'); }, 5);
    ```
-   It stays when you change the theme, and works on a block theme too: take it out there if you add the blocks, or each shelf shows twice. A new version of the file lacks it.
+   It stays when you change the theme. On a block theme take it out and use the blocks. A new version of the file lacks it.
 
 **On the page of a category** the shelf is of that category, and on every other page of the whole shop. On the page of a product it leaves that product out. `[recserve_shelf category="Clothing > Hoodies"]` shows that category on any page: write it with those above it, as in the export of the products, but a comma without `\`. If the name holds a `"`, use single quotes, as `category='Pipes > 1/2"'`: in double ones the shelf is of the whole shop, without a word. If you rename a category, write its new name here after the next round: a shelf with the old one is then empty, and only a manager of the shop sees why. `[recserve_shelf category=""]` shows the whole shop on the page of a category too.
 
@@ -219,7 +219,7 @@ Each week export both files again, put them in the place of the old ones, and ru
 
 - **Give the same `--without` as on the first day.** If it is missing, the insurance is back and is recommended to everybody. Look at the ten in `week.log` each week.
 - **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer while it loads its files, for [4 to 5 seconds](../bench-results/outages/weekly.txt) with 700,000 order lines and longer with more: let your page leave the shelf out then. Purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round. A [list of items out of stock](RUNNING.md#items-out-of-stock) that you sent is gone too: send it again after each round. The plugin leaves out what is sold out by itself.
-- **Look at the date of the file of products.** The last lines say if the list for sale is that of the last export, letter for letter, and if it has brought back items that were not for sale then. The first is right if nothing was added or taken off, the second if you sell them again. Otherwise export the products again and repeat the round.
+- **Look at the date of the file of products.** The last lines say if the list for sale is that of the last export, letter for letter, and if it has items without a row in the last export that have older rows now. The first is right if nothing was added or taken off, the second if you sell them again, or if the last export lacked their orders. Otherwise export the products again and repeat the round.
 - **Read the last lines.** They give the date of the newest order, how well the lists did and three customers' lists before and now, by the products' names ([what to look for](RUNNING.md#the-last-lines-of-a-round)). The mail then says what a customer is shown: treat it as personal data.
 - **To go back to the bundle of the week before** if the export was wrong: `mv .env.before .env && docker compose up -d`. The gateway then forgets the orders of this export too.
 - **To go back if the export was right** and only the lists are worse, keep its orders, or customers are shown again what they bought last week: `sed -i /^BUNDLE=/d .env && grep ^BUNDLE= .env.before >> .env && docker compose up -d`.
