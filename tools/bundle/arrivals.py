@@ -8,6 +8,7 @@ usage: arrivals.py orders WORK [NAME...]
        arrivals.py widths|choose WORK OUT
        arrivals.py check WORK WAY OUT
        arrivals.py early WORK [--jobs N]
+       arrivals.py texts WORK OUT
 
 NAME is one of SETS. orders downloads a set and keeps the customer, the item
 and the time of each purchase in WORK, and what the set says of each item, and
@@ -28,7 +29,8 @@ the bundles of the half that chooses, of the one that checks, or of those by
 which widths says how much the check will be able to tell, and keeps in WORK what
 is right; it goes on where it was. At MARKED it asks a text model too. choose and
 check write the table of their half and apply D361's rule. early asks two shops
-for a month of 2018, with the texts of 2023 and with those of 2018.
+for a month of 2018, with the texts of 2023 and with those of 2018, and texts
+writes what that changes.
 
 OUT must not exist. It needs three packages more: uv run --with pyarrow==22.0.0
 --with openpyxl==3.1.5 --with orjson==3.11.4. None of what WORK holds enters the
@@ -817,6 +819,40 @@ def shop_table(shops_):
     return out
 
 
+def beside(work, x, which):
+    """What stands beside the ways and in no rule: the best sellers, for the customers of the ways and for those without an order, and the model in place of the words."""
+    out = ["", "## The best sellers of 14 days, and customers without an order, who are shown them", "", "| Shop | Right of 100 requests, of customers who had bought | Requests without an order | Right of 100, as 0.7.0 | if the bundle knows the items for sale | Change |", "|---" * 6 + "|"]
+    for name, ks in half(work, which).items():
+        parts = [np.load(work / name / "lists" / f"{k}-sellers.npz") for k in ks]
+        known, before, after = (np.concatenate([d[what] for d in parts]).sum(1) for what in ("known-0", "came-0", "came-1"))
+        drawn = sh.resampled([before.astype(float), after.astype(float)], [u for d in parts for u in d["strangers"].tolist()])
+        out.append(f"| {name} | {known.mean() * 100:.2f} | {len(before):,} | {before.mean() * 100:.2f} | {after.mean() * 100:.2f} | {said(after.sum() / before.sum() - 1, drawn[:, 1] / drawn[:, 0] - 1)} |")
+    if which == "choose":
+        out += ["", f"## The column by all-MiniLM-L6-v2 in place of the words", "", "| Shop | Right of 100 requests, by words | by the model | never bought, by words | by the model | The model over the words, all right items |", "|---" * 6 + "|"]
+        for name in MARKED:
+            right = np.concatenate([np.load(work / name / "lists" / f"{k}-model.npz")["right"] for k in half(work, which)[name]])
+            words_, n = x[name].right[:, WAYS.index(COLUMN)], len(right)
+            drawn = sh.resampled([words_.sum(1).astype(float), right.sum(1).astype(float)], x[name].users.tolist())
+            out.append(f"| {name} | {words_.sum() * 100 / n:.2f} | {right.sum() * 100 / n:.2f} | {words_[:, 0].sum() * 100 / n:.3f} | {right[:, 0].sum() * 100 / n:.3f} | {said(right.sum() / words_.sum() - 1, drawn[:, 1] / drawn[:, 0] - 1)} |")
+    return out
+
+
+def texts_apart(work, out):
+    """What the ways find in August 2018 by the texts of that year and by those of 2023."""
+    text = ["# What the texts of 2023 know of the future", "", f"`arrivals.py texts` at {sh.head()}: 28 days from 2018-08-01 at two of the shops that choose. Items that the crawl of 2018 lacks have no words in either.", "",
+            "| Shop | Requests | Items with words | whose name is the same in both | Way | Change of the right items over 0.7.0, by the texts of 2018 | by those of 2023 | Never bought items right, by 2018 | by 2023 |", "|---" * 9 + "|"]
+    for name in CRAWLED:
+        a, b = (dict(np.load(work / name / "lists" / f"in-2018-by-{year}.npz")) for year in ("2018", "2023"))
+        for n, way in enumerate(WAYS):
+            changes = []
+            for d in (a, b):
+                x, y = (d[f"right-{m}"].sum(1).astype(float) for m in (0, n))
+                drawn = sh.resampled([x, y], d["users"].tolist())
+                changes.append(said(y.sum() / x.sum() - 1, drawn[:, 1] / drawn[:, 0] - 1) if n else "")
+            text.append(f"| {name} | {len(a['users']):,} | {a['covered']:.0%} | {a['alike']:.0%} | {way} | {' | '.join(changes)} | {a[f'right-{n}'][:, 0].sum()} | {b[f'right-{n}'][:, 0].sum()} |")
+    sh.write(out, text)
+
+
 def choose(work, out):
     """D361's choice."""
     x = {name: found(work, name, ks) for name, ks in half(work, "choose").items()}
@@ -832,7 +868,7 @@ def choose(work, out):
             gains[way] = mean[0]
         text.append(f"| {way} | " + " | ".join(said(*c) for c in (*three, mean)) + f" | {never:.3f} | {'the simple method' if way == LAST else 'refused' if refused else ''} |")
     taken = next((way for way in WAYS if way in gains and gains[way] >= max(gains.values()) - .005), None)
-    sh.write(out, [*text, "", f"**Taken: {taken or 'none'}.**"])
+    sh.write(out, [*text, "", f"**Taken: {taken or 'none'}.**", *beside(work, x, "choose")])
 
 
 # The check
@@ -873,7 +909,7 @@ def check(work, way, out):
             value = np.mean([(x[name].right[:, n, 0] - x[name].right[:, m, 0]).mean() for name in names]) * 100
             held.append((f"never bought items right for 100 requests, less those of \"{other}\", the mean of {what}", f"{value:+.3f} ({lo:+.3f} to {hi:+.3f})", lo > 0))
     sh.write(out, ["# Ways to show items that nobody has bought: the check", "", f"`arrivals.py check` at {sh.head()}, of the way \"{way}\".", "", "| Line | | holds |", "|---" * 3 + "|", *(f"| {what} | {value} | {'yes' if ok else '**no**'} |" for what, value, ok in held),
-                   "", *shop_table(x), "", "## By how often the customer had bought", "", "| Shop | " + " | ".join(groups) + " |", "|---" * 4 + "|", *(f"| {name} | " + " | ".join(said(*changes[name, who]) for who in groups) + " |" for name in x)])
+                   "", *shop_table(x), "", "## By how often the customer had bought", "", "| Shop | " + " | ".join(groups) + " |", "|---" * 4 + "|", *(f"| {name} | " + " | ".join(said(*changes[name, who]) for who in groups) + " |" for name in x), *beside(work, x, "check")])
 
 
 def widths(work, out):
@@ -891,7 +927,7 @@ def widths(work, out):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("step", choices=("orders", "ceiling", "ask", "choose", "check", "early", "widths"))
+    p.add_argument("step", choices=("orders", "ceiling", "ask", "choose", "check", "early", "texts", "widths"))
     p.add_argument("work", type=pathlib.Path)
     p.add_argument("rest", nargs="*")
     p.add_argument("--jobs", type=int, default=3)
@@ -914,6 +950,8 @@ def main():
             list(pool.map(early, [(name, year, a.work) for name in CRAWLED for year in ("2018", "2023")]))
     elif a.step == "check":
         check(a.work, a.rest[0], pathlib.Path(a.rest[1]))
+    elif a.step == "texts":
+        texts_apart(a.work, pathlib.Path(*a.rest))
     elif a.step == "widths":
         widths(a.work, pathlib.Path(*a.rest))
     else:

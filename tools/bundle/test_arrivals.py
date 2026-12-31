@@ -133,6 +133,7 @@ def kept(work, name, ks, gains, never=(0, .01, .06, .06, .02), orders=(1, 3)):
 def few_draws(monkeypatch):
     monkeypatch.setattr(arrivals.sh, "RESAMPLES", 400)
     monkeypatch.setattr(arrivals.sh, "head", lambda: "a commit")
+    monkeypatch.setattr(arrivals, "beside", lambda *_: [])
 
 
 def test_the_choice_takes_less_code_where_the_gain_is_as_good_and_no_way_that_loses(tmp_path, few_draws):
