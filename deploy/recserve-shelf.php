@@ -31,6 +31,7 @@ function recserve_customer($order) {
 
 // The page holds an empty place, the same for everybody, so that a cache may keep it. The browser then asks for the shelf by POST.
 // On the page of a category the shelf is of that category. category="Clothing > Hoodies" names another, and category="" the whole shop.
+// On the page of a product the browser says which one it is, and the shelf leaves it out.
 // What stands between [recserve_shelf] and [/recserve_shelf] is given back, or two reviews could hide those between them.
 add_shortcode('recserve_shelf', function ($given, $content = '') {
 	if (!function_exists('WC')) { // switched off, and this plugin not with it, as wp-cli does it
@@ -42,7 +43,7 @@ add_shortcode('recserve_shelf', function ($given, $content = '') {
 	// too, and is asked for again when the page is back. The address is the page's own, so that a shop in several languages answers in that of the page.
 	return '<div id="' . $id . '" class="woocommerce"></div>' . wp_get_inline_script_tag(
 		'(() => { let asked = 0; const put = shelf => { document.getElementById("' . $id . '").innerHTML = shelf; }; const ask = () => { const mine = ++asked; '
-		. 'fetch("?wc-ajax=recserve_shelf", {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . '})}).then(r => r.ok ? r.text() : "")'
+		. 'fetch("?wc-ajax=recserve_shelf", {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . ', item: ' . (is_product() ? get_queried_object_id() : 0) . '})}).then(r => r.ok ? r.text() : "")'
 		. '.then(shelf => { if (mine === asked) put(shelf); }); }; '
 		. 'addEventListener("pagehide", () => { asked++; put(""); }); addEventListener("pageshow", e => { if (e.persisted) ask(); }); ask(); })();'
 	) . $content;
@@ -83,6 +84,7 @@ add_action('wc_ajax_recserve_shelf', function () {
 	}
 	// The product in the language of the page, by the filter of WPML, which Polylang has too. Without either the ID stays.
 	$ids = array_unique(array_map(fn($id) => apply_filters('wpml_object_id', (int) $id, 'product', true), array_column($got['items'] ?? [], 'id')));
+	$ids = array_diff($ids, [(int) filter_input(INPUT_POST, 'item')]); // the page's own; WordPress would take the name product for a request of its own
 	$products = array_filter(array_map('wc_get_product', $ids), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
 	$row = wc_get_default_products_per_row();
 	if (count($products) >= $row) {
