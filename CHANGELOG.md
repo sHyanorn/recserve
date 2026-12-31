@@ -2,7 +2,7 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.6.0] - 2027-01-07
+## [0.6.0] - 2026-12-31
 
 ### Security
 
@@ -16,7 +16,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 - **Change the gateway first and the bundle after it,** by [the commands for your shop](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-050-to-060) (D328). A 0.6.0 gateway serves the bundle that you have as before. The next round of the new `weekly.sh` builds a new one, which a 0.5.0 gateway refuses (D245), and with it the lists change ([by how much](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#what-changes-in-the-lists)). If your `compose.yaml` is that of docs/SHOPS.md, keep it. Keep the bundle that you have too: the [way back](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#back-to-050) needs it.
 - **Without Valkey,** as with that file or with `docker run`, a gateway forgets at every start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again after it. With that file each round starts the gateway, so send them after each. The round's last lines say so if the gateway had a list. The WooCommerce plugin leaves out what is sold out by itself.
-- **WooCommerce:** the lines that you have go on working, without names and categories. For these tick `Name` and `Categories` too in the export of the products, and in the same week give the split that file as it is, without the `awk` line ([steps](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#woocommerce)).
+- **WooCommerce:** the lines that you have go on working, without names and categories. For these tick `Name` and `Categories` too in the export of the products, and in the same week give the split that file as it is, without the `awk` line ([steps](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#woocommerce)). In the export of the orders take out the status `On hold`: nobody has paid such an order yet, and it could be placed only to see what others bought. The first round after that says that rows of the last export are gone.
 
 ### New
 
