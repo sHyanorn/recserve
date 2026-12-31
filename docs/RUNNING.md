@@ -21,7 +21,7 @@ What [README.md](../README.md#your-own-data)'s commands do:
 
 ### On public data
 
-To try the service and measure its speed without orders of your own, on Linux with Go 1.27.4 and a C compiler, [uv](https://docs.astral.sh/uv/), make, curl, sha256sum and awk:
+To try the service and measure its speed without orders of your own, on Linux with Go 1.27.5 and a C compiler, [uv](https://docs.astral.sh/uv/), make, curl, sha256sum and awk:
 
 ```bash
 make data DATA=data      # Amazon Reviews 2023 Video_Games: three files, 13 MB
@@ -104,7 +104,7 @@ Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests 
 
 ### From source
 
-On Linux, Go 1.27.4 needs a C compiler, as the gateway links ONNX Runtime's Go binding through cgo. [uv](https://docs.astral.sh/uv/) installs the bundle tools' packages, and Python 3.12 or later if there is none. README.md's path from your own events to an answer is then:
+On Linux, Go 1.27.5 needs a C compiler, as the gateway links ONNX Runtime's Go binding through cgo. [uv](https://docs.astral.sh/uv/) installs the bundle tools' packages, and Python 3.12 or later if there is none. README.md's path from your own events to an answer is then:
 
 ```bash
 make split CSV=data/orders.csv FOR_SALE=data/for-sale.csv DATA=data/shop CATEGORY=Shop

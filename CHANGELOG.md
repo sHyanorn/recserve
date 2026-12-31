@@ -91,6 +91,7 @@ Your lists will change. The gains are from offline checks, each by a rule writte
 
 ### Fixed
 
+- **Security: wrong values in a request cost less.** Go 1.27.4, which 0.4.0 is built with, spends memory on each wrong value of a JSON body (GO-2026-7038). One request of 1 MiB, the largest allowed, took 0.19 seconds and 120 MiB. With Go 1.27.5 it takes 0.05 seconds and 44 MiB. Without `-api-token-file` anybody who reaches the port can send one.
 - **Faults of an export.** Rows with a quantity of 0 no longer count as purchases. The split refuses several items in one cell and a list of items for sale that lacks a fifth of what sold in the last 30 days. It names a column that says refunded or cancelled, and still takes those rows ([rules](https://github.com/sHyanorn/recserve/blob/main/tools/bundle/README.md#from-one-csv)).
 - **A shop that is too small** is told about how many orders it needs. Under about 10 order lines per item [a simple list](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#items-to-buy-again) does as well or better.
 - **The build says when too few customers buy again** for `"own":"auto"` to learn from, and what to send in its place.
