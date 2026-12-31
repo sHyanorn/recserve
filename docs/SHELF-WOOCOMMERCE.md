@@ -28,7 +28,7 @@ The place stays empty, and the rest of the page is as it was. If you are logged 
 - `What answers at … is no recserve gateway`: the address at the top of the file is another service's, as that of the shop itself, or has the port 8081 or a path as `/v1` behind it.
 - `the bundle does not know the item`: nobody had bought this product by the last round, and the gateway was too slow to be asked for another list.
 - `Operation timed out`: it took longer than a second. For the next 30 seconds no shelf asks, so that a gateway that hangs does not slow the shop.
-- `2 products to show, and a row has 4`: hidden and sold out products are left out, and a row that is not full is not shown.
+- `2 products to show, and a row has 4`: hidden and sold out products are left out, and so is what the customer who is logged in has bought in the last year. In a small category too few can be left for them, while a visitor has a row. A row that is not full is not shown.
 - `the bundle does not know the category`: it is written another way, or it is new since the last round.
 
 If there is no line either, the browser runs no JavaScript or the plugin is not active. If the shelf stays after you have switched the plugin off, or a new address changes nothing, the file is in `mu-plugins/` too, as the tab `Must-Use` under Plugins shows. Delete that one.

@@ -5273,3 +5273,27 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What a stranger can learn from it is what stands on the product's page, but 20 items where the page shows four. D415 and D440 say what an item page tells
 - Not tried in a shop of Shopify's, since we have none, nor in the made-up one of D409. The file ran in `scripts/shelf-check.mjs`
 - Tests: `TestShelfNeedsTheShopsSignature` asks each broken signature on a product's page too. Planted once each, and each made it fail: a wrong signature that loses the item, an item before signed purchases, an item before a category, and an unknown item as an error. `scripts/shelf-check.mjs` says what the page of a product sends, and failed with a file that does not send it
+
+## D450 On Shopify the shelf goes last on the page, as on WooCommerce
+- Date: 2026-12-31
+- State: in for 0.7.0, as documents
+- The section has no height until its row comes, and then pushes down what is below it, by about 510 px at a width of 1,280 px and 610 px at 390 px. Measured in a made-up shop like that of D409, with Shopify's Liquid and the theme Dawn, as a visitor, by the browser's layout shift (CLS), where 0.1 is still taken for good:
+
+  | Where the shelf stands | 1,280 px | 390 px |
+  |---|---:|---:|
+  | near the top of the page, with a plain block of 1,500 px below it | 0.31 | 0.60 |
+  | near the top of the page, with one small line below it | 0.012 | 0.025 |
+  | below the first screen, with 1,500 px above it and no scrolling | 0 | 0 |
+
+- With 150 ms of delay the row came 0.85 to 1.0 seconds after the page
+- Decision: docs/SHELF-SHOPIFY.md says to put the section last on each page, below what a visitor sees first, and gives the figures of the first and the last row. The file keeps no room, since a shelf may stay empty (D401)
+- Not measured: a theme's own footer below the shelf. It is higher than the one small line, so on a short page, where both are on the first screen, the shift can be larger than in the second row
+
+## D451 At a small shop the build's word that the ranker does worse than none is no reason to wait
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Problem: the build said so and sent the owner to `compare-bundles` before they serve the bundle, to ask whether it beats the best sellers. docs/SHOPS.md did not know the message. In a made-up shop of 301 orders and 41 customers it came with 28.0% by the ranker and 38.0% without it, counted on 25 customers, and in the next week with 26.8% and 37.0% on 23. A third build, of the first week's orders with `--cutoff`, had 44.2% and 36.5% on 26, and no message
+- **What is known of such shops** ([table](../bench-results/rankers/small.md), D162): of the 157 that were drawn from larger ones and had 10 to 29 customers who teach the ranker, which are those that the message counts, it found more than none in 83%, fewer in 13% and certainly fewer in 1%. With 1 to 9 it was 53%, 27% and 2%, and with 100 to 299 87%, 10% and 1%
+- **What `compare-bundles` can tell** ([table](../bench-results/compare-bundles/verdicts.md), D390): a list that finds twice as much is named in 26% of the files with 20 customers, 67% with 80 and 97% with 200, and one that finds 1.2 times as much in 7%, 32% and 68%
+- Decision: docs/SHOPS.md says to serve the bundle if the message counted fewer than 200 customers, and from 200 on to compare it with its ranker and without it before the ranker is left out. The build's message says the second too, in place of the question about the best sellers, and tools/bundle/README.md has the 200
+- Limits: the 200 is read off these tables and was not tried. The newest file has more customers than the message counts, so a comparison can tell something a little before that. How often the message comes at small shops was not counted, nor how often the ranker is worse where it came
