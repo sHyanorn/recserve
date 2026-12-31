@@ -24,6 +24,7 @@ uv run --with openpyxl==3.1.5 python shelf_rules.py -h  # what a list tells of a
 uv run --with openpyxl==3.1.5 python sellers.py WORK OUT  # best sellers counted by events and by customers, on that shop and on a site's clicks (D107, make bench-sellers)
 uv run --with openpyxl==3.1.5 python short_histories.py -h  # what the length of a user vector and the rerank for diversity cost customers with one order, on three shops, and the check on two Amazon categories (D140 to D142)
 uv run --with openpyxl==3.1.5 python bundle_age.py -h  # what a bundle's age costs, and the check of the bundle of every order (D145 to D147); bundle_age_posthoc.py asks its answers again
+uv run --with openpyxl==3.1.5 python mail_age.py -h  # what a file of lists for a shop's e-mails still finds 7 to 28 days after its export, beside the best sellers of that day (D453); needs bin/gateway
 uv run --with openpyxl==3.1.5 python rankers.py -h  # where the items that customers buy are lost, what other rankers make of the same candidates, and the check of the ranker of trees on new data (D160 to D164); rankers_posthoc.py asks its answers more
 uv run --with openpyxl==3.1.5 python again.py -h  # which order of a customer's own items and new ones shows a shop's customers most of what they buy, theirs from before included (D190 to D194)
 uv run --with openpyxl==3.1.5 python own_lists.py -h  # what simple lists of a customer's own purchases get beside `own` "auto" (D164)
