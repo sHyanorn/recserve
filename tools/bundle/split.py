@@ -56,6 +56,7 @@ GUESTS = 0.05  # the share of the rows above which one user may stand for every 
 # The least share of the newest file's rows that repeat an item of their customer among the shops where "auto" had 1.10 times the right items of five
 # places or more, down to a whole percent (D188, bench-results/again/repeats.md). One without that gain has 18.9%, so the share says little.
 REPEATS = 0.05
+LINES = 10  # rows for each item from which on "auto" is worth trying (D249): with fewer a number finds as much or more (D423)
 SOON = 20  # rows that repeat an item of their customer within an hour, from which on, if they are a tenth of all that repeat one, the split says so (D213)
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
 LEAST = 0.9  # the share of the last export's rows that must be here again, that of a swap's warning (D155)
@@ -801,7 +802,9 @@ def main(argv):
               "recommended: they are new, or never sold, or the two files write their IDs differently")
     again = bought_again(rows, files[2])
     print(f"bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "
-          + ('"own":"auto" in a request gives places to such items, and is worth trying: offline, customers with several orders bought 1.2 to 1.5 times '
+          + (f'there are only {10 * len(rows) // items / 10} rows for each item, so to show such items send as many own as the shelf has places, as "k":10,"own":10 in a request'
+             if len(rows) < LINES * items else
+             '"own":"auto" in a request gives places to such items, and is worth trying: offline, customers with several orders bought 1.2 to 1.5 times '
              "as many of ten items with it as with five places for those, at a wholesaler, a supermarket, a grocery and a cosmetics shop with 5.5% to 45%, "
              "and 1.04 times at an electronics shop with 19%" if again >= REPEATS else
              '"own":"auto" in a request gives places to such items, and was measured only at shops with 5.5% or more'))

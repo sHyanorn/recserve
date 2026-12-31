@@ -721,14 +721,25 @@ def test_two_columns_of_quantities(tmp_path, capsys, clock):
 def test_bought_again(tmp_path, capsys, clock, again, says):
     """The share counts an item at an earlier time only, and the shops' record says from where on own is worth trying."""
     # Of the 30 newest of 300 rows 3, or 1, repeat an item of their customer, and 2 one of another customer.
-    rows = [(f"u{k % 25}", f"i{k}", NOW - (400 - k) * HOUR) for k in range(270)]
+    rows = [(f"u{k % 25}", f"i{(k % 25 + k // 25) % 25}", NOW - (400 - k) * HOUR) for k in range(270)]
     rows += [("u1", again[0], NOW - 50 * HOUR), ("u2", again[1], NOW - 49 * HOUR), ("u1", again[2], NOW - 48 * HOUR)]
-    rows += [("u3", "j", NOW - 47 * HOUR), ("u4", "j", NOW - 46 * HOUR)] + [(f"u{k % 25}", f"n{k}", NOW - (40 - k) * HOUR) for k in range(25)]
+    rows += [("u3", "j", NOW - 47 * HOUR), ("u4", "j", NOW - 46 * HOUR)] + [(f"u{k % 25}", "n", NOW - (40 - k) * HOUR) for k in range(25)]
     with open(tmp_path / "e.csv", "w", newline="") as f:
         csv.writer(f).writerows([("user_id", "item_id", "timestamp"), *rows])
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert len(splits(tmp_path / "d")[2]) == 30
     assert "bought again: " + says in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("lines, says", [
+    (299, 'there are only 9.9 rows for each item, so to show such items send as many own as the shelf has places, as "k":10,"own":10 in a request\n'),
+    (300, '"own":"auto" in a request gives places to such items, and is worth trying')])
+def test_own_by_the_rows_of_an_item(tmp_path, capsys, clock, lines, says):
+    """Of 30 items. With fewer than 10 rows for each the split names a number in place of "auto" (D423)."""
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([("user_id", "item_id", "timestamp"), *((f"u{k % 25}", f"i{k % 30}", NOW - (400 - k) * HOUR) for k in range(lines))])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert "an item that their customer had bought before; " + says in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("again, soon", [

@@ -21,7 +21,7 @@ The intervals are for other customers of the same shops and weeks. In other mont
 
 The weighed BM25 has [recent purchases and sales weighed more](bench-results/partners/loss.md#older-purchases-that-count-for-less-and-what-sells-now). The own list, the best of three, ranks what the customer buys most and others buy again. The [rule](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28) was written beforehand, for 0.6.0. The Amazon rows are [0.6.1's](docs/BENCHMARKS.md#what-the-rule-of-seven-costs-2026-12-31), which finds as much as 0.6.0 at the supermarket. The grocery was not counted again.
 
-**Where a simple method is ahead for certain:** at the supermarket BM25 for new items, also for customers with several orders alone (0.4% each), and the own list for customers with several orders (0.2%). In small shops of one marketplace, `megamarket`, `"own":"auto"` finds 8% to 25% fewer right items than the [simple list](#your-own-data), and `"own":10` is level with it, or 1.4% behind where 50 or more customers bought again. At the other, `marketplace`, `"auto"` finds 2% to 4% more. Of new items the best sellers find 2% more at two of six sizes of small shops.
+**Where a simple method is ahead for certain:** at the supermarket BM25 for new items, also for customers with several orders alone (0.4% each), and the own list for customers with several orders (0.2%). In small shops with few order lines per item `"own":"auto"` finds up to 25% fewer right items than the [simple list](#your-own-data): send [`"own":10`](docs/RUNNING.md#items-to-buy-again) there.
 
 **New items need a second request,** without `own`: of the supermarket's 31.4 only 1.7 are new to the customer.
 
