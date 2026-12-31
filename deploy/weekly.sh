@@ -41,10 +41,14 @@ day() { date -u -d "@$(($1 / 1000))" '+%F %T UTC'; }
 these() { echo "{\"files\":[\"${1//,/\",\"}\"]}"; }
 swap_to() { echo "curl -s localhost:8081/v1/admin/swap -d '{\"bundle\":\"$1\"}'"; }
 
+# One round at a time: a second one would remove the container of the first one's step. The steps do not hold the lock, so it goes with a script that is killed.
+exec 9< .
+flock -n 9 || [ $? != 1 ] || fail "another round runs in this directory. Wait until it has ended, and run this again if you still need it"
 [[ ${1-csv} != -* || $1 = --for-sale ]] && [ -f .env ] || fail 'usage: weekly.sh [CSV] [--for-sale FILE] [OPTION of split...], beside a .env with BUNDLE=<the directory of the bundle served>'
 old=$(setting BUNDLE)
 [ -d "$old" ] || fail ".env gives BUNDLE=$old, which is no directory here; want that of the bundle served, as day1/bundle/<version>"
 held=$(setting PRELOAD)
+[ "$(served 2> /dev/null)" ] || fail "no gateway answers at localhost:8080. Start it with docker compose up -d, or docker start and the name of your container, wait until its log says serving, and run this again"
 serves "$old" || fail "the gateway at localhost:8080 does not serve $old, which .env names. A container started again begins with the bundle and the files that it was made with. Bring back those of .env, and run this again:${held:+
   curl -s localhost:8081/v1/admin/preload -d '$(these "$held")'}
   $(swap_to "$old")"
@@ -63,8 +67,8 @@ new= loaded= child= list= out=$(mktemp) err=$(mktemp)
 
 # A signal ends a step of long at once, and waits for one of whole, which must
 # not stop half way. long runs its step in a process of its own.
-long() { "$@" & child=$!; local status=0; wait "$child" || status=$?; child=; return $status; }
-whole() ( trap '' INT TERM HUP; "$@" )
+long() { "$@" 9<&- & child=$!; local status=0; wait "$child" || status=$?; child=; return $status; }
+whole() ( trap '' INT TERM HUP; exec 9<&-; "$@" )
 remove() { docker rm -f weekly-tool > /dev/null 2>&1 || true; }
 finish() {
   status=$?
@@ -169,7 +173,7 @@ long splits "$@" > "$out" || {
 }
 cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
-list=$(grep -E 'first sold in the last 7 days|had no rows in the last export|is the file of the last export|taken as purchases|came since the last export|count as cancelled|your shop usually has|has no order|categories of the last export|later than now|of the last export are gone|not compared with the last export|Are these your customers' "$out" || true)
+list=$(grep -E 'first sold in the last 7 days|had no rows in the last export|is the file of the last export|taken as purchases|came since the last export|count as cancelled|over 30 days before the last export|customers of the last 365 days bought no|in capital letters alone|your shop usually has|has no order|categories of the last export|later than now|of the last export are gone|not compared with the last export|Are these your customers' "$out" || true)
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts) made=0 older=
 [ ! -e "$week/Shop.exported" ] || read -r _ _ made < "$week/Shop.exported"
@@ -221,7 +225,8 @@ sync .env
 if [ "$again" ]; then
   out_of_stock=$(unsold) || true
   back="mv .env.before .env && $again"
-  whole $again || fail "docker compose could not start the gateway again. To go back: $back"
+  # In a session of its own, since docker compose takes a Ctrl-C whatever trap says, and would leave the gateway stopped.
+  whole setsid $again || fail "docker compose could not start the gateway again. To go back: $back"
   long curl -fsS --retry 300 --retry-delay 1 --retry-all-errors localhost:8080/readyz 2> /dev/null && serves "$new" ||
     fail "started again on .env, the gateway does not serve $new: docker compose logs gateway says why. To go back: $back"
   echo "Started again, the gateway serves $new, which .env names."

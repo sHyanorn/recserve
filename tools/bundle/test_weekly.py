@@ -36,14 +36,16 @@ case "$*" in
 *" build "*) echo "build: a note" >&2; echo $BUILT ;;
 "compose --progress quiet run "*) echo "came,user_id,item_id,ts" ;;
 "compose ps "*) echo 0123 ;;
-"compose up "*) echo "$THEN" > served; [ -z "$KEPT" ] || echo "$KEPT" > stock ;;
+"compose up "*)
+  touch starting; [ -z "$STARTING" ] || python3 -c "$STARTING" || exit 130
+  echo "$THEN" > served; [ -z "$KEPT" ] || echo "$KEPT" > stock ;;
 esac
 rm -f running/weekly-tool
 """
 CURL = r"""#!/bin/bash
 echo "curl $*" >> "$LOG"
 case "$*" in
-*/metrics) echo "recserve_bundle_info{model_version=\"$(cat served)\"} 1"; [ ! -e stock ] || echo "recserve_out_of_stock_items $(cat stock)" ;;
+*/metrics) [ "$FAIL" != metrics ] || exit 7; echo "recserve_bundle_info{model_version=\"$(cat served)\"} 1"; [ ! -e stock ] || echo "recserve_out_of_stock_items $(cat stock)" ;;
 */readyz) ;;
 */v1/recommend*) [ -z "$TOOK" ] || python3 -c "$TOOK" "$*" ;;
 */preload*) [ "$FAIL" != preload ] || exit 22; echo '{"events":9}' ;;
@@ -75,7 +77,7 @@ def placed(d, **settings):
         (d / "bin" / name).parent.mkdir(exist_ok=True)
         (d / "bin" / name).write_text(text)
         (d / "bin" / name).chmod(0o755)
-    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "KEPT": "", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY), "MADE": "", "ROWS": "", "TOOK": "",
+    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "KEPT": "", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY), "MADE": "", "STARTING": "", "ROWS": "", "TOOK": "",
            "ANSWER": '{"model_version":"new"}', "TMPDIR": str(d), **settings}
     return {"cwd": d, "env": env}
 
@@ -338,7 +340,11 @@ def test_items_that_the_list_brought_back_are_named_again_at_the_end(tmp_path):
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
 
 
-@pytest.mark.parametrize("note", ["note: for-sale.csv is the file of the last export, letter for letter", "note: 12 rows were taken as purchases, though 'Status' has 'refunded' (12)",
+@pytest.mark.parametrize("note", ["note: for-sale.csv is the file of the last export, letter for letter",
+                                  "left out: 12 purchases came after the last order of the last export and before its file was made, so they count as cancelled",
+                                  "left out: 6 purchases without a customer or an item, or with a time over 30 days before the last export's end",
+                                  "note: 90 of the 100 customers of the last 365 days bought no product that 7 customers bought",
+                                  "note: 3 users are here under two IDs or more that differ in capital letters alone", "note: 12 rows were taken as purchases, though 'Status' has 'refunded' (12)",
                                   "warning: orders.csv has no order with a customer on 2026-12-20, where the shop usually has 70",
                                   "606 rows of the last export are gone: 6 of 2026-06-17, 6 of 2026-08-22, 5 of 2025-10-09, 589 of other days",
                                   "note: not compared with the last export, since day1 has no row from 2026-09-20 on"])
@@ -480,6 +486,40 @@ def test_compose_starts_the_gateway_again_on_the_new_bundle(tmp_path, then, stat
     assert calls.index("docker compose up -d --no-deps gateway") > next(k for k, c in enumerate(calls) if "/swap" in c)
     assert "BUNDLE=week-" in (tmp_path / ".env").read_text()
     assert "To go back: mv .env.before .env && docker compose up -d --no-deps gateway" in r.stdout + r.stderr
+
+
+def test_a_signal_while_compose_starts_the_gateway(tmp_path):
+    """Ctrl-C goes to every process of the terminal, and docker compose, which takes signals whatever the script does, would leave the gateway stopped."""
+    (tmp_path / "compose.yaml").write_text("")
+    p = start(tmp_path, "orders.csv", KEPT="0", STARTING="import signal, sys, time; signal.signal(signal.SIGINT, lambda *_: sys.exit(1)); time.sleep(1)")
+    once(p, (tmp_path / "starting").exists)
+    time.sleep(0.4)
+    os.killpg(p.pid, signal.SIGINT)
+    r, _ = end(tmp_path, p)
+    assert r.returncode == 130 and (tmp_path / "stock").exists() and "stopped by a signal" in r.stderr, r.stderr  # which the gateway writes once it has started
+
+
+@pytest.mark.parametrize("killed", [False, True])
+def test_two_rounds_at_once(tmp_path, killed):
+    """The second would remove the container of the first one's step. After a round that was killed in a step another one goes through."""
+    p = start(tmp_path, "orders.csv", SLOW="split")
+    once(p, (tmp_path / "running/weekly-tool").exists)
+    if killed:
+        p.kill()
+        p.communicate()
+    r = subprocess.run([SCRIPT, "orders.csv"], **placed(tmp_path), capture_output=True, text=True)
+    assert (r.returncode == 0) == killed == ("another round runs in this directory" not in r.stderr), r.stderr
+    if not killed:
+        assert len(r.stderr.splitlines()) == 1 and p.poll() is None and (tmp_path / "running/weekly-tool").exists()
+        p.terminate()
+        end(tmp_path, p)
+
+
+def test_no_gateway_answers(tmp_path):
+    """The commands that bring back the bundle of .env would fail too, so the message says to start the gateway."""
+    r, calls = weekly(tmp_path, "orders.csv", FAIL="metrics")
+    assert r.returncode == 1 and steps(calls) == [] and "no gateway answers at localhost:8080. Start it with docker compose up -d" in r.stderr
+    assert "admin/swap" not in r.stderr
 
 
 @pytest.mark.parametrize("held, kept, says", [("3", "0", True), ("3", "3", False), ("0", "0", False)])

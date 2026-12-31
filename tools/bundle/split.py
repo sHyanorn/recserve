@@ -66,6 +66,7 @@ GUESTS = 0.05  # the share of the rows above which one user may stand for every 
 REPEATS = 0.05
 SOON = 20  # rows that repeat an item of their customer within an hour, from which on, if they are a tenth of all that repeat one, the split says so (D213)
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
+CROWD = 7  # recommend.Crowd: the customers who must have bought an item, and another one, for a gateway to read it in a history (D420)
 LEAST = 0.9  # the share of the last export's rows that must be here again, that of a swap's warning (D155)
 CUSTOMERS = 20  # of a day in the last export, or of days together, from which on the loss of half of them ends the split (D174)
 # The share of what sold in the last 30 days from which on a list for sale is taken for a part of one, here and in shopify.py: a whole one lacked 0% and
@@ -305,6 +306,23 @@ def lines_of_one_order(rows):
     return again, soon
 
 
+def best_sellers_alone(rows):
+    """What to say of the customers of whose purchases a gateway reads nothing, since none of these products has CROWD customers behind it, counted as the gateway does:
+    who bought it within five lines of another one, the later of the two in the last year and the earlier at most a year before (D420). rows are (time, user, item) in order."""
+    year, lines, behind = RETENTION_DAYS * DAY, {}, {}
+    for ts, user, item in rows:
+        before = lines.setdefault(user, [])
+        for t, other in before[-5:] if ts > rows[-1][0] - year else ():
+            if other != item and t >= ts - year:
+                behind.setdefault(item, set()).add(user)
+                behind.setdefault(other, set()).add(user)
+        before.append((ts, item))
+    had = [items for user in lines if (items := {item for ts, item in lines[user] if ts > rows[-1][0] - year})]
+    alone = sum(all(len(behind.get(item, ())) < CROWD for item in items) for items in had)
+    said = f"{alone} of the {len(had)} customers of the last {RETENTION_DAYS} days bought no product that {CROWD} customers bought, so their lists are the best sellers"
+    return f"note: {said}. That is most of them: until more buy the same products, a shelf of best sellers does as well" if 2 * alone > len(had) else said
+
+
 def customers_elsewhere(path, head, at, others):
     """The column of others in the CSV at path that looks most like the customers', with how many values it has and three of them, or None: one with
     more values than the column at, a tenth of them at two times or more, and few in the rows of one time, where an order has one customer and many items."""
@@ -521,7 +539,7 @@ def rows_since(path, d, category, since, now, for_sale):
             cancelled += int(came) >= since and (listed is None or key[1] in listed) and not near(ts, bought.get(key, ()))
             continue
         if (key[0].lower() in NO_ID or key[1].lower() in NO_ID or "\n" in key[1] or rounded("user", "", user) or rounded("item", "", item)
-                or not since - 30 * DAY < ts <= now + DAY):
+                or not since - 30 * DAY < ts <= now + HOUR):
             odd += 1
         elif listed is not None and key[1] not in listed:
             unlisted[key[1]] += 1
@@ -572,7 +590,7 @@ def rows_since(path, d, category, since, now, for_sale):
              f"{unlisted.total()} more, of {len(unlisted)} items that {'the last' if for_sale is None else 'this'} list for sale does not have, stay out until a new one")
           + f": make a new export by {iso(since + 28 * DAY)[:10]}")
     if odd:
-        print(f"left out: {odd} purchases without a customer or an item, or with a time over 30 days before the last export's end")
+        print(f"left out: {odd} purchases without a customer or an item, or with a time over 30 days before the last export's end or over an hour from now")
 
 
 def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None):
@@ -884,7 +902,8 @@ def main(argv):
                     f". The export has too few orders: these are {orders:,} from {iso(times[0])[:10]} on, and with customers who come back as often it takes "
                     # A quarter more than in proportion, since half of the shops with just so many are refused too (D228).
                     f"about {math.ceil(orders * 1.25 * GOLDEN_CASES / len(known) / 100) * 100 if known else 1000:,}. If there are older ones, export the last two or "
-                    "three years. If not, show the best sellers until then, and to a customer who comes back what they bought most often"))
+                    "three years. If not, show the best sellers until then, and to a customer who comes back what they bought most often")
+                 + f". {best_sellers_alone(rows).removeprefix('note: ')}")
 
     # The build ranks items for GOLDEN_CASES of them, each with RANKED items or more that the user has in none of the files,
     # or with --cutoff in neither of the first two.
@@ -988,6 +1007,7 @@ def main(argv):
         print(f"note: {len(unsold)} of the {len(for_sale - {''})} items that {a.for_sale} lists have no row here, so they cannot be "
               "recommended: they are new, or never sold, or the two files write their IDs differently")
     again = bought_again(rows, files[2])
+    print(best_sellers_alone(rows))
     print(f"bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "
           + ('"own":"auto" in a request gives places to such items, and is worth trying: offline, customers with several orders bought 1.2 to 1.5 times '
              "as many of ten items with it as with five places for those, at a wholesaler, a supermarket, a grocery and a cosmetics shop with 5.5% to 45%, "
