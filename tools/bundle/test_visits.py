@@ -64,8 +64,13 @@ def test_a_page_knows_its_visit_alone_and_no_purchase(monkeypatch):
                 first -= 1
             here = [r[2] for r in mine[first:n]]
             if k == VIEW and i not in here and begin <= order and t >= max(begin, order - 7 * DAY):
+                then = None
+                for a, b in zip(mine[n:], mine[n + 1 :]):
+                    if b[0] - a[0] > 1_800 or then is not None:
+                        break
+                    then = b[2] if b[3] == VIEW and b[2] != i else None
                 bought, had = {r[2] for r in mine if r[3] == BUY and r[0] <= t + 7 * DAY}, {r[2] for r in mine[: n + 1]}
-                want.append(visits.Page(u, t, list(dict.fromkeys([i, *reversed(here)]))[::-1], bought - had, bought & had))
+                want.append(visits.Page(u, t, list(dict.fromkeys([i, *reversed(here)]))[::-1], bought - had, bought & had, then))
     monkeypatch.setattr(visits, "PAGES", 99)
     got = visits.pages(e, begin, end)
     assert sorted(got, key=str) == sorted(want, key=str) and len(got) > 500 and [p.t for p in got] == sorted(p.t for p in got)
@@ -133,3 +138,23 @@ def test_neighbours_by_hand():
     assert one.best([1], 500, 100, 5) == [3, 0, 2]
     assert (one.best([1], 1, 100, 1), one.best([1], 500, 2, 1)) == ([3], [2, 3])  # the newest visit, and the newest two
     assert (one.best([0, 1], 500, 100, 1), one.best([0, 1], 500, 1, 1), one.best([4], 500, 100, 1)) == ([2, 3], [], [])
+
+
+def test_a_category_is_the_latest_before_the_build(tmp_path):
+    """Product 0 moves from category 7 to 8 before the build and to 9 after it, 1 is named after it alone and 2 never."""
+    (tmp_path / "events").mkdir()
+    changes = visits.changes(*(np.array(x) for x in zip((0, 40, 8), (0, 10, 7), (0, 20, 7), (0, 60, 9), (1, 50, 5), (0, 0, -1), (1, 0, -1), (2, 0, -1))))
+    assert changes.T.tolist() == [[0, 0, -1], [0, 10, 7], [0, 40, 8], [0, 60, 9], [1, 0, -1], [1, 50, 5], [2, 0, -1]]
+    for name, x in zip("tuikc", ([45, 55, 70], [0, 0, 1], [0, 2, 1], [VIEW] * 3, changes)):
+        np.save(tmp_path / f"events/{name}.npy", np.array(x))
+    e = visits.load(tmp_path, "events", 50, 60)
+    assert (e.t.tolist(), e.c.tolist()) == ([45, 55], [8, -1, -1])
+
+
+def test_the_mix_by_hand():
+    """Beside [1, 2]: 2's row gives 5 a whole and 6 a half, its category 6 and 7; 1 has no row, and its category gives half as much for 7 and 1, which is not shown."""
+    table = {2: (np.array([5, 6]), np.array([9, 1]))}
+    assert visits.mixed(table, [[6, 7], [7, 1]], [1, 2], 10, 1) == [6, 5, 7]  # 1.5, 1 and 1, by their number
+    assert visits.mixed(table, [[6, 7], [7, 1]], [1, 2], 1, 1) == [6, 5, 7]  # 7 has a half alone
+    assert visits.mixed(table, [[6, 7], [7, 1]], [1, 2], 10, 3) == [6, 7, 5]
+    assert visits.mixed({}, [[], []], [1, 2], 10, 1) == []
