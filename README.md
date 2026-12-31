@@ -13,7 +13,7 @@ recserve recommends items to your shop's customers. It learns from the shop's ow
 | any other that logs its orders | Go by [Your own data](#your-own-data) |
 | under 500 to 1,000 orders in all | Wait, and show your best sellers. With 60 orders a week 1,000 take four months |
 
-A shop with 5,000 orders a week does the same as one with 60. Only a [small one](#your-own-data) shows two shelves in place of one list, new items and what the customer buys most often. The build says if yours is small.
+A shop with 5,000 orders a week does the same as one with 60. Only a [small one](#your-own-data) shows two shelves in place of one list: items new to the customer, and what they buy most often. The build says if yours is small.
 
 **Each week you run one command,** with new exports of the orders and the products: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin`. If the shop sends its purchases as they happen, `bash weekly.sh` alone does in [three weeks of four](#in-production).
 
@@ -26,7 +26,7 @@ Offline, on orders that nobody here had read but for the grocery's:
 | Of 100 items shown, bought | recserve | best simple method | over it, 95% interval | best sellers |
 |---|---:|---|---|---:|
 | Supermarket, four weeks | 31.4 | own list, 31.4 | -0.1% (-0.2% to +0.0%) | 19.0 |
-| Supermarket, new items | 8.32 | BM25, 8.36 | -0.4% (-0.6% to -0.1%) | 7.94 |
+| Supermarket, items new to the customer | 8.32 | BM25, 8.36 | -0.4% (-0.6% to -0.1%) | 7.94 |
 | Amazon health, new items, next review | 0.246 | weighed BM25, 0.203 | +21% (+19% to +23%) | 0.111 |
 | Amazon groceries | 0.344 | weighed BM25, 0.292 | +18% (+15% to +21%) | 0.132 |
 | Amazon sports | 0.252 | weighed BM25, 0.225 | +12% (+9% to +16%) | 0.128 |
@@ -38,7 +38,7 @@ The weighed [BM25](https://github.com/benfred/implicit) has [recent purchases an
 
 **In small shops,** cut from two marketplaces, it helps with new items. Where the build says that fewer than 10 customers could teach the ranker, 0.7.0 finds 24% to 56% more right ones than the best sellers, on orders used before ([record](bench-results/small-shops/check-2.md)). On unread orders 0.6.0 had found 18% fewer where 1 to 9 customers bought again, and of all items 1.6% fewer than a simple list. In one list for both, 0.7.0 finds 2% to 5% more than that list at one marketplace and 3% to 5% fewer at the other ([record](bench-results/small-shops/placed.md)).
 
-**New items need a second request,** without `own`: of the supermarket's 31.4 only 1.7 are new to the customer. With `"own":"auto"` it gets 1.3% fewer right new items than with 0.5.0, and small shops 2.9% to 6.4% ([more](docs/RUNNING.md#what-changes-in-the-lists)). No shop that sells to traders was judged.
+**New items need a second request,** without `own`: of the supermarket's 31.4 only 1.7 are new. With `"own":"auto"` it gets 1.3% fewer right new items than 0.5.0, and small shops 2.9% to 6.4% ([more](docs/RUNNING.md#what-changes-in-the-lists)). No shop that sells to traders was judged.
 
 ## Your own data
 
@@ -61,7 +61,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
  "arm":"default","ranking":"ranker","model_version":"0ebfcd2fad9a","degraded":[],"coverage":{"shards":2,"answered":2}}
 ```
 
-`"own":true` marks items the customer bought before. Send `"own":"auto"` if your customers buy the same things again and your shop is not [small](#your-own-data). Without `own`, items bought in the last year are left out ([more](docs/RUNNING.md#items-to-buy-again)). A stranger gets the best sellers of 14 days.
+`"own":true` marks items the customer bought before. Send `"own":"auto"` if your customers buy the same things again and your shop is not [small](#your-own-data). Without `own`, items in the customer's latest 500 order lines of a year are left out ([more](docs/RUNNING.md#items-to-buy-again)). A stranger gets the best sellers of 14 days.
 
 - **`--timezone`** names the zone of the times in `orders.csv`: UTC for the made-up shop, yours as `Europe/Berlin`. With a wrong one a purchase that you also send as it happens counts twice. Drop it if the times carry a zone.
 - **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time, as `customer_id`, `sku` and `created_at`. Leave out refunded, cancelled and test orders in the shop's admin, and [take out](tools/bundle/README.md#from-one-csv) postage, manual entries and shared guest IDs.
