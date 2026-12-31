@@ -11,7 +11,8 @@ else the only one with the line's whole name, else, if the products export
 lacks the SKU, the only one with its title. A line without a product keeps its
 row, under an item that is not for sale, so that no later export seems to lack
 orders. An order's address, time and status are those of its first line, as
-later lines may lack them (D170, D171).
+later lines may lack them (D170, D171). An order that nobody has paid is no
+purchase (D452).
 
 It counts what it leaves out and names the ten products that most customers
 bought, so that a fee or an insurance goes with --without. It ends if many of
@@ -34,8 +35,8 @@ import split
 ORDER = ["Name", "Email", "Financial Status", "Cancelled at", "Payment Method", "Created at", "Lineitem quantity", "Lineitem name", "Lineitem sku"]
 PRODUCT, OPTIONAL = ["URL handle", "Title", "Status", "Option1 value", "SKU"], ["Option2 value", "Option3 value", "Published on online store", "Type", "Tags"]
 OLDER = {"handle": "urlhandle", "variantsku": "sku", "published": "publishedononlinestore"}
-# Each Financial Status of Shopify's API: those of an order that its customer still wants, and the others.
-BOUGHT, UNDONE = {"paid", "partially_paid", "partially_refunded", "authorized", "pending"}, {"refunded", "voided", "expired"}
+# Each Financial Status of Shopify's API: those of an order whose money is held or taken, that of one not paid yet, and the others.
+BOUGHT, UNPAID, UNDONE = {"paid", "partially_paid", "partially_refunded", "authorized"}, "pending", {"refunded", "voided", "expired"}
 
 
 def customer(address):
@@ -99,11 +100,12 @@ def main(argv):
             name = name.rpartition(" - ")[0]
             found = names.get(name)
         handle, status = min(found) if found and len(found) == 1 else None, order["Financial Status"].lower()
-        if why := (f"of orders whose Financial Status, {status!r}, this command does not know" if status not in BOUGHT | UNDONE else
+        if why := (f"of orders whose Financial Status, {status!r}, this command does not know" if status not in BOUGHT | {UNPAID} | UNDONE else
                    "of orders refunded, voided, expired or cancelled" if status in UNDONE or order["Cancelled at"] else
                    "of test orders" if re.search("bogus|test payment gateway", order["Payment Method"].lower()) else
                    "of orders without an e-mail address, as at a till" if not order["Email"] else
-                   "whose quantity is not above 0" if not re.fullmatch("[1-9][0-9]*", r["Lineitem quantity"]) else None):
+                   "whose quantity is not above 0" if not re.fullmatch("[1-9][0-9]*", r["Lineitem quantity"]) else
+                   "of orders not paid yet, which count once they are paid or you mark them as paid" if status == UNPAID else None):
             left[why] += 1
         elif (at := split.read_time(order["Created at"], float("inf"))) is None:
             sys.exit(f"{a.orders} line {n}: order {r['Name']} was created at {order['Created at']!r}; want a time as 2026-03-02 08:26:00 -0500, "
