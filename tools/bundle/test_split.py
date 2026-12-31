@@ -5,6 +5,7 @@ import csv
 import datetime
 import gzip
 import json
+import os
 import pathlib
 import random
 import re
@@ -1210,6 +1211,24 @@ def test_days_without_an_order_are_the_shop_s_own(tmp_path, capsys, clock):
         csv_ = written(tmp_path, name, tokyo if zone != "UTC" else rows)
         split.main([csv_, str(tmp_path / name), "--timezone", zone])
         assert len(warned(capsys)) == says
+
+
+@pytest.mark.parametrize("days, lost, closed, made, says", [
+    (400, 4, 0, 0, "of 2025-12-27, and the file was made on 2026-01-01. On the 4 days between, your shop usually has 40 orders"),
+    (400, 0, 0, 0, None),
+    (400, 2, 0, 0, None),
+    (300, 4, 0, 0, None),
+    (400, 4, 14, 0, None),
+    (400, 4, 0, 4, None),
+    (400, 20, 0, 0, None),  # an old export, of which another note says so
+], ids=["four days", "whole", "two days", "under a year of orders", "a shop that was closed for two weeks", "a file of four days ago", "weeks"])
+def test_an_export_that_broke_off(tmp_path, capsys, clock, days, lost, closed, made, says):
+    """Between an export's newest order and the time of its file no more days without an order lie than the shop knows (D391)."""
+    rows = [r for r in small_shop(10, days=days) if r[2] < day(lost) and not day(100 + closed) <= r[2] < day(100)]
+    os.utime(path := written(tmp_path, "e", rows), (day(made) / 1000,) * 2)
+    split.main([path, str(tmp_path / "e")])
+    said = [line for line in capsys.readouterr().out.splitlines() if "the file broke off" in line]
+    assert len(said) == bool(says) and all(says in line for line in said)
 
 
 @pytest.mark.parametrize("column, customers, orders_, warns", [("Country", 30, 1500, True), ("Country", 30, 1470, False), ("Customer ID", 200, 1500, False)],
