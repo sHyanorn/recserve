@@ -4330,6 +4330,6 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
     | 3 to 5 | 46% (36%) | 24% (2%) | 36% (4%) |
 
     With the products of under five customers not for sale the first row is 24%, 9% and 0%. The shelf is then the best sellers, since the gateway knows nothing that the new customer bought. A customer of the wholesaler had bought over 400 other products, so there a best seller is often one of theirs
-  - The public images of 0.5.0 on the made-up shops (`bench-results/pages/shelf-050.md`): 86% and 80% of the shelf, 7% and 2% without the buyers' orders, and 8% and 2% with the products of under five customers not for sale. So the way out holds there too
+  - The public images of 0.5.0 on the made-up shops (`bench-results/pages/shelf-050.md`): 86% and 80% of the shelf, 7% and 2% without the buyers' orders, and 8% and 2% with the products of under five customers not for sale. So the way out holds there too. On the public orders (`bench-results/pages/shelf-orders-050.md`) it is 68%, 91% and 66% with one buyer, and 24%, 9% and 0% with such products not for sale
   - Who has bought other things besides is shown less of it. That was not counted here
 - Next, and not in 0.6.0: a study of what `/v1/recommend` loses if a pair counts only with several customers behind it
