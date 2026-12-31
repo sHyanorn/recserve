@@ -1,8 +1,6 @@
 package api
 
 import (
-	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,10 +10,9 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
-	"github.com/sHyanorn/recserve/internal/cache"
+	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/recommend"
-	"github.com/sHyanorn/recserve/internal/vec"
 )
 
 // similar posts body to /v1/similar and returns the status and the answer.
@@ -30,23 +27,23 @@ func similar(t *testing.T, h http.Handler, body string) (int, string) {
 // does not know is a 404 that names both, which no metric counts as an
 // error of the gateway's. The items are counted by source.
 func TestSimilar(t *testing.T) {
-	s, _ := testServer(t) // vectors a (1, 0), b (0.9, 0.1), c (0, 1), d (-1, 0), no co-occurrence; popular d, c
+	s, _ := testServer(t) // the page of a may show b; popular d, c
 	h := s.Handler()
 	for _, c := range []struct {
 		body string
 		code int
 		want string
 	}{
-		{`{"item_id":"a","k":1}`, 200, `{"items":[{"id":"b","score":0.9938837341719244,"source":"vector"}],"model_version":"v1","degraded":[],"coverage":{"shards":2,"answered":2}}`},
-		{`{"item_id":"a","k":3,"exclude":["b","zz"]}`, 200, `{"items":[{"id":"c","score":0,"source":"vector"},{"id":"d","score":-1,"source":"vector"}],"model_version":"v1","degraded":[],"coverage":{"shards":2,"answered":2}}`},
+		{`{"item_id":"a","k":1}`, 200, `{"items":[{"id":"b","score":1,"source":"cooc"}],"model_version":"v1","degraded":[],"coverage":null}`},
+		{`{"item_id":"a","k":3,"exclude":["b","zz"]}`, 200, `{"items":[{"id":"d","score":1,"source":"popular"},{"id":"c","score":0.5,"source":"popular"}],"model_version":"v1","degraded":[],"coverage":null}`},
 		{`{"item_id":"zz","k":3}`, 404, `{"error":"the bundle does not know the item: \"zz\", version v1"}`},
 	} {
 		if code, got := similar(t, h, c.body); code != c.code || got != c.want {
 			t.Errorf("%s: %d %s, want %d %s", c.body, code, got, c.code, c.want)
 		}
 	}
-	if n := testutil.ToFloat64(s.similarItems.WithLabelValues(recommend.SourceVector)); n != 3 {
-		t.Errorf("%v items counted by source vector, want 3", n)
+	if row, best := testutil.ToFloat64(s.similarItems.WithLabelValues(recommend.SourceCooc)), testutil.ToFloat64(s.similarItems.WithLabelValues(recommend.SourcePopular)); row != 1 || best != 2 {
+		t.Errorf("%v items counted by source cooc and %v by popular, want 1 and 2", row, best)
 	}
 	if n := testutil.ToFloat64(s.requests.WithLabelValues("similar", "404")); n != 1 {
 		t.Errorf("%v requests counted with 404, want 1", n)
@@ -100,40 +97,19 @@ func TestSimilarSharesTheLimits(t *testing.T) {
 	}
 }
 
-// A second request for the same items is a hit, counted as a
-// recommendation's lookups are; what is degraded is counted and logged under
-// its own route.
-func TestSimilarCacheAndDegradedAreCounted(t *testing.T) {
-	var log strings.Builder
-	s := degradedServer(t, history.NewMemory(0), &log)
+// What is degraded is counted under the route's own label.
+func TestSimilarDegradedIsCounted(t *testing.T) {
+	s := degradedServer(t, history.NewMemory(0), io.Discard)
 	p, release, err := s.Live.Acquire()
 	if err != nil {
 		t.Fatal(err)
 	}
 	release()
-	p.Cache = cache.New[recommend.Response](10, time.Hour)
-	h := s.Handler()
-	for range 2 {
-		similar(t, h, `{"item_id":"a","k":1}`)
+	p.Fresh, p.FreshWindow = fresh.New(4), 10
+	if code, got := similar(t, s.Handler(), `{"item_id":"a","k":1}`); code != http.StatusOK || !strings.Contains(got, `"degraded":["stream_window_empty"]`) {
+		t.Errorf("with an empty window: %d %s, want 200 and stream_window_empty", code, got)
 	}
-	if misses, hits := testutil.ToFloat64(s.cacheLookups.WithLabelValues("miss")), testutil.ToFloat64(s.cacheLookups.WithLabelValues("hit")); misses != 1 || hits != 1 {
-		t.Errorf("%v misses and %v hits, want 1 and 1", misses, hits)
-	}
-	p.Shards = brokenShards{p.Shards}
-	if code, got := similar(t, h, `{"item_id":"b","k":1}`); code != http.StatusOK || !strings.Contains(got, `"degraded":["vector_error"]`) || !strings.Contains(got, `"answered":0`) {
-		t.Errorf("without a shard: %d %s, want 200 and vector_error", code, got)
-	}
-	if n, other := testutil.ToFloat64(s.degraded.WithLabelValues("similar", recommend.VectorError)), testutil.ToFloat64(s.degraded.WithLabelValues("recommend", recommend.VectorError)); n != 1 || other != 0 {
+	if n, other := testutil.ToFloat64(s.degraded.WithLabelValues("similar", recommend.StreamWindowEmpty)), testutil.ToFloat64(s.degraded.WithLabelValues("recommend", recommend.StreamWindowEmpty)); n != 1 || other != 0 {
 		t.Errorf("%v similar and %v recommend answers counted as degraded, want 1 and 0", n, other)
 	}
-	if !strings.Contains(log.String(), "route=similar") || !strings.Contains(log.String(), "no shard") {
-		t.Errorf("the log does not say what failed: %s", log.String())
-	}
-}
-
-// brokenShards are shards whose searches fail.
-type brokenShards struct{ recommend.Shards }
-
-func (brokenShards) Search(context.Context, int, []float32, int, map[int32]bool) ([]vec.Hit, error) {
-	return nil, fmt.Errorf("no shard")
 }

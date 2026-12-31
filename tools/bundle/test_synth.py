@@ -110,6 +110,9 @@ def test_bundles_verify(tmp_path, capsys):
     assert m1["sha256"]["ranker.onnx"] == m2["sha256"]["ranker.onnx"] and m2["build"]["ranker"]["from"] == m1["model_version"]
     assert m1["sha256"]["cooc_ids.npy"] == m2["sha256"]["cooc_ids.npy"] and m1["train_cutoff_ts"] == m2["train_cutoff_ts"]
     assert m1["item_count"] == ITEMS and capsys.readouterr().out.count("ok:") == 2
+    ix = {i: n for n, i in enumerate((s / "items.ids").read_text().split(), 1)}
+    behind = build.behind(build.read_split(str(tmp_path), "train", synth.CATEGORY), ix)
+    assert np.array_equal(np.load(s / "behind.npy"), behind) and behind.max() >= 7  # or no list of a benchmark is a customer's own (D422)
 
 
 def test_verify_catches_a_golden_history_reordered(tmp_path):

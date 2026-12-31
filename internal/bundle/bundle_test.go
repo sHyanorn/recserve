@@ -246,6 +246,12 @@ func TestLoadRejects(t *testing.T) {
 		"cooc flat": {func(f map[string][]byte, _ map[string]any) {
 			f["cooc_ids.npy"] = npy.Encode([]int{(testItems + 1) * CoocWidth}, nil, make([]int64, (testItems+1)*CoocWidth))
 		}, Options{}, "cooc_ids.npy: shape"},
+		"item pages of another shape": {func(f map[string][]byte, _ map[string]any) {
+			f["similar.npy"] = npy.Encode([]int{testItems, CoocWidth}, nil, make([]int64, testItems*CoocWidth))
+		}, Options{}, "similar.npy: shape"},
+		"counts of customers of another shape": {func(f map[string][]byte, _ map[string]any) {
+			f["behind.npy"] = npy.Encode([]int{testItems}, make([]float32, testItems), nil)
+		}, Options{}, "behind.npy: shape"},
 		"popular shape": {func(f map[string][]byte, _ map[string]any) {
 			f["popular.npy"] = npy.Encode([]int{1, 2}, nil, []int64{3, 1})
 		}, Options{}, "popular.npy: shape"},
@@ -317,6 +323,8 @@ func TestLoadRejectsONNX(t *testing.T) {
 			f["items.npy"] = npy.Encode([]int{testItems + 2, 2}, v, nil)
 			f["cooc_ids.npy"] = npy.Encode([]int{testItems + 2, CoocWidth}, nil, make([]int64, (testItems+2)*CoocWidth))
 			f["cooc_counts.npy"] = npy.Encode([]int{testItems + 2, CoocWidth}, make([]float32, (testItems+2)*CoocWidth), nil)
+			delete(f, "similar.npy")
+			delete(f, "behind.npy")
 			f["golden.jsonl"] = []byte(goldenLine(t, v, 50, []int32{1}))
 			m["item_count"] = testItems + 1
 		}, "items [1 13]"},
@@ -400,7 +408,7 @@ func withOwn(t testing.TB) editFunc {
 func TestLoadOwn(t *testing.T) {
 	initORT(t)
 	b := load(t, writeBundle(t, withRanker(t, "linear_ranker.onnx"), withOwn(t)), Options{})
-	got := b.OwnHits([]int32{2, 5, 2}, nil, nil, nil, nil)
+	got := b.OwnHits([]int32{2, 5, 2}, []int32{2, 5, 2}, nil, nil, nil, nil)
 	for i, id := range []int32{2, 5} {
 		want := math.Hypot(float64(testVectors()[2*id]), float64(testVectors()[2*id+1])) + 2*math.Log(float64(3-i)) - 3
 		if len(got) != 2 || got[i].ID != id || math.Abs(got[i].Score-want) > 1e-6 {
@@ -464,7 +472,7 @@ func TestLoadAgain(t *testing.T) {
 	if !b.ReadsAgain || !slices.Equal(b.RankerFeatures, RankerFeatures) {
 		t.Errorf("ranker_features %q, reads again.npy %v", b.RankerFeatures, b.ReadsAgain)
 	}
-	got := b.OwnHits([]int32{2, 5, 2}, nil, nil, nil, nil)
+	got := b.OwnHits([]int32{2, 5, 2}, []int32{2, 5, 2}, nil, nil, nil, nil)
 	for i, id := range []int32{2, 5} {
 		want := math.Hypot(float64(testVectors()[2*id]), float64(testVectors()[2*id+1])) + 2*math.Log(float64(3-i)) - 3*float64(id)/4 - 3
 		if len(got) != 2 || got[i].ID != id || math.Abs(got[i].Score-want) > 1e-6 {
@@ -952,7 +960,7 @@ func BenchmarkOwnHits(b *testing.B) {
 				bn.Own, bn.Again = make([]float32, len(names)+3), make([]float32, items+1)
 			}
 			for b.Loop() {
-				bn.OwnHits(hist, uv, nil, nil, rec)
+				bn.OwnHits(hist, hist, uv, nil, nil, rec)
 			}
 		})
 	}

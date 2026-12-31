@@ -10,6 +10,8 @@ import json
 import math
 import os
 import pathlib
+import runpy
+import sys
 from collections import Counter, defaultdict
 
 import build  # first: it limits BLAS to one thread before numpy loads
@@ -74,7 +76,7 @@ def test_the_ranker_learns_before_the_bundle_is_made_of_every_event(tmp_path, mo
     for d, used in ((whole, sum(rows.values(), [])), (held, rows["train"] + rows["valid"])):
         assert np.array_equal(np.load(d / "items.npy"), build.als_vectors(used, ix, build.BASELINE_ALS))
         assert np.array_equal(np.load(d / "cooc_ids.npy"), build.cooc_table(build.sequences(used, ix), len(ids) + 1)[0])
-        buyers = Counter(ix[i] for _, i in {(u, i) for u, i, _ in used})  # all of the files' time lies within popular.npy's 30 days
+        buyers = Counter(ix[i] for _, i in {(u, i) for u, i, _ in used})
         assert np.load(d / "popular.npy").tolist() == sorted(buyers, key=lambda i: (-buyers[i], i))
     assert np.load(whole / "items.npy")[1:].any(axis=1).all() and not np.load(held / "items.npy")[new].any()
     assert m["train_cutoff_ts"] == m["newest_event_ts"] == max(t for _, _, t in rows["test"])
@@ -140,6 +142,23 @@ def test_own_data(tmp_path, capsys):
     assert "ranker yes" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("part", [False, True])
+def test_a_full_disk(tmp_path, monkeypatch, part):
+    """/dev/full refuses each write as a full disk does. Where a part of an array fits, numpy names no reason."""
+    write_own(tmp_path, 25, 30)
+    (d := tmp_path / "out" / "new").mkdir(parents=True)
+    monkeypatch.setattr(build.tempfile, "mkdtemp", lambda **_: str(d))
+    if part:
+        def save(*_):
+            raise OSError("192256 requested and 161760 written")
+        monkeypatch.setattr(np, "save", save)
+    else:
+        (d / "items.ids").symlink_to("/dev/full")
+    monkeypatch.setattr(sys, "argv", ["build.py", str(tmp_path), str(tmp_path / "out"), "--category", "Shop"])
+    with pytest.raises(SystemExit, match="^the disk is full: the bundle does not fit into .*/out. Make room, "):
+        runpy.run_path(build.__file__, run_name="__main__")
+
+
 def test_rows_that_the_list_for_sale_left_out(tmp_path):
     """The manifest counts the events of the whole export, so that a gateway takes a shorter list for no lost orders. With --cutoff it
     counts those that the bundle used."""
@@ -177,7 +196,8 @@ def test_the_build_says_what_the_ranker_learned_and_is_worth(tmp_path, capsys, m
     assert len(said("better", (9, 0.0972, 0.0416))[1]) == 2
     _, lines = said("worse", (9, 0.0416, 0.0972))
     assert "hold 4.2% with a ranker that learned from other customers and 9.7% without it" in lines[1]
-    assert lines[2].startswith("build: the ranker does worse than none on these customers")
+    assert lines[2:] == ["build: the ranker does worse than none on these customers, by chance if they are few: with 200 or more, "
+                         "compare the bundle with its ranker and without it before you leave the ranker out"]
     monkeypatch.setattr(build, "MOST", 12)
     stats, lines = said("fewer")
     assert stats["requests"] == stats["held_out"]["requests"] == 12 and "learned from 12 requests" in lines[0]
@@ -467,9 +487,20 @@ def test_own_data_in_seconds(tmp_path):
         build.main(str(tmp_path), str(tmp_path / "out"), "mean", True, "Shop", stream_days=14)
 
 
-def test_popular_list_counts_its_window(tmp_path):
-    """popular.npy ranks the items by their train events in the 30 days up to the last one, ties to the lower ID, and
-    holds no other item: one that sold best only before them is not in it."""
+def test_customers_behind_an_item(tmp_path):
+    """behind.npy counts each customer of an item once, and only those who bought another item too, over every event that the vectors are learned from (D420)."""
+    rows = [("a", "x", 1), ("a", "x", 2), ("a", "y", 3), ("b", "x", 1), ("c", "x", 1), ("c", "z", 1), ("d", "z", 1), ("d", "z", 2)]
+    assert build.behind(rows, {"x": 1, "y": 2, "z": 3}).tolist() == [0, 2, 1, 1]
+    write_splits(tmp_path)
+    build.main(str(tmp_path), str(tmp_path / "out"), "mean", True, "T", stream_days=1)
+    d, _ = built(tmp_path / "out")
+    events, names = [r for s in ("train", "valid", "test") for r in build.read_split(str(tmp_path), s, "T")], (d / "items.ids").read_text().split()
+    assert np.array_equal(np.load(d / "behind.npy"), build.behind(events, {i: n for n, i in enumerate(names, 1)}))
+
+
+def test_popular_list_counts_every_customer(tmp_path):
+    """popular.npy ranks the items by the customers who bought them in the whole of the train file, ties to the lower ID:
+    one that sold best long before the last day is the first (D421)."""
     write_own(tmp_path, 25, 30)
     with gzip.open(tmp_path / "Shop.train.csv.gz", "rt") as f:
         lines = f.read().splitlines()
@@ -480,9 +511,8 @@ def test_popular_list_counts_its_window(tmp_path):
     build.main(str(tmp_path), str(tmp_path / "out"), "mean", False, "Shop")
     d, _ = built(tmp_path / "out")
     ids = (d / "items.ids").read_text().split()
-    sold = [line.split(",")[1] for line in lines[1:]]
-    want = sorted(set(sold), key=lambda i: (-sold.count(i), ids.index(i)))
-    assert [ids[i - 1] for i in np.load(d / "popular.npy")] == want and "summer-hat" not in want and "sku-07" in want
+    buyers = Counter(item for _, item in {tuple(line.split(",")[:2]) for line in old + lines[1:]})
+    assert [ids[i - 1] for i in np.load(d / "popular.npy")] == sorted(buyers, key=lambda i: (-buyers[i], ids.index(i))) and buyers["summer-hat"] == 25
 
 
 def test_order_of_a_file_s_rows(tmp_path, capsys):
@@ -963,15 +993,15 @@ def counted(rows, names):
 
 
 def test_the_items_of_a_category(tmp_path, capsys):
-    """categories.json holds the items that split.py wrote for each category, the ones with the most customers up to the cutoff first, by a plain count,
-    and verify.py accepts it. Nothing else of the bundle changes, and without the file of split.py there is none."""
+    """categories.json holds the items sold of those that split.py wrote for each category, the ones with the most customers up to the cutoff first, by a
+    plain count, and verify.py accepts it. Nothing else of the bundle changes, and without the file of split.py there is none."""
     write_splits(tmp_path)
     events = [r for s in ("train", "valid", "test") for r in build.read_split(str(tmp_path), s, "T") if r[2] < CUTOFF]
     build.main(str(tmp_path), str(tmp_path / "a"), "mean", False, "T", cutoff_at=CUTOFF)
     a, without = built(tmp_path / "a")
     ids = (a / "items.ids").read_text().split()
     shown = {"Toys": ids[::-2], "Toys > Balls, Games": ids[3:5], "none": []}
-    (tmp_path / "T.categories.json").write_text(json.dumps(shown))
+    (tmp_path / "T.categories.json").write_text(json.dumps({name: [*its, "never sold"] for name, its in shown.items()}))
     build.main(str(tmp_path), str(tmp_path / "b"), "mean", False, "T", cutoff_at=CUTOFF)
     b, m = built(tmp_path / "b")
     got = json.loads((b / "categories.json").read_text())
@@ -1118,6 +1148,7 @@ def test_a_ranker_that_reads_partners_goes_to_another_bundle(tmp_path, capsys, m
     names = (b / "items.ids").read_text().split()
     events = [r for s in ("train", "valid", "test") for r in build.read_split(str(tmp_path), s, "T") if r[2] < CUTOFF]
     assert m["ranker_features"][-2:] == [build.PARTNER_SUM, build.BOUGHT_AGAIN]
+    assert np.array_equal(np.load(b / "similar.npy"), build.similar_table(events, {i: n for n, i in enumerate(names, 1)}))
     assert np.load(b / "partners.npy").tobytes() == build.partner_table(events, {i: n for n, i in enumerate(names, 1)}).tobytes() != np.load(a / "partners.npy").tobytes()
     monkeypatch.setattr(build, "PARTNERS", 7)
     with pytest.raises(SystemExit, match="learned on a table of partners made with .*'partners': .*, and this one is made with .*'partners': 7,"):

@@ -79,11 +79,14 @@ func (r *ranking) put(n, id int32) {
 	b.ids = slices.Insert(b.ids, j, id)
 }
 
-// top returns the at most n IDs ranked first, leaving out those in skip and,
-// if in is not nil, those for which it is false.
-func (r *ranking) top(n int, skip map[int32]int32, in func(int32) bool) []int32 {
+// top returns the at most n IDs ranked first, of a count of at least least,
+// leaving out those in skip and, if in is not nil, those for which it is false.
+func (r *ranking) top(n, least int, skip map[int32]int32, in func(int32) bool) []int32 {
 	out := make([]int32, 0, min(n, len(r.count)))
 	for _, b := range r.blocks {
+		if int(b.n) < least {
+			return out
+		}
 		for _, id := range b.ids {
 			if len(out) == n {
 				return out
@@ -196,12 +199,12 @@ func (l *live) forget(events iter.Seq[stamped]) {
 	}
 }
 
-// best returns the at most n items with the most events in [from, to), or if
-// users with the most users, ties to the lower ID, of those for which in is true
-// unless it is nil. It moves the window's
+// best returns the at most n items with the most users in [from, to), at least
+// least of them, or with least 0 with the most events, ties to the lower ID, of
+// those for which in is true unless it is nil. It moves the window's
 // rankings there, event by event, or rebuilds them from the window's events when
 // that is fewer events to visit.
-func (l *live) best(events series, from, to int64, n int, users bool, in func(int32) bool) []int32 {
+func (l *live) best(events series, from, to int64, n, least int, in func(int32) bool) []int32 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	lo, hi, a, b := events.before(from), events.before(to), events.before(l.from), events.before(l.to)
@@ -231,10 +234,10 @@ func (l *live) best(events series, from, to int64, n int, users bool, in func(in
 		}
 	}
 	l.from, l.to = from, to
-	if users {
-		return l.window.users.top(n, nil, in)
+	if least > 0 {
+		return l.window.users.top(n, least, nil, in)
 	}
-	return l.window.events.top(n, nil, in)
+	return l.window.events.top(n, 0, nil, in)
 }
 
 // row returns what Row does from item's ranking less the pairs at ts or later
@@ -269,9 +272,9 @@ func (l *live) row(item int32, pairs series, from, ts int64, n int) ([]vec.Hit, 
 	}
 	// The IDs without later pairs keep their counts and their order, so
 	// any of them after the first n is behind n others.
-	out := r.top(n, sub, nil)
+	out := r.top(n, 0, sub, nil)
 	if l.shortWalk {
-		out = slices.DeleteFunc(r.top(n, nil, nil), func(id int32) bool { _, ok := sub[id]; return ok })
+		out = slices.DeleteFunc(r.top(n, 0, nil, nil), func(id int32) bool { _, ok := sub[id]; return ok })
 	}
 	row := make([]vec.Hit, 0, len(out)+len(sub))
 	for _, id := range out {

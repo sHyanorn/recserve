@@ -91,7 +91,7 @@ func TestRealDataShards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p1, p2 := New(rd.bundle, rd.store, s1), New(rd.bundle, rd.store, s2)
+	p1, p2 := whole(New(rd.bundle, rd.store, s1)), whole(New(rd.bundle, rd.store, s2))
 	t.Logf("%d items, %d left out for a zero vector", rd.bundle.ItemCount, s1.Zeroes())
 
 	truth := make([][]vec.Hit, len(qs))

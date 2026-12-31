@@ -10,7 +10,7 @@ What [README.md](../README.md#your-own-data)'s commands do:
 - **The bundle** is made of all three files. Its ranker learns from the newest one, and it follows what sold in the last 14 days, events that arrive while it serves included. That costs speed: one 4-vCPU machine answers 550 requests a second with p99 within 50 ms and at most 1% of the answers lacking a part, an event after each, and 1,100 with a bundle without `--stream` ([record](BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25)). It can also hold a sequence model that you train on your own orders ([how](../tools/bundle/README.md#a-model-trained-on-your-own-orders)), whose item vectors end with the oldest file.
 - **The build** took 33 and 39 seconds and 1.0 GB of memory for 380,000 rows of two made-up shops, and 46 seconds and 1.3 GB for 950,000 of a third, on a 4-vCPU cloud VM of which it mostly uses one ([record](../bench-results/als/tried-time.md), the columns before, [larger shops](#large-catalogs)). Before the `<version>` it says how much of what customers bought next the first ten places hold with the ranker and without it, each customer's by a ranker that learned from others alone. In a small shop, where fewer than 10 of these customers can teach it, the ranker has weights that other small shops taught and learns nothing from yours, and the build says so (D349). If the ranker does worse there, [compare the bundle with it and without it](../tools/bundle/README.md#which-bundle-to-serve) before you leave it out: in a small shop these customers are few.
 - **The build's options:** `--encoder onnx --ranker` add the two models that read a customer's history and put the items in order. `--stream 14 --recency` follow what sold in the last 14 days and how new each item is, and with `--ranker` they let the ranker read what goes with every item of a customer's history, up to 500 lines (D283). Without `--recency` it reads the last ten alone. `--retention 365` reads a year of each history, the same span as the gateway's 8760 hours.
-- **`coverage`** tells whether a returning customer is known: their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers of the last 14 days, by the number of customers who bought them. `degraded` is empty in both. `coverage` is `null` too for a customer whose items all first sold after the bundle was built, and for one whose last event is older than the retention.
+- **`coverage`** tells whether a returning customer is known: their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers: first what at least five customers bought in the last 14 days, by the number of these customers, then what most customers bought in the whole export. `degraded` is empty in both. `coverage` is `null` too for a customer [of whom nothing can be read](#what-a-list-tells-of-another-customer), since fewer than seven customers bought each of their items, for one whose items all first sold after the bundle was built, and for one whose last event is older than the retention.
 - **`/v1/events`** answers with `accepted`, and with `unknown_items`, how many items of the events the bundle does not hold: they are new since its export, or the call writes their IDs another way. Their events are kept, and count once a bundle holds the items (D032).
 
 **An event must carry the time of its row in the export, to the unit.** An event is its user, item and time (D094): one sent at 08:26:41.512 whose row says 08:26:41 is a second purchase once the export is loaded, and one whose row says 08:26 must be sent as 08:26:00.000. Take the time from the order, in the time zone that the split is given. `weekly.sh` looks whether the two agree ([more](#when-purchases-count-twice)). Give all lines of an order the order's one time, in the export and here: with a time for each line, an item on two of them counts as bought again, and the split says so if there are many (D213).
@@ -21,7 +21,7 @@ What [README.md](../README.md#your-own-data)'s commands do:
 
 ### On public data
 
-To try the service and measure its speed without orders of your own, on Linux with Go 1.27.4 and a C compiler, [uv](https://docs.astral.sh/uv/), make, curl, sha256sum and awk:
+To try the service and measure its speed without orders of your own, on Linux with Go 1.27.5 and a C compiler, [uv](https://docs.astral.sh/uv/), make, curl, sha256sum and awk:
 
 ```bash
 make data DATA=data      # Amazon Reviews 2023 Video_Games: three files, 13 MB
@@ -40,8 +40,8 @@ This smallest bundle has no ranker. The test file stays out of `-preload` becaus
 What `deploy/weekly.sh` does with a new export, without its checks but the split's. `--last` names the directory of the last export's files: if under 90% of their rows since the new export's first are here again, the split stops and says whether the new export lacks orders or writes the customer, the item or the time another way, with a row of each (D154). It stops too if a day lost half of its customers (D174). Loaded, such orders would count twice. The split takes the new list of the items for sale: with the old one it leaves out every item that is new since. The gateway goes on serving:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split new-orders.csv day2 --for-sale new-for-sale.csv --timezone UTC --last day1
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split new-orders.csv day2 --for-sale new-for-sale.csv --timezone UTC --last day1
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
 curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 ```
@@ -51,9 +51,59 @@ curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 - **A restarted container serves what its command names.** Keep a new bundle by `docker rm -f recserve` and README.md's `docker run` with `day2` for `day1`, or with `deploy/compose.yaml` as [below](#kafka-and-valkey-in-docker).
 - **`weekly.sh` loads the files once the bundle is built,** so a round that stops before the swap leaves the gateway as it was. If you load them and do not swap, the histories hold the new orders and the old bundle goes on. That is right: the orders happened, customers are no longer offered what they bought in them, and an order loaded again counts once.
 - **If the swap has a warning,** `weekly.sh` swaps back, since nobody watches a job in cron, and ends with status 1 and the commands that take the new bundle all the same. By hand, look at the `warning` yourself.
-- **Look at the date of the list of the items for sale.** Three signs of an old one are named, and `weekly.sh` says them again at its end: it is the file of the last export, letter for letter, items that first sold in the last 7 days of the export are not in it, or it has brought back items that were not for sale at the last export (D225). The round goes on, since the list may not have changed, and an item can sell out or come back. The last sign also shows once when a right list follows an old one.
-- **`weekly.sh`** takes the split's options after the CSV, and `TAG`, `IMAGE_PREFIX` and `RETENTION` from `.env`, and gives the split the directory of `.env`'s `PRELOAD`, or that of the bundle, as `--last`. If you left orders out on purpose, as after taking guests out, add `--last ''` to that one run. The same export twice ends with status 0 and changes nothing. A gateway of `docker run` that was started again is back on its first bundle and files: the round then stops and prints the two commands that bring back those of `.env`. Each round leaves a directory `week-<time>`, of 130 MB with 3,000,000 order lines and 390 MB with 10,000,000.
+- **Name the list of the items for sale each time.** If the last export had one and this one has none, the split stops, since what the list left out would be recommended again. If everything is for sale now, add `--last ''` to that one run (D431).
+- **Look at the date of the list of the items for sale.** Three signs of an old one are named, and `weekly.sh` says them again at its end: it is the file of the last export, letter for letter, items that first sold in the last 7 days of the export are not in it, or it has items without a row in the last export's files that have older rows now (D225). The round goes on, since the list may not have changed, and an item can sell out or come back. The last sign also shows once when a right list follows an old one, and when the last export lacked the orders of those items.
+- **`weekly.sh`** takes the split's options after the CSV, and `TAG`, `IMAGE_PREFIX` and `RETENTION` from `.env`, and gives the split the directory of `.env`'s `PRELOAD`, or that of the bundle, as `--last`. If you left orders out on purpose, as after taking guests out, add `--last ''` to that one run. The same export twice ends with status 0 and swaps nothing. `.env` then has the new files in `PRELOAD` beside the old bundle, since the next round goes by their list for sale. A gateway of `docker run` that was started again is back on its first bundle and files: the round then stops and prints the two commands that bring back those of `.env`. Each round leaves a directory `week-<time>`, of 130 MB with 3,000,000 order lines and 390 MB with 10,000,000.
 - **To delete old bundles,** while no round runs, delete by name the directories that `for d in week-*/; do grep -qF "$d" .env* || echo "$d"; done` lists: neither `.env` nor a copy of it, as `.env.before`, names them. Keep the one that a gateway of `docker run` was started on, since a restart goes back to it (D198).
+
+### A round without an export
+
+`bash weekly.sh` with nothing after it builds the new bundle from the orders of the last round and the purchases that your shop has sent since the last export. If both have the same orders and the same list for sale, it is the bundle that an export gives, to the byte ([record](../bench-results/weekly/events.md)). One hour a year is an exception. When the clocks go back an hour comes twice, and an export without a zone in its times gives the orders of the second as those of the first. The purchases that your shop sends have the right time. It needs [deploy/compose.yaml](#kafka-and-valkey-in-docker), whose Kafka keeps the purchases:
+
+1. Let your shop send each purchase for a week, with `"kind":"purchase"`. The round leaves out every other kind.
+2. Run one round with an export, and name your shop's zone if the times in it have none: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Australia/Melbourne`.
+3. From then on run `bash weekly.sh`. In cron: `17 4 * * 1 cd /srv/shop && bash weekly.sh 2>&1 | tee weekly.log | tail -n 25`.
+
+**Make a new export every four weeks.** Purchases alone lack five things: refunds and cancellations, what you change in an order after it was sent, as a product that you add, orders that never pass the web shop, orders from a time when the gateway did not answer, and items that the last list for sale does not have. Such an item stays out of the bundle, however often it is bought, since nothing tells a new one from one that you [keep out](SHOPS.md#products-that-people-keep-to-themselves) (D430). A new list by itself brings it in, with its purchases since the last export: `bash weekly.sh --for-sale new-for-sale.csv`. What you have taken off that list is out from then on. An item that was not on the last list and had sold before has its older orders with the next export alone. The orders that you type into WooCommerce by hand are sent like the others. At a wholesaler and a supermarket with 2% of the orders sent back the lists were as good as with exports after four weeks. At the wholesaler 2% of the purchases were then of items new since. After half a year it was 21%, and 10% fewer right items ([table](../bench-results/weekly/events.md#longer-without-an-export)). The report has a line on all this, here that of a made-up shop:
+
+```
+purchases: 271 came since the last export, which ended on 2026-12-20, 267 a week. The export has 294 a week in its last 4, and 320 of the 320 in its last came as events too. Events lack refunds, later changes of an order and what was sold elsewhere, and 9 more, of 2 items that the last list for sale does not have, stay out until a new one: make a new export by 2027-01-17
+```
+
+- **Far fewer a week than the export has:** your shop does not send all of them. **Far more:** somebody else may send some. Whoever reaches the port of `/v1/events` can, so keep it closed or [set a token](#a-token-on-the-api). The next export is free of them.
+- **A purchase counts once,** also if the export has it. An event is a row of the export if customer and item are the same and the times are less than a minute apart, since some exports give no seconds. So a customer who buys the same item twice within a minute counts once. The number of pieces does not count, as in an export: three of one item in an order are one purchase.
+- **What reached the gateway before the export's file was made** is taken from the export alone. If the export does not have it, it counts as cancelled, and the report says how many purchases these are that came after its last order. So in WooCommerce the export needs both statuses of a paid order, `Processing` and `Completed`.
+- **Copy the export with its own time,** as `scp -p` and `cp -p` do. With a later one the orders between the export and the copy count as cancelled too, and are missing until the next export, as are those of the minutes in which a large export is written. A file that says it is older than its last order, or whose export [broke off](#the-last-lines-of-a-round), is held to its last order in place of its time.
+- **An order that is paid later** is in the next round, though it is older than the last export. One that is paid more than 30 days late comes with the next export alone. Send no order before it is paid, since whoever need not pay could order just to see what others bought. The plugin for WooCommerce sends one with cash on delivery once you have marked it as `Completed` ([why](SHELF-WOOCOMMERCE.md#good-to-know)).
+- **An order that was sent back or cancelled** leaves the bundle with the next export. Until then every round has it, four weeks at most if you go by this page. To be rid of it at once, export again after you have cancelled it and run a round with that. It then stays out. If such orders were half of a day's customers or more, the round stops: add `--last ''` to its line for this once. The gateway keeps it in its customer's history until the retention ends it, so they are not offered its items as new ones.
+- **A purchase without a customer or an item,** or with a time more than 30 days before the end of the last export or over an hour from now, is left out and counted.
+- **One shop, one Kafka.** Two shops that send to the same one are mixed in every round, and only the purchases a week in the report show it. Give each shop a machine of its own, since the ports of `compose.yaml` and `weekly.sh` are made for one.
+- **After a round that was killed** run it again. Nothing counts until `.env` names the new bundle.
+
+**The round looks whether events follow the last export. It cannot see that every order came.** Of the order lines in the export's last 7 days half or more must have come as events. So a shop with 45 of 100 orders by telephone passes, and these orders are missing until the next export. The round stops with status 1, and the old bundle stays, in the cases below. Each time one round with a new export is the way on (D321, D322):
+
+| It says | Why |
+|---|---|
+| `Shop.exported is missing` | The last export was split by 0.6.0 or before, its times have no zone and `--timezone` did not name it, or its last order is over an hour ahead of the clock |
+| `the last export gives its orders 11 hours later than your shop sent them` | `--timezone` named another zone than the shop's. Add `--last ''` to the next round, and see [below](#when-purchases-count-twice). One hour: the shop's settings have an offset as `UTC+2`, and `--timezone` a city, which changes its clocks ([WooCommerce](SHOPS.md#woocommerce)) |
+| `only 12 came as events, and half is the least` | Of the order lines in the last 7 days of the export under half came as events too. The others may be of days before the shop began to send, or `On hold`, which [an export leaves out](SHOPS.md#woocommerce), or of another way to order, as by telephone, or Kafka lost its data, or a customer or an item is written another way |
+| `may be deleted from Kafka` | `KAFKA_RETENTION_HOURS` is shorter than the time since a week before the export's end |
+| `no purchase has come since the last export` | None at all |
+| `no purchase has come for 9 days` | 7 days or more up to now without one, in which the shop usually has 10 orders or more |
+
+**If only a part of the purchases comes, the round goes on and warns.** Look for this in its last lines:
+
+```
+warning: in the 7 days up to 2026-12-27 22 purchases came, and your shop usually has 274 a week. Either it sold less, as after a holiday, or it did not send all: look at its plugin. Make a new export: orders that are missing come with it alone
+```
+
+It comes if a week since the export had under half of a usual one, and stays each week until a new export. A usual week is the last one of the export, or the mean of its last four if that is less. A quiet week with nothing wrong is warned of too, as the one after Christmas ([how often](../bench-results/weekly/quiet.md#fewer-purchases-than-usual)). A loss of less than half may not be: hold the purchases a week in the report against those of the export. Under 20 order lines a week nothing is said. Days without any order are [named](#the-last-lines-of-a-round) besides.
+
+**Once your plugin sends every order again,** make two exports: one now, which brings the missing orders, and one a week later. The last 7 days of the first one lack events, so without the second the next round stops with `half is the least`.
+
+**A shop with about 100 orders a week of which 4 in 10 never pass the web shop** is stopped now and then by chance, with `half is the least`: 4% to 12% of the rounds ([table](../bench-results/weekly/quiet.md#shops-that-send-six-orders-in-ten)). One round with a new export, as the message says, is enough. If all orders come, no round stops so.
+
+**If half of your orders or more never pass the web shop,** as those by telephone or in a store, go on with an export each week. The round would stop each time, since the shop sends only the others.
 
 ### The last lines of a round
 
@@ -67,20 +117,26 @@ Customer 2012, who bought this week:
 warning: new-orders.csv has no order with a customer from 2026-12-21 to 2026-12-23, where the shop usually has 272. If the shop was closed then, all is well. If not, export again and repeat this
 ```
 
-- **The newest order** should be as new as your export. An older one means that the export ends early.
-- **The share** tells how good the lists are: each round's build counts it on its own newest orders, so the two are not of the same customers. Look closer if it fell by a third or more, as from 6% to 4%, and both were counted on 800 customers or more: with nothing wrong the largest fall was 8% at a wholesaler, 12% at a cosmetics shop and 30% at an electronics shop. Counted on 70 to 500 customers it fell by up to 70%, and on under 25 it can be anything ([table](../bench-results/weekly/report.md#how-much-the-share-moves-from-week-to-week)). A smaller fall can still have a cause, and this line cannot tell.
+- **The newest order** should be as new as your export. An older one means that the export ends early. A warning says so if the export goes back a year or more, and lacks 3 days or more before its file was made, longer than your shop was without an order in the year before ([how often](../bench-results/weekly/early.md), D391). A shop that closes for two weeks a year hears of a longer gap alone, so look at the date.
+- **The share** tells how good the lists are: each round's build counts it on its own newest orders, so the two are not of the same customers. If orders are missing, they are not of the same products either, and the share can rise though the lists are worse. Look closer if it fell by a third or more, as from 6% to 4%, and both were counted on 800 customers or more: with nothing wrong the largest fall was 8% at a wholesaler, 12% at a cosmetics shop and 30% at an electronics shop. Counted on 70 to 500 customers it fell by up to 70%, and on under 25 it can be anything ([table](../bench-results/weekly/report.md#how-much-the-share-moves-from-week-to-week)). A smaller fall can still have a cause, and this line cannot tell.
 - **The three customers** are drawn anew each week from those who bought in it and had bought before. The lists are the first five places of an answer without `own`, before the round and now. They change as sales do. Look whether the items fit your shop and the season. An item has its name if the export has a column such as `Description` or `Product name`, or the list for sale one called `Name`. Otherwise its ID stands there.
 - **Days without an order** are named if the shop usually has 10 or more on them together. A weekday on which you never sell is not. A holiday is, once ([how often](../bench-results/weekly/report.md)). If the orders are missing, export again and repeat the round.
-- **Every other note** above them comes from the split, [as here](#the-next-export-by-hand).
+- **Rows of the last export that are gone** are counted, with the days that lost most. A few are orders refunded or cancelled since. If they are many or old, something is missing, as a whole category: export again and repeat the round. Under 90% the round stops by itself.
+- **`not compared with the last export`** means that nobody has looked for missing orders: the files of the last export are gone, or the new one begins after they end.
+- **`the gateway has forgotten the list of the items out of stock`:** the round started a gateway without Valkey again. [Send the list](#items-out-of-stock), or a page that you wrote yourself shows what you cannot sell.
+- **Whether your shop is small** stands further up, in the lines of `weekly.log` that begin with `build:`. It can change from one week to the next and back. Change the page only if it has stayed for some weeks.
+- **`could teach the ranker`** in a note means that most of each list changes this week, though nothing is wrong. The number of customers from whom the ranker can learn has passed 10, one way or the other ([how much](../bench-results/weekly/whole.md#a-shop-that-crosses-the-border)). It says so in that week alone.
+- **Every other note** comes from the split, [as here](#the-next-export-by-hand).
 
 ### When purchases count twice
 
-A purchase that your shop sends as it happens and that the export gives at another time is two purchases to the gateway. Before it loads an export, `weekly.sh` asks the gateway for the customers of the 200 newest rows since the last export. It says `purchases count twice` if the gateway took five of these purchases or more, and none of them at the export's time (D224). A gateway with `-api-token-file` does not answer it, and it then says nothing. Two causes:
+A purchase that your shop sends as it happens and that the export gives at another time is two purchases to the gateway. Before it loads an export, `weekly.sh` asks the gateway for the customers of the 200 newest rows since the last export. It says `purchases count twice` if the gateway took five of these purchases or more at another time than the export gives, and under a third as many at the same one (D224, D336). A gateway with `-api-token-file` does not answer it, and it then says nothing. Three causes:
 
-- **The export's zone is wrong,** by hours. Give the next export the right one, once with `--last ''`, since the times of the last export differ: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin --last ''`. East of UTC the export that you have is refused then, as `older than the bundle served`: its last order now counts as an hour or more earlier. Take one that ends after the time in that message, as the next day's.
+- **The export's zone is wrong,** by hours. If its newest order is then later than now, the split says so with both times. Give the next export the right one, once with `--last ''`, since the times of the last export differ: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin --last ''`. East of UTC the export that you have is refused then, as `older than the bundle served`: its last order now counts as an hour or more earlier. Take one that ends after the time in that message, as the next day's.
+- **The export gives no seconds,** as that of WooCommerce's plugin until [`H:i:s` is set](SHOPS.md#woocommerce). A purchase of 14:20:37 stands in it at 14:20. Set it, export again and give this one round `--last ''`, since every time in the last export differs: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin --last ''`.
 - **The shop sends another precision,** as milliseconds or a time of its own where the export has the order's seconds. Send the order's time.
 
-What was loaded with wrong times stays in the histories until the retention ends it. With `deploy/compose.yaml`, [begin empty](#begin-empty) once after the round, and replay what Kafka holds only if the zone was the cause: with the other one Kafka holds the wrong times. A gateway without Valkey is rid of them after a restart on the new files. For one of `docker run` that is `docker rm -f` and a new `docker run` that names them.
+What was loaded with wrong times stays in the histories until the retention ends it. With `deploy/compose.yaml`, [begin empty](#begin-empty) once after the round. Replay what Kafka holds if the export's zone or its missing seconds were the cause. If the shop sent wrong times, Kafka holds these, so leave the replay out. A gateway without Valkey is rid of them after a restart on the new files. For one of `docker run` that is `docker rm -f` and a new `docker run` that names them.
 
 If you send views as well, against the [advice](#items-to-buy-again), and purchases not at all, the round says the same of the views.
 
@@ -99,12 +155,12 @@ Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests 
 
 - The gateway and the bundle tools read relative paths from `/data`, where [README.md](../README.md#your-own-data) mounts the directory with your files. The gateway runs as user 65532, so that directory must be readable for other users. The bundle tools run as its owner, to whom their files then belong, and use no network.
 - The gateway's image sets `-ort-lib` itself, and it needs `-admin-addr :8081` for a swap from outside the container. Publish that port on 127.0.0.1 alone, as README.md does: it has no authentication.
-- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
+- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
 - ONNX Runtime's official builds send telemetry to Microsoft by default. The gateway and the bundle tools turn it off by setting `ORT_DISABLE_TELEMETRY=1` before they load it, unless you have set that variable. In the image of 0.1.0 it is on, and `-e ORT_DISABLE_TELEMETRY=1` turns it off.
 
 ### From source
 
-On Linux, Go 1.27.4 needs a C compiler, as the gateway links ONNX Runtime's Go binding through cgo. [uv](https://docs.astral.sh/uv/) installs the bundle tools' packages, and Python 3.12 or later if there is none. README.md's path from your own events to an answer is then:
+On Linux, Go 1.27.5 needs a C compiler, as the gateway links ONNX Runtime's Go binding through cgo. [uv](https://docs.astral.sh/uv/) installs the bundle tools' packages, and Python 3.12 or later if there is none. README.md's path from your own events to an answer is then:
 
 ```bash
 make split CSV=data/orders.csv FOR_SALE=data/for-sale.csv DATA=data/shop CATEGORY=Shop
@@ -172,7 +228,7 @@ The answer to a swap gives the items of the new bundle, those of the previous on
 
 The `warning` of a swap also says if the new bundle's export has under 90% of the events of the previous one's, or if its data begins later by more than a day over what its end moved, as after an export that lost its older half. An export that always holds the last twelve months gives none. A bundle built before 0.4.0 does not say how many events it has (D155).
 
-`newest_event` is where the new bundle's data ends. If that is before the end of the previous bundle's data, as with an old export or one that was cut short, the answer has a `warning` with both dates, which the log repeats. The swap is made all the same, since the way back looks the same (D104). `recserve_bundle_newest_event_timestamp_seconds` gives the time while the bundle is served, and the alert `BundleDataOld` its age. A bundle built before 0.2.0 does not say where its data ends.
+`newest_event` is where the new bundle's data ends. If that is a minute or more before the end of the previous bundle's data, as with an old export or one that was cut short, the answer has a `warning` with both dates, which the log repeats. The swap is made all the same, since the way back looks the same (D104). `recserve_bundle_newest_event_timestamp_seconds` gives the time while the bundle is served, and the alert `BundleDataOld` its age. A bundle built before 0.2.0 does not say where its data ends.
 
 Missing items are no longer recommended and no longer count in the histories. A few are the items you stopped selling. Nearly all of them mean a bundle of other data, or item IDs written another way, which the gateway serves as well: swap back. If more than half are missing the answer has a `warning` with both numbers (D155). Items that the split left out since, as no longer for sale, do not count for either (D174). `recserve_history_items_total`, by `result`, then counts the history items of each request that the bundle knows and does not know, and `recserve_bundle_info` names the version served in its label `model_version` (D090). The share of unknown items is
 
@@ -224,7 +280,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10,"own":"auto"}' 
 curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10}'                 # new for you: all of them
 ```
 
-A small shop sends `"own":5` in the first and shows only the items marked `"own":true`, those that the customer bought most often.
+A small shop sends `"own":5` in the first and shows only the items marked `"own":true`, those that the customer bought most often. The shelves for [Shopify](SHELF-SHOPIFY.md) and [WooCommerce](SHELF-WOOCOMMERCE.md) are the second, so the first takes a page of your own.
 
 No item is on both, since an answer without `own` holds none of the customer's own. If the first shelf shows the other items of its answer too, send the second request after it with their IDs in `exclude`. Leave the first shelf out for a customer without own items.
 
@@ -232,7 +288,11 @@ The own items still come first with `"auto"`, and since every `score` is then on
 
 **Leave out what nobody buys twice,** such as a coffee grinder, on the page that shows these items: `own` does not know which goods last, and neither does the bundle. Take them from your shop's categories and send their IDs in `exclude`.
 
+**`"auto"` also shows what a customer bought days ago, even on the same day,** if people buy it again: it does not wait until something is used up. If that looks wrong on your page, send in `exclude` what the customer bought in the last days too, as many days as your goods last.
+
 Events of every kind count, since a stored history does not hold the kind. If you send views to `/v1/events`, the own items are the ones a customer viewed most: send purchases alone, or leave `own` out. Send each with the time your export will give it: the event and the export's row are then one purchase, and two if the times differ by a millisecond (D094).
+
+**Do not send a return.** There is no event for it. One with `"kind":"refund"` or `"cancelled"` is answered with 202, and with the time of the return it counts as one more purchase, as it did with 0.6.0. Leave the order out of the next export, as README.md says.
 
 On a wholesale shop, offline, 5 of 10 own places made the answered items that the customer bought within the week 2.74 times as many and kept 0.57 of the hits on new items ([BENCHMARKS](BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)). The customers may have bought them without being shown them, so test it on yours. Let every request of the shelf ask for `own` and hold it back in one arm, with a third number that bounds the arm's own places:
 
@@ -245,25 +305,88 @@ bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \
 
 A page that sends no `own` gets the same answers in both arms. The exposure log gives as `own` how many of `items`, from the first, are own items. `recserve_own_places_total`, by `result`, counts the places the answers were asked for and that the arm allows: `filled`, or `unfilled` for want of own items (D092).
 
+## What a list tells of another customer
+
+**A list reads of a customer's purchases only the products that at least seven customers bought, this one among them.** Each of the seven bought something else too. What fewer bought changes nothing in the list. It stays the customer's own: it is not shown as new, and `own` still shows it. A customer of whom nothing can be read gets the best sellers. These take a product of the last 14 days only once five customers have bought it (D420, D421).
+
+**0.6.0 and before had no such rule.** Whoever ordered a product that only one or two others bought was shown mostly what those others bought. No name was shown, but somebody who knew that a friend had the product learned what else the friend bought. Move to this version [with a round today](#from-061-to-070), and clear the pages that your shop keeps in a cache.
+
+Somebody new orders one product. Of the first four that they are then shown, so many in a hundred are there because of one certain customer who had bought it before. Each kind of shop has its mean, and the lowest and the highest stand here, of three shops of public orders, whole and cut to 2,000 orders, and three sizes of made-up ones ([record](../bench-results/recommend-people/measured.md)):
+
+| Customers who had bought the product before | 0.6.0 | 0.6.1 |
+|---|---:|---:|
+| 1 | 4.9 to 82.7 | 0.0 to 1.4 |
+| 2 | 4.1 to 44.0 | 0.0 to 1.7 |
+| 3 to 5 | 2.8 to 25.6 | -0.1 to 1.3 |
+| 6 to 10 | 1.4 to 14.4 | 0.4 to 11.7 |
+| 11 to 20 | -0.5 to 13.6 | 1.4 to 13.6 |
+
+The highest figures of the last three rows, but for the 1.3, are of a whole shop with every order, as a gateway has them, and were counted apart (`bench-results/recommend-people/reader/`). All others leave out the newest orders of the three shops.
+
+**What somebody can still learn,** with figures from `bench-results/recommend-people/reader/`:
+
+- **From six other customers on a list tells what it told before.** The rule counts the customers of a product and does not ask how much each of them bought. One customer who bought much more than the others can fill most of the list: at the cosmetics shop a product had eight customers, and all of the first four came from one of them.
+- **Six or seven addresses open a product to the rule.** Each orders the product and one same popular one, beside the one real customer who had bought it. After the next round 65% of the first four were what this customer had bought at a cosmetics shop, 54% at an electronics shop and 76% at made-up ones. With another customer in that place it was 4% and 1% at the first two. A short `RETENTION` does not help: the bundle learns from the whole export, so a purchase of more than a year ago is told too. What you can see of it is several new customers who bought the same two products.
+- **Such orders can cost nothing or little:**
+  - one that nobody has paid yet. Leave these out of the export.
+  - one with cash on delivery on WooCommerce, which is `Processing` at once. The plugin waits until you complete it, and so does the export with [its second line](SHOPS.md#woocommerce).
+  - one for a free product, or with a coupon for the whole price, on either shop system. The export has it as any other.
+  - one on Shopify whose payment is only `authorized`, and which is cancelled before you take the money. It counts until the round after that.
+  - one whose product is sent back while a cheap one is kept, which an export does not show.
+- **An order that is returned or cancelled** counts until a bundle from an export without it serves. With the bundle of the week before it counts again.
+- **In a shop of a few hundred orders** the best sellers end with products that only one customer ever bought, and the shelf of a small category can hold little else. With 700 orders these were 43% of the products on the categories' shelves of a cosmetics shop that had four to show, and 74% at an electronics shop. They are the same for everybody and do not say who bought them.
+- **Whoever opens a customer's own page** sees what is made from that customer's purchases, and with `own` the purchases.
+
+If you sell what people keep to themselves, [leave those products out](SHOPS.md#products-that-people-keep-to-themselves) of the list for sale all the same.
+
 ## Item pages
 
-`/v1/similar` lists what goes with one item:
+**Did your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** The page of an item that only a few customers bought could show everybody what else these customers bought. With 0.6.0 an item stands beside another as bought with it only if at least five customers bought both. In a small shop the best sellers that fill the page may still come from one customer's orders ([more](#what-an-item-page-still-tells)). [Upgrade with a round](#from-050-to-070) and clear your cached pages. If you cannot upgrade yet, take `/v1/similar` off your pages, since no setting mends it. Ask `/v1/recommend` for a customer ID that nobody has, as `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, where `sku-07` is the page's item. That gives the best sellers. And let nobody outside your shop reach that gateway without a [token](#a-token-on-the-api).
+
+`/v1/similar` lists what customers bought with one item:
 
 ```bash
 curl -s localhost:8080/v1/similar -d '{"item_id":"sku-07","k":10}'
 ```
 
 ```json
-{"items":[{"id":"sku-31","score":1,"source":"cooc"},{"id":"sku-12","score":0.93,"source":"vector"}],"model_version":"ae595ab7a10a","degraded":[],"coverage":{"shards":2,"answered":2}}
+{"items":[{"id":"sku-31","score":1,"source":"cooc"},{"id":"sku-12","score":0.5,"source":"cooc"},{"id":"sku-03","score":1,"source":"popular"}],"model_version":"ae595ab7a10a","degraded":[],"coverage":null}
 ```
 
-Three sources fill the places in turn, and `source` marks each item. `cooc` is what customers had close to the item in their histories, those of one order included, from the table in the bundle: up to 50 items, the most frequent first. `vector` is what lies nearest to it by the bundle's item vectors. `popular` is the best sellers, which say nothing of the item: they fill what is left, and for an item with neither partners nor a vector they are the whole answer. Scores compare only within a source. A page that should show related items alone leaves out those marked `popular`, and those marked `vector` with a score near 0 or below, which say nothing of the item either: in a catalog of fewer than 200 items every item that has a vector comes back as `vector`, however far it is.
+Two sources fill the places in turn, and `source` marks each item:
 
-The table and the vectors are those of the bundle, so events that arrive while the gateway serves change only the best sellers. An item the bundle does not hold, as one first sold after it was built, is answered 404: show the answer of `/v1/recommend` to a user without a history there, and build again soon.
+- **`cooc`** is what customers bought with the item, at any time in the export, up to 50 items, the one that the most customers bought first. An item is there only if at least five customers bought both, and at least five others bought the asked one without it. So the asked item needs ten buyers to have any.
+- **`popular`** is the best sellers of the item's category, if your list for sale names [categories](#category-pages), and then those of the whole shop. They fill what is left, and for an item with few buyers they are the whole answer. If the item is in several categories, it is the one with the fewest items, among those that have one to add to the page. A page that should show only what goes with the item leaves them out.
 
-The answer is the same for every customer. Name in `exclude` what this customer already has. An A/B arm does not change it and the exposure log does not hold it. A growing count of `recserve_http_requests_total{route="similar",code="404"}` is the sign of an old bundle: your pages show items it does not hold. `recserve_similar_items_total`, by `source`, counts the items of the answers given, without those 404s: its share of `popular` is the share of places for which the bundle knew nothing that goes with the item.
+Scores compare only within a source. What goes with an item is the bundle's, so events that arrive while the gateway serves change only the best sellers. An item the bundle does not hold, as one first sold after it was built, is answered 404: show the answer of `/v1/recommend` to a user without a history there, and build again soon.
 
-On a wholesale shop's orders, offline, 12.5% of the items so answered were bought the same day as the asked one, against 9.7% of the best sellers. That is what is bought together: for what the shop's customers bought next, after that order, the best sellers did better. Where people buy one item at a time it showed no gain: for Amazon's Musical_Instruments the next item was among the 10 for 3.3% of the customers, and for 3.1% with the best sellers ([BENCHMARKS](BENCHMARKS.md#an-item-page-and-a-first-visit-2026-12-23)).
+**In a small shop most item pages may be best sellers alone,** those of the item's category first. With 2,000 orders that was so for all pages of an electronics shop, for 93% at a cosmetics shop and for 37% at a wholesaler, by purchases ([record](../bench-results/pages/people-rows.md)). Without categories such a page says no more than a list of best sellers, and may not be worth the work. The metric `recserve_similar_items_total` below shows it for your shop.
+
+The answer is the same for every customer. Name in `exclude` what this customer already has. An A/B arm does not change it and the exposure log does not hold it. A growing count of `recserve_http_requests_total{route="similar",code="404"}` is the sign of an old bundle: your pages show items it does not hold. `recserve_similar_items_total`, by `source`, counts the items of the answers given, without those 404s: its share of `popular` is the share of places for which too few customers stand behind anything else. If it is all of them, the bundle was built before 0.6.0, and the gateway's log says so.
+
+On a wholesale shop's orders, offline, 16.0% of the items so answered were bought the same day as the asked one, against 9.8% of the best sellers. For what the shop's customers bought next, after that order, the two were level, 7.5% and 7.6%. Where people buy one item at a time the gain is small: for Amazon's Musical_Instruments the next item was among the 10 for 4.1% of the customers, and for 3.1% with the best sellers ([BENCHMARKS](BENCHMARKS.md#item-pages-that-five-customers-stand-behind-2026-12-31)).
+
+### What an item page still tells
+
+An item page shows what customers bought, so somebody can still guess a part of it. The figures are for shops of public orders ([record](../bench-results/pages/people-attack.md)):
+
+- **Where customers buy hundreds of items,** the page of an item with 6 to 20 buyers tells more of one of them than with 0.5.0. At a wholesaler 1.35 of its ten items, on average, were there because of a known buyer's own orders, where it was 0.89. At two retail shops, cut to 2,000 and to 10,000 orders, it was under 0.1, where it had been about 1 or more. Single pages tell far more: a second reader found, at the wholesaler with 2,000 of its orders, one with all ten such items, and one with 7 at the cosmetics shop with all of its orders ([their figures](BENCHMARKS.md#a-second-readers-figures)).
+- **Who compares a page with the one of the week before** sees which items came in. Of those that came in in the week in which a certain person bought the asked item, this person had bought 30% to 61%. Without their orders it would have been 8% to 29%.
+- **Who knows two purchases of a person** can look for the items that go with both. At the wholesaler with 2,000 orders the person had bought 26% of these, and 16% where their orders were not counted.
+- **Who orders under nine addresses** can test dozens of products at once. Four of them order the asked item and all the products in question, and five order the asked item alone. Once a bundle is built from an export with these orders, the item's list holds those of the products that at least one other customer bought with it, and none of the rest. One week is enough. It costs nothing where your export has orders that nobody has paid yet, so leave those out ([WooCommerce](SHOPS.md#woocommerce)). A [round without an export](#a-round-without-an-export) still has the orders that were cancelled after they were paid.
+- **The best sellers of a small category** are items of it that somebody bought, and no sign that anybody bought them with this one. Where few items of a category ever sold, they can be one customer's. This is new since 0.6.0, whose pages went from the row to the best sellers of the whole shop. Of the ten items on the page of an item with one buyer so many were there because of that buyer ([record](../bench-results/visits/fills.md)):
+
+  | Small shops cut from | 0.6.0, on average | at most | now, on average | at most |
+  |---|---:|---:|---:|---:|
+  | an electronics shop (`events`) | 0.00 | 1 | 0.05 | 6 |
+  | `retailrocket` | 0.06 | 2 | 0.21 | 8 |
+  | a marketplace | 0.03 | 2 | 0.28 | 7 |
+  | a cosmetics shop | 0.05 | 2 | 0.47 | 8 |
+
+  **To have an item's page as with 0.6.0,** leave its cell `categories` empty in the list for sale, each week. After the row come the best sellers of the whole shop then, and the item is on no shelf of a category.
+- **The best sellers of the shop** follow an order that you send only where it makes at least five customers of a product in the last 14 days. The others are those of the whole export and change with each new bundle. In a very small shop the end of that list is products that one or two customers ever bought, and it stands on many pages, also of items that have nothing to do with them.
+
+The products that you leave out of the list for sale, as said above, are on none of these pages.
 
 ## Category pages
 
@@ -274,10 +397,10 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"category":"Clo
 ```
 
 - **The categories come from the list for sale:** a column `categories` beside the item, as `"Clothing > Hoodies, Sale"`. A comma parts two of them, and `\,` is a comma in a name. An item is also in each category above its own, here `Clothing`. [WooCommerce's export of products](SHOPS.md#woocommerce) is such a list as it is, and `shopify` writes one from the types and tags of the products.
-- **The answer** is the customer's own, from the whole history, and `own` gives places to what they bought in that category. A stranger gets its best sellers of the last 14 days, then of all time. If fewer than `k` items are left, that is all: none of another category comes in.
+- **The answer** is the customer's own, from the whole history, and `own` gives places to what they bought in that category. A stranger gets first what at least five customers bought of it in the last 14 days, then its best sellers of the whole export. If fewer than `k` items are left, that is all: none of another category comes in.
 - **A name that the bundle does not know is a 404.** It is compared letter for letter. A category that is on the list, but of which nothing has sold yet, gives an empty list.
 - **A new list takes effect with its bundle,** each week. [Items out of stock](#items-out-of-stock) stay out at once.
-- **`coverage`** is `{"shards":1,"answered":1}` for a customer the gateway knows, since it searches the category itself, and `null` for a stranger, as without `category`.
+- **`coverage`** is `{"shards":1,"answered":1}` where the list follows the customer's purchases, since the gateway searches the category itself, and `null` where it is of best sellers, as without `category`.
 - **To ask for 100 items and keep those of the category** finds few of them. In a check on two of Amazon's catalogues a stranger's page stayed empty in 95 of 100 categories of 8 to 12 items ([record](../bench-results/category/table.md)).
 
 ## Items out of stock
@@ -294,7 +417,7 @@ curl -s localhost:8081/v1/admin/out-of-stock -d '{"add":["sku-07"],"remove":["sk
 ```
 
 - **`unknown_items`** counts the items of your call that the bundle does not hold, and `unknown` names the first 10: they never sold, or the call writes their IDs another way than the export. They stay on the list, since a later bundle may hold them.
-- **Kept in Valkey** with `-valkey-addr`, so one call to one gateway does: the others follow within a second, or go on with their last list for up to 5 seconds without a word if Valkey stops answering just then. A gateway started again has the list before its first answer, and a swap leaves it as it is. Without `-valkey-addr` it is in that gateway's memory, as the answer's `warning` says: send it to each gateway and again after each start.
+- **Kept in Valkey** with `-valkey-addr`, so one call to one gateway does: the others follow within a second, or go on with their last list for up to 5 seconds without a word if Valkey stops answering just then. A gateway started again has the list before its first answer, and a swap leaves it as it is. Without `-valkey-addr` it is in that gateway's memory, as the answer's `warning` says: send it to each gateway and again after each start. `weekly.sh` starts a gateway of docker compose again, so there send it after each round too. The [last lines of the round](#the-last-lines-of-a-round) say so if the gateway had a list.
 - **While Valkey does not answer** a gateway goes on with the last list it read, and from 5 seconds on every answer reports `stock_unavailable`, since the list may have changed. A gateway started meanwhile knows no list and reports it at once. A change is answered 503: send it again.
 - **After an unclean stop of Valkey** the list is whole with `deploy/compose.yaml`, but for a change in the last second or two before a [power cut](#after-a-power-cut). A Valkey of your own without the append-only file, or after a power cut, may have lost changes, also while the gateways ran on, and no answer says so: send the whole list again.
 - **A gateway of 0.3.0** does not read the list, and Valkey keeps it. If you go back to 0.3.0 and later forward again, that old list holds from the first answer on, so send the whole list then too.
@@ -304,7 +427,7 @@ curl -s localhost:8081/v1/admin/out-of-stock -d '{"add":["sku-07"],"remove":["sk
 
 `exclude` in a request adds to the list for that one answer, as for the items the page shows already.
 
-The next best items take the places. Where a customer's own candidates run out, and for a customer without a history, those are the best sellers that follow: every item with an event in the stream window, then the bundle's list, which ends at 500 items (D105). Once both are used up, the answer is shorter than `k`, with nothing in `degraded`: from a bundle without a stream window a customer without a history gets 5 items of 10 with 495 of its list of 500 out, and none with all of them. If hundreds of your best sellers can be out at once, build with a stream window (`--stream 14`), build again without the items that stay out, so that the list holds 500 others, or fill the places left on the page yourself.
+The next best items take the places. Where a customer's own candidates run out, and for a customer without a history, those are the best sellers that follow: each item that at least five customers bought in the stream window, then the bundle's list, which ends at 500 items (D105, D421). Once both are used up, the answer is shorter than `k`, with nothing in `degraded`: from a bundle without a stream window a customer without a history gets 5 items of 10 with 495 of its list of 500 out, and none with all of them. If hundreds of your best sellers can be out at once, build with a stream window (`--stream 14`), build again without the items that stay out, so that the list holds 500 others, or fill the places left on the page yourself.
 
 ## New items
 
@@ -320,6 +443,14 @@ bin/gateway -bundle data/bundle/<version> -api-token-file token
 curl -s localhost:8080/v1/recommend -H @<(echo "Authorization: Bearer $(cat token)") -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10}'
 bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s -api-token-file token
 ```
+
+**In a container** the gateway runs as user 65532, and a file that you alone may read stops its start with `permission denied`. In the directory that it has at `/data`, as root:
+
+```bash
+(umask 077 && openssl rand -hex 32 > token) && chown 65532 token && chmod 400 token
+```
+
+Then add `-api-token-file=token` to the gateway's flags: at the end of `docker run`, or under `command` in `compose.yaml`. The shop sends the token too, a WooCommerce shop with [the plugin](SHELF-WOOCOMMERCE.md) by its `wp-config.php`. The report of `weekly.sh` then has `no answer` in place of the three customers' lists.
 
 The gateway speaks plain HTTP, so the token crosses the network as it is: beyond a network you trust, put a proxy that terminates TLS in front of it.
 
@@ -352,6 +483,8 @@ A replica has no settings of its own: the gateway tells it which shard of which 
 |---|---|---|---|---|---|
 | 3,000,000 | 97,000 | about 1 minute, 1.3 GiB | 3 to 5 minutes, 2.6 GiB | 5 to 6 minutes | 2.3 and 3.7 GiB |
 | 10,000,000 | 290,000 | 3 to 4 minutes, 4.1 GiB | 10 to 14 minutes, 5.2 GiB | 19 to 21 minutes | 7.3 and 13.0 GiB |
+
+**A round without an export** reads 1,000,000 purchases from Kafka in 3 seconds and 10,000,000 in 33, with under 300 MB. Its split takes as long as that of an export with as many lines: 8 minutes and 8.5 GiB for 10,000,000 purchases on top of 10,000,000 lines ([record](../bench-results/weekly/events.md#time-and-memory)).
 
 The larger round ended on 16 GB too, with 2 GB to spare and nothing else running. To [compare two bundles](../tools/bundle/README.md#which-bundle-to-serve) takes a gateway for each, which at 10,000,000 lines are 7 GiB apiece. A build takes longer with more items, with longer histories, and with more customers up to the 5,000 from which the ranker learns at most (D160).
 
@@ -388,10 +521,14 @@ A wrong address looks like a broker that is down, so it shows in the same places
 
 ## Kafka and Valkey in Docker
 
-[deploy/compose.yaml](../deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host from the released images, with the [production settings](#production-settings), and needs no other file of this repository. In the directory of [README.md](../README.md#your-own-data), with the `day1` that `split` and `build` made there and no other container on ports 8080 and 8081 (`docker rm -f recserve`):
+[deploy/compose.yaml](../deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host from the released images, with the [production settings](#production-settings), and needs no other file of this repository.
+
+**If your directory has a `.env`,** as with the `compose.yaml` of SHOPS.md or after a round of `weekly.sh`, keep it and go by [these commands](SHOPS.md#three-weeks-of-four-without-an-export). If you have no `compose.yaml` yet, `docker rm -f recserve` stands for the first of them.
+
+Without a `.env`, in the directory of [README.md](../README.md#your-own-data), with the `day1` that `split` and `build` made there and no other container on ports 8080 and 8081 (`docker rm -f recserve`):
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
 echo "COMPOSE_PROFILES=app" > .env
 echo "BUNDLE=day1/bundle/<version>" >> .env
 echo "PRELOAD=day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz" >> .env
@@ -404,16 +541,19 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":1}'    # 
 
 The gateway answers once `docker compose logs gateway` says `serving`. The other variables of `.env` have defaults, and the head of the file lists them: `RETENTION`, 8760h, for the gateway and ingest alike, which the build's `--retention` must match in days; `KAFKA_RETENTION_HOURS`, two of those spans; and `VALKEY_MEMORY`, 1gb, for 87 bytes per event of one span. All ports are open to this host only.
 
-- **The next export:** run [`weekly.sh`](../README.md#the-next-export) in this directory. It writes the new bundle and its files into `.env`, starts the gateway again with `docker compose up -d --no-deps gateway` and checks that it serves the new bundle. The gateway does not answer while it loads its files, so run it at a quiet hour. A swap by hand needs the same: without it a restart goes back to the bundle before.
-- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml`, change `TAG` if your `.env` has it, and run `docker compose up -d`. From 0.4.0 or before to 0.5.0 the bundle changes with it: go by [those commands](#from-040-to-050) alone.
+- **Each week** run [`weekly.sh`](../README.md#the-next-export) in this directory, with a new export or [without one](#a-round-without-an-export). It writes the new bundle and its files into `.env`, starts the gateway again with `docker compose up -d --no-deps gateway` and checks that it serves the new bundle. The gateway does not answer while it loads its files, so run it at a quiet hour. A swap by hand needs the same: without it a restart goes back to the bundle before.
+- **After a gateway was killed** Docker starts it again, and it answered after 2.9 seconds with 752,174 order lines on 4 vCPUs ([record](../bench-results/outages/start.txt)): 0.3 until the container runs, 1.2 to read the `-preload` files, 0.2 to read Kafka and 1.3 to make the bundle ready. With 2,141,417 lines of a supermarket the gateway served 11 to 12 seconds after it was started, and with 10,000,000 made-up lines after 86 to 96 ([more](../bench-results/outages/memory.md)). Your page has to leave the shelf out meanwhile, and a purchase that it sends then is lost.
+- **A new version** comes with a round of `weekly.sh` ([commands](#from-061-to-070)), and from 0.4.0 or before by [commands of its own](#from-040-to-060). If you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the new file would delete it.
 - **To go back,** keep the new `compose.yaml`, write `TAG=0.3.0`, the version you had, into `.env` and run `docker compose up -d` again ([more](#going-back-to-an-older-version)).
 - Kafka and Valkey keep their data in two volumes. `docker compose down` leaves them, `docker compose down -v` deletes them.
 - The [alerts](#alerts) need Prometheus: with the repository's `deploy` directory in place of the one file, `COMPOSE_PROFILES=app,monitoring` starts it, with Grafana.
 - It is one host, with one Kafka broker and one Valkey: when it is down, all of it is.
 
-## From 0.4.0 to 0.5.0
+## From 0.4.0 to 0.6.0
 
-A 0.5.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.5.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once.
+**Write `0.7.0` for `0.6.0` in all of these commands.** With 0.6.0 a list shows [what single customers bought](#what-a-list-tells-of-another-customer).
+
+A 0.6.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.6.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once.
 
 ### The new bundle and its gateway
 
@@ -421,13 +561,13 @@ In the directory of `compose.yaml` and `.env`, with your next export, or with th
 
 ```bash
 grep -q '^TAG=' .env || sed -i '1i TAG=0.4.0' .env
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/compose.yaml
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/weekly.sh
-TAG=0.5.0 docker compose run --rm bundle split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
-TAG=0.5.0 docker compose run --rm bundle build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
+TAG=0.6.0 docker compose run --rm bundle split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
+TAG=0.6.0 docker compose run --rm bundle build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 cp -p .env .env.0.4.0
 grep -Ev '^(TAG|BUNDLE|PRELOAD)=' .env.0.4.0 > .env
-printf '%s\n' TAG=0.5.0 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.csv.gz,day2/Shop.valid.csv.gz,day2/Shop.test.csv.gz >> .env
+printf '%s\n' TAG=0.6.0 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.csv.gz,day2/Shop.valid.csv.gz,day2/Shop.test.csv.gz >> .env
 docker compose up -d
 ```
 
@@ -437,9 +577,11 @@ The last command stops the gateway for a few seconds. Requests fail in that time
 
 - **With several gateways,** give one after another its new image and its new bundle together, as one rollout does in Kubernetes. Until the last is done a customer can get a list from either.
 - **`weekly.sh` is for the weeks after.** If you change `TAG` alone and run it, the old gateway refuses the new bundle, the round ends with status 1, and the old bundle is still served. Set `TAG` back then: a restart would start the new gateway on the old bundle, which it refuses.
-- **To compare the two first,** build both from one split as [Which bundle to serve](../tools/bundle/README.md#which-bundle-to-serve) says, the one of 0.4.0 with its own image and without `--cutoff`, and start `bundle-a` with the gateway of 0.4.0 and `bundle-b` with that of 0.5.0.
+- **To compare the two first,** build both from one split as [Which bundle to serve](../tools/bundle/README.md#which-bundle-to-serve) says, the one of 0.4.0 with its own image and without `--cutoff`, and start `bundle-a` with the gateway of 0.4.0 and `bundle-b` with that of 0.6.0.
 
 ### Back to 0.4.0
+
+**With 0.4.0 the lists again show what single customers bought** ([what that is](#what-a-list-tells-of-another-customer)).
 
 `.env.0.4.0` names the old image, bundle and files, and the new `compose.yaml` runs them, also after rounds of `weekly.sh`, as long as you keep the directories that it names:
 
@@ -453,7 +595,13 @@ docker compose up -d
 
 ## From 0.5.0 to 0.6.0
 
-A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. Nothing has to be loaded again, and gateways of both versions can share one Valkey meanwhile.
+**Go to 0.7.0 at once,** by [its commands](#from-050-to-070). With 0.6.0 a list shows [what single customers bought](#what-a-list-tells-of-another-customer).
+
+A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. With Valkey nothing has to be loaded again, and gateways of both versions can share it meanwhile. A gateway without it, as SHOPS.md and `docker run` start one, forgets at every start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again after it. With a `compose.yaml` each later round starts the gateway again too, so send them after each.
+
+**Item pages,** if you have some, show best sellers alone until that round is through. Clear the pages that your shop keeps in a cache once the new gateway answers ([why](#item-pages)).
+
+**Keep the directories that `.env` names now** as long as you may want to go [back](#back-to-050), which needs the bundle that 0.5.0 built. Two rounds later neither `.env` nor `.env.before` names them. The first command writes them down in `.env.0.5.0`.
 
 ### What changes in the lists
 
@@ -486,19 +634,21 @@ So with `"own":"auto"` the supermarket, and small shops where fewer than 50 cust
 It has the gateway alone. Keep it, since the one in `deploy/` would start Kafka and Valkey and leave the gateway at 0.5.0:
 
 ```bash
+cp -p .env .env.0.5.0
 sed -i 's/^TAG=.*/TAG=0.6.0/' .env
 sed -i 's/recserve-bundle:0.5.0/recserve-bundle:0.6.0/' week.sh    # on Shopify alone
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
 docker compose up -d
 ```
 
-On WooCommerce the old lines of `week.sh` go on working. For the shelf of a category, take the new line from [SHOPS.md](SHOPS.md#each-week), and tick `Name` and `Categories` too in the export of the products.
+On WooCommerce the old lines of `week.sh` go on working. For the shelf of a category, take the new line from [SHOPS.md](SHOPS.md#each-week), and in the same week tick `Name` and `Categories` too in the export of the products: the old lines find no product for sale in that file.
 
 ### With deploy/compose.yaml
 
 It runs Kafka and Valkey too. Take the new one:
 
 ```bash
+cp -p .env .env.0.5.0
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
 sed -i 's/^TAG=.*/TAG=0.6.0/' .env    # changes nothing if .env has no TAG
@@ -508,6 +658,7 @@ docker compose up -d
 ### With docker run
 
 ```bash
+cp -p .env .env.0.5.0
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
 sed -i 's/^TAG=.*/TAG=0.6.0/' .env    # changes nothing if .env has no TAG
 docker rm -f recserve
@@ -517,7 +668,7 @@ Then start the image of 0.6.0 by [README.md](../README.md#your-own-data)'s `dock
 
 ### If a round is refused
 
-If `weekly.sh` ends with these words, the gateway is still that of 0.5.0, and serves its bundle as before. Run the commands for your shop, then `weekly.sh` again.
+If `weekly.sh` ends with these words, the gateway is still that of 0.5.0, and serves its bundle as before. The new bundle is there all the same. Go on by the commands [for a shop of 0.5.0](#from-050), with the new version as `TAG` in `.env`. They start its gateway with the new bundle.
 
 ```
 its ranker learned on partner_sum, which this gateway does not know, so it was built by a later release: start the gateway image of that release, or build the bundle again with the recserve-bundle image of this one
@@ -525,12 +676,142 @@ its ranker learned on partner_sum, which this gateway does not know, so it was b
 
 ### Back to 0.5.0
 
-Write a bundle that 0.5.0 built into `BUNDLE` of `.env`, and `TAG=0.5.0`. Leave `PRELOAD`, so that the gateway still knows last week's orders. Take the `weekly.sh` of 0.5.0 back. Then start the gateway again:
+**With 0.5.0 the lists again show what single customers bought** ([what that is](#what-a-list-tells-of-another-customer)).
 
-- **With a `compose.yaml`:** `docker compose up -d`.
-- **With `docker run`:** `docker rm -f recserve`, and the `docker run` that you had, with the image of 0.5.0 and the bundle and the files that `.env` names.
+`.env.0.5.0` names the bundle that 0.5.0 built. `PRELOAD` stays as it is, so that the gateway still knows last week's orders:
+
+```bash
+sed -i -E '/^(TAG|BUNDLE)=/d' .env
+echo TAG=0.5.0 >> .env
+grep ^BUNDLE= .env.0.5.0 >> .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/weekly.sh
+docker compose up -d
+```
+
+- **Take `/v1/similar` off your item pages first.** With 0.5.0 they can show again what a few customers bought ([Item pages](#item-pages)).
+- **With `docker run`,** `docker rm -f recserve` takes the place of the last line. Then start the `docker run` that you had, with the image of 0.5.0 and the bundle and the files that `.env` names.
+- **On Shopify** write `0.5.0` for the version of `recserve-bundle` in `week.sh`. If you have opened the gateway for the shelf, see [Back to 0.6.1](#back-to-061) first.
+- **On WooCommerce** `week.sh` stays if it still has the line with `awk` and the file of the products has no `Name` and `Categories`. Otherwise put these two lines in the place of its last ones. They read the file with all four columns, which 0.5.0 cannot:
+  ```sh
+  { echo item_id; sed -nE 's/^([0-9]+),("([^"]|"")*"|[^",]*),1,.*/\1/p' wc-product-export.csv; } > for-sale.csv
+  bash weekly.sh orders.csv --for-sale for-sale.csv --timezone Europe/Berlin
+  ```
+  If you [keep products out](SHOPS.md#products-that-people-keep-to-themselves), leave that line of `awk` above them, let it write `kept.csv`, and write `kept.csv` for `wc-product-export.csv` in the first of the two. Otherwise these products are back.
+  A 0.5.0 gateway knows no categories, so the plugin's shelf stays empty on their pages.
+
+## From 0.6.0 to 0.6.1
+
+**Run a round of `weekly.sh` with the new version today,** and do not wait for the next week's. Until then your shop's lists can show what single customers bought ([why](#what-a-list-tells-of-another-customer)). The round builds a new bundle, your old gateway takes it, and the new gateway then starts with it. So your customers keep their own lists, and requests fail only while the gateway starts, as in each round. If you have no newer export, give the round the last one again.
+
+**Do not start the new gateway first.** It does not read a customer's purchases by a bundle of 0.6.0, which cannot say how many customers bought a product. Everybody would see the best sellers until a round is through, and the log says `the bundle has no behind.npy` (D422). Nobody's purchases show in that time.
+
+Then clear the pages that your shop keeps in a cache.
+
+### By one round
+
+These lines are for the `compose.yaml` of SHOPS.md, for that of `deploy/` and for `docker run`. The last one is the round that you run each week, with your own options:
+
+```bash
+cp -p .env .env.0.6.0
+sed -i /^TAG=/d .env && echo TAG=0.6.1 >> .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/weekly.sh
+bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
+```
+
+- **With SHOPS.md's file** that is all. The round starts the new gateway. On Shopify run `sed -i 's/recserve-bundle:0.6.0/recserve-bundle:0.6.1/' week.sh` before the last line, and `bash week.sh` in its place.
+- **On Shopify this round leaves out [orders that nobody has paid](SHOPS.md#shopify).** If they are over a tenth it stops: add `--last ''` to the last line of `week.sh` for this once. If that run ends with the old bundle too, run the two commands that it prints, and at once.
+- **On WooCommerce, if your shop takes cash on delivery,** first take `Processing` out of the statuses in the export too ([step 3](SHOPS.md#woocommerce)), since such an order has it before anybody has paid. If the orders that are gone then are over a tenth, the round stops as on Shopify: add `--last ''` to its line for this once, and go on as said there.
+- **With `deploy/compose.yaml`** take the new one before the round, `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/compose.yaml`, and run `docker compose up -d` after it, for the new ingest.
+- **With `docker run`** the round ends with the new bundle in the old gateway, which still shows what it showed. So go on at once: `docker rm -f recserve`, then the image of 0.6.1 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
+- **Without Valkey** the new gateway has forgotten the items out of stock, as after each start: send them again.
+- **If the round stops or takes the new bundle back,** for whatever reason, `.env` names the new version with the old bundle. Your old gateway goes on as before, but `docker compose up -d` would now start the new one, and everybody would see the best sellers alone. So mend what the last lines name and run the round again soon, or set `TAG` back to that of your old version. Then write `0.6.1` there again before the next round: with the old one it goes through, says nothing, and the lists go on showing what single customers bought.
+- **Do not use the line `To go back:`** that this one round prints. It would start the new version with the bundle of 0.6.0, and everybody would see the best sellers alone. The way back is [below](#back-to-060).
+
+### From 0.5.0
+
+Run the same lines, and write `0.5.0` where they say `0.6.0`. The gateway of 0.5.0 refuses the new bundle, so the round ends with `its ranker learned on partner_sum, which this gateway does not know`. On Shopify it can stop before that, for the orders that nobody has paid: add `--last ''` as said above. The bundle is there all the same. Write it into `.env` and start the new gateway with it:
+
+```bash
+week=$(ls -d week-* | tail -n 1)
+sed -i -E '/^(BUNDLE|PRELOAD)=/d' .env
+echo "BUNDLE=$(ls -d "$week"/bundle/*)" >> .env
+echo "PRELOAD=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.csv.gz" >> .env
+docker compose up -d    # with docker run: docker rm -f recserve, and start the new image with these
+```
+
+What 0.6.0 changed comes with it. Read there what becomes of [your lists](#what-changes-in-the-lists), and take `On hold` out of [WooCommerce's export of the orders](SHOPS.md#woocommerce), and `Processing` too if your shop takes cash on delivery. Your old `week.sh` goes on working there. For the shelf of a category take its line from [SHOPS.md](SHOPS.md#each-week), and tick `Name` and `Categories` in the export of the products. From 0.4.0 take [its own way](#from-040-to-060) with 0.6.1 for 0.6.0: it builds the bundle first too.
+
+### Back to 0.6.0
+
+**With 0.6.0 the lists again show what single customers bought,** with any bundle. It takes the new one, so the version is all there is to change:
+
+```bash
+sed -i s/^TAG=.*/TAG=0.6.0/ .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
+docker compose up -d
+```
+
+## From 0.6.1 to 0.7.0
+
+The same commands are right from 0.6.0.
+
+**Run your next round of `weekly.sh` with the new version,** with new exports and your shop's time zone. It builds a new bundle, the gateway that you have takes it, and the new gateway then starts with it. Requests fail only while the gateway starts, as in each round.
+
+- **From 0.6.0 do it today,** and do not start the new gateway before the round. Until then your lists can show what single customers bought ([why](#what-a-list-tells-of-another-customer)), and with a bundle of 0.6.0 the new gateway shows everybody the best sellers alone (D422). Clear the pages that your shop keeps in a cache after it.
+- **What changes:** an [item page](#item-pages) fills up from the item's category. In a small shop the lists of new items are others ([more](#items-to-buy-again)).
+- **On WooCommerce** take the [new plugin](SHELF-WOOCOMMERCE.md) first. It sends an order with cash on delivery only once you have marked it as `Completed`, since before that nobody has paid. Paste [the second line](SHOPS.md#woocommerce) into the settings of the export too, which leaves the others out there. If you export `Completed` orders alone since 0.6.1, take `Processing` in again with that line, so that orders by card count before you have sent them. On a product's page the plugin shows a visitor without an order what goes with the product. If you have changed the gateway's address in the old file, or added the line for a classic theme, do so in the new one.
+- **To compare the bundles first,** split with the image that you have, which cannot build from a split of 0.7.0, and build from it with both images ([how](../tools/bundle/README.md#which-bundle-to-serve)). Where 10 customers or more could teach the ranker, the two are the same, to the byte. From 0.6.0 two files differ: the list of best sellers, `popular.npy`, and `behind.npy`, which counts the customers behind each item and is new.
+
+### By the week's round
+
+These lines are for the `compose.yaml` of SHOPS.md, for that of `deploy/` and for `docker run`. The last one is the round that you run each week, with your own options:
+
+```bash
+sed -i '/^TAG=/d' .env && echo TAG=0.7.0 >> .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/weekly.sh
+bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
+```
+
+- **With SHOPS.md's file** that is all. The round starts the new gateway. On Shopify run `sed -i 's/\(recserve-bundle\):[0-9.]*/\1:0.7.0/' week.sh` before the last line, and `bash week.sh` in its place.
+- **Orders that nobody has paid** are left out from now on, [on Shopify](SHOPS.md#shopify) from 0.6.0 and on WooCommerce those with cash on delivery. If they are over a tenth the round stops: add `--last ''` to its line, on Shopify the last one of `week.sh`, for this once. If that run ends with the old bundle too, run the two commands that it prints, and at once.
+- **If the round stops or takes the new bundle back,** for whatever reason, `.env` names the new version with the old bundle. From 0.6.1 that does no harm. From 0.6.0 your old gateway goes on as before, but `docker compose up -d` would now start the new one, and everybody would see the best sellers alone. So mend what the last lines name and run the round again soon, or set `TAG` back to your old version until you do.
+- **With `deploy/compose.yaml`** take the new one before the round, `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/compose.yaml`, and run `docker compose up -d` after it, for the new ingest. If the shop has sent its purchases for a week, the next round needs [no export](#a-round-without-an-export).
+- **With `docker run`** the round ends with the new bundle in the old gateway. Go on at once: `docker rm -f recserve`, then the image of 0.7.0 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
+- **Without Valkey** the new gateway has forgotten the items out of stock, as after each start: send them again.
+- **The line `To go back:`** that the round prints takes last week's bundle and keeps the new version. From 0.6.0 do not use it after this one round, since everybody would see the best sellers alone. Go [back to 0.6.0](#back-to-061) in its place.
+
+### From 0.5.0 to 0.7.0
+
+There is no need for a version between. Run this one first, since [the way back](#back-to-050) needs what 0.5.0 built:
+
+```bash
+cp -p .env .env.0.5.0
+```
+
+Then run the lines above. The gateway of 0.5.0 refuses the new bundle, so the round ends with `its ranker learned on partner_sum, which this gateway does not know`. The bundle is there all the same: write it into `.env` and start the new gateway by the commands [of 0.6.1](#from-050).
+
+What 0.6.0 changed comes with it. Read there what becomes of [your item pages](#from-050-to-060) and [your lists](#what-changes-in-the-lists), and take `On hold` out of [WooCommerce's export of the orders](SHOPS.md#woocommerce). Your old `week.sh` goes on working there. For the shelf of a category take its line from [SHOPS.md](SHOPS.md#each-week), and tick `Name` and `Categories` in the export of the products.
+
+### Back to 0.6.1
+
+A gateway of 0.6.1 or 0.6.0 serves a bundle of 0.7.0, so `.env` keeps the bundle and the files that it names:
+
+```bash
+sed -i '/^TAG=/d' .env
+echo TAG=0.6.1 >> .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/weekly.sh
+docker compose up -d
+```
+
+- **Each round needs an export again.**
+- **For 0.6.0** write `0.6.0` for `0.6.1`. Its lists show again [what single customers bought](#what-a-list-tells-of-another-customer).
+- **On Shopify** write the same version for `recserve-bundle` in `week.sh`. If you have opened the gateway for [the shelf](SHELF-SHOPIFY.md), first put the `compose.yaml` of [SHOPS.md](SHOPS.md#build-serve-and-ask) back: these versions do not know the shelf's flags and would not start. The place in your pages is then empty.
+- **With `docker run`,** `docker rm -f recserve` takes the place of the last line. Then start the image of 0.6.1 as above.
+- **For 0.5.0** go by [its own steps](#back-to-050), since its gateway refuses a bundle of 0.7.0.
 
 ## Going back to an older version
+
+**With any version before 0.6.1 the lists again show what single customers bought** ([what that is](#what-a-list-tells-of-another-customer)).
 
 If your bundle was built with 0.5.0 or later, set `BUNDLE` back to an older one too: an older gateway refuses the new one (D151). The `weekly.sh` of 0.5.0 needs the images of 0.5.0, so take that of your version back as well.
 
@@ -627,11 +908,13 @@ After either, bring back what is missing: [replay](#replaying-the-histories-afte
 
 ## When the disk is full
 
-Kafka stops, and `/v1/events` answers 503 until there is room, which the alert `EventsRefused` tells. `/v1/recommend` goes on. `docker compose logs kafka` says `Kafka waits for room` with what is free, and it starts by itself at 500 MB. Then ingest and the gateways go on by themselves too. A change of the [items out of stock](#items-out-of-stock) is answered 503 as well, so send the whole list again once there is room. Make room outside the volumes, as with `docker image prune` or by deleting old directories `week-<time>`, and send the events again that were not answered 202.
+Kafka stops, and `/v1/events` answers 503 until there is room, which the alert `EventsRefused` tells. `/v1/recommend` goes on, but a gateway that is started again meanwhile does not come up until there is room, and then by itself. `docker compose logs kafka` says `Kafka waits for room` with what is free, and it starts by itself at 500 MB. Then ingest and the gateways go on by themselves too. A change of the [items out of stock](#items-out-of-stock) is answered 503 as well, so send the whole list again once there is room. Make room outside the volumes, as with `docker image prune` or by deleting old directories `week-<time>`, and send the events again that were not answered 202.
 
 If the host was also restarted or lost power while the disk was full, the histories can lack a few events that Kafka holds. [Replay](#replaying-the-histories-after-valkey-loses-writes) them once there is room.
 
 Compose holds Kafka back because Kafka 4.4.0 takes a failed write during its start for damage. It then empties the log that holds its list of topics, and with it every event is gone. A broker of your own needs the same care: do not let it restart on a full disk (D181).
+
+A split or a build that finds no room ends with `the disk is full`, and the gateway goes on with the bundle that it has. Delete old bundles [as here](#the-next-export-by-hand) and run the round again.
 
 ## Replaying the histories after Valkey loses writes
 
@@ -688,6 +971,19 @@ Prometheus asks only the gateways that `deploy/prometheus/prometheus.yml` names,
 | `ValkeyEvictingKeys` | Valkey has evicted a key since it was started. Customers whose histories went are strangers and are offered what they have bought | Valkey's `maxmemory` ([Kafka and Valkey](#kafka-and-valkey)): raise `VALKEY_MEMORY` and run `docker compose up -d`. The alert ends within a minute, and the histories are still missing: [replay](#replaying-the-histories-after-valkey-loses-writes) with `--to-earliest` in place of `--to-datetime` and its time, and restart the gateways, which write their `-preload` files again |
 
 With ingest stopped `/v1/events` still answers 202, since Kafka has the events, and no answer is degraded; the histories stand still until ingest runs again and applies what waited. `IngestNotApplying` counts over all partitions. It does not see one partition that stands still while others move: the customers whose events go to that partition then keep an old history. `kafka-consumer-groups.sh --describe --group ingest`, as in [Replaying the histories](#replaying-the-histories-after-valkey-loses-writes), shows each partition's lag. It also fires on a gateway without `-kafka-brokers`, which stores the events itself and has no ingest: leave the rule out there.
+
+## Taking it away
+
+Take the shelf off your pages first, and the round out of cron. Then, in the directory of `.env`:
+
+```bash
+docker compose down -v --rmi all    # with a compose.yaml: the containers, the volumes with every purchase, and the images
+docker rm -f recserve               # with README.md's docker run
+docker rmi $(docker images -q 'ghcr.io/shyanorn/recserve-*')
+rm -r day1 week-*/                  # the split orders and the bundles
+```
+
+Your exports, `weekly.log` and `.env` are left, and for Shopify `shelf.key` and the directories `in-<time>`. All but `.env` and `shelf.key` name customers.
 
 ## Limits in detail
 

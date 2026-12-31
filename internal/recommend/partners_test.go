@@ -131,13 +131,20 @@ func TestPartnerSumOfALiveEvent(t *testing.T) {
 func TestPartnerSumLetsNoItemIn(t *testing.T) {
 	const ts = 1000 * oneDay
 	p, sums := partnered(t, storeWith(t, bought("u", "item1", ts-1)))
-	p.Fresh.Add(fresh.Event{Item: 7, TS: ts - 1})
+	sell := func(items ...int32) {
+		for user := range uint32(Sellers) {
+			for _, i := range items {
+				p.Fresh.Add(fresh.Event{Item: i, User: user, TS: ts - 1})
+			}
+		}
+	}
+	sell(7)
 	sums["not asked"] = 1
 	resp, err := p.Recommend(context.Background(), Request{User: "nobody", K: 3, TS: ts})
 	if err != nil || len(resp.Items) != 1 || resp.Items[0].ID != "item7" || resp.Ranking != RankedByRetrieval || sums["not asked"] != 1 {
 		t.Errorf("without a history %+v, %v; the ranker read %v", resp, err, sums)
 	}
-	p.Fresh.Add(fresh.Event{Item: 2, TS: ts - 1}, fresh.Event{Item: 4, TS: ts - 1}) // so that the best sellers name them too, which no filter precedes
+	sell(2, 4) // so that the best sellers name them too, which no filter precedes
 	first := func(req Request) string {
 		t.Helper()
 		req.User, req.K, req.TS = "u", 3, ts

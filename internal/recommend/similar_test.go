@@ -1,11 +1,10 @@
 package recommend
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"math"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -17,14 +16,12 @@ import (
 	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/fresh"
 	"github.com/sHyanorn/recserve/internal/history"
-	"github.com/sHyanorn/recserve/internal/vec"
 )
 
 // naiveSimilar returns the items that go with req.Item by a plain reading of
-// D100: the item's row of the bundle's co-occurrence table, then of the
-// VectorTop items with the highest inner product with its vector those with
-// the highest cosine, then best, the best sellers in order, each item once,
-// without the asked item and the excluded ones.
+// D415 and D441: the item's row of the bundle's table for item pages, if it
+// has one, then best, the best sellers of its category and those of the shop in
+// order, each item once, without the asked item and the excluded ones.
 func naiveSimilar(b *bundle.Bundle, req SimilarRequest, best []string) []Item {
 	var out []Item
 	add := func(raw, source string, score float64) {
@@ -34,33 +31,11 @@ func naiveSimilar(b *bundle.Bundle, req SimilarRequest, best []string) []Item {
 		out = append(out, Item{ID: raw, Score: score, Source: source})
 	}
 	asked := slices.Index(b.IDs, req.Item)
-	for r, id := range b.Cooc[asked*bundle.CoocWidth : (asked+1)*bundle.CoocWidth] {
+	for r, id := range b.Similar[min(len(b.Similar), asked*bundle.CoocWidth):min(len(b.Similar), (asked+1)*bundle.CoocWidth)] {
 		if id == 0 {
 			break
 		}
 		add(b.IDs[id], SourceCooc, 1/float64(r+1))
-	}
-	norm := func(id int) float64 {
-		row := b.Vectors.Row(int32(id))
-		return math.Sqrt(vec.Dot(row, row))
-	}
-	if norm(asked) > 0 {
-		var near []vec.Hit
-		for id := 1; id < len(b.IDs); id++ {
-			if norm(id) > 0 && id != asked && !slices.Contains(req.Exclude, b.IDs[id]) {
-				near = append(near, vec.Hit{ID: int32(id), Score: vec.Dot(b.Vectors.Row(int32(asked)), b.Vectors.Row(int32(id)))})
-			}
-		}
-		best := func(a, b vec.Hit) int { return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(a.ID, b.ID)) }
-		slices.SortFunc(near, best)
-		near = near[:min(VectorTop, len(near))]
-		for i := range near {
-			near[i].Score /= norm(asked) * norm(int(near[i].ID))
-		}
-		slices.SortFunc(near, best)
-		for _, h := range near {
-			add(b.IDs[h.ID], SourceVector, h.Score)
-		}
 	}
 	for r, raw := range best {
 		add(raw, SourcePopular, 1/float64(r+1))
@@ -81,29 +56,69 @@ func customers(sold []fresh.Event, n int, from, to int64) []int {
 	return count
 }
 
+// naiveSellers returns the items with at least Sellers customers in a window,
+// the most first, then the lists, each item once.
+func naiveSellers(count []int, lists ...[]int32) []int32 {
+	var best []int32
+	for most := slices.Max(count); most >= Sellers; most-- {
+		for id, k := range count {
+			if k == most {
+				best = append(best, int32(id))
+			}
+		}
+	}
+	for _, id := range slices.Concat(lists...) {
+		if !slices.Contains(best, id) {
+			best = append(best, id)
+		}
+	}
+	return best
+}
+
+// naiveNarrowest returns the category with the fewest items of those that hold
+// the item and one that is not in gone (D433), of equals the first by name, and
+// nil if there is none.
+func naiveNarrowest(b *bundle.Bundle, item int32, gone []string) *bundle.Category {
+	var least *bundle.Category
+	for _, name := range slices.Sorted(maps.Keys(b.Categories)) {
+		if c := b.Categories[name]; slices.Contains(c.IDs, item) && slices.ContainsFunc(c.IDs, func(id int32) bool { return !slices.Contains(gone, b.IDs[id]) }) && (least == nil || len(c.IDs) < len(least.IDs)) {
+			least = c
+		}
+	}
+	return least
+}
+
 // checkSimilar returns the first answer to a random request that is not
 // naiveSimilar's, over random bundles, half of them with a stream state,
-// whose window's best sellers, counted plainly here, come before the bundle's. It fails unless
-// answers hold items of every source.
+// whose window's best sellers, counted plainly here, come before the bundle's,
+// and two in three with categories. It fails unless answers hold items of
+// every source and of a category before the whole shop's.
 func checkSimilar(seed uint64, cases int, broken bool) error {
 	r := rand.New(rand.NewPCG(seed, 0))
 	sources := map[string]int{}
 	for c := range cases {
-		n := 2 + r.IntN(40)
-		if c%8 == 0 { // more items on the asked one's side than VectorTop
-			n = 4*VectorTop + r.IntN(100)
-		}
-		p, err := randomPipeline(r, n, 1)
+		p, err := randomPipeline(r, 2+r.IntN(40), 1)
 		if err != nil {
 			return err
 		}
 		p.skipSeenFilter = broken
 		b := p.Bundle
+		if c%3 > 0 {
+			someCategories(r, b)
+		}
+		if c%4 > 0 { // a bundle of before 0.6.0 has no table for item pages
+			b.Similar = make([]int32, len(b.Cooc))
+			for i := 1; i <= b.ItemCount; i++ {
+				for j := range r.IntN(8) {
+					b.Similar[i*bundle.CoocWidth+j] = int32(1 + r.IntN(b.ItemCount))
+				}
+			}
+		}
 		const w = 20
 		var sold []fresh.Event
 		if c%2 == 0 {
-			for range 60 {
-				sold = append(sold, fresh.Event{Item: int32(1 + r.IntN(b.ItemCount)), User: uint32(r.IntN(5)), TS: int64(r.IntN(100))})
+			for range 240 {
+				sold = append(sold, fresh.Event{Item: int32(1 + r.IntN(b.ItemCount)), User: uint32(r.IntN(12)), TS: int64(r.IntN(100))})
 			}
 			p.Fresh, p.FreshWindow = fresh.New(b.ItemCount), w
 			p.Fresh.Add(sold...)
@@ -111,22 +126,28 @@ func checkSimilar(seed uint64, cases int, broken bool) error {
 		for range 10 {
 			req := SimilarRequest{Item: b.IDs[1+r.IntN(b.ItemCount)], K: 1 + r.IntN(MaxK), TS: int64(1 + r.IntN(110)),
 				Exclude: []string{b.IDs[1+r.IntN(b.ItemCount)], b.IDs[1+r.IntN(b.ItemCount)], "unknown"}}
+			count := customers(sold, len(b.IDs), req.TS-w, req.TS)
+			empty := p.Fresh != nil && slices.Max(count) == 0
 			var best []string
-			if p.Fresh != nil {
-				count := customers(sold, len(b.IDs), req.TS-w, req.TS)
-				for most := slices.Max(count); most > 0; most-- {
-					for id, k := range count {
-						if k == most {
-							best = append(best, b.IDs[id])
-						}
+			gone := append([]string{req.Item}, req.Exclude...)
+			for _, it := range naiveSimilar(b, req, nil) {
+				gone = append(gone, it.ID)
+			}
+			if in := naiveNarrowest(b, int32(slices.Index(b.IDs, req.Item)), gone); in != nil {
+				for _, id := range naiveSellers(count, b.Popular, in.Best) {
+					if slices.Contains(in.IDs, id) {
+						best = append(best, b.IDs[id])
 					}
 				}
 			}
-			empty := p.Fresh != nil && len(best) == 0
-			for _, id := range b.Popular {
+			shop := naiveSellers(count, b.Popular)
+			for _, id := range shop {
 				best = append(best, b.IDs[id])
 			}
 			want := naiveSimilar(b, req, best)
+			if !slices.Equal(want, naiveSimilar(b, req, best[len(best)-len(shop):])) {
+				sources["category"]++
+			}
 			got, err := p.Similar(context.Background(), req)
 			if err != nil {
 				return err
@@ -143,8 +164,8 @@ func checkSimilar(seed uint64, cases int, broken bool) error {
 			}
 		}
 	}
-	if sources[SourceCooc] == 0 || sources[SourceVector] == 0 || sources[SourcePopular] == 0 {
-		return fmt.Errorf("the answers hold %v, want items of every source", sources)
+	if sources[SourceCooc] == 0 || sources[SourcePopular] == 0 || sources["category"] < 1000 {
+		return fmt.Errorf("the answers hold %v, want items of every source, and 1,000 answers that a category changes", sources)
 	}
 	return nil
 }
@@ -161,14 +182,18 @@ func TestProperty14CatchesBrokenVariant(t *testing.T) {
 	}
 }
 
-// similarBundle has the items a to f: a goes with b and c in the table; d is
-// nearest to a by cosine and e by inner product; f has neither partners nor
-// a vector. e, then f, are its popular items.
+// similarBundle has the items a to f: a page of a may show b and c, and no
+// other page has a row. What /v1/recommend reads says that a goes with d, and
+// e is nearest to it, which too few customers may stand behind. e, then f, are
+// its popular items.
 func similarBundle(t *testing.T) *bundle.Bundle {
 	cooc := make([]int32, 7*bundle.CoocWidth)
-	copy(cooc[bundle.CoocWidth:], []int32{2, 3})
-	return bundle.New(bundle.Manifest{ModelVersion: "s1", ItemCount: 6, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b", "c", "d", "e", "f"},
-		matrix(t, 2, []float32{0, 0, 1, 0, 0, 1, -1, 1, 1, 0.5, 4, 5, 0, 0}), cooc, bundletest.Counts(cooc), []int32{5, 6})
+	copy(cooc[bundle.CoocWidth:], []int32{4})
+	b := bundle.New(bundle.Manifest{ModelVersion: "s1", ItemCount: 6, Dim: 2, MaxSeqLen: 5}, []string{"", "a", "b", "c", "d", "e", "f"},
+		matrix(t, 2, []float32{0, 0, 1, 0, 0, 1, -1, 1, 1, 0.5, 4, 0, 0, 0}), cooc, bundletest.Counts(cooc), []int32{5, 6})
+	b.Similar = make([]int32, 7*bundle.CoocWidth)
+	copy(b.Similar[bundle.CoocWidth:], []int32{2, 3})
+	return b
 }
 
 func similarIDs(items []Item) string {
@@ -179,43 +204,39 @@ func similarIDs(items []Item) string {
 	return strings.Join(out, " ")
 }
 
-// An answer runs no stage it does not need: the co-occurrence row alone
-// needs neither a shard nor the best sellers, and coverage is then nil. An
-// item without partners gets the vectors' items, one without a vector as
-// well the best sellers.
+// The row alone needs no best sellers, and nothing but the row and the best
+// sellers is in an answer: no pair of the co-occurrence table, no near vector.
+// A bundle built before the table for item pages answers with the best sellers
+// alone.
 func TestSimilarSources(t *testing.T) {
 	p := newPipeline(t, similarBundle(t), history.NewMemory(0))
+	old := similarBundle(t)
+	old.Similar = nil
+	before := newPipeline(t, old, history.NewMemory(0))
 	var stages []string
-	var mu sync.Mutex
-	p.stall = func(_ context.Context, stage string, _ int) error {
-		mu.Lock()
-		defer mu.Unlock()
-		if !slices.Contains(stages, stage) {
-			stages = append(stages, stage)
-		}
-		return nil
-	}
+	stall := func(_ context.Context, stage string, _ int) error { stages = append(stages, stage); return nil }
+	p.stall, before.stall = stall, stall
 	for _, c := range []struct {
+		p          *Pipeline
 		item, want string
 		k          int
 		exclude    []string
 		stages     []string
-		searched   bool
 	}{
-		{"a", "b:cooc c:cooc", 2, nil, nil, false},
-		{"a", "b:cooc c:cooc d:vector", 3, nil, []string{stageVector}, true},
-		{"a", "c:cooc e:vector", 2, []string{"b", "d", "nothing"}, []string{stageVector}, true},
-		{"a", "b:cooc c:cooc d:vector e:vector f:popular", 9, nil, []string{stageVector, stagePopular}, true},
-		{"b", "e:vector c:vector", 2, nil, []string{stageVector}, true},
-		{"f", "e:popular", 9, nil, []string{stagePopular}, false},
+		{p, "a", "b:cooc c:cooc", 2, nil, nil},
+		{p, "a", "b:cooc c:cooc e:popular", 3, nil, []string{stagePopular}},
+		{p, "a", "c:cooc f:popular", 9, []string{"b", "e", "nothing"}, []string{stagePopular}},
+		{p, "b", "e:popular f:popular", 9, nil, []string{stagePopular}},
+		{p, "f", "e:popular", 9, nil, []string{stagePopular}},
+		{before, "a", "e:popular f:popular", 9, nil, []string{stagePopular}},
 	} {
 		stages = nil
-		resp, err := p.Similar(context.Background(), SimilarRequest{Item: c.item, K: c.k, TS: 5, Exclude: c.exclude})
+		resp, err := c.p.Similar(context.Background(), SimilarRequest{Item: c.item, K: c.k, TS: 5, Exclude: c.exclude})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := similarIDs(resp.Items); got != c.want || !slices.Equal(stages, c.stages) || (resp.Coverage != nil) != c.searched || resp.ModelVersion != "s1" {
-			t.Errorf("%s, k %d without %v: %s after stages %v, coverage %v; want %s after %v", c.item, c.k, c.exclude, got, stages, resp.Coverage, c.want, c.stages)
+		if got := similarIDs(resp.Items); got != c.want || !slices.Equal(stages, c.stages) || resp.ModelVersion != "s1" {
+			t.Errorf("%s, k %d without %v, old bundle %v: %s after stages %v; want %s after %v", c.item, c.k, c.exclude, c.p == before, got, stages, c.want, c.stages)
 		}
 	}
 	// A window without an event gives way to the bundle's list, and says so.
@@ -243,131 +264,32 @@ func TestSimilarRefuses(t *testing.T) {
 	}
 }
 
-// A stage that fails or runs out of time is reported and leaves its places
-// to the next source, as in a recommendation; a caller that leaves gets an
-// error.
+// If the best sellers fail or run out of time, the row is the answer and the
+// reason is reported; a caller that leaves gets an error.
 func TestSimilarDegraded(t *testing.T) {
-	for _, c := range []struct {
-		faults []stageFault
-		want   string
-		reason []string
-	}{
-		{[]stageFault{{stageVector, -1, true}}, "b:cooc c:cooc e:popular f:popular", []string{VectorTimeout}},
-		{[]stageFault{{stageVector, -1, false}}, "b:cooc c:cooc e:popular f:popular", []string{VectorError}},
-		{[]stageFault{{stagePopular, -1, true}}, "b:cooc c:cooc d:vector e:vector", []string{PopularTimeout}},
-		{[]stageFault{{stageVector, -1, true}, {stagePopular, -1, false}}, "b:cooc c:cooc", []string{VectorTimeout, PopularError}},
-	} {
+	req := SimilarRequest{Item: "a", K: 9, TS: 5}
+	for timeout, reason := range map[bool]string{true: PopularTimeout, false: PopularError} {
 		p := newPipeline(t, similarBundle(t), history.NewMemory(0))
-		p.stall = (&fault{faults: c.faults}).stall
-		p.Cache = memoryCache()
-		for range 2 { // a degraded answer is not stored
-			resp, err := p.Similar(context.Background(), SimilarRequest{Item: "a", K: 9, TS: 5})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := similarIDs(resp.Items); got != c.want || !slices.Equal(resp.Degraded, c.reason) || *resp.Cached {
-				t.Errorf("%v: %s, degraded %v, cached %v; want %s, %v, not cached", c.faults, got, resp.Degraded, *resp.Cached, c.want, c.reason)
-			}
+		p.stall = (&fault{faults: []stageFault{{stagePopular, -1, timeout}}}).stall
+		resp, err := p.Similar(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := similarIDs(resp.Items); got != "b:cooc c:cooc" || !slices.Equal(resp.Degraded, []string{reason}) {
+			t.Errorf("%s: %s, degraded %v", reason, got, resp.Degraded)
 		}
 	}
 	p := newPipeline(t, similarBundle(t), history.NewMemory(0))
-	p.Budgets = Budgets{Shard: time.Millisecond}
 	p.stall = func(ctx context.Context, _ string, _ int) error { <-ctx.Done(); return ctx.Err() }
-	req := SimilarRequest{Item: "b", K: 1, TS: 5, Exclude: []string{"e", "f"}}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	if _, err := p.Similar(ctx, req); !errors.Is(err, context.DeadlineExceeded) { // the best sellers have no budget here
 		t.Errorf("past the caller's deadline: %v", err)
 	}
 	p.Budgets.Retrieval = 2 * time.Millisecond
-	resp, err := p.Similar(context.Background(), req)
-	if err != nil || !slices.Equal(resp.Degraded, []string{VectorTimeout, PopularTimeout}) || len(resp.Items) != 0 {
-		t.Errorf("past its budgets: %+v, %v; want nothing, and both timeouts", resp, err)
+	if resp, err := p.Similar(context.Background(), req); err != nil || !slices.Equal(resp.Degraded, []string{PopularTimeout}) {
+		t.Errorf("past its budget: %+v, %v; want the timeout", resp, err)
 	}
-}
-
-// The cache keeps items, k, exclusions and versions apart, takes the
-// exclusions as a set, and shares no entry with a recommendation. An answer
-// from the co-occurrence row alone asks no cache. One that holds best
-// sellers of the stream's window depends on the request's time and is not
-// stored.
-func TestSimilarCache(t *testing.T) {
-	p := newPipeline(t, similarBundle(t), history.NewMemory(0))
-	p.Cache = memoryCache()
-	ask := func(p *Pipeline, req SimilarRequest) Response {
-		t.Helper()
-		resp, err := p.Similar(context.Background(), req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return resp
-	}
-	other := similarBundle(t)
-	other.ModelVersion = "s2"
-	q := newPipeline(t, other, p.History)
-	q.Cache = p.Cache
-	base := SimilarRequest{Item: "a", K: 4, TS: 5, Exclude: []string{"b", "f"}}
-	for i, c := range []struct {
-		p   *Pipeline
-		req SimilarRequest
-		hit bool
-	}{
-		{p, base, false},
-		{p, base, true},
-		{p, SimilarRequest{Item: "a", K: 4, TS: 9, Exclude: []string{"f", "b", "f"}}, true}, // the time decides nothing here
-		{p, SimilarRequest{Item: "b", K: 4, TS: 5, Exclude: []string{"b", "f"}}, false},
-		{p, SimilarRequest{Item: "a", K: 5, TS: 5, Exclude: []string{"b", "f"}}, false},
-		{p, SimilarRequest{Item: "a", K: 4, TS: 5, Exclude: []string{"b"}}, false},
-		{q, base, false},
-	} {
-		resp := ask(c.p, c.req)
-		if resp.Cached == nil || *resp.Cached != c.hit || resp.ModelVersion != c.p.Bundle.ModelVersion {
-			t.Fatalf("request %d: cached %v, version %s; want %v, %s", i, resp.Cached, resp.ModelVersion, c.hit, c.p.Bundle.ModelVersion)
-		}
-		bare := *c.p
-		bare.Cache = nil
-		if want := ask(&bare, c.req); !slices.Equal(resp.Items, want.Items) {
-			t.Fatalf("request %d: %v, without the cache %v", i, resp.Items, want.Items)
-		}
-	}
-	if resp := ask(p, SimilarRequest{Item: "a", K: 2, TS: 5}); resp.Cached != nil {
-		t.Errorf("the row alone: cached %v, want no lookup", *resp.Cached)
-	}
-	if resp, err := p.Recommend(context.Background(), Request{User: "a", K: 4, TS: 5, Exclude: base.Exclude}); err != nil || *resp.Cached {
-		t.Errorf("a recommendation to a user named as the item: %+v, %v; want a miss", resp, err)
-	}
-	p.Fresh, p.FreshWindow = fresh.New(6), 10
-	p.Fresh.Add(fresh.Event{Item: 2, TS: 1}, fresh.Event{Item: 3, TS: 12})
-	for ts, want := range map[int64]string{5: "b:popular", 13: "c:popular"} {
-		for range 2 {
-			if resp := ask(p, SimilarRequest{Item: "f", K: 1, TS: ts}); similarIDs(resp.Items) != want || *resp.Cached {
-				t.Errorf("at %d: %s, cached %v; want %s, computed", ts, similarIDs(resp.Items), *resp.Cached, want)
-			}
-		}
-	}
-}
-
-// Two requests for one item at the same time, but with other times of their
-// own, each get the best sellers of theirs.
-func TestSimilarTogetherAtOtherTimes(t *testing.T) {
-	p := newPipeline(t, similarBundle(t), history.NewMemory(0))
-	p.Cache = memoryCache()
-	p.Fresh, p.FreshWindow = fresh.New(6), 10
-	p.Fresh.Add(fresh.Event{Item: 2, TS: 1}, fresh.Event{Item: 3, TS: 12})
-	var joined sync.WaitGroup
-	joined.Add(2)
-	p.join = joined.Done
-	p.stall = func(context.Context, string, int) error { joined.Wait(); return nil }
-	var wg sync.WaitGroup
-	for ts, want := range map[int64]string{5: "b:popular", 13: "c:popular"} {
-		wg.Go(func() {
-			resp, err := p.Similar(context.Background(), SimilarRequest{Item: "f", K: 1, TS: ts})
-			if err != nil || similarIDs(resp.Items) != want {
-				t.Errorf("at %d: %s, %v; want %s", ts, similarIDs(resp.Items), err, want)
-			}
-		})
-	}
-	wg.Wait()
 }
 
 // While bundles swap, each answer is wholly that of the version it names,

@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 
 import build  # first: it limits BLAS to one thread before numpy loads
@@ -18,7 +19,7 @@ import split
 import pytest
 
 PAGE = (pathlib.Path(__file__).parents[2] / "docs/SHOPS.md").read_text()
-SHELF = (pathlib.Path(__file__).parents[2] / "deploy/recserve-shelf.php").read_text()
+SHELF, SECTION = ((pathlib.Path(__file__).parents[2] / "deploy" / f"recserve-shelf.{kind}").read_text() for kind in ("php", "liquid"))
 AT = "2026-03-02 08:26:00 -0500"
 # The products: title, handle, status, SKU, option, in the online store or not. A later line of a product has its handle, SKU and option alone.
 PRODUCTS = [
@@ -57,6 +58,7 @@ def run(tmp_path, monkeypatch, capsys):
     """A run on lines as the customer, the item and the time of each row of orders.csv, the items for sale and the output."""
     def run(lines, *without, products=PRODUCTS, head=HEAD):
         write("orders_export.csv", shopify.ORDER, [[r.get(c, "") for c in shopify.ORDER] for r in lines])
+        os.utime("orders_export.csv", (1_000_000_000,) * 2)
         write("products_export.csv", head, products)
         shopify.main(["orders_export.csv", "products_export.csv", "out", *without])
         rows, for_sale = (list(csv.reader(open(f"out/{name}.csv", newline=""))) for name in ("orders", "for-sale"))
@@ -100,6 +102,10 @@ def test_the_product_of_a_line(run, sku, item, handle):
     ({"Payment_Method": "bogus"}, "of test orders"),
     ({"Payment_Method": "Test payment gateway + Gift Card"}, "of test orders"),
     ({"Email": ""}, "of orders without an e-mail address, as at a till"),
+    ({"Financial_Status": "pending"}, "of orders not paid yet, which count once they are paid or you mark them as paid"),
+    ({"Financial_Status": "Pending"}, "of orders not paid yet, which count once they are paid or you mark them as paid"),
+    ({"Financial_Status": "pending", "Cancelled_at": AT}, "of orders refunded, voided, expired or cancelled"),  # which no payment brings back
+    ({"Financial_Status": "pending", "Email": ""}, "of orders without an e-mail address, as at a till"),
     ({"Financial_Status": "on_ice"}, "of orders whose Financial Status, 'on_ice', this command does not know"),
     ({"Financial_Status": ""}, "of orders whose Financial Status, '', this command does not know"),
 ])
@@ -117,9 +123,9 @@ def test_a_quantity_that_is_no_purchase(run, quantity):
     assert re.findall("left out: .*", out) == ["left out: 1 rows whose quantity is not above 0"]
 
 
-@pytest.mark.parametrize("status", ["paid", "Paid", "partially_paid", "authorized", "pending", "partially_refunded"])
+@pytest.mark.parametrize("status", ["paid", "Paid", "partially_paid", "authorized", "partially_refunded"])
 def test_orders_that_are_purchases(run, status):
-    """An order not paid yet is one, as with cash on delivery, and both lines of one refunded in part, which is said."""
+    """An order whose money is held or taken in part is one, and both lines of one refunded in part, which is said."""
     rows, _, out = run([line(Financial_Status=status), later("#1")])
     assert rows == [(sha("ann@example.com"), "bed", AT)] * 2 and "left out" not in out
     assert ("note: 2 rows are of 1 orders refunded in part" in out) == (status == "partially_refunded")
@@ -141,22 +147,79 @@ def test_a_customer_is_one_person_and_their_address_in_no_file(run, tmp_path):
     assert "of 2 customers" in out and "@" not in out + (tmp_path / "out/orders.csv").read_text()
 
 
+def test_the_orders_have_the_time_of_their_export(run):
+    """By which the split tells an old export from one that broke off (D391)."""
+    run([line()])
+    assert os.path.getmtime("out/orders.csv") == 1_000_000_000
+
+
 def test_the_page_s_ways_to_a_customer_s_id():
     """The ways that docs/SHOPS.md gives lead to the ID that shopify.py gives, for an address with capitals and blanks around it
-    too: its command, run as it stands, and its filters for Shopify and its functions for WooCommerce, those of deploy/recserve-shelf.php
-    as well, each by one of the same name here."""
-    address, step = " Jane2001@Example.com ", {"strip": str.strip, "trim": str.strip, "downcase": str.lower, "strtolower": str.lower, "sha256": sha}
+    too: its command, run as it stands, and its functions for WooCommerce, those of deploy/recserve-shelf.php as well, each by one
+    of the same name here."""
+    address, step = " Jane2001@Example.com ", {"trim": str.strip, "strtolower": str.lower, "sha256": sha}
     command = re.search(r"^(printf .*) > id$", PAGE, re.M)[1].replace("'jane2001@example.com'", f"'{address}'")
     assert address in command
     assert subprocess.run(["sh", "-c", command], capture_output=True, text=True, check=True).stdout.strip() == shopify.customer(address)
-    liquid = re.search(r"\{\{ customer\.email ([^}]*)\}\}", PAGE)[1].replace("|", " ").split()
-    ways = [liquid] + [re.findall(r"\w+", way)[::-1] for way in re.findall(r"hash\('(.*?)\((?:\$a|\$order)", PAGE + SHELF)]
-    assert len(ways) == 4
+    ways = [re.findall(r"\w+", way)[::-1] for way in re.findall(r"hash\('(.*?)\((?:\$a|\$order)", PAGE + SHELF)]
+    assert len(ways) == 3
     for way in ways:
         got = address
         for name in way:
             got = step[name](got)
         assert got == shopify.customer(address) == shopify.customer("jane2001@example.com"), way
+
+
+@pytest.mark.skipif(not shutil.which("php"), reason="needs php")
+@pytest.mark.parametrize("method, steps", [
+    ("stripe", {"processing": (1, True), "completed": (1, True)}), ("bacs", {"on-hold": (0, False), "processing": (1, True), "completed": (1, True)}),
+    ("cod", {"processing": (0, False), "completed": (1, True)}), ("cod", {"processing": (0, False), "cancelled": (0, False)}),
+    ("cod", {"on-hold": (0, False), "completed": (1, True)})])
+def test_an_order_of_woocommerce_counts_once_it_is_paid(tmp_path, method, steps):
+    """After each step of an order: how often deploy/recserve-shelf.php has sent it, and whether the export has it by docs/SHOPS.md's line. Both have it from the
+    same step on, with cash on delivery from Completed on, by stand-ins for WordPress and WooCommerce."""
+    (tmp_path / "plugin.php").write_text(SHELF)
+    (tmp_path / "walk.php").write_text("""<?php
+define('ABSPATH', 1);
+function add_action($name, $does) { $GLOBALS['hooks'][$name] = $does; }
+function add_filter($name, $does) { $GLOBALS['hooks'][$name] = $does; }
+function add_shortcode() {}
+function wc_get_is_paid_statuses() { return ['processing', 'completed']; }
+function wp_json_encode($what) { return json_encode($what); }
+function wp_remote_post() { $GLOBALS['sent']++; return []; }
+function wp_remote_retrieve_body() { return '{}'; }
+function is_wp_error() { return false; }
+function wc_get_order() { return $GLOBALS['order']; }
+class WC_Order extends DateTime {
+	public $status = 'pending';
+	function get_payment_method() { return $GLOBALS['argv'][1]; }
+	function has_status($status) { return $this->status === $status; }
+	function get_billing_email() { return 'jane@example.com'; }
+	function get_date_created() { return $this; }
+	function get_items() { return []; }
+}
+$sent = 0;
+$order = new WC_Order();
+require 'plugin.php';
+""" + re.search(r"add_filter\('woe_order_export_started'.*", PAGE)[0] + """
+foreach (array_slice($argv, 2) as $to) {
+	$from = $order->status;
+	$order->status = $to;
+	$hooks['woocommerce_order_status_changed'](7, $from, $to, $order);
+	$got[$to] = [$sent, in_array($to, wc_get_is_paid_statuses(), true) && $hooks['woe_order_export_started'](7) === 7];
+}
+$order = new DateTime(); // a refund, which the export can have too, is no WC_Order and has no way of payment
+$got['refund'] = [0, $hooks['woe_order_export_started'](7) === 7];
+echo json_encode($got);
+""")
+    said = subprocess.run(["php", "walk.php", method, *steps], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
+    assert {to: tuple(got) for to, got in json.loads(said).items()} == steps | {"refund": (0, True)}
+
+
+def test_the_section_knows_the_orders_that_count_in_the_export():
+    """Those that are paid are signed, and the one whose money is held alone waits beside those that nobody has paid (D412, D452)."""
+    paid, waits = ({*re.search(rf"assign {name} = '(.*?)'", SECTION)[1].split(",")} for name in ("paid", "waits"))
+    assert waits == {"authorized", shopify.UNPAID} and paid | {"authorized"} == shopify.BOUGHT
 
 
 @pytest.mark.parametrize("lost, sku, day, refused", [

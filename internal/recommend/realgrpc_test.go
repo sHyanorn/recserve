@@ -50,7 +50,7 @@ func TestRealDataShardsOverGRPC(t *testing.T) {
 			t.Fatal(err)
 		}
 		prepared := time.Since(start)
-		pl, pr := New(rd.bundle, rd.store, local), New(rd.bundle, rd.store, remote)
+		pl, pr := whole(New(rd.bundle, rd.store, local)), whole(New(rd.bundle, rd.store, remote))
 		for i, q := range qs {
 			want, err := pl.Recommend(ctx, q.req)
 			if err != nil {

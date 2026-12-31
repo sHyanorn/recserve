@@ -1,0 +1,33 @@
+# How long the gateway of deploy/compose.yaml does not answer after it is killed, and where the time goes, in seconds, by start.py beside this file, 2026-12-27.
+# One 4-vCPU cloud VM. before: the gateway of 10229d5. after: with D324. Three kills of the one, then three of the other, and once more.
+# A third turn is left out, since the tests ran beside it.
+# UCI Online Retail II with its dates moved to today: 752,174 order lines in -preload, 5,831 customers, and 42,016 events in Kafka.
+before docker: 0.3, files: 2.32, topic: 0.13, bundle: 1.47, all: 4.22
+before docker: 0.29, files: 2.31, topic: 0.14, bundle: 1.38, all: 4.13
+before docker: 0.31, files: 2.78, topic: 0.17, bundle: 1.37, all: 4.65
+after  docker: 0.29, files: 1.15, topic: 0.16, bundle: 1.32, all: 2.93
+after  docker: 0.3, files: 1.19, topic: 0.13, bundle: 1.29, all: 2.92
+after  docker: 0.29, files: 1.21, topic: 0.13, bundle: 1.23, all: 2.87
+before docker: 0.31, files: 2.38, topic: 0.14, bundle: 1.45, all: 4.28
+before docker: 0.28, files: 2.55, topic: 0.16, bundle: 1.37, all: 4.37
+before docker: 0.3, files: 2.56, topic: 0.15, bundle: 1.34, all: 4.36
+after  docker: 0.29, files: 1.27, topic: 0.19, bundle: 1.47, all: 3.23
+after  docker: 0.26, files: 1.1, topic: 0.15, bundle: 1.29, all: 2.81
+after  docker: 0.28, files: 1.04, topic: 0.17, bundle: 1.35, all: 2.85
+median of 6, before docker: 0.3, files: 2.47, topic: 0.15, bundle: 1.38, all: 4.32
+median of 6, after  docker: 0.29, files: 1.17, topic: 0.16, bundle: 1.31, all: 2.9
+# Remainder 0 of X5 with its dates moved to today: 1,992,408 order lines in -preload, 19,963 customers, and 149,009 events in Kafka.
+before docker: 0.37, files: 8.05, topic: 0.53, bundle: 7.35, all: 16.3
+before docker: 0.39, files: 8.27, topic: 0.51, bundle: 8.55, all: 17.74
+before docker: 0.36, files: 8.96, topic: 0.48, bundle: 8.96, all: 18.77
+after  docker: 0.38, files: 3.43, topic: 0.62, bundle: 8.93, all: 13.37
+after  docker: 0.34, files: 3.45, topic: 0.57, bundle: 7.86, all: 12.23
+after  docker: 0.3, files: 2.92, topic: 0.45, bundle: 7.97, all: 11.66
+before docker: 0.41, files: 7.64, topic: 0.62, bundle: 6.98, all: 15.67
+before docker: 0.33, files: 7.02, topic: 0.42, bundle: 6.65, all: 14.43
+before docker: 0.36, files: 7.55, topic: 0.42, bundle: 7.23, all: 15.58
+after  docker: 0.31, files: 3.14, topic: 0.44, bundle: 7.32, all: 11.23
+after  docker: 0.3, files: 2.97, topic: 0.41, bundle: 6.55, all: 10.25
+after  docker: 0.31, files: 3.27, topic: 0.45, bundle: 6.55, all: 10.59
+median of 6, before docker: 0.37, files: 7.85, topic: 0.5, bundle: 7.29, all: 15.99
+median of 6, after  docker: 0.31, files: 3.21, topic: 0.45, bundle: 7.59, all: 11.45

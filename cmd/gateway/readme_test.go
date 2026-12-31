@@ -102,6 +102,13 @@ func TestReadmeImages(t *testing.T) {
 			t.Errorf("deploy/compose.yaml names %s, and CHANGELOG.md's newest version is %s", m[0], newest[1])
 		}
 	}
+	plugin, err := os.ReadFile("../../deploy/recserve-shelf.php")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\n * Version: " + string(newest[1]) + "\n"; !strings.Contains(string(plugin), want) {
+		t.Errorf("deploy/recserve-shelf.php does not give%s as its version, CHANGELOG.md's newest", strings.TrimPrefix(strings.TrimSpace(want), "* Version:"))
+	}
 	weekly, err := os.ReadFile("../../deploy/weekly.sh")
 	if err != nil {
 		t.Fatal(err)

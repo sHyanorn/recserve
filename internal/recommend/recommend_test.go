@@ -367,7 +367,14 @@ func newLocal(b *bundle.Bundle, h history.Store, cfg shard.Config) (*Pipeline, e
 	if err != nil {
 		return nil, err
 	}
-	return New(b, h, s), nil
+	return whole(New(b, h, s)), nil
+}
+
+// whole returns p as a pipeline that reads the whole history of a user, for
+// the tests of what a list makes of it; gate_test.go tests what is read.
+func whole(p *Pipeline) *Pipeline {
+	p.readAll = true
+	return p
 }
 
 // readCounter is a store that records how many events each read returns.

@@ -447,7 +447,7 @@ func qualityRows(t *testing.T, b *bundle.Bundle, h history.Store, events []datas
 	rows := []qualityRow{{"reference", ref}}
 	for _, c := range qualityConditions(exact, hnsw) {
 		start := time.Now()
-		ranks, forced, err := runCondition(New(b, h, c.shards), c, events)
+		ranks, forced, err := runCondition(whole(New(b, h, c.shards)), c, events)
 		if err != nil {
 			t.Errorf("%s: not valid: %v", c.name, err)
 			continue
@@ -550,7 +550,7 @@ func TestQualityConditions(t *testing.T) {
 	}
 	var rows []qualityRow
 	for _, c := range qualityConditions(p.Shards, hnsw) {
-		q := New(p.Bundle, p.History, c.shards)
+		q := whole(New(p.Bundle, p.History, c.shards))
 		q.rankWith = linearRanker
 		ranks, forced, err := runCondition(q, c, events)
 		if err != nil {

@@ -56,10 +56,13 @@ func names(items []Item) (out []string) {
 func TestCategoryIsTheWholeShopsAnswerFiltered(t *testing.T) {
 	ctx := context.Background()
 	var asked, ranked, owned, added int
-	strangerCases(t, func(p *Pipeline, r *rand.Rand, _ []fresh.Event) {
+	strangerCases(t, func(p *Pipeline, r *rand.Rand, sold []fresh.Event) {
 		b := p.Bundle
 		if slices.Contains(b.InvNorms[1:], 0) { // which the shards leave out and a category does not
 			return
+		}
+		for _, e := range sold { // else those of few customers come after the whole of a category, and before the rest of the shop
+			b.Popular = append(b.Popular, e.Item)
 		}
 		someCategories(r, b)
 		ownRow(p, r.Float32(), 6*r.Float32())
@@ -217,23 +220,15 @@ func TestStrangerGetsTheBestSellersOfTheCategory(t *testing.T) {
 		for range 10 {
 			ts := int64(1 + r.IntN(110))
 			n := customers(sold, len(b.IDs), ts-20, ts)
-			var best []int32
-			for most := slices.Max(n); most > 0; most-- {
-				for id, k := range n {
-					if k == most {
-						best = append(best, int32(id))
-					}
-				}
-			}
 			for _, name := range categoryNames {
 				in := b.Categories[name]
 				var want []string
-				for _, id := range slices.Concat(best, b.Popular, in.Best) {
+				for _, id := range naiveSellers(n, b.Popular, in.Best) {
 					if raw := b.IDs[id]; in.Has(id) && !slices.Contains(want, raw) {
 						want = append(want, raw)
 					}
 				}
-				if len(best) > 0 && len(want) > 0 {
+				if slices.Max(n) >= Sellers && len(want) > 0 {
 					byWindow++
 				}
 				k := 1 + r.IntN(50)

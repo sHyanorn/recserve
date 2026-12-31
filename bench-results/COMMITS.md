@@ -87,6 +87,7 @@ The records, programs and documents name commits as they were when a run was mad
 | 3672d42321c8 | fd9db0019775 | 2026-12-25 | Let the trees run only once they have passed the check, and at most 1,000 of them |
 | 28a5dc1ec1b1 | c6b100e9b3de | 2026-12-25 | Ask which ALS setting uci's builds keep under other item IDs |
 | 88f509dc69c3 | b98c1e6a49ad | 2026-12-25 | Record which ALS setting uci's builds keep under other item IDs, and amend D200 |
+| 73b9b8aeb7c8 | f923e9dce730 | 2026-12-25 | Say that the data of D164's two shops are deleted |
 | 7acf39f6bfa0 | f5e8015f8f1c | 2026-12-25 | Merge pm-rs-rank at 73b9b8a into pm-rs-fast |
 | aa1433b6afe4 | 56089bb86353 | 2026-12-25 | Record a build of 10,000,000 lines with two ALS settings tried |
 | 2ef5196a7580 | 876e859d44a4 | 2026-12-25 | Record a weekly round of 10,000,000 lines with two ALS settings tried |
@@ -108,14 +109,22 @@ The records, programs and documents name commits as they were when a run was mad
 | ac3bb9a9d3f3 | 0684f1df14ee | 2026-12-25 | Fill BM25's empty places with the stronger best sellers, and count best sellers where bought items may come too |
 | f9ae38c4fc61 | 1ef84ec41844 | 2026-12-25 | Leave out what a customer had before the export before BM25's ten are taken, and order all neighbours as implicit does |
 | ff3d899144be | d5d7cb3d96d5 | 2026-12-25 | Say under the tables counted the old way how much wider their intervals are |
+| 6865cf2ab9da | f0dd753beafb | 2026-12-28 | Keep ten partners for an item in place of five |
 
-Thirteen more never landed. They stand on branches, which are kept for them:
+77 more never landed. They stand on branches, which are kept for them:
 
 | Branch | Commits |
 |---|---|
 | [pm-rs-c1](https://github.com/sHyanorn/recserve/tree/pm-rs-c1), the comparison of three shops | 0bf4b26, 480f7b0, 4971318, 5a69959, 61afdf7, 69bef86, aeedcf5, b3c78cc |
-| [pm-rs-a12](https://github.com/sHyanorn/recserve/tree/pm-rs-a12), small shops | 64655b3, ee9fa48 |
-| [pm-rs-a14](https://github.com/sHyanorn/recserve/tree/pm-rs-a14), customers with one order | 2baf1a10, 3426bda |
+| [pm-rs-a12](https://github.com/sHyanorn/recserve/tree/pm-rs-a12), small shops | 0dbaf52, 124a7df, 12c7fd8, 32ad0f6, 4963c97, 4c06100, 64655b3, 7d252e5, 83096dc, 8961406, ac29d7c, b10ab1c, dbc88c9, ee9fa48, f7af803 |
+| [pm-rs-a14](https://github.com/sHyanorn/recserve/tree/pm-rs-a14), customers with one order | 0c09ab49, 2baf1a10, 3426bda, 34f31906, 4cd44e5d, 72edae0b, 91f5bd50, a5d16a08, da6f9d9f, ea9cd468 |
 | [pm-rs-r19](https://github.com/sHyanorn/recserve/tree/pm-rs-r19), an outage | 07edeab |
+| [pm-rs-a6](https://github.com/sHyanorn/recserve/tree/pm-rs-a6), the rankers for a customer's own items | cd79f2a |
+| [pm-rs-r22](https://github.com/sHyanorn/recserve/tree/pm-rs-r22), days without an order | 0eb4036 |
+| [pm-rs-a18](https://github.com/sHyanorn/recserve/tree/pm-rs-a18), the best sellers of small shops | 09e012bd, 0ba774cc, 0ff15c67, 1e0d8669, 2746ae22, 32dd4c04, 3bf8531d, 6d76a35f, 74dca39a, c6f6e864, ddd84c9, e398fad4, f767d74b, fb7b4f2 |
+| [pm-rs-060-run-x5](https://github.com/sHyanorn/recserve/tree/pm-rs-060-run-x5), the registered run of 0.6.0 at the supermarket, with the studies before it | 082d13d, 093f869, 111df3be, 2782a69, 3571ef4, 44959bd4, 47583059, 49d624ad, 50f5e87, 58c4d3f, 68b7081c, 6af7a9f, 82eba345, 8ec88299, b101acb9, b29f7db8, c3f2cf66, d659731e, d74a382f, e78aae50, f1958b57, f56cdb2f |
+| [pm-rs-060-run-small](https://github.com/sHyanorn/recserve/tree/pm-rs-060-run-small), at the small shops | bd0491a |
+| [pm-rs-060-run-pet](https://github.com/sHyanorn/recserve/tree/pm-rs-060-run-pet), at Amazon's Pet_Supplies | 56873329, b7f8978f |
+| [pm-rs-060-run-health](https://github.com/sHyanorn/recserve/tree/pm-rs-060-run-health), at Amazon's Health_and_Household | 126bb2d5, 6a12f42 |
 
 Two runs need `FEW_ARE_DRAWN`, a switch that `build.py` has no longer (D351): `candidate.py ask` of [candidate-060](candidate-060/confirm.md) and `general_row.py few` of [small-shops/few.md](small-shops/few.md). To run one again, check out the commit that its record names.

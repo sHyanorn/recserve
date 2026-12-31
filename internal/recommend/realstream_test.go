@@ -230,7 +230,7 @@ func BenchmarkRealStreamPipeline(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		p := New(bun, sb.rd.store, s)
+		p := whole(New(bun, sb.rd.store, s))
 		p.Fresh = state
 		i := 0
 		for b.Loop() {
@@ -271,7 +271,7 @@ func BenchmarkRealStreamScenario(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		p := New(bun, sb.rd.store, s)
+		p := whole(New(bun, sb.rd.store, s))
 		p.Fresh = state
 		j := 0
 		for b.Loop() {
@@ -525,7 +525,7 @@ func TestRealDataStreamGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := New(rd.bundle, rd.store, s)
+	p := whole(New(rd.bundle, rd.store, s))
 	p.Fresh = st
 	test := byTime(rd.test)
 	if len(test) < 4000 {

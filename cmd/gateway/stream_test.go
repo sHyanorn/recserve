@@ -54,6 +54,18 @@ func ev(user, item string, ts int64) history.Event {
 	return events.Event{UserID: user, ItemID: item, TS: ts, Kind: "rating"}.History()
 }
 
+// sold returns an event on each item, from ts on, of each of so many customers
+// that the items are best sellers and that a history is read by them.
+func sold(ts int64, items ...string) []history.Event {
+	var evs []history.Event
+	for n := range recommend.Crowd {
+		for i, item := range items {
+			evs = append(evs, ev(fmt.Sprint("c", n), item, ts+int64(i)))
+		}
+	}
+	return evs
+}
+
 // The preparer serves a bundle with a window from the feed's state for its
 // items: bundles with the same items share one, a bundle with other items
 // has its own, built from every event kept, and one without a window has
@@ -138,8 +150,8 @@ func TestRefusesAnotherRetention(t *testing.T) {
 		t.Run("start: "+c.name, func(t *testing.T) {
 			done := make(chan error, 1)
 			go func() {
-				done <- run(log, "127.0.0.1:0", "", bundletest.Write(t, c.edit), "", "", "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
-					recommend.Budgets{}, 0, time.Minute, 0, 0, experiment.None(), false, false, c.retention, api.Limits{}, "")
+				done <- run(log, "127.0.0.1:0", "", "", bundletest.Write(t, c.edit), "", "", "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+					recommend.Budgets{}, 0, time.Minute, 0, 0, experiment.None(), false, false, c.retention, api.Limits{}, "", "")
 			}()
 			select {
 			case err := <-done:
@@ -195,8 +207,8 @@ func TestRefusesAWholeHistoryRanker(t *testing.T) {
 	want := fmt.Sprintf("bundle %s has a ranker without a stream window, trained on whole histories, and the gateway runs with -history-retention 1h0m0s", bundletest.VersionOf(t, dir))
 	done := make(chan error, 1)
 	go func() {
-		done <- run(slog.New(slog.NewTextHandler(io.Discard, nil)), "127.0.0.1:0", "", dir, "", "", "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
-			recommend.Budgets{}, 0, time.Minute, 0, 0, experiment.None(), false, false, time.Hour, api.Limits{}, "")
+		done <- run(slog.New(slog.NewTextHandler(io.Discard, nil)), "127.0.0.1:0", "", "", dir, "", "", "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+			recommend.Budgets{}, 0, time.Minute, 0, 0, experiment.None(), false, false, time.Hour, api.Limits{}, "", "")
 	}()
 	select {
 	case err := <-done:
@@ -686,8 +698,8 @@ func runGatewayLog(t *testing.T, log *slog.Logger, dir, preload, brokers string)
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- run(log, addr, "", dir, "", preload, "", "", brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
-			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
+		done <- run(log, addr, "", "", dir, "", preload, "", "", brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "", "")
 	}()
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		resp, err := http.Get("http://" + addr + "/readyz")
@@ -718,7 +730,7 @@ func runGatewayLog(t *testing.T, log *slog.Logger, dir, preload, brokers string)
 // the preload is in it, and an event sent to /v1/events reaches it.
 func TestRunStreamState(t *testing.T) {
 	dir := bundletest.Write(t, withWindow)
-	preload := writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_010}, history.Event{User: "u", Item: "item5", TS: 1_700_000_000_020})
+	preload := writeSplit(t, sold(1_700_000_000_010, "item2", "item5")...)
 	addr, stop := runGateway(t, dir, preload, "")
 	defer stop()
 	items := func(k int) []string {
@@ -736,8 +748,10 @@ func TestRunStreamState(t *testing.T) {
 	if got := items(2); !slices.Equal(got, []string{"item2", "item5"}) {
 		t.Fatalf("before the event: %v, want the preload's items", got)
 	}
-	if code, out := post(t, "http://"+addr+"/v1/events", `{"events":[{"user_id":"v","item_id":"item9","ts":1700000000050,"kind":"rating"}]}`); code != http.StatusAccepted {
-		t.Fatalf("events: %d %v", code, out)
+	for n := range recommend.Sellers {
+		if code, out := post(t, "http://"+addr+"/v1/events", fmt.Sprintf(`{"events":[{"user_id":"v%d","item_id":"item9","ts":1700000000050,"kind":"rating"}]}`, n)); code != http.StatusAccepted {
+			t.Fatalf("events: %d %v", code, out)
+		}
 	}
 	if got := items(3); !slices.Equal(got, []string{"item2", "item5", "item9"}) {
 		t.Fatalf("after the event: %v, want item9 too", got)
@@ -774,6 +788,38 @@ func TestRunPreloadsEveryFile(t *testing.T) {
 	}
 }
 
+// Without a stream window behind.npy says of which items a history is read:
+// not of one that six customers have. A bundle without the file, as 0.6.0
+// built it, gives a returning customer the best sellers alone, with a stream
+// window too, and the log says so (D422).
+func TestRunWithoutAWindowOrACount(t *testing.T) {
+	preload := writeSplit(t, ev("u", "item2", 1_700_000_000_010))
+	for _, c := range []struct {
+		name         string
+		edit         bundletest.Edit
+		read, warned bool
+	}{
+		{"seven customers", func(map[string][]byte, map[string]any) {}, true, false},
+		{"six", func(f map[string][]byte, _ map[string]any) {
+			f["behind.npy"] = npy.Encode([]int{bundletest.Items + 1}, slices.Repeat([]float32{6}, bundletest.Items+1), nil)
+		}, false, false},
+		{"0.6.0", func(f map[string][]byte, _ map[string]any) { delete(f, "behind.npy") }, false, true},
+		{"0.6.0 with a window", func(f map[string][]byte, m map[string]any) { delete(f, "behind.npy"); withWindow(f, m) }, false, true},
+	} {
+		var logged bytes.Buffer
+		addr, stop := runGatewayLog(t, slog.New(slog.NewTextHandler(&logged, nil)), bundletest.Write(t, c.edit), preload, "")
+		code, out := post(t, "http://"+addr+"/v1/recommend", `{"user_id":"u","k":12,"ts":1700000000100}`)
+		stop()
+		items := out["items"].([]any)
+		if code != http.StatusOK || len(out["degraded"].([]any)) > 0 || (out["coverage"] != nil) != c.read || !c.read && (len(items) != 2 || items[0].(map[string]any)["id"] != "item3") {
+			t.Errorf("%s: %d %v, want the history read %v, and else the bundle's best sellers", c.name, code, out, c.read)
+		}
+		if strings.Contains(logged.String(), "behind.npy") != c.warned {
+			t.Errorf("%s: want a warning %v in the log:\n%s", c.name, c.warned, logged.String())
+		}
+	}
+}
+
 // A gateway does not start on a -preload file with a row that names no user
 // or no item, and says which file and line (D088).
 func TestRunRefusesAPreloadWithoutAUser(t *testing.T) {
@@ -782,8 +828,8 @@ func TestRunRefusesAPreloadWithoutAUser(t *testing.T) {
 		bad := writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_010}, row)
 		dir, done := bundletest.Write(t), make(chan error, 1)
 		go func() {
-			done <- run(slog.New(slog.DiscardHandler), "127.0.0.1:0", "", dir, "", good+","+bad, "", "", "", 2*time.Second,
-				shard.DefaultConfig, "", 0, time.Minute, recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
+			done <- run(slog.New(slog.DiscardHandler), "127.0.0.1:0", "", "", dir, "", good+","+bad, "", "", "", 2*time.Second,
+				shard.DefaultConfig, "", 0, time.Minute, recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "", "")
 		}()
 		var err error
 		select {
@@ -807,7 +853,7 @@ func TestRunRefusesAPreloadWithoutAUser(t *testing.T) {
 // degraded (SPEC §5).
 func TestRunEmptyWindow(t *testing.T) {
 	dir := bundletest.Write(t, withWindow)
-	preload := writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_010}, history.Event{User: "u", Item: "item5", TS: 1_700_000_000_020})
+	preload := writeSplit(t, sold(1_700_000_000_010, "item2", "item5")...)
 	addr, stop := runGateway(t, dir, preload, "")
 	defer stop()
 	for _, c := range []struct {
@@ -927,7 +973,7 @@ func TestRunRestartedReadsSinceThePreload(t *testing.T) {
 		f["items.npy"] = npy.Encode([]int{bundletest.Items + 1, 2}, v, nil)
 		f["golden.jsonl"] = []byte(bundletest.GoldenLine(t, v, 50, []int32{1}))
 	})
-	preload := writeSplit(t, ev("u", "item3", 1_700_000_000_010), ev("u", "item4", 1_700_000_000_020))
+	preload := writeSplit(t, append(sold(1_700_000_000_000, "item3", "item4"), ev("u", "item3", 1_700_000_000_010), ev("u", "item4", 1_700_000_000_020))...)
 	answer := func(addr string) string {
 		code, out := post(t, "http://"+addr+"/v1/recommend", `{"user_id":"u","k":10,"ts":1700000010000}`)
 		if code != http.StatusOK {

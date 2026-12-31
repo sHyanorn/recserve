@@ -14,7 +14,7 @@ state, both read at the request's time with the period's earlier events in
 them. It writes the tables to OUT, which must not exist, and what they are
 computed from to WORK. The step check reads the bundles that confirm left in
 WORK and compares the answers of bin/gateway with the lists that were
-measured: /v1/similar's with CHOSEN's, and a stranger's with the best sellers
+measured: /v1/similar's with those of pages_people.py (D415), and a stranger's with the best sellers
 in plain order, with the best sellers as the gateway has them now (Lists). It writes nothing and fails at the first that differs.
 """
 
@@ -46,7 +46,7 @@ VECTORS = 200  # items taken by inner product and put in order by cosine
 RRF = 60  # the constant of reciprocal rank fusion
 # The candidates of part A, the simplest first, and what they are held against.
 CANDIDATES = ("state", "table", "state, corrected", "table, corrected", "vectors", "blend")
-CHOSEN = "table"  # by the step choice, and what /v1/similar answers with (D100)
+CHOSEN = "table"  # by the step choice, and what /v1/similar answered with before 0.6.0 (D100)
 BEST = "best sellers"
 NEAR = 0.98  # of the best candidate's figure, from which an earlier one is taken
 TODAY, UNRANKED, PLAIN = "today's", "best sellers through MMR", "best sellers in plain order"
@@ -154,6 +154,7 @@ class Lists:
         self.vecs = np.load(bundle / "items.npy").astype(np.float64)
         self.norm = np.sqrt((self.vecs * self.vecs).sum(1))
         self.table = np.load(bundle / "cooc_ids.npy"), np.load(bundle / "cooc_counts.npy")
+        self.bundle, self.of_page = bundle, None
         self.state = fresh.State(rows, self.ix, RETENTION * fresh.DAY)
         self.popular = np.load(bundle / "popular.npy") if today else None
         self.at = None, None  # today's best sellers of WINDOW, at the last time asked for
@@ -217,6 +218,15 @@ class Lists:
             got["vectors"] = [near, best]
             got["blend"] = [fuse(rows["table, corrected"], rows["state, corrected"], near[:ROW]), best]
         return {c: [self.raw[i] for i in list(dict.fromkeys(int(i) for ids in lists for i in ids))[:k]] for c, lists in got.items()}
+
+
+    def page(self, raw, ts, excluded=(), k=K):
+        """The k raw items that /v1/similar answers with: those that the bundle's similar.npy has for the item, then the best sellers (D415)."""
+        if self.of_page is None:
+            self.of_page = np.load(self.bundle / "similar.npy")
+        out = {self.ix[i] for i in {raw, *excluded} if i in self.ix}
+        ids = dict.fromkeys(i for i in [*self.of_page[self.ix[raw]].tolist(), *self.fill(ts).tolist()] if i and i not in out)
+        return [self.raw[i] for i in list(ids)[:k]]
 
 
 def item_page(lists, customers, asks, start, end):
@@ -314,7 +324,7 @@ def checked(args):
                 if i in lists.ix:
                     had = sorted({j for s, j in customers[u] if s < t}) if pages % 2 else []
                     got = own.ask(c, version, "/v1/similar", item_id=i, k=K, ts=ms(t), exclude=had)
-                    pages += same(got, lists.lists(i, ms(t), had)[CHOSEN], (i, u))
+                    pages += same(got, lists.page(i, ms(t), had), (i, u))
     return pages, visits
 
 

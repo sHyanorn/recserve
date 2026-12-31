@@ -18,6 +18,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/experiment"
 	"github.com/sHyanorn/recserve/internal/history"
+	"github.com/sHyanorn/recserve/internal/npy"
 	"github.com/sHyanorn/recserve/internal/recommend"
 	"github.com/sHyanorn/recserve/internal/shard"
 )
@@ -52,10 +53,12 @@ func TestASecondExport(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			oldFile, newFile := writeSplit(t, first...), writeSplit(t, second...)
 			oldBundle := bundletest.Write(t, c.window, builtTo(first[1].TS))
-			newBundle := bundletest.Write(t, bundletest.Variant(t, 3), c.window, builtTo(second[3].TS))
+			newBundle := bundletest.Write(t, bundletest.Variant(t, 3), c.window, builtTo(second[3].TS), func(f map[string][]byte, _ map[string]any) {
+				f["popular.npy"] = npy.Encode([]int{2}, nil, []int64{7, 9})
+			})
 			var logged bytes.Buffer
 			url, admin, stop := runWithAdmin(t, &logged, oldBundle, oldFile)
-			offered := func(user, item string) (has, known bool) {
+			offered := func(user, item string) (has bool) {
 				code, out := post(t, url+"/v1/recommend", fmt.Sprintf(`{"user_id":%q,"k":12,"ts":%d}`, user, second[3].TS+1))
 				if code != http.StatusOK {
 					t.Fatalf("recommend: %d %v", code, out)
@@ -63,7 +66,7 @@ func TestASecondExport(t *testing.T) {
 				for _, it := range out["items"].([]any) {
 					has = has || it.(map[string]any)["id"] == item
 				}
-				return has, out["coverage"] != nil
+				return has
 			}
 
 			// One event sent since, as README.md does, hides nothing.
@@ -77,7 +80,7 @@ func TestASecondExport(t *testing.T) {
 			if got, _ := out["warning"].(string); !strings.HasPrefix(got, lacks) {
 				t.Errorf("the answer to the swap says %q, want %q", got, lacks)
 			}
-			if has, _ := offered("u", "item7"); !has {
+			if !offered("u", "item7") {
 				t.Fatal("u was not offered item7 before the new files were loaded, so this test shows nothing")
 			}
 			body := fmt.Sprintf(`{"files":[%q]}`, newFile)
@@ -85,8 +88,8 @@ func TestASecondExport(t *testing.T) {
 				t.Fatalf("preload: %d %v, want the 4 events of the file", code, out)
 			}
 			for user, item := range map[string]string{"u": "item7", "v": "item9"} {
-				if has, known := offered(user, item); has || !known {
-					t.Errorf("%s, who bought %s in the new week: offered it %v, known %v", user, item, has, known)
+				if offered(user, item) {
+					t.Errorf("%s, who bought %s in the new week, is offered it", user, item)
 				}
 			}
 			// Back to the old bundle, whose data ends earlier, and to the new one
@@ -137,8 +140,8 @@ func runWithAdmin(t *testing.T, w *bytes.Buffer, dir, preload string) (url, admi
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- run(slog.New(slog.NewTextHandler(w, nil)), addrs[0], addrs[1], dir, "", preload, "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
-			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
+		done <- run(slog.New(slog.NewTextHandler(w, nil)), addrs[0], addrs[1], "", dir, "", preload, "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "", "")
 	}()
 	url, admin = "http://"+addrs[0], "http://"+addrs[1]
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {

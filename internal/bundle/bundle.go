@@ -143,7 +143,7 @@ const PartnerSum = "partner_sum"
 
 // optionalFiles are the files a bundle may have; each is read only if the
 // manifest lists it.
-var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy", "categories.json"}
+var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy", "categories.json", "similar.npy", "behind.npy"}
 
 // RankerRows is the most candidates of a request that are ranked, those with
 // the highest retrieval scores.
@@ -180,6 +180,14 @@ type Bundle struct {
 	// many to a row as the bundle was built with (partners.npy); nil without
 	// the file, as in the bundles before it (D283).
 	Partners []npy.Pair
+	// Behind holds for each internal ID how many customers bought the item and
+	// another one when the bundle was built (behind.npy); nil without the file,
+	// as in the bundles before it (D420, D422).
+	Behind []float32
+	// Similar holds for each internal ID the items that its page may show, best
+	// first, CoocWidth to a row, 0-padded (similar.npy); nil without the file,
+	// as in the bundles before it (D415).
+	Similar []int32
 	// Categories holds the shop's categories by name (categories.json); nil
 	// without the file (D306).
 	Categories map[string]*Category
@@ -201,6 +209,19 @@ func (c *Category) Has(id int32) bool {
 	}
 	_, ok := slices.BinarySearch(c.IDs, id)
 	return ok
+}
+
+// Narrowest returns the category with the fewest items of those that hold the
+// item and one for which shown is true, of equals the first by name, nil
+// without one (D433).
+func (b *Bundle) Narrowest(id int32, shown func(int32) bool) *Category {
+	var least string
+	for name, c := range b.Categories {
+		if old := b.Categories[least]; c.Has(id) && (old == nil || cmp.Or(cmp.Compare(len(c.IDs), len(old.IDs)), cmp.Compare(name, least)) < 0) && slices.ContainsFunc(c.IDs, shown) {
+			least = name
+		}
+	}
+	return b.Categories[least]
 }
 
 // Options control Load.
@@ -478,6 +499,17 @@ func (b *Bundle) load(opt Options) error {
 	if data, ok := files["categories.json"]; ok {
 		if b.Categories, err = categories(data, m.ItemCount); err != nil {
 			return fmt.Errorf("categories.json: %w", err)
+		}
+	}
+
+	if data, ok := files["behind.npy"]; ok {
+		if b.Behind, err = countArray(data, []int{m.ItemCount + 1}); err != nil {
+			return fmt.Errorf("behind.npy: %w", err)
+		}
+	}
+	if data, ok := files["similar.npy"]; ok {
+		if b.Similar, err = idArray(data, m.ItemCount, []int{m.ItemCount + 1, CoocWidth}); err != nil {
+			return fmt.Errorf("similar.npy: %w", err)
 		}
 	}
 
@@ -890,7 +922,7 @@ func (b *Bundle) checkFeatures(c goldenCase) error {
 		}
 		return nil
 	}
-	own := b.OwnHits(c.History, c.UserEmb, cooc, popular, rec)
+	own := b.OwnHits(c.History, c.History, c.UserEmb, cooc, popular, rec)
 	if len(c.OwnScores) != len(own) {
 		return fmt.Errorf("own.npy needs own_scores, one for each of the %d items of the history", len(own))
 	}
@@ -1096,4 +1128,17 @@ func (b *Bundle) CoocRow(id int32) []vec.Hit {
 		row = append(row, vec.Hit{ID: b.Cooc[at], Score: float64(b.Counts[at])})
 	}
 	return row
+}
+
+// PageRow returns the items that the page of item id may show, best first,
+// the one at place r scoring 1 / (r + 1): none in a bundle without the table.
+func (b *Bundle) PageRow(id int32) []vec.Hit {
+	if b.Similar == nil {
+		return nil
+	}
+	row := b.Similar[int(id)*CoocWidth : (int(id)+1)*CoocWidth]
+	if n := slices.Index(row, 0); n >= 0 {
+		row = row[:n]
+	}
+	return PopularHitsOf(row, len(row))
 }

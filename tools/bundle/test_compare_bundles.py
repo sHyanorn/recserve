@@ -16,19 +16,14 @@ import pytest
 T = 1_700_000_000_000
 
 
-def test_hits_and_contrast(monkeypatch):
-    """Three customers with 2, 0 and 1 right items of A and 1, 0 and 0 of B: a mean of 1 against 1/3, so a difference of 2/3 and
-    a ratio of 3. With every draw the first customer three times the interval is that customer's difference."""
+def test_hits_and_contrast():
+    """Three customers with 2, 0 and 1 right items of A and 1, 0 and 0 of B: 1, 0 and 1 more, a mean of 2/3. Its standard error is
+    1/3, and the t of 2 degrees of freedom is 4.303. One customer alone says nothing."""
     a = hits.hits([["x", "y", "z"], ["x"], ["y", "y"]], [{"x", "y"}, {"y"}, {"y", "z"}])
     b = hits.hits([["x", "w"], [], ["w"]], [{"x", "y"}, {"y"}, {"y", "z"}])
     assert a.tolist() == [2, 0, 1] and b.tolist() == [1, 0, 0]
-    c = hits.contrast(a, b)
-    assert c["difference"] == pytest.approx(2 / 3) and c["ratio"] == 3
-    low, high = c["difference_95"]
-    assert low == 0 and high == 1  # the draws of customer 2 alone, 1 in 27, and of customers 1 and 3 alone, 8 in 27
-    monkeypatch.setattr(hits, "RESAMPLES", 4)
-    monkeypatch.setattr(hits.np.random, "default_rng", lambda seed: type("R", (), {"integers": lambda *_: np.zeros(3, int)}))
-    assert hits.contrast(a, b)["difference_95"] == [1, 1] and hits.contrast(a, b)["ratio_95"] == [2, 2]
+    assert hits.contrast(a, b) == pytest.approx((2 / 3, (2 - 4.302653) / 3, (2 + 4.302653) / 3))
+    assert hits.contrast(a[:1], b[:1]) == (1, -np.inf, np.inf)
 
 
 def shop(d, closed=0, **cutoffs):
@@ -47,9 +42,9 @@ def shop(d, closed=0, **cutoffs):
 
 
 @contextlib.contextmanager
-def gateway(answer, version="v", held=(), loading=(), best=(), unknown=()):
+def gateway(answer, version="v", held=(), loading=(), best=(), unknown=(), auto=None):
     """The address of a server that answers /v1/recommend with answer(customer), a list of items or what to change of an
-    answer, and the requests it got. A user it does not know gets the items best without those excluded, or a 503 for None. It holds the events held, for the places of own items: those bought most first,
+    answer, and the requests it got; one with "own":"auto" is answered with auto(customer), if that is given. A user it does not know gets the items best without those excluded, or a 503 for None. It holds the events held, for the places of own items: those bought most first,
     the latest of equals. Its bundle does not know the items unknown: they are in no answer, and /v1/similar answers 404. The first calls of /readyz end as those in
     loading: "cut" without an answer, as docker's proxy does while the gateway does not listen, or with a status."""
     got, first = [], list(loading)
@@ -77,12 +72,12 @@ def gateway(answer, version="v", held=(), loading=(), best=(), unknown=()):
             got.append(q)
             # A user of no file, as the best sellers are asked for.
             if q["user_id"] in CUSTOMERS:
-                a = answer(q["user_id"])
+                a = (auto if auto and q.get("own") == "auto" else answer)(q["user_id"])
             elif best is None:
                 a = {"status": 503}
             else:
                 a = {"items": [i for i in best if i not in q["exclude"]][: q["k"]], "coverage": None}
-            if q.get("own"):
+            if q.get("own") == compare_bundles.PROBE:
                 count = collections.Counter()
                 last = {}
                 for _, i, t in sorted((e for e in held if e[0] == q["user_id"] and e[2] < q["ts"] and e[1] not in unknown), key=lambda e: e[2]):
@@ -112,10 +107,8 @@ CUSTOMERS = {f"c{n}" for n in range(40)}
 
 
 @pytest.fixture(autouse=True)
-def few_draws(request, monkeypatch):
-    if request.node.name != "test_hits_and_contrast":
-        monkeypatch.setattr(hits, "RESAMPLES", 500)
-        monkeypatch.setattr(compare_bundles.time, "sleep", lambda _: None)
+def no_sleep(monkeypatch):
+    monkeypatch.setattr(compare_bundles.time, "sleep", lambda _: None)
 
 
 def run(d, a, b, closed=0, lacks=None, later=(), best=(), cutoffs={}, **b_only):
@@ -383,3 +376,39 @@ def test_items_written_another_way(tmp_path, gone, words):
     with gateway(empty, "one", held, unknown=gone) as (at_a, _), gateway(lambda _: FILL + ["new"], "two", held) as (at_b, _):
         with pytest.raises(SystemExit, match=words or "no verdict: every customer needs both answers"):
             compare_bundles.main(str(tmp_path), at_a, at_b, "Shop")
+
+
+@pytest.mark.parametrize("known, new, words", [
+    (2, (2, 2), 'The bundle with "own":"auto" beats the simple list.'),
+    (1, (1, 1), 'The bundle with "own":"auto" does worse than the simple list.'),
+    (2, (0, 2), 'This file cannot tell the bundle with "own":"auto" from the simple list.'),
+])
+def test_against_the_simple_list(tmp_path, capsys, monkeypatch, known, new, words):
+    """Items bought before count here. The simple list has two places: the thirty customers of the older files had "old" twice and "mid" once and get both, and the ten new
+    ones the first two best sellers, of which they buy "new"."""
+    monkeypatch.setattr(compare_bundles, "K", 2)
+    rows = shop(tmp_path)
+    twice = [(f"c{n}", "old", T - 5) for n in range(30)]
+    read = compare_bundles.build.read_split
+    monkeypatch.setattr(compare_bundles.build, "read_split", lambda data, split, c: read(data, split, c) + twice * (split == "train"))
+    held = [e for events in rows.values() for e in events] + twice
+
+    def auto(user):
+        """As many right items as the customer's kind gets, known for one of the older files and new for the first five and the last five others."""
+        n = int(user[1:])
+        return ["mid", "old"][: known if n < 30 else new[n >= 35]]
+    with gateway(lambda _: ["x", "y"], "one", held, best=["new", "f0"], auto=auto) as (at, got):
+        compare_bundles.main(str(tmp_path), at, None, "Shop")
+    out = capsys.readouterr().out
+    assert sum(q.get("own") == "auto" for q in got) == 40 and words in out
+    mean = (30 * known + 5 * sum(new)) / 40
+    assert f"| the bundle, all | 40 | {mean:.4f} | 1.7500 | {mean - 1.75:+.4f} (" in out and f"| 30 | {known:.4f} | 2.0000 |" in out
+
+
+def test_the_simple_list():
+    """The items bought most often, of equals the one that sold more in the 14 days before the request, and then the best sellers."""
+    day = compare_bundles.fresh.DAY
+    sold = {"often": [0], "one": [9 * day, 15 * day], "two": [15 * day, 16 * day], "three": [day, day + 1, day + 2, 20 * day, 20 * day + 1]}
+    times = collections.Counter({"one": 1, "two": 1, "three": 1, "often": 2})
+    assert compare_bundles.simple_list(times, 20 * day, sold, [f"b{n}" for n in range(10)]) == ["often", "one", "two", "three", *(f"b{n}" for n in range(6))]
+    assert compare_bundles.simple_list(times, 24 * day, sold, ["b0"]) == ["often", "three", "two", "one", "b0"]

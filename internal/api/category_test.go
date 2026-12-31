@@ -41,7 +41,7 @@ func TestCategory(t *testing.T) {
 	const rest = `"arm":"default","ranking":"retrieval","model_version":"v1","degraded":[],`
 	ask(`{"user_id":"u","k":3,"category":"Toys"}`, 200, `{"items":[{"id":"c","score":0}],`+rest+`"coverage":{"shards":1,"answered":1}}`)
 	ask(`{"user_id":"u","k":3,"own":1,"category":"Toys"}`, 200, `{"items":[{"id":"a","score":1,"own":true},{"id":"c","score":0}],`+rest+`"coverage":{"shards":1,"answered":1}}`)
-	ask(`{"user_id":"nobody","k":3,"category":"Toys"}`, 200, `{"items":[{"id":"c","score":1},{"id":"a","score":0.3333333333333333}],`+rest+`"coverage":null}`)
+	ask(`{"user_id":"nobody","k":3,"category":"Toys"}`, 200, `{"items":[{"id":"c","score":1},{"id":"a","score":0.5}],`+rest+`"coverage":null}`)
 	ask(`{"user_id":"u","k":3,"category":"Toys > Balls"}`, 200, `{"items":[],`+rest+`"coverage":{"shards":1,"answered":1}}`)
 	ask(`{"user_id":"u","k":3,"category":"toys"}`, 404, `{"error":"the bundle does not know the category: \"toys\", version v1"}`)
 	ask(`{"user_id":"u","k":3,"category":""}`, 400, `{"error":"category is empty; leave it out for items of the whole shop"}`)

@@ -101,6 +101,27 @@ def test_bundle(bundle, tmp_path):
         assert tuple(ids[n - 1] for n in json.loads(line)["history"]) in histories
 
 
+def test_whom_the_vectors_were_learned_from(bundle):
+    """behind.npy counts the customers whose orders the export has its vectors from, as many as its manifest says. Another one is not in an item's
+    vector, which would be read as if seven had made it (D420, D422)."""
+    learned, ids = build.learned_by(MANIFEST, shop_fixture.rows()), (bundle / "items.ids").read_text().split()
+    assert (len({u for u, _, _ in learned}), len({r[:2] for r in learned})) == (MANIFEST["build"]["customers"], MANIFEST["build"]["rows"])
+    assert np.array_equal(np.load(bundle / "behind.npy"), build.behind(learned, {i: n for n, i in enumerate(ids, 1)}))
+
+
+@pytest.mark.parametrize("rest, made, count", [
+    ({"c5": "xabcd", "c6": "xabcd"}, {}, 7),
+    ({"c5": "xabcr", "c6": "xa"}, {}, 5),  # nobody else has r, and without it c5 has four items
+    ({"c5": "xabcr", "c6": "xa"}, {"core": 2}, 7),
+    ({"c5": "xabcd", "c6": "xabcd"}, {"newest_ts": 6}, 6),  # c6 ordered at 7, which only the export's comparison saw
+])
+def test_the_core_of_an_export(rest, made, count):
+    """Seven customers bought x beside something else. behind.npy counts those that seqrec-lab's core leaves, up to the last order that it learned from."""
+    rows = [(u, i, int(u[1]) + 1) for u, items in ({f"c{n}": "xabcd" for n in range(5)} | rest).items() for i in items]
+    learned = build.learned_by({"train_cutoff_ts": 7, "build": made}, rows)
+    assert build.behind(learned, {i: n for n, i in enumerate("xabcdr", 1)})[1] == count
+
+
 @pytest.mark.skipif(not (own.HERE / "../../bin/gateway").exists() and not os.environ.get("RECSERVE_REQUIRE_GATEWAY"), reason="needs make build")
 def test_served(bundle):
     """The gateway's vector candidates are the contract's list, for every customer with an item that has a vector. An answer in

@@ -42,6 +42,8 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 	}
 	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50},
 		[]string{"", "a", "b", "c", "d"}, m, nil, nil, []int32{4, 3})
+	b.Similar = make([]int32, 5*bundle.CoocWidth)
+	b.Similar[bundle.CoocWidth] = 2 // b, on the page of a
 	store := history.NewMemory(0)
 	s := New(live(t, b, store), store, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.Now = func() time.Time { return time.UnixMilli(1_700_000_001_000) }
@@ -52,6 +54,7 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 
 func pipeline(t *testing.T, b *bundle.Bundle, h history.Store) *recommend.Pipeline {
 	t.Helper()
+	b.Behind = slices.Repeat([]float32{recommend.Crowd}, b.ItemCount+1) // so that a history is read
 	s, err := shard.Build(b.Vectors, shard.DefaultConfig)
 	if err != nil {
 		t.Fatal(err)
