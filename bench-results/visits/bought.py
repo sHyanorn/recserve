@@ -68,7 +68,7 @@ def counted(work, name, period):
     ways = [(whole, False), ({a: (b[bought[b]], c) for a, (b, c) in whole.items()}, False), (v.close(visit[known], i[known], n, wanted), True)]
     for some in (known, recent):
         rows = by_people(visit[some], u[some], i[some], n, wanted)
-        people = np.bincount(np.unique(i[some] * (int(u.max()) + 1) + u[some]) // (int(u.max()) + 1), minlength=n)
+        people = np.bincount(np.unique(i[some].astype(np.int64) * (int(u.max()) + 1) + u[some]) // (int(u.max()) + 1), minlength=n)
         ways += [*((cut(rows, least), True) for least in LEAST), (cut(rows, 5, people), True)]
     by = {}
     for p, rest in zip(asked, fill):
