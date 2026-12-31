@@ -1,8 +1,9 @@
 """Third gate, for rules 10-3 and 11 (rules.md): step 1, the steps' best sellers and the whole lists read plainly in Python from the raw events. The plain side takes nothing from round4.py but the two older tables, which gate2.py has read.
-argv: npz, r_*.pkl, pages, seed."""
+argv: npz, r_*.pkl, pages, seed, and anything more for the lists of rule 13, of which the page's own product alone is taken out."""
 import sys, json, bisect; from collections import Counter, defaultdict; from fractions import Fraction; sys.path.insert(0, __file__.rsplit("/", 1)[0])
 from round4 import *
 npz, path, many, seed = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); s = Set(path); name = s.traits["set"]; z = np.load(npz); DAYMS, start = 86_400_000, int(s.start)
+if len(sys.argv) > 5: s.ctx = s.ctx[s.cptr[:-1]]; s.cptr = np.arange(len(s.ctx) + 1)  # rule 13: the page knows its own product alone
 if "cs" in z.files:  # YOOCHOOSE: a session is a person, and one that began before the period is left out of it
     vu, vt, vi, bu, bt, bi = (z[x] for x in ("cs", "ct", "ci", "bs", "bt", "bi")); end = start + 28 * DAYMS; m = vt < end; vu, vt, vi = vu[m], vt[m], vi[m]; m = bt < end; bu, bt, bi = bu[m], bt[m], bi[m]
     first = {}; f = np.full(int(max(vu.max(), bu.max())) + 1, 1 << 62); np.minimum.at(f, vu, vt); np.minimum.at(f, bu, bt); m = (bt < start) | (f[bu] >= start); bu, bt, bi = bu[m], bt[m], bi[m]; m = vt < start; vu, vt, vi = vu[m], vt[m], vi[m]
@@ -80,14 +81,14 @@ def page_alone(a, seen, w):
     for place, j in enumerate(together_row(a), 1): score[j] += Fraction(1, place)
     for place, j in enumerate(rows_v(a), 1): score[j] += Fraction(w) / place
     return scored(score, seen)
-shown = {"NEW": way(s, **NEW), "RIVAL": way(s, **RIVAL), "SHOP": way(s, **SHOP), "D373": way(s, **D373), "G, w 2": way(s, **G(2)), "G, w 1/2": way(s, **G(.5)), "E": way(s, **E), "F": way(s, **F), "E, the rows of rule9": way(s, **E_OLD)}
+shown = {"NEW": way(s, **NEW), "RIVAL": way(s, **RIVAL), "SHOP": way(s, **SHOP), "D373": way(s, **D373), "G, w 2": way(s, **G(2)), "G, w 1/2": way(s, **G(.5)), "G, w 1": way(s, **G(1)), "E": way(s, **E), "F": way(s, **F), "E, the rows of rule9": way(s, **E_OLD)}
 pages = np.sort(np.random.default_rng(seed).choice(len(s.ptime), min(many, len(s.ptime)), replace=False)); good, bad = Counter(), Counter()
 def check(what, p, mine, plain):
     (good if mine == plain else bad)[what] += 1
     if mine != plain and bad[what] < 4: print("   DIFFERS", name, what, "page", p, "\n     program", mine[:12], "\n     plain  ", plain[:12], flush=True)
 for p in pages.tolist():
     looked = s.ctx[s.cptr[p]:s.cptr[p + 1]].tolist(); a, now, seen = looked[0], int(s.ptime[p]), set(looked); row = together_row(a); check("step 1", p, rows_t(a), row); kept = [j for j in row if j not in seen]
-    plain = {"NEW": filled(kept, looked, now, seen), "RIVAL": filled([], looked, now, seen), "SHOP": filled([], looked, now, seen, cat=False), "D373": filled([], looked, now, seen, least=1), "G, w 2": filled(page_alone(a, seen, 2), looked, now, seen), "G, w 1/2": filled(page_alone(a, seen, Fraction(1, 2)), looked, now, seen), "E": older(looked, seen, now, 1, cached), "F": older(looked, seen, now, 0, cached), "E, the rows of rule9": older(looked, seen, now, 1, rows_o)}
+    plain = {"NEW": filled(kept, looked, now, seen), "RIVAL": filled([], looked, now, seen), "SHOP": filled([], looked, now, seen, cat=False), "D373": filled([], looked, now, seen, least=1), "G, w 2": filled(page_alone(a, seen, 2), looked, now, seen), "G, w 1/2": filled(page_alone(a, seen, Fraction(1, 2)), looked, now, seen), "G, w 1": filled(page_alone(a, seen, 1), looked, now, seen), "E": older(looked, seen, now, 1, cached), "F": older(looked, seen, now, 0, cached), "E, the rows of rule9": older(looked, seen, now, 1, rows_o)}
     for k in plain: check(k, p, shown[k][p].tolist(), plain[k])
 have = np.flatnonzero(np.diff(s.R["together"][0]) > 0)
 for a in np.random.default_rng(seed + 1).choice(have, min(150, len(have)), replace=False).tolist(): check("step 1, of any product that has a row", a, rows_t(a), together_row(a))
