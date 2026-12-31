@@ -4711,10 +4711,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D372 What a visitor without an order is shown from the products they looked at: what the last period says
 - Date: 2026-12-31
-- State: the outcome of D371. Nothing in the product changes
-- **The shop's views are what helps these visitors. Rows from views find more than the mix, the strongest rival that needs none, at every set:** 8.7% at `cosmetics`, 27.7% at `marketplace`, 29.0% at `events`, 95.8% at `retailrocket` and 223.7% at `otto`, which names no categories. At `cosmetics` nothing of it is left without the product that the visitor opens next anyway. Of 100 products shown, those that the visitor buys within seven days and had not looked at before, with the change over the best of today's requests at the set and its 95% interval ([table](../bench-results/visits/last.md), `visits.py last`):
+- State: the outcome of D371. Nothing in the product changes. Corrected by an [independent recount](../bench-results/visits/recount/README.md) on 2026-12-31, which did not count `otto`
+- **Rows from what visitors do in a visit, their views, baskets and purchases, find more at every set than the mix, by the geometric mean the strongest way without them:** 8.7% at `cosmetics`, 27.7% at `marketplace`, 29.0% at `events`, 95.8% at `retailrocket` and 223.7% at `otto`, which names no categories. Of 100 products shown, those that the visitor buys within seven days and had not looked at before, with the change over the best of today's requests at the set and its 95% interval ([table](../bench-results/visits/last.md), `visits.py last`):
 
-  | set | today | the mix, without views | 2, the visit as the history | 3, rows from orders | 4, rows from views | 5, VMIS-kNN on the visits | 4 over the mix |
+  | set | today | the mix, best sellers of 14 days | 2, the visit as the history | 3, rows from orders | 4, rows from views, baskets and purchases | 5, VMIS-kNN on the same visits | 4 over the mix |
   |---|---:|---|---|---|---|---|---|
   | `cosmetics` | 1.862 | 2.205, +18.4% (+16.2% to +20.5%) | 2.289, +22.9% (+20.3% to +25.5%) | 2.106, +13.1% (+11.6% to +14.6%) | 2.398, +28.8% (+25.7% to +31.8%) | 2.429, +30.4% (+27.3% to +33.6%) | +8.7% (+6.6% to +11.0%) |
   | `events` | 0.673 | 0.733, +8.9% (+2.7% to +15.6%) | 0.577, -14.2% (-21.3% to -6.8%) | 0.698, +3.8% (-3.3% to +11.5%) | 0.945, +40.5% (+30.1% to +51.9%) | 0.955, +41.9% (+31.0% to +53.9%) | +29.0% (+20.8% to +38.2%) |
@@ -4722,21 +4722,30 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | `marketplace` | 0.983 | 0.979, -0.4% (-2.7% to +1.9%) | 0.950, -3.4% (-6.6% to -0.1%) | 0.851, -13.4% (-16.3% to -10.4%) | 1.250, +27.2% (+23.2% to +31.3%) | 1.346, +37.0% (+32.9% to +41.3%) | +27.7% (+24.3% to +31.2%) |
   | `otto` | 0.281 | 0.338, +20.4% (+17.2% to +23.7%) | 0.367, +30.8% (+25.9% to +36.1%) | 0.338, +20.4% (+17.2% to +23.7%) | 1.094, +289.6% (+268.8% to +312.1%) | 1.103, +292.8% (+271.8% to +315.4%) | +223.7% (+207.2% to +241.5%) |
 
-- **The mix was added after the first look at this period.** It joins two things that the bundle holds, for the last ten products looked at: the rows from orders and the best sellers of the products' categories. On the earlier period, where its setting was chosen by the rule of D371, no other way without views found as much by the geometric mean ([choice](../bench-results/visits/choice.md)). Beside today's best it finds 8.9% to 20.4% more at four sets, at `retailrocket` with an interval that holds 0, and nothing more at `marketplace`. The rule did not ask for it, so nothing follows from this but the comparison
+- **This mix has the same settings, with best sellers of 14 days, at every shop.** Against those that a shop chooses for itself on the 28 days before, it finds 15.2% less at YOOCHOOSE, which chooses one day, 1.4% to 3.1% less at three sets and 5.0% more at `events` ([recount](../bench-results/visits/recount/period.tsv))
+- **Views alone, joined with the mix that the shop chose, find more than it at all five shops of the recount.** By themselves they find no more at `cosmetics`, and 14.1% less without the product that the visitor opens next anyway. The change over that mix, with the rows from orders of 0.6.0 ([recount](../bench-results/visits/recount/period.tsv)):
+
+  | set | views joined with the mix | without the next product | views alone | without the next product |
+  |---|---|---|---|---|
+  | `events` | +32.9% (+24.7% to +42.0%) | +44.9% (+28.7% to +61.1%) | +32.4% (+23.2% to +42.4%) | +44.7% (+27.4% to +62.0%) |
+  | `retailrocket` | +29.2% (+15.6% to +46.3%) | +35.1% (+13.8% to +56.5%) | +27.0% (+11.1% to +46.7%) | +29.8% (+5.4% to +54.2%) |
+  | `cosmetics` | +11.5% (+10.1% to +13.0%) | +5.4% (+3.8% to +7.0%) | -1.9% (-4.3% to +0.5%) | -14.1% (-16.7% to -11.5%) |
+  | `marketplace` | +13.4% (+11.3% to +15.4%) | +10.9% (+8.4% to +13.4%) | +12.3% (+9.7% to +15.1%) | +8.6% (+5.4% to +11.9%) |
+  | YOOCHOOSE | +18.4% (+16.6% to +20.3%) | +9.3% (+7.1% to +11.6%) | +14.8% (+12.7% to +16.9%) | +4.4% (+1.7% to +7.0%) |
+
+- **The first table's mix was added after the first look at this period.** It joins the rows from orders and the best sellers of the categories of the last ten products looked at. Its setting was chosen on the earlier period by the rule of D371 ([choice](../bench-results/visits/choice.md))
 - **The rule refuses both ways that take orders alone.** The whole interval lies below 0 for 2 at `events` and `marketplace`, and for 3 at `marketplace`. The geometric mean of their changes is 3.3% and 2.6%, under the 10% asked for
-- **By the rule the views are not needed at every shop,** since at `cosmetics` 4 and 5 find 4.8% and 6.1% more than the better way from orders, where 20% is asked for. At the other four it is 31.6% to 200.2%. The rule then hands the work to orders, whose ways it refuses. It foresaw no such case, so it builds nothing
-- **Beside today's requests,** which the rule does not ask about for views, 4 finds 27.2% to 124.0% more at the four sets with categories. The 289.6% of `otto` are those of a shop that names none
-- **Where orders fall short.** At `events` and `retailrocket` their rows fill 4.0 and 3.3 of ten places, since few customers there have bought two products. And a build from orders cannot know 16.5% and 54.5% of the products to find in this period, which nobody had bought before
+- **By the rule the views are not needed at every shop,** since at `cosmetics` 4 and 5 find 4.8% and 6.1% more than the better way from orders, where 20% is asked for. At the other four it is 31.6% to 200.2%. The rule then hands the work to orders, whose ways it refuses, so it builds nothing
+- **Where orders fall short.** At `events` and `retailrocket` their rows fill 4.0 and 3.3 of ten places, since few customers there have bought two products. And 16.5% and 54.5% of the products to find in this period nobody had bought before, so no build from orders knows them
 - **The simple rows do as well as the rival.** 5 finds 7.6% less to 7.7% more than 4. 4 is the count that `build.py` makes of orders, made of visits
-- **Four weeks of views give most of it:** 1.037 of 100 where all days give 1.105, by the geometric mean of the choice
-- **What needs nothing new in the build or the gateway.** The best sellers of the page's category find more than those of the shop, which is what the plugin for WooCommerce shows a visitor on a product's page: 1.501 and 0.876 at `cosmetics`, 0.673 and 0.419 at `events`, 0.283 and 0.214 at `retailrocket`, where the interval of the difference holds 0, 0.983 and 0.600 at `marketplace`. At `cosmetics` `/v1/similar` finds more than the category, 1.862. A row of the last ten looked at before this page is another matter: of 100 places 0.83 to 15.42 hold a product that is then bought, and the row is empty at 31% to 82% of the pages. A shop can show it by itself
-- **What this cannot say.** The visitors found and bought these products without the shelf, and the shop's own shelves and lists led them to some, which favours rows from views. **About half of the lead over today's best, at `cosmetics` 60%, is the product that the visitor comes to next in the same visit.** Without it 4 is 15.8% above today's best at `cosmetics` and 1.4% below the mix (-3.8% to +1.1%). Above the mix it stays at the other four, by 23.1% to 194.0%. Whether a shelf sells more only a test on a live shop shows. Visitors who bought nothing are not counted. `marketplace` and `otto` are one visitor in eight, so their tables are thinner than a whole shop's. The files are of 2015 to 2022
-- **Read before,** as D371 says: `cosmetics`, `marketplace` and `retailrocket`. `events` and `otto` were not. `events` alone refuses 2, and at both the views find at least 35% more than orders
-- **The last period was counted three times.** At the first look the lists of a category held products first bought in the period, which no gateway can show. At the second a product had the first category of the file and not its latest before the build. Each time the same settings were chosen for 2 to 5, and the rule gave the same answers
+- **A row of the last ten looked at a shop can show by itself.** Of 100 places 0.83 to 15.42 hold a product that is then bought, and the row is empty at 31% to 82% of the pages
+- **What this cannot say.** The visitors bought these products without the shelf, and the shop's own shelves may have led them to some, which favours rows from visits. About half of the lead of 4 over today's best, and 60% at `cosmetics` and `retailrocket`, is the product that the visitor comes to next in the same visit. Without it 4 is 1.4% below the mix at `cosmetics` (-3.8% to +1.1%) and 23.1% to 194.0% above it at the other four. Whether a shelf sells more only a test on a live shop shows. Visitors who bought nothing are not counted, and `marketplace` and `otto` are one visitor in eight.
+- **Read before:** `cosmetics`, `marketplace` and `retailrocket`. `events` and `otto` were not. `events` alone refuses 2, and at both 4 finds at least 35% more than orders
+- **The last period was counted three times.** Two faults with the categories were mended in between. Each time the same settings were chosen for 2 to 5, and the rule gave the same answers
 
 ## D373 A visitor without an order sees the product's category on a product's page
 - Date: 2026-12-31
-- State: for 0.7.0. Built in `deploy/recserve-shelf.php`
+- State: for 0.7.0. Built in `deploy/recserve-shelf.php`, and on a product's page D441 takes its place. An [independent recount](../bench-results/visits/recount/README.md) on 2026-12-31 got the figures under Why again, with 0.599 for 0.600 at `marketplace`. It did not count those of large categories
 - **On a product's page the shelf shows a visitor without an order the best sellers of the product's category.** It showed those of the whole shop. A customer with a completed order still sees their own list, of the whole shop. The page of a category, and a shelf that names a `category`, stay as they were
 - Why: of 100 products shown, those that the visitor buys within seven days and had not looked at were 1.501 by the category and 0.876 by the shop at `cosmetics`, 0.673 and 0.419 at `events`, 0.283 and 0.214 at `retailrocket`, 0.983 and 0.600 at `marketplace` ([table](../bench-results/visits/last.md)). At `retailrocket` it may be chance: the interval of the difference holds 0
 - **The server decides who has no order,** when the browser asks for the shelf. The page names the product alone, so it is the same for everybody and a cache may keep it
@@ -4759,30 +4768,40 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D374 A file of views for visitors without an order: the plan
 - Date: 2026-12-31
-- State: a plan for 0.8.0. Its check is passed. Nothing is built
-- **D371's rule did not have this built. This is another decision, taken after its outcome was seen**
-- **The build** reads one more file if it is there: visitor number, product, time. It counts a visit's products as it counts a customer's orders, into `views.npy`: 200 bytes a product, 1 MB at `events`, 43 at `otto`, in up to 108 seconds and 1.9 GB ([table](../bench-results/visits/bought.md)). Reading the file is not measured. A 0.6.0 gateway loads such a bundle and ignores the table (tried)
-- **The gateway,** for a visitor without a history, joins the rows of the last three products of `recent` and fills up from the last one's category. Today it reads `recent` only when the store fails, so callers who send it get other answers once the bundle has the table. Without it every answer stays, byte for byte. The plugin sends the page's product and the basket
-- **Products that nobody has bought stay out,** as today. The rows lose 34% by it at `retailrocket`, 14% at `otto`, 6% at `events`, under 1% elsewhere
-- **No row may show what one person did.** A pair needs five visitors who looked at both products, and five who looked at the first and not beside it at the other, as `/v1/similar` asks of customers from 0.6.0 on. Of two, each knows what the other did. Five leaves room for people counted twice, by a second device or a deleted cookie. The newest days pass the same number. Lists compared over weeks can still [tell something](https://www.cs.utexas.edu/~shmat/shmat_oak11ymal.pdf)
-- **Counted after the look, so D371 stands:** the change over the mix of D372, and the pages whose product has a row, by all days of views
+- State: a plan, not built, and whether it is built is not decided. D371's rule did not have it built, and this way was chosen after its figures had been seen. Corrected by an [independent recount](../bench-results/visits/recount/README.md) on 2026-12-31
+- **The plan, G.** A product's page answers as D440 and D441 say. Where the shop gives a file of its views, the build makes a second row for each product from it, and `/v1/similar` adds its scores, 1 / the place, to those of the row from orders with weight 1. The page sends its product alone, and nobody remembers the visitor
+- **What it finds:** the change in right products over what 0.7.0 shows there, on the last 28 days. Beside it is E, which joins the rows and categories of the visitor's last ten products ([table](../bench-results/visits/recount/rule10.tsv)):
 
-  | set | 2 visitors | 3 | 5 | 10 |
+  | set | G, first four | G, ten | G without the next product, first four | ten | E, first four | ten | E without the next product, first four | ten |
+  |---|---|---|---|---|---|---|---|---|
+  | `events` | +22.6% (+12.0% to +34.3%) | +23.0% (+15.4% to +31.2%) | +28.3% (+10.9% to +48.8%) | +33.1% (+19.7% to +48.7%) | +19.5% | +29.1% | +25.7% | +42.1% |
+  | `retailrocket` | +30.0% (+13.7% to +51.7%) | +19.6% (+9.7% to +31.5%) | +34.3% (+12.0% to +68.3%) | +18.4% (+7.3% to +34.0%) | +47.1% | +32.9% | +65.4% | +39.1% |
+  | `cosmetics` | +14.8% (+12.3% to +17.4%) | +14.7% (+12.8% to +16.7%) | +1.3% (-1.3% to +4.0%) | +5.1% (+3.1% to +7.2%) | +19.1% | +22.4% | +8.9% | +16.2% |
+  | `marketplace` | +18.8% (+15.4% to +22.5%) | +13.5% (+11.3% to +15.8%) | +12.6% (+8.4% to +17.0%) | +10.8% (+8.1% to +13.7%) | +23.5% | +21.0% | +20.0% | +19.6% |
+  | YOOCHOOSE | +32.2% (+29.3% to +35.3%) | +30.8% (+28.5% to +33.2%) | +18.7% (+15.4% to +22.3%) | +20.2% (+17.6% to +22.9%) | +36.9% | +35.7% | +26.4% | +27.4% |
+
+- **It is weak at `cosmetics`** without the product that the visitor opens next anyway: +1.3% in the first four places, with an interval that holds 0
+- **E finds more at most sets and is not the plan:** it needs those ten products from the page and an answer for each visitor
+- **Small shops** of about 2,000 orders ([table](../bench-results/visits/recount/small10.tsv)) gain 7.2% (+5.3% to +9.1%) in the first four places and 4.8% in ten at 63 cut from `cosmetics`, and 40.7% (+35.9% to +45.6%) and 25.7% at 242 cut from `marketplace`. Their visitors saw the large shop's range, and no real small shop was counted
+- **How many days.** A small shop gives all the views that it has, which are 4 to 6 MB at the median: 56 days leave 33% of the gain at the small shops of `cosmetics` and 80% at those of `marketplace` ([table](../bench-results/visits/recount/small12.tsv)). At the two sets with the most views the newest 28 days find more than all, 6.0% (+3.8% to +8.2%) at `marketplace`, whose file for all visitors is then about 1.6 GB in place of 12, and 7.5% (+6.3% to +8.7%) at YOOCHOOSE. The other three gain with every step ([table](../bench-results/visits/recount/rule12.tsv)). That the number of views decides this is a guess, since `marketplace` cut into small shops goes the other way and nothing more was tested. No number of days was chosen by these figures, which came after the last period had been seen
+
+  | G, first four places | 14 days | 28 | 56 | all |
   |---|---|---|---|---|
-  | `cosmetics` | +8.1% (+6.0% to +10.3%), 96% | +7.9% (+5.7% to +10.1%), 95% | +7.2% (+5.1% to +9.4%), 94% | +5.2% (+3.1% to +7.3%), 90% |
-  | `events` | +20.7% (+13.7% to +28.2%), 74% | +19.7% (+12.9% to +27.2%), 68% | +17.2% (+10.4% to +24.4%), 63% | +13.9% (+7.4% to +21.1%), 53% |
-  | `retailrocket` | +33.9% (+15.5% to +57.0%), 43% | +30.9% (+12.5% to +53.7%), 38% | +20.6% (+3.5% to +40.8%), 28% | +13.4% (-2.2% to +31.7%), 18% |
-  | `marketplace` | +25.9% (+22.7% to +29.3%), 86% | +25.8% (+22.6% to +29.2%), 86% | +25.8% (+22.6% to +29.2%), 86% | +25.2% (+22.1% to +28.5%), 84% |
-  | `otto` | +177.0% (+163.3% to +191.8%), 63% | +166.0% (+152.6% to +180.2%), 61% | +143.2% (+130.9% to +156.4%), 55% | +94.8% (+84.9% to +105.6%), 45% |
+  | `marketplace` | +25.1% | +25.9% | +22.5% | +18.8% |
+  | YOOCHOOSE | +45.9% | +42.2% | +38.0% | +32.2% |
+  | `cosmetics` | +6.6% | +9.8% | +11.9% | +14.8% |
+  | `retailrocket` | +3.2% | +8.6% | +24.7% | +30.0% |
+  | `events` | +9.5% | +14.9% | +17.1% | +22.6% |
+  | small shops of `cosmetics` | +0.5% | +1.1% | +2.3% | +7.2% |
+  | small shops of `marketplace` | +8.8% | +22.1% | +32.7% | +40.7% |
 
-  With 28 days, five leave 0.1% at `cosmetics` and 2.0% at `retailrocket`, so the file should reach back further
-- **The file** has a visitor number made for it alone, never a customer's ID or an address: without one, ten visits of a person count as ten people. The owner deletes it after each build. Only the account that builds may read it
-- **Where from.** GA4: `view_item` in its export to BigQuery, which [starts the day it is set up](https://docs.cloud.google.com/cortex/docs/v6/marketing-google-analytics). Matomo: its database, if the shop calls `setEcommerceView`. The server's log: address and browser as the visitor, robots out, cached pages missing. The plugin records nothing. The guide says: collecting views must follow the rules where you sell
-- **The check** (D375)**:** one look at the last 28 days of YOOCHOOSE (RecSys 2015, CC BY-NC-ND 4.0), which nobody here has read. The rows must find at least 10% more than the mix and today's best request, with both whole intervals above 0. `cosmetics` would fail this. The set names sessions, no visitors. There is no second one: Diginetica has no licence, Coveo's needs a person's consent
-- **Passed** ([table](../bench-results/visits/yoochoose.md)). At 20,000 sessions the rows from views find 22.6% (+20.3% to +25.0%) more than the mix. These files name no customers, and in a shop whose customers come back it should be less. Over the best of today's requests it is 31.8% (+29.4% to +34.3%) more. Without the product that the session comes to next it is 11.8% (+8.8% to +14.9%) more than the mix. The page's product has a row at 67% of the pages, and the number of sessions costs nothing there
-- **What favours the rows in it.** The shop [used YOOCHOOSE's own recommendations](https://www.aminer.org/pub/573696c26e3b12023e5c33a4/recsys-challenge-and-the-yoochoose-dataset), which may have led sessions from one product to the next. The files know no customers, so what one person buys on two days is no pair, and the rows from orders are poorer than in a shop with customers, for whom the mix would be stronger. One person's sessions count as several visitors. And the rows take the last three products that somebody had bought, while the mix has those that nobody had bought among its ten. How much this last one adds is not measured
-- `/v1/similar` gets a stricter rule in 0.6.0 and will find less than here
-- **About 290 lines:** build 40, gateway 60, tests 120, documents 30, check 40
+- **The file** holds visitor number, product and time: with all views 23 MB at `events`, 77 at `retailrocket`, 278 at `cosmetics`, 1.1 GB at YOOCHOOSE ([table](../bench-results/visits/recount/rule12.tsv)). The number is made for the file alone, never a customer's ID or an address. The owner deletes the file after each build
+- **No row may show what one person did.** A pair needs five visitors who looked at both products, and five who looked at the first and not beside it at the other, as `/v1/similar` asks of customers. Of two, each knows what the other did. Five leaves room for people counted twice, by a second device or a deleted cookie. Lists compared over weeks can still [tell something](https://www.cs.utexas.edu/~shmat/shmat_oak11ymal.pdf). In rows of views, baskets and purchases five in place of two cost little at `cosmetics` and `marketplace` and more at the others: at `retailrocket` the lead over the mix of D372 is 20.6% and no longer 33.9% ([table](../bench-results/visits/bought.md))
+- **Products that nobody has bought stay out,** as today
+- **Where from.** GA4: `view_item` in its export to BigQuery. The shop [sets the event up](https://support.google.com/analytics/answer/9267735), and the export [starts the day it is set up](https://docs.cloud.google.com/cortex/docs/v6/marketing-google-analytics). On Shopify the Google & YouTube app [sends the event](https://developers.google.com/tag-platform/gtagjs/reference/shopify-event-parameters). Matomo: [its database](https://developer.matomo.org/guides/database-schema), if the shop calls [`setEcommerceView`](https://developer.matomo.org/api-reference/tracking-javascript). The server's log: address and browser as the visitor, robots out, cached pages missing. The plugin records nothing, and the guide says that collecting views must follow the rules where you sell
+- **The registered check (D375) stays passed.** It was of the rows from views of the last three products looked at. At 20,000 sessions of YOOCHOOSE they find 22.6% more than the mix with fixed settings and 31.8% more than the best of today's requests ([table](../bench-results/visits/yoochoose.md)). Over the mix that the shop chose on the 28 days before they find 14.8%, and joined with it 18.4% ([recount](../bench-results/visits/recount/period.tsv)). The shop [used YOOCHOOSE's recommendations](https://www.aminer.org/pub/573696c26e3b12023e5c33a4/recsys-challenge-and-the-yoochoose-dataset), which may have led sessions from one product to the next
+- **The page can repeat** what the visitor has just looked at, since it names its product alone. The tables leave that out. It is so in the first four places of 7% to 23% of the pages, and of 6% to 20% without the file ([recount](../bench-results/visits/recount/README.md))
+- **Estimated:** 40 lines in the build, and up to 100 in the gateway for `/v1/similar` alone and a fixed weight. The rows are 200 bytes a product. Rows of views, baskets and purchases took up to 108 seconds and 1.9 GB ([table](../bench-results/visits/bought.md)), without the reading of the file. A 0.6.0 gateway loads such a bundle and ignores them (tried)
 
 ## D375 The check of D374 at a shop that nobody here had read: the rule, written before the files were fetched
 - Date: 2026-12-31
@@ -4801,6 +4820,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **The intervals** are those of 10,000 draws of the sessions with replacement, seed 42 as for the lots, from 2.5% to 97.5%, each draw over its own base
 - **Beside it, and deciding nothing:** the first four places, the count without the product that the session comes to next, the rows with any number of sessions, and the share of pages whose product has a row
 - **The made-up shops** have the files' form. Where products go together at random the rows win nothing. Where they go together in both parts, they pass. Where the partners change on the first day of the period they lose, and they pass there once clicks of the period are let into the build by hand, so a leak would show
+- An [independent recount](../bench-results/visits/recount/README.md) on 2026-12-31 counted these rows and D374's plan of today, which takes the page's product alone
 
 ## D390 `compare-bundles` judges by Student's t in place of customers drawn again
 - Date: 2026-12-31
