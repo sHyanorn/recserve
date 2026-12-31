@@ -5485,7 +5485,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
     | 13 | 7.456 / 8.584 / 5.780 | 0.496 / 0.575 / 0.459 |
     | 14 | 4.507 / 8.146 / 4.915 | 0.445 / 0.521 / 0.476 |
 
-    So the loss is large before the 14 days are empty. With one order after an export 14 days old Online Retail II has 4.61, with ten orders 4.51, and with the purchases of the last whole day 8.31
+    The replay gives each of these figures too (bench-results/between/match-days.txt). So the loss is large before the 14 days are empty. With one order after an export 14 days old Online Retail II has 4.61, with ten orders 4.51, and with the purchases of the last whole day 8.31
   - **One more rule** for where the 14 days begin, `half full`: at the export's last order as long as the 14 days before the request hold fewer than half as many lines as the export's last 14 days, else before the request. It was thought of after these figures. A shop that sends has most of them from the export itself just after a round, so the rule moves little there
   - **Point 4 is now three cases,** each asked 3, 7, 14 and 21 days after the export: one test order, the last ten orders that the shop had, and all of the last 24 hours. In each 1, by the ages 3 and 7, and 2 have to hold. `five since` is expected to fail the second and the third
   - **Between two rules that break nothing** the one is taken that gains more with nothing sent, over the ages 1, 3, 5 and 7, as the mean over the kinds and both measures, if that is so for certain. If it is not, it is `half full`
