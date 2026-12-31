@@ -46,7 +46,7 @@ import short_histories as sh
 import small_shops as ss
 import split
 import together
-from hits import RESAMPLES, SEED
+from own import RESAMPLES, SEED
 
 import numpy as np
 
