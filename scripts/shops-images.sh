@@ -8,38 +8,34 @@
 # bundle that .env names, and know customer 1043, who is new in the second export.
 # Then the shop deletes 8 of its 31 products: week.sh stops, and goes through with
 # --whole-list on its two lines. Last, both shops start on the public images of
-# 0.5.0 by the page of 0.5.0, move to these by docs/RUNNING.md, do a round with the
-# week.sh that they had, and go back.
+# 0.5.0 and of 0.6.0 by the page of each, move to these by docs/RUNNING.md, with
+# the week.sh that they had for the round, and go back.
 # Nothing else may use ports 8080 and 8081.
 # usage: scripts/shops-images.sh TAG
 set -euo pipefail
 tag=${1:?usage: scripts/shops-images.sh TAG}
 root=$(cd "$(dirname "$0")/.." && pwd)
 version=$(sed -n 's/^echo "TAG=\(.*\)" > .env$/\1/p' "$root/docs/SHOPS.md")
+next=$(sed -n 's/^## From 0\.6\.0 to //p' "$root/docs/RUNNING.md") # the version that these images will have
 for name in gateway bundle; do
-  docker pull -q "ghcr.io/shyanorn/recserve-$name:0.5.0"
-  docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:$version"
+  for here in "$version" "$next"; do docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:$here"; done
 done
 dir=$(mktemp -d)
 cleanup() {
   status=$?
-  for compose in "$dir"/{new,old}/*/compose.yaml; do
+  for compose in "$dir"/*/*/compose.yaml; do
     [ $status = 0 ] || docker compose -f "$compose" logs --no-color --tail 50
     docker compose -f "$compose" down
   done
   rm -r "$dir"
 }
 trap cleanup EXIT
-fail() { echo "docs/SHOPS.md, $section${old:+ from 0.5.0}: $*" >&2; exit 1; }
+fail() { echo "docs/SHOPS.md, $section${old:+ from $old}: $*" >&2; exit 1; }
 blocks() { awk -v kind="$1" '$0 == "```" { on = 0 } on { print } $0 == "```" kind { on = 1 }' "$page"; }
 export VERSIONS=$dir/versions
-mkdir "$dir/new" "$dir/old" "$VERSIONS"
-ln -s "$root" "$VERSIONS/v$version"
-for file in docs/SHOPS.md deploy/weekly.sh tools/bundle/sample_shops.py tools/bundle/sample_orders.py; do
-  curl -fsSL --retry 5 --create-dirs -o "$VERSIONS/v0.5.0/$file" "https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/$file"
-done
+mkdir "$dir/new" "$VERSIONS"
+for here in "$version" "$next"; do ln -sfn "$root" "$VERSIONS/v$here"; done
 python3 "$root/tools/bundle/sample_shops.py" "$dir/new"
-python3 "$VERSIONS/v0.5.0/tools/bundle/sample_shops.py" "$dir/old"
 known='200 .coverage != null and .degraded == [] and (.items | length) == 10 and all(.items[].id;'
 start() { # DIR PAGE: the shop does all of PAGE, and its new exports are there for the first round
   cd "$1/$name"
@@ -59,9 +55,10 @@ serves() { # VERSION WHAT: the gateway of VERSION, and nothing else, serves the 
   [[ $(curl -fs localhost:8080/metrics) = *"model_version=\"${bundle##*/}\""* ]] || fail "after $2 the gateway does not serve $bundle"
 }
 knows_1043() { curl -fs localhost:8080/v1/recommend -d "{\"user_id\":\"$(printf jane1043@example.com | sha256sum | cut -c1-64)\",\"k\":10}" | jq -e '.coverage != null' || fail "customer 1043 is not known"; }
-for shop in 'Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|tonumber | . >= 100 and . <= 130 and . != 105)'; do
+shops=('Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|tonumber | . >= 100 and . <= 130 and . != 105)')
+old=
+for shop in "${shops[@]}"; do
   IFS='|' read -r section name ids <<< "$shop"
-  old=
   start "$dir/new" "$root/docs/SHOPS.md"
   # The category Toys has the things with an even number in both shops.
   "$root/scripts/readme-check.sh" "$page" 'The page of a category' '200 .coverage != null and .degraded == [] and (.items | length) > 5 and all(.items[].id; ltrimstr("thing-") | tonumber % 2 == 0)'
@@ -77,20 +74,37 @@ for shop in 'Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|ton
   gone=$(sed -n 's/^BUNDLE=//p' .env)
   [ "$gone" != "$bundle" ] && ! grep -qxE '(thing-|1)0[0-7]' "$gone/items.ids" || fail "$gone is served, and want a new bundle without the products deleted"
   docker compose down
+done
 
-  old=yes
-  start "$dir/old" "$VERSIONS/v0.5.0/docs/SHOPS.md"
-  serves 0.5.0 "the start"
-  first=$bundle
-  "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'With the compose.yaml of SHOPS.md'
-  serves 0.6.0 "the move"
-  bash week.sh
-  serves 0.6.0 "a round"
-  [ "$bundle" != "$first" ] && ! grep -F :0.5.0 week.sh || fail "week.sh is still that of 0.5.0, or leaves $bundle in .env"
-  knows_1043
-  "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Back to 0.5.0'
-  serves 0.5.0 "the way back"
-  [ "$bundle" = "$first" ] || fail "the way back serves $bundle, and want $first"
-  knows_1043
-  docker compose down
+moves=$dir/RUNNING.md
+for old in 0.5.0 0.6.0; do
+  sed "s/0\.6\.0/$old/g; s/^bash weekly\.sh new-orders\.csv .*/bash week.sh/" "$root/docs/RUNNING.md" > "$moves" # as the page says for 0.5.0 and for a week.sh
+  for name in gateway bundle; do docker pull -q "ghcr.io/shyanorn/recserve-$name:$old"; done # the page's version was these images until here
+  rm -f "$VERSIONS/v$old"
+  for file in docs/SHOPS.md deploy/weekly.sh tools/bundle/sample_shops.py tools/bundle/sample_orders.py; do
+    curl -fsSL --retry 5 --create-dirs -o "$VERSIONS/v$old/$file" "https://raw.githubusercontent.com/sHyanorn/recserve/v$old/$file"
+  done
+  mkdir "$dir/$old"
+  python3 "$VERSIONS/v$old/tools/bundle/sample_shops.py" "$dir/$old"
+  for shop in "${shops[@]}"; do
+    IFS='|' read -r section name ids <<< "$shop"
+    start "$dir/$old" "$VERSIONS/v$old/docs/SHOPS.md"
+    serves $old "the start"
+    first=$bundle
+    if [ "$name" = shopify ]; then eval "$(grep -oE "sed -i '[^']*recserve-bundle:$next/' week\.sh" "$moves")"; fi
+    if "$root/scripts/readme-check.sh" "$moves" 'By one round'; then
+      [ $old = 0.6.0 ] || fail "the old gateway takes the new bundle, and docs/RUNNING.md says that it does not"
+    else
+      [ $old = 0.5.0 ] || fail "the round that moves the shop failed"
+      "$root/scripts/readme-check.sh" "$moves" 'From 0.5.0'
+    fi
+    serves "$next" "the move"
+    [ "$bundle" != "$first" ] && ! grep -F ":$old" week.sh || fail "week.sh is still that of $old, or leaves $bundle in .env"
+    knows_1043
+    "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" "Back to $old"
+    serves $old "the way back"
+    [ $old != 0.5.0 ] || [ "$bundle" = "$first" ] || fail "the way back serves $bundle, and want $first"
+    knows_1043
+    docker compose down
+  done
 done

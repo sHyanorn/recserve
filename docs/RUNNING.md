@@ -276,7 +276,7 @@ If you sell what people keep to themselves, [leave those products out](SHOPS.md#
 
 ## Item pages
 
-**Did your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** The page of an item that only a few customers bought could show everybody what else these customers bought. With 0.6.0 an item stands beside another as bought with it only if at least five customers bought both. In a small shop the best sellers that fill the page may still come from one customer's orders ([more](#what-an-item-page-still-tells)). [Upgrade](#from-050-to-060) the gateway and clear your cached pages. Your pages then show best sellers alone until the next round has built a bundle. If you cannot upgrade yet, take `/v1/similar` off your pages, since no setting mends it. Ask `/v1/recommend` for a customer ID that nobody has, as `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, where `sku-07` is the page's item. That gives the best sellers. And let nobody outside your shop reach that gateway without a [token](#a-token-on-the-api).
+**Did your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** The page of an item that only a few customers bought could show everybody what else these customers bought. With 0.6.0 an item stands beside another as bought with it only if at least five customers bought both. In a small shop the best sellers that fill the page may still come from one customer's orders ([more](#what-an-item-page-still-tells)). [Upgrade with a round](#from-050) and clear your cached pages. If you cannot upgrade yet, take `/v1/similar` off your pages, since no setting mends it. Ask `/v1/recommend` for a customer ID that nobody has, as `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, where `sku-07` is the page's item. That gives the best sellers. And let nobody outside your shop reach that gateway without a [token](#a-token-on-the-api).
 
 `/v1/similar` lists what customers bought with one item:
 
@@ -461,13 +461,15 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":1}'    # 
 The gateway answers once `docker compose logs gateway` says `serving`. The other variables of `.env` have defaults, and the head of the file lists them: `RETENTION`, 8760h, for the gateway and ingest alike, which the build's `--retention` must match in days; `KAFKA_RETENTION_HOURS`, two of those spans; and `VALKEY_MEMORY`, 1gb, for 87 bytes per event of one span. All ports are open to this host only.
 
 - **The next export:** run [`weekly.sh`](../README.md#the-next-export) in this directory. It writes the new bundle and its files into `.env`, starts the gateway again with `docker compose up -d --no-deps gateway` and checks that it serves the new bundle. The gateway does not answer while it loads its files, so run it at a quiet hour. A swap by hand needs the same: without it a restart goes back to the bundle before.
-- **A new version:** if you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the next command would delete it. Take the new `compose.yaml`, change `TAG` if your `.env` has it, and run `docker compose up -d`. From 0.4.0 or before the bundle changes with it: go by [those commands](#from-040-to-060) alone.
+- **A new version** comes with a round of `weekly.sh` ([commands](#from-060-to-061)), and from 0.4.0 or before by [commands of its own](#from-040-to-060). If you run 0.2.0's file, move its data first ([below](#from-the-compose-file-of-020)), since the new file would delete it.
 - **To go back,** keep the new `compose.yaml`, write `TAG=0.3.0`, the version you had, into `.env` and run `docker compose up -d` again ([more](#going-back-to-an-older-version)).
 - Kafka and Valkey keep their data in two volumes. `docker compose down` leaves them, `docker compose down -v` deletes them.
 - The [alerts](#alerts) need Prometheus: with the repository's `deploy` directory in place of the one file, `COMPOSE_PROFILES=app,monitoring` starts it, with Grafana.
 - It is one host, with one Kafka broker and one Valkey: when it is down, all of it is.
 
 ## From 0.4.0 to 0.6.0
+
+**Write `0.6.1` for `0.6.0` in all of these commands.** With 0.6.0 a list shows [what single customers bought](#what-a-list-tells-of-another-customer).
 
 A 0.6.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.6.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once.
 
@@ -508,6 +510,8 @@ docker compose up -d
 - **For the week after,** take the `weekly.sh` of 0.4.0 back too: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.4.0/deploy/weekly.sh`.
 
 ## From 0.5.0 to 0.6.0
+
+**Go to 0.6.1 at once,** by [its commands](#from-050). With 0.6.0 a list shows [what single customers bought](#what-a-list-tells-of-another-customer).
 
 A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. With Valkey nothing has to be loaded again, and gateways of both versions can share it meanwhile. A gateway without it, as SHOPS.md and `docker run` start one, forgets at every start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again after it. With a `compose.yaml` each later round starts the gateway again too, so send them after each.
 
@@ -629,6 +633,7 @@ bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
 ```
 
 - **With SHOPS.md's file** that is all. The round starts the new gateway. On Shopify run `sed -i 's/recserve-bundle:0.6.0/recserve-bundle:0.6.1/' week.sh` before the last line, and `bash week.sh` in its place.
+- **On Shopify this round leaves out [orders that nobody has paid](SHOPS.md#shopify).** If they are over a tenth it stops: add `--last ''` to the last line of `week.sh` for this once. If that run ends with the old bundle too, run the two commands that it prints, and at once. Until then `.env` names the new version with the old bundle, and if the gateway starts again everybody sees the best sellers alone.
 - **With `deploy/compose.yaml`** take the new one before the round, `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/compose.yaml`, and run `docker compose up -d` after it, for the new ingest.
 - **With `docker run`** the round ends with the new bundle in the old gateway, which still shows what it showed. So go on at once: `docker rm -f recserve`, then the image of 0.6.1 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
 - **Without Valkey** the new gateway has forgotten the items out of stock, as after each start: send them again.
@@ -636,7 +641,7 @@ bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
 
 ### From 0.5.0
 
-Run the same lines, and write `0.5.0` where they say `0.6.0`. The gateway of 0.5.0 refuses the new bundle, so the round ends with `its ranker learned on partner_sum, which this gateway does not know`. The bundle is there all the same. Write it into `.env` and start the new gateway with it:
+Run the same lines, and write `0.5.0` where they say `0.6.0`. The gateway of 0.5.0 refuses the new bundle, so the round ends with `its ranker learned on partner_sum, which this gateway does not know`. On Shopify it can stop before that, for the orders that nobody has paid: add `--last ''` as said above. The bundle is there all the same. Write it into `.env` and start the new gateway with it:
 
 ```bash
 week=$(ls -d week-* | tail -n 1)
@@ -646,7 +651,7 @@ echo "PRELOAD=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.cs
 docker compose up -d    # with docker run: docker rm -f recserve, and start the new image with these
 ```
 
-What changed in the lists from 0.5.0 to 0.6.0 is [above](#what-changes-in-the-lists). From 0.4.0 take [its own way](#from-040-to-060) with 0.6.1 for 0.6.0: it builds the bundle first too.
+What 0.6.0 changed comes with it. Read there what becomes of [your lists](#what-changes-in-the-lists), and take `On hold` out of [WooCommerce's export of the orders](SHOPS.md#woocommerce). Your old `week.sh` goes on working there. For the shelf of a category take its line from [SHOPS.md](SHOPS.md#each-week), and tick `Name` and `Categories` in the export of the products. From 0.4.0 take [its own way](#from-040-to-060) with 0.6.1 for 0.6.0: it builds the bundle first too.
 
 ### Back to 0.6.0
 
