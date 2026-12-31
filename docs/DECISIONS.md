@@ -5558,3 +5558,15 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **The small electronics shops are 12 here and 7 in D453.** Here only the exports of the four mailing days had to give a bundle, there all eight. On the 7 alone it is 2.13 with `"auto"`, 2.00 with 2 and 0.52 of the best sellers, +0.92 to +2.42 and +0.84 to +2.21, so the rule says the same. The 0.43 without `own` in the table is of the 7
 - The word of D460 on these shops stands as registered. That their customers' own products find more there than anything else is of 1.86 products in a hundred
 - `mail.py` asks for four with `own`, and where the answer holds a product that no e-mail can show, once more with it in `exclude`. For the lists without `own` it takes the first four of 100 as before, since with `"auto"` the first four of 100 would all be the customer's own
+
+## D462 The program for the e-mails says how old the gateway's orders are, and makes no file without an order of the last 14 days
+- Date: 2026-12-31
+- State: in for 0.8.0
+- **Fault, found by an independent reader.** The page said to make the file on the day of the mailing, and not to export first. D453 counts the days since the export. A gateway that was stopped for weeks and started for the next mailing has the old orders. That reader counted on Online Retail II that its lists then find less than the day's best sellers, from orders two weeks old on. The program wrote the file and said nothing: with no order in the 14 days of the best sellers each answer names `stream_window_empty`, and the program let that pass, since a page shows the same
+- Decision
+  - Without an order of the last 14 days the program ends without a file, and says to export and to do a round
+  - Else it gives the date of the newest order that the gateway knows. From over three days on, `split.py`'s `SHORT`, a note says to do a round, if the shop had orders since
+  - The page names the round as the first step on the day
+- **Which newest order.** The metric `recserve_bundle_newest_event_timestamp_seconds` is the bundle's, and in a shop that sends its purchases that is up to a month older than what the gateway knows. No metric has the latter. But a request may name a time to come, and its answer says whether the 14 days before that time hold an order, sent or from a file. So the program asks for somebody without orders at times up to 14 days ahead, halves the span each time, and has the hour after eleven requests. A test sends a gateway with a bundle five days old one purchase, and the note is gone
+- A request far ahead counts the window anew (D176), and others wait for that. These are eleven, before the first customer is asked for
+- Limits: a bundle built without `--stream` has no such days, and one with other than 14 gives another date. README.md and docs/SHOPS.md build with 14. An order dated later than now gives no date and no note

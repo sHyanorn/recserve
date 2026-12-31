@@ -38,10 +38,13 @@ def read(path):
     return head, rows
 
 
+HOUR = 3_600_000
+
+
 @contextlib.contextmanager
-def gateway(answer):
+def gateway(answer, old=1):
     """A gateway that gives each customer answer(ID, how often they were asked for before): items, of which it leaves out those excluded and gives as many as
-    asked for, or what to change of an answer. Yields the requests."""
+    asked for, or what to change of an answer. Yields the requests. Its newest order is so many hours old, and it says of a request whose 14 days before hold none that they are empty."""
     got, times = [], collections.Counter()
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -57,7 +60,13 @@ def gateway(answer):
             self.send(200)
 
         def do_POST(self):
-            got.append(q := json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            now = time.time() * 1000
+            end = q.get("ts", now)
+            empty = {} if end - 14 * 24 * HOUR <= now - old * HOUR < end else {"degraded": ["stream_window_empty"]}
+            if "ts" in q:  # the program asks how old the orders are
+                return self.send(200, json.dumps({"items": [], "degraded": [], "coverage": None, "model_version": "v"} | empty).encode())
+            got.append(q)
             a = answer(q["user_id"], times[q["user_id"]])
             times[q["user_id"]] += 1
             a = {"items": a} if isinstance(a, list) else dict(a)
@@ -66,7 +75,7 @@ def gateway(answer):
                 return
             items = [{"id": i, "score": 1} if isinstance(i, str) else i for i in a.get("items", ())]
             a["items"] = [i for i in items if i["id"] not in q.get("exclude", ())][: q["k"]]
-            self.send(a.pop("status", 200), json.dumps({"degraded": [], "coverage": {"shards": 2, "answered": 2}, "model_version": "v"} | a).encode())
+            self.send(a.pop("status", 200), json.dumps({"degraded": [], "coverage": {"shards": 2, "answered": 2}, "model_version": "v"} | empty | a).encode())
 
         def log_message(self, *_):
             pass
@@ -262,8 +271,46 @@ def test_an_answer_that_the_gateway_holds_back_is_asked_for_again(monkeypatch, f
     assert slept.count(1) == 3 + mail.TRIES
 
 
-def test_a_shop_that_has_sold_nothing_for_two_weeks():
-    assert run(lambda *_: {"items": [KNOWN, *THINGS], "degraded": ["stream_window_empty"]})[0]["ann@example.com"][1] == "t0"
+@pytest.mark.parametrize("hours, days, noted", [(1, 0, False), (70, 3, False), (100, 4, True), (330, 14, True)])
+def test_how_old_the_newest_order_is(capsys, hours, days, noted):
+    """The date is that of the newest order to the hour, and from three days on a line says to do a round first."""
+    with gateway(lambda *_: [KNOWN, *THINGS], hours):
+        mail.main(["contacts.csv", "products.csv", SHOP, "mail.csv"])
+    out, dates = capsys.readouterr().out, [time.strftime("%F", time.gmtime(time.time() - (hours + k) * 3600)) for k in (0, 1)]
+    assert re.search(r"the newest order that the gateway knows is of (\S+) UTC", out)[1] in dates
+    assert ("note: your shop's newest orders are missing, if it had any since" in out) is noted
+
+
+def test_a_gateway_without_an_order_of_two_weeks(monkeypatch):
+    """Its lists can be worse than best sellers."""
+    monkeypatch.setattr(mail.time, "sleep", lambda _: None)
+    before = sorted(os.listdir())
+    with pytest.raises(SystemExit, match="^the gateway knows no order of the last 14 days. Export the orders and the products, do the week's round, and run this again"), gateway(lambda *_: [KNOWN, *THINGS], 337):
+        mail.main(["contacts.csv", "products.csv", SHOP, "mail.csv"])
+    assert sorted(os.listdir()) == before
+
+
+@pytest.mark.skipif(not (own.HERE / "../../bin/gateway").exists() and not os.environ.get("RECSERVE_REQUIRE_GATEWAY"), reason="needs make build")
+def test_a_shop_that_sends_its_purchases(tmp_path, capsys):
+    """Its bundle may be five days old: once a purchase has come today the gateway knows today's orders, and nothing is noted."""
+    later = int(time.time() * 1000) - shop_fixture.END - 5 * 24 * HOUR
+    write("orders.csv", [("customer_id", "item_id", "created_at"), *((shopify.customer(f"{u}@example.com"), i, t + later) for u, i, t in shop_fixture.rows())])
+    split.main(["orders.csv", str(tmp_path)])
+    build.main(str(tmp_path), str(tmp_path / "bundle"), "onnx", True, "Shop", stream_days=14, recency=True, retention_days=365)
+    goods([[i, i, "/p", "/i.jpg"] for i in {i for _, i, _ in shop_fixture.rows()}])
+    write("contacts.csv", [["Email"], ["c001@example.com"]])
+    (bundle,) = (tmp_path / "bundle").iterdir()
+    with own.gateway(tmp_path, bundle.name, own.preloads(tmp_path)) as c:
+        mail.GATEWAY = f"{c.host}:{c.port}"
+        for days, out in ((5, "old.csv"), (0, "new.csv")):
+            if not days:
+                c.request("POST", "/v1/events", json.dumps({"events": [{"user_id": "v", "item_id": "sku-01", "ts": int(time.time() * 1000), "kind": "purchase"}]}))
+                assert c.getresponse().read() and c.sock
+            capsys.readouterr()
+            mail.main(["contacts.csv", "products.csv", SHOP, out])
+            said = capsys.readouterr().out
+            assert ("note: your shop's newest orders are missing" in said) is (days > 0)
+            assert time.strftime("%F", time.gmtime(time.time() - days * 86400)) in said or time.strftime("%F", time.gmtime(time.time() - days * 86400 - 3600)) in said
 
 
 @pytest.mark.parametrize("change, words", [({"status": 401, "error": "token"}, "^the gateway answers 401 .*token"), ({"items": THINGS, "model_version": "w"}, "another bundle"), ({"status": "cut"}, "stopped answering")])
