@@ -4497,3 +4497,26 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **In no rule:** the first four places, a row of WooCommerce, the places that a way fills by itself, and a shelf of the last products looked at
 - **Read before:** the last 28 days' purchases of `cosmetics` but one day (docs/registration/shop-comparison.md) and of `marketplace` (0.6.0), and `retailrocket`'s events of nearly all these weeks, for two counts of best sellers (D107). So (a) is no news there. The periods of `events` lie after its first judged day (D261), and neither they nor `otto` were read. No way that uses views was ever compared here
 - 95% intervals over 10,000 draws of the visitors, each over its own base
+
+## D372 What a visitor without an order is shown from the products they looked at: what the last period says
+- Date: 2026-12-31
+- State: the outcome of D371. Nothing in the product changes
+- **What a build learns from orders is not enough for these visitors. The shop's views are what helps.** Of 100 products shown, those that the visitor buys within seven days and had not looked at before, with the change over the best of today's requests at the set and its 95% interval ([table](../bench-results/visits/last.md), `visits.py last`):
+
+  | set | today | 2, the visit as the history | 3, rows from orders | 4, rows from views | 5, VMIS-kNN on the visits |
+  |---|---:|---|---|---|---|
+  | `cosmetics` | 1.862 | 2.289, +22.9% (+20.3% to +25.5%) | 2.106, +13.1% (+11.6% to +14.6%) | 2.398, +28.8% (+25.7% to +31.8%) | 2.429, +30.4% (+27.2% to +33.6%) |
+  | `events` | 0.672 | 0.577, -14.1% (-21.2% to -6.6%) | 0.698, +3.9% (-3.3% to +11.6%) | 0.945, +40.6% (+30.2% to +52.1%) | 0.955, +42.0% (+31.1% to +54.0%) |
+  | `retailrocket` | 0.283 | 0.250, -11.8% (-37.3% to +20.7%) | 0.269, -4.9% (-22.8% to +17.3%) | 0.634, +124.0% (+86.0% to +177.4%) | 0.586, +107.0% (+71.1% to +157.1%) |
+  | `marketplace` | 0.877 | 0.950, +8.2% (+4.5% to +12.1%) | 0.835, -4.8% (-8.1% to -1.5%) | 1.247, +42.1% (+37.8% to +46.5%) | 1.343, +53.1% (+48.5% to +57.9%) |
+  | `otto` | 0.281 | 0.367, +30.8% (+25.9% to +36.1%) | 0.338, +20.4% (+17.2% to +23.7%) | 1.094, +289.6% (+268.8% to +312.1%) | 1.103, +292.8% (+271.8% to +315.4%) |
+
+- **The rule refuses both ways that take orders alone.** At `events` the whole interval of 2 lies below 0, and at `marketplace` that of 3. The geometric mean of their changes is 5.7% and 5.0%, under the 10% asked for
+- **By the rule the views are not needed at every shop,** since at `cosmetics` 4 and 5 find 4.8% and 6.1% more than the better way from orders, where 20% is asked for. At the other four it is 31.3% to 200.2%. The rule then hands the work to orders, whose ways it refuses. It foresaw no such case, so it builds nothing. Beside today's requests, which it does not ask about, 4 finds 28.8% to 289.6% more, and no set's interval begins below 25.7%
+- **Where orders fall short.** At `events` and `retailrocket` their rows fill 4.0 and 3.3 of ten places, since few orders there hold two products. And a build from orders cannot know 23% and 59% of the products to find (D370)
+- **The simple rows do as well as the rival.** 5 finds 7.6% less to 7.7% more than 4. 4 is the count that `build.py` makes of orders, made of visits
+- **Four weeks of views give most of it:** 1.037 of 100 where all days give 1.105, by the geometric mean of [the choice](../bench-results/visits/choice.md)
+- **Two things need nothing new in the build or the gateway.** The best sellers of the page's category find more than those of the shop, which is what the plugin for WooCommerce shows a visitor on a product's page: 1.502 and 0.876 at `cosmetics`, 0.672 and 0.419 at `events`, 0.283 and 0.214 at `retailrocket`, 0.877 and 0.600 at `marketplace`. And of 100 products in a row of the last ten looked at in the visit, 6 to 19 are then bought. A shop can show such a row by itself
+- **What this cannot say.** The visitors found and bought these products without the shelf, and the shop's own shelves and lists led them to some, which favours rows from views. Whether a shelf sells more only a test on a live shop shows. Visitors who bought nothing are not counted. `marketplace` and `otto` are one visitor in eight, so their tables are thinner than a whole shop's. The files are of 2015 to 2022
+- **Read before,** as D371 says: `cosmetics`, `marketplace` and `retailrocket`. `events` and `otto` were not. `events` alone refuses 2, and at both the views find at least 35% more than orders
+- **The last period was counted twice.** At the first look the lists of a category held products first bought in the period, which no gateway can show. Without them the same settings are chosen and no verdict differs. The first table is the one of commit b1f2d29
