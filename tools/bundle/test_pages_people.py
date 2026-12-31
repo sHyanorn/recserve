@@ -40,7 +40,8 @@ def test_counted(monkeypatch):
     page = got[pp.BEFORE, "1"]
     assert page["asks"] == 4 and page["with row hits"] == 12  # the three others, of each of the four
     assert page["without row"] == page["without hits"] == 0
-    for way in pp.WAYS.values():
+    for cap in pp.CAPS:
+        way = pp.WAYS[pp.COUNT, cap]
         assert got[way, "1"]["with row"] == got[way, "1"]["with hits"] == 0
 
 
