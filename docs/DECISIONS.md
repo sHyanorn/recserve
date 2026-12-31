@@ -5223,6 +5223,19 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Beside the category's list alone the page finds in its first four places 0.3% to 28.9% more right products at the four sets, and 0% to 1.7% more in small shops cut from them. 0.6.0's page finds 57.4% less to 22.2% more than that list
 - **What it costs in telling.** On the page of a product with one buyer 0.05 to 0.47 of ten products are there because of this buyer, in small shops of the four sets, and 8 on the worst page. With 0.6.0 it is 0.00 to 0.06, and 2. They come from the end of the category's list, which D440 leaves as it is. docs/RUNNING.md says so
 - **The first line,** counted by somebody who had no part in this, once, on the last 28 days of five sets, D375's among them, against the same list without the row: at no set does the whole interval lie below 0, and the geometric mean of the changes is at least 10%, both in the first four places and in ten. If it does not hold, only D440 goes in
+- **The first line holds.** Another reader counted it with a program of their own, once, on the last 28 days (recount: bench-results/visits/recount). The page against the category's list alone, with 95% intervals:
+
+  | set | the first four places | ten places |
+  |---|---|---|
+  | `events` | +1.4% (-1.2% to +4.0%) | -0.3% (-1.9% to +1.2%) |
+  | `retailrocket` | +4.6% (0.0% to +13.3%) | +2.9% (0.0% to +8.1%) |
+  | `cosmetics` | +36.9% (+31.9% to +42.0%) | +34.9% (+31.0% to +38.8%) |
+  | `marketplace` | +0.8% (-3.0% to +4.9%) | +4.1% (+1.8% to +6.5%) |
+  | YOOCHOOSE | +120.5% (+109.2% to +132.5%) | +56.3% (+51.4% to +61.4%) |
+  | the geometric mean | +26.4% | +17.6% |
+  | without YOOCHOOSE | +10.0% | +9.6% |
+
+  Nearly all of it is of `cosmetics` and YOOCHOOSE. `marketplace` gains nothing in the first four places, where it had 16.1% more on the earlier period. In small shops of about 2,000 orders it is +0.8% (0.0% to +1.6%) and +0.8% at 63 cut from `cosmetics`, and +3.3% (+1.9% to +4.7%) and +0.2%, whose interval holds 0, at 242 cut from `marketplace`. Against D373 without a number of customers in the 14 days the first four places have 11.5% more at the first and 9.8% less (-13.3% to -6.3%) at the second
 - **The second line,** `gateways.py` in bench-results/visits: a gateway without this change and one with it on the same bundles, asked for each product of a day on which a customer bought several, the others of that day being right. At Online Retail II, which names no categories, every answer is the same. At `cosmetics` and `marketplace` the whole interval of the change of p@10 does not lie below 0
 - **`source` has no new value.** docs/openapi.yaml names two, and a client made from it may stop at a third. Both lists are one of `popular`, whose scores go on from the category's to the shop's, since scores compare within a source
 - Either version's gateway takes the other's bundle. The change is in the gateway alone
