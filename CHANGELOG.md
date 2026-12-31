@@ -18,12 +18,14 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 ### Small shops
 
 - **New items are found better.** Where fewer than 10 customers of the newest orders bought something that the ranker could learn from, it now has weights that other small shops taught (D349). In small shops cut from two marketplaces the lists without `own` held more right items than the best sellers: 25% and 45% more where 1 to 9 customers had bought an item again, 24% and 56% where 10 to 49 had. That was in weeks that had been judged before, with customers of no judged shop, most of whom had been asked there as customers of others ([record](https://github.com/sHyanorn/recserve/blob/main/bench-results/small-shops/check-2.md), D348). The build says in one line if your shop is one of these. A bundle built with `--vectors-from` keeps 0.6.0's weights.
+- **The round says when the lists change much.** If the number of customers who can teach the ranker passes 10 from one week to the next, up or down, most of each list changes, and one line of the report says why (D359).
 - **A customer's own items of equal score** stand by the latest purchase with `"own":"auto"`, where the lower ID came first (D350). This comes with the gateway, whatever the bundle.
 
 ### Fixed
 
 - **A gateway that was killed** answers again after 2.9 seconds, where it took 4.3, with 752,174 order lines and Valkey ([record](https://github.com/sHyanorn/recserve/blob/main/bench-results/outages/start.txt), D324).
 - **An export without seconds** counts purchases twice if your shop also sends them as they happen, and the weekly round did not say so if one of them was of a whole minute. It does now ([what to do](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#when-purchases-count-twice), D336).
+- **Messages that name the cause.** The split warns if the newest order is later than now, as with a missing `--timezone`, and says which column an export of products lacks. A gateway that may not read a file says as which user it runs. docs/RUNNING.md has a way to give [a token](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#a-token-on-the-api) to a gateway in a container, which could not read the one of before.
 
 ## 0.6.0 - 2027-01-07
 
