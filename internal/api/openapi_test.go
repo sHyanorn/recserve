@@ -119,6 +119,7 @@ func TestOpenAPIContract(t *testing.T) {
 	const (
 		rec = "/v1/recommend"
 		sim = "/v1/similar"
+		shf = "/v1/shelf"
 		evs = "/v1/events"
 		swp = "/v1/admin/swap"
 		pre = "/v1/admin/preload"
@@ -171,6 +172,13 @@ func TestOpenAPIContract(t *testing.T) {
 		c.do(h, http.MethodPost, sim, body, http.StatusBadRequest)
 	}
 	c.do(h, http.MethodPost, sim, `{"item_id":"`+strings.Repeat("x", MaxBody)+`","k":1}`, http.StatusRequestEntityTooLarge)
+	shelf := s.ShelfHandler()
+	c.do(shelf, http.MethodPost, shf, `{"bought":[{"item_id":"a","ts":1700000000000}]}`, http.StatusOK)
+	c.do(shelf, http.MethodPost, shf, `{"bought":[{"item_id":"a","ts":1700000000}]}`, http.StatusBadRequest) // seconds
+	c.do(shelf, http.MethodPost, shf, `{"user_id":"u","bought":[]}`, http.StatusBadRequest)
+	c.do(shelf, http.MethodPost, shf, `{"bought":[`+strings.Repeat(`{"item_id":"a","ts":1700000000000},`, recommend.MaxRecent)+`{"item_id":"a","ts":1700000000000}]}`, http.StatusBadRequest)
+	c.do(shelf, http.MethodPost, shf, `{"category":"Toys"}`, http.StatusNotFound)
+	c.do(shelf, http.MethodPost, shf, `{"category":"`+strings.Repeat("x", MaxBody)+`"}`, http.StatusRequestEntityTooLarge)
 	for _, body := range []string{
 		`{"events":[]}`,
 		`{"events":[{"user_id":"u","ts":1700000000005}]}`,
@@ -243,6 +251,7 @@ func TestOpenAPIContract(t *testing.T) {
 		t.Errorf("Retry-After %q", got)
 	}
 	c.do(h, http.MethodPost, sim, `{"item_id":"a","k":1}`, http.StatusServiceUnavailable)
+	c.do(s.ShelfHandler(), http.MethodPost, shf, `{}`, http.StatusServiceUnavailable)
 
 	// Shutting down: the bundle is closed.
 	if err := s.Live.Close(); err != nil {
@@ -271,9 +280,11 @@ func TestOpenAPIContract(t *testing.T) {
 	b := bundle.New(bundle.Manifest{ModelVersion: "v1", ItemCount: 4, Dim: 2, MaxSeqLen: 50, Stream: &bundle.Stream{PopularWindowMS: 1}},
 		[]string{"", "a", "b", "c", "d"}, m, nil, nil, []int32{4, 3})
 	store := history.NewMemory(0)
-	h = New(live(t, b, store), store, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler()
+	s = New(live(t, b, store), store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h = s.Handler()
 	c.do(h, http.MethodPost, rec, `{"user_id":"u","k":1}`, http.StatusInternalServerError)
 	c.do(h, http.MethodPost, sim, `{"item_id":"a","k":1}`, http.StatusInternalServerError)
+	c.do(s.ShelfHandler(), http.MethodPost, shf, `{}`, http.StatusInternalServerError)
 
 	var missing []string
 	for path, item := range c.doc.Paths.Map() {

@@ -4254,3 +4254,30 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - On the pages of categories, of the shop and of products in Twenty Twenty-Five a click on `Add to cart` in the shelf led away to the product's page, with the product in the cart. On the home page the visitor stayed. WooCommerce 11.4.2 loads `add-to-cart.js` on every page if `Enable AJAX add to cart buttons on archives` is on, and its block of product buttons takes it off again, as that block has a script of its own (`dequeue_add_to_cart_scripts` in `src/Blocks/BlockTypes/ProductButton.php`)
 - The plugin asks for the same script in the page's foot, after that block has taken it off, and only if the setting is on. A script of our own would be one more to keep in step with WooCommerce
 - A click then puts the product into the cart, shows `View cart` at the button (under it in Twenty Twenty-Five, beside it in Storefront) and counts up the cart in the page's head. That was so on the home page, on a category and on a product, in Twenty Twenty-Five and in Storefront, as a visitor and as a customer, at 390 px and at 1,280 px. The buttons of the block theme's own list still add one product at a click, since `add-to-cart.js` passes them over. With the setting off nothing is loaded, and the shelf's button leads to the product's page, as WooCommerce's do
+
+## D405 A Shopify page sends what the customer bought, and no word of who they are
+- Date: 2026-12-31
+- State: in for 0.7.0
+- The gateway answers whoever asks, and anybody can work out a customer's ID from their address. So a browser that may ask with an ID can ask with another customer's
+- Decision: `POST /v1/shelf` takes the purchases themselves, `{"bought": [{"item_id", "ts"}], "category"?}`. Shopify's servers give the theme the orders of the customer who is logged in ([`customer.orders`](https://shopify.dev/docs/api/liquid/objects/customer)), and the browser passes them on. There is no ID to forge and no secret to steal: somebody who names another's purchases already knows them
+- The answer is 20 item IDs, the best first, and nothing else: no scores, version or reasons. A field that the route does not know, as `user_id`, is refused, and so are more than 500 purchases, one without an item and a time out of the bounds of an event's. Nothing is cut to fit
+- The purchases go through a `history.Memory` of the request alone, so one rule holds for them and for the stored ones: each once, none older than `-history-retention`, the latest 500, a time after the clock's too. The pipeline reads that store in place of its own
+- **The two ways differ where an order has several lines.** Lines at one second stand in the store by the hash of the customer's ID, the item and the time (`EventID`), and the route does not know the ID. The ranker looks at the last items, so the lists differ a little. On a made-up shop ([figures](../bench-results/shelf/same.md)):
+  - With each line at a second of its own all 1,500 lists were the same, in the same order
+  - With 1 to 5 lines at one second 561 of 1,500 were. The others shared 19.17 of their 20 products
+  - Neither is better: with each customer's last order kept back, the first ten held 1,307 of its new products from the store and 1,309 from the request
+  - It stays, since the store's order is a draw too: a customer with another address gets another one. To send the ID would give up what the route is for, and another order in the store would change every stored history and bundle
+- What a stranger can learn: the best sellers, and with made-up purchases what goes with an item. The shop's pages show the first anyway
+- Alternatives:
+  1. **The theme signs the ID** with `hmac_sha256` and a secret that the gateway has too. The secret stands in the theme, where staff who may edit it, an export of the theme and every app with `read_themes` can read it, and whoever has it can ask for any customer for good. A time limit needs `now` in Liquid, and [a kept page keeps its time](https://community.shopify.com/t/access-current-timestamp-within-a-liquid-template/265024). It is the way left if `customer.orders` does not hold what Shopify's page says
+  2. **An app proxy** passes a request on, signed and with `logged_in_customer_id`. The shop then needs an app, and a table of IDs or the Admin API, where the address is [protected customer data of level 2](https://shopify.dev/docs/apps/launch/protected-customer-data)
+
+## D406 The route for browsers has a listener of its own
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Decision: `-shelf-addr` opens a second port with `POST /v1/shelf` and nothing else. `/v1/recommend`, `/v1/events`, `/metrics` and the admin API are not there, so a proxy that passes on too much cannot give them away. The default is no such port
+- `-api-token-file` does not hold for it: a page cannot keep a token
+- Any page may read the answer (`Access-Control-Allow-Origin: *`), since it is nobody's. The body goes as text, so a browser does not ask beforehand (`OPTIONS`)
+- `-max-rate` and `-max-inflight` count it with the other requests. A flood takes the shelf away and nothing else of the shop, which Shopify serves
+- The port gives a request 5 seconds to arrive. The others give its header 5 seconds and its body no limit
+- Alternative: a small server beside the gateway. It would hold the same check of the body and ask the gateway in turn, and be one more thing to run

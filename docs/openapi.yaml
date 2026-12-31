@@ -140,6 +140,57 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+  /v1/shelf:
+    servers:
+      - url: http://localhost:8082
+        description: A listener of its own (`-shelf-addr`, off by default).
+    post:
+      tags: [serving]
+      operationId: shelf
+      summary: Recommend items for purchases that the request names.
+      description: |
+        For a browser, on a listener that has no other route and may face
+        the internet behind a proxy that terminates TLS (D405, D406). It
+        takes no user and reads no stored history: the answer follows from
+        the body, whatever its `Content-Type`, and any page may read it
+        (`Access-Control-Allow-Origin: *`). Without purchases that the
+        bundle knows it holds the best sellers.
+
+        It is an answer of `/v1/recommend` without `own`, of 20 items, with
+        their IDs alone. The purchases count as stored ones do: each item
+        and time once, and none older than `-history-retention`. `-max-rate`
+        and `-max-inflight` count these requests with the others, and
+        `-api-token-file` does not hold for them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ShelfRequest"}
+            example: {bought: [{item_id: thing-07, ts: 1700000000000}]}
+      responses:
+        "200":
+          description: The items, the best first.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ShelfResponse"}
+              example: {items: [thing-12, thing-03]}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404":
+          description: The bundle does not know the category. The error names both.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503":
+          description: As for `/v1/similar`.
+          headers:
+            Retry-After:
+              description: Seconds to wait; set only when the admission limits turned the request away.
+              schema: {type: string, const: "1"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /v1/events:
     post:
       tags: [serving]
@@ -590,6 +641,38 @@ components:
             `cooc`: customers had it close to the asked item. `vector`: its
             vector is near the asked item's. `popular`: a best seller, which
             says nothing of the asked item.
+    ShelfRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        bought:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [item_id, ts]
+            properties:
+              item_id: {type: string, minLength: 1}
+              ts:
+                type: integer
+                format: int64
+                minimum: 100000000000
+                maximum: 9007199254740992
+                description: Milliseconds since the Unix epoch, within the bounds of an event's.
+        category:
+          type: string
+          minLength: 1
+          description: As in `/v1/recommend`.
+    ShelfResponse:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items: {type: string}
     EventsRequest:
       type: object
       additionalProperties: false

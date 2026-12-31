@@ -435,24 +435,25 @@ func TestRunOnReplicas(t *testing.T) {
 // the file's token, its trailing newline dropped, and its probes and
 // /metrics to any; a file that holds no token, or one with a space in it,
 // stops the start with an error that names the file and not the token
-// (D086).
+// (D086). -shelf-addr serves /v1/shelf alone, which takes no user, and to
+// any (D406).
 func TestRunWithAToken(t *testing.T) {
 	dir := bundletest.Write(t)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	start := func(addr, content string) (string, chan error) {
+	start := func(addr, shelfAddr, content string) (string, chan error) {
 		path := filepath.Join(t.TempDir(), "token")
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		done := make(chan error, 1)
 		go func() {
-			done <- run(log, addr, "", "", dir, "", "", "", "", "", 0, shard.DefaultConfig, "", 0, time.Minute,
+			done <- run(log, addr, "", shelfAddr, dir, "", "", "", "", "", 0, shard.DefaultConfig, "", 0, time.Minute,
 				recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, path)
 		}()
 		return path, done
 	}
 	for _, content := range []string{"", "\n", "s3 cret\n"} {
-		path, done := start("127.0.0.1:0", content)
+		path, done := start("127.0.0.1:0", "", content)
 		select {
 		case err := <-done:
 			if err == nil || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), "s3") {
@@ -466,16 +467,20 @@ func TestRunWithAToken(t *testing.T) {
 		}
 	}
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	var addrs [2]string
+	for i := range addrs {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addrs[i] = ln.Addr().String()
+		if err := ln.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	_, done := start(addr, "s3cret\n")
-	send := func(method, path, auth string) int {
+	addr, shelf := addrs[0], addrs[1]
+	_, done := start(addr, shelf, "s3cret\n")
+	send := func(addr, method, path, auth string) int {
 		req, err := http.NewRequest(method, "http://"+addr+path, strings.NewReader(`{"user_id":"u","k":2}`))
 		if err != nil {
 			t.Fatal(err)
@@ -493,22 +498,25 @@ func TestRunWithAToken(t *testing.T) {
 		}
 		return resp.StatusCode
 	}
-	for deadline := time.Now().Add(20 * time.Second); send(http.MethodGet, "/readyz", "") != http.StatusOK; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); send(addr, http.MethodGet, "/readyz", "") != http.StatusOK; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the gateway is not ready")
 		}
 	}
 	for _, c := range []struct {
-		method, path, auth string
-		want               int
+		addr, method, path, auth string
+		want                     int
 	}{
-		{http.MethodPost, "/v1/recommend", "", http.StatusUnauthorized},
-		{http.MethodPost, "/v1/recommend", "Bearer s3cret", http.StatusOK},
-		{http.MethodGet, "/livez", "", http.StatusOK},
-		{http.MethodGet, "/metrics", "", http.StatusOK},
+		{addr, http.MethodPost, "/v1/recommend", "", http.StatusUnauthorized},
+		{addr, http.MethodPost, "/v1/recommend", "Bearer s3cret", http.StatusOK},
+		{addr, http.MethodGet, "/livez", "", http.StatusOK},
+		{addr, http.MethodGet, "/metrics", "", http.StatusOK},
+		{addr, http.MethodPost, "/v1/shelf", "Bearer s3cret", http.StatusNotFound},
+		{shelf, http.MethodPost, "/v1/shelf", "", http.StatusBadRequest}, // for the user in the body
+		{shelf, http.MethodPost, "/v1/recommend", "Bearer s3cret", http.StatusNotFound},
 	} {
-		if got := send(c.method, c.path, c.auth); got != c.want {
-			t.Errorf("%s %s with %q: %d, want %d", c.method, c.path, c.auth, got, c.want)
+		if got := send(c.addr, c.method, c.path, c.auth); got != c.want {
+			t.Errorf("%s %s at %s with %q: %d, want %d", c.method, c.path, c.addr, c.auth, got, c.want)
 		}
 	}
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
