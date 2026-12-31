@@ -43,12 +43,8 @@ add_shortcode('recserve_shelf', function ($given, $content = '') {
 	) . $content;
 });
 // In a page WordPress makes the quotes of a shortcode with > in it curly before it reads the shortcode, so this one is read first, and no other with it.
-// In a template a block already holds what its shortcodes printed, as a review that a visitor wrote. There this one is read only if the block holds nothing else.
-add_filter('render_block_core/shortcode', function ($html, $block) {
+function recserve_read($html) {
 	global $shortcode_tags;
-	if (!doing_filter('the_content') && !preg_match('/^(?:\s*' . get_shortcode_regex(['recserve_shelf']) . ')+\s*$/', $block['innerHTML'])) {
-		return $html;
-	}
 	$all = $shortcode_tags;
 	$shortcode_tags = ['recserve_shelf' => $all['recserve_shelf']];
 	try {
@@ -56,7 +52,15 @@ add_filter('render_block_core/shortcode', function ($html, $block) {
 	} finally {
 		$shortcode_tags = $all;
 	}
+}
+// In a template a block already holds what its shortcodes printed, as a review that a visitor wrote. There this one is read only if the block holds nothing else.
+add_filter('render_block_core/shortcode', function ($html, $block) {
+	return doing_filter('the_content') || preg_match('/^(?:\s*' . get_shortcode_regex(['recserve_shelf']) . ')+\s*$/', $block['innerHTML']) ? recserve_read($html) : $html;
 }, 10, 2);
+// In a paragraph or in the classic editor, before the blocks are made: here stands what the owner wrote, and nothing of a visitor.
+add_filter('the_content', function ($html) {
+	return preg_match('/\[recserve_shelf[^\]]*>/', $html) ? recserve_read($html) : $html;
+}, 8);
 
 add_action('wc_ajax_recserve_shelf', function () {
 	// The address of the last order that the shop has completed. Anybody can write another person's into their account or a new order.

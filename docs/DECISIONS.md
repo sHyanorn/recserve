@@ -4052,6 +4052,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - `preg_replace_callback` with `do_shortcode_tag` in place of `do_shortcode`. It leaves out how WordPress guards a shortcode inside a tag: where the content of a page shows a template, a review with `<a href="#" title='[recserve_shelf category="&#039; onmouseover=alert(1) x=&#039;"]'>` ran its script in the browser
   - `current_priority()` of `the_content`, to leave out templates that a page builder shows by a shortcode. It gives the priority of the outermost content, so a product's description that `[product_page]` shows lost the category of a shelf in a box
   - To write `&gt;` into the shortcode and leave the reading to WordPress. The `>` of a tag that a visitor writes into a review could be taken for one of the shortcode, and the tag would stay open
+- **A paragraph and the classic editor,** 2026-12-31: `[recserve_shelf category="Clothing > Hoodies"]` there reached the plugin as `”Clothing`, as before D318 in a block `Shortcode`, and the place stayed empty. Now the plugin reads a shelf with `>` in its shortcode in the content as the owner wrote it, before WordPress makes the blocks and the quotes, and no other shortcode with it
+  - No visitor's text is in the content at that time. Tried with three reviews of a product, one with `[recserve_shelf category="Toys > x"] [products ids="69"]`, and pages that hold a shelf with `>` and `[product_page id="10"]`, in two blocks, in one paragraph and in the classic editor: product 69 was on none of them, and the reviews were text, as before
+  - A shelf without `>` is left to WordPress, which then also takes `[[recserve_shelf]]` for text
+  - Not covered: such a paragraph in a synced pattern
 - D315 stands: CI reads the file's syntax alone
 
 ## D327 Each shelf on a page has an id of its own
