@@ -143,11 +143,15 @@ const PartnerSum = "partner_sum"
 
 // optionalFiles are the files a bundle may have; each is read only if the
 // manifest lists it.
-var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy", "categories.json"}
+var optionalFiles = []string{"user_encoder.onnx", "ranker.onnx", "cooc_ids.npy", "cooc_counts.npy", "popular.npy", "first_ts.npy", "own.npy", "again.npy", "partners.npy", "likeness.npy", "categories.json"}
 
 // RankerRows is the most candidates of a request that are ranked, those with
 // the highest retrieval scores.
-const RankerRows = 512
+const RankerRows = 712
+
+// LikenessSum follows PartnerSum in the ranker's input of a bundle with
+// likeness.npy (D364, for the clock alone).
+const LikenessSum = "likeness_sum"
 
 // Bundle is a loaded, verified bundle.
 type Bundle struct {
@@ -180,6 +184,11 @@ type Bundle struct {
 	// many to a row as the bundle was built with (partners.npy); nil without
 	// the file, as in the bundles before it (D283).
 	Partners []npy.Pair
+
+	// Likely holds for each internal ID the items it is likest to and how
+	// like (likeness.npy), and likelyOf for each of these the others.
+	Likely   []npy.Pair
+	likelyOf [][]npy.Pair
 	// Categories holds the shop's categories by name (categories.json); nil
 	// without the file (D306).
 	Categories map[string]*Category
@@ -455,6 +464,17 @@ func (b *Bundle) load(opt Options) error {
 			return fmt.Errorf("partners.npy: %w", err)
 		}
 	}
+	if data, ok := files["likeness.npy"]; ok {
+		if b.Likely, err = partnerRows(data, m.ItemCount); err != nil {
+			return fmt.Errorf("likeness.npy: %w", err)
+		}
+		b.likelyOf = make([][]npy.Pair, m.ItemCount+1)
+		for n, p := range b.Likely {
+			if p.Weight > 0 {
+				b.likelyOf[p.ID] = append(b.likelyOf[p.ID], npy.Pair{ID: int32(n / (len(b.Likely) / (m.ItemCount + 1))), Weight: p.Weight})
+			}
+		}
+	}
 	if err := b.loadRanker(files["ranker.onnx"]); err != nil {
 		return err
 	}
@@ -533,6 +553,9 @@ func (b *Bundle) loadRanker(model []byte) error {
 	recency := slices.Concat(RankerFeatures, RecencyFeatures)
 	if b.Partners != nil {
 		recency = append(recency, PartnerSum)
+	}
+	if b.Likely != nil {
+		recency = append(recency, LikenessSum)
 	}
 	plain, full := slices.Equal(b.RankerFeatures, RankerFeatures), b.Stream != nil && slices.Equal(b.RankerFeatures, recency)
 	if slices.Contains(b.RankerFeatures, "cooc_score") {

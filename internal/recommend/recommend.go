@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -628,7 +629,11 @@ func (p *Pipeline) compute(ctx context.Context, req Request, in *bundle.Category
 		var ranked []vec.Hit
 		var dropped int
 		if err == nil {
-			ranked, dropped, err = p.rank(kctx, rk, scored, results, req.TS, hist, times, uv)
+			began := time.Now()
+			ranked, dropped, err = p.rank(kctx, rk, scored, results, req.TS, hist, times, uv, seen)
+			if clock != nil {
+				fmt.Fprintln(clock, time.Since(began).Nanoseconds(), len(ranked))
+			}
 		}
 		span.End()
 		cancel()
@@ -1037,11 +1042,23 @@ func (p *Pipeline) retrievalScores(results [][]vec.Hit, uv []float32, seen map[i
 // rank scores the candidates of a request at ts with rk: the
 // bundle.RankerRows best by retrieval score, whose scores become rk's; the
 // rest are dropped, and their number returned.
-func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, results [][]vec.Hit, ts int64, hist []int32, times []int64, uv []float32) ([]vec.Hit, int, error) {
+func (p *Pipeline) rank(ctx context.Context, rk Ranker, scored []vec.Hit, results [][]vec.Hit, ts int64, hist []int32, times []int64, uv []float32, seen map[int32]bool) ([]vec.Hit, int, error) {
 	cands := slices.Clone(scored)
 	slices.SortFunc(cands, better)
-	dropped := max(0, len(cands)-bundle.RankerRows)
+	const today = 512
+	dropped := max(0, len(cands)-today)
 	cands = cands[:len(cands)-dropped]
+	if most := map[string]int{"2": today, "3": bundle.RankerRows}[os.Getenv("RECSERVE_WAY")]; len(cands) < most && p.Bundle.Likely != nil {
+		named := make(map[int32]bool, len(scored))
+		for _, c := range scored {
+			named[c.ID] = true
+		}
+		for _, h := range p.Bundle.LikelyHits(hist, times, ts, seen, 200) {
+			if len(cands) < most && !named[h.ID] {
+				cands = append(cands, h)
+			}
+		}
+	}
 	ids := make([]int32, len(cands))
 	for i, c := range cands {
 		ids[i] = c.ID
@@ -1079,6 +1096,20 @@ func (p *Pipeline) recency(ts int64, ids []int32, times []int64) *bundle.Recency
 			return first, first < ts
 		}}
 }
+
+// clock takes how long each ranking took, in ns, and for how many candidates
+// (D364, for the clock alone).
+var clock = func() *os.File {
+	path := os.Getenv("RECSERVE_CLOCK")
+	if path == "" {
+		return nil
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		panic(err)
+	}
+	return f
+}()
 
 // better orders hits as vec.Better does: the highest score first, ties to
 // the lower ID.
