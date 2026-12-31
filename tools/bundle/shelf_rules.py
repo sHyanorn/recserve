@@ -60,6 +60,9 @@ RULES = {
     "gate 6, taught without": Rule(6, taught=False),
     "by customers": Rule(people=True),
     "by customers, floor 5": Rule(people=True, floor=5), "gate 6, by customers, floor 5": Rule(6, people=True, floor=5),
+    "gate 11, by customers, floor 5": Rule(11, people=True, floor=5),
+    "gate 6, by customers, floor 5, taught without": Rule(6, people=True, floor=5, taught=False),
+    "gate 11, by customers, floor 5, taught without": Rule(11, people=True, floor=5, taught=False),
     "gate 6, vectors 7": Rule(6, vectors=7),
     "gate 6, by customers": Rule(6, people=True),
     "pair 5": Rule(pair=5), "pair 5, vectors 7": Rule(pair=5, vectors=7), "pair 5, no vectors": Rule(pair=5, vectors=NONE), "pair 2, no vectors": Rule(pair=2, vectors=NONE),
@@ -139,7 +142,6 @@ class State(fresh.State):
     def fill(self, ts, floor):
         """What fills a list."""
         return self.sellers(ts, floor) if floor else list(dict.fromkeys(self.best_sellers(ts, sh.W, self.n) + self.best_sellers(ts, build.POPULAR_DAYS * fresh.DAY, self.n)))
-
 
     def sellers(self, ts, floor):
         """The products that so many customers bought in the window, by their customers, then all by those of the whole export."""
@@ -496,7 +498,7 @@ def rows_of(work, name):
 TELLS = [*PUBLIC, *(f"{n} small #{s}" for n in PUBLIC for s in SEEDS), *(f"{n} #{s}" for n in MADE for s in SEEDS)]
 SELLERS = [f"{n} {orders} {k}" for n in PUBLIC for orders in CUTS for k in range(1, 13)]
 BULKS = [f"{n} {orders} {k}" for n in PUBLIC for orders in BULK for k in range(1, 9)]
-FINDS = [*(f"{n}@{k}" for n in PUBLIC for k in range(2)), *(f"{n} small {k}" for n in PUBLIC for k in range(SMALLS))]
+FINDS = [*(f"{n}@{k}" for n in PUBLIC for k in range(2)), *(f"{n} small {k}" for n in PUBLIC for k in range(SMALLS))]  # and with own_auto.py's file in WORK "X5-0@0", "X5-0@1"
 
 
 if __name__ == "__main__":
