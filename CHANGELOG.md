@@ -6,9 +6,11 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ### Before you upgrade
 
-- **Start the new gateway first,** by [the commands for your shop](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-060-to-070), from 0.5.0 by the same. It serves the bundle that you have, and the next round builds a new one. A 0.6.0 gateway serves that one too, so the way back is short.
+- **Start the new gateway first,** by [the commands for your shop](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-060-to-070), from 0.5.0 by the same and [one before them](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-050-to-070). It serves the bundle that you have, and the next round builds a new one. A 0.6.0 gateway serves that one too, so the [way back](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#back-to-060) is short.
+- **Without Valkey,** as with the `compose.yaml` of docs/SHOPS.md or with `docker run`, move just before the week's round: the start forgets the purchases since the last export and the items out of stock.
 - **Before the first round without an export** run one with a new export and your shop's time zone. The files of 0.6.0 do not say from when on a purchase is new.
-- **A small shop's lists change** with that round, as below.
+- **A small shop's lists change** with that round, as below. Where 10 customers or more teach the ranker, the same orders give the bundle of 0.6.0, to the byte.
+- **WooCommerce:** take the [new plugin](https://github.com/sHyanorn/recserve/blob/main/docs/SHELF-WOOCOMMERCE.md) too. If you have changed the old file, as for the gateway's address, do so in the new one.
 
 ### New
 
@@ -33,7 +35,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 - **An export that broke off** is named if it goes back a year: when the newest order is days older than the file, longer than your shop was without one in the year before ([when](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#the-last-lines-of-a-round), D391).
 - **IDs that end in `.0`,** as pandas writes customer 16877 if one cell of the column is empty, give a warning, since a request for `16877` got the list of a stranger. Items that differ in capital letters alone are named as customers are, also if the list for sale has them in one way and so leaves out the rows of the other (D393).
 - **A full disk** ends the split and the build with one line that says what to do (D394).
-- **Messages that name the cause.** The split warns if the newest order is later than now, as with a missing `--timezone`, and says which column an export of products lacks. A gateway that may not read a file says as which user it runs. docs/RUNNING.md has a way to give [a token](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#a-token-on-the-api) to a gateway in a container, which could not read the one of before.
+- **Messages that name the cause.** The split warns if the newest order is later than now, as with a missing `--timezone`, and says which column an export of products lacks. A gateway that may not read a file says as which user it runs.
 
 ## [0.6.0] - 2026-12-31
 

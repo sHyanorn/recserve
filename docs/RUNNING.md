@@ -278,7 +278,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10,"own":"auto"}' 
 curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10}'                 # new for you: all of them
 ```
 
-A small shop sends `"own":5` in the first and shows only the items marked `"own":true`, those that the customer bought most often.
+A small shop sends `"own":5` in the first and shows only the items marked `"own":true`, those that the customer bought most often. The shelves for [Shopify](SHELF-SHOPIFY.md) and [WooCommerce](SHELF-WOOCOMMERCE.md) are the second, so the first takes a page of your own.
 
 No item is on both, since an answer without `own` holds none of the customer's own. If the first shelf shows the other items of its answer too, send the second request after it with their IDs in `exclude`. Leave the first shelf out for a customer without own items.
 
@@ -636,7 +636,7 @@ docker compose up -d
 
 - **Take `/v1/similar` off your item pages first.** With 0.5.0 they can show again what a few customers bought ([Item pages](#item-pages)).
 - **With `docker run`,** `docker rm -f recserve` takes the place of the last line. Then start the `docker run` that you had, with the image of 0.5.0 and the bundle and the files that `.env` names.
-- **On Shopify** write `0.5.0` for the version in the first line of `week.sh`.
+- **On Shopify** write `0.5.0` for the version of `recserve-bundle` in `week.sh`.
 - **On WooCommerce** `week.sh` stays if it still has the line with `awk` and the file of the products has no `Name` and `Categories`. Otherwise put these two lines in the place of its last ones. They read the file with all four columns, which 0.5.0 cannot:
   ```sh
   { echo item_id; sed -nE 's/^([0-9]+),("([^"]|"")*"|[^",]*),1,.*/\1/p' wc-product-export.csv; } > for-sale.csv
@@ -650,6 +650,9 @@ docker compose up -d
 A 0.7.0 gateway serves the bundle that you have. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.7.0. In a small shop its lists of new items are others ([more](#items-to-buy-again)).
 
 With Valkey nothing has to be loaded again. A gateway without it, as SHOPS.md and `docker run` start one, forgets at its start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again after it.
+
+- **On WooCommerce** take the [new plugin](SHELF-WOOCOMMERCE.md) too: on a product's page it shows a visitor without an order what sells best in the product's category. If you have changed the gateway's address in the old file, or added the line for a classic theme, do so in the new one. The old plugin goes on working.
+- **To compare the bundles first,** split with the image of 0.6.0, which cannot build from a split of 0.7.0, and build from it with both images ([how](../tools/bundle/README.md#which-bundle-to-serve)). Where 10 customers or more could teach the ranker the two are the same, to the byte.
 
 ### From 0.5.0 to 0.7.0
 
@@ -699,7 +702,7 @@ docker compose up -d
 ```
 
 - **Each round needs an export again.**
-- **On Shopify** write `0.6.0` for the version in the first line of `week.sh`.
+- **On Shopify** write `0.6.0` for the version of `recserve-bundle` in `week.sh`.
 - **With `docker run`,** `docker rm -f recserve` takes the place of the last line. Then start the image of 0.6.0 as above.
 - **For 0.5.0** go by [its own steps](#back-to-050), since its gateway refuses a bundle of 0.7.0.
 

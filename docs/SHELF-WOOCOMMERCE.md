@@ -15,7 +15,7 @@ One file shows a row of recommended products and sends each purchase to the gate
    add_action('woocommerce_after_main_content', function () { echo do_shortcode('[recserve_shelf]'); }, 5);
    ```
 
-**When it works,** the page has a row of products under "You may also like…", in the shop's language and with its own prices, buttons and links. In a private window you see what a visitor gets: the best sellers of 14 days. A customer who is logged in and has an order that you have marked as `Completed` gets products that they have not bought in the last year.
+**When it works,** the page has a row of products under "You may also like…", in the shop's language and with its own prices, buttons and links. In a private window you see what a visitor gets: the best sellers of 14 days. A customer who is logged in and has an order that you have marked as `Completed` gets products that they have not bought in the last year. Everybody else gets a visitor's shelf, also somebody who has only bought as a guest.
 
 **On the page of a category** the shelf is of that category, and on the page of a product it leaves that product out. There a visitor without an order sees what sells best in the product's category, or in the whole shop if the category does not fill the row. `[recserve_shelf category="Clothing > Hoodies"]` shows that category on any page: write it with those above it, as in the export of the products, but a comma without `\`. If the name holds a `"`, use single quotes, as `category='Pipes > 1/2"'`. If you rename a category, write its new name here after the next round. `[recserve_shelf category=""]` shows the whole shop on the page of a category too.
 
