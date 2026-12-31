@@ -29,7 +29,7 @@ The weighed BM25 has [recent purchases and sales weighed more](bench-results/par
 
 **Take [Gorse](https://github.com/gorse-io/gorse) instead** for a system that trains itself, reads items' texts and images, and has a dashboard.
 
-**If your item pages show `/v1/similar`, take it off them now.** In 0.2.0 to 0.5.0 the page of an item that only a few customers bought can show everybody what else these customers bought, and no setting prevents it. Until 0.6.0 ask for the best sellers there, `/v1/recommend` with a customer ID that nobody has: `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, `sku-07` being the page's item. Then clear your cached pages, and let nobody outside your shop reach the gateway without a [token](docs/RUNNING.md#a-token-on-the-api), since it goes on answering `/v1/similar`.
+**Do your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** They can show everybody what else the few buyers of an item bought. 0.6.0 ends that: change the gateway, then clear your cached pages. Until you can, [take it off your pages](docs/RUNNING.md#item-pages).
 
 ## Your own data
 
