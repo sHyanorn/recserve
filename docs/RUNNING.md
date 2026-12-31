@@ -73,6 +73,7 @@ warning: new-orders.csv has no order with a customer from 2026-12-21 to 2026-12-
 - **Days without an order** are named if the shop usually has 10 or more on them together. A weekday on which you never sell is not. A holiday is, once ([how often](../bench-results/weekly/report.md)). If the orders are missing, export again and repeat the round.
 - **Rows of the last export that are gone** are counted, with the days that lost most. A few are orders refunded or cancelled since. If they are many or old, something is missing, as a whole category: export again and repeat the round. Under 90% the round stops by itself.
 - **`not compared with the last export`** means that nobody has looked for missing orders: the files of the last export are gone, or the new one begins after they end.
+- **`the gateway has forgotten the list of the items out of stock`:** the round started a gateway without Valkey again. [Send the list](#items-out-of-stock), or a page that you wrote yourself shows what you cannot sell.
 - **Every other note** comes from the split, [as here](#the-next-export-by-hand).
 
 ### When purchases count twice
@@ -292,7 +293,7 @@ curl -s localhost:8081/v1/admin/out-of-stock -d '{"add":["sku-07"],"remove":["sk
 ```
 
 - **`unknown_items`** counts the items of your call that the bundle does not hold, and `unknown` names the first 10: they never sold, or the call writes their IDs another way than the export. They stay on the list, since a later bundle may hold them.
-- **Kept in Valkey** with `-valkey-addr`, so one call to one gateway does: the others follow within a second, or go on with their last list for up to 5 seconds without a word if Valkey stops answering just then. A gateway started again has the list before its first answer, and a swap leaves it as it is. Without `-valkey-addr` it is in that gateway's memory, as the answer's `warning` says: send it to each gateway and again after each start.
+- **Kept in Valkey** with `-valkey-addr`, so one call to one gateway does: the others follow within a second, or go on with their last list for up to 5 seconds without a word if Valkey stops answering just then. A gateway started again has the list before its first answer, and a swap leaves it as it is. Without `-valkey-addr` it is in that gateway's memory, as the answer's `warning` says: send it to each gateway and again after each start. `weekly.sh` starts a gateway of docker compose again, so there send it after each round too. The [last lines of the round](#the-last-lines-of-a-round) say so if the gateway had a list.
 - **While Valkey does not answer** a gateway goes on with the last list it read, and from 5 seconds on every answer reports `stock_unavailable`, since the list may have changed. A gateway started meanwhile knows no list and reports it at once. A change is answered 503: send it again.
 - **After an unclean stop of Valkey** the list is whole with `deploy/compose.yaml`, but for a change in the last second or two before a [power cut](#after-a-power-cut). A Valkey of your own without the append-only file, or after a power cut, may have lost changes, also while the gateways ran on, and no answer says so: send the whole list again.
 - **A gateway of 0.3.0** does not read the list, and Valkey keeps it. If you go back to 0.3.0 and later forward again, that old list holds from the first answer on, so send the whole list then too.
@@ -451,7 +452,7 @@ docker compose up -d
 
 ## From 0.5.0 to 0.6.0
 
-A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. With Valkey nothing has to be loaded again, and gateways of both versions can share it meanwhile. A gateway without it, as SHOPS.md and `docker run` start one, forgets at every start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again.
+A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. With Valkey nothing has to be loaded again, and gateways of both versions can share it meanwhile. A gateway without it, as SHOPS.md and `docker run` start one, forgets at every start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again after it. With a `compose.yaml` each later round starts the gateway again too, so send them after each.
 
 ### What changes in the lists
 

@@ -34,14 +34,14 @@ case "$*" in
   printf 'user_id,parent_asin,rating,timestamp\nu,"i,j",1,5\n%su,i,1,%s\n' "$ROWS" $ENDS | gzip > "$week/Shop.test.csv.gz" ;;
 *" build "*) echo "build: a note" >&2; echo $BUILT ;;
 "compose ps "*) echo 0123 ;;
-"compose up "*) echo "$THEN" > served ;;
+"compose up "*) echo "$THEN" > served; [ -z "$KEPT" ] || echo "$KEPT" > stock ;;
 esac
 rm -f running/weekly-tool
 """
 CURL = r"""#!/bin/bash
 echo "curl $*" >> "$LOG"
 case "$*" in
-*/metrics) echo "recserve_bundle_info{model_version=\"$(cat served)\"} 1" ;;
+*/metrics) echo "recserve_bundle_info{model_version=\"$(cat served)\"} 1"; [ ! -e stock ] || echo "recserve_out_of_stock_items $(cat stock)" ;;
 */readyz) ;;
 */v1/recommend*) [ -z "$TOOK" ] || python3 -c "$TOOK" "$*" ;;
 */preload*) [ "$FAIL" != preload ] || exit 22; echo '{"events":9}' ;;
@@ -73,7 +73,7 @@ def placed(d, **settings):
         (d / "bin" / name).parent.mkdir(exist_ok=True)
         (d / "bin" / name).write_text(text)
         (d / "bin" / name).chmod(0o755)
-    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY), "ROWS": "", "TOOK": "",
+    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "KEPT": "", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY), "ROWS": "", "TOOK": "",
            "ANSWER": '{"model_version":"new"}', "TMPDIR": str(d), **settings}
     return {"cwd": d, "env": env}
 
@@ -393,6 +393,16 @@ def test_compose_starts_the_gateway_again_on_the_new_bundle(tmp_path, then, stat
     assert calls.index("docker compose up -d --no-deps gateway") > next(k for k, c in enumerate(calls) if "/swap" in c)
     assert "BUNDLE=week-" in (tmp_path / ".env").read_text()
     assert "To go back: mv .env.before .env && docker compose up -d --no-deps gateway" in r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("held, kept, says", [("3", "0", True), ("3", "3", False), ("0", "0", False)])
+def test_a_restart_that_forgets_the_items_out_of_stock(tmp_path, held, kept, says):
+    """As without Valkey, where they are in the gateway's memory alone: the last line says that the list must be sent again."""
+    (tmp_path / "compose.yaml").write_text("")
+    (tmp_path / "stock").write_text(held)
+    r, _ = weekly(tmp_path, "orders.csv", KEPT=kept)
+    assert r.returncode == 0 and ("out of stock" in r.stdout) == says, r.stderr
+    assert not says or r.stdout.splitlines()[-1].startswith("warning: with its restart the gateway has forgotten the list of the items out of stock, which had 3. Send it again")
 
 
 @pytest.mark.parametrize("settings, says", [

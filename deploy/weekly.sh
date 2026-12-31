@@ -33,6 +33,7 @@ broke() { # STATUS WHAT: 137 is a killed container's
 }
 served() { curl -fsS localhost:8080/metrics | sed -n 's/^recserve_bundle_info{model_version="\([^"]*\)".*/\1/p'; }
 serves() { [ "$(served)" = "${1##*/}" ]; }
+unsold() { curl -fsS localhost:8080/metrics | sed -n 's/^recserve_out_of_stock_items //p'; }
 number() { sed -n "s/^  \"$1\": \([0-9]*\),*$/\1/p" "$old/manifest.json"; }
 day() { date -u -d "@$(($1 / 1000))" '+%F %T UTC'; }
 these() { echo "{\"files\":[\"${1//,/\",\"}\"]}"; }
@@ -190,11 +191,14 @@ cp -p .env .env.before
 cat "$out" > .env
 sync .env
 if [ "$again" ]; then
+  out_of_stock=$(unsold) || true
   back="mv .env.before .env && $again"
   whole $again || fail "docker compose could not start the gateway again. To go back: $back"
   long curl -fsS --retry 300 --retry-delay 1 --retry-all-errors localhost:8080/readyz 2> /dev/null && serves "$new" ||
     fail "started again on .env, the gateway does not serve $new: docker compose logs gateway says why. To go back: $back"
   echo "Started again, the gateway serves $new, which .env names."
+  [ "${out_of_stock:-0}" = 0 ] || [ "$(unsold)" != 0 ] ||
+    list+=${list:+$'\n'}"warning: with its restart the gateway has forgotten the list of the items out of stock, which had $out_of_stock. Send it again (docs/RUNNING.md, Items out of stock)"
 else
   back="mv .env.before .env && $(swap_to "$old")"
   echo "The gateway serves $new, and .env names it. A restart must name it and its files too: until then it goes back to those that the command of the gateway names."
