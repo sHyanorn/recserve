@@ -1,11 +1,12 @@
 """What rules against a list that shows one other customer's purchases close, and what they cost in right items (docs/DECISIONS.md, D417).
 
-usage: shelf_rules.py tells|finds WORK [--shop NAME...] [--rule NAME...] [--jobs N]
+usage: shelf_rules.py tells|finds|bulk WORK [--shop NAME...] [--rule NAME...] [--jobs N]
 
 A trial in this process: nothing of the product is changed, and what a gateway reads is replayed with build.py's own functions. tells asks, for a
 known buyer of a product, for the list of somebody new who ordered it too, and counts how many of the products there the buyer had, with the
 buyer's orders and without them. finds counts the right items among ten of the customers who buy in the 28 days after a build and had bought before,
-on periods from before the shops' validation cuts, which runs before have used for choosing. WORK gets the downloads and what the steps count, and
+on periods from before the shops' validation cuts, which runs before have used for choosing. bulk has one customer of a small shop buy a product
+on five days and counts who else sees it. WORK gets the downloads and what the steps count, and
 the same command goes on after a stop.
 """
 
@@ -47,12 +48,15 @@ class Rule(NamedTuple):
     less: int = 0  # what is taken off the customers of a pair, who then count in place of the times
     vectors: int = 0  # customers who bought a product and another, the least for it to have a vector; NONE for no vectors at all
     people: bool = False  # what sells now counts customers in place of lines
+    taught: bool = True  # the ranker learns under the rule too, and not from the lists of 0.6.0
 
 
 NONE = 1 << 40
 RULES = {
     "0.6.0": Rule(),
-    "gate 6": Rule(6), "gate 11": Rule(11), "gate 21": Rule(21),
+    "gate 4": Rule(4), "gate 6": Rule(6), "gate 11": Rule(11), "gate 21": Rule(21),  # closed to a product with 3, 5, 10 or 20 other buyers
+    "gate 6, taught without": Rule(6, taught=False),
+    "by customers": Rule(people=True),
     "gate 6, vectors 7": Rule(6, vectors=7),
     "gate 6, by customers": Rule(6, people=True),
     "pair 5": Rule(pair=5), "pair 5, vectors 7": Rule(pair=5, vectors=7), "pair 5, no vectors": Rule(pair=5, vectors=NONE), "pair 2, no vectors": Rule(pair=2, vectors=NONE),
@@ -196,6 +200,8 @@ class Shop:
 
     def ranker(self, rule):
         """The ranker that the newest orders teach under the rule, as build.ranker_queries and build.main have it."""
+        if not rule.taught:
+            rule = Rule()
         model, wanted, first, queries = Model(rule, self.older, self.ix, self.vectors(True, rule.vectors)), defaultdict(set), {}, {}
         for u, i, t in self.labels:
             wanted[u].add(self.ix[i])
@@ -348,11 +354,35 @@ def finds(a):
     asks = [(shop.state.number.get(u, -1), *(x.tolist() for x in history(u, T)[:2]), T) for u, _ in asked]
     for r in rules:
         (lists,), stats = shop.lists(RULES[r], asks)
-        right = np.array([[len(want & {raw[i] for i in ten}) for ten in tens] for (_, want), tens in zip(asked, lists)])
-        unread = [n for n, tens in enumerate(lists) if tens[0] == tens[2]]
+        right = np.array([[*(len(want & {raw[i] for i in ten}) for ten in tens), tens[0] == tens[2]] for (_, want), tens in zip(asked, lists)])
         kept[r] = right.tolist()
         write(out, kept)
-        print(name, r, f"{stats['model']} of {stats['requests']}, {len(asked)} asked, {len(unread)} get the best sellers, right {right.mean(0).round(4).tolist()}, {time.time() - began:.0f} s", flush=True)
+        print(name, r, f"{stats['model']} of {stats['requests']}, {len(asked)} asked, right {right.mean(0).round(4).tolist()}, {time.time() - began:.0f} s", flush=True)
+
+
+BULK, DAYS = (200, 500, 2000), 5  # orders of a shop, and the days on which one customer buys a product
+
+
+def bulk(a):
+    """For small shops, of the customers of the shop how many see among the first of their lists a product that one customer bought on DAYS days, and how many without that."""
+    work, name, _, rules = a
+    out = work / "bulk" / f"{name}.json"
+    kept = json.loads(out.read_text()) if out.exists() else {}
+    if not (rules := [r for r in rules if r not in kept]):
+        return
+    base, n, seed = name.split()
+    rows, _ = rows_of(work, base)
+    shop, rng = Shop(people.cut(rows, int(n), int(seed))), np.random.default_rng(int(seed))
+    raw, end = [None, *shop.ix], shop.known[-1][2]
+    bought = rng.integers(1, len(raw), 6).tolist()
+    states = [shop.state, *(State(shop.known + [("bulk", raw[y], end - d * fresh.DAY) for d in range(DAYS)], shop.ix) for y in bought)]
+    asks = [(shop.state.number[u], *(x.tolist() for x in shop.past(u, end + MINUTE)[:2]), end + MINUTE) for u in rng.permutation(sorted(shop.state.number))[:200].tolist()]
+    asks = [x for x in asks if x[1]]
+    for r in rules:
+        lists, _ = shop.lists(RULES[r], asks, states)
+        kept[r] = [[y in x[n][0][:k] for x in (seen, lists[0])] for y, seen in zip(bought, lists[1:]) for n, (_, h, *_) in enumerate(asks) if y not in h for k in (FIRST, K)]
+        write(out, kept)
+    print(name, {r: np.reshape(x, (-1, 4)).mean(0).round(3).tolist() for r, x in kept.items()}, flush=True)
 
 
 def write(path, x):
@@ -384,18 +414,19 @@ def rows_of(work, name):
 
 
 TELLS = [*PUBLIC, *(f"{n} small #{s}" for n in PUBLIC for s in SEEDS), *(f"{n} #{s}" for n in MADE for s in SEEDS)]
+BULKS = [f"{n} {orders} {k}" for n in PUBLIC for orders in BULK for k in range(1, 9)]
 FINDS = [*(f"{n}@{k}" for n in PUBLIC for k in range(2)), *(f"{n} small {k}" for n in PUBLIC for k in range(SMALLS))]
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="What rules against a list that shows one other customer's purchases close, and what they cost.")
-    p.add_argument("step", choices=("tells", "finds"))
+    p.add_argument("step", choices=("tells", "finds", "bulk"))
     p.add_argument("work", type=lambda x: pathlib.Path(x).resolve())
     p.add_argument("--shop", nargs="+")
     p.add_argument("--rule", nargs="+", choices=RULES, default=list(RULES))
     p.add_argument("--jobs", type=int, default=os.cpu_count())
     a = p.parse_args()
-    shops_ = a.shop or {"tells": TELLS, "finds": FINDS}[a.step]
+    shops_ = a.shop or {"tells": TELLS, "finds": FINDS, "bulk": BULKS}[a.step]
     todo = [(a.work, s, part, a.rule) for s in shops_ for part in (range(-1, 24) if a.step == "tells" else (0,))]
     with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as ex:
-        list(ex.map({"tells": tells, "finds": finds}[a.step], todo))
+        list(ex.map({"tells": tells, "finds": finds, "bulk": bulk}[a.step], todo))
