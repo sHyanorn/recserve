@@ -70,7 +70,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
 `"own":true` marks items the customer bought before. Without `own`, items in the customer's latest 500 order lines of a year are left out. A stranger gets the best sellers of 14 days.
 
 - **`--timezone`** names the zone of the times in `orders.csv`, as `Europe/Berlin`. Drop it if the times carry one.
-- **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time, as `customer_id`, `sku` and `created_at`. Leave out unpaid, refunded, cancelled and test orders, [postage, manual entries and shared guest IDs](tools/bundle/README.md#from-one-csv).
+- **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time, as `customer_id`, `sku` and `created_at`. An address as customer ID goes in small letters, here and in requests. Leave out unpaid, refunded, cancelled and test orders, [postage, manual entries and shared guest IDs](tools/bundle/README.md#from-one-csv).
 - **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you sell them all. A column `categories` lets a page ask for [one](docs/RUNNING.md#category-pages).
 - **If your customers buy the same things again,** send `"own":"auto"`. If the build says that fewer than 50 of them did, make [two shelves](docs/RUNNING.md#items-to-buy-again): for new items ask without `own`, and to buy again send `"own":5` and show the items marked `"own":true`.
 - **The build** takes under a minute and 1 GB RAM for 380,000 rows. Copy its options and `Shop` unchanged ([what they do](docs/RUNNING.md#from-your-orders-to-answers)).
@@ -101,7 +101,7 @@ The script checks the export against the last one, builds the bundle and swaps t
 
 ## In production
 
-To go live, run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, Kafka and Valkey on one host. There [events and stock](docs/RUNNING.md#kafka-and-valkey-in-docker) survive a restart. If your shop sends most of its orders, `bash weekly.sh` alone builds from these, and [an export every four weeks](docs/RUNNING.md#a-round-without-an-export) is enough. `weekly.sh` restarts the gateway, and requests fail while it loads: [4 to 5 seconds](bench-results/outages/weekly.txt) with 700,000 order lines, longer with more. See the [settings](docs/RUNNING.md#production-settings) and [alerts](docs/RUNNING.md#alerts).
+To go live, run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, Kafka and Valkey on one host. There [events and stock](docs/RUNNING.md#kafka-and-valkey-in-docker) survive a restart. `bash weekly.sh` alone builds from the orders [that your shop sends](docs/RUNNING.md#a-round-without-an-export). `weekly.sh` restarts the gateway, and requests fail while it loads: [4 to 5 seconds](bench-results/outages/weekly.txt) with 700,000 order lines, longer with more. See the [settings](docs/RUNNING.md#production-settings) and [alerts](docs/RUNNING.md#alerts).
 
 ## Speed, size and faults
 

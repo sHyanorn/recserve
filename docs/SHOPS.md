@@ -107,9 +107,9 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split ord
 
 ## Products that people keep to themselves
 
-Leave them out of the list for sale, the first time and each week. Then the shelf shows them to nobody, and an order for one changes no shelf. Your other products can still tell [what a list tells](RUNNING.md#what-a-list-tells-of-another-customer).
+Leave them out of the list for sale, the first time and each week. Then the shelf shows them to nobody, whoever orders them. Your other products can still tell [what a list tells](RUNNING.md#what-a-list-tells-of-another-customer).
 
-**The shelf of a category tells which of its products have sold.** Everybody can see it. It holds only products that somebody bought, those of the most customers first, as `Sort by popularity` in WooCommerce and `Best selling` in Shopify put them. Where few products of a category ever sold, that can be what one customer bought. In small shops cut from the orders of a cosmetics shop 0.47 of the ten products on the page of a product with a single buyer were there because of this buyer, and 8 on the worst page ([record](../bench-results/visits/fills.md)). If nobody should see it, leave these products out of the list for sale, or put no shelf on that category's page and its products' pages.
+**The shelf of a category tells which of its products have sold.** Everybody can see it. It holds only products that somebody bought, those of the most customers first, as `Sort by popularity` in WooCommerce and `Best selling` in Shopify put them. Where few products of a category ever sold, that can be what one customer bought. In small shops cut from the orders of a cosmetics shop 0.47 of the first ten products of a category in which one has a single buyer were there because of this buyer ([record](../bench-results/visits/fills.md)), and at worst all ten (`bench-results/recommend-people/reader/`). The page of a product ends with the same list. If nobody should see it, leave these products out of the list for sale, or put no shelf on that category's page and its products' pages.
 
 - **On Shopify** write their handles behind `--without`, as `--without parcel-protection massage-oil`, in the command above and in [`week.sh`](#each-week).
 - **On WooCommerce** run this line before the split, above and in `week.sh`, and put your products' numbers in place of 108 and 112:
@@ -122,6 +122,8 @@ Leave them out of the list for sale, the first time and each week. Then the shel
   Compare the numbers that it says it left out with those in your shop. If one is not in the export, the line says so and writes no list, and the split stops. Take the number of a product that you have deleted out of the line. With several languages each translation has a number of its own, so write all of them in.
 - **Add each new product of this kind** yourself, on Shopify too. If you forget one, nothing says so.
 - **If your shop runs already,** change `week.sh`, export both files again and run it today. A [round without an export](#three-weeks-of-four-without-an-export) goes by the last list, so it takes nothing off. Until a round ends with the new bundle the old lists stay, and so do pages in a cache. A bundle from before brings the old lists back.
+- **Give `weekly.sh` the list for sale each time,** as `week.sh` does. A round without `--for-sale` stops. With `--last ''` besides it goes on, takes everything in the orders for on sale and shows these products again.
+- **On Shopify nothing stops a round that lacks `--without`.** It goes through, the products are back in the lists, and a note in its output is all that says so. With `--last ''` there is not even the note. So read the command over before you run one by hand, above all with `--last ''`.
 - **If the split stops** because the list lacks a fifth of what sells, add `--whole-list` to it, and in `week.sh` [as told there](#each-week).
 - **If they are most of what you sell,** show everybody the best sellers: send `visitor` as the customer's ID. The plugin for WooCommerce sends the ID by itself, so leave it out then. In the shelf for Shopify [delete the lines](SHELF-SHOPIFY.md#what-others-can-learn-of-a-customer) that send what a customer bought.
 - **The shelf of a category** tells less if you leave out all that fewer than five customers have bought. Nobody is shown those then.
@@ -178,7 +180,7 @@ It is the SHA-256 of the e-mail address, in small letters and without blanks aro
 
 A row of recommended products in the shop's pages: on [Shopify](SHELF-SHOPIFY.md) by a file in the theme, on [WooCommerce](SHELF-WOOCOMMERCE.md) by a plugin.
 
-**If you have many products and few people buy each of them,** the row of most customers is best sellers alone, since a list reads only products that seven customers bought. In small shops of 2,000 orders that was so for 94% of the customers at an electronics shop, 25% at a cosmetics shop and 1% at a wholesaler ([record](../bench-results/recommend-people/measured.md)). In such a shop put the shelf on the pages of the products first. There these customers see what at least five customers bought with the product, and then the best sellers of its category.
+**If you have many products and few people buy each of them,** the row of most customers is best sellers alone, since a list reads only products that seven customers bought. In small shops of 2,000 orders that was so for 94% of the customers at an electronics shop, 25% at a cosmetics shop and 1% at a wholesaler ([record](../bench-results/recommend-people/measured.md)). In such a shop put the shelf on the pages of the products first. There these customers see what at least five customers bought with the product, and then the best sellers of its category. The split says how many of your customers it is.
 
 ## The page of a category
 
@@ -255,7 +257,7 @@ The gateway answers again once `docker compose logs gateway` says `serving` ([mo
 `bash <(sed 's/weekly.sh orders.csv/weekly.sh/' week.sh)`
 
 - **Look each week for a line with `warning:`** among the last ones of the mail or of `week.log`. `your shop usually has 274 a week` in it says that the shop may not have sent all of its orders. The new bundle is served all the same, and what is missing comes with a new export alone ([more](RUNNING.md#a-round-without-an-export)).
-- **Orders that somebody made up:** cancel them, export at once and run `bash week.sh`. They stay out from then on, also in the weeks without an export.
-- **Copy the export with its own time** if you take it to another machine, as `scp -p` does. What reached the gateway before that time and is not in the export counts as cancelled ([more](RUNNING.md#a-round-without-an-export)).
+- **Orders that somebody made up:** cancel them, export at once and run `bash week.sh`. They stay out from then on, also in the weeks without an export. If they were half of a day's customers or more, the round stops: add `--last ''` to its line for this once.
+- **Copy the export with its own time** if you take it to another machine or directory, as `scp -p` and `cp -p` do. What reached the gateway before that time and is not in the export counts as cancelled ([more](RUNNING.md#a-round-without-an-export)).
 - **An order that you change after it was paid** stays among the events as it was: with the products, the address and the date of that moment. A product added later is missing, and an order with another address or date is another one to recserve. The next export puts it right.
 - **If the shop's settings have an offset and you give a city,** or the other way round, the round stops, but only once 10 order lines are in the export since the clocks changed. With fewer the orders of an hour can be missing or count twice until the next export.
