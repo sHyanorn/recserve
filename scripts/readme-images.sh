@@ -16,9 +16,11 @@
 # restart serves its bundle. Built again without a network, the first bundle
 # must come out the same. Then tools/bundle/README.md's Which bundle to
 # serve, on two bundles of the shop of tools/bundle/fixtures: ALS's, and that
-# of the model trained on its orders. Last, a shop on the public images of
+# of the model trained on its orders. Then a shop on the public images of
 # 0.5.0 and one on those of 0.4.0 move to these, do a round of weekly.sh and go
-# back, by docs/RUNNING.md. Nothing else may use compose's ports, 8090 or 8091.
+# back, by docs/RUNNING.md. Last, one of 0.6.0 moves by a round of these, and
+# no answer meanwhile may be the best sellers alone, and goes back. Nothing
+# else may use compose's ports, 8090 or 8091.
 # usage: scripts/readme-images.sh TAG
 set -euo pipefail
 tag=${1:?usage: scripts/readme-images.sh TAG}
@@ -31,6 +33,7 @@ done
 dir=$(mktemp -d)
 cleanup() {
   status=$?
+  [ -z "${asker:-}" ] || kill "$asker" || true
   if [ -f compose.yaml ]; then
     [ $status = 0 ] || docker compose logs --no-color --tail 50
     docker compose down -v
@@ -104,11 +107,14 @@ done
 export VERSIONS=$dir/versions
 mkdir versions
 ln -s "$root" "versions/v$version"
-for old in 0.4.0 0.5.0; do
+pages() { # VERSION: the files of its tag, in place of this tree's
+  rm -f "$VERSIONS/v$1"
   for file in docs/RUNNING.md deploy/compose.yaml deploy/weekly.sh; do
-    curl -fsSL --retry 5 --create-dirs -o "versions/v$old/$file" "https://raw.githubusercontent.com/sHyanorn/recserve/v$old/$file"
+    curl -fsSL --retry 5 --create-dirs -o "$VERSIONS/v$1/$file" "https://raw.githubusercontent.com/sHyanorn/recserve/v$1/$file"
   done
-done
+}
+pages 0.4.0
+pages 0.5.0
 ln -s v0.4.0 versions/main # from which the page of 0.4.0 takes its compose.yaml
 runs() { # VERSION WHAT: the gateway's image is VERSION's, serves what .env names and knows what customer 1042 bought in start, after WHAT
   local image
@@ -152,3 +158,26 @@ grep -qx TAG=0.6.0 .env.before # written anew, so the way back needs the .env th
 runs 0.4.0 "the way back to 0.4.0"
 status=$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":"auto"}')
 [ "$status" = 400 ] || { echo "0.4.0 answers \"own\":\"auto\" with $status, and docs/RUNNING.md says 400" >&2; exit 1; }
+
+# Until the version after 0.6.0 is released, README.md names these images by 0.6.0. From here on that is the public ones, and these have the next one.
+next=$(sed -n 's/^## From 0\.6\.0 to //p' "$root/docs/RUNNING.md")
+for name in gateway ingest bundle; do
+  docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:$next"
+  docker pull -q "ghcr.io/shyanorn/recserve-$name:0.6.0"
+done
+pages 0.6.0
+ln -sfn "$root" "$VERSIONS/v$next"
+start 0.6.0
+while :; do
+  curl -fs -m 2 localhost:8080/v1/recommend -d '{"user_id":"2000","k":10}' | jq -c 'select(.degraded == []) | [.model_version, .coverage != null]' || true
+  sleep 0.2
+done > seen & asker=$!
+"$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'By one round'
+docker compose up -d
+runs "$next" "the move from 0.6.0"
+sleep 1
+kill "$asker" && asker=
+sort seen | uniq -c
+if [ "$(sort -u seen | wc -l)" != 2 ] || grep false seen; then echo "in the move from 0.6.0 a customer has the best sellers alone, or not a list by each bundle" >&2; exit 1; fi
+"$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Back to 0.6.0'
+runs 0.6.0 "the way back to 0.6.0"

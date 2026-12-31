@@ -250,11 +250,11 @@ A page that sends no `own` gets the same answers in both arms. The exposure log 
 
 **A list reads of a customer's purchases only the products that at least seven customers bought, this one among them.** Each of the seven bought something else too. What fewer bought changes nothing in the list. It stays the customer's own: it is not shown as new, and `own` still shows it. A customer of whom nothing can be read gets the best sellers. These take a product of the last 14 days only once five customers have bought it (D420, D421).
 
-**0.6.0 and before had no such rule.** Whoever ordered a product that only one or two others bought was shown mostly what those others bought. No name was shown, but somebody who knew that a friend had the product learned what else the friend bought. Move to 0.7.0 [with a round today](#from-060-to-070), and clear the pages that your shop keeps in a cache.
+**0.6.0 and before had no such rule.** Whoever ordered a product that only one or two others bought was shown mostly what those others bought. No name was shown, but somebody who knew that a friend had the product learned what else the friend bought. Move to 0.6.1 [with a round today](#from-060-to-061), and clear the pages that your shop keeps in a cache.
 
 Somebody new orders one product. Of the first four that they are then shown, so many in a hundred are there because of one certain customer who had bought it before. Each kind of shop has its mean, and the lowest and the highest stand here, of three shops of public orders, whole and cut to 2,000 orders, and three sizes of made-up ones ([record](../bench-results/recommend-people/measured.md)):
 
-| Customers who had bought the product before | 0.6.0 | 0.7.0 |
+| Customers who had bought the product before | 0.6.0 | 0.6.1 |
 |---|---:|---:|
 | 1 | 4.9 to 82.7 | 0.0 to 1.4 |
 | 2 | 4.1 to 44.0 | 0.0 to 1.7 |
@@ -606,7 +606,7 @@ docker compose up -d
   ```
   A 0.5.0 gateway knows no categories, so the plugin's shelf stays empty on their pages.
 
-## From 0.6.0 to 0.7.0
+## From 0.6.0 to 0.6.1
 
 **Run a round of `weekly.sh` with the new version today,** and do not wait for the next week's. Until then your shop's lists can show what single customers bought ([why](#what-a-list-tells-of-another-customer)). The round builds a new bundle, your old gateway takes it, and the new gateway then starts with it. So your customers keep their own lists, and requests fail only while the gateway starts, as in each round. If you have no newer export, give the round the last one again.
 
@@ -616,19 +616,18 @@ Then clear the pages that your shop keeps in a cache.
 
 ### By one round
 
-With the `compose.yaml` of SHOPS.md, with that of `deploy/`, or with `docker run`. The last line is the one that you run each week, with your own options, on Shopify `bash week.sh`:
+These lines are for the `compose.yaml` of SHOPS.md, for that of `deploy/` and for `docker run`. The last one is the round that you run each week, with your own options:
 
 ```bash
 cp -p .env .env.0.6.0
-sed -i /^TAG=/d .env && echo TAG=0.7.0 >> .env
-sed -i 's/recserve-bundle:0.6.0/recserve-bundle:0.7.0/' week.sh    # on Shopify alone
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/weekly.sh
-bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin
+sed -i /^TAG=/d .env && echo TAG=0.6.1 >> .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/weekly.sh
+bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
 ```
 
-- **With SHOPS.md's file** that is all. The round starts the new gateway.
-- **With `deploy/compose.yaml`** take the new one before the round, `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/compose.yaml`, and run `docker compose up -d` after it, for the new ingest.
-- **With `docker run`** the round ends with the new bundle in the old gateway, which still shows what it showed. So go on at once: `docker rm -f recserve`, then the image of 0.7.0 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
+- **With SHOPS.md's file** that is all. The round starts the new gateway. On Shopify run `sed -i 's/recserve-bundle:0.6.0/recserve-bundle:0.6.1/' week.sh` before the last line, and `bash week.sh` in its place.
+- **With `deploy/compose.yaml`** take the new one before the round, `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/compose.yaml`, and run `docker compose up -d` after it, for the new ingest.
+- **With `docker run`** the round ends with the new bundle in the old gateway, which still shows what it showed. So go on at once: `docker rm -f recserve`, then the image of 0.6.1 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
 - **Without Valkey** the new gateway has forgotten the items out of stock, as after each start: send them again.
 
 ### From 0.5.0
@@ -643,7 +642,7 @@ echo "PRELOAD=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.cs
 docker compose up -d    # with docker run: docker rm -f recserve, and start the new image with these
 ```
 
-What changed in the lists from 0.5.0 to 0.6.0 is [above](#what-changes-in-the-lists). From 0.4.0 take [its own way](#from-040-to-060) with 0.7.0 for 0.6.0: it builds the bundle first too.
+What changed in the lists from 0.5.0 to 0.6.0 is [above](#what-changes-in-the-lists). From 0.4.0 take [its own way](#from-040-to-060) with 0.6.1 for 0.6.0: it builds the bundle first too.
 
 ### Back to 0.6.0
 

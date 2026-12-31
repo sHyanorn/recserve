@@ -13,7 +13,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ### Before you upgrade
 
-- **Run the round with the new version first,** by [these commands](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-060-to-070). The gateway of 0.6.0 takes the new bundle, and the new gateway then starts with it. The other way round everybody sees best sellers alone until a round is through, since a bundle of 0.6.0 does not say how many customers bought a product (D422).
+- **Run the round with the new version first,** by [these commands](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-060-to-061). The gateway of 0.6.0 takes the new bundle, and the new gateway then starts with it. The other way round everybody sees best sellers alone until a round is through, since a bundle of 0.6.0 does not say how many customers bought a product (D422).
 - **From 0.5.0** the round ends with a refusal, and the page says how to go on from there.
 - **0.6.0 has the fault with any bundle.** Whoever goes [back to it](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#back-to-060) has it again.
 

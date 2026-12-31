@@ -31,7 +31,7 @@ The weighed BM25 has [recent purchases and sales weighed more](bench-results/par
 
 **Do your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** They can show everybody what else the few buyers of an item bought. 0.6.0 shows only what at least five customers bought with it, and fills the page with best sellers, which in a small shop can still come from one order. Change the gateway, then clear your cached pages. Until you can, [take it off your pages](docs/RUNNING.md#item-pages).
 
-**Do your pages ask `/v1/recommend` of 0.6.0 or before for a customer?** Then that customer can learn what another one bought: whoever orders a product that only one or two others bought is shown mostly what those others bought, though no name. 0.7.0 reads of a customer's purchases only what at least seven customers bought. [Run a round with it today](docs/RUNNING.md#from-060-to-070). A list can [still tell something](docs/RUNNING.md#what-a-list-tells-of-another-customer).
+**Do your pages ask `/v1/recommend` of 0.6.0 or before for a customer?** Then that customer can learn what another one bought: whoever orders a product that only one or two others bought is shown mostly what those others bought, though no name. 0.6.1 reads of a customer's purchases only what at least seven customers bought. [Run a round with it today](docs/RUNNING.md#from-060-to-061). A list can [still tell something](docs/RUNNING.md#what-a-list-tells-of-another-customer).
 
 ## Your own data
 

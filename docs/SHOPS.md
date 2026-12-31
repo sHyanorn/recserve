@@ -7,7 +7,7 @@ Two exports from the admin of Shopify or WooCommerce are enough. You need a mach
 3. For WooCommerce, put the shelf [on the page](#on-the-page).
 4. Do it again [each week](#each-week).
 
-**With 0.6.0 and before a customer can learn from the shelf what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought. On public orders of three shops 64%, 88% and 66% of the first four products were what the one other buyer had bought. With 0.7.0 it is 24%, 9% and 0%, which is what the best sellers give ([record](../bench-results/recommend-people/shelf-orders.md)). If your shelf runs already, [do a round with 0.7.0 today](RUNNING.md#from-060-to-070). [Something can still be learned](RUNNING.md#what-a-list-tells-of-another-customer), so if you sell what people keep to themselves, [leave those products out](#products-that-people-keep-to-themselves).
+**With 0.6.0 and before a customer can learn from the shelf what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought. On public orders of three shops 64%, 88% and 66% of the first four products were what the one other buyer had bought. With 0.6.1 it is 24%, 9% and 0%, which is what the best sellers give ([record](../bench-results/recommend-people/shelf-orders.md)). If your shelf runs already, [do a round with 0.6.1 today](RUNNING.md#from-060-to-061). [Something can still be learned](RUNNING.md#what-a-list-tells-of-another-customer), so if you sell what people keep to themselves, [leave those products out](#products-that-people-keep-to-themselves).
 
 ## Shopify
 
