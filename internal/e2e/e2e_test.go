@@ -985,13 +985,19 @@ func streamBundle(t *testing.T) (dir string, item, user func(n int) string) {
 
 // A gateway that keeps the stream state, started again while Kafka is down,
 // answers: what its -preload file and Valkey hold, with stream_incomplete.
-// Once Kafka is back it reads the event it lacks, and the answers are whole
+// Once Kafka is back it reads the events it lacks, and the answers are whole
 // (D103).
 func TestGatewayStartsWithoutKafka(t *testing.T) {
 	need(t)
 	ingest(t, id("e2e"))
 	dir, item, user := streamBundle(t)
-	args := []string{"-bundle", dir, "-preload", writeSplit(t, []events.Event{{UserID: user(0), ItemID: item(1), TS: t0 + 100}})}
+	bought := func(i int, ts int64) (evs []events.Event) { // by so many customers that it is a best seller
+		for n := range rec.Sellers {
+			evs = append(evs, events.Event{UserID: user(n), ItemID: item(i), TS: ts, Kind: "view"})
+		}
+		return evs
+	}
+	args := []string{"-bundle", dir, "-preload", writeSplit(t, bought(1, t0+100))}
 	gw, cmd := startGateway(t, args...)
 	answer := func() response {
 		code, resp := post(t, gw+"/v1/recommend", map[string]any{"user_id": id("new"), "k": 2, "ts": t0 + 1000})
@@ -1000,11 +1006,10 @@ func TestGatewayStartsWithoutKafka(t *testing.T) {
 		}
 		return resp
 	}
-	event := events.Event{UserID: user(1), ItemID: item(5), TS: t0 + 200, Kind: "view"}
-	if code, resp := post(t, gw+"/v1/events", map[string]any{"events": []events.Event{event}}); code != http.StatusAccepted {
+	if code, resp := post(t, gw+"/v1/events", map[string]any{"events": bought(5, t0+200)}); code != http.StatusAccepted {
 		t.Fatalf("/v1/events: %d %+v", code, resp)
 	}
-	eventually(t, 10*time.Second, "the event did not reach the state", func() bool { return answer().has(item(5)) })
+	eventually(t, 10*time.Second, "the events did not reach the state", func() bool { return answer().has(item(5)) })
 	terminate(t, cmd, 20*time.Second)
 
 	compose(t, "stop", "kafka")
@@ -1034,6 +1039,11 @@ func TestGatewayRestartedKeepsStreamState(t *testing.T) {
 	ingest(t, id("e2e"))
 	dir, item, user := streamBundle(t)
 	preload := []events.Event{{UserID: user(0), ItemID: item(1), TS: t0 + 100}, {UserID: user(0), ItemID: item(2), TS: t0 + 200}}
+	for n := range rec.Crowd { // so that the histories are read
+		for i := 5; i <= 7; i++ {
+			preload = append(preload, events.Event{UserID: user(10 + n), ItemID: item(i), TS: t0 + int64(i)})
+		}
+	}
 	sent := []events.Event{
 		{UserID: user(1), ItemID: item(5), TS: t0 + 1000}, {UserID: user(1), ItemID: item(6), TS: t0 + 1010}, {UserID: user(1), ItemID: item(7), TS: t0 + 1020},
 		{UserID: user(2), ItemID: item(6), TS: t0 + 1030}, {UserID: user(2), ItemID: item(7), TS: t0 + 1040}, {UserID: user(2), ItemID: item(8), TS: t0 + 1050},
@@ -1100,6 +1110,9 @@ func TestGatewayRestartedKeepsStreamState(t *testing.T) {
 			w, err := p.Recommend(ctx, req)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if u == user(1) && w.Coverage == nil {
+				t.Fatalf("nothing is read of %s's history", u)
 			}
 			raw, err := json.Marshal(map[string]any{"user_id": u, "k": req.K, "ts": ts})
 			if err != nil {

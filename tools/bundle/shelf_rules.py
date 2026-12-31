@@ -328,7 +328,7 @@ def asked_of(rows, seed):
 
 def in_their_place(asks, had):
     """The orders by which other customers stand in for the buyers of the asks: of what was asked about, at the buyer's time, by the customer who has not bought it,
-    stands in for nobody yet and whose number of products is nearest to the buyer's others."""
+    whose number of products is nearest to the buyer's others and who stands in for nobody yet, if there is one."""
     gone, taken, out = {v for *_, v in asks}, set(), {}
     left = sorted((u for u in had if u not in gone), key=lambda u: (len(had[u]), u))
     sizes = [len(had[u]) for u in left]
@@ -336,8 +336,8 @@ def in_their_place(asks, had):
         about = tuple(items if case == "two" else items[-1:])
         if (v, about) not in out:
             at = bisect.bisect_left(sizes, len(had[v]) - len(about))
-            near = (left[n] for d in range(len(left)) for n in (at + d, at - d - 1) if 0 <= n < len(left))
-            u = next(u for u in near if u not in taken and not had[u].keys() & set(about))
+            nearest = lambda but: next((u for d in range(len(left)) for n in (at + d, at - d - 1) if 0 <= n < len(left) for u in [left[n]] if u not in but and not had[u].keys() & set(about)), None)
+            u = nearest(taken) or nearest(())
             taken.add(u)
             out[v, about] = [(u, i, had[v][i]) for i in about]
     return [r for rows in out.values() for r in rows]
