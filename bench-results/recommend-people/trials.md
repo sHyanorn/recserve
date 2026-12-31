@@ -994,7 +994,7 @@ Extra is how many more of their products stand there with their orders than with
 
 ## Accounts that open the gate: the share of the first four that are the one buyer's other products, by 5, 10 accounts besides the one that asks
 
-Here each account orders the product and another one of its own. That is not the strongest way: six accounts that all order the same second product open it, by the second reader's count.
+Here each account orders the product and another one of its own. That is not the strongest way: six accounts that all order the same second product open it, by the second reader's count in `reader/`.
 
 ### cosmetics small
 
