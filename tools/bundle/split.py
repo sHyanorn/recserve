@@ -535,8 +535,8 @@ def rows_since(path, d, category, since, now, for_sale):
         key, ts = (user.strip(), item.strip()), int(ts)
         if key in week:
             sent.setdefault(key, []).append(ts)
-        if int(came) < made and (made > since or ts <= since):  # the second for a shop whose clock is ahead, which dates an order after its arrival
-            cancelled += int(came) >= since and (listed is None or key[1] in listed) and not near(ts, bought.get(key, ()))
+        if int(came) < made and (made != since or ts <= since):  # the second for a shop whose clock is ahead, which dates an order after its arrival
+            cancelled += (int(came) >= since or ts > since) and (listed is None or key[1] in listed) and not near(ts, bought.get(key, ()))
             continue
         if (key[0].lower() in NO_ID or key[1].lower() in NO_ID or "\n" in key[1] or rounded("user", "", user) or rounded("item", "", item)
                 or not since - 30 * DAY < ts <= now + HOUR):
@@ -574,6 +574,9 @@ def rows_since(path, d, category, since, now, for_sale):
         sys.exit(f"of the {rows} order lines in the last 7 days of the last export only {found} came as events, and half is the least. The other {rows - found} may be of "
                  "days before your shop began to send its orders, or On hold, which nobody has paid and an export leaves out, or of another way to order, as by telephone, or "
                  f"Kafka lost its data, or the two write a customer or an item differently. If most of your orders never pass the web shop, go on with an export each week. Otherwise {then}")
+    if not came_since and cancelled:
+        sys.exit(f"no purchase has come since the last export was made, at {iso(made)} UTC, but {cancelled} that came before that are not in it, so they count as cancelled. If they "
+                 f"are not, {then}")
     if not came_since:
         sys.exit(f"no purchase has come since the last export ended at {iso(since)} UTC. If your shop has sold since, it no longer sends its orders: look at its "
                  f"plugin. For the orders that are missing {then}")
@@ -1050,8 +1053,14 @@ def main(argv):
         end = a.since
         with open(exported(a.last, a.category)) as f:
             made = int(f.read().split()[2])
-    elif missing or made < end:  # what came after the last order is then new, as the file's time does not say when the export was made
-        made = end
+    else:
+        if missing or made < end - DAY:  # what came after the last order is then new, as the file's time does not say when the export was made. A till may be hours fast
+            made = end
+        if a.last and os.path.exists(path := exported(a.last, a.category)):
+            with open(path) as f:
+                was, _, before = f.read().split()
+            if end <= int(was):  # with no later order than the last export this may be its file, or an older one, copied anew: the copy's time says nothing
+                made = int(before) if end == int(was) else end
     # An export that ends after the clock, or whose zone nobody named, does not say from when on events are new to it (D321).
     if (TAKEN not in form or a.timezone is not None) and end <= now + HOUR:
         with open(exported(a.data, a.category), "x") as f:

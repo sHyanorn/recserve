@@ -173,13 +173,13 @@ long splits "$@" > "$out" || {
 }
 cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
-list=$(grep -E 'first sold in the last 7 days|had no rows in the last export|is the file of the last export|taken as purchases|came since the last export|count as cancelled|over 30 days before the last export|That is most of them|in capital letters alone|your shop usually has|has no order|categories of the last export|later than now|of the last export are gone|not compared with the last export|Are these your customers' "$out" || true)
+list=$(grep -E 'first sold in the last 7 days|had no rows in the last export|is the file of the last export|taken as purchases|came since the last export|count as cancelled|over 30 days before the last export|That is most of them|in capital letters alone|your shop usually has|has no order|categories of the last export|later than now|of the last export are gone|no row is new|not compared with the last export|Are these your customers' "$out" || true)
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts) made=0 older=
 [ ! -e "$week/Shop.exported" ] || read -r _ _ made < "$week/Shop.exported"
 # An export that ends before the bundle served is an old one, unless its file was made after the orders that it lacks: these were cancelled (D437).
 if [ "$ends" -le $((${newest:-0} - 60000)) ]; then
-  [ "${made:-0}" -gt "$newest" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
+  [ "${made:-0}" -gt "$newest" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes. If you have cancelled the newest orders, export again once another one has come"
   older="note: the bundle before this one has orders after $(day "$ends"), up to $(day "$newest"). $csv was made after them and has none of them, so they count as cancelled. If they are not, export again and repeat this"
   list+=${list:+$'\n'}$older
 fi
