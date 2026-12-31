@@ -198,7 +198,12 @@ class Model:
 
     def __init__(self, rule, rows, ix, vecs):
         self.rule, self.vecs, self.m, self.table = rule, vecs.astype(np.float64), build.fold_in_matrix(vecs, REG), table_of(rows, ix, rule)
-        self.some = vecs.any(1)
+        self.some, self.encoder = vecs.any(1), None
+
+    def served(self):
+        """The model with the bundle's encoder, which counts in float32, for the vectors of customers: the last digit can part two items."""
+        self.encoder = build.session(build.unit_encoder(build.fold_in_encoder(self.vecs.astype(np.float32), self.m)).SerializeToString())
+        return self
 
     def ask(self, state, hist, times, ts, asker=-1, again=None):
         """The candidates, their scores by retrieval and their features for a history, and whether any of it was read; given build.bought_again's
@@ -207,7 +212,7 @@ class Model:
         if self.rule.others:
             kept = np.array([state.enough(i, ts, -1 if self.rule.counted else asker, self.rule.others) for i in hist.tolist()], bool)
             hist, times = hist[kept], times[kept]
-        uv = build.unit(build.fold_in(self.m, self.vecs, hist)) if len(hist) else np.zeros(1)
+        uv = np.zeros(1) if not len(hist) else build.encode(self.encoder, hist.tolist()) if self.encoder else build.unit(build.fold_in(self.m, self.vecs, hist))
         popular, window, recent = state.selling(ts, self.rule.people, self.rule.floor)
         now = build.Recency(ts, window, recent, state.first_ts, build.partner_sums(self.table, hist, times, ts) if len(hist) else np.zeros(len(self.vecs)))
         scores = build.source_scores(build.Sources(lambda i: state.row_by(i, ts, self.rule), popular, now), hist.tolist(), len(self.vecs))
@@ -270,7 +275,7 @@ class Shop:
     def lists(self, rule, asks, states=()):
         """For asks, (customer's number, history, times, time) each, ten products in each of the states, the shop's by default: those of the ranker, and for a
         customer of whom nothing is read the best sellers, or with the ranker's order of these."""
-        model, (sess, stats) = Model(rule, self.known, self.ix, self.vectors(False, rule.vectors)), self.ranker(rule)
+        model, (sess, stats) = Model(rule, self.known, self.ix, self.vectors(False, rule.vectors)).served(), self.ranker(rule)
         out = []
         for state in states or [self.state]:
             some = [model.ask(state, *(np.asarray(x, np.int64) for x in (h, times)), ts, u) for u, h, times, ts in asks]
@@ -424,7 +429,7 @@ def auto(a):
     shop = Shop(known)
     raw, history, (sess, own, stats), again = [None, *shop.ix], together.timed(past, shop.ix), shop.product, build.bought_again(shop.known, shop.ix)
     for r in rules:
-        model, right = Model(RULES[r], shop.known, shop.ix, shop.vectors(False, 0)), []
+        model, right = Model(RULES[r], shop.known, shop.ix, shop.vectors(False, 0)).served(), []
         fill = shop.state.fill(T, RULES[r].floor)
         for u, want, had in asked:
             hist, times = history(u, T)[:2]
