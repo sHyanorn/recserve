@@ -1016,6 +1016,17 @@ def test_the_list_of_the_last_export_again(weeks, capsys):
         assert ("sale.csv is the file of the last export, letter for letter. If you have added or taken off items since" in capsys.readouterr().out) == says
 
 
+def test_a_list_that_somebody_forgot(weeks, capsys):
+    """After an export with a list one without it stops, since what the list left out would be back (D431). With --last '' it goes on, and after one without a list too."""
+    d, rows = weeks
+    split.main([written(d, "one", rows), str(d / "one"), "--for-sale", listed(d, range(75))])
+    with pytest.raises(SystemExit, match="what that list left out would be recommended to everybody. Name the new list with --for-sale FILE"):
+        split.main([written(d, "two", rows), str(d / "two"), "--last", str(d / "one")])
+    assert not (d / "two").exists()
+    split.main([str(d / "two.csv"), str(d / "two"), "--last", ""])
+    split.main([str(d / "two.csv"), str(d / "three"), "--last", str(d / "two")])
+
+
 def listed(d, items):
     """The path of a list of these items for sale."""
     (d / "sale.csv").write_text("item_id\n" + "".join(f"i{k}\n" for k in items))

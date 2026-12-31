@@ -114,7 +114,7 @@ Leave them out of the list for sale, the first time and each week. Then the shel
   Compare the numbers that it says it left out with those in your shop. If one is not in the export, the line says so and writes no list, and the split stops. Take the number of a product that you have deleted out of the line. With several languages each translation has a number of its own, so write all of them in.
 - **Add each new product of this kind** yourself, on Shopify too. If you forget one, nothing says so.
 - **If your shop runs already,** change `week.sh`, export both files again and run it today. Until a round ends with the new bundle the old lists stay, and so do pages in a cache. A bundle from before brings the old lists back.
-- **Never run `weekly.sh` without `--for-sale`.** That round takes everything in the orders for on sale, shows these products again and says nothing. `week.sh` has it in its line.
+- **Give `weekly.sh` the list for sale each time,** as `week.sh` does. A round without `--for-sale` stops. With `--last ''` besides it goes on, takes everything in the orders for on sale and shows these products again.
 - **If the split stops** because the list lacks a fifth of what sells, add `--whole-list` to it, and in `week.sh` [as told there](#each-week).
 - **If they are most of what you sell,** show everybody the best sellers: send `visitor` as the customer's ID. The plugin for WooCommerce sends the ID by itself, so leave it out then.
 

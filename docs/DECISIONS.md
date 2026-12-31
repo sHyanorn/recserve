@@ -4400,6 +4400,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Left out: a count of customers that a bundle without a stream window reads from `cooc_counts.npy`, which counts pairs, and a switch
 - Tests: `TestAListReadsWhatEnoughUsersBought` compares each answer with that of a gateway without the rule whose user bought only what a plain count lets through, half of the cases with a bundle's own count and half without a live state. `TestOneUsersOrderMovesNoOtherList` adds one customer's orders beside items that few have. `TestTheKeyIsNotThatOf060` and `TestRunWithoutAWindowOrACount` hold the cache and the log. Planted once each, and each failed one of them: every item read for the user vector, for the candidates, for the ranker and for the own items; six customers in place of seven; pairs counted in place of customers; the bundle's count ignored; the live state alone asked where the bundle does not say; the old key; best sellers from one customer on, and by lines. `test_whom_the_vectors_were_learned_from` and `test_the_core_of_an_export` failed with every order counted, without the k-core, with one pass of it, with the export's last order left out, with the end of its comparison in place of its training's, and with 5 whatever the manifest says
 
+## D431 A round without the list for sale stops if the last export had one
+- Date: 2026-12-31
+- State: in, after 0.6.0, which goes on without a word
+- Problem: with a line that forgot `--for-sale` every item in the orders is for sale. In a made-up shop of 200 customers, on the images of 0.6.0, 7 products that the shop kept out were then in the new bundle and in the customers' lists. The round ended with status 0, and its last lines did not name the list. `week.sh` of docs/SHOPS.md names it, so it happens to whoever types the line
+- Decision: `split` stops if `--last` names files with the checksum of a list (D225) and no `--for-sale` is given, and says that `--for-sale FILE` or, for once, `--last ''` goes on. The checksum is there since 0.5.0, so it holds from the first round after an upgrade
+- Why no warning: the round has swapped by the time that somebody reads it, and the products have been shown
+- What it costs: a shop that sells everything from now on needs `--last ''` once, and that run is not compared with the last export
+
 ## D452 An order that nobody has paid is no purchase on Shopify either
 - Date: 2026-12-31
 - Decision: `shopify.py` leaves out the rows of an order whose Financial Status is `pending`, and counts them with a reason of their own that says what brings them back: the payment, or the owner who marks the order as paid. This amends D171. `paid`, `partially_paid`, `partially_refunded` and `authorized` still count, since there somebody's money is held or taken

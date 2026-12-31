@@ -448,6 +448,9 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
     another way. Last it names the items for sale by the list, the file listed, that are back: those of rows from before the last export's end that its
     files do not have, as with an old list or after an export without their orders (D225). It returns the time of the last export's newest row, or None if there was nothing to compare."""
     paths = [f"{d}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
+    if listed is None and os.path.exists(list_sum(d, category)):
+        sys.exit("the last export came with a list of the items for sale, and this one has none, so what that list left out would be recommended to everybody. Name the new "
+                 f"list with --for-sale FILE. If every item is for sale now, add --last '' to this one run ({d})")
     if missing := [p for p in paths if not os.path.exists(p)]:
         print(f"note: not compared with the last export, since there is no {missing[0]}")
         return
