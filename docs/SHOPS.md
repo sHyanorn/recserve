@@ -70,7 +70,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split day
 
 1. `Date range`: the last two or three years.
 2. `Format`: `CSV`. For `Time` choose `custom` and write `H:i:s`, so that the file has the seconds.
-3. `Filter by order`, `Order statuses`: take out `Pending payment`, which [nobody has paid](https://woocommerce.com/document/managing-orders/order-statuses/). `Processing`, `On hold` and `Completed` stay.
+3. `Filter by order`, `Order statuses`: take out `Pending payment` and `On hold`, which [nobody has paid yet](https://woocommerce.com/document/managing-orders/order-statuses/). Who need not pay could order just to see what others bought. Once paid they are `Processing`, and the next export has them. `Processing` and `Completed` stay. If your shop took `On hold` before, its first round without them says that rows are gone, and if they are over a tenth it wants [`--last ''`](#each-week) once.
 4. `Filter by product`: tick `Skip fully refunded items`.
 5. `Misc settings`: tick `Custom PHP code to modify output` and paste this line, which puts [an ID](#the-customers-id) in the place of each address:
    ```php
