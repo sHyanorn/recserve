@@ -990,6 +990,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: Anyone who could reach the gateway's port could write events into any user's history and read any user's recommendations; Gorse's server takes an API key on its RESTful API. A file keeps the token out of process listings and environment dumps, which show a flag's value and a variable. Checking before the limits keeps requests without the token from spending the rate and the slots of the clients that have it.
 - Alternatives: the token in an environment variable or a flag (process listings and dumps show both); TLS client certificates or OAuth (a PKI or an authorization server for one shared secret); a token per client (a list of clients to keep, where no limit or metric is per client yet); the probes and `/metrics` behind the token too (the kubelet and Prometheus would each need it, and neither route reads a user's data or writes)
 - Amended 2026-12-22: `TestBearerToken` and `TestBearerTokenBeforeTheLimits` also send the scheme alone and the scheme with an empty token.
+- Amended 2026-12-31: the token's file that docs/RUNNING.md made with `umask 077` is its owner's alone, and in its image the gateway runs as user 65532, so it did not start. The page has a way for a container, with `chown`. Tried with the `compose.yaml` of docs/SHOPS.md, a request with the token and one without, and a round of `weekly.sh`
 
 ## D087 A release starts by hand on GitHub's Actions page too, and its run makes the tag
 - Date: 2026-12-22
@@ -1121,6 +1122,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: The images were published and no document could be followed with them: the path of ONNX Runtime stood in the Dockerfile, a swap could not reach the admin port, and a bundle needed a clone, uv and a C compiler. A shop now needs Docker, its CSV and three commands
 - Limits: linux/amd64 only. README.md on main names the version in CHANGELOG.md before its images are published. The build slows with the share of the best-selling item, since each request of the ranker's training counts that item's pairs: with one item in a third of 360,000 rows, and ten in three quarters, it took 117 s. Docker makes a missing directory to mount as root, and the tools then run as root
 - Alternatives: a fixed user with `--user "$(id -u):$(id -g)"` in every command (left out once, it ends in a permission error); the tools in the gateway's image (Python and 300 MB in what serves); `tokenizers` in a dependency group of its own (changes the lock file that the recorded runs name, for the same image)
+- Amended 2026-12-31: a directory with the mode 700, or a file with 600, ended the start with `permission denied` and no word more. The error now says as which user the gateway runs and which commands help
 
 ## D097 A gateway starts while Valkey cannot be reached
 - Date: 2026-12-23
@@ -3894,6 +3896,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - In the bundle `categories.json` holds for each name the items, those that the most customers bought first. `popular.npy` could not order them: it has at most 500 items, of the last 30 days. A bundle with the file loads in a gateway of before, which leaves the file unread
 - An item that is new since the bundle, or has changed its category, waits for the next one, as every new item does
 - **A week whose list has lost the categories** would turn every category's page into a 404 without a word. So the split with `--last` warns if more than half of the last export's names are gone, and `weekly.sh` shows the line at its end. That one condition covers a column that is not there, an empty one, and names in another language. It is no stop: a shop may rename its categories
+- Amended 2026-12-31: an export of products without `Published` was told to name a column with `--item-column`, which then failed at the file of the orders. A list whose first column is `ID`, with no other name for the item, is now said to lack `Published`, and where to choose it
 
 ## D309 `coverage` with a category counts one shard
 - Date: 2026-12-26
@@ -4059,6 +4062,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **An event that no row can hold** is left out and counted: one without a customer or an item, or with a time over 30 days before E. The gateway takes a time in 1980, and Kafka keeps it for two years, so to refuse it as in an export would stop each round until the next one
 - Seen on compose with a made-up shop of 20 orders a day in Melbourne: with `--timezone Australia/Melbourne` the bundle was that of the export (038860b41146). With `--timezone UTC` the round said 11 hours, without a zone it said that `Shop.exported` is missing, with a new Kafka volume it found 0 of 320 lines, and with records deleted it said so. Each time the old bundle went on. A round killed in the split, and then run again, gave the bundle of the export
 - Limits: if Kafka lost data within those 7 days the round may stop though all since E is there, and one export mends it. A loss after E of a part of the events, as after a gateway was down for hours, is seen by the days without an order alone (D300)
+- Amended 2026-12-31: the messages of the round name WooCommerce's three statuses. An export without `Processing` lacks the orders of the last days, and they came as events before its end, so no round without an export takes them. Orders that are `On hold` are in the export and not yet among the events, which counts against the half
 
 ## D322 A round from events stops if the shop sends no more
 - Date: 2026-12-27
@@ -4234,6 +4238,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What it costs: a round whose times agree asked about one row, and now asks about 200. That was 756 requests in 7 s on compose
 - Limits: an export made within hours of the change of the clocks can be warned, if most of its 200 newest rows are of the hour that comes twice. These do count twice, and only the cause is another. With half of the orders sent 2 of 2,032 rounds of UCI are warned without cause
 - docs/RUNNING.md has the export without seconds among the causes, and the way out: seconds in the export, `--last ''` once and an empty Valkey
+- Amended 2026-12-31: an export whose newest order is over five minutes later than this machine's clock gives a warning with both times, in the last lines of the round too. A zone east of UTC that nobody named does that. It does not stop, since the clock may be the wrong one. The split still refuses times over a day ahead
 
 ## D337 The rule of the half stays as it is for small shops and mended plugins
 - Date: 2026-12-27

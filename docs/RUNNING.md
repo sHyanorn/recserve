@@ -71,6 +71,7 @@ purchases: 271 came since the last export, which ended on 2026-12-20, 267 a week
 
 - **Far fewer a week than the export has:** your shop does not send all of them. **Far more:** somebody else may send some. Whoever reaches the port of `/v1/events` can, so keep it closed or [set a token](#a-token-on-the-api). The next export is free of them.
 - **A purchase counts once,** also if the export has it. An event is a row of the export if customer and item are the same and the times are less than a minute apart, since some exports give no seconds. So a customer who buys the same item twice within a minute counts once. The number of pieces does not count, as in an export: three of one item in an order are one purchase.
+- **An order that came before the export ended** is taken from the export alone. So in WooCommerce the export needs all three statuses, `Processing`, `On hold` and `Completed`.
 - **An order that is paid later** is in the next round, though it is older than the last export.
 - **An order that was sent back** leaves the bundle with the next export. The gateway keeps it in its customer's history until the retention ends it, so they are not offered its items as new ones.
 - **A purchase without a customer or an item,** or with a time more than 30 days before the end of the last export, is left out and counted.
@@ -83,7 +84,7 @@ purchases: 271 came since the last export, which ended on 2026-12-20, 267 a week
 |---|---|
 | `Shop.exported is missing` | The last export was split by 0.6.0 or before, its times have no zone and `--timezone` did not name it, or its last order is over an hour ahead of the clock |
 | `the last export gives its orders 11 hours later than your shop sent them` | `--timezone` named another zone than the shop's. Add `--last ''` to the next round, and see [below](#when-purchases-count-twice). One hour: the shop's settings have an offset as `UTC+2`, and `--timezone` a city, which changes its clocks ([WooCommerce](SHOPS.md#woocommerce)) |
-| `only 12 came as events, and half is the least` | Of the order lines in the last 7 days of the export under half came as events too. The others may be of days before the shop began to send, or of another way to order, as by telephone, or Kafka lost its data, or a customer or an item is written another way |
+| `only 12 came as events, and half is the least` | Of the order lines in the last 7 days of the export under half came as events too. The others may be of days before the shop began to send, or `On hold`, or of another way to order, as by telephone, or Kafka lost its data, or a customer or an item is written another way |
 | `may be deleted from Kafka` | `KAFKA_RETENTION_HOURS` is shorter than the time since a week before the export's end |
 | `no purchase has come since the last export` | None at all |
 | `no purchase has come for 9 days` | 7 days or more up to now without one, in which the shop usually has 10 orders or more |
@@ -126,7 +127,7 @@ warning: new-orders.csv has no order with a customer from 2026-12-21 to 2026-12-
 
 A purchase that your shop sends as it happens and that the export gives at another time is two purchases to the gateway. Before it loads an export, `weekly.sh` asks the gateway for the customers of the 200 newest rows since the last export. It says `purchases count twice` if the gateway took five of these purchases or more at another time than the export gives, and under a third as many at the same one (D224, D336). A gateway with `-api-token-file` does not answer it, and it then says nothing. Three causes:
 
-- **The export's zone is wrong,** by hours. Give the next export the right one, once with `--last ''`, since the times of the last export differ: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin --last ''`. East of UTC the export that you have is refused then, as `older than the bundle served`: its last order now counts as an hour or more earlier. Take one that ends after the time in that message, as the next day's.
+- **The export's zone is wrong,** by hours. If its newest order is then later than now, the split says so with both times. Give the next export the right one, once with `--last ''`, since the times of the last export differ: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin --last ''`. East of UTC the export that you have is refused then, as `older than the bundle served`: its last order now counts as an hour or more earlier. Take one that ends after the time in that message, as the next day's.
 - **The export gives no seconds,** as that of WooCommerce's plugin until [`H:i:s` is set](SHOPS.md#woocommerce). A purchase of 14:20:37 stands in it at 14:20. Set it, export again and give this one round `--last ''`, since every time in the last export differs: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin --last ''`.
 - **The shop sends another precision,** as milliseconds or a time of its own where the export has the order's seconds. Send the order's time.
 
@@ -370,6 +371,14 @@ bin/gateway -bundle data/bundle/<version> -api-token-file token
 curl -s localhost:8080/v1/recommend -H @<(echo "Authorization: Bearer $(cat token)") -d '{"user_id":"AFFZVSTUS3U2ZD22A2NPZSKOCPGQ","k":10}'
 bin/loadgen -split data/Video_Games.test.csv.gz -rate 200 -duration 30s -api-token-file token
 ```
+
+**In a container** the gateway runs as user 65532, and a file that you alone may read stops its start with `permission denied`. In the directory that it has at `/data`, as root:
+
+```bash
+openssl rand -hex 32 > token && chown 65532 token && chmod 400 token
+```
+
+Then add `-api-token-file=token` to the gateway's flags: at the end of `docker run`, or under `command` in `compose.yaml`. The shop sends the token too, a WooCommerce shop with [the plugin](SHOPS.md#on-the-page) by its `wp-config.php`. The report of `weekly.sh` then has `no answer` in place of the three customers' lists.
 
 The gateway speaks plain HTTP, so the token crosses the network as it is: beyond a network you trust, put a proxy that terminates TLS in front of it.
 

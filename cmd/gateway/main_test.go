@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -428,6 +429,24 @@ func TestRunOnReplicas(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("still running 20 s after SIGTERM")
+	}
+}
+
+// The error of a file that the gateway may not read says who must be able to,
+// wherever the start fails on it, and another error stays as it is.
+func TestAFileThatTheGatewayMayNotRead(t *testing.T) {
+	who := fmt.Sprintf("runs as user %d", os.Getuid())
+	denied := &fs.PathError{Op: "open", Path: "token", Err: syscall.EACCES}
+	if got := unread(fmt.Errorf("-api-token-file: %w", denied)); !strings.HasPrefix(got.Error(), "-api-token-file: open token: permission denied. ") || !strings.Contains(got.Error(), who) {
+		t.Errorf("%v, want the error and %q", got, who)
+	}
+	for _, err := range []error{
+		&fs.PathError{Op: "open", Path: "token", Err: syscall.ENOENT},
+		&net.OpError{Op: "listen", Net: "tcp", Err: os.NewSyscallError("bind", syscall.EACCES)}, // of a port below 1024
+	} {
+		if got := unread(err); got != err { //nolint:errorlint // the same one, not one like it
+			t.Errorf("%v became %v", err, got)
+		}
 	}
 }
 

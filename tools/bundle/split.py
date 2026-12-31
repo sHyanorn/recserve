@@ -210,6 +210,9 @@ def list_columns(path, head, item):
     if item is None and names[:1] == ["id"] and "published" not in places and len(head) == 4:
         return 0, 1, 2, 3
     woocommerce = item is None and names[:1] == ["id"] and "published" in places
+    if item is None and names[:1] == ["id"] and not woocommerce and not {plain(name) for name in NAMES["item"]} & places.keys():
+        sys.exit(f"{path} line 1: {','.join(head)!r} lacks the column 'Published'. In WooCommerce open Products, Export and choose the columns ID, Name, Published and "
+                 "Categories, as docs/SHOPS.md says")
     at = 0 if woocommerce else find_columns(path, head, {"item": item})["item"]
     title = next((i for i, name in enumerate(names) if name in TITLES | {"name"} and i != at), None)
     return at, title, places["published"] if woocommerce else None, places.get("categories")
@@ -507,7 +510,8 @@ def rows_since(path, d, category, since, now):
 
     rows = sum(map(len, week.values()))
     found = sum(near(ts, sent.get(key, ())) for key, times in week.items() for ts in times)
-    then = f"run one round with a new export, as bash weekly.sh new-orders.csv with its options. {d} is as it was"
+    then = ("run one round with a new export, as bash weekly.sh new-orders.csv with its options, of WooCommerce with the statuses Processing, On hold and Completed. "
+            f"{d} is as it was")
     # Whether the export's times are of another zone: from its newest row back, since the clocks may have changed days before its end (D333). Zones differ by quarters
     # of an hour, up to 14 hours.
     shifts = Counter()
@@ -520,8 +524,8 @@ def rows_since(path, d, category, since, now):
                      f"offset, Etc/GMT-2 for UTC+2 and Asia/Kolkata for UTC+5:30. Add --last '' for this once, and {then}")
     if 2 * found < rows:
         sys.exit(f"of the {rows} order lines in the last 7 days of the last export only {found} came as events, and half is the least. The other {rows - found} may be of "
-                 "days before your shop began to send its orders, or of another way to order, as by telephone, or Kafka lost its data, or the two write a customer or an "
-                 f"item differently. If most of your orders never pass the web shop, go on with an export each week. Otherwise {then}")
+                 "days before your shop began to send its orders, or On hold, as the plugin sends an order once it is paid, or of another way to order, as by telephone, or "
+                 f"Kafka lost its data, or the two write a customer or an item differently. If most of your orders never pass the web shop, go on with an export each week. Otherwise {then}")
     if not came_since:
         sys.exit(f"no purchase has come since the last export ended at {iso(since)} UTC. If your shop has sold since, it no longer sends its orders: look at its "
                  f"plugin. For the orders that are missing {then}")
@@ -654,7 +658,7 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
 
 def main(argv):
     p = argparse.ArgumentParser(description="Write the three split files build.py reads from one CSV of a shop's events.")
-    p.add_argument("csv", metavar="CSV")
+    p.add_argument("csv", metavar="CSV", help="the shop's orders, a row for each item: of WooCommerce those with the status Processing, On hold or Completed")
     p.add_argument("data", metavar="DATA", help="the directory of the three files, made if it is not there")
     p.add_argument("--since", type=int, metavar="MS", help="CSV holds what ingest -purchases wrote from a week before MS on, the end of the last export: "
                    "the new files are those of --last with these purchases")
@@ -888,6 +892,9 @@ def main(argv):
     users = {u for _, u, _ in rows}
     print(f"kept: {len(rows)} rows of {len(users)} users and {items} items, "
           f"{iso(times[0])} to {iso(times[-1])} UTC")
+    if a.since is None and end > now + 5 * MINUTE:  # which this machine's clock may be behind
+        print(f"warning: the newest order in {a.csv} is of {iso(end)} UTC, later than now, {iso(now)} UTC. Most likely --timezone is missing or names another zone than the "
+              "shop's. A purchase that the shop also sends as it happens then counts twice")
     if double := sum(n > 1 for n in Counter(u.lower() for u in users).values()):
         print(f"note: {double} users are here under two IDs or more that differ in capital letters alone, and each ID counts as a user of its own; "
               "if each is one person, write the IDs in small letters, here and in the requests")

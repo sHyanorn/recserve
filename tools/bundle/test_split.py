@@ -524,10 +524,14 @@ def test_most_categories_are_gone(tmp_path, capsys, clock, head, names, gone):
         assert re.search(re.search(r"^list=\$\(grep -E '([^']*)'", (ROOT / "deploy/weekly.sh").read_text(), re.M)[1], lines[0])
 
 
-def test_a_list_that_is_not_woocommerce_s(tmp_path, clock):
+@pytest.mark.parametrize("text, says", [
+    ("id,name,color,price\ni1,Shirt,red,3\n", "line 2: 'color' is 'red'; want 1, 0, -1 or 2, as WooCommerce's export of products has"),
+    ("ID,Name,Categories\n1,Thing,Toys\n", "line 1: 'ID,Name,Categories' lacks the column 'Published'. In WooCommerce open Products, Export and choose the columns ID, Name, Published"),
+], ids=["another file", "Published was not chosen"])
+def test_a_list_that_is_not_woocommerce_s(tmp_path, clock, text, says):
     export(tmp_path / "e.csv")
-    (tmp_path / "s.csv").write_text("id,name,color,price\ni1,Shirt,red,3\n")
-    with pytest.raises(SystemExit, match="s.csv line 2: 'color' is 'red'; want 1, 0, -1 or 2, as WooCommerce's export of products has"):
+    (tmp_path / "s.csv").write_text(text)
+    with pytest.raises(SystemExit, match=f"s.csv {says}"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
 
 
@@ -1321,6 +1325,7 @@ def test_events_that_do_not_follow_the_export(live, zone, change, says):
     with pytest.raises(SystemExit, match=says) as stopped:
         from_events(d, "next", "z", change([r for r in rows if r[2] >= day(16)]))
     assert "run one round with a new export" in str(stopped.value) and not (d / "next").exists()
+    assert "with the statuses Processing, On hold and Completed" in str(stopped.value)
 
 
 @pytest.mark.parametrize("a_day, days, quiet, stops, names", [
@@ -1340,6 +1345,18 @@ def test_a_shop_that_sends_no_more(tmp_path, clock, capsys, a_day, days, quiet, 
         from_events(tmp_path, "next", "last", [r for r in rows if r[2] >= day(20)])
     assert bool(warned(capsys)) is names
     assert (tmp_path / "next").exists() is (stops is None)
+
+
+@pytest.mark.parametrize("ahead, says", [(-HOUR, False), (4 * 60_000, False), (6 * 60_000, True), (11 * HOUR, True)])
+def test_an_order_later_than_now(tmp_path, clock, capsys, ahead, says):
+    """An export that ends after this machine's clock was most likely read in another zone. It is said with both times, in words that weekly.sh shows at its end,
+    and stops nothing. A clock may be some minutes behind."""
+    shift = NOW - max(ts for _, _, ts in small_shop(10, days=60)) + ahead
+    split.main([written(tmp_path, "e", [(u, i, ts + shift) for u, i, ts in small_shop(10, days=60)]), str(tmp_path / "d"), "--timezone", "UTC"])
+    said = [line for line in capsys.readouterr().out.splitlines() if "later than now" in line]
+    assert [f"is of {split.iso(NOW + ahead)} UTC, later than now, 2026-01-01 00:00:00 UTC." in line for line in said] == [True] * says
+    shown = re.search(r"^list=\$\(grep -E '([^']*)'", (ROOT / "deploy/weekly.sh").read_text(), re.M)[1]
+    assert all(re.search(shown, line) for line in said)
 
 
 def part(rows, share, seed=4):
