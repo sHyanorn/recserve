@@ -530,7 +530,7 @@ def rows_since(path, d, category, since, now, for_sale):
 
     rows = sum(map(len, week.values()))
     found = sum(near(ts, sent.get(key, ())) for key, times in week.items() for ts in times)
-    then = ("run one round with a new export, as bash weekly.sh new-orders.csv with its options, of WooCommerce with the statuses Processing and Completed. "
+    then = ("run one round with a new export, as bash weekly.sh new-orders.csv with --for-sale and your other options, of WooCommerce with the statuses Processing and Completed. "
             f"{d} is as it was")
     # Whether the export's times are of another zone: from its newest row back, since the clocks may have changed days before its end (D333). Zones differ by quarters
     # of an hour, up to 14 hours.
@@ -961,7 +961,7 @@ def main(argv):
         # With events, days without an order up to now may mean that the shop sends none, and the old orders alone give no new lists (D322).
         if a.since is not None and (quiet := (now - times[-1]) // DAY) >= 7 and (EPOCH + datetime.timedelta(milliseconds=times[-1])).astimezone(zone).date() < min(away[-1]):
             sys.exit(f"no purchase has come for {quiet} days, and your shop usually has {sum(away[-1].values()):.0f} orders in such a time. If it was open, it no "
-                     "longer sends them: look at its plugin, and run one round with a new export, as bash weekly.sh new-orders.csv with its options")
+                     "longer sends them: look at its plugin, and run one round with a new export, as bash weekly.sh new-orders.csv with --for-sale and your other options")
     made = min(now, int(os.path.getmtime(a.csv) * 1000))
     if (a.since is None and now - end < STREAM_DAYS * DAY and (rest := broke_off((row[0] for row in itertools.chain(kept, unlisted)), made, zone))
             and (missing := gaps(recent, end, zone, made))):
