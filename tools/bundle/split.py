@@ -573,13 +573,15 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
     if missing := [p for p in paths if not os.path.exists(p)]:
         print(f"note: not compared with the last export, since there is no {missing[0]}")
         return
-    before, had_items = [], set()
+    before, had_items, older = [], set(), []  # older: the times of the rows from before since
     for path in paths:
         with gzip.open(path, "rt", newline="") as f:
             for user, item, _, ts in itertools.islice(csv.reader(f), 1, None):
                 had_items.add(item)
                 if int(ts) >= since:
                     before.append((int(ts), user, item))
+                else:
+                    older.append(int(ts))
     if not before:
         print(f"note: not compared with the last export, since {d} has no row from {iso(since)} on")
         return
@@ -626,7 +628,8 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
             thin.append((these, len(then & now), len(then)))
     if share >= LEAST and not thin:
         new = {row for row in kept.difference(before) if row[0] not in same.get(row[1:], ())}
-        print(f"{found} ({d})", *[gone] * bool(lost), f"{len(new)} rows are new, the newest of {iso(max(new)[0])[:10]}" if new else
+        earlier = f". Its {len(older)} earlier rows, from {iso(min(older))[:10]} on, are not compared, since this one begins later" if older else ""
+        print(f"{found} ({d}){earlier}", *[gone] * bool(lost), f"{len(new)} rows are new, the newest of {iso(max(new)[0])[:10]}" if new else
               "no row is new: is this the last export again?", sep="\n")
         first, end = min(before)[0], max(before)[0]
         back = Counter(item for ts, _, item in new if first <= ts <= end and item not in had_items)

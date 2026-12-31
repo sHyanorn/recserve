@@ -14,6 +14,7 @@ import collections
 import concurrent.futures
 import csv
 import datetime
+import itertools
 import json
 import os
 import pathlib
@@ -77,27 +78,28 @@ def tables(out):
               f"beyond it {beyond:.3f}\n\n| export up to | its newest file from | customers | difference, 95% interval |\n|---|---|---:|---:|")
         for (day, begins, _), m, e, s in zip(got, mean, error, size):
             print(f"| {day} | {begins} | {s:,.0f} | {m:+.3f} ({m - 1.96 * e:+.3f} to {m + 1.96 * e:+.3f}) |")
-        # Equally good over the year: each month's own difference, drawn in to what is beyond the customers' draw, around 0.
-        off = (mean - mean.mean()) * beyond / mean.std(ddof=1)
         # From each export the next whose newest file begins after this one ends, and so on.
         after = [next((j for j in range(k, len(got)) if got[j][1] >= got[k][0]), None) for k in range(len(got))]
-        apart = [(k, j, after[j]) for k, j in enumerate(after) if j]
-        print("\n| customers | one export | two months that follow say the same | three | two exports whose newest files share no order | three |\n|---:|---:|---:|---:|---:|---:|")
-        for n_ in SIZES:
-            words = np.zeros((len(cells), FILES), int)
+        two = [(k, j) for k, j in enumerate(after) if j]
+        three = [(k, j, after[j]) for k, j in two if after[j]]
+        theirs = np.array(json.loads((HERE / "pairs.json").read_text())[f"uci, whole: {name}"], float)
+        theirs = theirs[:, 1] @ theirs[:, 2] / theirs[:, 2].sum()
+        print(f"\nEach share is of the runs, or pairs or threes of runs, that all say that the bundle beats the other. Without a shared order there are {len(two)} pairs and "
+              f"{len(three)} threes.\n\n| over the year the bundle finds | customers | one run | two exports a month apart | two without a shared order | three | two of months drawn at random | three |"
+              "\n|---|---:|---:|---:|---:|---:|---:|---:|")
+        for ratio, n_ in itertools.product((1, 1.2, 1.5), SIZES):
+            # Each month's own difference, drawn in to what is beyond the customers' draw, around the mean that the ratio gives.
+            off = (mean - mean.mean()) * beyond / mean.std(ddof=1) + (ratio - 1) * theirs
+            beats = np.zeros((len(cells), FILES), bool)
             for k, ((d, w), m) in enumerate(zip(cells, mean)):
                 counts = rng.multinomial(n_, w / w.sum(), FILES)
                 x = d - m + off[k]
                 its = counts @ x / n_
                 half = stats.t.ppf(0.975, n_ - 1) * np.sqrt((counts @ x**2 / n_ - its**2) / (n_ - 1))
-                words[k] = np.where(counts[:, d != 0].sum(1) >= 6, (its > half).astype(int) - (its < -half), 0)
-
-            def same(*rows):
-                return abs(sum(rows)) == len(rows)
-            row = [np.mean(words != 0), np.mean([same(*words[k : k + 2]) for k in range(len(words) - 1)]), np.mean([same(*words[k : k + 3]) for k in range(len(words) - 2)]),
-                   np.mean([same(words[k], words[j]) for k, j, _ in apart]), np.mean([same(words[k], words[j], words[i]) for k, j, i in apart if i])]
-            print(f"| {n_:,} |" + "".join(f" {share:.1%} |" for share in row))
-        print(f"\nPairs without a shared order: {len(apart)}, and threes: {sum(i is not None for *_, i in apart)}.")
+                beats[k] = (its > half) & (counts[:, d != 0].sum(1) >= 6)
+            row = [beats.mean(), *(np.mean([np.logical_and.reduce(beats[list(runs)]) for runs in some]) for some in (itertools.pairwise(range(len(cells))), two, three)),
+                   beats.mean() ** 2, beats.mean() ** 3]
+            print(f"| {'as much' if ratio == 1 else f'{ratio} times'} | {n_:,} |" + "".join(f" {share:.1%} |" for share in row))
 
 
 if __name__ == "__main__":

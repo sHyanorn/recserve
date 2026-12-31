@@ -141,7 +141,22 @@ docker run --rm --network host -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:
 
 It says that the bundle beats the best sellers, that it does worse, or that the file cannot tell, by the 95% interval of the difference and at least six customers for whom the two differ. If the bundle does not beat them, the last line says what you can show today with what you have. The last table asks whether it is better than a list that you can write yourself: what the customer bought most often, of equals what sold more in the last 14 days, and then the best sellers. There the bundle answers with `"own":"auto"`, and items that the customer bought before count too (D392). The sentences go by the row of all customers, and the row of those with several orders is there to look at. The gateway that serves cannot be asked: its bundle has learned from the file (D156).
 
-**One run is not enough to decide.** For the customers and the weeks of its file each sentence is wrong in about 5% of the cases at most, where two lists are equally good ([simulated](../../bench-results/compare-bundles/verdicts.md), D390). But lists trade places over the year. At a wholesaler two that are equally good over 13 months would get a word in 40% to 46% of the files with 1,000 customers, 12% to 15% with 200 and 6% to 7% with 40 ([record](../../bench-results/compare-bundles/months.md)). And a run says two sentences with one bundle and five with two, so that at least one is wrong in up to 10% and 25% of the runs. Compare again on later exports, and decide when they say the same.
+**One run is not enough to decide.** About 5% wrong words hold for one sentence, and for other customers of the same weeks ([simulated](../../bench-results/compare-bundles/verdicts.md), D390). A run says two sentences with one bundle and five with two, and lists trade places over the year. So ask once more on the orders from before the `--cutoff`, which share none with this file, and with 1,000 customers or more twice more. The files of `day1` have them:
+
+```bash
+zcat day1/Shop.train.csv.gz day1/Shop.valid.csv.gz | awk 'NR == 1 || !/^user_id,parent_asin,/' > earlier.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split earlier.csv day0
+```
+
+Then build, start the gateway and compare as above, with `day0` for `day1` and the `--cutoff` that this split prints. The next week's export helps little, since its newest tenth is nearly the same. At a wholesaler, where the bundle is as good as the other list over 13 months, this many runs all say that it beats it ([record](../../bench-results/compare-bundles/months.md)):
+
+| customers in the newest file | one run | two | three |
+|---:|---:|---:|---:|
+| 40 | 2% to 3% | 0.1% | 0% |
+| 200 | 6% to 7% | up to 0.7% | 0% |
+| 1,000 | 20% to 23% | up to 7.5% | up to 1.2% |
+
+It has a price. If the bundle truly finds 1.2 times the new items, with 200 customers one run says so in 59% of the cases, and two both do in 36%. So a bundle that does not get the word twice may be better all the same.
 
 **With two bundles** built from the same three files, both with `--cutoff`, start a gateway on each beside the one that serves: `bundle-a` on the kind of bundle that you serve now, `bundle-b` on the other. The third command waits until both have loaded their files, five minutes at most, and asks both:
 
