@@ -4686,3 +4686,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   4. as 3, and if the export goes back a year or more, so that the closing days of a year are among those of before
 - What is counted: an export made at 04:17 on each day of UCI Online Retail II, the electronics shop and the cosmetics shop, whole and with customers drawn until 1,000 and 100 orders a week are left (D300), from the 15th day on. Every seventh day is a round, so the seven weekdays are seven shops. Nothing is missing in them, so each warning is a false one, a holiday too. Beside them stand made-up shops of two years with 5, 20 and 100 orders a day: open each day, closed at weekends, on Sundays and eight holidays, and closed for two weeks in summer and one at Christmas
 - **The line: a rule may go in if it warns in under 1 of 100 weeks at each of the three real shops and each kind of made-up shop, over its sizes.** Of those that may, the one that finds the most exports that lack their last four days. If none may, the split stays as it is
+
+## D392 `compare-bundles` sets `"own":"auto"` against the list that a shop can write itself
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Problem: the first question of a shop is whether recserve is better than a simple list of its own. `compare-bundles` counted items new to the customer alone, against the best sellers. A reader had to write the other count
+- Decision: one more table in the same run, without an option. Each gateway is asked once more for every customer, with `"own":"auto"`, and the list beside it holds what the customer bought most often, of equals what sold more in the 14 days before, and then the best sellers that the gateway gives a stranger. It is the list of [docs/RUNNING.md](RUNNING.md#items-to-buy-again), list a of D164. Every item counts that the customer buys in the file, bought before or not. The verdict is by the rule of D390
+- The list goes by all orders of the three files. A gateway reads a customer's latest 500 of the last year
+- The run takes about half as long again, since it asks three times for a customer in place of twice
+- Not done: BM25 and the better lists of README.md's table. A shop does not write these itself, and each takes more code than the question is worth

@@ -40,11 +40,13 @@ PROBE = 100  # the most items that an answer holds
 OFTEN = "with orders at two times or more before"
 FEWEST = 6  # customers with more or fewer right items from one than from the other, for a verdict (D187)
 ASKED = 20_000  # customers, the most that are asked for (D197)
+STREAM = 14  # the days of sales in the simple list, those of the best sellers with README.md's options
 WAIT = 300  # seconds in which the gateways must have loaded their files
 TODAY = ("What you can do today: {} show the best sellers, which the gateway gives for a user ID without events, with what the customer has "
-         "bought in exclude. An item's page is another matter: /v1/similar shows what goes with the item. If the split says that customers buy "
-         "again, \"own\":\"auto\" gives places to those items, which this count leaves out. Compare again when you have more orders.")
-NOTE = ("A right item is one that the customer buys in this file and never bought before; buying again does not count. They bought these items "
+         "bought in exclude. An item's page is another matter: /v1/similar shows what goes with the item. If customers buy again, look at the last table. "
+         "Compare again when you have more orders.")
+NOTE = ("A right item is one that the customer buys in this file, and but for the last table one that they never bought before. The simple list there is one that a shop "
+        f"can write itself: what the customer bought most often, of equals what sold more in the {STREAM} days before, and then the best sellers. They bought these items "
         "without having been shown them, so only an A/B test tells what a bundle sells. Judge a bundle that you chose by this file on the next one. "
         f"It takes {FEWEST} customers with another number of right items to say that one is better. "
         "If you built the one you keep with --cutoff, build it again without and serve that.")
@@ -156,13 +158,21 @@ def verdict(low, high):
     return "This file cannot tell the two apart. Keep A, unless B has newer orders or items."
 
 
-def against_the_best(name, low, high):
-    """What the interval of a bundle - the best sellers says."""
+def against(what, name, low, high):
+    """What the interval of a bundle - what, the best sellers or the simple list, says."""
     if low > 0:
-        return f"{name[0].upper()}{name[1:]} beats the best sellers."
+        return f"{name[0].upper()}{name[1:]} beats {what}."
     if high < 0:
-        return f"{name[0].upper()}{name[1:]} does worse than the best sellers."
-    return f"This file cannot tell {name} from the best sellers."
+        return f"{name[0].upper()}{name[1:]} does worse than {what}."
+    return f"This file cannot tell {name} from {what}."
+
+
+def simple_list(times, ts, sold, best):
+    """What a shop can show without a bundle: the items that a customer has bought most often, by times, {item: how often}, of equals what sold more in the
+    STREAM days before ts, by sold, {item: its times in order}, and then the best sellers."""
+    def order(item):
+        return -times[item], bisect.bisect_left(sold[item], ts - STREAM * fresh.DAY) - bisect.bisect_left(sold[item], ts), item
+    return [*sorted(times, key=order), *best][:K]
 
 
 def figures(theirs, ours):
@@ -182,18 +192,21 @@ def main(data, a, b, category):
     for name, address in zip("AB", addresses):
         if not ready(address, until):
             sys.exit(f"no verdict: {name}, {address}, is not ready after {WAIT // 60} minutes. docker logs says why")
-    before, orders, times = defaultdict(set), defaultdict(set), []
+    before, orders, times, sold = defaultdict(Counter), defaultdict(set), [], defaultdict(list)
     for split in ("train", "valid"):
         for user, item, ts in build.read_split(data, split, category):
-            before[user].add(item)
+            before[user][item] += 1
             orders[user].add(ts)
             times.append(ts)
+            sold[item].append(ts)
     asked, bought = {}, defaultdict(set)
     for user, item, ts in build.read_split(data, "test", category):
         asked[user] = min(ts, asked.get(user, ts))
         bought[user].add(item)
         times.append(ts)
-    times.sort()
+        sold[item].append(ts)
+    for its in (times, *sold.values()):
+        its.sort()
     first, buyers = min(asked.values()), len(asked)
     drawn = set(np.random.default_rng(1).permutation(buyers)[:ASKED].tolist())
     asked = {user: ts for n, (user, ts) in enumerate(asked.items()) if n in drawn}
@@ -219,6 +232,7 @@ def main(data, a, b, category):
         results = list(ex.map(lambda address: ask(address, asked, quiet), addresses))
         probed = list(ex.map(lambda address: ask(address, probes, k=PROBE, own=PROBE), addresses))
         best = list(ex.map(lambda address: ask(address, asked, quiet, nobody, before), addresses))
+        auto = list(ex.map(lambda address: ask(address, asked, quiet, own="auto"), addresses))
     if buyers > len(asked):
         print(f"asked for {len(asked)} of the {buyers} customers of {category}.test.csv.gz, drawn at random")
     for name, address, (answers, failed, version) in zip("AB", addresses, results):
@@ -228,7 +242,7 @@ def main(data, a, b, category):
     for name, (lists, _, _) in zip("AB", best):
         if short := sum(len(x["items"]) < K for x in lists.values()):
             print(f"{name}: {short} of the {len(lists)} lists of best sellers hold fewer than {K} items")
-    if faults := sum((failed for _, failed, _ in results + probed + best), Counter()):
+    if faults := sum((failed for _, failed, _ in results + probed + best + auto), Counter()):
         sys.exit(f"no verdict: every customer needs {'both answers' if b else 'an answer'}, and {'; '.join(faults)}. Start {'both gateways' if b else 'the gateway'} with -preload of the three files and every -budget- flag "
                  "at 0, and ask again")
     for name, (answers, _, _) in zip("AB", results):
@@ -245,7 +259,7 @@ def main(data, a, b, category):
     groups = [(name, users) for name, users in (("all", list(asked)), (OFTEN, [u for u in asked if len(orders.get(u, ())) > 1])) if users]
 
     def right(answers, users):
-        return hits([[i["id"] for i in answers[u]["items"]] for u in users], [bought[u] - before.get(u, set()) for u in users])
+        return hits([[i["id"] for i in answers[u]["items"]] for u in users], [bought[u] - before.get(u, {}).keys() for u in users])
     said = []
     if b:
         print(f"\n| customers of {category}.test.csv.gz | number | right of {K}: A | B | B - A, 95% interval | B / A, 95% interval |\n|---|---:|---:|---:|---:|---:|")
@@ -261,10 +275,20 @@ def main(data, a, b, category):
             hb, ho = right(theirs, users), right(ours, users)
             interval, difference, _ = figures(hb, ho)
             if group == "all":
-                said.append(against_the_best(name, *interval))
+                said.append(against("the best sellers", name, *interval))
                 lows.append(interval[0])
                 highs.append(interval[1])
             print(f"| {name}, {group} | {len(users)} | {ho.mean():.4f} | {hb.mean():.4f} | {difference} |")
+    print(f"\n| with \"own\":\"auto\", {category}.test.csv.gz, items bought before counted too | number | right of {K}: the bundle | the simple list | difference, 95% interval |\n"
+          "|---|---:|---:|---:|---:|")
+    for name, (ours, _, _), (theirs, _, _) in zip(("A", "B") if b else ("the bundle",), auto, best):
+        lists = {u: simple_list(before.get(u, {}), asked[u], sold, [i["id"] for i in theirs[u]["items"]]) for u in asked}
+        for group, users in groups:
+            hs, ho = hits([lists[u] for u in users], [bought[u] for u in users]), hits([[i["id"] for i in ours[u]["items"]] for u in users], [bought[u] for u in users])
+            interval, difference, _ = figures(hs, ho)
+            if group == "all":
+                said.append(against("the simple list", f"{name} with \"own\":\"auto\"", *interval))
+            print(f"| {name}, {group} | {len(users)} | {ho.mean():.4f} | {hs.mean():.4f} | {difference} |")
     # Where the file cannot tell, the best sellers are as good on a home page and no better.
     today = TODAY.format("the home page should" if max(highs) < 0 else "the home page can as well")
     print("", *said, NOTE, *([] if max(lows) > 0 else [today]), sep="\n")
