@@ -1,0 +1,115 @@
+from collections import defaultdict
+
+import numpy as np
+import pytest
+
+import arrivals as ar
+import build
+import fresh
+import partners as p
+import room
+from test_arrivals import made_up
+
+
+@pytest.fixture
+def shop(tmp_path, monkeypatch):
+    """The made-up shop with a ranker that sees 340 candidates, where its requests have 310 to 390 without likeness."""
+    monkeypatch.setattr(build, "RANKER_ROWS", 340)
+    monkeypatch.setattr(p, "SPAN", ar.WEEK)
+    *_, (_, b), x = made_up(tmp_path)
+    rows = b.known + b.week
+    return b, room.tables(b, x), p.Asked(p.Case(rows, [b.T], True), 0, rows, b.ix, True), ar.vectors("uci", tmp_path, b)
+
+
+def test_the_likest_items_push_nothing_out(shop):
+    """Against a plain sum over the history: the second way fills the places that 0.7.0's candidates leave with the likest others, the third has room for all, and the column of D363 loses some of 0.7.0's."""
+    b, tables, x, vecs = shop
+    side = room.Side(vecs[1], .01, fresh.State(b.known + b.week, b.ix, p.YEAR), {n: (how, last) for n, (how, _, last) in tables.items()}, p.Reading(live=True))
+    how, _, table = tables["likeness"]
+    table, free, pushed = table.toarray(), 0, 0
+    asks = [r for r, hist in enumerate(x.hists) if len(hist)][:150]
+    for r, (ids, bits, *_) in zip(asks, side.ask([(x.hists[r], x.ts[r], x.times[r]) for r in asks])):
+        like = (.5 ** ((x.ts[r] - x.times[r]) / fresh.DAY / how.half)) @ table[x.hists[r]]
+        seen = {way: ids[some.rows(bits)].tolist() for way, some in room.WAYS.items()}
+        today = seen[ar.KNOWN]
+        named = sorted((i for i in range(len(like)) if like[i] > 0 and i not in x.hists[r]), key=lambda i: -like[i])[: p.NAMED]
+        others = [i for i in named if i not in ids[bits & room.TODAY > 0]]
+        assert seen[room.ALONE] == today and set(seen[room.WIDE]) == {*today, *others} and len(seen[room.WIDE]) == len(today) + len(others)
+        n = min(340 - len(today), len(others))
+        assert set(today) <= set(seen[room.FILLED]) and len(seen[room.FILLED]) == len(today) + n
+        np.testing.assert_allclose(sorted(like[list(set(seen[room.FILLED]) - set(today))]), sorted(like[others[:n]]), rtol=1e-5)
+        free, pushed = free + (0 < n < len(others)), pushed + (not set(today) <= set(seen["the column of D363"]))
+    assert free > 10 and pushed > 10
+
+
+def test_the_rarest_item_is_counted_by_the_other_customers(shop):
+    b, _, x, _ = shop
+    buyers = defaultdict(set)
+    for u, i, _ in b.known:
+        buyers[b.ix[i]].add(u)
+    got = room.rarest(b, x)
+    assert got.tolist() == [min(len(buyers[i] - {u}) for i in hist.tolist()) for u, hist in zip(x.users, x.hists)] and len(set(got.tolist())) > 3
+
+
+def test_a_column_is_tested_on_requests_that_did_not_teach_it():
+    """A column that says what is wanted finds it in the other half; one that is right in the half that teaches alone does not."""
+    rng, lessons = np.random.default_rng(1), []
+    every = p.names(room.NAMES)
+    for n in range(1200):
+        y, ids = np.arange(60) == rng.integers(60), np.arange(1, 61)
+        x = np.zeros((60, len(every)), np.float32)
+        x[:, every.index("sum of likeness")] = y
+        lessons.append(p.Lesson((n, 0), {"moment"}, ids, np.full(60, p.NEAR), x, None, y, None, None))
+    assert room.tested(room.WAYS[room.ALONE], lessons) == 1200 > 3 * room.tested(room.WAYS[ar.KNOWN], lessons)
+    for q in lessons[1::2]:
+        q.x[:] = 0
+    assert room.tested(room.WAYS[room.ALONE], lessons) < 600
+
+
+def kept(work, name, gains, simple=-.1, tested=(100, 110, 110, 110)):
+    """Bundles in which 0.7.0 has two right items for each of 400 customers, each of OURS a share more or less, and the best simple method a share of them."""
+    (work / name / "room").mkdir(parents=True)
+    for k in (-1, 0):
+        out = {}
+        for n, gain in enumerate((0, 0, *gains, 0)):
+            right = np.zeros((400, 3), int)
+            right[:, 2] = 2
+            right[: round(abs(gain) * 800), 2] += int(np.sign(gain))
+            out[f"right-{n}"] = right
+        found, one = np.zeros((400, len(room.SIMPLE)), int), np.full(400, 2)
+        one[: round(abs(simple) * 800)] += int(np.sign(simple))
+        found[:, 3] = one
+        if k == 0:
+            found[:, 4] = 9  # which nobody could know before
+        np.savez(work / name / "room" / f"{k}.npz", users=np.array([f"{n}" for n in range(400)]), orders=np.tile((1, 3), 200), rarest=np.tile((0, 4, 9, 9), 100), tested=np.array(tested), simple=found, **out)
+
+
+@pytest.fixture
+def taken(tmp_path, monkeypatch):
+    names = [*(n for n in room.FIVE if n != "X5"), *ar.PARTS, room.APART, "small uci 01"]
+    monkeypatch.setattr(ar.sh, "RESAMPLES", 400)
+    monkeypatch.setattr(ar.sh, "head", lambda: "a commit")
+    monkeypatch.setattr(room, "tuned", lambda name, k: k < 0)
+    monkeypatch.setattr(room, "asked_at", lambda work: dict.fromkeys(names, (-1, 0)))
+
+    def of(at, *slow, every=(.03, .04, .04), **others):
+        for name in names:
+            kept(tmp_path / at, name, **{"gains": every} | others.get(name.split()[0].split(",")[0], {}))
+        room.choose(tmp_path / at, tmp_path / f"{at}.md", slow)
+        return (tmp_path / f"{at}.md").read_text().split("Taken: ")[1].split(".**")[0]
+    return of
+
+
+def test_the_choice_takes_the_least_code_that_holds_every_line(taken):
+    most = (.03, .06, .06)
+    assert taken("three quarters of the best") == room.ALONE
+    assert taken("under three quarters", every=most) == room.FILLED
+    assert taken("too slow", room.FILLED, every=most) == room.WIDE
+    assert taken("under 2%", every=(.01, .01, .01)) == "none"
+    assert taken("under 2% at uci", uci={"gains": (.01, .06, .06)}) == room.FILLED
+    assert taken("pakistan is no part of the mean", every=(.01, .01, .01), uci={"gains": (.03, .03, .03)}, pakistan={"gains": (.5, .5, .5)}) == "none"
+    assert taken("a simple method is as good", every=most, **{name: {"gains": most, "simple": .06} for name in ("uci", "electronics", "cosmetics", "X5", "jewelry")}) == "none"
+    assert taken("the small shops lose", small={"gains": (-.1, .04, .04)}) == room.FILLED
+    loses = {"gains": (-.1, -.1, -.1)}
+    assert taken("one loses and its build does not see it", every=most, pakistan=loses) == "none"
+    assert taken("one loses and its build sees it", every=most, pakistan=loses | {"tested": (100, 100, 100, 100)}) == f"{room.FILLED}, tested"

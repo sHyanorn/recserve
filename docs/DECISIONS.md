@@ -4567,6 +4567,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-31
 - State: a plan. Known when it was written: D360 to D363 with their tables. None of the ways below has been asked
 - Question: D363's column lost at `cosmetics`, X5 and `jewelry`, where its 200 candidates pushed right items out of the 512 that the ranker sees. Among all candidates there were more right items at all six shops. Does the column gain where nothing is pushed out?
+- Program: `tools/bundle/room.py`, on the shops, bundles and requests of `arrivals.py`. It gives D363's lists again, right item for right item, at one week of `uci`
 - **In every way** the bundle holds the items for sale that nobody has bought, and a file says for each item the ten that it is likest to, by D361's words. For that `split.py` hands on the list for sale with name, category, brand and price, `build.py` writes the file, and the gateway reads it and adds one column to the ranker's. The ranker is taught anew by what each way shows it
 
   | | candidates | what the gateway needs besides |

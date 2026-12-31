@@ -366,8 +366,29 @@ class Sales:
         return self.sorted
 
 
+def simple_right(c, at, rows, ix, live):
+    """The requests of a period, and the right items of each of SIMPLE for each: BM25 with K1 1.2, B 0 and every neighbour, summed over all that the customer had bought, a line counting half after each half-life, times (1 + the sales of the last days) to a power; the places left empty get the best sellers of those days. The pairs are those before the period, as a bundle's are, and the sales those before the request. A shop's customers are asked for at the start and at their own moment, for which the pairs too are counted anew each day, with the items first sold since."""
+    T = c.starts[at]
+    asked, state, lines = Asked(c, at, rows, ix, live), fresh.State(rows, ix), defaultdict(list)
+    for u, i, t in sorted(set(rows), key=lambda r: r[2]):
+        lines[u].append((t, ix.get(i, 0)))
+    sales, mark = [Sales(state, d) for d in SOLD], np.zeros(len(ix) + 1, bool)
+    powers = np.arange(1., 2 + np.bincount(state.ev_item).max())[None] ** np.array(POWERS)[:, None]  # of 1 + each number of sales
+    fitted_at, now, right = None, None, np.zeros((len(asked.users), len(SIMPLE)), np.int8)
+    for r in sorted(range(len(asked.users)), key=lambda r: asked.ts[r]):
+        ts = asked.ts[r]
+        if (day := T + (ts - T) // fresh.DAY * fresh.DAY if live else T) != fitted_at:
+            s, fitted_at = Pairs([q for q in rows if q[2] < day], ix, How("customer", 1.2, 0)), day
+        if ts != now:
+            now = ts
+            for x in sales:
+                x.to(ts)
+        right[r] = simply([(t, i) for t, i in lines[asked.users[r]] if t < ts and i], ts, s, sales, powers, mark, asked.wanted[r])
+    return asked, right
+
+
 def simple(a):
-    """The right items of each of SIMPLE, for each request of a period: BM25 with K1 1.2, B 0 and every neighbour, summed over all that the customer had bought, a line counting half after each half-life, times (1 + the sales of the last days) to a power; the places left empty get the best sellers of those days. The pairs are those before the period, as a bundle's are, and the sales those before the request. A shop's customers are asked for at the start and at their own moment, for which the pairs too are counted anew each day, with the items first sold since."""
+    """simple_right for a period of a set, which WORK keeps."""
     name, at, data, work = a
     out = work / "simple" / name / f"{at}.npz"
     if out.exists():
@@ -378,22 +399,7 @@ def simple(a):
     got = {}
     for live in (False, True) if c.basket else (False,):
         ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in (rows if live else known)}), 1)}
-        asked, state, lines = Asked(c, at, rows, ix, live), fresh.State(rows, ix), defaultdict(list)
-        for u, i, t in sorted(set(rows), key=lambda r: r[2]):
-            lines[u].append((t, ix.get(i, 0)))
-        sales, mark = [Sales(state, d) for d in SOLD], np.zeros(len(ix) + 1, bool)
-        powers = np.arange(1., 2 + np.bincount(state.ev_item).max())[None] ** np.array(POWERS)[:, None]  # of 1 + each number of sales
-        fitted_at, now, right = None, None, np.zeros((len(asked.users), len(SIMPLE)), np.int8)
-        for r in sorted(range(len(asked.users)), key=lambda r: asked.ts[r]):
-            ts = asked.ts[r]
-            if (day := T + (ts - T) // fresh.DAY * fresh.DAY if live else T) != fitted_at:
-                s, fitted_at = Pairs([q for q in rows if q[2] < day], ix, How("customer", 1.2, 0)), day
-            if ts != now:
-                now = ts
-                for x in sales:
-                    x.to(ts)
-            right[r] = simply([(t, i) for t, i in lines[asked.users[r]] if t < ts and i], ts, s, sales, powers, mark, asked.wanted[r])
-        got["moment" if live else "start"] = right
+        asked, got["moment" if live else "start"] = simple_right(c, at, rows, ix, live)
     together.save(out, users=np.array(asked.users), **got)
     k = SIMPLE.index((120, 7, .5))
     print("simple", name, at, f"{len(asked.users)} requests, {[(how, *(x.mean(0)[j].round(4).item() for j in (0, k, x.sum(0).argmax()))) for how, x in got.items()]}, {time.time() - began:.0f} s", flush=True)

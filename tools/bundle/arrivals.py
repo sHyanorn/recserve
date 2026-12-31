@@ -492,24 +492,31 @@ def borrowed(vecs, table, sold):
     return (vecs + of @ vecs).astype(np.float32)
 
 
-def asked(b, vecs, tables, way):
-    """The requests of the week, one for each customer who had bought before it, at their first moment in it, and the ten items that a way shows each, with the ranker that the build teaches it."""
+def answers(b, vecs, tables, ways, kind=p.Side):
+    """The requests of the week, one for each customer who had bought before it, at their first moment in it, the ten items that each of the ways shows each, the rankers that the build teaches them, and the requests that teach."""
     build.SEED, (train, labels), hows = b.seed, b.files(), {n: how for n, (how, _, _) in tables.items()}
-    some, every = p.Set(hows, {"way": way}, p.Reading(live=True)), p.names(hows)
+    some, every = p.Set(hows, ways, p.Reading(live=True)), p.names(hows)
 
     def side(k, rows):
-        return p.Side(vecs[k], build.BASELINE_ALS["regularization"], fresh.State(rows, b.ix, p.YEAR), {n: (x[0], x[1 + k]) for n, x in tables.items()}, some.reading, way.sources)
+        return kind(vecs[k], build.BASELINE_ALS["regularization"], fresh.State(rows, b.ix, p.YEAR), {n: (x[0], x[1 + k]) for n, x in tables.items()}, some.reading, some.used())
     history, begin, wanted = together.timed(train, b.ix), {}, defaultdict(set)
     for u, i, t in labels:
         begin.setdefault(u, {"moment": t})
         wanted[u].add(b.ix[i])
     lessons = p.lessons_of(side(0, b.known), sorted(wanted.keys() & {u for u, *_ in train}), history, begin, wanted, some.ways, False)
-    ranker = p.taught(way, every, lessons, False)
-    if ranker.requests < build.FEW:
-        ranker = ranker._replace(score=p.scorer(build.linear_ranker(np.array([*build.OF_SMALL, *[0.] * len(way.more[1:])]), 0)))
+    rankers = {n: p.taught(way, every, lessons, False) for n, way in ways.items() if not way.by}
+    for n, ranker in rankers.items():
+        if ranker.requests < build.FEW:
+            rankers[n] = ranker._replace(score=p.scorer(build.linear_ranker(np.array([*build.OF_SMALL, *[0.] * len(ways[n].more[1:])]), 0)))
     x = p.Asked(p.Case(b.known + b.week, [b.T], True), 0, b.known + b.week, b.ix, True)
-    shown, _ = p.answered(x, side(1, b.known + b.week), some, every, {"way": ranker})
-    return x, shown["way, new"], ranker
+    shown, _ = p.answered(x, side(1, b.known + b.week), some, every, rankers)
+    return x, {n: shown[f"{n}, new"] for n in ways}, rankers, lessons
+
+
+def asked(b, vecs, tables, way):
+    """The same of one way: the requests, its lists and its ranker."""
+    x, shown, rankers, _ = answers(b, vecs, tables, {"way": way})
+    return x, shown["way"], rankers["way"]
 
 
 def tables(b, x=None):
