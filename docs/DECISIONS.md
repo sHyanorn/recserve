@@ -4408,6 +4408,18 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Why no warning: the round has swapped by the time that somebody reads it, and the products have been shown
 - What it costs: a shop that sells everything from now on needs `--last ''` once, and that run is not compared with the last export
 
+## D440 The best sellers of a category take a product of the last 14 days only from five customers on, and the end of the list keeps no such number
+- Date: 2026-12-31
+- State: in with D421, whose code does it. Nothing of its own but words
+- **What was.** A visitor's list of a category counted the customers of 14 days, and one was enough (D306). In a small category the first products were then one customer's order, for everybody who opened the category's page or asked `/v1/recommend` with `category`. In small shops of about 2,000 orders, cut from the cosmetics shop, 0.94 of the first ten products of a category in which a customer had bought one in the last 14 days were there because of this customer, and 9 at worst ([table](../bench-results/visits/fills.md))
+- **What is.** The list of a category is made as the shop's is (D421): the products that at least five customers bought in the 14 days, then the others by all their customers. There it is 0.27 now, and 7 at worst
+- **The rule for every list that a visitor sees:** but for the ends of the best sellers of the shop and of a category, each product has at least five customers behind it. It was written after the figures here had been seen
+- **Not done: five customers for the whole list of a category.** That was the first plan. In these small shops 54%, 60%, 71% and 100% of the views were of products whose category would then have under four products, too few for a row in WooCommerce, and 25% to 91% of a category with none. It is 4% to 22% now. And the lists would find less: 7.9% to 44.3% fewer right products in the first four places at the small shops
+- **Why the end may stay.** Both shop systems show everybody the order by all sales. WooCommerce has `Sort by popularity` on the page of a category, by `total_sales` (11.4.1, `woocommerce_catalog_orderby` in `includes/wc-template-functions.php` and `order_by_popularity_post_clauses` in `includes/class-wc-query.php`). Shopify's `Best selling` goes by [the orders of all time](https://help.shopify.com/en/manual/products/collections/collection-layout). Neither shows the order of the last 14 days
+- **What stays open.** The list holds only products that somebody bought, which a shop's own page does not say. In a category where few ever sold it can be one customer's purchases. Of the first ten products of a category in which one has a single buyer 0.05, 0.21, 0.28 and 0.47 are there because of this buyer at the small shops of `events`, `retailrocket`, `marketplace` and `cosmetics`, and 6 to 8 at worst. The number of five does not help there: it was 0.05, 0.21, 0.29 and 0.39. docs/SHOPS.md says so and what to do
+- **Tests:** none is new. With one customer enough in a category `TestStrangerGetsTheBestSellersOfTheCategory` and `TestCategoryIsTheWholeShopsAnswerFiltered` fail
+- The table counts these lists on the pages of products, where a later version shows them. `fills.py` runs beside `visits.py`, which comes with that version
+
 ## D452 An order that nobody has paid is no purchase on Shopify either
 - Date: 2026-12-31
 - Decision: `shopify.py` leaves out the rows of an order whose Financial Status is `pending`, and counts them with a reason of their own that says what brings them back: the payment, or the owner who marks the order as paid. This amends D171. `paid`, `partially_paid`, `partially_refunded` and `authorized` still count, since there somebody's money is held or taken
